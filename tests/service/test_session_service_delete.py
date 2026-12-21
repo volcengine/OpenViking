@@ -98,3 +98,37 @@ async def test_delete_failure_does_not_unregister_expiry(session_storage):
 
     assert state.agfs.exists(state.path)
     state.expiry.unregister_after_delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "current_mtime, should_delete", [(1500, False), (500, True), (None, False)]
+)
+async def test_expiry_rechecks_directory_time_for_legacy_sessions(current_mtime, should_delete):
+    from openviking.service.filesystem.directory_expire.scopes import ScopeStats
+    from openviking.service.filesystem.directory_expire.sessions import SessionCleanup
+
+    ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role("user"))
+    uri = canonical_session_uri(ctx, "legacy")
+    entry = {"name": "legacy", "uri": uri, "isDir": True, "modTime": 500}
+    fs = Mock(ls=AsyncMock(return_value=SimpleNamespace(entries=[entry])))
+
+    async def stat(path, *, ctx, refresh=False):
+        if path == uri and current_mtime is not None:
+            return {"isDir": True, "modTime": current_mtime if refresh else entry["modTime"]}
+        raise FileNotFoundError(path)
+
+    storage = Mock(read_file=AsyncMock(side_effect=FileNotFoundError), stat_raw=stat)
+    sessions = Mock(delete=AsyncMock())
+    tracker = Mock(list_tasks=AsyncMock(return_value=[]))
+    stats = ScopeStats()
+
+    await SessionCleanup(fs, storage, sessions, tracker=tracker).clean(ctx, 1_000_000, stats)
+
+    assert stats.failed == 0
+    if should_delete:
+        sessions.delete.assert_awaited_once_with("legacy", ctx)
+        assert stats.deleted == 1
+    else:
+        sessions.delete.assert_not_awaited()
+        assert stats.skipped == 1

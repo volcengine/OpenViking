@@ -84,20 +84,22 @@ class SessionCleanup:
         stats: ScopeStats,
     ) -> None:
         session_root = canonical_session_root(ctx)
-        candidates: list[tuple[str, str, Any]] = []
+        candidates: list[tuple[str, str]] = []
         async for session_id, session_uri, entry_mod_time in self._iter_session_entries(
             session_root, ctx
         ):
             stats.scanned += 1
             try:
-                activity = await self._last_activity_ms(session_uri, entry_mod_time, ctx)
+                activity = await self._last_activity_ms(
+                    session_uri, ctx, entry_mod_time=entry_mod_time
+                )
             except Exception as exc:
                 self._record_error(stats, session_uri, exc)
                 continue
             if activity is None or activity > cutoff_ms:
                 stats.skipped += 1
                 continue
-            candidates.append((session_id, session_uri, entry_mod_time))
+            candidates.append((session_id, session_uri))
 
         if not candidates:
             return
@@ -105,11 +107,11 @@ class SessionCleanup:
         try:
             active_session_ids = await self._active_session_commit_ids(ctx)
         except Exception as exc:
-            for _, session_uri, _ in candidates:
+            for _, session_uri in candidates:
                 self._record_error(stats, session_uri, exc)
             return
 
-        for session_id, session_uri, entry_mod_time in candidates:
+        for session_id, session_uri in candidates:
             try:
                 if active_session_ids is not None:
                     if session_id in active_session_ids:
@@ -126,7 +128,7 @@ class SessionCleanup:
 
                 # Best-effort recheck immediately before deletion. This
                 # cleanup deliberately holds no session tree lock.
-                activity = await self._last_activity_ms(session_uri, entry_mod_time, ctx)
+                activity = await self._last_activity_ms(session_uri, ctx, refresh=True)
                 if activity is None or activity > cutoff_ms:
                     stats.skipped += 1
                     continue
@@ -173,8 +175,10 @@ class SessionCleanup:
     async def _last_activity_ms(
         self,
         session_uri: str,
-        entry_mod_time: Any,
         ctx: "RequestContext",
+        *,
+        entry_mod_time: Any = None,
+        refresh: bool = False,
     ) -> Optional[int]:
         meta_found = True
         try:
@@ -203,18 +207,28 @@ class SessionCleanup:
         # file, exactly as the retired directory TTL did, and fall back to the
         # directory timestamp when even that file is absent.
         try:
-            stat = await self._viking_fs.stat_raw(f"{session_uri}/{_MESSAGES_FILENAME}", ctx=ctx)
+            stat = await self._viking_fs.stat_raw(
+                f"{session_uri}/{_MESSAGES_FILENAME}", ctx=ctx, refresh=refresh
+            )
         except Exception as exc:
             if not is_storage_not_found(exc):
                 raise
-            return _timestamp_ms(entry_mod_time)
+        else:
+            mod_time = (
+                stat.get("modTime") or stat.get("ModTime") or stat.get("mtime") or stat.get("MTime")
+            )
+            if mod_time is not None:
+                return _timestamp_ms(mod_time)
 
-        mod_time = (
-            stat.get("modTime") or stat.get("ModTime") or stat.get("mtime") or stat.get("MTime")
-        )
-        if mod_time is None:
+        if not refresh:
             return _timestamp_ms(entry_mod_time)
-        return _timestamp_ms(mod_time)
+        try:
+            directory = await self._viking_fs.stat_raw(session_uri, ctx=ctx, refresh=True)
+        except Exception as exc:
+            if is_storage_not_found(exc):
+                return None
+            raise
+        return _timestamp_ms(directory.get("modTime") or directory.get("mtime"))
 
     async def _iter_session_entries(
         self,
