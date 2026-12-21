@@ -60,15 +60,19 @@ def test_postgres_connection_preserves_credentials_tls_and_pool_settings():
 
 
 @pytest.mark.parametrize("store_class,context,error_type,utc", STORES)
+@pytest.mark.parametrize("maxsize", [None, 2])
 @pytest.mark.parametrize(
     "sslmode", ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"]
 )
 def test_postgres_stores_share_tls_rules_and_preserve_timezone(
-    store_class, context, error_type, utc, sslmode
+    store_class, context, error_type, utc, maxsize, sslmode
 ):
     params = {**PARAMS, "sslmode": sslmode, "sslrootcert": "/ca.pem"}
+    if maxsize is not None:
+        params["maxsize"] = maxsize
     url, options = store_class._connection_options(params)
     shared_url, shared_options = postgres_connection_options(params)
+    assert options["pool_size"] == (32 if maxsize is None else maxsize)
     assert url == shared_url
     if utc:
         shared_options["connect_args"]["options"] = "-c timezone=UTC"

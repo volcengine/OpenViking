@@ -353,7 +353,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
     <tr>
       <td class="ov-key"><code>params</code></td>
       <td class="ov-def">—</td>
-      <td>Non-<code>file</code> requires 32-byte base64 <code>encryption_key</code>; <code>sqlite</code> accepts <code>busy_timeout_ms: 5000</code>; <code>http</code> takes <code>base_url</code>, <code>token</code>; SQL takes connection/TLS params plus <code>account</code> / <code>task.table</code> / <code>watch.table</code> / <code>compile.table</code> (HTTP/MySQL/PG watch requires explicit <code>agfs.coordination</code>)</td>
+      <td>Non-<code>file</code> requires 32-byte base64 <code>encryption_key</code>; <code>sqlite</code> accepts <code>busy_timeout_ms: 5000</code>; <code>http</code> takes <code>base_url</code>, <code>token</code>; SQL takes connection/TLS params plus <code>account</code> / <code>task.table</code> / <code>watch.table</code> / <code>compile.table</code>. <code>maxsize</code> defaults to <code>32</code> for PostgreSQL and <code>10</code> for MySQL, per store pool (HTTP/MySQL/PG watch requires explicit <code>agfs.coordination</code>)</td>
     </tr>
     <tr>
       <td class="ov-group"><code>storage.*_store</code></td>

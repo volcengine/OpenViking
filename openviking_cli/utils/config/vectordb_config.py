@@ -248,8 +248,8 @@ class OpenGaussConfig(OpenGaussIndexConfig):
         ge=1,
         description="Number of shards per distributed collection table.",
     )
-    connection_pool_min_size: int = Field(default=1, ge=1, le=64)
-    connection_pool_max_size: int = Field(default=8, ge=1, le=128)
+    connection_pool_min_size: int = Field(default=32, ge=1, le=64)
+    connection_pool_max_size: int = Field(default=32, ge=1, le=128)
     candidate_limit: int = Field(default=1000, ge=1, le=10000)
 
     model_config = {"extra": "forbid"}
@@ -434,8 +434,8 @@ class PgvectorConfig(BaseModel):
         description="libpq SSL mode (disable/allow/prefer/require/verify-ca/verify-full)",
     )
     index_type: Literal["flat", "hnsw"] = "flat"
-    connection_pool_min_size: int = Field(default=1, ge=1)
-    connection_pool_max_size: int = Field(default=10, ge=1)
+    connection_pool_min_size: int = Field(default=32, ge=1)
+    connection_pool_max_size: int = Field(default=32, ge=1)
     connection_pool_write_size: int = Field(
         default=0,
         ge=0,
