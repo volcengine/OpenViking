@@ -915,27 +915,35 @@ class LocalCollection(ICollection):
         )
         if not self.store_mgr:
             raise RuntimeError("Store manager is not initialized")
-        cands_list: List[CandidateData] = self.store_mgr.fetch_cands_data(labels_list)
         vk = self.meta.vector_key
         svk = self.meta.sparse_vector_key
         requested = set(output_fields) if output_fields is not None else None
+        rows: Iterator[tuple[Optional[str], Optional[CandidateData]]]
+        if requested is not None and vk not in requested and svk not in requested:
+            rows = ((fields, None) for fields in self.store_mgr.fetch_cands_fields(labels_list))
+        else:
+            rows = (
+                (cand.fields if cand is not None else None, cand)
+                for cand in self.store_mgr.fetch_cands_data(labels_list)
+            )
         field_meta = (
             {k: v for k, v in self.meta.fields_dict.items() if k in requested}
             if requested is not None
             else self.meta.fields_dict
         )
         raw_data_list: List[Optional[Dict[str, Any]]] = []
-        for cand_data in cands_list:
-            if not cand_data:
+        for fields, cand_data in rows:
+            if fields is None:
                 raw_data_list.append(None)
                 continue
-            raw_data = json.loads(cand_data.fields)
+            raw_data = json.loads(fields)
             if requested is not None:
                 raw_data = {k: v for k, v in raw_data.items() if k in requested}
-            if vk and (requested is None or vk in requested):
+            if cand_data is not None and vk and (requested is None or vk in requested):
                 raw_data[vk] = list(cand_data.vector)
             if (
-                svk
+                cand_data is not None
+                and svk
                 and (requested is None or svk in requested)
                 and cand_data.sparse_raw_terms
                 and cand_data.sparse_values

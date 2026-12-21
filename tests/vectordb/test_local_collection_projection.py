@@ -65,6 +65,7 @@ def _collection(store, labels=(11, 12), scores=(0.9, 0.8)):
     collection.meta = SimpleNamespace(
         primary_key="doc_id",
         vector_key="embedding",
+        sparse_vector_key="sparse",
         fields_dict={"doc_id": {}, "embedding": {}, "uri": {}},
     )
     return collection
@@ -220,6 +221,25 @@ def test_projected_hydration_skips_missing_and_corrupt_rows_without_misalignment
         ("first", {"uri": "/docs/one"}, 0.9),
         ("fourth", {"uri": "/docs/four"}, 0.6),
     ]
+
+
+def test_point_fetch_projects_scalars_without_decoding_vectors():
+    first = _candidate(11, "first", "/one", [1.0, 0.0])
+    first.sparse_raw_terms = ["a"]
+    first.sparse_values = [0.5]
+    store = _FakeStoreManager([first, None, first])
+    collection = _collection(store)
+    keys = ["first", "missing", "first"]
+
+    projected = collection.fetch_data(keys, output_fields=["uri"])
+    assert [row.fields for row in projected.items] == [{"uri": "/one"}] * 2
+    assert projected.ids_not_exist == ["missing"]
+    assert [kind for kind, _ in store.calls] == ["fields"]
+
+    dense = collection.fetch_data(keys, output_fields=["embedding"])
+    assert dense.items[0].fields == {"embedding": [1.0, 0.0]}
+    sparse = collection.fetch_data(keys, output_fields=["sparse"])
+    assert sparse.items[0].fields == {"sparse": {"a": 0.5}}
 
 
 def test_store_manager_projects_fields_and_preserves_missing_positions(monkeypatch):
