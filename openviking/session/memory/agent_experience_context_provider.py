@@ -7,6 +7,7 @@ Distill proposals from the new trajectory and related execution evidence.
 Existing experience retrieval and reconciliation belong to the merge stage.
 """
 
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from openviking.message import Message, TextPart
@@ -19,6 +20,7 @@ from openviking.session.memory.session_extract_context_provider import (
 from openviking.session.memory.tools import add_tool_call_pair_to_messages
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.session.memory.utils.template_utils import TemplateUtils
+from openviking.utils.time_utils import parse_iso_datetime
 from openviking_cli.utils import get_logger
 
 if TYPE_CHECKING:
@@ -29,6 +31,14 @@ logger = get_logger(__name__)
 EXPERIENCE_MEMORY_TYPE = "experiences"
 HISTORY_TOP_K = 2
 HISTORY_CANDIDATE_LIMIT = 20
+
+
+def _link_time(value: str) -> datetime:
+    try:
+        timestamp = parse_iso_datetime(value)
+    except ValueError:
+        return datetime.min.replace(tzinfo=timezone.utc)
+    return timestamp if timestamp.tzinfo else timestamp.replace(tzinfo=timezone.utc)
 
 
 class AgentExperienceContextProvider(SessionExtractContextProvider):
@@ -140,7 +150,7 @@ Do not call tools. Follow the output contract below.
             )
 
         case_uris = {uri for uri in self.trajectory_case_uris if in_directory(uri, case_dir)}
-        candidates: dict[str, str] = {}
+        candidates: dict[str, datetime] = {}
         for case_uri in sorted(case_uris):
             case = await self._read_history_memory(case_uri)
             if case is None or case.memory_type not in (None, "cases"):
@@ -154,9 +164,9 @@ Do not call tools. Follow the output contract below.
             for link in case.links:
                 uri = str(link.get("to_uri") or "")
                 if uri != self.trajectory_uri and in_directory(uri, trajectory_dir):
-                    candidates[uri] = max(
-                        candidates.get(uri, ""), str(link.get("created_at") or "")
-                    )
+                    timestamp = _link_time(str(link.get("created_at") or ""))
+                    if uri not in candidates or timestamp > candidates[uri]:
+                        candidates[uri] = timestamp
 
         # Bound reads as well as prompt size; prefer recent, distinct executions.
         candidate_uris = sorted(candidates, key=lambda uri: (candidates[uri], uri), reverse=True)
