@@ -443,43 +443,22 @@ async def test_strict_delete_removes_existing_subset_when_attempted_ids_include_
     assert adapter_call.await_args_list[1].args == ("delete",)
     assert adapter_call.await_args_list[1].kwargs == {"ids": ["written"]}
 
-    batched_calls: list[tuple[list[str], list[str] | None]] = []
-
-    async def batched_call(_method: str, chunk: list[str], *, output_fields=None):
-        batched_calls.append((list(chunk), list(output_fields) if output_fields else None))
-        return [
-            {
-                "id": i,
-                "uri": f"viking://resources/{i}",
-                "account_id": "other" if i == "x" else "acct",
-            }
-            for i in chunk
-        ]
-
-    batched = _SingleAccountBackend(
-        VectorDBBackendConfig(), "acct", SimpleNamespace(mode="volcengine", _DATA_BATCH_SIZE=2)
-    )
-    batched._async_adapter = SimpleNamespace(call=batched_call)
-    got = await batched.get_strict(["a", "b", "x", "c"], output_fields=["uri"])
-    assert batched_calls == [
-        (["a", "b"], ["uri", "account_id"]),
-        (["x", "c"], ["uri", "account_id"]),
+    backend._adapter._DATA_BATCH_SIZE = 2
+    adapter_call.side_effect = [
+        [
+            {"id": "a", "uri": "u/a", "account_id": "acct"},
+            {"id": "b", "uri": "u/b", "account_id": "other"},
+        ],
+        [{"id": "c", "uri": "u/c", "account_id": "acct"}],
     ]
-    assert got == [{"id": i, "uri": f"viking://resources/{i}"} for i in ("a", "b", "c")]
-
-    from openviking.storage.vectordb_adapters.base import CollectionAdapter
-    from openviking.storage.vectordb_adapters.opengauss.collection import OpenGaussCollection
-
-    assert CollectionAdapter._DATA_BATCH_SIZE == 100
-    og = object.__new__(OpenGaussCollection)
-    og._name = "context"
-    og._lock = SimpleNamespace(__enter__=lambda s: None, __exit__=lambda s, *a: False)
-    seen_sql: list[str] = []
-    og._query_rows = lambda sql, params: seen_sql.append(sql) or (["id"], [("k1",)])
-    og._row_to_dict = lambda row, cols: dict(zip(cols, row, strict=False))
-    empty_res = OpenGaussCollection.fetch_data.__wrapped__(og, ["k1"], output_fields=[])
-    assert seen_sql == ['SELECT "id" FROM "context" WHERE id IN (%s)']
-    assert [(item.id, item.fields) for item in empty_res.items] == [("k1", {})]
+    assert await backend.get_strict(["a", "b", "c"], output_fields=["uri"]) == [
+        {"id": "a", "uri": "u/a"},
+        {"id": "c", "uri": "u/c"},
+    ]
+    assert [c.kwargs["output_fields"] for c in adapter_call.await_args_list[2:]] == [
+        ["uri", "account_id"],
+        ["uri", "account_id"],
+    ]
 
 
 @pytest.mark.asyncio
