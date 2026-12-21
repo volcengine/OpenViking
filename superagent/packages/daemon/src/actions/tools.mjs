@@ -117,6 +117,58 @@ function schema(properties, required = []) {
   return { type: 'object', additionalProperties: false, properties, required };
 }
 
+// TimerSchedule.normalize checks the fields required for each type. Keep its
+// older field names valid, but show the canonical forms in the examples.
+const TIMER_TIMEZONE = {
+  type: 'string', minLength: 1, maxLength: 100,
+  description: 'IANA time zone, e.g. Asia/Shanghai, for daily and weekly times and for a run_at or anchor_at without an offset. Defaults to the instance time zone.',
+};
+// The strings TimerSchedule.normalize reads: the offset is optional, and a
+// time without one is local to the schedule time zone.
+const TIMER_INSTANT = {
+  type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{1,9})?)?([Zz]|[+-][0-9]{2}:?[0-9]{2})?$',
+  description: 'ISO 8601 date and time. Without an offset, e.g. 2030-01-02T09:00:00, it is local time in the schedule time zone, with daylight saving on that date. With Z or an offset, e.g. 2030-01-02T09:00:00+08:00, it is that exact instant.',
+};
+// From 2000-01-01: refuses a time in seconds, which would run a once timer at once,
+// and a placeholder 0 (Pi coerces '' and false to it), which would anchor an interval in 1970.
+const TIMER_TIMESTAMP = { type: 'integer', minimum: 946_684_800_000, description: 'Unix time in milliseconds, e.g. 1893456000000 for 2030-01-01T00:00:00Z.' };
+const TIMER_INTERVAL = { type: 'integer', minimum: 1, description: 'Milliseconds, e.g. 60000 for one minute.' };
+const WEEKDAY = { type: 'integer', minimum: 0, maximum: 6, description: 'Day of the week: Sunday = 0, Monday = 1, through Saturday = 6.' };
+const WEEKDAYS = { type: 'array', minItems: 1, items: WEEKDAY, description: 'Days of the week, Sunday = 0 through Saturday = 6, e.g. [1,3] for Monday and Wednesday.' };
+const TIMER_SCHEDULE = {
+  type: 'object', required: ['type'], additionalProperties: false,
+  description: 'once: run_at. interval: interval_ms (60000 = one minute), optionally from anchor_at. daily: time. weekly: time and days. Times without an offset are local to the schedule time zone.',
+  properties: {
+    type: { type: 'string', enum: ['once', 'interval', 'daily', 'weekly'] },
+    run_at: TIMER_INSTANT,
+    run_at_ms: TIMER_TIMESTAMP,
+    interval_ms: TIMER_INTERVAL, every_ms: TIMER_INTERVAL,
+    anchor_at: { ...TIMER_INSTANT, description: `Optional interval start (defaults to now). ${TIMER_INSTANT.description}` },
+    anchor_at_ms: TIMER_TIMESTAMP,
+    time: { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', description: 'Local HH:mm, e.g. 09:00.' },
+    days: { ...WEEKDAYS, description: `${WEEKDAYS.description} Workdays are not fixed weekdays (public holidays, makeup workdays): use a daily schedule and put the workday condition in text.` },
+    day_of_week: WEEKDAY, days_of_week: WEEKDAYS,
+    timezone: { ...TIMER_TIMEZONE, description: 'Overrides the top-level timezone for this schedule.' },
+  },
+};
+const TIMER_DELIVERY = {
+  type: 'object', required: ['mode'], additionalProperties: false,
+  description: 'Use {"mode":"owner"} for the owner or {"mode":"chat","source":"lark","chat_id":"oc_..."} for a specific chat. Targets the chat, not a thread. Do not pass a tool call.',
+  properties: {
+    mode: { type: 'string', enum: ['owner', 'chat'] },
+    source: { type: 'string', minLength: 1, description: 'Required for chat. Copy the target connector from trusted context.' },
+    chat_id: { type: 'string', minLength: 1, description: 'Required for chat. Copy the full target chat= value.' },
+  },
+};
+// Errors for create_timer that name the expected form; the schema's own
+// messages give only the field (see validateInput).
+const TIMER_INSTANT_NOTE = (field) => () => `${field} must be a valid ISO 8601 date and time: 2030-01-02T09:00:00 is local time in the schedule time zone; 2030-01-02T09:00:00+08:00 or 2030-01-02T01:00:00Z is that exact instant.`;
+const TIMER_NOTES = {
+  'delivery.mode': () => 'delivery.mode must be "owner" or "chat": {"mode":"owner"} reaches the owner; {"mode":"chat","source":"lark","chat_id":"oc_..."} reaches that chat.',
+  'schedule.run_at': TIMER_INSTANT_NOTE('schedule.run_at'),
+  'schedule.anchor_at': TIMER_INSTANT_NOTE('schedule.anchor_at'),
+};
+
 const TASK_ID = { type: 'string', pattern: '^t[0-9]{1,6}$' };
 const TASK_IDS = {
   task_ids: { type: 'array', maxItems: 10, items: TASK_ID,
@@ -492,7 +544,7 @@ export const TOOLS = [
     workerShared: true,
     timer: true,
     title: 'Get daemon time',
-    description: 'Return the daemon current time, timezone, and now_ms. Use it before creating timers from relative time.',
+    description: 'Return the daemon time as now (UTC), now_ms (Unix milliseconds), local_time (ISO 8601 with the current UTC offset), and timezone (IANA zone). Use before creating relative timers. The offset may differ on another date: give a timer local time without an offset, which it reads in its time zone.',
     inputSchema: schema({}),
     annotations: READ,
   },
@@ -504,12 +556,13 @@ export const TOOLS = [
     inputSchema: schema({
       title: { type: 'string', minLength: 1, maxLength: 200 },
       text: { type: 'string', minLength: 1, maxLength: 4000 },
-      timezone: { type: 'string', minLength: 1, maxLength: 100 },
-      schedule: { type: 'object' },
+      timezone: TIMER_TIMEZONE,
+      schedule: TIMER_SCHEDULE,
       max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000 },
-      delivery: { type: 'object' },
+      delivery: TIMER_DELIVERY,
       ...OWNER_FIELDS,
     }, ['title', 'text', 'schedule', 'delivery', 'decision_id']),
+    inputNotes: TIMER_NOTES,
     annotations: LOCAL_WRITE,
   },
   {
@@ -797,9 +850,12 @@ function typeOf(value) {
 
 // The subset of JSON Schema the tool definitions use. Runtimes do not reliably
 // enforce schemas, so the Core checks every call. `notes` supplies advice for
-// rejected enum values and fields omitted from the schema.
+// rejected enum values or formats, missing fields, and fields omitted from the
+// schema. A nested field goes by its path (delivery.mode), a top-level one by
+// its name.
 export function validateInput(definition, value, label = 'input', notes = null) {
   const note = (key, item) => notes && Object.hasOwn(notes, key) ? notes[key](item) : null;
+  const field = (key) => label === 'input' ? key : `${label}.${key}`;
   const actual = typeOf(value);
   if (definition.type && actual !== definition.type
     && !(definition.type === 'number' && actual === 'integer')) {
@@ -811,7 +867,7 @@ export function validateInput(definition, value, label = 'input', notes = null) 
   if (actual === 'string') {
     if (definition.minLength !== undefined && value.length < definition.minLength) throw new Error(`${label} is too short`);
     if (definition.maxLength !== undefined && value.length > definition.maxLength) throw new Error(`${label} is too long`);
-    if (definition.pattern && !new RegExp(definition.pattern).test(value)) throw new Error(`${label} has an invalid format`);
+    if (definition.pattern && !new RegExp(definition.pattern).test(value)) throw new Error(note(label, value) ?? `${label} has an invalid format`);
   }
   if (actual === 'integer') {
     if (definition.minimum !== undefined && value < definition.minimum) throw new Error(`${label} must be at least ${definition.minimum}`);
@@ -827,19 +883,19 @@ export function validateInput(definition, value, label = 'input', notes = null) 
     if (definition.minProperties !== undefined && count < definition.minProperties) throw new Error(`${label} needs at least ${definition.minProperties} entries`);
     if (definition.maxProperties !== undefined && count > definition.maxProperties) throw new Error(`${label} allows at most ${definition.maxProperties} entries`);
     for (const key of definition.required ?? []) {
-      if (value[key] === undefined) throw new Error(`${key} is required`);
+      if (value[key] === undefined) throw new Error(note(field(key), undefined) ?? `${field(key)} is required`);
     }
     for (const [key, item] of Object.entries(value)) {
       if (definition.propertyNames) validateInput({ type: 'string', ...definition.propertyNames }, key, `${label} alias`, notes);
       const property = Object.hasOwn(definition.properties ?? {}, key) ? definition.properties[key] : null;
       if (!property) {
-        if (definition.additionalProperties === false) throw new Error(note(key, item) ?? `unknown field: ${key}`);
+        if (definition.additionalProperties === false) throw new Error(note(field(key), item) ?? `unknown field: ${field(key)}`);
         if (definition.additionalProperties && typeof definition.additionalProperties === 'object') {
           validateInput(definition.additionalProperties, item, `${label}.${key}`, notes);
         }
         continue;
       }
-      validateInput(property, item, key, notes);
+      validateInput(property, item, field(key), notes);
     }
   }
 }
