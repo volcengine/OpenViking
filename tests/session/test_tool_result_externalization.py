@@ -31,19 +31,6 @@ def session(tmp_path):
     )
 
 
-@pytest.fixture
-def session_with_tool_call(session):
-    tool_id = "test_tool_001"
-    tool_part = ToolPart(
-        tool_id=tool_id,
-        tool_name="test_tool",
-        tool_input={"param": "value"},
-        tool_status="running",
-    )
-    msg = session.add_message("assistant", [tool_part])
-    return session, msg.id, tool_id
-
-
 def _small_config(**overrides):
     values = {
         "threshold_chars": 20,
