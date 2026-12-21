@@ -2282,11 +2282,10 @@ pub async fn handle_grep(
     strict: bool,
     ctx: CliContext,
 ) -> Result<()> {
-    // A selected view scopes the root to its mounts.
-    if ctx.config.view.is_none()
-        && uri
-            .iter()
-            .any(|scope| scope == "viking://" || scope == "viking:///")
+    // Prevent grep from root directory to avoid excessive server load and timeouts
+    if uri
+        .iter()
+        .any(|scope| scope == "viking://" || scope == "viking:///")
     {
         return Err(Error::Client(format!(
             "Cannot grep from root directory 'viking://'. Use a more specific scope, for example `ov grep --uri=viking://resources {pattern}`."

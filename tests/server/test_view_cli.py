@@ -131,20 +131,40 @@ def test_cli_views(tmp_path):
                 for options, selection in [((), "M"), (("--view", "V"), "V")]:
                     for scope in ("viking://shared", "viking://", "viking:///", None):
                         args = ("-u", scope) if scope else ()
-                        count = len(searches)
+                        count = len(recorded)
+                        if command == "grep" and scope != "viking://shared":
+                            run(*options, command, "x", *args, fail=True)
+                            assert len(recorded) == count
+                            continue
                         run(*options, command, "x", *args)
-                        assert len(searches) == count + 1
+                        assert len(recorded) == count + 1
                         assert recorded[-1][1:3] == ("/api/v1/search/" + command, selection)
                         assert searches[-1]["uri"] == (scope or "viking://")
-                run(command, "x", "-u", "viking://", "-u", "viking://shared", "--tags", "a=b")
-                assert searches[-1]["uri"] == ["viking://", "viking://shared"]
+                    if command == "grep":
+                        count = len(recorded)
+                        run(
+                            *options,
+                            "grep",
+                            "x",
+                            "-u",
+                            "viking://shared",
+                            "-u",
+                            "viking://",
+                            fail=True,
+                        )
+                        assert len(recorded) == count
+                first_uri = "viking://other" if command == "grep" else "viking://"
+                run(command, "x", "-u", first_uri, "-u", "viking://shared", "--tags", "a=b")
+                assert searches[-1]["uri"] == [first_uri, "viking://shared"]
                 assert searches[-1]["tags"] == ["a=b"]
             settings["view"] = None
             config.write_text(json.dumps(settings))
             run("read", "viking://docs/a.md")
             count = len(recorded)
             run("grep", "x", fail=True)
-            run("grep", "x", "-u", "viking:///", fail=True)
+            for root in ("viking://", "viking:///"):
+                run("grep", "x", "-u", root, fail=True)
+                run("grep", "x", "-u", root, "-u", "viking://shared", fail=True)
             assert len(recorded) == count
             run("glob", "x")
             assert searches[-1]["uri"] == "viking://" and recorded[-1][2] is None
