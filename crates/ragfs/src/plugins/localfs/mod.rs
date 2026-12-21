@@ -13,7 +13,6 @@ use tokio::sync::Semaphore;
 
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
 
-use grep_matcher::Matcher;
 use grep_regex::RegexMatcher;
 use grep_searcher::{
     BinaryDetection, Searcher, SearcherBuilder, Sink, SinkContext, SinkContextKind, SinkMatch,
@@ -22,13 +21,15 @@ use ignore::{WalkBuilder, WalkState};
 
 use crate::core::context::FsContextView;
 use crate::core::errors::{Error, Result};
-use crate::core::filesystem::{is_internal_grep_name, validate_virtual_path, FileSystem};
+use crate::core::filesystem::{
+    grep_content_bytes, is_internal_grep_name, validate_virtual_path, FileSystem,
+};
 use crate::core::glob::{decode_offset_token, encode_offset_token, PreparedGlob};
 use crate::core::grep::{default_grep_concurrency, GrepLineCollector, GrepThreadReservation};
 use crate::core::plugin::ServicePlugin;
 use crate::core::types::{
-    ConfigParameter, ConfigValue, FileInfo, GlobEntry, GlobPage, GrepContextLine, GrepMatch,
-    GrepOptions, GrepResult, PluginConfig, WriteFlag,
+    ConfigParameter, ConfigValue, FileInfo, GlobEntry, GlobPage, GrepContextLine, GrepOptions,
+    GrepResult, PluginConfig, WriteFlag,
 };
 
 const SERIAL_METADATA_THRESHOLD: usize = 4;
@@ -883,25 +884,23 @@ impl LocalFileSystem {
             if is_internal_grep_name(name) {
                 return Ok(());
             }
-            let mut content = fs::read(file_path)?;
+            let remaining = limit.saturating_sub(result.count);
+            if remaining == 0 {
+                return Ok(());
+            }
+            let content = fs::read(file_path)?;
             let callback_path = Self::grep_callback_path(virtual_root, &file_virtual);
-            for callback in options.content_callbacks {
-                content = callback(&callback_path, content)?;
-            }
-            let text = String::from_utf8_lossy(&content);
-            let lines: Vec<_> = text.lines().collect();
-            for (line_index, line) in lines.iter().enumerate() {
-                if result.count >= limit {
-                    break;
-                }
-                if matcher.is_match(line.as_bytes()).unwrap_or(false) {
-                    result.matches.push(GrepMatch::from_lines(
-                        file_virtual.clone(), content.len() as u64, &lines,
-                        line_index, options.before_context, options.after_context,
-                    ));
-                    result.count += 1;
-                }
-            }
+            let matches = grep_content_bytes(
+                matcher,
+                &callback_path,
+                file_virtual,
+                content,
+                options.content_callbacks,
+                remaining,
+                (options.before_context, options.after_context),
+            )?;
+            result.count += matches.len();
+            result.matches.extend(matches);
             return Ok(());
         }
         let Ok(file) = fs::File::open(file_path) else {

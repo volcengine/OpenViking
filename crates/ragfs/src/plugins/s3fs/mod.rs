@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::core::context::FsContextView;
 use crate::core::filesystem::{
-    is_internal_grep_name, relative_depth, relative_match_file, sort_directory_entries,
+    grep_file_content, relative_depth, relative_match_file, sort_directory_entries,
 };
 use crate::core::glob::PreparedGlob;
 use crate::core::grep::{default_grep_concurrency, GrepLineCollector, GrepThreadReservation};
@@ -460,31 +460,7 @@ impl S3FileSystem {
                         )
                         .await?
                     } else {
-                        if is_internal_grep_name(path.rsplit('/').next().unwrap_or(&path)) {
-                            return Ok(());
-                        }
-                        let mut content = self.read(&path, 0, 0).await?;
-                        let callbacks = options.content_callbacks.to_vec();
-                        let re = re.clone();
-                        let file = relative_match_file(base_path, &path);
-                        let (before, after) = (options.before_context, options.after_context);
-                        // Keep the full-file transform and match on the same blocking worker.
-                        tokio::task::spawn_blocking(move || -> Result<Vec<GrepMatch>> {
-                            for callback in callbacks {
-                                content = callback(&path, content)?;
-                            }
-                            let text = String::from_utf8_lossy(&content);
-                            let lines: Vec<_> = text.lines().collect();
-                            Ok(lines.iter().enumerate()
-                                .filter(|(_, line)| re.is_match(line.as_bytes()).unwrap_or(false))
-                                .take(remaining)
-                                .map(|(index, _)| GrepMatch::from_lines(
-                                    file.clone(), content.len() as u64, &lines, index, before, after,
-                                ))
-                                .collect())
-                        })
-                        .await
-                        .map_err(|err| Error::internal(format!("grep content callback worker failed: {err}")))??
+                        grep_file_content(self, base_path, &path, re, options, remaining).await?
                     };
 
                     let mut r = result.lock().unwrap();

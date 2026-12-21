@@ -16,8 +16,8 @@ use super::errors::{Error, Result};
 use super::glob::{compare_rel_paths, decode_offset_token, encode_offset_token, PreparedGlob};
 use super::internal_names::is_hidden_internal_name;
 use super::types::{
-    FileInfo, GlobEntry, GlobPage, GrepMatch, GrepOptions, GrepResult, ListSortBy, SortOrder,
-    TreeEntry, WriteFlag,
+    FileInfo, GlobEntry, GlobPage, GrepContentCallback, GrepMatch, GrepOptions, GrepResult,
+    ListSortBy, SortOrder, TreeEntry, WriteFlag,
 };
 use crate::shape::SHAPE_MANIFEST_PATH;
 
@@ -194,82 +194,75 @@ pub fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Result<Regex
         .map_err(|e| Error::invalid_operation(format!("Invalid regex pattern: {}", e)))
 }
 
-/// Read a file, apply content callbacks, and append matches using the given line predicate.
-pub(crate) async fn grep_file_with_matcher(
+/// Apply content callbacks in order and match lines for a single file's bytes.
+pub(crate) fn grep_content_bytes(
+    matcher: &RegexMatcher,
+    callback_path: &str,
+    rel_file: String,
+    mut content: Vec<u8>,
+    callbacks: &[GrepContentCallback],
+    limit: usize,
+    context: (usize, usize),
+) -> Result<Vec<GrepMatch>> {
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    for callback in callbacks {
+        content = callback(callback_path, content)?;
+    }
+
+    let text = String::from_utf8_lossy(&content);
+    let lines: Vec<_> = text.lines().collect();
+    let (before, after) = context;
+    Ok(lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| matcher.is_match(line.as_bytes()).unwrap_or(false))
+        .take(limit)
+        .map(|(index, _)| {
+            GrepMatch::from_lines(rel_file.clone(), content.len() as u64, &lines, index, before, after)
+        })
+        .collect())
+}
+
+/// Read one file from `fs`, apply any content callbacks off the async worker, and return matches.
+pub(crate) async fn grep_file_content(
     fs: &(impl FileSystem + ?Sized),
     base_path: &str,
     path: &str,
-    is_match: impl Fn(&str) -> bool + Send,
+    matcher: &RegexMatcher,
     options: GrepOptions<'_>,
-    result: &mut GrepResult,
-) -> Result<()> {
-    if options
-        .node_limit
-        .is_some_and(|limit| result.count >= limit)
+    limit: usize,
+) -> Result<Vec<GrepMatch>> {
+    let limit = if options.files_with_matches { limit.min(1) } else { limit };
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    if !options.content_callbacks.is_empty()
+        && is_internal_grep_name(path.rsplit('/').next().unwrap_or(path))
     {
-        return Ok(());
+        return Ok(Vec::new());
     }
 
-    if !options.content_callbacks.is_empty() {
-        let name = path.rsplit('/').next().unwrap_or(path);
-        if is_internal_grep_name(name) {
-            return Ok(());
-        }
-    }
     let content = fs.read(path, 0, 0).await?;
-    let content = if options.content_callbacks.is_empty() {
-        content
-    } else {
-        let callbacks = options.content_callbacks.to_vec();
-        let callback_path = path.to_string();
-        let transformed = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
-            let mut content = content;
-            for callback in &callbacks {
-                content = callback(&callback_path, content)?;
-            }
-            Ok(content)
-        })
-        .await
-        .map_err(|err| {
-            Error::internal(format!("grep content callback worker failed: {err}"))
-        })?;
-        transformed?
-    };
-
-    let content_str = String::from_utf8_lossy(&content);
     let rel_file = relative_match_file(base_path, path);
-    let lines: Vec<_> = content_str.lines().collect();
-    let (before, after) = if options.files_with_matches {
+    let context = if options.files_with_matches {
         (0, 0)
     } else {
         (options.before_context, options.after_context)
     };
-
-    for (line_index, line) in lines.iter().enumerate() {
-        if options
-            .node_limit
-            .is_some_and(|limit| result.count >= limit)
-        {
-            break;
-        }
-
-        if is_match(line) {
-            result.matches.push(GrepMatch::from_lines(
-                rel_file.clone(),
-                content.len() as u64,
-                &lines,
-                line_index,
-                before,
-                after,
-            ));
-            result.count += 1;
-            if options.files_with_matches {
-                break;
-            }
-        }
+    if options.content_callbacks.is_empty() {
+        return grep_content_bytes(matcher, path, rel_file, content, &[], limit, context);
     }
 
-    Ok(())
+    let matcher = matcher.clone();
+    let callback_path = path.to_string();
+    let callbacks = options.content_callbacks.to_vec();
+    tokio::task::spawn_blocking(move || {
+        grep_content_bytes(&matcher, &callback_path, rel_file, content, &callbacks, limit, context)
+    })
+    .await
+    .map_err(|err| Error::internal(format!("grep content callback worker failed: {err}")))?
 }
 
 
@@ -638,8 +631,13 @@ pub trait FileSystem: Send + Sync + Any {
         options: GrepOptions<'_>,
         result: &mut GrepResult,
     ) -> Result<()> {
-        let is_match = |line: &str| re.is_match(line.as_bytes()).unwrap_or(false);
-        grep_file_with_matcher(self, base_path, path, is_match, options, result).await
+        let remaining = options
+            .node_limit
+            .map_or(usize::MAX, |limit| limit.saturating_sub(result.count));
+        let matches = grep_file_content(self, base_path, path, re, options, remaining).await?;
+        result.count += matches.len();
+        result.matches.extend(matches);
+        Ok(())
     }
 
     /// Recursively traverse a directory tree, returning a flat list of TreeEntry nodes.
