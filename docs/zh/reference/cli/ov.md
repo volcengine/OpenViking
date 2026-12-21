@@ -123,7 +123,7 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 
 | 命令 | 语法与主要选项 | 用途 |
 |---|---|---|
-| `ov grep` | `ov grep <pattern> [-u/--uri <uri>]... [-x/--exclude-uri <uri>] [-i/--ignore-case] [-l/--files-with-matches] [-a/--after-context 0] [-b/--before-context 0] [-n/--node-limit 256] [-L/--level-limit 10] [--tags k=v,...] [-f/--fields tags] [--strict]` | 正文模式搜索（`-u` 可重复，默认 `viking://`；`-l` 仅输出匹配文件 URI） |
+| `ov grep` | `ov grep <pattern> -u <uri> [-u <uri>]... [-x/--exclude-uri <uri>] [-i/--ignore-case] [-l/--files-with-matches] [-a/--after-context 0] [-b/--before-context 0] [-n/--node-limit 256] [-L/--level-limit 10] [--tags k=v,...] [-f/--fields tags] [--strict]` | 用 `-u` 指定非根起点。省略起点或指定 `viking://`、`viking:///` 时，CLI 会直接拒绝。未选视图时可以重复使用 `-u`。`-l` 仅输出匹配文件的 URI。 |
 | `ov glob` | `ov glob <pattern> [-u/--uri <uri>]... [-n/--node-limit 256] [-s/--simple] [--tags k=v,...] [-f/--fields <FIELDS>]` | 路径通配匹配（`FIELDS`：`name,uri,path,type,size,mode,mtime,locked,id,tags`） |
 
 ## 会话与记忆
