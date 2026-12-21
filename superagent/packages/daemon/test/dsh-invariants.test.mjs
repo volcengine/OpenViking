@@ -195,18 +195,27 @@ describe('client lifecycle (CL)', () => {
     assert.equal(lease.state, 'lost', 'stop() settles live leases like a loss');
   });
 
-  it('COUNTEREXAMPLE CL4: a previous child’s late exit closes the replacement connection', async (t) => {
+  it('CL4: a previous child’s late exit does not close the replacement connection', async (t) => {
     const { client, spawned, losses } = clientHarness(t, { behaviors: [{ hello: 'incompatible' }, {}] });
     await assert.rejects(client.start(), /incompatible DSH SDK bridge/);
     await client.start();
     assert.equal(client.stateName, 'running');
     assert.equal(spawned.length, 2);
     // The first start's _close sent SIGKILL; a real child's exit is delivered
-    // afterwards, when `this.child` is already the second process.
+    // afterwards, when `this.child` is already the second process. It is the
+    // first process's event and must not take the replacement down.
     spawned[0].exit(1, null);
+    spawned[0].emit('error', new Error('late pipe error'));
     await tick();
-    assert.equal(client.stateName, 'stopped', 'the stale exit closed the healthy process');
-    assert.equal(losses.length, 1, 'and reported the live connection as lost');
+    assert.equal(client.stateName, 'running', 'the stale exit left the healthy process alone');
+    assert.equal(losses.length, 0, 'and reported no loss');
+    assert.equal(client.child, spawned[1], 'the replacement process is the one attached');
+    // The replacement’s own exit is still a loss: the guard drops stale events,
+    // never the live connection’s.
+    spawned[1].exit(1, null);
+    await tick();
+    assert.equal(client.stateName, 'stopped');
+    assert.equal(losses.length, 1, 'the live child’s exit is the only loss');
   });
 
   it('COUNTEREXAMPLE CL5: a recycle in flight restarts the client after stop() resolved', async (t) => {
@@ -700,10 +709,10 @@ describe('worker session reuse and stop (SR)', () => {
       ['open'], 'the open lease was never reopened or resumed');
   });
 
-  it('COUNTEREXAMPLE SR2: a connection lost mid-turn clears the ledger, so the retry opens a new session', async (t) => {
+  it('SR2: a connection lost mid-turn keeps the recorded session, and the retry resumes it', async (t) => {
     const store = ledgerStore(t);
     const client = workerClient();
-    const { start, startHandle } = workerPool(t, { client, store });
+    const { start } = workerPool(t, { client, store });
     const first = await start({}, { authority: 'token-1' });
     assert.equal(first.error, null);
     const session = first.nativeSession;
@@ -711,20 +720,23 @@ describe('worker session reuse and stop (SR)', () => {
     client.leases[0].failPrompt = client.lostError();
     const lost = await start({ native_session: session }, { authority: 'token-2' });
     assert.equal(lost.connectionLost, true, 'a lost connection is classified transient');
+    assert.equal(lost.nativeSession, session, 'the result still names the session it was in');
     const row = store.getScopedSession('task:task-1');
-    assert.equal(row.sessionId, null, 'the failed turn cleared the ledger row');
-    // The daemon restarts the client and the scheduler retries the turn. The
-    // ledger row is authoritative (empty), so the task starts a new session
-    // instead of restoring the one it recorded — although DSH 0.3.0 can resume
-    // it in a fresh process (dsh-worker.mjs `_connectionLost` says so).
+    assert.equal(row.sessionId, session,
+      'the lost turn keeps the checkpoint so the retry can resume it');
+    // The daemon restarts the client and the scheduler retries the turn: the
+    // ledger still records the session, so the retry restores it on the new
+    // process instead of starting a new session.
     client.running = true;
     client.stateName = 'running';
     const retry = await start({ native_session: session }, { authority: 'token-3' });
     assert.equal(retry.error, null);
-    assert.notEqual(retry.nativeSession, session, 'the retry opened a new session');
-    assert.equal(client.leases.at(-1).calls.includes('resume'), false, 'it never tried to resume the recorded session');
-    assert.equal(client.leases.at(-1).calls.includes('open'), true);
-    void startHandle;
+    assert.equal(retry.nativeSession, session, 'the retry restored the recorded session');
+    assert.equal(client.leases.length, 2, 'the dead lease was replaced');
+    assert.equal(client.leases.at(-1).calls.includes('resume'), true,
+      'it resumed the recorded session');
+    assert.equal(client.leases.at(-1).calls.includes('open'), false);
+    assert.equal(store.getScopedSession('task:task-1').sessionId, session);
   });
 
   it('COUNTEREXAMPLE SR3: a stop while the lease is opening leaves an empty claim row that shadows a pre-ledger projection', async (t) => {
@@ -917,7 +929,7 @@ describe('authority refresh per turn (AU)', () => {
       'an unchanged token is a no-op');
   });
 
-  it('COUNTEREXAMPLE AU3: a failed authority refresh seals a resumable session and wedges the task', async (t) => {
+  it('AU3: a failed authority refresh keeps the resumable session and the next turn retries it', async (t) => {
     const store = ledgerStore(t);
     const client = workerClient({ sealOnRelease: true });
     const { start } = workerPool(t, { client, store });
@@ -932,14 +944,22 @@ describe('authority refresh per turn (AU)', () => {
     assert.equal(second.connectionLost, false);
     const row = store.getScopedSession('task:task-1');
     assert.equal(row.sessionId, session, 'the ledger still records the session it can resume');
-    // The failure path closed (sealed) that very session. Every later turn now
-    // fails at bind with "already bound", and nothing clears the ledger row.
+    // A failed refresh is passing, not the session's verdict: the reused lease
+    // stays open, no release seals it, and the next turn retries the refresh.
+    assert.equal(client.leases.length, 1, 'the reused lease was not replaced');
+    assert.equal(client.leases[0].state, 'open', 'the session stays open');
+    assert.equal(client.leases[0].calls.includes('release'), false, 'no release was sent');
+    assert.equal(client.sealedSessions.size, 0, 'the session was not sealed');
+    client.leases[0].failAuthority = null;
     const third = await start({ native_session: session }, { authority: 'token-3' });
+    assert.equal(third.error, null, 'the next turn retried the refresh and ran');
+    assert.equal(third.nativeSession, session);
+    assert.equal(client.leases.length, 1, 'it reused the same lease');
+    assert.equal(client.leases[0].calls.includes('authority:token-3'), true);
+    assert.equal(store.getScopedSession('task:task-1').sessionId, session);
     const fourth = await start({ native_session: session }, { authority: 'token-4' });
-    assert.match(third.error, /already bound|is sealed/);
-    assert.match(fourth.error, /already bound|is sealed/);
-    assert.equal(store.getScopedSession('task:task-1').sessionId, session, 'the wedge persists');
-    assert.equal(second.connectionLost || third.connectionLost, false, 'and is not retried as transient');
+    assert.equal(fourth.error, null);
+    assert.equal(client.leases.length, 1);
   });
 
   it('AU4: a worker turn never sends a prompt on an unrefreshed lease', async (t) => {
@@ -1123,7 +1143,7 @@ describe('event routing (EV)', () => {
     assert.deepEqual(received, ['event-1'], 'a released session’s frames are not delivered');
   });
 
-  it('COUNTEREXAMPLE EV3: a stale child’s stdout is read by the replacement peer (frame ids collide)', async (t) => {
+  it('EV3: a stale child’s stdout never reaches the replacement peer', async (t) => {
     const { client, spawned } = clientHarness(t, {
       recycleSealedSessions: 0,
       behaviors: [{}, { onFrame: (frame, respond) => {
@@ -1143,10 +1163,15 @@ describe('event routing (EV)', () => {
     const ids = [...client.peer.pending.keys()];
     assert.equal(ids.length, 1);
     // The first child was killed by _close but its pipe can still deliver a
-    // frame after the replacement peer was installed; the data listener reads
-    // `this.peer` at call time, so the frame lands in the new peer.
+    // frame after the replacement peer was installed. The frame belongs to the
+    // dead process and must be dropped, not settle the live peer's request.
     spawned[0].writeFrame({ jsonrpc: '2.0', id: ids[0], result: { stale: true } });
-    assert.deepEqual(await pending, { stale: true }, 'a dead process answered the live peer’s request');
+    await tick();
+    assert.equal(client.peer.pending.has(ids[0]), true,
+      'the stale frame did not settle the live request');
+    // The live process’s own answer still settles it.
+    spawned[1].writeFrame({ jsonrpc: '2.0', id: ids[0], result: { fresh: true } });
+    assert.deepEqual(await pending, { fresh: true }, 'the replacement peer answers its own request');
   });
 });
 
