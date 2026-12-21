@@ -92,6 +92,9 @@ export class DshSessionClient {
     this.queue = Promise.resolve();
     this.expectedExit = false;
     this.recycling = null;
+    // Removes the listeners of the child this client last attached; a child
+    // that was replaced must not settle the connection that replaced it.
+    this.detachChild = null;
     this.loadFailure = null;
     this.failLoad = null;
   }
@@ -160,16 +163,30 @@ export class DshSessionClient {
     const child = this.spawnChild(invocation.command, invocation.args, {
       cwd, env, shell: false, detached: spawnDetached, stdio: ['pipe', 'pipe', 'pipe'],
     });
+    // The listeners below close over this child: a late exit, error, stdout
+    // frame or loader line from a process already replaced must never touch the
+    // process that replaced it.
+    this.detachChild?.();
     this.child = child;
     this.expectedExit = false;
+    const listeners = [];
+    const on = (emitter, event, handler) => {
+      emitter.on(event, handler);
+      listeners.push(() => emitter.removeListener(event, handler));
+    };
+    this.detachChild = () => { for (const off of listeners.splice(0)) off(); };
     // Only the private pipe carries the protocol; stderr is drained, never logged
     // (SPEC §5.7.5).
     child.stdin.on('error', () => {});
     child.stdout.on('error', () => {});
     child.stderr.setEncoding('utf8');
     child.stderr.on('error', () => {});
+    // A late error on a child the client already closed must stay handled; the
+    // loss listener below is detached with the child.
+    child.on('error', () => {});
     let loaderPartial = '';
-    child.stderr.on('data', (chunk) => {
+    on(child.stderr, 'data', (chunk) => {
+      if (this.child !== child) return;
       if (this.state !== 'starting' || !this.loadFailure) { loaderPartial = ''; return; }
       const lines = `${loaderPartial}${chunk}`.split('\n');
       loaderPartial = lines.pop().slice(-BRIDGE_LOAD_FAILURE_CHARS);
@@ -179,20 +196,24 @@ export class DshSessionClient {
       this.failLoad(new Error(`DSH did not load the OVSA bridge or sessions plugin: ${failure.slice(0, BRIDGE_LOAD_FAILURE_CHARS)} (tested DSH releases: ${DSH_TESTED.join(', ')})`));
     });
     this.onSpawn?.(child);
-    this.peer = new JsonRpcPeer({
+    const peer = new JsonRpcPeer({
       write: text => child.stdin.write(text),
       label: 'dsh',
       logger: this.logger,
       idPrefix: 'dsh',
       maxFrameBytes: DSH_FRAME_LIMIT_BYTES,
       defaultTimeoutMs: this.timeouts.controlTimeoutMs,
-      onMessage: frame => this._dispatch(frame),
-      onOverflow: error => this._lost(new DshConnectionLostError(error.message)),
+      onMessage: frame => { if (this.child === child) this._dispatch(frame); },
+      onOverflow: error => this._lost(new DshConnectionLostError(error.message), child),
     });
-    child.stdout.on('data', chunk => this.peer?.read(chunk));
-    child.once('error', error => this._lost(error instanceof DshConnectionLostError
-      ? error : new DshConnectionLostError(`dsh failed: ${error.message}`, { cause: error })));
-    child.once('exit', (code, signal) => this._lost(connectionLost(code, signal)));
+    this.peer = peer;
+    on(child.stdout, 'data', (chunk) => {
+      if (this.child !== child || this.peer !== peer) return;
+      peer.read(chunk);
+    });
+    on(child, 'error', error => this._lost(error instanceof DshConnectionLostError
+      ? error : new DshConnectionLostError(`dsh failed: ${error.message}`, { cause: error }), child));
+    on(child, 'exit', (code, signal) => this._lost(connectionLost(code, signal), child));
     this.exitPromise = new Promise(resolve => child.once('exit', resolve));
   }
 
@@ -264,8 +285,10 @@ export class DshSessionClient {
     lease?._notify(frame);
   }
 
-  _lost(error) {
-    if (!this.child) return;
+  _lost(error, sourceChild) {
+    // A late event from a child this client already replaced (or closed) is
+    // that child's, never the live connection's.
+    if (!this.child || sourceChild !== this.child) return;
     // A child that already exited keeps its exit event; this runs once.
     const expected = this.expectedExit;
     this._close(error);
@@ -294,6 +317,8 @@ export class DshSessionClient {
     const child = this.child;
     this.child = null;
     this.recycling = null;
+    this.detachChild?.();
+    this.detachChild = null;
     this._teardownPeer(error);
     if (child) terminateProcessTree(child, 'SIGKILL');
     this.state = 'stopped';

@@ -117,7 +117,7 @@ export class DshWorkerPool {
     // the task records none, and its next turn must start a new session.
     if (cached?.lease.state === 'open' && wanted && cached.sessionId === wanted) {
       const claim = this.book.claimTask(task.id, cached.attempt);
-      return { lease: cached.lease, entry: cached, claim };
+      return { lease: cached.lease, entry: cached, claim, reused: true, restored: true };
     }
     if (cached) await this.book.close(cached);
     const entry = this.book.createLease(
@@ -145,7 +145,7 @@ export class DshWorkerPool {
       throw error;
     }
     this.book.adopt(entry, entry.lease.sessionId);
-    return { lease: entry.lease, entry, claim };
+    return { lease: entry.lease, entry, claim, reused: false, restored: Boolean(wanted) };
   }
 
   async _turn({ task, prompt, authority, policy, model, effort, onSession, control }) {
@@ -167,10 +167,15 @@ export class DshWorkerPool {
         await lease.setAuthority(authority);
       } catch (error) {
         if (opened) {
-          // Nothing ran on this lease; a row its claim created must not shadow
-          // the checkpoint the next turn would resume.
+          // The turn never sent an input. A row this turn's claim created is
+          // not a checkpoint: release it so a pre-ledger projection stays the
+          // resume target. A lease holding a recorded session stays open so
+          // the next turn can retry its authority; releasing it would seal the
+          // session in DSH and wedge the task. Only a fresh session with
+          // nothing recorded is closed.
           this.book.releaseTaskClaim(opened.claim);
-          await this.book.close(opened.entry);
+          if (isDshConnectionLost(error)) this.book.forget(opened.entry);
+          else if (!opened.reused && !opened.restored) await this.book.close(opened.entry);
         }
         if (error.sessionLost) return { text: '', error: error.message, sessionLost: true };
         return { text: '', error: error?.message ?? String(error), connectionLost: isDshConnectionLost(error) };
@@ -196,10 +201,20 @@ export class DshWorkerPool {
       const outcome = knownOutcome ?? dshTurnOutcome(state);
       // 'stopped' is a daemon shutdown: the task keeps the session it is in.
       if (error && error !== 'stopped') {
-        // A turn that failed records no session to resume: clear the ledger
-        // under this turn's claim, so a newer turn's write is never undone.
-        this.book.clearTask(claim);
-        void this.book.close(entry);
+        if (extra.connectionLost === true) {
+          // The process died, not the session: keep the session the ledger
+          // records and drop the dead lease without releasing it. A row this
+          // claim created for a pre-ledger task is not a checkpoint, so it is
+          // released and the projection stays the resume target. The retry
+          // resumes the recorded session in the fresh process.
+          this.book.releaseTaskClaim(claim);
+          this.book.forget(entry);
+        } else {
+          // A turn that failed records no session to resume: clear the ledger
+          // under this turn's claim, so a newer turn's write is never undone.
+          this.book.clearTask(claim);
+          void this.book.close(entry);
+        }
       } else if (!error) {
         this.book.publishTask(claim, {
           sessionId: state.nativeSession ?? lease.sessionId,
