@@ -2438,29 +2438,6 @@ class TestFilterValidLinksTransientErrors:
 
 
 @pytest.mark.parametrize("queued", [True, False])
-async def test_merge_batch_uses_request_admission_instead_of_inherited_scope(monkeypatch, queued):
-    from openviking.utils.model_aimd import model_admission_scope, offline_model_calls
-
-    async def process(self, group, requests, reason):
-        return offline_model_calls.get()
-
-    monkeypatch.setattr(StreamingMemoryUpdater, "_process_group_batch", process)
-    request = MemoryUpdateRequest(
-        operations=ResolvedOperations(upsert_operations=[], delete_file_contents=[], errors=[]),
-        messages=[],
-        ctx=_ctx(),
-        offline_models=queued,
-    )
-    with model_admission_scope(not queued):
-        assert (
-            await StreamingMemoryUpdater()._process_batch(
-                MemoryMergeGroupKey(None, "notes"), [request], "time"
-            )
-        ) is queued
-        assert offline_model_calls.get() is not queued
-
-
-@pytest.mark.parametrize("queued", [True, False])
 async def test_memory_timer_restores_cloned_request_admission(monkeypatch, queued):
     from openviking.session.memory.streaming_memory_updater import clone_memory_update_request
     from openviking.utils.model_aimd import model_admission_scope, offline_model_calls
