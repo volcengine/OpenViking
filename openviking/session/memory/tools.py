@@ -10,11 +10,12 @@ import json
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
+from openviking.core.context import ContextLevel
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.session.memory.utils import add_line_numbers, line_count, slice_content_lines
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils, _serialize_datetime
 from openviking.session.memory.utils.uri import render_template
-from openviking.storage.abstract_overview import parse_abstract_overview
+from openviking.storage.abstract_overview import is_abstract_overview_uri, parse_abstract_overview
 from openviking.storage.expr import And, Eq
 from openviking.storage.internal_names import (
     MULTIWRITE_EXACT_LOCK_FILE_PREFIX,
@@ -159,20 +160,21 @@ def memory_maintenance_notice(
     }
 
 
-def optimize_search_result(result: Any, limit: int = 10) -> Any:
+def optimize_search_result(result: Any, limit: int = 10, *, include_abstract: bool = False) -> Any:
     """优化搜索结果以减少 Token 消耗，并过滤掉抽象文件。"""
     if isinstance(result, dict) and "error" in result:
         return {"error": extract_error_summary(result["error"])}
     if isinstance(result, dict) and "memories" in result:
         filtered = [
-            item
-            for item in result["memories"]
-            if not (
-                item.get("uri", "").endswith(".abstract.md")
-                or item.get("uri", "").endswith(".overview.md")
-            )
+            item for item in result["memories"] if not is_abstract_overview_uri(item.get("uri", ""))
         ]
-        return [{"uri": item["uri"], "score": item["score"]} for item in filtered[:limit]]
+        matches = []
+        for item in filtered[:limit]:
+            match = {"uri": item["uri"], "score": item["score"]}
+            if include_abstract:
+                match["abstract"] = item.get("abstract", "")
+            matches.append(match)
+        return matches
     return []
 
 
@@ -408,14 +410,21 @@ class MemorySearchTool(MemoryTool):
                 target_uri = ctx.default_search_uris
             limit = kwargs.get("limit", 10)
             request_ctx = ctx.request_ctx if ctx else None
+            include_abstract = kwargs.get("include_abstract", False)
+            search_options: dict[str, Any] = (
+                {"level": [ContextLevel.DETAIL.value]} if include_abstract else {}
+            )
             # 多搜索 10 个，过滤抽象文件后再截断
             search_result = await ctx.viking_fs.search(
                 query,
                 target_uri=target_uri,
                 limit=limit + 10,
                 ctx=request_ctx,
+                **search_options,
             )
-            return optimize_search_result(search_result.to_dict(), limit=limit)
+            return optimize_search_result(
+                search_result.to_dict(), limit=limit, include_abstract=include_abstract
+            )
         except Exception as e:
             tracer.error(f"Failed to execute search: {e}")
             return {"error": str(e)}

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 from typing import Any, Dict, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from openviking_cli.utils.logger import get_logger
 
@@ -39,6 +39,15 @@ class SessionAutoCommitConfig(BaseModel):
             "sessions directory is very large."
         ),
     )
+
+
+class PrefetchTriageConfig(BaseModel):
+    """Abstract-first candidate selection for eager memory prefetch."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    candidate_limit: int = Field(default=20, ge=1, le=50)
+    min_score: float | None = Field(default=None, ge=0, le=1)
 
 
 class MemoryConfig(BaseModel):
@@ -78,6 +87,13 @@ class MemoryConfig(BaseModel):
             "Number of top search results to read during prefetch. "
             "Only applies when eager_prefetch is enabled. "
             "When multiple directories are searched, results are merged and top-N are read."
+        ),
+    )
+    prefetch_triage: PrefetchTriageConfig | None = Field(
+        default=None,
+        description=(
+            "Screen indexed file abstracts with the extraction model before eager full reads. "
+            "Full reads of search hits stay capped by prefetch_search_topn."
         ),
     )
     maintenance_review_tokens: int = Field(
