@@ -59,7 +59,6 @@ test('a structured frame routes exactly like its text: onFrame, reply settle, no
   value.peer.accept(notification);
   assert.deepEqual(text.frames, value.frames);
   assert.deepEqual(text.messages, value.messages);
-  assert.deepEqual(text.frames.at(-1), request && value.frames.at(-1));
 });
 
 test('a structured frame is traced with the same JSON text the text path records', async () => {
@@ -89,6 +88,22 @@ test('no trace callback means a structured frame is not serialized for tracing',
   assert.deepEqual(explicit.messages, [notification]);
 });
 
+test('a structured frame carries its producer size bound; read() still enforces its own', () => {
+  // The documented contract: `accept()` takes a value the shared client's peer
+  // already bounded against the same maxFrameBytes, so it does not re-encode
+  // the value to measure it. A text chunk is still bounded by this peer.
+  const frame = { jsonrpc: '2.0', method: 'session.event', params: { blob: 'x'.repeat(200) } };
+  const structured = makePeer({ maxFrameBytes: 64 });
+  structured.peer.accept(frame);
+  assert.deepEqual(structured.messages, [frame]);
+
+  const overflow = [];
+  const text = makePeer({ maxFrameBytes: 64, onOverflow: error => overflow.push(error) });
+  text.peer.read(ndjson(frame));
+  assert.equal(text.messages.length, 0);
+  assert.equal(overflow.length, 1);
+});
+
 // -------------------------------------------------------------- text path ---
 
 test('text path: a line split across chunks, mid multi-byte character, is one frame', () => {
@@ -100,6 +115,31 @@ test('text path: a line split across chunks, mid multi-byte character, is one fr
   for (const byte of bytes) peer.read(Buffer.from([byte]));
   assert.equal(messages.length, 1);
   assert.deepEqual(messages[0], frame);
+});
+
+test('text path: a string chunk cut inside a surrogate pair is not charged 3+3 bytes', () => {
+  // A caller slicing a decoded string can split a 4-byte character in half.
+  // Each lone half encodes to 3 bytes, so counting them as they arrive would
+  // report an overflow for a frame that is exactly at the bound.
+  const frame = { jsonrpc: '2.0', method: 'session.event', params: { text: '😀' } };
+  const line = ndjson(frame);
+  // The bound is on the frame's bytes, without the newline that ends it.
+  const bytes = Buffer.byteLength(line, 'utf8') - 1;
+  const cut = line.indexOf('😀') + 1; // between the high and the low surrogate
+  const chunks = [line.slice(0, cut), line.slice(cut)];
+
+  const overflow = [];
+  const exact = makePeer({ maxFrameBytes: bytes, onOverflow: error => overflow.push(error) });
+  for (const chunk of chunks) exact.peer.read(chunk);
+  assert.equal(overflow.length, 0);
+  assert.deepEqual(exact.messages, [frame]);
+
+  // One byte under the true size is a genuine overflow, so the bound still bites.
+  const tight = [];
+  const tightPeer = makePeer({ maxFrameBytes: bytes - 1, onOverflow: error => tight.push(error) });
+  for (const chunk of chunks) tightPeer.peer.read(chunk);
+  assert.equal(tightPeer.messages.length, 0);
+  assert.equal(tight.length, 1);
 });
 
 test('text path: an empty LF line is skipped, CRLF keeps the frame readable', () => {
@@ -224,6 +264,9 @@ function fakeLeaseClient() {
         request(method, params = {}, timeoutMs) {
           calls.push({ method, params, timeoutMs });
           if (method === 'session/wait') return Promise.resolve({ waited: true });
+          if (method === 'session/fail') {
+            return Promise.reject(Object.assign(new Error('the lease refused it'), { code: -32001, data: { why: 'refused' } }));
+          }
           return Promise.resolve({ method });
         },
         onNotification(fn) { notifications.add(fn); return () => notifications.delete(fn); },
@@ -281,7 +324,7 @@ test('transport emits a structured frame with empty text, and text beside it oth
   await text.transport.stop();
 });
 
-test('transport replies and failures reach the seam as structured frames too', async () => {
+test('transport replies reach the seam as structured frames too', async () => {
   const { fake, transport, out } = await transportFixture({ structured: true });
   const frame = { jsonrpc: '2.0', id: 'rpc-3', method: 'session/wait', params: { sessionId: 'lease-1' } };
   transport.write('', 1_000, frame);
@@ -293,21 +336,63 @@ test('transport replies and failures reach the seam as structured frames too', a
   await transport.stop();
 });
 
+test('transport failures reach the seam as structured frames too', async () => {
+  const { transport, out } = await transportFixture({ structured: true });
+  const frame = { jsonrpc: '2.0', id: 'rpc-4', method: 'session/fail', params: { sessionId: 'lease-1' } };
+  transport.write('', 1_000, frame);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(out.length, 1);
+  // The structured seam carries the failure as a frame, not as encoded text.
+  assert.equal(out[0].text, '');
+  assert.deepEqual(out[0].frame, {
+    jsonrpc: '2.0',
+    id: 'rpc-4',
+    error: { code: -32001, message: 'the lease refused it', data: { why: 'refused' } },
+  });
+  await transport.stop();
+});
+
 // ------------------------------------------------------------ large frames ---
 
-test('one large frame arriving in many chunks is delivered once, without quadratic buffering', () => {
+// Read one frame of `sizeBytes` in 4 KiB chunks, exactly as a pipe delivers it,
+// and time the whole splitter. The frame must still be delivered exactly once.
+function timedFrame(sizeBytes) {
   const { peer, messages } = makePeer({ maxFrameBytes: 16_000_000 });
-  const payload = 'x'.repeat(2 * 1024 * 1024);
+  const payload = 'x'.repeat(sizeBytes);
   const line = ndjson({ jsonrpc: '2.0', method: 'session.event', params: { sessionId: 's', data: { blob: payload } } });
-  // The same frame arrives in 4 KiB pipe chunks.
   const started = process.hrtime.bigint();
   for (let offset = 0; offset < line.length; offset += 4 * 1024) {
     peer.read(line.slice(offset, offset + 4 * 1024));
   }
-  const ms = Number(process.hrtime.bigint() - started) / 1e6;
+  const ns = Number(process.hrtime.bigint() - started);
   assert.equal(messages.length, 1);
   assert.equal(messages[0].params.data.blob.length, payload.length);
-  // Generous on purpose: the bound only fails the old per-chunk re-encode,
-  // which took seconds for this size; the benchmark measures the real cost.
-  assert.ok(ms < 2_000, `large frame took ${ms}ms`);
+  return { ns, bytes: Buffer.byteLength(line, 'utf8') };
+}
+
+function bestOf(rounds, run) {
+  let best = null;
+  for (let round = 0; round < rounds; round += 1) {
+    const result = run();
+    if (!best || result.ns < best.ns) best = result;
+  }
+  return best;
+}
+
+test('one large frame arriving in many chunks is delivered once, at linear cost', () => {
+  // Regression guard for the splitter this replaced: it re-encoded the growing
+  // line on every chunk, so 2 MiB in 4 KiB chunks took ~0.6 s (and 4 MiB
+  // ~2.4 s). Asserting a wall-clock bound alone would depend on the machine, so
+  // the guard is the time per byte at twice the size: a linear splitter keeps
+  // it flat (measured ~1.0x), the quadratic one roughly doubles it (~2.2x).
+  const small = bestOf(2, () => timedFrame(2 * 1024 * 1024));
+  const large = bestOf(2, () => timedFrame(4 * 1024 * 1024));
+  const ratio = (large.ns / large.bytes) / (small.ns / small.bytes);
+  assert.ok(ratio < 1.6,
+    `ns/byte grew ${ratio.toFixed(2)}x when the frame doubled `
+    + `(${(small.ns / 1e6).toFixed(1)}ms for ${small.bytes}B -> ${(large.ns / 1e6).toFixed(1)}ms for ${large.bytes}B)`);
+  // A constant-factor catastrophe stays visible even when it is linear enough
+  // not to move the ratio: 4 MiB is tens of milliseconds when linear, seconds
+  // when each chunk pays for every earlier one.
+  assert.ok(large.ns < 1_500_000_000, `4 MiB frame took ${(large.ns / 1e6).toFixed(1)}ms`);
 });

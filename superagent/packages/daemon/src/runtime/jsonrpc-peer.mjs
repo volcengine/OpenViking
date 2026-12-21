@@ -96,6 +96,10 @@ export class JsonRpcPeer {
     // instead of O(bytes × chunks).
     this.partial = [];
     this.partialBytes = 0;
+    // A string chunk can end between the two code units of a surrogate pair.
+    // The pair is 4 UTF-8 bytes while each lone half is 3, so the half waits
+    // here until the next chunk says whether it is a pair or a lone unit.
+    this.carry = '';
     // A chunk can end inside a multi-byte character: decode across chunks.
     this.decoder = new StringDecoder('utf8');
     this.bytes = Buffer.alloc(0);
@@ -189,12 +193,39 @@ export class JsonRpcPeer {
   _overflow() {
     this.partial = [];
     this.partialBytes = 0;
+    this.carry = '';
     this.bytes = Buffer.alloc(0);
     this.onOverflow(new Error(`${this.label} stdout line exceeded local limit`));
   }
 
   _readLines(chunk) {
-    const text = Buffer.isBuffer(chunk) ? this.decoder.write(chunk) : String(chunk);
+    let text;
+    if (Buffer.isBuffer(chunk)) {
+      text = this.decoder.write(chunk);
+      if (this.carry.length > 0) {
+        // A byte producer cannot complete a pair a string producer split: the
+        // text path encoded the lone half as 3 bytes, so charge exactly that.
+        this.partial.push(this.carry);
+        this.partialBytes += Buffer.byteLength(this.carry, 'utf8');
+        this.carry = '';
+        if (this.partialBytes > this.maxFrameBytes) { this._overflow(); return; }
+      }
+    } else {
+      text = String(chunk);
+      if (this.carry.length > 0) {
+        if (text.length === 0) return;
+        text = this.carry + text;
+        this.carry = '';
+      }
+      // Hold a trailing high surrogate back instead of charging it 3 bytes:
+      // with its mate the character is 4 bytes, and counting it early would
+      // overflow a frame that is exactly at the bound.
+      const last = text.charCodeAt(text.length - 1);
+      if (last >= 0xd800 && last <= 0xdbff) {
+        this.carry = text.slice(-1);
+        text = text.slice(0, -1);
+      }
+    }
     // The byte bound is tracked as the bytes arrive: an ASCII chunk's byte
     // length is its length, and only a chunk with a code unit outside ASCII
     // pays for encoding. A complete line is then bounded without encoding the
@@ -269,6 +300,12 @@ export class JsonRpcPeer {
   // notifications over as values, not as bytes). The routing is exactly the
   // one `_dispatch` does after its parse; the trace records the same JSON text
   // the text path would have recorded, and only when tracing is on.
+  //
+  // The value is trusted to be already bounded: its producer is the shared
+  // client's peer, which parsed it out of a line it bounded against the same
+  // `maxFrameBytes` (both peers use DSH_FRAME_LIMIT_BYTES). Re-encoding the
+  // value here just to measure it would add back the O(bytes) encode this seam
+  // exists to remove. `read()` still enforces the bound on bytes it receives.
   accept(message) {
     if (!message || typeof message !== 'object') return;
     if (this.traces) this.trace('in', JSON.stringify(message));
