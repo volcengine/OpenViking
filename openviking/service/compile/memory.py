@@ -42,6 +42,7 @@ from openviking.session.memory.streaming_memory_updater import (
 from openviking.session.memory.utils.uri import render_template
 from openviking.telemetry import tracer
 from openviking.telemetry.span_models import create_root_span_attributes
+from openviking.utils.model_aimd import model_admission_scope
 from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, OpenVikingError
 from openviking_cli.utils import get_logger
@@ -274,13 +275,14 @@ class MemoryCompileRunner:
                     task_type="compile",
                 ):
                     await self._snapshot(target, task_id, "start", ctx)
-                    result = await self._consolidate(
-                        target=target,
-                        memory_type=memory_type,
-                        peer_id=peer_id,
-                        instruction=instruction,
-                        ctx=ctx,
-                    )
+                    with model_admission_scope():
+                        result = await self._consolidate(
+                            target=target,
+                            memory_type=memory_type,
+                            peer_id=peer_id,
+                            instruction=instruction,
+                            ctx=ctx,
+                        )
                 result = {"to": target, "skill": "memory", "trace_id": trace_id, **result}
                 if result["errors"]:
                     if not any(result[key] for key in ("adds", "updates", "deletes")):
