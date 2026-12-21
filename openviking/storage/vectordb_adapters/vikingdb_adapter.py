@@ -24,7 +24,6 @@ from .base import (
 class VikingDBCollectionAdapter(CollectionAdapter):
     """Unified adapter for private VikingDB (``vikingdb``) and Volcengine (``volcengine``)."""
 
-    _DATA_BATCH_SIZE = 100
     _STRING_FIELD_BYTE_LIMIT = VIKINGDB_STRING_FIELD_BYTE_LIMIT
     _TEXT_FIELD_BYTE_LIMIT = VIKINGDB_TEXT_FIELD_BYTE_LIMIT
     USE_CONTENT_FIELD = True

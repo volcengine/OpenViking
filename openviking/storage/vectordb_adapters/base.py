@@ -96,9 +96,9 @@ class CollectionAdapter(ABC):
     """
 
     # Maximum number of records per single data-plane request (upsert / fetch / delete).
-    # ``None`` means no batching (suitable for backends without a hard limit).
-    # VikingDB-backed adapters override this to 100 to avoid 400 errors.
-    _DATA_BATCH_SIZE: int | None = None
+    # Default 100 across all backends so bulk data-plane ops stay bounded (matching VikingDB limits
+    # and avoiding SQL bind-parameter limits); subclasses may override if needed.
+    _DATA_BATCH_SIZE: int = 100
 
     mode: str
     # Remote glob can use this adapter's random-search post-processing path.
@@ -711,7 +711,7 @@ class CollectionAdapter(ABC):
     ) -> int:
         """Submit IDs for deletion in batches, without waiting for index visibility."""
         coll = self.get_collection()
-        batch_size = self._DATA_BATCH_SIZE or 100
+        batch_size = self._DATA_BATCH_SIZE
         if ids is not None:
             for start in range(0, len(ids), batch_size):
                 coll.delete_data(ids[start : start + batch_size])

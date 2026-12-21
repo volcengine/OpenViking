@@ -953,12 +953,39 @@ class _SingleAccountBackend:
         self, ids: List[str], *, output_fields: Optional[List[str]] = None
     ) -> List[Dict[str, Any]]:
         """Fetch records without converting backend errors to misses."""
-        if output_fields is not None:
-            records = await self._async_adapter.call("get", ids, output_fields=output_fields)
+        if not ids:
+            return []
+        request_fields = output_fields
+        strip_account_id = False
+        if (
+            self._bound_account_id
+            and request_fields is not None
+            and "account_id" not in request_fields
+        ):
+            request_fields = [*request_fields, "account_id"]
+            strip_account_id = True
+
+        async def _fetch_chunk(chunk: List[str]) -> List[Dict[str, Any]]:
+            if request_fields is not None:
+                return await self._async_adapter.call("get", chunk, output_fields=request_fields)
+            return await self._async_adapter.call("get", chunk)
+
+        batch_size = getattr(self._adapter, "_DATA_BATCH_SIZE", None)
+        if batch_size and len(ids) > batch_size:
+            pages = await bounded_map(
+                (ids[i : i + batch_size] for i in range(0, len(ids), batch_size)),
+                _fetch_chunk,
+                concurrency=FILE_TASK_CONCURRENCY,
+            )
+            records = [record for page in pages for record in page]
         else:
-            records = await self._async_adapter.call("get", ids)
+            records = await _fetch_chunk(ids)
+
         if self._bound_account_id:
             records = [r for r in records if r.get("account_id") == self._bound_account_id]
+            if strip_account_id:
+                for record in records:
+                    record.pop("account_id", None)
         return records
 
     @_backend_operation
@@ -1811,8 +1838,17 @@ class VikingVectorIndexBackend:
         backend = await self._get_backend_for_context(ctx)
         return await backend.get(ids)
 
-    async def get_strict(self, ids: List[str], *, ctx: RequestContext) -> List[Dict[str, Any]]:
-        return await (await self._get_backend_for_context(ctx)).get_strict(ids)
+    async def get_strict(
+        self,
+        ids: List[str],
+        *,
+        ctx: RequestContext,
+        output_fields: Optional[List[str]] = None,
+    ) -> List[Dict[str, Any]]:
+        backend = await self._get_backend_for_context(ctx)
+        if output_fields is not None:
+            return await backend.get_strict(ids, output_fields=output_fields)
+        return await backend.get_strict(ids)
 
     async def delete(self, ids: List[str], *, ctx: RequestContext) -> int:
         backend = await self._get_backend_for_context(ctx)

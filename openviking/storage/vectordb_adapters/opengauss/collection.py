@@ -1830,13 +1830,20 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 cursor.close()
 
     @read_operation
-    def fetch_data(self, primary_keys: List[Any]) -> FetchDataInCollectionResult:
+    def fetch_data(
+        self, primary_keys: List[Any], output_fields: Optional[List[str]] = None
+    ) -> FetchDataInCollectionResult:
         if not primary_keys:
             return FetchDataInCollectionResult(items=[], ids_not_exist=[])
 
         str_keys = [str(k) for k in primary_keys]
+        select_cols = (
+            _quote_identifier("id")
+            if output_fields is not None and len(output_fields) == 0
+            else self._select_output_columns(output_fields)
+        )
         placeholders = ", ".join(["%s"] * len(str_keys))
-        sql = f'SELECT * FROM "{self._name}" WHERE id IN ({placeholders})'
+        sql = f'SELECT {select_cols} FROM "{self._name}" WHERE id IN ({placeholders})'
 
         try:
             col_names, rows = self._query_rows(sql, str_keys)
