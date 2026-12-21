@@ -96,7 +96,7 @@ Everyday reads and writes check the mount and permissions of each actual path:
 
 - `read`, `stat`, `ls`, `tree`, `abstract`, and `overview` work on any visible path.
 - `write` and MCP `edit` also require a mount that is not `ro` or external, and a source directory that is currently writable.
-- `grep` and `glob` take one starting point and can query across mounts from a virtual parent or `viking://`.
+- `grep` and `glob` accept one starting URI and can search across mounts from a virtual parent. For `ov grep`, specify a non-root URI with `-u`. The HTTP API, Python SDK, and MCP accept `viking://` for `grep`. All four interfaces accept it for `glob`.
 - `find` and list-mode `search` return and rank visible paths; context retrieval (`mode="context"`) recalls only from visible native directories. Tag filters are not supported in a view.
 - One-time resource imports (`watch_interval=0`), `mv` within a project, batch writes, directory-level OVPack export and import, and directory package downloads work when every involved path (including implicit targets) keeps its original path and identity and meets the native permission for that operation: export and download need read access, while import, move, and write targets need write access. An explicit `ro` mount does not meet this condition even at the original path, so these operations are rejected.
 - Ordinary task progress (`/api/v1/tasks`) is visible according to the paths the task touches.
