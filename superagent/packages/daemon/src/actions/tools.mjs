@@ -531,7 +531,7 @@ export const TOOLS = [
     workerShared: true,
     timer: true,
     title: 'Get daemon time',
-    description: 'Return the daemon current time, timezone, and now_ms. Use it before creating timers from relative time.',
+    description: 'Return the daemon time as now (UTC), now_ms (Unix milliseconds), local_time (ISO 8601 with the current UTC offset), and timezone (IANA zone). Use before creating relative timers. The offset may change on the target date.',
     inputSchema: schema({}),
     annotations: READ,
   },

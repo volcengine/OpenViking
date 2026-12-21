@@ -219,6 +219,14 @@ function deliveryRef(row) {
   return occurrenceId ? ['timer', `timer:${occurrenceId}`] : eventRef(row);
 }
 
+function localTimeWithOffset(date) {
+  const offset = -date.getTimezoneOffset();
+  const minutes = Math.abs(offset);
+  const pad = value => String(value).padStart(2, '0');
+  const local = new Date(date.getTime() + offset * 60_000).toISOString().replace(/(?:\.000)?Z$/, '');
+  return `${local}${offset < 0 ? '-' : '+'}${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+}
+
 function timerDelivery(row) {
   if (row?.connector_instance !== 'timer' || row?.kind !== 'reminder.due' || !row.event_json) return null;
   try {
@@ -2459,11 +2467,12 @@ export class ActionService {
   }
 
   getTime() {
-    const nowMs = this.clock();
+    const now = new Date(this.clock());
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const data = {
-      now_ms: nowMs,
-      now: new Date(nowMs).toISOString(),
+      now_ms: now.getTime(),
+      now: now.toISOString(),
+      local_time: localTimeWithOffset(now),
       timezone,
     };
     return { text: JSON.stringify(data), data };

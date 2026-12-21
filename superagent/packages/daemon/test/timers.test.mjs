@@ -59,6 +59,32 @@ function setup(t, { now = 1_790_000_000_000, run = null, ids = ['lark'], channel
   return { store, connectors, repository, service, call, acceptChat, admit, wakeups: () => wakeups };
 }
 
+it('get_time reports the daemon local date and offset at the requested instant', async (t) => {
+  const original = process.env.TZ;
+  t.after(() => {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  });
+  let now = 0;
+  const { call } = setup(t, { now: () => now });
+  for (const [zone, utc, local] of [
+    ['UTC', '2030-01-02T01:00:00.000Z', '2030-01-02T01:00:00+00:00'],
+    ['Asia/Shanghai', '2030-01-01T17:00:00.123Z', '2030-01-02T01:00:00.123+08:00'],
+    ['Asia/Kolkata', '2030-01-02T01:00:00.000Z', '2030-01-02T06:30:00+05:30'],
+    ['America/New_York', '2026-03-08T06:59:59.000Z', '2026-03-08T01:59:59-05:00'],
+    ['America/New_York', '2026-03-08T07:00:00.000Z', '2026-03-08T03:00:00-04:00'],
+  ]) {
+    process.env.TZ = zone;
+    now = Date.parse(utc);
+    const { text, data } = await call('get_time');
+    assert.deepEqual(JSON.parse(text), data);
+    assert.equal(data.local_time, local);
+    assert.equal(data.now, utc);
+    assert.equal(data.now_ms, now);
+    assert.equal(Date.parse(data.local_time), now);
+  }
+});
+
 describe('owner authorization for timer tools', () => {
   const reminder = {
     title: 'Stretch', text: 'Stretch in ten minutes', timezone: 'UTC',
