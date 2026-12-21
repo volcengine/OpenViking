@@ -10,6 +10,18 @@ from .result import SearchResult, parse_remote_search_result
 class RemoteSearchCollectionMixin:
     """Build search requests while leaving transport to each backend."""
 
+    _requires_query_vector = False
+
+    def _search_scope(self, index_name: str) -> Dict[str, Any]:
+        return {
+            "project": self.project_name,
+            "collection_name": self.collection_name,
+            "index_name": index_name,
+        }
+
+    def _post_ordered_or_random_search(self, path: str, data: Dict[str, Any]):
+        return self._data_post(path, data)
+
     def _parse_search_result(self, data: Dict[str, Any]) -> SearchResult:
         return parse_remote_search_result(data)
 
@@ -25,11 +37,12 @@ class RemoteSearchCollectionMixin:
         advance: Optional[Dict[str, Any]] = None,
         return_detail_info: bool = False,
     ) -> SearchResult:
+        if self._requires_query_vector and dense_vector is None and sparse_vector is None:
+            raise ValueError("At least one of dense_vector or sparse_vector is required")
+
         path = "/api/vikingdb/data/search/vector"
         data = {
-            "project": self.project_name,
-            "collection_name": self.collection_name,
-            "index_name": index_name,
+            **self._search_scope(index_name),
             "dense_vector": dense_vector,
             "filter": filters,
             "output_fields": output_fields,
@@ -57,9 +70,7 @@ class RemoteSearchCollectionMixin:
     ) -> SearchResult:
         path = "/api/vikingdb/data/search/id"
         data = {
-            "project": self.project_name,
-            "collection_name": self.collection_name,
-            "index_name": index_name,
+            **self._search_scope(index_name),
             "id": id,
             "filter": filters,
             "output_fields": output_fields,
@@ -83,9 +94,7 @@ class RemoteSearchCollectionMixin:
     ) -> SearchResult:
         path = "/api/vikingdb/data/search/multi_modal"
         data = {
-            "project": self.project_name,
-            "collection_name": self.collection_name,
-            "index_name": index_name,
+            **self._search_scope(index_name),
             "text": text,
             "image": image,
             "video": video,
@@ -115,9 +124,7 @@ class RemoteSearchCollectionMixin:
     ) -> SearchResult:
         path = "/api/vikingdb/data/search/keywords"
         data = {
-            "project": self.project_name,
-            "collection_name": self.collection_name,
-            "index_name": index_name,
+            **self._search_scope(index_name),
             "keywords": keywords,
             "query": query,
             "mode": mode,
@@ -136,4 +143,51 @@ class RemoteSearchCollectionMixin:
             data["advance"] = advance
         data = {k: v for k, v in data.items() if v is not None}
         resp_data = self._data_post(path, data)
+        return self._parse_search_result(resp_data)
+
+    def search_by_random(
+        self,
+        index_name: str,
+        limit: int = 10,
+        offset: int = 0,
+        filters: Optional[Dict[str, Any]] = None,
+        output_fields: Optional[List[str]] = None,
+        advance: Optional[Dict[str, Any]] = None,
+    ) -> SearchResult:
+        path = "/api/vikingdb/data/search/random"
+        data = {
+            **self._search_scope(index_name),
+            "filter": filters,
+            "output_fields": output_fields,
+            "limit": limit,
+            "offset": offset,
+            "ignore_unknown_fields": True,
+        }
+        if advance is not None:
+            data["advance"] = advance
+        resp_data = self._post_ordered_or_random_search(path, data)
+        return self._parse_search_result(resp_data)
+
+    def search_by_scalar(
+        self,
+        index_name: str,
+        field: str,
+        order: Optional[str] = "desc",
+        limit: int = 10,
+        offset: int = 0,
+        filters: Optional[Dict[str, Any]] = None,
+        output_fields: Optional[List[str]] = None,
+    ) -> SearchResult:
+        path = "/api/vikingdb/data/search/scalar"
+        data = {
+            **self._search_scope(index_name),
+            "field": field,
+            "order": order,
+            "filter": filters,
+            "output_fields": output_fields,
+            "limit": limit,
+            "offset": offset,
+            "ignore_unknown_fields": True,
+        }
+        resp_data = self._post_ordered_or_random_search(path, data)
         return self._parse_search_result(resp_data)

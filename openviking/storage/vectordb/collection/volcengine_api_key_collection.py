@@ -14,8 +14,6 @@ from openviking.storage.vectordb.collection.result import (
     AggregateResult,
     DataItem,
     FetchDataInCollectionResult,
-    SearchResult,
-    parse_remote_search_result,
 )
 from openviking.storage.vectordb.collection.volcengine_clients import (
     ClientForDataApi,
@@ -24,13 +22,16 @@ from openviking.storage.vectordb.collection.volcengine_clients import (
 from openviking.utils.search_filters import VALID_TIME_FIELDS
 from openviking_cli.utils.logger import get_logger
 
+from .remote_search_collection import RemoteSearchCollectionMixin
 from .vikingdb_item_collection import VikingDBItemCollectionMixin
 from .vikingdb_query_scope import is_account_sharded
 
 logger = get_logger(__name__)
 
 
-class VolcengineApiKeyCollection(VikingDBItemCollectionMixin, ICollection):
+class VolcengineApiKeyCollection(
+    VikingDBItemCollectionMixin, RemoteSearchCollectionMixin, ICollection
+):
     """VikingDB data-plane collection implementation using Bearer API key."""
 
     def __init__(
@@ -243,9 +244,6 @@ class VolcengineApiKeyCollection(VikingDBItemCollectionMixin, ICollection):
                 result.ids_not_exist = data.get("ids_not_exist", [])
         return result
 
-    def _parse_search_result(self, data: Dict[str, Any]) -> SearchResult:
-        return parse_remote_search_result(data)
-
     def _parse_aggregate_result(
         self,
         data: Dict[str, Any],
@@ -395,172 +393,10 @@ class VolcengineApiKeyCollection(VikingDBItemCollectionMixin, ICollection):
         }
         return self._data_post(path, data)
 
-    def search_by_vector(
-        self,
-        index_name: str,
-        dense_vector: Optional[List[float]] = None,
-        limit: int = 10,
-        offset: int = 0,
-        filters: Optional[Dict[str, Any]] = None,
-        sparse_vector: Optional[Dict[str, float]] = None,
-        output_fields: Optional[List[str]] = None,
-        advance: Optional[Dict[str, Any]] = None,
-        return_detail_info: bool = False,
-    ) -> SearchResult:
-        if dense_vector is None and sparse_vector is None:
-            raise ValueError("At least one of dense_vector or sparse_vector is required")
+    _requires_query_vector = True
 
-        path = "/api/vikingdb/data/search/vector"
-        data = {
-            **self._base_data_payload(index_name=index_name),
-            "dense_vector": dense_vector,
-            "filter": filters,
-            "output_fields": output_fields,
-            "limit": limit,
-            "offset": offset,
-            "ignore_unknown_fields": True,
-        }
-        if sparse_vector:
-            data["sparse_vector"] = sparse_vector
-        if advance is not None:
-            data["advance"] = advance
-        if return_detail_info:
-            data["return_detail_info"] = True
-        resp_data = self._data_post(path, data)
-        return self._parse_search_result(resp_data)
-
-    def search_by_keywords(
-        self,
-        index_name: str,
-        keywords: Optional[List[str]] = None,
-        query: Optional[str] = None,
-        limit: int = 10,
-        offset: int = 0,
-        filters: Optional[Dict[str, Any]] = None,
-        output_fields: Optional[List[str]] = None,
-        mode: Optional[str] = None,
-        fields: Optional[List[str]] = None,
-        bm25_k1: Optional[float] = None,
-        bm25_b: Optional[float] = None,
-        advance: Optional[Dict[str, Any]] = None,
-    ) -> SearchResult:
-        path = "/api/vikingdb/data/search/keywords"
-        data = {
-            **self._base_data_payload(index_name=index_name),
-            "keywords": keywords,
-            "query": query,
-            "mode": mode,
-            "fields": fields,
-            "filter": filters,
-            "output_fields": output_fields,
-            "limit": limit,
-            "offset": offset,
-            "ignore_unknown_fields": True,
-        }
-        if bm25_k1 is not None:
-            data["bm25_k1"] = bm25_k1
-        if bm25_b is not None:
-            data["bm25_b"] = bm25_b
-        if advance is not None:
-            data["advance"] = advance
-        data = {k: v for k, v in data.items() if v is not None}
-        resp_data = self._data_post(path, data)
-        return self._parse_search_result(resp_data)
-
-    def search_by_id(
-        self,
-        index_name: str,
-        id: Any,
-        limit: int = 10,
-        offset: int = 0,
-        filters: Optional[Dict[str, Any]] = None,
-        output_fields: Optional[List[str]] = None,
-    ) -> SearchResult:
-        path = "/api/vikingdb/data/search/id"
-        data = {
-            **self._base_data_payload(index_name=index_name),
-            "id": id,
-            "filter": filters,
-            "output_fields": output_fields,
-            "limit": limit,
-            "offset": offset,
-            "ignore_unknown_fields": True,
-        }
-        resp_data = self._data_post(path, data)
-        return self._parse_search_result(resp_data)
-
-    def search_by_multimodal(
-        self,
-        index_name: str,
-        text: Optional[str] = None,
-        image: Optional[Any] = None,
-        video: Optional[Any] = None,
-        limit: int = 10,
-        offset: int = 0,
-        filters: Optional[Dict[str, Any]] = None,
-        output_fields: Optional[List[str]] = None,
-    ) -> SearchResult:
-        path = "/api/vikingdb/data/search/multi_modal"
-        data = {
-            **self._base_data_payload(index_name=index_name),
-            "text": text,
-            "image": image,
-            "video": video,
-            "filter": filters,
-            "output_fields": output_fields,
-            "limit": limit,
-            "offset": offset,
-            "ignore_unknown_fields": True,
-        }
-        resp_data = self._data_post(path, data)
-        return self._parse_search_result(resp_data)
-
-    def search_by_random(
-        self,
-        index_name: str,
-        limit: int = 10,
-        offset: int = 0,
-        filters: Optional[Dict[str, Any]] = None,
-        output_fields: Optional[List[str]] = None,
-        advance: Optional[Dict[str, Any]] = None,
-    ) -> SearchResult:
-        path = "/api/vikingdb/data/search/random"
-        data = {
-            **self._base_data_payload(index_name=index_name),
-            "filter": filters,
-            "output_fields": output_fields,
-            "limit": limit,
-            "offset": offset,
-            "ignore_unknown_fields": True,
-        }
-        if advance is not None:
-            data["advance"] = advance
-        resp_data = self._data_post(path, data)
-        return self._parse_search_result(resp_data)
-
-    def search_by_scalar(
-        self,
-        index_name: str,
-        field: str,
-        order: Optional[str] = "desc",
-        limit: int = 10,
-        offset: int = 0,
-        filters: Optional[Dict[str, Any]] = None,
-        output_fields: Optional[List[str]] = None,
-    ) -> SearchResult:
-        path = "/api/vikingdb/data/search/scalar"
-        data = {
-            **self._base_data_payload(index_name=index_name),
-            "field": field,
-            "order": order,
-            "filter": filters,
-            "output_fields": output_fields,
-            "limit": limit,
-            "offset": offset,
-            "ignore_unknown_fields": True,
-        }
-        resp_data = self._data_post(path, data)
-        return self._parse_search_result(resp_data)
+    def _search_scope(self, index_name: str) -> Dict[str, Any]:
+        return self._base_data_payload(index_name)
 
     def aggregate_data(
         self,

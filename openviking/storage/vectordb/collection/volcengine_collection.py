@@ -11,7 +11,6 @@ from openviking.storage.vectordb.collection.result import (
     AggregateResult,
     DataItem,
     FetchDataInCollectionResult,
-    SearchResult,
 )
 from openviking.storage.vectordb.collection.vikingdb_query_scope import (
     is_account_sharded,
@@ -508,56 +507,8 @@ class VolcengineCollection(RemoteSearchCollectionMixin, ICollection):
                 result.ids_not_exist = data.get("ids_not_exist", [])
         return result
 
-    def search_by_random(
-        self,
-        index_name: str,
-        limit: int = 10,
-        offset: int = 0,
-        filters: Optional[Dict[str, Any]] = None,
-        output_fields: Optional[List[str]] = None,
-        advance: Optional[Dict[str, Any]] = None,
-    ) -> SearchResult:
-        path = "/api/vikingdb/data/search/random"
-        data = {
-            "project": self.project_name,
-            "collection_name": self.collection_name,
-            "index_name": index_name,
-            "filter": filters,
-            "output_fields": output_fields,
-            "limit": limit,
-            "offset": offset,
-            "ignore_unknown_fields": True,
-        }
-        if advance is not None:
-            data["advance"] = advance
-        resp_data = self._data_post(path, data, raise_for_status=True)
-        return self._parse_search_result(resp_data)
-
-    def search_by_scalar(
-        self,
-        index_name: str,
-        field: str,
-        order: Optional[str] = "desc",
-        limit: int = 10,
-        offset: int = 0,
-        filters: Optional[Dict[str, Any]] = None,
-        output_fields: Optional[List[str]] = None,
-    ) -> SearchResult:
-        path = "/api/vikingdb/data/search/scalar"
-        data = {
-            "project": self.project_name,
-            "collection_name": self.collection_name,
-            "index_name": index_name,
-            "field": field,
-            "order": order,
-            "filter": filters,
-            "output_fields": output_fields,
-            "limit": limit,
-            "offset": offset,
-            "ignore_unknown_fields": True,
-        }
-        resp_data = self._data_post(path, data, raise_for_status=True)
-        return self._parse_search_result(resp_data)
+    def _post_ordered_or_random_search(self, path: str, data: Dict[str, Any]):
+        return self._data_post(path, data, raise_for_status=True)
 
     def _parse_aggregate_result(
         self, data: Dict[str, Any], op: str, field: Optional[str]

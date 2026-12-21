@@ -1649,6 +1649,36 @@ def test_context_collection_uses_acl_mode_and_excludes_parent_uri():
     assert "acl_restricted" not in schema["ScalarIndex"]
 
 
+@pytest.mark.parametrize(
+    "collection_type", [VolcengineApiKeyCollection, VikingDBCollection, VolcengineCollection]
+)
+def test_remote_search_preserves_empty_index_and_vector_policy(collection_type, monkeypatch):
+    collection = object.__new__(collection_type)
+    collection.project_name = "default"
+    collection.collection_name = "context"
+    payloads = []
+
+    def capture(path, data):
+        payloads.append(data)
+        return {}
+
+    monkeypatch.setattr(collection, "_data_post", capture)
+    if collection_type is VolcengineApiKeyCollection:
+        with pytest.raises(ValueError, match="dense_vector or sparse_vector"):
+            collection.search_by_vector("")
+        assert not payloads
+    else:
+        collection.search_by_vector("")
+        assert payloads[-1]["index_name"] == ""
+
+    collection.search_by_vector("", sparse_vector={})
+    if collection_type is VolcengineApiKeyCollection:
+        assert "index_name" not in payloads[-1]
+    else:
+        assert payloads[-1]["index_name"] == ""
+    assert "sparse_vector" not in payloads[-1]
+
+
 def test_volcengine_api_key_collection_reports_trusted_openviking_schema():
     collection = VolcengineApiKeyCollection(
         api_key="vk-test-token",
