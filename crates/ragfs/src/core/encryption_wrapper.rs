@@ -13,7 +13,6 @@ use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use futures::{stream, FutureExt, StreamExt};
 use sha2::{Digest, Sha256};
 use tracing::{debug, warn};
 
@@ -25,12 +24,11 @@ use crate::shape::SHAPE_MANIFEST_PATH;
 use super::context::{FsContextView, FS_CTX};
 use super::errors::{Error, Result};
 use super::filesystem::{
-    apply_read_dir_options, compile_grep_regex, is_excluded_path, normalize_prefix_path,
-    paginate_entries, relative_depth, relative_match_file, FileSystem,
+    apply_read_dir_options, normalize_prefix_path, paginate_entries, FileSystem,
 };
-use super::grep::GrepThreadReservation;
 use super::types::{
-    FileInfo, GlobPage, GrepMatch, GrepOptions, GrepResult, ListSortBy, SortOrder, TreeEntry, WriteFlag,
+    FileInfo, GlobPage, GrepContentCallback, GrepOptions, GrepResult, ListSortBy, SortOrder,
+    TreeEntry, WriteFlag,
 };
 
 const SYSTEM_ACCOUNT_ID: &str = "_system";
@@ -447,7 +445,7 @@ impl FileSystem for EncryptionWrappedFS {
         }
     }
 
-    /// Search `path` for `pattern` with `options`, returning ordered plaintext matches.
+    /// Search `path` for `pattern` with `options`, delegating decrypted content through callbacks.
     async fn grep(
         &self,
         path: &str,
@@ -457,150 +455,37 @@ impl FileSystem for EncryptionWrappedFS {
         if Self::should_passthrough_content(path) {
             return self.inner.grep(path, pattern, options).await;
         }
-
-        let re = compile_grep_regex(pattern, options.case_insensitive)?;
-        let base = normalize_prefix_path(path);
-        let excl = options.exclude_path.map(normalize_prefix_path);
-        let options = GrepOptions {
-            exclude_path: excl.as_deref(),
-            ..options
-        };
-        let mut result = GrepResult::new();
-        let limit = options.node_limit.unwrap_or(usize::MAX);
-        if limit == 0 {
-            return Ok(result);
+        if options.node_limit == Some(0) {
+            return Ok(GrepResult::new());
         }
-        let base = base.as_str();
-        // Discover files lazily in the same DFS order as the trait default.
-        let files = stream::try_unfold(vec![(base.to_string(), None)], |mut stack| async move {
-            while let Some((path, is_dir)) = stack.pop() {
-                if options.exclude_path.is_some_and(|exclude| is_excluded_path(&path, exclude)) {
-                    continue;
-                }
-                let is_dir = match is_dir {
-                    Some(is_dir) => is_dir,
-                    None => self.stat(&path).await?.is_dir,
-                };
-                let depth = relative_depth(&relative_match_file(base, &path));
-                if is_dir {
-                    if (!options.recursive && path != base)
-                        || options.level_limit.is_some_and(|limit| depth >= limit)
-                    {
-                        continue;
-                    }
-                    let entries = self.read_dir(&path, None, None, None, None).await?;
-                    stack.extend(entries.into_iter().rev().map(|entry| {
-                        (format!("{}/{}", path.trim_end_matches('/'), entry.name), Some(entry.is_dir))
-                    }));
-                } else if !options.level_limit.is_some_and(|limit| depth > limit) {
-                    return Ok(Some((path, stack)));
-                }
-            }
-            Ok::<_, Error>(None)
-        }).boxed();
-        let before = if options.files_with_matches {
-            0
-        } else {
-            options.before_context
-        };
-        let after = if options.files_with_matches {
-            0
-        } else {
-            options.after_context
-        };
-        let file_limit = if options.files_with_matches { 1 } else { limit };
-        let account = Arc::new(OnceLock::new());
         let ctx = FS_CTX.try_with(Arc::clone).ok();
+        let account: Arc<OnceLock<(String, [u8; 32])>> = Arc::new(OnceLock::new());
         let root_key = self.root_key;
         let account_keys = Arc::clone(&self.account_keys);
-        let concurrency = std::thread::available_parallelism().map_or(1, |n| n.get());
-        let concurrency = options.max_threads.unwrap_or(concurrency).clamp(1, concurrency);
-        let reservation = Arc::new(GrepThreadReservation::acquire(concurrency));
-        let parallelism = reservation.threads();
-        let matches = files.map(|path| {
-            let re = re.clone();
-            let account = Arc::clone(&account);
-            let inner = Arc::clone(&self.inner);
-            let ctx = ctx.clone();
-            let account_keys = Arc::clone(&account_keys);
-            let reservation = Arc::clone(&reservation);
-            async move {
-                let path = path?;
-                let file = relative_match_file(base, &path);
-                let read_path = path.clone();
-                let read_ctx = ctx.clone();
-                let mut read = Box::pin(async move {
-                    let read = inner.read(&read_path, 0, 0);
-                    match read_ctx {
-                        Some(ctx) => FS_CTX.scope(ctx, read).await,
-                        None => read.await,
-                    }
-                });
-                let work = move |data: Result<Vec<u8>>| {
-                    let _reservation = reservation;
-                    let data = data?;
-                    let account = if Self::should_passthrough_content(&path) {
-                        None
-                    } else {
-                        let cached = match account.get() {
-                            Some(cached) => cached,
-                            None => {
-                                let id = ctx.as_ref().map(|ctx| ctx.account_id())
-                                    .filter(|id| !id.is_empty())
-                                    .ok_or_else(|| Error::internal("account_id missing in FsContext"))?;
-                                account.get_or_init(|| {
-                                    let key = Self::get_account_key(id, &root_key, &account_keys);
-                                    Arc::new((id.to_string(), key))
-                                })
-                            }
-                        };
-                        Some(Arc::clone(cached))
-                    };
-                    let content = match account {
-                        Some(account) => Self::decrypt_content(&path, &account.0, &account.1, data)?,
-                        None => data,
-                    };
-                    let text = String::from_utf8_lossy(&content);
-                    let lines: Vec<_> = text.lines().collect();
-                    let mut result = GrepResult::new();
-                    for (index, line) in lines.iter().enumerate() {
-                        if result.count >= file_limit {
-                            break;
-                        }
-                        if re.is_match(line) {
-                            result.matches.push(GrepMatch::from_lines(
-                                file.clone(), content.len() as u64, &lines, index, before, after,
-                            ));
-                            result.count += 1;
-                        }
-                    }
-                    Ok::<_, Error>(result)
-                };
-                let worker_error = |err| Error::internal(format!("encrypted grep worker failed: {err}"));
-                match tokio::task::spawn_blocking(move || {
-                    // LocalFS reads finish on this worker; async backends must yield the pool.
-                    match read.as_mut().now_or_never() {
-                        Some(data) => Ok(work(data)),
-                        None => Err((read, work)),
-                    }
-                }).await.map_err(worker_error)? {
-                    Ok(result) => result,
-                    Err((read, work)) => {
-                        let data = read.await;
-                        tokio::task::spawn_blocking(move || work(data)).await.map_err(worker_error)?
-                    }
-                }
+        let decrypt: GrepContentCallback = Arc::new(move |path, data| {
+            if Self::should_passthrough_content(path) {
+                return Ok(data);
             }
-        }).buffered(parallelism);
-        futures::pin_mut!(matches);
-        while let Some(file_result) = matches.next().await {
-            result.matches.extend(file_result?.matches.into_iter().take(limit - result.count));
-            result.count = result.matches.len();
-            if result.count >= limit {
-                break;
-            }
-        }
-        Ok(result)
+            let id = ctx
+                .as_ref()
+                .map(|ctx| ctx.account_id())
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| Error::internal("account_id missing in FsContext"))?;
+            let cached = account.get_or_init(|| {
+                (id.to_string(), Self::get_account_key(id, &root_key, &account_keys))
+            });
+            Self::decrypt_content(path, &cached.0, &cached.1, data)
+        });
+        let mut callbacks: Vec<GrepContentCallback> = Vec::with_capacity(options.content_callbacks.len() + 1);
+        callbacks.push(decrypt);
+        callbacks.extend(options.content_callbacks.iter().cloned());
+        let normalized_exclude = options.exclude_path.map(normalize_prefix_path);
+        let options = GrepOptions {
+            exclude_path: normalized_exclude.as_deref(),
+            content_callbacks: &callbacks,
+            ..options
+        };
+        self.inner.grep(path, pattern, options).await
     }
 
     // ── non-content methods: explicit verbatim delegation (preserve plugin behavior) ──
@@ -909,13 +794,100 @@ mod tests {
                     .unwrap();
                 assert_eq!(res.count, 1);
                 assert_eq!(res.matches[0].content, "NEEDLE here");
-                assert_eq!(stats.snapshot().await.get(super::super::stats::FsOperation::Stat).count, 1);
+                assert_eq!(
+                    stats
+                        .snapshot()
+                        .await
+                        .get(super::super::stats::FsOperation::Grep)
+                        .count,
+                    1
+                );
                 assert_eq!(
                     res.matches[0].size,
                     b"alpha\nNEEDLE here\nbeta".len() as u64
                 );
+                let files = enc
+                    .grep(
+                        "/mem",
+                        "alpha|NEEDLE",
+                        GrepOptions {
+                            recursive: true,
+                            files_with_matches: true,
+                            after_context: 1,
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(files.count, 1);
+                assert_eq!(files.matches[0].content, "alpha");
+                assert!(files.matches[0].after_context.is_none());
             })
             .await;
+    }
+
+    /// Verify explicit callbacks run on decrypted content in order and stop on failure.
+    #[tokio::test]
+    async fn grep_callbacks_follow_decryption_and_propagate_errors() {
+        let inner = memfs_stack().await;
+        let manager = memfs_pathlock_manager(inner.clone()).await;
+        let enc = EncryptionWrappedFS::new(
+            inner, [3u8; 32], crypto::PROVIDER_LOCAL, manager, "/mem".to_string(),
+        );
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let first: GrepContentCallback = {
+            let seen = Arc::clone(&seen);
+            Arc::new(move |path, mut data| {
+                assert_eq!(path, "/a.txt");
+                assert_eq!(data, b"secret ALPHA\n");
+                seen.lock().unwrap().push(1);
+                data.extend_from_slice(b"EXPANDED\n");
+                Ok(data)
+            })
+        };
+        let second: GrepContentCallback = {
+            let seen = Arc::clone(&seen);
+            Arc::new(move |_, data| {
+                seen.lock().unwrap().push(2);
+                Ok(data)
+            })
+        };
+        let failing: GrepContentCallback =
+            Arc::new(|_, _| Err(Error::invalid_operation("callback stop")));
+        let callbacks = [first, second];
+        let failed_callbacks = [failing];
+        FS_CTX.scope(ctx("tenant"), async {
+            enc.write("/mem/a.txt", b"secret ALPHA\n", 0, WriteFlag::Create)
+                .await
+                .unwrap();
+            let opts = GrepOptions { recursive: true, content_callbacks: &callbacks, ..Default::default() };
+            let res = enc.grep("/mem", "EXPANDED", opts).await.unwrap();
+            assert_eq!(res.count, 1);
+            assert_eq!(*seen.lock().unwrap(), vec![1, 2]);
+            let opts = GrepOptions { recursive: true, content_callbacks: &failed_callbacks, ..Default::default() };
+            let err = enc.grep("/mem", "EXPANDED", opts).await.unwrap_err();
+            assert!(err.to_string().contains("callback stop"));
+            assert_eq!(*seen.lock().unwrap(), vec![1, 2]);
+        }).await;
+    }
+
+    /// Verify encrypted grep stays tenant-isolated while non-envelope files remain searchable.
+    #[tokio::test]
+    async fn grep_keeps_tenant_isolation_and_plaintext_fallback() {
+        let inner = memfs_stack().await;
+        let manager = memfs_pathlock_manager(inner.clone()).await;
+        inner.write("/mem/plain.txt", b"TOKEN\n", 0, WriteFlag::Create).await.unwrap();
+        let enc = EncryptionWrappedFS::new(
+            inner, [4u8; 32], crypto::PROVIDER_LOCAL, manager, "/mem".to_string(),
+        );
+        FS_CTX.scope(ctx("acct-a"), async {
+            enc.write("/mem/enc.txt", b"TOKEN\n", 0, WriteFlag::Create).await.unwrap();
+            let opts = GrepOptions { recursive: true, ..Default::default() };
+            let res = enc.grep("/mem", "TOKEN", opts).await.unwrap();
+            assert_eq!(res.count, 2);
+            let err = FS_CTX.scope(ctx("acct-b"), enc.grep("/mem/enc.txt", "TOKEN", GrepOptions::default())).await;
+            assert!(matches!(err, Err(Error::Internal(_))));
+        }).await;
     }
 
     #[tokio::test]

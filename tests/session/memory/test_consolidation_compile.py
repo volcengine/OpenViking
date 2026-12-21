@@ -9,6 +9,10 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
+from openviking.service.compile.consolidation_context_provider import (
+    ConsolidationExtractContextProvider,
+    build_consolidation_isolation_handler,
+)
 from openviking.service.compile.memory import (
     MemoryCompileRunner,
     _discover_memory_types,
@@ -19,10 +23,6 @@ from openviking.service.compile.service import MEMORY_COMPILE_SKILL, CompileRequ
 from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskStatus, TaskTracker
 from openviking.service.task.work_index import get_task_context
-from openviking.session.memory.consolidation_context_provider import (
-    ConsolidationExtractContextProvider,
-    build_consolidation_isolation_handler,
-)
 from openviking.session.memory.dataclass import (
     MemoryField,
     MemoryFile,
@@ -776,7 +776,15 @@ async def test_compile_task_apply_outcomes(
     directory = "viking://user/u1/memories/entities"
     uri = f"{directory}/person/alice.md"
     operations = ResolvedOperations(upsert_operations=[], delete_file_contents=[], errors=[])
-    extract = AsyncMock(return_value=(operations if has_operations else None, []))
+    from openviking.utils.model_aimd import offline_model_calls
+
+    extract_scopes = []
+
+    async def extract_run(*args, **kwargs):
+        extract_scopes.append(offline_model_calls.get())
+        return operations if has_operations else None, []
+
+    extract = AsyncMock(side_effect=extract_run)
     monkeypatch.setattr(
         "openviking.service.compile.memory.ExtractLoop.run",
         extract,
@@ -823,6 +831,8 @@ async def test_compile_task_apply_outcomes(
     )
 
     final = await tracker.get(task.task_id, account_id=ctx.account_id, user_id=ctx.user.user_id)
+    assert extract_scopes and all(extract_scopes)
+    assert not offline_model_calls.get()
     assert final.status == expected_status
     assert final.stage == expected_status.value
     assert final.result == {

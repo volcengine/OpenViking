@@ -10,7 +10,7 @@ import hashlib
 import json
 import secrets
 import weakref
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from threading import Lock
 from typing import Any, TypeVar
 
@@ -707,10 +707,14 @@ class RedisMySQLAccountStore(AccountStore):
         )
         return value if value is None else UserSummary(value)
 
-    async def get_user_membership(self, account_id: str, user_id: str) -> UserSummary | None:
+    async def get_user_memberships(
+        self, account_id: str, user_ids: Sequence[str]
+    ) -> dict[str, UserSummary]:
         # Bypass the read-through cache: the admin membership probe must reflect
         # the latest persisted state, which MySQL indexes directly.
-        return await self._read_mysql(lambda: self._mysql.get_user_membership(account_id, user_id))
+        return await self._read_mysql(
+            lambda: self._mysql.get_user_memberships(account_id, user_ids)
+        )
 
     async def get_user_group_ids(self, account_id: str, user_id: str) -> tuple[str, ...]:
         value = await self._read_through(

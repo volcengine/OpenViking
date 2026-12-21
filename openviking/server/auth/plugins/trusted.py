@@ -181,6 +181,7 @@ class TrustedAuthPlugin(AuthPlugin):
                 or request.url.path.startswith("/api/v1/tasks/")
                 or request.url.path.startswith("/api/v1/pack/download/")
             )
+            and request.url.path.rstrip("/") != "/api/v1/tasks/emit"
             and not effective_account_id
             and not effective_user_id
             and asserted_role is None

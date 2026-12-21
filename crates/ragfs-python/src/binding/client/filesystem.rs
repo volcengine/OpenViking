@@ -514,6 +514,7 @@ impl RAGFSBindingClient {
                         node_limit: limit,
                         level_limit: level_limit_usize,
                         max_threads,
+                        content_callbacks: &[],
                     },
                 )
                 .await

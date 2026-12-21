@@ -437,17 +437,25 @@ class DeletionService:
         agfs = self._service.viking_fs._async_agfs
         path = f"/local/{account_id}"
         try:
-            await agfs.rm(path, recursive=True, auto_pathlock=False)
-        except Exception as exc:
-            if not is_not_found_error(exc):
+            try:
+                await agfs.rm(path, recursive=True, auto_pathlock=False)
+            except Exception as exc:
+                if not is_not_found_error(exc):
+                    raise
+            try:
+                await agfs.stat(path)
+            except Exception as exc:
+                if is_not_found_error(exc):
+                    return
                 raise
-        try:
-            await agfs.stat(path)
-        except Exception as exc:
-            if is_not_found_error(exc):
-                return
-            raise
-        raise RuntimeError("Account directory still exists after deletion")
+            raise RuntimeError("Account directory still exists after deletion")
+        finally:
+            # Account cleanup bypasses VikingFS mutation paths and may be
+            # partially applied before an error, so invalidate this account's
+            # subtree without evicting unrelated accounts from the instance.
+            read_cache = getattr(self._service.viking_fs, "_read_cache", None)
+            if read_cache is not None:
+                read_cache.invalidate_prefix(path)
 
     async def _delete_account_snapshots(self, account_id: str) -> None:
         """Drop the account's snapshot history; no ref or run outlives the account."""
