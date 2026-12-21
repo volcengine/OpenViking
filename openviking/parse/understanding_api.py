@@ -557,6 +557,11 @@ class UnderstandingAPI(BaseParser):
             "Authorization": f"Bearer {self._api_key}",
             "x-kb-env": "snake",
         }
+        # Use the authenticated resource owner, never an ambient task or deployment ID.
+        account_id = (get_resource_account() or "").strip()
+        if account_id:
+            headers["X-OpenViking-Account"] = account_id
+
         server_config = get_server_config()
         resource_id_source = "environment"
         resource_id_env = "OV_RESOURCE_ID"
@@ -569,9 +574,7 @@ class UnderstandingAPI(BaseParser):
                     resource_id_env = sink.config.get("resource_id_env", "OV_RESOURCE_ID")
                     break
         if resource_id_source == "account":
-            # Only explicit resource ownership may attribute this request.
-            # A Task's ambient owner cannot repair a missing resource binding.
-            resource_id = (get_resource_account() or "").strip()
+            resource_id = account_id
             if not resource_id:
                 raise ValueError("account_id is required when resource_id_source is account")
         elif resource_id_source == "environment":
@@ -585,6 +588,18 @@ class UnderstandingAPI(BaseParser):
         if extra:
             headers.update(extra)
         return headers
+
+    @staticmethod
+    def _api_client(*, timeout: float) -> httpx.AsyncClient:
+        async def scope_identity(request: httpx.Request) -> None:
+            # HTTPX strips Authorization on cross-origin redirects but keeps custom headers.
+            if "Authorization" not in request.headers:
+                request.headers.pop("X-OpenViking-Account", None)
+                request.headers.pop("X-OpenViking-Resource-Id", None)
+
+        return httpx.AsyncClient(
+            timeout=timeout, follow_redirects=True, event_hooks={"request": [scope_identity]}
+        )
 
     def _safe_error_summary(self, obj: Any) -> Dict[str, Any]:
         if not isinstance(obj, dict):
@@ -702,7 +717,7 @@ class UnderstandingAPI(BaseParser):
         content_type = mimetypes.guess_type(file_name)[0] or "application/octet-stream"
         with open(local_path, "rb") as f:
             files = {"file": (file_name, f, content_type)}
-            async with httpx.AsyncClient(timeout=1200.0, follow_redirects=True) as client:
+            async with self._api_client(timeout=1200.0) as client:
                 rsp = await client.post(
                     f"{self._api_base}/files",
                     headers=self._auth_headers(),
@@ -775,9 +790,7 @@ class UnderstandingAPI(BaseParser):
         status = "error"
         model_name = "unknown"
         try:
-            async with httpx.AsyncClient(
-                timeout=self._http_timeout_sec, follow_redirects=True
-            ) as client:
+            async with self._api_client(timeout=self._http_timeout_sec) as client:
                 rsp = await client.post(
                     f"{self._api_base}/responses",
                     content=self._json_bytes(payload),
@@ -863,9 +876,7 @@ class UnderstandingAPI(BaseParser):
     async def _poll_response(self, *, response_id: str) -> Dict[str, Any]:
         deadline = asyncio.get_running_loop().time() + float(self._timeout_sec)
         last_status = None
-        async with httpx.AsyncClient(
-            timeout=self._http_timeout_sec, follow_redirects=True
-        ) as client:
+        async with self._api_client(timeout=self._http_timeout_sec) as client:
             while True:
                 rsp = await client.get(
                     f"{self._api_base}/responses/{response_id}",
@@ -916,7 +927,7 @@ class UnderstandingAPI(BaseParser):
             "content_type": mimetypes.guess_type(file_name)[0] or "application/octet-stream",
             "part_size": int(self._upload_part_size_bytes),
         }
-        async with httpx.AsyncClient(timeout=120.0, follow_redirects=True) as client:
+        async with self._api_client(timeout=120.0) as client:
             rsp = await client.post(
                 f"{self._api_base}/files?uploads",
                 content=self._json_bytes(payload),
@@ -925,7 +936,7 @@ class UnderstandingAPI(BaseParser):
         return self._read_api_response(rsp, context="uploads init error")
 
     async def _uploads_status(self, *, upload_id: str, object_key: str) -> Dict[str, Any]:
-        async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
+        async with self._api_client(timeout=60.0) as client:
             rsp = await client.get(
                 f"{self._api_base}/files?upload_id={upload_id}&object_key={object_key}",
                 headers=self._auth_headers(),
@@ -936,7 +947,7 @@ class UnderstandingAPI(BaseParser):
         self, *, upload_id: str, object_key: str, part_number: int, data: bytes
     ) -> Dict[str, Any]:
         headers = self._auth_headers({"Content-Type": "application/octet-stream"})
-        async with httpx.AsyncClient(timeout=1200.0, follow_redirects=True) as client:
+        async with self._api_client(timeout=1200.0) as client:
             rsp = await client.put(
                 f"{self._api_base}/files?upload_id={upload_id}&object_key={object_key}&part_number={part_number}",
                 headers=headers,
@@ -948,7 +959,7 @@ class UnderstandingAPI(BaseParser):
         self, *, upload_id: str, object_key: str, parts: List[Dict[str, Any]]
     ) -> Dict[str, Any]:
         payload = {"parts": parts}
-        async with httpx.AsyncClient(timeout=600.0, follow_redirects=True) as client:
+        async with self._api_client(timeout=600.0) as client:
             rsp = await client.post(
                 f"{self._api_base}/files?upload_id={upload_id}&object_key={object_key}",
                 content=self._json_bytes(payload),

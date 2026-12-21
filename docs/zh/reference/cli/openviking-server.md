@@ -153,6 +153,8 @@ openviking-gateway [--config /path/to/gateway.conf]
 
 `ov.conf` 中的 `${NAME}` 占位符会在加载时展开为对应环境变量值；若变量未设置，服务会列出变量名与配置键路径并中止启动。
 
+资源操作已绑定账号时，OpenViking 会通过 `X-OpenViking-Account` 请求头将该账号 ID 发送给配置的 Understanding API（`parser_api`）。此请求头不依赖 `OV_RESOURCE_ID`，下载结果 ZIP 时也不会携带。
+
 ## 相关文档
 
 - [服务端配置（`ov.conf`）](../config/server.md)

@@ -15,6 +15,7 @@ from openviking.config.source import MemoryConfigSource
 from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
 from openviking.observability.reporting import runtime
 from openviking.parse.accessors.base import LocalResource, SourceType
+from openviking.parse.base import ParseResult
 from openviking.parse.output import LocalParseOutputStore
 from openviking.parse.parser_router import ParserRouter
 from openviking.parse.understanding_api import (
@@ -26,6 +27,7 @@ from openviking.server.config import EventReportingConfig
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task.work_index import bind_task_context
 from openviking.utils.media_processor import UnifiedResourceProcessor
+from openviking.utils.resource_account import bind_resource_account
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
@@ -159,13 +161,15 @@ async def test_upload_file_validates_input_and_returns_file_id(monkeypatch, tmp_
 
     def handler(request):
         assert "X-OpenViking-Resource-Id" not in request.headers
+        assert "X-OpenViking-Account" not in request.headers
         assert b'filename="download.pdf"' in request.content
         assert source.read_bytes() in request.content
         return httpx.Response(200, json={"id": "file-1"})
 
     api = _api_with_transport(monkeypatch, handler)
 
-    file_id = await api.upload_file(source)
+    with bind_task_context("task-1", "ambient", "alice", task_type="add_resource"):
+        file_id = await api.upload_file(source)
 
     assert file_id == "file-1"
 
@@ -204,9 +208,11 @@ async def test_parse_prepared_file_id_creates_response_and_polls(monkeypatch, tm
         if request.url.path == "/result.zip":
             assert auth is None
             assert "X-OpenViking-Resource-Id" not in request.headers
+            assert "X-OpenViking-Account" not in request.headers
             return httpx.Response(200, content=archive.getvalue())
         assert request.headers["X-OpenViking-Resource-Id"] == "kb-shared"
         owner = {"Bearer key-a": "a", "Bearer rotated-a": "a", "Bearer legacy-key": "b"}[auth]
+        assert request.headers["X-OpenViking-Account"] == owner
         if request.url.path.endswith("/files"):
             return httpx.Response(200, json={"id": f"file-{owner}"})
         if request.method == "POST":
@@ -237,46 +243,64 @@ async def test_parse_prepared_file_id_creates_response_and_polls(monkeypatch, tm
     source.unlink()
     store = LocalParseOutputStore(str(tmp_path / "artifacts"))
     router = ParserRouter(object())
-    configs = [await get_effective_parser_api_config(manager, ctx.account_id) for ctx in contexts]
-    results = await asyncio.gather(
-        *[
-            router.parse(
+
+    async def parse_as(manager, ctx: RequestContext, **kwargs) -> ParseResult:
+        with bind_resource_account(ctx.account_id):
+            return await router.parse(
                 source,
                 parser_backend="understanding",
-                parser_api_config=config,
-                understanding_file_id=file_id,
-                resolved_extension=".pdf",
+                parser_api_config=await get_effective_parser_api_config(manager, ctx.account_id),
                 parse_output_store=store,
+                **kwargs,
             )
-            for file_id, config in zip(file_ids, configs, strict=True)
+
+    results = await asyncio.gather(
+        *[
+            parse_as(manager, ctx, understanding_file_id=file_id, resolved_extension=".pdf")
+            for ctx, file_id in zip(contexts, file_ids, strict=True)
         ]
     )
     assert [result.meta["response_id"] for result in results] == ["response-a", "response-b"]
     assert all(result.source_format == "pdf" for result in results)
     assert sum(path.endswith("/files") for _, path, _ in requests) == 2
     for result in results:
+        assert result.artifact_ref is not None
         await store.cleanup(result.artifact_ref)
 
     await manager.patch_account("a", {"parser_api": {"api_key": "rotated-a"}})
     restored = manager_over_source(manager._source, base_config=cluster)
     requests.clear()
-    configs = [await get_effective_parser_api_config(restored, ctx.account_id) for ctx in contexts]
     results = await asyncio.gather(
         *[
-            router.parse(
-                source,
-                parser_backend="understanding",
-                parser_api_config=config,
-                understanding_response_id=f"response-{ctx.account_id}",
-                parse_output_store=store,
-            )
-            for ctx, config in zip(contexts, configs, strict=True)
+            parse_as(restored, ctx, understanding_response_id=f"response-{ctx.account_id}")
+            for ctx in contexts
         ]
     )
     assert all(method == "GET" for method, _, _ in requests)
     assert {auth for _, _, auth in requests if auth} == {"Bearer rotated-a", "Bearer legacy-key"}
     for result in results:
+        assert result.artifact_ref is not None
         await store.cleanup(result.artifact_ref)
+
+
+@pytest.mark.asyncio
+async def test_submit_url_scopes_identity_to_parser_redirects(monkeypatch):
+    monkeypatch.setenv("OV_RESOURCE_ID", "kb-shared")
+
+    def handler(request):
+        if request.url.host == "parser.example.test":
+            assert request.headers["X-OpenViking-Account"] == "tenant"
+            if request.url.path.endswith("/responses"):
+                return httpx.Response(307, headers={"Location": "/submit"})
+            return httpx.Response(303, headers={"Location": "https://other.example.test/result"})
+        assert "Authorization" not in request.headers
+        assert "X-OpenViking-Account" not in request.headers
+        assert "X-OpenViking-Resource-Id" not in request.headers
+        return httpx.Response(200, json={"id": "response-1"})
+
+    api = _api_with_transport(monkeypatch, handler)
+    with bind_resource_account("tenant"):
+        assert await api.submit_url("https://example.com/report.pdf") == "response-1"
 
 
 @pytest.mark.asyncio

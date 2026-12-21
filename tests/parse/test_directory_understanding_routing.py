@@ -21,6 +21,7 @@ from openviking.parse.parsers.pdf import PDFParser
 from openviking.parse.understanding_api import UnderstandingAPI, UnderstandingAPIError
 from openviking.server.identity import RequestContext, Role
 from openviking.utils.media_processor import UnifiedResourceProcessor
+from openviking.utils.resource_account import bind_resource_account
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
@@ -384,6 +385,8 @@ async def test_oversized_understanding_file_does_not_discard_valid_sibling(
         zipped.writestr("0.md", "parsed small PDF")
 
     def respond(request):
+        if request.url.path.startswith("/api/v3/"):
+            assert request.headers["X-OpenViking-Account"] == "directory-owner"
         match request.url.path:
             case "/api/v3/files":
                 uploads.append(request.content)
@@ -410,7 +413,8 @@ async def test_oversized_understanding_file_does_not_discard_valid_sibling(
     )
     store = LocalParseOutputStore(str(tmp_path / "artifacts"))
 
-    result = await DirectoryParser().parse(source, strict=True, parse_output_store=store)
+    with bind_resource_account("directory-owner"):
+        result = await DirectoryParser().parse(source, strict=True, parse_output_store=store)
 
     [upload] = uploads
     assert b'filename="small.pdf"' in upload

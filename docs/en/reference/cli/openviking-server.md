@@ -153,6 +153,8 @@ openviking-gateway [--config /path/to/gateway.conf]
 
 Any `${NAME}` placeholder in `ov.conf` is expanded from the process environment at load time; missing variables fail startup with the variable name and config path.
 
+When a resource operation has an account ID, OpenViking sends it to the configured Understanding API (`parser_api`) in `X-OpenViking-Account`. This header is independent of `OV_RESOURCE_ID` and is omitted when downloading the result ZIP.
+
 ## Related Pages
 
 - [Server Configuration (`ov.conf`)](../config/server.md)
