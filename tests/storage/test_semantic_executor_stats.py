@@ -613,30 +613,17 @@ def aimd_queue(monkeypatch):
     queue.close()
 
 
-async def _success():
-    return "ok"
-
-
 async def _full_batch(queue):
-    full = asyncio.Event()
-    started = 0
-
-    async def invoke():
-        nonlocal started
-        started += 1
-        if started == queue.window.limit:
-            full.set()
-        await full.wait()
-
     await asyncio.wait_for(
-        asyncio.gather(*(queue.call(invoke) for _ in range(queue.window.limit))), timeout=2
+        asyncio.gather(*(queue.call(asyncio.sleep, 0) for _ in range(queue.window.limit))),
+        timeout=2,
     )
 
 
 async def test_growth_requires_saturation_in_each_cycle(aimd_queue):
     for expected in (4, 5):
         for _ in range(20):
-            await aimd_queue.call(_success)
+            await aimd_queue.call(asyncio.sleep, 0)
         assert aimd_queue.window.limit == expected
         await _full_batch(aimd_queue)
         assert aimd_queue.window.limit == expected + 1
@@ -649,7 +636,7 @@ async def test_growth_requires_saturation_in_each_cycle(aimd_queue):
     assert aimd_queue.window._successes == 0
     assert not aimd_queue.window._reached_limit
     for _ in range(10):
-        await aimd_queue.call(_success)
+        await aimd_queue.call(asyncio.sleep, 0)
     assert aimd_queue.window.limit == 2
 
     aimd_queue.window._successes = 1
@@ -658,7 +645,7 @@ async def test_growth_requires_saturation_in_each_cycle(aimd_queue):
     assert aimd_queue.window.limit == 1
     assert aimd_queue.window._successes == 0
     assert not aimd_queue.window._reached_limit
-    await aimd_queue.call(_success)
+    await aimd_queue.call(asyncio.sleep, 0)
     assert aimd_queue.window.limit == 2
 
 
@@ -666,7 +653,7 @@ async def test_reserved_and_cancelled_calls_do_not_mark_saturation(aimd_queue):
     aimd_queue.window._active += 1
     try:
         for _ in range(10):
-            await aimd_queue.call(_success)
+            await aimd_queue.call(asyncio.sleep, 0)
         assert aimd_queue.window.limit == 4
     finally:
         aimd_queue.window._active -= 1
