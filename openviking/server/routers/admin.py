@@ -3,7 +3,7 @@
 """Admin endpoints for OpenViking multi-tenant HTTP Server."""
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from typing import Annotated, Any, Literal, Optional
 
@@ -267,13 +267,37 @@ async def _reject_non_root_global_target(
     user_id: str,
 ) -> None:
     """Only ROOT may manage a GLOBAL identity; other roles may only observe it."""
+    await _reject_non_root_global_targets(request, ctx, account_id, [user_id])
+
+
+async def _reject_non_root_global_targets(
+    request: Request,
+    ctx: RequestContext,
+    account_id: str,
+    user_ids: Sequence[str],
+) -> None:
+    """Reject any GLOBAL identity among ``user_ids`` for non-ROOT callers."""
     if ctx.role == Role.ROOT:
+        return
+    targets = set(user_ids)
+    if not targets:
         return
     manager = getattr(request.app.state, "api_key_manager", None)
     if manager is None:
         return
-    user = await manager.get_user_membership(account_id, user_id)
-    if user is not None and user["role"] == Role.GLOBAL:
+    if len(targets) == 1:
+        user = await manager.get_user_membership(account_id, next(iter(targets)))
+        if user is not None and user["role"] == Role.GLOBAL:
+            raise PermissionDeniedError("Only ROOT can manage GLOBAL identities")
+        return
+    page = await manager.list_users_page(
+        account_id,
+        limit=None,
+        role_filter=Role.GLOBAL,
+        fresh=True,
+        expose_key=False,
+    )
+    if any(user["user_id"] in targets for user in page["users"]):
         raise PermissionDeniedError("Only ROOT can manage GLOBAL identities")
 
 
@@ -1366,8 +1390,9 @@ async def delete_group(
 ):
     _check_account_access(ctx, account_id)
     manager = _get_api_key_manager(request, for_write=True)
-    for member_id in await manager.get_group_members(account_id, group_id):
-        await _reject_non_root_global_target(request, ctx, account_id, member_id)
+    if ctx.role != Role.ROOT:
+        members = await manager.get_group_members(account_id, group_id)
+        await _reject_non_root_global_targets(request, ctx, account_id, members)
     await manager.delete_group(account_id, group_id)
     return Response(status="ok", result={"deleted": True})
 
@@ -1396,8 +1421,7 @@ async def add_group_members(
 ):
     """Add one or more users atomically; existing memberships are a no-op."""
     _check_account_access(ctx, account_id)
-    for member_id in body.user_ids:
-        await _reject_non_root_global_target(request, ctx, account_id, member_id)
+    await _reject_non_root_global_targets(request, ctx, account_id, body.user_ids)
     added = await _get_api_key_manager(request, for_write=True).add_group_members(
         account_id, group_id, body.user_ids
     )
@@ -1415,8 +1439,7 @@ async def remove_group_members(
 ):
     """Remove users atomically; return whether any membership was removed."""
     _check_account_access(ctx, account_id)
-    for member_id in body.user_ids:
-        await _reject_non_root_global_target(request, ctx, account_id, member_id)
+    await _reject_non_root_global_targets(request, ctx, account_id, body.user_ids)
     removed = await _get_api_key_manager(request, for_write=True).remove_group_members(
         account_id, group_id, body.user_ids
     )
