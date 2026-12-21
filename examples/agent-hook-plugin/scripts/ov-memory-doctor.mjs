@@ -24,9 +24,9 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { readdirSync, realpathSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { loadAgentHookConfig } from "../lib/agent-hook-runtime.mjs";
 import { userHome, userOvDir } from "../lib/home.mjs";
@@ -63,6 +63,7 @@ const SKILLS = ["openviking-memory", "openviking-skills", "ov-experience-memory"
 // with this integration two levels inside it.
 const hostPlugin = (...rest) => resolvePath(PLUGIN_ROOT, "..", "..", ...rest);
 const antigravityPlugin = (...rest) => join(HOME_DIR, ".gemini", "config", "plugins", "openviking-memory", ...rest);
+const kiloHome = (...rest) => join(process.env.XDG_CONFIG_HOME || join(HOME_DIR, ".config"), "kilo", ...rest);
 const copilotHome = (...rest) => join(process.env.COPILOT_HOME || join(HOME_DIR, ".copilot"), ...rest);
 const minimaxHome = (...rest) => join(process.env.MINIMAX_DATA_DIR || join(HOME_DIR, ".minimax"), ...rest);
 // CodeBuddy Code and Qoder CLI run an installed plugin from a versioned copy in
@@ -154,6 +155,12 @@ const CLIENTS = {
     hooks: () => minimaxHome("hooks.json"),
     mcp: () => minimaxHome("mcp.json"),
     skills: () => minimaxHome("skills"),
+  },
+  kilo: {
+    cliName: "kilo",
+    launcherHint: "Kilo Code",
+    loader: () => kiloHome("plugin", "openviking.js"),
+    skills: () => kiloHome("skills"),
   },
   kimicode: {
     cliName: "kimi",
@@ -255,6 +262,18 @@ function checkInstall(report) {
   const modules = existsPath(shared) ? readdirSync(shared).filter((name) => name.endsWith(".mjs")) : [];
   if (!modules.length) report.fail("the shared runtime is missing from this integration", homeShort(shared), `re-run the installer with --harness ${CLIENT}`);
   else report.ok(`shared runtime: ${modules.length} modules in ${homeShort(shared)}`);
+  if (SPEC.loader) {
+    const loader = SPEC.loader();
+    const entry = join(PLUGIN_ROOT, "hosts", HOST_DIR, "plugin.mjs");
+    const expected = `export { default } from ${JSON.stringify(pathToFileURL(entry).href)};`;
+    if (!existsPath(entry) || !existsPath(loader) || readFileSync(loader, "utf8").trim() !== expected) {
+      report.fail(`${SPEC.launcherHint} plugin loader is missing or changed`, homeShort(loader), `check the file and re-run the installer with --harness ${CLIENT}`);
+    } else report.ok(`plugin loader in ${homeShort(loader)}`);
+  } else checkRegistration(report, installed);
+  checkSkills(report);
+}
+
+function checkRegistration(report, installed) {
   if (!SPEC.manifest && !existsPath(join(PLUGIN_ROOT, "hosts", HOST_DIR, "hooks.json"))) {
     report.fail(`no hooks template for ${CLIENT}`, "", "re-run the installer");
   }
@@ -302,7 +321,9 @@ function checkInstall(report) {
       report.warn(`the MCP server is tagged for ${server.env.OPENVIKING_HOOK_SOURCE}`, `this copy serves ${CLIENT}; the proxy reads its configuration under the tagged client`, "re-run the installer");
     }
   }
+}
 
+function checkSkills(report) {
   const skillsDir = SPEC.skills();
   const absent = SKILLS.filter((skill) => !existsPath(join(skillsDir, skill, "SKILL.md")));
   if (absent.length) report.warn(`skills missing from ${homeShort(skillsDir)}`, absent.join(", "), `re-run the installer with --harness ${CLIENT}`);

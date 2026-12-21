@@ -73,7 +73,7 @@ export async function nodeCheck(ctx, file) {
 }
 
 /** Import a module with the installer's Node: unlike --check it resolves the whole dependency graph. */
-async function importCheck(ctx, file, { cwd } = {}) {
+export async function importCheck(ctx, file, { cwd } = {}) {
   const code = 'import { pathToFileURL } from "node:url"; await import(pathToFileURL(process.argv[2]));';
   const result = await ctx.runCli(ctx.platform.execPath, ["--input-type=module", "-e", code, "check-runtime", file], { cwd, readOnly: true });
   return result.status === 0;

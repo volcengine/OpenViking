@@ -23,6 +23,7 @@ These coding agents share one OpenViking plugin flow and [unified installer](#in
 | **Codex / TraeCode CLI 2.0** | [Codex](codex.md) | Marketplace plugin with hook trust; TraeCode CLI 2.0 shares the same plugin |
 | **Cursor** | [Cursor](cursor.md) | Hooks, MCP tools, always-on Rule, and skills |
 | **TRAE / TRAE CN** | [TRAE](trae.md) | One installer covers both international and China editions |
+| **Kilo Code** | [Kilo Code](kilo.md) | In-process plugin with automatic recall, capture and MCP tools |
 | **OpenCode** | [OpenCode](opencode.md) | In-process npm plugin for OpenCode 2 |
 | **DeepSeek Harness (`dsh` / Desktop)** | [DeepSeek Harness](dsh.md) | In-process Cordis plugin for CLI and Desktop |
 | **CodeBuddy Code** | [CodeBuddy Code](codebuddy.md) | Native local marketplace plugin |
@@ -65,7 +66,7 @@ After verifying your integration, tune query expansion, result compression, and 
 
 ## Install the Plugins {#install-the-plugins}
 
-One installer sets up Claude Code, Codex, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, MiniMax Code, DeepSeek Harness, OpenCode, pi, ZCode, Kimi Code, and Antigravity. It detects installed agents on your machine, prompts for your OpenViking connection, and lists every change before making one:
+One installer sets up Claude Code, Codex, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, MiniMax Code, Kilo Code, DeepSeek Harness, OpenCode, pi, ZCode, Kimi Code, and Antigravity. It detects installed agents on your machine, prompts for your OpenViking connection, and lists every change before making one:
 
 ::: code-group
 

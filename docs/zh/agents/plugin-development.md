@@ -9,7 +9,7 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 <a id="shared-baseline"></a>
 ## 共享能力基线 {#capability-baseline}
 
-`examples/agent-hook-plugin/lib/flow/` 中的同一套 OpenViking 流水线统一处理召回、画像、捕获、提交与离线重试，覆盖全部编码宿主（Claude Code、Codex、Cursor、TRAE、OpenCode、DSH、CodeBuddy Code、Qoder CLI、GitHub Copilot、MiniMax Code、ZCode、Kimi Code、Antigravity 与 pi），以及 [OpenClaw](openclaw.md)、[Hermes 目录插件](hermes.md)与 [magpie](#magpie)（三者保留各自的安装方式、身份归属与工具连接；旧版 Hermes 内置提供方维持原有行为）：
+`examples/agent-hook-plugin/lib/flow/` 中的同一套 OpenViking 流水线统一处理召回、画像、捕获、提交与离线重试，覆盖全部编码宿主（Claude Code、Codex、Cursor、TRAE、OpenCode、DSH、CodeBuddy Code、Qoder CLI、GitHub Copilot、MiniMax Code、Kilo Code、ZCode、Kimi Code、Antigravity 与 pi），以及 [OpenClaw](openclaw.md)、[Hermes 目录插件](hermes.md)与 [magpie](#magpie)（三者保留各自的安装方式、身份归属与工具连接；旧版 Hermes 内置提供方维持原有行为）：
 
 | 生命周期阶段 | 共享行为 | 默认值 |
 |---|---|---|
@@ -42,6 +42,7 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 | Qoder CLI |  |  |  |  |  |  |
 | GitHub Copilot |  |  |  | 需指定会话 |  |  |
 | MiniMax Code |  |  |  | 需指定会话 |  |  |
+| Kilo Code |  |  | 首次提问时 |  |  |  |
 | OpenCode |  |  | 首次提问时 |  |  | 不拦写入 |
 | DSH |  |  |  |  |  |  |
 | pi |  |  |  |  |  |  |
@@ -56,7 +57,7 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 - **OpenClaw**：召回需要对话访问授权（`allowConversationAccess`）；工具需要带发送者的请求者，且 CLI 后端不可用。
 - **Hermes**：自动召回与采集需要 Node.js（HTTP MCP 工具无需 Node.js）；服务端提交阈值默认 20,000 tokens。
 - **magpie**：没有会话结束与压缩事件；工具在插件加载时发现，发现失败后需重载插件。
-- **子代理**：仅 Claude Code、OpenCode 和 DSH 捕获子 Agent（可用 `skipSubagentSessions` 关闭）；Hermes 的定时任务、子代理与 flush 上下文可召回并使用 MCP 工具（含写入），但跳过自动采集、提交与原生镜像；OpenClaw 按独立会话 ID 维护独立 flow 状态（可用 `bypassSessionPatterns` 排除），无发送者的运行没有 MCP 工具。无会话结束提交的宿主由服务端空闲提交（`memory.session_auto_commit.enabled=true`）兜底。
+- **子代理**：仅 Claude Code、OpenCode、Kilo Code 和 DSH 捕获子 Agent（可用 `skipSubagentSessions` 关闭）；Hermes 的定时任务、子代理与 flush 上下文可召回并使用 MCP 工具（含写入），但跳过自动采集、提交与原生镜像；OpenClaw 按独立会话 ID 维护独立 flow 状态（可用 `bypassSessionPatterns` 排除），无发送者的运行没有 MCP 工具。无会话结束提交的宿主由服务端空闲提交（`memory.session_auto_commit.enabled=true`）兜底。
 
 ### magpie {#magpie}
 
@@ -139,7 +140,7 @@ fixtures、安装脚本、版本号与中英文文档。
 | 宿主条件 | 推荐形态 | 参考实现 |
 |---|---|---|
 | Hook 通过配置文件执行命令 | `examples/agent-hook-plugin/hosts/<id>/` 子目录 | [`examples/agent-hook-plugin`](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) |
-| 宿主提供进程内 SDK 回调 | 独立扩展包，内置 `host.mjs` 调用 `runStage()` | OpenCode、DSH、pi、OpenClaw、magpie |
+| 宿主提供进程内 SDK 回调 | 独立扩展包，内置 `host.mjs` 调用 `runStage()` | OpenCode、[Kilo Code](kilo.md)、DSH、pi、OpenClaw、magpie |
 | 仅支持原生工具、无 MCP 客户端 | 使用官方 MCP 客户端将 `tools/list` 注册为 `openviking_*` | [`examples/pi-coding-agent-extension`](https://github.com/volcengine/OpenViking/tree/main/examples/pi-coding-agent-extension) |
 | 仅支持 MCP、无可用 Hook | 可移植插件包并明示边界 | [`agent-plugins/`](https://github.com/volcengine/OpenViking/tree/main/agent-plugins) |
 
@@ -158,7 +159,7 @@ examples/agent-hook-plugin/
 examples/memory-plugin-shared/   # installer/（由 install.sh 与 install.ps1 运行）、sync.mjs、host-table.mjs、发布脚本与测试
 ```
 
-`hook.mjs <event> <host>` 加载宿主后，将进程处理交给 `lib/flow/entry.mjs` 中的 `runHookProcess(host)`（事件名位于 `argv[2]`，载荷来自 stdin，输出经 `host.emit(...)`）；Hermes 的 Node.js 桥接程序调用同一入口且不脱离写进程。进程入口与 `flow/index.mjs` 分离，确保进程内宿主（OpenCode、DSH、pi、OpenClaw 和 magpie）直接从生成的 `shared/` 调用 `runStage(host, event, payload, { cfg, outcome })` 时不引入子进程处理逻辑。
+`hook.mjs <event> <host>` 加载宿主后，将进程处理交给 `lib/flow/entry.mjs` 中的 `runHookProcess(host)`（事件名位于 `argv[2]`，载荷来自 stdin，输出经 `host.emit(...)`）；Hermes 的 Node.js 桥接程序调用同一入口且不脱离写进程。进程入口与 `flow/index.mjs` 分离，确保进程内宿主（OpenCode、DSH、pi、OpenClaw 和 magpie）直接从生成的 `shared/` 调用 `runStage(host, event, payload, { cfg, outcome })` 时不引入子进程处理逻辑。Kilo Code 在安装后的 agent-hook 运行时中直接调用同一入口。
 
 对 `counterpart` 宿主，`Turn.peer` 是消息归属的唯一来源，`EventRead.peer` 是读取身份的唯一来源（缺失时不得回退到工作目录或配置）；按 actor 限定的召回失败时返回空上下文而不放宽查询范围；画像注入与召回缓存按 peer 独立追踪。宿主可通过 `cfg`（含 `cfg.stateDir`）隔离状态、队列与召回缓存目录（OpenClaw、Hermes 与 magpie 均采用此机制）。`Outcome.error` 上报 flow 未能接收的工作（如采集锁失败或 transcript 不可用）；OpenClaw 仅在无错误且无挂起采集时确认 `commitTurn`。
 
@@ -193,6 +194,7 @@ examples/memory-plugin-shared/   # installer/（由 install.sh 与 install.ps1 �
 | qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
 | copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | 工作区 | 是 |
 | mcode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 否 |
+| kilo | `session.created` | `chat.message` | `session.idle` | `experimental.session.compacting` | `session.deleted`, `dispose` | `tool.execute.before` | 工作区 | 进程内 |
 | opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | 工作区 | 进程内 |
 | dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | 工作区 | 进程内 |
 | pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | 工作区 | 进程内 |

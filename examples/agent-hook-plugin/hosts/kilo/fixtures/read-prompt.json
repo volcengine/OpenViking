@@ -1,0 +1,18 @@
+{
+  "what": "chat.message uses the user message id when Kilo omits input.messageID",
+  "read": {
+    "event": "chat.message",
+    "payload": {
+      "sessionID": "ses_1",
+      "directory": "/work/project",
+      "prompt": "Was the bird yellow?",
+      "messageID": "msg_1"
+    }
+  },
+  "expect": {
+    "sessionId": "ses_1",
+    "cwd": "/work/project",
+    "prompt": "Was the bird yellow?",
+    "eventId": "msg_1"
+  }
+}

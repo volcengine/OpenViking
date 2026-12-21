@@ -176,6 +176,16 @@ export const HARNESSES = Object.freeze([
     },
   },
   {
+    id: "kilo", label: "Kilo Code", module: "kilo", os: ["darwin", "linux", "win32"], menuOrder: 16,
+    perBin: false, uninstall: "installer", bundle: true, sharedRuntime: true, integrationDir: "kilo",
+    detect: { commands: ["kilo"], dirs: { all: [["$XDG_CONFIG_HOME/kilo", "{home}/.config/kilo"]] } },
+    cli: { names: ["kilo"], known: {} },
+    paths: {
+      loader: ["$XDG_CONFIG_HOME/kilo/plugin/openviking.js", "{home}/.config/kilo/plugin/openviking.js"],
+      skills: ["$XDG_CONFIG_HOME/kilo/skills", "{home}/.config/kilo/skills"],
+    },
+  },
+  {
     id: "kimicode", label: "Kimi Code", module: "kimicode", os: ["darwin", "linux", "win32"], menuOrder: 10,
     perBin: false, uninstall: "installer", bundle: true, sharedRuntime: false, integrationDir: "kimicode",
     // Detection looks at ~/.kimi-code, not KIMI_CODE_HOME.
@@ -271,7 +281,7 @@ export const HARNESSES = Object.freeze([
     quitWaitSeconds: 20,
   },
   {
-    id: "cli", label: "CLI (ov)", module: "cli", os: ["darwin", "linux", "win32"], menuOrder: 16,
+    id: "cli", label: "CLI (ov)", module: "cli", os: ["darwin", "linux", "win32"], menuOrder: 17,
     perBin: false, uninstall: "printed", bundle: false, sharedRuntime: false, integrationDir: null,
     detect: {},
     cli: { names: ["npm"], known: {} },
@@ -294,7 +304,7 @@ export const ALIASES = Object.freeze({
 
 /** Harness ids --uninstall removes, including the legacy TraeCode hooks. */
 export const UNINSTALL_IDS = Object.freeze([
-  "cursor", "trae", "trae-cn", "trae-cli", "zcode", "kimicode", "codebuddy", "qoder", "antigravity", "copilot", "mcode",
+  "cursor", "trae", "trae-cn", "trae-cli", "zcode", "kimicode", "codebuddy", "qoder", "antigravity", "copilot", "mcode", "kilo",
 ]);
 
 export const MENU_ORDER = Object.freeze([...HARNESSES].sort((a, b) => a.menuOrder - b.menuOrder).map((h) => h.id));

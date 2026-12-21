@@ -1,0 +1,19 @@
+{
+  "what": "history defaults to the subagent session, separate from its parent",
+  "tool": {
+    "payload": {
+      "sessionID": "ses_child",
+      "parentID": "ses_parent",
+      "tool": "openviking_session_history",
+      "input": {
+        "action": "overview"
+      }
+    }
+  },
+  "expect": {
+    "input": {
+      "action": "overview",
+      "session": "kilo-ses_parent__subagent-ses_child"
+    }
+  }
+}

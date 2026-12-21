@@ -23,6 +23,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 | **Codex / TraeCode CLI 2.0** | [Codex](codex.md) | 市场插件与 Hook 信任机制；TraeCode CLI 2.0 共用同一插件 |
 | **Cursor** | [Cursor](cursor.md) | Hook、MCP 工具、常驻 Rule 与内置 skills |
 | **TRAE / TRAE CN** | [TRAE](trae.md) | 同一安装器同时支持国际版与国内版 |
+| **Kilo Code** | [Kilo Code](kilo.md) | 进程内插件，支持自动召回、采集与 MCP 工具 |
 | **OpenCode** | [OpenCode](opencode.md) | OpenCode 2 进程内 npm 插件 |
 | **DeepSeek Harness（`dsh` / Desktop）** | [DeepSeek Harness](dsh.md) | CLI 与桌面端共用的进程内 Cordis 插件 |
 | **CodeBuddy Code** | [CodeBuddy Code](codebuddy.md) | 原生本地插件市场插件 |
@@ -65,7 +66,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 
 ## 安装插件 {#install-the-plugins}
 
-一个安装器即可接入 Claude Code、Codex、Cursor、TRAE、CodeBuddy Code、Qoder CLI、GitHub Copilot、MiniMax Code、DeepSeek Harness、OpenCode、pi、ZCode、Kimi Code 和 Antigravity。它会自动检测本机已有的 Agent，引导配置 OpenViking 连接信息，并在修改前列出每一项改动：
+一个安装器即可接入 Claude Code、Codex、Cursor、TRAE、CodeBuddy Code、Qoder CLI、GitHub Copilot、MiniMax Code、Kilo Code、DeepSeek Harness、OpenCode、pi、ZCode、Kimi Code 和 Antigravity。它会自动检测本机已有的 Agent，引导配置 OpenViking 连接信息，并在修改前列出每一项改动：
 
 ::: code-group
 

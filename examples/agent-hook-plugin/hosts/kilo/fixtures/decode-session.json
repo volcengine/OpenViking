@@ -1,0 +1,166 @@
+{
+  "what": "an idle event after compaction drops settled turns, Kilo summaries, reminders and reasoning, and keeps completed tool results",
+  "decode": {
+    "cursor": {
+      "lastTurnId": "msg_1"
+    },
+    "payload": {
+      "messages": [
+        {
+          "info": {
+            "id": "msg_1",
+            "role": "user"
+          },
+          "parts": [
+            {
+              "type": "text",
+              "text": "Old question"
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_2",
+            "role": "user"
+          },
+          "parts": [
+            {
+              "type": "compaction",
+              "auto": false
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_3",
+            "role": "assistant",
+            "summary": true
+          },
+          "parts": [
+            {
+              "type": "text",
+              "text": "Recap"
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_4",
+            "role": "user",
+            "time": {
+              "created": 1797782528033
+            }
+          },
+          "parts": [
+            {
+              "type": "text",
+              "text": "Was it a yellow bird?",
+              "metadata": {
+                "openviking": "Earlier memory"
+              }
+            },
+            {
+              "type": "text",
+              "text": "Agent switch reminder",
+              "synthetic": true
+            },
+            {
+              "type": "text",
+              "text": "Ignored",
+              "ignored": true
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_5",
+            "role": "assistant"
+          },
+          "parts": [
+            {
+              "type": "step-start"
+            },
+            {
+              "type": "reasoning",
+              "text": "Thinking"
+            },
+            {
+              "type": "tool",
+              "callID": "call_1",
+              "tool": "openviking_session_history",
+              "state": {
+                "status": "completed",
+                "input": {
+                  "action": "overview"
+                },
+                "output": "Bird logo"
+              }
+            },
+            {
+              "type": "step-finish"
+            }
+          ]
+        },
+        {
+          "info": {
+            "id": "msg_6",
+            "role": "assistant"
+          },
+          "parts": [
+            {
+              "type": "text",
+              "text": "Yes."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "cursor": {
+    "lastTurnId": "msg_6",
+    "capturedTurnIds": [
+      "msg_4:user",
+      "msg_5:assistant",
+      "msg_6:assistant"
+    ]
+  },
+  "messages": [
+    {
+      "role": "user",
+      "turn_id": "msg_4",
+      "created_at": "2026-12-20T16:02:08.033Z",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Was it a yellow bird?"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "turn_id": "msg_5",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_1",
+          "tool_name": "openviking_session_history",
+          "tool_status": "completed",
+          "tool_input": {
+            "action": "overview"
+          },
+          "tool_output": "Bird logo"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "turn_id": "msg_6",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Yes."
+        }
+      ]
+    }
+  ]
+}

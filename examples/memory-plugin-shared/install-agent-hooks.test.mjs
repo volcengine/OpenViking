@@ -1130,3 +1130,43 @@ test("Antigravity leaves a plugin directory it did not write alone", () => {
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("Kilo installs one loader under XDG_CONFIG_HOME and preserves user files", () => {
+  const home = mkdtempSync(join(tmpdir(), "ov-kilo-"));
+  const env = { XDG_CONFIG_HOME: join(home, "config with spaces") };
+  const config = join(env.XDG_CONFIG_HOME, "kilo");
+  const loader = join(config, "plugin", "openviking.js");
+  const entry = join(home, ".openviking", "agent-integrations", "kilo", "hosts", "kilo", "plugin.mjs");
+  const install = () => runInstaller(home, [
+    "--harness", "kilo", "--source", "dev", "--lang", "en", "--url", "http://127.0.0.1:9", "--api-key", "", "--yes",
+  ], env);
+  const remove = () => runInstaller(home, ["--harness", "kilo", "--uninstall", "--yes"], env);
+  try {
+    mkdirSync(config, { recursive: true });
+    writeFileSync(join(config, "kilo.jsonc"), "// custom settings\n{}\n");
+    for (let i = 0; i < 2; i++) {
+      const result = install();
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.ok(existsSync(entry));
+      assert.match(readFileSync(loader, "utf8"), /hosts\/kilo\/plugin\.mjs/);
+    }
+    const doctor = join(home, ".openviking", "agent-integrations", "kilo", "scripts", "ov-memory-doctor.mjs");
+    const report = doctorInstall(home, doctor, env);
+    assert.equal(report.client, "kilo");
+    assert.deepEqual(report.problems, []);
+    const skill = join(config, "skills", "openviking-memory", "SKILL.md");
+    writeFileSync(skill, "Edited by the user.\n");
+    assert.equal(remove().status, 0);
+    assert.equal(readFileSync(skill, "utf8"), "Edited by the user.\n");
+    assert.equal(existsSync(entry), false);
+    assert.equal(existsSync(loader), false);
+    assert.equal(readFileSync(join(config, "kilo.jsonc"), "utf8"), "// custom settings\n{}\n");
+
+    writeFileSync(loader, "// local plugin\n");
+    assert.notEqual(install().status, 0);
+    remove();
+    assert.equal(readFileSync(loader, "utf8"), "// local plugin\n");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

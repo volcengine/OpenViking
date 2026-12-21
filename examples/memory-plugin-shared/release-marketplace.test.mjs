@@ -226,7 +226,7 @@ test("a Claude-format wrapper sharing Claude Code's config keeps the URL marketp
   }
 });
 
-test("release marketplace archive supports ZCode and pi TOS installs", () => {
+test("release marketplace archive supports ZCode, Kilo Code and pi TOS installs", () => {
   const tmp = mkdtempSync(join(tmpdir(), "openviking-zcode-release-"));
   try {
     const stage = join(tmp, "memory-plugin-marketplace");
@@ -247,7 +247,7 @@ test("release marketplace archive supports ZCode and pi TOS installs", () => {
     mkdirSync(home, { recursive: true });
     const installed = run("bash", [
       installer,
-      "--harness", "zcode",
+      "--harness", "zcode,kilo",
       "--dist", "tos",
       "--source", "archive",
       "--lang", "en",
@@ -258,6 +258,7 @@ test("release marketplace archive supports ZCode and pi TOS installs", () => {
       env: {
         ...process.env,
         HOME: home,
+        XDG_CONFIG_HOME: join(home, ".config"),
         OPENVIKING_HOME: join(home, ".openviking"),
         OPENVIKING_MARKETPLACE_ARCHIVE_URL: `file://${join(tmp, "memory-plugin-marketplace.zip")}`,
         OPENVIKING_DOWNLOAD_BASE: "https://downloads.example.invalid",
@@ -266,6 +267,10 @@ test("release marketplace archive supports ZCode and pi TOS installs", () => {
     });
     assert.equal(installed.status, 0, `${installed.stdout}\n${installed.stderr}`);
 
+    const kilo = join(home, ".openviking", "agent-integrations", "kilo");
+    assert.ok(existsSync(join(kilo, "hosts", "kilo", "plugin.mjs")));
+    assert.ok(existsSync(join(kilo, "servers", "mcp-proxy.mjs")));
+    assert.equal(existsSync(join(kilo, "hosts", "zcode")), false);
     const integrationRoot = join(home, ".openviking", "agent-integrations", "zcode");
     assert.ok(existsSync(join(integrationRoot, "plugin.json")));
     assert.equal(existsSync(join(integrationRoot, ".claude-plugin")), false);
@@ -536,6 +541,7 @@ test("the docs download tree holds what the installer fetches, under the address
       qoder: readManifestVersion("agent-hook-plugin", "hosts", "qoder", "plugin.json"),
       antigravity: readManifestVersion("agent-hook-plugin", "plugin.json"),
       copilot: readManifestVersion("agent-hook-plugin", "hosts", "copilot", "openviking.integration.json"),
+      kilo: readManifestVersion("agent-hook-plugin", "plugin.json"),
       mcode: readManifestVersion("agent-hook-plugin", "hosts", "mcode", "openviking.integration.json"),
       opencode: readManifestVersion("opencode-plugin", "package.json"),
       pi: readManifestVersion("pi-coding-agent-extension", "package.json"),

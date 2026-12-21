@@ -286,6 +286,7 @@ export const HARNESS_KEYS = {
   antigravity: "antigravity",
   copilot: "copilot",
   mcode: "mcode",
+  kilo: "kilo",
 };
 
 export function harnessKey(harness) {
