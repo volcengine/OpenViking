@@ -342,12 +342,18 @@ describe('agent tools', () => {
     const message_id = 'om_recalled12345678';
     inbound({ messageId: message_id, chatId: 'oc_chat12345678' });
     const reply = () => call('reply_message', { message_id, decision_id: 'message:' + message_id, markdown: 'reply' });
-    await assert.rejects(reply(), { code: 'message_recalled', message: /230011/ });
+    await assert.rejects(reply(), {
+      code: 'message_recalled',
+      message: 'Lark rejected the reply (230011): the original message was withdrawn.',
+    });
     assert.deepEqual(store.stats().outbox, { FAILED: 1 });
     assert.equal(store.db.prepare("SELECT status FROM cognition_journal WHERE kind='outbound'").get().status, 'FAILED');
     assert.deepEqual(store.db.prepare('SELECT kind FROM activities WHERE outbox_id IS NOT NULL ORDER BY id').all()
       .map(item => item.kind), ['delivery.queued', 'delivery.failed']);
-    await assert.rejects(reply(), { code: 'delivery_failed' });
+    await assert.rejects(reply(), {
+      code: 'delivery_failed',
+      message: 'Delivery blocked: an identical action was previously rejected. No action was taken.',
+    });
     assert.equal(connectors.calls.length, 1);
   });
 

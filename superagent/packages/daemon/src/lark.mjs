@@ -353,7 +353,7 @@ export class LarkClient {
           try { failure = JSON.parse(result.stderr); } catch {}
         }
         if (failure?.ok === false && String(failure.error?.code) === '230011') {
-          throw Object.assign(new Error('Lark rejected the reply (230011): the message was withdrawn. Do not retry this target.'),
+          throw Object.assign(new Error('Lark rejected the reply (230011): the original message was withdrawn.'),
             { code: 'message_recalled' });
         }
       }

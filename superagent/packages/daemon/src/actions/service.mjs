@@ -1664,7 +1664,7 @@ export class ActionService {
         return { ...reservation.result, duplicate: true };
       }
       if (reservation.status === 'FAILED') {
-        throw blocked('delivery_failed', `Delivery blocked: this identical action was rejected. Do not retry it. ${NO_ACTION}`);
+        throw blocked('delivery_failed', `Delivery blocked: an identical action was previously rejected. ${NO_ACTION}`);
       }
       throw reservation.status === 'PENDING'
         ? blocked('in_progress', `Delivery blocked: this identical action is still in progress. ${NO_ACTION}`)
