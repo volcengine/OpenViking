@@ -27,6 +27,8 @@ export interface ContextPickerLabels {
 export interface ContextPickerSlots {
   /** 左下角操作；省略时多选展示已选数量。Lower-left actions or the default count. */
   footerStart?: ReactNode;
+  /** 目录框内固定的底部说明，独立于滚动列表。Fixed content below the scrolling results. */
+  treeFooter?: ReactNode;
   /** 树之后的补充内容，例如权限状态或上传面板。Content after the tree. */
   content?: ReactNode;
   /** 替换顶部已选条目。Replaces the selected-entry strip. */

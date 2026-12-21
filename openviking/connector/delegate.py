@@ -21,7 +21,6 @@ import re
 import time
 from dataclasses import replace
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Set, Tuple
-from urllib.parse import urlsplit
 
 import httpx
 
@@ -63,15 +62,15 @@ from openviking.resource.processing_mode import (
     ProcessingMode,
 )
 from openviking.server.identity import RequestContext
-from openviking.service.external_task_service import (
+from openviking.service.external_task.service import (
     ExternalTaskCancellation,
     ExternalTaskError,
     ExternalTaskSnapshot,
     get_external_task_service,
 )
-from openviking.service.task_domain import TaskPatch
-from openviking.service.task_tracker import TaskRecord, TaskStatus, get_task_tracker
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.domain import TaskPatch
+from openviking.service.task.tracker import TaskRecord, TaskStatus, get_task_tracker
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.acl import AclUpdate
 from openviking.utils.tags import normalize_search_tags
 from openviking_cli.exceptions import InternalError, InvalidArgumentError
@@ -91,35 +90,21 @@ def _validate_tos_uri(
     *,
     allow_bucket_without_slash: bool = False,
 ) -> None:
-    """Validate a Connector TOS URI without exposing it in client errors."""
+    """Validate the bucket and URI shape while preserving the literal object key."""
     error = InvalidArgumentError(f"{field} must be a valid TOS URI.")
     if (
         not isinstance(value, str)
-        or value != value.strip()
         or not value.startswith("tos://")
-        or any(char in "?#%" or ord(char) < 0x20 or ord(char) == 0x7F for char in value)
+        or any(ord(char) < 0x20 or ord(char) == 0x7F for char in value)
     ):
         raise error
 
-    try:
-        parsed = urlsplit(value)
-        hostname = parsed.hostname
-        port = parsed.port
-    except ValueError:
-        raise error from None
+    # TOS keys are literal names: do not URL-decode them or reinterpret '?' and '#'.
+    bucket, separator, key = value[len("tos://") :].partition("/")
     if (
-        parsed.scheme != "tos"
-        or parsed.username is not None
-        or parsed.password is not None
-        or port is not None
-        or not hostname
-        or hostname != parsed.netloc
-        or not _TOS_BUCKET_PATTERN.fullmatch(hostname)
-        or (not parsed.path and not allow_bucket_without_slash)
-        or (parsed.path and not parsed.path.startswith("/"))
-        or parsed.path.startswith("//")
-        or parsed.query
-        or parsed.fragment
+        not _TOS_BUCKET_PATTERN.fullmatch(bucket)
+        or (not separator and not allow_bucket_without_slash)
+        or key.startswith("/")
     ):
         raise error
 
@@ -139,14 +124,8 @@ class ConnectorDelegate:
     task_id_prefix = ""
     poll_max_attempts = 3
 
-    def __init__(
-        self,
-        *,
-        viking_fs: Any,
-        resource_memory_link_service: Any = None,
-    ) -> None:
+    def __init__(self, *, viking_fs: Any) -> None:
         self._viking_fs = viking_fs
-        self._resource_memory_link_service = resource_memory_link_service
         self._watch_credential_encryptor: Any = None
 
     _WATCH_AUTH_PROVIDER = WATCH_AUTH_PROVIDER
@@ -724,7 +703,8 @@ class ConnectorDelegate:
             submit_kwargs["stream_states"] = connector_states
         payload = {
             "submit": submit_kwargs,
-            "reason": reason,
+            # Workers may read this key directly when finalizing the task.
+            "reason": "",
             "acl_update": (
                 acl_update.model_dump(mode="json", exclude_none=True)
                 if acl_update is not None
@@ -918,11 +898,11 @@ class ConnectorDelegate:
         status = str(info.get("Status") or info.get("status") or "").lower()
         if status in {"pending", "running"}:
             return active(status, stage=f"connector:{status}")
-        if status == "succeeded":
-            result: Dict[str, Any] = {
-                "connector_status": status,
-                "connector_task_key": external_task_id,
-            }
+        result: Dict[str, Any] = {
+            "connector_status": status,
+            "connector_task_key": external_task_id,
+        }
+        if status in {"succeeded", "failed"}:
             states = info.get("StreamStates")
             if states is None:
                 states = info.get("stream_states")
@@ -934,6 +914,7 @@ class ConnectorDelegate:
                         transient=False,
                     )
                 result["connector_states"] = states
+        if status == "succeeded":
             return ExternalTaskSnapshot(
                 status="completed", stage="connector:succeeded", result=result
             )
@@ -945,6 +926,7 @@ class ConnectorDelegate:
             return ExternalTaskSnapshot(
                 status=status,
                 stage=f"connector:{status}",
+                result=result if status == "failed" else None,
                 error_code="CONNECTOR_TASK_FAILED",
                 error_message=f"connector task {status}: {error}",
             )
@@ -971,35 +953,12 @@ class ConnectorDelegate:
             bypass_acl=identity["bypass_acl"],
             api_key=private["api_key"],
         )
-        result = dict(snapshot.result or {})
-        if snapshot.status == "completed":
-            if request["acl_update"] is not None:
-                update = AclUpdate.model_validate(request["acl_update"])
-                await self._viking_fs.set_acl(
-                    update.uri, update.acl.entries, ctx=ctx, acl_mode=update.acl.acl_mode
-                )
-            if request["reason"].strip() and self._resource_memory_link_service is not None:
-                linked = task.meta.get("connector_reason_result")
-                if linked is None:
-                    try:
-                        linked = {
-                            "memory_linking": await self._resource_memory_link_service.on_resource_added(
-                                ctx=ctx,
-                                resource_uri=task.resource_id,
-                                reason=request["reason"],
-                                source_name=None,
-                            )
-                        }
-                    except Exception as exc:
-                        linked = {"warnings": [f"Memory linking failed: {exc}"]}
-                    await get_task_tracker().patch_task(
-                        task.task_id,
-                        TaskPatch(meta={"connector_reason_result": linked}),
-                        account_id=task.account_id,
-                        user_id=task.user_id,
-                    )
-                result.update(linked)
-        return replace(snapshot, result=result)
+        if snapshot.status == "completed" and request["acl_update"] is not None:
+            update = AclUpdate.model_validate(request["acl_update"])
+            await self._viking_fs.set_acl(
+                update.uri, update.acl.entries, ctx=ctx, acl_mode=update.acl.acl_mode
+            )
+        return replace(snapshot, result=dict(snapshot.result or {}))
 
     async def on_cancel(
         self,

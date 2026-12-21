@@ -18,7 +18,7 @@ from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
 from openviking.server.telemetry import run_operation
 from openviking.server.temp_upload_store import TempUploadStore
-from openviking.service.skill_sources import describe_skill_sources, resolve_skill_source
+from openviking.service.skill.sources import describe_skill_sources, resolve_skill_source
 from openviking.telemetry import TelemetryRequest
 
 
@@ -29,6 +29,7 @@ async def install_skills(
     names: Optional[list[str]] = None,
     list_only: bool = False,
     wait: bool = False,
+    as_item: bool = False,
     target_uri: str = "",
     source_metadata: Optional[dict[str, Any]] = None,
     allow_local_path_resolution: bool = False,
@@ -58,6 +59,7 @@ async def install_skills(
                     data=skill_data,
                     ctx=ctx,
                     wait=wait,
+                    as_item=as_item,
                     allow_local_path_resolution=isinstance(skill_data, Path),
                     source_path_hint=source_path_hint,
                     target_uri=target_uri,

@@ -26,6 +26,10 @@ class _RecordingClient:
         self.calls.append(("read", path, ctx))
         return b"payload"
 
+    def stat(self, path: str, *, ctx: dict[str, str] | None = None) -> dict[str, Any]:
+        self.calls.append(("stat", path, ctx))
+        return {"size": 7}
+
     def ls(
         self,
         path: str,
@@ -37,6 +41,28 @@ class _RecordingClient:
         self.calls.append(("ls", path, ctx))
         self.list_options = options
         return []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("options", "flags"),
+    [
+        ({}, {}),
+        ({"bypass_cache": True}, {"bypass_cache": "true"}),
+        (
+            {"refresh": True},
+            {"bypass_cache": "true", "refresh": "true"},
+        ),
+    ],
+)
+async def test_stat_metadata_options_preserve_caller_context(options, flags) -> None:
+    client = _RecordingClient()
+    agfs = AsyncAGFSClient(client)
+    ctx = {"account_id": "tenant", "lease_ref": "lease"}
+    assert await agfs.stat("/local/tenant/data/file", fs_ctx=ctx, **options) == {"size": 7}
+    assert ctx == {"account_id": "tenant", "lease_ref": "lease"}
+    assert client.calls == [("stat", "/local/tenant/data/file", {**ctx, **flags})]
+
 
 @pytest.mark.asyncio
 async def test_async_client_derives_account_ctx_from_local_agfs_path() -> None:

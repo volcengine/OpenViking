@@ -84,6 +84,7 @@ def config(
                 "search_implementation": implementation,
                 "filtered_knn_options": options or {},
                 "candidate_limit": 20,
+                "connection_pool_write_size": 2,
             }
         ),
     )
@@ -419,6 +420,15 @@ def test_search_implementations(db, implementation, diagnostics):
         a.upsert(rows())
         assert a.query(query_vector=[1, 0, 0])
         assert bool(diagnostics) == (implementation == "enhanced")
+        raw = a.get_collection()._Collection__collection
+        has_marker = raw._execute(
+            "SELECT count(*) FROM pg_attribute WHERE attrelid=%s::regclass "
+            "AND attname='_ov_vector_nonzero' AND NOT attisdropped",
+            (a.collection_name,),
+            fetch=True,
+        )
+        assert has_marker == [(1 if implementation == "enhanced" else 0,)]
+        assert "_ov_vector_nonzero" not in a.get(["id_00"])[0]
 
 
 @pytest.mark.parametrize("metric,index_type", [("l1", "hnsw"), ("cosine", "flat")])
@@ -432,6 +442,13 @@ def test_unsupported_structure(metric, index_type, implementation, diagnostics):
         else:
             assert a.query(query_vector=[1, 0, 0])
         assert not diagnostics
+        raw = a.get_collection()._Collection__collection
+        assert raw._execute(
+            "SELECT count(*) FROM pg_attribute WHERE attrelid=%s::regclass "
+            "AND attname='_ov_vector_nonzero' AND NOT attisdropped",
+            (a.collection_name,),
+            fetch=True,
+        ) == [(0,)]
 
 
 def test_budget_error_propagates_and_pool_recovers(diagnostics):
@@ -590,6 +607,41 @@ def test_version_mismatch():
         finally:
             cursor.execute(original)
 
+    if os.environ.get("OV_LEGACY_TEST_DSN"):
+        with collection(db="legacy", implementation="native") as a:
+            a.upsert([{"id": "a", "vector": [1, 0, 0]}])
+            b = create_collection_adapter(config(db="legacy", name=a.collection_name))
+            try:
+                c = b.get_collection()
+                raw = c._Collection__collection
+                assert raw._execute("SELECT ov_filtered_knn_version()", fetch=True) == [(1,)]
+                filenode_sql = "SELECT pg_relation_filenode(%s::regclass)"
+                filenode = raw._execute(filenode_sql, (a.collection_name,), fetch=True)
+                with pytest.raises(FailedPreconditionError, match="upgrade the extension first"):
+                    c.create_index("default", c.get_index_meta_data("default"))
+                assert raw._execute(filenode_sql, (a.collection_name,), fetch=True) == filenode
+                assert raw._execute(
+                    "SELECT count(*) FROM pg_attribute WHERE attrelid=%s::regclass "
+                    "AND attname='_ov_vector_nonzero' AND NOT attisdropped",
+                    (a.collection_name,),
+                    fetch=True,
+                ) == [(0,)]
+            finally:
+                b.close()
+        b = create_collection_adapter(config(db="legacy"))
+        try:
+            with pytest.raises(FailedPreconditionError, match="upgrade the extension first"):
+                b.create_collection(
+                    b.collection_name,
+                    SCHEMA,
+                    distance="cosine",
+                    sparse_weight=0.5,
+                    index_name="default",
+                )
+            assert not b._table_exists(b.collection_name)
+        finally:
+            b.close()
+
 
 def test_same_named_nonextension_functions_are_not_capability():
     with admin("native") as cursor:
@@ -611,7 +663,7 @@ def test_same_named_nonextension_functions_are_not_capability():
             cursor.execute("DROP FUNCTION IF EXISTS ov_filtered_knn_version()")
 
 
-def test_capability_probe_error_is_not_absence():
+def test_capability_probe_error_is_not_absence(monkeypatch):
     with admin() as cursor:
         cursor.execute("SELECT pg_get_functiondef('ov_filtered_knn_version()'::regprocedure)")
         original = cursor.fetchone()[0]
@@ -623,6 +675,118 @@ def test_capability_probe_error_is_not_absence():
                 create_collection_adapter(config())
         finally:
             cursor.execute(original)
+
+    # Stored nonzero marker: reads/query/drop never migrate; explicit create_index migrates safely.
+    from concurrent.futures import ThreadPoolExecutor
+
+    with collection() as a:
+        raw = a.get_collection()._Collection__collection
+        a.upsert([{"id": "a", "vector": [1, 0, 0]}, {"id": "z", "vector": [0, 0, 0]}])
+        assert raw._execute(
+            f'SELECT id,_ov_vector_nonzero FROM "{a.collection_name}" ORDER BY id', fetch=True
+        ) == [("a", True), ("z", False)]
+        raw._execute(f'ALTER TABLE "{a.collection_name}" DROP COLUMN _ov_vector_nonzero')
+
+        cfg = config(name=a.collection_name)
+        b = create_collection_adapter(cfg)
+        writer = psycopg2.connect(os.environ["OV_ENHANCED_TEST_DSN"])
+        try:
+            with monkeypatch.context() as mp:
+                for target, attr in (
+                    (pgvector_adapter, "_require_stored_nonzero_capability"),
+                    (pgvector_adapter.PgvectorCollection, "_ensure_nonzero_column"),
+                ):
+                    mp.setattr(
+                        target,
+                        attr,
+                        lambda *args, **kwargs: pytest.fail("ordinary ops must not migrate"),
+                    )
+                with writer.cursor() as cur:
+                    cur.execute(f'LOCK TABLE "{a.collection_name}" IN ROW EXCLUSIVE MODE')
+                cur = b._conn.cursor()
+                try:
+                    cur.execute("SET lock_timeout = '500ms'")
+                    b._conn.commit()
+                finally:
+                    cur.close()
+                assert b.collection_exists() and b.count() == 2
+                assert b.get(["a"])[0]["id"] == "a"
+                assert b.query(query_vector=[1, 0, 0])[0]["id"] == "a"
+        finally:
+            writer.rollback()
+            writer.close()
+            b.close()
+
+        role = "e2e_nonzero_" + uuid.uuid4().hex[:8]
+        restricted = None
+        with admin() as cursor:
+            cursor.execute(f'CREATE ROLE "{role}" LOGIN')
+            try:
+                cursor.execute(f'GRANT USAGE, CREATE ON SCHEMA public TO "{role}"')
+                cursor.execute(f'GRANT SELECT ON ALL TABLES IN SCHEMA public TO "{role}"')
+                monkeypatch.setenv(
+                    "OV_NONZERO_ROLE_DSN", os.environ["OV_ENHANCED_TEST_DSN"] + f" user={role}"
+                )
+                rcfg = config(name=a.collection_name)
+                rcfg.pgvector.dsn_env = "OV_NONZERO_ROLE_DSN"
+                restricted = create_collection_adapter(rcfg)
+                assert restricted.collection_exists() and restricted.count() == 2
+                rc = restricted.get_collection()
+                with pytest.raises(psycopg2.errors.InsufficientPrivilege):
+                    rc.create_index("default", rc.get_index_meta_data("default"))
+            finally:
+                if restricted:
+                    restricted.close()
+                cursor.execute(f'DROP OWNED BY "{role}"')
+                cursor.execute(f'DROP ROLE "{role}"')
+
+        def migrate():
+            m = create_collection_adapter(cfg)
+            try:
+                c = m.get_collection()
+                c.create_index("default", c.get_index_meta_data("default"))
+            finally:
+                m.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda _: migrate(), range(2)))
+        filenode = raw._execute(
+            "SELECT pg_relation_filenode(%s::regclass)", (a.collection_name,), fetch=True
+        )
+        migrate()
+        assert (
+            raw._execute(
+                "SELECT pg_relation_filenode(%s::regclass)", (a.collection_name,), fetch=True
+            )
+            == filenode
+        )
+        a.upsert([{"id": "a", "vector": [0, 0, 0]}, {"id": "z", "vector": [1, 0, 0]}])
+        assert raw._execute(
+            f'SELECT id,_ov_vector_nonzero FROM "{a.collection_name}" ORDER BY id', fetch=True
+        ) == [("a", False), ("z", True)]
+        raw._execute(f'ALTER TABLE "{a.collection_name}" DROP COLUMN _ov_vector_nonzero')
+        raw._execute(
+            f'ALTER TABLE "{a.collection_name}" ADD COLUMN _ov_vector_nonzero boolean '
+            "GENERATED ALWAYS AS (vector_norm(vector) >= '0'::float8) STORED"
+        )
+        with pytest.raises(Exception, match="invalid stored nonzero"):
+            migrate()
+
+    conn = psycopg2.connect(os.environ["OV_ENHANCED_TEST_DSN"])
+    try:
+        with conn.cursor() as cur:
+            cur.execute("CREATE TEMP TABLE probe_sentinel (id integer)")
+            pgvector_adapter._require_stored_nonzero_capability(cur, "public")
+            cur.execute(
+                "SELECT relname FROM pg_class WHERE relnamespace=pg_my_temp_schema() "
+                "AND starts_with(relname, 'ov_nonzero_probe_')"
+            )
+            assert cur.fetchall() == []
+            cur.execute("SELECT count(*) FROM probe_sentinel")
+            assert cur.fetchone() == (0,)
+        conn.commit()
+    finally:
+        conn.close()
 
 
 @pytest.mark.parametrize("route", ["exact", "filtered_bitmap_ann"])

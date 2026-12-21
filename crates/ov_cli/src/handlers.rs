@@ -1,4 +1,4 @@
-use crate::cli::PrivacyCommands;
+use crate::cli::{ItemSearchArgs, PrivacyCommands};
 use crate::client;
 use crate::commands;
 use crate::config::merge_csv_options;
@@ -33,6 +33,8 @@ pub async fn handle_add_resource(
     resource_args: Option<String>,
     tags: Vec<String>,
     tag_mode: String,
+    as_item: bool,
+    item_attrs: Option<Value>,
     acl: Option<Value>,
     ctx: CliContext,
 ) -> Result<()> {
@@ -118,6 +120,8 @@ pub async fn handle_add_resource(
         add_resource_args,
         tags,
         tag_mode,
+        as_item,
+        item_attrs,
         acl,
         ctx.output_format,
         ctx.compact,
@@ -156,7 +160,7 @@ fn reject_manifest_run_keys(args: &Map<String, Value>) -> Result<()> {
     )))
 }
 
-pub(crate) fn parse_add_resource_args(raw: Option<&str>) -> Result<Option<Map<String, Value>>> {
+pub(crate) fn parse_cli_args(raw: Option<&str>) -> Result<Option<Map<String, Value>>> {
     let Some(raw) = raw.map(str::trim).filter(|raw| !raw.is_empty()) else {
         return Ok(None);
     };
@@ -167,14 +171,13 @@ pub(crate) fn parse_add_resource_args(raw: Option<&str>) -> Result<Option<Map<St
         return match value {
             Value::Object(map) => Ok(Some(map)),
             _ => Err(Error::Client(
-                "--args JSON form must be an object, e.g. '{\"feishu_access_token\":\"u-...\"}'"
-                    .to_string(),
+                "--args JSON form must be an object, e.g. '{\"key\":\"value\"}'".to_string(),
             )),
         };
     }
 
     let mut args = Map::new();
-    for item in split_add_resource_args(raw)? {
+    for item in split_cli_args(raw)? {
         let Some((key, value)) = item.split_once(':') else {
             return Err(Error::Client(format!(
                 "Invalid --args item '{item}'. Expected key:value."
@@ -186,12 +189,16 @@ pub(crate) fn parse_add_resource_args(raw: Option<&str>) -> Result<Option<Map<St
                 "Invalid --args item with empty key.".to_string(),
             ));
         }
-        args.insert(key.to_string(), parse_add_resource_arg_value(value.trim()));
+        args.insert(key.to_string(), parse_cli_arg_value(value.trim()));
     }
     Ok(Some(args))
 }
 
-fn split_add_resource_args(raw: &str) -> Result<Vec<String>> {
+pub(crate) fn parse_add_resource_args(raw: Option<&str>) -> Result<Option<Map<String, Value>>> {
+    parse_cli_args(raw)
+}
+
+fn split_cli_args(raw: &str) -> Result<Vec<String>> {
     let mut items = Vec::new();
     let mut current = String::new();
     let mut quote: Option<char> = None;
@@ -255,7 +262,7 @@ fn split_add_resource_args(raw: &str) -> Result<Vec<String>> {
     Ok(items)
 }
 
-fn parse_add_resource_arg_value(raw: &str) -> Value {
+fn parse_cli_arg_value(raw: &str) -> Value {
     if raw.is_empty() {
         return Value::String(String::new());
     }
@@ -345,15 +352,20 @@ pub async fn handle_export(
     uri: String,
     to: Option<String>,
     include_vectors: bool,
+    max_part_size: Option<u64>,
+    max_download_mbps: f64,
     wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
-    let client = ctx.get_client();
+    let client = ctx
+        .get_client()
+        .with_pack_download_mbps(max_download_mbps)?;
     commands::pack::export(
         &client,
         &uri,
         to.as_deref(),
         include_vectors,
+        max_part_size,
         wait,
         ctx.output_format,
         ctx.compact,
@@ -364,14 +376,19 @@ pub async fn handle_export(
 pub async fn handle_backup(
     to: Option<String>,
     include_vectors: bool,
+    max_part_size: Option<u64>,
+    max_download_mbps: f64,
     wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
-    let client = ctx.get_client();
+    let client = ctx
+        .get_client()
+        .with_pack_download_mbps(max_download_mbps)?;
     commands::pack::backup(
         &client,
         to.as_deref(),
         include_vectors,
+        max_part_size,
         wait,
         ctx.output_format,
         ctx.compact,
@@ -929,7 +946,13 @@ pub async fn handle_privacy(cmd: PrivacyCommands, ctx: CliContext) -> Result<()>
             env_file,
             command,
         } => {
-            let status = commands::privacy_run::run(client, &env, &env_file, &command).await?;
+            let status = commands::privacy_run::run(
+                || Ok(ctx.clone().resolve_connection()?.get_client()),
+                &env,
+                &env_file,
+                &command,
+            )
+            .await?;
             if status != 0 {
                 std::process::exit(status);
             }
@@ -1068,6 +1091,7 @@ pub async fn handle_config(cmd: Option<ConfigCommands>, ctx: CliContext) -> Resu
                     );
                     Ok(())
                 }
+                Err(error @ Error::Config(_)) => Err(error),
                 Err(error) => {
                     print!(
                         "{}",
@@ -1506,9 +1530,24 @@ fn validating_target_config(language: Language) -> &'static str {
 }
 
 /// Read a URI with a zero-based offset and line count; -1 reads through EOF.
-pub async fn handle_read(uri: String, offset: i64, limit: i64, ctx: CliContext) -> Result<()> {
+pub async fn handle_read(
+    uri: String,
+    offset: i64,
+    limit: i64,
+    with_meta: bool,
+    ctx: CliContext,
+) -> Result<()> {
     let client = ctx.get_client();
-    commands::content::read(&client, &uri, offset, limit, ctx.output_format, ctx.compact).await
+    commands::content::read(
+        &client,
+        &uri,
+        offset,
+        limit,
+        with_meta,
+        ctx.output_format,
+        ctx.compact,
+    )
+    .await
 }
 
 pub async fn handle_abstract(uri: String, ctx: CliContext) -> Result<()> {
@@ -1533,6 +1572,7 @@ pub async fn handle_write(
     tags: Vec<String>,
     tag_mode: String,
     acl: Option<Value>,
+    expected_timestamp_version: Option<u64>,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
@@ -1558,6 +1598,7 @@ pub async fn handle_write(
         tags,
         &tag_mode,
         acl,
+        expected_timestamp_version,
         ctx.output_format,
         ctx.compact,
     )
@@ -1648,10 +1689,15 @@ pub async fn handle_find(
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
+    item: ItemSearchArgs,
+    args: Option<String>,
     ctx: CliContext,
 ) -> Result<()> {
     let query = query.unwrap_or_default();
-    if query.trim().is_empty() && image.is_none() {
+    if query.trim().is_empty()
+        && image.is_none()
+        && !item.accepts_empty_query(context_type.as_deref(), tags.as_deref())
+    {
         return Err(Error::Client(
             "Search query or --image must not be empty.".to_string(),
         ));
@@ -1676,6 +1722,9 @@ pub async fn handle_find(
     if let Some(ref context_types) = context_type {
         params.push(format!("--context-type {}", context_types.join(",")));
     }
+    if let Some(ref value) = item.filter {
+        params.push(format!("--filter {}", value));
+    }
     if let Some(ref t) = tags {
         params.push(format!("--tags {}", t.join(",")));
     }
@@ -1684,6 +1733,12 @@ pub async fn handle_find(
     }
     if let Some(ref protection) = events_time_decay_protection {
         params.push(format!("--events-time-decay-protection {}", protection));
+    }
+    if item.search_as_item {
+        params.push("--search-as-item".to_string());
+    }
+    if let Some(ref value) = item.aggregation {
+        params.push(format!("--aggregation {}", value));
     }
     params.push(format!("\"{}\"", query));
     print_command_echo("ov find", &params.join(" "), ctx.config.echo_command);
@@ -1703,6 +1758,8 @@ pub async fn handle_find(
         tags,
         read_content,
         events_time_decay_protection,
+        item,
+        commands::compile::parse_args(args.as_deref())?,
         ctx.output_format,
         ctx.compact,
     )
@@ -1725,11 +1782,15 @@ pub async fn handle_search(
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
+    item: ItemSearchArgs,
     args: Option<String>,
     ctx: CliContext,
 ) -> Result<()> {
     let query = query.unwrap_or_default();
-    if query.trim().is_empty() && image.is_none() {
+    if query.trim().is_empty()
+        && image.is_none()
+        && !item.accepts_empty_query(context_type.as_deref(), tags.as_deref())
+    {
         return Err(Error::Client(
             "Search query or --image must not be empty.".to_string(),
         ));
@@ -1741,6 +1802,11 @@ pub async fn handle_search(
     }
     let args = commands::compile::parse_args(args.as_deref())?;
     validate_search_mode_options(&mode, &uri, read_content)?;
+    if item.search_as_item && mode != "list" {
+        return Err(Error::Client(
+            "--search-as-item requires --mode list.".to_string(),
+        ));
+    }
     let mut params = vec![format!("--uri={}", uri), format!("-n {}", node_limit)];
     if search_type != "semantic" {
         params.push(format!("--search-type {}", search_type));
@@ -1770,6 +1836,9 @@ pub async fn handle_search(
     if let Some(ref context_types) = context_type {
         params.push(format!("--context-type {}", context_types.join(",")));
     }
+    if let Some(ref value) = item.filter {
+        params.push(format!("--filter {}", value));
+    }
     if let Some(ref t) = tags {
         params.push(format!("--tags {}", t.join(",")));
     }
@@ -1784,6 +1853,12 @@ pub async fn handle_search(
             "--args '{}'",
             serde_json::Value::Object(args.clone())
         ));
+    }
+    if item.search_as_item {
+        params.push("--search-as-item".to_string());
+    }
+    if let Some(ref value) = item.aggregation {
+        params.push(format!("--aggregation {}", value));
     }
     params.push(format!("\"{}\"", query));
     print_command_echo("ov search", &params.join(" "), ctx.config.echo_command);
@@ -1806,6 +1881,7 @@ pub async fn handle_search(
         tags,
         read_content,
         events_time_decay_protection,
+        item,
         args,
         ctx.output_format,
         ctx.compact,
@@ -2053,6 +2129,8 @@ pub async fn handle_tree(
 pub async fn handle_mkdir(
     uri: String,
     description: Option<String>,
+    as_item: bool,
+    item_attrs: Option<Value>,
     acl: Option<Value>,
     ctx: CliContext,
 ) -> Result<()> {
@@ -2061,6 +2139,8 @@ pub async fn handle_mkdir(
         &client,
         &uri,
         description.as_deref(),
+        as_item,
+        item_attrs,
         acl,
         ctx.output_format,
         ctx.compact,
@@ -2176,12 +2256,14 @@ pub async fn handle_grep(
     exclude_uri: Option<String>,
     pattern: String,
     ignore_case: bool,
-    after_context: i32,
+    tags: Vec<String>,
+    files_with_matches: bool,
     before_context: i32,
+    after_context: i32,
+    fields: Option<Vec<String>>,
     node_limit: i32,
     level_limit: i32,
-    tags: Vec<String>,
-    fields: Option<Vec<String>>,
+    strict: bool,
     ctx: CliContext,
 ) -> Result<()> {
     // Prevent grep from root directory to avoid excessive server load and timeouts
@@ -2202,11 +2284,17 @@ pub async fn handle_grep(
     if ignore_case {
         params.push("-i".to_string());
     }
-    if after_context > 0 {
-        params.push(format!("-a {}", after_context));
+    if strict {
+        params.push("--strict".to_string());
+    }
+    if files_with_matches {
+        params.push("-l".to_string());
     }
     if before_context > 0 {
         params.push(format!("-b {}", before_context));
+    }
+    if after_context > 0 {
+        params.push(format!("-a {}", after_context));
     }
     if !tags.is_empty() {
         params.push(format!("--tags {}", tags.join(",")));
@@ -2223,12 +2311,14 @@ pub async fn handle_grep(
         exclude_uri,
         &pattern,
         ignore_case,
-        after_context,
+        &tags,
+        files_with_matches,
         before_context,
+        after_context,
+        fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags")),
         node_limit,
         level_limit,
-        &tags,
-        fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags")),
+        strict,
         ctx.output_format,
         ctx.compact,
     )

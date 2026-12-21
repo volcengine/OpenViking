@@ -24,9 +24,11 @@ export const MAX_TASKS = 200
 export async function fetchTasks(
   taskType: TaskTypeFilter,
   status: TaskStatusFilter,
+  headers?: Record<string, string>,
 ): Promise<TaskRecord[]> {
   const result = await getOvResult<unknown>(
     getTasks({
+      ...(headers ? { headers } : {}),
       query: {
         limit: MAX_TASKS,
         ...(taskType === 'all' ? {} : { task_type: taskType }),
@@ -42,10 +44,12 @@ export async function fetchTasks(
 
 export async function fetchTaskSummary(
   taskType: TaskTypeFilter,
+  headers?: Record<string, string>,
 ): Promise<TaskSummary> {
   return getOvResult<TaskSummary>(
     ovClient.client.get({
       url: '/api/v1/tasks/summary',
+      ...(headers ? { headers } : {}),
       query: taskType === 'all' ? {} : { task_type: taskType },
     }),
   )

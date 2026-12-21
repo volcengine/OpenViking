@@ -16,7 +16,7 @@ export function tokenizeArguments(input: string): CommandToken[] {
   let literal = false;
   let start = -1;
   for (let index = 0; index < input.length; index++) {
-    const character = input[index]!;
+    const character = input[index];
     if (!escaped && !quote && /\s/.test(character)) {
       if (start !== -1) tokens.push({ value, literal, start, end: index });
       value = '';
@@ -40,6 +40,14 @@ export function tokenizeArguments(input: string): CommandToken[] {
       quote = character;
       literal ||= !/^--?[\w-]+=/.test(value);
     } else {
+      if (character === '<' && (value === '' || /^--[\w-]+=$/.test(value))) {
+        const placeholder = input
+          .slice(index)
+          .match(/^<[a-z][a-z0-9-]*>(?=\s|$)/i)?.[0];
+        if (placeholder) {
+          throw new ConsoleCommandError('templatePlaceholder', placeholder);
+        }
+      }
       if ('|;&<>`$'.includes(character))
         throw new ConsoleCommandError('shellSyntax');
       value += character;

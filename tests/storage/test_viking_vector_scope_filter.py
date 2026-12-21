@@ -4,7 +4,7 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -77,9 +77,14 @@ class _RecordingAdapter:
 
     def __init__(self):
         self.filter = None
+        self.query_kwargs = None
 
     def search_by_random(self, *, filter, **kwargs):
         self.filter = filter
+        return []
+
+    def query(self, **kwargs):
+        self.query_kwargs = kwargs
         return []
 
 
@@ -233,9 +238,13 @@ async def test_acl_resolution_preserves_revocation_and_inheritance(
         visible = {"dir", "file"} if allowed else set()
         assert {row["id"] for row in await backend.search_in_tenant(**search)} == visible
 
-        # Resolution must still see a restricted record hidden from this caller.
-        acl = await backend.acl_manager.resolve(leaf, reader)
-        assert acl_allows(acl, reader, AclAction.READ) is allowed
+        # Resolution must still see a restricted record hidden from this caller in one scroll.
+        with patch.object(backend, "scroll", wraps=backend.scroll) as scroll_spy:
+            resolved = await backend.acl_manager.resolve_many(
+                [f"{target}/.abstract.md", f"{target}/.overview.md", leaf], reader
+            )
+        assert scroll_spy.await_count == 1
+        assert all(acl_allows(acl, reader, AclAction.READ) is allowed for acl in resolved.values())
 
         # An ordinary update must not restore revoked access or discard inheritance.
         updated = {**saved["dir"], "abstract": "updated"}
@@ -662,3 +671,12 @@ async def test_search_by_random_reuses_account_filter_for_raw_dsl():
     await backend.search_by_random(filter=raw_filter)
 
     assert adapter.filter == And([Eq("account_id", "acct"), RawDSL(raw_filter)])
+
+    await backend.filter(filter=raw_filter)
+    assert adapter.query_kwargs["order_by"] == "updated_at"
+
+    og_adapter = _RecordingAdapter()
+    og_adapter.mode = "opengauss"
+    og_backend = _SingleAccountBackend(VectorDBBackendConfig(), "acct", og_adapter)
+    await og_backend.filter(filter=raw_filter)
+    assert og_adapter.query_kwargs["order_by"] == "id"

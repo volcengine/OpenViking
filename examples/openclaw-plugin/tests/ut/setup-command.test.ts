@@ -23,17 +23,18 @@ describe("openviking setup command", () => {
   it("reads legacy person from existing config but rejects it as setup input", () => {
     expect(setupCommandTest.normalizePeerRole("sender")).toBe("sender");
     expect(setupCommandTest.normalizePeerRole("person")).toBe("sender");
+    expect(setupCommandTest.resolveSetupPeerRole(undefined)).toBe("sender");
     expect(setupCommandTest.resolveSetupPeerRole("sender")).toBe("sender");
     expect(() => setupCommandTest.resolveSetupPeerRole("person")).toThrow('"person" was renamed to "sender"');
   });
 
-  it("interactive reconfiguration preserves the selected retention policy", async () => {
+  it("interactive reconfiguration keeps active settings and drops retired retention keys", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openviking-setup-"));
     tempDirs.push(dir);
     const configPath = path.join(dir, "openclaw.json");
     fs.writeFileSync(configPath, JSON.stringify({ plugins: { entries: { openviking: { config: {
       mode: "remote", baseUrl: "http://127.0.0.1:1",
-      commitRetentionMode: "turn_budget", commitKeepRecentCount: 7,
+      commitRetentionMode: "turn_budget", commitKeepRecentCount: 7, recallLimit: 9,
     } } } } }));
     vi.stubEnv("OPENCLAW_STATE_DIR", dir);
     vi.resetModules();
@@ -56,12 +57,12 @@ describe("openviking setup command", () => {
     await actions.get("setup")!({ reconfigure: true });
 
     const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
-    expect(config.plugins.entries.openviking.config).toMatchObject({
-      commitRetentionMode: "turn_budget", commitKeepRecentCount: 7,
-    });
+    expect(config.plugins.entries.openviking.config).toMatchObject({ recallLimit: 9, peer_role: "sender" });
+    expect(config.plugins.entries.openviking.config).not.toHaveProperty("commitRetentionMode");
+    expect(config.plugins.entries.openviking.config).not.toHaveProperty("commitKeepRecentCount");
   });
 
-  it("non-interactive setup saves resource-only recall and replaces an occupied context engine only when forced", async () => {
+  it("non-interactive setup saves peer routing and replaces an occupied context engine only when forced", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openviking-setup-"));
     tempDirs.push(dir);
     const configPath = path.join(dir, "openclaw.json");
@@ -73,7 +74,6 @@ describe("openviking setup command", () => {
     const params = {
       baseUrl: "http://127.0.0.1:1933",
       allowOffline: true,
-      recallTargetTypes: ["resource"],
       peerRole: "assistant" as const,
       peerPrefix: "main",
     };
@@ -93,7 +93,6 @@ describe("openviking setup command", () => {
         baseUrl: "http://127.0.0.1:1933",
         peer_role: "assistant",
         peer_prefix: "main",
-        recallTargetTypes: ["resource"],
       } } },
     });
 

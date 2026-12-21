@@ -1,9 +1,9 @@
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement as h } from 'react';
 
 import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
-import { mount } from './helpers/module-dom.mjs';
 
 test('asynchronous test materials preserve valid experience selections and date range', async () => {
   const { act } = await import('react');

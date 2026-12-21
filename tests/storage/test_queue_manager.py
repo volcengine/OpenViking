@@ -14,8 +14,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.pyagfs import AsyncAGFSClient
-from openviking.service.task_domain import WorkRecoveryMode
-from openviking.service.task_work_index import bind_task_context, record_enqueued_work
+from openviking.service.task.domain import WorkRecoveryMode
+from openviking.service.task.work_index import bind_task_context, record_enqueued_work
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase, NamedQueue
 from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.storage.queuefs.queue_manager import QueueManager
@@ -50,6 +50,7 @@ def test_queue_concurrency_uses_separate_configured_values() -> None:
     assert manager._max_concurrent_for_queue(manager.ADD_RESOURCE) == 7
     assert manager._max_concurrent_for_queue(manager.REINDEX) == 6
     assert manager._max_concurrent_for_queue(manager.SESSION_COMMIT) == 5
+    assert manager._max_concurrent_for_queue(manager.DIRECTORY_TASK) == 1
 
 
 def test_queue_worker_closes_loop_scoped_clients_before_closing_its_loop() -> None:
@@ -83,9 +84,9 @@ def test_queue_worker_closes_loop_scoped_clients_before_closing_its_loop() -> No
 async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
     transport, monkeypatch, concurrency
 ):
-    from openviking.service.task_store import PersistentTaskStore
-    from openviking.service.task_tracker import TaskTracker
-    from openviking.service.task_tracker_concurrency import run_to_completion
+    from openviking.service.task.store_file import FileTaskWorkStore
+    from openviking.service.task.tracker import TaskTracker
+    from openviking.service.task.tracker_concurrency import run_to_completion
     from openviking.storage.queuefs.semantic_executor import SemanticTreeStats
     from openviking.storage.queuefs.semantic_msg import SemanticMsg
     from openviking.storage.queuefs.semantic_processor import SemanticProcessor
@@ -99,8 +100,8 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
     )
     started, queued, release = threading.Event(), threading.Event(), threading.Event()
     events = []
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     task = await tracker.create(
         "add_skill", task_id="skill-task", account_id="acc", user_id="alice"
     )
@@ -198,7 +199,7 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
     )
     monkeypatch.setattr(
         "openviking.storage.collection_schemas.TextEmbeddingHandler",
-        lambda *_: SimpleNamespace(),
+        lambda *_: SimpleNamespace(write_embedding=AsyncMock()),
     )
     manager = QueueManager(
         object(), max_concurrent_semantic=concurrency, max_concurrent_embedding=concurrency

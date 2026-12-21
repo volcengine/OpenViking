@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 
 from .api import (
     SNAPSHOT_GC_ITEM_TYPE,
@@ -17,8 +17,8 @@ from .api import (
     ExpiryScheduler,
     ItemIdentity,
 )
-from .cache_runtime_store import CacheRuntimeExpiryStore
 from .keys import encode_item_id, shard_for
+from .store import ExpiryStore
 
 if TYPE_CHECKING:
     from openviking.pyagfs.async_client import AsyncAGFSClient
@@ -28,7 +28,7 @@ class SnapshotGcExpiry:
     def __init__(
         self,
         scheduler: ExpiryScheduler,
-        store: CacheRuntimeExpiryStore,
+        store: ExpiryStore,
         shard_count: int,
         agfs: AsyncAGFSClient,
     ) -> None:

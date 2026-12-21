@@ -90,6 +90,12 @@ class S3Config(BaseModel):
         "during uploads. Disabled by default for backward compatibility.",
     )
 
+    cache_enabled: bool = Field(
+        default=True,
+        description="Enable the native S3 directory and stat caches. Disable when independent "
+        "processes share a writable S3 namespace and require immediate visibility.",
+    )
+
     def validate_config(self):
         """Validate S3 configuration completeness"""
         missing = []
@@ -241,7 +247,7 @@ class RedisCacheConfig(BaseModel):
     pool_size: int = Field(default=32, description="Redis command concurrency")
     connect_timeout_ms: int = Field(default=10000, description="Redis connect timeout")
     command_timeout_ms: int = Field(
-        default=0, description="Redis command timeout; 0 disables command timeout"
+        default=5000, gt=0, description="Redis command timeout in milliseconds"
     )
     default_ttl_seconds: int = Field(default=300, description="Redis default cache TTL")
     tls_insecure_skip_verify: bool = Field(
@@ -289,8 +295,6 @@ class RedisCacheConfig(BaseModel):
             raise ValueError("redis pool_size must be > 0")
         if self.connect_timeout_ms <= 0:
             raise ValueError("redis connect_timeout_ms must be > 0")
-        if self.command_timeout_ms < 0:
-            raise ValueError("redis command_timeout_ms must be >= 0")
         if self.default_ttl_seconds < 0:
             raise ValueError("redis default_ttl_seconds must be >= 0")
         if len(schemes) != 1:
@@ -412,6 +416,34 @@ class AGFSCoordinationConfig(BaseModel):
         return self
 
 
+class AGFSContentCacheConfig(BaseModel):
+    """Process-local cache for complete text bodies read through VikingFS."""
+
+    enabled: bool = Field(
+        default=False,
+        description=(
+            "Cache complete text-body reads in memory. Disabled by default because "
+            "the cache is process-local and must not span independently writable replicas."
+        ),
+    )
+    ttl_seconds: float = Field(
+        default=600.0,
+        gt=0,
+        allow_inf_nan=False,
+        description="Lifetime of a cached text body in seconds.",
+    )
+    max_entries: int = Field(
+        default=4096,
+        gt=0,
+        description="Maximum number of cached text bodies.",
+    )
+    max_entry_bytes: int = Field(
+        default=256 * 1024,
+        gt=0,
+        description="Maximum UTF-8 body size eligible for caching.",
+    )
+
+
 class AGFSConfig(BaseModel):
     """Configuration for RAGFS (Rust-based AGFS)."""
 
@@ -456,7 +488,12 @@ class AGFSConfig(BaseModel):
     )
 
     backend: str = Field(
-        default="local", description="RAGFS storage backend: 'local' | 's3' | 'memory'"
+        default="local",
+        description=(
+            "RAGFS storage backend: 'local' | 'local_to_nas' | 's3' | 'memory'. "
+            "'local_to_nas' mounts the same local directory as 'local' but enables "
+            "parallel directory grep for NAS-backed volumes."
+        ),
     )
 
     timeout: int = Field(default=10, description="RAGFS request timeout (seconds)")
@@ -476,6 +513,11 @@ class AGFSConfig(BaseModel):
     cachefs: AGFSCacheFSConfig = Field(
         default_factory=AGFSCacheFSConfig,
         description="CacheFS configuration.",
+    )
+
+    content_cache: AGFSContentCacheConfig = Field(
+        default_factory=AGFSContentCacheConfig,
+        description="Process-local file-content cache configuration.",
     )
 
     pathlock: AGFSPathLockConfig = Field(
@@ -540,12 +582,13 @@ class AGFSConfig(BaseModel):
                     extra={"degraded": True},
                 )
 
-        if self.backend not in ["local", "s3", "memory"]:
+        if self.backend not in ["local", "local_to_nas", "s3", "memory"]:
             raise ValueError(
-                f"Invalid RAGFS backend: '{self.backend}'. Must be one of: 'local', 's3', 'memory'"
+                f"Invalid RAGFS backend: '{self.backend}'. Must be one of: 'local', "
+                "'local_to_nas', 's3', 'memory'"
             )
 
-        if self.backend == "local":
+        if self.backend in ("local", "local_to_nas"):
             pass
 
         elif self.backend == "s3":

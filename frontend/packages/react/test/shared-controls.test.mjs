@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h, createRef } from 'react';
-import { Button, Input, TextArea } from './helpers/internal-hooks.mjs';
 import { mount } from './helpers/module-dom.mjs';
+
+const { Button, Input, TextArea } = await import(
+  `${process.env.OV_UI_TEST_HOOKS}/native-controls.js`
+);
 
 test('Button forwards its native ref and submits only with an explicit htmlType', async () => {
   let submits = 0;

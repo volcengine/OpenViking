@@ -53,7 +53,7 @@ from .consts import (
     SYSTEM_CONFIG_DIR,
 )
 from .embedding_config import EmbeddingConfig
-from .expiry_config import ExpiryCacheConfig, ExpiryConfig
+from .expiry_config import ExpiryCacheConfig, ExpiryConfig, ExpirySQLiteConfig
 from .git_config import GitConfig, GitLocalConfig, GitS3Config
 from .glob_config import GlobConfig, GlobEngine
 from .grep_config import GrepConfig, GrepEngine
@@ -153,6 +153,7 @@ __all__ = [
     "RulesConfig",
     "ExpiryCacheConfig",
     "ExpiryConfig",
+    "ExpirySQLiteConfig",
     "StorageConfig",
     "OpenGaussConfig",
     "VectorDBBackendConfig",

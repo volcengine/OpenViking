@@ -2,8 +2,8 @@
 
 use crate::CliContext;
 use crate::cli::{
-    AttrsCommands, Commands, CompileCommands, McpCommands, SkillCommands, TaskCommands,
-    UploadCliOptions, WatchCommands,
+    AttrsCommands, Commands, CompileCommands, McpCommands, PrivacyCommands, SkillCommands,
+    SystemCommands, TaskCommands, UploadCliOptions, WatchCommands,
 };
 use crate::commands;
 use crate::config;
@@ -19,6 +19,16 @@ pub(super) async fn dispatch(
     ctx: CliContext,
     legacy_upload_options: UploadCliOptions,
 ) -> Result<()> {
+    // Config edits keep original references; local commands defer resolution until needed.
+    let ctx = match &command {
+        Commands::Config { .. } => ctx,
+        Commands::System {
+            action: SystemCommands::Crypto { .. },
+        } => ctx,
+        Commands::Privacy { action } if matches!(**action, PrivacyCommands::Run { .. }) => ctx,
+        _ if command.requires_cli_config_file() => ctx.resolve_connection()?,
+        _ => ctx,
+    };
     match command {
         Commands::AddResource {
             path,
@@ -32,6 +42,8 @@ pub(super) async fn dispatch(
             wait,
             tags,
             tag_mode,
+            as_item,
+            item_attrs,
             acl,
             strict_mode,
             ignore_dirs,
@@ -87,6 +99,8 @@ pub(super) async fn dispatch(
                     resource_args,
                     tags,
                     tag_mode,
+                    as_item,
+                    item_attrs,
                     acl,
                     ctx,
                 )
@@ -329,12 +343,14 @@ pub(super) async fn dispatch(
                 }
                 McpCommands::Mounts {
                     mcp,
+                    status,
                     tool,
                     target_uri,
                 } => {
                     commands::mcps::mounts(
                         &client,
-                        &mcp,
+                        mcp.as_deref(),
+                        &status,
                         tool.as_deref(),
                         target_uri.as_deref(),
                         ctx.output_format,
@@ -342,11 +358,16 @@ pub(super) async fn dispatch(
                     )
                     .await
                 }
-                McpCommands::Invoke { uri, arguments } => {
+                McpCommands::Invoke {
+                    uri,
+                    arguments,
+                    timeout_seconds,
+                } => {
                     commands::mcps::invoke(
                         &client,
                         &uri,
                         &arguments,
+                        timeout_seconds,
                         ctx.output_format,
                         ctx.compact,
                     )
@@ -358,13 +379,44 @@ pub(super) async fn dispatch(
             uri,
             to,
             include_vectors,
+            max_part_size,
+            max_download_mbps,
             wait,
-        } => handlers::handle_export(uri, to, include_vectors, wait, ctx).await,
+        } => {
+            handlers::handle_export(
+                uri,
+                to,
+                include_vectors,
+                max_part_size,
+                max_download_mbps,
+                wait,
+                ctx,
+            )
+            .await
+        }
         Commands::Backup {
             to,
+            full,
             include_vectors,
+            max_part_size,
+            max_download_mbps,
             wait,
-        } => handlers::handle_backup(to, include_vectors, wait, ctx).await,
+        } => {
+            if full {
+                let result = ctx.get_client().backup_full_dump(max_part_size).await?;
+                crate::output::output_success(&result, ctx.output_format, ctx.compact);
+                return Ok(());
+            }
+            handlers::handle_backup(
+                to,
+                include_vectors.unwrap_or(false),
+                max_part_size,
+                max_download_mbps,
+                wait.unwrap_or(true),
+                ctx,
+            )
+            .await
+        }
         Commands::Import {
             file_path,
             target_uri,
@@ -384,10 +436,25 @@ pub(super) async fn dispatch(
         }
         Commands::Restore {
             file_path,
+            full,
             on_conflict,
             vector_mode,
             wait,
-        } => handlers::handle_restore(file_path, on_conflict, vector_mode, wait, ctx).await,
+        } => {
+            if full {
+                let result = ctx.get_client().restore_full_dump(&file_path).await?;
+                crate::output::output_success(&result, ctx.output_format, ctx.compact);
+                return Ok(());
+            }
+            handlers::handle_restore(
+                file_path,
+                on_conflict,
+                vector_mode,
+                wait.unwrap_or(true),
+                ctx,
+            )
+            .await
+        }
         Commands::Wait => {
             let client = ctx.get_client();
             commands::system::wait(&client, ctx.output_format, ctx.compact).await
@@ -411,6 +478,12 @@ pub(super) async fn dispatch(
                     ctx.compact,
                 )
                 .await
+            }
+            TaskCommands::Emit { task_type, args } => {
+                let client = ctx.get_client();
+                let args = handlers::parse_cli_args(args.as_deref())?.unwrap_or_default();
+                commands::task::emit(&client, &task_type, args, ctx.output_format, ctx.compact)
+                    .await
             }
             TaskCommands::Watch { action } => {
                 let client = ctx.get_client();
@@ -553,8 +626,10 @@ pub(super) async fn dispatch(
         Commands::Mkdir {
             uri,
             description,
+            as_item,
+            item_attrs,
             acl,
-        } => handlers::handle_mkdir(uri, description, acl, ctx).await,
+        } => handlers::handle_mkdir(uri, description, as_item, item_attrs, acl, ctx).await,
         Commands::Rm {
             uri,
             recursive,
@@ -615,11 +690,12 @@ pub(super) async fn dispatch(
                 no_format,
                 no_history,
             };
-            cmd.run().await
+            cmd.run(ctx.config).await
         }
         Commands::Compile {
             command,
             compile_name,
+            idempotency_key,
             from_uris,
             to,
             skill,
@@ -631,6 +707,7 @@ pub(super) async fn dispatch(
                 return commands::compile::run_saved(
                     &client,
                     &compile_name,
+                    idempotency_key.as_deref(),
                     args,
                     ctx.output_format,
                     ctx.compact,
@@ -638,6 +715,24 @@ pub(super) async fn dispatch(
                 .await;
             }
             let (from_uris, to, skill, instruction, args, compile_name) = match command {
+                Some(CompileCommands::Config(action)) => {
+                    return commands::compile::config(
+                        &client,
+                        *action,
+                        ctx.output_format,
+                        ctx.compact,
+                    )
+                    .await;
+                }
+                Some(CompileCommands::Runs(action)) => {
+                    return commands::compile::runs(
+                        &client,
+                        action,
+                        ctx.output_format,
+                        ctx.compact,
+                    )
+                    .await;
+                }
                 Some(CompileCommands::Create {
                     compile_name,
                     from_uris,
@@ -648,7 +743,7 @@ pub(super) async fn dispatch(
                 }) => (
                     from_uris,
                     Some(to),
-                    skill,
+                    Some(skill),
                     instruction,
                     args,
                     Some(compile_name),
@@ -660,19 +755,12 @@ pub(super) async fn dispatch(
                 }) => (
                     Vec::new(),
                     Some(to),
-                    "memory".to_string(),
+                    Some("memory".to_string()),
                     instruction,
                     args,
                     None,
                 ),
-                None => (
-                    from_uris,
-                    to,
-                    skill.expect("--skill is required without --compile-name"),
-                    instruction,
-                    args,
-                    None,
-                ),
+                None => (from_uris, to, skill, instruction, args, None),
             };
             commands::compile::run(
                 &client,
@@ -697,6 +785,9 @@ pub(super) async fn dispatch(
             );
 
             // Try to get server version from /health endpoint with a short timeout (3 seconds)
+            let Ok(ctx) = ctx.resolve_connection() else {
+                return Ok(());
+            };
             let client = ctx.get_client_with_timeout(Some(3.0));
             match client.get::<serde_json::Value>("/health", &[]).await {
                 Ok(health) => {
@@ -714,9 +805,12 @@ pub(super) async fn dispatch(
             }
             Ok(())
         }
-        Commands::Read { uri, offset, limit } => {
-            handlers::handle_read(uri, offset, limit, ctx).await
-        }
+        Commands::Read {
+            uri,
+            offset,
+            limit,
+            with_meta,
+        } => handlers::handle_read(uri, offset, limit, with_meta, ctx).await,
         Commands::Abstract { uri } => handlers::handle_abstract(uri, ctx).await,
         Commands::Overview { uri } => handlers::handle_overview(uri, ctx).await,
         Commands::Write {
@@ -725,6 +819,7 @@ pub(super) async fn dispatch(
             from_file,
             append,
             mode,
+            expected_timestamp_version,
             wait,
             use_snapshot,
             processing_mode,
@@ -752,6 +847,7 @@ pub(super) async fn dispatch(
                 tags,
                 tag_mode,
                 acl,
+                expected_timestamp_version,
                 ctx,
             )
             .await
@@ -785,6 +881,8 @@ pub(super) async fn dispatch(
             tags,
             read_content,
             events_time_decay_protection,
+            item,
+            args,
         } => {
             handlers::handle_find(
                 query,
@@ -799,6 +897,8 @@ pub(super) async fn dispatch(
                 tags,
                 read_content,
                 events_time_decay_protection,
+                item,
+                args,
                 ctx,
             )
             .await
@@ -819,6 +919,7 @@ pub(super) async fn dispatch(
             tags,
             read_content,
             events_time_decay_protection,
+            item,
             args,
         } => {
             handlers::handle_search(
@@ -837,6 +938,7 @@ pub(super) async fn dispatch(
                 tags,
                 read_content,
                 events_time_decay_protection,
+                item,
                 args,
                 ctx,
             )
@@ -847,24 +949,28 @@ pub(super) async fn dispatch(
             exclude_uri,
             pattern,
             ignore_case,
-            after_context,
+            tags,
+            files_with_matches,
             before_context,
+            after_context,
+            fields,
             node_limit,
             level_limit,
-            tags,
-            fields,
+            strict,
         } => {
             handlers::handle_grep(
                 uri,
                 exclude_uri,
                 pattern,
                 ignore_case,
-                after_context,
+                tags,
+                files_with_matches,
                 before_context,
+                after_context,
+                fields,
                 node_limit,
                 level_limit,
-                tags,
-                fields,
+                strict,
                 ctx,
             )
             .await

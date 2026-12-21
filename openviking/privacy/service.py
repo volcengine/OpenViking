@@ -140,10 +140,9 @@ class UserPrivacyConfigService:
         try:
             # A Skill update may retain an empty directory solely for its
             # lock. Only persisted configuration makes the target readable.
-            await self._viking_fs.stat(
+            await self._viking_fs.stat_raw(
                 current_uri(self._user_space(ctx), category, target_key),
                 ctx=ctx,
-                skip_count=True,
             )
             return True
         except (NotFoundError, FileNotFoundError):
@@ -351,7 +350,9 @@ class UserPrivacyConfigService:
     async def list_versions(self, ctx: RequestContext, category: str, target_key: str) -> list[int]:
         try:
             entries = await self._viking_fs.ls(
-                history_dir_uri(self._user_space(ctx), category, target_key), ctx=ctx
+                history_dir_uri(self._user_space(ctx), category, target_key),
+                ctx=ctx,
+                node_limit=LS_ALL_NODES,
             )
         except (NotFoundError, FileNotFoundError):
             return []

@@ -1,6 +1,7 @@
+import { Checkbox } from '@arco-design/web-react';
 import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
-import { Checkbox } from '#demo-controls';
+
 import {
   VikingBotInteraction,
   type VikingBotInteractionAnswer,

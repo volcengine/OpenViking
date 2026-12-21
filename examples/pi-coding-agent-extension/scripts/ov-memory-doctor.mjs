@@ -32,6 +32,7 @@ import {
   homeShort,
   inspectConfigFiles,
   inspectJsonFile,
+  installHint,
   reportCredentials,
   reportPeer,
   reportTimeouts,
@@ -40,13 +41,15 @@ import {
   scanDebugLog,
   sweepEnv,
 } from "../shared/doctor-core.mjs";
+import { expandHome as expandTilde } from "../shared/home.mjs";
 import { defaultLedgerDir } from "../lib/recall-ledger.mjs";
 
 const PLUGIN_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "..");
 const REQUIRED_FILES = ["index.ts", "config.ts", "lib/mcp-bridge.mjs", "shared/credentials.mjs", "shared/ov-http.mjs", "shared/mcp-proxy-config.mjs"];
 const MCP_CLIENT = join("node_modules", "@modelcontextprotocol", "client", "package.json");
 const SKILLS = ["openviking-memory", "openviking-skills", "ov-experience-memory", "openviking-rule-search", "ov-memory-doctor"];
-const REINSTALL = "curl -fsSL https://openviking.ai/install | bash -s -- --harness pi";
+// install.ps1 on Windows, install.sh elsewhere.
+const REINSTALL = installHint("pi");
 
 const agentDir = () => (process.env.PI_CODING_AGENT_DIR ? expandHome(process.env.PI_CODING_AGENT_DIR) : join(homedir(), ".pi", "agent"));
 const extensionDir = () => join(agentDir(), "extensions", "openviking");
@@ -77,11 +80,13 @@ function checkInstall(report) {
     if (settings.exists && !settings.ok) report.fail(`${homeShort(settingsPath)} cannot be parsed`, settings.error, "fix the JSON; pi cannot read its settings");
     if (!settings.ok) continue;
     const overrides = Array.isArray(settings.data.extensions) ? settings.data.extensions.map(String) : [];
-    if (overrides.some((p) => p.startsWith("-") && resolvePath(baseDir, p.slice(1).replace(/^~(?=$|\/)/u, homedir())) === entry)) {
+    if (overrides.some((p) => p.startsWith("-") && resolvePath(baseDir, expandTilde(p.slice(1))) === entry)) {
       report.fail("pi's settings turn this extension off", `a "-" override for ${homeShort(entry)} in ${homeShort(settingsPath)}`, `turn it back on in \`pi config\`, or remove the entry from extensions in ${homeShort(settingsPath)}`);
     }
   }
-  if (JSON.stringify(inspectJsonFile(join(agentDir(), "settings.json")).data?.packages || []).includes("extensions/openviking")) {
+  // Either slash: pi on Windows records the path with backslashes.
+  const packages = inspectJsonFile(join(agentDir(), "settings.json")).data?.packages || [];
+  if (packages.some((pkg) => /extensions[\\/]+openviking/u.test(typeof pkg === "string" ? pkg : JSON.stringify(pkg)))) {
     report.warn("the extension is also registered as a pi package, so it loads twice", "", `pi remove ${homeShort(dest)}`);
   }
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from './helpers/command-console-dom.mjs';
-import { mount } from './helpers/console-dom.mjs';
+import { mount } from './helpers/console-activation-dom.mjs';
 
 const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 10)));
 function deferred() {
@@ -15,7 +15,6 @@ const mountActivation = (activation) =>
   mount(
     async () => assert.fail('Controlled empty chat must not request data'),
     {
-      locale: 'en-US',
       defaultMode: 'conversation',
       conversation: { messages: [], composer: false },
       chatOptions: { activation },

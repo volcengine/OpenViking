@@ -37,6 +37,7 @@ export function previewPolicy({
   isFile,
   rootUri,
   canWrite,
+  allowSystemEdit = false,
   canManage,
   dashboard,
 }: {
@@ -44,6 +45,7 @@ export function previewPolicy({
   isFile: boolean;
   rootUri: string;
   canWrite: boolean;
+  allowSystemEdit?: boolean;
   canManage: boolean;
   dashboard?: FileBrowserDashboard;
 }) {
@@ -62,7 +64,12 @@ export function previewPolicy({
   const fileHistory = isFile && experience;
   return {
     system,
-    edit: isFile && !system && !summary && !experience && canWrite,
+    edit:
+      isFile &&
+      (!system || allowSystemEdit) &&
+      !summary &&
+      !experience &&
+      canWrite,
     viewSwitch: !system || isFile,
     copyContent: !system || isFile,
     download: isFile,
