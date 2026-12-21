@@ -729,52 +729,115 @@ describe('OpenViking tool client', () => {
     await assert.rejects(() => ov.search({ query:'x', search_type:'keywords' }),
       (e) => e.code === 'openviking_keywords_unavailable' && e.message.includes('openviking_find'));
     await assert.rejects(() => ov.find({ query:'x' }), { code:'openviking_invalid_input' });
-    response.error.message = 'Private information ' + message;
+    response.error.message = 'Different reason: ' + message;
     await assert.rejects(() => ov.search({ query:'x', search_type:'keywords' }),
-      (e) => e.code === 'openviking_invalid_input' && !e.message.includes('Private'));
+      (e) => e.code === 'openviking_invalid_input' && e.message.includes('Different reason: '));
   });
 
-  it('keeps the HTTP status and safe validation fields, including FastAPI validation errors', async () => {
-    const issue = { loc:['body','search_type'], type:'extra_forbidden', msg:'private input', input:'test-key' };
-    for (const [status, data, expected] of [
-      [400, {error:{code:'INVALID_ARGUMENT', details:{validation_errors:[issue]}}}, 'HTTP 400, INVALID_ARGUMENT, search_type / extra_forbidden'],
-      [422, {detail:[issue]}, 'HTTP 422, search_type / extra_forbidden'],
-      [400, {error:{code:'test-key', message:'private input'}}, 'HTTP 400)'],
-    ]) {
-      const ov = client({url:'http://ov.test'}, {fetch:async () => Response.json(data, {status})});
-      await assert.rejects(() => ov.search({query:'private input', search_type:'keywords'}), (error) => {
-        assert.equal(error.code, 'openviking_invalid_input');
-        assert.ok(error.message.includes(expected));
-        assert.doesNotMatch(error.message, /private input|test-key|ov\.test/);
-        return true;
+  it('passes new OV codes and messages through without details, headers or credentials', async () => {
+    const error = { code:'FUTURE_CODE', message:'Invalid mode test-key Bearer secret123\n    at private',
+      details:{input:'private'} };
+    const ov = client({url:'http://ov.test'}, {fetch:async () => Response.json({error},
+      {status:400, headers:{'X-Trace':'private'}})});
+    await assert.rejects(ov.find({query:'private'}), {
+      code:'openviking_invalid_input',
+      message:'OpenViking request failed (HTTP 400): FUTURE_CODE: Invalid mode [REDACTED] Bearer [REDACTED]',
+    });
+  });
+
+  it('never echoes unstructured errors or validation payloads', async () => {
+    for (const body of ['private input', JSON.stringify({detail:[{input:'private'}]}), JSON.stringify({error:{message:{input:'private'}}})]) {
+      const ov = client({url:'http://ov.test'}, {fetch:async () => new Response(body,{status:422})});
+      await assert.rejects(ov.find({query:'x'}), {
+        code:'openviking_invalid_input', message:'OpenViking request failed (HTTP 422)',
       });
     }
+  });
+
+  it('identifies a blocked OV port on preference lookup without attempting a write', async () => {
+    const methods = [];
+    const ov = client({ url: 'http://127.0.0.1:9' }, { fetch(url, init) {
+      methods.push(init.method);
+      return fetch(url, init);
+    } });
+    await assert.rejects(ov.setPreference({ person: { owner: true }, topic: 'frequency', text: 'private' }), error => {
+      assert.equal(error.code, 'openviking_unavailable');
+      assert.match(error.message, /bad port/);
+      assert.doesNotMatch(error.message, /127\.0\.0\.1|test-key|private/);
+      return true;
+    });
+    assert.deepEqual(methods, ['GET']);
+  });
+
+  it('reports network codes without exposing hostnames, addresses or ports', async () => {
+    for (const [code, message, expected = code] of [
+      ['ENOTFOUND', 'getaddrinfo ENOTFOUND ov.internal'],
+      ['ECONNREFUSED', 'connect ECONNREFUSED 127.0.0.1:59999'],
+      ['UND_ERR_CONNECT_TIMEOUT', 'Connect Timeout Error (attempted address: ov.internal:443)'],
+      ['NEW_CODE', 'private transport details'],
+      [undefined, 'connect failed at [::1]:59999', 'connection failed'],
+      ['ECONNREFUSED 127.0.0.1:59999', 'connect failed', 'connection failed'],
+    ]) {
+      const ov = client({ url: 'http://ov.test' }, { fetch() {
+        const cause = Object.assign(new Error(message), { code });
+        throw new TypeError('fetch failed', { cause });
+      } });
+      await assert.rejects(ov.find({ query: 'x' }), {
+        code: 'openviking_unavailable', message: `OpenViking request failed (network): ${expected}`,
+      });
+    }
+  });
+
+  it('reports a Skill file download that failed in transport by its cause, and a refused one by its status', async (t) => {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-download-failure-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    const root = 'viking://user/owner/skills/report';
+    const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:6666'), { code: 'ECONNREFUSED' });
+    for (const [download, code, message] of [
+      [() => { throw new TypeError('fetch failed', { cause: new Error('bad port') }); }, 'openviking_unavailable', '(network): bad port'],
+      [() => { throw new TypeError('fetch failed', { cause: refused }); }, 'openviking_unavailable', '(network): ECONNREFUSED'],
+      [hangingFetch(), 'openviking_unavailable', '(network): timed out'],
+      [async () => Response.json({ status: 'error', error: { code: 'NOT_FOUND', message: 'private body' } }, { status: 404 }),
+        'openviking_not_found', '(HTTP 404)'],
+    ]) {
+      const tools = new OVToolClient({
+        configPath: configFile({ url: 'http://ov.test' }), timeoutMs: 100,
+        fetch: async (url, init) => (String(url).includes('/api/v1/content/download') ? download(url, init)
+          : Response.json({ status: 'ok', result: { root_uri: root, files: [{ path: 'SKILL.md', uri: `${root}/SKILL.md`,
+            sha256: 'b6ce788d9786917c9d19adaa0d904213365607c7f683d7277f508dcf142b4cc2' }] } })),
+      });
+      await assert.rejects(tools.download({ skill: 'report', workspace }), { code, message: `OpenViking request failed ${message}` });
+    }
+  });
+
+  it('keeps the OV service code without echoing the source URL in its message or details', async () => {
+    const source = 'https://ov.test/file?signature=private';
+    const error = { code: 'UNAVAILABLE', message: `Source URL returned HTTP 503: ${source}`, details: { source } };
+    const ov = client({ url: 'http://ov.test' }, { fetch: async () => Response.json({ error }, { status: 503 }) });
+    await assert.rejects(ov.addResource({ url: source }), {
+      code: 'openviking_unavailable', message: 'OpenViking request failed (HTTP 503): UNAVAILABLE: Source URL returned HTTP 503: [URL]',
+    });
   });
 
   it('maps every failure to one code without leaking the URL, the key or the body', async (t) => {
     const ov = await fakeOV(t);
     const codes = [[400, 'openviking_invalid_input'], [401, 'openviking_unauthorized'], [403, 'openviking_forbidden'],
-      [408, 'openviking_unavailable'], [429, 'openviking_unavailable'], [500, 'openviking_unavailable'], [503, 'openviking_unavailable']];
+      [408, 'openviking_unavailable'], [429, 'openviking_unavailable'],
+      [500, 'openviking_unavailable'], [503, 'openviking_unavailable']];
     for (const [status, code] of codes) {
       ov.state.errors.set('POST /api/v1/search/find', status);
       await assert.rejects(() => client(ov).find({ query: 'x' }), (error) => {
         assert.equal(error.code, code);
+        if (status >= 408) assert.ok(error.message.includes(`HTTP ${status}`));
         assert.ok(!error.message.includes(ov.url), 'message must not contain the URL');
         assert.ok(!error.message.includes('test-key'), 'message must not contain the key');
-        assert.ok(!error.message.includes('injected'), 'message must not contain the body');
+        assert.equal(error.message, `OpenViking request failed (HTTP ${status}): injected ${status}`);
         return true;
       });
     }
     ov.state.errors.set('GET /api/v1/content/read', 404);
     await assert.rejects(() => client(ov).read({ uri: 'viking://user/u/gone.md' }),
       (error) => error.code === 'openviking_not_found');
-
-    const offline = new OVToolClient({ configPath: configFile({ url: 'http://127.0.0.1:1', api_key: 'test-key' }) });
-    await assert.rejects(() => offline.find({ query: 'x' }), (error) => {
-      assert.equal(error.code, 'openviking_unavailable');
-      assert.ok(!error.message.includes('127.0.0.1'));
-      return true;
-    });
 
     const hanging = client(ov, { fetch: hangingFetch(), timeoutMs: 60 });
     await assert.rejects(() => hanging.find({ query: 'x' }), (error) => {

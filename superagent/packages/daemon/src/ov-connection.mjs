@@ -3,34 +3,38 @@
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { redactSensitive } from './logger.mjs';
 
 // Transport metadata is not part of the server's business result.
 export const OV_HTTP_STATUS = Symbol('ov-http-status');
 
-// Only protocol identifiers are safe to pass to tools. Validation messages,
-// arbitrary locations and rejected values may contain user data or credentials.
-const REQUEST_CODES = new Set(['INVALID_ARGUMENT', 'INVALID_URI', 'UNSUPPORTED_URI', 'UNSUPPORTED_MODE', 'GIT_AUTH_FAILED', 'SKILL_INVALID']);
-const REQUEST_FIELDS = new Set(['query', 'limit', 'target_uri', 'context_type', 'search_type', 'score_threshold', 'mode', 'uri',
-  'offset', 'recursive', 'to', 'parent', 'url', 'path', 'temp_file_id', 'content', 'session_id']);
-const VALIDATION_TYPES = new Set(['missing', 'extra_forbidden', 'literal_error', 'enum', 'string_type', 'int_parsing',
-  'greater_than_equal', 'less_than_equal', 'value_error', 'value_error.missing', 'value_error.extra']);
-
 const KEYWORDS_UNAVAILABLE = 'Keyword search is not supported by the configured vector backend, or full-text indexing is not enabled for the content field.';
 
-function validationSummary(data) {
-  const parts = [];
-  if (REQUEST_CODES.has(data?.error?.code)) parts.push(data.error.code);
-  const issues = data?.error?.details?.validation_errors ?? data?.detail;
-  if (Array.isArray(issues)) {
-    for (const issue of issues.slice(0, 4)) {
-      const location = Array.isArray(issue?.loc) ? issue.loc : [];
-      const field = (['body', 'query', 'path', 'header'].includes(location[0]) ? location.slice(1) : location)
-        .find((name) => REQUEST_FIELDS.has(name));
-      const kind = VALIDATION_TYPES.has(issue?.type) ? issue.type : null;
-      if (field || kind) parts.push([field, kind].filter(Boolean).join(' / '));
-    }
-  }
-  return [...new Set(parts)].join(', ');
+// Keep the upstream diagnostic, without copying response bodies or signed URLs.
+function diagnostic(error, apiKey) {
+  return [error?.code, error?.message]
+    .filter(value => typeof value === 'string' || typeof value === 'number')
+    .map(value => {
+      const line = String(value).split(/[\r\n]/, 1)[0].replace(/https?:\/\/[^\s"'<>]+/gi, '[URL]');
+      return redactSensitive(apiKey ? line.replaceAll(apiKey, '[REDACTED]') : line).trim();
+    })
+    .filter(Boolean).join(': ').slice(0, 500);
+}
+
+// Node's DNS and socket messages include the destination host or address.
+function networkReason(cause) {
+  if (typeof cause?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(cause.code)) return cause.code;
+  // Fetch rejects blocked ports before opening a socket and supplies no code.
+  return cause?.message === 'bad port' ? 'bad port' : 'connection failed';
+}
+
+// A request that got no answer, or lost it while reading, reports the
+// transport cause. Anything else failed after OV answered: null.
+function transportFailure(error, response) {
+  const timedOut = error?.name === 'TimeoutError';
+  if (!timedOut && response && !error?.cause) return null;
+  const reason = timedOut ? 'timed out' : networkReason(error?.cause);
+  return Object.assign(new OVUnavailableError(`OpenViking request failed (network): ${reason}`, response?.status), { timedOut });
 }
 
 export class OVUnavailableError extends Error {
@@ -125,41 +129,36 @@ export class OVConnection {
       }
       return Buffer.concat(chunks, size);
     } catch (error) {
-      throw Object.assign(new OVUnavailableError(
-        `OpenViking request failed${response ? ` (HTTP ${response.status})` : ' or timed out'}`,
-        response?.status,
-      ), { timedOut: error?.name === 'TimeoutError' });
+      // A refused status or an oversized file is reported by its status alone.
+      throw transportFailure(error, response)
+        ?? new OVUnavailableError(`OpenViking request failed (HTTP ${response.status})`, response.status);
     }
   }
 
   async send(route, init, timeoutMs) {
     let response;
-    let keywordsUnavailable = false;
-    let validation = '';
+    let data;
+    const key = this.headers['X-API-Key'];
     try {
       response = await this.fetch(`${this.url}${route}`, {
         ...init, signal: AbortSignal.timeout(timeoutMs), redirect: 'error',
       });
       const text = await response.text();
-      if (text.length > 8_000_000) throw new Error();
-      const data = JSON.parse(text);
-      if (!response.ok || data.status !== 'ok') {
-        if ([400, 422].includes(response.status)) validation = validationSummary(data);
-        keywordsUnavailable = response.status === 400 && route === '/api/v1/search/search'
-          && data?.error?.code === 'INVALID_ARGUMENT' && data.error.message === KEYWORDS_UNAVAILABLE;
-        throw new Error();
-      }
-      Object.defineProperty(data, OV_HTTP_STATUS, { value: response.status });
-      return data;
+      if (text.length <= 8_000_000) data = JSON.parse(text);
     } catch (error) {
-      // Never expose credentials, URLs, or response bodies. A request that ran
-      // out of time says so: unlike a refused connection, it tells nothing
-      // about other requests.
-      throw Object.assign(new OVUnavailableError(
-        `OpenViking request failed${response ? ` (HTTP ${response.status})` : ' or timed out'}`,
-        response?.status,
-      ), { timedOut: error?.name === 'TimeoutError', validation, keywordsUnavailable });
+      // A JSON parser error can quote the response body. Only expose transport causes.
+      const failure = transportFailure(error, response);
+      if (failure) throw failure;
     }
+    if (!response.ok || data?.status !== 'ok') {
+      const reason = diagnostic(data?.error, key);
+      const message = `OpenViking request failed (HTTP ${response.status})${reason ? ': ' + reason : ''}`;
+      const keywordsUnavailable = response.status === 400 && route === '/api/v1/search/search'
+        && data?.error?.code === 'INVALID_ARGUMENT' && data.error.message === KEYWORDS_UNAVAILABLE;
+      throw Object.assign(new OVUnavailableError(message, response.status), { keywordsUnavailable });
+    }
+    Object.defineProperty(data, OV_HTTP_STATUS, { value: response.status });
+    return data;
   }
 
   // /health is public. The status call goes through the same identity check
