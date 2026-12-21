@@ -75,7 +75,11 @@ describe('owner authorization for timer tools', () => {
     acceptChat();
     const target = { source: 'lark', chat_id: 'oc_timer_setup123' };
     const create = (delivery) => call('create_timer', { ...reminder, decision_id: 'evt-timer-request', delivery });
-    for (const invalid of [target, { type: 'owner' }, { tool: 'notify_owner', input: {} }, { mode: 'chat' }]) {
+    for (const invalid of [
+      target, { type: 'owner' }, { tool: 'notify_owner', input: {} }, { mode: 'chat' },
+      { mode: 'chat', ...target, thread_id: 'omt_123' },
+      { mode: 'owner', chat_id: target.chat_id }, { mode: 'owner', source: target.source },
+    ]) {
       await assert.rejects(create(invalid), { code: 'invalid_input' });
     }
     assert.equal(repository.listActive().length, 0);
@@ -84,6 +88,32 @@ describe('owner authorization for timer tools', () => {
     assert.deepEqual((await create(chat)).data.delivery, chat);
     assert.equal((await create(chat)).data.duplicate, true);
     assert.equal(repository.listActive().length, 1);
+  });
+
+  it('requires explicit offsets even when a timer timezone is supplied', async (t) => {
+    const { call, acceptChat, repository, wakeups } = setup(t);
+    acceptChat();
+    const create = schedule => call('create_timer', {
+      ...reminder, decision_id: 'evt-timer-request', timezone: 'Asia/Shanghai', schedule,
+    });
+    for (const run_at of ['2030-01-02T09:00:00', 'tomorrow 9am']) {
+      await assert.rejects(create({ type: 'once', run_at }), { code: 'invalid_input', message: /run_at/ });
+    }
+    await assert.rejects(create({ type: 'interval', interval_ms: 60000, anchor_at: '2030-01-02T09:00:00' }),
+      { code: 'invalid_input', message: /anchor_at/ });
+    assert.equal(repository.listActive().length, 0);
+    assert.equal(wakeups(), 0);
+    const { data } = await create({ type: 'once', run_at: '2030-01-02T09:00:00+08:00' });
+    assert.equal(data.next_run_at_ms, Date.parse('2030-01-02T01:00:00Z'));
+  });
+
+  it('stores the effective schedule timezone when it overrides the timer default', async (t) => {
+    const { call, acceptChat, repository } = setup(t);
+    acceptChat();
+    const schedule = { type: 'daily', time: '09:30', timezone: 'Asia/Shanghai' };
+    const { data } = await call('create_timer', { ...reminder, decision_id: 'evt-timer-request', schedule });
+    assert.equal(data.timezone, schedule.timezone);
+    assert.equal(repository.listActive()[0].timezone, schedule.timezone);
   });
 
   it('validates timer units and local time before creating a timer', async (t) => {

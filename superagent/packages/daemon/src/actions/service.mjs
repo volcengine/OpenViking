@@ -2472,7 +2472,12 @@ export class ActionService {
   normalizeDelivery(delivery) {
     const value = delivery && typeof delivery === 'object' && !Array.isArray(delivery) ? delivery : null;
     if (!value) throw blocked('invalid_input', 'delivery must be an object');
-    if (value.mode === 'owner') return { mode: 'owner' };
+    if (value.mode === 'owner') {
+      if (value.source !== undefined || value.chat_id !== undefined) {
+        throw blocked('invalid_input', 'delivery.source and delivery.chat_id are only valid for mode "chat"');
+      }
+      return { mode: 'owner' };
+    }
     if (value.mode === 'chat' && typeof value.source === 'string' && typeof value.chat_id === 'string' && value.chat_id) {
       return { mode: 'chat', source: value.source, chat_id: value.chat_id };
     }
@@ -2511,7 +2516,7 @@ export class ActionService {
     const definition = {
       title: check ? check.event.content.title : input.title,
       text: check ? deferredTaskText(check.event) : input.text,
-      timezone,
+      timezone: normalized.schedule.timezone ?? timezone,
       schedule: normalized.schedule,
       nextRunAtMs: normalized.nextRunAtMs,
       maxRuns,
