@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -135,3 +136,44 @@ async def test_update_config_updates_policy_and_tags_in_one_locked_write():
         (1796461500000, 300, ExpiryMode.IDLE_ONESHOT, True),
     ]
     assert viking_fs._async_agfs.acquired == viking_fs._async_agfs.released
+
+
+@pytest.mark.asyncio
+async def test_late_report_restores_latest_saved_deadline():
+    uri = "viking://session/session-1"
+    fs = _MetaVikingFS(
+        uri,
+        SessionMeta(
+            session_id="session-1",
+            message_count=1,
+            last_message_at="2026-12-05T09:00:00+00:00",
+            auto_commit_policy={"idle_timeout_seconds": 3600},
+        ),
+    )
+    started, release = asyncio.Event(), asyncio.Event()
+    deadlines = []
+
+    async def report(reg):
+        assert fs._async_agfs.acquired == fs._async_agfs.released
+        if reg.timeout_seconds == 1800:
+            started.set()
+            await release.wait()
+        deadlines.append(reg.due_at_ms)
+
+    async def update(seconds):
+        session = Session(
+            viking_fs=fs,
+            session_id="session-1",
+            session_uri=uri,
+            expiry_reporter=SessionExpiryAdapter(SimpleNamespace(report=report)),
+        )
+        await session.update_config(auto_commit_policy={"idle_timeout_seconds": seconds})
+
+    older = asyncio.create_task(update(1800))
+    try:
+        await asyncio.wait_for(started.wait(), 5)
+        await asyncio.wait_for(update(300), 5)
+    finally:
+        release.set()
+        await older
+    assert deadlines[-1] == 1796461500000
