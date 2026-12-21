@@ -1,6 +1,6 @@
 import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard'
 import '@openviking/react/components/experience-dashboard/style.css'
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,7 +9,11 @@ import { useAppConnection } from '#/features/connection/hooks/use-app-connection
 import { Button } from '#/shared/ui/button'
 import { Input } from '#/shared/ui/input'
 import { ExperienceSetupGuide } from './components/experience-setup-guide'
-import { fetchExperiences, searchExperiences } from './lib/api'
+import {
+  fetchExperiences,
+  fetchExperienceUsage,
+  searchExperiences,
+} from './lib/api'
 import { buildExperiencesUri } from './lib/experience'
 
 const PAGE_SIZE = 20
@@ -45,6 +49,7 @@ export function AgentExperienceList({
 }) {
   const { t, i18n } = useTranslation('agentExperiencePage')
   const { identityScopeKey } = useAppConnection()
+  const queryClient = useQueryClient()
   const [keyword, setKeyword] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
@@ -62,7 +67,7 @@ export function AgentExperienceList({
       identityScopeKey,
       directoryUri,
       search,
-      page,
+      search ? 0 : page,
     ],
     queryFn: ({ signal }) =>
       search
@@ -79,6 +84,39 @@ export function AgentExperienceList({
           }),
     staleTime: 30_000,
   })
+
+  const startIndex = page * PAGE_SIZE
+  const items = query.data?.items ?? []
+  const visibleItems = search
+    ? items.slice(startIndex, startIndex + PAGE_SIZE)
+    : items
+  const today = new Date().toISOString().slice(0, 10)
+  const usageKey = ['agent-experience-list-usage', identityScopeKey, today]
+  const usageQueries = useQueries({
+    queries: visibleItems.map(({ uri }) => ({
+      queryKey: [...usageKey, uri],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        fetchExperienceUsage({
+          experienceUri: uri,
+          timeRange: { startDate: today, endDate: today },
+          signal,
+        }),
+      staleTime: 30_000,
+      retry: false,
+    })),
+  })
+  const experiences = query.data
+    ? visibleItems.map((item, index) => {
+        const usage = usageQueries[index]?.data
+        return usage?.available
+          ? {
+              ...item,
+              injectionCount: usage.injectCount,
+              recallCount: usage.recallCount,
+            }
+          : item
+      })
+    : undefined
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -103,7 +141,10 @@ export function AgentExperienceList({
           variant="outline"
           size="sm"
           disabled={query.isFetching}
-          onClick={() => void query.refetch()}
+          onClick={() => {
+            void query.refetch()
+            void queryClient.invalidateQueries({ queryKey: usageKey })
+          }}
         >
           {t('refresh')}
         </Button>
@@ -112,7 +153,7 @@ export function AgentExperienceList({
         uri={directoryUri}
         kind="directory"
         locale={i18n.language.startsWith('zh') ? 'zh-CN' : 'en-US'}
-        data={{ experiences: query.data?.items }}
+        data={{ experiences }}
         states={{
           list: {
             loading: query.isPending,
@@ -122,18 +163,20 @@ export function AgentExperienceList({
         }}
         page={page}
         pageSize={PAGE_SIZE}
-        startIndex={page * PAGE_SIZE}
-        hasMore={query.data?.hasMore}
+        startIndex={startIndex}
+        hasMore={
+          search ? startIndex + PAGE_SIZE < items.length : query.data?.hasMore
+        }
         onPageChange={setPage}
         onOpenUri={onOpenFile}
-        labels={
-          search
-            ? {
-                allExperiences: t('searchPlaceholder'),
-                empty: t('searchNoResults'),
-              }
-            : undefined
-        }
+        labels={{
+          injection: t('todayInjections'),
+          listRecall: t('todayRecalls'),
+          ...(search && {
+            allExperiences: t('searchPlaceholder'),
+            empty: t('searchNoResults'),
+          }),
+        }}
       />
     </div>
   )

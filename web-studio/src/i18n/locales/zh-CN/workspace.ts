@@ -366,6 +366,8 @@ const workspace = {
     },
     title: 'Agent 经验',
     refresh: '刷新',
+    todayInjections: '今日注入（UTC）',
+    todayRecalls: '今日召回（UTC）',
     searchPlaceholder: '搜索经验',
     searchNoResults: '没有匹配的经验',
     settings: {
