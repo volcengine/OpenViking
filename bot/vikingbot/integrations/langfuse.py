@@ -29,9 +29,11 @@ class LangfuseClient:
         secret_key: str = "",
         public_key: str = "",
         base_url: str = "https://cloud.langfuse.com",
+        capture_content: bool = True,
     ):
         self._client = None
         self.enabled = enabled
+        self.capture_content = capture_content
         self._observations_by_response_id: dict[str, Any] = {}
         self._metadata_by_response_id: dict[str, dict[str, Any]] = {}
         self._trace_context_by_response_id: dict[str, dict[str, str]] = {}
@@ -54,11 +56,18 @@ class LangfuseClient:
             return
 
         try:
-            self._client = Langfuse(
-                secret_key=secret_key,
-                public_key=public_key,
-                host=base_url,
-            )
+            init_kwargs: dict[str, Any] = {
+                "secret_key": secret_key,
+                "public_key": public_key,
+                "host": base_url,
+            }
+            if not self.capture_content:
+                init_kwargs["media_upload_thread_count"] = 0
+            try:
+                self._client = Langfuse(**init_kwargs)
+            except TypeError:
+                init_kwargs.pop("media_upload_thread_count", None)
+                self._client = Langfuse(**init_kwargs)
             self._client.auth_check()
         except Exception as e:
             logger.warning(f"Langfuse initialized failed: {type(e).__name__}: {e}")
@@ -135,7 +144,7 @@ class LangfuseClient:
             return
 
         metadata = {"outcome_label": outcome_label}
-        if outcome_payload:
+        if outcome_payload and self.capture_content:
             metadata["response_outcome_evaluated"] = outcome_payload
 
         try:
@@ -146,14 +155,16 @@ class LangfuseClient:
                 name="response_outcome_evaluated",
                 metadata=combined_metadata,
             )
-            self._client.create_score(
-                name="response_outcome_label",
-                value=outcome_label,
-                trace_id=trace_context["trace_id"],
-                observation_id=trace_context["observation_id"],
-                data_type="CATEGORICAL",
-                metadata=outcome_payload,
-            )
+            score_kwargs: dict[str, Any] = {
+                "name": "response_outcome_label",
+                "value": outcome_label,
+                "trace_id": trace_context["trace_id"],
+                "observation_id": trace_context["observation_id"],
+                "data_type": "CATEGORICAL",
+            }
+            if self.capture_content and outcome_payload:
+                score_kwargs["metadata"] = outcome_payload
+            self._client.create_score(**score_kwargs)
             self.flush()
         except Exception as e:
             logger.debug(f"Langfuse update response outcome error: {e}")
@@ -303,24 +314,20 @@ class LangfuseClient:
 
         observation = None
         try:
+            obs_kwargs: dict[str, Any] = {
+                "name": name,
+                "as_type": "generation",
+                "model": model,
+                "metadata": metadata or {},
+            }
+            if self.capture_content:
+                obs_kwargs["input"] = prompt
             # Use start_observation for the current SDK version
             if hasattr(self._client, "start_as_current_observation"):
-                with self._client.start_as_current_observation(
-                    name=name,
-                    as_type="generation",
-                    model=model,
-                    input=prompt,
-                    metadata=metadata or {},
-                ) as obs:
+                with self._client.start_as_current_observation(**obs_kwargs) as obs:
                     yield obs
             elif hasattr(self._client, "start_observation"):
-                observation = self._client.start_observation(
-                    name=name,
-                    as_type="generation",
-                    model=model,
-                    input=prompt,
-                    metadata=metadata or {},
-                )
+                observation = self._client.start_observation(**obs_kwargs)
                 yield observation
             else:
                 logger.debug("[LANGFUSE] No supported observation method found on client")
@@ -350,7 +357,7 @@ class LangfuseClient:
 
         try:
             update_kwargs: dict[str, Any] = {}
-            if output is not None:
+            if output is not None and self.capture_content:
                 update_kwargs["output"] = output
             if usage_details:
                 update_kwargs["usage_details"] = usage_details
@@ -409,11 +416,13 @@ class LangfuseClient:
             if session_id:
                 combined_metadata["session_id"] = session_id
 
-            with self._client.start_as_current_span(
-                name=f"tool:{name}",
-                input=input,
-                metadata=combined_metadata,
-            ) as span:
+            span_kwargs: dict[str, Any] = {
+                "name": f"tool:{name}",
+                "metadata": combined_metadata,
+            }
+            if self.capture_content:
+                span_kwargs["input"] = input
+            with self._client.start_as_current_span(**span_kwargs) as span:
                 yield span
         except Exception as e:
             logger.debug(f"Langfuse tool call span error: {e}")
@@ -440,7 +449,7 @@ class LangfuseClient:
 
         try:
             update_kwargs: dict[str, Any] = {}
-            if output is not None:
+            if output is not None and self.capture_content:
                 update_kwargs["output"] = output
 
             combined_metadata = metadata or {}
