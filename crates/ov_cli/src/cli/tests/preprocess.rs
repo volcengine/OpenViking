@@ -60,6 +60,7 @@ fn pre_parse_config_gate_catches_incomplete_known_server_commands() {
         &["ov", "find"][..],
         &["ov", "task", "status"],
         &["ov", "task", "cancel"],
+        &["ov", "task", "emit"],
         &["ov", "task", "watch", "show"],
         &["ov", "config", "validate"],
         &["ov", "config", "show"],
@@ -120,6 +121,7 @@ fn pre_parse_config_gate_covers_known_group_server_commands() {
         &["ov", "task", "status"],
         &["ov", "task", "cancel"],
         &["ov", "task", "list"],
+        &["ov", "task", "emit"],
         &["ov", "task", "watch"],
         &["ov", "task", "watch", "ls"],
         &["ov", "task", "watch", "show"],
@@ -307,6 +309,7 @@ fn plain_help_is_rejected_for_top_level_group_and_structured_leaf_commands() {
             vec!["ov", "task", "status", "help"],
             "ov task status --help",
         ),
+        (vec!["ov", "task", "emit", "help"], "ov task emit --help"),
         (
             vec!["ov", "system", "consistency", "help"],
             "ov system consistency --help",

@@ -1706,6 +1706,18 @@ impl HttpClient {
         self.get("/api/v1/tasks", &params).await
     }
 
+    pub async fn emit_task(
+        &self,
+        task_type: &str,
+        args: Map<String, Value>,
+    ) -> Result<serde_json::Value> {
+        let body = json!({
+            "task_type": task_type,
+            "args": Value::Object(args),
+        });
+        self.post("/api/v1/tasks/emit", &body).await
+    }
+
     // ============ Pack Methods ============
 
     async fn stream_response_to_file(
