@@ -184,8 +184,8 @@ func (c *Client) Mkdir(ctx context.Context, uri string, description string, acl 
 	return c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mkdir", nil, payload, nil)
 }
 
-// Remove deletes a URI.
-func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) error {
+// Remove deletes a URI and returns the server result, including task_id when present.
+func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) (map[string]any, error) {
 	if opts == nil {
 		opts = &RemoveOptions{}
 	}
@@ -193,7 +193,9 @@ func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) er
 	query.Set("uri", NormalizeURI(uri))
 	queryBool(query, "recursive", opts.Recursive)
 	queryBool(query, "wait", opts.Wait)
-	return c.doJSON(ctx, http.MethodDelete, "/api/v1/fs", query, nil, nil)
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodDelete, "/api/v1/fs", query, nil, &result)
+	return result, err
 }
 
 // Move moves a URI to another URI.

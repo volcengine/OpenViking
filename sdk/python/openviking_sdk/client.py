@@ -1679,10 +1679,11 @@ class AsyncHTTPClient:
         recursive: bool = False,
         wait: bool = False,
         timeout: Optional[float] = None,  # Deprecated and ignored.
-    ) -> None:
+    ) -> Dict[str, Any]:
+        """Remove a URI and return the server result, including task_id when present."""
         params = {"uri": VikingURI.normalize(uri), "recursive": recursive, "wait": wait}
         response = await self._request("DELETE", "/api/v1/fs", params=params)
-        self._handle_response(response)
+        return self._handle_response(response)
 
     async def mv(self, from_uri: str, to_uri: str) -> None:
         response = await self._request(
@@ -3704,8 +3705,9 @@ class SyncHTTPClient:
         recursive: bool = False,
         wait: bool = False,
         timeout: Optional[float] = None,  # Deprecated and ignored.
-    ) -> None:
-        run_async(self._async_client.rm(uri, recursive=recursive, wait=wait))
+    ) -> Dict[str, Any]:
+        """Remove a URI and return the server result, including task_id when present."""
+        return run_async(self._async_client.rm(uri, recursive=recursive, wait=wait))
 
     def mv(self, from_uri: str, to_uri: str) -> None:
         run_async(self._async_client.mv(from_uri, to_uri))

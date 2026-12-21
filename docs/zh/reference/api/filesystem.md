@@ -351,6 +351,8 @@ curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-proje
 
 **SDK**：Python `client.rm(uri, recursive=..., wait=...)` · TypeScript `client.remove(uri, options)` · Go `client.Remove(ctx, uri, opts)`
 
+三种 SDK 均返回响应中的 `result`，保留服务端返回的 `task_id` 等字段。Python 返回字典，TypeScript 返回 `Promise<JsonObject>`，Go 返回 `(map[string]any, error)`。现有 Go 调用若只处理错误，需改为 `_, err := client.Remove(...)`。
+
 ### 复制文件或目录
 
 `POST /api/v1/fs/cp` · 权限：`USER / ADMIN / ROOT`（需 `from_uri` 的 `read` 与目标路径的 `write` 权限）

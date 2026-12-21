@@ -18,6 +18,7 @@ import {
   OpenVikingError,
   normalizeURI,
   type AddResourceOptions,
+  type JsonObject,
 } from "../src/index.js";
 
 const ok = (result: unknown) =>
@@ -27,6 +28,49 @@ const ok = (result: unknown) =>
   });
 
 describe("OpenVikingClient", () => {
+  it.each([
+    {
+      options: { recursive: true, wait: false },
+      expected: {
+        uri: "viking://resources/docs",
+        task_id: "delete-task-1",
+        estimated_deleted_count: 3,
+        semantic_root_uri: "viking://resources",
+        semantic_status: "pending",
+        queue_status: "queued",
+      },
+    },
+    {
+      options: { recursive: true, wait: true },
+      expected: {
+        uri: "viking://resources/docs",
+        task_id: "delete-task-1",
+        queue_status: "completed",
+      },
+    },
+    { options: {}, expected: { uri: "viking://resources/docs" } },
+  ])(
+    "remove returns the server result with options $options",
+    async ({ options, expected }) => {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok(expected));
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: fetcher,
+      });
+      const result: JsonObject = await client.remove("resources/docs", options);
+      expect(result).toEqual(expected);
+      const [url, init] = fetcher.mock.calls[0]!;
+      expect(init?.method).toBe("DELETE");
+      const requestURL = new URL(String(url));
+      expect(requestURL.pathname).toBe("/api/v1/fs");
+      expect(Object.fromEntries(requestURL.searchParams)).toEqual({
+        uri: "viking://resources/docs",
+        recursive: String(options.recursive ?? false),
+        wait: String(options.wait ?? false),
+      });
+    },
+  );
+
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()

@@ -351,6 +351,8 @@ curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-proje
 
 **SDK**: Python `client.rm(uri, recursive=..., wait=...)` · TypeScript `client.remove(uri, options)` · Go `client.Remove(ctx, uri, opts)`
 
+All three SDKs return the response `result`, including `task_id` when present. Python returns a dictionary, TypeScript returns `Promise<JsonObject>`, and Go returns `(map[string]any, error)`. Existing Go callers that only handle the error must use `_, err := client.Remove(...)`.
+
 ### Copy Entry
 
 `POST /api/v1/fs/cp` · Auth: `USER / ADMIN / ROOT` (`read` on `from_uri`, `write` on destination)

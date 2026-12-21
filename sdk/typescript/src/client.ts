@@ -809,7 +809,7 @@ export class OpenVikingClient {
       query: { uri: normalizeURI(uri) },
     });
   }
-  /** Remove a resource or directory. */
+  /** Remove a resource or directory and return the server result, including task_id when present. */
   remove(
     uri: string,
     options: {
@@ -818,7 +818,7 @@ export class OpenVikingClient {
       /** @deprecated Accepted for compatibility and ignored. */
       timeout?: number;
     } = {},
-  ): Promise<void> {
+  ): Promise<JsonObject> {
     return this.request("DELETE", "/api/v1/fs", {
       query: {
         uri: normalizeURI(uri),
