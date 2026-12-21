@@ -4,12 +4,14 @@
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from openviking.storage.vectordb_adapters import pgvector_adapter
 from openviking.storage.vectordb_adapters.opengauss.connection import (
+    _create_connection_pool,
     _PooledConnectionProxy,
     _ReadWriteConnectionProxy,
     read_operation,
@@ -249,3 +251,66 @@ def test_split_initialization_preserves_error_and_closes_created_pools(
     if failure != "second_pool":
         write.closeall.assert_called_once()
     assert adapter._conn is None and adapter._pool is None
+
+
+@pytest.mark.parametrize("backend", ["pgvector", "pgvector-split", "opengauss"])
+def test_psycopg2_pool_reuses_burst_connections_without_eager_growth(monkeypatch, backend):
+    driver = pytest.importorskip("psycopg2.pool")
+    psycopg2 = pytest.importorskip("psycopg2")
+
+    def connect(**kwargs):
+        conn = Mock(closed=False, info=SimpleNamespace(transaction_status=0))
+        conn.cursor.return_value.fetchone.return_value = ("0.8.0",)
+        conn.close.side_effect = lambda: setattr(conn, "closed", True)
+        return conn
+
+    factory = Mock(side_effect=connect)
+    monkeypatch.setattr(psycopg2, "connect", factory)
+    if backend.startswith("pgvector"):
+        monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
+        adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
+            pgvector_adapter.PgvectorCollectionAdapter
+        )
+        adapter._config = PgvectorConfig(
+            host="localhost", connection_pool_write_size=2 if backend == "pgvector-split" else 0
+        )
+        adapter._connect()
+        pools = [adapter._pool]
+        if backend == "pgvector-split":
+            pools.insert(0, adapter._conn._read._pool)
+    else:
+        pools = [
+            _create_connection_pool(
+                host="localhost",
+                port=5432,
+                user="test",
+                password="test",
+                db_name="test",
+                min_size=1,
+                max_size=32,
+            )
+        ]
+    try:
+        assert factory.call_count == len(pools)
+        connections = [[pool.getconn() for _ in range(pool.maxconn)] for pool in pools]
+        assert factory.call_count == 32
+        for pool, borrowed in zip(pools, connections, strict=True):
+            with pytest.raises(driver.PoolError, match="connection pool exhausted"):
+                pool.getconn()
+            for conn in borrowed:
+                pool.putconn(conn)
+                conn.close.assert_not_called()
+        reused = [[pool.getconn() for _ in range(pool.maxconn)] for pool in pools]
+        assert [set(items) for items in reused] == [set(items) for items in connections]
+        assert factory.call_count == 32
+        pools[-1].putconn(reused[-1].pop(), close=True)
+        for pool, borrowed in zip(pools, reused, strict=True):
+            for conn in borrowed:
+                pool.putconn(conn)
+        replacements = [pool.getconn() for pool in pools for _ in range(pool.maxconn)]
+        assert factory.call_count == 33
+    finally:
+        for pool in pools:
+            pool.closeall()
+    for conn in replacements:
+        conn.close.assert_called_once()
