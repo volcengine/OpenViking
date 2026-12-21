@@ -7,10 +7,11 @@ with ``wait=false``).  Callers receive a ``task_id`` and can poll these
 endpoints to check completion, results, or errors.
 """
 
-from typing import Literal, Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Query, Request, status
-from pydantic import BaseModel, Field
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
@@ -23,6 +24,7 @@ from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TA
 from openviking.service.task.tracker import get_task_tracker
 from openviking_cli.exceptions import (
     FailedPreconditionError,
+    InvalidArgumentError,
     OpenVikingError,
     PermissionDeniedError,
 )
@@ -59,8 +61,7 @@ def _list_item(task: TaskRecord) -> dict:
     return item
 
 
-class DirectoryExpireTaskRequest(BaseModel):
-    task_type: Literal["directory_expire"]
+class DirectoryExpireTaskArgs(BaseModel):
     scope: DirectoryTaskScope = Field(
         DirectoryTaskScope.ALL,
         description="Data area to clean: events, sessions, or all",
@@ -71,9 +72,25 @@ class DirectoryExpireTaskRequest(BaseModel):
     )
 
 
+class EmitTaskRequest(BaseModel):
+    task_type: str
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
+def _parse_directory_expire_args(body: EmitTaskRequest) -> DirectoryExpireTaskArgs:
+    try:
+        return DirectoryExpireTaskArgs.model_validate(body.args)
+    except ValidationError as exc:
+        errors = [
+            {**error, "loc": ("body", "args", *error["loc"])}
+            for error in exc.errors(include_url=False, include_input=False, include_context=False)
+        ]
+        raise RequestValidationError(errors) from exc
+
+
 @router.post("/tasks/emit", status_code=status.HTTP_202_ACCEPTED)
 async def emit_task(
-    body: DirectoryExpireTaskRequest,
+    body: EmitTaskRequest,
     request: Request,
     _ctx: RequestContext = Depends(get_request_context),
 ):
@@ -87,10 +104,16 @@ async def emit_task(
             "use a user/admin API key or a tenant identity in trusted mode."
         )
 
+    if body.task_type != "directory_expire":
+        raise InvalidArgumentError(
+            f"unsupported task_type: {body.task_type}",
+            details={"task_type": body.task_type},
+        )
+    args = _parse_directory_expire_args(body)
     task = await get_service().fs.emit_directory_expire(
         _ctx,
-        scope=body.scope,
-        older_than=body.older_than,
+        scope=args.scope,
+        older_than=args.older_than,
     )
     return Response(status="ok", result=task.to_dict())
 

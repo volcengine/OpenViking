@@ -25,7 +25,7 @@ pub(crate) use resources::{
 pub(crate) use session::{SessionCommands, SessionConfigCommands};
 pub(crate) use skills::{SkillAddArgs, SkillCommands};
 pub(crate) use system::{
-    ObserverCommands, SnapshotCmd, SystemCommands, TaskCommands, TaskEmitCommands, WatchCommands,
+    ObserverCommands, SnapshotCmd, SystemCommands, TaskCommands, WatchCommands,
 };
 pub(crate) use upload::{UploadCliOptions, legacy_upload_option_error};
 

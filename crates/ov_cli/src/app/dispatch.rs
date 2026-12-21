@@ -3,7 +3,7 @@
 use crate::CliContext;
 use crate::cli::{
     AttrsCommands, Commands, CompileCommands, McpCommands, PrivacyCommands, SkillCommands,
-    SystemCommands, TaskCommands, TaskEmitCommands, UploadCliOptions, WatchCommands,
+    SystemCommands, TaskCommands, UploadCliOptions, WatchCommands,
 };
 use crate::commands;
 use crate::config;
@@ -479,20 +479,11 @@ pub(super) async fn dispatch(
                 )
                 .await
             }
-            TaskCommands::Emit { action } => {
+            TaskCommands::Emit { task_type, args } => {
                 let client = ctx.get_client();
-                match action {
-                    TaskEmitCommands::DirectoryExpire { older_than, scope } => {
-                        commands::task::emit_directory_expire(
-                            &client,
-                            &older_than,
-                            &scope,
-                            ctx.output_format,
-                            ctx.compact,
-                        )
-                        .await
-                    }
-                }
+                let args = handlers::parse_cli_args(args.as_deref())?.unwrap_or_default();
+                commands::task::emit(&client, &task_type, args, ctx.output_format, ctx.compact)
+                    .await
             }
             TaskCommands::Watch { action } => {
                 let client = ctx.get_client();

@@ -1,6 +1,4 @@
-use crate::cli::{
-    Cli, Commands, CompileCommands, ObserverCommands, SnapshotCmd, TaskCommands, TaskEmitCommands,
-};
+use crate::cli::{Cli, Commands, CompileCommands, ObserverCommands, SnapshotCmd, TaskCommands};
 use crate::handlers;
 use clap::{CommandFactory, Parser};
 
@@ -1058,25 +1056,25 @@ fn compile_creation_requires_a_name() {
 }
 
 #[test]
-fn task_emit_directory_expire_keeps_the_underscore_contract() {
+fn task_emit_uses_generic_task_type_and_args() {
     let cli = Cli::try_parse_from([
         "ov",
         "task",
         "emit",
+        "--task-type",
         "directory_expire",
-        "--older_than",
-        "1d",
+        "--args",
+        "older_than:1d,scope:all",
     ])
     .expect("task emit should parse");
     let Commands::Task { action } = &cli.command else {
         panic!("expected task command");
     };
-    let TaskCommands::Emit { action } = action else {
+    let TaskCommands::Emit { task_type, args } = action else {
         panic!("expected task emit command");
     };
-    let TaskEmitCommands::DirectoryExpire { older_than, scope } = action;
-    assert_eq!(older_than, "1d");
-    assert_eq!(scope, "all");
+    assert_eq!(task_type, "directory_expire");
+    assert_eq!(args.as_deref(), Some("older_than:1d,scope:all"));
     assert!(!cli.command.supports_sudo());
     assert!(
         Cli::try_parse_from([
@@ -1084,7 +1082,7 @@ fn task_emit_directory_expire_keeps_the_underscore_contract() {
             "task",
             "emit",
             "directory_expire",
-            "--older-than",
+            "--older_than",
             "1d"
         ])
         .is_err()

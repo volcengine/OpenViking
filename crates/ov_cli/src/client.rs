@@ -1706,15 +1706,14 @@ impl HttpClient {
         self.get("/api/v1/tasks", &params).await
     }
 
-    pub async fn emit_directory_task(
+    pub async fn emit_task(
         &self,
-        older_than: &str,
-        scope: &str,
+        task_type: &str,
+        args: Map<String, Value>,
     ) -> Result<serde_json::Value> {
-        let body = serde_json::json!({
-            "task_type": "directory_expire",
-            "older_than": older_than,
-            "scope": scope,
+        let body = json!({
+            "task_type": task_type,
+            "args": Value::Object(args),
         });
         self.post("/api/v1/tasks/emit", &body).await
     }

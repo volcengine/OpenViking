@@ -211,15 +211,21 @@ curl -X POST http://localhost:1933/api/v1/system/wait \
 
 为当前认证用户创建持久化的单次 `directory_expire` 任务。任务只作用于当前用户自己的目录，不接受目标账号或目标用户参数。非 dev 模式下，ROOT API key 和不带租户身份的 trusted 请求会被拒绝。`events` 覆盖本人及本人 peer 的事件 memory 日历目录（`YYYY/MM/DD`）；只删除日期完整早于 cutoff 日期的日期目录，cutoff 当天整日保留。`sessions` 覆盖本人的整会话目录（包括 `history` 下的归档），以 best-effort 方式清理且不持外层会话树锁。`all` 展开为当前已实现的全部 scope。
 
-`older_than` 仅接受正整数天（例如 `1d`）；提交时固化 cutoff，worker 重试不会重新计算。任务不维护 TTL 索引，也不依赖内建调度器。完成后通过 `result.scopes.<scope>` 汇总 `scanned`、`deleted`、`skipped`、`failed`（有失败时包含最多 20 条 `errors`）。进度查询和取消复用任务 API。CLI：`ov task emit directory_expire --older_than 1d --scope all`。
+`older_than` 仅接受正整数天（例如 `1d`）；提交时固化 cutoff，worker 重试不会重新计算。任务不维护 TTL 索引，也不依赖内建调度器。完成后通过 `result.scopes.<scope>` 汇总 `scanned`、`deleted`、`skipped`、`failed`（有失败时包含最多 20 条 `errors`）。进度查询和取消复用任务 API。CLI：`ov task emit --task-type directory_expire --args '{"scope":"all","older_than":"1d"}'`。
 
 **请求参数**
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
-| `task_type` | Body | string | 是 | — | 固定为 `directory_expire` |
-| `scope` | Body | string | 否 | `all` | 清理范围：`events`、`sessions` 或 `all` |
-| `older_than` | Body | string | 是 | — | 正整数天，格式为 `Nd`，例如 `1d` |
+| `task_type` | Body | string | 是 | — | 任务类型，当前支持 `directory_expire` |
+| `args` | Body | object | 是 | — | 任务类型对应的参数对象 |
+
+`directory_expire` 的 `args` 包含：
+
+| 字段 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| `scope` | string | 否 | `all` | 清理范围：`events`、`sessions` 或 `all` |
+| `older_than` | string | 是 | — | 正整数天，格式为 `Nd`，例如 `1d` |
 
 **请求示例**
 
@@ -227,7 +233,7 @@ curl -X POST http://localhost:1933/api/v1/system/wait \
 curl -X POST http://localhost:1933/api/v1/tasks/emit \
   -H "X-API-Key: your-key" \
   -H "Content-Type: application/json" \
-  -d '{"task_type":"directory_expire","scope":"all","older_than":"1d"}'
+  -d '{"task_type":"directory_expire","args":{"scope":"all","older_than":"1d"}}'
 ```
 
 **返回示例**
@@ -244,7 +250,7 @@ curl -X POST http://localhost:1933/api/v1/tasks/emit \
 }
 ```
 
-**返回字段**：HTTP `202`，返回任务记录；后续通过 `result.task_id` 查询或取消。完成结果见“查询单个任务”。错误码：非 dev 模式下 ROOT 或 trusted 请求缺少租户身份返回 `403 PERMISSION_DENIED`；`older_than` 非法返回 `400 INVALID_ARGUMENT`。
+**返回字段**：HTTP `202`，返回任务记录；后续通过 `result.task_id` 查询或取消。完成结果见“查询单个任务”。错误码：非 dev 模式下 ROOT 或 trusted 请求缺少租户身份返回 `403 PERMISSION_DENIED`；`task_type` 不支持或任务参数非法返回 `400 INVALID_ARGUMENT`。
 
 ### 查询单个任务
 
