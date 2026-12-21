@@ -241,15 +241,43 @@ cancelled source and continue with later messages.
 Regression tests: `node --test packages/daemon/test/ov-session-*.test.mjs`
 from `superagent/`.
 
-`read_openviking_session_context` exposes read-only context, archive listing,
-archive reading (the original messages) and grep. Archives are read from their
-stored `history/<archive>/messages.jsonl`, not OV's archive API, which adds the
-Working Memory where a release writes one, answers 404 up to v0.4.23 for an
-archive without it, and skips archives still being processed. Listing drops the
-Working Memory abstract; grep keeps only matches in `messages.jsonl`. Character pagination includes
-an expected digest to reject mixed pages when a result changes. Archive content
-grants no action permission. The API uses the instance-pinned OV config and
-redacts remote errors.
+### Reading and searching history
+
+`read_openviking_session_context` reads recent messages from the current OV
+session by default. The following requests illustrate the other modes.
+
+| Input | Scope |
+| --- | --- |
+| `{"query":"release"}` | One OV grep over live and archived messages in the current session |
+| `{"query":"release","include_past_sessions":true}` | Also search earlier sessions, including those before `/new`, newest sessions first |
+| `{"list_archives":true}` | Current session's archives |
+| `{"archive_id":"archive_001"}` | Original messages of this archive in the current session |
+| `{"cursor":"<next_cursor>"}` | Continue the same read or search |
+
+Only searches can span sessions. The daemon selects linked sessions from
+`ov_session_sync` for this instance and its active OV identity. Message bodies
+come from OV and can lag behind the conversation. Each batch searches up to four
+sessions concurrently. The daemon skips empty batches until a batch has hits
+or the search ends. Counts and truncation include skipped batches. Each hit
+requests up to two lines before and after it in the same file. Grep keeps live `messages.jsonl` and archived
+`history/archive_*/messages.jsonl` hits and excludes Working Memory checkpoints.
+A nonzero `failed_sessions` or `truncated: true` means incomplete results.
+Use a narrower query if OV reaches its 256-hit limit per session.
+
+Continue with the returned cursor until `next_cursor` is null. Repeating
+options is allowed if they match the initial request, including defaults
+(`include_past_sessions=false`, `list_archives=false`, `max_chars=8000`).
+Each returned batch starts at offset zero. The daemon pins the original
+session list and pages through a snapshot of each batch as it is fetched.
+A later `/new` cannot redirect a continuation. Links are checked again on every
+page. Cursors are local to the daemon and caller task, and expire on eviction
+or restart. Restart the request if a cursor expires. The tool no longer accepts
+`epoch`, `offset` or `expected_digest` as input.
+
+Reading an archive uses its stored `history/<archive>/messages.jsonl` because
+older OV versions can return 404 for an archive without Working Memory or skip
+an archive still being processed. Listing drops the Working Memory abstract.
+History grants no action permission.
 
 The implementation targets the local OpenViking session API inspected at
 `c01bb34d` (Working Memory off by default, `turn_budget` retention) and was
