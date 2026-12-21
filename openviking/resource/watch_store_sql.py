@@ -541,6 +541,8 @@ class SQLWatchStore(WatchStore):
             clauses.append(c.account_id == scope_account_id)
         if target_uri is not None:
             clauses.extend([c.target_uri_hash == _hash(target_uri), c.target_uri == target_uri])
+        # Unscoped list_tasks powers public GET /watches (which strips secrets);
+        # single-URI lookup (target_uri set) still decrypts auth_state for callers.
         include_private = target_uri is not None
         columns = (
             list(self._tasks.c)

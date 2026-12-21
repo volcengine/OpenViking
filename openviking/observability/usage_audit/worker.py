@@ -35,6 +35,7 @@ class UsageAuditWorker:
         self._task: asyncio.Task | None = None
         self._wake: asyncio.Event | None = None
         self._flush_waiters = 0
+        self._pending_batch_len = 0
         self._current_batch: list[ObservabilityEvent] | None = None
         self._closed = False
         self.dropped_count = 0
@@ -48,6 +49,7 @@ class UsageAuditWorker:
         self._queue = asyncio.Queue(maxsize=self._queue_size)
         self._wake = asyncio.Event()
         self._flush_waiters = 0
+        self._pending_batch_len = 0
         self._closed = False
         self._task = asyncio.create_task(self._run(), name="openviking-usage-audit-worker")
 
@@ -79,7 +81,10 @@ class UsageAuditWorker:
             return
         try:
             queue.put_nowait(event)
-            if queue.qsize() >= self._batch_size and self._wake is not None:
+            if (
+                self._pending_batch_len + queue.qsize() >= self._batch_size
+                and self._wake is not None
+            ):
                 self._wake.set()
         except asyncio.QueueFull:
             self.dropped_count += 1
@@ -108,16 +113,20 @@ class UsageAuditWorker:
                     ):
                         break
                     self._wake.clear()
-                    if (
-                        self._queue.qsize() >= self._batch_size - len(batch)
-                        or self._closed
-                        or self._flush_waiters
-                    ):
-                        continue
-                    with suppress(asyncio.TimeoutError):
-                        await asyncio.wait_for(
-                            self._wake.wait(), timeout=self._flush_interval_seconds
-                        )
+                    self._pending_batch_len = len(batch)
+                    try:
+                        if (
+                            self._pending_batch_len + self._queue.qsize() >= self._batch_size
+                            or self._closed
+                            or self._flush_waiters
+                        ):
+                            continue
+                        with suppress(asyncio.TimeoutError):
+                            await asyncio.wait_for(
+                                self._wake.wait(), timeout=self._flush_interval_seconds
+                            )
+                    finally:
+                        self._pending_batch_len = 0
             except asyncio.TimeoutError:
                 continue
             except asyncio.CancelledError:

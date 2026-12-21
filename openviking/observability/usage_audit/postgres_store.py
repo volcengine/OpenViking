@@ -113,8 +113,8 @@ class PostgresUsageAuditStore:
         self._sql_lease = False
         self._engine: AsyncEngine | None = None
         self._deletion_generation = 0
-        # Per-account throttle: (last_usage_cutoff, last_audit_cutoff, audit_rows_since_trim, ts)
-        self._trim_state: dict[str, tuple[str, str, int, float]] = {}
+        # Per-account throttle: (last_usage_cutoff, last_audit_cutoff, day_ts, audit_rows, count_ts)
+        self._trim_state: dict[str, tuple[str, str, float, int, float]] = {}
 
     async def initialize(self) -> None:
         if self._engine is not None:
@@ -372,23 +372,26 @@ class PostgresUsageAuditStore:
         conn,
         usage_dates: dict[str, tuple[str, str]],
         audit_stats: dict[str, tuple[str, str, int]],
-    ) -> dict[str, tuple[str, str, int, float]]:
+    ) -> dict[str, tuple[str, str, float, int, float]]:
         # Match SQLite: usage cutoff is anchored to this batch, audit cutoff to
         # the persisted newest timestamp. Zero disables the respective limit.
         now = monotonic_time.monotonic()
-        updates: dict[str, tuple[str, str, int, float]] = {}
+        updates: dict[str, tuple[str, str, float, int, float]] = {}
         count_threshold = max(self._audit_retention_per_account // 10, 1)
         table = self._tables["request_audit"]
         for account in sorted(set(usage_dates) | set(audit_stats)):
-            prev_u, prev_a, prev_cnt, prev_ts = self._trim_state.get(account, ("", "", 0, 0.0))
-            next_u, next_a, next_cnt, next_ts = prev_u, prev_a, prev_cnt, prev_ts
-            stale = now - prev_ts >= _TRIM_INTERVAL_SECONDS
+            prev_u, prev_a, prev_day_ts, prev_cnt, prev_cnt_ts = self._trim_state.get(
+                account, ("", "", float("-inf"), 0, float("-inf"))
+            )
+            next_u, next_a, next_day_ts = prev_u, prev_a, prev_day_ts
+            next_cnt, next_cnt_ts = prev_cnt, prev_cnt_ts
+            day_stale = now - prev_day_ts >= _TRIM_INTERVAL_SECONDS
             if self._usage_retention_days > 0 and account in usage_dates:
                 lo, hi = usage_dates[account]
                 cutoff = (
                     date.fromisoformat(hi) - timedelta(days=self._usage_retention_days - 1)
                 ).isoformat()
-                if stale or cutoff != prev_u or lo < prev_u:
+                if day_stale or cutoff != prev_u or lo < prev_u:
                     for name in _USAGE_TABLES:
                         usage_table = self._tables[name]
                         await conn.execute(
@@ -396,7 +399,7 @@ class PostgresUsageAuditStore:
                                 usage_table.c.account_id == account, usage_table.c.date_utc < cutoff
                             )
                         )
-                    next_u, next_ts = cutoff, now
+                    next_u, next_day_ts = cutoff, now
             if account in audit_stats:
                 lo, hi, cnt = audit_stats[account]
                 scope = table.c.account_id == account
@@ -404,7 +407,7 @@ class PostgresUsageAuditStore:
                     batch_cutoff = (
                         date.fromisoformat(hi) - timedelta(days=self._audit_retention_days - 1)
                     ).isoformat()
-                    if stale or not prev_a or batch_cutoff > prev_a or lo < prev_a:
+                    if day_stale or not prev_a or batch_cutoff > prev_a or lo < prev_a:
                         newest_at = await conn.scalar(
                             select(table.c.created_at)
                             .where(scope)
@@ -419,10 +422,10 @@ class PostgresUsageAuditStore:
                             await conn.execute(
                                 delete(table).where(scope, table.c.created_at < cutoff)
                             )
-                            next_a, next_ts = cutoff, now
+                            next_a, next_day_ts = cutoff, now
                 if self._audit_retention_per_account > 0:
                     next_cnt = prev_cnt + cnt
-                    if stale or next_cnt >= count_threshold:
+                    if now - prev_cnt_ts >= _TRIM_INTERVAL_SECONDS or next_cnt >= count_threshold:
                         cutoff_id = await conn.scalar(
                             select(table.c.id)
                             .where(scope)
@@ -432,8 +435,8 @@ class PostgresUsageAuditStore:
                         )
                         if cutoff_id is not None:
                             await conn.execute(delete(table).where(scope, table.c.id <= cutoff_id))
-                        next_cnt, next_ts = 0, now
-            updates[account] = (next_u, next_a, next_cnt, next_ts)
+                        next_cnt, next_cnt_ts = 0, now
+            updates[account] = (next_u, next_a, next_day_ts, next_cnt, next_cnt_ts)
         return updates
 
     async def delete_data(self, *, account_id: str, user_id: str | None = None) -> dict[str, int]:

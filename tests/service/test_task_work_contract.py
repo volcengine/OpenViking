@@ -159,7 +159,7 @@ def _relational_backend(provider, tmp_path=None):
         schema_names = [
             "task_store_init.sql",
             "changes/0001_task_store_service_name.sql",
-            "changes/0006_task_works_acct_state_queue.sql",
+            "changes/0006_task_works_acct_state.sql",
         ]
     raw = os.environ.get(f"OV_TEST_{provider.upper()}")
     if not raw:

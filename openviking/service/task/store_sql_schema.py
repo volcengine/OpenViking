@@ -213,11 +213,10 @@ def make_task_store_models(
                 "user_id",
             ),
             Index(
-                f"ix_{work_table}_acct_state_queue",
+                f"ix_{work_table}_acct_state",
                 "service_name",
                 "account_id",
                 "state",
-                "queue_name",
             ),
             {
                 "mysql_engine": "InnoDB",
