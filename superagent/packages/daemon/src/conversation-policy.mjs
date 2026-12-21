@@ -381,16 +381,16 @@ function workersSection(config = {}) {
   return config.scheduler === 'workers' ? renderPrompt(config, 'workers.md') : '';
 }
 
-// TraeX's internal gateway can reject a turn with no final answer as an
-// empty stream, even after a successful tool delivery or task report.
-function runtimeCompletionSection(runtime) {
-  if (runtime !== 'traex') return '';
-  return [
-    '## Internal turn completion',
-    'After completing this turn’s required tool actions, always end with a short, non-empty final answer, such as "本轮处理完成。" This also applies after a silent decision or a worker task report. Silence means no external delivery; it does not mean an empty final answer.',
-    'The final answer is internal telemetry only. Do not call a delivery tool to send this completion text, repeat a delivery, or repeat a task report. This text does not replace any required delivery, silent decision, or task report, and does not claim that unfinished work succeeded.',
-  ].join('\n\n');
-}
+// The TraeX gateway rejects a turn that ends with no final answer as an empty
+// stream (3003) about a minute later, even after a successful delivery or
+// task report: through the TraeX runtime, and through Pi with a traex
+// provider. The final answer is telemetry on every runtime, so the rule costs
+// the others only a few tokens, and every runtime gets it.
+const TURN_COMPLETION_PROMPT = [
+  '## Internal turn completion',
+  'After completing this turn’s required tool actions, always end with a short, non-empty final answer, such as "Done". This also applies after a silent decision or a worker task report. Silence means no external delivery; it does not mean an empty final answer.',
+  'The final answer is internal telemetry only. Do not call a delivery tool to send this completion text, repeat a delivery, or repeat a task report. This text does not replace any required delivery, silent decision, or task report, and does not claim that unfinished work succeeded.',
+].join('\n\n');
 
 // The owner's and the requester's preferences from OpenViking (ov-recall.mjs),
 // read again for every worker turn. The router sees them after each line. For
@@ -433,7 +433,7 @@ export function assembleWorkerPolicy(config = {}, { runtime = null, profile = nu
     ].filter(Boolean).join('\n'),
     bundledCliSection(config, { worker: true }),
     shellSection(config, { runtime, worker: true }),
-    runtimeCompletionSection(runtime),
+    TURN_COMPLETION_PROMPT,
   ]);
 }
 
@@ -506,7 +506,7 @@ export function assembleConversationPolicy(config = {}, { runtime = null, logger
     EXPLICIT_SILENCE_PROMPT,
     inboxSection(config),
     workersSection(config),
-    runtimeCompletionSection(runtime),
+    TURN_COMPLETION_PROMPT,
     renderPrompt(config, 'concepts.md'),
     roleSection(config),
   ]);
