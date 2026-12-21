@@ -1717,13 +1717,15 @@ async def test_account_backup_and_restore_restricted_acl(
     await fs.set_acl(root, entries=[], acl_mode=AclMode.NONE, ctx=admin)
     before_acl = await backend.acl_manager.resolve(root, admin)
     backend.acl_manager.set_principal_directory(
-        SimpleNamespace(get_user_membership=AsyncMock(return_value=None))
+        SimpleNamespace(get_user_memberships=AsyncMock(return_value={}))
     )
     with pytest.raises(InvalidArgumentError, match="principal must exist"):
         await restore(str(acl_archive), ctx=admin, on_conflict="overwrite", acl_mode="restore")
     assert await backend.acl_manager.resolve(root, admin) == before_acl
     backend.acl_manager.set_principal_directory(
-        SimpleNamespace(get_user_membership=AsyncMock(return_value={"user_id": "reader"}))
+        SimpleNamespace(
+            get_user_memberships=AsyncMock(return_value={"reader": {"user_id": "reader"}})
+        )
     )
     await restore(str(acl_archive), ctx=admin, on_conflict="overwrite", acl_mode="restore")
     assert await fs.read_file_bytes(original, ctx=reader) == b"# Current operating guide\n"
