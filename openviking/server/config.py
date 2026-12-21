@@ -167,8 +167,13 @@ class PrivacyConfig(BaseModel):
         return value
 
 
+UserDescription = Annotated[StrictStr, Field(max_length=256)]
+
+
 class UserConfig(BaseModel):
     """User configuration values that can be defaulted or initialized."""
+
+    description: UserDescription | None = None
 
     add_targets: AddTargetsConfig = Field(default_factory=AddTargetsConfig)
     memory_policy: Optional[UserMemoryPolicy] = None
@@ -197,6 +202,7 @@ class UserSettingsPatch(BaseModel):
 
     model_config = {"extra": "forbid"}
 
+    description: UserDescription | None = None
     add_targets: Optional[AddTargetsConfig] = None
     memory_policy: Optional[UserMemoryPolicy] = None
     privacy: Optional[PrivacyConfig] = None

@@ -1137,6 +1137,10 @@ The endpoint accepts `add_targets`, `memory_policy`, and `privacy`. The shared t
 User memories are routed to Self or Peer according to each message's `peer_id`;
 Agent memory types remain Self-only.
 
+ROOT and the Account's ADMIN can set `user_config.description` on creation or update it via PATCH. A member description accepts up to 256 characters. An empty string clears it. Omitting the field preserves the existing value. Regular users cannot edit their own description.
+
+ROOT can read descriptions with `POST /api/v1/admin/accounts/{account_id}/user-descriptions`. Send 1 to 100 IDs in a body such as `{"user_ids":["alice","bob"]}`. A sample `result` is `{"account_id":"team","descriptions":{"alice":"Engineering"}}`. Only readable, nonempty descriptions of current members in this Account appear in the mapping. GLOBAL and deleted members are excluded.
+
 ```http
 GET /api/v1/admin/accounts/{account_id}/users/{user_id}/settings
 PATCH /api/v1/admin/accounts/{account_id}/users/{user_id}/settings
@@ -1229,7 +1233,7 @@ Create a new workspace with its first admin user.
 | account_id | str | Yes | - | Workspace ID; at most 255 UTF-8 bytes for new file-backed accounts |
 | admin_user_id | str | Yes | - | First admin user ID |
 | seed | str | No | `null` | Optional deterministic API key seed. When set, the key secret is `sha256(user_id + "\0" + seed)` |
-| user_config | object | No | `null` | Initial config for the first admin user. Supports `add_targets.resource_uri`, `add_targets.skill_uri`, `memory_policy`, and `privacy` |
+| user_config | object | No | `null` | Initial config for the first admin user. Supports `description`, `add_targets.resource_uri`, `add_targets.skill_uri`, `memory_policy`, and `privacy` |
 | settings | object | No | `null` | Initial Account runtime configuration. ROOT-only; supports `feishu`, `github`, `acl`, `agent_evolution`, `vlm`, `query_planner`, `embedding`, and `vectordb`. `vectordb` and Embedding create-only fields can only be set here |
 
 **Notes:**
@@ -1629,7 +1633,7 @@ Register a new user in a workspace.
 | user_id | str | Yes | - | User ID |
 | role | str | No | "user" | Role to assign. `ROOT` and same-account `ADMIN` may register `"user"` or `"admin"`; only `ROOT` may register `"global"`. ROOT identity comes only from `server.root_api_key`. |
 | seed | str | No | `null` | Optional deterministic API key seed. When set, the key secret is `sha256(user_id + "\0" + seed)` |
-| user_config | object | No | `null` | Initial config for the new user. Supports `add_targets.resource_uri`, `add_targets.skill_uri`, `memory_policy`, and `privacy` |
+| user_config | object | No | `null` | Initial config for the new user. Supports `description`, `add_targets.resource_uri`, `add_targets.skill_uri`, `memory_policy`, and `privacy` |
 
 **Notes:**
 - In `trusted` mode, only identity and role are created: no personal key, hash, or key index is generated. The response omits `user_key`, and `seed` is unused.

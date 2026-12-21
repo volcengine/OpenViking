@@ -981,6 +981,10 @@ User 配置接口支持 `add_targets`、`memory_policy` 和 `privacy`。顶层�
 用户记忆根据每条 Message 的 `peer_id` 自动写入 Self 或 Peer；Agent 记忆始终只写入
 Self。
 
+ROOT 和所属 Account 的 ADMIN 可通过 `user_config.description` 初始化成员描述，或通过下方 PATCH 更新。描述最多 256 个字符，传空字符串清空，省略时保留原值。普通用户无法自行修改描述。
+
+ROOT 可通过 `POST /api/v1/admin/accounts/{account_id}/user-descriptions` 批量读取当前成员描述。请求体为 `{"user_ids":["alice","bob"]}`，一次接受 1 至 100 个 ID。响应的 `result` 形如 `{"account_id":"team","descriptions":{"alice":"研发"}}`。仅返回该 Account 下可读取且非空的成员描述，跳过 GLOBAL 和已删除的成员。
+
 ```http
 GET /api/v1/admin/accounts/{account_id}/users/{user_id}/settings
 PATCH /api/v1/admin/accounts/{account_id}/users/{user_id}/settings
@@ -1067,7 +1071,7 @@ DELETE /api/v1/user-settings/add-locations
 | account_id | str | 是 | - | 工作区 ID；新建文件存储账户不超过 255 个 UTF-8 字节 |
 | admin_user_id | str | 是 | - | 首个管理员用户 ID |
 | seed | str | 否 | `null` | 可选的确定性 API Key seed。传入后，key secret 为 `sha256(user_id + "\0" + seed)` |
-| user_config | object | 否 | `null` | 首个管理员用户的初始配置。支持 `add_targets.resource_uri`、`add_targets.skill_uri`、`memory_policy` 和 `privacy` |
+| user_config | object | 否 | `null` | 首个管理员用户的初始配置。支持 `description`、`add_targets.resource_uri`、`add_targets.skill_uri`、`memory_policy` 和 `privacy` |
 | settings | object | 否 | `null` | Account 运行时初始配置。仅 ROOT 可提交；支持 `feishu`、`github`、`acl`、`agent_evolution`、`vlm`、`query_planner`、`embedding` 和 `vectordb`。其中 `vectordb` 及 Embedding 创建期字段只能在这里设置 |
 
 **说明：**
@@ -1465,7 +1469,7 @@ ov --sudo task status <task_id>
 | user_id | str | 是 | - | 用户 ID |
 | role | str | 否 | "user" | 要分配的角色。`ROOT` 和同 account 的 `ADMIN` 可直接注册 `"user"` 或 `"admin"`；只有 `ROOT` 可以注册 `"global"`。ROOT 身份只来自 `server.root_api_key`。 |
 | seed | str | 否 | `null` | 可选的确定性 API Key seed。传入后，key secret 为 `sha256(user_id + "\0" + seed)` |
-| user_config | object | 否 | `null` | 新用户的初始配置。支持 `add_targets.resource_uri`、`add_targets.skill_uri`、`memory_policy` 和 `privacy` |
+| user_config | object | 否 | `null` | 新用户的初始配置。支持 `description`、`add_targets.resource_uri`、`add_targets.skill_uri`、`memory_policy` 和 `privacy` |
 
 **说明：**
 - 在 `trusted` 模式下，只创建身份和角色，不生成个人密钥、密钥哈希或密钥索引；响应不包含 `user_key`，`seed` 不参与处理。

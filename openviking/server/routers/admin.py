@@ -340,7 +340,8 @@ def _has_initial_user_config(user_config: UserConfig | None) -> bool:
     return bool(
         user_config
         and (
-            user_config.add_targets.resource_uri
+            user_config.description is not None
+            or user_config.add_targets.resource_uri
             or user_config.add_targets.skill_uri
             or user_config.memory_policy
             or user_config.privacy.model_dump(exclude_none=True)
@@ -468,6 +469,7 @@ def _user_settings_result(
     return {
         "account_id": ctx.account_id,
         "user_id": ctx.user.user_id,
+        **({"description": user_config.description} if user_config.description is not None else {}),
         "team_compile_status": user_config.team_compile_status,
         "add_targets": {
             "resource_uri": add_targets.resource_uri,
@@ -1116,6 +1118,54 @@ async def get_user(
     return Response(status="ok", result={"user_id": user_id, "role": user["role"]})
 
 
+class UserDescriptionsRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    user_ids: list[Annotated[str, Field(min_length=1, max_length=256)]] = Field(
+        min_length=1, max_length=100
+    )
+
+
+@router.post("/accounts/{account_id}/user-descriptions")
+@require_auth_root
+async def get_user_descriptions(
+    body: UserDescriptionsRequest,
+    request: Request,
+    account_id: str = Path(...),
+    ctx: RequestContext = Depends(get_request_context),
+):
+    """Return current descriptions only, without keys or the rest of the user settings."""
+    _check_account_access(ctx, account_id)
+    manager = await _check_account_exists(request, account_id)
+    if manager is None:
+        raise FailedPreconditionError("Account management is unavailable.")
+    fs = get_service().viking_fs
+    if fs is None:
+        raise FailedPreconditionError("OpenViking service is not initialized.")
+    slots = asyncio.Semaphore(8)
+    descriptions: dict[str, str] = {}
+
+    async def read_one(user_id: str) -> None:
+        async with slots:
+            # Historical reporting rows may outlive the user or its workspace.
+            member = await manager.get_user_membership(account_id, user_id)
+            if member is None or member["role"] == Role.GLOBAL:
+                return
+            user_ctx = RequestContext(user=UserIdentifier(account_id, user_id), role=Role.USER)
+            config = await read_user_config(fs, user_ctx)
+            if isinstance(config.description, str) and config.description:
+                descriptions[user_id] = config.description
+
+    results = await asyncio.gather(
+        *(read_one(uid) for uid in dict.fromkeys(body.user_ids)), return_exceptions=True
+    )
+    # A malformed settings file should not hide the other members' descriptions.
+    failures = sum(isinstance(result, Exception) for result in results)
+    if failures:
+        logger.warning("Member description lookups failed count=%d", failures)
+    return Response(status="ok", result={"account_id": account_id, "descriptions": descriptions})
+
+
 @router.get("/accounts/{account_id}/users/{user_id}/settings")
 @require_auth_role(Role.ROOT, Role.ADMIN, Role.USER)
 async def get_user_settings(
@@ -1172,6 +1222,8 @@ async def patch_user_settings(
         user=UserIdentifier(account_id, user_id),
         role=Role.USER,
     )
+    if ctx.role == Role.USER and "description" in body.model_fields_set:
+        raise PermissionDeniedError("Only an administrator can change a member description")
     from openviking.server.user_config import patch_user_config
 
     validate_config_input(body)
