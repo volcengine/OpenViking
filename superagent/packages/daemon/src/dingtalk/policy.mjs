@@ -4,8 +4,10 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseUniqueJson } from '../unique-json.mjs';
+import { validDirectRoute } from './direct.mjs';
 
 const DEFAULT = Object.freeze({ channel: 'stream' });
+const OFF = Object.freeze({ channel: 'off' });
 const CHANNELS = ['stream', 'dws', 'off'];
 const id = (value) => typeof value === 'string' && value.length > 0 && value === value.trim();
 
@@ -50,12 +52,34 @@ export function parsePolicy(value, cliBin = 'dws', configDir) {
       !id(dws?.tenantId) || (dws.cliBin != null && !id(dws.cliBin)))) {
     throw new Error('DingTalk DWS requires a profile, tenantId and the sender open ID for sendAs');
   }
+  const directPeer = dws?.directPeerOpenId;
+  const directConversation = dws?.directConversationId;
+  if (dws?.directPeerIsOwner !== undefined && typeof dws.directPeerIsOwner !== 'boolean') {
+    throw new Error('DingTalk directPeerIsOwner must be a boolean');
+  }
+  if (dws?.directPeerIsOwner === true && directPeer == null) {
+    throw new Error('DingTalk directPeerIsOwner requires a bound private route');
+  }
+  if (directPeer != null && (!enabled || sendAs !== 'user')) {
+    throw new Error('DingTalk private mode requires a DWS user profile');
+  }
+  if (directConversation != null && (directPeer == null || routes.has(directConversation))) {
+    throw new Error('DingTalk private conversation must be bound to a peer and absent from group routes');
+  }
+  if (directPeer != null && directConversation == null) {
+    throw new Error('DingTalk private mode requires an explicit directConversationId');
+  }
+  if (directPeer != null && !validDirectRoute({
+    peerOpenId: directPeer, selfOpenId, tenantId: dws.tenantId, conversationId: directConversation,
+  })) {
+    throw new Error('DingTalk private mode requires valid route IDs and a peer distinct from the sender');
+  }
   const fallback = allGroups ? { channel: 'dws' }
     : defaultChannel === 'off' ? { channel: 'off' } : DEFAULT;
   const stream = fallback.channel === 'stream' || [...routes.values()].some((route) => route.channel === 'stream');
   if (!stream && !enabled) throw new Error('DingTalk requires an enabled Stream or DWS receive channel');
   return {
-    route: (group) => routes.get(group) ?? fallback,
+    route: (group) => directConversation != null && group === directConversation ? OFF : (routes.get(group) ?? fallback),
     dwsGroups,
     stream,
     dws: enabled ? { ...dws, allGroups, sendAs, selfOpenId, cliBin: dws.cliBin ?? cliBin,

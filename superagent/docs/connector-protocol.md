@@ -711,6 +711,50 @@ target group and require a confirmed DWS delivery receipt.
 `message_id=dtm_<group>.<message>` carries both base64url DingTalk IDs. Owner notices and
 email approvals go to the primary IM.
 
+The optional, experimental [bound private chat](installation-reference.md#bound-dingtalk-private-chat)
+uses DWS user transport and emits `conversation.type=p2p`, a
+`chat_id=dtd_<conversation>` and a `message_id=dtp_<conversation>.<message>`
+with canonical, unpadded base64url components. The [DWS 1.0.70 event
+schema](https://pkg.go.dev/github.com/DingTalk-Real-AI/dingtalk-workspace-cli@v1.0.70/internal/event/personal#MessageEventOutput)
+supplies the private sender and conversation identifiers separately, and
+`event_time` and `timestamp` in milliseconds. The connector accepts only
+nonempty text up to 16 KiB in UTF-8 and rejects events more than five minutes
+old or more than one minute in the future.
+Its configuration, owner address and receipt rules may change incompatibly
+in a later release.
+
+A private reply must refer to a receipt for that exact binding and message ID.
+If owner delivery is explicitly enabled, the connector reports a
+binding-specific `user_id` address for owner notices. Regular
+`message.send` can take the same binding's exact `dtd_…` `chat_id`; both send
+paths require owner opt-in and a verified inbound receipt in that binding
+within seven days. A group-originated send permitted by Core can address
+the bound owner through the exact `chat_id`; this is an outbound address,
+not a grant of owner permissions or private read access to the requester.
+Private sends accept Markdown only and cannot fall back to a group or
+send to an arbitrary user. Group file support is unchanged.
+Owner recognition is confined to that private conversation; group actors keep
+their existing IDs. A peer ignored by raw sender ID is dropped before a
+private receipt is written.
+
+The private receiver holds at most 64 early lines and 512 KiB until DWS
+reports its subscription ready; this covers stdout arriving before the
+stderr readiness notice without an unbounded queue. It forwards those early
+lines in order only after readiness and drops the queue on overflow by
+failing the subscription instead of admitting unverified events. If the private
+subscription is not ready, or a proactive send has no verified inbound receipt
+in that binding within seven days, the connector rejects the send before
+contacting DingTalk. The outbound message is not buffered. Once Core has
+invoked the connector, it records the error as `UNCERTAIN` and does not
+automatically retry the same delivery after readiness recovers. This can leave
+a restart completion notice undelivered when DingTalk is the primary IM. The
+connector logs rejection reasons for matching private events at most once
+per reason per minute, without account identifiers or message contents.
+If the send receipt omits the conversation, the connector checks the same
+message through DWS `chat message list-by-ids` using its remaining timeout
+budget and requires one matching message, conversation and sender. It does
+not resend to obtain a receipt.
+
 Stream commits each event to `<dataDir>/dingtalk/state.sqlite3` before
 acknowledging its callback and removes it after writing it to Core's pipe.
 DWS writes each admitted line to Core's pipe as it arrives. Transport recovery follows the existing Connector lifecycle.

@@ -457,7 +457,7 @@ describe('executeCommand', () => {
     const agent = fakeCodex({ runtime: 'claude', model: 'sonnet',
       listModels: async () => [{ id: 'sonnet', displayName: 'Sonnet 5.5', resolvedModel: 'claude-sonnet-5-5' }] });
     const listing = await executeCommand({ name: 'model', arg: '' }, agent);
-    assert.match(listing.text, /Sonnet 5.5/);
+    assert.match(listing.text, /可选：Sonnet 5\.5（sonnet · claude-sonnet-5-5）/);
     assert.match(listing.text, /实际模型：claude-sonnet-5-5/);
     const result = await executeCommand({ name: 'model', arg: 'claude-sonnet-5-5' }, agent);
     assert.equal(result.ok, true);
@@ -604,7 +604,7 @@ describe('executeCommand in a group', () => {
 
   it('refuses every command that changes the session or a setting, before touching the runtime', async () => {
     const codex = fakeCodex({ model: 'gpt-5.5' });
-    for (const line of ['/new', '/runtime codex', '/model gpt-5.5', '/effort high', '/primary', '/primary status']) {
+    for (const line of ['/new', '/skills', '/runtime codex', '/model gpt-5.5', '/effort high', '/primary', '/primary status']) {
       const outcome = await executeCommand(parseCommand(line), codex, { publicView: true });
       assert.equal(outcome.ok, false, line);
       assert.match(outcome.text, /^群里只能用 \/help、\/status、\/tasks、\/task <编号>/, line);

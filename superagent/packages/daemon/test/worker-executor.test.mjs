@@ -84,6 +84,34 @@ const AGY_TURN = [
 ];
 
 describe('WorkerExecutor', () => {
+  it('passes discovered Skills in the worker user input, not the system policy', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.piBin = fakeCli(dir, 'pi', [
+      { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } },
+      { type: 'agent_settled' },
+    ]);
+    const asked = [];
+    const executor = new WorkerExecutor({
+      config,
+      skills: async (_task, query) => {
+        asked.push(query);
+        return '<openviking_skills>\n- test-skill: test viking://~/skills/test-skill/SKILL.md\n</openviking_skills>';
+      },
+    });
+    // Pushed with the brief that starts the work, searched by what it asks.
+    await executor.start({ task: task(), prompt: 'Use the report workflow', skillQuery: 'Quarterly report\nwrite it', authority: 'x' }).done;
+    const argv = calls(dir, 'pi')[0].argv;
+    assert.match(argv.at(-1), /Use the report workflow[\s\S]*<openviking_skills>\n- test-skill: test viking:\/\/~\/skills\/test-skill\/SKILL\.md\n<\/openviking_skills>$/);
+    assert.deepEqual(asked, ['Quarterly report\nwrite it']);
+    const policy = fs.readFileSync(path.join(config.dataDir, 'workers', 't1', 'worker-policy.md'), 'utf8');
+    assert.doesNotMatch(policy, /test-skill: test/);
+    assert.match(policy, /openviking_download/);
+    // A turn without a query (one that goes on with a round) pushes nothing.
+    await executor.start({ task: task(), prompt: 'Continue your task.', authority: 'x' }).done;
+    assert.doesNotMatch(calls(dir, 'pi')[1].argv.at(-1), /openviking_skills/);
+    assert.equal(asked.length, 1);
+  });
+
   it('reads the remaining CLI output after process exit before completing a turn', async (t) => {
     const { config, task } = setup(t);
     config.piBin = 'fake-pi';
@@ -152,6 +180,36 @@ describe('WorkerExecutor', () => {
     const policy = fs.readFileSync(arg('--append-system-prompt'), 'utf8');
     assert.match(policy, /\n## Shell execution[\s\S]*- Search file contents with .*rg.* rather than `grep -r`/);
     assert.match(policy, /A shell command without a `timeout` of its own is stopped after 5 minutes, and none runs longer than 60/);
+  });
+
+  it('applies only the selected role and skills, invalidating incompatible resumes and forks', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.piBin = fakeCli(dir, 'pi', [{ type: 'agent_settled' }]);
+    config.workerProfiles = [
+      { id: 'dev', description: 'Implementation', instructions: 'Private developer role' },
+      { id: 'data', description: 'Analyze data', instructions: 'Check denominators.', skills: ['/local/data/SKILL.md'] },
+    ];
+    const executor = new WorkerExecutor({ config });
+    const run = (fields, fork) => executor.start({ task: task(fields), prompt: 'Do work', authority: 'token', fork }).done;
+    const sessionId = 'aaaaaaaa-0000-4000-8000-000000000003';
+    cachePolicy(config, 't3', 'pi');
+    fs.writeFileSync(path.join(config.dataDir, 'workers', 't3', `2026-11-16T09-00-00-000Z_${sessionId}.jsonl`), '{}\n');
+    await run({ worker_profile: 'data' }, { taskId: 't3', runtime: 'pi', sessionId });
+    assert.ok(!calls(dir, 'pi')[0].argv.includes('--fork'));
+    const policy = fs.readFileSync(path.join(config.dataDir, 'workers/t1/worker-policy.md'), 'utf8');
+    assert.match(policy, /Worker profile: data/);
+    assert.ok(policy.includes('Check denominators.') && policy.includes('/local/data/SKILL.md'));
+    assert.doesNotMatch(policy, /Private developer role/);
+    assert.ok(policy.includes('task_report'));
+    config.workerProfiles[1].instructions = 'New instructions';
+    const changed = await run({ worker_profile: 'data', native_session: 'existing' });
+    assert.equal(changed.policyChanged, true);
+    assert.match((await run({ worker_profile: 'removed' })).error, /no longer configured/);
+    // Still configured, but left out at startup for a file it cannot read.
+    config.unavailableWorkerProfiles = [{ id: 'sql', reason: 'missing skill sql-review' }];
+    assert.equal((await run({ worker_profile: 'sql' })).error,
+      'Worker profile sql cannot be used here: missing skill sql-review. Restore the file and restart, or start a new task.');
+    assert.equal(calls(dir, 'pi').length, 1);
   });
 
   it('keeps Soul out of Worker and rebuilds a native session when the fixed local policy changes', async (t) => {

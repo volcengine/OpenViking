@@ -65,6 +65,14 @@ describe('configuration safety', { concurrency: false }, () => {
     }
   });
 
+  it('defaults mid-task updates off and turns them on with the instance switch only', () => {
+    setEnv('OV_SUPERAGENT_TASK_PROGRESS_ENABLED', undefined);
+    assert.equal(getConfig().taskProgressEnabled, false);
+    setEnv('OV_SUPERAGENT_TASK_PROGRESS_ENABLED', 'true');
+    assert.equal(getConfig().taskProgressEnabled, true);
+    assert.equal('taskProgressIntervalMs' in getConfig(), false, 'the pace is the gate\'s, not a setting');
+  });
+
   it('defaults timer storage to OV and accepts only OV or SQLite', () => {
     setEnv('OV_SUPERAGENT_TIMER_STORAGE', undefined);
     assert.equal(getConfig().timerStorage, 'ov');
@@ -220,6 +228,31 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_SCHEDULER must be one of: legacy, inbox, workers/);
     setEnv('OV_SUPERAGENT_SCHEDULER', undefined);
   });
+  it('loads profile instructions and local skill references only for the configured daemon', (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-profile-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const instructionsFile = path.join(dir, 'role.md');
+    const skill = path.join(dir, 'SKILL.md');
+    fs.writeFileSync(instructionsFile, 'Check for data skew.');
+    fs.writeFileSync(skill, 'Local skill');
+    const key = 'OV_SUPERAGENT_WORKER_PROFILES_JSON';
+    setEnv(key, undefined);
+    assert.deepEqual(getConfig().workerProfiles, []);
+    setEnv(key, 'bad');
+    assert.throws(() => getConfig(), /WORKER_PROFILES_JSON/);
+    setEnv(key, JSON.stringify([{ id: 'data', description: 'SQL', runtime: 'codex', instructionsFile, skills: [skill] }]));
+    const [profile] = getConfig().workerProfiles;
+    assert.equal(profile.instructions, 'Check for data skew.');
+    assert.deepEqual(profile.skills, [skill]);
+    assert.deepEqual(getConfig().unavailableWorkerProfiles, []);
+    // A file removed after the profile was saved disables that profile; the
+    // daemon still starts, and says why (actions/service.mjs).
+    fs.unlinkSync(skill);
+    const config = getConfig();
+    assert.deepEqual(config.workerProfiles, []);
+    assert.deepEqual(config.unavailableWorkerProfiles, [{ id: 'data', reason: `missing skill ${skill}` }]);
+  });
+
   it('lets a task choose its own worker only on an instance that turns it on', () => {
     setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', undefined);
     assert.equal(getConfig().taskWorkerChoice, true);
@@ -276,6 +309,15 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.equal('ovRecallScope' in getConfig(), false);
     assert.equal('ovRemember' in getConfig(), false);
     setEnv('OV_SUPERAGENT_OV_AUTO_RECALL', undefined);
+  });
+  it('discovers OpenViking Skills per line unless the instance turns it off', () => {
+    setEnv('OV_SUPERAGENT_OV_SKILL_RECALL', undefined);
+    assert.equal(getConfig().ovSkillRecall, false);
+    setEnv('OV_SUPERAGENT_OV_SKILL_RECALL', 'true');
+    assert.equal(getConfig().ovSkillRecall, true);
+    setEnv('OV_SUPERAGENT_OV_SKILL_RECALL', 'sometimes');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_OV_SKILL_RECALL must be a boolean/);
+    setEnv('OV_SUPERAGENT_OV_SKILL_RECALL', undefined);
   });
   it('reads Lark messages with the owner\'s visibility unless the instance keeps to the bot\'s chats', () => {
     setEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', undefined);
@@ -399,17 +441,29 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.equal(Object.hasOwn(config, 'codexModel'), false);
   });
 
-  it('accepts the Antigravity CLI path and model, defaulting to the session\'s own', () => {
+  it('accepts the Antigravity CLI path', () => {
     setEnv('AGY_BIN', undefined);
-    setEnv('OV_SUPERAGENT_AGY_MODEL', undefined);
     assert.equal(getConfig().agyBin, 'agy');
-    assert.equal(getConfig().agyModel, '');
     setEnv('AGY_BIN', '/opt/agy/bin/agy');
-    setEnv('OV_SUPERAGENT_AGY_MODEL', 'gemini-3.8-flash-low');
     assert.equal(getConfig().agyBin, '/opt/agy/bin/agy');
-    assert.equal(getConfig().agyModel, 'gemini-3.8-flash-low');
     setEnv('AGY_BIN', undefined);
-    setEnv('OV_SUPERAGENT_AGY_MODEL', undefined);
+  });
+
+  it('does not read the retired per-runtime model environment variables', () => {
+    // `"model": "<runtime>:<model>"` replaces them (deployment-config.cjs folds a
+    // manifest that still sets one).
+    setEnv('OV_SUPERAGENT_MODEL', undefined);
+    const names = ['CLAUDE', 'PI', 'OPENCODE', 'AGY', 'QODER', 'COPILOT', 'DROID', 'DEERFLOW'];
+    for (const name of names) setEnv(`OV_SUPERAGENT_${name}_MODEL`, 'some-model');
+    try {
+      const config = getConfig();
+      assert.equal(config.initialModel, '');
+      for (const runtime of ['claude', 'pi', 'opencode', 'agy', 'qoder', 'copilot', 'droid', 'deerflow']) {
+        assert.equal(Object.hasOwn(config, `${runtime}Model`), false, runtime);
+      }
+    } finally {
+      for (const name of names) setEnv(`OV_SUPERAGENT_${name}_MODEL`, undefined);
+    }
   });
 
   it('accepts TraeX CLI path and reasoning effort', () => {
@@ -448,11 +502,9 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('PI_BIN', undefined);
     assert.equal(getConfig().piBin, managedPiBin());
     setEnv('PI_BIN', '/opt/homebrew/bin/pi');
-    setEnv('OV_SUPERAGENT_PI_MODEL', 'openai/gpt-4o');
     setEnv('OV_SUPERAGENT_PI_EFFORT', 'xhigh');
     const config = getConfig();
     assert.equal(config.piBin, '/opt/homebrew/bin/pi');
-    assert.equal(config.piModel, 'openai/gpt-4o');
     assert.equal(config.piEffort, 'xhigh');
     setEnv('OV_SUPERAGENT_PI_EFFORT', 'turbo');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_PI_EFFORT/);

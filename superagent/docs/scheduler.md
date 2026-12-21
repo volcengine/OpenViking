@@ -12,7 +12,7 @@ restart the instance.
 |---|---|
 | `legacy` | Every input goes into the running turn as soon as it arrives (Codex/TraeX `turn/steer`, Pi `steer`, ...); an idle runtime starts a turn with it. Group lines that arrive within 400 ms start one turn together. |
 | `inbox` | While the model works, inputs wait and the model is told they are there; it reads them at a checkpoint. |
-| `workers` (default) | The inbox, and the main session becomes a router: it hands longer work to worker sessions (on the router's runtime unless the owner selects another on the `/runtime` card) and relays their results. |
+| `workers` (default) | The inbox, and the main session becomes a router: it hands longer work to worker sessions (on the router's runtime unless the owner selects another on the `/worker` card) and relays their results. |
 
 With `legacy`, the prompt, the tool list, the policyHash and the database schema
 are exactly what they were before the setting existed.
@@ -97,7 +97,7 @@ through the inbox above, and answers what is quick. A request that needs real
 work (running or changing code, investigating, research, writing a document)
 becomes a **task** (`packages/daemon/src/tasks.mjs`), and a **worker** does it:
 a separate session, on the runtime the workers' settings name (the router's
-unless the owner set another on the `/runtime` card). The worker never talks to
+unless the owner set another on the `/worker` card). The worker never talks to
 people; it reports, and the router relays the report where the request was
 made. The router stays the only outlet, so every check on the delivery path
 (authority, freshness fence, thread placement, bot fuse, approvals, outbox
@@ -274,10 +274,11 @@ pull request, a document), and it takes only what is about that result:
 
 | Tool | Does |
 |---|---|
-| `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one; with `agents[].taskWorkerChoice`, also the task's own `runtime`, `model` and `effort` (see A task's own runtime, model and effort). |
+| `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one; with [profiles](#worker-profiles), a `worker_profile` ID, or with `agents[].taskWorkerChoice`, the task's own `runtime`, `model` and `effort` (see A task's own runtime, model and effort). |
 | `task_route` | Lines for a task: `owner` (something on the result it works toward or delivered; for an ended task, a new round) or `context` (background for a task at work). Refused for a stopped task, and `context` for an ended one. |
 | `task_stop` | Stops a task and its worker; only when the requester or the owner asks. |
 | `task_list` | The working set (every live task but the dormant ones, named in one line, and the 32 most recently ended), one task in detail, the tasks one person asked for (`for_event`), or a search over titles, dormant tasks included. Each line says how long a task has been working and whether its latest result was sent (how long ago, as which message). |
+| `send_task_progress` | With `agents[].taskProgress`: a worker's interim result from a `[task progress]` item, in the router's words, as an interim reply to the request (see Interim results). |
 
 Routing an input to a task records it as decided (`decisions`, `silent`), so the
 turn-end check does not ask again; the relayed result records the delivery over
@@ -414,12 +415,15 @@ outside actions are not guaranteed to run exactly once.
 ### Runtime, model and effort
 
 Workers have settings of their own, apart from the router's
-(`worker-settings.mjs`, kept in SQLite): the runtime, and per runtime the
-model and effort. The owner sets them on the worker side of the `/runtime` card in a direct chat. Unset, they follow the router, as workers did before: the router's
-runtime, and its model and effort when the worker runs on the same runtime
-(the CLI's own default on another). So the router can run where workers
-cannot (DSH) and hand work to workers on Codex, or the two can use
-different models on one runtime.
+(`worker-settings.mjs`, kept in SQLite): the runtime, fallback runtime, slots
+and per runtime the model and effort. The owner sets them on the owner-only
+`/worker` card in a direct chat (`worker-card.mjs`). Unset, the runtime, model
+and effort follow the router, as workers did before: the router's runtime, and
+its model and effort when the worker runs on the same runtime (the CLI's own
+default on another). So the router can run where workers cannot (DSH) and hand
+work to workers on Codex, or the two can use different models on one runtime.
+The fallback follows the router's `fallbackRuntime` unless the card sets one or
+turns it off.
 
 A task takes its runtime, model and effort when it starts, and keeps them as
 long as its session goes on. Changing a setting, or the router's runtime,
@@ -437,7 +441,7 @@ that is another runtime. The one exception is a runtime that cannot serve:
   on that runtime. While a runtime is out, new tasks and new rounds start on
   the fallback, and a queued task about to take a turn there moves before it
   runs. After the pause, the first task to try the runtime finds out whether
-  it is back. Selecting the worker runtime on the `/runtime` card lifts its pause.
+  it is back. Selecting the worker runtime or fallback on the `/worker` card lifts its pause.
 - **Still failing.** A turn that fails for a passing reason (5xx, overloaded,
   a reset connection, a dropped stream: what the CLI calls transient or the
   router's failure policy calls recoverable) runs again on its runtime twice,
@@ -455,12 +459,18 @@ runtime is only marked out.
 ### A task's own runtime, model and effort
 
 With `agents[].taskWorkerChoice` on (the default; `false` in `config.json`
-turns it off, and setup does not ask it), `task_create` takes a task's own `runtime`, `model` and
+turns it off, setup does not ask it, and the owner can also toggle it or reset
+it to the `config.json` default from the `/worker` card with SQLite
+persistence), `task_create` takes a task's own `runtime`, `model` and
 `effort` over the workers' settings. Off, the tool has no such fields: the
-Core refuses them in any call, so a runtime or model a person names takes no
-effect, and the tool tells the router to create the task without it and say
-so. Switching it changes only `task_create`, which the router gets with its
-tools after the restart, not its session. On:
+Core refuses them in any call immediately, so a runtime or model a person names
+takes no effect, and the tool tells the router to create the task without it
+and say so. Switching it changes only `task_create`, not the model's session:
+Core applies the change right away, and a running router session sees newly
+added fields on its next tool list (fresh session, runtime switch, or restart).
+The toggle leaves [worker profiles](#worker-profiles) untouched: `worker_profile`
+stays offered, and the router still selects one by task fit, while it is off.
+On:
 
 - **When.** The router passes what the owner names for the work; it may pass
   a stronger or lighter model or effort when the work clearly calls for it,
@@ -496,6 +506,115 @@ tools after the restart, not its session. On:
   and why, for the router to tell the person. `/task` shows what was asked,
   what a CLI refused, and the moves.
 
+### Worker profiles
+
+In the console, open **Instance settings → Worker Profiles** on an
+instance using the workers scheduler. A read-only console shows a summary.
+With console API key authentication and restart control, you can create,
+edit or delete profiles. Give each profile a stable ID, a description
+that distinguishes it from other roles and a runtime. Optionally set a
+model, effort, inline instructions or installed skill names. Saving reserves
+a restart of this instance. If someone else changed the list, reopen the
+editor with the latest settings. Check the selected ID on task cards and
+in task details, or search the task board by ID.
+
+To introduce local file paths, edit `workerProfiles` in the existing
+`agents[]` entry in `config.json` and restart the instance. The console
+preserves configured paths and never returns the loaded file contents.
+This example lets the router send implementation
+work to Claude Code and experiment analysis to Codex. No model settings
+are needed in the request.
+
+```json
+{
+  "scheduler": "workers",
+  "taskWorkerChoice": false,
+  "workerProfiles": [
+    {
+      "id": "backend",
+      "description": "Implement server changes and debug backend failures.",
+      "runtime": "claude",
+      "model": "sonnet",
+      "effort": "high",
+      "instructions": "Reproduce the failure first. Run the relevant regression tests."
+    },
+    {
+      "id": "data",
+      "description": "Analyze experiment metrics, SQL and data quality.",
+      "runtime": "codex",
+      "instructions": "State the cohort, time window and denominator for each rate."
+    }
+  ]
+}
+```
+
+- The owner defines the allowed profiles. Each needs a unique `id`, a
+  one-line `description` (up to 240 characters) and a worker `runtime`.
+  Give profiles distinct responsibilities. The router sees these fields
+  and optional `model` and `effort`, and chooses one `worker_profile` on
+  `task_create` by task fit. Its choice depends on the model. Omission
+  selects the existing default worker. An empty list preserves the original
+  tool schema. Only profiles that can run here are offered: the runtime
+  starts here, and lists the model and effort where it lists them in full.
+  The daemon checks this at startup and every 10 minutes. If none of the
+  configured profiles can run here, the schema omits `worker_profile`.
+- When the router passes a configured profile that cannot run now (for
+  example, from a tool list it received earlier), the Core still creates
+  the task, on the default worker, and the result says why. Each time a
+  profile becomes unusable, the owner gets one message with the reason and
+  how to restore it. Tasks go back to the profile once it can run again.
+  Passing a profile that is not configured creates no task.
+- Only owner requests can select a profile. Later inputs reach a profile
+  task as they reach any other task: members of the same chat can answer a
+  waiting worker, correct ongoing work or ask for a new round via
+  `task_route` with role `owner`. Only the owner can route inputs from
+  another chat.
+- Individual overrides are enabled by default. When the owner names a
+  runtime, model or effort, the router keeps a matching profile only if
+  every setting named is that profile's own; otherwise it passes what the
+  owner named without a profile. With nothing named, it chooses a matching
+  profile first and adjusts model or effort by difficulty only if no
+  profile fits. The Core rejects combining overrides with a profile.
+- Set `taskWorkerChoice` to `false` as above to allow only profiles and the
+  default worker. A runtime, model or effort a person names then does not
+  choose the profile: the router selects by the work, and unless the
+  profile it selects runs what they named, tells them their choice is not
+  applied. A call that still passes a setting, with a profile or without,
+  is refused as described above.
+- Role guidance can be inline `instructions` or an `instructionsFile`
+  (UTF-8, up to 16 KiB and 4096 characters). The optional `skills` list
+  accepts up to 12 skill names or paths to `SKILL.md`. For example,
+  `"skills": ["sql-review", "~/team/metrics/SKILL.md"]` looks up
+  `sql-review/SKILL.md` under `~/.agents/skills` then `~/.codex/skills`
+  and uses the second path directly. Use absolute or `~/` paths for files.
+  The daemon reads the files at startup. If one of them is missing or
+  unreadable, only that profile is disabled: the instance still starts, the
+  owner is told which file, and its tasks go to the default worker until the
+  file is restored and the instance restarts. The console refuses to save a
+  list with a file it cannot read. Only configure trusted
+  files. Each selected worker gets its role and the paths to consult on
+  demand. These are instructions, with no change to CLI or MCP permissions.
+  The fixed worker rules still apply. The router never needs the file contents.
+- Profiles are limited to 16 per instance and 32 KiB of serialized
+  configuration. The launcher sets `OV_SUPERAGENT_WORKER_PROFILES_JSON`
+  separately for each daemon. A standalone daemon accepts the same JSON array.
+- Check the selected ID in `/tasks`, `task_list` or the `task.created`
+  activity. The task keeps that ID and its requested runtime through new
+  rounds and quota fallback. Moving a profile to another runtime does not
+  migrate existing tasks or apply the new runtime's model and effort to them.
+- Saving in the console restarts the instance. If the profile still names
+  the task's requested runtime, the next turn picks up the current model
+  and effort under the [per-task rules](#a-tasks-own-runtime-model-and-effort).
+  A model or effort change alone allows session reuse. The task skips
+  values the runtime already refused.
+- A change to the worker policy text (including the profile description,
+  role instructions or resolved skill paths) makes the next turn rebuild
+  the session from the task record. A follow-up cannot fork a session with
+  incompatible policy text. Deleting a profile prevents tasks using it
+  from starting another turn. Restore the profile ID or start a new task.
+  A profile disabled at startup for a missing file stops its tasks the same
+  way until the file is restored.
+
 ### Slots
 
 `OV_SUPERAGENT_WORKER_SLOTS` worker turns run at once (3 by default), plus up
@@ -506,12 +625,20 @@ already in, so at most the sum runs at once (4 by default); a reserved count of 
 makes every slot equal. Both are daemon env, read at start: `env` in
 `config.json` sets them for every instance of the deployment.
 
-Configure slot counts through the daemon environment. Existing per-instance
-slot overrides in SQLite still take precedence over the environment and survive
-restart. `/tasks` shows the counts in force. The `/workers` command, including
-its settings subcommands, is no longer available. Existing fallback overrides
-also remain effective; without one, workers use the router's `fallbackRuntime`,
-and have no fallback when it is not configured.
+The environment sets the instance defaults. The owner changes the concurrent
+worker count and follow-up reserved slots on the `/worker` card in a direct
+chat; those per-instance overrides are stored in SQLite, survive restart and
+take precedence over the environment. The card's two slot dropdowns list only
+the common values (1–8 concurrent, 0–4 reserved) plus the current value and the
+instance default, to stay short; the full validated range is 1–64 concurrent and
+0–64 reserved, and any value in it is set by the text command
+`/worker slots <n> [reserved <m>]` (`default` clears an override back to the
+instance default). A changed count applies to queued tasks
+at once by starting what now fits; running turns are not interrupted, and a
+lowered count drains as they finish. `/tasks` and `/worker` show the counts in
+force. The `/workers` command, including its settings subcommands, is no
+longer available; the `/worker` card also sets the fallback runtime (the router's
+`fallbackRuntime`, a chosen runtime, or off).
 
 The default is the old 3 and 1. More slots buy more concurrent turns only
 while the endpoint, the machine and the router can carry them: each turn is
@@ -669,6 +796,64 @@ So a report is neither lost to a failed router turn nor relayed twice after one.
 The settlement records how (`settled_by`: the tool, or `unrelayed`) and, for a
 delivery, its outbox row, which is what `task_list` and `/tasks` show.
 
+**Interim results (opt-in).** With `agents[].taskProgress` on (default `false`;
+setup's Other settings, 任务中途进展, shown for an instance on this scheduler),
+a worker's interim result can reach the requester before the task's report
+(`extensions/task-progress.mjs`). Off, nothing of it exists: `task_report` has
+no `public_progress` field (a call with it is refused and told why), the router
+has no `send_task_progress`, and workers' briefs say nothing of it. The
+router's policy is the same either way, so switching it starts no new session.
+
+- **Worker.** A turn whose round may take an update (below) ends its brief with
+  when to file one, at once, before working on: a verified result the requester
+  would want now (a finding that changes the answer or the next step, such as a
+  wrong premise or a cause confirmed or ruled out; a blocker; a milestone such
+  as a pull request opened while its tests run), as
+  `task_report(state="progress", public_progress=...)` in one or two plain
+  sentences for the chat. Never a plan, the current step, elapsed time or
+  "still working". The worker's fixed policy says only that an interim result
+  its brief asks for can reach the requester, as the agent passes it on, which
+  holds with the switch on or off. The worker gets the same answer whatever
+  becomes of its report, so it never paces itself by the gate.
+- **Gate.** Per round (one request): the first candidate goes to the router at
+  once; a later one waits until 5 minutes after the last one handed over, or
+  after the last one sent when that was later, and a newer one replaces the
+  one waiting; at most 3 go out; a repeat of the last one handed over in the
+  turn is dropped. A candidate counts only while its turn runs, has filed no
+  final report, and has read every follow-up to the request; owner input routed
+  to the task, a final report, a stop or the end of the turn drops what waits.
+  What waits is held in memory; the round's counts and the text of the last
+  update sent are kept in `task_rounds`.
+- **Router.** A candidate reaches the router as a `[task progress]` inbox item
+  with its `progress_id`, how long ago the request was made, how many updates
+  went out and the last one's text, and says how to treat it: the one exception
+  to saying nothing of substance about a tasked input, so `workers.md` has no
+  line for it. The router tells the requester only when its Soul's rules for
+  showing work in progress call for it, in its own words, with
+  `send_task_progress(progress_id, markdown)`; otherwise it does nothing, and
+  the update is gone when the turn ends. An item the router has not taken
+  up within 10 minutes, or that a newer candidate or the end of the turn made
+  obsolete, is dropped from the inbox; a restart drops them all.
+- **Send.** The daemon checks the gate again and sends the text as an interim
+  reply to the round's request: in its thread when it has one or one was
+  opened on it, text only, no mentions, once per `progress_id` (outbox key). It
+  fences and records no decision, never settles the task's report, and a turn
+  that held only progress items brings no failure notice when it fails. A send
+  whose outcome is unknown counts as sent. Only a text that cannot go out as
+  written (too long, a mention) may be fixed and sent again; any other refusal
+  says why and is final.
+
+A round may take updates when its request is a person's message the daemon
+accepted in a Lark group or direct chat, every input of the task (earlier
+rounds included) is in that chat, and the task does not report to the owner
+(`task_create` with `report_to_owner: true`, which also keeps the origin chat
+silent). The chat's threads have the same members, so an input in another of
+them, such as a follow-up under the agent's reply that reopened the task, holds
+nothing back; the update still goes to the round's request. An older group task
+whose only routing record is a note takes none. Each step is a `task.progress`
+activity (forwarded, held, dropped, refused, passed, sent, uncertain, failed,
+with a reason), so the console shows what the gate did.
+
 **Progress questions.** "Is mine done?" is answered from `task_list` without new
 work: `for_event` with the question's `event=` lists what its sender asked for,
 newest first, ended tasks included. In a group that is only what they asked in
@@ -736,7 +921,7 @@ the answer go as a new card; a card still busy at the last try is being pressed
 again, and any other refusal is logged, with nothing sent. Each press logs what
 became of it (`command_card_refresh`). The owner stops a task with
 `/tasks stop t12`; `/status` counts the tasks
-at work. `/runtime` offers the owner worker Runtime, model and effort settings. The Core answers these without the model.
+at work. `/worker` offers the owner worker Runtime, model, effort, fallback and slot settings. The Core answers these without the model. Its overview also lists the configured [worker profiles](#worker-profiles) (marking ones whose files could not load); profiles are edited in the console, not on the card.
 
 A Lark group uses the same task cards. A user must @mention only the bot:
 `/tasks` lists tasks whose `origin_chat` is this group, and `/task <id>` opens

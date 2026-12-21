@@ -8,7 +8,7 @@ import { normalizeEvent } from './event.mjs';
 // 11310 "card action is lock" (the click awaits its callback answer) or 200800
 // "create universal card fail" (230099 sub-codes, neither documented). The
 // same edit lands a moment later.
-export const CARD_BUSY = /ErrCode: (11310|200800)\b/;
+export const CARD_BUSY = /ErrCode: (?:11310(?!;\s*ErrMsg:\s*element exceeds the limit)|200800)\b/;
 // A card sent more than 14 days ago can no longer be edited.
 export const CARD_TOO_OLD = /\b230031\b/;
 

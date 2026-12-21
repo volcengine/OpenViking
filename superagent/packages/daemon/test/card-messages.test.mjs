@@ -382,3 +382,10 @@ it('stops waiting out the lock when a newer edit of the card is coming', async (
   assert.deepEqual(await editCard(now.connectors, 'om_locked1234567', {}, { superseded: () => true }), { tries: 1, superseded: true },
     'a newer edit already waiting: no wait at all');
 });
+
+it('does not retry a permanent component limit error sharing the lock code', async () => {
+  let calls = 0;
+  const client = { updateCard() { calls++; throw Error('ErrCode: 11310; ErrMsg: element exceeds the limit;'); } };
+  await assert.rejects(editCard(client, remoteId, {}, { waitMs: 0 }), /element exceeds/);
+  assert.equal(calls, 1);
+});

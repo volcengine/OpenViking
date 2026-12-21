@@ -9,7 +9,9 @@ import { agentToolServer } from '../../actions/api.mjs';
 import { BoundedLineReader } from '../../line-reader.mjs';
 import { safeError as safe } from '../../logger.mjs';
 import {
+  QODER_DAEMON_PROTOCOL_VERSION,
   QODER_RUNTIME_ID,
+  QODER_SDK_CLIENT_VERSION,
   assertSupportedQoderVersion,
   qoderAuthPayload,
   qoderCliBin,
@@ -22,12 +24,8 @@ import { runtimeChildEnv } from '../child-env.mjs';
 import { turnFailure as runtimeFailure } from '../../runtime-input.mjs';
 
 const MAX_LINE_BYTES = 64 * 1024 * 1024;
-// The daemon protocol this driver speaks (daemon.initialize). Measured on
-// qoderclicn 1.1.104; the daemon answers its own version in the handshake.
-const DAEMON_PROTOCOL_VERSION = 2;
-// What the daemon records in QODER_AGENT_SDK_VERSION and the initialize
-// request. The protocol, not this string, decides compatibility.
-const CLIENT_VERSION = '1.0.61';
+const DAEMON_PROTOCOL_VERSION = QODER_DAEMON_PROTOCOL_VERSION;
+const CLIENT_VERSION = QODER_SDK_CLIENT_VERSION;
 const UNATTENDED = 'This unattended daemon cannot answer interactive requests. Ask the user through the messaging tools instead.';
 // The daemon says the transcript a resume named is not there. Any other
 // resume failure (auth, a busy daemon) is reported as it is.

@@ -25,9 +25,9 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 
 See [runtime configuration](docs/installation-reference.md#prerequisites) for models, version detection, and environment variables. Do not put API keys in `config.json` or commit them to a repository.
 
-DeepSeek Harness has no separate sign-in. Install `dsh` 0.2.2-rc.5 yourself (`npm i -g @deepseek-ai/dsh@0.2.2-rc.5`); setup finds it on PATH or through `DSH_BIN` and does not download it. Model routes and keys live in the instance's own DSH home and are managed with `ovsa dsh model`. See [DSH runtime](docs/dsh-runtime.md).
+DeepSeek Harness has no separate sign-in. Install `dsh` yourself (`npm i -g @deepseek-ai/dsh`; 0.2.2-rc.5 or newer); setup finds it on PATH or through `DSH_BIN` and does not download it. Model routes and keys live in the instance's own DSH home and are managed with `ovsa dsh model`. See [DSH runtime](docs/dsh-runtime.md).
 
-Qoder runs on the Qoder CLI's own daemon protocol rather than a terminal harness: OpenViking SuperAgent starts `qoderclicn --sdk` and drives it over NDJSON, so no SDK package is installed with the release. The CLI is not bundled either — install it and sign in once, or set `QODERCN_PERSONAL_ACCESS_TOKEN` (Global: `QODER_PERSONAL_ACCESS_TOKEN`) for an unattended host. `QODER_BIN` names the executable, `QODERCN_CONFIG_DIR` (Global: `QODER_CONFIG_DIR`) pins the CLI's config home, `OV_SUPERAGENT_QODER_SITE=global` selects Qoder Global, and `OV_SUPERAGENT_QODER_MODEL` or `/model` selects from the live catalogue. See [Qoder runtime](docs/qoder-runtime.md).
+Qoder runs on the Qoder CLI's own daemon protocol rather than a terminal harness: OpenViking SuperAgent starts `qoderclicn --sdk` and drives it over NDJSON, so no SDK package is installed with the release. The CLI is not bundled either — install it and sign in once, or set `QODERCN_PERSONAL_ACCESS_TOKEN` (Global: `QODER_PERSONAL_ACCESS_TOKEN`) for an unattended host. `QODER_BIN` names the executable, `QODERCN_CONFIG_DIR` (Global: `QODER_CONFIG_DIR`) pins the CLI's config home, `OV_SUPERAGENT_QODER_SITE=global` selects Qoder Global, and `"model": "qoder:<id>"` in the instance or `/model` selects from the live catalogue. See [Qoder runtime](docs/qoder-runtime.md).
 
 ## Install
 

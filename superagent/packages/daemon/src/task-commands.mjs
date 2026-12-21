@@ -15,10 +15,12 @@
 
 import { formatBytes } from './task-dirs.mjs';
 import { TONE, cardText, commandCard, commandSummary, factLines, factStrip, heading, markdown, md, note } from './command-cards.mjs';
-import { isWorkerRuntime } from './worker-settings.mjs';
+import { workerCard, workerOverview } from './worker-card.mjs';
+import { applyWorkerSetting } from './worker-settings-actions.mjs';
 
 const TASK_ID = /^t[0-9]{1,6}$/;
 const USAGE = '用法：/tasks 查看任务；/tasks <编号> 查看详情；/tasks stop <编号> [原因] 停止任务';
+const WORKER_SLOTS_USAGE = '用法：/worker 打开设置卡片；/worker slots <1–64|default> [reserved <0–64|default>] 设置槽位，default 恢复实例默认。';
 const GROUP_USAGE = '用法：/tasks 查看本群任务；/task <编号> 查看本群任务详情；停止任务请在私聊里用。';
 const RECENT = 5;
 const LIVE_SHOWN = 20;
@@ -125,6 +127,7 @@ function extras(task) {
     ...(task.parent_id ? [`跟进 ${task.parent_id}`] : []),
     // What task_create asked its worker to run on, a runtime it had to leave,
     // and what a worker's CLI refused of it.
+    ...(task.worker_profile ? [`Worker 配置 ${task.worker_profile}`] : []),
     ...(task.movedFrom ? [moved(task)] : task.asked_runtime ? [`指定 ${task.asked_runtime}`] : []),
     ...(task.asked_model ? [`模型 ${task.asked_model}`] : []),
     ...(task.asked_effort ? [`档位 ${task.asked_effort}`] : []),
@@ -322,6 +325,7 @@ function detailCard(task, parts, now, { live, publicView = false }) {
     ...(task.parent_id ? [['跟进自', task.parent_id]] : []),
     ...(parts.children ? [['后续任务', parts.children]] : []),
     ...(parts.runtime ? [['Runtime', parts.runtime]] : []),
+    ...(task.worker_profile ? [['Profile', task.worker_profile]] : []),
     ...(task.note ? [['Router 备注', oneLine(task.note, 400)]] : []),
     ...(parts.artifacts.length ? [['产出', parts.artifacts.join('、')]] : []),
     ...(task.lastError ? [['最近一次失败', `${clock(task.lastError.occurred_at_ms)} ${oneLine(task.lastError.summary, 400)}`]] : []),
@@ -433,6 +437,7 @@ function detailText(task, parts) {
     ...(task.parent_id ? [`跟进自：${task.parent_id}`] : []),
     ...(parts.children ? [`后续任务：${parts.children}`] : []),
     ...(task.note ? [`router 备注：${oneLine(task.note, 120)}`] : []),
+    ...(task.worker_profile ? [`Profile：${task.worker_profile}`] : []),
     ...(parts.runtime ? [`Runtime：${parts.runtime}`] : []),
     ...parts.handovers.slice(-5).map((handover) => `  ${clock(handover.at)} 第 ${handover.round} 轮从 ${handover.from} 交接到 ${handover.to}（${handover.reason}${handover.pending ? '；新 worker 还没完成一次运行' : ''}）`),
     '请求：',
@@ -470,51 +475,43 @@ function detail(tasks, taskId, now, { chatId = null } = {}) {
   return { ok: true, text: detailText(task, parts), card: detailCard(task, parts, now, { live: tasks.isLive(task), publicView: chatId !== null }) };
 }
 
-export function executeWorkerCommand(command, { event, connectors, tasks, settings }) {
+// /worker slots <n> [reserved <m>]: the text path to the full 1–64 / 0–64
+// range the card's short dropdowns do not list; `default` clears an override.
+async function workerSlotsText(arg, { tasks, settings }) {
+  if (!tasks || !settings) return { ok: false, text: '这个实例没有启用 workers 调度。' };
+  const tokens = String(arg).trim().split(/\s+/);
+  const value = {};
+  for (let i = 0; i < tokens.length; i += 2) {
+    const key = tokens[i]?.toLowerCase();
+    const raw = tokens[i + 1];
+    if ((key !== 'slots' && key !== 'reserved') || raw === undefined) return { ok: false, text: WORKER_SLOTS_USAGE };
+    value[key === 'slots' ? 'slots' : 'reservedSlots'] = raw;
+  }
+  if (!Object.keys(value).length) return { ok: false, text: WORKER_SLOTS_USAGE };
+  return applyWorkerSetting('limits', value, { settings, tasks });
+}
+
+// `snapshot` may be a thunk: the catalogue refresh and model probes it stands
+// for run only once the owner check and the text path have passed, so a
+// refused caller or a /worker slots call never starts a probe.
+export async function executeWorkerCommand(command, { event, connectors, tasks, settings, snapshot = null, availability = null, defaults = null }) {
   if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !connectors.isOwner(event)) {
     return { ok: false, text: '仅限已绑定的 owner 在私聊中使用 /worker。' };
   }
-  if (command.arg) return { ok: false, text: '用 /worker 查看概览，或用 /runtime 修改设置。' };
+  if (command.arg) return workerSlotsText(command.arg, { tasks, settings });
   if (!tasks || !settings) {
     return { ok: true, text: '这个实例没有启用 workers 调度。',
       card: commandSummary('Worker 概览', [['调度', '未启用 workers']]) };
   }
-
-  const { live, slots } = tasks.overview({ recent: 0 });
-  const preferred = settings.preferred();
-  const effective = settings.forNewWork();
-  const fallback = settings.fallback();
-  const supported = isWorkerRuntime(effective);
-  const model = supported ? settings.modelFor(effective) : null;
-  const paused = settings.unavailable(preferred);
-  const preference = settings.configuredRuntime() ? preferred : `跟随 Router（${preferred ?? '—'}）`;
-  const routing = [
-    ['新任务 Runtime', effective === preferred ? preference : effective ?? '—'],
-    ...(effective !== preferred ? [['首选 Runtime', preference]] : []),
-    ['备选 Runtime', fallback ?? '未设置'],
-    ['模型', supported ? model.model ?? 'CLI 默认' : '—'],
-    ['推理档位', supported ? model.effort ?? 'CLI 默认' : '—'],
-    // agents[].taskWorkerChoice (on unless config.json turns it off; setup
-    // does not ask it): whether the router may ask a task's own.
-    ['按任务指定模型', settings.taskChoice?.() ? '开：router 可为单个任务指定 Runtime、模型和档位' : '关（config.json 里该实例的 taskWorkerChoice 为 false）'],
-  ];
-  const counts = [
-    ['常规槽位', `${slots.used} / ${slots.of}`],
-    ['跟进预留', `${slots.reserved} / ${slots.reservedOf}`],
-    ...liveCounts(live),
-  ];
-  const warning = !supported ? '请用 /runtime 为 Worker 选择可用的 Runtime。'
-    : paused ? (effective === preferred ? '首选 Runtime 暂停接单，目前没有可用备选。' : '首选 Runtime 暂停接单，新任务优先使用备选。') : '';
-  const footer = '/tasks 查看任务 · /runtime 修改配置';
+  const router = settings.router?.() ?? {};
+  const probed = typeof snapshot === 'function' ? await snapshot() : snapshot;
+  const state = probed ?? { runtime: settings.preferred(), model: router.model ?? '', effort: router.effort ?? '' };
+  const overview = workerOverview({ snapshot: state, settings, tasks });
+  const footer = '/tasks 查看任务 · /worker 修改设置';
   return {
     ok: true,
-    text: ['Worker 概览', ...[...routing, ...counts].map(([key, value]) => `${key}：${value}`), warning, footer].filter(Boolean).join('\n'),
-    card: commandCard({ title: 'Worker 概览', template: warning ? TONE.attention : TONE.neutral, elements: [
-      ...(warning ? [markdown(`<font color='orange'>${warning}</font>`)] : []),
-      factStrip(counts.slice(0, 2)),
-      markdown(counts.slice(2).map(([label, n]) => `${label} **${n}**`).join(' · ')),
-      heading('新任务配置'), factLines(routing), note(footer),
-    ] }),
+    text: ['Worker 概览', ...[...overview.routing, ...overview.counts].map(([key, value]) => `${key}：${value}`), overview.warning, footer].filter(Boolean).join('\n'),
+    card: workerCard({ snapshot: state, settings, tasks, availability, defaults }),
   };
 }
 

@@ -41,6 +41,9 @@ const logger = createLogger(config.logLevel, { service: 'personal-agent-core' })
 if (deployment.ignoredFields.length > 0) {
   logger.warn('config_fields_ignored', { fields: deployment.ignoredFields, manifest: deployment.manifestPath });
 }
+for (const { field, key, to } of deployment.migratedFields ?? []) {
+  logger.warn('config_retired_model_env_folded', { field, key, model: to, manifest: deployment.manifestPath });
+}
 const daemon = new PersonalAgentDaemon(config, logger);
 let signalHandled = false;
 
