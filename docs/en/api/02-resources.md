@@ -162,8 +162,7 @@ This endpoint is the core entry point for resource management. It supports vario
 4. Build the directory tree and write to AGFS
 5. Run post-ingest processing according to `processing_mode`: `semantic_and_vectors` generates semantic artifacts and vectors; `vectors_only` skips semantic understanding and only enqueues file vectorization
 6. Return a `task_id` by default; callers confirm completion through the Task API
-7. If `reason` is non-empty, append it to the fixed resource reason session and commit through the normal memory extraction pipeline so suitable user memories can reference the resource URI
-8. Set up scheduled update task if `watch_interval` is specified
+7. Set up scheduled update task if `watch_interval` is specified
 
 **Code Entry Points**:
 - `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.add_resource` - Python SDK entry
@@ -186,7 +185,7 @@ This endpoint is the core entry point for resource management. It supports vario
 | create_parent | bool | No | False | Automatically create parent directory if it does not exist (server-side flag) |
 | add_type | string | No | None | Explicit connector type; requires `path` and exact `to`, and cannot be combined with `parent` or `temp_file_id` |
 | source_name | string | No | None | Source display name; uploaded files use their original filename when omitted |
-| reason | string | No | "" | Reason for adding the resource. When non-empty, OpenViking runs it through the normal session memory extraction pipeline with the resource URI and records resource references in the resulting memory |
+| reason | string | No | "" | Import context. For non-Connector imports, the parser uses `reason` when `instruction` is empty. |
 | instruction | string | No | "" | Processing instructions for semantic extraction (experimental feature) |
 | wait | bool | No | False | Whether to wait for semantic processing and vectorization to complete before returning |
 | timeout | float | No | None | Deprecated: accepted for compatibility and ignored; configure HTTP timeouts on the client |
@@ -254,7 +253,6 @@ result = await client.add_resource(
 - Only Git repository sources use full background import when `wait=false`; OpenViking performs repository preflight and target planning before returning the `task_id`.
 - Native HTTPS Git credentials in `args.auth_config` remain request-local when `watch_interval <= 0`. When `watch_interval > 0`, OpenViking stores the repository-bound username/token in private watch state and restores it only for later Git fetches. The credentials are excluded from ordinary queue payloads and watch API/MCP/CLI responses. Git PATs have no generic refresh flow; rotate an expired or revoked token by recreating the watch. Legacy URL-embedded credentials such as `https://user:token@host/repo.git` remain accepted and are passed through unchanged; because that URL is also the source identifier, it may be recorded in process arguments, logs, queues, resource metadata, and watch state. Prefer `args.auth_config` for new integrations. Plaintext HTTP authentication and authenticated redirects for `args.auth_config` remain rejected.
 - The token travels in the HTTPS request body. Keep diagnostic request-body dumping disabled in production because explicitly enabling it can record secrets.
-- Memory generated from `reason` is extracted through the same pipeline as `session.commit`. It uses `reason`, the resource URI, available source name, and available directory abstract; it does not inspect or expand the full resource content. OpenViking writes to existing memory types such as `entities`, `events`, or `preferences`, not a dedicated resource memory directory.
 - Deleting a resource leaves existing memory content and its resource references in place.
 - Other sources with `wait=false` finish source parsing, target resolution, and AGFS writes before returning. Only semantic and embedding queues continue asynchronously.
 - `processing_mode=vectors_only` does not call the VLM semantic-understanding stage and does not generate or refresh `.abstract.md` / `.overview.md`. For existing targets, it preserves existing semantic artifacts and existing semantic vectors. It still updates the resource tree, vectorizes current non-hidden files when `build_index=true`, and removes detail vectors for files deleted during refresh.
@@ -699,9 +697,8 @@ task_id      uuid-xxx
 | `source_path` | string | Original source file path or URL |
 | `meta` | object | Metadata from resource parsing (file type, size, etc.) |
 | `errors` | array | List of errors encountered during processing |
-| `warnings` | array | Optional warnings, including partial processing or memory-linking failures |
+| `warnings` | array | Optional warnings, including partial processing failures |
 | `queue_status` | object | Queue summary when waiting synchronously or reading a completed task result; grouped by queue with `processed`, `requeue_count`, `error_count`, and `errors` |
-| `memory_linking` | object | Optional result of linking the resource URI to memories generated from `reason`. `status="accepted"` means the memory commit is queued, not finished: poll `commit_task_id` via `/api/v1/tasks/{task_id}` for its result |
 
 **Completed add-resource task result**
 
@@ -901,8 +898,7 @@ Delete a child of `viking://resources/`. This operation requires MANAGE access,
 removes associated vector records, refreshes parent semantic metadata, and
 synchronizes affected watches.
 
-Existing memories retain their content and `resource_refs`, including memories
-generated from `reason` during import.
+Existing memories retain their content and `resource_refs`.
 
 **HTTP**
 

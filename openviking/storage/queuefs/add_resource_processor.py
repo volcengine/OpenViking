@@ -363,12 +363,6 @@ class AddResourceProcessor(DequeueHandlerBase):
                         (resource_summary.get("total") or {}).get("duration_ms"),
                     )
 
-                await self._resource_service._link_resource_reason_memory(
-                    result=result,
-                    ctx=ctx,
-                    reason=msg.reason,
-                    source_name=msg.source_name,
-                )
                 checkpoint = self._resource_service._initial_source_checkpoint(
                     result.get("meta"), instruction=msg.instruction
                 )

@@ -124,14 +124,8 @@ class ConnectorDelegate:
     task_id_prefix = ""
     poll_max_attempts = 3
 
-    def __init__(
-        self,
-        *,
-        viking_fs: Any,
-        resource_memory_link_service: Any = None,
-    ) -> None:
+    def __init__(self, *, viking_fs: Any) -> None:
         self._viking_fs = viking_fs
-        self._resource_memory_link_service = resource_memory_link_service
         self._watch_credential_encryptor: Any = None
 
     _WATCH_AUTH_PROVIDER = WATCH_AUTH_PROVIDER
@@ -709,7 +703,8 @@ class ConnectorDelegate:
             submit_kwargs["stream_states"] = connector_states
         payload = {
             "submit": submit_kwargs,
-            "reason": reason,
+            # Workers may read this key directly when finalizing the task.
+            "reason": "",
             "acl_update": (
                 acl_update.model_dump(mode="json", exclude_none=True)
                 if acl_update is not None
@@ -958,35 +953,12 @@ class ConnectorDelegate:
             bypass_acl=identity["bypass_acl"],
             api_key=private["api_key"],
         )
-        result = dict(snapshot.result or {})
-        if snapshot.status == "completed":
-            if request["acl_update"] is not None:
-                update = AclUpdate.model_validate(request["acl_update"])
-                await self._viking_fs.set_acl(
-                    update.uri, update.acl.entries, ctx=ctx, acl_mode=update.acl.acl_mode
-                )
-            if request["reason"].strip() and self._resource_memory_link_service is not None:
-                linked = task.meta.get("connector_reason_result")
-                if linked is None:
-                    try:
-                        linked = {
-                            "memory_linking": await self._resource_memory_link_service.on_resource_added(
-                                ctx=ctx,
-                                resource_uri=task.resource_id,
-                                reason=request["reason"],
-                                source_name=None,
-                            )
-                        }
-                    except Exception as exc:
-                        linked = {"warnings": [f"Memory linking failed: {exc}"]}
-                    await get_task_tracker().patch_task(
-                        task.task_id,
-                        TaskPatch(meta={"connector_reason_result": linked}),
-                        account_id=task.account_id,
-                        user_id=task.user_id,
-                    )
-                result.update(linked)
-        return replace(snapshot, result=result)
+        if snapshot.status == "completed" and request["acl_update"] is not None:
+            update = AclUpdate.model_validate(request["acl_update"])
+            await self._viking_fs.set_acl(
+                update.uri, update.acl.entries, ctx=ctx, acl_mode=update.acl.acl_mode
+            )
+        return replace(snapshot, result=dict(snapshot.result or {}))
 
     async def on_cancel(
         self,

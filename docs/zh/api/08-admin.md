@@ -452,7 +452,7 @@ Events 的默认 embedding 模板引用正文，因此正文变化也可能影�
 正文不要引用其他 Account/User、请求上下文或任意 Python 对象。
 仅 Events 可调用以下 `extract_context` 只读方法（位置参数）：
 
-- `get_resource_event_content(ranges, summary)`：资源添加事件正文；非资源事件为空。
+- `get_resource_event_content(ranges, summary)`：返回空字符串。
 - `get_first_message_time_from_ranges(ranges)`：第一条来源消息日期。
 - `get_first_message_time_with_weekday_from_ranges(ranges)`：日期及星期。
 - `get_event_content(ranges, summary[, ratio_threshold])`：按已有逻辑选择 ChatLog/摘要；省略阈值为 0.2，显式 0 表示存在原文时优先原文。

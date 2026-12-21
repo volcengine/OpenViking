@@ -35,7 +35,6 @@ from openviking.service.mcp_service import MCPService
 from openviking.service.mineru_preflight import wait_for_mineru_ready
 from openviking.service.pack_service import PackService
 from openviking.service.pack_tasks import PackTasks
-from openviking.service.resource_memory_link_service import ResourceMemoryLinkService
 from openviking.service.resource_service import ResourceService
 from openviking.service.rule_cleanup import RuleCleanupScheduler
 from openviking.service.rule_service import RuleService
@@ -168,7 +167,6 @@ class OpenVikingService:
         self._pack_service = PackService()
         self._pack_tasks = PackTasks(self._pack_service)
         self._search_service = SearchService()
-        self._resource_memory_link_service = ResourceMemoryLinkService()
         self._resource_service = ResourceService()
         self._rule_service = RuleService()
         self._session_service = SessionService()
@@ -840,7 +838,6 @@ class OpenVikingService:
             resource_processor=self._resource_processor,
             skill_processor=self._skill_processor,
             watch_manager=self._watch_manager,
-            resource_memory_link_service=self._resource_memory_link_service,
             runtime_config_manager=self._runtime_config_manager,
         )
         self._external_task_service.register(self._resource_service._connector)
@@ -851,11 +848,6 @@ class OpenVikingService:
             vlm_resolver=self._vlm_resolver,
             privacy_config_service=self._privacy_config_service,
             privacy_sanitizer=self._privacy_sanitizer,
-        )
-        self._resource_memory_link_service.set_dependencies(
-            vikingdb=self._vikingdb_manager,
-            viking_fs=self._viking_fs,
-            session_service=self._session_service,
         )
         try:
             session_auto_commit_config = get_openviking_config().memory.session_auto_commit

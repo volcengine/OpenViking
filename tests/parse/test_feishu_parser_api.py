@@ -116,7 +116,6 @@ async def _interrupt_staged_add_resource(monkeypatch, task_status):
     )
     service = SimpleNamespace(
         execute_add_resource_job=AsyncMock(side_effect=asyncio.CancelledError),
-        _link_resource_reason_memory=AsyncMock(),
         _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
     )
     viking_fs = SimpleNamespace(
@@ -1128,8 +1127,10 @@ async def test_prepared_add_resource_job_forwards_processing_mode():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["", "Keep for quarterly planning"])
 async def test_add_resource_processor_persists_final_uri_and_cleans_staged_source(
     monkeypatch,
+    reason,
 ):
     final_uri = "viking://resources/真实文档标题"
     telemetry_id = "telemetry-final-resource"
@@ -1155,7 +1156,6 @@ async def test_add_resource_processor_persists_final_uri_and_cleans_staged_sourc
         execute_add_resource_job=AsyncMock(
             return_value={"status": "success", "root_uri": final_uri}
         ),
-        _link_resource_reason_memory=AsyncMock(),
         _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
     )
     monkeypatch.setattr(
@@ -1185,6 +1185,7 @@ async def test_add_resource_processor_persists_final_uri_and_cleans_staged_sourc
         user_id="user-1",
         role="user",
         bypass_acl=True,
+        reason=reason,
         telemetry_id=telemetry_id,
         defer_target_resolution=True,
         internal_task=True,
@@ -1303,7 +1304,6 @@ async def test_add_resource_processor_collects_stats_without_registered_telemetr
     processor = AddResourceProcessor(
         SimpleNamespace(
             execute_add_resource_job=AsyncMock(side_effect=execute_add_resource_job),
-            _link_resource_reason_memory=AsyncMock(),
             _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
         ),
         QueueManager.ADD_RESOURCE,
@@ -1345,7 +1345,6 @@ async def test_add_resource_processor_replay_skips_lock_adopt_when_result_exists
         execute_add_resource_job=AsyncMock(
             return_value={"status": "success", "root_uri": "viking://resources/duplicated"}
         ),
-        _link_resource_reason_memory=AsyncMock(),
         _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
     )
     task_tracker = SimpleNamespace(

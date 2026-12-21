@@ -190,7 +190,7 @@ overview_template: |-
 | `get_first_message_time_from_ranges(ranges)`、`get_first_message_time_with_weekday_from_ranges(ranges)` | 第一条来源消息的日期，后者带星期。缺少来源日期时可以返回空值。 |
 | `get_year(ranges)`、`get_month(ranges)`、`get_day(ranges)`、`get_timestamp_from_ranges(ranges)` | 来源消息的日期分量或紧凑时间戳。取不到来源时间时回退到当前时间。 |
 | `get_session_timestamp()`、`get_source_archive_suffix()` | 会话时间戳，以及根据来源归档和抽取范围生成的稳定后缀。时间戳可回退到当前时间。未提供归档和抽取范围时，后缀为空。 |
-| `get_event_content(ranges, summary[, ratio_threshold])`、`get_resource_event_content(ranges, summary)` | 按来源消息或摘要生成事件正文，或生成资源添加事件文案。资源函数可以返回空字符串。 |
+| `get_event_content(ranges, summary[, ratio_threshold])` | 按来源消息或摘要生成事件正文。 |
 
 内置 Events Schema 会在文件名里使用来源日期，例如 <code v-pre>filename_template: "{{ extract_context.get_year(ranges) }}/{{ event_name }}.md"</code>。
 

@@ -190,7 +190,7 @@ overview_template: |-
 | `get_first_message_time_from_ranges(ranges)`, `get_first_message_time_with_weekday_from_ranges(ranges)` | The first source message's date, with an optional weekday. Without a source date the return value can be empty. |
 | `get_year(ranges)`, `get_month(ranges)`, `get_day(ranges)`, `get_timestamp_from_ranges(ranges)` | Date parts or a compact timestamp from the selected messages, falling back to the current time when no source time is available. |
 | `get_session_timestamp()`, `get_source_archive_suffix()` | A timestamp from the session and a stable suffix derived from the source archive and extraction scope. The timestamp can fall back to the current time. The suffix is empty when neither the archive nor the scope is supplied. |
-| `get_event_content(ranges, summary[, ratio_threshold])`, `get_resource_event_content(ranges, summary)` | Event text assembled from the selected messages or summary, or formatted text for a resource-add event. The resource helper can return an empty string. |
+| `get_event_content(ranges, summary[, ratio_threshold])` | Event text assembled from the selected messages or summary. |
 
 The built-in Events filename uses source dates, for example <code v-pre>filename_template: "{{ extract_context.get_year(ranges) }}/{{ event_name }}.md"</code>.
 
