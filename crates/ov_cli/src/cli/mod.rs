@@ -121,6 +121,16 @@ fn parse_compile_name(value: &str) -> Result<String, &'static str> {
     )
 }
 
+/// Whether --to addresses the caller's rules root; the server re-validates it.
+pub(crate) fn is_rules_target(to: &str) -> bool {
+    let Some(path) = to.trim().trim_end_matches('/').strip_prefix("viking://") else {
+        return false;
+    };
+    let parts: Vec<&str> = path.split('/').collect();
+    parts == ["~", "memories", "rules"]
+        || matches!(parts.as_slice(), ["user", user_id, "memories", "rules"] if !user_id.is_empty())
+}
+
 fn parse_idempotency_key(value: &str) -> Result<String, &'static str> {
     if (16..=128).contains(&value.len())
         && value
@@ -1342,14 +1352,16 @@ pub(crate) enum Commands {
         )]
         idempotency_key: Option<String>,
         /// Source file or directory; repeat the flag or separate entries with commas.
-        /// Omitted with `--skill memory`, which consolidates `--to` in place.
+        /// Omitted with `--skill memory`, which consolidates `--to` in place, or when the
+        /// rules target only needs an instruction.
         #[arg(long = "from", value_delimiter = ',', value_name = "uri")]
         from_uris: Vec<String>,
         /// Target directory; required unless --skill memory selects the current user's memories root
         #[arg(long, value_name = "uri")]
         to: Option<String>,
-        /// Skill directory or SKILL.md Viking URI; the literal `memory` runs memory consolidation
-        #[arg(long, value_name = "uri", required_unless_present_any = ["compile_name", "idempotency_key"])]
+        /// Skill directory or SKILL.md Viking URI; the literal `memory` runs memory consolidation.
+        /// Omit for the rules directory target.
+        #[arg(long, value_name = "uri")]
         skill: Option<String>,
         /// Additional instructions for this Compile task
         #[arg(long, value_name = "text")]

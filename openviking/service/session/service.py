@@ -345,12 +345,20 @@ class SessionService:
         return session
 
     async def get(
-        self, session_id: str, ctx: RequestContext, *, auto_create: bool = False
+        self,
+        session_id: str,
+        ctx: RequestContext,
+        *,
+        auto_create: bool = False,
+        load_messages: bool = True,
     ) -> Session:
-        """Get a Session with its current messages and metadata loaded."""
+        """Get a Session with its current metadata and optionally messages loaded."""
         try:
             session = await self.open(session_id, ctx, auto_create=auto_create)
-            await session.load()
+            if load_messages:
+                await session.load()
+            else:
+                await session.load_meta_only()
             self._record_lifecycle_metric("get", "ok")
             return session
         except Exception:

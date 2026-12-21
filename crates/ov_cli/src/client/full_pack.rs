@@ -27,7 +27,7 @@ fn read_manifest(reader: impl io::Read) -> Result<Manifest> {
     let manifest: Manifest = serde_json::from_reader(BufReader::new(reader))?;
     if manifest.kind != "openviking.full-dump"
         || manifest.version != 2
-        || manifest.files.contains_key(MANIFEST)
+        || !valid_names(std::iter::once(MANIFEST).chain(manifest.files.keys().map(String::as_str)))
     {
         return Err(Error::Parse("Invalid full OVPack inventory".into()));
     }
@@ -59,7 +59,8 @@ fn valid_names<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
 
 fn archive_inventory(archive: &mut ZipArchive<File>) -> Result<Vec<(String, u64)>> {
     let manifest = read_manifest(stored_entry(archive, MANIFEST)?)?;
-    if archive.len() != manifest.files.len() + 1 || !valid_names(archive.file_names()) {
+    // Every manifest entry is looked up below. Equal counts also exclude extra ZIP entries.
+    if archive.len() != manifest.files.len() + 1 {
         return Err(Error::Parse("Invalid full OVPack inventory".into()));
     }
     let mut entries = Vec::with_capacity(archive.len());
@@ -163,10 +164,6 @@ impl HttpClient {
             source.to_path_buf()
         };
         let manifest = read_manifest(File::open(&manifest_path)?)?;
-        if !valid_names(std::iter::once(MANIFEST).chain(manifest.files.keys().map(String::as_str)))
-        {
-            return Err(Error::Parse("Invalid full OVPack inventory".into()));
-        }
         let directory = manifest_path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())

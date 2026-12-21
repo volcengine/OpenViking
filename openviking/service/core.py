@@ -34,7 +34,6 @@ from openviking.service.filesystem.service import FSService
 from openviking.service.mcp.service import MCPService
 from openviking.service.pack.service import PackService
 from openviking.service.pack.tasks import PackTasks
-from openviking.service.resource.memory_link import ResourceMemoryLinkService
 from openviking.service.resource.mineru_preflight import wait_for_mineru_ready
 from openviking.service.resource.service import ResourceService
 from openviking.service.rule.cleanup import RuleCleanupScheduler
@@ -170,7 +169,6 @@ class OpenVikingService:
             self._config.storage.agfs.backend == "local" and bool(self._data_dir_lock_path)
         )
         self._search_service = SearchService()
-        self._resource_memory_link_service = ResourceMemoryLinkService()
         self._resource_service = ResourceService()
         self._rule_service = RuleService()
         self._session_service = SessionService()
@@ -186,6 +184,7 @@ class OpenVikingService:
             self._fs_service,
         )
         self._external_task_service.register(self._compile_service)
+        self._compile_service.configure_rules(self._rule_service)
 
         # State
         self._initialized = False
@@ -698,6 +697,7 @@ class OpenVikingService:
             vlm_resolver=self._vlm_resolver,
             embedding_provider=self._embedding_provider,
             vector_config_resolver=self._vector_config_resolver,
+            content_cache_config=config.storage.agfs.content_cache,
         )
         if enable_recorder:
             logger.info("VikingFS IO Recorder enabled")
@@ -799,7 +799,6 @@ class OpenVikingService:
             resource_processor=self._resource_processor,
             skill_processor=self._skill_processor,
             watch_manager=self._watch_manager,
-            resource_memory_link_service=self._resource_memory_link_service,
             runtime_config_manager=self._runtime_config_manager,
         )
         self._external_task_service.register(self._resource_service._connector)
@@ -810,11 +809,6 @@ class OpenVikingService:
             vlm_resolver=self._vlm_resolver,
             privacy_config_service=self._privacy_config_service,
             privacy_sanitizer=self._privacy_sanitizer,
-        )
-        self._resource_memory_link_service.set_dependencies(
-            vikingdb=self._vikingdb_manager,
-            viking_fs=self._viking_fs,
-            session_service=self._session_service,
         )
         try:
             session_auto_commit_config = get_openviking_config().memory.session_auto_commit
@@ -873,14 +867,12 @@ class OpenVikingService:
             self.compile_config_cleanup = configured_compile_store.delete_config
             compile_store = configured_compile_store
         else:
-            compile_store = CompileStateStore(self._agfs_client)
+            compile_store = CompileStateStore(self._viking_fs._async_agfs)
             self.compile_config_cleanup = compile_store.delete_config
         compile_lifecycle = CompileLifecycle(compile_store, self._viking_fs)
         self._compile_service.configure_lifecycle(compile_lifecycle)
         get_task_tracker().compile_history_cleanup = compile_lifecycle.delete_expired
-        get_task_tracker().compile_oneoff_cleanup = (
-            compile_lifecycle.delete_oneoff_snapshots
-        )
+        get_task_tracker().compile_oneoff_cleanup = compile_lifecycle.delete_oneoff_snapshots
         if compile_config.scheduler_enabled:
             self._compile_scheduler = CompileScheduler(
                 self._compile_service,

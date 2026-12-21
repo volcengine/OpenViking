@@ -171,7 +171,8 @@ struct CompileCreateRequest<'a> {
     #[serde(rename = "from")]
     from_uris: &'a [String],
     to: &'a str,
-    skill: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skill: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     instruction: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -439,7 +440,7 @@ impl HttpClient {
                 compile_name: Some(compile_name),
                 from_uris,
                 to,
-                skill,
+                skill: Some(skill),
                 instruction,
                 args,
             },
@@ -473,7 +474,7 @@ impl HttpClient {
         &self,
         from_uris: &[String],
         to: &str,
-        skill: &str,
+        skill: Option<&str>,
         instruction: Option<&str>,
         args: Option<&serde_json::Map<String, Value>>,
     ) -> Result<CompileAccepted> {
@@ -3012,13 +3013,16 @@ mod tests {
         }
 
         let dir = tempfile::tempdir().unwrap();
-        let (dump, archive) = (dir.path().join("dump"), dir.path().join("dump.ovpack"));
+        let dump = dir.path().join("dump");
         let part_name = "accounts/acme/data/part-0001.ovpack";
         let manifest = json!({"kind": "openviking.full-dump", "version": 2, "files": {(part_name): {"size": 12}}}).to_string();
         std::fs::create_dir_all(dump.join("accounts/acme/data")).unwrap();
+        let archive = dir.path().join("dump.ovpack");
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
         let stored = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
+            .compression_method(zip::CompressionMethod::Stored)
+            .large_file(true);
+        zip.set_zip64_comment(Some("ZIP64 regression"));
         for (name, bytes) in [("full-dump.json", manifest.as_bytes()), (part_name, b"account data")] {
             std::fs::write(dump.join(name), bytes).unwrap();
             zip.start_file(name, stored).unwrap();

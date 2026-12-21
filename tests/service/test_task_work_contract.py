@@ -1234,7 +1234,12 @@ async def test_terminal_work_result_is_monotonic_and_bounded():
     tracker = TaskTracker(FileTaskWorkStore(agfs))
     await tracker.create("content_write", task_id="task", **OWNER)
     await tracker.register_work("task", "work", "Embedding", **OWNER)
-    await tracker.complete("task", {"done": True}, **OWNER)
+    await tracker.complete("task", {"done": True, "warnings": ["existing warning"]}, **OWNER)
+    degradation = TaskPatch(
+        meta={"semantic_degradations": {"viking://resources/a.md": "content_safety"}}
+    )
+    await tracker.patch_task("task", degradation, **OWNER)
+    await tracker.patch_task("task", degradation, **OWNER)
     errors = [f"failure {index}" for index in range(150)]
 
     await tracker.mark_work_failed("task", "work", errors[0], errors=errors, **OWNER)
@@ -1244,6 +1249,9 @@ async def test_terminal_work_result_is_monotonic_and_bounded():
     restored = await TaskTracker(FileTaskWorkStore(agfs)).get("task", **OWNER)
     assert restored.status is TaskStatus.FAILED
     assert restored.error == errors[0]
+    assert len(restored.result["warnings"]) == 2
+    assert restored.result["warnings"][0] == "existing warning"
+    assert "content_safety" in restored.result["warnings"][1]
     assert restored.result["queue_status"]["Embedding"] == {
         "processed": 0,
         "requeue_count": 0,

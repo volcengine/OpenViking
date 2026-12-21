@@ -134,16 +134,11 @@ async def test_full_dump_http_boundary(monkeypatch, role):
         if role == Role.ROOT:
             assert (await client.post("/api/v1/pack/backup", json={})).status_code == 403
             # Auth runs before multipart parsing: reject ROOT on tenant uploads and missing creds.
-            resp = await client.post(
-                "/api/v1/resources/temp_upload", headers=mp_headers, content=unread_multipart()
-            )
-            assert resp.status_code == 403 and not body_read
-            resp = await client.post(
-                "/api/v1/resources/temp_upload",
-                headers={**mp_headers, "X-API-Key": ""},
-                content=unread_multipart(),
-            )
-            assert resp.status_code == 401 and not body_read
+            for headers, status in [(mp_headers, 403), ({**mp_headers, "X-API-Key": ""}, 401)]:
+                resp = await client.post(
+                    "/api/v1/resources/temp_upload", headers=headers, content=unread_multipart()
+                )
+                assert resp.status_code == status and not body_read
         else:
             handler.submit.assert_not_awaited()
             handler.submit_full_restore.assert_not_awaited()

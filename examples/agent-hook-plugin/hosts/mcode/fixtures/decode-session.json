@@ -1,0 +1,82 @@
+{
+  "what": "a second Stop after /compact sends only the new records: the compaction summary is skipped, the prompt loses the leading hook context, thinking and the tool result's notice are dropped",
+  "decode": {
+    "transcript": "session.jsonl",
+    "cursor": {
+      "lastTurnId": "f6a4da40771f679b",
+      "capturedTurnIds": [
+        "7f3c5fd515f51d90:user",
+        "f6a4da40771f679b:assistant"
+      ]
+    }
+  },
+  "cursor": {
+    "lastTurnId": "d5e4ad4dbe5a98d9",
+    "capturedTurnIds": [
+      "7f3c5fd515f51d90:user",
+      "f6a4da40771f679b:assistant",
+      "3267827652efed09:user",
+      "4493ce52b8d94459:assistant",
+      "834432db7a6f673b:assistant",
+      "d5e4ad4dbe5a98d9:assistant"
+    ]
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "please DO_THINK DO_READ"
+        }
+      ],
+      "turn_id": "3267827652efed09",
+      "created_at": "2026-12-18T08:30:30.613Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "calling read"
+        },
+        {
+          "type": "tool",
+          "tool_id": "toolu_mock_1797582510898_44",
+          "tool_name": "read",
+          "tool_status": "running",
+          "tool_input": {
+            "path": "/home/user/project/hello.txt"
+          }
+        }
+      ],
+      "turn_id": "4493ce52b8d94459",
+      "created_at": "2026-12-18T08:30:30.868Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "toolu_mock_1797582510898_44",
+          "tool_name": "read",
+          "tool_status": "completed",
+          "tool_output": "1→hello edited\n     2→line two"
+        }
+      ],
+      "turn_id": "834432db7a6f673b",
+      "created_at": "2026-12-18T08:30:31.301Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "MOCK_FINAL: tool result received, done."
+        }
+      ],
+      "turn_id": "d5e4ad4dbe5a98d9",
+      "created_at": "2026-12-18T08:30:31.404Z"
+    }
+  ]
+}
