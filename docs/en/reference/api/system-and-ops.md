@@ -250,7 +250,7 @@ curl -X POST http://localhost:1933/api/v1/tasks/emit \
 }
 ```
 
-**Response fields**: Returns HTTP `202` with a task record; use `result.task_id` for later status queries or cancellation. The completion result is described under Get Task. Errors: `403 PERMISSION_DENIED` for ROOT outside dev mode or a trusted request without tenant identity; `400 INVALID_ARGUMENT` for an unsupported `task_type` or invalid task arguments.
+**Response fields**: Returns HTTP `202` with a task record; use `result.task_id` for later status queries or cancellation. The completion result is described under Get Task. Unknown top-level fields and unknown fields inside `args` are rejected rather than ignored. Errors: `403 PERMISSION_DENIED` for ROOT outside dev mode or a trusted request without tenant identity; `400 INVALID_ARGUMENT` for an unsupported `task_type` or invalid task arguments; validation errors for malformed/unknown fields use the standard validation response.
 
 ### Get Task
 

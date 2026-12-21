@@ -250,7 +250,7 @@ curl -X POST http://localhost:1933/api/v1/tasks/emit \
 }
 ```
 
-**返回字段**：HTTP `202`，返回任务记录；后续通过 `result.task_id` 查询或取消。完成结果见“查询单个任务”。错误码：非 dev 模式下 ROOT 或 trusted 请求缺少租户身份返回 `403 PERMISSION_DENIED`；`task_type` 不支持或任务参数非法返回 `400 INVALID_ARGUMENT`。
+**返回字段**：HTTP `202`，返回任务记录；后续通过 `result.task_id` 查询或取消。完成结果见“查询单个任务”。请求体顶层及 `args` 中的未知字段会被拒绝而不是静默忽略。错误码：非 dev 模式下 ROOT 或 trusted 请求缺少租户身份返回 `403 PERMISSION_DENIED`；`task_type` 不支持或任务参数非法返回 `400 INVALID_ARGUMENT`；畸形或未知字段按标准校验错误响应返回。
 
 ### 查询单个任务
 

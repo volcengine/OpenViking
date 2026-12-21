@@ -11,7 +11,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
@@ -62,6 +62,8 @@ def _list_item(task: TaskRecord) -> dict:
 
 
 class DirectoryExpireTaskArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     scope: DirectoryTaskScope = Field(
         DirectoryTaskScope.ALL,
         description="Data area to clean: events, sessions, or all",
@@ -73,6 +75,8 @@ class DirectoryExpireTaskArgs(BaseModel):
 
 
 class EmitTaskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     task_type: str
     args: dict[str, Any] = Field(default_factory=dict)
 
