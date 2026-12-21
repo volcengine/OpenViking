@@ -118,7 +118,8 @@ def _build_split_operations(delete_replacements=None):
 
 
 @pytest.mark.asyncio
-async def test_n_way_split_migrates_source_links_to_derived_files():
+@pytest.mark.parametrize("failed_indices", [(), (1,), (0, 2), (0, 1, 2)])
+async def test_n_way_split_migrates_source_links_only_after_all_writes_succeed(failed_indices):
     """add xN + delete(source) with derived_from links: neighbors are re-pointed
     at the derived files and no dangling reference survives."""
     (
@@ -141,7 +142,23 @@ async def test_n_way_split_migrates_source_links_to_derived_files():
         for uri in new_uris
     ]
 
+    failed = {new_uris[i] for i in failed_indices}
+    for uri in failed:
+        del files[uri]
+    updater._apply_upsert.side_effect = [
+        OSError("simulated write failure") if uri in failed else None for uri in new_uris
+    ]
+    original_files = files.copy()
+
     result = await updater.apply_operations(operations, MagicMock())
+
+    if failed:
+        assert source_uri not in result.deleted_uris
+        updater._apply_delete.assert_not_awaited()
+        assert set(result.written_uris) == set(new_uris) - failed
+        assert failed | {source_uri} <= {uri for uri, _ in result.errors}
+        assert files == original_files
+        return
 
     assert result.deleted_uris == [source_uri]
     assert result.errors == []

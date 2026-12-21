@@ -1082,11 +1082,12 @@ class MemoryUpdater:
             for source_uri, target_uri in uri_remap.items()
             if target_uri not in failed_upsert_uris
         }
+        upserted_uris = set(result.written_uris + result.edited_uris)
         invalid_replacement_sources = await self._invalid_replacement_sources(
             active_uri_remap,
             directory_replacements=directory_replacements,
             planned_upsert_uris=planned_upsert_uris,
-            successful_upsert_uris=set(result.written_uris + result.edited_uris),
+            successful_upsert_uris=upserted_uris,
             scheduled_delete_uris={
                 file.uri for file in operations.delete_file_contents if file.uri
             },
@@ -1099,19 +1100,25 @@ class MemoryUpdater:
             if source_uri not in invalid_replacement_sources
         }
         operations.delete_replacements = active_uri_remap
-        active_split_replacements = {
-            source_uri: [target for target in targets if target not in failed_upsert_uris]
-            for source_uri, targets in split_replacements.items()
-        }
+        # Each child may hold distinct facts. Only a complete split can replace
+        # its source and inherit the source's relations.
         active_split_replacements = {
             source_uri: targets
-            for source_uri, targets in active_split_replacements.items()
-            if targets
+            for source_uri, targets in split_replacements.items()
+            if all(uri in upserted_uris and uri not in failed_upsert_uris for uri in targets)
         }
-        # A detected split whose derived files all failed to write must not lose
-        # its source: without any live replacement, deleting it would dangle.
         failed_split_sources = set(split_replacements) - set(active_split_replacements)
-        upserted_uris = set(result.written_uris + result.edited_uris)
+        if failed_split_sources:
+            # Do not publish split lineage as backlinks on a retained source.
+            original_links = [
+                link
+                for link in original_links
+                if not (
+                    link.link_type == "derived_from"
+                    and link.to_uri in failed_split_sources
+                    and link.from_uri in planned_upsert_uris
+                )
+            ]
         upserts_by_case_key: dict[str, set[str]] = {}
         for uri in upserted_uris:
             upserts_by_case_key.setdefault(_same_batch_delete_conflict_key(uri), set()).add(uri)
