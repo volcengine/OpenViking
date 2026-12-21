@@ -338,12 +338,16 @@ Levels live in `<dataDir>/listen.json`:
   "chats": {
     "oc_aaa": "all",
     "oc_bbb": { "level": "all", "keywords": ["发版"] },
-    "oc_ccc": { "level": "smart", "focus": "发版进度和阻塞发版的问题" }
+    "oc_ccc": { "level": "smart", "focus": "发版进度和阻塞发版的问题", "replyForOwner": true }
   }
 }
 ```
 
-`"*"` is the default level. Keys of `chats` are the Core's chat ids, as in `chat=`: Lark `oc_…`, Slack `C…`, OneBot `group:<number>`, DingTalk `dtc_…`. A chat is a level, or an object with an optional `level` (absent: the default), its own `keywords`, and `focus` (what the `smart` judge should watch for in that chat). `keywords` at the top apply to every group. Unknown and repeated keys are errors. Without the file, or without `"*"`, the default is `all`. An instance whose manifest still has `groupAddressedOnly: true` gets `"*": "mention"` written to `listen.json` when the daemon starts and the file has no `"*"`; to have `all` on such an instance, write `"*": "all"`.
+`"*"` is the default level. Keys of `chats` are the Core's chat ids, as in `chat=`: Lark `oc_…`, Slack `C…`, OneBot `group:<number>`, DingTalk `dtc_…`. A chat is a level, or an object with an optional `level` (absent: the default), its own `keywords`, `focus` (what the `smart` judge should watch for in that chat), and `replyForOwner` (optional boolean overriding the top-level `replyForOwner`, which defaults to `false`). `keywords` at the top apply to every group. Unknown and repeated keys are errors. Without the file, or without `"*"`, the default is `all`. An instance whose manifest still has `groupAddressedOnly: true` gets `"*": "mention"` written to `listen.json` when the daemon starts and the file has no `"*"`; to have `all` on such an instance, write `"*": "all"`.
+
+#### Proxy-reply mode (`replyForOwner`)
+
+By default, when someone in a group `@`mentions the owner without `@`mentioning the agent, the daemon wakes the agent (`owner_mention`) so it can notify the owner privately if its Soul asks to, while system boundaries keep it silent in the group. Setting `replyForOwner: true` on a chat in `listen.json` (or at the top level as a default, with per-chat `replyForOwner: false` opt-outs) turns on proxy-reply mode: when the Connector verifies an `@`mention of the owner in that group (not written by the owner and not already addressed to the agent), the daemon marks the inbound line with authenticated `reply_for_owner=1` and runs OV context recall for it. Under system boundaries, `reply_for_owner=1` permits answering an unanswered factual question or open ask in the group following the Soul and owner preferences, while leaving all privacy, non-impersonation, non-commitment, and owner-only tool authorization limits intact. Prefer enabling `replyForOwner` per group rather than globally.
 
 #### Choosing names and keywords
 
@@ -357,9 +361,9 @@ Levels live in `<dataDir>/listen.json`:
 
 The daemon rereads the file when it changes, without a restart, and changing it never changes the prompt or starts a new session. An invalid file stops the daemon at start with the error; a file made invalid while running keeps the last good settings and `/status` shows the error.
 
-The owner can also ask the agent: it calls the `listen_set` tool, which only the owner may use. It takes a `chat_id` (default: the chat where the owner asked; `"*"`: the default level), `level` (`"default"` puts a chat back on `"*"`; `"smart"`, like `smart` in the file, only on an instance with a judge), `keywords`, `focus` (not with `"*"`) and `names` (only with `"*"`); `[]` or `""` removes a key. The agent finds a group's id by name with `list_chats`. Setup sets `"*"` (see Other settings above).
+The owner can also ask the agent: it calls the `listen_set` tool, which only the owner may use. It takes a `chat_id` (default: the chat where the owner asked; `"*"`: the default level), `level` (`"default"` puts a chat back on `"*"`; `"smart"`, like `smart` in the file, only on an instance with a judge), `keywords`, `focus` (not with `"*"`), `names` (only with `"*"`), and `reply_for_owner` (`"on"`, `"off"`, or `"default"` to inherit `"*"` again; `"default"` is not allowed with `"*"`); `[]` or `""` removes a key. The agent finds a group's id by name with `list_chats`. Setup sets `"*"` (see Other settings above).
 
-In the owner's direct chat, `/status` shows the default level (群里叫醒它), each group with its own setting (单独设置的群, by name where the Core knows one), the lines kept as context in the last 24 hours (近 24 小时压下), a `listen.json` error, the judge backend (判定后端, `api · model`) and its last error if the last call failed (判定上次失败), and the instances that cannot see @mentions (看不到 @ 的实例). In a group it shows only that group's level (本群叫醒它).
+In the owner's direct chat, `/status` shows the default level (群里叫醒它), the default proxy-reply setting when enabled (代答模式), each group with its own setting (单独设置的群, by name where the Core knows one, including per-group proxy-reply overrides), the lines kept as context in the last 24 hours (近 24 小时压下), a `listen.json` error, the judge backend (判定后端, `api · model`) and its last error if the last call failed (判定上次失败), and the instances that cannot see @mentions (看不到 @ 的实例). In a group it shows that group's level (本群叫醒它) and, when enabled, proxy-reply mode (本群代答模式).
 
 ### Upgrading
 

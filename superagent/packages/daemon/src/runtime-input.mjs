@@ -266,6 +266,20 @@ export function mentionTarget(mentions, selfId) {
 }
 
 const MENTION_TARGETS = new Set(['me', 'other', 'mixed']);
+const NOT_SAID = new Set(['reaction', 'recall', 'card_action']);
+
+// Whether a line is eligible for authenticated proxy-reply marking when the
+// connector verified an @mention of the owner and the group enabled
+// replyForOwner in listen.json. Direct chats, document comments, the owner's
+// own lines, non-speech events, and messages already addressed to the agent
+// never become proxy replies.
+export function isProxyOwnerEligible(event, { owner = false, mention = null, replyTo = null } = {}) {
+  return event?.chatType === 'group'
+    && !owner
+    && !NOT_SAID.has(event?.messageType)
+    && mention !== 'me' && mention !== 'mixed'
+    && replyTo?.kind !== 'me';
+}
 
 function withMentionNames(content, mentions) {
   for (const mention of mentions ?? []) {
@@ -322,6 +336,7 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   const bots = authenticated?.botsSinceHuman;
   const botsTag = Number.isSafeInteger(bots) && bots > 0 ? ` bots_since_human=${bots}` : '';
   const mentionTag = MENTION_TARGETS.has(authenticated?.mention) ? ` mention=${authenticated.mention}` : '';
+  const replyForOwnerTag = authenticated?.replyForOwner === true ? ' reply_for_owner=1' : '';
   const line = `[chat=${chatTag(metadataTag(message.chatId), message.threadId)}${message.external ? ' external=true' : ''} source=${message.source || 'lark'}${chatTypeTag(message.chatType)}`
     + (message.connectorInstance && message.connectorInstance !== message.source ? ` instance=${metadataTag(message.connectorInstance)}` : '')
     + ` message_id=${metadataTag(message.messageId)} event=${metadataTag(message.eventId)}`
@@ -329,7 +344,7 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
     + (['recall', 'reaction'].includes(message.messageType) ? ` target=${metadataTag(message.parentId)}` : '')
     + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}`
     + `${userIdTag(message.source, message.senderType, message.senderId)}${ownerTag}`
-    + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${mentionedUserIdsTag(message)}`
+    + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${mentionedUserIdsTag(message)}${replyForOwnerTag}`
     + `${idleTag}${undecidedTag}] ${renderInboundContent(message)}`;
   const edit = larkEditNotice(message);
   return edit ? `${edit} ${line}` : line;
@@ -348,7 +363,6 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
 const CONTEXT_MAX = 20;
 const CONTEXT_MIN = 5;
 const CONTEXT_CHARS = 200;
-const NOT_SAID = new Set(['reaction', 'recall', 'card_action']);
 
 export function scopeContext(store, event, inboundSeq, options = {}) {
   if (event.chatType !== 'group' || !event.chatId || NOT_SAID.has(event.messageType)) return '';

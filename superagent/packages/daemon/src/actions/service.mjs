@@ -2880,8 +2880,11 @@ export class ActionService {
     if (all && input.level === 'default') {
       throw blocked('invalid_input', 'level "default" puts one chat back on the default: pass its chat_id');
     }
-    if (['level', 'keywords', 'focus', 'names'].every((key) => input[key] === undefined)) {
-      throw blocked('invalid_input', 'Pass the level, keywords, focus or names to change');
+    if (all && input.reply_for_owner === 'default') {
+      throw blocked('invalid_input', 'reply_for_owner "default" puts one chat back on the default: pass its chat_id');
+    }
+    if (['level', 'keywords', 'focus', 'names', 'reply_for_owner'].every((key) => input[key] === undefined)) {
+      throw blocked('invalid_input', 'Pass the level, keywords, focus, names or reply_for_owner to change');
     }
     // A group the daemon has a line from, or one list_chats or a history read
     // found: a group just joined has no line yet.
@@ -2902,6 +2905,8 @@ export class ActionService {
           set(value, '*', input.level);
           set(value, 'keywords', input.keywords);
           set(value, 'names', input.names);
+          if (input.reply_for_owner === 'on') value.replyForOwner = true;
+          else if (input.reply_for_owner === 'off') delete value.replyForOwner;
           return;
         }
         const chats = value.chats ?? {};
@@ -2910,6 +2915,9 @@ export class ActionService {
         set(entry, 'level', input.level === 'default' ? '' : input.level);
         set(entry, 'keywords', input.keywords);
         set(entry, 'focus', input.focus?.trim());
+        if (input.reply_for_owner === 'on') entry.replyForOwner = true;
+        else if (input.reply_for_owner === 'off') entry.replyForOwner = false;
+        else if (input.reply_for_owner === 'default') delete entry.replyForOwner;
         const keys = Object.keys(entry);
         if (keys.length === 0) delete chats[chatId];
         else chats[chatId] = keys.length === 1 && entry.level ? entry.level : entry;
@@ -2922,15 +2930,23 @@ export class ActionService {
     if (all) {
       const level = this.listen.defaultLevel();
       const { names, keywords } = this.listen.current().config;
-      return { text: `Groups without their own level now wake you at: ${level}. Names: ${list(names)}. Keywords: ${list(keywords)}.`,
-        data: { chat_id: '*', level, names, keywords } };
+      const replyForOwner = this.listen.defaultReplyForOwner();
+      const replyText = replyForOwner || input.reply_for_owner !== undefined
+        ? ` Reply for owner: ${replyForOwner ? 'on' : 'off'}.` : '';
+      return { text: `Groups without their own level now wake you at: ${level}. Names: ${list(names)}. Keywords: ${list(keywords)}.${replyText}`,
+        data: { chat_id: '*', level, names, keywords, reply_for_owner: replyForOwner } };
     }
-    const own = this.listen.current().config.chats.get(chatId)?.level;
+    const entry = this.listen.current().config.chats.get(chatId);
+    const own = entry?.level;
     const level = this.listen.level(chatId);
     const keywords = this.listen.keywords(chatId);
     const focus = this.listen.focus(chatId);
-    return { text: `chat_id=${chatId} now wakes you at: ${level}${own ? '' : ' (the default)'}. Keywords: ${list(keywords)}.${focus ? ` Focus: ${JSON.stringify(focus)}.` : ''}`,
-      data: { chat_id: chatId, level, keywords, focus } };
+    const ownReplyForOwner = entry?.replyForOwner ?? null;
+    const replyForOwner = this.listen.replyForOwner(chatId);
+    const replyText = replyForOwner || ownReplyForOwner !== null || input.reply_for_owner !== undefined
+      ? ` Reply for owner: ${replyForOwner ? 'on' : 'off'}${ownReplyForOwner === null ? ' (the default)' : ''}.` : '';
+    return { text: `chat_id=${chatId} now wakes you at: ${level}${own ? '' : ' (the default)'}. Keywords: ${list(keywords)}.${focus ? ` Focus: ${JSON.stringify(focus)}.` : ''}${replyText}`,
+      data: { chat_id: chatId, level, keywords, focus, reply_for_owner: replyForOwner } };
   }
 
   // Whether the owner sent an event, by the connector's authenticated identity.

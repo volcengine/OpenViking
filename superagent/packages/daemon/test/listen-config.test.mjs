@@ -26,14 +26,23 @@ test('listen config normalizes the documented shape', () => {
     chats: { oc_aaa: 'all', oc_bbb: { level: 'all', keywords: ['发版'], focus: ' releases ' }, oc_ccc: {} },
   }));
   assert.equal(config.default, 'mention');
+  assert.equal(config.replyForOwner, null);
   assert.deepEqual(config.names, ['小维']);
   assert.deepEqual(config.keywords, ['OpenViking']);
-  assert.deepEqual(config.chats.get('oc_aaa'), { level: 'all', keywords: [], focus: null });
-  assert.deepEqual(config.chats.get('oc_bbb'), { level: 'all', keywords: ['发版'], focus: 'releases' });
-  assert.deepEqual(config.chats.get('oc_ccc'), { level: null, keywords: [], focus: null });
+  assert.deepEqual(config.chats.get('oc_aaa'), { level: 'all', keywords: [], focus: null, replyForOwner: null });
+  assert.deepEqual(config.chats.get('oc_bbb'), { level: 'all', keywords: ['发版'], focus: 'releases', replyForOwner: null });
+  assert.deepEqual(config.chats.get('oc_ccc'), { level: null, keywords: [], focus: null, replyForOwner: null });
   assert.ok(Object.isFrozen(config) && Object.isFrozen(config.names) && Object.isFrozen(config.chats.get('oc_bbb')));
+  const proxy = parseListenConfig(JSON.stringify({
+    replyForOwner: true,
+    chats: { oc_a: { replyForOwner: false }, oc_b: { level: 'mention', replyForOwner: true } },
+  }));
+  assert.equal(proxy.replyForOwner, true);
+  assert.deepEqual(proxy.chats.get('oc_a'), { level: null, keywords: [], focus: null, replyForOwner: false });
+  assert.deepEqual(proxy.chats.get('oc_b'), { level: 'mention', keywords: [], focus: null, replyForOwner: true });
   const empty = parseListenConfig('{}');
   assert.equal(empty.default, null);
+  assert.equal(empty.replyForOwner, null);
   assert.equal(empty.chats.size, 0);
 });
 
@@ -52,6 +61,8 @@ test('listen config rejects what a person must fix, naming the key', () => {
   rejects({ chats: { oc_a: 3 } }, /chats\."oc_a" must be a level or an object/);
   rejects({ chats: { oc_a: { level: 'all', mode: 'x' } } }, /chats\."oc_a" key "mode" is unknown/);
   rejects({ chats: { oc_a: { focus: 1 } } }, /chats\."oc_a"\.focus must be text/);
+  rejects({ replyForOwner: 'on' }, /replyForOwner must be a boolean/);
+  rejects({ chats: { oc_a: { replyForOwner: 1 } } }, /chats\."oc_a"\.replyForOwner must be a boolean/);
   rejects({ chats: { oc_a: { keywords: [''] } } }, /chats\."oc_a"\.keywords must be a list of non-empty strings/);
   rejects({ names: 'Vika' }, /names must be a list of non-empty strings/);
   rejects({ keywords: [' '] }, /keywords must be a list of non-empty strings/);
@@ -78,11 +89,25 @@ test('listen file resolves levels, keywords, names and focus per chat', (t) => {
   assert.deepEqual(listen.names(), ['Vika']);
   assert.equal(listen.focus('oc_b'), 'releases');
   assert.equal(listen.focus('oc_a'), null);
+  assert.equal(listen.defaultReplyForOwner(), false);
+  assert.equal(listen.replyForOwner('oc_a'), false);
   assert.equal(listen.level('constructor'), 'all', 'chat ids are not looked up on a prototype');
+
+  const proxyFile = path.join(tempDir(t), 'proxy-listen.json');
+  fs.writeFileSync(proxyFile, JSON.stringify({
+    replyForOwner: true,
+    chats: { oc_off: { replyForOwner: false }, oc_keep: 'mention' },
+  }));
+  const proxyListen = new ListenFile({ file: proxyFile });
+  assert.equal(proxyListen.defaultReplyForOwner(), true);
+  assert.equal(proxyListen.replyForOwner('oc_off'), false, 'a chat can opt out of the global default');
+  assert.equal(proxyListen.replyForOwner('oc_keep'), true, 'a shorthand chat inherits the global default');
+  assert.equal(proxyListen.replyForOwner('oc_other'), true);
 
   const missing = new ListenFile({ file: path.join(path.dirname(file), 'absent.json') });
   assert.deepEqual(missing.current(), { config: parseListenConfig('{}'), error: null });
   assert.equal(missing.level('oc_a'), 'all');
+  assert.equal(missing.replyForOwner('oc_a'), false);
   assert.throws(() => new ListenFile({ file: 'listen.json' }), /absolute/);
 });
 
@@ -135,7 +160,7 @@ test('updateListenFile edits under the lock, keeps the hand-written shape and va
   const updated = updateListenFile(file, (value) => {
     value.chats.oc_b = { level: 'mention', keywords: ['发版'] };
   });
-  assert.deepEqual(updated.chats.get('oc_b'), { level: 'mention', keywords: ['发版'], focus: null });
+  assert.deepEqual(updated.chats.get('oc_b'), { level: 'mention', keywords: ['发版'], focus: null, replyForOwner: null });
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {
     chats: { oc_a: 'all', oc_b: { level: 'mention', keywords: ['发版'] } }, names: ['小维'],
   });

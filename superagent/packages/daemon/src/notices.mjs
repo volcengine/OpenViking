@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { formatInboundLine, resolveReplyTarget, eventDeliveryItem } from './runtime-input.mjs';
+import { formatInboundLine, isProxyOwnerEligible, resolveReplyTarget, eventDeliveryItem } from './runtime-input.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
 import { classifyModelError, resolveRuntimeModelTarget } from './runtime-catalog.mjs';
 
@@ -50,6 +50,7 @@ export class FailurePolicy {
     recordActivity,
     isOwner = () => false,
     mentionTarget = () => null,
+    replyForOwner = () => false,
     isStopping = () => false,
     switchOptions = () => [],
     switchCard = null,
@@ -65,6 +66,7 @@ export class FailurePolicy {
     this.recordActivity = recordActivity;
     this.isOwner = isOwner;
     this.mentionTarget = mentionTarget;
+    this.replyForOwner = replyForOwner;
     this.isStopping = isStopping;
     // The runtimes this machine can start, and a builder of the card to switch
     // on (null: none), offered by the owner notice about a failure.
@@ -317,12 +319,18 @@ export class FailurePolicy {
       + `异常：${errorSummary}\n受影响消息：${affectedInput(last)}`).slice(0, 1200);
     // Preserve input identities and the shared action ledger across runtimes.
     // This is a turn retry, not a promise of exactly-once arbitrary shell tools.
-    const admitted = this.runtime.submit(rows.map((row) => eventDeliveryItem(row, row.seq, {
-      text: formatInboundLine(row, null, {
-        owner: this.isOwner(row), mention: this.mentionTarget(row), replyTo: resolveReplyTarget(this.store, row),
-      }),
-      seq: row.seq,
-    })));
+    const admitted = this.runtime.submit(rows.map((row) => {
+      const owner = this.isOwner(row);
+      const mention = this.mentionTarget(row);
+      const replyTo = resolveReplyTarget(this.store, row);
+      return eventDeliveryItem(row, row.seq, {
+        text: formatInboundLine(row, null, {
+          owner, mention, replyTo,
+          replyForOwner: isProxyOwnerEligible(row, { owner, mention, replyTo }) && Boolean(this.replyForOwner(row)),
+        }),
+        seq: row.seq,
+      });
+    }));
     if (returnAfterMs > 0) {
       this.returnTimer = this.setTimer(() => { void this.returnToPrimary(window); }, Math.max(1, window.deadline - this.clock()));
       this.returnTimer?.unref?.();

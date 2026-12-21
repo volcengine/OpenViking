@@ -13,7 +13,7 @@ import { chatEvent } from './event-fixture.mjs';
 import { fakeRuntime } from './helpers/fake-runtime.mjs';
 
 describe('automatic claude fallback', () => {
-  function makeFallbackPolicy({ runtime = 'claude', setModelError = null, fallbackModel, appliedModel, ownerNoticeFails = 0 } = {}) {
+  function makeFallbackPolicy({ runtime = 'claude', setModelError = null, fallbackModel, appliedModel, ownerNoticeFails = 0, replyForOwner = () => false, mentionTarget = () => null } = {}) {
     const calls = [];
     const requests = [];
     const delivered = [];
@@ -68,6 +68,18 @@ describe('automatic claude fallback', () => {
         createTimeMs: Date.UTC(2026, 7, 7, 10, 2),
         mentions: [],
       },
+      4: {
+        seq: 4,
+        chatType: 'group',
+        messageId: 'om_proxy_456789',
+        chatId: 'oc_proxy123456',
+        threadId: null,
+        conversationKey: 'profile:tenant:oc_proxy123456:main',
+        senderId: 'ou_sender123456',
+        content: '@_user_1 这个怎么查',
+        createTimeMs: Date.UTC(2026, 7, 7, 10, 3),
+        mentions: [{ key: '@_user_1', id: 'ou_owner123456', name: 'Boss' }],
+      },
     };
     let noticesToFail = ownerNoticeFails;
     const policy = new FailurePolicy({
@@ -86,6 +98,8 @@ describe('automatic claude fallback', () => {
       },
       logger: createLogger('error', { test: 'claude-fallback' }),
       runtime: agentRuntime,
+      mentionTarget,
+      replyForOwner,
       recordActivity(kind, fields) { activities.push({ kind, ...fields }); return true; },
     });
     return { policy, agentRuntime, calls, requests, delivered, replies, ownerNotices, activities };
@@ -117,6 +131,15 @@ describe('automatic claude fallback', () => {
     await policy.onTurnFailed({ inboundSeqs: [1], error: 'boom' });
     assert.deepEqual(calls, [['setModel', 'gpt-6-luna']]);
     assert.equal(requests[0].allowModelFallback, true);
+  });
+
+  it('preserves reply_for_owner=1 when retrying a proxy-reply group input on the fallback runtime', async () => {
+    const { policy, delivered } = makeFallbackPolicy({
+      mentionTarget: (event) => mentionTargetOf(event.mentions, 'ou_bot123456'),
+      replyForOwner: (event) => event.chatId === 'oc_proxy123456' && event.mentions.some((m) => m.id === 'ou_owner123456'),
+    });
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [4], error: 'Claude API exploded' }), true);
+    assert.match(delivered[0][0].text, / mention=other reply_for_owner=1\] @Boss 这个怎么查$/);
   });
 
   it('names no backup model without FALLBACK_MODEL and reports what the backup started on', async () => {

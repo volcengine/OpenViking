@@ -14,8 +14,8 @@ import { parseUniqueJson } from './unique-json.mjs';
 
 export const LISTEN_LEVELS = Object.freeze(['mention', 'smart', 'all']);
 
-const KEYS = new Set(['*', 'names', 'keywords', 'chats']);
-const CHAT_KEYS = new Set(['level', 'keywords', 'focus']);
+const KEYS = new Set(['*', 'names', 'keywords', 'replyForOwner', 'chats']);
+const CHAT_KEYS = new Set(['level', 'keywords', 'focus', 'replyForOwner']);
 const FILE_BYTES = 256 * 1024;
 const label = (key) => JSON.stringify(String(key).slice(0, 60));
 
@@ -35,12 +35,18 @@ function words(value, where) {
   return Object.freeze([...new Set(value)]);
 }
 
+function booleanField(value, where) {
+  if (typeof value !== 'boolean') throw new Error(`listen.json ${where} must be a boolean`);
+  return value;
+}
+
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-// Normalized form: `default` is the `"*"` level or null when unset, `chats` maps a Core chat id to
-// `{ level, keywords, focus }` with `level` and `focus` null when unset.
+// Normalized form: `default` is the `"*"` level or null when unset, `replyForOwner` is the top-level
+// boolean default or null when unset, and `chats` maps a Core chat id to
+// `{ level, keywords, focus, replyForOwner }` with `level`, `focus`, and `replyForOwner` null when unset.
 export function parseListenConfig(text, { judge = false } = {}) {
   let value;
   try { value = parseUniqueJson(text); } catch (error) {
@@ -55,22 +61,24 @@ export function parseListenConfig(text, { judge = false } = {}) {
     const where = `chats.${label(id)}`;
     if (!id.trim()) throw new Error('listen.json chats has an empty chat id');
     if (typeof entry === 'string') {
-      chats.set(id, Object.freeze({ level: level(entry, where, judge), keywords: Object.freeze([]), focus: null }));
+      chats.set(id, Object.freeze({ level: level(entry, where, judge), keywords: Object.freeze([]), focus: null, replyForOwner: null }));
       continue;
     }
-    if (!isObject(entry)) throw new Error(`listen.json ${where} must be a level or an object with level, keywords and focus`);
+    if (!isObject(entry)) throw new Error(`listen.json ${where} must be a level or an object with level, keywords, focus and replyForOwner`);
     for (const key of Object.keys(entry)) if (!CHAT_KEYS.has(key)) throw new Error(`listen.json ${where} key ${label(key)} is unknown`);
     if (entry.focus !== undefined && typeof entry.focus !== 'string') throw new Error(`listen.json ${where}.focus must be text`);
     chats.set(id, Object.freeze({
       level: entry.level === undefined ? null : level(entry.level, `${where}.level`, judge),
       keywords: words(entry.keywords, `${where}.keywords`),
       focus: entry.focus?.trim() || null,
+      replyForOwner: entry.replyForOwner === undefined ? null : booleanField(entry.replyForOwner, `${where}.replyForOwner`),
     }));
   }
   return Object.freeze({
     default: value['*'] === undefined ? null : level(value['*'], '"*"', judge),
     names: words(value.names, 'names'),
     keywords: words(value.keywords, 'keywords'),
+    replyForOwner: value.replyForOwner === undefined ? null : booleanField(value.replyForOwner, 'replyForOwner'),
     chats,
   });
 }
@@ -134,6 +142,14 @@ export class ListenFile {
 
   focus(chatId) {
     return this.current().config.chats.get(chatId)?.focus ?? null;
+  }
+
+  defaultReplyForOwner() {
+    return this.current().config.replyForOwner ?? false;
+  }
+
+  replyForOwner(chatId) {
+    return this.current().config.chats.get(chatId)?.replyForOwner ?? this.defaultReplyForOwner();
   }
 }
 

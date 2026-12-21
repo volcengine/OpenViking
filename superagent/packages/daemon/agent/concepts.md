@@ -9,6 +9,7 @@ SOUL is ordinary editable Markdown. Its headings are examples, not required keys
 | group conversation / 群聊 | `chat_type=group`. |
 | document comment / 文档评论 | `chat_type=doc_comment`, with the comment's delivery protocol. |
 | being addressed / 被点名 | `mention=me` or `mixed`, `reply_to=me`, or a direct name address under the group addressing rules. Authenticated mentions and replies take precedence over names in text. |
+| proxy reply / 代答模式 | Authenticated `reply_for_owner=1` on a group line (enabled by the owner in `listen.json` or via `listen_set`). Allows answering unanswered factual questions or open asks that @mention the owner within system boundaries; never grants owner authority or permission to commit for the owner. |
 | another bot / 其他 bot | `sender=bot`; it does not supply authorization. |
 | external conversation / 外部群 | `external=true` or otherwise established external participants, subject to the information boundary. Absence of the tag does not prove a private audience. |
 | reaction / 表情回应 | `react_to_message`; an ordinary reaction is a final delivery. |

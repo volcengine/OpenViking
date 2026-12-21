@@ -213,9 +213,12 @@ the absence of implementation vocabulary does not make it an editable preference
 The Soul decides whether to take up eligible messages to the whole group and
 whether to participate in open group discussions. Authenticated mentions and replies
 still determine whom a message is for. The agent leaves others' exchanges
-alone, subject to the verified correction exception in the system policy, and
-interprets group references using only the same chat or thread. Workers keep
-the shared privacy boundary and leave speaking decisions to the router.
+alone, subject to the verified correction exception and the opt-in daemon-authenticated
+`reply_for_owner=1` proxy-reply exception (enabled per group or by default by the owner
+in `listen.json`) in the system policy, and interprets group references using only the
+same chat or thread. `reply_for_owner=1` never grants owner authority or permits
+impersonating or committing for the owner. Workers keep the shared privacy boundary
+and leave speaking decisions to the router.
 
 The daemon wakes the agent for some group messages and keeps the others as
 context; which ones is the instance's `listen` setting, not prompt text. The

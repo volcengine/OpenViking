@@ -3920,6 +3920,47 @@ describe('listen_set', () => {
       { chats: { oc_team123456789: { level: 'smart', focus: '发版' } } });
     assert.equal(listenFile.level('oc_team123456789'), 'smart');
   });
+
+  it('toggles reply_for_owner per chat and globally, with owner-only enforcement', async (t) => {
+    const { call, inbound, store, directory, listenFile } = setup(t, { listen: true });
+    const file = path.join(directory, 'listen.json');
+    const saved = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+    store.ingest(chatEvent({ messageId: 'om_other123456789', chatId: 'oc_other123456789', chatType: 'group' }));
+    store.ingest(chatEvent({ messageId: 'om_lisi123456789', chatId: 'oc_team123456789', chatType: 'group', senderId: 'ou_lisi' }));
+    inbound({ messageId: 'om_owner123456789', chatId: 'oc_team123456789', senderId: OWNER.id });
+    const asOwner = { decision_id: 'message:om_owner123456789' };
+
+    await assert.rejects(call('listen_set', { decision_id: 'message:om_lisi123456789', reply_for_owner: 'on' }), { code: 'not_owner' });
+    await assert.rejects(call('listen_set', { ...asOwner, chat_id: '*', reply_for_owner: 'default' }), { code: 'invalid_input', message: /pass its chat_id/ });
+
+    // Enable per-chat proxy-reply mode without changing level.
+    const on = await call('listen_set', { ...asOwner, reply_for_owner: 'on' });
+    assert.equal(on.text, 'chat_id=oc_team123456789 now wakes you at: all (the default). Keywords: none. Reply for owner: on.');
+    assert.equal(on.data.reply_for_owner, true);
+    assert.deepEqual(saved(), { chats: { oc_team123456789: { replyForOwner: true } } });
+    assert.equal(listenFile.replyForOwner('oc_team123456789'), true);
+    assert.equal(listenFile.replyForOwner('oc_other123456789'), false);
+
+    // Enable global default and explicitly opt one chat out.
+    const globalOn = await call('listen_set', { ...asOwner, chat_id: '*', reply_for_owner: 'on' });
+    assert.equal(globalOn.text, 'Groups without their own level now wake you at: all. Names: none. Keywords: none. Reply for owner: on.');
+    assert.equal(listenFile.replyForOwner('oc_other123456789'), true);
+    const optOut = await call('listen_set', { ...asOwner, chat_id: 'oc_other123456789', reply_for_owner: 'off' });
+    assert.equal(optOut.text, 'chat_id=oc_other123456789 now wakes you at: all (the default). Keywords: none. Reply for owner: off.');
+    assert.equal(listenFile.replyForOwner('oc_other123456789'), false);
+
+    // "default" removes a chat override so it inherits "*" again; disabling "*" clears the top-level key.
+    const inherited = await call('listen_set', { ...asOwner, chat_id: 'oc_other123456789', reply_for_owner: 'default' });
+    assert.equal(inherited.text, 'chat_id=oc_other123456789 now wakes you at: all (the default). Keywords: none. Reply for owner: on (the default).');
+    assert.equal(listenFile.replyForOwner('oc_other123456789'), true);
+    assert.equal(saved().chats.oc_other123456789, undefined);
+
+    const globalOff = await call('listen_set', { ...asOwner, chat_id: '*', reply_for_owner: 'off' });
+    assert.equal(globalOff.text, 'Groups without their own level now wake you at: all. Names: none. Keywords: none. Reply for owner: off.');
+    assert.equal(saved().replyForOwner, undefined);
+    assert.equal(listenFile.replyForOwner('oc_other123456789'), false);
+    assert.equal(listenFile.replyForOwner('oc_team123456789'), true);
+  });
 });
 
 describe('reads as the owner and onboarding', () => {

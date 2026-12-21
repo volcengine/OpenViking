@@ -4,7 +4,7 @@
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
-import { BOT_SENDERS, formatInboundLine, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
+import { BOT_SENDERS, formatInboundLine, isProxyOwnerEligible, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
 import { opaqueRef, safeError } from './logger.mjs';
 import { parseProtocolLine } from './connectors/protocol.mjs';
 import { isGated } from './listen.mjs';
@@ -20,28 +20,30 @@ import { isGated } from './listen.mjs';
 // lines, under the workers scheduler too: there a Skill that fits tells the
 // router to hand the line to a worker (agent/workers.md), which is shown them
 // again with its brief.
-function recallScope(event, mention) {
+function recallScope(event, mention, replyForOwner = false) {
   const fromPerson = !BOT_SENDERS.has(event.senderType) && !['recall', 'reaction'].includes(event.messageType);
   const likelyAnswered = !event.chatId || event.chatType === 'p2p' || event.chatType === 'doc_comment'
-    || mention === 'me' || mention === 'mixed';
+    || mention === 'me' || mention === 'mixed' || Boolean(replyForOwner);
   const humanMessage = fromPerson && event.messageType !== 'card_action';
   return { sender: fromPerson, search: humanMessage && likelyAnswered, skills: humanMessage && likelyAnswered };
 }
 
 // Whom a line calls, as far as the daemon can tell, for the event_delivered
 // log: me (an @mention or a quote of the agent's message), owner (the owner
-// wrote it), other (it @mentions or quotes someone else) or none. Whether it
+// wrote it), owner_proxy (an @mention of the owner in a group with proxy-reply
+// enabled), other (it @mentions or quotes someone else) or none. Whether it
 // continues someone's exchange is the model's reading, not counted here.
-function addressing({ owner, mention, replyTo }) {
+function addressing({ owner, mention, replyTo, replyForOwner = false }) {
   if (mention === 'me' || mention === 'mixed' || replyTo?.kind === 'me') return 'me';
   if (owner) return 'owner';
+  if (replyForOwner) return 'owner_proxy';
   if (mention === 'other' || replyTo?.kind === 'user') return 'other';
   return 'none';
 }
 
 // What an inbox notice says about a waiting input: where it is and who wrote
 // it, never its text.
-function inputMeta(event, { owner = false, mention = null } = {}) {
+function inputMeta(event, { owner = false, mention = null, replyForOwner = false } = {}) {
   return {
     chatId: event.chatId ?? null,
     threadId: event.threadId ?? null,
@@ -52,6 +54,7 @@ function inputMeta(event, { owner = false, mention = null } = {}) {
     from: event.senderId || event.senderName ? senderLabel(event) : null,
     owner: Boolean(owner),
     mention: mention ?? null,
+    ...(replyForOwner ? { replyForOwner: true } : {}),
   };
 }
 
@@ -77,6 +80,7 @@ export class Harness {
     afterEvent = null,
     isOwner = () => false,
     mentionTarget = () => null,
+    replyForOwner = () => false,
     isStopping = () => false,
     inbox = null,
     taskHint = null,
@@ -99,6 +103,7 @@ export class Harness {
     this.afterEvent = afterEvent;
     this.isOwner = isOwner;
     this.mentionTarget = mentionTarget;
+    this.replyForOwner = replyForOwner;
     this.isStopping = isStopping;
     // The inbox scheduler's waiting inputs (inbox.mjs); null under legacy.
     this.inbox = inbox;
@@ -173,6 +178,7 @@ export class Harness {
     const input = !command && !approval && !filterReason && !handler;
     const owner = this.isOwner(event);
     const replyTo = input ? resolveReplyTarget(this.store, event) : null;
+    const replyForOwner = input ? this.isReplyForOwner(event, { owner, mention, replyTo }) : false;
     // Decided before the line is stored, so the row carries its verdict from
     // the start and nothing awaits in between.
     const verdict = input && this.listen && isGated(event) ? this.listen.verdict(event, { mention, replyTo }) : null;
@@ -183,7 +189,7 @@ export class Harness {
           journal: !handler,
           // Keep the authenticated address even when a runtime omits, clips
           // or reformats its input. Never persist the quote in activity metadata.
-          ...(input && event.chatId ? { address: { mention, replyToBot: replyTo?.kind === 'me' } } : {}),
+          ...(input && event.chatId ? { address: { mention, replyToBot: replyTo?.kind === 'me', ...(replyForOwner ? { replyForOwner: true } : {}) } } : {}),
           ...(verdict ? { listen: verdict.listen, listenMeta: { level: verdict.level, reasons: verdict.reasons } } : {}),
         });
     } catch (error) {
@@ -245,7 +251,7 @@ export class Harness {
     if (handler) {
       return this.enqueueIngress(() => handler(event));
     }
-    const facts = { owner, mention, replyTo };
+    const facts = { owner, mention, replyTo, replyForOwner };
     if (verdict?.listen) {
       this.logger.info('event_listen', {
         seq: result.inbound.seq,
@@ -319,13 +325,20 @@ export class Harness {
     if (this.store.setListen(seqs, 'held')) this.listen.judgeUnanswered(scope);
   }
 
+  isReplyForOwner(event, { owner, mention, replyTo }) {
+    return isProxyOwnerEligible(event, { owner, mention, replyTo }) && Boolean(this.replyForOwner(event));
+  }
+
   facts(event) {
-    return { owner: this.isOwner(event), mention: this.mentionTarget(event), replyTo: resolveReplyTarget(this.store, event) };
+    const owner = this.isOwner(event);
+    const mention = this.mentionTarget(event);
+    const replyTo = resolveReplyTarget(this.store, event);
+    return { owner, mention, replyTo, replyForOwner: this.isReplyForOwner(event, { owner, mention, replyTo }) };
   }
 
   // Prepares an accepted line and routes it to the runtime. Runs on the
   // ingress queue.
-  async deliver(event, inbound, { owner, mention, replyTo }, { context = true } = {}) {
+  async deliver(event, inbound, { owner, mention, replyTo, replyForOwner = false }, { context = true } = {}) {
     const idleHint = event.chatId && event.replyRoute && this.liveness?.beforeInbound(event, inbound, {
       modelBusy: this.runtime.snapshot().work.turnInProgress,
     });
@@ -342,7 +355,7 @@ export class Harness {
     // Bounded like the warm-up above, and never rejects.
     const { recall, skills } = this.recall
       ? await this.recall.forEventResult(event, {
-        owner, ...recallScope(event, mention),
+        owner, ...recallScope(event, mention, replyForOwner),
         report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
       })
       : { recall: '', skills: '' };
@@ -351,6 +364,7 @@ export class Harness {
       owner,
       mention,
       replyTo,
+      replyForOwner,
       // How long only bots have been talking here: the model's cue to stop.
       ...(BOT_SENDERS.has(event.senderType)
         ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, inbound.seq) } : {}),
@@ -363,7 +377,7 @@ export class Harness {
       text: [line, hint, block, recall].filter(Boolean).join('\n'),
       ...(skills ? { skills } : {}),
     }),
-      inputMeta(event, { owner, mention }));
+      inputMeta(event, { owner, mention, replyForOwner }));
   }
 
   // What recall attached to a line, for the console's memory page. Nothing was
@@ -430,16 +444,19 @@ export class Harness {
   redelivery(row, { seq = null, undecided = true } = {}) {
     const owner = this.isOwner(row);
     const mention = this.mentionTarget(row);
+    const replyTo = row.messageType === 'card_action' ? { kind: 'me' } : resolveReplyTarget(this.store, row);
+    const replyForOwner = this.isReplyForOwner(row, { owner, mention, replyTo });
     return {
       item: eventDeliveryItem(row, seq, {
         text: formatInboundLine(row, null, {
           owner,
           mention,
-          replyTo: row.messageType === 'card_action' ? { kind: 'me' } : resolveReplyTarget(this.store, row),
+          replyTo,
+          replyForOwner,
           undecided,
         }),
       }),
-      meta: { ...inputMeta(row, { owner, mention }), undecided },
+      meta: { ...inputMeta(row, { owner, mention, replyForOwner }), undecided },
     };
   }
 

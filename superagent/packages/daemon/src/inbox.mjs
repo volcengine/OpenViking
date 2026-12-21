@@ -65,18 +65,19 @@ function placeOf(meta) {
 export function inboxNoticeText(entries, fresh) {
   const scopes = new Map();
   for (const entry of entries) {
-    const scope = scopes.get(entry.scopeKey) ?? { meta: entry.meta, count: 0, senders: [], owner: false, mention: false, fresh: false };
+    const scope = scopes.get(entry.scopeKey) ?? { meta: entry.meta, count: 0, senders: [], owner: false, mention: false, replyForOwner: false, fresh: false };
     scope.count += 1;
     if (entry.meta.from && !scope.senders.includes(entry.meta.from)) scope.senders.push(entry.meta.from);
     scope.owner ||= Boolean(entry.meta.owner);
     scope.mention ||= entry.meta.mention === 'me' || entry.meta.mention === 'mixed';
+    scope.replyForOwner ||= Boolean(entry.meta.replyForOwner);
     scopes.set(entry.scopeKey, scope);
   }
   for (const entry of fresh) scopes.get(entry.scopeKey).fresh = true;
   const lines = [...scopes.values()].filter((scope) => scope.fresh).map((scope) => {
     const senders = scope.senders.slice(-NOTICE_SENDERS).map(tag).join(',');
     return `- ${placeOf(scope.meta)} waiting=${scope.count}${senders ? ` from=${senders}` : ''}`
-      + `${scope.owner ? ' owner=1' : ''}${scope.mention ? ' mention=me' : ''}`;
+      + `${scope.owner ? ' owner=1' : ''}${scope.mention ? ' mention=me' : ''}${scope.replyForOwner ? ' reply_for_owner=1' : ''}`;
   });
   return [
     `[daemon inbox] waiting=${entries.length} chats=${scopes.size}; new since the last notice:`,

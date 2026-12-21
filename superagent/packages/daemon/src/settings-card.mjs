@@ -353,13 +353,26 @@ export function settledCard({ stale = false, cancelled = false, steps = [], skip
 const LISTEN_LABELS = { mention: '被找时', smart: '判断相关时', all: '每条消息' };
 const listenLabel = (level) => LISTEN_LABELS[level] ?? level;
 
+function listenChatLabel(chat) {
+  const details = [
+    ...(chat.own ? [] : ['默认']),
+    ...(typeof chat.replyForOwner === 'boolean' ? [chat.replyForOwner ? '代答开' : '代答关'] : []),
+  ];
+  return `${chat.name} ${listenLabel(chat.level)}${details.length ? `（${details.join('，')}）` : ''}`;
+}
+
 export function listenStatusRows(listen) {
   if (!listen) return [];
-  if (!listen.chats) return [['本群叫醒它', listenLabel(listen.level)]];
+  if (!listen.chats) {
+    return [
+      ['本群叫醒它', listenLabel(listen.level)],
+      ...(listen.replyForOwner ? [['本群代答模式', '开启']] : []),
+    ];
+  }
   return [
     ['群里叫醒它', `${listenLabel(listen.level)}（默认）`],
-    ...(listen.chats.length ? [['单独设置的群', listen.chats
-      .map((chat) => `${chat.name} ${listenLabel(chat.level)}${chat.own ? '' : '（默认）'}`).join(' · ')]] : []),
+    ...(listen.replyForOwner ? [['代答模式', '开启（默认）']] : []),
+    ...(listen.chats.length ? [['单独设置的群', listen.chats.map(listenChatLabel).join(' · ')]] : []),
     ['近 24 小时压下', `${listen.held} 条（只作上下文）`],
     ...(listen.error ? [['listen.json', `有错误，仍用上一份：${listen.error}`]] : []),
     ...(listen.judge ? [['判定后端', `${listen.judge.api} · ${listen.judge.model}`]] : []),
