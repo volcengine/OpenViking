@@ -399,7 +399,7 @@ export const TOOLS = [
     query: 'message.search',
     title: 'Search messages',
     description: 'Search messages across all chats visible to the user (user identity), optionally narrowed to one chat or time range. Results may include the user\'s private conversations: use them only to serve the requesting user and never quote them into another chat unless explicitly asked. Read-only.',
-    botOnlyDescription: 'Search messages in the chats the bot has joined (bot identity), optionally narrowed to one chat or time range. Chats the bot has not joined are never searched. Read-only.',
+    botOnlyDescription: 'Search messages in the chats the bot has joined (bot identity), optionally narrowed to one chat or time range. On Lark, filter by sender_id with or without a keyword. Chats the bot has not joined are never searched. Read-only.',
     inputSchema: schema({
       source: SOURCE,
       query: { type: 'string', minLength: 1, maxLength: 200, description: 'Search keyword. Required unless filtering by sender_id on Lark.' },

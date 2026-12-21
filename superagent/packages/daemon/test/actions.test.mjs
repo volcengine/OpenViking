@@ -117,6 +117,7 @@ describe('agent tools', () => {
       assert.deepEqual(tools.get(name).inputSchema.properties.as.enum, ['bot'], name);
     }
     assert.match(tools.get('search_messages').description, /^Search messages in the chats the bot has joined \(bot identity\)/);
+    assert.match(tools.get('search_messages').description, /sender_id/);
     await assert.rejects(call('list_chat_messages', { source: 'lark', chat_id: 'oc_test12345678', as: 'user' }),
       { code: 'invalid_input', message: /as must be one of bot/ });
     await call('list_chat_messages', { source: 'lark', chat_id: 'oc_test12345678' });
