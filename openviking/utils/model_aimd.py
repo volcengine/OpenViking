@@ -115,14 +115,22 @@ def record_model_request(
 
 
 @contextmanager
-def offline_model_scope():
-    token = offline_model_calls.set(True)
-    errors = raise_semantic_model_errors.set(True)
+def model_admission_scope(enabled: bool = True):
+    token = offline_model_calls.set(enabled)
     try:
         yield
     finally:
-        raise_semantic_model_errors.reset(errors)
         offline_model_calls.reset(token)
+
+
+@contextmanager
+def offline_model_scope():
+    with model_admission_scope():
+        errors = raise_semantic_model_errors.set(True)
+        try:
+            yield
+        finally:
+            raise_semantic_model_errors.reset(errors)
 
 
 def all_routes_rate_limited(exc: BaseException) -> bool:
