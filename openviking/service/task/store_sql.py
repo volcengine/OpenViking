@@ -696,13 +696,14 @@ class SQLTaskWorkStore(TaskWorkStore):
                 predicates.append(Task.account_id == account_id)
             if user_id is not None:
                 predicates.append(Task.user_id == user_id)
-            if task_type is not None:
+            # Empty optional filters mean "unset", matching the file store.
+            if task_type:
                 predicates.append(Task.task_type == task_type)
-            if status is not None:
+            if status:
                 predicates.append(Task.status == status)
             if statuses is not None:
                 predicates.append(Task.status.in_(tuple(statuses)))
-            if resource_id is not None:
+            if resource_id:
                 predicates.append(Task.resource_id_hash == _resource_id_hash(resource_id))
                 predicates.append(Task.resource_id == resource_id)
             if not include_internal:

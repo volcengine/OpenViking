@@ -122,6 +122,75 @@ async def test_sqlite_http_cursor_pages_are_complete_after_restart(
 
 
 @pytest.mark.asyncio
+async def test_sqlite_http_empty_filters_match_omitted_filters(tmp_path, monkeypatch):
+    store = SQLiteTaskWorkStore(params={"path": str(tmp_path / "tasks.db")})
+    tracker = TaskTracker(store)
+    monkeypatch.setattr(tasks_router, "get_task_tracker", lambda: tracker)
+    app = FastAPI()
+    app.include_router(tasks_router.router)
+    app.dependency_overrides[get_request_context] = lambda: RequestContext(
+        user=UserIdentifier(OWNER["account_id"], OWNER["user_id"]), role=Role.USER
+    )
+    try:
+        await store.load()
+        for task in (
+            TaskRecord(
+                task_id="task-old",
+                task_type="fs_rm",
+                status=TaskStatus.FAILED,
+                created_at=100,
+                resource_id="old",
+                **OWNER,
+            ),
+            TaskRecord(
+                task_id="task-new",
+                task_type="compile",
+                status=TaskStatus.COMPLETED,
+                created_at=200,
+                resource_id="new",
+                **OWNER,
+            ),
+            TaskRecord(
+                task_id="foreign-task",
+                task_type="compile",
+                status=TaskStatus.COMPLETED,
+                created_at=300,
+                account_id="other",
+                user_id=OWNER["user_id"],
+            ),
+        ):
+            await store.create(task)
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+
+            async def task_ids(filters):
+                response = await client.get("/api/v1/tasks", params={"limit": 1, **filters})
+                assert response.status_code == 200
+                return [item["task_id"] for item in response.json()["result"]]
+
+            assert await task_ids({}) == ["task-new"]
+            for field in ("status", "task_type", "resource_id"):
+                assert await task_ids({field: ""}) == ["task-new"], field
+            assert await task_ids({"status": "", "task_type": "fs_rm"}) == ["task-old"]
+            assert await task_ids({"task_type": "fs_rm"}) == ["task-old"]
+
+            cursor_page = await client.get(
+                "/api/v1/tasks",
+                params={"pagination": "cursor", "limit": 1, "status": ""},
+            )
+            assert cursor_page.status_code == 200
+            page = cursor_page.json()["result"]
+            assert [item["task_id"] for item in page["items"]] == ["task-new"]
+            assert page["has_more"] is True
+            durable = await store.list_durable(OWNER["account_id"], task_type="")
+            assert [task.task_id for task in durable] == ["task-new", "task-old"]
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
 async def test_sqlite_factory_persistence_and_query_plan(tmp_path):
     config = StorageConfig(workspace=str(tmp_path), task_store={"provider": " SQLITE "})
     first = config.build_task_tracker(None, service_name="production")._store

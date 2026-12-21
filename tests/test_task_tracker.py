@@ -631,6 +631,22 @@ async def test_list_limit(tracker: TaskTracker):
     assert tasks[0].status == TaskStatus.PENDING
 
 
+@pytest.mark.parametrize("field", ["status", "task_type", "resource_id"])
+async def test_list_tasks_ignores_empty_optional_filters(tracker: TaskTracker, field: str):
+    task = await tracker.create("session_commit", resource_id="s1", **_owner_kwargs())
+
+    assert [item.task_id for item in await tracker.list_tasks(**{field: ""})] == [task.task_id]
+
+
+async def test_list_durable_ignores_empty_task_type(tracker: TaskTracker):
+    await tracker.create("session_commit", resource_id="s1", **_owner_kwargs())
+    await tracker.create("add_resource", resource_id="r1", **_owner_kwargs())
+
+    records = await tracker._store.list_durable("acme", task_type="")
+
+    assert {record.task_type for record in records} == {"session_commit", "add_resource"}
+
+
 async def test_list_can_hide_internal_tasks_before_limit(tracker: TaskTracker):
     visible = await tracker.create("add_resource", meta={}, **_owner_kwargs())
     internal = await tracker.create("add_resource", meta={"internal": True}, **_owner_kwargs())

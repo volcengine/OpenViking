@@ -867,7 +867,7 @@ class FileTaskWorkStore(TaskWorkStore):
                 except (AGFSNotFoundError, FileNotFoundError):
                     continue
                 record = _task_from_payload(payload, account_id=account_id, user_id=user_id)
-                if task_type is None or record.task_type == task_type:
+                if not task_type or record.task_type == task_type:
                     records.append(record)
         return records
 
