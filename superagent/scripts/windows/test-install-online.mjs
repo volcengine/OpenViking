@@ -43,22 +43,33 @@ try {
   const hash = createHash('sha256').update(zip).digest('hex');
   let mode = 'ok';
   const requests = [];
+  const probes = [];
   const agents = [];
   // Dual-source scenarios: what the TOS bucket (/) and GitHub Releases (/gh/) do.
   const DUAL = {
-    'github-wins': { tosLatestDelay: 3000 },
+    'github-wins': { tosLatestDelay: 3000, tosProbeDelay: 500 },
     'tos-down': { tosDown: true },
-    'github-corrupt': { tosLatestDelay: 1000, githubCorrupt: true },
+    'github-corrupt': { tosLatestDelay: 1000, tosProbeDelay: 500, githubCorrupt: true },
     'github-missing': { tosLatestDelay: 1000, githubMissing: true },
-    preferred: { source: 'github' },
+    preferred: { source: 'github', githubProbeDelay: 500 },
     'both-down': { tosDown: true, githubDown: true },
     bootstrap: { tosDown: true },
   };
   server = http.createServer((req, res) => {
     const url = decodeURIComponent(req.url);
-    requests.push(url);
+    if (req.headers.range) probes.push({ url, range: req.headers.range });
+    else requests.push(url);
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     const dual = DUAL[mode];
+    const sendZip = (probeDelay = 0) => {
+      if (!req.headers.range) return res.end(zip);
+      res.writeHead(206, { 'Content-Length': zip.length, 'Content-Range': `bytes 0-${zip.length - 1}/${zip.length}` });
+      // Measurement excludes the first byte, so delay the remaining body to
+      // make source selection deterministic even with this tiny fixture ZIP.
+      res.write(zip.subarray(0, 1));
+      const timer = setTimeout(() => res.end(zip.subarray(1)), probeDelay);
+      res.on('close', () => clearTimeout(timer));
+    };
     if (url === '/bootstrap.ps1') return res.end(bootstrap);
     if (url.startsWith('/gh/')) {
       // GitHub serves its assets as application/octet-stream.
@@ -68,7 +79,7 @@ try {
       if (url === '/gh/openviking-superagent-latest/windows-preview-version') return res.end(`${version}\n`);
       if (dual.githubMissing) { res.statusCode = 404; return res.end('missing'); }
       if (url === `/gh/openviking-superagent-windows@${version}/${name}.sha256`) return res.end(`${dual.githubCorrupt ? '0'.repeat(64) : hash}  ${name}\n`);
-      if (url === `/gh/openviking-superagent-windows@${version}/${name}`) return res.end(zip);
+      if (url === `/gh/openviking-superagent-windows@${version}/${name}`) return sendZip(dual.githubProbeDelay);
       res.statusCode = 404; return res.end('not found');
     }
     // The scenarios fetch install.ps1 from / directly; only the bootstrap races for it.
@@ -96,7 +107,7 @@ try {
       if (mode === 'missing') { res.statusCode = 404; return res.end('missing'); }
       return res.end(`${mode === 'corrupt' ? '0'.repeat(64) : hash}  ${servedName}\n`);
     }
-    if (url === `/windows-preview/${servedVersion}/${servedName}`) return res.end(zip);
+    if (url === `/windows-preview/${servedVersion}/${servedName}`) return sendZip(dual?.tosProbeDelay);
     res.statusCode = 404; res.end('not found');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -104,6 +115,7 @@ try {
   for (const scenario of ['ok', 'pinned', 'resolved', 'untracked', 'missing', 'corrupt', 'unsafe', 'mismatch', 'unresolved', ...Object.keys(DUAL)]) {
     mode = scenario;
     requests.length = 0;
+    probes.length = 0;
     agents.length = 0;
     const home = path.join(work, scenario);
     fs.mkdirSync(home);
@@ -120,19 +132,24 @@ try {
     });
     if (scenario === 'untracked') assert.deepEqual(agents, []);
     else assert.match(agents.join('\n'), new RegExp(`^superagent-installer/${scenario === 'pinned' ? version : 'latest'} \\(windows; (x86_64|aarch64)\\)$`));
+    assert.deepEqual(probes.map(({ url }) => url).sort(), dual && scenario !== 'both-down'
+      ? [`/gh/openviking-superagent-windows@${version}/${name}`, `/windows-preview/${version}/${name}`]
+      : [], `${scenario}: probe requests`);
+    for (const probe of probes) assert.equal(probe.range, 'bytes=0-8388607');
     if (['ok', 'pinned', 'resolved', 'untracked'].includes(scenario) || (dual && scenario !== 'both-down')) {
       assert.equal(result.code, 0, result.output);
       assert.match(result.output, /INSTALL-RETURNED/);
       assert.ok(fs.existsSync(path.join(home, 'releases', version, 'windows-preview.json')));
       assert.ok(fs.existsSync(path.join(home, 'bin/ov-superagent.cmd')));
       if (scenario === 'pinned') assert.ok(!requests.includes('/windows-preview/latest/version'));
-      // Checksum and package always come from one source: the one that answered
-      // first, or the other when that one's download failed.
+      // Exclude Range probes: checksum and full ZIP come from the faster
+      // available source, or its fallback when verification fails.
       const zips = requests.filter(url => url.endsWith('.zip') || url.endsWith('.zip.sha256'));
-      const fromGitHub = ['github-wins', 'tos-down', 'preferred', 'bootstrap'].includes(scenario);
+      const fromGitHub = ['github-wins', 'tos-down', 'bootstrap'].includes(scenario);
       const served = zips.filter(url => url.startsWith('/gh/') === fromGitHub);
       assert.equal(served.length, 2, `${scenario}: ${zips.join(', ')}`);
-      if (['github-corrupt', 'github-missing'].includes(scenario)) assert.ok(zips.some(url => url.startsWith('/gh/')), 'GitHub was tried first');
+      if (scenario === 'github-corrupt') assert.ok(zips.some(url => url.startsWith('/gh/')), 'the faster GitHub source was tried first');
+      if (scenario === 'github-missing') assert.ok(!zips.some(url => url.startsWith('/gh/')), 'a failed probe puts GitHub last');
       if (scenario === 'preferred') assert.ok(!requests.includes('/windows-preview/latest/version'), 'the named source is asked alone');
       if (scenario === 'github-corrupt') assert.match(result.output, /SHA-256 mismatch\); trying the other download source/);
     } else {

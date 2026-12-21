@@ -37,9 +37,10 @@
 #      the OpenViking SuperAgent installer.
 #   3. Runs it with sh and your arguments (--version, --lang, --no-setup; see its
 #      header), reading input from the terminal, with OV_SUPERAGENT_SOURCE=tos
-#      or github naming where the copy came from: the installer tries that place
-#      first and falls back to the other. Then it deletes the temp directory and
-#      exits with the installer's status.
+#      or github naming where the copy came from: the installer asks that place
+#      for the latest version first, then downloads from whichever place it
+#      measures faster and falls back to the other. Then it deletes the temp
+#      directory and exits with the installer's status.
 # It sends nothing else. The installer's header lists the version query it
 # makes and how DO_NOT_TRACK turns it off.
 

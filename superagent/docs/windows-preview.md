@@ -46,8 +46,9 @@ irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
 The installer asks TOS and GitHub Releases for the latest version at once and
-resolves it from whichever answers first, downloads that version's ZIP and
-required SHA-256 from the same source (falling back to the other source for the
+resolves it from whichever answers first. It then downloads the first 8 MB of
+that version's ZIP from both for up to 5 seconds, and fetches the ZIP and its
+required SHA-256 from the faster source (falling back to the other source for the
 same version when the download or the check fails), verifies it, and uses the same install,
 self-check, PATH and first-run setup steps as the local installer. Download or
 verification failure leaves the installed release unchanged. Temporary downloads
