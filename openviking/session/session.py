@@ -915,7 +915,7 @@ class Session:
                     snapshot_error = exc
         if should_report_expiry and self._expiry_reporter is not None:
             if snapshot is not None:
-                await self._expiry_reporter.report_idle_deadline(snapshot)
+                await self._report_current_deadline(snapshot)
             else:
                 self._expiry_reporter.record_report_failure("snapshot_build_failed", snapshot_error)
 
@@ -980,9 +980,52 @@ class Session:
                     snapshot_error = exc
         if self._expiry_reporter is not None:
             if snapshot is not None:
-                await self._expiry_reporter.report_idle_deadline(snapshot)
+                await self._report_current_deadline(snapshot)
             else:
                 self._expiry_reporter.record_report_failure("snapshot_build_failed", snapshot_error)
+
+    async def _report_current_deadline(self, snapshot: SessionExpirySnapshot) -> None:
+        reporter = self._expiry_reporter
+        if reporter is None:
+            return
+        # Reports run outside the session lease. A slower writer may finish
+        # last, so reconcile against durable state, not this instance's cache.
+        if not snapshot.auto_commit_policy:
+            return
+        timeout = AutoCommitPolicy.from_dict(snapshot.auto_commit_policy).idle_timeout_seconds
+        if timeout <= 0:
+            return
+        # Bound reconciliation under continuous updates. Each new writer
+        # also publishes its own snapshot.
+        for _ in range(3):
+            await reporter.report_idle_deadline(snapshot)
+            try:
+                async with self._state_lock():
+                    meta = await self._read_commit_meta()
+                if (
+                    not meta.message_count
+                    or not meta.last_message_at
+                    or not meta.auto_commit_policy
+                ):
+                    return
+                policy = AutoCommitPolicy.from_dict(meta.auto_commit_policy)
+                if policy.idle_timeout_seconds <= 0:
+                    return
+                if (
+                    meta.last_message_at == snapshot.last_message_at
+                    and policy.idle_timeout_seconds == timeout
+                ):
+                    return
+                timeout = policy.idle_timeout_seconds
+                snapshot = replace(
+                    snapshot,
+                    last_message_at=meta.last_message_at,
+                    auto_commit_policy=policy.to_dict(),
+                )
+            except Exception as exc:
+                reporter.record_report_failure("snapshot_refresh_failed", exc)
+                return
+        reporter.record_report_failure("snapshot_changed_repeatedly")
 
     def _build_expiry_snapshot_locked(self) -> SessionExpirySnapshot:
         if not self._meta.last_message_at:
