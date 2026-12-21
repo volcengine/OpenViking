@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from importlib.resources import files
+from urllib.parse import quote
 
 import aiohttp
 from packaging.version import InvalidVersion, Version
@@ -298,7 +299,10 @@ class VikingClient:
 
     async def write(self, key, session, messages):
         return await self.request(
-            "POST", f"/api/v1/sessions/{session}/messages/batch", key, {"messages": messages}
+            "POST",
+            f"/api/v1/sessions/{quote(session, safe='')}/messages/batch",
+            key,
+            {"messages": messages},
         )
 
     async def create_session(self, key, session, policy, auto_commit=False):
@@ -347,7 +351,7 @@ class VikingClient:
             # The session exists: an earlier gateway version or the other setting created it.
             await self.request(
                 "PATCH",
-                f"/api/v1/sessions/{session}/config",
+                f"/api/v1/sessions/{quote(session, safe='')}/config",
                 key,
                 {"auto_commit_policy": commits},
             )
@@ -359,7 +363,7 @@ class VikingClient:
             body["enable_working_memory"] = False
         return await self.request(
             "POST",
-            f"/api/v1/sessions/{session}/commit",
+            f"/api/v1/sessions/{quote(session, safe='')}/commit",
             key,
             body,
             timeout=45,
