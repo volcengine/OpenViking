@@ -353,7 +353,7 @@ openviking-server --config /path/to/ov.conf
     <tr>
       <td class="ov-key"><code>params</code></td>
       <td class="ov-def">—</td>
-      <td>非 <code>file</code> 必填 32 字节 base64 <code>encryption_key</code>；<code>sqlite</code> 可选 <code>busy_timeout_ms: 5000</code>；<code>http</code> 另配 <code>base_url</code>、<code>token</code>；SQL 后端放连接/TLS 参数及 <code>account</code> / <code>task.table</code> / <code>watch.table</code> / <code>compile.table</code>（HTTP/MySQL/PG 启用 Watch 调度须显式配 <code>agfs.coordination</code>）</td>
+      <td>非 <code>file</code> 必填 32 字节 base64 <code>encryption_key</code>；<code>sqlite</code> 可选 <code>busy_timeout_ms: 5000</code>；<code>http</code> 另配 <code>base_url</code>、<code>token</code>；SQL 后端放连接/TLS 参数及 <code>account</code> / <code>task.table</code> / <code>watch.table</code> / <code>compile.table</code>。每个 Store 连接池的 <code>maxsize</code> 默认 PostgreSQL 为 <code>32</code>、MySQL 为 <code>10</code>（HTTP/MySQL/PG 启用 Watch 调度须显式配 <code>agfs.coordination</code>）</td>
     </tr>
     <tr>
       <td class="ov-group"><code>storage.*_store</code></td>

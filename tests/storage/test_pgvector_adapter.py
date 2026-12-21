@@ -227,8 +227,8 @@ def test_4096_flat_roundtrip():
     [
         {"connection_pool_min_size": 3, "connection_pool_max_size": 2},
         {"connection_pool_write_size": -1},
-        {"connection_pool_write_size": 10},
-        {"connection_pool_write_size": 11},
+        {"connection_pool_write_size": 32},
+        {"connection_pool_write_size": 33},
         {"connection_pool_max_size": 1, "connection_pool_write_size": 1},
         {"m": 40, "ef_construction": 64},
         {"ef_search": 0},
