@@ -453,3 +453,63 @@ Content"""
         assert result["tool_name"] == "test"
         assert result["value"] == 42
         assert result["content"] == "Content"
+
+
+class TestOptionalListTolerance:
+    """Tests for Layer 5 invalid-item filtering on Optional[List[T]] and list[T] | None fields."""
+
+    def test_optional_list_filters_invalid_items_instead_of_dropping_field(self):
+        class Item(BaseModel):
+            name: str
+            count: int
+
+        class Container(BaseModel):
+            items: Optional[List[Item]] = None
+
+        payload = json.dumps(
+            {
+                "items": [
+                    {"name": "valid", "count": 1},
+                    {"name": "corrupt", "count": "not_an_int"},
+                ]
+            }
+        )
+        model, err = parse_json_with_stability(payload, Container)
+        assert err is None
+        assert model is not None
+        assert model.items == [Item(name="valid", count=1)]
+
+    def test_pep604_optional_list_filters_invalid_items(self):
+        class Item(BaseModel):
+            name: str
+            count: int
+
+        class Container(BaseModel):
+            items: list[Item] | None = None
+
+        payload = json.dumps(
+            {
+                "items": [
+                    {"name": "valid", "count": 2},
+                    {"name": "corrupt", "count": "bad"},
+                ]
+            }
+        )
+        model, err = parse_json_with_stability(payload, Container)
+        assert err is None
+        assert model is not None
+        assert model.items == [Item(name="valid", count=2)]
+
+    def test_optional_list_all_items_invalid_returns_empty_list(self):
+        class Item(BaseModel):
+            name: str
+            count: int
+
+        class Container(BaseModel):
+            items: Optional[List[Item]] = None
+
+        payload = json.dumps({"items": [{"name": "corrupt", "count": "bad"}]})
+        model, err = parse_json_with_stability(payload, Container)
+        assert err is None
+        assert model is not None
+        assert model.items == []
