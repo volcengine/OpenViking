@@ -129,7 +129,8 @@ const TIMER_INSTANT = {
   type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{1,9})?)?([Zz]|[+-][0-9]{2}:?[0-9]{2})?$',
   description: 'ISO 8601 date and time. Without an offset, e.g. 2030-01-02T09:00:00, it is local time in the schedule time zone, with daylight saving on that date. With Z or an offset, e.g. 2030-01-02T09:00:00+08:00, it is that exact instant.',
 };
-// From 2000-01-01: a time in seconds or a placeholder 0 is refused, not run at once.
+// From 2000-01-01: refuses a time in seconds, which would run a once timer at once,
+// and a placeholder 0 (Pi coerces '' and false to it), which would anchor an interval in 1970.
 const TIMER_TIMESTAMP = { type: 'integer', minimum: 946_684_800_000, description: 'Unix time in milliseconds, e.g. 1893456000000 for 2030-01-01T00:00:00Z.' };
 const TIMER_INTERVAL = { type: 'integer', minimum: 1, description: 'Milliseconds, e.g. 60000 for one minute.' };
 const WEEKDAY = { type: 'integer', minimum: 0, maximum: 6, description: 'Day of the week: Sunday = 0, Monday = 1, through Saturday = 6.' };

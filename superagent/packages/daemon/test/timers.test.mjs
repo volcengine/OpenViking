@@ -215,7 +215,7 @@ describe('owner authorization for timer tools', () => {
       { type: 'once', at_ms: 1_790_000_600_000 }, { type: 'interval', interval_minutes: 5 },
       { type: 'interval', interval_ms: 0 }, { type: 'daily', time: '24:00' },
       { type: 'weekly', time: '09:00', days: [1, 7] }, { type: 'cron' },
-      // Seconds instead of milliseconds, and a placeholder 0, would fire at once.
+      // Seconds instead of milliseconds would fire at once; a placeholder 0 would anchor the interval in 1970.
       { type: 'once', run_at_ms: 1_798_000_000 }, { type: 'interval', interval_ms: 60_000, anchor_at_ms: 0 },
     ]) {
       await assert.rejects(call('create_timer', { ...reminder, decision_id: 'evt-timer-request', schedule }), { code: 'invalid_input' });
