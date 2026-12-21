@@ -97,3 +97,14 @@ def namespace_policy_for_uri(uri: str) -> NamespacePolicy:
     if is_system_uri(uri) or is_buckets_uri(uri):
         return _SYSTEM_NAMESPACE_POLICY
     return _INDEXED_NAMESPACE_POLICY
+
+
+def is_file_only_namespace(uri: str) -> bool:
+    """Return whether uri's namespace is FILE_ONLY (no VikingDB index).
+
+    This is the single authoritative check for capabilities that depend on
+    indexed content: semantic search, reindex, tags, abstract/overview.
+    Filesystem-level operations (ls, stat, read_file_bytes, and grep/glob
+    with force_fs fallback) are NOT restricted by this flag.
+    """
+    return namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY

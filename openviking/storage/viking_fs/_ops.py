@@ -15,7 +15,6 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Union
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
-    is_buckets_uri,
     is_hidden_by_actor_peer_view,
     may_include_hidden_actor_peers,
     uri_leaf_name,
@@ -1475,9 +1474,6 @@ class _OpsMixin:
     ) -> tuple[RequestContext, Any]:
         single = isinstance(target, str)
         uris = [target] if single else list(dict.fromkeys(target))
-        for uri in uris:
-            if is_buckets_uri(uri):
-                raise InvalidArgumentError(f"glob is not supported for namespace: {uri}")
         ctx = self.authorize_read(self._ctx_or_default(ctx), uris)
         await self._ensure_traversable(uris, ctx)
         paths = [self._uri_to_path(u, ctx=ctx) for u in uris]
