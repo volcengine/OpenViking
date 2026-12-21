@@ -117,6 +117,40 @@ function schema(properties, required = []) {
   return { type: 'object', additionalProperties: false, properties, required };
 }
 
+// TimerSchedule.normalize checks the fields required for each type. Keep its
+// older field names valid, but show the canonical forms in the examples.
+const TIMER_TIMEZONE = { type: 'string', minLength: 1, maxLength: 100, description: 'IANA time zone, e.g. Asia/Shanghai. Defaults to the instance time zone.' };
+const TIMER_TIMESTAMP = { type: 'integer', minimum: 0, description: 'Unix timestamp in milliseconds.' };
+const TIMER_INTERVAL = { type: 'integer', minimum: 1 };
+const WEEKDAY = { type: 'integer', minimum: 0, maximum: 6 };
+const WEEKDAYS = { type: 'array', minItems: 1, items: WEEKDAY };
+const TIMER_SCHEDULE = {
+  type: 'object', required: ['type'], additionalProperties: false,
+  description: 'once: run_at with UTC offset. interval: interval_ms (60000 = one minute). daily: time. weekly: time and days. Use the top-level timezone for local times.',
+  properties: {
+    type: { type: 'string', enum: ['once', 'interval', 'daily', 'weekly'] },
+    run_at: { type: 'string', description: 'ISO 8601 timestamp, e.g. 2030-01-02T09:00:00+08:00.' },
+    run_at_ms: TIMER_TIMESTAMP,
+    interval_ms: TIMER_INTERVAL, every_ms: TIMER_INTERVAL,
+    anchor_at: { type: 'string', description: 'Optional ISO 8601 start of the interval. Defaults to now.' },
+    anchor_at_ms: TIMER_TIMESTAMP,
+    time: { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', description: 'Local HH:mm, e.g. 09:00.' },
+    days: { ...WEEKDAYS,
+      description: 'Weekdays, Sunday = 0 through Saturday = 6. Monday to Friday: [1,2,3,4,5].' },
+    day_of_week: WEEKDAY, days_of_week: WEEKDAYS,
+    timezone: TIMER_TIMEZONE,
+  },
+};
+const TIMER_DELIVERY = {
+  type: 'object', required: ['mode'],
+  description: 'Use {"mode":"owner"} for the owner or {"mode":"chat","source":"lark","chat_id":"oc_..."} for a specific chat. Targets the chat, not a thread. Do not pass a tool call.',
+  properties: {
+    mode: { type: 'string', enum: ['owner', 'chat'] },
+    source: { type: 'string', minLength: 1, description: 'Required for chat. Copy the target connector from trusted context.' },
+    chat_id: { type: 'string', minLength: 1, description: 'Required for chat. Copy the full target chat= value.' },
+  },
+};
+
 const TASK_ID = { type: 'string', pattern: '^t[0-9]{1,6}$' };
 const TASK_IDS = {
   task_ids: { type: 'array', maxItems: 10, items: TASK_ID,
@@ -505,10 +539,10 @@ export const TOOLS = [
     inputSchema: schema({
       title: { type: 'string', minLength: 1, maxLength: 200 },
       text: { type: 'string', minLength: 1, maxLength: 4000 },
-      timezone: { type: 'string', minLength: 1, maxLength: 100 },
-      schedule: { type: 'object' },
+      timezone: TIMER_TIMEZONE,
+      schedule: TIMER_SCHEDULE,
       max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000 },
-      delivery: { type: 'object' },
+      delivery: TIMER_DELIVERY,
       ...OWNER_FIELDS,
     }, ['title', 'text', 'schedule', 'delivery', 'decision_id']),
     annotations: LOCAL_WRITE,
