@@ -25,7 +25,7 @@ import {
 import { resolveContent } from './content.mjs';
 import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
-import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
+import { LARK_SENDER_ID, TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
@@ -230,12 +230,22 @@ function timerDelivery(row) {
   }
 }
 
+// A message's time is shown only when the connector gives it with a zone
+// (Lark's, made in lark.mjs, and DingTalk's), so the model can check it
+// against start and end.
+const ZONED_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
 function messageLines(messages, { withChat = false } = {}) {
   return messages.map((message) => {
-    const sender = message.sender.name || message.sender.id || 'unknown';
+    const { name, id } = message.sender;
+    // A display name is untrusted. It comes quoted after the real sender_id, so
+    // a name spelled "Bob sender_id=ou_..." cannot pass for another person's id.
+    const sender = LARK_SENDER_ID.test(id) ? `sender_id=${id}${name ? ` name=${JSON.stringify(name)}` : ''}`
+      : name || id || 'unknown';
     const chat = withChat && message.chat_id ? ` | chat_id=${message.chat_id}` : '';
     const thread = message.thread_id ? ` | thread_id=${message.thread_id}` : '';
-    return `- ${message.message_id}${chat}${thread} | ${sender} | ${message.msg_type} | ${message.content}`;
+    const time = ZONED_TIME.test(message.create_time ?? '') ? ` | ${message.create_time}` : '';
+    return `- ${message.message_id}${chat}${thread}${time} | ${sender} | ${message.msg_type} | ${message.content}`;
   }).join('\n');
 }
 
@@ -2146,6 +2156,27 @@ export class ActionService {
   async query(caller, operation, { source, ...input }, ids = {}) {
     const connector = this.route(caller, operation, 'queries', source, ids);
     const connectorName = this.manifest(connector).name;
+    if (input.sender_id && connectorName !== 'lark') {
+      throw blocked('unsupported', 'sender_id is supported only for Lark message search.');
+    }
+    if (operation === 'chat.messages' && (input.start || input.end) && connectorName !== 'lark') {
+      throw blocked('unsupported', 'Only Lark supports start and end for chat history.');
+    }
+    if (operation === 'chat.messages' || operation === 'message.search') {
+      const start = input.start ? Date.parse(input.start) : -Infinity;
+      const end = input.end ? Date.parse(input.end) : Infinity;
+      if (!(start < end)) throw blocked('invalid_input', 'Use valid timestamps with start earlier than end.');
+    }
+    // Lark searches by any filter alone. A chat and a time range with no
+    // keyword read every message in them, thread replies included, which chat
+    // history leaves out. Other connectors need a keyword.
+    if (operation === 'message.search') {
+      const lark = connectorName === 'lark';
+      const filters = lark ? [input.query?.trim(), input.sender_id, input.chat_id, input.start, input.end] : [input.query?.trim()];
+      if (!filters.some(Boolean)) {
+        throw blocked('invalid_input', lark ? 'Provide a query, sender_id, chat_id, start or end.' : 'Provide a search query.');
+      }
+    }
     const supportsCursor = connectorName === 'slack'
       || (connectorName === 'lark' && ['chat.messages', 'thread.messages'].includes(operation));
     if (input.cursor !== undefined && !supportsCursor) {
