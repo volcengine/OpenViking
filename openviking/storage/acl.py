@@ -381,7 +381,7 @@ class AclManager:
         direct = DirectAcl.from_context_fields(record, "acl_direct")
         inherited = DirectAcl.from_context_fields(record, "acl_inherited")
         raw_mode = record.get(ACL_MODE_FIELD, AclMode.NONE.value)
-        if raw_mode is None:
+        if not raw_mode:
             raw_mode = AclMode.NONE.value
         try:
             mode = AclMode(raw_mode)
