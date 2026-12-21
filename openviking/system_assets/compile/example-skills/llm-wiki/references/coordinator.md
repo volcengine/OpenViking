@@ -5,7 +5,7 @@ You received the whole task: the sources under `from`, the target directory `to`
 ## Plan the pages
 
 1. Read the existing target when it has content: `index.md` and the pages about the subjects of this run. They are the baseline to update.
-2. Describe every source document. Run `python3 <skill_dir>/scripts/plan_pages.py <from> > sources.json` for each entry of `from`. The script reads each document's L0 or L1, or the head of its first file, and prints its ID, title, summary and the marker that cites each of its files.
+2. Describe every source document. Run `python3 <skill_dir>/scripts/plan_pages.py <from...> > sources.json` passing every entry of `from`. The script reads each document's L0 or L1, or the head of its first file, and prints its ID, title, summary and the marker that cites each of its files.
 3. Assign every document to one page. A page is one subject a reader looks up: a product, a feature area of a product, or a concept. Documents about the same subject share a page; a product with many documents gets one page per feature area. Reuse the path and title of an existing page the documents extend. Write the plan to `page_plan.json`: `[{"path", "title", "type", "documents": ["<document id>"]}]`.
 
 ## Write the pages
@@ -21,7 +21,7 @@ Then:
 
 ## Save a page
 
-The task names the directory of this Skill as `skill_dir` when the Skill is on disk. Otherwise read `scripts/write_wiki.py` and `scripts/resolve_citations.py` from the Skill and save them as `scripts/` in your working directory.
+The task names the directory of this Skill as `skill_dir` when the Skill is on disk. Otherwise read `scripts/plan_pages.py`, `scripts/write_wiki.py` and `scripts/resolve_citations.py` from the Skill and save them as `scripts/` in your working directory.
 
 ```bash
 python3 <skill_dir>/scripts/write_wiki.py <to>/<page path> --from-file <page.md> --sources sources.json --mode <create|replace>

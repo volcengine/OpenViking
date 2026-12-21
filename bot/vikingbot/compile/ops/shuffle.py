@@ -287,7 +287,7 @@ class Shuffle:
         return self.search_cache[key]
 
     @staticmethod
-    def same_page_groups(documents, bodies):
+    def same_page_groups(documents, bodies, existing_target_uris=None):
         """Group drafts that claim one output path or carry one title; no routing request is made."""
         parent = list(range(len(documents)))
 
@@ -309,10 +309,20 @@ class Shuffle:
         members = {}
         for index, document in enumerate(documents):
             members.setdefault(root(index), []).append(document)
-        return [
-            Group(digest(sorted(document.path for document in group))[:24], group, [])
-            for _, group in sorted(members.items())
-        ]
+        existing = existing_target_uris or {}
+        groups = []
+        for _, group in sorted(members.items()):
+            target_uris = sorted(
+                {
+                    existing[output_path_key(document.path)]
+                    for document in group
+                    if output_path_key(document.path) in existing
+                }
+            )
+            groups.append(
+                Group(digest(sorted(document.path for document in group))[:24], group, target_uris)
+            )
+        return groups
 
     async def run(self, node, documents):
         """Assign every draft once, validating all links before scheduling joint processing."""
@@ -324,6 +334,13 @@ class Shuffle:
             (await r.files.sandbox.read_file_bytes(d.workspace_path)).decode("utf-8")
             for d in documents
         ]
+        if r.profile and r.profile.map:
+            self.inputs_hash = None
+            return self.same_page_groups(
+                documents,
+                bodies,
+                existing_target_uris=getattr(r, "existing_target_uris", None),
+            )
         # shortcut: candidate ranking uses Markdown prefixes; use chunked embeddings if long drafts miss matches.
         texts = [body[:8000] for body in bodies]
         histories = (
@@ -342,9 +359,6 @@ class Shuffle:
                 ),
             ]
         )
-        if r.profile and r.profile.map:
-            self.inputs_hash = None
-            return self.same_page_groups(documents, bodies)
         row = r.resume.groups.get(node.name) if r.resume else None
         if row:
             saved = json.loads(row["content"])

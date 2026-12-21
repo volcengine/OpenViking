@@ -144,8 +144,6 @@ async def resolve_files(runtime, documents):
                 )
                 if not outputs:
                     raise ValueError(f"No Markdown outputs resolve {path}")
-                # A file written under another page's path is not this job's to publish.
-                # The job's own files stand without it; they are not written again.
                 foreign = [
                     doc.path
                     for doc in outputs
@@ -154,7 +152,7 @@ async def resolve_files(runtime, documents):
                 kept = [doc for doc in outputs if doc.path not in foreign]
                 counts = Counter(output_path_key(doc.path) for doc in kept)
                 blocked = {doc.path for doc in kept if counts[output_path_key(doc.path)] > 1}
-                if kept and not blocked:
+                if kept and not blocked and not foreign:
                     reserved.update((output_path_key(doc.path), path) for doc in kept)
                     display_paths.update((output_path_key(doc.path), doc.path) for doc in kept)
                     return kept

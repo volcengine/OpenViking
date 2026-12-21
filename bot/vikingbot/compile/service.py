@@ -11,6 +11,7 @@ import uuid
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Mapping
@@ -62,6 +63,14 @@ from vikingbot.providers.base import LLMProvider, LLMResponse, LLMStreamEvent
 from vikingbot.sandbox import SandboxManager
 from vikingbot.sandbox.base import SandboxBackend as WorkspaceSandbox
 
+_COMPILE_ISOLATED_EXEC_BACKENDS = frozenset(
+    {
+        SandboxBackend.SRT,
+        SandboxBackend.DOCKER,
+        SandboxBackend.OPENSANDBOX,
+        SandboxBackend.AIOSANDBOX,
+    }
+)
 _SKILL_EXCLUDED_FILES = frozenset(
     {".abstract.md", ".overview.md", ".relations.json", ".source.json"}
 )
@@ -137,6 +146,11 @@ async def _await_with_hard_timeout(
             lambda completed: _consume_background_result(completed, label=label)
         )
         raise asyncio.TimeoutError
+
+
+@dataclass(frozen=True)
+class CompileCapabilities:
+    exec_enabled: bool
 
 
 class _CompileProvider(LLMProvider):
@@ -456,6 +470,17 @@ class BotCompileService:
     def _openviking_auth_mode(self) -> str:
         ov_server = getattr(self.config, "ov_server", None)
         return str(getattr(ov_server, "effective_auth_mode", "") or "").strip().lower()
+
+    def _compile_capabilities(self) -> CompileCapabilities:
+        sandbox = getattr(self.config, "sandbox", None)
+        try:
+            backend = SandboxBackend(getattr(sandbox, "backend", None))
+        except (TypeError, ValueError):
+            return CompileCapabilities(exec_enabled=False)
+        if backend == SandboxBackend.DIRECT:
+            direct = sandbox.backends.direct
+            return CompileCapabilities(exec_enabled=direct.allow_exec and direct.allow_compile_exec)
+        return CompileCapabilities(exec_enabled=backend in _COMPILE_ISOLATED_EXEC_BACKENDS)
 
     async def _prune_terminal_tasks(self) -> None:
         await self.store.prune_terminal(
@@ -778,6 +803,7 @@ class BotCompileService:
                 request=request,
                 skill=skill_text,
                 usage=agent_usage,
+                exec_enabled=self._compile_capabilities().exec_enabled,
             )
             preserve_workspace = True
             preserve_workspace, drafts_preserved = await self._run_pipeline(task_id, pipeline)

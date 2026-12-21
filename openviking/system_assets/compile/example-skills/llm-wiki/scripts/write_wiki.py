@@ -136,15 +136,14 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        content = (
+        original = (
             Path(args.from_file).read_bytes().decode("utf-8")
             if args.from_file is not None
             else args.content
         )
+        content = original
         if args.sources:
-            content = resolve_citations.resolve(
-                content, load_sources(args.sources)
-            )
+            content = resolve_citations.resolve(content, load_sources(args.sources))
         elif resolve_citations.MARKER.search(content):
             raise ValueError(
                 "the page cites sources with markers such as [[s3]] but --sources was not "
@@ -174,7 +173,7 @@ def main() -> int:
         "append",
     ]
     try:
-        if args.from_file is not None and dropped:
+        if args.from_file is not None and content != original:
             with TemporaryDirectory(prefix="ov-wiki-") as directory:
                 cleaned = Path(directory) / "page.md"
                 cleaned.write_bytes(content.encode("utf-8"))

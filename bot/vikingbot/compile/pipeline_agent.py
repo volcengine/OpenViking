@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import posixpath
 import re
-import shlex
 from copy import copy
 
 from openviking.core.namespace import classify_uri
@@ -17,7 +16,11 @@ from vikingbot.compile import citations
 from vikingbot.compile.loop import CompileReadTool
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT, RESULT_JSON
 from vikingbot.compile.page_plan import document_id
-from vikingbot.compile.renderer import normalize_conflict_blocks, validate_resource_markdown
+from vikingbot.compile.renderer import (
+    ROOT_INDEX_PATH,
+    normalize_conflict_blocks,
+    validate_resource_markdown,
+)
 from vikingbot.compile.skill_resources import EvidenceReader
 
 
@@ -53,13 +56,14 @@ class StoredPageTool(Tool):
     def _stored_page(self, text):
         """Return the page as the worker wrote it, refusing a marker that names no source.
 
-        Markers stay in the page: the worker runs the Skill's script to turn them into links.
+        Markers stay in the page until the pipeline resolves them in-process.
         """
         if self.sources is not None:
+            body = citations.CONFLICT_COMMENT.split(text, 1)[0]
             unknown = sorted(
                 {
                     f"[[s{number}]]"
-                    for number in citations.cited_numbers(text)
+                    for number in citations.cited_numbers(body)
                     if number not in self.sources
                 }
             )
@@ -81,9 +85,13 @@ class StoredPageTool(Tool):
             raise ValueError(f"{RESULT_JSON} must be a JSON object")
         if self.sources is None or not isinstance(result.get("skipped"), list):
             return text
+        assigned_uris = {source.uri for source in self.sources.values()}
         skipped = []
         for item in result["skipped"]:
             source = item.get("source") if isinstance(item, dict) else None
+            if isinstance(source, str) and source in assigned_uris:
+                skipped.append(item)
+                continue
             number = citations.cited_numbers(f"[[{source}]]") if source else []
             named = self.sources.get(number[0]) if number else None
             if named is None:
@@ -95,26 +103,39 @@ class StoredPageTool(Tool):
         return json.dumps({**result, "skipped": skipped}, ensure_ascii=False, indent=2)
 
     async def execute(self, tool_context, **kwargs):
-        result = await self.tool.execute(tool_context, **kwargs)
         path = str(kwargs.get("path", ""))
-        if not (
+        should_check = (
             self.checks
             and self.tool.name in {"write_file", "edit_file"}
-            and result.startswith("Successfully ")
             and (path.lower().endswith(".md") or path.rsplit("/", 1)[-1] == RESULT_JSON)
-        ):
-            return result
-        content = await self.sandbox.read_file_bytes(path)
-        is_result = path.rsplit("/", 1)[-1] == RESULT_JSON
-        stored = (
-            self._stored_result(content.decode("utf-8"))
-            if is_result
-            else self._stored_page(content.decode("utf-8"))
         )
-        if not is_result:
-            rejection = validate_resource_markdown(path, stored.encode("utf-8"))
-            if rejection:
-                raise ValueError(rejection)
+        previous: bytes | None = None
+        if should_check and path:
+            try:
+                previous = await self.sandbox.read_file_bytes(path)
+            except Exception:
+                previous = None
+        result = await self.tool.execute(tool_context, **kwargs)
+        if not (should_check and result.startswith("Successfully ")):
+            return result
+        try:
+            content = await self.sandbox.read_file_bytes(path)
+            is_result = path.rsplit("/", 1)[-1] == RESULT_JSON
+            stored = (
+                self._stored_result(content.decode("utf-8"))
+                if is_result
+                else self._stored_page(content.decode("utf-8"))
+            )
+            if not is_result:
+                rejection = validate_resource_markdown(path, stored.encode("utf-8"))
+                if rejection:
+                    raise ValueError(rejection)
+        except ValueError:
+            if previous is None:
+                await self.sandbox.remove_tree(path)
+            else:
+                await self.sandbox.write_file_bytes(path, previous)
+            raise
         if stored.encode("utf-8") != content:
             await self.sandbox.write_file(path, stored)
         return result
@@ -173,6 +194,10 @@ async def worker_tools(runtime, output_root, readonly_paths, data, sources=None)
         scoped = copy(search)
         scoped.execute = search_target
         registry.register(scoped)
+    if getattr(runtime, "exec_enabled", False):
+        exec_tool = runtime.loop.tools.get("exec")
+        if exec_tool is not None:
+            registry.register(exec_tool)
     return registry, target_reader
 
 
@@ -182,14 +207,10 @@ _SOURCE_LINK = re.compile(r"(?<=\]\()viking://[^)\r\n]+|viking://[^\s)>\]\"']+")
 
 
 def uses_markers(runtime) -> bool:
-    """Return whether the workers of this compile cite sources with markers.
-
-    A worker writes markers when the Skill ships the script that turns them into links. A Skill
-    without that script gets pages as its workers write them.
-    """
+    """Return whether the workers of this compile cite sources with short markers."""
     return bool(
         runtime.profile
-        and runtime.profile.scripts
+        and runtime.profile.cite_markers
         and classify_uri(runtime.target).context_type == "resource"
     )
 
@@ -230,10 +251,9 @@ async def _write_bundle(runtime, root, inputs, sources) -> str | None:
         if source is None:
             raise ValueError("Assigned source is missing")
         uri = source["uri"]
-        header = (
-            f"## Source {number} of {len(inputs)}: {uri}\n"
-            f"Cite it as {citations.marker(sources[uri].number)}."
-        )
+        header = f"## Source {number} of {len(inputs)}: {uri}"
+        if sources and uri in sources:
+            header += f"\nCite it as {citations.marker(sources[uri].number)}."
         if source.get("image"):
             sections.append(
                 f'{header}\nImage source: view it with read_evidence(source_range="{item["id"]}").'
@@ -303,13 +323,25 @@ async def output_problems(runtime, output_root, sources, *, merging: bool) -> li
             )
         )
     if not runtime.target_has_content:
+        known_paths = set(texts)
+        page_plan = getattr(runtime, "page_plan", None)
+        if page_plan is not None:
+            known_paths.update(page.path for page in page_plan.pages)
+        for shard in getattr(runtime, "shard_pages", None) or ():
+            for page in shard:
+                if isinstance(page, dict) and page.get("path"):
+                    known_paths.add(page["path"])
+        if getattr(runtime, "writes_root_index", False) or (
+            getattr(runtime, "profile", None) and runtime.profile.root_index
+        ):
+            known_paths.add(ROOT_INDEX_PATH)
         missing = set()
         for path, text in texts.items():
             for target in _PAGE_LINK.findall(_CONFLICT_BLOCK.sub("", text)):
                 resolved = posixpath.normpath(
                     posixpath.join(posixpath.dirname(path), target.split("#", 1)[0])
                 )
-                if resolved not in texts and not target.startswith("#"):
+                if resolved not in known_paths and not target.startswith("#"):
                     missing.add(f"{path} -> {target}")
         if missing:
             problems.append(
@@ -320,24 +352,23 @@ async def output_problems(runtime, output_root, sources, *, merging: bool) -> li
     return problems
 
 
-async def run_citation_script(runtime, script: str, catalog: str, output_root: str) -> None:
-    """Run the Skill's citation script on every page a worker wrote.
-
-    The script is the Skill's own: it turns the page's markers into links and writes the
-    page's Sources list. A single agent that runs the whole compile runs the same script when
-    it saves a page. A page the script refuses ends this worker with the script's message.
-    """
+async def resolve_output_citations(
+    runtime, output_root: str, sources: dict[int, citations.Source]
+) -> None:
+    """Resolve ``[[sN]]`` markers to links and rebuild Sources in-process for every draft page."""
     pages = [
         entry.path
         for entry in await runtime.files.sandbox.list_files(output_root, max_entries=None)
         if entry.path.lower().endswith(".md")
     ]
     for page in pages:
-        command = " ".join(shlex.quote(part) for part in ("python3", script, page, catalog))
-        output = await runtime.files.sandbox.execute(command, timeout=runtime.limits.script_timeout)
-        # The sandbox reports a failed command with its exit code or an Error line.
-        if "Exit code:" in output or output.startswith("Error:"):
-            raise InvalidDraft(f"The Skill's citation script failed on {page}: {output[-400:]}")
+        raw = (await runtime.files.sandbox.read_file_bytes(page)).decode("utf-8")
+        try:
+            resolved = citations.resolve(raw, sources)
+        except ValueError as exc:
+            raise InvalidDraft(f"Failed to resolve citations on {page}: {exc}") from exc
+        if resolved != raw:
+            await runtime.files.sandbox.write_file(page, resolved)
         # Replacing markers can invalidate a conflict record's exact match in the body.
         rejection = validate_resource_markdown(
             page, await runtime.files.sandbox.read_file_bytes(page)
@@ -366,7 +397,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         path = f"inputs/{index}.md"
         if sources is not None:
             # A merge copies short markers; the Sources list is rebuilt after the merge.
-            draft = citations.to_markers(draft, sources).split("\n## Sources", 1)[0].rstrip() + "\n"
+            draft = citations.strip_sources_section(citations.to_markers(draft, sources))
         await sandbox.write_file(f"{root}/{path}", draft)
         assignment["documents"].append(
             {
@@ -376,32 +407,11 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             }
         )
         readonly_paths[path] = f"{root}/{path}"
-    catalog = f"{root}/sources.json"
-    if sources is not None:
-        # The catalog the Skill's citation script reads when the worker is done.
-        await sandbox.write_file(
-            catalog,
-            json.dumps(
-                {
-                    "documents": [
-                        {
-                            "id": source.uri,
-                            "title": source.title,
-                            "files": [
-                                {
-                                    "marker": citations.marker(source.number),
-                                    "uri": source.uri,
-                                    "title": source.title,
-                                }
-                            ],
-                        }
-                        for source in sources.values()
-                    ]
-                },
-                ensure_ascii=False,
-            ),
-        )
-    bundle = await _write_bundle(runtime, root, inputs, numbered) if stage == "map" else None
+    bundle = (
+        await _write_bundle(runtime, root, inputs, numbered if markers else None)
+        if stage == "map"
+        else None
+    )
     if bundle:
         assignment["bundle"] = bundle
         readonly_paths[bundle] = f"{root}/{bundle}"
@@ -463,13 +473,8 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     if final is None:
         raise InvalidDraft(f"{stage}: worker exhausted its turn budget before completion")
     if sources is not None:
-        # The pages are complete: the Skill's script now turns their markers into links.
-        await run_citation_script(
-            runtime,
-            f"{runtime.skill_dir}/scripts/{runtime.profile.scripts[0]}",
-            catalog,
-            output_root,
-        )
+        # The pages are complete: resolve markers into links and rebuild Sources in-process.
+        await resolve_output_citations(runtime, output_root, sources)
         # Only resolved citations survive the handoff to the next worker.
         problems = await output_problems(runtime, output_root, numbered.values(), merging=merging)
         if problems:

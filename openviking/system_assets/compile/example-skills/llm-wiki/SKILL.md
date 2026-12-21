@@ -5,7 +5,7 @@ compile:
   map: [references/write-pages.md, references/conflict-spec.md]
   reduce: [references/write-pages.md, references/merge-pages.md, references/conflict-spec.md]
   root_index: true
-  scripts: [resolve_citations.py]
+  cite_markers: true
 ---
 
 # LLM Wiki

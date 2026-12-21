@@ -1,7 +1,11 @@
 """Markdown compile stage selection, isolated file workers and publication boundaries."""
 
 import asyncio
+import importlib.util
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -10,13 +14,15 @@ import pytest
 from pydantic import ValidationError
 from vikingbot.agent.tools.base import ToolContext
 from vikingbot.agent.tools.compile import CompileChildTool
-from vikingbot.agent.tools.filesystem import WriteFileTool
+from vikingbot.agent.tools.filesystem import EditFileTool, WriteFileTool
 from vikingbot.agent.tools.shell import ExecTool
 from vikingbot.bus.queue import MessageBus
+from vikingbot.compile import citations
 from vikingbot.compile import pipeline as compile_pipeline
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.loop import CompileLoop
 from vikingbot.compile.models import (
+    TURN_CUT_BY_OUTPUT_LIMIT,
     CompileFailure,
     CompileLimits,
     CompileRequest,
@@ -25,8 +31,15 @@ from vikingbot.compile.models import (
 from vikingbot.compile.ops import finalize
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
+from vikingbot.compile.page_plan import Page, PagePlan
 from vikingbot.compile.pipeline import Pipeline
-from vikingbot.compile.pipeline_agent import run_citation_script, worker_tools
+from vikingbot.compile.pipeline_agent import (
+    StoredPageTool,
+    _write_bundle,
+    output_problems,
+    resolve_output_citations,
+    worker_tools,
+)
 from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS
 from vikingbot.compile.plan import (
     CompileProfile,
@@ -88,20 +101,16 @@ SKILL_MD = (
 )
 
 
-CITATION_SCRIPT = (
-    Path(__file__).parents[2]
-    / "openviking/system_assets/compile/example-skills/llm-wiki/scripts/resolve_citations.py"
+LLM_WIKI_SCRIPTS = (
+    Path(__file__).parents[2] / "openviking/system_assets/compile/example-skills/llm-wiki/scripts"
 )
 
 
 async def give_skill_a_citation_script(pipeline):
-    """Let the fixture's workers run the Skill's citation script, as the llm-wiki Skill does."""
+    """Enable in-process marker citation resolution on the fixture, as llm-wiki declares."""
     pipeline.profile = CompileProfile.from_skill(
         "---\nname: wiki\ndescription: Fixture\ncompile:\n  map: write.md\n"
-        "  scripts: [resolve_citations.py]\n---\nWrite Markdown.\n"
-    )
-    await pipeline.files.sandbox.write_file(
-        f"{pipeline.skill_dir}/scripts/resolve_citations.py", CITATION_SCRIPT.read_text()
+        "  cite_markers: true\n---\nWrite Markdown.\n"
     )
 
 
@@ -887,20 +896,16 @@ async def test_complex_recovery_requires_read_evidence_for_unchanged_drafts(
 async def test_invalid_citation_rewrite_is_retried_in_a_clean_directory(pipeline, monkeypatch):
     sandbox = pipeline.files.sandbox
     roots = []
-
-    async def rewrite(*args, **kwargs):
-        if len(roots) == 1:
-            await sandbox.write_file(f"{roots[-1]}/topic.md", INVALID_FRONTMATTER)
-        return ""
+    sources_map = {1: citations.Source(1, "viking://resources/source/a.md", "A")}
 
     async def worker(runtime, system, data, *, attempt_id, **kwargs):
         root = f"__compile_staging__/drafts/{attempt_id}/output"
         roots.append(root)
-        await sandbox.write_file(f"{root}/topic.md", "# Topic")
-        await run_citation_script(runtime, "cite.py", "sources.json", root)
+        body = INVALID_FRONTMATTER if len(roots) == 1 else "# Topic\n\nFact [[s1]].\n"
+        await sandbox.write_file(f"{root}/topic.md", body)
+        await resolve_output_citations(runtime, root, sources_map)
         return root, "Done", {}
 
-    monkeypatch.setattr(sandbox, "execute", rewrite)
     monkeypatch.setattr(compile_pipeline, "write_drafts", worker)
     [doc] = await pipeline.generate("map-0", "Write Markdown.", {}, [], stage="map")
     assert len(set(roots)) == 2
@@ -1303,4 +1308,307 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
         await pipeline.files.sandbox.read_file_bytes(f"{pipeline.skill_dir}/scripts/write_wiki.py")
         == script
     )
+    pipeline.exec_enabled = True
+    with_exec, _ = await worker_tools(pipeline, "out", {}, {})
+    assert with_exec.has("exec")
     await pipeline.close()
+
+
+def _load_llm_wiki_script(name: str):
+    spec = importlib.util.spec_from_file_location(name, str(LLM_WIKI_SCRIPTS / f"{name}.py"))
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_strip_sources_section_preserves_conflicts_and_other_sections():
+    draft = (
+        "# Topic\n\nLimit is 10 [1](viking://resources/a.md).\n\n"
+        "## Sources of truth\n\nDetail.\n\n"
+        "## Sources\n\n- [Doc A](viking://resources/a.md)\n\n"
+        '<!-- CONFLICTS_CONTENT\n{"state":"unfixed","type":"fact","match_text":"Limit is 10"}\n-->\n'
+    )
+    src = {1: citations.Source(1, "viking://resources/a.md", "Doc A")}
+    stripped = citations.strip_sources_section(citations.to_markers(draft, src))
+    assert "[[s1]]" in stripped
+    assert "## Sources of truth" in stripped
+    assert "## Sources\n" not in stripped
+    assert "CONFLICTS_CONTENT" in stripped
+    assert '"match_text":"Limit is 10"' in stripped
+
+
+def test_citation_resolution_handles_sources_like_headings_conflicts_and_incremental():
+    resolve_script = _load_llm_wiki_script("resolve_citations")
+    src_objs = {
+        1: citations.Source(1, "viking://resources/a.md", "Doc A"),
+        2: citations.Source(2, "viking://resources/b.md", "Doc B"),
+    }
+    src_dicts = {
+        1: {"uri": "viking://resources/a.md", "title": "Doc A"},
+        2: {"uri": "viking://resources/b.md", "title": "Doc B"},
+    }
+    page_with_conflict_marker = (
+        "# Topic\n\nIntro [[s1]].\n\n## Sources of truth\n\nDetail [[s2]].\n\n"
+        '<!-- CONFLICTS_CONTENT\n{"state":"unfixed","reason":"check [[s2]]"}\n-->\n'
+    )
+    for resolved in (
+        citations.resolve(page_with_conflict_marker, src_objs),
+        resolve_script.resolve(page_with_conflict_marker, src_dicts),
+    ):
+        assert "[1](viking://resources/a.md)" in resolved
+        assert "[2](viking://resources/b.md)" in resolved
+        assert '"reason":"check [[s2]]"' in resolved
+        assert "## Sources of truth" in resolved
+        assert resolved.index("## Sources\n") < resolved.index("<!-- CONFLICTS_CONTENT")
+
+    incremental = (
+        "# Topic\n\nOld [1](viking://resources/old.md). New [[s1]].\n\n"
+        "## Sources\n\n- [Old](viking://resources/old.md)\n"
+    )
+    for resolved in (
+        citations.resolve(
+            incremental, {1: citations.Source(1, "viking://resources/new.md", "New")}
+        ),
+        resolve_script.resolve(
+            incremental, {1: {"uri": "viking://resources/new.md", "title": "New"}}
+        ),
+    ):
+        assert "[1](viking://resources/old.md)" in resolved
+        assert "[2](viking://resources/new.md)" in resolved
+        sources_tail = resolved.split("## Sources\n", 1)[1]
+        assert "- [Old](viking://resources/old.md)" in sources_tail
+        assert "- [New](viking://resources/new.md)" in sources_tail
+
+
+def test_write_wiki_from_file_uploads_resolved_citations_when_no_conflicts_dropped(tmp_path):
+    page_file = tmp_path / "page.md"
+    page_file.write_text(
+        "# Topic\n\nFact [[s1]].\n\n<!-- CONFLICTS_CONTENT\n-->\n", encoding="utf-8"
+    )
+    sources_file = tmp_path / "sources.json"
+    sources_file.write_text(
+        json.dumps(
+            {
+                "documents": [
+                    {
+                        "id": "d1",
+                        "title": "Doc A",
+                        "files": [
+                            {"marker": "[[s1]]", "title": "Doc A", "uri": "viking://resources/a.md"}
+                        ],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    uploaded = tmp_path / "uploaded.md"
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_ov = fake_bin / "ov"
+    fake_ov.write_text(
+        "#!/usr/bin/env python3\n"
+        "import sys, shutil\n"
+        "args = sys.argv[1:]\n"
+        f"shutil.copyfile(args[args.index('--from-file') + 1], {str(uploaded)!r})\n",
+        encoding="utf-8",
+    )
+    fake_ov.chmod(0o755)
+    env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}")
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(LLM_WIKI_SCRIPTS / "write_wiki.py"),
+            "viking://resources/wiki/topic.md",
+            "--from-file",
+            str(page_file),
+            "--sources",
+            str(sources_file),
+            "--mode",
+            "create",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    sent = uploaded.read_text(encoding="utf-8")
+    assert "[[s1]]" not in sent
+    assert "[1](viking://resources/a.md)" in sent
+    assert "## Sources\n\n- [Doc A](viking://resources/a.md)" in sent
+
+
+def test_plan_pages_script_preserves_viking_scheme_and_supports_multiple_sources():
+    plan_script = _load_llm_wiki_script("plan_pages")
+    root = "viking://resources/docs"
+    assert (
+        plan_script.document_of("viking://resources/docs/a.md", root)
+        == "viking://resources/docs/a.md"
+    )
+    assert (
+        plan_script.document_of("viking://resources/docs/sub/b.md", root)
+        == "viking://resources/docs/sub"
+    )
+
+
+@pytest.mark.asyncio
+async def test_bundle_omits_marker_instructions_when_markers_disabled(pipeline):
+    [source] = [source for shard in await pipeline.seed(sources(1)) for source in shard]
+    inputs = [{"id": source.source_id, "payload": source.metadata}]
+    bundle = await _write_bundle(pipeline, "draft-no-markers", inputs, None)
+    assert bundle == "inputs/shard.md"
+    text = await pipeline.files.sandbox.read_file(f"draft-no-markers/{bundle}")
+    assert "Cite it as [[s1]]." not in text
+
+
+@pytest.mark.asyncio
+async def test_output_problems_allows_planned_sibling_and_root_index_links(pipeline):
+    await give_skill_a_citation_script(pipeline)
+    pipeline.profile = pipeline.profile.model_copy(update={"root_index": True})
+    pipeline.page_plan = PagePlan(
+        pages=[
+            Page(path="entity/a.md", title="A", type="entity", documents=["d1"]),
+            Page(path="entity/b.md", title="B", type="entity", documents=["d2"]),
+        ]
+    )
+    await pipeline.files.sandbox.write_file(
+        "out-links/entity/a.md",
+        "# A\n\nSee [B](b.md) and [Index](../index.md) [1](viking://resources/a.md).\n",
+    )
+    src = [citations.Source(1, "viking://resources/a.md", "A")]
+    assert await output_problems(pipeline, "out-links", src, merging=False) == []
+
+    await pipeline.files.sandbox.write_file(
+        "out-links/entity/a.md",
+        "# A\n\nSee [Missing](missing.md) [1](viking://resources/a.md).\n",
+    )
+    problems = await output_problems(pipeline, "out-links", src, merging=False)
+    assert any("missing.md" in problem for problem in problems)
+
+
+@pytest.mark.asyncio
+async def test_stored_page_tool_rolls_back_invalid_files_and_supports_result_json_edit(pipeline):
+    sandbox = pipeline.files.sandbox
+    src = {
+        1: citations.Source(1, "viking://resources/a.md", "A"),
+        2: citations.Source(2, "viking://resources/b.md", "B"),
+    }
+    ctx = ToolContext(
+        session_key=pipeline.session_key, sandbox_manager=pipeline.loop.sandbox_manager
+    )
+    writer = StoredPageTool(WriteFileTool(), sandbox, pipeline.target, sources=src)
+    with pytest.raises(ValueError, match=r"\[\[s999\]\]"):
+        await writer.execute(ctx, path="bad.md", content="# Bad\n\nFact [[s999]].\n")
+    with pytest.raises(FileNotFoundError):
+        await sandbox.read_file("bad.md")
+
+    await writer.execute(ctx, path="good.md", content="# Good\n\nFact [[s1]].\n")
+    editor = StoredPageTool(EditFileTool(), sandbox, pipeline.target, sources=src)
+    with pytest.raises(ValueError, match=r"\[\[s999\]\]"):
+        await editor.execute(ctx, path="good.md", old_text="[[s1]]", new_text="[[s999]]")
+    assert "[[s1]]" in await sandbox.read_file("good.md")
+
+    await writer.execute(
+        ctx,
+        path="result.json",
+        content=json.dumps({"skipped": [{"source": "s1", "reason": "dup"}]}),
+    )
+    await editor.execute(
+        ctx,
+        path="result.json",
+        old_text='"reason": "dup"\n    }\n  ]',
+        new_text='"reason": "dup"\n    },\n    {\n      "source": "s2",\n      "reason": "empty"\n    }\n  ]',
+    )
+    stored = json.loads(await sandbox.read_file("result.json"))
+    assert [item["source"] for item in stored["skipped"]] == [
+        "viking://resources/a.md",
+        "viking://resources/b.md",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_existing_pages_skips_root_index_and_shuffle_attaches_existing_target_uris(pipeline):
+    pipeline.client.list_resources = AsyncMock(
+        return_value=[
+            {"uri": f"{pipeline.target}/index.md", "isDir": False},
+            {"uri": f"{pipeline.target}/entity/alpha.md", "isDir": False},
+        ]
+    )
+    pipeline.client.read_raw = AsyncMock(
+        return_value='---\ntitle: "Alpha"\ndescription: "A"\n---\n'
+    )
+    pages = await pipeline.existing_pages()
+    assert [p["path"] for p in pages] == ["entity/alpha.md"]
+
+    await give_skill_a_citation_script(pipeline)
+    pipeline.contract = contract(True)
+    await pipeline.files.sandbox.write_file("d1.md", '---\ntitle: "Alpha"\n---\n# Alpha\n')
+    await pipeline.files.sandbox.write_file("d2.md", '---\ntitle: "Alpha"\n---\n# Alpha\n')
+    groups = await Shuffle(pipeline).run(
+        parse_plan(MERGE, pipeline.contract)[1],
+        [
+            Document("entity/alpha.md", "d1.md", ["r1"]),
+            Document("entity/alpha.md", "d2.md", ["r2"]),
+        ],
+    )
+    assert len(groups) == 1
+    assert groups[0].target_uris == [f"{pipeline.target}/entity/alpha.md"]
+
+
+@pytest.mark.asyncio
+async def test_resolve_files_retries_when_concurrent_rename_hits_reserved_path(pipeline):
+    docs = [
+        Document("a.md", "d/a1.md", ["r1"]),
+        Document("a.md", "d/a2.md", ["r2"]),
+        Document("c.md", "d/c1.md", ["r3"]),
+        Document("c.md", "d/c2.md", ["r4"]),
+    ]
+    c_attempts = 0
+
+    async def fake_generate(worker, instruction, data, refs, stage):
+        nonlocal c_attempts
+        if data["path"] == "a.md":
+            await asyncio.sleep(0.01)
+            return [
+                Document("a.md", "o/a.md", refs),
+                Document("shared.md", "o/s1.md", refs),
+            ]
+        c_attempts += 1
+        await asyncio.sleep(0.02)
+        if "shared.md" in data["reserved_paths"]:
+            return [
+                Document("c.md", "o/c.md", refs),
+                Document("shared-c.md", "o/s2.md", refs),
+            ]
+        return [
+            Document("c.md", "o/c.md", refs),
+            Document("shared.md", "o/s2.md", refs),
+        ]
+
+    pipeline.limits = pipeline.limits.model_copy(update={"merge_concurrency": 2})
+    pipeline.generate = fake_generate
+    out = await reduce_op.resolve_files(pipeline, docs)
+    assert c_attempts == 2
+    assert sorted(doc.path for doc in out) == ["a.md", "c.md", "shared-c.md", "shared.md"]
+
+
+@pytest.mark.asyncio
+async def test_output_limit_retry_preserves_multimodal_tool_message_list(pipeline, monkeypatch):
+    seen_messages = []
+
+    async def fake_loop(**kwargs):
+        msgs = kwargs["messages"]
+        seen_messages.append(json.loads(json.dumps(msgs)))
+        if len(seen_messages) == 1:
+            raise ValueError(TURN_CUT_BY_OUTPUT_LIMIT)
+        return "Done", None, [], None, 1
+
+    monkeypatch.setattr(pipeline.loop, "_run_agent_loop", fake_loop)
+    messages = [{"role": "tool", "content": [{"type": "text", "text": "image loaded"}]}]
+    final = await pipeline.run_agent("ask", pipeline.loop.tools, messages)
+    assert final == "Done"
+    assert isinstance(seen_messages[1][-1]["content"], list)
+    assert len(seen_messages[1][-1]["content"]) == 2
+    assert seen_messages[1][-1]["content"][1]["type"] == "text"

@@ -1,10 +1,9 @@
 """Source citations a worker writes as short markers.
 
 A worker names a source by its number in the assignment, as ``[[s3]]``, instead of copying
-its long URI. The Skill's script turns markers into links and writes the page's Sources list;
-the pipeline numbers the sources, hands each worker its catalog and checks that no marker is
-left. A single agent that runs the whole compile runs the same script, so the marker format
-is defined here and used by both.
+its long URI. The pipeline numbers the sources, resolves markers into links in-process, and
+rebuilds the page's Sources list while keeping trailing conflict comments and retained
+incremental citations intact.
 """
 
 from __future__ import annotations
@@ -13,6 +12,12 @@ import re
 from dataclasses import dataclass
 
 MARKER = re.compile(r"\[\[\s*s(\d+)\s*\]\]")
+HEADING = re.compile(r"^## (?:Sources|来源)[ \t]*\r?$", re.M)
+SECTION_END = re.compile(r"^(?:## |<!--)", re.M)
+CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
+_SOURCE_BULLET = re.compile(r"^- \[([^\]\n]*)\]\((viking://[^\r\n]+)\)[ \t]*$", re.M)
+_NUMBERED_LINK = re.compile(r"\[(\d+)\]\((viking://[^\r\n]+)\)")
+_BARE_URI = re.compile(r"viking://[^\s)\]>\"]+")
 
 
 @dataclass(frozen=True)
@@ -49,6 +54,117 @@ def cited_numbers(text: str) -> list[int]:
     return list(seen)
 
 
+def _label_of(title: str, uri: str) -> str:
+    """Return the link text of a source: its title, else its file name."""
+    return title or uri.rsplit("/", 1)[-1].removesuffix(".md")
+
+
+def _split_conflict_tail(text: str) -> tuple[str, str]:
+    """Split a page into its body (before trailing CONFLICTS_CONTENT) and conflict trailer."""
+    conflict = CONFLICT_COMMENT.search(text)
+    if conflict is None:
+        return text.rstrip(), ""
+    return text[: conflict.start()].rstrip(), text[conflict.start() :]
+
+
+def _extract_sources_section(body: str) -> tuple[str, dict[str, str], bool]:
+    """Remove the Sources section from body and return (cleaned_body, existing_titles, had_heading)."""
+    heading = HEADING.search(body)
+    if heading is None:
+        return body, {}, False
+    end = SECTION_END.search(body, heading.end())
+    section = body[heading.end() : end.start() if end else len(body)]
+    existing_titles: dict[str, str] = {}
+    for match in _SOURCE_BULLET.finditer(section):
+        title, uri = match.group(1), match.group(2).rstrip(".,;:")
+        existing_titles.setdefault(uri, title)
+    cleaned = body[: heading.start()].rstrip()
+    if end is not None:
+        cleaned = (cleaned + "\n\n" if cleaned else "") + body[end.start() :]
+    return cleaned, existing_titles, True
+
+
+def strip_sources_section(text: str) -> str:
+    """Remove only the Sources section while preserving trailing CONFLICTS_CONTENT and other sections."""
+    body, tail = _split_conflict_tail(text)
+    cleaned, _, _ = _extract_sources_section(body)
+    if tail:
+        return (cleaned + "\n\n" if cleaned else "") + tail
+    return cleaned + "\n" if cleaned else ""
+
+
+def resolve(text: str, sources: dict[int, Source]) -> str:
+    """Replace ``[[sN]]`` markers in the page body with numbered links and rebuild Sources.
+
+    Preserves existing citations and numbering on incremental updates and leaves any trailing
+    ``CONFLICTS_CONTENT`` comment untouched.
+    """
+    body, tail = _split_conflict_tail(text)
+    body, existing_titles, had_heading = _extract_sources_section(body)
+
+    by_uri = {source.uri: source for source in sources.values()}
+    uri_to_num: dict[str, int] = {}
+    used_nums: set[int] = set()
+    for match in _NUMBERED_LINK.finditer(body):
+        num = int(match.group(1))
+        uri = match.group(2).rstrip(".,;:")
+        uri_to_num.setdefault(uri, num)
+        used_nums.add(num)
+
+    unknown: list[str] = []
+    next_num = max(used_nums, default=0)
+    for match in MARKER.finditer(body):
+        num = int(match.group(1))
+        source = sources.get(num)
+        if source is None:
+            unknown.append(match.group(0))
+            continue
+        if source.uri not in uri_to_num:
+            next_num += 1
+            uri_to_num[source.uri] = next_num
+            used_nums.add(next_num)
+    if unknown:
+        raise ValueError(
+            "Unknown source markers: "
+            + ", ".join(dict.fromkeys(unknown))
+            + ". Cite a source by its number from the assignment."
+        )
+
+    def replace(match: re.Match) -> str:
+        source = sources[int(match.group(1))]
+        return f"[{uri_to_num[source.uri]}]({source.uri})"
+
+    body = MARKER.sub(replace, body)
+
+    cited_uris: list[str] = []
+
+    def remember(uri: str) -> None:
+        cleaned_uri = uri.rstrip(".,;:")
+        if cleaned_uri not in cited_uris:
+            cited_uris.append(cleaned_uri)
+
+    for match in _NUMBERED_LINK.finditer(body):
+        uri = match.group(2).rstrip(".,;:")
+        if uri in by_uri or uri in existing_titles:
+            remember(uri)
+    for uri in _BARE_URI.findall(body):
+        cleaned_uri = uri.rstrip(".,;:")
+        if cleaned_uri in by_uri or cleaned_uri in existing_titles:
+            remember(cleaned_uri)
+
+    lines = []
+    for uri in cited_uris:
+        source = by_uri.get(uri)
+        title = (source.title if source and source.title else "") or existing_titles.get(uri, "")
+        lines.append(f"- [{_label_of(title, uri)}]({uri})")
+
+    if not lines:
+        if not had_heading:
+            return body + ("\n\n" + tail if tail else "\n")
+        return body + ("\n\n" + tail if tail else "\n")
+    return body + "\n\n## Sources\n\n" + "\n".join(lines) + "\n" + ("\n" + tail if tail else "")
+
+
 def to_markers(text: str, sources: dict[int, Source]) -> str:
     """Return the page with its source links written as markers.
 
@@ -66,10 +182,15 @@ def to_markers(text: str, sources: dict[int, Source]) -> str:
 
 
 __all__ = [
+    "CONFLICT_COMMENT",
+    "HEADING",
     "MARKER",
+    "SECTION_END",
     "Source",
     "cited_numbers",
     "marker",
-    "to_markers",
+    "resolve",
     "sources_of",
+    "strip_sources_section",
+    "to_markers",
 ]

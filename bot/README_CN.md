@@ -320,13 +320,14 @@ export OPENVIKING_CONFIG_FILE=/path/to/ov.conf
 | `bot.sandbox.backend` | `direct` | 执行后端 |
 | `bot.sandbox.mode` | `shared` | 工作区隔离方式 |
 | `bot.sandbox.backends.direct.allow_exec` | `true` | 是否允许 Agent 通过内置 `exec` 工具在宿主机执行命令；关闭后也禁止子 Agent 和 Compile 使用该工具 |
+| `bot.sandbox.backends.direct.allow_compile_exec` | `false` | Compile worker 默认仅使用文件与检索工具；只有此项和 `allow_exec` 均为 `true` 时，才允许 Compile worker 在宿主机执行命令（用于带自定义脚本的 Skill） |
 | `bot.heartbeat.enabled` | `true` | 是否周期检查 `HEARTBEAT.md` |
 | `bot.heartbeat.interval_seconds` | `600` | 心跳间隔 |
 | `bot.mode` | `normal` | 可选 `normal`、`readonly`、`debug` |
 
 ### 编译执行
 
-Python VikingBot 的 `/runtime/v1/tasks` 一律以管线执行编译：读取来源，按 `bot.compile.shard_chars` 把来源打包成分片，每个分片交给一个 worker，worker 按 Skill 写出 Markdown 草稿。分片多于一个时，管线在发布前对草稿分组、合并。管线校验页面后统一发布，Skill 要求根索引时由管线写出 `index.md`。worker 没有 shell。增量任务读取源快照之间的差异。支持 resource、memory 和 Skill 包三类目标。
+Python VikingBot 的 `/runtime/v1/tasks` 一律以管线执行编译：读取来源，按 `bot.compile.shard_chars` 把来源打包成分片，每个分片交给一个 worker，worker 按 Skill 写出 Markdown 草稿。分片多于一个时，管线在发布前对草稿分组、合并。管线在进程内解析引用标记、校验页面后统一发布，Skill 要求根索引时由管线写出 `index.md`。worker 默认没有 shell；若自定义 Skill 需要执行脚本，需开启 `bot.sandbox.backends.direct.allow_compile_exec = true`（同时保持 `allow_exec = true`）或使用隔离沙箱后端。增量任务读取源快照之间的差异。支持 resource、memory 和 Skill 包三类目标。
 
 ### OpenViking 召回配置
 
@@ -502,7 +503,7 @@ Direct 默认允许 Agent 在宿主机执行命令。要关闭这项能力，在
 }
 ```
 
-关闭后，聊天、子 Agent 和 Compile 均不能调用内置 `exec` 工具；聊天、检索和工作区文件工具仍可使用。此开关仅针对 Direct 的 Agent 命令执行，不影响其他沙箱后端，也不提供文件或网络隔离。对不可信用户开放 Gateway 时，应选择隔离后端，并设置渠道白名单和网络/文件策略。
+关闭后，聊天、子 Agent 和 Compile 均不能调用内置 `exec` 工具；聊天、检索和工作区文件工具仍可使用。`allow_compile_exec=true` 不能覆盖此设置。此开关仅针对 Direct 的 Agent 命令执行，不影响其他沙箱后端，也不提供文件或网络隔离。对不可信用户开放 Gateway 时，应选择隔离后端，并设置渠道白名单和网络/文件策略。
 
 ```json
 {

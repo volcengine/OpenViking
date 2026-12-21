@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Describe the source documents of a Wiki compile so its pages can be planned.
 
-Usage: python3 plan_pages.py <source directory> [--head-chars N]
+Usage: python3 plan_pages.py <source directory> [<source directory> ...] [--head-chars N]
 
 Writes one JSON object to stdout: {"documents": [{"id": ..., "title": ..., "summary": ...,
 "files": [{"marker": "[[s1]]", "uri": ..., "title": ...}]}]}. A document is a directory that
@@ -45,7 +45,7 @@ def read(uri: str) -> str:
 
 def document_of(uri: str, root: str) -> str:
     """Return the URI of the document a file belongs to: its directory, or itself at the root."""
-    parent = str(PurePosixPath(uri).parent)
+    parent = uri.rstrip("/").rpartition("/")[0]
     return uri if parent == root else parent
 
 
@@ -62,27 +62,32 @@ def title_of(summary: str, fallback: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("source")
+    parser.add_argument("sources", nargs="+")
     parser.add_argument("--head-chars", type=int, default=600)
     args = parser.parse_args()
-    root = args.source.rstrip("/")
 
     files: dict[str, list[str]] = {}
-    for uri in list_markdown(root):
-        if PurePosixPath(uri).name in SIDECARS:
-            continue
-        files.setdefault(document_of(uri, root), []).append(uri)
+    for source in args.sources:
+        root = source.rstrip("/")
+        for uri in list_markdown(root):
+            if uri.rsplit("/", 1)[-1] in SIDECARS:
+                continue
+            document = document_of(uri, root)
+            members = files.setdefault(document, [])
+            if uri not in members:
+                members.append(uri)
 
     documents = []
     number = 0
     for document, members in sorted(files.items()):
         members.sort()
         summary = ""
-        for sidecar in SIDECARS:
-            text = read(f"{document}/{sidecar}")
-            if text.strip():
-                summary = text
-                break
+        if not (len(members) == 1 and document == members[0]):
+            for sidecar in SIDECARS:
+                text = read(f"{document}/{sidecar}")
+                if text.strip():
+                    summary = text
+                    break
         if not summary:
             with tempfile.TemporaryDirectory() as folder:
                 target = Path(folder) / "head"

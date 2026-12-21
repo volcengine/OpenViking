@@ -64,16 +64,10 @@ from vikingbot.compile.renderer import (
     RenderedBundle,
     declared_frontmatter,
     is_root_index,
+    output_path_key,
     validate_relative_file_path,
 )
 from vikingbot.compile.results import Document, Source
-
-_SOURCE_LINK = re.compile(r"viking://[^\s)>\]\"']+")
-_SOURCE_BULLET = re.compile(r"^- \[([^\]\n]*)\]\((viking://[^\s)>\]]+)\)[ \t]*$", re.M)
-_SOURCES_HEADING = re.compile(r"^## (?:Sources|来源)[ \t]*$", re.M)
-_SECTION_END = re.compile(r"^(?:## |<!--)", re.M)
-_CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
-
 
 _PLANNER = (
     """Choose the simplest stage sequence that fulfills the authoritative Skill and
@@ -107,12 +101,14 @@ class Pipeline:
         request,
         skill,
         usage,
+        exec_enabled: bool = False,
     ):
         self.client, self.limits, self.request = client, limits, request
         self.target, self.skill = request.to, skill
         self.changes = request.changes
         self.skill_target = classify_uri(self.target).context_type == "skill"
         self.target_has_content = False
+        self.exec_enabled = bool(exec_enabled)
         self.files = TaskFiles(sandbox)
         self.loop, self.session_key, self.connection = loop, session_key, connection
         self.usage = usage
@@ -134,6 +130,7 @@ class Pipeline:
         self.page_plan: PagePlan | None = None
         self.titles: dict[str, str] = {}
         self.shard_pages: list[list[dict[str, Any]]] = []
+        self.existing_target_uris: dict[str, str] = {}
 
     async def prepare_skill(self) -> None:
         """Activate the Skill once and put its files on disk for every worker of this task.
@@ -157,8 +154,7 @@ class Pipeline:
             active = await runtime.activate_from_read(f"{self.request.skill}/SKILL.md", self.skill)
             if active is None:
                 raise ValueError("Expected a remote Skill definition")
-            # Complex workers do not get a shell, so they never need the Skill's binaries
-            # or environment variables probed in the sandbox.
+            # Skip probing binaries/env requirements when workers do not have shell execution.
             self.skill_dir = await runtime.materialize(active, check_requirements=False)
         except BaseException:
             await runtime.close()
@@ -283,11 +279,21 @@ class Pipeline:
                     if str(exc) != TURN_CUT_BY_OUTPUT_LIMIT or attempt:
                         raise
                     # A cut reply is not kept, so the worker resumes after its last tool result
-                    # and repeats the step that was cut with one file in each reply.
-                    messages[-1]["content"] += (
-                        " Your previous response was cut off by the output limit. Continue with "
+                    # and repeats the step that was cut with a smaller reply.
+                    notice = (
+                        "Your previous response was cut off by the output limit. Continue with "
                         "one write_file or edit_file call per response."
+                        if registry.get("write_file") is not None
+                        else "Your previous response was cut off by the output limit. Return a "
+                        "shorter valid JSON object."
                     )
+                    last_content = messages[-1].get("content")
+                    if isinstance(last_content, list):
+                        last_content.append({"type": "text", "text": notice})
+                    elif isinstance(last_content, str):
+                        messages[-1]["content"] = last_content + " " + notice
+                    else:
+                        messages.append({"role": "user", "content": notice})
         for name, value in usage.items():
             self.usage[name] = self.usage.get(name, 0) + value
         logger.info(
@@ -592,6 +598,7 @@ class Pipeline:
     async def existing_pages(self) -> list[dict[str, str]]:
         """Return path, title and description of the pages the target holds."""
         pages = []
+        self.existing_target_uris = {}
         pattern = re.compile(r"^(title|description):\s*(.*)$", re.M)
         for start in range(0, 10_000, 500):
             entries = await self.client.list_resources(
@@ -599,10 +606,16 @@ class Pipeline:
             )
             for entry in entries:
                 uri = str(entry.get("uri") or "")
-                if entry.get("isDir", entry.get("is_dir", False)) or not uri.endswith(".md"):
+                if entry.get("isDir", entry.get("is_dir", False)) or not uri.lower().endswith(
+                    ".md"
+                ):
                     continue
                 if uri.rsplit("/", 1)[-1].startswith("."):
                     continue
+                rel_path = uri[len(self.target) :].strip("/")
+                if is_root_index(rel_path):
+                    continue
+                self.existing_target_uris[output_path_key(rel_path)] = uri
                 try:
                     head = await self.client.read_raw(uri, limit=12)
                 except Exception:  # noqa: BLE001 - an unreadable page is planned as if absent
@@ -610,7 +623,7 @@ class Pipeline:
                 fields = dict(pattern.findall(head))
                 pages.append(
                     {
-                        "path": uri[len(self.target) :].strip("/"),
+                        "path": rel_path,
                         "title": fields.get("title", "").strip('"'),
                         "description": fields.get("description", "").strip('"'),
                     }
@@ -696,6 +709,13 @@ class Pipeline:
                 shards = self.plan_shards(shards)
 
             self.profile = CompileProfile.from_skill(self.skill)
+            if (
+                self.target_has_content
+                and self.profile
+                and self.profile.map
+                and not self.existing_target_uris
+            ):
+                await self.existing_pages()
             if proposal is None:
                 declared = await self.declared_plan(len(shards))
             else:
@@ -793,12 +813,12 @@ class Pipeline:
         if classify_uri(self.target).context_type != "resource":
             return
         text = "\n".join(pages)
-        # A Skill that ships a citation script has its markers turned into links; a marker
-        # left in a finished page is then a citation no reader can follow.
-        if self.profile and self.profile.scripts and citations.MARKER.search(text):
+        # A Skill that enables marker citations has its markers turned into links in-process;
+        # a marker left in a finished page is then a citation no reader can follow.
+        if self.profile and self.profile.cite_markers and citations.MARKER.search(text):
             self.failures.append(
-                "Finished pages still cite sources with [[sN]] markers: the Skill's citation "
-                "script did not run on them"
+                "Finished pages still cite sources with [[sN]] markers: citation resolution did "
+                "not run on them"
             )
         skipped = {}
         for document in self.artifacts:

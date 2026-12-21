@@ -19,7 +19,9 @@ MARKER = re.compile(r"\[\[\s*s(\d+)\s*\]\]")
 HEADING = re.compile(r"^## (?:Sources|来源)[ \t]*\r?$", re.M)
 SECTION_END = re.compile(r"^(?:## |<!--)", re.M)
 CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
-LINK = re.compile(r"\[([^\]\n]*)\]\((viking://[^\s)\]>]+)\)")
+SOURCE_BULLET = re.compile(r"^- \[([^\]\n]*)\]\((viking://[^\r\n]+)\)[ \t]*$", re.M)
+NUMBERED_LINK = re.compile(r"\[(\d+)\]\((viking://[^\r\n]+)\)")
+BARE_URI = re.compile(r"viking://[^\s)\]>\"]+")
 
 
 def label_of(title: str, uri: str) -> str:
@@ -27,30 +29,60 @@ def label_of(title: str, uri: str) -> str:
     return title or uri.rsplit("/", 1)[-1].removesuffix(".md")
 
 
+def _split_conflict_tail(text: str) -> tuple[str, str]:
+    conflict = CONFLICT_COMMENT.search(text)
+    if conflict is None:
+        return text.rstrip(), ""
+    return text[: conflict.start()].rstrip(), text[conflict.start() :]
+
+
+def _extract_sources_section(body: str) -> tuple[str, dict[str, str], bool]:
+    heading = HEADING.search(body)
+    if heading is None:
+        return body, {}, False
+    end = SECTION_END.search(body, heading.end())
+    section = body[heading.end() : end.start() if end else len(body)]
+    existing_titles: dict[str, str] = {}
+    for match in SOURCE_BULLET.finditer(section):
+        title, uri = match.group(1), match.group(2).rstrip(".,;:")
+        existing_titles.setdefault(uri, title)
+    cleaned = body[: heading.start()].rstrip()
+    if end is not None:
+        cleaned = (cleaned + "\n\n" if cleaned else "") + body[end.start() :]
+    return cleaned, existing_titles, True
+
+
 def with_sources_list(text: str, sources: dict[int, dict]) -> str:
     """Return the page with a Sources section listing the sources its body cites."""
-    conflict = CONFLICT_COMMENT.search(text)
-    cut = conflict.start() if conflict else len(text)
-    body, tail = text[:cut].rstrip(), text[cut:]
-    heading = HEADING.search(body)
-    if heading:
-        end = SECTION_END.search(body, heading.end())
-        body = body[: heading.start()].rstrip() + ("\n\n" + body[end.start() :] if end else "")
-    numbers = []
+    body, tail = _split_conflict_tail(text)
+    body, existing_titles, had_heading = _extract_sources_section(body)
+    by_uri = {source["uri"]: source for source in sources.values()}
+    cited_uris: list[str] = []
+
+    def remember(uri: str) -> None:
+        cleaned_uri = uri.rstrip(".,;:")
+        if cleaned_uri not in cited_uris:
+            cited_uris.append(cleaned_uri)
+
+    for match in NUMBERED_LINK.finditer(body):
+        uri = match.group(2).rstrip(".,;:")
+        if uri in by_uri or uri in existing_titles:
+            remember(uri)
     for number in (int(value) for value in MARKER.findall(body)):
-        if number in sources and number not in numbers:
-            numbers.append(number)
-    by_uri = {source["uri"]: number for number, source in sources.items()}
-    for uri in re.findall(r"viking://[^\s)\]>\"]+", body):
-        number = by_uri.get(uri.rstrip(".,;:"))
-        if number is not None and number not in numbers:
-            numbers.append(number)
-    lines = [
-        f"- [{label_of(sources[n]['title'], sources[n]['uri'])}]({sources[n]['uri']})"
-        for n in numbers
-    ]
+        if number in sources:
+            remember(sources[number]["uri"])
+    for uri in BARE_URI.findall(body):
+        cleaned_uri = uri.rstrip(".,;:")
+        if cleaned_uri in by_uri or cleaned_uri in existing_titles:
+            remember(cleaned_uri)
+
+    lines = []
+    for uri in cited_uris:
+        source = by_uri.get(uri)
+        title = (source.get("title", "") if source else "") or existing_titles.get(uri, "")
+        lines.append(f"- [{label_of(title, uri)}]({uri})")
     if not lines:
-        return text if not heading else body + ("\n\n" + tail if tail else "")
+        return text if not had_heading else body + ("\n\n" + tail if tail else "\n")
     return body + "\n\n## Sources\n\n" + "\n".join(lines) + "\n" + ("\n" + tail if tail else "")
 
 
@@ -58,32 +90,70 @@ def resolve(text: str, sources: dict[int, dict]) -> str:
     """Return the page with each marker replaced by its source's number in the Sources list.
 
     The body then cites a source as "[3](viking://...)", and each URI is written in full once,
-    in the Sources list.
+    in the Sources list. Preserves retained citations on incremental updates and leaves trailing
+    CONFLICTS_CONTENT comments untouched.
     """
-    unknown = []
-    text = with_sources_list(text, sources)
-    body = text.split("\n## Sources", 1)[0]
-    order = []
-    for number in (int(value) for value in MARKER.findall(body)):
-        if number not in order:
-            order.append(number)
-    position = {number: index for index, number in enumerate(order, 1)}
+    body, tail = _split_conflict_tail(text)
+    body, existing_titles, had_heading = _extract_sources_section(body)
 
-    def replace(match: re.Match) -> str:
-        source = sources.get(int(match.group(1)))
+    by_uri = {source["uri"]: source for source in sources.values()}
+    uri_to_num: dict[str, int] = {}
+    used_nums: set[int] = set()
+    for match in NUMBERED_LINK.finditer(body):
+        num = int(match.group(1))
+        uri = match.group(2).rstrip(".,;:")
+        uri_to_num.setdefault(uri, num)
+        used_nums.add(num)
+
+    unknown = []
+    next_num = max(used_nums, default=0)
+    for match in MARKER.finditer(body):
+        number = int(match.group(1))
+        source = sources.get(number)
         if source is None:
             unknown.append(match.group(0))
-            return match.group(0)
-        return f"[{position[int(match.group(1))]}]({source['uri']})"
-
-    page = MARKER.sub(replace, text)
+            continue
+        if source["uri"] not in uri_to_num:
+            next_num += 1
+            uri_to_num[source["uri"]] = next_num
+            used_nums.add(next_num)
     if unknown:
         raise ValueError(
             "unknown source markers: "
             + ", ".join(dict.fromkeys(unknown))
             + "; cite a source by a marker from plan_pages.py"
         )
-    return page
+
+    def replace(match: re.Match) -> str:
+        source = sources[int(match.group(1))]
+        return f"[{uri_to_num[source['uri']]}]({source['uri']})"
+
+    body = MARKER.sub(replace, body)
+
+    cited_uris: list[str] = []
+
+    def remember(uri: str) -> None:
+        cleaned_uri = uri.rstrip(".,;:")
+        if cleaned_uri not in cited_uris:
+            cited_uris.append(cleaned_uri)
+
+    for match in NUMBERED_LINK.finditer(body):
+        uri = match.group(2).rstrip(".,;:")
+        if uri in by_uri or uri in existing_titles:
+            remember(uri)
+    for uri in BARE_URI.findall(body):
+        cleaned_uri = uri.rstrip(".,;:")
+        if cleaned_uri in by_uri or cleaned_uri in existing_titles:
+            remember(cleaned_uri)
+
+    lines = []
+    for uri in cited_uris:
+        source = by_uri.get(uri)
+        title = (source.get("title", "") if source else "") or existing_titles.get(uri, "")
+        lines.append(f"- [{label_of(title, uri)}]({uri})")
+    if not lines:
+        return body + ("\n\n" + tail if tail else ("\n" if had_heading else ""))
+    return body + "\n\n## Sources\n\n" + "\n".join(lines) + "\n" + ("\n" + tail if tail else "")
 
 
 def main() -> int:

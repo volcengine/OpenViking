@@ -387,7 +387,7 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
                 budget = context_compact_budget or 240_000
                 current_chars = _compact_msg_chars(messages)
                 if compact_pending or current_chars > budget:
-                    messages = await self._compact_tool_loop(
+                    messages[:] = await self._compact_tool_loop(
                         messages, session_key, budget_chars=budget
                     )
                     compact_pending = False
@@ -432,7 +432,9 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
             )
             budget = context_compact_budget or 240_000
             if _compact_msg_chars(messages) > budget:
-                messages = await self._compact_tool_loop(messages, session_key, budget_chars=budget)
+                messages[:] = await self._compact_tool_loop(
+                    messages, session_key, budget_chars=budget
+                )
             visible_tool_names = {
                 str(definition.get("function", {}).get("name") or "")
                 for definition in tool_definitions
