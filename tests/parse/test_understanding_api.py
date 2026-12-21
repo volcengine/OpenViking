@@ -284,18 +284,23 @@ async def test_parse_prepared_file_id_creates_response_and_polls(monkeypatch, tm
 
 
 @pytest.mark.asyncio
-async def test_submit_url_scopes_identity_to_parser_redirects(monkeypatch):
+@pytest.mark.parametrize("redirect_status", [303, 307, 308])
+async def test_submit_url_preserves_resource_id_and_scopes_account_on_redirects(
+    monkeypatch, redirect_status
+):
     monkeypatch.setenv("OV_RESOURCE_ID", "kb-shared")
 
     def handler(request):
+        assert request.headers["X-OpenViking-Resource-Id"] == "kb-shared"
         if request.url.host == "parser.example.test":
             assert request.headers["X-OpenViking-Account"] == "tenant"
             if request.url.path.endswith("/responses"):
                 return httpx.Response(307, headers={"Location": "/submit"})
-            return httpx.Response(303, headers={"Location": "https://other.example.test/result"})
+            return httpx.Response(
+                redirect_status, headers={"Location": "https://other.example.test/result"}
+            )
         assert "Authorization" not in request.headers
         assert "X-OpenViking-Account" not in request.headers
-        assert "X-OpenViking-Resource-Id" not in request.headers
         return httpx.Response(200, json={"id": "response-1"})
 
     api = _api_with_transport(monkeypatch, handler)

@@ -591,14 +591,13 @@ class UnderstandingAPI(BaseParser):
 
     @staticmethod
     def _api_client(*, timeout: float) -> httpx.AsyncClient:
-        async def scope_identity(request: httpx.Request) -> None:
-            # HTTPX strips Authorization on cross-origin redirects but keeps custom headers.
+        async def scope_account(request: httpx.Request) -> None:
+            # Scope Account to Authorization and keep legacy Resource-Id forwarding.
             if "Authorization" not in request.headers:
                 request.headers.pop("X-OpenViking-Account", None)
-                request.headers.pop("X-OpenViking-Resource-Id", None)
 
         return httpx.AsyncClient(
-            timeout=timeout, follow_redirects=True, event_hooks={"request": [scope_identity]}
+            timeout=timeout, follow_redirects=True, event_hooks={"request": [scope_account]}
         )
 
     def _safe_error_summary(self, obj: Any) -> Dict[str, Any]:
