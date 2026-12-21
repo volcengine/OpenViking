@@ -350,6 +350,21 @@ describe('Lark IM operations', () => {
     ]);
   });
 
+  for (const name of ['reply.mp4', 'reply.opus']) {
+    it(`preserves the withdrawn target error without media advice for ${name}`, async (t) => {
+      const rejection = Object.assign(new Error('The original message was withdrawn.'), { code: 'message_recalled' });
+      const { lark, tempDir } = client(args => {
+        if (args.includes('+messages-reply')) throw rejection;
+      });
+      t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+      if (name.endsWith('.opus')) voiceFile(tempDir, name, 3);
+      await assert.rejects(lark.replyMessage({
+        message_id: 'om_target1234567', idempotency_key: 'reply',
+        content: { type: 'file', path: path.join(tempDir, name), name },
+      }), { code: 'message_recalled', message: 'The original message was withdrawn.' });
+    });
+  }
+
   it('sends .mp4/.mov as playable media with an ffmpeg cover from cwd-relative paths', async () => {
     const { lark, calls, tempDir } = client((args) => {
       if (args.includes('-frames:v')) fs.writeFileSync(args.at(-1), 'jpeg');

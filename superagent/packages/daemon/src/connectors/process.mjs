@@ -236,7 +236,11 @@ export class ConnectorProcess {
       this.pending.delete(message.request_id);
       clearTimeout(pending.timer);
       if (message.ok) pending.resolve(message.result);
-      else pending.reject(new Error(message.error || `connector ${this.id} request failed`));
+      else {
+        const error = new Error(message.error || `connector ${this.id} request failed`);
+        if (this.type === 'lark' && message.code === 'message_recalled') error.code = message.code;
+        pending.reject(error);
+      }
       return;
     }
     if (message.type === 'EVENT') {

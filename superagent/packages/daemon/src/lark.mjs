@@ -343,6 +343,20 @@ export class LarkClient {
     let parsed = null;
     try { parsed = JSON.parse(result.stdout); } catch {}
     if (result.code !== 0 || parsed?.ok === false) {
+      // lark-cli writes API errors to stderr on non-zero exit. Only a
+      // structured rejection of the reply itself proves it wasn't sent.
+      const reply = (args[0] === 'im' && args[1] === '+messages-reply')
+        || (args[0] === 'api' && args[1] === 'POST' && args[2]?.endsWith('/reply'));
+      if (reply) {
+        let failure = parsed;
+        if (!failure) {
+          try { failure = JSON.parse(result.stderr); } catch {}
+        }
+        if (failure?.ok === false && String(failure.error?.code) === '230011') {
+          throw Object.assign(new Error('Lark rejected the reply (230011): the original message was withdrawn.'),
+            { code: 'message_recalled' });
+        }
+      }
       const detail = parsed?.error?.message || result.stderr.trim() || result.stdout.trim() || `exit ${result.code}`;
       throw new Error(`lark-cli ${label} failed: ${redactSensitive(detail).slice(-2_000)}`);
     }
@@ -406,6 +420,7 @@ export class LarkClient {
         return await this.im([...target, '--video', `./${path.basename(content.path)}`,
           '--video-cover', `./${path.relative(dir, cover).split(path.sep).join('/')}`, ...suffix], 'send video', { cwd: dir });
       } catch (error) {
+        if (error.code === 'message_recalled') throw error;
         throw new Error(`${error.message}; if it keeps failing, upload the video to Drive and send the link instead`);
       }
     } finally {
@@ -480,6 +495,7 @@ export class LarkClient {
     try {
       return await this.im([...target, '--audio', audio, ...suffix], 'send voice message', { cwd: dir });
     } catch (error) {
+      if (error.code === 'message_recalled') throw error;
       throw new Error(`${error.message}; Lark shows a voice message only for Ogg Opus (.opus, or Ogg Opus .ogg), `
         + 'so convert the audio to .opus and retry; to send the bytes unchanged, attach them in a document instead');
     }

@@ -443,6 +443,7 @@ export default {
   "Router 决定不转发报告": "Router chose not to forward the report",
   "本轮输入已全部退回": "All inputs from this round were handed back",
   "报告已发送": "Report sent",
+  "报告发送失败": "Report delivery failed",
   "报告发送结果不确定": "Report delivery unconfirmed",
   "报告已加入发送队列": "Report queued for delivery",
   "未记录召回状态": "Recall status unknown",

@@ -30,6 +30,8 @@ import { ListenFile } from '../src/listen-config.mjs';
 import { OVToolClient } from '../src/ov-tools.mjs';
 import { Onboarding, runtimeTip, scanStartLines } from '../src/onboarding.mjs';
 import { rolePresetText } from '../src/conversation-policy.mjs';
+import { ConnectorProcess } from '../src/connectors/process.mjs';
+import { resultMessage } from '../src/connectors/protocol.mjs';
 import { LarkClient } from '../src/lark.mjs';
 import { ChatRoster } from '../src/roster.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
@@ -324,6 +326,51 @@ describe('agent tools', () => {
     await call('send_message', { ...input, idempotency_key: 'intentional-second' });
     assert.equal(connectors.calls.length, 2);
     assert.notEqual(connectors.calls[1].input.idempotency_key, sent.idempotency_key);
+  });
+
+  it('records a withdrawn Lark reply as failed across the connector boundary and never resends it', async (t) => {
+    const connectors = larkConnectors({ tempDir: os.tmpdir(), run: async () => ({
+      code: 1, stdout: '', stderr: JSON.stringify({ ok: false, error: { type: 'api', code: 230011, message: 'The message was withdrawn.' } }),
+    }) });
+    const worker = new ConnectorProcess('lark', {}, null, logger);
+    const invoke = connectors.invoke;
+    connectors.invoke = (...args) => invoke(...args).catch(error => new Promise((resolve, reject) => {
+      worker.pending.set('reply', { resolve, reject });
+      worker.handleLine(JSON.stringify(resultMessage('reply', null, error)));
+    }));
+    const { store, call, inbound } = setup(t, { connectors });
+    const message_id = 'om_recalled12345678';
+    inbound({ messageId: message_id, chatId: 'oc_chat12345678' });
+    const reply = () => call('reply_message', { message_id, decision_id: 'message:' + message_id, markdown: 'reply' });
+    await assert.rejects(reply(), {
+      code: 'message_recalled',
+      message: 'Lark rejected the reply (230011): the original message was withdrawn.',
+    });
+    assert.deepEqual(store.stats().outbox, { FAILED: 1 });
+    assert.equal(store.db.prepare("SELECT status FROM cognition_journal WHERE kind='outbound'").get().status, 'FAILED');
+    assert.deepEqual(store.db.prepare('SELECT kind FROM activities WHERE outbox_id IS NOT NULL ORDER BY id').all()
+      .map(item => item.kind), ['delivery.queued', 'delivery.failed']);
+    await assert.rejects(reply(), {
+      code: 'delivery_failed',
+      message: 'Delivery blocked: an identical action was previously rejected. No action was taken.',
+    });
+    assert.equal(connectors.calls.length, 1);
+  });
+
+  it('keeps the first Lark reply uncertain if a retry finds the target withdrawn', async (t) => {
+    const replies = [
+      { code: 1, stdout: '', stderr: 'connection lost 230011' },
+      { code: 1, stdout: JSON.stringify({ ok: false, error: { code: '230011' } }), stderr: '' },
+    ];
+    const connectors = larkConnectors({ tempDir: os.tmpdir(), run: async () => replies.shift() });
+    const { store, call, inbound } = setup(t, { connectors });
+    const message_id = 'om_timeout12345678';
+    inbound({ messageId: message_id, chatId: 'oc_chat12345678' });
+    const reply = () => call('reply_message', { message_id, decision_id: 'message:' + message_id, card: { elements: [] } });
+    await assert.rejects(reply(), /connection lost/);
+    await assert.rejects(reply(), { code: 'message_recalled' });
+    assert.deepEqual(store.stats().outbox, { UNCERTAIN: 1 });
+    assert.equal(connectors.calls.length, 2);
   });
 
   it('retries an uncertain action only where the provider honours the idempotency key', async (t) => {
