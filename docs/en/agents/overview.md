@@ -39,6 +39,7 @@ These coding agents share one OpenViking plugin flow and [unified installer](#in
 |---|---|---|
 | **OpenClaw** | [OpenClaw](openclaw.md) | Shared-flow context with native OpenClaw history and compaction |
 | **Hermes Agent** | [Hermes](hermes.md) | Shared-flow provider with HTTP MCP tools and Quick Local (older releases include a built-in provider) |
+| **QwenPaw** | [QwenPaw](qwenpaw.md) | Long-term memory plugin with automatic recall, the `memory_search` tool, and two commit policies |
 | **pi** | [pi](pi.md) | Native extension with `/viking`, optional compaction takeover, and secret sealing |
 | **LangChain / LangGraph** | [LangChain / LangGraph](langchain-langgraph.md) | `langchain-openviking` retriever, tools, store, middleware, and session recorder |
 | **VikingBot** | [VikingBot](vikingbot.md) | OpenViking's built-in agent runtime, including `openviking_rule_search` |
