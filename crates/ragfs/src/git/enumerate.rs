@@ -17,6 +17,7 @@ use crate::core::internal_names::{PATH_LOCK_FILE, is_hidden_runtime_lock_name};
 use std::sync::Arc;
 
 use crate::core::filesystem::FileSystem;
+use crate::core::types::FileInfo;
 use crate::git::error::GitError;
 
 /// First-segment internal scope names that are pruned.
@@ -86,7 +87,7 @@ pub fn prune_path(rel: &str) -> bool {
 pub async fn collect_all(
     vfs: &Arc<dyn FileSystem>,
     account: &str,
-) -> Result<Vec<String>, GitError> {
+) -> Result<Vec<(String, FileInfo)>, GitError> {
     collect_under(vfs, account, "").await
 }
 
@@ -94,14 +95,15 @@ pub async fn collect_all(
 ///
 /// `sub_path` is account-relative (no leading "/", no trailing "/"). An empty
 /// `sub_path` enumerates the entire account tree (equivalent to
-/// [`collect_all`]). Returned paths are account-relative and include the
-/// `sub_path` prefix. Directories are filtered out; only file entries that
-/// survive [`prune_path`] (applied to the account-relative form) are returned.
+/// [`collect_all`]). Returned entries are `(account_relative_path, FileInfo)`
+/// pairs including the `sub_path` prefix. Directories are filtered out; only
+/// file entries that survive [`prune_path`] (applied to the account-relative
+/// form) are returned.
 pub async fn collect_under(
     vfs: &Arc<dyn FileSystem>,
     account: &str,
     sub_path: &str,
-) -> Result<Vec<String>, GitError> {
+) -> Result<Vec<(String, FileInfo)>, GitError> {
     let root = if sub_path.is_empty() {
         format!("/local/{}", account)
     } else {
@@ -131,7 +133,7 @@ pub async fn collect_under(
             continue;
         }
 
-        survivors.push(rel.to_string());
+        survivors.push((rel.to_string(), entry.info));
     }
 
     Ok(survivors)
@@ -293,7 +295,12 @@ mod tests {
         );
         let fs: Arc<dyn FileSystem> = Arc::new(mock);
 
-        let mut got = collect_all(&fs, "acct").await.unwrap();
+        let mut got: Vec<String> = collect_all(&fs, "acct")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
         got.sort();
 
         let mut expected = vec!["agent/b.py".to_string(), "resources/a.md".to_string()];
@@ -316,10 +323,13 @@ mod tests {
         );
         let fs: Arc<dyn FileSystem> = Arc::new(mock);
 
-        assert_eq!(
-            collect_all(&fs, "acct").await.unwrap(),
-            vec!["resources/x.md"]
-        );
+        let got: Vec<String> = collect_all(&fs, "acct")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        assert_eq!(got, vec!["resources/x.md"]);
     }
 
     #[tokio::test]
@@ -327,7 +337,12 @@ mod tests {
         let mock = MockFS::new("/local/acct", vec![("/local/acct/resources/a.md", false)]);
         let fs: Arc<dyn FileSystem> = Arc::new(mock);
 
-        let got = collect_all(&fs, "acct").await.unwrap();
+        let got: Vec<String> = collect_all(&fs, "acct")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
         assert_eq!(got, vec!["resources/a.md".to_string()]);
         // Defensive: ensure no absolute leakage.
         for p in &got {
@@ -352,7 +367,12 @@ mod tests {
         );
         let fs: Arc<dyn FileSystem> = Arc::new(mock);
 
-        let mut got = collect_under(&fs, "acct", "resources").await.unwrap();
+        let mut got: Vec<String> = collect_under(&fs, "acct", "resources")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
         got.sort();
 
         let mut expected = vec![
@@ -375,8 +395,18 @@ mod tests {
         );
         let fs: Arc<dyn FileSystem> = Arc::new(mock);
 
-        let got_under = collect_under(&fs, "acct", "").await.unwrap();
-        let got_all = collect_all(&fs, "acct").await.unwrap();
+        let got_under: Vec<String> = collect_under(&fs, "acct", "")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        let got_all: Vec<String> = collect_all(&fs, "acct")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
         assert_eq!(got_under, got_all);
         assert_eq!(got_under, vec!["resources/a.md".to_string()]);
     }

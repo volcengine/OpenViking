@@ -1589,11 +1589,7 @@ async def remember(messages: list[StoreMessage]) -> str:
     added = 0
     for msg in messages:
         if msg.content:
-            add_async = getattr(session, "add_message_async", None)
-            if callable(add_async):
-                await add_async(msg.role, [TextPart(text=msg.content)])
-            else:
-                session.add_message(msg.role, [TextPart(text=msg.content)])
+            await session.add_message_async(msg.role, [TextPart(text=msg.content)])
             added += 1
     result = await service.sessions.commit_async(session_id, ctx)
     task_id = result.get("task_id")

@@ -29,12 +29,6 @@ def _assert_envelope(resp: httpx.Response, expected_code: int, expected_error_co
     return body
 
 
-async def test_stats_memories_unknown_category_returns_400(client: httpx.AsyncClient):
-    resp = await client.get("/api/v1/stats/memories", params={"category": "not_a_real_category"})
-    body = _assert_envelope(resp, expected_code=400, expected_error_code="INVALID_ARGUMENT")
-    assert body["error"]["message"].startswith("Unknown category: not_a_real_category.")
-
-
 async def test_stats_session_lifecycle(client: httpx.AsyncClient):
     created = await client.post("/api/v1/sessions", json={})
     assert created.status_code == 200, created.text

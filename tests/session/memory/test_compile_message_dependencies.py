@@ -8,11 +8,11 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from openviking.service.compile.memory import MemoryCompileRunner
-from openviking.session.memory.consolidation_context_provider import (
+from openviking.service.compile.consolidation_context_provider import (
     ConsolidationExtractContextProvider,
     build_consolidation_isolation_handler,
 )
+from openviking.service.compile.memory import MemoryCompileRunner
 from openviking.session.memory.dataclass import MemoryFile
 from openviking.session.memory.extract_loop import ExtractLoop
 from openviking.session.memory.extraction_output_protocol import create_extraction_output_protocol
