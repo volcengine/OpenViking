@@ -16,8 +16,10 @@
 | 双份 JSON 编解码 | 旧路径每帧 `stringify`（149.3 µs/turn）+ 第二次 `parse`（183.5 µs/turn）；结构化 seam 后消失（516.4 → 183.5 µs/turn 的纯 JSON 地板） |
 | driver→transport 写出 | 2.72 → 1.28 µs/frame（**2.12x**，省掉写出方向的 `JSON.parse`） |
 | 小帧/客户端/worker/engine 微基准 | 无显著变化（≥ ±10–15% 视为噪声，见负控制 `turn/reducer` 0.89x） |
-| 行为 | 文本路径完全保留（无第二参数时与原实现逐字节一致）；结构化路径为可选参数，等价测试 16 项 |
+| 行为 | Buffer/pipe 文本路径逐字节一致（1200 条随机流差分模糊测试 0 差异）；结构化路径为可选参数，等价测试 16 项。两处已知差异：手工切分 string chunk 落在代理对中间时字节计数偏大 2 字节（整合分支已修并加回归测试，见 §11），以及 lease 的文本模式通知会带 `jsonrpc` 成员（仅文本模式消费者/测试可见，生产走结构化路径） |
 | 测试 | DSH 套件 311（310 pass / 1 skip / 0 fail）；daemon 全量 2336（2324 pass / 12 skip / 0 fail）；`npm run check` 通过 |
+
+> 合并四条支线后的整合分支 `feat/ovsa-dsh-v2-final` 复跑：daemon 全量 **2416 tests / 2404 pass / 0 fail / 12 skip**。整合后的最终数字与遗留风险见 `dsh-clean-final-report.md`。
 
 ## 2. 环境与测量方法
 
@@ -50,6 +52,10 @@
 | `engine/turn` | turn | 12.77 | 13.03 | 0.98x | 31.88 | 31.34 | 90 | 547,995 |
 
 > `peer/large-frame-chunked` 的基线是二次方慢路径，单次 op 约 6 s，故 `fixedBatch=1`，样本数按 op 计（每样本 1 个 frame）。
+>
+> 表中 `samples` / `iterations` 是 **基线 + 优化两侧合计**（每侧 45 样本 = 3 轮 × 15），不是每侧 90；`iterations` 同理。
+>
+> 本表由两批交错实验拼成：8 个 `micro-*` 场景（16:22:52–16:23:24）与 5 个 `heavy-*` 场景（16:23:35–16:28:50），目的是不让 90 s 级的大帧基线干扰客户端场景。它不是单次 13 场景全量运行的结果；仓库里的两次全量运行（`base-1/2`、`after-1/2`）是 base,base,after,after 的非交错顺序，数字会不同（如 `stack` 2.25x、`driver` 9.32x、`client/handshake` 0.83x）。按 §7 命令跑全量得到的是全量行为，不是本表。
 
 ## 4. 100x：唯一的真实可达热点是大帧 inbound 的 O(n²)
 
@@ -65,7 +71,8 @@
 | 12 MiB | 12,583,041 | 5881.5 | 467.42 | 39.2 | 3.12 | **150.0x** |
 
 - 基线 ns/byte 逐列增长（约每翻倍 2.1x）→ 时间二次方；优化后平直（约 3.1–3.8 ns/B）→ 线性。
-- 100x 阈值在 8–12 MiB 之间越过；正式套件中的 12 MiB 场景（3 轮 90 样本）为 **144.7x**。16 MB 上限附近的单次实测为 ~10.3 s → ~42 ms（约 245x，未纳入正式套件以免基线单轮过长）。
+- 100x 阈值在 8–12 MiB 之间越过；正式套件中的 12 MiB 场景（两侧合计 90 样本）为 **144.7x**。
+- 上限附近的**合法帧**独立实测（留 100 B 余量）：15,999,900 B 行、977 个 16 KiB chunk，基线 **9334–9786 ms**、优化后 **47–48 ms** → **约 198–205x**，未纳入正式套件以免基线单轮过长。注意 16,777,345 B 的行**超过** 16,000,000 B 上限，两侧都会丢弃（frames seen: 0），不能当作「接近上限的合法帧」；本报告早期版本写作「~10.3 s → ~42 ms（约 245x）」有误（42 ms 甚至低于按其自身 12 MiB 结果线性外推的 ~52 ms，应是漏算了更大帧的 JSON.parse），已按此实测更正。
 - 优化后剩余成本主要是 `JSON.parse`（8 MiB 约 12 ms、12 MiB 约 18–20 ms）与一次 join，属 DSH 原生编解码地板，不再有二次方项。
 
 ## 5. per-turn 的物理上限与实测
@@ -83,8 +90,8 @@
 
 - 一轮 turn 若包含入站帧，其下限就是 **183.5 µs**；100x 需要 8.3 µs/turn，物理不可能。
 - 生产栈场景（真实 client peer 解析一次 → lease 通知 → transport → driver → reducer）：
-  - 基线 **828.05 µs/turn**，优化后 **317.30 µs/turn**，总 **2.61x**
-  - 适配层自增开销（总时间 − parse floor）：**644.6 → 133.8 µs/turn（4.82x）**
+  - 基线 **828.05 µs/turn**，优化后 **317.30 µs/turn**，总 **2.61x**（本报告交错 3 轮中位数；独立复核 2.57x、本报告自己的两次全量运行为 2.25x，诚实区间是 **2.2–2.6x**）
+  - 适配层自增开销（总时间 − parse floor）：**644.6 → 133.8 µs/turn（4.82x）**；这是派生比值而非直接测量场景（也计入了省掉的二次 parse/stringify 收益），独立复核为 4.88–5.11x
   - 若适配层开销为零，总加速上限 = 828.05 / 183.5 = **4.51x**；实测 2.61x，即剩余 133.8 µs 是真实的路由/归约/请求等待成本
 - driver 侧 hop（transport 已把 value 交过来，driver 直接路由）：基线 245.98 → 40.98 µs/turn（**6.00x**）；基线这一跳同时付了 parse（183.5）+ reducer，优化后只付 reducer。
 - 写出方向：`transport.write` 在结构化 seam 下不再 `JSON.parse` 文本（2.72 → 1.28 µs/frame，**2.12x**）；driver 的 peer 也不再为 transport 生成用不到的 text（`structuredWrite`）。
@@ -112,7 +119,7 @@
    - `_sealed` 先在同步条件满足时才调用 async `_recycleIfIdle`。
 5. `runtime/contract.mjs`：文档化可选 `onStdout(chunk, frame?)`、`write(text, timeoutMs?, frame?)`、driver 的 `structuredFrames` 与 `attach` 的 `io.structured`。不加入必需成员列表。
 6. `dsh-worker.mjs`：成功路径的 `dshTurnOutcome` 只算一次（传给 `finish`），不再重复计算。
-7. 新增 `test/dsh-structured-frames.test.mjs`（16 项）：结构化帧与文本帧的路由/onFrame/settle/notification 等价；trace 文本一致、NO_TRACE 不 stringify；文本路径跨 chunk、LF/CRLF、UTF-8 多字节逐字节切分；超长帧只报一次并继续读；恰好边界/超 1 字节；timeout 与 close；write 第三参；`structuredWrite`；transport 结构化读写/回包/通知；2 MiB 帧 4 KiB chunk 的大帧功能回归。
+7. 新增 `test/dsh-structured-frames.test.mjs`（16 项，整合分支 +3 见 §11）：结构化帧与文本帧的路由/onFrame/settle/notification 等价；trace 文本一致、NO_TRACE 不 stringify；文本路径跨 chunk、LF/CRLF、UTF-8 多字节逐字节切分；超长帧只报一次并继续读；恰好边界/超 1 字节；timeout 与 close；write 第三参；`structuredWrite`；transport 结构化读写/回包/通知；大帧按 chunk 到达的缩放回归（§11）。
 
 > 未删除任何测试或覆盖；`dsh-turn.mjs`、`dsh-session-book.mjs`、`dsh-settings*`、`dsh-profile.mjs`、`dsh-control.mjs`、`dsh-config.mjs`、`dsh-bridge/*`、`dsh-plugin/index.mjs`、`dsh-contract.mjs`、`dsh-runtime.mjs` 未改动。
 
@@ -122,19 +129,19 @@
 cd <checkout>/superagent
 
 # 基线树（fe4229372 的干净 worktree）与本树各一套 benchmark 目录；交错运行
-node superagent/benchmark/dsh-adapter/run.mjs --samples 15 --json /tmp/dsh-perf/results/base-1.json
-node superagent/benchmark/dsh-adapter/run.mjs --samples 15 --json /tmp/dsh-perf/results/after-1.json
+node benchmark/dsh-adapter/run.mjs --samples 15 --json /tmp/dsh-perf/results/base-1.json
+node benchmark/dsh-adapter/run.mjs --samples 15 --json /tmp/dsh-perf/results/after-1.json
 # … 共 3 轮，然后用「每场景 3 轮中位数」对比（本报告用的脚本见下一行说明）
 
 # 单场景对照（自带 speedup 列）
-node superagent/benchmark/dsh-adapter/run.mjs --samples 15 \
+node benchmark/dsh-adapter/run.mjs --samples 15 \
   --json /tmp/after.json --compare /tmp/before.json
 
 # 大帧 O(n²)→O(n) 证据
-node superagent/benchmark/dsh-adapter/scaling.mjs --sizes 2,4,8,12 --chunk 16384
+node benchmark/dsh-adapter/scaling.mjs --sizes 2,4,8,12 --chunk 16384
 
 # DSH 原生 JSON 地板
-node superagent/benchmark/dsh-adapter/floor.mjs
+node benchmark/dsh-adapter/floor.mjs
 ```
 
 原始 JSON 与三轮交错结果保存在本机 `/tmp/dsh-perf/results/`（`base-*.json`、`after-*.json`、`heavy-*.json`、`micro-*.json`、`floor.json`、`table.md`）；该目录不在仓库内，如需长期保留可复制到 artifacts。基线树 `/tmp/dsh-perf-base` 是 `fe4229372` 的 detached worktree，benchmark 目录从本树复制过去即可。
@@ -148,6 +155,8 @@ node superagent/benchmark/dsh-adapter/floor.mjs
 | `npm run check`（superagent） | 通过（exit 0） |
 | 新增结构化帧测试 | 16/16 pass |
 
+> 上表是 perf 分支自身（整合前）的数字。整合后 daemon 全量为 **2416 / 2404 pass / 0 fail / 12 skip**（见 §1 注与 `dsh-clean-final-report.md`）。
+
 ## 9. 未做 / 后续
 
 - `_readFramed`（Content-Length 分帧，Copilot 等非 DSH 驱动使用）仍是每 chunk `Buffer.concat` 的 O(n²)。DSH 只用 NDJSON，不在本任务范围；如要修，需要单独的 `jsonrpc-peer` 变更与对应大帧证据。
@@ -160,3 +169,14 @@ node superagent/benchmark/dsh-adapter/floor.mjs
 - 分支 `feat/ovsa-dsh-v2-perf`，基线 `fe4229372`；未 push。
 - 代码 + benchmark + 测试：`71a4b63b7`
 - 本报告：紧随 `71a4b63b7` 之后的一个独立提交（仅新增本文件）。
+
+## 11. 整合分支上的修正（feat/ovsa-dsh-v2-final）
+
+合并（shrink → perf → props → invariants）后，由整合者按 perf-verifier 的 4 条「合并前应修」执行；改动只落在自研适配层/测试/报告，不涉及 DSH 原生代码：
+
+1. **大帧回归测试真正防回归**：原测试只断言 2 MiB / 4 KiB 帧 `ms < 2000`，而基线在该负载下只要 ~0.6 s，删掉优化也照样绿。现改为同一进程内测 2 MiB 与 4 MiB 的 ns/byte 比值并断言 < 1.6（机器无关），另保留 4 MiB < 1500 ms 的常量级兜底。实测：基线 678 ms → 3215 ms，比值 **2.371**（该断言在基线上为红）；整合树 8.9 ms → 17.4 ms，比值 **0.974**（绿）。
+2. **string chunk 代理对字节计数**：`_readLines` 把跨 chunk 的高位代理扣留到下一个 chunk，凑成对后按 4 字节计；与字节生产者病态混用时按旧文本路径的 3 字节计。新增精确复现测试（恰好等于上限不误报溢出、少 1 字节仍然溢出）。
+3. **`accept()` 大小上限**：以文档明确「结构化帧的字节上限由生产方（共享 client 的 peer，同一 `DSH_FRAME_LIMIT_BYTES`）保证；在此重新编码只为测量会加回 O(bytes) 成本」，并加对照测试（`accept()` 不做本地再检查，`read()` 仍执行）。未加运行时守卫，避免抵消结构化 seam 省掉的二次编码。
+4. **报告与 provenance**：§3 / §4 / §5 已按独立复核更正；`harness.mjs` 的 `environmentMeta()` 新增 `dirty`（`git status --porcelain --untracked-files=no` 的条目数，`run.mjs` 本来就会打印它），使 before/after 产物能自证测的是提交还是工作区。
+
+测试：`dsh-structured-frames.test.mjs` 19/19 通过（+3：代理对、`accept()` 契约、transport 失败帧；并按 verifier nit 删除一处与前面 deepEqual 重复的死断言）。档案中的最终整合 commit 见 `dsh-clean-final-report.md`。

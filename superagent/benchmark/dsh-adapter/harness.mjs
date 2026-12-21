@@ -139,6 +139,18 @@ export function gitRevision(cwd) {
   }
 }
 
+// How many tracked files differ from HEAD. A before/after artifact pair is only
+// comparable if it records whether the tree it measured was the commit or a
+// working copy on top of it, which the revision alone cannot say.
+export function gitDirtyCount(cwd) {
+  try {
+    const status = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd, encoding: 'utf8' }).trim();
+    return status === '' ? 0 : status.split('\n').length;
+  } catch {
+    return null;
+  }
+}
+
 export function environmentMeta({ cwd = process.cwd(), seed = null } = {}) {
   return {
     harnessVersion: HARNESS_VERSION,
@@ -149,6 +161,7 @@ export function environmentMeta({ cwd = process.cwd(), seed = null } = {}) {
     cpu: cpuModel(),
     cpuCount: cpuCount(),
     revision: gitRevision(cwd),
+    dirty: gitDirtyCount(cwd),
     seed,
   };
 }
