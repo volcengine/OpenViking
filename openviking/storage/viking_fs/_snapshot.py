@@ -9,6 +9,7 @@ from dataclasses import replace
 from functools import partial
 from typing import Any, Dict, List, Literal, Optional, Union
 
+from openviking.core.namespace import may_include_hidden_actor_peers
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
 from openviking.observability.reporting.facts import report_restored_files
 from openviking.pyagfs.exceptions import (
@@ -81,12 +82,34 @@ class _SnapshotMixin:
                 resource=".ovgitignore",
             )
 
+    def _ensure_snapshot_scope_boundaries(
+        self,
+        uris: List[str],
+        ctx: RequestContext,
+    ) -> None:
+        """Reject cross-user containers and hidden peer scopes before locking or git access."""
+        if ctx.role == Role.ROOT:
+            return
+        for uri in uris:
+            parts = self._safe_uri_parts(uri)
+            if (
+                not parts
+                or parts == ["user"]
+                or not self._is_accessible(uri, ctx)
+                or may_include_hidden_actor_peers(uri, ctx)
+            ):
+                raise PermissionDeniedError(
+                    f"Access denied for {uri}: read permission required",
+                    resource=uri,
+                )
+
     async def _ensure_snapshot_scope_access(
         self,
         uris: List[str],
         ctx: RequestContext,
     ) -> None:
         """Authorize each requested snapshot scope and check shared ACL descendants."""
+        self._ensure_snapshot_scope_boundaries(uris, ctx)
         await self._ensure_access_many(uris, ctx, action=AclAction.READ)
         for uri in uris:
             await self._ensure_descendant_access(uri, ctx, action=AclAction.READ)
@@ -283,6 +306,7 @@ class _SnapshotMixin:
         if real_ctx.role == Role.ROOT or not paths:
             return await self._async_agfs.run("git_commit", **kwargs)
         read_uris = self._snapshot_read_check_uris(paths, real_ctx)
+        self._ensure_snapshot_scope_boundaries(read_uris, real_ctx)
 
         from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 

@@ -279,25 +279,14 @@ async def _reject_non_root_global_targets(
     """Reject any GLOBAL identity among ``user_ids`` for non-ROOT callers."""
     if ctx.role == Role.ROOT:
         return
-    targets = set(user_ids)
+    targets = list(dict.fromkeys(user_ids))
     if not targets:
         return
     manager = getattr(request.app.state, "api_key_manager", None)
     if manager is None:
         return
-    if len(targets) == 1:
-        user = await manager.get_user_membership(account_id, next(iter(targets)))
-        if user is not None and user["role"] == Role.GLOBAL:
-            raise PermissionDeniedError("Only ROOT can manage GLOBAL identities")
-        return
-    page = await manager.list_users_page(
-        account_id,
-        limit=None,
-        role_filter=Role.GLOBAL,
-        fresh=True,
-        expose_key=False,
-    )
-    if any(user["user_id"] in targets for user in page["users"]):
+    memberships = await manager.get_user_memberships(account_id, targets)
+    if any(user["role"] == Role.GLOBAL for user in memberships.values()):
         raise PermissionDeniedError("Only ROOT can manage GLOBAL identities")
 
 
@@ -310,7 +299,7 @@ async def _reject_global_role_change_target(
     manager = getattr(request.app.state, "api_key_manager", None)
     if manager is None:
         return
-    user = await manager.get_user_membership(account_id, user_id)
+    user = (await manager.get_user_memberships(account_id, [user_id])).get(user_id)
     if user is not None and user["role"] == Role.GLOBAL:
         raise InvalidArgumentError(
             "GLOBAL identities cannot change roles; delete and recreate instead."
@@ -1134,7 +1123,9 @@ async def get_user(
     ``api_key`` or ``key_prefix``.
     """
     _check_account_access(ctx, account_id)
-    user = await _get_api_key_manager(request).get_user_membership(account_id, user_id)
+    user = (await _get_api_key_manager(request).get_user_memberships(account_id, [user_id])).get(
+        user_id
+    )
     if user is None:
         raise NotFoundError(user_id, "user")
     return Response(status="ok", result={"user_id": user_id, "role": user["role"]})
