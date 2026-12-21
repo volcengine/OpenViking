@@ -1,10 +1,8 @@
 {
-  "what": "a write event approves",
+  "what": "a write event stays silent so sibling Stop hooks are not overridden",
   "emit": {
     "event": "Stop",
     "output": {}
   },
-  "expect": {
-    "decision": "approve"
-  }
+  "expect": null
 }

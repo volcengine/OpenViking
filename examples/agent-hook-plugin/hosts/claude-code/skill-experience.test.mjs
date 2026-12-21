@@ -54,7 +54,7 @@ test("skill experience hook is disabled by default", async () => {
         OPENVIKING_CLI_CONFIG_FILE: join(tmp, "missing-ovcli.conf"),
       },
     );
-    assert.deepEqual(JSON.parse(result.stdout.trim()), { decision: "approve" });
+    assert.equal(result.stdout, "");
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
@@ -78,7 +78,7 @@ test("skill experience hook ignores non-skill files without network access", asy
           OPENVIKING_URL: baseUrl,
         },
       );
-      assert.deepEqual(JSON.parse(result.stdout.trim()), { decision: "approve" });
+      assert.equal(result.stdout, "");
     });
     assert.equal(requests, 0);
   } finally {
@@ -125,7 +125,7 @@ test("skill experience hook injects matching experience memories", async () => {
         },
       );
       const output = JSON.parse(result.stdout.trim());
-      assert.equal(output.decision, "approve");
+      assert.equal("decision" in output, false);
       assert.equal(output.hookSpecificOutput.hookEventName, "PostToolUse");
       assert.match(output.hookSpecificOutput.additionalContext, /Demo Skill/);
       assert.match(output.hookSpecificOutput.additionalContext, /checking prerequisites/);
