@@ -183,7 +183,7 @@ def _run_conversation(
     for role, content in turns:
         run_async(session.add_message_async(role, [TextPart(content)]))
     logger.info(f"  Committing {len(turns)} messages...")
-    result = run_async(service.sessions.commit(session_id, ctx))
+    result = run_async(service.sessions.commit_async(session_id, ctx))
     task_id = (
         result.get("task_id") if isinstance(result, dict) else getattr(result, "task_id", None)
     )

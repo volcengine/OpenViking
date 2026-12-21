@@ -57,7 +57,7 @@ async def client(
             )
             while True:
                 phase1 = await queued_session._read_phase1_meta(message.archive_uri)
-                if phase1.get("status") == "ready" or await queued_session._archive_file_exists(
+                if phase1.get("status") == "ready" or await queued_session._archives.file_exists(
                     message.archive_uri,
                     ".failed.json",
                 ):

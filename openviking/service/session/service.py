@@ -444,52 +444,6 @@ class SessionService:
             allow_cancelled_failure=allow_cancelled_failure,
         )
 
-    async def commit(
-        self,
-        session_id: str,
-        ctx: RequestContext,
-        keep_recent_count: int = 0,
-        *,
-        enable_working_memory: Optional[bool] = None,
-        retention_mode: Optional[str] = None,
-        keep_recent_turn_count: Optional[int] = None,
-        retained_message_token_budget: Optional[int] = None,
-        min_raw_tail_steps: Optional[int] = None,
-        session_window_context: Optional[int] = None,
-        summary_token_ratio: Optional[float] = None,
-        retained_token_ratio: Optional[float] = None,
-        reasoning_effort: Optional[str] = None,
-        event_tags: Optional[List[str]] = None,
-        reset_context: bool = False,
-    ) -> Dict[str, Any]:
-        """Commit a session (archive messages and extract memories).
-
-        Delegates to commit_async() for true non-blocking behavior.
-
-        Args:
-            session_id: Session ID to commit
-            keep_recent_count: See :meth:`commit_async`.
-
-        Returns:
-            Commit result
-        """
-        return await self.commit_async(
-            session_id,
-            ctx,
-            keep_recent_count=keep_recent_count,
-            enable_working_memory=enable_working_memory,
-            retention_mode=retention_mode,
-            keep_recent_turn_count=keep_recent_turn_count,
-            retained_message_token_budget=retained_message_token_budget,
-            min_raw_tail_steps=min_raw_tail_steps,
-            session_window_context=session_window_context,
-            summary_token_ratio=summary_token_ratio,
-            retained_token_ratio=retained_token_ratio,
-            reasoning_effort=reasoning_effort,
-            event_tags=event_tags,
-            reset_context=reset_context,
-        )
-
     async def commit_async(
         self,
         session_id: str,
