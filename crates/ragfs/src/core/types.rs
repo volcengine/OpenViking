@@ -8,6 +8,24 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::SystemTime;
 
+/// Controls which metadata a directory listing returns.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListDetail {
+    /// Return only names and directory flags.
+    #[default]
+    None,
+    /// Include available size, permissions, and modification time.
+    Full,
+}
+
+impl ListDetail {
+    /// Return the requested detail level, upgraded to full for modification time sorting.
+    pub(crate) fn for_sort(self, sort_by: Option<ListSortBy>) -> Self {
+        if sort_by == Some(ListSortBy::Mtime) { Self::Full } else { self }
+    }
+}
+
 /// Supported directory listing sort fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -260,14 +278,16 @@ pub struct FileInfo {
     pub name: String,
 
     /// File size in bytes
-    pub size: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
 
     /// File mode/permissions (Unix-style)
-    pub mode: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<u32>,
 
     /// Last modification time
-    #[serde(with = "systemtime_serde")]
-    pub mod_time: SystemTime,
+    #[serde(default, with = "systemtime_serde", skip_serializing_if = "Option::is_none")]
+    pub mod_time: Option<SystemTime>,
 
     /// Whether this is a directory
     pub is_dir: bool,
@@ -278,9 +298,9 @@ impl FileInfo {
     pub fn new_file(name: String, size: u64, mode: u32) -> Self {
         Self {
             name,
-            size,
-            mode,
-            mod_time: SystemTime::now(),
+            size: Some(size),
+            mode: Some(mode),
+            mod_time: Some(SystemTime::now()),
             is_dir: false,
         }
     }
@@ -289,9 +309,9 @@ impl FileInfo {
     pub fn new_dir(name: String, mode: u32) -> Self {
         Self {
             name,
-            size: 0,
-            mode,
-            mod_time: SystemTime::now(),
+            size: Some(0),
+            mode: Some(mode),
+            mod_time: Some(SystemTime::now()),
             is_dir: true,
         }
     }
@@ -300,11 +320,18 @@ impl FileInfo {
     pub fn new(name: String, size: u64, mode: u32, mod_time: SystemTime, is_dir: bool) -> Self {
         Self {
             name,
-            size,
-            mode,
-            mod_time,
+            size: Some(size),
+            mode: Some(mode),
+            mod_time: Some(mod_time),
             is_dir,
         }
+    }
+
+    /// Drop optional metadata, retaining the entry name and directory flag.
+    pub(crate) fn clear_metadata(&mut self) {
+        self.size = None;
+        self.mode = None;
+        self.mod_time = None;
     }
 }
 
@@ -647,26 +674,29 @@ pub enum BackendRole {
 
 /// Serialize file modification times as Unix milliseconds.
 mod systemtime_serde {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde::{Deserialize, Deserializer, Serializer};
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    pub fn serialize<S>(time: &SystemTime, serializer: S) -> Result<S::Ok, S::Error>
+    /// Encode an optional modification time in Unix milliseconds.
+    pub fn serialize<S>(time: &Option<SystemTime>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
+        let Some(time) = time else { return serializer.serialize_none() };
         let duration = time
             .duration_since(UNIX_EPOCH)
             .map_err(serde::ser::Error::custom)?;
         let millis = u64::try_from(duration.as_millis()).map_err(serde::ser::Error::custom)?;
-        millis.serialize(serializer)
+        serializer.serialize_some(&millis)
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<SystemTime, D::Error>
+    /// Decode an optional Unix millisecond value into a modification time.
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<SystemTime>, D::Error>
     where
         D: Deserializer<'de>,
     {
-        let millis = u64::deserialize(deserializer)?;
-        Ok(UNIX_EPOCH + std::time::Duration::from_millis(millis))
+        let millis = Option::<u64>::deserialize(deserializer)?;
+        Ok(millis.map(|ms| UNIX_EPOCH + std::time::Duration::from_millis(ms)))
     }
 }
 
@@ -678,7 +708,7 @@ mod tests {
     fn test_file_info_creation() {
         let file = FileInfo::new_file("test.txt".to_string(), 1024, 0o644);
         assert_eq!(file.name, "test.txt");
-        assert_eq!(file.size, 1024);
+        assert_eq!(file.size, Some(1024));
         assert!(!file.is_dir);
 
         let dir = FileInfo::new_dir("testdir".to_string(), 0o755);

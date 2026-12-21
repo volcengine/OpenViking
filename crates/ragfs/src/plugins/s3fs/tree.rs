@@ -37,7 +37,7 @@ pub(super) fn build_tree_entries_from_flat_listing<F>(
 where
     F: Fn(&str) -> String,
 {
-    let mut seen_dirs: HashSet<String> = HashSet::new();
+    let mut seen_dirs = HashSet::new();
     let mut entries: Vec<(String, bool, u64, SystemTime)> = Vec::new();
 
     for obj in objects {
@@ -76,7 +76,7 @@ where
         }
     }
 
-    let mut filtered: Vec<&(String, bool, u64, SystemTime)> = Vec::new();
+    let mut filtered = Vec::new();
     for entry in &entries {
         let (path, is_dir, _size, _mod_time) = entry;
         let name = s3_file_name(path);
@@ -136,9 +136,9 @@ where
             rel_path,
             info: FileInfo {
                 name,
-                size: *size,
-                mode: if *is_dir { 0o755 } else { 0o644 },
-                mod_time: *mod_time,
+                size: Some(*size),
+                mode: Some(if *is_dir { 0o755 } else { 0o644 }),
+                mod_time: Some(*mod_time),
                 is_dir: *is_dir,
             },
             extra: std::collections::HashMap::new(),
@@ -241,21 +241,23 @@ mod tests {
         assert!(dir.info.is_dir);
         assert_eq!(dir.path, "/mydir");
         assert_eq!(dir.rel_path, "mydir");
-        assert_eq!(dir.info.size, 0);
-        assert_eq!(dir.info.mode, 0o755);
+        assert_eq!(dir.info.size, Some(0));
+        assert_eq!(dir.info.mode, Some(0o755));
+        assert!(dir.info.mod_time.is_some());
     }
 
     #[test]
     fn test_build_tree_entries_dir_dedup() {
         let objects = vec![
-            make_meta("mydir/", 0, true),
             make_meta("mydir/file.txt", 100, false),
+            make_meta("mydir/", 0, true),
         ];
         let result =
             build_tree_entries_from_flat_listing("/", &objects, false, None, identity_key_to_path)
                 .unwrap();
         assert_eq!(result.len(), 2);
         assert!(result[0].info.is_dir);
+        assert!(result[0].info.mod_time.is_some());
         assert!(result[1].info.is_dir == false);
     }
 

@@ -21,6 +21,7 @@ export interface VikingFsEntry {
 
 export interface VikingListQueryOptions {
   output?: 'agent' | 'original'
+  detail?: 'none' | 'full'
   showAllHidden?: boolean
   nodeLimit?: number
   limit?: number | null
@@ -33,6 +34,7 @@ export interface VikingListQueryOptions {
 
 export interface VikingTreeQueryOptions {
   output?: 'agent' | 'original'
+  detail?: 'none' | 'full'
   showAllHidden?: boolean
   nodeLimit?: number
   limit?: number | null

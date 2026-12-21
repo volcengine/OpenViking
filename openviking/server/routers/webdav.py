@@ -240,6 +240,7 @@ async def propfind(
             uri,
             ctx=_ctx,
             output="original",
+            detail="full",
             show_all_hidden=True,
             node_limit=10000,
         )

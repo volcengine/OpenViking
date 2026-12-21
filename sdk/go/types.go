@@ -247,6 +247,7 @@ type ListOptions struct {
 	Simple          bool
 	Recursive       bool
 	Output          string
+	Detail          string // "none" or "full"; empty uses the server default.
 	AbsLimit        int
 	IncludeAbstract *bool
 	IncludeOverview *bool
@@ -271,6 +272,7 @@ type ListPage struct {
 // TreeOptions controls Tree.
 type TreeOptions struct {
 	Output          string
+	Detail          string // "none" or "full"; empty uses the server default.
 	AbsLimit        int
 	IncludeAbstract *bool
 	IncludeOverview *bool

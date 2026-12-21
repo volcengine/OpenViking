@@ -137,7 +137,7 @@ if FUSE_AVAILABLE:
                 parent_uri = self._path_to_uri(parent_path)
                 name = Path(path).name
 
-                items = self.mount._client.ls(parent_uri)
+                items = self.mount._list_for_getattr(parent_uri)
 
                 for item in items:
                     if isinstance(item, dict):

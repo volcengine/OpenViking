@@ -239,9 +239,9 @@ mod tests {
         // Put and hit
         let files = vec![FileInfo {
             name: "file.txt".to_string(),
-            size: 100,
-            mode: 0o644,
-            mod_time: std::time::SystemTime::now(),
+            size: Some(100),
+            mode: Some(0o644),
+            mod_time: Some(std::time::SystemTime::now()),
             is_dir: false,
         }];
 
@@ -261,9 +261,9 @@ mod tests {
         // Put file info
         let info = FileInfo {
             name: "file.txt".to_string(),
-            size: 100,
-            mode: 0o644,
-            mod_time: std::time::SystemTime::now(),
+            size: Some(100),
+            mode: Some(0o644),
+            mod_time: Some(std::time::SystemTime::now()),
             is_dir: false,
         };
 

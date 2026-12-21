@@ -35,7 +35,7 @@ class _MemoryAGFS:
         self.writes = []
         self.removed = []
 
-    def ls(self, path, ctx=None, *, offset=0, limit=None):
+    def ls(self, path, ctx=None, *, offset=0, limit=None, detail=None):
         if path not in self.dirs:
             raise FileNotFoundError(path)
         prefix = path.rstrip("/") + "/"
@@ -56,6 +56,7 @@ class _MemoryAGFS:
         node_limit=None,
         level_limit=None,
         ctx=None,
+        detail=None,
     ):
         if path not in self.dirs:
             raise FileNotFoundError(path)

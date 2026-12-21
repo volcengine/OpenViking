@@ -1067,13 +1067,16 @@ async def test_tagged_grep_reuses_tags_returned_by_viking_fs(request_context):
 
 
 @pytest.mark.asyncio
-async def test_ls_filters_and_paginates_before_reading_summaries(request_context, monkeypatch):
+@pytest.mark.parametrize("sort_by", [None, "mtime"])
+async def test_ls_filters_and_paginates_before_reading_summaries(request_context, monkeypatch, sort_by):
     ls_original = AsyncMock(side_effect=AssertionError("tagged ls should query vector index first"))
     viking_fs = VikingFS(
         agfs=SimpleNamespace(
             stat=lambda path, **_kw: {
                 "name": path.rsplit("/", 1)[-1],
                 "isDir": not path.endswith(".md"),
+                "size": 42,
+                "modTime": "2026-01-01T00:00:00Z" if path.endswith("/alpha") else None,
             }
         )
     )
@@ -1121,6 +1124,7 @@ async def test_ls_filters_and_paginates_before_reading_summaries(request_context
         offset=1,
         include_abstract=True,
         include_overview=True,
+        sort_by=sort_by,
     )
 
     assert result.has_more is True
@@ -1128,6 +1132,8 @@ async def test_ls_filters_and_paginates_before_reading_summaries(request_context
     assert result.entries[0]["uri"] == "viking://resources/docs"
     assert result.entries[0]["isDir"] is True
     assert result.entries[0]["tags"] == ["team=search", "env=prod"]
+    assert result.entries[0].get("size") == (42 if sort_by else None)
+    assert "modTime" not in result.entries[0]
     assert result.entries[0]["abstract"] == "L0 summary"
     assert result.entries[0]["overview"] == "L1 overview"
     ls_original.assert_not_awaited()

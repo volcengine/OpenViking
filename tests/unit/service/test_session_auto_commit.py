@@ -66,7 +66,7 @@ class _FakeVikingFS:
         self.max_active_reads = 0
         self._read_lock = threading.Lock()
 
-    def ls(self, path: str, ctx=None):
+    def ls(self, path: str, ctx=None, detail=None):
         account_id = ""
         if isinstance(ctx, dict):
             account_id = str(ctx.get("account_id", ""))

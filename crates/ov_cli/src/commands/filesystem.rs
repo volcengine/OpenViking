@@ -177,6 +177,7 @@ pub async fn ls(
     client: &HttpClient,
     uri: &str,
     simple: bool,
+    long: bool,
     recursive: bool,
     output: &str,
     abs_limit: i32,
@@ -200,6 +201,7 @@ pub async fn ls(
     let result = client
         .ls(
             uri,
+            listing_detail(long, fields.as_deref()),
             api_simple,
             recursive,
             output,
@@ -239,6 +241,7 @@ pub async fn tree(
     output_format: OutputFormat,
     compact: bool,
     simple: bool,
+    long: bool,
     fields: Option<Vec<String>>,
     tags: &[String],
 ) -> Result<()> {
@@ -246,6 +249,7 @@ pub async fn tree(
     let result = client
         .tree(
             uri,
+            listing_detail(long, fields.as_deref()),
             output,
             abs_limit,
             include_abstract,
@@ -264,6 +268,15 @@ pub async fn tree(
         .await?;
     output_filesystem_entries(&result, output_format, compact, true, simple, fields.as_deref());
     Ok(())
+}
+
+/// Return the server detail mode for the long flag and selected columns.
+fn listing_detail(long: bool, fields: Option<&[String]>) -> &'static str {
+    if long || fields.is_some_and(|fields| fields.iter().any(|field| matches!(field.trim(), "size" | "mode" | "mtime"))) {
+        "full"
+    } else {
+        "none"
+    }
 }
 
 fn extra_fields_from(fields: &Option<Vec<String>>) -> Vec<String> {
@@ -725,6 +738,9 @@ fn entry_metadata(object: Option<&serde_json::Map<String, Value>>) -> Vec<String
         metadata.push(theme::value(format_size(size)).bold().to_string());
     }
 
+    if let Some(mode) = object.and_then(|item| item.get("mode")).and_then(Value::as_u64) {
+        metadata.push(format_mode(mode, entry_is_dir(object)));
+    }
     if let Some(mod_time) = entry_mod_time(object) {
         metadata.push(theme::muted(mod_time).to_string());
     }
@@ -768,6 +784,9 @@ fn tree_metadata(object: Option<&serde_json::Map<String, Value>>) -> Vec<String>
         metadata.push(format_size(size));
     }
 
+    if let Some(mode) = object.and_then(|item| item.get("mode")).and_then(Value::as_u64) {
+        metadata.push(format_mode(mode, entry_is_dir(object)));
+    }
     if let Some(mod_time) = entry_mod_time(object) {
         metadata.push(mod_time);
     }

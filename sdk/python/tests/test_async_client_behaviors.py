@@ -1002,6 +1002,7 @@ async def test_ls_and_tree_preserve_query_options_and_pagination():
         include_abstract=False,
         include_overview=True,
         overview_limit=512,
+        detail="full",
     )
     assert page == {"result": entries, "has_more": True}
     fake_http.get.return_value = httpx.Response(200, json={"status": "ok", "result": entries})
@@ -1011,9 +1012,10 @@ async def test_ls_and_tree_preserve_query_options_and_pagination():
         offset=4,
         limit=6,
         directories_only=True,
+        detail="none",
     )
     assert page == {"result": entries, "has_more": False}
-    assert await client.tree("viking://resources/", level_limit=0) == entries
+    assert await client.tree("viking://resources/", level_limit=0, detail="full") == entries
     assert await client.tree("viking://resources/") == entries
 
     ls_call = fake_http.get.await_args_list[0]
@@ -1034,6 +1036,7 @@ async def test_ls_and_tree_preserve_query_options_and_pagination():
             "limit": 7,
             "sort_by": "mtime",
             "sort_order": "desc",
+            "detail": "full",
         },
     }
     assert fake_http.get.await_args_list[1].kwargs["params"]["offset"] == 4
@@ -1041,6 +1044,9 @@ async def test_ls_and_tree_preserve_query_options_and_pagination():
     assert [
         tree_call.kwargs["params"]["level_limit"] for tree_call in fake_http.get.await_args_list[1:]
     ] == [2, 0, 3]
+    assert [
+        call.kwargs["params"].get("detail") for call in fake_http.get.await_args_list[1:]
+    ] == ["none", "full", None]
     assert "include_abstract" not in fake_http.get.await_args_list[1].kwargs["params"]
     assert "include_overview" not in fake_http.get.await_args_list[1].kwargs["params"]
     assert fake_http.get.await_args_list[1].kwargs["params"]["overview_limit"] == 4000

@@ -30,7 +30,8 @@ use crate::core::types::{
     GrepResult, PluginConfig, WriteFlag,
 };
 
-const SERIAL_METADATA_THRESHOLD: usize = 4;
+const SERIAL_METADATA_THRESHOLD: usize = 64;
+const METADATA_CHUNK_SIZE: usize = 64;
 const METADATA_IO_BUDGET: usize = 64;
 static METADATA_IO: LazyLock<Arc<Semaphore>> =
     LazyLock::new(|| Arc::new(Semaphore::new(METADATA_IO_BUDGET)));
@@ -380,15 +381,37 @@ impl LocalFileSystem {
         }
     }
 
-    /// Return target file information for `entry`, or None if its target disappeared.
-    fn read_entry_info(entry: fs::DirEntry) -> Result<Option<FileInfo>> {
-        Ok(Self::read_entry_metadata(&entry)?.map(|metadata| FileInfo::new(
-            entry.file_name().to_string_lossy().to_string(),
-            metadata.len(),
-            if metadata.is_dir() { 0o755 } else { 0o644 },
-            metadata.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH),
-            metadata.is_dir(),
-        )))
+    /// Return information for `entry` at the requested `detail`, or None for a missing target.
+    fn read_entry_info(entry: fs::DirEntry, detail: crate::ListDetail) -> Result<Option<FileInfo>> {
+        let mut info = FileInfo {
+            name: entry.file_name().to_string_lossy().into_owned(),
+            size: None,
+            mode: None,
+            mod_time: None,
+            is_dir: false,
+        };
+        if detail == crate::ListDetail::None {
+            match entry.file_type() {
+                Ok(kind) if kind.is_file() || kind.is_dir() => {
+                    info.is_dir = kind.is_dir();
+                    return Ok(Some(info));
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(Error::plugin(format!("failed to read entry type: {error}"))),
+            }
+        }
+
+        let Some(metadata) = Self::read_entry_metadata(&entry)? else {
+            return Ok(None);
+        };
+        info.is_dir = metadata.is_dir();
+        if detail == crate::ListDetail::Full {
+            info.size = Some(metadata.len());
+            info.mode = Some(if info.is_dir { 0o755 } else { 0o644 });
+            info.mod_time = metadata.modified().ok();
+        }
+        Ok(Some(info))
     }
 
     fn read_file_range(path: &Path, offset: u64, size: u64) -> io::Result<Vec<u8>> {
@@ -1231,7 +1254,7 @@ impl FileSystem for LocalFileSystem {
         Self::run_blocking_fs(move || Self::compare_and_remove_locked(local_path, expected)).await
     }
 
-    /// List `path` entries with `offset`, `limit`, `sort_by`, and `sort_order`.
+    /// List `path` entries with the requested pagination, sorting, and detail.
     /// Returns file information or an error if the directory cannot be read.
     async fn read_dir(
         &self,
@@ -1240,10 +1263,12 @@ impl FileSystem for LocalFileSystem {
         limit: Option<usize>,
         sort_by: Option<crate::core::ListSortBy>,
         sort_order: Option<crate::core::SortOrder>,
+        detail: crate::ListDetail,
     ) -> Result<Vec<FileInfo>> {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
-        let parallel_metadata = self.parallel_stat;
+        let detail = detail.for_sort(sort_by);
+        let parallel_metadata = self.parallel_stat && detail == crate::ListDetail::Full;
 
         let listing = Self::run_metadata_io(move || {
             let entries = fs::read_dir(&local_path).map_err(|error| {
@@ -1268,7 +1293,7 @@ impl FileSystem for LocalFileSystem {
             for entry in entries {
                 let entry =
                     entry.map_err(|e| Error::plugin(format!("failed to read entry: {}", e)))?;
-                if let Some(info) = Self::read_entry_info(entry)? {
+                if let Some(info) = Self::read_entry_info(entry, detail)? {
                     files.push(info);
                 }
             }
@@ -1279,12 +1304,31 @@ impl FileSystem for LocalFileSystem {
         let entries = match listing {
             DirectoryListing::Ready(files) => files,
             DirectoryListing::Pending(entries) => {
-                let window = entries.len().min(default_grep_concurrency());
-                futures::stream::iter(entries)
-                    .map(|entry| async move {
-                        let entry = entry
-                            .map_err(|e| Error::plugin(format!("failed to read entry: {}", e)))?;
-                        Self::run_metadata_io(move || Self::read_entry_info(entry)).await
+                let mut source = entries.into_iter();
+                let mut chunks: Vec<Vec<_>> = Vec::new();
+                loop {
+                    let chunk: Vec<_> = source.by_ref().take(METADATA_CHUNK_SIZE).collect();
+                    if chunk.is_empty() {
+                        break;
+                    }
+                    chunks.push(chunk);
+                }
+                let window = chunks.len().min(default_grep_concurrency());
+                futures::stream::iter(chunks)
+                    .map(|chunk| async move {
+                        Self::run_metadata_io(move || {
+                            let mut files = Vec::with_capacity(chunk.len());
+                            for entry in chunk {
+                                let entry = entry.map_err(|e| {
+                                    Error::plugin(format!("failed to read entry: {}", e))
+                                })?;
+                                if let Some(info) = Self::read_entry_info(entry, crate::ListDetail::Full)? {
+                                    files.push(info);
+                                }
+                            }
+                            Ok(files)
+                        })
+                        .await
                     })
                     .buffered(window)
                     .try_collect::<Vec<_>>().await?
@@ -1292,7 +1336,7 @@ impl FileSystem for LocalFileSystem {
             }
         };
         Ok(crate::core::filesystem::apply_read_dir_options(
-            entries, offset, limit, sort_by, sort_order,
+            entries, offset, limit, sort_by, sort_order, detail,
         ))
     }
 
@@ -1690,11 +1734,11 @@ mod tests {
         if fs::File::open(dir.path().join("file")).is_ok() {
             return;
         }
-        assert_eq!(fs.stat("/file").await.unwrap().size, 7);
+        assert_eq!(fs.stat("/file").await.unwrap().size, Some(7));
         let bypass = Arc::new(FsContextInner::new("tenant").with_bypass_cache(true));
         assert_eq!(
             FS_CTX.scope(bypass, fs.stat("/file")).await.unwrap().size,
-            7
+            Some(7)
         );
         let refresh = Arc::new(FsContextInner::new("tenant").with_refresh(true));
         assert!(matches!(
@@ -1744,18 +1788,18 @@ mod tests {
                     write_file(dir.path(), &format!("file-{index:03}"), "data");
                 }
             }
-            let entries = fs.read_dir("/", None, None, None, None).await.unwrap();
+            let entries = fs.read_dir("/", None, None, None, None, crate::ListDetail::Full).await.unwrap();
             assert_eq!(entries.len(), count);
             for (index, entry) in entries.iter().enumerate() {
                 assert_eq!(entry.is_dir, index == 0);
                 let name = if index == 0 { "directory".to_string() } else { format!("file-{index:03}") };
                 assert_eq!(entry.name, name);
-                assert_eq!(entry.mode, if index == 0 { 0o755 } else { 0o644 });
+                assert_eq!(entry.mode, Some(if index == 0 { 0o755 } else { 0o644 }));
                 if index > 0 {
-                    assert_eq!(entry.size, 4);
+                    assert_eq!(entry.size, Some(4));
                 }
             }
-            let page = fs.read_dir("/", Some(1), Some(2), None, None).await.unwrap();
+            let page = fs.read_dir("/", Some(1), Some(2), None, None, crate::ListDetail::Full).await.unwrap();
             assert_eq!(
                 page.iter().map(|entry| &entry.name).collect::<Vec<_>>(),
                 entries.iter().skip(1).take(2).map(|entry| &entry.name).collect::<Vec<_>>(),
@@ -1770,13 +1814,13 @@ mod tests {
             .unwrap()
             .is_none());
         assert!(matches!(
-            fs.read_dir("/missing", None, None, None, None).await,
+            fs.read_dir("/missing", None, None, None, None, crate::ListDetail::None).await,
             Err(Error::NotFound(path)) if path == "/missing"
         ));
         write_file(dir.path(), "file", "content");
         assert!(matches!(fs.read("/file/.path.ovlock", 0, 0).await, Err(Error::NotFound(_))));
         assert!(matches!(
-            fs.read_dir("/file", None, None, None, None).await,
+            fs.read_dir("/file", None, None, None, None, crate::ListDetail::None).await,
             Err(Error::NotADirectory(path)) if path == "/file"
         ));
     }
@@ -1791,8 +1835,14 @@ mod tests {
         std::os::unix::fs::symlink("target", dir.path().join("dir-link")).unwrap();
         std::os::unix::fs::symlink("file", dir.path().join("file-link")).unwrap();
         std::os::unix::fs::symlink("missing", dir.path().join("broken-link")).unwrap();
-        let entries = fs.read_dir("/", None, None, None, None).await.unwrap();
+        let entries = fs.read_dir("/", None, None, None, None, crate::ListDetail::None).await.unwrap();
         assert_eq!(entries.len(), 4);
+        for entry in &entries {
+            let json = serde_json::to_value(entry).unwrap();
+            assert!(json.get("size").is_none(), "{json}");
+            assert!(json.get("mode").is_none(), "{json}");
+            assert!(json.get("mod_time").is_none(), "{json}");
+        }
         for (name, is_dir) in [("dir-link", true), ("file-link", false)] {
             assert_eq!(fs.stat(&format!("/{name}")).await.unwrap().is_dir, is_dir);
             assert_eq!(entries.iter().find(|entry| entry.name == name).unwrap().is_dir, is_dir);

@@ -316,6 +316,7 @@
   "console_parameters_from": "Existing source directory URIs. Repeat --from or separate URIs with commas",
   "console_parameters_from_uri": "Existing resource URI",
   "console_parameters_fs_node_limit": "Maximum number of entries",
+  "console_parameters_long": "Include size, mode, and modification time",
   "console_parameters_glob_pattern": "Glob pattern to match, such as *.md",
   "console_parameters_grep_pattern": "Text or regular expression to match",
   "console_parameters_ignore_case": "Match without regard to case",

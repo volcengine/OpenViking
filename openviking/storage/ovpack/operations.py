@@ -278,6 +278,7 @@ async def _iter_tree_entries(
         current_uri, current_prefix = stack.pop()
         batch = await viking_fs.tree(
             current_uri,
+            detail="full",
             show_all_hidden=True,
             node_limit=None,
             level_limit=OVPACK_TREE_LEVEL_LIMIT,

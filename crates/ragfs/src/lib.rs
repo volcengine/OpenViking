@@ -51,7 +51,7 @@ pub mod write_hook;
 // Re-export core types for convenience
 pub use core::{
     ConfigParameter, ConfigValue, Error, FileInfo, FileSystem, FilesystemStats, FsOperation,
-    GlobEntry, GlobPage, HealthStatus, MountableFS, OperationStats, OperationTimer, PluginConfig,
+    GlobEntry, GlobPage, HealthStatus, ListDetail, MountableFS, OperationStats, OperationTimer, PluginConfig,
     PluginRegistry, Result, ServicePlugin, StatsCollector, StatsWrappedFS, WriteFlag,
 };
 

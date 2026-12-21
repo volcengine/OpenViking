@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import List, Optional, Union
+from typing import Any, List, Optional, Union
 
 from loguru import logger
 
@@ -109,6 +109,18 @@ class OpenVikingMount:
     def client(self) -> Optional[ov.SyncHTTPClient]:
         """获取底层OpenViking客户端"""
         return self._client
+
+    def _list_for_getattr(self, uri: str) -> list[dict[str, Any]]:
+        """Fetch full rows for the parent URI using the mounted client's SDK event loop."""
+        from openviking_sdk._utils import run_async
+
+        client = self._client._async_client
+        response = run_async(
+            client._request(
+                "GET", "/api/v1/fs/ls", params={"uri": uri, "output": "original", "detail": "full"}
+            )
+        )
+        return client._handle_response_data(response).get("result") or []
 
     def _uri_to_path(self, uri: str) -> Path:
         """

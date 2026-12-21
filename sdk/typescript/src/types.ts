@@ -334,6 +334,7 @@ export interface ListOptions {
   simple?: boolean;
   recursive?: boolean;
   output?: string;
+  detail?: "none" | "full";
   absLimit?: number;
   includeAbstract?: boolean;
   includeOverview?: boolean;
@@ -351,6 +352,7 @@ export interface ListOptions {
 /** Directory tree options. */
 export interface TreeOptions {
   output?: string;
+  detail?: "none" | "full";
   absLimit?: number;
   includeAbstract?: boolean;
   includeOverview?: boolean;

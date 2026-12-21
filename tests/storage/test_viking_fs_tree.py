@@ -1,14 +1,12 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
-from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.storage import viking_fs as viking_fs_module
 from openviking.storage.acl import AclAction, AclLevel
 from openviking.storage.expr import And, Eq, PathScope
 from openviking.storage.viking_fs import VikingFS
@@ -19,12 +17,6 @@ class _DummyAgfs:
     def stat(self, _path, ctx=None):
         """Return a minimal stat payload for paths assumed to exist in tree tests."""
         return {}
-
-
-class _FixedDatetime(datetime):
-    @classmethod
-    def now(cls, tz=None):
-        return cls(2026, 6, 11, 1, 0, 0, tzinfo=timezone.utc)
 
 
 def _default_ctx() -> RequestContext:
@@ -309,7 +301,7 @@ async def test_tree_offsets_count_visible_entries_across_backend_pages(monkeypat
     pages = []
 
     async def fake_tree_directory(path, *, offset, node_limit, **kwargs):
-        pages.append((offset, node_limit))
+        pages.append((offset, node_limit, kwargs.get("detail")))
         end = offset + node_limit if node_limit is not None else None
         return _with_query_relative_paths(entries[offset:end], path)
 
@@ -323,12 +315,14 @@ async def test_tree_offsets_count_visible_entries_across_backend_pages(monkeypat
 
     limited = await fs.tree("viking://resources", offset=1, node_limit=2, ctx=ctx)
     assert [entry["name"] for entry in limited] == ["first.md", "second.md"]
-    assert pages == [(0, 256), (256, 256)]
+    assert pages == [(0, 256, "none"), (256, 256, "none")]
+    assert all("size" not in entry for entry in limited)
     pages.clear()
 
-    unbounded = await fs.tree("viking://resources", node_limit=None, ctx=ctx)
+    unbounded = await fs.tree("viking://resources", node_limit=None, sort_by="mtime", ctx=ctx)
     assert [entry["name"] for entry in unbounded] == ["skip.md", "first.md", "second.md", "last.md"]
-    assert pages == [(0, None)]
+    assert pages == [(0, None, "full")]
+    assert all(entry["size"] == 0 for entry in unbounded)
 
 
 # ── _tree_original tests ──
@@ -349,7 +343,7 @@ async def test_tree_original_structure(monkeypatch, fs):
     ]
     patch_tree_env(monkeypatch, fs, entries)
 
-    result = await fs.tree("viking://resources", output="original", ctx=_default_ctx())
+    result = await fs.tree("viking://resources", output="original", detail="full", ctx=_default_ctx())
 
     assert len(result) == 1
     e = result[0]
@@ -442,12 +436,18 @@ async def test_tree_agent_structure(monkeypatch, fs):
     lookup = AsyncMock(return_value={"viking://resources/a": "File summary"})
     fs.vector_store = SimpleNamespace(get_l2_abstracts_by_uris=lookup)
 
-    result = await fs.tree("viking://resources", output="agent", ctx=_default_ctx())
+    light = await fs.tree("viking://resources", output="agent", abs_limit=5, ctx=_default_ctx())
+    assert all(not {"size", "mode", "modTime"} & entry.keys() for entry in light)
+    assert [entry["abstract"] for entry in light] == ["Fi...", "L0..."]
+    summary.reset_mock()
+    lookup.reset_mock()
+    result = await fs.tree("viking://resources", output="agent", detail="full", ctx=_default_ctx())
 
     assert result == [
         {
             "uri": "viking://resources/a",
             "size": 100,
+            "mode": 0o755,
             "isDir": False,
             "modTime": "2026-06-10T16:30:17.000Z",
             "rel_path": "a",
@@ -457,6 +457,7 @@ async def test_tree_agent_structure(monkeypatch, fs):
         {
             "uri": "viking://resources/sub",
             "size": 0,
+            "mode": 0o755,
             "isDir": True,
             "modTime": "2026-01-01T00:00:00.000Z",
             "rel_path": "sub",
@@ -576,7 +577,6 @@ async def test_ls_agent_preserves_metadata_acl_and_summary_controls(monkeypatch,
     monkeypatch.setattr(fs, "_ls_entries", fake_ls_entries)
     monkeypatch.setattr(fs, "_path_to_uri", _std_path_to_uri)
     monkeypatch.setattr(fs, "_is_accessible", lambda _uri, _ctx: True)
-    monkeypatch.setattr(viking_fs_module, "datetime", _FixedDatetime)
 
     async def acl_enabled(_account_id):
         return True
@@ -595,12 +595,13 @@ async def test_ls_agent_preserves_metadata_acl_and_summary_controls(monkeypatch,
     result = await fs.ls(
         "viking://resources",
         output="agent",
+        detail="full",
         abs_limit=256,
         show_all_hidden=False,
         ctx=_default_ctx(),
     )
 
-    assert set(result[0].keys()) == {"uri", "size", "isDir", "modTime", "abstract", "access"}
+    assert set(result[0]) == {"uri", "size", "mode", "isDir", "modTime", "abstract", "access"}
     assert result[0]["access"] == "write"
     assert result[0]["modTime"] == "2026-06-10T16:30:17.000Z"
     assert result[1] == {
@@ -610,6 +611,7 @@ async def test_ls_agent_preserves_metadata_acl_and_summary_controls(monkeypatch,
         "access": "denied",
     }
     assert result[2]["abstract"] == "L0 summary"
+    assert "modTime" not in result[2]
     summary.assert_awaited_once_with("viking://resources/docs", "abstract", ctx=_default_ctx())
     summary.reset_mock()
 

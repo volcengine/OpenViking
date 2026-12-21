@@ -567,7 +567,7 @@ async fn manager_lifecycle_uses_logical_handles_and_never_reads_business_directo
     other.release(&tree).await.unwrap();
     assert!(locks.scan_descendant_locks("/").await.unwrap().is_empty());
     assert_eq!(
-        fs.read_dir("/", None, None, None, None)
+        fs.read_dir("/", None, None, None, None, crate::ListDetail::None)
             .await
             .unwrap()
             .len(),

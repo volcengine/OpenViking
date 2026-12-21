@@ -123,7 +123,9 @@ class FakeExportVikingFS:
         level_limit=None,
         sort_by=None,
         ctx=None,
+        detail=None,
     ):
+        assert detail == "full"
         assert uri == "viking://resources/demo"
         assert show_all_hidden is True
         assert node_limit is None
@@ -184,6 +186,7 @@ class ReservedPathExportVikingFS(FakeExportVikingFS):
         level_limit=None,
         sort_by=None,
         ctx=None,
+        detail=None,
     ):
         assert uri == "viking://resources/demo"
         assert level_limit == 3
@@ -224,6 +227,7 @@ class FakeBackupVikingFS:
         level_limit=None,
         sort_by=None,
         ctx=None,
+        detail=None,
     ):
         assert show_all_hidden is True
         assert node_limit is None

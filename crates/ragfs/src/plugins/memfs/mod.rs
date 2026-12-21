@@ -364,6 +364,7 @@ impl FileSystem for MemFileSystem {
         limit: Option<usize>,
         sort_by: Option<crate::core::ListSortBy>,
         sort_order: Option<crate::core::SortOrder>,
+        detail: crate::ListDetail,
     ) -> Result<Vec<FileInfo>> {
         let normalized = Self::normalize_path(path);
         let entries = self.entries.read().await;
@@ -384,16 +385,16 @@ impl FileSystem for MemFileSystem {
                 let name = Self::file_name(&child_path);
                 result.push(FileInfo {
                     name,
-                    size: entry.data.len() as u64,
-                    mode: entry.mode,
-                    mod_time: entry.mod_time,
+                    size: Some(entry.data.len() as u64),
+                    mode: Some(entry.mode),
+                    mod_time: Some(entry.mod_time),
                     is_dir: entry.is_dir,
                 });
             }
         }
 
         Ok(crate::core::filesystem::apply_read_dir_options(
-            result, offset, limit, sort_by, sort_order,
+            result, offset, limit, sort_by, sort_order, detail,
         ))
     }
 
@@ -404,9 +405,9 @@ impl FileSystem for MemFileSystem {
         match entries.get(&normalized) {
             Some(entry) => Ok(FileInfo {
                 name: Self::file_name(&normalized),
-                size: entry.data.len() as u64,
-                mode: entry.mode,
-                mod_time: entry.mod_time,
+                size: Some(entry.data.len() as u64),
+                mode: Some(entry.mode),
+                mod_time: Some(entry.mod_time),
                 is_dir: entry.is_dir,
             }),
             None => Err(Error::not_found(&normalized)),
@@ -654,7 +655,7 @@ mod tests {
 
         // List directory
         let entries = fs
-            .read_dir("/testdir", None, None, None, None)
+            .read_dir("/testdir", None, None, None, None, crate::ListDetail::None)
             .await
             .unwrap();
         assert_eq!(entries.len(), 2);

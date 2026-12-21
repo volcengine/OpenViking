@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Filesystem endpoints for OpenViking HTTP Server."""
 
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, Query
 from pydantic import BaseModel, StrictBool, model_validator
@@ -11,6 +11,7 @@ from openviking.core.namespace import canonical_user_root
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.pyagfs.exceptions import AGFSClientError, AGFSNotFoundError
+from openviking.pyagfs.protocols import ListDetail
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.error_mapping import map_exception
@@ -68,6 +69,7 @@ async def ls(
     tags: list[str] | None = Query(None, description="Only include entries matching all k=v tags"),
     include_tags: bool = Query(False, description="Include tags in each entry"),
     _ctx: RequestContext = Depends(get_request_context),
+    detail: Annotated[ListDetail, Query(description="Set none to omit file metadata")] = "full",
 ):
     """List a directory's children or return the file itself."""
     service = get_service()
@@ -93,6 +95,7 @@ async def ls(
             extra_fields=extra_fields,
             tags=tags,
             include_tags=include_tags,
+            detail=detail,
         )
     except AGFSNotFoundError:
         raise NotFoundError(uri, "file")
@@ -127,6 +130,7 @@ async def tree(
     tags: list[str] | None = Query(None, description="Only include entries matching all k=v tags"),
     include_tags: bool = Query(False, description="Include tags in each entry"),
     _ctx: RequestContext = Depends(get_request_context),
+    detail: Annotated[ListDetail, Query(description="Set none to omit file metadata")] = "full",
 ):
     """List directory descendants or return a file as a single-node tree."""
     service = get_service()
@@ -150,6 +154,7 @@ async def tree(
             extra_fields=extra_fields,
             tags=tags,
             include_tags=include_tags,
+            detail=detail,
         )
     except AGFSNotFoundError:
         raise NotFoundError(uri, "file")

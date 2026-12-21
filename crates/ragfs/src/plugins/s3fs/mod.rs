@@ -690,13 +690,14 @@ impl FileSystem for S3FileSystem {
         limit: Option<usize>,
         sort_by: Option<crate::core::ListSortBy>,
         sort_order: Option<crate::core::SortOrder>,
+        detail: crate::ListDetail,
     ) -> Result<Vec<FileInfo>> {
         let normalized = Self::normalize_path(path);
 
-        // Check cache
+        // Cache the raw listing for both modes; projection happens after lookup.
         if let Some(files) = self.dir_cache.get(&normalized).await {
             return Ok(crate::core::filesystem::apply_read_dir_options(
-                files, offset, limit, sort_by, sort_order,
+                files, offset, limit, sort_by, sort_order, detail,
             ));
         }
 
@@ -726,9 +727,9 @@ impl FileSystem for S3FileSystem {
 
             files.push(FileInfo {
                 name: name.to_string(),
-                size: obj.size as u64,
-                mode: 0o644,
-                mod_time: obj.last_modified,
+                size: Some(obj.size as u64),
+                mode: Some(0o644),
+                mod_time: Some(obj.last_modified),
                 is_dir: false,
             });
         }
@@ -744,9 +745,9 @@ impl FileSystem for S3FileSystem {
 
             files.push(FileInfo {
                 name: name.to_string(),
-                size: 0,
-                mode: 0o755,
-                mod_time: SystemTime::now(),
+                size: Some(0),
+                mode: Some(0o755),
+                mod_time: Some(SystemTime::now()),
                 is_dir: true,
             });
         }
@@ -757,7 +758,7 @@ impl FileSystem for S3FileSystem {
         self.dir_cache.put(normalized.clone(), files.clone()).await;
 
         Ok(crate::core::filesystem::apply_read_dir_options(
-            files, offset, limit, sort_by, sort_order,
+            files, offset, limit, sort_by, sort_order, detail,
         ))
     }
 
@@ -768,9 +769,9 @@ impl FileSystem for S3FileSystem {
         if normalized == "/" {
             return Ok(FileInfo {
                 name: "/".to_string(),
-                size: 0,
-                mode: 0o755,
-                mod_time: SystemTime::now(),
+                size: Some(0),
+                mode: Some(0o755),
+                mod_time: Some(SystemTime::now()),
                 is_dir: true,
             });
         }
@@ -794,9 +795,9 @@ impl FileSystem for S3FileSystem {
             if !meta.is_dir_marker {
                 let info = FileInfo {
                     name: Self::file_name(&normalized),
-                    size: meta.size as u64,
-                    mode: 0o644,
-                    mod_time: meta.last_modified,
+                    size: Some(meta.size as u64),
+                    mode: Some(0o644),
+                    mod_time: Some(meta.last_modified),
                     is_dir: false,
                 };
                 self.stat_cache
@@ -810,9 +811,9 @@ impl FileSystem for S3FileSystem {
         if self.client.directory_exists(&normalized).await? {
             let info = FileInfo {
                 name: Self::file_name(&normalized),
-                size: 0,
-                mode: 0o755,
-                mod_time: SystemTime::now(),
+                size: Some(0),
+                mode: Some(0o755),
+                mod_time: Some(SystemTime::now()),
                 is_dir: true,
             };
             self.stat_cache
@@ -988,7 +989,8 @@ impl FileSystem for S3FileSystem {
                     return Ok(GrepResult::new());
                 }
             }
-            let files = vec![(normalized.clone(), info.size)];
+            let size = info.size.ok_or_else(|| Error::internal(format!("missing size for {normalized}")))?;
+            let files = vec![(normalized.clone(), size)];
             return self
                 .grep_files_concurrent(&normalized, files, &re, normalized_options)
                 .await;
@@ -1052,6 +1054,7 @@ impl FileSystem for S3FileSystem {
         sort_by: Option<crate::core::ListSortBy>,
         sort_order: Option<crate::core::SortOrder>,
         directories_only: bool,
+        detail: crate::ListDetail,
     ) -> Result<Vec<TreeEntry>> {
         let normalized = Self::normalize_path(path);
         if sort_by.is_some() {
@@ -1066,6 +1069,7 @@ impl FileSystem for S3FileSystem {
                 sort_by,
                 sort_order,
                 directories_only,
+                detail.for_sort(sort_by),
                 &mut result,
             )
             .await?;
@@ -1093,9 +1097,15 @@ impl FileSystem for S3FileSystem {
             ordered.retain(|entry| entry.info.is_dir);
         }
 
-        Ok(crate::core::filesystem::paginate_entries(
+        let mut page = crate::core::filesystem::paginate_entries(
             ordered, offset, node_limit,
-        ))
+        );
+        if detail == crate::ListDetail::None {
+            for entry in &mut page {
+                entry.info.clear_metadata();
+            }
+        }
+        Ok(page)
     }
 
     async fn glob_directory(
@@ -1804,9 +1814,9 @@ mod tests {
 
         let info = FileInfo {
             name: "file.txt".to_string(),
-            size: 1,
-            mode: 0o644,
-            mod_time: SystemTime::now(),
+            size: Some(1),
+            mode: Some(0o644),
+            mod_time: Some(SystemTime::now()),
             is_dir: false,
         };
         dir_cache

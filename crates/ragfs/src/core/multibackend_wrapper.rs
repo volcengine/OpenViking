@@ -627,18 +627,19 @@ async fn copy_raw_primary_state(
             if source.is_dir {
                 return Err(Error::IsADirectory(source_path.to_string()));
             }
+            let source_size = source.size.ok_or_else(|| Error::internal(format!("missing size for {source_path}")))?;
             primary_raw
                 .ensure_parent_dirs(destination_path, 0o755)
                 .await?;
-            if source.size == 0 {
+            if source_size == 0 {
                 if primary_raw.exists(destination_path).await {
                     return primary_raw.truncate(destination_path, 0).await;
                 }
                 return primary_raw.create(destination_path).await;
             }
             let mut offset = 0;
-            while offset < source.size {
-                let size = (source.size - offset).min(COPY_CHUNK_SIZE as u64);
+            while offset < source_size {
+                let size = (source_size - offset).min(COPY_CHUNK_SIZE as u64);
                 let chunk = primary_raw.read(source_path, offset, size).await?;
                 if chunk.is_empty() {
                     return Err(Error::internal(format!(
@@ -751,11 +752,12 @@ impl FileSystem for MultiWriteWrappedFS {
         limit: Option<usize>,
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
+        detail: crate::ListDetail,
     ) -> Result<Vec<FileInfo>> {
         self.inner
             .primary
             .backend
-            .read_dir(path, offset, limit, sort_by, sort_order)
+            .read_dir(path, offset, limit, sort_by, sort_order, detail)
             .await
     }
 
@@ -845,6 +847,7 @@ impl FileSystem for MultiWriteWrappedFS {
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
         directories_only: bool,
+        detail: crate::ListDetail,
     ) -> Result<Vec<TreeEntry>> {
         self.inner
             .primary
@@ -858,6 +861,7 @@ impl FileSystem for MultiWriteWrappedFS {
                 sort_by,
                 sort_order,
                 directories_only,
+                detail,
             )
             .await
     }

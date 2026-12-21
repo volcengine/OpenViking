@@ -838,6 +838,7 @@ impl CheckpointBuilder {
                                 None,
                                 None,
                                 false,
+                                crate::ListDetail::None,
                             )
                             .await?
                             .into_iter()

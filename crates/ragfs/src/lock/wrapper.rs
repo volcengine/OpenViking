@@ -224,9 +224,10 @@ impl FileSystem for PathLockWrappedFS {
         limit: Option<usize>,
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
+        detail: crate::ListDetail,
     ) -> crate::core::Result<Vec<FileInfo>> {
         self.inner
-            .read_dir(path, offset, limit, sort_by, sort_order)
+            .read_dir(path, offset, limit, sort_by, sort_order, detail)
             .await
     }
 
@@ -354,6 +355,7 @@ impl FileSystem for PathLockWrappedFS {
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
         directories_only: bool,
+        detail: crate::ListDetail,
     ) -> crate::core::Result<Vec<TreeEntry>> {
         self.inner
             .tree_directory(
@@ -365,6 +367,7 @@ impl FileSystem for PathLockWrappedFS {
                 sort_by,
                 sort_order,
                 directories_only,
+                detail,
             )
             .await
     }
@@ -454,6 +457,7 @@ mod tests {
             _limit: Option<usize>,
             _sort_by: Option<ListSortBy>,
             _sort_order: Option<SortOrder>,
+            _detail: crate::ListDetail,
         ) -> crate::core::Result<Vec<FileInfo>> {
             unreachable!()
         }

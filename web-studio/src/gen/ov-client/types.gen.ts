@@ -1639,6 +1639,7 @@ export type GetFsLsData = {
          * Output format: original or agent
          */
         output?: string;
+        detail?: 'none' | 'full';
         /**
          * Abs Limit
          *
@@ -1729,6 +1730,7 @@ export type GetFsTreeData = {
          * Output format: original or agent
          */
         output?: string;
+        detail?: 'none' | 'full';
         /**
          * Abs Limit
          *

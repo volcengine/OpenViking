@@ -422,6 +422,9 @@ pub(crate) enum Commands {
         /// Simple path output (just paths, no table)
         #[arg(short, long, help_heading = "Common options")]
         simple: bool,
+        /// Include file size, permissions, and modification time.
+        #[arg(long, help_heading = "Output options")]
+        long: bool,
         /// List all subdirectories recursively
         #[arg(short, long, help_heading = "Common options")]
         recursive: bool,
@@ -615,6 +618,9 @@ pub(crate) enum Commands {
         /// Simple path output (just paths, no tree formatting)
         #[arg(short, long, help_heading = "Common options")]
         simple: bool,
+        /// Include file size, permissions, and modification time.
+        #[arg(long, help_heading = "Output options")]
+        long: bool,
         /// Comma-separated fields to display (name,uri,path,type,size,mode,mtime,locked,id,count,tags,abstract,overview)
         #[arg(
             short = 'f',

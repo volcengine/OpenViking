@@ -357,6 +357,7 @@ impl GitService {
                 None,
                 None,
                 None,
+                crate::ListDetail::None,
             )
             .await
             {
