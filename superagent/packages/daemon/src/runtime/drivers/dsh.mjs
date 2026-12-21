@@ -110,10 +110,12 @@ export class DshLeaseTransport {
     }
   }
 
-  write(text, timeoutMs) {
+  write(text, timeoutMs, structured) {
     if (this.state !== 'running' && this.state !== 'starting') throw new Error('dsh lease transport is not connected');
-    let frame;
-    try { frame = JSON.parse(text); } catch { throw new Error('dsh lease transport received a malformed frame'); }
+    let frame = structured;
+    if (!frame || typeof frame !== 'object') {
+      try { frame = JSON.parse(text); } catch { throw new Error('dsh lease transport received a malformed frame'); }
+    }
     if (!frame || typeof frame.method !== 'string') return;
     const lease = this.lease;
     if (frame.id === undefined) {
@@ -163,8 +165,13 @@ export class DshLeaseTransport {
   }
 
   _emit(frame) {
-    const text = `${JSON.stringify(frame)}\n`;
-    try { this.onStdout(text); } catch (error) { this.client.logger?.warn?.('dsh_transport_stdout_failed', { error: error.message }); }
+    // A driver that routes already-parsed frames (`structuredFrames`) does not
+    // need the JSON text: the value goes over as the second argument and no
+    // stringify happens. Every other consumer of the seam (a child process, a
+    // test that assigns `onStdout = chunk => ...`) gets the encoded text.
+    let text = '';
+    if (this.structured !== true) text = `${JSON.stringify(frame)}\n`;
+    try { this.onStdout(text, frame); } catch (error) { this.client.logger?.warn?.('dsh_transport_stdout_failed', { error: error.message }); }
   }
 
   _exit(error) {
@@ -332,7 +339,9 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
   return {
     // No `needsReload`: one client serves every session, and a sealed one
     // cannot be rebound, so model and settings changes apply in place.
-    id: 'dsh', policyVersion: 'dsh-shared-host-v1', clearsEffort: true,
+    // `structuredFrames`: the driver routes the parsed frame a transport hands
+    // it, so a shared client never re-encodes a notification for the text seam.
+    id: 'dsh', policyVersion: 'dsh-shared-host-v1', clearsEffort: true, structuredFrames: true,
     async preflight() {
       assertDshNodeVersion();
       const invocation = dshInvocation(config.dshBin || 'dsh', ['--version']);
@@ -371,10 +380,20 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       const attached = { sessionId: null, turn: null, model: '', effort: '', models: [] };
       attached.peer = new JsonRpcPeer({ ...io, label: 'dsh', logger, idPrefix: 'dsh',
         maxFrameBytes: DSH_FRAME_LIMIT_BYTES, defaultTimeoutMs: timeouts.controlTimeoutMs,
+        // The engine says the transport takes frame values (a shared lease):
+        // this peer then writes values, not text.
+        structuredWrite: io.structured === true,
         onMessage: frame => onMessage(attached, frame), onOverflow: error => host.fatal(error) });
       link = attached;
     },
-    receive(chunk) { link?.peer.read(chunk); },
+    // `frame`: the transport already parsed the JSON-RPC value (the lease
+    // transport hands it over beside the text), so it is routed as it is. A
+    // text-only transport (a child process, a test) leaves it undefined and the
+    // peer parses `chunk` exactly as before.
+    receive(chunk, frame) {
+      if (frame !== undefined && frame !== null) link?.peer.accept(frame);
+      else link?.peer.read(chunk);
+    },
     detach(error) { const attached = link; link = null; attached?.peer.close(error); },
     async connect() {
       const attached = link;
