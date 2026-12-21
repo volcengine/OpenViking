@@ -19,7 +19,7 @@
 | 行为 | Buffer/pipe 文本路径逐字节一致（1200 条随机流差分模糊测试 0 差异）；结构化路径为可选参数，等价测试 16 项。两处已知差异：手工切分 string chunk 落在代理对中间时字节计数偏大 2 字节（整合分支已修并加回归测试，见 §11），以及 lease 的文本模式通知会带 `jsonrpc` 成员（仅文本模式消费者/测试可见，生产走结构化路径） |
 | 测试 | DSH 套件 311（310 pass / 1 skip / 0 fail）；daemon 全量 2336（2324 pass / 12 skip / 0 fail）；`npm run check` 通过 |
 
-> 合并四条支线后的整合分支 `feat/ovsa-dsh-v2-final` 复跑：daemon 全量 **2416 tests / 2404 pass / 0 fail / 12 skip**。整合后的最终数字与遗留风险见 `dsh-clean-final-report.md`。
+> 合并四条支线后的整合分支 `feat/ovsa-dsh-v2-final` 最终 HEAD 复跑：daemon 全量 **2419 tests / 2407 pass / 0 fail / 12 skip**（修复前合并树为 2416 / 2404；整合修正新增 3 个测试）。整合后的最终数字与遗留风险见 `dsh-clean-final-report.md`。
 
 ## 2. 环境与测量方法
 
@@ -155,7 +155,7 @@ node benchmark/dsh-adapter/floor.mjs
 | `npm run check`（superagent） | 通过（exit 0） |
 | 新增结构化帧测试 | 16/16 pass |
 
-> 上表是 perf 分支自身（整合前）的数字。整合后 daemon 全量为 **2416 / 2404 pass / 0 fail / 12 skip**（见 §1 注与 `dsh-clean-final-report.md`）。
+> 上表是 perf 分支自身（整合前）的数字。整合后 daemon 全量为 **2419 / 2407 pass / 0 fail / 12 skip**（见 §1 注与 `dsh-clean-final-report.md`）。
 
 ## 9. 未做 / 后续
 
@@ -174,9 +174,10 @@ node benchmark/dsh-adapter/floor.mjs
 
 合并（shrink → perf → props → invariants）后，由整合者按 perf-verifier 的 4 条「合并前应修」执行；改动只落在自研适配层/测试/报告，不涉及 DSH 原生代码：
 
-1. **大帧回归测试真正防回归**：原测试只断言 2 MiB / 4 KiB 帧 `ms < 2000`，而基线在该负载下只要 ~0.6 s，删掉优化也照样绿。现改为同一进程内测 2 MiB 与 4 MiB 的 ns/byte 比值并断言 < 1.6（机器无关），另保留 4 MiB < 1500 ms 的常量级兜底。实测：基线 678 ms → 3215 ms，比值 **2.371**（该断言在基线上为红）；整合树 8.9 ms → 17.4 ms，比值 **0.974**（绿）。
+1. **大帧回归测试真正防回归**：原测试只断言 2 MiB / 4 KiB 帧 `ms < 2000`，而基线在该负载下只要 ~0.6 s，删掉优化也照样绿。现改为同一进程内测 2 MiB 与 4 MiB 的 ns/byte 比值并断言 < 1.6（机器无关），另保留 4 MiB < 1500 ms 的常量级兜底。实测：基线在本机反复测量为 **1.77–2.69**（共享机 load 影响；4 MiB 耗时 2.4–3.2 s），全部 > 1.6 且超过 1.5 s 兜底（基线为红）；整合树 8.9 ms → 17.4 ms，比值 **0.974**（复测 0.94–0.98，绿），「基线红 / 整合绿」的结论稳定。
 2. **string chunk 代理对字节计数**：`_readLines` 把跨 chunk 的高位代理扣留到下一个 chunk，凑成对后按 4 字节计；与字节生产者病态混用时按旧文本路径的 3 字节计。新增精确复现测试（恰好等于上限不误报溢出、少 1 字节仍然溢出）。
 3. **`accept()` 大小上限**：以文档明确「结构化帧的字节上限由生产方（共享 client 的 peer，同一 `DSH_FRAME_LIMIT_BYTES`）保证；在此重新编码只为测量会加回 O(bytes) 成本」，并加对照测试（`accept()` 不做本地再检查，`read()` 仍执行）。未加运行时守卫，避免抵消结构化 seam 省掉的二次编码。
 4. **报告与 provenance**：§3 / §4 / §5 已按独立复核更正；`harness.mjs` 的 `environmentMeta()` 新增 `dirty`（`git status --porcelain --untracked-files=no` 的条目数，`run.mjs` 本来就会打印它），使 before/after 产物能自证测的是提交还是工作区。
+5. **`_readLines` 的代理对 carry 也在整合 commit 里**：为修「string chunk 切断代理对时按 3+3 字节计」，`_readLines` 增加了跨 chunk 高位代理扣留。该分支只在「string chunk 末尾是高位代理」时命中；benchmark 用 ASCII string chunk 与 Buffer 生产形态都走不到，HEAD 上 `scaling.mjs` 复跑为 6.5 / 13.3 / 32.3 / 38.9 ms，与报告的 6.4 / 13.2 / 31.5 / 39.2 ms 一致，本报告数字不受影响。
 
 测试：`dsh-structured-frames.test.mjs` 19/19 通过（+3：代理对、`accept()` 契约、transport 失败帧；并按 verifier nit 删除一处与前面 deepEqual 重复的死断言）。档案中的最终整合 commit 见 `dsh-clean-final-report.md`。
