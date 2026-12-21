@@ -39,7 +39,7 @@ const mcpPath = fileURLToPath(new URL('../src/actions/mcp.mjs', import.meta.url)
 const DEFAULT_WRITE_TOOLS = [
   'send_message', 'notify_owner', 'reply_message', 'react_to_message', 'retract_message',
   'stay_silent', 'review_new_inputs', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'read_meeting_inbox',
-  'listen_set',
+  'listen_set', 'send_task_progress',
 ];
 
 // Read tools every lark-only instance offers; none of them may be withheld.
@@ -120,6 +120,9 @@ describe('the read-only MCP instance a DSH child agent gets', () => {
     const review = await call({ readOnly: true }, 6, 'review_new_inputs', {});
     assert.match(review.result.content[0].text, /cannot call review_new_inputs/);
     assert.equal(review.result.isError, true);
+    const progress = await call({ readOnly: true }, 7, 'send_task_progress', {});
+    assert.match(progress.result.content[0].text, /cannot call send_task_progress/);
+    assert.equal(progress.result.isError, true);
     assert.equal(connectors.calls.length, 0, 'a withheld tool must never reach the connector');
 
     // The same request through the daemon's own surface is delivered: the

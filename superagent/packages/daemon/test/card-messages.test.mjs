@@ -65,6 +65,16 @@ function callback(overrides = {}) {
     action_value: JSON.stringify({ superagent_choice: 'full' }), ...overrides };
 }
 
+it('normalizes Lark card callback times from SDK headers and flat events to milliseconds', () => {
+  const ms = 1_794_644_646_108;
+  for (const time of [String(ms), String(ms * 1000 + 987)]) {
+    const raw = { header: { event_type: 'card.action.trigger', event_id: 'evt-click-1', create_time: time },
+      event: { operator: { open_id: userId }, context: { open_message_id: remoteId } } };
+    assert.equal(normalizeLarkEvent(raw).occurred_at, ms);
+    assert.equal(normalizeLarkEvent(callback({ timestamp: time })).occurred_at, ms);
+  }
+});
+
 it('delivers received cards even when Lark omits or blanks their content', () => {
   for (const content of [undefined, null, '', '   ', '{}']) {
     const event = normalizeEvent({ type: 'im.message.receive_v1', event_id: 'evt-empty-card',
@@ -371,4 +381,11 @@ it('stops waiting out the lock when a newer edit of the card is coming', async (
   const now = cardEdits([LOCKED]);
   assert.deepEqual(await editCard(now.connectors, 'om_locked1234567', {}, { superseded: () => true }), { tries: 1, superseded: true },
     'a newer edit already waiting: no wait at all');
+});
+
+it('does not retry a permanent component limit error sharing the lock code', async () => {
+  let calls = 0;
+  const client = { updateCard() { calls++; throw Error('ErrCode: 11310; ErrMsg: element exceeds the limit;'); } };
+  await assert.rejects(editCard(client, remoteId, {}, { waitMs: 0 }), /element exceeds/);
+  assert.equal(calls, 1);
 });

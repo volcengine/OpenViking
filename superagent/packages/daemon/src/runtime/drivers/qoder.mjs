@@ -4,11 +4,14 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { addInputUsage } from '../usage.mjs';
 import { agentToolServer } from '../../actions/api.mjs';
 import { BoundedLineReader } from '../../line-reader.mjs';
 import { safeError as safe } from '../../logger.mjs';
 import {
+  QODER_DAEMON_PROTOCOL_VERSION,
   QODER_RUNTIME_ID,
+  QODER_SDK_CLIENT_VERSION,
   assertSupportedQoderVersion,
   qoderAuthPayload,
   qoderCliBin,
@@ -21,12 +24,8 @@ import { runtimeChildEnv } from '../child-env.mjs';
 import { turnFailure as runtimeFailure } from '../../runtime-input.mjs';
 
 const MAX_LINE_BYTES = 64 * 1024 * 1024;
-// The daemon protocol this driver speaks (daemon.initialize). Measured on
-// qoderclicn 1.1.104; the daemon answers its own version in the handshake.
-const DAEMON_PROTOCOL_VERSION = 2;
-// What the daemon records in QODER_AGENT_SDK_VERSION and the initialize
-// request. The protocol, not this string, decides compatibility.
-const CLIENT_VERSION = '1.0.61';
+const DAEMON_PROTOCOL_VERSION = QODER_DAEMON_PROTOCOL_VERSION;
+const CLIENT_VERSION = QODER_SDK_CLIENT_VERSION;
 const UNATTENDED = 'This unattended daemon cannot answer interactive requests. Ask the user through the messaging tools instead.';
 // The daemon says the transcript a resume named is not there. Any other
 // resume failure (auth, a busy daemon) is reported as it is.
@@ -170,16 +169,11 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
   function turnUsage(turn, message) {
     const usage = message?.usage;
     if (!usage || typeof usage !== 'object') return;
-    const input = Number.isFinite(usage.input_tokens) ? usage.input_tokens : 0;
-    const cacheRead = Number.isFinite(usage.cache_read_input_tokens) ? usage.cache_read_input_tokens : 0;
-    const cacheWrite = Number.isFinite(usage.cache_creation_input_tokens) ? usage.cache_creation_input_tokens : 0;
-    const output = Number.isFinite(usage.output_tokens) ? usage.output_tokens : 0;
-    turn.usage.inputTokens += input + cacheRead + cacheWrite;
-    turn.usage.cachedInputTokens += cacheRead;
-    turn.usage.outputTokens += output;
+    addInputUsage(turn.usage, usage.input_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens);
+    if (Number.isFinite(usage.output_tokens)) turn.usage.outputTokens += usage.output_tokens;
     // The CN gateway bills `auto` in credits and leaves the token counts at zero;
     // whatever it does report goes up as it stands.
-    host.usage({ ...turn.usage, ...(Number.isFinite(message.total_cost_usd) ? { costUsd: message.total_cost_usd } : {}) });
+    host.usage({ inputScope: 'turn', ...turn.usage, ...(Number.isFinite(message.total_cost_usd) ? { costUsd: message.total_cost_usd } : {}) });
   }
 
   // One `user` frame. Its uuid is what the worker's lifecycle frames name, so
@@ -570,7 +564,7 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
         running: true,
         // Whether the daemon has said what it did with any message of this turn.
         lifecycle: false,
-        usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 },
+        usage: { outputTokens: 0 },
         cancels: [],
         queued: new Map(),
       };

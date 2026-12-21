@@ -15,8 +15,9 @@
       "script": "<RELEASE>/packages/daemon/src/main.mjs",
       "cwd": "<RELEASE>/packages/daemon",
       "restart_delay": 2000,
+      "exp_backoff_restart_delay": 5000,
       "min_uptime": "30s",
-      "max_restarts": 10,
+      "max_restarts": 20,
       "kill_timeout": 30000,
       "listen_timeout": 30000,
       "env": {
@@ -51,6 +52,7 @@
         "OPENVIKING_CODEX_STATE_DIR": "<HOME>/data/openviking/codex-plugin-state",
         "OPENVIKING_PENDING_DIR": "<HOME>/data/openviking/pending",
         "OPENVIKING_RECALL_LEDGER_DIR": "<HOME>/data/openviking/recall-ledger",
+        "OV_SUPERAGENT_OV_SKILL_RECALL": "false",
         "PATH": "/fixture/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
       }
     },

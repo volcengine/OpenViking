@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { ovFixture } from './ov-fixture.mjs';
+import { journalFixture } from './ov-fixture.mjs';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
@@ -20,7 +20,6 @@ const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { re
 
 const baseConfig = {
   claudeBin: 'claude',
-  claudeModel: 'sonnet',
   claudeEffort: 'medium',
   workspace: '/tmp/superagent-workspace',
   projectDir: '/release',
@@ -123,7 +122,7 @@ function makeStore({ globalOverride = {} } = {}) {
   ];
   return {
     activities,
-    getOVContext: () => ovFixture(rows),
+    recentCognitionJournal: journalFixture(rows),
     getGlobalSession: () => global,
     publishOwnedSession({ runtime, sessionId, policyHash, epoch, acceptedThroughSeq, sessionReady }) {
       const same = global.sessionId === sessionId;
@@ -176,7 +175,7 @@ async function waitFor(predicate, timeoutMs = 500) {
 // spawn, the preflight's runs included. `child(args)` may replace how one
 // behaves.
 function harness({
-  config = baseConfig, loggedIn = true, store = makeStore(), agentOptions = {}, help = helpFlags, child: makeChild = () => new FakeChild(),
+  config = baseConfig, model = 'sonnet', loggedIn = true, store = makeStore(), agentOptions = {}, help = helpFlags, child: makeChild = () => new FakeChild(),
 } = {}) {
   const calls = [];
   const persistent = [];
@@ -202,6 +201,8 @@ function harness({
   const agent = new SessionRuntime(config, store, quietLogger, {
     authorityToken: 'token-claude',
     cognitionEpoch: 1,
+    // The instance's configured model, as AgentRuntime passes it.
+    initialModel: model,
     spawn,
     terminateProcessTree: (child, signal) => child.finish(signal === 'SIGKILL' ? 137 : 0, signal),
     startTimeoutMs: 200,
@@ -254,7 +255,7 @@ describe('Claude runtime: start', () => {
 
     submit(agent, '[chat=oc_now12345678 message_id=om_now12345678] current request', 7);
     const body = persistent[0].prompts[0];
-    assert.match(body, /daemon OpenViking context/);
+    assert.match(body, /daemon recent history/);
     assert.match(body, /earlier question/);
     assert.match(body, /earlier answer/);
     assert.match(body, /history above, new messages below/);
@@ -442,7 +443,7 @@ describe('Claude runtime: turns', () => {
   it('surfaces a receipt when prompt preparation fails before Claude owns the turn', async () => {
     const store = makeStore();
     store.cognitionJournalBeforeInbound = () => 1;
-    store.getOVContext = () => undefined;
+    store.recentCognitionJournal = () => { throw new Error('journal unreadable'); };
     const { agent, persistent, failures } = harness({ store });
     await agent.start();
 
@@ -451,7 +452,7 @@ describe('Claude runtime: turns', () => {
     assert.equal(failures.length, 1);
     assert.deepEqual(failures[0].inboundSeqs, []);
     assert.deepEqual(failures[0].receiptIds, ['receipt-terminal']);
-    assert.match(failures[0].error, /OpenViking context is not prepared/);
+    assert.match(failures[0].error, /journal unreadable/);
     await agent.stop();
   });
 

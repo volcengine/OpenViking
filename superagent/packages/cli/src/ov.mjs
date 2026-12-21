@@ -18,6 +18,26 @@ export const HOSTED_OV_CONSOLE_URL = 'https://console.volcengine.com/vikingdb/op
 
 export const savedOVConfigPath = (homeDir = os.homedir()) => path.join(homeDir, '.ov-superagent', 'ov-connection.json');
 
+// Whether an address is Volcengine's hosted service, in any region, however
+// it was reached (the hosted row, a typed address, a file or the OV CLI's
+// config). Its users are made in its console: its admin API refuses even an
+// administrator's key, so setup cannot make one there.
+export function isHostedOV(url) {
+  try {
+    return new URL(url).hostname.toLowerCase().endsWith('.volces.com');
+  } catch {
+    return false;
+  }
+}
+
+// Whether setup can make the instance a user of its own with this key: an
+// administrator's key, on a server that says its account and user and that
+// lets an administrator make users.
+export function canRegisterUser(result, config = {}) {
+  return result?.role === 'admin' && Boolean(result.account) && Boolean(result.user)
+    && !isHostedOV(result.url || config.url);
+}
+
 export async function detectOpenViking({ env = process.env, homeDir = os.homedir(), fetchImpl = globalThis.fetch, configPath, config: suppliedConfig } = {}) {
   const defaultPath = path.join(homeDir, '.openviking', 'ovcli.conf');
   const savedPath = savedOVConfigPath(homeDir);
@@ -115,6 +135,15 @@ export async function instanceOvConfig({
 
 const TERMINAL_TASK = new Set(['completed', 'failed', 'cancelled']);
 
+// OV did not make the instance's user. Setup asks for another connection or
+// key instead of stopping: an administrator's key may still lack the right.
+export class OVRegistrationError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'OVRegistrationError';
+  }
+}
+
 // The users an administrator key created during one setup run. OV answers a
 // second registration of a name with 409, while the config holding the key is
 // a pending file setup removes when the owner goes back or cancels. So in one
@@ -141,14 +170,14 @@ export class OVRegistrations {
       ({ result } = await new OVConnection(admin, { fetch: fetchImpl })
         .json(`/api/v1/admin/accounts/${encodeURIComponent(account)}/users`, { user_id: user, role: 'user' }));
     } catch (error) {
-      throw new Error(error.httpStatus === 409
+      throw new OVRegistrationError(error.httpStatus === 409
         ? t(`OpenViking 里已有用户 ${user}。刚取消过 setup 的话，它可能还在删除中，稍等再试；如果它就是这个实例之前的身份，请改用它自己的 API Key`,
           `OpenViking already has a user ${user}. After a cancelled setup it may still be being deleted, so retry in a moment; if it is this instance’s earlier identity, use that user’s own API key`)
         : t(`无法在 OpenViking 里创建用户 ${user}（${error.httpStatus ? `HTTP ${error.httpStatus}` : '连不上或超时'}）`,
           `Could not create the OpenViking user ${user} (${error.httpStatus ? `HTTP ${error.httpStatus}` : 'unreachable or timed out'})`));
     }
     if (typeof result?.user_key !== 'string' || !result.user_key) {
-      throw new Error(t(`OpenViking 创建了用户 ${user}，但没有返回它的 API Key`, `OpenViking created the user ${user} but returned no API key for it`));
+      throw new OVRegistrationError(t(`OpenViking 创建了用户 ${user}，但没有返回它的 API Key`, `OpenViking created the user ${user} but returned no API key for it`));
     }
     const { account: _account, user: _user, api_key: _key, ...rest } = admin;
     const config = { ...rest, api_key: result.user_key, user };

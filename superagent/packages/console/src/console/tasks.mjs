@@ -17,6 +17,7 @@ function taskSummary(row) {
     title: row.title,
     status: row.status,
     runtime: row.runtime,
+    workerProfile: row.worker_profile ?? null,
     // '' or NULL: the runtime CLI's own default.
     model: row.model || null,
     effort: row.effort || null,
@@ -168,7 +169,14 @@ export function readTaskSession(agent, taskId, { env = agent.sessionEnv ?? proce
   const file = sessionFile({ dataDir: agent.dataDir, qoderSite: env.OV_SUPERAGENT_QODER_SITE }, env, runtime, taskId, sessionId);
   if (!file) return { runtime, state: 'missing', entries: [] };
   const entries = recentTranscript(file, runtime, {
-    entries: 40, entryChars: 2_000, toolChars: 160, inputChars: 2_000, chars: 40_000,
+    entries: 40,
+    entryChars: 2_000,
+    toolChars: 160,
+    inputChars: 2_000,
+    chars: 60_000,
+    structured: true,
+    toolLimit: 20,
+    toolArgChars: 4_000,
   });
   return {
     runtime,

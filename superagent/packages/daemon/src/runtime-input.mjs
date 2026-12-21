@@ -57,10 +57,57 @@ export function formatEventLine(event) {
   return `[${fields.join(' ')}] ${oneLine(eventContent(event))}`;
 }
 
-export function deliveryItem({ text, seq = null, receiptId }) {
-  return receiptId === null || receiptId === undefined
+const SKILL_OPEN = '<openviking_skills>';
+const SKILL_CLOSE = '</openviking_skills>';
+const SKILL_TURN_MAX_BYTES = 3_200;
+const SKILL_NOTE = /^- (?:Descriptions omitted to fit the Skill budget|\d+ more Skill\(s\) not shown)$/;
+
+function skillLineKey(line) {
+  const uri = /\bviking:\/\/\S+\/SKILL\.md\b/.exec(line);
+  return uri ? uri[0] : line;
+}
+
+function parseSkillBlock(block) {
+  const text = typeof block === 'string' ? block.trim() : '';
+  if (!text) return [];
+  const inner = text.startsWith(SKILL_OPEN) && text.endsWith(SKILL_CLOSE)
+    ? text.slice(SKILL_OPEN.length, -SKILL_CLOSE.length).trim()
+    : text;
+  if (!inner) return [];
+  return inner.split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !SKILL_NOTE.test(line))
+    .map((line) => ({ key: skillLineKey(line), line }));
+}
+
+export function composeTurnSkills(items, { seen = null } = {}) {
+  const lines = items.map((item) => String(item.text));
+  const known = new Set(seen ?? []);
+  const added = [];
+  const addedKeys = [];
+  const render = (entries) => `${SKILL_OPEN}\n${entries.join('\n')}\n${SKILL_CLOSE}`;
+  for (const item of items) {
+    for (const entry of parseSkillBlock(item.skills)) {
+      if (known.has(entry.key)) continue;
+      if (Buffer.byteLength(render([...added, entry.line]), 'utf8') > SKILL_TURN_MAX_BYTES) continue;
+      known.add(entry.key);
+      added.push(entry.line);
+      addedKeys.push(entry.key);
+    }
+  }
+  if (added.length) lines.push(render(added));
+  return { text: lines.join('\n'), skillKeys: addedKeys };
+}
+
+export function withTurnSkills(items, options = {}) {
+  return composeTurnSkills(items, options).text;
+}
+
+export function deliveryItem({ text, seq = null, receiptId, skills = null }) {
+  const item = receiptId === null || receiptId === undefined
     ? { text, seq }
     : { text, seq, receiptId };
+  return typeof skills === 'string' && skills.trim() ? { ...item, skills: skills.trim() } : item;
 }
 
 export function receiptIds(items) {

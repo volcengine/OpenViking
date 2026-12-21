@@ -7,7 +7,8 @@ import { DWClient, TOPIC_ROBOT } from 'dingtalk-stream';
 import { safeError, opaqueRef } from '../logger.mjs';
 import { chatId, normalizeDwsMessage, messageId, normalizeMessage, parseChatId, parseMessageTarget } from './events.mjs';
 import { requestDingTalk, sendGroup } from './api.mjs';
-import { checkDws, downloadDwsMedia, DwsSubscription, queryDws, sendDws } from './dws.mjs';
+import { checkDws, downloadDwsMedia, DwsSubscription, queryDws, sendDws, sendDwsDirect } from './dws.mjs';
+import { directChatId, directMessageId, directOwner, reservedOwnerId, parseDirectMessageTarget, normalizeDirectMessage } from './direct.mjs';
 import { DWS_MEDIA_TIMEOUT_MS } from './limits.mjs';
 import { pruneDwsMedia } from './media.mjs';
 import { loadPolicy } from './policy.mjs';
@@ -20,6 +21,7 @@ import { dwsChatPage, dwsHistoryPage, dwsMemberPage, dwsQueryGroup } from './que
 const DOWN_LIMIT_MS = 60_000;
 const WATCH_MS = 5_000;
 const DWS_RETRY_MS = 60_000;
+const DWS_DIRECT_DROP_LOG_INTERVAL_MS = 60_000;
 const DWS_NOTICE_AFTER_FAILURES = 3;
 const DWS_QUERY_PAGE_LIMIT = 50;
 // How long a personal send is remembered, so its echo is not taken for speech.
@@ -48,6 +50,10 @@ export class DingTalkClient {
     this.config = config;
     this.logger = logger;
     this.registry = registry;
+    // The connector worker inherits this env setting. Mirror Core's CSV
+    // parsing: trim entries, discard empties, and match IDs exactly.
+    this.ignoredSenderIds = new Set((process.env.OV_SUPERAGENT_IGNORED_SENDER_IDS ?? '')
+      .split(',').map(id => id.trim()).filter(Boolean));
     this.policy = null;
     this.timeoutMs = Math.min(config.sendTimeoutMs ?? 30_000, 12_000);
     this.stream = null;
@@ -56,6 +62,7 @@ export class DingTalkClient {
     this.dwsSends = new Map();
     this.dwsInbound = new Map();
     this.dwsContentSeen = new Set();
+    this.directDropLogged = new Map();
     this.allGroupsWarned = false;
     this.dwsFailures = 0;
     this.dwsDegraded = false;
@@ -107,7 +114,8 @@ export class DingTalkClient {
     // In mixed mode, configuration remains required and remote authentication
     // runs in each transport so one remote outage cannot block the other.
     if (this.policy.dws && !mixed) await checkDws(this.registry, this.policy.dws);
-    return { self: { id: this.#credentials?.robotCode ?? this.policy.dws.selfOpenId } };
+    const owner = directOwner(this.directRoute());
+    return { self: { id: this.#credentials?.robotCode ?? this.policy.dws.selfOpenId }, ...(owner && { owner }) };
   }
 
   async #accessToken() {
@@ -209,6 +217,7 @@ export class DingTalkClient {
   }
 
   async getMedia({ message_id: id }) {
+    if (typeof id === 'string' && id.startsWith('dtp_')) throw new Error('DingTalk private media downloads are not supported');
     const { group, message } = parseMessageTarget(id);
     if (this.policy.route(group).channel !== 'dws') {
       throw new Error('DingTalk attachment downloads require a group enabled for DWS');
@@ -226,9 +235,26 @@ export class DingTalkClient {
     }
   }
 
+  directRoute() {
+    const config = this.policy.dws;
+    return config?.directPeerOpenId ? { profile: config.profile, isOwner: config.directPeerIsOwner, conversationId: config.directConversationId,
+      peerOpenId: config.directPeerOpenId, selfOpenId: config.selfOpenId, tenantId: config.tenantId } : null;
+  }
+
+  #ignoresDirectPeer(route) {
+    return this.ignoredSenderIds.has(route.peerOpenId) || this.ignoredSenderIds.has(directOwner(route)?.id);
+  }
+
+  #noteDirectDrop(reason, now) {
+    if (now - (this.directDropLogged.get(reason) ?? -Infinity) < DWS_DIRECT_DROP_LOG_INTERVAL_MS) return;
+    this.directDropLogged.set(reason, now);
+    this.logger.warn('dingtalk_direct_event_dropped', { reason });
+  }
+
   startSubscription(onLine, onUnexpectedExit) {
     this.stopping = null;
     this.state = new DingTalkState(this.config.dataDir, this.policy.dws?.profile);
+    this.state.configureDirectRoute(this.directRoute());
     this.onLine = onLine;
     this.onUnexpectedExit = onUnexpectedExit;
     this.dwsFailures = 0;
@@ -244,6 +270,7 @@ export class DingTalkClient {
         });
       }
       this.startDws();
+      if (this.policy.dws.directPeerOpenId) this.startDirectDws();
     }
     this.drain();
     if (this.policy.stream) {
@@ -269,6 +296,66 @@ export class DingTalkClient {
       });
     this.dws = dws;
     dws.start(this.policy.dwsGroups);
+  }
+
+  startDirectDws() {
+    const config = this.policy.dws;
+    const state = this.state;
+    const route = this.directRoute();
+    const subscription = new DwsSubscription(this.registry, config, this.logger, (raw, _group, subscriptionId) => {
+      if (this.directDws !== subscription || this.state !== state || !subscriptionId) return;
+      const now = Date.now();
+      const event = normalizeDirectMessage(raw, route, now, reason => this.#noteDirectDrop(reason, now));
+      if (!event) return;
+      if (this.#ignoresDirectPeer(route)) {
+        this.#noteDirectDrop('ignored_sender', now);
+        return;
+      }
+      try {
+        if (!state.recordDirectInbound(route, event.message.id)) return;
+      } catch (error) {
+        this.logger.warn('dingtalk_direct_receipt_persist_failed', { error: safeError(error) });
+        return;
+      }
+      this.onLine(JSON.stringify(event));
+    }, (exit, teardownFailed) => {
+      if (this.directDws !== subscription || this.state !== state) return;
+      this.directDws = null;
+      if (teardownFailed) {
+        // Let the worker supervisor tear down the process tree before restarting.
+        this.logger.warn('dingtalk_direct_cleanup_failed');
+        this.fail(exit);
+        return;
+      }
+      this.directRetry = setTimeout(() => { if (this.state === state) this.startDirectDws(); }, DWS_RETRY_MS);
+      this.directRetry.unref();
+    });
+    this.directDws = subscription;
+    subscription.startDirect(config.directPeerOpenId);
+  }
+
+  async replyDirect(id, content, key) {
+    const { conversationId } = parseDirectMessageTarget(id);
+    const route = this.directRoute();
+    if (!route || route.conversationId !== conversationId || this.#ignoresDirectPeer(route) ||
+        !this.state?.hasDirectInbound(route, id)) {
+      throw new Error('DingTalk private reply is not allowed');
+    }
+    return this.#sendDirect(route, content, key);
+  }
+
+  async #sendDirect(route, content, key) {
+    if (content?.type !== 'markdown' || typeof content.text !== 'string') {
+      throw new Error('DingTalk private messages support Markdown text only');
+    }
+    if (!this.directDws?.ready) throw new Error('DingTalk private subscription is not ready');
+    const chat = directChatId(route.conversationId);
+    if (this.config.dryRun) return { dry_run: true, chat_id: chat };
+    const remote = await sendDwsDirect(this.registry, this.policy.dws, {
+      route, text: content.text.replace(/^<!-- dingtalk:card -->\r?\n/u, ''), key, cwd: this.config.projectDir,
+      timeoutMs: this.config.sendTimeoutMs ?? 30_000,
+    });
+    return { chat_id: chat, message_id: directMessageId(route.conversationId, remote) };
   }
 
   noteDwsFailure() {
@@ -348,8 +435,9 @@ export class DingTalkClient {
       const done = [];
       try {
         for (const { seq, envelope } of rows) {
-          const { channel } = this.policy.route(parseChatId(JSON.parse(envelope).conversation.id));
-          if (channel === 'stream') this.onLine(envelope);
+          const event = JSON.parse(envelope);
+          const { channel } = this.policy.route(parseChatId(event.conversation.id));
+          if (channel === 'stream' && !reservedOwnerId(event.actor?.id)) this.onLine(envelope);
           done.push(seq);
         }
       } finally {
@@ -358,11 +446,22 @@ export class DingTalkClient {
     }
   }
 
-  sendMessage({ chat_id: chat, content, idempotency_key: key }) {
+  async sendMessage({ chat_id: chat, user_id: user, content, idempotency_key: key }) {
+    if (user !== undefined || (typeof chat === 'string' && chat.startsWith('dtd_'))) {
+      const route = this.directRoute();
+      const owner = directOwner(route);
+      const matches = owner && (user === undefined
+        ? chat === directChatId(route.conversationId)
+        : chat == null && user === owner.id);
+      if (!matches || this.#ignoresDirectPeer(route)) throw new Error('DingTalk private target is not authorized');
+      if (!this.state?.hasVerifiedDirectRoute(route)) throw new Error('DingTalk private send requires a recent bound private message');
+      return this.#sendDirect(route, content, key);
+    }
     return this.#sendToGroup(chat, parseChatId(chat), content, key);
   }
 
   replyMessage({ message_id: id, content, idempotency_key: key }) {
+    if (typeof id === 'string' && id.startsWith('dtp_')) return this.replyDirect(id, content, key);
     const { group, message } = parseMessageTarget(id);
     return this.#sendToGroup(chatId(group), group, content, key, message);
   }
@@ -449,18 +548,26 @@ export class DingTalkClient {
 
   async close() {
     clearTimeout(this.dwsRetry);
+    clearTimeout(this.directRetry);
     clearInterval(this.watch);
-    const { stream, state, dws } = this;
+    const { stream, state, dws, directDws } = this;
+    this.directDws = null;
     this.stream = null;
     this.state = null;
     this.dws = null;
     this.dwsInbound.clear();
-    const [subscription, ...cleanup] = await Promise.allSettled([
-      () => dws?.stop(), () => stream?.disconnect(), () => state?.close(),
+    const results = await Promise.allSettled([
+      () => dws?.stop(), () => directDws?.stop(),
+      () => stream?.disconnect(), () => state?.close(),
     ].map(async (stop) => stop()));
+    const subscriptions = results.slice(0, 2).filter(result => result.status === 'rejected');
+    const cleanup = results.slice(2);
     for (const result of cleanup) {
       if (result.status === 'rejected') this.logger.warn('dingtalk_stop_failed', { error: safeError(result.reason) });
     }
-    if (subscription.status === 'rejected') throw subscription.reason;
+    if (subscriptions.length === 1) throw subscriptions[0].reason;
+    if (subscriptions.length > 1) {
+      throw new AggregateError(subscriptions.map(result => result.reason), 'DingTalk group and private subscriptions did not stop');
+    }
   }
 }

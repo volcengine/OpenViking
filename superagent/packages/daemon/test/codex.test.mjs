@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { ovFixture } from './ov-fixture.mjs';
+import { journalFixture } from './ov-fixture.mjs';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { sanitizeCodexEnv, turnErrorFailure } from '../src/codex-runtime.mjs';
@@ -202,6 +202,20 @@ describe('formatting helpers', () => {
 });
 
 describe('Codex runtime: start', () => {
+  it('reports the native session used for a real turn to the usage collector hook', async () => {
+    const sessions = [];
+    const env = newAgent(makeStore(), { onAgentSession: (session) => sessions.push(session) });
+    const child = await handshake(env);
+    try {
+      assert.deepEqual(sessions, []);
+      await deliver(env.agent, 'hello');
+      assert.deepEqual(sessions, [{ runtime: 'codex', sessionId: 'th-1' }]);
+      child.complete();
+    } finally {
+      await env.agent.stop();
+    }
+  });
+
   it('initializes, starts a fresh thread under the requested effort, and stores the session', async () => {
     const env = newAgent(makeStore(), { child: () => new FakeAppServer({ model: 'gpt-resolved' }) }, {
       projectDir: '/release',
@@ -252,7 +266,7 @@ describe('Codex runtime: start', () => {
       session: { sessionId: 'th-stored', policyHash, runtime: 'codex', epoch: 1, syncedThroughSeq: 3, sessionReady: true },
     });
     const kept = newAgent(stored());
-    kept.store.getOVContext = () => { throw new Error('a native thread must not load OV'); };
+    kept.store.recentCognitionJournal = () => { throw new Error('a native thread must not read history'); };
     const child = await handshake(kept);
     assert.equal(child.ofMethod('thread/resume')[0].params.threadId, 'th-stored');
     assert.equal(child.ofMethod('thread/start').length, 0);
@@ -390,17 +404,17 @@ describe('Codex runtime: turns and steering', () => {
     await env.agent.stop();
   });
 
-  it('fails a receipt through the callback when unprepared history rejects it before turn ownership', async () => {
+  it('fails a receipt through the callback when unreadable history rejects it before turn ownership', async () => {
     const store = makeStore();
     store.cognitionJournalBeforeInbound = () => 1;
-    store.getOVContext = () => undefined;
+    store.recentCognitionJournal = () => { throw new Error('journal unreadable'); };
     const env = newAgent(store);
     const child = await handshake(env);
     await deliver(env.agent, 'cannot start', null, 'receipt-terminal');
     assert.equal(child.ofMethod('turn/start').length, 0);
     assert.equal(env.failures.length, 1);
     assert.deepEqual([env.failures[0].inboundSeqs, env.failures[0].receiptIds], [[], ['receipt-terminal']]);
-    assert.match(env.failures[0].error, /OpenViking context is not prepared/);
+    assert.match(env.failures[0].error, /journal unreadable/);
     await env.agent.stop();
   });
 
@@ -414,7 +428,7 @@ describe('Codex runtime: turns and steering', () => {
     const store = makeStore();
     store.cognitionJournalBeforeInbound = (seq) => (seq === 10 ? 1 : 3);
     store.cognitionJournalSeqForInbound = (seq) => (seq === 10 ? 2 : 4);
-    store.getOVContext = () => ovFixture(rows);
+    store.recentCognitionJournal = journalFixture(rows);
     const env = newAgent(store);
     const child = await handshake(env);
 

@@ -210,7 +210,7 @@ function fakeLarkSource(dir) {
 // path. `D:\...` reads as the `d:` scheme to ESM and fails on a Windows host.
 const ACTION_CLIENT = pathToFileURL(fileURLToPath(new URL('../src/actions/client.mjs', import.meta.url))).href;
 
-function fakeCodexSource(dir, { behavior, failBlob }) {
+function fakeCodexSource(dir, { behavior, failBlob, workerProfile }) {
   return `
     import fs from 'node:fs';
     import readline from 'node:readline';
@@ -221,14 +221,30 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
     const FAIL_BLOB = ${JSON.stringify(failBlob)};
     fs.appendFileSync(SPAWN_LOG, JSON.stringify(process.argv.slice(2)) + '\\n');
     // 'codex exec' is a worker turn (workers scheduler): it reports the
-    // request's text back as its draft, then ends the turn.
+    // request's text back as its draft, then ends the turn. A request that
+    // says PROGRESS files an interim result first, and its final report once
+    // the router has sent that on (or after a while).
     if (process.argv[2] === 'exec') {
       const prompt = process.argv.at(-1);
       fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'exec', text: prompt }) + '\\n');
       const request = /\\] (TASK[^\\n]*)/.exec(prompt)?.[1] ?? 'no request';
       const emit = (payload) => process.stdout.write(JSON.stringify(payload) + '\\n');
-      callTool(actionEndpoint('fake-codex-worker'), 'task_report', { state: 'done', summary: 'checked', draft: 'worker result for: ' + request })
-        .catch((error) => fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'tool-error', text: String(error.message) }) + '\\n'))
+      const endpoint = actionEndpoint('fake-codex-worker');
+      const logError = (error) => fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'tool-error', text: String(error.message) }) + '\\n');
+      const sent = () => new Promise((resolve) => {
+        const deadline = Date.now() + 8000;
+        const poll = () => {
+          if (fs.readFileSync(INPUT_LOG, 'utf8').includes('"method":"progress-sent"') || Date.now() > deadline) resolve();
+          else setTimeout(poll, 25);
+        };
+        poll();
+      });
+      const interim = /PROGRESS/.test(request)
+        ? callTool(endpoint, 'task_report', { state: 'progress', summary: 'halfway', public_progress: 'the first half checks out' })
+          .then(sent, logError)
+        : Promise.resolve();
+      interim.then(() => callTool(endpoint, 'task_report', { state: 'done', summary: 'checked', draft: 'worker result for: ' + request }))
+        .catch(logError)
         .finally(() => {
           emit({ type: 'thread.started', thread_id: 'th-worker' });
           emit({ type: 'item.completed', item: { type: 'agent_message', text: 'done' } });
@@ -337,16 +353,22 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
           loop();
         } else if (BEHAVIOR === 'workers') {
           // The router: a TASK line becomes a task; a task report is relayed
-          // where the request was made.
+          // where the request was made; a worker's interim result is sent on
+          // in the router's words.
           const endpoint = actionEndpoint('fake-codex');
           let work = Promise.resolve();
           if (text.includes('[task report]')) {
             const [, msg, event] = /origin: .*message_id=(\\S+) event=(\\S+)/.exec(text) ?? [];
             const draft = text.split('\\n').filter((line) => line.startsWith('| ')).map((line) => line.slice(2)).join('\\n');
             work = callTool(endpoint, 'reply_message', { message_id: msg, decision_id: event, markdown: draft });
+          } else if (text.includes('[task progress]')) {
+            const id = /progress_id=(\\S+)/.exec(text)?.[1];
+            const finding = text.split('\\n').find((line) => line.startsWith('| '))?.slice(2) ?? '';
+            work = callTool(endpoint, 'send_task_progress', { progress_id: id, markdown: '先同步一个发现：' + finding })
+              .then(() => fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'progress-sent', text: id }) + '\\n'));
           } else if (/TASK/.test(text)) {
             const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
-            work = callTool(endpoint, 'task_create', { trigger_ids: [decision], title: 'mock task' });
+            work = callTool(endpoint, 'task_create', { trigger_ids: [decision], title: 'mock task', worker_profile: ${JSON.stringify(workerProfile)} });
           }
           work.catch(logError).then(() => complete(turnId));
         } else if (BEHAVIOR === 'inbox' || BEHAVIOR === 'inbox-loop') {
@@ -424,6 +446,7 @@ export async function startMockEnv({
   writeExecutable(fakeLark, fakeLarkSource(dir));
   writeExecutable(fakeCodex, fakeCodexSource(dir, {
     behavior: codex.behavior ?? 'complete',
+    workerProfile: codex.workerProfile,
     failBlob: codex.failBlob ?? '',
   }));
   fs.writeFileSync(path.join(dir, 'events.ndjson'), '');
@@ -450,7 +473,6 @@ export async function startMockEnv({
     traexBin: fakeCodex,
     profile: 'test-profile',
     initialModel: '',
-    claudeModel: '',
     openVikingConfigPath,
     timerStorage: 'sqlite',
     ignoredSenderIds: new Set(),

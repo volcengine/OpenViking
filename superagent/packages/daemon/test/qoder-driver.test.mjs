@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { createQoderDriver } from '../src/runtime/drivers/qoder.mjs';
+import { discoverQoderModels, qoderModelEntries } from '../src/qoder-runtime.mjs';
 import { removeTempDir } from './safe-rm.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -290,7 +291,7 @@ describe('qoder driver', () => {
     const ended = context.seen.find(([name]) => name === 'ended');
     assert.deepEqual(ended, ['ended', { error: null }]);
     assert.deepEqual(context.seen.find(([name]) => name === 'usage'), ['usage', {
-      inputTokens: 16, cachedInputTokens: 4, outputTokens: 7,
+      inputScope: 'turn', inputTokens: 16, cachedInputTokens: 4, outputTokens: 7,
     }]);
   });
 
@@ -367,7 +368,7 @@ describe('qoder driver', () => {
     await settle();
     assert.equal(ended, 1, 'the turn ends at the last run it owes');
     assert.deepEqual(context.seen.filter(([name]) => name === 'usage').at(-1),
-      ['usage', { inputTokens: 3, cachedInputTokens: 0, outputTokens: 4 }]);
+      ['usage', { inputScope: 'turn', inputTokens: 3, outputTokens: 4 }]);
   });
 
   it('takes back what the interrupted turn left unread', async () => {
@@ -506,6 +507,7 @@ describe('qoder driver', () => {
     });
     const models = await listing;
     assert.deepEqual(models.map((model) => model.id), ['auto', 'qwen-max']);
+    assert.deepEqual(models.map((model) => model.displayName), ['Auto', 'Qwen Max']);
     assert.equal(models[0].isDefault, true);
     assert.equal(models[0].resolvedModel, 'auto');
   });
@@ -537,5 +539,76 @@ describe('qoder driver', () => {
     assert.deepEqual(context.seen.filter(([name]) => name === 'interactionDeclined'), [['interactionDeclined', 'can_use_tool']]);
     await context.feed({ type: 'result', subtype: 'success', is_error: false, session_id: 'sid-1' });
     assert.equal(context.seen.some(([name]) => name === 'ended'), false);
+  });
+});
+
+describe('qoder model discovery', () => {
+  function writeStubQoder(scriptBody) {
+    const dir = tempDir();
+    const bin = path.join(dir, 'qoderclicn');
+    fs.writeFileSync(bin, `#!${process.execPath}\n${scriptBody}\n`, { mode: 0o755 });
+    return bin;
+  }
+
+  it('returns models directly when daemon.get_models answers immediately', async () => {
+    const bin = writeStubQoder(`
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', (line) => {
+        const msg = JSON.parse(line);
+        const type = msg.request?.type;
+        if (type === 'daemon.initialize') {
+          console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { daemon_protocol_version: 2 } } }));
+        } else if (type === 'daemon.get_models') {
+          console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { models: [
+            { value: 'auto', displayName: 'Auto', isDefault: true, serverModel: { key: 'auto' } },
+            { value: 'qmodel_latest', displayName: 'Qwen4-Max', serverModel: { key: 'qmodel_latest' } },
+          ] } } }));
+        }
+      });
+    `);
+    const models = await discoverQoderModels({ qoderBin: bin }, { timeoutMs: 5_000 });
+    assert.deepEqual(models, qoderModelEntries([
+      { value: 'auto', displayName: 'Auto', isDefault: true, serverModel: { key: 'auto' } },
+      { value: 'qmodel_latest', displayName: 'Qwen4-Max', serverModel: { key: 'qmodel_latest' } },
+    ]));
+  });
+
+  it('opens an ephemeral session when daemon.get_models is empty before session init', async () => {
+    const logFile = path.join(tempDir(), 'requests.jsonl');
+    const bin = writeStubQoder(`
+      const fs = require('node:fs');
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      let sessionOpened = false;
+      rl.on('line', (line) => {
+        fs.appendFileSync(${JSON.stringify(logFile)}, line + '\\n');
+        const msg = JSON.parse(line);
+        const type = msg.request?.type;
+        if (type === 'daemon.initialize') {
+          console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { daemon_protocol_version: 2 } } }));
+        } else if (type === 'daemon.get_models') {
+          console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { models: [] } } }));
+        } else if (type === 'daemon.open_session') {
+          sessionOpened = true;
+          console.log(JSON.stringify({ type: 'control_response', session_id: 'ephemeral-sid', response: { subtype: 'success', request_id: msg.request_id } }));
+        } else if (type === 'initialize' && sessionOpened) {
+          console.log(JSON.stringify({ type: 'system', subtype: 'available_models_update', models: [
+            { value: 'auto', displayName: 'Auto', isDefault: true, serverModel: { key: 'auto' } },
+            { value: 'dmodel', displayName: 'DeepSeek-V4-Pro', serverModel: { key: 'dmodel' } },
+          ] }));
+          console.log(JSON.stringify({ type: 'control_response', session_id: 'ephemeral-sid', response: { subtype: 'success', request_id: msg.request_id, response: { commands: [] } } }));
+        } else if (type === 'daemon.close_session') {
+          console.log(JSON.stringify({ type: 'control_response', session_id: 'ephemeral-sid', response: { subtype: 'success', request_id: msg.request_id } }));
+        }
+      });
+    `);
+    const models = await discoverQoderModels({ qoderBin: bin }, { timeoutMs: 5_000 });
+    assert.deepEqual(models.map(({ id, displayName }) => ({ id, displayName })), [
+      { id: 'auto', displayName: 'Auto' },
+      { id: 'dmodel', displayName: 'DeepSeek-V4-Pro' },
+    ]);
+    const frames = fs.readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    const open = frames.find((frame) => frame.request?.type === 'daemon.open_session');
+    assert.ok(open?.request?.worker_args?.includes('--no-session-persistence'));
+    assert.ok(frames.some((frame) => frame.request?.type === 'daemon.close_session' && frame.session_id === 'ephemeral-sid'));
   });
 });

@@ -87,6 +87,21 @@ it('deduplicates occurrences durably by instance and event id, never by global m
   } finally { store.close(); }
 });
 
+it('keeps authenticated address categories without the quoted body in receipt metadata', async (t) => {
+  const { store, harness } = setup(t);
+  harness.mentionTarget = () => 'me';
+  harness.roster = { warm() {} };
+  harness.liveness = { beforeInbound: () => null };
+  harness.handleConnectorEvent(chatEvent({ chatType: 'group', chatId: 'oc_group', content: 'hello' }).envelope);
+  await harness.ingressBarrier;
+  const receipt = store.db.prepare("SELECT detail_json FROM activities WHERE kind='message.received' ORDER BY id").get();
+  assert.deepEqual(JSON.parse(receipt.detail_json).address, { mention: 'me', replyToBot: false });
+  store.ingest(chatEvent({ messageId: 'om_quote' }), null, Date.now(),
+    { address: { mention: 'forged', replyToBot: true, text: 'private quote' } });
+  const last = store.db.prepare("SELECT detail_json FROM activities WHERE kind='message.received' ORDER BY id DESC").get();
+  assert.deepEqual(JSON.parse(last.detail_json).address, { mention: null, replyToBot: true });
+});
+
 it('distinguishes Calendar reminder occurrences on the same subject', (t) => {
   const { store } = setup(t);
   const reminder = (occurrence) => normalizeEvent(eventMessage('calendar', {
@@ -110,17 +125,14 @@ it('validates the standard contract and keeps event bodies on one physical runti
   assert.throws(() => parseProtocolLine(JSON.stringify({ ...event, protocol_version: '0.1' })), /unsupported/);
 });
 
-it('preserves standard event context through the journal and OpenViking history', (t) => {
+it('preserves standard event context through the journal and its history', (t) => {
   const { store } = setup(t);
   const event = normalizeEvent(issue({ actor: { type: 'user', id: 'octocat' } }));
   store.ingest(event);
   const entry = store.cognitionJournal()[0];
   const text = formatCognitionJournalLine(entry);
   assert.equal(text, formatInboundLine(event));
-  const prefix = cognitionHistoryPrefix({ getOVContext: () => ({
-    latest_archive_overview: '', sessionId: 'ov-test',
-    messages: [{ source_message_ids: [], parts: [{ type: 'text', text }] }],
-  }) }, 1, 1).text;
+  const prefix = cognitionHistoryPrefix(store, entry.epoch, entry.seq).text;
   assert.match(prefix, /source=github kind=issue.opened/);
   assert.doesNotMatch(prefix, /chat=unknown/);
 });

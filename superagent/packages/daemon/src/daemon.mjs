@@ -11,14 +11,18 @@ import { AgentRuntime } from './agent-runtime.mjs';
 import { Harness } from './harness.mjs';
 import { MessageInbox } from './inbox.mjs';
 import { TaskManager } from './tasks.mjs';
-import { WorkerExecutor } from './worker-executor.mjs';
+import { WorkerExecutor, codexSessionFile } from './worker-executor.mjs';
+import { AgentInformation } from './agent-information.mjs';
+import { CodexUsage } from './codex-usage.mjs';
+import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
-import { executeCommand, statusHeadline } from './commands.mjs';
+import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels, workerModels } from './settings-models.mjs';
 import { SETTINGS_CARD, applySettings, listenStatusText, nextDraft, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
+import { WORKER_CARD, applyWorkerCard, nextWorkerDraft, settledWorkerCard, workerCard } from './worker-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
 import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
@@ -45,16 +49,23 @@ import { Listen } from './listen.mjs';
 import { createJudge } from './listen-judge.mjs';
 import { OWNER_NOTICE_DIR, OwnerNoticeInbox } from './owner-notices.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
+import { isProgressOnlyTurn, TaskProgress } from './extensions/task-progress.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
+import { skillSummary } from './ov-skills.mjs';
 import { loadSoul, rolePrompt } from './conversation-policy.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
+import { Onboarding } from './onboarding.mjs';
 import { OVTimerRepository } from './ov-timers.mjs';
 import { updateRuntimePreference } from './runtime-preference.mjs';
 import {
   MeetingPlugin,
 } from './meeting/index.mjs';
+
+// How often the daemon checks that each worker profile can run here: its
+// runtime starts, and lists its model and effort.
+const PROFILE_CHECK_MS = 10 * 60_000;
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -96,6 +107,10 @@ export class PersonalAgentDaemon {
     this.decisionPolicy = null;
     this.httpServer = null;
     this.startedAt = Date.now();
+    this.agentInformation = new AgentInformation({
+      codex: new CodexUsage({ startedAt: this.startedAt, findRollout: (id) => codexSessionFile(process.env, id) }),
+      claude: new ClaudeUsage({ startedAt: this.startedAt }),
+    });
     this.ready = false;
     this.shuttingDown = false;
     // The /tasks cards being redrawn by their refresh button (refreshCard).
@@ -110,6 +125,11 @@ export class PersonalAgentDaemon {
     this.ovContext = null;
     this.ovSyncTimer = null;
     this.ovSyncBusy = false;
+    // Checks whether each worker profile can run here (start).
+    this.profileCheckTimer = null;
+    // A soul reload waiting for the router to be idle (reloadSoulWhenIdle).
+    this.soulReload = null;
+    this.soulStale = false;
   }
 
   // A turn's end takes its OnIt reactions down, except where a task's worker
@@ -117,6 +137,32 @@ export class PersonalAgentDaemon {
   keepReactions() {
     const live = this.tasks?.liveScopes();
     return live?.size ? { keep: (scope) => live.has(scope) } : {};
+  }
+
+  // The soul changed under the running router (onboarding wrote the Q&A
+  // subject into it): once the router is idle it reloads it, in a new session
+  // that goes on with the conversation (AgentRuntime reload-soul). A turn that
+  // started meanwhile makes it wait again; a change made while one reload is
+  // under way is read by another after it.
+  reloadSoulWhenIdle() {
+    this.soulStale = true;
+    const runtime = this.agentRuntime;
+    if (this.soulReload || !runtime) return this.soulReload ?? null;
+    this.soulReload = (async () => {
+      while (this.soulStale && !this.shuttingDown) {
+        await runtime.whenIdle();
+        if (this.shuttingDown) return;
+        this.soulStale = false;
+        const result = await runtime.transition({ kind: 'reload-soul' });
+        if (result?.reason === 'busy') this.soulStale = true;
+        else this.logger.info('soul_reloaded', { unchanged: result?.unchanged === true });
+      }
+    })().catch((error) => {
+      this.logger.warn('soul_reload_failed', { error: safeError(error) });
+    }).finally(() => {
+      this.soulReload = null;
+    });
+    return this.soulReload;
   }
 
   recordSystemActivity(kind, fields = {}, eventSuffix = null) {
@@ -175,11 +221,28 @@ export class PersonalAgentDaemon {
   async start() {
     fs.mkdirSync(this.config.dataDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.config.workspace, { recursive: true, mode: 0o700 });
-    this.lock.acquire();
+    const replaced = this.lock.acquire();
+    if (replaced) {
+      this.logger.info('daemon_lock_reclaimed', {
+        reason: replaced.reason,
+        holder: replaced.record ? { pid: replaced.record.pid, startedAt: replaced.record.startedAt } : null,
+      });
+    }
     try {
       this.store = new Store(this.config.databasePath, this.logger.child({ component: 'store' }));
+      // Whether this instance still gets to know its owner: decided on the
+      // first start, before anything is taken in or set up.
+      this.onboarding = new Onboarding({
+        store: this.store,
+        config: this.config,
+        isOwner: (event) => this.connectors?.isOwner(event) === true,
+        taskChoice: () => (this.workerSettings ? this.workerSettings.taskChoice() : this.config.taskWorkerChoice === true),
+        logger: this.logger.child({ component: 'onboarding' }),
+        recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
+      });
+      this.onboarding.init();
       const ovClient = this.ovClient ?? new OVSessionClient(this.config.openVikingConfigPath);
-      this.ovContext = new OVSessionContext(this.store, ovClient, this.logger);
+      this.ovContext = new OVSessionContext(this.store, ovClient, this.logger, { dataDir: this.config.dataDir });
       this.recordSystemActivity('system.starting', {
         summary: `本机 Personal Agent 正在启动（${this.connectorIds.join('、')}）`,
         status: 'STARTING',
@@ -292,12 +355,17 @@ export class PersonalAgentDaemon {
         ovClient,
         timers: this.timers,
         listen: this.listenFile,
+        onboarding: this.onboarding,
         hasTurnInput: (seq) => this.agentRuntime?.hasTurnInput(seq) === true,
         hasPendingInput: (seq, scopeKey) => this.harness?.hasPendingInput(seq, scopeKey)
           || this.agentRuntime?.hasPendingInput(seq),
         onTimersChanged: () => this.timerConnector?.wake(),
         // A stored or removed preference shows from the person's next line.
         onPreferencesChanged: () => this.harness?.recall?.forgetPreferences(),
+        // An added or removed Skill: ask OV afresh whether there are any.
+        onSkillsChanged: () => this.recall?.forgetSkills(),
+        skillSection: (query) => this.recall?.skillSection(query) ?? null,
+        onSoulChanged: () => { void this.reloadSoulWhenIdle(); },
         // A model that keeps redoing a settled decision: end its turn so the
         // inputs it holds go on (AgentRuntime.breakLoop).
         onNoProgress: (info) => this.agentRuntime?.breakLoop(info),
@@ -318,6 +386,9 @@ export class PersonalAgentDaemon {
           this.actions.resetLoopGuard();
           void this.actions.clearTemporaryReactions('turn_end', this.keepReactions());
           this.tasks?.routerTurnEnded({ receiptIds: info?.receiptIds, ok: false });
+          // A turn that held only interim updates leaves nobody waiting: no
+          // failure notice, and no runtime fallback for it.
+          if (isProgressOnlyTurn(info)) return;
           void this.failurePolicy.onTurnFailed(info)
             .catch((error) => {
               this.logger.warn('turn_failure_handler_failed', { error: safeError(error) });
@@ -345,6 +416,8 @@ export class PersonalAgentDaemon {
         },
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         onAvailable: () => { this.harness?.onAvailable(); },
+        onAgentSession: ({ runtime, sessionId }) => this.agentInformation.track(runtime, 'primary', sessionId),
+        onAgentUsage: ({ runtime, usage }) => this.agentInformation.record(runtime, 'primary', usage),
         onRuntimeSelected: (runtime) => this.failurePolicy?.onRuntimeSelected(runtime),
         refreshPolicy: (config, { keepLastOnError = false } = {}) => loadSoul(config, ovClient, {
           logger: this.logger, keepLastOnError, ...(keepLastOnError ? { attempts: 1 } : {}),
@@ -381,7 +454,8 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'inbox' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         maxAgeMs: this.config.maxEventAgeMs,
-        isObsolete: (entry) => entry.meta.undecided && Boolean(this.store.decisionOutcome(entry.item.seq)),
+        isObsolete: (entry) => (entry.meta.undecided && Boolean(this.store.decisionOutcome(entry.item.seq)))
+          || Boolean(this.tasks?.progress?.obsolete(entry)),
       }) : null;
       this.actions.attachInbox(this.inbox);
       // Preferences are always shown; the per-line search only with ovAutoRecall.
@@ -389,6 +463,7 @@ export class PersonalAgentDaemon {
       // policies, so a changed preference reaches both.
       this.recall = this.config.openVikingConfigPath
         ? new OVRecall({ configPath: this.config.openVikingConfigPath, autoRecall: this.config.ovAutoRecall,
+          skillRecall: this.config.ovSkillRecall,
           store: this.store, logger: this.logger.child({ component: 'ov-recall' }) })
         : null;
       // The workers scheduler: tasks the router hands to worker sessions on
@@ -400,6 +475,15 @@ export class PersonalAgentDaemon {
           logger: this.logger.child({ component: 'worker' }),
           settings: router,
           preferences: (task) => this.workerPreferences(task),
+          // agents[].ovSkillRecall (off by default): Skills that may fit a
+          // task's request, after the brief that starts the task or a round.
+          skills: async (task, query) => {
+            if (!this.recall?.skillRecall) return '';
+            const [skills] = await this.recall.bounded([this.recall.findSkills(query)]);
+            return skillSummary(skills ?? []) ?? '';
+          },
+          onAgentSession: (runtime, sessionId) => this.agentInformation.track(runtime, 'worker', sessionId),
+          onAgentUsage: (runtime, usage) => this.agentInformation.record(runtime, 'worker', usage),
         });
         // What workers run on, apart from the router.
         this.workerSettings = new WorkerSettings({
@@ -407,6 +491,12 @@ export class PersonalAgentDaemon {
         });
         this.tasks = new TaskManager({
           runtimes: this.workerSettings,
+          // agents[].taskProgress: workers' interim results, gated here and
+          // sent as the router words them (extensions/task-progress.mjs).
+          progress: this.config.taskProgressEnabled ? new TaskProgress({
+            eventFor: (seq) => this.store.inboundBySeq(seq),
+            logger: this.logger.child({ component: 'task-progress' }),
+          }) : null,
           db: this.store.db,
           config: this.config,
           slots: this.config.workerSlots,
@@ -422,6 +512,7 @@ export class PersonalAgentDaemon {
           },
           logger: this.logger.child({ component: 'tasks' }),
           recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
+          reportNote: (origin) => this.onboarding.reportHint(origin),
         });
         this.actions.attachTasks(this.tasks, {
           runtime: () => this.workerSettings.forNewWork(),
@@ -429,7 +520,10 @@ export class PersonalAgentDaemon {
           available: (id) => this.runtimesAvailableHere()[id]?.available === true,
           modelFor: (id) => this.workerSettings.modelFor(id),
           models: (id) => workerModels(id, this.config),
+          taskChoice: () => this.workerSettings.taskChoice(),
         });
+        // The onboarding scan nobody started, half an hour on.
+        this.onboarding.watch((seq) => this.actions.startOnboardingScanAfterWait(seq));
       }
       this.harness = new Harness({
         listen: new Listen({
@@ -453,7 +547,10 @@ export class PersonalAgentDaemon {
         canListMessages: (event) => this.actions.supporting(event.threadId ? 'thread.messages' : 'chat.messages', 'queries')
           .includes(event.connectorInstance),
         inbox: this.inbox,
-        taskHint: this.tasks ? (event, options) => this.tasks.hintFor(event, options) : null,
+        // Lines that may belong to a task, and the onboarding guide on the
+        // owner's direct lines while it is open.
+        taskHint: (event, options) => [this.tasks?.hintFor(event, options), this.onboarding.hint(event, options)]
+          .filter(Boolean).join('\n'),
         config: this.config,
         store: this.store,
         logger: this.logger,
@@ -471,6 +568,12 @@ export class PersonalAgentDaemon {
           if (event.messageType === 'card_action' && event.data?.interaction?.value?.[SETTINGS_CARD]) {
             return (accepted) => { void this.handleSettingsCard(accepted)
               .catch((error) => this.logger.error('settings_card_failed', { error: safeError(error) })); };
+          }
+          // A control on the owner's /worker card: redraw or apply worker
+          // settings off the ingress queue (handleWorkerCard).
+          if (event.messageType === 'card_action' && event.data?.interaction?.value?.[WORKER_CARD]) {
+            return (accepted) => { void this.handleWorkerCard(accepted)
+              .catch((error) => this.logger.error('worker_card_failed', { error: safeError(error) })); };
           }
           // The owner answered an approval card: the Core sends or drops the
           // draft itself, off the ingress queue (an SMTP send may be slow).
@@ -518,6 +621,13 @@ export class PersonalAgentDaemon {
       });
       this.meeting.attachHarness({ runtime: this.agentRuntime });
       await this.agentRuntime.start();
+      // The example onboarding's tip on what it runs on names: looked up now
+      // that the router runs on its own runtime, which new work follows (until
+      // start it reports a placeholder), and while nothing waits on it (the
+      // tour's guide reads it).
+      if (this.onboarding.isOpen() && this.actions?.choosesWorker?.()) {
+        void this.onboarding.findExample(() => this.actions.workerChoiceExample());
+      }
       // Inputs the previous daemon accepted but never handed to the model,
       // and tasks whose worker it was running.
       this.inbox?.restore();
@@ -561,6 +671,9 @@ export class PersonalAgentDaemon {
           logger: this.logger,
           serviceSnapshot: (options) => this.serviceSnapshot(options),
           consoleRouter,
+          agentInformation: () => this.agentInformation.snapshot({
+            runtime: this.agentRuntime.runtime, model: this.agentRuntime.model,
+          }),
         });
       }
       await this.connectors.startSubscription(
@@ -623,6 +736,18 @@ export class PersonalAgentDaemon {
         }, `owner-notice:${notice.id}`),
       });
       this.ownerNotices.start();
+      // Whether each worker profile can run here, now and every few minutes:
+      // the router is offered only those that can, and the owner hears once
+      // of each that stops (actions/service.mjs).
+      if (this.config.workerProfiles?.length || this.config.unavailableWorkerProfiles?.length) {
+        const checkProfiles = () => {
+          if (this.shuttingDown) return;
+          this.actions.checkWorkerProfiles().catch((error) => this.logger.warn('worker_profile_check_failed', { error: safeError(error) }));
+        };
+        checkProfiles();
+        this.profileCheckTimer = setInterval(checkProfiles, PROFILE_CHECK_MS);
+        this.profileCheckTimer.unref();
+      }
     } catch (error) {
       this.recordSystemActivity('system.startup_failed', {
         summary: safeError(error),
@@ -675,10 +800,22 @@ export class PersonalAgentDaemon {
           event, config: this.config, connectors: this.connectors,
         }),
         tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
-        worker: (parsed) => executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, settings: this.workerSettings }),
+        worker: async (parsed) => {
+          if (!this.tasks || !this.workerSettings) {
+            return executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: null, settings: null });
+          }
+          return executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks,
+            settings: this.workerSettings,
+            snapshot: async () => {
+              const fresh = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
+              return settingsModels(fresh, [fresh.runtime, this.workerSettings.configuredRuntime(), this.workerSettings.preferred()], this.config);
+            },
+            availability: this.runtimesAvailableHere(), defaults: this.workerDefaults?.() ?? null });
+        },
+        skills: () => this.executeSkillsCommand(event),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks), listenStatusText(listen)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
-        runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config), settings: this.connectors.isOwner(event) ? this.workerSettings ?? null : null,
+        runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime], this.config),
           saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() }),
         statusCard: (snapshot) => statusCard({ ...statusHeadline(snapshot), snapshot, settings: this.workerSettings ?? null,
           tasksLine: taskStatusLine(this.tasks), slots: this.tasks?.overview({ recent: 0 }).slots ?? null, listen }),
@@ -842,8 +979,12 @@ export class PersonalAgentDaemon {
   // owner notice about a failing runtime offers to switch on (FailurePolicy).
   async ownerSettingsCard() {
     const snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
-    return settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config),
-      settings: this.workerSettings ?? null, saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
+    return settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime], this.config),
+      saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
+  }
+
+  workerDefaults() {
+    return { slots: this.config?.workerSlots, reservedSlots: this.config?.workerReservedSlots };
   }
 
   // A choice on the Runtime and model card, made in the direct chat it was
@@ -854,7 +995,6 @@ export class PersonalAgentDaemon {
     if (event.chatType !== 'p2p') return;
     const interaction = event.data.interaction;
     const action = interaction.value[SETTINGS_CARD];
-    const settings = this.connectors.isOwner(event) ? this.workerSettings ?? null : null;
     // Per card: the runtimes last chosen above its form, recorded as each choice
     // comes in (a redraw lands only after the models are read), and a sequence
     // so only the newest redraw is drawn, and none after the card is settled.
@@ -870,13 +1010,13 @@ export class PersonalAgentDaemon {
     const superseded = () => entry.settled || entry.seq !== seq;
     let card = null;
     if (action === 'runtime') {
-      const draft = nextDraft(interaction, settings, entry.draft);
+      const draft = nextDraft(interaction, entry.draft);
       if (!draft) return;
       entry.draft = draft;
       let snapshot = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
-      snapshot = await settingsModels(snapshot, [draft.router, draft.worker === 'router' ? draft.router : draft.worker], this.config);
+      snapshot = await settingsModels(snapshot, [snapshot.runtime, draft.router], this.config);
       if (superseded()) return;
-      card = settingsCard({ snapshot, settings, seen: interaction.value.seen, draft,
+      card = settingsCard({ snapshot, seen: interaction.value.seen, draft,
         saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
       await editCard(this.connectors, event.parentId, card, { superseded, waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
       return;
@@ -887,17 +1027,89 @@ export class PersonalAgentDaemon {
     entry.settled = true;
     try {
       let snapshot = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
-      if (action === 'cancel') card = settledCard({ cancelled: true, snapshot, settings });
+      if (action === 'cancel') card = settledCard({ cancelled: true, snapshot });
       else {
         const run = (name, arg) => executeCommand({ name, arg }, this.agentRuntime).catch((error) => ({ ok: false, text: safeError(error) }));
-        const runWorkers = (name, value) => applyWorkerSetting(name, value, {
-          settings, tasks: this.tasks, router: this.agentRuntime,
-        });
-        const result = await applySettings({ interaction, snapshot, settings, run, runWorkers, latest: entry.draft });
+        const result = await applySettings({ interaction, snapshot, run, latest: entry.draft });
         snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
-        card = settledCard({ ...result, snapshot, settings });
+        card = settledCard({ ...result, snapshot });
         this.recordSystemActivity('command.executed', {
           summary: `/runtime card → ${result.stale ? 'stale' : result.steps.map((step) => `${step.ok ? '✓' : '✗'} ${step.label}`).join(', ') || 'no change'}`,
+          status: result.stale || result.steps.some((step) => !step.ok) ? 'FAILED' : 'OK', conversationKey: event.conversationKey,
+        });
+      }
+      await editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
+    } catch (error) {
+      entry.settled = false;
+      throw error;
+    }
+  }
+
+  async executeSkillsCommand(event) {
+    if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !this.connectors?.isOwner(event)) {
+      return { ok: false, text: '仅限已绑定的 owner 在私聊中使用 /skills。' };
+    }
+    if (!this.recall) {
+      return { ok: false, text: '当前实例未配置 OpenViking，无法查看 Skills。' };
+    }
+    try {
+      const { skills } = await this.recall.listSkills();
+      return skillsCommandReply({ skills, recallEnabled: this.recall.skillRecall });
+    } catch (error) {
+      return skillsCommandReply({ recallEnabled: this.recall.skillRecall, error: safeError(error) });
+    }
+  }
+
+  // A control on the owner's /worker card in the direct chat it was sent to:
+  // a runtime chosen above the form (or a model page turned) redraws the card
+  // with that runtime's models and efforts; the form submitted applies only
+  // what changed through the worker settings actions; cancel closes it.
+  async handleWorkerCard(event) {
+    if (event.chatType !== 'p2p' || event.senderType !== 'user' || !this.connectors.isOwner(event) || !this.workerSettings) return;
+    const interaction = event.data.interaction;
+    const action = interaction.value[WORKER_CARD];
+    const cards = this.workerCards ??= new Map();
+    let entry = cards.get(event.parentId);
+    if (!entry) {
+      entry = { draft: null, seq: 0, settled: false };
+      cards.set(event.parentId, entry);
+      if (cards.size > 200) cards.delete(cards.keys().next().value);
+    }
+    if (entry.settled) return;
+    const seq = ++entry.seq;
+    const superseded = () => entry.settled || entry.seq !== seq;
+    const refresh = () => this.agentRuntime.snapshot({ catalog: 'refresh' })
+      .catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
+    let card = null;
+    if (action === 'runtime') {
+      const draft = nextWorkerDraft(interaction, entry.draft);
+      if (!draft) return;
+      entry.draft = draft;
+      let snapshot = await refresh();
+      const target = draft.runtime && draft.runtime !== 'router' ? draft.runtime : snapshot.runtime;
+      snapshot = await settingsModels(snapshot, [snapshot.runtime, target, this.workerSettings.configuredRuntime()], this.config);
+      if (superseded()) return;
+      card = workerCard({ snapshot, settings: this.workerSettings, tasks: this.tasks, draft, seen: interaction.value.seen,
+        availability: this.runtimesAvailableHere(), defaults: this.workerDefaults?.() ?? null });
+      await editCard(this.connectors, event.parentId, card, { superseded, waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
+      return;
+    }
+    if (action !== 'cancel' && action !== 'apply') return;
+    entry.settled = true;
+    try {
+      let snapshot = await refresh();
+      if (action === 'cancel') {
+        card = settledWorkerCard({ cancelled: true, snapshot, settings: this.workerSettings, tasks: this.tasks });
+      } else {
+        const runWorkers = (name, value) => applyWorkerSetting(name, value, {
+          settings: this.workerSettings, tasks: this.tasks, router: this.agentRuntime,
+        });
+        const result = await applyWorkerCard({ interaction, snapshot, settings: this.workerSettings, tasks: this.tasks,
+          runWorkers, latest: entry.draft });
+        snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
+        card = settledWorkerCard({ ...result, snapshot, settings: this.workerSettings, tasks: this.tasks });
+        this.recordSystemActivity('command.executed', {
+          summary: `/worker card → ${result.stale ? 'stale' : result.steps.map((step) => `${step.ok ? '✓' : '✗'} ${step.label}`).join(', ') || 'no change'}`,
           status: result.stale || result.steps.some((step) => !step.ok) ? 'FAILED' : 'OK', conversationKey: event.conversationKey,
         });
       }
@@ -997,10 +1209,13 @@ export class PersonalAgentDaemon {
         metadata: { reason: safeError(reason), exitCode },
       }, 'stopping');
       if (this.maintenanceTimer) clearInterval(this.maintenanceTimer);
+      this.onboarding?.stop();
       // Before the actions close: a notice being sent finishes first.
       try { await this.ownerNotices?.stop(); } catch {}
       this.failurePolicy?.stop();
       if (this.ovSyncTimer) clearInterval(this.ovSyncTimer);
+      if (this.profileCheckTimer) clearInterval(this.profileCheckTimer);
+      this.profileCheckTimer = null;
       this.larkMessageEdits?.stop();
       this.timerConnector?.stop();
       this.ovContext?.stop();

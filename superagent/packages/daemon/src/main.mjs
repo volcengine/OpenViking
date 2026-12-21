@@ -5,6 +5,8 @@
 
 import { onShutdown } from './platform/index.mjs';
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import { getConfig, publicConfig } from './config.mjs';
 import { createLogger } from './logger.mjs';
@@ -39,6 +41,9 @@ const logger = createLogger(config.logLevel, { service: 'personal-agent-core' })
 if (deployment.ignoredFields.length > 0) {
   logger.warn('config_fields_ignored', { fields: deployment.ignoredFields, manifest: deployment.manifestPath });
 }
+for (const { field, key, to } of deployment.migratedFields ?? []) {
+  logger.warn('config_retired_model_env_folded', { field, key, model: to, manifest: deployment.manifestPath });
+}
 const daemon = new PersonalAgentDaemon(config, logger);
 let signalHandled = false;
 
@@ -65,11 +70,19 @@ process.on('unhandledRejection', (error) => {
   void daemon.shutdown('unhandled_rejection', 1).then(() => process.exit(1));
 });
 
+// Why the last start failed, for `ovsa status` and `ovsa start`: otherwise it
+// is a line in the pm2 log, which nobody reads while the instance is down.
+const startFailurePath = path.join(config.dataDir, 'daemon.last-start.json');
+
 logger.info('daemon_starting', { config: publicConfig(config) });
 try {
   await daemon.start();
+  try { fs.rmSync(startFailurePath, { force: true }); } catch {}
   if (typeof process.send === 'function') process.send('ready');
 } catch (error) {
   logger.error('daemon_start_failed', { error });
+  try {
+    fs.writeFileSync(startFailurePath, JSON.stringify({ at: new Date().toISOString(), message: String(error?.message ?? error) }), { mode: 0o600 });
+  } catch {}
   process.exit(1);
 }

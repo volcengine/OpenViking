@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 
 // Transport metadata is not part of the server's business result.
@@ -78,12 +79,57 @@ export class OVConnection {
     }, timeoutMs);
   }
 
+  async delete(route, { timeoutMs = this.timeoutMs } = {}) {
+    const { 'Content-Type': _json, ...headers } = this.headers;
+    return this.send(route, { method: 'DELETE', headers }, timeoutMs);
+  }
+
   // One file as multipart form data, for temp_upload.
   async upload(route, { data, name, type }, { timeoutMs = this.timeoutMs } = {}) {
     const form = new FormData();
     form.append('file', new Blob([data], { type: type || 'application/octet-stream' }), name);
     const { 'Content-Type': _json, ...headers } = this.headers;
     return this.send(route, { method: 'POST', headers, body: form }, timeoutMs);
+  }
+
+  async bytes(route, { timeoutMs = this.timeoutMs, maxBytes = 20 * 1024 * 1024 } = {}) {
+    let response;
+    try {
+      const { 'Content-Type': _json, ...headers } = this.headers;
+      response = await this.fetch(`${this.url}${route}`, {
+        method: 'GET', headers, signal: AbortSignal.timeout(timeoutMs), redirect: 'error',
+      });
+      if (!response.ok) throw new Error();
+      const declared = Number(response.headers.get('content-length'));
+      if (Number.isFinite(declared) && declared > maxBytes) {
+        await response.body?.cancel();
+        throw new Error();
+      }
+      const reader = response.body?.getReader();
+      if (!reader) return Buffer.alloc(0);
+      const chunks = [];
+      let size = 0;
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > maxBytes) {
+            await reader.cancel();
+            throw new Error();
+          }
+          chunks.push(Buffer.from(value));
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      return Buffer.concat(chunks, size);
+    } catch (error) {
+      throw Object.assign(new OVUnavailableError(
+        `OpenViking request failed${response ? ` (HTTP ${response.status})` : ' or timed out'}`,
+        response?.status,
+      ), { timedOut: error?.name === 'TimeoutError' });
+    }
   }
 
   async send(route, init, timeoutMs) {
@@ -129,5 +175,19 @@ export class OVConnection {
     const health = await this.json('/health');
     await this.authenticate();
     return health;
+  }
+
+  // Which memory this connection writes to: the server, and the account and
+  // user OV authenticated. An API key overrides configured headers, so a new
+  // key for the same user keeps the namespace; a server that does not report
+  // the account under a key is bound to the key itself. The daemon binds its
+  // session sync to it (ov-session-context.mjs), and `ovsa setup` compares
+  // it to tell a switch of OpenViking from a new key.
+  async identity() {
+    const health = await this.json('/health');
+    const user = await this.authenticate() ?? health.user_id ?? (this.user || null);
+    const account = health.account_id
+      ?? (health.auth_mode === 'api_key' ? this.headers['X-API-Key'] : this.headers['X-OpenViking-Account']) ?? null;
+    return { health, namespace: createHash('sha256').update(JSON.stringify([this.url, account, user])).digest('hex') };
   }
 }

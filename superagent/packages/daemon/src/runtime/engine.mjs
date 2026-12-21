@@ -157,6 +157,8 @@ export class SessionRuntime {
       onTurnFailed: options.onTurnFailed,
       onTurnAbandoned: options.onTurnAbandoned,
       onAvailable: options.onAvailable,
+      onAgentSession: options.onAgentSession,
+      onAgentUsage: options.onAgentUsage,
     };
     this.processOptions = {
       spawn: options.spawn,
@@ -205,7 +207,6 @@ export class SessionRuntime {
     this.model = options.model
       ?? store.getSetting(`${this.runtime}_model`)
       ?? options.initialModel
-      ?? config[`${this.runtime}Model`]
       ?? '';
     this.effort = this.capabilities.effortControl === 'selectable'
       ? options.effort ?? store.getSetting(`${this.runtime}_effort`) ?? config[`${this.runtime}Effort`] ?? ''
@@ -320,8 +321,6 @@ export class SessionRuntime {
     let resume = this.ledger.resumeId;
     let opened;
     while (!opened) {
-      // A fresh session starts with the catch-up, and so does one that owes it.
-      if (!resume || this.ledger.catchUpOwed) await this.ledger.prepareContext();
       try {
         opened = await this._launch(resume);
       } catch (error) {
@@ -398,10 +397,6 @@ export class SessionRuntime {
     const { version, steer } = current(await this.driver.connect());
     let session = resumeId ? current(await this._resume(runtimeProcess, resumeId, params)) : null;
     const resumed = session !== null;
-    // The catch-up became owed just now (the transcript is gone, or empty), so
-    // nothing has fetched its context. One owed before was prepared ahead of
-    // the launch.
-    if (resumeId && (!resumed || session.empty) && !this.ledger.catchUpOwed) current(await this.ledger.prepareContext());
     session ??= current(await this.driver.open(params));
 
     // A new process knows nothing of what the last one was given.
@@ -484,9 +479,9 @@ export class SessionRuntime {
 
   // The ledger's prompt for `items`, or null with the items failed: the
   // catch-up they would carry cannot be composed (cognition.mjs).
-  _compose(items, afterSeq) {
+  _compose(items, afterSeq, options) {
     try {
-      return this.ledger.compose(items, afterSeq);
+      return this.ledger.compose(items, afterSeq, options);
     } catch (error) {
       this._failInputs(items, error);
       return null;
@@ -586,6 +581,9 @@ export class SessionRuntime {
     // CLI runs by itself. The effort is what the CLI said it runs once the gate
     // applied it.
     this.telemetry.turnStarted(prompt, this.model || this.resolvedModel, this.sessionEffort);
+    if (this.callbacks.onAgentSession && this.ledger.published) {
+      this._notify('onAgentSession', { runtime: this.runtime, sessionId: this.ledger.sessionId });
+    }
     // A handle outlives its turn in the driver; a call on a dead one is ignored.
     this.driver.prompt(prompt.body, {
       acknowledged: () => { if (this.turn === turn) this._acknowledged(turn); },
@@ -614,7 +612,8 @@ export class SessionRuntime {
   // with the turn. taken() and dropped() say what the CLI did with it.
   _steer(items) {
     const turn = this.turn;
-    const prompt = this._compose(items, throughSeqOf(promptsOf(turn)));
+    const seenSkills = new Set(promptsOf(turn).flatMap((prompt) => prompt.skillKeys ?? []));
+    const prompt = this._compose(items, throughSeqOf(promptsOf(turn)), { seenSkills });
     if (!prompt) return;
     const steer = { prompt, taken: false };
     turn.steers.push(steer);
@@ -897,6 +896,7 @@ export class SessionRuntime {
       note: inTurn((text) => this.telemetry.note(text)),
       // (text): one finished block of the model's reasoning; '' when the CLI
       // only says that there was one.
+      contextCompacted: inTurn(() => this.telemetry.contextCompacted()),
       thinking: inTurn((text) => this.telemetry.thinking(text)),
       // ({ id, name, title, label, server, input }): once, when the call has
       // its input.
@@ -904,9 +904,13 @@ export class SessionRuntime {
       // ({ id, failed, output, exitCode }): `output` is the error of a failed call.
       toolEnded: inTurn((tool) => this.telemetry.toolEnded(tool)),
       // ({ inputTokens, cachedInputTokens, outputTokens, reasoningTokens,
-      // contextWindow, costUsd }): the turn's counts so far; the driver does
-      // any summing.
+      // contextWindow, costUsd, inputScope }): the driver does any summing.
+      // Declare 'lastCall' or 'turn' only for paired totals that include
+      // cached reads in inputTokens and count those reads in cachedInputTokens.
       usage: inTurn((counts) => this.telemetry.usage(counts)),
+      // A process can report partial usage as it detaches after a failed turn.
+      agentUsage: this.callbacks.onAgentUsage
+        ? (usage) => this._notify('onAgentUsage', { runtime: this.runtime, usage }) : null,
       // (method): the driver declined a request for a person's decision.
       interactionDeclined: (method) => this.telemetry.interactionDeclined(method),
       // ({ model, effort, models }): the CLI changed what it runs, by itself;

@@ -41,6 +41,7 @@ export function listInstances(env = process.env) {
     channel: agent.channel,
     connectors: [...agent.connectors],
     scheduler: agent.scheduler,
+    workerProfiles: agent.workerProfiles,
     dataDir: agent.dataDir,
     ovConfig: agent.ovConfig,
     profile: agent.profile ?? null,
@@ -85,7 +86,9 @@ export function withDatabase(agent, read) {
   let db;
   try {
     db = new DatabaseSync(file, { readOnly: true });
-    db.exec('PRAGMA busy_timeout = 2000');
+    // Read-only queries run over databases that can exceed 200 MB; give each
+    // connection a 16 MB page cache and in-memory temp B-trees.
+    db.exec('PRAGMA busy_timeout = 2000; PRAGMA cache_size = -16000; PRAGMA temp_store = MEMORY');
   } catch {
     throw new InstanceUnavailable('database_unreadable');
   }
@@ -99,21 +102,33 @@ export function withDatabase(agent, read) {
 class Reader {
   constructor(db) {
     this.db = db;
+    this.tables = new Map();
+    this.statements = new Map();
+  }
+
+  // Reuse repeated queries within this read only. Large quality scans can
+  // build thousands of episodes before withDatabase closes the connection.
+  statement(sql) {
+    if (!this.statements.has(sql)) this.statements.set(sql,this.db.prepare(sql));
+    return this.statements.get(sql);
   }
 
   // The daemon creates its core tables when it opens the database. Tasks,
   // timers, the waiting inbox and the OpenViking sync state are created by the
   // feature that first uses them: ask before reading those.
   has(table) {
-    return this.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table) !== null;
+    if (!this.tables.has(table)) {
+      this.tables.set(table, this.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table) !== null);
+    }
+    return this.tables.get(table);
   }
 
   all(sql, ...params) {
-    return this.db.prepare(sql).all(...params);
+    return this.statement(sql).all(...params);
   }
 
   get(sql, ...params) {
-    return this.db.prepare(sql).get(...params) ?? null;
+    return this.statement(sql).get(...params) ?? null;
   }
 
   meta(key) {

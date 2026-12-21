@@ -20,7 +20,6 @@ import { ActionService } from '../src/actions/service.mjs';
 import { fakeConnectors } from './action-fixture.mjs';
 import { chatEvent } from './event-fixture.mjs';
 import { Store } from '../src/store.mjs';
-import { OVSessionContext } from '../src/ov-session-context.mjs';
 import { cognitionHistoryPrefix } from '../src/cognition.mjs';
 import { runClaudeRuntimeSimulation } from '../simulator/claude-runtime-simulator.mjs';
 
@@ -75,7 +74,7 @@ function autoAnsweringOpencode(spawns, { defaultModel = 'volcengine-ark/ep-defau
 }
 
 // An `agy acp` child that answers its own handshake, with agy's model calls.
-function autoAnsweringAgy(spawns, { defaultModel = 'gemini-3.8-flash-low' } = {}) {
+function autoAnsweringAgy(spawns, { defaultModel = 'gemini-3.8-flash-low', models = [defaultModel, 'gemini-3.8-flash-high'] } = {}) {
   return () => {
     const child = new EventEmitter();
     child.pid = 987_654_500 + spawns.length;
@@ -95,7 +94,6 @@ function autoAnsweringAgy(spawns, { defaultModel = 'gemini-3.8-flash-low' } = {}
     child.requests = [];
     const send = (frame) => setImmediate(() => child.stdout.emit('data', `${JSON.stringify({ jsonrpc: '2.0', ...frame })}\n`));
     const answer = (id, result) => send({ id, result });
-    const models = [defaultModel, 'gemini-3.8-flash-high'];
     child.stdin.write = (line) => {
       const message = JSON.parse(line);
       if (message.method) child.requests.push(message);
@@ -105,9 +103,9 @@ function autoAnsweringAgy(spawns, { defaultModel = 'gemini-3.8-flash-low' } = {}
           agentInfo: { name: 'Antigravity ACP Server', version: '1.5.3' },
           agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } },
         });
-      } else if (message.method === 'session/new') {
+      } else if (message.method === 'session/new' || message.method === 'session/load') {
         answer(message.id, {
-          sessionId: 'agy_switch',
+          sessionId: message.params?.sessionId ?? 'agy_switch',
           models: { availableModels: models.map((modelId) => ({ modelId, name: modelId })), currentModelId: defaultModel },
         });
       } else if (message.method === 'session/set_model') {
@@ -123,7 +121,7 @@ function autoAnsweringAgy(spawns, { defaultModel = 'gemini-3.8-flash-low' } = {}
 
 function agySwitchRuntime(directory, store, spawns) {
   const config = {
-    agyBin: 'agy', agyModel: '', workspace: directory, dataDir: directory,
+    agyBin: 'agy', workspace: directory, dataDir: directory,
     profile: 'test-profile', connectors: ['lark'], actionSocketPath: path.join(directory, 'actions.sock'),
     actionMcpPath: '/release/packages/daemon/src/actions/mcp.mjs', sendTimeoutMs: 5_000, maxReplyChars: 1_000,
   };
@@ -138,7 +136,7 @@ function agySwitchRuntime(directory, store, spawns) {
 // The real OpenCode runtime behind AgentRuntime, starting from a fake Codex.
 function opencodeSwitchRuntime(directory, store, spawns) {
   const config = {
-    opencodeBin: 'opencode', opencodeModel: '', workspace: directory, dataDir: directory,
+    opencodeBin: 'opencode', workspace: directory, dataDir: directory,
     profile: 'test-profile', connectors: ['lark'], actionSocketPath: path.join(directory, 'actions.sock'),
     actionMcpPath: '/release/packages/daemon/src/actions/mcp.mjs', sendTimeoutMs: 5_000, maxReplyChars: 1_000,
   };
@@ -155,7 +153,6 @@ describe('global Codex/Claude hard switch', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-failback-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
     const config = { initialModel: 'codex:primary-model', connectors: ['lark'] };
-    store.getOVContext = () => ({ sessionId: 'test-ov-session', messages: [] });
     const saved = [];
     let active;
     const create = runtime => options => {
@@ -511,6 +508,324 @@ describe('global Codex/Claude hard switch', () => {
     }
   });
 
+  it('applies a newly configured explicit agy model on a non-fresh restart and keeps later /model choices', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-agy-configured-model-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    // Existing database previously running agy without a persisted agy_model.
+    store.initializeCognition('agy', 'token-before-restart');
+    const spawns = [];
+    const availableModels = ['gemini-3.8-flash-low', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-high'];
+    const startWith = async (initialModel) => {
+      const config = {
+        agyBin: 'agy', initialModel, workspace: directory, dataDir: directory,
+        profile: 'test-profile', connectors: ['lark'], actionSocketPath: path.join(directory, 'actions.sock'),
+        actionMcpPath: '/release/packages/daemon/src/actions/mcp.mjs', sendTimeoutMs: 5_000, maxReplyChars: 1_000,
+      };
+      const runtime = new AgentRuntime(config, store, quietLogger, {
+        agyFactory: (options) => new SessionRuntime(config, store, quietLogger, {
+          ...options,
+          spawn: autoAnsweringAgy(spawns, { defaultModel: 'gemini-3.8-flash-low', models: availableModels }),
+          startStabilityMs: 1,
+        }, createAgyDriver),
+      });
+      await runtime.start();
+      return runtime;
+    };
+
+    let runtime = null;
+    try {
+      // 1. Explicit manifest/env model on non-fresh restart must take effect instead of falling back to CLI default.
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(runtime.model, 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+      assert.deepEqual(
+        spawns.at(-1).requests.filter((m) => m.method === 'session/set_model').map((m) => m.params.modelId),
+        ['gemini-3.8-flash-high'],
+      );
+      await runtime.stop();
+
+      // 2. Ordinary restart without changing config keeps a later /model choice from SQLite
+      //    (distinct from both CLI default and configured model), including equivalent alias spellings.
+      store.setSetting('agy_model', 'gemini-3.8-flash-medium');
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.model, 'gemini-3.8-flash-medium');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-medium');
+      assert.deepEqual(
+        spawns.at(-1).requests.filter((m) => m.method === 'session/set_model').map((m) => m.params.modelId),
+        ['gemini-3.8-flash-medium'],
+      );
+      await runtime.stop();
+
+      runtime = await startWith('antigravity:gemini-3.8-flash-high');
+      assert.equal(runtime.model, 'gemini-3.8-flash-medium');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-medium');
+      assert.deepEqual(
+        spawns.at(-1).requests.filter((m) => m.method === 'session/set_model').map((m) => m.params.modelId),
+        ['gemini-3.8-flash-medium'],
+      );
+      await runtime.stop();
+
+      // 3. Changing explicit model on the same runtime (agy:A -> agy:B) applies the new model.
+      runtime = await startWith('agy:gemini-3.8-flash-low');
+      assert.equal(runtime.model, 'gemini-3.8-flash-low');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-low');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-low');
+      await runtime.stop();
+
+      // 4. Switching config back to bare runtime clears the tracked selector so re-pinning applies again.
+      store.setSetting('agy_model', 'gemini-3.8-flash-medium');
+      runtime = await startWith('agy');
+      assert.equal(store.getSetting('configured_model'), '');
+      await runtime.stop();
+
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.model, 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+      await runtime.stop();
+
+      // 5. Unsetting OV_SUPERAGENT_MODEL (empty string) also clears configured_model so re-pinning applies again.
+      store.setSetting('agy_model', 'gemini-3.8-flash-medium');
+      runtime = await startWith('');
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(runtime.model, 'gemini-3.8-flash-medium');
+      assert.equal(store.getSetting('configured_model'), '');
+      await runtime.stop();
+
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.model, 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+    } finally {
+      await runtime?.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('applies a newly configured explicit model when reconciling a runtime change into an existing database', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-reconcile-explicit-model-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    store.initializeCognition('codex', 'token-before-setup');
+    store.setSetting('agy_model', 'gemini-old');
+    let startedModel;
+    const runtime = new AgentRuntime({
+      initialModel: 'agy:gemini-4-hydrogen-low',
+    }, store, quietLogger, {
+      codexFactory: (options) => fakeRuntime('codex', options),
+      agyFactory: (options) => {
+        startedModel = options.model;
+        return fakeRuntime('agy', options);
+      },
+    });
+    try {
+      await runtime.start();
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(startedModel, 'gemini-4-hydrogen-low');
+      assert.equal(store.getSetting('agy_model'), 'gemini-4-hydrogen-low');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-4-hydrogen-low');
+    } finally {
+      await runtime.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('clears configured_model on persistent cross-runtime switches and preserves it across automatic failover', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-cross-runtime-configured-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    let startedAgyModel;
+    const startWith = async (initialModel) => {
+      startedAgyModel = undefined;
+      const runtime = new AgentRuntime({ initialModel }, store, quietLogger, {
+        codexFactory: (options) => fakeRuntime('codex', options),
+        agyFactory: (options) => {
+          startedAgyModel = options.model;
+          return fakeRuntime('agy', options);
+        },
+      });
+      await runtime.start();
+      return runtime;
+    };
+
+    let runtime = null;
+    try {
+      // Initial start with explicit agy model, then user picks another model via /model.
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+      store.setSetting('agy_model', 'gemini-3.8-flash-medium');
+
+      // Automatic failover (persistPreference: false) must NOT clear configured_model,
+      // and manually switching back to the primary runtime via /runtime agy (persistPreference: true)
+      // must also preserve configured_model so a later ordinary restart keeps the /model choice.
+      await runtime.transition({ kind: 'select-runtime', runtime: 'codex', persistPreference: false });
+      assert.equal(runtime.runtime, 'codex');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+      await runtime.transition({ kind: 'select-runtime', runtime: 'agy', persistPreference: true });
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(startedAgyModel, 'gemini-3.8-flash-medium');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+      await runtime.stop();
+
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(startedAgyModel, undefined);
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-medium');
+
+      // Failover followed directly by restart reconciliation back to agy also preserves /model.
+      await runtime.transition({ kind: 'select-runtime', runtime: 'codex', persistPreference: false });
+      assert.equal(runtime.runtime, 'codex');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+      await runtime.stop();
+
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(startedAgyModel, 'gemini-3.8-flash-medium');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-medium');
+
+      // User /runtime codex (persistPreference: true) clears configured_model,
+      // so later returning to agy:gemini-3.8-flash-high via manifest applies it again.
+      await runtime.transition({ kind: 'select-runtime', runtime: 'codex', persistPreference: true });
+      assert.equal(runtime.runtime, 'codex');
+      assert.equal(store.getSetting('configured_model'), '');
+      await runtime.stop();
+
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(startedAgyModel, 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+      await runtime.stop();
+
+      // Reconciling via manifest to bare "codex:" also clears configured_model,
+      // so returning to agy:gemini-3.8-flash-high later applies it instead of reading stale agy_model.
+      store.setSetting('agy_model', 'gemini-3.8-flash-medium');
+      runtime = await startWith('codex:');
+      assert.equal(runtime.runtime, 'codex');
+      assert.equal(store.getSetting('configured_model'), '');
+      await runtime.stop();
+
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(startedAgyModel, 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+    } finally {
+      await runtime?.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('does not persist model or configured_model when starting an explicit configured model fails', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-configured-model-fail-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    store.initializeCognition('agy', 'token-before-restart');
+    store.setSetting('agy_model', 'gemini-3.8-flash-medium');
+    store.setSetting('configured_model', 'agy:gemini-3.8-flash-high');
+    const runtime = new AgentRuntime({
+      initialModel: 'agy:nonexistent-model',
+    }, store, quietLogger, {
+      agyFactory: (options) => {
+        const backend = fakeRuntime('agy', options);
+        backend.start = async () => {
+          throw new Error('Unknown model ID: nonexistent-model');
+        };
+        return backend;
+      },
+    });
+    try {
+      await assert.rejects(() => runtime.start(), /Unknown model ID: nonexistent-model/);
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-medium');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+    } finally {
+      await runtime.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('falls back to legacy dsh_configured_model and compares normalized selectors', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-legacy-dsh-configured-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    store.initializeCognition('dsh', 'token-before-restart');
+    store.setSetting('dsh_model', 'deepseek-official/deepseek-chat');
+    store.setSetting('dsh_configured_model', 'dsh:deepseek-flash');
+    let passedModel;
+    const runtime = new AgentRuntime({
+      initialModel: 'dsh:deepseek-official/deepseek-flash',
+    }, store, quietLogger, {
+      dshFactory: (options) => {
+        passedModel = options.model;
+        return fakeRuntime('dsh', options);
+      },
+    });
+    try {
+      await runtime.start();
+      assert.equal(passedModel, undefined);
+      assert.equal(store.getSetting('dsh_model'), 'deepseek-official/deepseek-chat');
+      assert.equal(store.getSetting('configured_model'), 'dsh:deepseek-official/deepseek-flash');
+    } finally {
+      await runtime.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the stored model on the first start without a configured_model record', async () => {
+    // An instance `ovsa setup` made on DSH: the manifest names a model, but
+    // setup drops dshVersion, so no dsh_configured_model was ever written. The
+    // owner later left the manifest's model with /model because it stopped
+    // serving. The first start of this release must neither undo that choice
+    // nor bring the dead model back.
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-untracked-configured-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    store.initializeCognition('dsh', 'token-before-upgrade');
+    store.setSetting('dsh_model', 'deepseek-official/deepseek-chat');
+    let started;
+    const startWith = async (initialModel) => {
+      started = undefined;
+      const runtime = new AgentRuntime({ initialModel }, store, quietLogger, {
+        dshFactory: (options) => {
+          const backend = fakeRuntime('dsh', options);
+          const model = options.model ?? store.getSetting('dsh_model');
+          backend.start = async () => {
+            if (model === 'deepseek-official/deepseek-flash') throw new Error('model deepseek-flash is not served');
+            started = model;
+            backend.state.connected = true;
+          };
+          return backend;
+        },
+      });
+      await runtime.start();
+      return runtime;
+    };
+
+    let runtime = null;
+    try {
+      runtime = await startWith('dsh:deepseek-official/deepseek-flash');
+      assert.equal(started, 'deepseek-official/deepseek-chat');
+      assert.equal(store.getSetting('dsh_model'), 'deepseek-official/deepseek-chat');
+      assert.equal(store.getSetting('configured_model'), 'dsh:deepseek-official/deepseek-flash');
+      await runtime.stop();
+
+      // Recorded now: an ordinary restart keeps /model, an edited manifest applies.
+      runtime = await startWith('dsh:deepseek-official/deepseek-flash');
+      assert.equal(started, 'deepseek-official/deepseek-chat');
+      await runtime.stop();
+      runtime = await startWith('dsh:deepseek-official/deepseek-reasoner');
+      assert.equal(started, 'deepseek-official/deepseek-reasoner');
+      assert.equal(store.getSetting('dsh_model'), 'deepseek-official/deepseek-reasoner');
+      assert.equal(store.getSetting('configured_model'), 'dsh:deepseek-official/deepseek-reasoner');
+    } finally {
+      await runtime?.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('persists a live runtime choice before committing its SQLite authority', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-persist-choice-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
@@ -770,8 +1085,8 @@ describe('global Codex/Claude hard switch', () => {
 
     try {
       await runtime.start();
-      // No opencode_model setting and no OV_SUPERAGENT_OPENCODE_MODEL, as on an
-      // instance that never ran OpenCode: the target model is the default ''.
+      // No opencode_model setting, as on an instance that never ran OpenCode:
+      // the target model is the default ''.
       const result = await runtime.transition({ kind: 'select-runtime', runtime: 'opencode' });
       assert.equal(result.runtimeChanged, true);
       assert.equal(runtime.runtime, 'opencode');
@@ -855,48 +1170,30 @@ describe('global Codex/Claude hard switch', () => {
     }
   });
 
-  it('hands archived OV history without an overview to the target runtime', async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-ov-'));
+  it('hands the journal\'s recent history to the target runtime without OpenViking', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-history-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
-    // Latest OV with Working Memory off: archived messages leave /context and
-    // no overview replaces them.
-    const ov = new OVSessionContext(store, {
-      namespace: 'test-namespace',
-      messages: [],
-      async create(id) { return { session_id: id, uri: `viking://session/${id}` }; },
-      async request() { throw Object.assign(new Error('Session not found'), { httpStatus: 404 }); },
-      async append(id, message) { this.messages.push({ ...message, parts: [{ type: 'text', text: message.content }] }); },
-      async context() {
-        return { messages: this.messages.slice(-1), latest_archive_overview: '', stats: { totalArchives: 3, failedArchives: 0 } };
-      },
-    }, quietLogger);
     const runtime = new AgentRuntime({}, store, quietLogger, {
       codexFactory: (options) => fakeRuntime('codex', options),
       claudeFactory: (options) => {
         const instance = fakeRuntime('claude', options);
         instance.model = options.model;
-        // A fresh native session prepares OV history while it starts.
-        instance.start = async function start() {
-          await store.prepareOVContext(options.cognitionEpoch);
-          this.state.connected = true;
-        };
         return instance;
       },
     });
 
     try {
       await runtime.start();
-      store.appendCognitionJournal({ kind: 'inbound', actor: 'user', chatId: 'chat', messageId: 'm1', text: 'archived request' });
+      store.appendCognitionJournal({ kind: 'inbound', actor: 'user', chatId: 'chat', messageId: 'm1', text: 'earlier request' });
       store.appendCognitionJournal({ kind: 'inbound', actor: 'user', chatId: 'chat', messageId: 'm2', text: 'recent request' });
       store.setSetting('claude_model', 'sonnet');
       const result = await runtime.transition({ kind: 'select-runtime', runtime: 'claude' });
       assert.equal(result.runtimeChanged, true);
       assert.equal(runtime.runtime, 'claude');
+      // Nothing has reached OpenViking: the fresh session reads SQLite.
       const prefix = cognitionHistoryPrefix(store, store.getCognitionState().epoch, result.syncedThroughSeq).text;
-      assert.match(prefix, /recent request/);
-      assert.doesNotMatch(prefix, /archived request/);
+      assert.match(prefix, /earlier request[^]*recent request/);
     } finally {
-      ov.stop();
       await runtime.stop();
       store.close();
       fs.rmSync(directory, { recursive: true, force: true });
@@ -925,13 +1222,10 @@ describe('global Codex/Claude hard switch', () => {
     try {
       await runtime.start();
       const before = store.getCognitionState();
-      let preparedEpoch;
-      store.prepareOVContext = async (epoch) => { preparedEpoch = epoch; };
       const result = await runtime.transition({ kind: 'select-model', selector: 'gpt-5.6-sol' });
       assert.deepEqual(instance.calls, []);
       assert.equal(instance.model, 'gpt-5.6-sol');
       assert.equal(instance.turnInProgress, true);
-      assert.equal(preparedEpoch, undefined);
       assert.equal(result.runtimeChanged, false);
       assert.equal(result.threadId, 'codex-session');
       // Both native and logical sessions are preserved.
@@ -1242,6 +1536,41 @@ describe('[contract] a new session: a second instance of the same runtime', () =
     assert.equal(replacement.submitted.length, 1);
     assert.match(replacement.submitted[0][0].text, /^\[daemon notice\] The daemon stopped your previous turn.* You are now in a new session/);
     assert.deepEqual(replacement.submitted[0].slice(1), unstarted);
+  });
+
+  it('a changed soul is reloaded only while idle, in a new session of the same epoch that keeps the history', async (t) => {
+    let soul = 'original soul';
+    const reads = [];
+    const { runtime, store, config, instances, seen } = sessionRuntime(t, {
+      refreshPolicy: async (candidate, options) => { reads.push(options); candidate.soulText = soul; },
+    });
+    await runtime.start();
+    const [original] = instances;
+    const before = store.getCognitionState();
+
+    // A live turn keeps it out: nothing is read, cut or replaced.
+    assert.deepEqual(await runtime.transition({ kind: 'reload-soul' }),
+      { ok: false, kind: 'reload-soul', reason: 'busy', runtime: 'codex' });
+    assert.deepEqual([reads.length, instances.length, original.turnInProgress], [0, 1, true]);
+
+    original.turnInProgress = false;
+    assert.deepEqual(await runtime.transition({ kind: 'reload-soul' }),
+      { ok: true, kind: 'reload-soul', runtime: 'codex', unchanged: true });
+    assert.equal(instances.length, 1, 'the same soul keeps the session');
+    assert.deepEqual(reads, [{ keepLastOnError: true }]);
+
+    soul = 'soul with the subject';
+    const result = await runtime.transition({ kind: 'reload-soul' });
+    const replacement = instances[1];
+    assert.equal(runtime.backend, replacement);
+    assert.equal(result.threadId, 'codex-session-1');
+    assert.equal(replacement.options.cognitionEpoch, before.epoch);
+    assert.deepEqual(replacement.activation, { catchUp: true });
+    assert.equal(replacement.soulText, 'soul with the subject');
+    assert.equal(config.soulText, 'soul with the subject');
+    assert.equal(original.state.connected, false);
+    assert.equal(store.getCognitionState().epoch, before.epoch);
+    assert.deepEqual([seen.abandoned, seen.stopped, replacement.submitted], [[], [], []]);
   });
 
   for (const [failure, arrange] of [
@@ -1629,7 +1958,6 @@ describe('[contract] a /runtime switch hands on what it cut off', () => {
   function ledgerSwitch(t, { target = 'claude', targetFails = false } = {}) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-ledger-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
-    store.getOVContext = () => ({ sessionId: 'test-ov-session', messages: [] });
     const harness = new Harness({ config: {}, store, logger: quietLogger, recordActivity() {},
       runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }), submit: () => ({ accepted: false }) } });
     const policy = new DecisionPolicy({ store, harness, logger: quietLogger, recordActivity() {} });

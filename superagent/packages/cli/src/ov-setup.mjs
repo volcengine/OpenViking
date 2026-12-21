@@ -9,8 +9,8 @@ import { isLocalSoul } from '../../daemon/src/conversation-policy.mjs';
 import { OVConnection, readOVConfig } from '../../daemon/src/ov-connection.mjs';
 import { availableInstanceOvConfig } from './manifest.mjs';
 import {
-  HOSTED_OV_CONSOLE_URL, HOSTED_OV_URL, LOCAL_OV_URL, PEER_FIELDS, detectOpenViking, instanceOvConfig, instanceUserName, requestNamesUser,
-  savedOVConfigPath, writeInstanceOvConfig,
+  HOSTED_OV_CONSOLE_URL, HOSTED_OV_URL, LOCAL_OV_URL, PEER_FIELDS, canRegisterUser, detectOpenViking, instanceOvConfig, instanceUserName,
+  isHostedOV, requestNamesUser, savedOVConfigPath, writeInstanceOvConfig,
 } from './ov.mjs';
 import { GoBack, PromptAborted } from './prompt.mjs';
 import { t } from './i18n.mjs';
@@ -172,10 +172,28 @@ async function hostedConfig(prompter, previous = {}) {
       { label: t('保留已配置的密钥', 'Keep the configured key'), value: true },
       { label: t('输入 API Key', 'Enter an API key'), value: false },
     ]);
+  if (!keep) {
+    prompter.info(t('想让助手的记忆和你自己的分开：先在 OpenViking 控制台 → 用户管理 给助手新建一个用户，这里填它的 API Key。',
+      'To keep the assistant’s memory apart from yours, first create a user for it in the OpenViking console → User management, and enter that user’s API key here.'));
+  }
   config.api_key = keep ? previous.api_key : await prompter.secret(
     t('API Key（OpenViking 控制台 → 用户管理 → API Key；隐藏输入）',
       'API key (OpenViking console → User management → API Key; hidden input)'));
   return config;
+}
+
+// The hosted service makes users only in its console. The owner who wants the
+// assistant apart is told how, and the connection is tried again with the key
+// of the user made there, everything else about it kept.
+async function hostedUserKey(prompter, config) {
+  prompter.info(t('火山版不能在 setup 里新建用户，请先在控制台建好：', 'Volcengine’s service cannot create users from setup; create one in its console first:'));
+  for (const line of [
+    t(`1. 打开 ${HOSTED_OV_CONSOLE_URL}`, `1. Open ${HOSTED_OV_CONSOLE_URL}`),
+    t('2. 用户管理 → 新建用户，给助手用', '2. User management → create a user for the assistant'),
+    t('3. 复制这个用户的 API Key，粘贴到下面', '3. Copy that user’s API key and paste it below'),
+  ]) prompter.write(`    ${line}\n`);
+  const { api_key: _key, account: _account, user: _user, agent: _agent, ...rest } = config;
+  return { ...rest, api_key: await prompter.secret(t('助手用户的 API Key（隐藏输入）', 'The assistant user’s API key (hidden input)')) };
 }
 
 // An API key alone decides who a request runs as; the server ignores Account
@@ -217,13 +235,16 @@ function holderOf(taken, { url, apiKey, user }) {
 // its own (instanceOvConfig). Under an API key the key decides, so a key that
 // another instance or the owner's CLI logs in with would share that memory,
 // which only the owner can choose; an administrator's key can instead create a
-// user of the instance's own, the administrator's key itself not kept. Null
-// goes back to the connection menu.
+// user of the instance's own, the administrator's key itself not kept. On the
+// hosted service, which makes users only in its console, an administrator's
+// key is the owner's own: the owner is told how to make the assistant a user
+// there instead ('console'). Null goes back to the connection menu.
 async function chooseIdentity(prompter, { result, config, taken, instanceId }) {
   if (requestNamesUser(result.authMode, config)) return { mode: 'instance' };
   const holder = holderOf(taken, { url: result.url || config.url, apiKey: config.api_key, user: result.user });
-  const canRegister = result.role === 'admin' && Boolean(result.account) && Boolean(result.user);
-  if (!holder && !canRegister) return { mode: 'key' };
+  const canRegister = canRegisterUser(result, config);
+  const inConsole = isHostedOV(result.url || config.url) && (result.role === 'admin' || Boolean(holder));
+  if (!holder && !canRegister && !inConsole) return { mode: 'key' };
   const user = result.user ?? t('这把 Key 的用户', 'the key’s user');
   const created = instanceUserName(result.user, instanceId || UNNAMED());
   const choice = await prompter.select(t('这个实例在 OpenViking 里的身份', 'This instance’s identity in OpenViking'), [
@@ -235,7 +256,15 @@ async function chooseIdentity(prompter, { result, config, taken, instanceId }) {
     holder
       ? { label: t(`共用 ${user}（${holder.label} 也在用）`, `Share ${user} with ${holder.label}`),
         hint: t('两边的记忆不隔离', 'their memories are not kept apart'), value: 'shared' }
-      : { label: t(`以 ${user} 运行`, `Run as ${user}`), hint: t('管理员身份', 'an administrator'), value: 'key' },
+      : { label: t(`以 ${user} 运行`, `Run as ${user}`),
+        hint: inConsole ? t('管理员身份；和用这把 Key 的其他地方共用记忆', 'an administrator; memory is shared with everything else using this key')
+          : t('管理员身份', 'an administrator'),
+        value: 'key' },
+    ...(inConsole ? [{
+      label: t('给助手单独建一个用户', 'Give the assistant a user of its own'),
+      hint: t('火山版需先在控制台建好，再填它的 API Key', 'On Volcengine, create it in the console first, then enter its API key'),
+      value: 'console',
+    }] : []),
     { label: t('换一个连接或 Key', 'Choose another connection or key'), value: 'back' },
   ]);
   return choice === 'back' ? null : { mode: choice };
@@ -261,6 +290,9 @@ export async function configureOpenViking({
       : sourceConfig((preferredConfigPath && candidates.find((entry) => entry.configPath === preferredConfigPath))
         || candidates.find((entry) => entry.usable) || candidates[0]);
   } catch { draft = {}; }
+  // The connection with the key of a user just made in the hosted console,
+  // checked next without the menu.
+  let again = null;
   for (;;) {
     // The rows after the detected connections, in the order the menu shows them.
     const rows = { manual: candidates.length, hosted: candidates.length + 1, file: candidates.length + 2 };
@@ -268,7 +300,7 @@ export async function configureOpenViking({
     const ready = candidates.findIndex(({ usable }) => usable);
     // Where to get the hosted service, unless this machine is on it already.
     const onHosted = [draft?.url, ...candidates.map(({ url }) => url)].includes(HOSTED_OV_URL);
-    const choice = await prompter.select(t('选择 OpenViking 连接', 'Choose an OpenViking connection'), [
+    const choice = again ? 'again' : await prompter.select(t('选择 OpenViking 连接', 'Choose an OpenViking connection'), [
       ...candidates.map((candidate) => ({ label: candidate.label,
         hint: describe(candidate, { preferredConfigPath, instanceId, taken }), value: candidate })),
       // An open-source OpenViking on its default address is detected above;
@@ -292,7 +324,11 @@ export async function configureOpenViking({
       let configPath = null;
       let config;
       let via = choice;
-      if (choice === 'hosted') {
+      if (choice === 'again') {
+        ({ config, via } = again);
+        again = null;
+        draft = config;
+      } else if (choice === 'hosted') {
         draft = await hostedConfig(prompter, draft);
         config = draft;
       } else if (choice === 'manual') {
@@ -320,6 +356,11 @@ export async function configureOpenViking({
       warnAboutLegacySoulExtraction(prompter, result.version);
       const identity = await chooseIdentity(prompter, { result, config, taken, instanceId });
       if (!identity) continue;
+      if (identity.mode === 'console') {
+        // Back in the menu, the row that offers this key again.
+        again = { config: await hostedUserKey(prompter, config), via: config.url === HOSTED_OV_URL ? 'hosted' : 'manual' };
+        continue;
+      }
       return { ...result, configPath, config: keyIdentity(structuredClone(config), result), via, identity };
     } catch (error) {
       if (error instanceof PromptAborted) throw error;

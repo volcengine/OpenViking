@@ -41,11 +41,15 @@ function readSync(reader) {
   const columns = new Set(reader.all('PRAGMA table_info(ov_session_sync)').map(({ name }) => name));
   // A session finalized before the daemon kept archived_seq is archived whole.
   const archived = ['finalized_seq', 'archived_seq'].filter((name) => columns.has(name)).map((name) => `s.${name}`);
+  // A switch of OpenViking that started the session at the journal head left
+  // the rows before it out: they were never sent.
+  const sent = columns.has('skipped_seq') ? ' AND j.seq > s.skipped_seq' : '';
   const epoch = reader.get('SELECT MAX(epoch) AS epoch FROM cognition_journal').epoch;
   const row = reader.get(`
-    SELECT COALESCE(SUM(j.seq <= s.synced_seq), 0) AS synced,
-      ${archived.length ? `COALESCE(SUM(j.seq <= MAX(${[...archived, '0'].join(', ')})), 0)` : '0'} AS archived,
-      COALESCE(SUM(j.epoch = ? AND (s.epoch IS NULL OR j.seq > s.synced_seq)), 0) AS pending
+    SELECT COALESCE(SUM(j.seq <= s.synced_seq${sent}), 0) AS synced,
+      ${archived.length ? `COALESCE(SUM(j.seq <= MAX(${[...archived, '0'].join(', ')})${sent}), 0)` : '0'} AS archived,
+      COALESCE(SUM(j.epoch = ? AND (s.epoch IS NULL OR j.seq > s.synced_seq)), 0) AS pending,
+      ${sent ? 'COALESCE(SUM(j.seq <= s.skipped_seq), 0)' : '0'} AS skipped
     FROM cognition_journal j LEFT JOIN ov_session_sync s ON s.epoch = j.epoch
     WHERE j.kind != 'control' AND j.status IN ('COMMITTED', 'UNCERTAIN')`, epoch);
   return {
@@ -53,6 +57,7 @@ function readSync(reader) {
     archived: row.archived,
     archivedAt: columns.has('archived_at_ms') ? reader.get('SELECT MAX(archived_at_ms) AS at FROM ov_session_sync').at : null,
     pending: row.pending,
+    skipped: row.skipped,
   };
 }
 

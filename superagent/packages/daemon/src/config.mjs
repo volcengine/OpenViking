@@ -14,6 +14,7 @@ import { managedPiBin } from './pi-runtime.mjs';
 import { OV_SOUL_URI } from './conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
 import { qoderConfigDirEnv, qoderDefaultCli } from './qoder-runtime.mjs';
+import { loadUsableWorkerProfiles } from './worker-profiles.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
 
 // A deployment manifest may name its storage directories with POSIX paths even
@@ -256,6 +257,7 @@ export function getConfig() {
   // (FailurePolicy tells them how).
   const fallbackRuntime = process.env.OV_SUPERAGENT_FALLBACK_RUNTIME
     ? enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', '', RUNTIME_IDS) : '';
+  const workerProfiles = loadUsableWorkerProfiles(process.env.OV_SUPERAGENT_WORKER_PROFILES_JSON);
   const configuredTempDir = (process.env.OV_SUPERAGENT_TEMP_DIR ?? '').trim();
   if (configuredTempDir && !path.isAbsolute(configuredTempDir)) {
     throw new Error('OV_SUPERAGENT_TEMP_DIR must be an absolute path');
@@ -332,6 +334,12 @@ export function getConfig() {
     // the preferences it always shows, the daemon runs one OV search per line
     // someone sends (ov-recall.mjs).
     ovAutoRecall: boolEnv('OV_SUPERAGENT_OV_AUTO_RECALL', false),
+    // Opt-in per instance (agents[].ovSkillRecall, setup's other settings):
+    // the Skills that may fit pushed after each line likely to be answered,
+    // or, under the workers scheduler, after the brief that starts a task or
+    // a round. Without it, Skills still show where the work looks things up
+    // (an openviking_find).
+    ovSkillRecall: boolEnv('OV_SUPERAGENT_OV_SKILL_RECALL', false),
     // One OpenViking tool request, bounded for the model-facing tools (the
     // faster read/list paths get half of it).
     openVikingToolTimeoutMs: intEnv('OV_SUPERAGENT_OV_TOOL_TIMEOUT_MS', 20_000, { min: 1_000, max: 120_000 }),
@@ -375,32 +383,24 @@ export function getConfig() {
     fallbackReturnAfterMs: intEnv('OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS', 600_000, { min: 0, max: 86_400_000 }),
     codexEffort: enumEnv('OV_SUPERAGENT_CODEX_EFFORT', 'medium', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']),
     traexEffort: enumEnv('OV_SUPERAGENT_TRAEX_EFFORT', 'medium', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
-    claudeModel: process.env.OV_SUPERAGENT_CLAUDE_MODEL || '',
     claudeEffort: enumEnv('OV_SUPERAGENT_CLAUDE_EFFORT', 'medium', ['low', 'medium', 'high', 'xhigh', 'max']),
-    piModel: process.env.OV_SUPERAGENT_PI_MODEL || '',
     piEffort: enumEnv(
       'OV_SUPERAGENT_PI_EFFORT',
       'medium',
       ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     ),
-    opencodeModel: process.env.OV_SUPERAGENT_OPENCODE_MODEL || '',
-    agyModel: process.env.OV_SUPERAGENT_AGY_MODEL || '',
     // Qoder CN by default (the package and the CLI are separate for Global);
     // qoderConfigDir pins the CLI's config home.
     qoderBin: process.env.QODER_BIN || process.env.QODERCLI_PATH || qoderDefaultCli({ qoderSite }),
-    qoderModel: process.env.OV_SUPERAGENT_QODER_MODEL || '',
     qoderMcpConfig: process.env.OV_SUPERAGENT_QODER_MCP_CONFIG || '',
     qoderSite,
     qoderConfigDir: process.env[qoderConfigDirEnv({ qoderSite })] || '',
-    copilotModel: process.env.OV_SUPERAGENT_COPILOT_MODEL || '',
     copilotEffort: enumEnv('OV_SUPERAGENT_COPILOT_EFFORT', 'medium', ['low', 'medium', 'high', 'xhigh', 'max']),
-    droidModel: process.env.OV_SUPERAGENT_DROID_MODEL || '',
     droidEffort: enumEnv(
       'OV_SUPERAGENT_DROID_EFFORT',
       'medium',
       ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     ),
-    deerflowModel: process.env.OV_SUPERAGENT_DEERFLOW_MODEL || '',
     deerflowEffort: enumEnv('OV_SUPERAGENT_DEERFLOW_EFFORT', '', ['', 'minimal', 'low', 'medium', 'high']),
     deerflowSubagents: boolEnv('OV_SUPERAGENT_DEERFLOW_SUBAGENTS', false),
     dshBin: process.env.DSH_BIN || 'dsh',
@@ -466,10 +466,24 @@ export function getConfig() {
     // the main session hands longer work to (tasks.mjs), and is the default.
     // Read at start only.
     scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'workers', ['legacy', 'inbox', 'workers']),
+    // Worker profiles are available independently of taskWorkerChoice. One
+    // whose file cannot be read here is left out, and listed with why in
+    // unavailableWorkerProfiles for the owner to hear of (actions/service.mjs).
+    workerProfiles: workerProfiles.profiles,
+    unavailableWorkerProfiles: workerProfiles.unavailable,
     // agents[].taskWorkerChoice: with the workers scheduler, whether the router
-    // may ask a task's own runtime, model and effort (task_create). Off, they
-    // are not in the tool at all, and the workers' settings decide.
-    taskWorkerChoice: boolEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', false),
+    // may ask a task's own runtime, model and effort (task_create). On unless
+    // the manifest turns it off; off, they are not in the tool at all, and the
+    // workers' settings decide.
+    taskWorkerChoice: boolEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', true),
+    // Whether a new instance gets to know its owner (onboarding.mjs): auto
+    // on a Lark instance that reads as the owner; off never; on also with
+    // another Connector (tests) or on an instance used before (trying it
+    // out). Decided once, at the first start with this version.
+    onboarding: enumEnv('OV_SUPERAGENT_ONBOARDING', 'auto', ['auto', 'on', 'off']),
+    // Workers' interim results told to the requester mid-task (workers
+    // scheduler; agents[].taskProgress, setup's 其他设置). Off by default.
+    taskProgressEnabled: boolEnv('OV_SUPERAGENT_TASK_PROGRESS_ENABLED', false),
     // Worker turns running at once, plus how many more only a follow-up to
     // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /
     // RESERVED_SLOTS these defaults must equal; worker-settings.mjs

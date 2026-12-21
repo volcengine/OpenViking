@@ -51,7 +51,7 @@ it('shows capacity and the effective worker fallback only to the direct-chat own
   parseCommand(`/worker ${arg}`), { chatType, chatId: 'oc_worker', senderType: 'user' }, null, '/worker');
   const result = await query('p2p', true);
   assert.equal(result.card.header.template, 'orange');
-  assert.equal(result.card.header.title.content, 'Worker 概览');
+  assert.equal(result.card.header.title.content, 'Worker 设置');
   const { elements } = result.card.body;
   // The slots side by side on the grey strip, the routing a line per fact.
   const strip = elements.find(({ tag }) => tag === 'column_set');
@@ -61,8 +61,8 @@ it('shows capacity and the effective worker fallback only to the direct-chat own
   const lines = elements.filter(({ tag }) => tag === 'markdown').flatMap(({ content }) => content.split('\n'));
   assert.ok(lines.includes("<font color='grey'>新任务 Runtime</font>　traex"));
   assert.ok(lines.includes("<font color='grey'>模型</font>　备用模型"));
-  // agents[].taskWorkerChoice: off unless the instance turns it on.
-  assert.ok(lines.includes("<font color='grey'>按任务指定模型</font>　关（ovsa setup 的其他设置里可开）"));
+  // agents[].taskWorkerChoice: on unless config.json turns it off (setup does not ask it).
+  assert.ok(lines.includes("<font color='grey'>按任务指定模型</font>　关（config.json 里该实例的 taskWorkerChoice 为 false）"));
   assert.ok(lines.some((line) => /排队 \*\*1\*\*/.test(line)));
   assert.ok(lines.some((line) => /^<font color='orange'>首选 Runtime 暂停接单/.test(line)), 'why the header is orange');
   settings.config = { taskWorkerChoice: true };
@@ -72,5 +72,48 @@ it('shows capacity and the effective worker fallback only to the direct-chat own
     assert.doesNotMatch(refused.text, /备用模型|2 \/ 3/);
   }
   assert.equal((await run('/worker', 'p2p')).card.body.elements[0].columns[0].elements[0].content, "<font color='grey'>调度</font>\n**未启用 workers**");
-  assert.doesNotMatch(JSON.stringify((await run('/h', 'group')).card), /\/worker|\/primary|当前会话/);
+  assert.doesNotMatch(JSON.stringify((await run('/h', 'group')).card), /\/worker|\/primary|\/skills|当前会话/);
+});
+
+it('shows installed OpenViking Skills only to the bound owner in a direct chat', async () => {
+  let listed = 0;
+  const recall = {
+    skillRecall: true,
+    listSkills: async () => {
+      listed += 1;
+      return {
+        skills: [{ name: 'salary-plan', description: '年度调薪方案', uri: 'viking://~/skills/salary-plan/SKILL.md' }],
+      };
+    },
+  };
+  const query = (line, { chatType, owner, senderType = 'user' }) => PersonalAgentDaemon.prototype.runCommand.call({
+    ...daemon,
+    recall,
+    connectors: { isOwner: () => owner },
+    executeSkillsCommand: PersonalAgentDaemon.prototype.executeSkillsCommand,
+  }, parseCommand(line), { chatType, chatId: 'oc_skills', senderType }, null, line);
+
+  for (const [line, opts] of [
+    ['/skills', { chatType: 'p2p', owner: false }],
+    ['/sk', { chatType: 'p2p', owner: false }],
+    ['/skills', { chatType: 'p2p', owner: true, senderType: 'bot' }],
+    ['/skills', { chatType: 'group', owner: true }],
+  ]) {
+    const refused = await query(line, opts);
+    assert.equal(refused.ok, false, `${line} ${JSON.stringify(opts)}`);
+    assert.doesNotMatch(refused.text, /salary-plan|年度调薪方案/);
+    if (opts.chatType === 'p2p') {
+      assert.equal(refused.text, '仅限已绑定的 owner 在私聊中使用 /skills。');
+    }
+  }
+  assert.equal(listed, 0, 'refused /skills calls never query OpenViking');
+
+  const allowed = await query('/skills', { chatType: 'p2p', owner: true });
+  assert.equal(allowed.ok, true);
+  assert.equal(listed, 1);
+  assert.match(allowed.text, /salary-plan/);
+  assert.match(allowed.text, /年度调薪方案/);
+
+  const help = await run('/help', 'p2p');
+  assert.match(JSON.stringify(help.card), /仅限 owner 私聊[\s\S]*\/skills/);
 });

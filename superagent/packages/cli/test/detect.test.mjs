@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  LOCAL_OV_URL, OVRegistrations, detectOpenViking, instanceOvConfig, instanceUserName, requestNamesUser, writeInstanceOvConfig,
+  HOSTED_OV_URL, LOCAL_OV_URL, OVRegistrationError, OVRegistrations, canRegisterUser, detectOpenViking, instanceOvConfig, instanceUserName,
+  isHostedOV, requestNamesUser, writeInstanceOvConfig,
 } from '../src/ov.mjs';
 import { detectCopilot, detectDroid, detectRuntimes, which } from '../src/runtimes.mjs';
 
@@ -678,6 +679,32 @@ test('OpenViking: a user created during setup is reused on the way back, in its 
     ['/api/v1/admin/accounts/team-a/users', 'team-a-admin-key'],
     ['/api/v1/admin/accounts/team-b/users', 'team-b-admin-key'],
   ]);
+});
+
+test('OpenViking: the hosted service is known by its address in any region, and an administrator key there cannot create users', () => {
+  for (const url of [HOSTED_OV_URL, 'https://api.vikingdb.cn-shanghai.volces.com/openviking/', 'HTTPS://API.VIKINGDB.CN-BEIJING.VOLCES.COM']) {
+    assert.equal(isHostedOV(url), true, url);
+  }
+  for (const url of ['https://ov.example', 'https://volces.com.example', LOCAL_OV_URL, '', undefined, 'not a url']) {
+    assert.equal(isHostedOV(url), false, String(url));
+  }
+  const admin = { role: 'admin', account: 'team', user: 'boss' };
+  assert.equal(canRegisterUser({ ...admin, url: 'https://ov.example' }), true);
+  assert.equal(canRegisterUser({ ...admin, url: HOSTED_OV_URL }), false);
+  assert.equal(canRegisterUser(admin, { url: HOSTED_OV_URL }), false, 'the config tells when the check did not');
+  assert.equal(canRegisterUser({ ...admin, role: 'user', url: 'https://ov.example' }), false);
+  assert.equal(canRegisterUser({ ...admin, account: null, url: 'https://ov.example' }), false);
+});
+
+test('OpenViking: a user OV refuses to create is a registration error, which setup recovers from', async () => {
+  const fetchImpl = async () => Response.json({ status: 'error', message: 'forbidden' }, { status: 403 });
+  const registrations = new OVRegistrations();
+  await assert.rejects(instanceOvConfig({ detected: adminOf('team'), instanceId: 'asd', fetchImpl, registrations }),
+    (error) => error instanceof OVRegistrationError && /boss\.asd/.test(error.message) && /HTTP 403/.test(error.message));
+  assert.deepEqual(await registrations.discard({ fetchImpl }), { failed: [], pending: [] }, 'nothing was made, nothing to delete');
+  const noKey = async () => Response.json({ status: 'ok', result: { user_id: 'boss.asd' } });
+  await assert.rejects(instanceOvConfig({ detected: adminOf('team'), instanceId: 'asd', fetchImpl: noKey, registrations: new OVRegistrations() }),
+    OVRegistrationError);
 });
 
 test('OpenViking: setup deletes the users it created and did not keep, and waits for OV to finish', async () => {

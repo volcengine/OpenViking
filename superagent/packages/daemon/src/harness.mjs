@@ -16,12 +16,16 @@ import { isGated } from './listen.mjs';
 // them. The context search reads OV on the ingress path, which every later
 // line waits behind, so it runs only where the agent is likely to answer:
 // direct chats, lines that @mention it, document comments, and events outside
-// chats such as mail.
+// chats such as mail. Pushed Skills (agents[].ovSkillRecall) go the same
+// lines, under the workers scheduler too: there a Skill that fits tells the
+// router to hand the line to a worker (agent/workers.md), which is shown them
+// again with its brief.
 function recallScope(event, mention) {
   const fromPerson = !BOT_SENDERS.has(event.senderType) && !['recall', 'reaction'].includes(event.messageType);
   const likelyAnswered = !event.chatId || event.chatType === 'p2p' || event.chatType === 'doc_comment'
     || mention === 'me' || mention === 'mixed';
-  return { sender: fromPerson, search: fromPerson && event.messageType !== 'card_action' && likelyAnswered };
+  const humanMessage = fromPerson && event.messageType !== 'card_action';
+  return { sender: fromPerson, search: humanMessage && likelyAnswered, skills: humanMessage && likelyAnswered };
 }
 
 // Whom a line calls, as far as the daemon can tell, for the event_delivered
@@ -178,6 +182,9 @@ export class Harness {
       result = this.store.ingest(event, command ? 'slash_command' : approval ? 'approval_reply' : filterReason,
         Date.now(), {
           journal: !handler,
+          // Keep the authenticated address even when a runtime omits, clips
+          // or reformats its input. Never persist the quote in activity metadata.
+          ...(input && event.chatId ? { address: { mention, replyToBot: replyTo?.kind === 'me' } } : {}),
           ...(verdict ? { listen: verdict.listen, listenMeta: { level: verdict.level, reasons: verdict.reasons } } : {}),
         });
     } catch (error) {
@@ -339,10 +346,12 @@ export class Harness {
       if (!event.senderName) await warming;
     }
     // Bounded like the warm-up above, and never rejects.
-    const recall = this.recall ? await this.recall.forEvent(event, {
-      owner, ...recallScope(event, mention), report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
-    }) : '';
-    await this.runtime.prepareInputContext?.();
+    const { recall, skills } = this.recall
+      ? await this.recall.forEventResult(event, {
+        owner, ...recallScope(event, mention),
+        report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
+      })
+      : { recall: '', skills: '' };
     const line = formatInboundLine(event, null, {
       ...(idleHint ?? {}),
       owner,
@@ -352,18 +361,21 @@ export class Harness {
       ...(BOT_SENDERS.has(event.senderType)
         ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, inbound.seq) } : {}),
     });
-    const hint = event.chatId ? this.taskHint?.(event, { owner }) ?? '' : '';
+    const hint = event.chatId ? this.taskHint?.(event, { owner, seq: inbound.seq }) ?? '' : '';
     const block = context ? scopeContext(this.store, event, inbound.seq, {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event),
     }) : '';
-    this.route(eventDeliveryItem(event, inbound.seq, { text: [line, hint, block, recall].filter(Boolean).join('\n') }),
+    this.route(eventDeliveryItem(event, inbound.seq, {
+      text: [line, hint, block, recall].filter(Boolean).join('\n'),
+      ...(skills ? { skills } : {}),
+    }),
       inputMeta(event, { owner, mention }));
   }
 
   // What recall attached to a line, for the console's memory page. Nothing was
   // attached and nothing searched: nothing to record.
   recordAttachedMemory(event, seq, attached) {
-    if (!attached.ownerFiles && !attached.senderFiles && attached.search === 'off') return;
+    if (!attached.ownerFiles && !attached.senderFiles && attached.search === 'off' && !(attached.skills?.length)) return;
     const found = { hits: `搜到 ${attached.hits.length} 条`, none: '搜索没有命中', timeout: '搜索超时', failed: '搜索失败' }[attached.search];
     this.recordActivity('memory.attached', {
       conversationKey: event.conversationKey,
@@ -371,6 +383,7 @@ export class Harness {
       summary: [
         attached.ownerFiles ? `主人偏好 ${attached.ownerFiles} 个文件` : null,
         attached.senderFiles ? `发送者偏好 ${attached.senderFiles} 个文件` : null,
+        attached.skills?.length ? `Skill ${attached.skills.length} 个` : null,
         found,
       ].filter(Boolean).join('，'),
       metadata: { ...attached, from: event.senderId || event.senderName ? senderLabel(event) : null },
@@ -394,7 +407,6 @@ export class Harness {
   // inbound rather than being one, so it carries no seq.
   deliverNote(event, content) {
     return this.enqueueIngress(async () => {
-      await this.runtime.prepareInputContext?.();
       const owner = this.isOwner(event);
       this.route(eventDeliveryItem(event, null, {
         text: formatInboundLine({ ...event, content }, null, { owner, replyTo: { kind: 'me' } }),
@@ -412,7 +424,6 @@ export class Harness {
   // inputs, and when the daemon is stopping.
   redeliverUndecided(row, { seq = null, undecided = true } = {}) {
     return this.enqueueIngress(async () => {
-      await this.runtime.prepareInputContext?.();
       if (undecided && this.store.decisionOutcome(row.seq)) return false;
       const { item, meta } = this.redelivery(row, { seq, undecided });
       this.route(item, meta);
