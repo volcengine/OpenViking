@@ -402,7 +402,6 @@ class SessionService:
 
         Args:
             session_id: Session ID to delete
-            ctx: Request context
 
         Returns:
             True if deleted successfully
