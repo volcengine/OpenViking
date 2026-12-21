@@ -93,6 +93,112 @@ def _log_trace_internal_failure(message: str) -> None:
 
 _SpanExporterBase = SpanExporter if SpanExporter is not None else object
 
+# Strict allowlist of non-content identifier keys kept when capture_content=False (Issue #7618).
+CONTENT_FREE_ATTRIBUTE_ALLOWLIST = frozenset(
+    {
+        "http.method",
+        "http.request.method",
+        "http.route",
+        "http.status_code",
+        "http.response.status_code",
+        "rpc.method",
+        "rpc.service",
+        "operation",
+        "op",
+        "request_id",
+        "trace_id",
+        "span_id",
+        "account_id",
+        "user_id",
+        "tenant_id",
+        "session_id",
+        "service.name",
+        "model",
+        "provider",
+    }
+)
+
+
+def filter_span_attributes_content_free(attributes: Any) -> dict[str, Any]:
+    """Keep only numeric/bool values and allowlisted identifier strings (drop free-form/query text)."""
+    if not attributes or not hasattr(attributes, "items"):
+        return {}
+    kept: dict[str, Any] = {}
+    for key, value in attributes.items():
+        if isinstance(value, (bool, int, float)):
+            kept[key] = value
+        elif isinstance(value, str) and key in CONTENT_FREE_ATTRIBUTE_ALLOWLIST:
+            # Strip any query string that might accidentally appear in a route/identifier.
+            kept[key] = value.split("?", 1)[0]
+    return kept
+
+
+class _ContentFreeStatus:
+    """Status proxy exposing status_code while dropping free-form error descriptions."""
+
+    def __init__(self, status: Any) -> None:
+        self.status_code = getattr(status, "status_code", None)
+        self.description = ""
+
+
+class _ContentFreeSpan:
+    """Minimal span wrapper omitting events, status descriptions, and non-allowlisted strings."""
+
+    def __init__(self, span: Any) -> None:
+        self._span = span
+        self.name = getattr(span, "name", "")
+        self.context = getattr(span, "context", None)
+        self.parent = getattr(span, "parent", None)
+        self.kind = getattr(span, "kind", None)
+        self.start_time = getattr(span, "start_time", None)
+        self.end_time = getattr(span, "end_time", None)
+        self.resource = getattr(span, "resource", None)
+        self.instrumentation_scope = getattr(span, "instrumentation_scope", None)
+        self.attributes = filter_span_attributes_content_free(getattr(span, "attributes", None))
+        self.events = ()
+        self.links = ()
+        self.status = _ContentFreeStatus(getattr(span, "status", None))
+
+    def get_span_context(self) -> Any:
+        if hasattr(self._span, "get_span_context"):
+            return self._span.get_span_context()
+        return self.context
+
+    def to_json(self, indent: int = 4) -> str:
+        payload = {
+            "name": self.name,
+            "start_time": self.start_time,
+            "end_time": self.end_time,
+            "status_code": str(self.status.status_code),
+            "attributes": self.attributes,
+            "events": [],
+        }
+        return json.dumps(payload, indent=indent)
+
+
+class ContentFreeSpanExporter(_SpanExporterBase):
+    """Wrap any SpanExporter to export trace structure only (Issue #7618)."""
+
+    def __init__(self, inner: Any) -> None:
+        if SpanExporter is not None:
+            super().__init__()
+        self._inner = inner
+
+    def export(self, spans: Any) -> Any:
+        if not spans:
+            return SpanExportResult.SUCCESS if SpanExportResult is not None else True
+        sanitized = [_ContentFreeSpan(span) for span in spans]
+        return self._inner.export(sanitized)
+
+    def shutdown(self, *args: Any, **kwargs: Any) -> None:
+        if hasattr(self._inner, "shutdown"):
+            self._inner.shutdown(*args, **kwargs)
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        if hasattr(self._inner, "force_flush"):
+            return bool(self._inner.force_flush(timeout_millis=timeout_millis))
+        return True
+
 
 class LocalJsonlSpanExporter(_SpanExporterBase):
     """OpenTelemetry span exporter that writes OTLP JSON batches to a local JSONL file.
@@ -241,6 +347,7 @@ def init_tracer_from_server_config(server_config: Any) -> Any:
             local_path=trace_cfg.local_path,
             local_rotation_mb=trace_cfg.local_rotation_mb,
             local_backup_count=trace_cfg.local_backup_count,
+            capture_content=bool(getattr(trace_cfg, "capture_content", True)),
         )
     except Exception as e:
         _get_logger().info(
@@ -278,6 +385,7 @@ def init_tracer(
     local_path: str = "~/.openviking/logs/traces.jsonl",
     local_rotation_mb: int = 40,
     local_backup_count: int = 2,
+    capture_content: bool = True,
 ) -> Any:
     """Initialize the OpenTelemetry tracer.
 
@@ -349,6 +457,9 @@ def init_tracer(
             )
         else:
             raise ValueError(f"Unsupported trace protocol: {protocol}")
+
+        if not capture_content:
+            trace_exporter = ContentFreeSpanExporter(trace_exporter)
 
         trace_provider = TracerProvider(resource=resource)
         trace_provider.add_span_processor(
