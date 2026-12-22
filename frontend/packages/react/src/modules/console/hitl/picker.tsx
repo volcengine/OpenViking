@@ -11,8 +11,7 @@ import {
   type ContextPickerEntry,
 } from '../../../components/context-picker/index.js';
 import { ContextPickerPanel } from '../../../components/context-picker/context-picker.js';
-import { renderFileTypeIcon } from '../../../shared/file-type-icon.js';
-import { useLocale } from '../../../shared/locale-context.js';
+import { useI18nRevision } from '../../../shared/locale-context.js';
 import { isSystemUri } from '../../../shared/resource-uri.js';
 import { useConversationReferences } from '../use-conversation-references.js';
 import { hitlLabels } from './locales.js';
@@ -36,7 +35,7 @@ export function CompilePicker({
   slots,
   question,
 }: CompilePickerProps) {
-  const locale = useLocale();
+  useI18nRevision();
   const labels = hitlLabels();
   const uploadClient = useOvClient();
   const [browsedRoot, setBrowsedRoot] = useState<string>();
@@ -88,7 +87,7 @@ export function CompilePicker({
     return (
       <TargetPickerCreate
         parentUri={creating}
-        locale={locale}
+
         triggerRef={triggerRef}
         client={scope.client}
         options={scope.requestOptions}
@@ -107,7 +106,7 @@ export function CompilePicker({
   const picker = (
     <Picker
       open
-      locale={locale}
+
       rootOrder="context"
       className={
         source
@@ -116,8 +115,6 @@ export function CompilePicker({
             ? 'ov-viking-bot__skill-picker'
             : 'ov-viking-bot__target-picker'
       }
-      renderRowIcon={(row) => renderFileTypeIcon(row.name)}
-      renderRowTooltip={() => null}
       title={
         question ??
         (mode === 'target'
@@ -130,8 +127,9 @@ export function CompilePicker({
       rows={rows}
       value={value}
       multiple={source}
-      showSelection={!source && value.length > 0}
-      revealUri={skill && !value.length ? COMPILE_EXAMPLE_SKILLS : undefined}
+      defaultRevealUri={
+        skill && !value.length ? COMPILE_EXAMPLE_SKILLS : undefined
+      }
       labels={
         skill
           ? { search: labels.searchSkills, selected: labels.selectedSkill }
@@ -142,7 +140,7 @@ export function CompilePicker({
               }
             : undefined
       }
-      loading={references?.isLoading}
+      loading={references?.loading}
       error={references?.error}
       query={query}
       onQueryChange={(text) => {
@@ -162,18 +160,22 @@ export function CompilePicker({
       onOpenEntry={
         !skill && onOpenUri ? (entry) => onOpenUri(entry.uri) : undefined
       }
-      slots={compilePickerSlots({
-        mode,
-        slots,
-        editSkill: uploadClient ? () => setUploading(true) : undefined,
-        addSkillLabel: labels.addSkill,
-        createLabel: directoryLabels.directoryCreate,
-        canCreate,
-        create: () => setCreating(parentUri),
-        disableConfirm:
-          source && filterSelection(initial).length > 0 && !value.length,
-        loading: references?.isLoading,
-      })}
+      slots={{
+        rowTooltip: null,
+        ...compilePickerSlots({
+          mode,
+          slots:
+            source || !value.length ? { ...slots, selection: null } : slots,
+          editSkill: uploadClient ? () => setUploading(true) : undefined,
+          addSkillLabel: labels.addSkill,
+          createLabel: directoryLabels.directoryCreate,
+          canCreate,
+          create: () => setCreating(parentUri),
+          disableConfirm:
+            source && filterSelection(initial).length > 0 && !value.length,
+          loading: references?.loading,
+        }),
+      }}
     />
   );
   if (!skill) return picker;

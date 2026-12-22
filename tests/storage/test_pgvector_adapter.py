@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Real pgvector integration tests. Set OV_PGVECTOR_TEST_DSN to opt in."""
 
+import asyncio
 import json
 import os
 import threading
@@ -11,9 +12,11 @@ from unittest.mock import Mock
 
 import pytest
 
+from openviking.storage.errors import CollectionNotFoundError
 from openviking.storage.expr import And, Eq, Or, PathScope
 from openviking.storage.vectordb_adapters import pgvector_adapter
 from openviking.storage.vectordb_adapters.factory import create_collection_adapter
+from openviking.storage.viking_vector_index_backend import _AsyncVectorAdapter
 from openviking_cli.exceptions import FailedPreconditionError
 from openviking_cli.utils.config.vectordb_config import PgvectorConfig, VectorDBBackendConfig
 
@@ -90,6 +93,136 @@ def seed(a):
             },
         ]
     )
+
+
+@pytest.fixture(params=[("native", "flat"), ("native", "hnsw"), ("enhanced", "hnsw")])
+def dense_config(request):
+    implementation, index = request.param
+    env = "OV_ENHANCED_TEST_DSN" if implementation == "enhanced" else "OV_PGVECTOR_TEST_DSN"
+    if not os.environ.get(env):
+        pytest.skip(f"Requires {env}")
+    config = VectorDBBackendConfig(
+        backend="pgvector",
+        name="dense_" + uuid.uuid4().hex[:12],
+        dimension=3,
+        pgvector={
+            "dsn_env": env,
+            "search_implementation": implementation,
+            "index_type": index,
+            "connection_pool_max_size": 2,
+            "async_read_pool_size": 1,
+        },
+    )
+    owner = create_collection_adapter(config)
+    try:
+        owner.create_collection(
+            config.name,
+            {
+                "Fields": [
+                    {"FieldName": "id", "FieldType": "string", "IsPrimaryKey": True},
+                    {"FieldName": "vector", "FieldType": "vector", "Dim": 3},
+                    {"FieldName": "content", "FieldType": "text"},
+                ]
+            },
+            distance="cosine",
+            sparse_weight=0,
+            index_name="default",
+        )
+        owner.upsert({"id": "a", "vector": [1, 0, 0], "content": "first"})
+        yield config, owner
+    finally:
+        owner.drop_collection()
+        owner.close()
+
+
+async def test_dense_query_tracks_collection_lifecycle(dense_config):
+    config, owner = dense_config
+    facade = _AsyncVectorAdapter(create_collection_adapter(config))
+    query = {"query_vector": [1, 0, 0], "output_fields": ["content"]}
+    try:
+        assert await facade.call("query", **query) == owner.query(**query)
+        schema = owner.get_collection_info()
+        assert await facade.call("drop_collection")
+        for limit in (0, 10):
+            with pytest.raises(CollectionNotFoundError):
+                await facade.call("query", **query, limit=limit)
+        # Another replica can replace the collection between successful reads.
+        replacement = create_collection_adapter(config)
+        try:
+            replacement.create_collection(
+                config.name, schema, distance="cosine", sparse_weight=0, index_name="default"
+            )
+            replacement.upsert({"id": "b", "vector": [0, 1, 0]})
+            assert [r["id"] for r in await facade.call("query", **query)] == ["b"]
+            replacement.drop_collection()
+            for field in schema["Fields"]:
+                if field["FieldType"] == "vector":
+                    field["Dim"] = 4
+            other = create_collection_adapter(config.model_copy(update={"dimension": 4}))
+            try:
+                other.create_collection(
+                    config.name, schema, distance="cosine", sparse_weight=0, index_name="default"
+                )
+                with pytest.raises(ValueError, match="dimension differs"):
+                    await facade.call("query", **query)
+            finally:
+                other.drop_collection()
+                other.close()
+        finally:
+            replacement.close()
+    finally:
+        await facade.call("close")
+
+
+async def test_dense_cancellation_reuses_connection_and_close_drains(dense_config):
+    import psycopg
+    from psycopg import sql
+
+    config, _ = dense_config
+    facade = _AsyncVectorAdapter(create_collection_adapter(config))
+    query = {"query_vector": [1, 0, 0]}
+    try:
+        async with await psycopg.AsyncConnection.connect(
+            os.environ[config.pgvector.dsn_env]
+        ) as lock:
+            await lock.execute(
+                sql.SQL("LOCK TABLE {} IN ACCESS EXCLUSIVE MODE").format(
+                    sql.Identifier(config.name)
+                )
+            )
+
+            async def blocked_read():
+                task = asyncio.create_task(facade.call("query", **query))
+
+                async def wait_for_lock():
+                    while not task.done():
+                        cur = await lock.execute(
+                            "SELECT EXISTS (SELECT FROM pg_locks WHERE relation = %s::regclass "
+                            "AND mode = 'AccessShareLock' AND NOT granted)",
+                            (config.name,),
+                        )
+                        if (await cur.fetchone())[0]:
+                            return
+                        await asyncio.sleep(0.01)
+                    await task
+                    pytest.fail("query completed while the table was locked")
+
+                await asyncio.wait_for(wait_for_lock(), 5)
+                return task
+
+            first = await blocked_read()
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(first, 3)
+            second = await blocked_read()  # same one-slot pool after cancellation
+            close = asyncio.create_task(facade.call("close"))
+            await lock.commit()
+            rows, _ = await asyncio.wait_for(asyncio.gather(second, close), 5)
+            assert [r["id"] for r in rows] == ["a"]
+            with pytest.raises(RuntimeError, match="closing"):
+                await facade.call("query", **query)
+    finally:
+        await facade.call("close")
 
 
 def test_crud_filter_reload(adapter, monkeypatch):
@@ -227,9 +360,11 @@ def test_4096_flat_roundtrip():
     [
         {"connection_pool_min_size": 3, "connection_pool_max_size": 2},
         {"connection_pool_write_size": -1},
-        {"connection_pool_write_size": 32},
-        {"connection_pool_write_size": 33},
-        {"connection_pool_max_size": 1, "connection_pool_write_size": 1},
+        {"async_read_pool_size": -1},
+        {"connection_pool_max_size": 0},
+        {"connection_pool_write_size": 64},
+        {"connection_pool_write_size": 65},
+        {"connection_pool_max_size": 2, "connection_pool_write_size": 2},
         {"m": 40, "ef_construction": 64},
         {"ef_search": 0},
         {"candidate_limit": 10001},
@@ -251,7 +386,10 @@ def test_4096_flat_roundtrip():
     ],
 )
 def test_invalid_pgvector_settings(settings):
-    with pytest.raises(ValueError):
+    message = "write pool size" if "connection_pool_write_size" in settings else None
+    if settings.get("connection_pool_write_size", 0) < 0:
+        message = "greater than or equal to 0"
+    with pytest.raises(ValueError, match=message):
         PgvectorConfig(**settings)
 
 

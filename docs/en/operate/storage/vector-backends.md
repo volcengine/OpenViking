@@ -77,7 +77,8 @@ Install `pip install 'openviking[pgvector]'` and enable **pgvector 0.8.0+** in `
         "db_name": "openviking",
         "sslmode": "require",
         "index_type": "hnsw",
-        "connection_pool_max_size": 32,
+        "connection_pool_max_size": 64,
+        "async_read_pool_size": 64,
         "connection_pool_write_size": 2
       }
     }
@@ -85,8 +86,11 @@ Install `pip install 'openviking[pgvector]'` and enable **pgvector 0.8.0+** in `
 }
 ```
 
-- Pool defaults: minimum **32**, total maximum **32**, write reservation **0** (shared pool). A positive `connection_pool_write_size` splits the total budget between reads and writes.
-- The default prewarms 32 connections at startup. An explicitly smaller minimum allows growth on demand; healthy returns remain reusable up to each pool's maximum, including separate read/write pools.
+- `connection_pool_max_size` limits **synchronous** connections; `async_read_pool_size` independently limits **async dense reads**. Both default to **64**. A positive `connection_pool_write_size` reserves writes within the synchronous limit only. There is no combined limit; two default adapters can use up to 256 database connections in total.
+- For example, with `max_connections=100` and two adapters, setting **both** limits to 20 per adapter leaves 20 slots for other clients and PostgreSQL reservations. When upgrading from a configuration that treated `connection_pool_max_size` as a combined limit, set both limits explicitly to retain your previous connection budget.
+- For pgvector and openGauss, an omitted `connection_pool_min_size` uses `min(32, connection_pool_max_size)`, so existing smaller maximums remain valid. An explicit minimum above the maximum is rejected.
+- Async dense reads use a dedicated retrieval loop and open connections on demand. An explicit `async_read_pool_size: 0` selects the default of 64. The synchronous minimum applies only to synchronous connections.
+- Each async dense query refreshes persisted collection metadata, table identity (OID), and index metadata before reusing a cached SQL builder. Queries after a completed collection drop raise `CollectionNotFoundError`, including `limit: 0`. A same-name collection recreated by another replica is loaded with its current schema and validated against the configured dimension, distance, index type, and HNSW build parameters. These catalog reads add per-query overhead; remeasure QPS and P99 when assessing performance.
 - `index_type`: `hnsw` supports ≤ **2000 dims** (use `flat` for 4096-dim models); `dsn_env` is an alternative to split fields; `search_implementation: "enhanced"` enables `bd-pgvector` (PG 17, ≤ 2000-dim HNSW). For narrow-directory queries on large tables, add a composite index on `(account_id, rtrim(btrim(uri), '/') text_pattern_ops)`.
 
 ### NVIDIA cuVS (Single-Host GPU Dense Search)

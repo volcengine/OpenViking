@@ -39,14 +39,14 @@ export function FileTreeRowToggle({
   canExpand,
 }: {
   row: FileTreeEntryRow;
-  ctx: Pick<FileTreeRowContext, 'text' | 'onToggleExpand' | 'renderSpinner'>;
+  ctx: Pick<FileTreeRowContext, 'text' | 'onToggleExpand'>;
   canExpand: boolean;
 }) {
   if (!canExpand) {
     return <span aria-hidden="true" className="ov-file-tree__toggle-spacer" />;
   }
 
-  const { onToggleExpand, renderSpinner, text } = ctx;
+  const { onToggleExpand, text } = ctx;
   const handleToggle = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
     onToggleExpand?.(row);
@@ -67,7 +67,7 @@ export function FileTreeRowToggle({
       onClick={handleToggle}
     >
       {row.busy ? (
-        (renderSpinner?.() ?? <span className="ov-file-tree__spinner" />)
+        <span className="ov-file-tree__spinner" />
       ) : (
         <FileTreeChevron open={Boolean(row.expanded)} />
       )}

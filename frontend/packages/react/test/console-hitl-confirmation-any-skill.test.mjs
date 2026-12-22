@@ -28,7 +28,7 @@ test('any suggested skill can be confirmed in one step, not only llm-wiki', asyn
     await view.start();
     assert.match(
       view.container.querySelector('h3').textContent,
-      /Review the suggested configuration/,
+      /Wiki review fixture/,
     );
     assert.match(view.container.querySelector('dl').textContent, /Knowledge/);
     await submit(view);
@@ -60,7 +60,7 @@ test('a suggested output type is confirmed in one step, while an unsuggested one
     await suggested.start();
     assert.match(
       suggested.container.querySelector('h3').textContent,
-      /Review the suggested configuration/,
+      /Wiki review fixture/,
     );
     assert.match(suggested.container.querySelector('dl').textContent, /Wiki/);
   } finally {
@@ -92,7 +92,7 @@ test('a group without a source card is confirmed in one step', async () => {
     await view.start();
     assert.match(
       view.container.querySelector('h3').textContent,
-      /Review the suggested configuration/,
+      /Wiki review fixture/,
     );
     assert.equal(
       view.container.querySelector('dl').textContent.includes('Source'),
@@ -126,7 +126,7 @@ test('the number of cards sets no bar: one card with a default is confirmed in o
     await view.start();
     assert.match(
       view.container.querySelector('h3').textContent,
-      /Review the suggested configuration/,
+      /Wiki review fixture/,
     );
     await submit(view);
     await settle();
@@ -150,7 +150,7 @@ test('a group without a destination card is confirmed without checking a destina
     await view.start();
     assert.match(
       view.container.querySelector('h3').textContent,
-      /Review the suggested configuration/,
+      /Wiki review fixture/,
     );
     await submit(view);
     await settle();

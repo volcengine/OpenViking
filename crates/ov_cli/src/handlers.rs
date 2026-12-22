@@ -1072,10 +1072,15 @@ pub async fn handle_config(cmd: Option<ConfigCommands>, ctx: CliContext) -> Resu
     match cmd {
         Some(ConfigCommands::Show) => {
             let config = Config::load()?;
+            let config_path = crate::config::effective_config_path()?;
             output::output_success(
                 &config_wizard::redacted_config_value(&config)?,
                 output::OutputFormat::Json,
                 true,
+            );
+            eprintln!(
+                "{}",
+                config_command_ui::render_config_show_hint(&config_path)
             );
             Ok(())
         }

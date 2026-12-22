@@ -2,7 +2,7 @@ import { Input } from '@arco-design/web-react';
 import { i18next } from '../../../i18n/instance.js';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
-import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
+import type { VikingBotInteractionControlSlotProps } from '../../../components/viking-bot/interaction/field-types.js';
 import { useI18nRevision } from '../../../shared/locale-context.js';
 
 /** The console keeps help in the control's tooltip and sizes instructions to 3–8 rows. */
@@ -12,7 +12,7 @@ export function CompileTextField({
   description,
   multiline,
 }: {
-  field: VikingBotInteractionFieldContext<string>;
+  field: VikingBotInteractionControlSlotProps<string>;
   question: string;
   description?: ReactNode;
   multiline: boolean;

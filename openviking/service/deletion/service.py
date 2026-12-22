@@ -11,7 +11,6 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from openviking.core.namespace import canonical_user_root
-from openviking.observability.log_safety import safe_uri_for_log
 from openviking.pyagfs.exceptions import AGFSNotSupportedError
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
@@ -21,7 +20,6 @@ from openviking.service.task.tracker_concurrency import OwnerLoopDispatcher, run
 from openviking.service.task.work_index import bind_task_context, extract_task_metadata
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessResult
-from openviking.storage.viking_fs import LS_ALL_NODES
 from openviking_cli.exceptions import NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.logger import get_logger
@@ -29,7 +27,7 @@ from openviking_cli.utils.logger import get_logger
 logger = get_logger(__name__)
 
 _CANCEL_WAIT_SECONDS = 10 * 60
-_SHARED_UPLOAD_ROOT = "viking://upload"
+_BUCKET_TEMP_ROOT = "viking://buckets/temp"
 _ACTIVE_TASK_STATUSES = (
     TaskStatus.PENDING,
     TaskStatus.RUNNING,
@@ -506,49 +504,15 @@ class DeletionService:
     async def _delete_uploads(self, ctx: RequestContext) -> None:
         viking_fs = self._service.viking_fs
         try:
-            uploads = await viking_fs.ls(
-                _SHARED_UPLOAD_ROOT,
-                show_all_hidden=True,
-                node_limit=LS_ALL_NODES,
+            await viking_fs.remove_files(
+                f"{_BUCKET_TEMP_ROOT}/{ctx.user.user_id}",
+                recursive=True,
                 ctx=ctx,
+                auto_pathlock=False,
             )
-        except NotFoundError:
-            return
-
-        skipped_uploads = 0
-        for upload in uploads:
-            uri = str(upload.get("uri") or "").rstrip("/")
-            if not uri or uri == _SHARED_UPLOAD_ROOT:
-                continue
-            upload_id = uri.removeprefix(f"{_SHARED_UPLOAD_ROOT}/")
-            if (
-                not upload.get("isDir")
-                or not uri.startswith(f"{_SHARED_UPLOAD_ROOT}/")
-                or not upload_id
-                or "/" in upload_id
-            ):
-                continue
-            meta_uri = f"{uri}/meta"
-            try:
-                meta = json.loads(await viking_fs.read_file(meta_uri, ctx=ctx))
-            except Exception as exc:
-                skipped_uploads += 1
-                logger.debug(
-                    "Shared upload metadata unreadable; skipping upload",
-                    extra={
-                        "target_id": safe_uri_for_log(meta_uri),
-                        "error_type": type(exc).__name__,
-                    },
-                )
-                continue
-            if meta.get("account") == ctx.account_id and meta.get("user") == ctx.user.user_id:
-                await viking_fs.rm(uri, recursive=True, ctx=ctx)
-
-        if skipped_uploads:
-            logger.info(
-                "Shared uploads skipped during identity cleanup",
-                extra={"total": len(uploads), "skipped": skipped_uploads},
-            )
+        except Exception as exc:
+            if not is_not_found_error(exc):
+                raise
 
 
 class _DeletionProcessor(DequeueHandlerBase):

@@ -35,8 +35,8 @@ export interface ConsoleTaskNoticeContent {
   description?: ReactNode;
   /** 操作按钮；返回空数组时不显示操作区。Actions; an empty array hides the action area. */
   actions?: readonly ConsoleTaskNoticeAction[];
-  /** Whether to show the resource URI in the notice body. Defaults to true. */
-  showResourceUri?: boolean;
+  /** Suppress the resource URI in the notice body. */
+  resourceUriDisabled?: boolean;
 }
 
 export interface ConsoleTaskNoticeContext {
@@ -53,9 +53,9 @@ export interface ConsoleTaskNoticeContext {
 }
 
 /**
- * 任务通知定制。`content` 按任务返回覆盖项；`onAction` 接收宿主自己声明的操作。
+ * 任务通知定制。`getContent` 按任务返回覆盖项；`onAction` 接收宿主自己声明的操作。
  *
- * Task notice customization. `content` returns overrides per task; `onAction` receives the
+ * Task notice customization. `getContent` returns overrides per task; `onAction` receives the
  * actions the host declared.
  */
 export interface ConsoleTaskNoticeOptions {
@@ -64,7 +64,7 @@ export interface ConsoleTaskNoticeOptions {
   /** Return true when the host owns display of this task. */
   delegate?: (task: TrackedTask) => boolean;
   /** Return null to hide this notice while continuing to track its task. */
-  content?: (
+  getContent?: (
     context: ConsoleTaskNoticeContext,
   ) => ConsoleTaskNoticeContent | null | undefined;
   onAction?: (actionId: string, task: TrackedTask) => void;

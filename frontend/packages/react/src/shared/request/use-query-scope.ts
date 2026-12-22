@@ -58,7 +58,7 @@ export function useQueryScope(
       client,
       cacheScopeKey,
       options: {
-        baseURL: options?.baseURL,
+        baseUrl: options?.baseUrl,
         apiKey: options?.apiKey,
         accountId: options?.accountId,
         userId: options?.userId,
@@ -69,7 +69,7 @@ export function useQueryScope(
     [
       client,
       cacheScopeKey,
-      options?.baseURL,
+      options?.baseUrl,
       options?.apiKey,
       options?.accountId,
       options?.userId,

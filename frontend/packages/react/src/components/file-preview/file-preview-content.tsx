@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import {
   resolveFilePreviewLabels,
   useRenderErrors,
@@ -6,7 +7,7 @@ import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import { FilePreviewCommandProvider } from './file-preview-command-state.js';
 import { mediaKind } from './file-preview-media.js';
 import { useLocale } from '../../shared/locale-context.js';
-import { forwardRef, useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { mergeLabels } from '../../shared/locale.js';
 import { FilePreviewPanels } from './file-preview-panels.js';
@@ -39,25 +40,19 @@ import type {
  * body to `FileViewerCore`; a content tab renders the host node as-is. Empty
  * files, truncation and editing are handled by this component, not the base.
  */
-export const FilePreviewContent: FilePreviewComponent = forwardRef<
-  FilePreviewHandle,
-  FilePreviewProps
->(function FilePreview(
-  {
-    tabs,
-    activeKey,
-    defaultActiveKey,
-    toolbar,
-    locale: localeProp,
-    labels,
-    onActiveKeyChange,
-    onEditingStateChange,
-    className,
-    ...rest
-  },
-  ref,
-) {
-  const locale = useLocale(localeProp);
+export const FilePreviewContent: FilePreviewComponent = function FilePreview({
+  ref = null,
+  tabs,
+  activeKey,
+  defaultActiveKey,
+  toolbar,
+  labels,
+  onActiveChange,
+  onEditingStateChange,
+  className,
+  ...rest
+}: FilePreviewProps & { ref?: Ref<FilePreviewHandle> }) {
+  const locale = useLocale();
   const text = resolveFilePreviewLabels(labels);
   const [internalKey, setInternalKey] = useState(
     () => defaultActiveKey ?? tabs[0].key,
@@ -97,15 +92,15 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
   const editing = useFilePreviewEditing(identity);
   const actions = useFilePreviewActions();
 
-  // Notify the host's navigation guard after editor state commits. Edits can
-  // start or finish asynchronously and the host must clear its guard on unmount.
+  const editingListener = useRef(onEditingStateChange);
+  // The host's route guard needs the committed editor state, including when
+  // a listener subscribes mid-edit. Replacing it does not end the draft.
   useEffect(() => {
+    editingListener.current = onEditingStateChange;
     onEditingStateChange?.(editing.editing, editing.dirty);
   }, [editing.editing, editing.dirty, onEditingStateChange]);
-  useEffect(
-    () => () => onEditingStateChange?.(false, false),
-    [onEditingStateChange],
-  );
+  // Release the host guard only when the preview itself unmounts.
+  useEffect(() => () => editingListener.current?.(false, false), []);
 
   const tabText = mergeLabels<typeof text>(text, activeTab.labels);
   const leave = useFilePreviewLeave(
@@ -119,21 +114,6 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
   const contentTab: FilePreviewContentTab | undefined =
     fileTab || directoryTab ? undefined : (activeTab as FilePreviewContentTab);
   // 文件页签恒显示 URI 行——路径、复制、视图切换与编辑都在那一行。
-
-  const navigation = useFilePreviewNavigation(ref, {
-    tabs,
-    activeTab,
-    currentKey,
-    levelKey,
-    selectLevel,
-    editing,
-    onSelect: activeKey === undefined ? setInternalKey : undefined,
-    onActiveKeyChange,
-    setViewMode,
-    setViewModes,
-    viewerHandle,
-    confirmLeave: leave.confirm,
-  });
 
   // Inline Markdown summaries have both modes before the new viewer reports them.
   // Keep their toolbar mounted when directory levels swap viewers.
@@ -194,6 +174,21 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
     confirmLeave: leave.confirm,
   });
 
+  const navigation = useFilePreviewNavigation(ref, {
+    actionContext,
+    tabs,
+    activeTab,
+    currentKey,
+    levelKey,
+    selectLevel,
+    editing,
+    onSelect: activeKey === undefined ? setInternalKey : undefined,
+    onActiveChange,
+    setViewMode,
+    setViewModes,
+    viewerHandle,
+    confirmLeave: leave.confirm,
+  });
   return (
     <div
       {...rest}
@@ -211,12 +206,12 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
       />
       <ErrorBoundary
         message={useRenderErrors().content}
-        locale={locale}
+
         resetKeys={[identity]}
       >
         <FilePreviewCommandProvider
           tab={selectedTab}
-          locale={locale}
+
           text={tabText}
         >
           <FilePreviewPanels
@@ -227,7 +222,7 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
             panelProps={panelProps}
             panelClass="ov-file-preview__panel"
             levelKey={levelKey}
-            onLevelChange={navigation.selectLevel}
+            onActiveLevelChange={navigation.selectLevel}
             text={tabText}
             locale={locale}
             actions={actions}
@@ -246,4 +241,4 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
       {leave.dialog}
     </div>
   );
-});
+};
