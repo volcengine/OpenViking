@@ -37,6 +37,7 @@ from openviking.resource.processing_mode import (
 )
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext
+from openviking.storage.abstract_overview import ensure_resource_parent_directories
 from openviking.storage.acl import AclAction, AclSpec, AclUpdate
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.expr import And, Eq, PathScope
@@ -646,6 +647,8 @@ class ResourceProcessor:
                         ctx=replace(ctx, bypass_acl=True),
                         lease_ref=lease_ref,
                     )
+                if not target_preexisting and vectorize:
+                    await ensure_resource_parent_directories(fs, root_uri, ctx=ctx)
                 await execute_content_tree_actions(
                     context_plan.content_tree_actions,
                     store=commit_store,

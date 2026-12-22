@@ -65,6 +65,7 @@ from openviking.session.memory.utils.resource_refs import (
 )
 from openviking.storage.abstract_overview import (
     AbstractOverviewFormatError,
+    ensure_resource_parent_directories,
     is_abstract_overview_uri,
     prepare_abstract_overview_write,
 )
@@ -921,6 +922,11 @@ class ContentWriteCoordinator:
                     ],
                     ctx=authorized_ctx,
                 )
+                new_uris = [op["uri"] for op, existed, _ in pending if not existed]
+                if new_uris:
+                    await ensure_resource_parent_directories(
+                        self._viking_fs, new_uris, ctx=authorized_ctx
+                    )
             try:
                 for operation, existed, write_mode in pending:
                     uri = operation["uri"]
@@ -2199,6 +2205,8 @@ class ContentWriteCoordinator:
                 defer_vector_hydration=True,
             )
 
+            if is_new_file:
+                await ensure_resource_parent_directories(self._viking_fs, uri, ctx=ctx)
             await self._commit_content(
                 [uri],
                 lease,
