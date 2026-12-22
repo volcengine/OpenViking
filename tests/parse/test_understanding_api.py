@@ -365,10 +365,16 @@ async def test_completed_understanding_usage_is_reported_separately_from_calls(
 
     def handle(request):
         requests.append(request.method)
-        body = {"id": response["id"]} if request.method == "POST" else response
-        return httpx.Response(200, json=body)
+        return httpx.Response(200, json=response)
 
     parser = _api_with_transport(monkeypatch, handle)
+    router = ParserRouter(parser_registry=object())
+    router._understanding_api = parser
+    monkeypatch.setattr(router, "should_use_understanding_api", lambda *_, **__: True)
+    processor = ResourceProcessor(object())
+    processor._media_processor = UnifiedResourceProcessor(vlm_processor=object())
+    processor._media_processor._parser_router = router
+    ctx = RequestContext(user=UserIdentifier("space", "member"), role=Role.USER)
     log = tmp_path / "dashboard.jsonl"
     config = EventReportingConfig(
         enabled=True,
@@ -381,8 +387,11 @@ async def test_completed_understanding_usage_is_reported_separately_from_calls(
     shared_events = []
     register_event_subscriber("understanding-test-audit", shared_events.append)
     try:
-        with bind_task_context("task-1", "space", "member", task_type="add_resource"):
-            assert await parser._create_response_for_file(file_id="file-1") == {"id": "response-1"}
+        assert (
+            await processor.submit_understanding("https://example.test/report.pdf", ctx=ctx)
+            == "response-1"
+        )
+        with bind_task_context("task-1", "space", "member", task_type="connector_import"):
             assert await parser._poll_response(response_id="response-1") == response
             assert await parser._poll_response(response_id="response-1") == response
     finally:
@@ -391,12 +400,22 @@ async def test_completed_understanding_usage_is_reported_separately_from_calls(
 
     assert requests == ["POST", "GET", "GET"]
     assert [event.event_name for event in shared_events] == ["understanding_call"]
-    call, usage, replay = [json.loads(line) for line in log.read_text().splitlines()]
-    assert call["event_name"] == "understanding_call"
+    assert shared_events[0].payload["usage_purpose"] == "resource_parse"
+    events = [json.loads(line) for line in log.read_text().splitlines()]
+    (call,) = [event for event in events if event["event_name"] == "understanding_call"]
+    submit_usage, usage, replay = [
+        event for event in events if event["event_name"] == "understanding_parse_usage"
+    ]
     assert call["call_count"] == 1
-    assert "total_tokens" not in call
+    assert (call["source_type"], call["usage_purpose"]) == ("add_resource", "resource_parse")
+    assert (call["ov_account_id"], call["ov_user_id"]) == ("space", "member")
+    assert "task_id" not in call and "total_tokens" not in call
+    assert submit_usage["event_id"] == usage["event_id"] and "task_id" not in submit_usage
+    assert (submit_usage["ov_account_id"], submit_usage["ov_user_id"]) == ("space", "member")
+    assert submit_usage["usage_purpose"] == "resource_parse"
     assert usage == replay
     assert usage["event_name"] == "understanding_parse_usage"
+    assert usage["usage_purpose"] == "connector_import"
     assert usage["response_id"] == "response-1"
     assert usage["timestamp"] == 1796745600000
     assert usage["total_tokens"] == 6584
@@ -415,6 +434,11 @@ async def test_prepared_file_failure_preserves_reason_and_remote_ids(
 ):
     message = "文件解析任务失败：未生成可解析内容"
     requests = []
+    usage_fields = {
+        "id": "response-1",
+        "updated_at": 1796745600,
+        "usage": {"status": "complete", "total_tokens": 42},
+    }
 
     def handler(request):
         requests.append(request)
@@ -422,14 +446,18 @@ async def test_prepared_file_failure_preserves_reason_and_remote_ids(
             assert request.url.path == "/api/v3/responses"
             if failure_stage == "create_response":
                 return httpx.Response(
-                    400, json={"error": {"code": "InvalidParameter", "message": message}}
+                    400,
+                    json={
+                        **usage_fields,
+                        "error": {"code": "InvalidParameter", "message": message},
+                    },
                 )
             return httpx.Response(200, json={"id": "response-1"})
         assert request.url.path == "/api/v3/responses/response-1"
         return httpx.Response(
             200,
             json={
-                "id": "response-1",
+                **usage_fields,
                 "status": "failed",
                 "output": [{"content": [{"type": "output_text", "text": message}]}],
             },
@@ -438,8 +466,13 @@ async def test_prepared_file_failure_preserves_reason_and_remote_ids(
     api = _api_with_transport(monkeypatch, handler)
     api._create_file = AsyncMock(side_effect=AssertionError("prepared file must not reupload"))
     source = tmp_path / "upload_already_cleaned.pdf"
+    reported = []
+    monkeypatch.setattr(runtime, "_reporting_subscriber", reported.append)
 
-    with pytest.raises(UnderstandingAPIError, match=message) as exc_info:
+    with (
+        bind_task_context("task-1", "space", "member", task_type="add_resource"),
+        pytest.raises(UnderstandingAPIError, match=message) as exc_info,
+    ):
         await api.parse(
             source,
             source_name="report.pdf",
@@ -460,6 +493,14 @@ async def test_prepared_file_failure_preserves_reason_and_remote_ids(
         assert str(error) == f"understanding failed: {message}"
         assert len(requests) == 2
     api._create_file.assert_not_awaited()
+    assert [event.event_name for event in reported] == ["understanding_parse_usage"]
+    payload = reported[0].payload
+    assert (payload["response_id"], payload["total_tokens"], payload["task_id"]) == (
+        "response-1",
+        42,
+        "task-1",
+    )
+    assert payload["usage_purpose"] == "resource_parse"
 
 
 @pytest.mark.asyncio
@@ -868,9 +909,7 @@ async def test_create_response_for_file_blank_instruction_keeps_single_content(
     await api._create_response_for_file(file_id="file-1", instruction=blank_instruction)
 
     payload = api._submit_response.await_args.args[0]
-    assert payload["input"][0]["content"] == [
-        {"type": "file", "file": {"file_id": "file-1"}}
-    ]
+    assert payload["input"][0]["content"] == [{"type": "file", "file": {"file_id": "file-1"}}]
 
 
 @pytest.mark.asyncio
@@ -881,9 +920,7 @@ async def test_create_response_for_file_default_instruction_keeps_single_content
     await api._create_response_for_file(file_id="file-1")
 
     payload = api._submit_response.await_args.args[0]
-    assert payload["input"][0]["content"] == [
-        {"type": "file", "file": {"file_id": "file-1"}}
-    ]
+    assert payload["input"][0]["content"] == [{"type": "file", "file": {"file_id": "file-1"}}]
 
 
 @pytest.mark.asyncio
