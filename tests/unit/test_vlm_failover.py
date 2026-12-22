@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Tests for VLM failover/backup configuration functionality."""
 
+import json
 import time
 from unittest.mock import AsyncMock, Mock
 
+import httpx
+import openai
 import pytest
 
 from openviking.models.model_error import ModelError, ModelErrorKind
@@ -759,6 +762,82 @@ class TestVLMConfigWithBackup:
         # Should be a MultiCredentialVLM instance
         assert hasattr(instance, "_vlm_instances")
         assert len(instance._vlm_instances) == 2
+
+
+class TestContentSafetyFailover:
+    """A rejection by one model must not lose a request another model accepts."""
+
+    REJECTED = {
+        "message": "Invalid prompt: your prompt was flagged as potentially violating our usage policy.",
+        "type": "invalid_request_error",
+        "code": "invalid_prompt",
+    }
+    BAD_REQUEST = {"message": "Unknown parameter", "type": "invalid_request_error", "code": None}
+    QUOTA = {"message": "No quota", "type": "insufficient_quota", "code": "insufficient_quota"}
+
+    @pytest.mark.parametrize(
+        ("errors", "expected_calls", "expected_kind"),
+        [
+            pytest.param({"a": REJECTED}, ["a", "b"], None, id="next-model-accepts"),
+            pytest.param(
+                {"a": REJECTED, "b": REJECTED, "c": REJECTED},
+                ["a", "b", "c"],
+                ModelErrorKind.CONTENT_SAFETY,
+                id="all-reject",
+            ),
+            pytest.param(
+                {"a": REJECTED, "b": QUOTA, "c": BAD_REQUEST},
+                ["a", "b", "c"],
+                ModelErrorKind.CONTENT_SAFETY,
+                id="rejection-is-not-masked",
+            ),
+            pytest.param(
+                {"a": BAD_REQUEST}, ["a"], ModelErrorKind.INVALID_REQUEST, id="bad-request-stops"
+            ),
+        ],
+    )
+    async def test_openai_invalid_prompt(self, errors, expected_calls, expected_kind):
+        calls = []
+
+        def respond(request):
+            model = json.loads(request.content)["model"]
+            calls.append(model)
+            if model in errors:
+                return httpx.Response(400, json={"error": errors[model]})
+            message = {"role": "assistant", "content": f"from {model}"}
+            return httpx.Response(
+                200,
+                json={
+                    "id": "1",
+                    "object": "chat.completion",
+                    "created": 0,
+                    "model": model,
+                    "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
+                },
+            )
+
+        vlm = VLMConfig(
+            provider="openai",
+            model="a",
+            api_key="test",
+            max_retries=0,
+            credentials=[{"id": name, "model": name} for name in ("a", "b", "c")],
+        ).get_vlm_instance()
+        async with openai.AsyncOpenAI(
+            api_key="test",
+            max_retries=0,
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond)),
+        ) as client:
+            for instance in vlm._vlm_instances:
+                instance.inner.get_async_client = lambda: client
+            if expected_kind is None:
+                assert await vlm.get_completion_async(prompt="hello") == "from b"
+            else:
+                with pytest.raises(ModelError) as caught:
+                    await vlm.get_completion_async(prompt="hello")
+                assert caught.value.kind is expected_kind
+        assert calls == expected_calls
+        assert vlm.active_credential_id == "a"
 
 
 class TestPrimaryBackupSwitcher:
