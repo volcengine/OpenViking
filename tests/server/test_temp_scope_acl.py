@@ -3,6 +3,8 @@
 
 """Regression tests for temp-scope access control."""
 
+import re
+
 import pytest
 
 from openviking.pyagfs import get_binding_client
@@ -40,6 +42,7 @@ async def test_temp_scope_isolated_between_users_in_same_account(viking_fs):
 
     temp_uri = viking_fs.create_temp_uri(ctx=owner_ctx)
     assert temp_uri.startswith(f"viking://temp/{owner_ctx.user.user_space_name()}/")
+    assert re.fullmatch(r"\d{8}_[0-9a-f]{16}", temp_uri.rsplit("/", 1)[-1])
     secret_uri = f"{temp_uri}/secret.txt"
 
     await viking_fs.mkdir(temp_uri, exist_ok=True, ctx=owner_ctx)
@@ -166,6 +169,7 @@ async def test_legacy_temp_uri_remains_accessible_to_same_account_users(viking_f
     legacy_temp_uri = viking_fs.create_temp_uri()
     assert legacy_temp_uri.startswith("viking://temp/")
     assert legacy_temp_uri.count("/") == 3
+    assert re.fullmatch(r"\d{8}_[0-9a-f]{16}", legacy_temp_uri.rsplit("/", 1)[-1])
     secret_uri = f"{legacy_temp_uri}/shared.txt"
 
     await viking_fs.mkdir(legacy_temp_uri, exist_ok=True, ctx=alice_ctx)
