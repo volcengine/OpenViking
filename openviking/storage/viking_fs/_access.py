@@ -983,6 +983,54 @@ class _AccessMixin:
                 pass
         return self._path_to_uri(entry_path, ctx=ctx)
 
+    @property
+    def async_agfs(self) -> Any:
+        """Public accessor for the underlying async AGFS client.
+
+        Used by callers that need to own a :class:`PathLockGuard` directly
+        (for example, durable handoff paths that span multiple storage
+        operations).  Prefer :meth:`pathlock_tree` or
+        :meth:`pathlock_exact` when the caller does not need raw AGFS.
+        """
+
+        return self._async_agfs
+
+    async def pathlock_tree(
+        self,
+        uri: str,
+        ctx: Optional["RequestContext"] = None,
+        *,
+        timeout_secs: Optional[float] = None,
+    ) -> Any:
+        """Acquire a whole-tree pathlock on the directory behind ``uri``.
+
+        Returns an opaque lease suitable for ``PathLockGuard.acquire``
+        callbacks and for ``lease_ref`` arguments to ``rm``/``mv`` calls.
+        The URI is translated to the current account's isolation path
+        inside VikingFS, so callers never touch ``/local/...`` themselves.
+        """
+
+        path = self._uri_to_path(uri, ctx=ctx)
+        kwargs = {"timeout_secs": timeout_secs} if timeout_secs is not None else {}
+        return await self._async_agfs.pathlock_acquire_tree(path, **kwargs)
+
+    async def pathlock_exact(
+        self,
+        uri: str,
+        ctx: Optional["RequestContext"] = None,
+        *,
+        timeout_secs: Optional[float] = None,
+    ) -> Any:
+        """Acquire a single-node pathlock on the file or directory behind ``uri``.
+
+        Same semantics as :meth:`pathlock_tree` but covers exactly the
+        node itself, not its descendants.
+        """
+
+        path = self._uri_to_path(uri, ctx=ctx)
+        kwargs = {"timeout_secs": timeout_secs} if timeout_secs is not None else {}
+        return await self._async_agfs.pathlock_acquire_exact(path, **kwargs)
+
     async def _agfs_path_exists(self, path: str, *, bypass_cache: bool = False) -> bool:
         try:
             await self._async_agfs.stat(path, bypass_cache=bypass_cache)

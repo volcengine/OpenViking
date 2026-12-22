@@ -4,31 +4,29 @@
 
 from __future__ import annotations
 
-import re
 from datetime import date, datetime, timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, AsyncIterator, Any
 
-from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.error_mapping import is_not_found_error
-from openviking.service.filesystem.directory_expire.scopes import ScopeStats
+from openviking.service.filesystem.directory_expire.scopes import (
+    ScopeStats,
+    async_iter_expired_calendar_days,
+    record_cleanup_failure,
+)
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import LS_ALL_NODES
-from openviking_cli.utils import get_logger
 
 if TYPE_CHECKING:
     from openviking.server.identity import RequestContext
+    from openviking.storage.viking_fs import VikingFS
 
-logger = get_logger(__name__)
-
-_YEAR_RE = re.compile(r"^\d{4}$")
-_MONTH_RE = re.compile(r"^\d{2}$")
-_DAY_RE = re.compile(r"^\d{2}$")
+_SCOPE_LABEL = "Temp bucket"
 
 
 class TempBucketCleanup:
     """Delete expired ``YYYY/MM/DD`` directories under a user's temp bucket."""
 
-    def __init__(self, viking_fs: Any) -> None:
+    def __init__(self, viking_fs: "VikingFS") -> None:
         self._viking_fs = viking_fs
 
     async def clean(
@@ -40,17 +38,13 @@ class TempBucketCleanup:
         try:
             cutoff_date = datetime.fromtimestamp(cutoff_ms / 1000, tz=timezone.utc).date()
         except (OverflowError, OSError, ValueError):
-            logger.info("Temp bucket expiry cutoff is outside the supported date range")
             return
         root = f"viking://buckets/temp/{ctx.user.user_id}"
         try:
             await self._clean_root(root, ctx, cutoff_date, stats)
         except Exception as exc:
-            stats.add_error(root, str(exc) or type(exc).__name__)
-            logger.info(
-                "Temp bucket expiry root failed uri=%s error_type=%s",
-                safe_uri_for_log(root),
-                type(exc).__name__,
+            record_cleanup_failure(
+                stats, root, exc, scope_label=_SCOPE_LABEL, kind="root"
             )
 
     async def _clean_root(
@@ -60,70 +54,53 @@ class TempBucketCleanup:
         cutoff_date: date,
         stats: ScopeStats,
     ) -> None:
-        for year_name, year_uri in await self._child_dirs(root_uri, ctx):
-            if not _YEAR_RE.fullmatch(year_name):
-                continue
-            year = int(year_name)
-            if year < 1 or year > cutoff_date.year:
-                continue
-            for month_name, month_uri in await self._child_dirs(year_uri, ctx):
-                if not _MONTH_RE.fullmatch(month_name):
-                    continue
-                month = int(month_name)
-                if not 1 <= month <= 12:
-                    continue
-                if year == cutoff_date.year and month > cutoff_date.month:
-                    continue
-                for day_name, day_uri in await self._child_dirs(month_uri, ctx):
-                    if not _DAY_RE.fullmatch(day_name):
-                        continue
-                    try:
-                        day = date(year, month, int(day_name))
-                    except ValueError:
-                        continue
-                    stats.scanned += 1
-                    if day >= cutoff_date:
-                        stats.skipped += 1
-                        continue
-                    guard = PathLockGuard(self._viking_fs._async_agfs)
-                    try:
-                        await guard.acquire(
-                            lambda day_uri=day_uri: self._viking_fs._async_agfs.pathlock_acquire_tree(
-                                self._viking_fs._uri_to_path(day_uri, ctx=ctx)
-                            )
-                        )
-                        if await self._day_has_active_pack_task(day_uri, ctx):
-                            stats.skipped += 1
-                            continue
-                        try:
-                            await self._viking_fs.remove_files(
-                                day_uri,
-                                recursive=True,
-                                ctx=ctx,
-                                lease_ref=guard.lease,
-                                auto_pathlock=False,
-                            )
-                        except Exception as exc:
-                            if is_not_found_error(exc):
-                                stats.skipped += 1
-                                continue
-                            stats.add_error(day_uri, str(exc) or type(exc).__name__)
-                            logger.info(
-                                "Temp bucket expiry target failed uri=%s error_type=%s",
-                                safe_uri_for_log(day_uri),
-                                type(exc).__name__,
-                            )
-                        else:
-                            stats.deleted += 1
-                    except Exception as exc:
-                        stats.add_error(day_uri, str(exc) or type(exc).__name__)
-                        logger.info(
-                            "Temp bucket expiry lock failed uri=%s error_type=%s",
-                            safe_uri_for_log(day_uri),
-                            type(exc).__name__,
-                        )
-                    finally:
-                        await guard.close()
+        async def _iter_child_dirs(uri: str, ctx: RequestContext) -> AsyncIterator[tuple[str, str]]:
+            for name, child_uri in await self._child_dirs(uri, ctx):
+                yield name, child_uri
+
+        async for day_uri, _ in async_iter_expired_calendar_days(
+            root_uri,
+            ctx,
+            cutoff_date,
+            _iter_child_dirs,
+            stats=stats,
+        ):
+            await self._delete_day_safely(day_uri, ctx, stats)
+
+    async def _delete_day_safely(
+        self, day_uri: str, ctx: "RequestContext", stats: ScopeStats
+    ) -> None:
+        guard = PathLockGuard(self._viking_fs.async_agfs)
+        try:
+            await guard.acquire(
+                lambda: self._viking_fs.pathlock_tree(day_uri, ctx=ctx)
+            )
+            if await self._day_has_active_pack_task(day_uri, ctx):
+                stats.skipped += 1
+                return
+            try:
+                await self._viking_fs.remove_files(
+                    day_uri,
+                    recursive=True,
+                    ctx=ctx,
+                    lease_ref=guard.lease,
+                    auto_pathlock=False,
+                )
+            except Exception as exc:
+                if is_not_found_error(exc):
+                    stats.skipped += 1
+                    return
+                record_cleanup_failure(
+                    stats, day_uri, exc, scope_label=_SCOPE_LABEL, kind="target"
+                )
+            else:
+                stats.deleted += 1
+        except Exception as exc:
+            record_cleanup_failure(
+                stats, day_uri, exc, scope_label=_SCOPE_LABEL, kind="lock"
+            )
+        finally:
+            await guard.close()
 
     async def _child_dirs(
         self, uri: str, ctx: "RequestContext"
