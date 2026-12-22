@@ -348,6 +348,9 @@ export function createDeerflowDriver({ config, logger, host, timeouts, probe }) 
       };
     },
 
+    // The bridge reads the copy of config.yaml its launch made.
+    modelsAtLaunch: true,
+
     async listModels() {
       const attached = link;
       const result = await request(attached, 'deerflow.models.list', {});

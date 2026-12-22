@@ -11,7 +11,6 @@ import { createClaudeUsageRecorder } from '../../claude-usage.mjs';
 import { BoundedLineReader, lineTypeFromPrefix, stringFieldFromPrefix } from '../../line-reader.mjs';
 import { safeError as safe } from '../../logger.mjs';
 import { claudeIsolationSettings, isOpenViking } from '../../ov-isolation.mjs';
-import { findExecutable } from '../../platform/index.mjs';
 import { routerToolHooks } from '../../router-tool-hook.mjs';
 import { turnFailure } from '../../runtime-input.mjs';
 
@@ -66,18 +65,6 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
   const childEnv = (authorityToken) => sanitizeClaudeEnv(
     process.env, config.profile, authorityToken ? agentToolEnv(config, authorityToken) : null, config,
   );
-
-  // Which file a launch runs now; an upgrade of the CLI changes it. Null while
-  // there is none to be found, as in the middle of an upgrade.
-  function installedCli() {
-    try {
-      const bin = config.claudeBin;
-      const file = fs.realpathSync(path.isAbsolute(bin) ? bin : findExecutable(bin, childEnv('')));
-      return `${file}:${fs.statSync(file).mtimeMs}`;
-    } catch {
-      return null;
-    }
-  }
 
   function send(attached, message) {
     const text = JSON.stringify(message);
@@ -362,7 +349,6 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
 
     launch({ dir, authorityToken, systemPrompt, resume, model, effort }) {
       link.launched = { sessionId: resume ?? randomUUID(), model, effort };
-      link.cli = installedCli();
       link.known = resume !== null;
       const mcpConfig = path.join(dir, 'mcp-config.json');
       fs.writeFileSync(mcpConfig, JSON.stringify({
@@ -408,7 +394,6 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
       const attached = {
         io,
         launched: null,
-        cli: null,
         // The CLI has a transcript for the session: it was resumed, or a run
         // has started in it.
         known: false,
@@ -470,12 +455,6 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
 
     // Model and effort are command-line arguments.
     applySettings: async () => null,
-
-    // A process knows only the models of the CLI it was launched from.
-    needsReload() {
-      const cli = link && installedCli();
-      return Boolean(cli && cli !== link.cli);
-    },
 
     listModels: () => catalogue(link),
 

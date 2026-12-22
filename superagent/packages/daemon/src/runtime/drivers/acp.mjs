@@ -320,6 +320,7 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
     },
 
     // ACP has no call for it: the catalogue is the session result's.
+    modelsAtLaunch: true,
     listModels: async () => null,
 
     prompt(body, handle) {
