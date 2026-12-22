@@ -2025,6 +2025,7 @@ const TIMELINE_TEXT = localized(() => ({
   'task.report_silent': t("Router 决定不转发报告"),
   'task.report_handed_back': t("本轮输入已全部退回"),
   'task.report_sent': t("报告已发送"),
+  'task.report_failed': t("报告发送失败"),
   'task.report_uncertain': t("报告发送结果不确定"),
   'task.report_queued': t("报告已加入发送队列"),
   'task.unrelayed': t("Router 未转发结果"),

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { LarkClient, SUBSCRIBED_EVENT_TYPES, renderMentions } from '../src/lark.mjs';
-import { sanitizeNonArkChildEnv } from '../src/process-utils.mjs';
+import { ProcessRegistry, sanitizeNonArkChildEnv } from '../src/process-utils.mjs';
 import { LARK_VIDEO_PREP_MS, LARK_VIDEO_STEP_TIMEOUT_MS, unsendableVideoError } from '../src/lark-video.mjs';
 import { LARK_AUDIO_PREP_MS, LARK_AUDIO_CONVERT_TIMEOUT_MS, isLarkAudio, needsOpusConversion, probeVoiceDurationMs } from '../src/lark-audio.mjs';
 import { ConnectorProcess } from '../src/connectors/process.mjs';
@@ -296,6 +296,34 @@ describe('Lark IM operations', () => {
     return { lark, calls, tempDir };
   }
 
+  it('reads large message pages before clipping content and distinguishes overflow from malformed JSON', async () => {
+    const registry = new ProcessRegistry(quietLogger);
+    // Generate the page in a real child so the normal stdout buffer is exercised.
+    const script = `
+      const size = Number(process.argv[1]);
+      const page = JSON.stringify({ ok: true, data: {
+        items: [{ message_id: 'om_large12345678', content: '文'.repeat(4_100) }], has_more: true, page_token: 'next',
+      } });
+      process.stdout.write(size ? page.padEnd(size) : '{bad');
+    `;
+    let size = 200_001;
+    const lark = new LarkClient({ projectDir: process.cwd(), sendTimeoutMs: 10_000 }, {
+      run: (_bin, _args, options) => registry.run(process.execPath, ['-e', script, String(size)], options),
+    }, quietLogger);
+    const chat = () => lark.listChatMessages({ chat_id: 'oc_large12345678' });
+    const thread = await lark.listThreadMessages({ thread_id: 'omt_large12345678' });
+    assert.equal(thread.next_cursor, 'next');
+    assert.equal((await lark.searchMessages({ query: 'text' })).messages.length, 1);
+    size = 4_000_000;
+    const page = await chat();
+    assert.equal(page.messages[0].content, '文'.repeat(4_000));
+    assert.equal(page.next_cursor, 'next');
+    size++;
+    await assert.rejects(chat(), /exceeded.*smaller limit/);
+    size = 0;
+    await assert.rejects(chat(), /returned invalid JSON/);
+  });
+
   it('sends shared text bodies natively with mentions, threads and the existing whitespace trimming', async () => {
     const { lark, calls } = client(() => ({ message_id: 'om_sent123456789' }));
     await lark.replyMessage({ message_id: 'om_target1234567', reply_in_thread: true, idempotency_key: 'native-mention',
@@ -349,6 +377,21 @@ describe('Lark IM operations', () => {
       ['--image', './chart.png', tempDir], ['--file', './report.pdf', tempDir],
     ]);
   });
+
+  for (const name of ['reply.mp4', 'reply.opus']) {
+    it(`preserves the withdrawn target error without media advice for ${name}`, async (t) => {
+      const rejection = Object.assign(new Error('The original message was withdrawn.'), { code: 'message_recalled' });
+      const { lark, tempDir } = client(args => {
+        if (args.includes('+messages-reply')) throw rejection;
+      });
+      t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+      if (name.endsWith('.opus')) voiceFile(tempDir, name, 3);
+      await assert.rejects(lark.replyMessage({
+        message_id: 'om_target1234567', idempotency_key: 'reply',
+        content: { type: 'file', path: path.join(tempDir, name), name },
+      }), { code: 'message_recalled', message: 'The original message was withdrawn.' });
+    });
+  }
 
   it('sends .mp4/.mov as playable media with an ffmpeg cover from cwd-relative paths', async () => {
     const { lark, calls, tempDir } = client((args) => {

@@ -103,6 +103,7 @@ export class ProcessRegistry {
         stdio: ['pipe', 'pipe', 'pipe'],
       }));
       let stdout = '';
+      let stdoutTruncated = false;
       let stderr = '';
       let lineBuffer = '';
       let timedOut = false;
@@ -119,6 +120,7 @@ export class ProcessRegistry {
       child.stderr?.setEncoding('utf8');
       child.stdin?.on('error', () => {});
       child.stdout?.on('data', (chunk) => {
+        if (stdout.length + chunk.length > stdoutLimit) stdoutTruncated = true;
         stdout = appendTail(stdout, chunk, stdoutLimit);
         if (!onStdoutLine) return;
         lineBuffer += chunk;
@@ -152,7 +154,7 @@ export class ProcessRegistry {
         if (lineBuffer && onStdoutLine) {
           try { onStdoutLine(lineBuffer); } catch {}
         }
-        resolve({ code, signal, stdout, stderr, timedOut });
+        resolve({ code, signal, stdout, stdoutTruncated, stderr, timedOut });
       });
 
       if (input !== undefined) child.stdin?.end(input);

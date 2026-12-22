@@ -31,6 +31,7 @@ import { executeCommand, skillsCommandReply, statusHeadline } from './commands.m
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels, workerModels } from './settings-models.mjs';
 import { SETTINGS_CARD, applySettings, listenStatusText, nextDraft, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
+import { WORKER_CARD, applyWorkerCard, nextWorkerDraft, settledWorkerCard, workerCard } from './worker-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
 import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
@@ -57,6 +58,7 @@ import { Listen } from './listen.mjs';
 import { createJudge } from './listen-judge.mjs';
 import { OWNER_NOTICE_DIR, OwnerNoticeInbox } from './owner-notices.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
+import { isProgressOnlyTurn, TaskProgress } from './extensions/task-progress.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
@@ -347,6 +349,7 @@ export class PersonalAgentDaemon {
         store: this.store,
         config: this.config,
         isOwner: (event) => this.connectors?.isOwner(event) === true,
+        taskChoice: () => (this.workerSettings ? this.workerSettings.taskChoice() : this.config.taskWorkerChoice === true),
         logger: this.logger.child({ component: 'onboarding' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
       });
@@ -536,6 +539,9 @@ export class PersonalAgentDaemon {
           this.actions.resetLoopGuard();
           void this.actions.clearTemporaryReactions('turn_end', this.keepReactions());
           this.tasks?.routerTurnEnded({ receiptIds: info?.receiptIds, ok: false });
+          // A turn that held only interim updates leaves nobody waiting: no
+          // failure notice, and no runtime fallback for it.
+          if (isProgressOnlyTurn(info)) return;
           void this.failurePolicy.onTurnFailed(info)
             .catch((error) => {
               this.logger.warn('turn_failure_handler_failed', { error: safeError(error) });
@@ -601,7 +607,8 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'inbox' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         maxAgeMs: this.config.maxEventAgeMs,
-        isObsolete: (entry) => entry.meta.undecided && Boolean(this.store.decisionOutcome(entry.item.seq)),
+        isObsolete: (entry) => (entry.meta.undecided && Boolean(this.store.decisionOutcome(entry.item.seq)))
+          || Boolean(this.tasks?.progress?.obsolete(entry)),
       }) : null;
       this.actions.attachInbox(this.inbox);
       // Preferences are always shown; the per-line search only with ovAutoRecall.
@@ -644,6 +651,12 @@ export class PersonalAgentDaemon {
         });
         this.tasks = new TaskManager({
           runtimes: this.workerSettings,
+          // agents[].taskProgress: workers' interim results, gated here and
+          // sent as the router words them (extensions/task-progress.mjs).
+          progress: this.config.taskProgressEnabled ? new TaskProgress({
+            eventFor: (seq) => this.store.inboundBySeq(seq),
+            logger: this.logger.child({ component: 'task-progress' }),
+          }) : null,
           db: this.store.db,
           config: this.config,
           slots: this.config.workerSlots,
@@ -668,6 +681,7 @@ export class PersonalAgentDaemon {
           available: (id) => this.runtimesAvailableHere()[id]?.available === true,
           modelFor: (id) => this.workerSettings.modelFor(id),
           models: (id) => workerModels(id, this.config),
+          taskChoice: () => this.workerSettings.taskChoice(),
         });
         // The onboarding scan nobody started, half an hour on.
         this.onboarding.watch((seq) => this.actions.startOnboardingScanAfterWait(seq));
@@ -715,6 +729,12 @@ export class PersonalAgentDaemon {
           if (event.messageType === 'card_action' && event.data?.interaction?.value?.[SETTINGS_CARD]) {
             return (accepted) => { void this.handleSettingsCard(accepted)
               .catch((error) => this.logger.error('settings_card_failed', { error: safeError(error) })); };
+          }
+          // A control on the owner's /worker card: redraw or apply worker
+          // settings off the ingress queue (handleWorkerCard).
+          if (event.messageType === 'card_action' && event.data?.interaction?.value?.[WORKER_CARD]) {
+            return (accepted) => { void this.handleWorkerCard(accepted)
+              .catch((error) => this.logger.error('worker_card_failed', { error: safeError(error) })); };
           }
           // The owner answered an approval card: the Core sends or drops the
           // draft itself, off the ingress queue (an SMTP send may be slow).
@@ -941,11 +961,22 @@ export class PersonalAgentDaemon {
           event, config: this.config, connectors: this.connectors,
         }),
         tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
-        worker: (parsed) => executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, settings: this.workerSettings }),
+        worker: async (parsed) => {
+          if (!this.tasks || !this.workerSettings) {
+            return executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: null, settings: null });
+          }
+          return executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks,
+            settings: this.workerSettings,
+            snapshot: async () => {
+              const fresh = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
+              return settingsModels(fresh, [fresh.runtime, this.workerSettings.configuredRuntime(), this.workerSettings.preferred()], this.config);
+            },
+            availability: this.runtimesAvailableHere(), defaults: this.workerDefaults?.() ?? null });
+        },
         skills: () => this.executeSkillsCommand(event),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks), listenStatusText(listen)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
-        runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config), settings: this.connectors.isOwner(event) ? this.workerSettings ?? null : null,
+        runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime], this.config),
           saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() }),
         statusCard: (snapshot) => statusCard({ ...statusHeadline(snapshot), snapshot, settings: this.workerSettings ?? null,
           tasksLine: taskStatusLine(this.tasks), slots: this.tasks?.overview({ recent: 0 }).slots ?? null, listen }),
@@ -1109,8 +1140,12 @@ export class PersonalAgentDaemon {
   // owner notice about a failing runtime offers to switch on (FailurePolicy).
   async ownerSettingsCard() {
     const snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
-    return settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config),
-      settings: this.workerSettings ?? null, saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
+    return settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime], this.config),
+      saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
+  }
+
+  workerDefaults() {
+    return { slots: this.config?.workerSlots, reservedSlots: this.config?.workerReservedSlots };
   }
 
   // A choice on the Runtime and model card, made in the direct chat it was
@@ -1121,7 +1156,6 @@ export class PersonalAgentDaemon {
     if (event.chatType !== 'p2p') return;
     const interaction = event.data.interaction;
     const action = interaction.value[SETTINGS_CARD];
-    const settings = this.connectors.isOwner(event) ? this.workerSettings ?? null : null;
     // Per card: the runtimes last chosen above its form, recorded as each choice
     // comes in (a redraw lands only after the models are read), and a sequence
     // so only the newest redraw is drawn, and none after the card is settled.
@@ -1137,13 +1171,13 @@ export class PersonalAgentDaemon {
     const superseded = () => entry.settled || entry.seq !== seq;
     let card = null;
     if (action === 'runtime') {
-      const draft = nextDraft(interaction, settings, entry.draft);
+      const draft = nextDraft(interaction, entry.draft);
       if (!draft) return;
       entry.draft = draft;
       let snapshot = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
-      snapshot = await settingsModels(snapshot, [draft.router, draft.worker === 'router' ? draft.router : draft.worker], this.config);
+      snapshot = await settingsModels(snapshot, [snapshot.runtime, draft.router], this.config);
       if (superseded()) return;
-      card = settingsCard({ snapshot, settings, seen: interaction.value.seen, draft,
+      card = settingsCard({ snapshot, seen: interaction.value.seen, draft,
         saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
       await editCard(this.connectors, event.parentId, card, { superseded, waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
       return;
@@ -1154,15 +1188,12 @@ export class PersonalAgentDaemon {
     entry.settled = true;
     try {
       let snapshot = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
-      if (action === 'cancel') card = settledCard({ cancelled: true, snapshot, settings });
+      if (action === 'cancel') card = settledCard({ cancelled: true, snapshot });
       else {
         const run = (name, arg) => executeCommand({ name, arg }, this.agentRuntime).catch((error) => ({ ok: false, text: safeError(error) }));
-        const runWorkers = (name, value) => applyWorkerSetting(name, value, {
-          settings, tasks: this.tasks, router: this.agentRuntime,
-        });
-        const result = await applySettings({ interaction, snapshot, settings, run, runWorkers, latest: entry.draft });
+        const result = await applySettings({ interaction, snapshot, run, latest: entry.draft });
         snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
-        card = settledCard({ ...result, snapshot, settings });
+        card = settledCard({ ...result, snapshot });
         this.recordSystemActivity('command.executed', {
           summary: `/runtime card → ${result.stale ? 'stale' : result.steps.map((step) => `${step.ok ? '✓' : '✗'} ${step.label}`).join(', ') || 'no change'}`,
           status: result.stale || result.steps.some((step) => !step.ok) ? 'FAILED' : 'OK', conversationKey: event.conversationKey,
@@ -1187,6 +1218,66 @@ export class PersonalAgentDaemon {
       return skillsCommandReply({ skills, recallEnabled: this.recall.skillRecall });
     } catch (error) {
       return skillsCommandReply({ recallEnabled: this.recall.skillRecall, error: safeError(error) });
+    }
+  }
+
+  // A control on the owner's /worker card in the direct chat it was sent to:
+  // a runtime chosen above the form (or a model page turned) redraws the card
+  // with that runtime's models and efforts; the form submitted applies only
+  // what changed through the worker settings actions; cancel closes it.
+  async handleWorkerCard(event) {
+    if (event.chatType !== 'p2p' || event.senderType !== 'user' || !this.connectors.isOwner(event) || !this.workerSettings) return;
+    const interaction = event.data.interaction;
+    const action = interaction.value[WORKER_CARD];
+    const cards = this.workerCards ??= new Map();
+    let entry = cards.get(event.parentId);
+    if (!entry) {
+      entry = { draft: null, seq: 0, settled: false };
+      cards.set(event.parentId, entry);
+      if (cards.size > 200) cards.delete(cards.keys().next().value);
+    }
+    if (entry.settled) return;
+    const seq = ++entry.seq;
+    const superseded = () => entry.settled || entry.seq !== seq;
+    const refresh = () => this.agentRuntime.snapshot({ catalog: 'refresh' })
+      .catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
+    let card = null;
+    if (action === 'runtime') {
+      const draft = nextWorkerDraft(interaction, entry.draft);
+      if (!draft) return;
+      entry.draft = draft;
+      let snapshot = await refresh();
+      const target = draft.runtime && draft.runtime !== 'router' ? draft.runtime : snapshot.runtime;
+      snapshot = await settingsModels(snapshot, [snapshot.runtime, target, this.workerSettings.configuredRuntime()], this.config);
+      if (superseded()) return;
+      card = workerCard({ snapshot, settings: this.workerSettings, tasks: this.tasks, draft, seen: interaction.value.seen,
+        availability: this.runtimesAvailableHere(), defaults: this.workerDefaults?.() ?? null });
+      await editCard(this.connectors, event.parentId, card, { superseded, waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
+      return;
+    }
+    if (action !== 'cancel' && action !== 'apply') return;
+    entry.settled = true;
+    try {
+      let snapshot = await refresh();
+      if (action === 'cancel') {
+        card = settledWorkerCard({ cancelled: true, snapshot, settings: this.workerSettings, tasks: this.tasks });
+      } else {
+        const runWorkers = (name, value) => applyWorkerSetting(name, value, {
+          settings: this.workerSettings, tasks: this.tasks, router: this.agentRuntime,
+        });
+        const result = await applyWorkerCard({ interaction, snapshot, settings: this.workerSettings, tasks: this.tasks,
+          runWorkers, latest: entry.draft });
+        snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
+        card = settledWorkerCard({ ...result, snapshot, settings: this.workerSettings, tasks: this.tasks });
+        this.recordSystemActivity('command.executed', {
+          summary: `/worker card → ${result.stale ? 'stale' : result.steps.map((step) => `${step.ok ? '✓' : '✗'} ${step.label}`).join(', ') || 'no change'}`,
+          status: result.stale || result.steps.some((step) => !step.ok) ? 'FAILED' : 'OK', conversationKey: event.conversationKey,
+        });
+      }
+      await editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
+    } catch (error) {
+      entry.settled = false;
+      throw error;
     }
   }
 

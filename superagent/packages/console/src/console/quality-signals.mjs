@@ -17,6 +17,24 @@ function fingerprint(args) {
   return complete(sorted) ? digest(sorted) : null;
 }
 
+// An OpenViking tool failure names its HTTP status or network cause, and is
+// classified by that alone. The server's message after it is free text:
+// "must be" or "timed out" in it says nothing about the kind of failure. A
+// keyword search the backend cannot run is a 400, but no argument error.
+function ovFailure(error) {
+  const match = /^OpenViking request failed \((?:HTTP (\d{3})\)|network\): ([\w ]+))/.exec(error);
+  if (!match) return null;
+  const status = match[1] ? Number(match[1]) : null;
+  const keywords = status === 400 && error.includes(' For semantic matches use openviking_find.');
+  const timeout = status ? status === 408 || status === 504 : timedOut(match[2]);
+  return {
+    invalid: (status === 400 && !keywords) || status === 422,
+    denied: status === 401 || status === 403,
+    timeout,
+    unavailable: !timeout && (!status || status === 429 || status >= 500),
+  };
+}
+
 function toolSignals(messages, flag) {
   const pending = new Map(), failures = new Map(), streaks = new Map();
   const emptySearches = new Map(), completed = new Map(), compacted = new Map();
@@ -71,11 +89,12 @@ function toolSignals(messages, flag) {
     const error = String(d.error ?? '').split(/Received arguments:|\n\s*at /)[0].slice(0,512);
     const evidence = {id:a.id,tool};
     if (!/^Delivery blocked:/i.test(error)) flag(seq,'toolFailure',evidence);
-    const invalid = /^(?:Validation failed|Invalid (?:arguments|parameters|input)|OpenViking rejected the input)|must (?:be|not have)|schema validation|missing required (?:argument|parameter|field)/i.test(error);
+    const ov = ovFailure(error);
+    const invalid = ov ? ov.invalid : /^(?:Validation failed|Invalid (?:arguments|parameters|input)|OpenViking rejected the input)|must (?:be|not have)|schema validation|missing required (?:argument|parameter|field)/i.test(error);
     if (invalid) flag(seq,'toolArgs',evidence);
-    if (/permission denied|access denied|unauthorized|forbidden|no permission|insufficient scope|lacks? (?:the )?permission|权限不足|无权限|EACCES|\b403\b/i.test(error)) flag(seq,'toolDenied',evidence);
-    if (/tool (?:not found|unavailable|does not exist)|unknown tool|temporarily unavailable|command not found|ECONNREFUSED|MCP server.*disconnected/i.test(error)) flag(seq,'toolUnavailable',evidence);
-    if (timedOut(error)) flag(seq,'toolTimeout',evidence);
+    if (ov ? ov.denied : /permission denied|access denied|unauthorized|forbidden|no permission|insufficient scope|lacks? (?:the )?permission|权限不足|无权限|EACCES|\b403\b/i.test(error)) flag(seq,'toolDenied',evidence);
+    if (ov ? ov.unavailable : /tool (?:not found|unavailable|does not exist)|unknown tool|temporarily unavailable|command not found|ECONNREFUSED|MCP server.*disconnected/i.test(error)) flag(seq,'toolUnavailable',evidence);
+    if (ov ? ov.timeout : timedOut(error)) flag(seq,'toolTimeout',evidence);
     if (/^You have used your own tools|tool budget (?:exhausted|exceeded)/i.test(error)) flag(seq,'toolBudget',evidence);
     if (invalid && isSearch(tool)) flag(seq,'searchArgs',evidence);
     if (['openviking_remember','openviking_write','openviking_add_resource','openviking_forget'].includes(tool)) flag(seq,'writeFailed',evidence);

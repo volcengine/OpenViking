@@ -1789,7 +1789,7 @@ export class Store {
         WHERE dedupe_key = ?`).run(status === 'SENT' ? 'COMMITTED' : status, remoteMessageId, `outbox:${id}`);
       this.recordActivity({
         eventKey: `outbox:${id}:${number(row.attempt_count)}:${status.toLowerCase()}`,
-        kind: status === 'SENT' ? 'delivery.sent' : 'delivery.uncertain',
+        kind: `delivery.${status.toLowerCase()}`,
         conversationKey: row.conv_key, inboundSeq: row.inbound_seq === null ? null : number(row.inbound_seq),
         outboxId: id, status, summary: status === 'SENT' ? row.summary : String(error ?? ''), occurredAtMs: now,
         metadata: { connector: row.connector, action: row.action, attempt: number(row.attempt_count) },
@@ -2099,7 +2099,7 @@ export class Store {
       `).run(cutoff);
       const meeting = this.meetings.prune(cutoff);
       const outbox = this.db.prepare(`
-        DELETE FROM outbox WHERE updated_at_ms < ? AND status IN ('SENT', 'UNCERTAIN')
+        DELETE FROM outbox WHERE updated_at_ms < ? AND status IN ('SENT', 'UNCERTAIN', 'FAILED')
       `).run(cutoff);
       const approvals = pruneApprovals(this.db, cutoff);
       const decisions = this.db.prepare('DELETE FROM decisions WHERE decided_at_ms < ?').run(cutoff);

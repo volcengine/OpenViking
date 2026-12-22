@@ -102,7 +102,12 @@ describe('conversation policy assemble', () => {
       assert.match(text, /On `source=onebot`, `sender=bot` lines appear in groups only, and every one was sent from this same account/);
       assert.match(text, /`owner=1` still marks the owner's/);
       assert.match(text, /plain text: no Markdown/);
-      assert.match(text, /`mention_user_ids` is not available/);
+      assert.match(text, /`user_id=` is the sender's QQ number as the connector authenticated it/);
+      assert.match(text, /a QQ number is not internal metadata/);
+      assert.match(text, /`mention_user_ids` takes the QQ numbers of members of that group/);
+      assert.match(text, /QQ would reach a non-friend only through a temporary session/);
+      assert.match(text, /`face_<id>` for the QQ face/);
+      assert.doesNotMatch(text, /`mention_user_ids` is not available|newest page only|Quote-reply with `reply_message` only when/);
       assert.ok(text.indexOf('## OneBot') < text.indexOf('## Role'));
     }
     assert.doesNotMatch(assembleConversationPolicy({ connectors: ['qq'] }), /^## OneBot$/m);

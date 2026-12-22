@@ -12,7 +12,7 @@ restart the instance.
 |---|---|
 | `legacy` | Every input goes into the running turn as soon as it arrives (Codex/TraeX `turn/steer`, Pi `steer`, ...); an idle runtime starts a turn with it. Group lines that arrive within 400 ms start one turn together. |
 | `inbox` | While the model works, inputs wait and the model is told they are there; it reads them at a checkpoint. |
-| `workers` (default) | The inbox, and the main session becomes a router: it hands longer work to worker sessions (on the router's runtime unless the owner selects another on the `/runtime` card) and relays their results. |
+| `workers` (default) | The inbox, and the main session becomes a router: it hands longer work to worker sessions (on the router's runtime unless the owner selects another on the `/worker` card) and relays their results. |
 
 With `legacy`, the prompt, the tool list, the policyHash and the database schema
 are exactly what they were before the setting existed.
@@ -76,8 +76,8 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
   dropped like a stale event. Legacy keeps its known gap: an input inside the
   400 ms group window when the process dies is not delivered.
 - **Runtimes.** The inbox needs the Core tools (`message_check`). A runtime that cannot take input mid-turn
-  (`activeInput: queue-next-turn` in its snapshot: an `agy` older than 1.5.20
-  reports it once connected) gets no notices; its waiting inputs start its
+  (`activeInput: queue-next-turn` in its snapshot: an OpenCode older than
+  1.15.7 reports it once connected) gets no notices; its waiting inputs start its
   next turn.
 - **Slash commands, approvals, meeting notes.** Slash commands and approval
   replies are handled by the Core before the inbox. Daemon notes about a chat
@@ -97,7 +97,7 @@ through the inbox above, and answers what is quick. A request that needs real
 work (running or changing code, investigating, research, writing a document)
 becomes a **task** (`packages/daemon/src/tasks.mjs`), and a **worker** does it:
 a separate session, on the runtime the workers' settings name (the router's
-unless the owner set another on the `/runtime` card). The worker never talks to
+unless the owner set another on the `/worker` card). The worker never talks to
 people; it reports, and the router relays the report where the request was
 made. The router stays the only outlet, so every check on the delivery path
 (authority, freshness fence, thread placement, bot fuse, approvals, outbox
@@ -278,6 +278,7 @@ pull request, a document), and it takes only what is about that result:
 | `task_route` | Lines for a task: `owner` (something on the result it works toward or delivered; for an ended task, a new round) or `context` (background for a task at work). Refused for a stopped task, and `context` for an ended one. |
 | `task_stop` | Stops a task and its worker; only when the requester or the owner asks. |
 | `task_list` | The working set (every live task but the dormant ones, named in one line, and the 32 most recently ended), one task in detail, the tasks one person asked for (`for_event`), or a search over titles, dormant tasks included. Each line says how long a task has been working and whether its latest result was sent (how long ago, as which message). |
+| `send_task_progress` | With `agents[].taskProgress`: a worker's interim result from a `[task progress]` item, in the router's words, as an interim reply to the request (see Interim results). |
 
 Routing an input to a task records it as decided (`decisions`, `silent`), so the
 turn-end check does not ask again; the relayed result records the delivery over
@@ -414,12 +415,15 @@ outside actions are not guaranteed to run exactly once.
 ### Runtime, model and effort
 
 Workers have settings of their own, apart from the router's
-(`worker-settings.mjs`, kept in SQLite): the runtime, and per runtime the
-model and effort. The owner sets them on the worker side of the `/runtime` card in a direct chat. Unset, they follow the router, as workers did before: the router's
-runtime, and its model and effort when the worker runs on the same runtime
-(the CLI's own default on another). So the router can run where workers
-cannot (DSH) and hand work to workers on Codex, or the two can use
-different models on one runtime.
+(`worker-settings.mjs`, kept in SQLite): the runtime, fallback runtime, slots
+and per runtime the model and effort. The owner sets them on the owner-only
+`/worker` card in a direct chat (`worker-card.mjs`). Unset, the runtime, model
+and effort follow the router, as workers did before: the router's runtime, and
+its model and effort when the worker runs on the same runtime (the CLI's own
+default on another). So the router can run where workers cannot (DSH) and hand
+work to workers on Codex, or the two can use different models on one runtime.
+The fallback follows the router's `fallbackRuntime` unless the card sets one or
+turns it off.
 
 A task takes its runtime, model and effort when it starts, and keeps them as
 long as its session goes on. Changing a setting, or the router's runtime,
@@ -437,7 +441,7 @@ that is another runtime. The one exception is a runtime that cannot serve:
   on that runtime. While a runtime is out, new tasks and new rounds start on
   the fallback, and a queued task about to take a turn there moves before it
   runs. After the pause, the first task to try the runtime finds out whether
-  it is back. Selecting the worker runtime on the `/runtime` card lifts its pause.
+  it is back. Selecting the worker runtime or fallback on the `/worker` card lifts its pause.
 - **Still failing.** A turn that fails for a passing reason (5xx, overloaded,
   a reset connection, a dropped stream: what the CLI calls transient or the
   router's failure policy calls recoverable) runs again on its runtime twice,
@@ -455,12 +459,18 @@ runtime is only marked out.
 ### A task's own runtime, model and effort
 
 With `agents[].taskWorkerChoice` on (the default; `false` in `config.json`
-turns it off, and setup does not ask it), `task_create` takes a task's own `runtime`, `model` and
+turns it off, setup does not ask it, and the owner can also toggle it or reset
+it to the `config.json` default from the `/worker` card with SQLite
+persistence), `task_create` takes a task's own `runtime`, `model` and
 `effort` over the workers' settings. Off, the tool has no such fields: the
-Core refuses them in any call, so a runtime or model a person names takes no
-effect, and the tool tells the router to create the task without it and say
-so. Switching it changes only `task_create`, which the router gets with its
-tools after the restart, not its session. On:
+Core refuses them in any call immediately, so a runtime or model a person names
+takes no effect, and the tool tells the router to create the task without it
+and say so. Switching it changes only `task_create`, not the model's session:
+Core applies the change right away, and a running router session sees newly
+added fields on its next tool list (fresh session, runtime switch, or restart).
+The toggle leaves [worker profiles](#worker-profiles) untouched: `worker_profile`
+stays offered, and the router still selects one by task fit, while it is off.
+On:
 
 - **When.** The router passes what the owner names for the work; it may pass
   a stronger or lighter model or effort when the work clearly calls for it,
@@ -615,12 +625,20 @@ already in, so at most the sum runs at once (4 by default); a reserved count of 
 makes every slot equal. Both are daemon env, read at start: `env` in
 `config.json` sets them for every instance of the deployment.
 
-Configure slot counts through the daemon environment. Existing per-instance
-slot overrides in SQLite still take precedence over the environment and survive
-restart. `/tasks` shows the counts in force. The `/workers` command, including
-its settings subcommands, is no longer available. Existing fallback overrides
-also remain effective; without one, workers use the router's `fallbackRuntime`,
-and have no fallback when it is not configured.
+The environment sets the instance defaults. The owner changes the concurrent
+worker count and follow-up reserved slots on the `/worker` card in a direct
+chat; those per-instance overrides are stored in SQLite, survive restart and
+take precedence over the environment. The card's two slot dropdowns list only
+the common values (1–8 concurrent, 0–4 reserved) plus the current value and the
+instance default, to stay short; the full validated range is 1–64 concurrent and
+0–64 reserved, and any value in it is set by the text command
+`/worker slots <n> [reserved <m>]` (`default` clears an override back to the
+instance default). A changed count applies to queued tasks
+at once by starting what now fits; running turns are not interrupted, and a
+lowered count drains as they finish. `/tasks` and `/worker` show the counts in
+force. The `/workers` command, including its settings subcommands, is no
+longer available; the `/worker` card also sets the fallback runtime (the router's
+`fallbackRuntime`, a chosen runtime, or off).
 
 The default is the old 3 and 1. More slots buy more concurrent turns only
 while the endpoint, the machine and the router can carry them: each turn is
@@ -781,6 +799,64 @@ So a report is neither lost to a failed router turn nor relayed twice after one.
 The settlement records how (`settled_by`: the tool, or `unrelayed`) and, for a
 delivery, its outbox row, which is what `task_list` and `/tasks` show.
 
+**Interim results (opt-in).** With `agents[].taskProgress` on (default `false`;
+setup's Other settings, 任务中途进展, shown for an instance on this scheduler),
+a worker's interim result can reach the requester before the task's report
+(`extensions/task-progress.mjs`). Off, nothing of it exists: `task_report` has
+no `public_progress` field (a call with it is refused and told why), the router
+has no `send_task_progress`, and workers' briefs say nothing of it. The
+router's policy is the same either way, so switching it starts no new session.
+
+- **Worker.** A turn whose round may take an update (below) ends its brief with
+  when to file one, at once, before working on: a verified result the requester
+  would want now (a finding that changes the answer or the next step, such as a
+  wrong premise or a cause confirmed or ruled out; a blocker; a milestone such
+  as a pull request opened while its tests run), as
+  `task_report(state="progress", public_progress=...)` in one or two plain
+  sentences for the chat. Never a plan, the current step, elapsed time or
+  "still working". The worker's fixed policy says only that an interim result
+  its brief asks for can reach the requester, as the agent passes it on, which
+  holds with the switch on or off. The worker gets the same answer whatever
+  becomes of its report, so it never paces itself by the gate.
+- **Gate.** Per round (one request): the first candidate goes to the router at
+  once; a later one waits until 5 minutes after the last one handed over, or
+  after the last one sent when that was later, and a newer one replaces the
+  one waiting; at most 3 go out; a repeat of the last one handed over in the
+  turn is dropped. A candidate counts only while its turn runs, has filed no
+  final report, and has read every follow-up to the request; owner input routed
+  to the task, a final report, a stop or the end of the turn drops what waits.
+  What waits is held in memory; the round's counts and the text of the last
+  update sent are kept in `task_rounds`.
+- **Router.** A candidate reaches the router as a `[task progress]` inbox item
+  with its `progress_id`, how long ago the request was made, how many updates
+  went out and the last one's text, and says how to treat it: the one exception
+  to saying nothing of substance about a tasked input, so `workers.md` has no
+  line for it. The router tells the requester only when its Soul's rules for
+  showing work in progress call for it, in its own words, with
+  `send_task_progress(progress_id, markdown)`; otherwise it does nothing, and
+  the update is gone when the turn ends. An item the router has not taken
+  up within 10 minutes, or that a newer candidate or the end of the turn made
+  obsolete, is dropped from the inbox; a restart drops them all.
+- **Send.** The daemon checks the gate again and sends the text as an interim
+  reply to the round's request: in its thread when it has one or one was
+  opened on it, text only, no mentions, once per `progress_id` (outbox key). It
+  fences and records no decision, never settles the task's report, and a turn
+  that held only progress items brings no failure notice when it fails. A send
+  whose outcome is unknown counts as sent. Only a text that cannot go out as
+  written (too long, a mention) may be fixed and sent again; any other refusal
+  says why and is final.
+
+A round may take updates when its request is a person's message the daemon
+accepted in a Lark group or direct chat, every input of the task (earlier
+rounds included) is in that chat, and the task does not report to the owner
+(`task_create` with `report_to_owner: true`, which also keeps the origin chat
+silent). The chat's threads have the same members, so an input in another of
+them, such as a follow-up under the agent's reply that reopened the task, holds
+nothing back; the update still goes to the round's request. An older group task
+whose only routing record is a note takes none. Each step is a `task.progress`
+activity (forwarded, held, dropped, refused, passed, sent, uncertain, failed,
+with a reason), so the console shows what the gate did.
+
 **Progress questions.** "Is mine done?" is answered from `task_list` without new
 work: `for_event` with the question's `event=` lists what its sender asked for,
 newest first, ended tasks included. In a group that is only what they asked in
@@ -848,7 +924,7 @@ the answer go as a new card; a card still busy at the last try is being pressed
 again, and any other refusal is logged, with nothing sent. Each press logs what
 became of it (`command_card_refresh`). The owner stops a task with
 `/tasks stop t12`; `/status` counts the tasks
-at work. `/runtime` offers the owner worker Runtime, model and effort settings. The Core answers these without the model.
+at work. `/worker` offers the owner worker Runtime, model, effort, fallback and slot settings. The Core answers these without the model. Its overview also lists the configured [worker profiles](#worker-profiles) (marking ones whose files could not load); profiles are edited in the console, not on the card.
 
 A Lark group uses the same task cards. A user must @mention only the bot:
 `/tasks` lists tasks whose `origin_chat` is this group, and `/task <id>` opens

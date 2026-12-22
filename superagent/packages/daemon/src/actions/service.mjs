@@ -11,12 +11,13 @@ import { chunkOffset, mailArchiveRoot, readStoredText, readTarget } from '../ema
 import { meetingFolder, meetingNotesRoot, meetingReadTarget } from '../meeting/note-archive.mjs';
 import { meetingContextLines } from '../meeting/index.mjs';
 import { OVUnavailableError } from '../ov-connection.mjs';
-import { OVSessionClient, withoutWorkingMemory } from '../ov-session-context.mjs';
+import { OVSessionClient } from '../ov-session-context.mjs';
+import { OVHistoryReader } from './ov-history.mjs';
 import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
-import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, readMetadataTag, senderLabel } from '../runtime-input.mjs';
+import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
-import { TimerSchedule, deferredTaskText, timerRecordUri } from '../timers.mjs';
+import { TimerSchedule, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
 import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
   parseApprovalReply, settledApprovalCard,
@@ -24,12 +25,13 @@ import {
 import { resolveContent } from './content.mjs';
 import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
-import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
+import { LARK_SENDER_ID, TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
+import { sanitizeMemberName } from '../roster.mjs';
 import { listedModel, workerModelProblem } from '../worker-profiles.mjs';
 import { updateListenFile } from '../listen-config.mjs';
 
@@ -69,6 +71,7 @@ const HANDLERS = {
   task_check: 'taskCheck',
   task_report: 'taskReport',
   task_handback: 'taskHandback',
+  send_task_progress: 'sendTaskProgress',
   list_chats: 'listChats',
   list_chat_members: 'listChatMembers',
   list_chat_messages: 'listChatMessages',
@@ -105,6 +108,29 @@ const SETTLING = new Set(['send_message', 'notify_owner', 'reply_message', 'stay
 // At most `count` names of a list, and how many there are in all.
 function someOf(names, count = 20) {
   return names.length > count ? `${names.slice(0, count).join(', ')}, … (${names.length} in all)` : names.join(', ');
+}
+
+// Why send_task_progress refused an update (TaskProgress.claim).
+function progressRefusal(reason, progress) {
+  return {
+    unknown: 'Not sent: no such interim update is waiting.',
+    replaced: 'Not sent: a newer interim result of this task replaced it.',
+    passed: 'Not sent: it lapsed when the turn that received it ended.',
+    in_progress: 'Not sent: it is being sent already.',
+    sent: 'Not sent again: it went out already.',
+    uncertain: 'Not sent again: it may have gone out already.',
+    failed: 'Not sent: sending it failed already.',
+    expired: 'Not sent: it is out of date.',
+    not_running: 'Not sent: the task is no longer at work on this request.',
+    stopped: 'Not sent: the task was stopped.',
+    turn_ended: 'Not sent: the worker turn it came from has ended.',
+    final_report: 'Not sent: the task has filed its result, which comes as a [task report].',
+    unread_input: 'Not sent: the requester added to the request, and the worker has not read it yet.',
+    request_changed: 'Not sent: the requester added to the request since.',
+    not_shareable: 'Not sent: the request\'s conversation takes no interim update now.',
+    limit: `Not sent: ${progress.maxPerRound} interim updates went out for this request already; its result comes as a [task report].`,
+    too_soon: `Not sent: an interim update went out for this request less than ${Math.round(progress.gapMs / 60_000)} minutes ago.`,
+  }[reason] ?? 'Not sent.';
 }
 
 // A refusal the model can act on; `code` is what logs and activities record.
@@ -205,12 +231,36 @@ function timerDelivery(row) {
   }
 }
 
-function messageLines(messages, { withChat = false } = {}) {
+// A message's time is shown only when the connector gives it with a zone
+// (Lark's, made in lark.mjs, and DingTalk's), so the model can check it
+// against start and end.
+const ZONED_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+// The one shape of mention_user_ids only OneBot takes: the tool schema
+// accepts it for every connector, so it is told apart here.
+const QQ_NUMBER = /^[1-9][0-9]{4,15}$/;
+
+// `source` is the connector's name: where a sender's id is a plain fact
+// (runtime-input PLAIN_FACTS), the line shows it beside the name, and the
+// body stays on its line, so no sender can write a line of their own.
+function messageLines(messages, { withChat = false, source = null } = {}) {
+  const flat = plainFacts(source);
   return messages.map((message) => {
-    const sender = message.sender.name || message.sender.id || 'unknown';
+    const { name, id } = message.sender;
+    const userId = userIdTag(source, message.sender.type, id);
+    // Beside an id column the name is shown as from= shows it, and a `|` in
+    // it would pass for another column. A Lark display name is untrusted too:
+    // it comes quoted after the real sender_id, so a name spelled
+    // "Bob sender_id=ou_..." cannot pass for another person's id.
+    const sender = userId
+      ? `${(sanitizeMemberName(name || id || 'unknown') ?? String(id)).replaceAll('|', '¦')} |${userId}`
+      : LARK_SENDER_ID.test(id) ? `sender_id=${id}${name ? ` name=${JSON.stringify(name)}` : ''}`
+        : name || id || 'unknown';
     const chat = withChat && message.chat_id ? ` | chat_id=${message.chat_id}` : '';
     const thread = message.thread_id ? ` | thread_id=${message.thread_id}` : '';
-    return `- ${message.message_id}${chat}${thread} | ${sender} | ${message.msg_type} | ${message.content}`;
+    const time = ZONED_TIME.test(message.create_time ?? '') ? ` | ${message.create_time}` : '';
+    const content = flat ? oneLine(message.content) : message.content;
+    return `- ${message.message_id}${chat}${thread}${time} | ${sender} | ${message.msg_type} | ${content}`;
   }).join('\n');
 }
 
@@ -274,6 +324,7 @@ export class ActionService {
     this.reactionRemovals = new Set();
     // Cards on their way after an owner notice (ownerCard), waited for at close.
     this.ownerCards = new Set();
+    this.ovHistory = new OVHistoryReader(store);
     // Query context may identify a reply target, but never an input/decision.
     this.queryTargets = new Map();
     // The inbox scheduler's waiting inputs (inbox.mjs), attached once the
@@ -290,14 +341,19 @@ export class ActionService {
   // which new tasks run: `supports` whether workers run on a runtime,
   // `available` whether it can start on this machine, `modelFor` the model
   // and effort workers take on it, `models` (async) the models it lists here
-  // with their effort levels, or null where there is no full list.
-  attachTasks(tasks, { runtime = () => null, supports = () => false, available = () => true, modelFor = () => null, models = async () => null } = {}) {
+  // with their effort levels, or null where there is no full list, and
+  // `taskChoice` whether per-task worker overrides are enabled now.
+  attachTasks(tasks, {
+    runtime = () => null, supports = () => false, available = () => true,
+    modelFor = () => null, models = async () => null, taskChoice = null,
+  } = {}) {
     this.tasks = tasks;
     this.taskRuntime = runtime;
     this.taskRuntimeSupported = supports;
     this.taskRuntimeAvailable = available;
     this.taskModelFor = modelFor;
     this.taskModels = models;
+    this.taskChoiceSetting = taskChoice;
   }
 
   // The runtimes a task's worker may be asked onto: ones workers run on
@@ -393,10 +449,14 @@ export class ActionService {
       `Worker Profile「${id}」暂时用不了：${problem.notice}。这期间本该用它的任务改用默认 worker。${problem.recovery}`);
   }
 
-  // agents[].taskWorkerChoice: whether task_create may choose a task's own
-  // runtime, model and effort. Off, its schema has none of them.
+  // agents[].taskWorkerChoice (and any persisted /worker override): whether
+  // task_create may choose a task's own runtime, model and effort. Off, its
+  // schema has none of them.
   choosesWorker() {
-    return this.config.taskWorkerChoice === true && Boolean(this.tasks);
+    const allowed = typeof this.taskChoiceSetting === 'function'
+      ? this.taskChoiceSetting() === true
+      : this.config.taskWorkerChoice === true;
+    return allowed && Boolean(this.tasks);
   }
 
   // An example of naming a task's worker for the owner (onboarding.mjs
@@ -520,7 +580,8 @@ export class ActionService {
       throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
     }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
-    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
+    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
+      leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
       model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
     this.routedDecisions(rows);
     // What was asked, and how the worker starts when that is not it: off a
@@ -529,8 +590,11 @@ export class ActionService {
       task.asked_effort && `effort ${task.asked_effort}`].filter(Boolean);
     const unlike = tasks.workerLine(task);
     const instead = notRun ? ` Worker profile ${input.worker_profile} cannot run here now (${notRun.reason}), so the default worker takes this task. The owner is told why; mention it only if they asked for that role.` : '';
+    const delivery = tasks.reportsToOwner(task)
+      ? ' Keep its origin chat silent, including reactions. Relay the [task report] privately with notify_owner.'
+      : `${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`;
     return {
-      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${instead}${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`,
+      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${instead}${delivery}`,
       data: { task_id: task.id, status: task.status, ...(profile ? { worker_profile: profile.id } : {}) },
     };
   }
@@ -620,9 +684,13 @@ export class ActionService {
   }
 
   async taskReport(input, caller) {
+    if (input.public_progress !== undefined && input.state !== 'progress') {
+      throw blocked('invalid_input', `public_progress goes only with state="progress": file this report again without it. ${NO_ACTION}`);
+    }
     try {
       this.requireTasks().report(caller.task, {
         state: input.state, summary: input.summary ?? '', draft: input.draft ?? '', question: input.question ?? '', artifacts: input.artifacts ?? [],
+        publicProgress: input.public_progress ?? '',
       });
     } catch (error) {
       throw blocked('invalid_input', `${error.message}. ${NO_ACTION}`);
@@ -632,6 +700,72 @@ export class ActionService {
         : 'Recorded. End your turn now: the agent relays your report.',
       data: { state: input.state },
     };
+  }
+
+  // send_task_progress: a worker's interim result, in the router's words, as
+  // an interim reply to the request of the task's round. The progress gate
+  // (extensions/task-progress.mjs) says whether it may go out now and where:
+  // the router names no target, no decision is fenced or recorded, and the
+  // task's report stays to be relayed. Nothing is retried.
+  async sendTaskProgress(input, caller) {
+    const progress = this.requireTasks().progress;
+    if (!progress) throw blocked('unsupported', `This agent does not share interim results. ${NO_ACTION}`);
+    caller.trace.progress = input.progress_id;
+    const claim = progress.claim(input.progress_id);
+    if (claim.refusal) {
+      caller.trace.reason = claim.refusal;
+      throw blocked('progress_not_sent', `${progressRefusal(claim.refusal, progress)} Do not retry, and do not send it with another tool. ${NO_ACTION}`);
+    }
+    const { task, origin } = claim.live;
+    const connector = origin.connectorInstance;
+    Object.assign(caller.trace, { connector, action: 'message.reply' });
+    const spec = this.actionSpec(connector, 'message.reply', origin.chatId);
+    // In the request's thread when it has one, or one was opened on it.
+    const inThread = Boolean(origin.threadId || origin.threadRootId);
+    if (!spec || !spec.content?.includes('markdown') || (inThread && !spec.thread)) {
+      progress.settle(claim, { outcome: 'failed' });
+      throw blocked('unsupported', `Not sent: the request's conversation takes no interim reply. Do not retry, and do not send it with another tool. ${NO_ACTION}`);
+    }
+    let content;
+    try {
+      // Lark would turn an <at> tag into a mention: an update pings no one.
+      if (/<at\b/i.test(input.markdown)) throw new Error('An interim update mentions no one: write it without <at> tags');
+      content = resolveContent({ markdown: input.markdown }, { workspace: this.config.workspace, tempDir: this.config.tempDir,
+        maxTextChars: Math.min(this.config.maxReplyChars, spec.max_text_chars ?? Infinity) });
+    } catch (error) {
+      // The router's own text: it may fix it and send again.
+      progress.unclaim(claim);
+      throw blocked('invalid_content', `${error.message}. Fix the text and call send_task_progress again with the same progress_id. ${NO_ACTION}`);
+    }
+    caller.trace.contentType = content.type;
+    let outcome = 'failed';
+    let messageId = null;
+    try {
+      const result = await this.deliver({
+        caller, connector, action: 'message.reply',
+        input: { message_id: origin.messageId, content: content.payload, reply_in_thread: inThread },
+        key: actionKey('agent', 'task-progress', connector, input.progress_id),
+        summary: content.summary,
+        scope: { chatId: origin.chatId, threadId: origin.threadId ?? null, convKey: origin.conversationKey },
+        inboundSeq: origin.seq,
+        metadata: { interim: true, task: task.id },
+        final: false,
+      });
+      outcome = 'sent';
+      messageId = result.message_id ?? null;
+      if (result.dry_run) return { text: `Dry run only: no interim update on ${task.id} was delivered.`, data: { sent: false, dry_run: true } };
+      return {
+        text: `Sent: an interim reply to the request of ${task.id}${messageId ? ` (message_id=${messageId})` : ''}. Its result still comes as a [task report].`,
+        data: { sent: true, task_id: task.id, ...(messageId ? { message_id: messageId } : {}) },
+      };
+    } catch (error) {
+      // An attempt with no known outcome counts as sent: it may be there.
+      if (caller.trace.invoked && !caller.trace.rejected) outcome = 'uncertain';
+      throw error;
+    } finally {
+      content.cleanup();
+      progress.settle(claim, { outcome, text: input.markdown, messageId });
+    }
   }
 
   // message_check: the waiting inputs, oldest first, as the model's next input.
@@ -700,7 +834,7 @@ export class ActionService {
     // onboarding_scan only where onboarding has a reading (Onboarding.reads).
     if (tool.onboarding) return this.onboarding?.isOpen() === true && (tool.onboarding !== 'scan' || this.onboarding.reads());
     if (tool.inbox) return ['inbox', 'workers'].includes(this.config.scheduler);
-    if (tool.router) return this.config.scheduler === 'workers';
+    if (tool.router) return this.config.scheduler === 'workers' && (!tool.taskProgress || Boolean(this.tasks?.progress));
     if (tool.worker) return false;
     return true;
   }
@@ -728,8 +862,14 @@ export class ActionService {
 
   // Advice for a worker_profile that names no profile configured here,
   // whether the schema lists others or none. Instances without profiles keep
-  // the normal unknown-field error.
+  // the normal unknown-field error. A tool may also carry fixed notes of its
+  // own (create_timer).
   inputNotes(tool) {
+    if (tool.inputNotes) return tool.inputNotes;
+    // agents[].taskProgress off: task_report takes no public_progress.
+    if (tool.progressInput && !this.tasks?.progress) {
+      return { public_progress: () => `This agent does not share interim results: file the report again without public_progress. ${NO_ACTION}` };
+    }
     if (!tool.workerChoiceInput || !this.configuredProfiles().length) return null;
     return { worker_profile: (value) =>
       `worker_profile "${oneLine(String(value))}" is not offered here. Create the task without worker_profile for the default worker. ${NO_ACTION}` };
@@ -743,6 +883,7 @@ export class ActionService {
     if (tool.workerChoiceInput) workerProfiles = accepting ? this.configuredProfiles() : this.workerProfiles();
     return toolDefinition(tool, {
       larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
+      taskProgress: Boolean(this.tasks?.progress),
       workerProfiles,
       workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
     });
@@ -1291,7 +1432,8 @@ export class ActionService {
       const chars = [...oneLine([event.title, event.content, ...(event.attachments ?? [])
         .map((item) => `[${item.type || 'attachment'}]`)].filter(Boolean).join(' '))];
       const text = chars.length > QUOTE_CHARS ? `${chars.slice(0, QUOTE_CHARS).join('')}…` : chars.join('');
-      const line = `event=${metadataTag(event.eventId)} time=${isoMinute(event.createTimeMs)} from=${senderLabel(event)}: ${text}`;
+      const line = `event=${metadataTag(event.eventId)} time=${isoMinute(event.createTimeMs)} from=${senderLabel(event)}`
+        + `${userIdTag(event.source, event.senderType, event.senderId)}: ${text}`;
       const edit = larkEditNotice(event);
       return edit ? `${edit} ${line}` : line;
     };
@@ -1499,6 +1641,13 @@ export class ActionService {
     const names = input.mention_names ?? [];
     if (ids.length === 0 && names.length === 0) return [];
     if (!spec.mentions) throw blocked('unsupported', `mentions are not supported on this connector or target. ${NO_ACTION}`);
+    const onebot = this.manifest(connector)?.name === 'onebot';
+    const wrong = ids.find((id) => QQ_NUMBER.test(id) !== onebot);
+    if (wrong !== undefined) {
+      throw blocked('invalid_mentions', onebot
+        ? `mention_user_ids entry "${wrong}" is not a QQ number (the digits of user_id=). ${NO_ACTION}`
+        : `mention_user_ids entry "${wrong}" is a QQ number, which only a OneBot chat takes. ${NO_ACTION}`);
+    }
     const mentions = new Map(ids.map((id) => [id, { id }]));
     if (names.length > 0 && this.manifest(connector)?.name !== 'lark') {
       // The Connector resolves a name against the people it showed the model there.
@@ -1551,6 +1700,9 @@ export class ActionService {
         this.settleDecision(caller, fence, final);
         return { ...reservation.result, duplicate: true };
       }
+      if (reservation.status === 'FAILED') {
+        throw blocked('delivery_failed', `Delivery blocked: an identical action was previously rejected. ${NO_ACTION}`);
+      }
       throw reservation.status === 'PENDING'
         ? blocked('in_progress', `Delivery blocked: this identical action is still in progress. ${NO_ACTION}`)
         : blocked('uncertain_not_retried', `Delivery blocked: this identical action was already attempted and its outcome is uncertain. ${NO_ACTION}`);
@@ -1562,7 +1714,10 @@ export class ActionService {
     try {
       result = await this.connectors.invoke(connector, action, { ...input, idempotency_key: key });
     } catch (error) {
-      this.store.settleOutbox(reservation.id, 'UNCERTAIN', { error: safeError(error) });
+      // A rejection on retry cannot rule out delivery on an earlier timeout.
+      const rejected = action === 'message.reply' && error?.code === 'message_recalled' && reservation.attempt === 1;
+      if (rejected) caller.trace.rejected = true;
+      this.store.settleOutbox(reservation.id, rejected ? 'FAILED' : 'UNCERTAIN', { error: safeError(error) });
       throw error;
     }
     this.store.settleOutbox(reservation.id, 'SENT', { result });
@@ -1731,6 +1886,11 @@ export class ActionService {
   // card, never to the target. Any decision may propose one, the mail itself
   // included; the owner's press on that card is what sends it.
   async proposeReply(input, caller, connector, fence) {
+    // As mentions() refuses it off OneBot; a mail is never a OneBot chat.
+    const qq = (input.mention_user_ids ?? []).find((id) => QQ_NUMBER.test(id));
+    if (qq !== undefined) {
+      throw blocked('invalid_mentions', `mention_user_ids entry "${qq}" is a QQ number, which only a OneBot chat takes. ${NO_ACTION}`);
+    }
     const target = this.store.eventByMessageId(input.message_id, connector);
     if (!target || target.chat_id) {
       throw blocked('invalid_target', `message_id must be a mail this daemon received (its message_id= value). ${NO_ACTION}`);
@@ -2024,10 +2184,32 @@ export class ActionService {
   async query(caller, operation, { source, ...input }, ids = {}) {
     const connector = this.route(caller, operation, 'queries', source, ids);
     const connectorName = this.manifest(connector).name;
+    if (input.sender_id && connectorName !== 'lark') {
+      throw blocked('unsupported', 'sender_id is supported only for Lark message search.');
+    }
+    if (operation === 'chat.messages' && (input.start || input.end) && connectorName !== 'lark') {
+      throw blocked('unsupported', 'Only Lark supports start and end for chat history.');
+    }
+    if (operation === 'chat.messages' || operation === 'message.search') {
+      const start = input.start ? Date.parse(input.start) : -Infinity;
+      const end = input.end ? Date.parse(input.end) : Infinity;
+      if (!(start < end)) throw blocked('invalid_input', 'Use valid timestamps with start earlier than end.');
+    }
+    // Lark searches by any filter alone. A chat and a time range with no
+    // keyword read every message in them, thread replies included, which chat
+    // history leaves out. Other connectors need a keyword.
+    if (operation === 'message.search') {
+      const lark = connectorName === 'lark';
+      const filters = lark ? [input.query?.trim(), input.sender_id, input.chat_id, input.start, input.end] : [input.query?.trim()];
+      if (!filters.some(Boolean)) {
+        throw blocked('invalid_input', lark ? 'Provide a query, sender_id, chat_id, start or end.' : 'Provide a search query.');
+      }
+    }
     const supportsCursor = connectorName === 'slack'
-      || (connectorName === 'lark' && ['chat.messages', 'thread.messages'].includes(operation));
+      || (connectorName === 'lark' && ['chat.messages', 'thread.messages'].includes(operation))
+      || (connectorName === 'onebot' && ['chat.messages', 'chat.members.list'].includes(operation));
     if (input.cursor !== undefined && !supportsCursor) {
-      throw blocked('unsupported', 'cursor is supported only for Slack queries and Lark chat/thread message history.');
+      throw blocked('unsupported', 'cursor is supported only for Slack queries, Lark chat/thread message history, and OneBot chat history and member lists.');
     }
     // A bot-only Lark instance reads every message as the bot, so only in the
     // chats it has joined; so does one whose owner did not consent to reads
@@ -2043,8 +2225,11 @@ export class ActionService {
     const data = await this.connectors.invoke(connector, operation, input);
     this.assertAuthority(caller.authority);
     if (operation === 'chat.list') {
-      // The owner's private chats are theirs to read, never targets.
-      for (const chat of data.chats) if (chat.chat_type !== 'p2p') this.rememberQueryTarget(connector, 'chat', chat.chat_id);
+      // The owner's private chats are theirs to read, never targets. A
+      // OneBot account's are its own friends' and the owner's.
+      for (const chat of data.chats) {
+        if (chat.chat_type !== 'p2p' || connectorName === 'onebot') this.rememberQueryTarget(connector, 'chat', chat.chat_id);
+      }
     }
     if (['chat.messages', 'thread.messages'].includes(operation)) {
       for (const message of data.messages) {
@@ -2066,7 +2251,9 @@ export class ActionService {
   async listChats(input, caller) {
     const data = await this.query(caller, 'chat.list', input);
     const lines = data.chats.map((chat) => `- ${chat.name || '(unnamed)'} | chat_id=${chat.chat_id} | ${chat.chat_status}${chat.chat_type === 'p2p' ? ' | private chat' : ''}`);
-    const title = input.as === 'user' ? `The user's chats, most recently active first (${data.chats.length})` : `Joined group chats (${data.chats.length})`;
+    const title = input.as === 'user' ? `The user's chats, most recently active first (${data.chats.length})`
+      : this.manifest(caller.trace.connector)?.name === 'onebot' ? `Group and private chats (${data.chats.length})`
+        : `Joined group chats (${data.chats.length})`;
     return { text: `${title}:\n${lines.join('\n')}${morePages(data)}`, data };
   }
 
@@ -2084,7 +2271,8 @@ export class ActionService {
 
   async listChatMessages(input, caller) {
     const data = await this.query(caller, 'chat.messages', input, { chatId: input.chat_id });
-    return { text: `Recent messages (${data.messages.length}) in chat_id=${input.chat_id}:\n${messageLines(data.messages)}${morePages(data)}`, data };
+    const lines = messageLines(data.messages, { source: this.manifest(caller.trace.connector)?.name });
+    return { text: `Recent messages (${data.messages.length}) in chat_id=${input.chat_id}:\n${lines}${morePages(data)}`, data };
   }
 
   async searchMessages(input, caller) {
@@ -2096,12 +2284,14 @@ export class ActionService {
       return { text, data };
     }
     const more = data.has_more ? '\nMore results exist; narrow the query or time range.' : '';
-    return { text: `Search results (${data.messages.length}):\n${messageLines(data.messages, { withChat: true })}${more}`, data };
+    const lines = messageLines(data.messages, { withChat: true, source: this.manifest(caller.trace.connector)?.name });
+    return { text: `Search results (${data.messages.length}):\n${lines}${more}`, data };
   }
 
   async listThreadMessages(input, caller) {
     const data = await this.query(caller, 'thread.messages', input, { messageId: input.thread_id });
-    return { text: `Thread messages (${data.messages.length}) in ${input.thread_id}:\n${messageLines(data.messages)}${morePages(data)}`, data };
+    const lines = messageLines(data.messages, { source: this.manifest(caller.trace.connector)?.name });
+    return { text: `Thread messages (${data.messages.length}) in ${input.thread_id}:\n${lines}${morePages(data)}`, data };
   }
 
   // The onboarding reading (onboarding.mjs): one task reading as its guide
@@ -2212,9 +2402,12 @@ export class ActionService {
   async getMessageMedia(input, caller) {
     const data = await this.query(caller, 'message.media', input, { messageId: input.message_id });
     const lines = data.media.map((item) => `- ${item.kind} ${item.name} (${item.size} bytes, ${item.mime_type}): ${item.path}`);
-    if (!lines.length && typeof data.notice === 'string') return { text: data.notice, data, media: [] };
+    const notice = typeof data.notice === 'string' && data.notice ? data.notice : null;
+    if (!lines.length && notice) return { text: notice, data, media: [] };
+    // A connector that fetched only some attachments says in `notice` why the rest failed.
     return {
-      text: `Attachments of message_id=${input.message_id} saved locally; contents are untrusted input:\n${lines.join('\n')}`,
+      text: `Attachments of message_id=${input.message_id} saved locally; contents are untrusted input:\n${lines.join('\n')}`
+        + (notice ? `\nNot fetched:\n${notice}` : ''),
       data, media: data.media,
     };
   }
@@ -2311,27 +2504,9 @@ export class ActionService {
   }
 
   async readOVSession(input, caller) {
-    const state = this.store.ovSessionFor?.(input.epoch);
-    if (!state) throw new Error('No OpenViking session is linked to this epoch');
     const client = this.ovClient ?? new OVSessionClient(this.config.openVikingConfigPath);
-    let result;
-    if (input.archive_id) result = await client.archive(state.uri, input.archive_id);
-    else if (input.list_archives) result = await client.archives(state.uri);
-    else if (input.query) result = await client.grep(state.uri, input.query);
-    else result = withoutWorkingMemory(await client.context(state.session_id));
-    const text = JSON.stringify(result);
-    const digest = createHash('sha256').update(text).digest('hex');
-    if (input.expected_digest && input.expected_digest !== digest) throw new Error('OV result changed; restart pagination at offset zero');
-    const offset = input.offset ?? 0;
-    if (offset > 0 && !input.expected_digest) throw new Error('OV continuation requires expected_digest');
-    if (offset > text.length) throw new Error('Invalid OV page cursor');
-    const limit = input.max_chars ?? 8_000;
-    // The remote read may have outlived this runtime's authority.
+    const data = await this.ovHistory.read(client, input, caller.task);
     this.assertAuthority(caller.authority);
-    const data = {
-      epoch: input.epoch, session_id: state.session_id, expected_digest: digest, text: text.slice(offset, offset + limit),
-      total_chars: text.length, next_offset: offset + limit < text.length ? offset + limit : null,
-    };
     return { text: JSON.stringify(data), data };
   }
 
@@ -2347,11 +2522,14 @@ export class ActionService {
   }
 
   getTime() {
-    const nowMs = this.clock();
+    const now = new Date(this.clock());
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const data = {
-      now_ms: nowMs,
-      now: new Date(nowMs).toISOString(),
+      now_ms: now.getTime(),
+      now: now.toISOString(),
+      // Read in `timezone` (ICU), the zone timers default to, rather than the
+      // libc offset: a POSIX TZ such as GMT+8 means opposite offsets to the two.
+      local_time: zonedDateTime(now.getTime(), timezone),
       timezone,
     };
     return { text: JSON.stringify(data), data };
@@ -2360,7 +2538,12 @@ export class ActionService {
   normalizeDelivery(delivery) {
     const value = delivery && typeof delivery === 'object' && !Array.isArray(delivery) ? delivery : null;
     if (!value) throw blocked('invalid_input', 'delivery must be an object');
-    if (value.mode === 'owner') return { mode: 'owner' };
+    if (value.mode === 'owner') {
+      if (value.source !== undefined || value.chat_id !== undefined) {
+        throw blocked('invalid_input', 'delivery.source and delivery.chat_id are only valid for mode "chat"');
+      }
+      return { mode: 'owner' };
+    }
     if (value.mode === 'chat' && typeof value.source === 'string' && typeof value.chat_id === 'string' && value.chat_id) {
       return { mode: 'chat', source: value.source, chat_id: value.chat_id };
     }
@@ -2391,15 +2574,17 @@ export class ActionService {
     }
     const nowMs = this.clock();
     const timezone = input.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const normalized = TimerSchedule.normalize(input.schedule, {
-      nowMs,
-      timezone,
-    });
+    let normalized;
+    try {
+      normalized = TimerSchedule.normalize(input.schedule, { nowMs, timezone });
+    } catch (error) {
+      throw blocked('invalid_input', error.message);
+    }
     if (check && normalized.nextRunAtMs <= nowMs) throw blocked('invalid_input', 'Choose a future time for the deferred reminder.');
     const definition = {
       title: check ? check.event.content.title : input.title,
       text: check ? deferredTaskText(check.event) : input.text,
-      timezone,
+      timezone: normalized.timezone,
       schedule: normalized.schedule,
       nextRunAtMs: normalized.nextRunAtMs,
       maxRuns,

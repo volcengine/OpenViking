@@ -83,7 +83,7 @@ irm https://openviking.ai/superagent/install.ps1 | iex
 irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
-Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers download from whichever answers first and fall back to the other. The package bundles Node, PM2, chat CLIs, and Pi. On first installation, `ovsa setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.
+Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers measure how fast each serves the package, download from the faster one, and fall back to the other. The package bundles Node, PM2, chat CLIs, and Pi. On first installation, `ovsa setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.
 
 - For **Codex** or **Claude Code**, install and sign in to that CLI first.
 - For **DeepSeek Harness**, install `dsh` yourself (`npm i -g @deepseek-ai/dsh`, 0.3.0-rc.1 or newer, Node 24.22.3), then select it in `ovsa setup` and manage its model routes with `ovsa dsh model`. Install from the official registry (`--registry https://registry.npmjs.org`): a mirror can lag behind and answer `notarget` for newer packages.

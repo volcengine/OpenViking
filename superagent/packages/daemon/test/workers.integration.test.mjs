@@ -3,12 +3,48 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { chatEvent } from './event-fixture.mjs';
 import { startMockEnv, textMessage } from './mock-env.mjs';
 
 // The fake codex's 'workers' behavior: as the router it turns a TASK line
 // into task_create and relays a [task report] with reply_message; as
 // `codex exec` (a worker turn) it reports the request back as its draft.
 describe('workers scheduler end to end', () => {
+  it('passes a worker\'s interim result to the router, which sends it in its own words before the result', async () => {
+    const env = await startMockEnv({ codex: { behavior: 'workers' }, config: { scheduler: 'workers', taskProgressEnabled: true } });
+    try {
+      env.receive(textMessage({ messageId: 'om-progress', text: 'TASK PROGRESS: check the install guide', senderId: 'ou_mockOwner12345' }));
+      await env.waitForReply(/worker result for: TASK PROGRESS: check the install guide/, 20_000);
+      const replies = env.replies();
+      const interim = replies.findIndex((args) => args.some((arg) => arg.includes('先同步一个发现：the first half checks out')));
+      const result = replies.findIndex((args) => args.some((arg) => arg.includes('worker result for:')));
+      assert.ok(interim >= 0 && interim < result, 'the interim reply goes out first');
+      assert.equal(replies[interim][replies[interim].indexOf('--message-id') + 1], 'om-progress');
+      const input = env.codexInput().find((entry) => entry.text.includes('[task progress]'));
+      assert.match(input.text, /^\[task progress\] task=t1 progress_id=task-progress:t1:1:1 /m);
+      assert.match(env.codexInput().find((entry) => entry.method === 'exec').text, /Interim results: /);
+      assert.equal(env.daemon.tasks.get('t1').status, 'done');
+      assert.deepEqual(env.activities('task.progress').map(({ metadata }) => metadata.outcome), ['forwarded', 'sent']);
+      assert.equal(env.codexInput().some((entry) => entry.method === 'tool-error'), false);
+    } finally {
+      await env.stop();
+    }
+  });
+
+  it('refuses a worker\'s interim result where the instance shares none, and relays its result as ever', async () => {
+    const env = await startMockEnv({ codex: { behavior: 'workers' }, config: { scheduler: 'workers', taskProgressEnabled: false } });
+    try {
+      env.receive(textMessage({ messageId: 'om-quiet', text: 'TASK PROGRESS: check quietly', senderId: 'ou_mockOwner12345' }));
+      await env.waitForReply(/worker result for: TASK PROGRESS: check quietly/, 20_000);
+      assert.ok(env.codexInput().some((entry) => entry.method === 'tool-error' && /does not share interim results/.test(entry.text)));
+      assert.doesNotMatch(env.codexInput().find((entry) => entry.method === 'exec').text, /Interim results/);
+      assert.equal(env.replies().length, 1);
+      assert.equal(env.activities('task.progress').length, 0);
+    } finally {
+      await env.stop();
+    }
+  });
+
   it('runs a Codex router choice on a TraeX worker and relays its report', async () => {
     const profile = { id: 'review', description: 'Review code', runtime: 'traex', instructions: 'Flag regressions first.' };
     const env = await startMockEnv({ codex: { behavior: 'workers', workerProfile: 'review' },

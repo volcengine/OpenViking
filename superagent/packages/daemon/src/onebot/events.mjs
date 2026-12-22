@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { createHash } from 'node:crypto';
 import { eventMessage } from '../connectors/protocol.mjs';
 
 // OneBot v11 message events → canonical chat events. A message is
@@ -12,17 +13,19 @@ const NAME_CHARS = 80;
 const TEXT_CHARS = 16_000;
 const MAX_SEGMENTS = 200;
 const MAX_MENTIONS = 100;
-const MAX_FILES = 10;
+export const MAX_FILES = 10;
 const CARD_JSON_CHARS = 64 * 1024;
 const CARD_TEXT_CHARS = 200;
 const CARD_URL_CHARS = 512;
 const STICKER_CHARS = 32;
+const FACT_CHARS = 80;
+const REACTIONS = 5;
 const CHAT = /^(group|private):([1-9]\d{0,15})$/;
 const MESSAGE = /^ob:((?:group|private):[1-9]\d{0,15}):(-?\d{1,16})$/;
 const MARKER = /^[a-z][a-z0-9_]{0,23}$/;
 const SUB_TYPES = { group: 'normal', private: 'friend' };
 
-const qqId = (value) => {
+export const qqId = (value) => {
   const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value : '';
   return /^[1-9]\d{0,15}$/.test(text) && Number.isSafeInteger(Number(text)) ? text : null;
 };
@@ -124,6 +127,9 @@ export function namedUsers(raw) {
 const httpUrl = (value) => typeof value === 'string' && value.length <= 8192 && /^https?:\/\//i.test(value) ? value : null;
 const shortString = (value) => (typeof value === 'string' && value && value.length <= 1024
   && !/[\u0000-\u001f\u007f]/.test(value) ? value : null);
+// An address on the implementation's own machine: NapCat gives one in place
+// of a download address when enableLocalFile2Url is off.
+export const localPath = (value) => typeof value === 'string' && /^(?:file:|\/|[A-Za-z]:[\\/])/i.test(value);
 const fileSize = (value) => {
   const size = typeof value === 'string' && /^\d{1,16}$/.test(value) ? Number(value) : value;
   return Number.isSafeInteger(size) && size >= 0 ? size : null;
@@ -140,13 +146,67 @@ function fileName(data, fallback) {
 }
 
 // The download address is `url` only. `file` can be a name the sender chose,
-// and a name that looks like an address must not become one.
+// and a name that looks like an address must not become one. The
+// implementation's own `path` is never kept: it names a file on its machine;
+// `local` says only that its `url` was one.
 function media(kind, data, fallback) {
   const local = shortString(data.file) && !data.file.includes('://') && !data.file.startsWith('base64:') ? data.file : null;
   return {
-    kind, name: fileName(data, fallback), file: local, fileId: shortString(data.file_id),
-    url: httpUrl(data.url), size: fileSize(data.file_size),
+    kind, name: fileName(data, fallback), file: local, fileId: shortString(data.file_id), fileHash: shortString(data.file_hash),
+    url: httpUrl(data.url), size: fileSize(data.file_size), ...(localPath(data.url) ? { local: true } : {}),
   };
+}
+
+const MEDIA_KINDS = new Map([['file', ['file', 'file']], ['video', ['video', 'video.mp4']], ['record', ['audio', 'voice.amr']]]);
+
+// A value shown inside a bracket marker: one line, bounded, without the
+// brackets or `=` that would end the marker or pass for another field.
+function fact(value, max = FACT_CHARS) {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  const text = cleanName(String(value).replace(/[[\]=]/g, ' '))?.replace(/\s+/g, ' ').slice(0, max).trim();
+  return text || null;
+}
+
+const marker = (...parts) => `[${parts.filter(Boolean).join(' ')}]`;
+
+const faceId = (value) => {
+  const id = typeof value === 'number' || typeof value === 'string' ? String(value) : '';
+  return /^\d{1,6}$/.test(id) ? String(Number(id)) : null;
+};
+
+// A small QQ face: its id is what a reaction takes back (face_<id>); NapCat
+// also passes the face's own text ("/微笑") in the raw element.
+function faceText(data) {
+  const id = faceId(data.id);
+  if (!id) return '[face]';
+  return marker('face', `id=${id}`, fact(data.raw?.faceText, STICKER_CHARS));
+}
+
+// A dice or rock-paper-scissors face shows its result.
+function resultText(type, data) {
+  const result = typeof data.result === 'number' || typeof data.result === 'string' ? String(data.result) : '';
+  return marker(type, /^\d{1,3}$/.test(result) ? String(Number(result)) : null);
+}
+
+function locationText(data) {
+  const lat = coordinate(data.lat, 90);
+  const lon = coordinate(data.lon, 180);
+  return marker('location', fact(data.title), fact(data.content), lat !== null && lon !== null ? `${lat},${lon}` : null);
+}
+
+function coordinate(value, bound) {
+  const number = typeof value === 'number' ? value : typeof value === 'string' && /^-?\d{1,3}(\.\d{1,12})?$/.test(value) ? Number(value) : NaN;
+  return Number.isFinite(number) && Math.abs(number) <= bound ? String(number) : null;
+}
+
+function contactText(data) {
+  const type = data.type === 'qq' || data.type === 'group' ? data.type : null;
+  const id = type ? qqId(data.id) : null;
+  return marker('contact', id && type, id);
+}
+
+function musicText(data) {
+  return marker('music', fact(data.title), shareUrl(data.url) && !/[[\]]/.test(data.url) ? data.url : null);
 }
 
 // Stickers are images to QQ but words to a reader: a custom face (sub_type 1),
@@ -193,12 +253,15 @@ function shareUrl(value) {
 // One message's segments as text, mentions, attachments and the quoted
 // message. `bareText` skips the leading quote and @self that addressing the
 // account puts first, so a command prefix can be checked on what was typed.
-function render(raw, { chat, account, names }) {
+// `inline`, when given, returns the text that stands for an attachment where
+// it appears; a live line lists attachments separately instead.
+function render(raw, { chat, account, names, inline = null }) {
   const selfId = String(account.selfId);
   const pieces = [];
   const bare = [];
   const mentions = new Map();
   const files = [];
+  const stickers = [];
   let replyTo = null;
   let leading = true;
   for (const { type, data } of segmentsOf(raw)) {
@@ -222,10 +285,17 @@ function render(raw, { chat, account, names }) {
       if (mid && !replyTo) replyTo = messageId(chat, mid);
       addressing = true;
     } else if (type === 'image' || type === 'mface') {
-      if (type === 'mface' || isSticker(data)) piece = stickerText(data);
-      else if (files.length < MAX_FILES) files.push(media('image', data, 'image'));
-    } else if (type === 'file' || type === 'video') {
-      if (files.length < MAX_FILES) files.push(media('file', data, type === 'video' ? 'video.mp4' : 'file'));
+      // A sticker reads as its words, and its picture can still be fetched.
+      const sticker = type === 'mface' || isSticker(data);
+      const file = sticker ? { ...media('image', data, 'sticker'), name: 'sticker', sticker: true } : media('image', data, 'image');
+      const list = sticker ? stickers : files;
+      if (list.length < MAX_FILES) list.push(file);
+      piece = `${sticker ? stickerText(data) : ''}${inline?.(file) ?? ''}`;
+    } else if (MEDIA_KINDS.has(type)) {
+      const [kind, fallback] = MEDIA_KINDS.get(type);
+      const file = media(kind, data, fallback);
+      if (files.length < MAX_FILES) files.push(file);
+      piece = inline?.(file) ?? '';
     } else if (type === 'forward') {
       piece = '[forwarded chat]';
       const id = shortString(data.id);
@@ -233,8 +303,12 @@ function render(raw, { chat, account, names }) {
         files.push({ kind: 'forward', name: 'forwarded-chat.txt', file: id, fileId: null, url: null, size: null });
       }
     } else if (type === 'json') piece = cardText(data);
-    else if (type === 'record') piece = '[voice message]';
-    else if (type === 'face') piece = '[face]';
+    else if (type === 'face') piece = faceText(data);
+    else if (type === 'dice' || type === 'rps') piece = resultText(type, data);
+    else if (type === 'location') piece = locationText(data);
+    else if (type === 'contact') piece = contactText(data);
+    else if (type === 'music') piece = musicText(data);
+    else if (type === 'markdown') piece = typeof data.content === 'string' && data.content ? data.content.slice(0, TEXT_CHARS) : '[markdown]';
     else piece = MARKER.test(type) ? `[${type}]` : '[unsupported]';
     pieces.push(piece);
     if (leading && addressing) continue;
@@ -245,23 +319,42 @@ function render(raw, { chat, account, names }) {
     text: pieces.join('').trim().slice(0, TEXT_CHARS),
     bareText: bare.join('').trim().slice(0, TEXT_CHARS),
     mentions: [...mentions].map(([id, name]) => ({ id, name })),
-    files: files.map((file, index) => ({ id: String(index), ...file })),
+    // Stickers come after the real attachments, within the same bound.
+    files: [...files, ...stickers].slice(0, MAX_FILES).map((file, index) => ({ id: String(index), ...file })),
     replyTo,
   };
 }
 
 // The text of a message's segments alone, as a forwarded chat's nodes carry
-// them; its attachments are not reachable from there.
-export function segmentText(message, { chat, account }) {
-  return render({ message }, { chat, account, names: new Map() }).text;
+// them, each attachment shown where it is by `inline`.
+export function segmentText(message, { chat, account, inline = null }) {
+  return render({ message }, { chat, account, names: new Map(), inline }).text;
 }
 
-const attachmentsOf = (files) => files.map((file) => ({ id: file.id, type: file.kind === 'image' ? 'image' : 'file', name: file.name }));
+// A message's attachments as its route keeps them, from a fresh copy (get_msg).
+export function messageFiles(raw, { chat, account }) {
+  return render(raw, { chat, account, names: new Map() }).files;
+}
 
+const ATTACHMENT_TYPES = new Set(['image', 'file', 'video', 'audio']);
+
+const attachmentsOf = (files) => files.map((file) => ({
+  id: file.id, type: ATTACHMENT_TYPES.has(file.kind) ? file.kind : 'file', name: file.name, ...(file.size !== null ? { size: file.size } : {}),
+}));
+
+// A message of stickers alone stays a text message: stickers are words to a reader.
 function messageType(files) {
-  if (!files.length) return 'text';
-  return files.every((file) => file.kind === 'image') ? 'image' : 'file';
+  const real = files.filter((file) => !file.sticker);
+  if (!real.length) return 'text';
+  return real.every((file) => file.kind === 'image') ? 'image' : 'file';
 }
+
+// The Core's metadataTag (runtime-input.mjs): the same encoding on a history
+// line as on a live one.
+const tag = (value) => String(value).replace(/[\s[\]%]/g, (character) => encodeURIComponent(character));
+
+const attachmentLine = (file) => `[attachment type=${tag(file.type)} id=${tag(file.id)}`
+  + `${file.name ? ` name=${tag(file.name)}` : ''}${file.size !== undefined ? ` size=${file.size}` : ''}]`;
 
 function senderName(raw, names, id) {
   return cleanName(raw.sender?.card) ?? cleanName(raw.sender?.nickname) ?? cleanName(names.get(id));
@@ -324,8 +417,7 @@ export function historyMessage(raw, { account, chat, names = new Map() }) {
   if (!text && !files.length) return null;
   const attachments = attachmentsOf(files);
   const id = messageId(chat, mid);
-  const content = [text, ...attachments.map((file) => `[attachment type=${file.type} id=${file.id} name=${JSON.stringify(file.name)}]`)]
-    .filter(Boolean).join('\n');
+  const content = [text, ...attachments.map(attachmentLine)].filter(Boolean).join('\n');
   return {
     // `conversation` lets the Core route a reply to a message it only saw here.
     message: { message_id: id, chat_id: chat, conversation: { id: chat, tenant_id: selfId, thread_id: null },
@@ -337,4 +429,59 @@ export function historyMessage(raw, { account, chat, names = new Map() }) {
     // What the client classifies it by, as a live line.
     self, bareText,
   };
+}
+
+// A recall or a reaction notice as facts: the message it is about, who acted
+// and, for a reaction, its faces and whether they were added; null for any
+// other notice. NapCat and LLOneBot name the reacting person in user_id of
+// group_msg_emoji_like; Lagrange sends `reaction` with operator_id and code.
+// friend_recall is not read: a private line cannot be context only.
+export function parseNotice(raw, selfId) {
+  if (raw?.post_type !== 'notice') return null;
+  if (raw.self_id != null && String(raw.self_id) !== String(selfId)) return null;
+  const group = qqId(raw.group_id);
+  const mid = midOf(raw.message_id);
+  const at = eventTime(raw);
+  if (!group || !mid || at === null) return null;
+  const chat = groupChat(group);
+  if (raw.notice_type === 'group_recall') {
+    const author = qqId(raw.user_id);
+    const actor = qqId(raw.operator_id) ?? author;
+    return actor ? { type: 'recall', chat, mid, at, actor, author } : null;
+  }
+  const lagrange = raw.notice_type === 'reaction';
+  if (raw.notice_type !== 'group_msg_emoji_like' && !lagrange) return null;
+  const actor = qqId(lagrange ? raw.operator_id : raw.user_id);
+  const faces = lagrange ? [raw.code] : Array.isArray(raw.likes) ? raw.likes.map((like) => like?.emoji_id) : [];
+  const ids = [...new Set(faces.map(faceId).filter(Boolean))].slice(0, REACTIONS);
+  // NapCat before is_add knew additions only.
+  const added = lagrange ? { add: true, remove: false }[raw.sub_type] : raw.is_add !== false;
+  return actor && ids.length && typeof added === 'boolean' ? { type: 'reaction', chat, mid, at, actor, faces: ids, added } : null;
+}
+
+// The canonical events of a parsed notice, as the Core takes Lark's: the
+// message acted on is the parent and the subject, so a recall shares the fate
+// of the line it withdraws (listen.mjs): the agent is told of one it was shown,
+// and one of a line it never saw stays unseen. Their own message ids stand for
+// the notice, not for a message anyone could quote.
+export function noticeEvents(notice, { account, instance = 'onebot', name = null }) {
+  const selfId = String(account.selfId);
+  const target = messageId(notice.chat, notice.mid);
+  const local = (prefix, id) => `${prefix}_${createHash('sha256').update(JSON.stringify([instance, id])).digest('hex').slice(0, 40)}`;
+  const event = (id, kind, type, text, data, route) => eventMessage('onebot', {
+    instance, id, kind, occurred_at: notice.at, subject: { type: 'message', id: target },
+    actor: { id: notice.actor, type: 'user', ...(name ? { name } : {}) },
+    conversation: { id: notice.chat, type: 'group', tenant_id: selfId },
+    message: { id: local(type === 'recall' ? 'rc' : 're', id), type, parent_id: target, mentions: [] },
+    content: { text }, reply_route: route, data: { target_message_id: target, ...data },
+  });
+  const base = `${selfId}:${notice.chat}:${notice.mid}:${Math.floor(notice.at / 1000)}`;
+  if (notice.type === 'recall') {
+    const by = notice.author && notice.author !== notice.actor ? ` by QQ ${notice.author}` : '';
+    return [event(`${base}:recall:${notice.actor}`, 'message.recalled', 'recall', `[recalled a message${by}]`, {}, null)];
+  }
+  return notice.faces.map((face) => event(`${base}:reaction:${notice.actor}:${face}:${notice.added ? 1 : 0}`,
+    notice.added ? 'message.reaction.created' : 'message.reaction.deleted', 'reaction',
+    `[${notice.added ? '' : 'removed '}reaction face id=${face}]`, { emoji_type: `face_${face}` },
+    { action: 'message.reply', input: { message_id: target } }));
 }

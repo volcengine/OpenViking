@@ -2,21 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // Lark cards for what the agent runs on. /runtime with no argument answers
-// with one card that sets the router's and the workers' runtime, model and
-// reasoning effort together, instead of six commands; /status answers with a
-// card of the same facts and what the agent is doing. Elsewhere both stay text.
+// with one card that sets the router's runtime, model and reasoning effort
+// together, instead of three commands; /status answers with a card of the same
+// facts and what the agent is doing. Elsewhere both stay text. Worker settings
+// have their own owner-only card in /worker (worker-card.mjs).
 //
 // The settings card works in two steps, because a Lark form says nothing until
 // it is submitted. A runtime is chosen above the form: the choice comes back
 // at once, and the card is redrawn with the models and efforts of that runtime.
 // The models and efforts are chosen in the form and submitted together. A
 // submission is applied as the commands it stands for, in order (/runtime,
-// /model, /effort, then worker settings), so it goes through
-// their checks and says what they say. Only what changed is applied, and
-// nothing is when the settings changed since the card was drawn.
-//
-// The router's part follows /runtime (whoever may use it in the direct chat);
-// the workers' part is available to the owner only.
+// /model, /effort), so it goes through their checks and says what they say.
+// Only what changed is applied, and nothing is when the settings changed since
+// the card was drawn.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,14 +23,11 @@ import path from 'node:path';
 import { TONE, factLines, factStrip, heading, markdown, md, note, plain } from './command-cards.mjs';
 import { RUNTIME_IDS, compatibleModelEffort, currentModelEntry, getRuntimeDefinition, isRuntimeDefaultModel, modelIdPattern, staticModelEntries } from './runtime-catalog.mjs';
 import { isWorkerRuntime } from './worker-settings.mjs';
-import { WORKER_RUNTIMES } from './worker-executor.mjs';
 
 // The callback value key on this card's controls.
 export const SETTINGS_CARD = 'superagent_settings';
-// The runtime's default model (router), or the CLI's model or effort (workers).
+// The runtime's default model (router).
 const DEFAULT = 'default';
-// The workers follow the router's runtime.
-const FOLLOW = 'router';
 
 const NOTE = { text_size: 'notation', text_color: 'grey' };
 
@@ -63,19 +58,14 @@ function routerModelCell(snapshot) {
   return snapshot.resolvedModel ? `默认（${snapshot.resolvedModel}）` : '默认';
 }
 
-// What is set now. `worker` is null where there are no workers, or for
-// someone other than the owner.
-export function currentSettings(snapshot, settings) {
-  const router = { runtime: snapshot.runtime ?? '', model: routerModelOf(snapshot), effort: snapshot.effort || '' };
-  if (!settings) return { router, worker: null };
-  const runtime = settings.preferred();
-  const own = isWorkerRuntime(runtime) ? settings.own(runtime) : { model: '', effort: '' };
-  return { router, worker: { runtime: settings.configuredRuntime() ?? FOLLOW, model: own.model || '', effort: own.effort || '' } };
+// What is set now.
+export function currentSettings(snapshot) {
+  return { router: { runtime: snapshot.runtime ?? '', model: routerModelOf(snapshot), effort: snapshot.effort || '' } };
 }
 
 // The models a runtime serves: the live catalogue for the router's runtime,
 // else the runtime's own list. Each with the efforts it takes.
-function modelsOf(runtime, snapshot) {
+export function modelsOf(runtime, snapshot) {
   if (snapshot.catalogs?.[runtime]?.length) return snapshot.catalogs[runtime];
   if (runtime === snapshot.runtime && snapshot.models?.length) {
     const pattern = modelIdPattern(runtime);
@@ -97,7 +87,7 @@ function modelsOf(runtime, snapshot) {
 }
 
 // The rows of the "now" table, as the commands report them.
-function nowRows(snapshot, settings) {
+function nowRows(snapshot, settings = null) {
   const rows = [{ who: 'router', runtime: snapshot.runtime ?? '—', model: routerModelCell(snapshot), effort: snapshot.effort || '—' }];
   if (settings) {
     const runtime = settings.preferred();
@@ -118,7 +108,7 @@ const label = (text) => ({ tag: 'div', text: plain(text, NOTE) });
 // A dropdown under its own label.
 const field = (text, control) => [label(text), control];
 
-function listedModel(models, saved) {
+export function listedModel(models, saved) {
   if (!saved) return undefined;
   const exact = models.find(({ id }) => id === saved);
   if (exact) return exact;
@@ -132,7 +122,7 @@ function listedModel(models, saved) {
 // that leading option instead of appearing twice. Prefer each model's display
 // name when present, appending its id in parentheses only when another option
 // shares the same display name.
-function modelOptions(models, unset, selected, saved) {
+export function modelOptions(models, unset, selected, saved) {
   const visible = unset === null ? models : models.filter((entry) => entry.id !== DEFAULT);
   const nameCounts = new Map();
   for (const entry of visible) {
@@ -154,7 +144,8 @@ function modelOptions(models, unset, selected, saved) {
 
 // Option labels count towards the shared card element limit. Bound both
 // dropdowns, including on redraw, and leave space for long provider/model ids.
-function pageModels(options, initial, side, draft, value, controls) {
+// The /worker card reuses this for its own model dropdown (side 'worker').
+export function pageModels(options, initial, side, draft, value, controls) {
   const unique = [...new Map(options.map(pair => [pair[0], pair])).values()];
   const pinned = unique.filter(([id]) => id === DEFAULT || id === initial);
   const pages = [[]];
@@ -183,27 +174,27 @@ function pageModels(options, initial, side, draft, value, controls) {
 // What a dropdown may offer: the runtimes this machine can start, plus the ones
 // already chosen. A runtime in use stays listed even when the probe no longer finds
 // it, because the card has to be able to name where the agent actually runs.
-function offeredRuntimes(ids, availability, keep = []) {
+export function offeredRuntimes(ids, availability, keep = []) {
   if (!availability) return ids;
   return ids.filter((id) => availability[id]?.available !== false || keep.includes(id));
 }
 
 // What runs now, side by side: the runtime in bold, its model and effort under it.
 const WHO = { router: 'Router', worker: 'Worker' };
-const nowStrip = (snapshot, settings) => factStrip(nowRows(snapshot, settings)
+const nowStrip = (snapshot, settings = null) => factStrip(nowRows(snapshot, settings)
   .map(({ who, runtime, model, effort }) => [WHO[who], runtime, effort === '—' ? model : `${model} · ${effort}`]));
 // The same in one line of small print, above a form whose dropdowns say it again.
-const nowNote = (snapshot, settings) => note(`当前　${nowRows(snapshot, settings)
+const nowNote = (snapshot) => note(`当前　${nowRows(snapshot)
   .map(({ who, runtime, model, effort }) => `${WHO[who]} ${[runtime, model, ...(effort === '—' ? [] : [effort])].join(' · ')}`).join('　')}`);
 
 // The settings card. `draft` holds the runtimes chosen above the form; `seen`,
 // what was set when the card was first drawn (a submission refuses to apply
 // over a change made since). `saved(runtime)` is the model and effort the
 // router last had on a runtime: what it takes again when switched back there.
-export function settingsCard({ snapshot, settings = null, draft = null, seen = null, saved = () => ({}), availability = null }) {
-  const now = currentSettings(snapshot, settings);
+export function settingsCard({ snapshot, draft = null, seen = null, saved = () => ({}), availability = null }) {
+  const now = currentSettings(snapshot);
   seen ??= JSON.stringify(now);
-  draft ??= { router: now.router.runtime, worker: now.worker?.runtime ?? null };
+  draft ??= { router: now.router.runtime };
   const value = (action, extra = {}) => ({ [SETTINGS_CARD]: action, draft, seen, ...extra });
 
   // The router's model and effort are shown as they will be: what it has on
@@ -225,14 +216,11 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
 
   // Which runtimes the dropdowns offer (runtime-availability.mjs): an install
   // without codex or claude should not offer them as if choosing one could work.
-  const keep = [snapshot.runtime, draft.router, draft.worker === FOLLOW ? null : draft.worker,
-    settings?.configuredRuntime() ?? null].filter(Boolean);
+  const keep = [snapshot.runtime, draft.router].filter(Boolean);
   const routerIds = offeredRuntimes(RUNTIME_IDS, availability, keep);
-  const workerIds = offeredRuntimes(WORKER_RUNTIMES, availability, keep);
 
-  // Every dropdown sits under its own label: the two runtimes side by side
-  // above the form, then a row each for the router's and the workers' model
-  // and effort.
+  // Every dropdown sits under its own label: the runtime above the form, then
+  // a row each for the router's model and effort.
   const routerRuntime = select(routerIds.map((id) => [id, id]), draft.router,
     { name: 'router_runtime', behaviors: [{ type: 'callback', value: value('runtime', { side: 'router' }) }] });
   const controls = [];
@@ -245,29 +233,6 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
   const rows = [row([[2, field('Router 模型', routerModel_)], [1, field('Router 推理档位', routerEffort_)]])];
   const notes = routerModels.length ? [] : [`${draft.router} 暂未读取到模型目录，可用 /model <名称> 设置`];
   if (routerModels.length && kept.model && !routerSelection) notes.push(`router 已保存的模型 ${kept.model} 无法匹配当前目录，可重新选择`);
-
-  if (now.worker) {
-    // The workers run on what they are set to, or on what the router will.
-    const runtime = draft.worker === FOLLOW ? draft.router : draft.worker;
-    const runs = isWorkerRuntime(runtime);
-    const own = runs ? settings.own(runtime) : { model: '', effort: '' };
-    const efforts = runs ? settings.efforts(runtime) : [];
-    // Unset, a worker on the router's runtime takes the router's model and
-    // effort (WorkerSettings.modelFor); elsewhere the CLI's own default.
-    const workerModels = runs ? modelsOf(runtime, snapshot) : [];
-    const workerSelection = listedModel(workerModels, own.model);
-    const unset = (inherited) => (runtime === draft.router && inherited ? inherited : 'CLI 默认');
-    runtimes.push([1, field('Worker', select(workerIds.map((id) => [draft.worker === FOLLOW && id === draft.router ? FOLLOW : id, id]), draft.worker,
-      { name: 'worker_runtime', behaviors: [{ type: 'callback', value: value('runtime', { side: 'worker' }) }] }))]);
-    rows.push(row([
-      [2, field('Worker 模型', select(page(modelOptions(workerModels, unset(kept.model), workerSelection, own.model), own.model || DEFAULT, 'worker'), own.model || DEFAULT,
-        { name: 'worker_model', placeholder: plain('模型'), ...(runs ? {} : { disabled: true }) }))],
-      [1, field('Worker 推理档位', select([[DEFAULT, unset(routerEffort)], ...efforts.map((level) => [level, level])], own.effort || DEFAULT,
-        { name: 'worker_effort', placeholder: plain('推理档位'), ...(runs && efforts.length ? {} : { disabled: true }) }))]]));
-    if (!runs) notes.push(`worker 不能运行在 ${runtime} 上：请为 worker 另选一个 Runtime`);
-    else if (!workerModels.length) notes.push(`${runtime} 未找到可选模型，请检查该 Runtime 的模型配置后重试`);
-    else if (own.model && !workerSelection) notes.push(`worker 已保存的模型 ${own.model} 无法匹配当前目录，可重新选择`);
-  }
 
   const elements = [
     heading('Runtime'),
@@ -285,8 +250,7 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
         behaviors: [{ type: 'callback', value: { [SETTINGS_CARD]: 'cancel' } }],
       }]], [2, []]])],
     },
-    nowNote(snapshot, settings),
-    ...(now.worker ? [note('Worker 设置用于新任务，以及无法续接原会话的复开任务。')] : []),
+    nowNote(snapshot),
   ];
 
   return {
@@ -299,28 +263,27 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
 // The runtimes a runtime choice above the form asks for, on top of `base`: the
 // latest the daemon recorded for this card, else what the card was drawn with.
 // Null for a choice the card never offered.
-export function nextDraft(interaction, settings, base = null) {
+export function nextDraft(interaction, base = null) {
   const { draft, side } = interaction.value ?? {};
   const option = interaction.option;
-  const valid = side === 'router' ? RUNTIME_IDS.includes(option) : side === 'worker' && settings ? [FOLLOW, ...WORKER_RUNTIMES].includes(option) : false;
+  const valid = side === 'router' && RUNTIME_IDS.includes(option);
   const from = base ?? draft;
   if (!from) return null;
   const page = interaction.value?.page;
-  if (Number.isSafeInteger(page) && page >= 0 && (side === 'router' || (side === 'worker' && settings))) {
-    return { ...from, [side + 'Page']: page };
+  if (Number.isSafeInteger(page) && page >= 0 && side === 'router') {
+    return { ...from, routerPage: page };
   }
   if (!valid) return null;
-  const next = { ...from, [side]: option };
-  delete next[side + 'Page'];
-  if (side === 'router' && next.worker === FOLLOW) delete next.workerPage;
+  const next = { ...from, router: option };
+  delete next.routerPage;
   return next;
 }
 
 // A runtime chosen above the form: the card again, with that choice.
-export function redrawn({ interaction, snapshot, settings, saved, availability = null, base = null }) {
-  const draft = nextDraft(interaction, settings, base);
+export function redrawn({ interaction, snapshot, saved, availability = null, base = null }) {
+  const draft = nextDraft(interaction, base);
   if (!draft) return null;
-  return settingsCard({ snapshot, settings, saved, seen: interaction.value.seen, availability, draft });
+  return settingsCard({ snapshot, saved, seen: interaction.value.seen, availability, draft });
 }
 
 function firstLine(text) {
@@ -328,7 +291,7 @@ function firstLine(text) {
 }
 
 // A submission, applied as the commands it stands for. `run(name, arg)` runs a
-// router command, `runWorkers(name, value)` applies a worker setting.
+// router command.
 //
 // `latest` is the runtimes the user last chose above the form, as the daemon
 // recorded them when the choice came in. The card is redrawn for a choice
@@ -336,14 +299,12 @@ function firstLine(text) {
 // a form may be submitted while the card still has the runtimes it was drawn
 // with. The runtimes chosen are applied; a model or effort from a form drawn
 // for another runtime is not (the runtime's own default stands instead).
-export async function applySettings({ interaction, snapshot, settings, run, runWorkers, latest = null }) {
+export async function applySettings({ interaction, snapshot, run, latest = null }) {
   const { draft: drawn, seen } = interaction.value ?? {};
   const draft = latest ?? drawn;
-  const workerRuntimeOf = (value) => (value?.worker === FOLLOW ? value?.router : value?.worker);
   const routerForm = drawn?.router === draft?.router;
-  const workerForm = workerRuntimeOf(drawn) === workerRuntimeOf(draft);
   const form = interaction.form ?? {};
-  if (!draft || seen !== JSON.stringify(currentSettings(snapshot, settings))) return { stale: true, steps: [] };
+  if (!draft || seen !== JSON.stringify(currentSettings(snapshot))) return { stale: true, steps: [] };
   const steps = [];
   const step = (label, outcome) => {
     const ok = outcome.ok !== false;
@@ -353,7 +314,7 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
 
   const stays = draft.router === snapshot.runtime;
   const routerReady = stays || (RUNTIME_IDS.includes(draft.router) && step('router Runtime', await run('runtime', draft.router)));
-  // The sides whose form was drawn for another runtime: their model and effort are left as is.
+  // A form drawn for another runtime leaves its model and effort as they are.
   const skipped = [];
   const chose = (...names) => names.some((name) => typeof form[name] === 'string' && form[name] !== DEFAULT);
   if (routerReady && !routerForm && chose('router_model', 'router_effort')) skipped.push('router');
@@ -363,27 +324,11 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
     const routerEffort = typeof form.router_effort === 'string' ? form.router_effort : DEFAULT;
     if (routerEffort !== DEFAULT && !(stays && routerEffort === snapshot.effort)) step('router 推理档位', await run('effort', routerEffort));
   }
-
-  // A following worker's form was drawn for the requested router runtime.
-  const followsRouter = draft.worker === FOLLOW;
-  if (settings && (followsRouter ? routerReady : isWorkerRuntime(draft.worker))) {
-    const workerReady = draft.worker === (settings.configuredRuntime() ?? FOLLOW)
-      || step('worker Runtime', await runWorkers('runtime', draft.worker));
-    const runtime = followsRouter ? draft.router : draft.worker;
-    if (workerReady && !workerForm && chose('worker_model', 'worker_effort')) skipped.push('worker');
-    if (workerReady && workerForm && settings.preferred() === runtime && isWorkerRuntime(runtime)) {
-      const own = settings.own(runtime);
-      const model = typeof form.worker_model === 'string' ? form.worker_model : null;
-      if (model && model !== (own.model || DEFAULT)) step('worker 模型', await runWorkers('model', model));
-      const effort = typeof form.worker_effort === 'string' ? form.worker_effort : null;
-      if (effort && effort !== (own.effort || DEFAULT)) step('worker 推理档位', await runWorkers('effort', effort));
-    }
-  }
   return { stale: false, steps, skipped };
 }
 
 // The card once answered: what each step did, and what is set now.
-export function settledCard({ stale = false, cancelled = false, steps = [], skipped = [], snapshot, settings = null }) {
+export function settledCard({ stale = false, cancelled = false, steps = [], skipped = [], snapshot }) {
   const failed = steps.filter((entry) => !entry.ok).length;
   const [title, template] = cancelled ? ['已取消，设置没有修改', TONE.stopped] : stale ? ['设置已在别处修改，没有应用', TONE.attention]
     : steps.length === 0 ? ['设置没有改动', TONE.neutral] : failed === steps.length ? ['设置未应用', TONE.attention]
@@ -394,9 +339,9 @@ export function settledCard({ stale = false, cancelled = false, steps = [], skip
   }
   if (stale) elements.push(note('卡片发出后设置被其他命令改过：请重新发送 /runtime，在最新的设置上修改'));
   if (skipped.length) {
-    elements.push(note(`提交时卡片还没换成新 Runtime 的选项：${skipped.join('、')} 的模型和推理档位没有改，需要时再发 /runtime 修改`));
+    elements.push(note('提交时卡片还没换成新 Runtime 的选项：router 的模型和推理档位没有改，需要时再发 /runtime 修改'));
   }
-  elements.push(nowStrip(snapshot, settings), note('/runtime 再次修改'));
+  elements.push(nowStrip(snapshot), note('/runtime 再次修改'));
   return { schema: '2.0', config: { update_multi: true }, header: { template, title: plain(title) }, body: { elements } };
 }
 
@@ -443,7 +388,7 @@ export function statusCard({ headline, snapshot, settings = null, queued = 0, ta
     body: { elements: [
       nowStrip(snapshot, settings),
       ...(facts.length ? [factLines(facts)] : []),
-      note(`私聊 /runtime 修改配置${settings ? ' · /tasks 查看任务' : ''}`),
+      note(`私聊 /runtime 修改配置${settings ? ' · /worker 修改 Worker 设置 · /tasks 查看任务' : ''}`),
     ] },
   };
 }

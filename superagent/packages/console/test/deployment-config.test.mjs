@@ -846,6 +846,30 @@ test('a task chooses its own worker unless the instance turns it off, always pin
   });
 });
 
+test('mid-task updates are off unless the instance turns them on, always pinned in the daemon env', () => {
+  const manifest = validManifest();
+  manifest.agents[1].taskProgress = true;
+  // The variables of an earlier preview of it are no instance env.
+  manifest.env.OV_SUPERAGENT_TASK_PROGRESS_ENABLED = 'true';
+  manifest.env.OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS = '60000';
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_TASK_PROGRESS_ENABLED: 'true' };
+    const deployment = loadDeploymentManifest(env);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').taskProgress, false);
+    applyDeploymentDaemonEnv(env, deployment);
+    assert.equal(env.OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS, undefined);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_TASK_PROGRESS_ENABLED, 'false', 'neither the shell nor the manifest env leaks in');
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_TASK_PROGRESS_ENABLED, 'true');
+  });
+  const broken = validManifest();
+  broken.agents[0].taskProgress = 'on';
+  withManifest(broken, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.taskProgress must be a boolean/);
+  });
+});
+
 test('Lark message access is the owner\'s unless an instance keeps to the bot\'s chats, and only a Lark instance has it', () => {
   const manifest = validManifest();
   manifest.agents[1].larkMessageAccess = 'bot';

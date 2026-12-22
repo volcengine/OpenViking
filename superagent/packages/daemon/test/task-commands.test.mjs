@@ -10,8 +10,9 @@ import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { TaskManager } from '../src/tasks.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
-import { executeTasksCommand, refreshesCard, taskStatusLine } from '../src/task-commands.mjs';
+import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from '../src/task-commands.mjs';
 import { executeCommand, helpText, parseCommand } from '../src/commands.mjs';
+import { WorkerSettings } from '../src/worker-settings.mjs';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const OWNER_DM = { chatType: 'p2p', senderType: 'user', senderId: 'ou_owner' };
@@ -347,5 +348,91 @@ describe('/tasks in a group', () => {
 
   it('says so when the instance has no worker scheduler', async (t) => {
     assert.match((await ask(null, GROUP)).text, /^这个实例没有启用后台任务。$/);
+  });
+});
+
+describe('/worker slots text path', () => {
+  function memoryStore() {
+    const map = new Map();
+    return { getSetting: (key) => map.get(`setting:${key}`) ?? null, setSetting: (key, value) => map.set(`setting:${key}`, String(value)) };
+  }
+  function workerSetup() {
+    const settings = new WorkerSettings({ store: memoryStore(), config: {}, router: () => ({ runtime: 'codex' }) });
+    let pumped = 0;
+    const tasks = { slots: 3, reservedSlots: 1, pump: () => { pumped += 1; } };
+    const run = (arg, event = OWNER_DM) => executeWorkerCommand({ name: 'worker', arg }, { event, connectors, tasks, settings });
+    return { settings, tasks, run, pumped: () => pumped };
+  }
+
+  it('sets a slot count beyond the card dropdown through text and pumps queued work', async () => {
+    const { settings, run, pumped } = workerSetup();
+    const result = await run('slots 16');
+    assert.equal(result.ok, true);
+    assert.equal(settings.slotOverrides().slots, 16);
+    assert.match(result.text, /常规 16/);
+    assert.equal(pumped(), 1);
+  });
+
+  it('sets both counts and the full upper bound', async () => {
+    const { settings, run } = workerSetup();
+    const result = await run('slots 64 reserved 64');
+    assert.equal(result.ok, true);
+    assert.deepEqual(settings.slotOverrides(), { slots: 64, reservedSlots: 64 });
+  });
+
+  it('clears an override back to the instance default with default', async () => {
+    const { settings, run } = workerSetup();
+    await run('slots 16');
+    const cleared = await run('slots default');
+    assert.equal(cleared.ok, true);
+    assert.equal(settings.slotOverrides().slots, null);
+  });
+
+  it('refuses values outside 1–64 / 0–64 and non-numbers', async () => {
+    const { settings, run } = workerSetup();
+    for (const arg of ['slots 65', 'slots 0', 'reserved 65', 'reserved -1', 'slots abc']) {
+      const result = await run(arg);
+      assert.equal(result.ok, false, arg);
+      assert.match(result.text, /整数/);
+    }
+    assert.equal(settings.slotOverrides().slots, null);
+  });
+
+  it('shows usage for an unknown or incomplete argument', async () => {
+    const { run } = workerSetup();
+    for (const arg of ['foo 1', 'slots', 'reserved']) {
+      const result = await run(arg);
+      assert.equal(result.ok, false, arg);
+      assert.match(result.text, /用法：\/worker/);
+    }
+  });
+
+  it('stays in the owner direct chat', async () => {
+    const { run } = workerSetup();
+    const group = await run('slots 16', { chatType: 'group', senderType: 'user', senderId: 'ou_owner' });
+    assert.equal(group.ok, false);
+    const stranger = await run('slots 16', { chatType: 'p2p', senderType: 'user', senderId: 'ou_alice' });
+    assert.equal(stranger.ok, false);
+  });
+
+  it('probes the model catalogue only for the owner card, never for a refused caller or the text path', async () => {
+    const { settings, tasks } = workerSetup();
+    let probes = 0;
+    const snapshot = async () => { probes += 1; return { runtime: 'codex', model: '', effort: '' }; };
+    const ask = (arg, event) => executeWorkerCommand({ name: 'worker', arg }, { event, connectors, tasks, settings, snapshot });
+    assert.equal((await ask('', { chatType: 'group', senderType: 'user', senderId: 'ou_owner' })).ok, false);
+    assert.equal((await ask('', { chatType: 'p2p', senderType: 'user', senderId: 'ou_alice' })).ok, false);
+    assert.equal((await ask('slots 16', OWNER_DM)).ok, true);
+    assert.equal(probes, 0, 'no probe before the owner check passes and the card is actually drawn');
+    const cardTasks = { ...tasks, overview: () => ({ live: [], slots: { used: 0, of: 3, reserved: 0, reservedOf: 1 } }) };
+    const card = await executeWorkerCommand({ name: 'worker', arg: '' }, { event: OWNER_DM, connectors, tasks: cardTasks, settings, snapshot });
+    assert.equal(card.ok, true);
+    assert.equal(probes, 1);
+  });
+
+  it('says so when the instance has no worker scheduler', async () => {
+    const result = await executeWorkerCommand({ name: 'worker', arg: 'slots 16' }, { event: OWNER_DM, connectors, tasks: null, settings: null });
+    assert.equal(result.ok, false);
+    assert.match(result.text, /没有启用 workers 调度/);
   });
 });

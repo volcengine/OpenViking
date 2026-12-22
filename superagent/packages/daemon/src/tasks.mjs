@@ -11,13 +11,14 @@ import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, s
 import { classifyWorkerFailure, refusedSetting } from './worker-settings.mjs';
 import { listedModel } from './worker-profiles.mjs';
 import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
+import { PROGRESS_BRIEF } from './extensions/task-progress.mjs';
 
 // Workers (agents[].scheduler = workers). The main session is the router: it
 // reads every input (through the inbox), answers what is quick, and hands
 // longer work to a task with task_create. Each task gets a worker: its own
 // session, run one turn at a time (worker-executor.mjs), on the runtime,
 // model and effort the workers' settings name when the task starts, or
-// reopens with no session to go on in (worker-settings.mjs, /runtime card). A task
+// reopens with no session to go on in (worker-settings.mjs, /worker card). A task
 // keeps them while it works, and in every round its session goes on in.
 // It moves to another runtime only when it must: its runtime's quota ran out,
 // or its turns keep failing there. The move is a handover (task_handovers):
@@ -28,7 +29,10 @@ import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
 // report reaches the router as a `[task report]` input, which the router
 // relays where the request was made. The router stays the only outlet, so
 // every check on the delivery path (authority, freshness, placement, bot fuse,
-// approvals, outbox) applies to what a worker produced.
+// approvals, outbox) applies to what a worker produced. An interim result a
+// worker files on the way (extensions/task-progress.mjs, opt-in) goes out only
+// as the router words it, as an interim reply to the round's request, through
+// the outbox; it never settles the task's report.
 //
 // Task state lives here, in SQLite (created on first use): the task with its
 // origin, the inputs routed to it (acknowledged after a successful turn), and an
@@ -78,6 +82,7 @@ const TRANSIENT_RETRIES = 2;
 // two runtimes that both fail are not tried back and forth.
 const MOVES_PER_ROUND = 2;
 const SUMMARY_CHARS = 600;
+const LEGACY_OWNER_REPORT_NOTE = 'for the owner: report to them privately';
 const REPORT_RETRY_MS = 1_000;
 const CANDIDATES = 3;
 // Tasks of one thread an input's hint may draw on past the working set.
@@ -252,6 +257,8 @@ const COLUMNS = [
   ['tasks', 'parent_id', 'TEXT'],
   // What the router's memory lookups turned up, for the worker to start from.
   ['tasks', 'leads', "TEXT NOT NULL DEFAULT ''"],
+  // NULL means the task predates explicit report routing.
+  ['tasks', 'report_to_owner', 'INTEGER'],
   ['task_inputs', 'handed_back_at_ms', 'INTEGER'],
   ['task_inputs', 'seen_at_ms', 'INTEGER'],
   ['task_report_deliveries', 'settled_at_ms', 'INTEGER'],
@@ -297,6 +304,13 @@ const COLUMNS = [
   // The worker's turn hit the model's output limit and left no final report:
   // the last words relayed as the answer are cut short, and the router is told.
   ['task_reports', 'truncated', 'INTEGER NOT NULL DEFAULT 0'],
+  // Interim updates of a round (extensions/task-progress.mjs): when the last
+  // one reached the router and the last one went out, how many went out, and
+  // the last one's text, so the router knows what it already said.
+  ['task_rounds', 'progress_forwarded_at_ms', 'INTEGER'],
+  ['task_rounds', 'progress_sent_at_ms', 'INTEGER'],
+  ['task_rounds', 'progress_sent', 'INTEGER NOT NULL DEFAULT 0'],
+  ['task_rounds', 'progress_last_sent', 'TEXT'],
 ];
 
 // Lookups on every input line, so that they cost the same with ten thousand
@@ -373,6 +387,9 @@ export class TaskManager {
     // effort new work takes, and where a task goes when its runtime cannot
     // serve. Without them a task keeps the runtime it was created on.
     runtimes = null,
+    // The mid-task progress gate (extensions/task-progress.mjs), when the
+    // instance shares interim results (agents[].taskProgress).
+    progress = null,
     // A daemon note for the router on a report, by the round's origin (the
     // onboarding guide on reports that answer the owner's direct chat).
     reportNote = () => '',
@@ -385,7 +402,7 @@ export class TaskManager {
     if (!inbox || inbox.db !== db) throw new TypeError('inbox must share the task database');
     Object.assign(this, {
       db, config, executor, inbox, lineFor, logger, recordActivity, slots, reservedSlots, now, runtimes,
-      reportNote, sessionBook,
+      progress, reportNote, sessionBook,
     });
     this.db.exec(SCHEMA);
     for (const [table, column, type] of COLUMNS) {
@@ -395,6 +412,7 @@ export class TaskManager {
       if (column === 'settled_at_ms') this.db.exec('UPDATE task_report_deliveries SET settled_at_ms = created_at_ms WHERE inbox_id IS NOT NULL');
     }
     this.db.exec(INDEXES);
+    this.progress?.attach(this);
     this.endBlocked();
     // Tasks from before rounds had one: the request that created them.
     this.db.exec(`INSERT OR IGNORE INTO task_rounds(task_id, round, ${ORIGIN.join(', ')}, opened_at_ms, ended_at_ms, outcome)
@@ -560,16 +578,24 @@ export class TaskManager {
     const head = `${task.id} [${task.status}] "${oneLine(task.title)}" for ${task.requester_name ?? 'unknown'} in ${where}${rounds}${asked.length ? ` (${asked.join(', ')})` : ''}${from ? ` (moved from ${from} to ${task.runtime})` : ''}${task.parent_id ? ` (follows ${task.parent_id})` : ''}${this.progressNote(task, delivery)}`;
     if (!detail) return head;
     const sent = delivery?.sent;
+    const showDraft = delivery && !sent && ['offered', 'pending', 'unrelayed'].includes(delivery.state);
+    const waitingQuestion = task.status === 'waiting' && delivery?.reportState === 'needs_user';
+    // Progress updates the task snapshot, not the final report it will relay.
+    // Use that report's text only when it belongs to the current round.
+    const final = showDraft || waitingQuestion
+      ? this.db.prepare('SELECT draft, question FROM task_reports WHERE id = ? AND round = ?').get(delivery.reportId, task.round ?? 1)
+      : null;
+    const draft = final?.draft ?? task.draft;
+    const question = waitingQuestion ? final?.question ?? task.question : task.question;
     return [head,
       `origin: message_id=${metadataTag(task.origin_message ?? '')} event=${metadataTag(task.origin_event ?? '')}`,
       ...(task.round > 1 ? this.rounds(task.id).slice(1).map((round) => `round ${round.round}: from ${round.requester_name ?? 'unknown'}`
         + ` message_id=${metadataTag(round.origin_message ?? '')} event=${metadataTag(round.origin_event ?? '')}${round.outcome ? ` (${round.outcome})` : ''}`) : []),
       ...(task.summary ? [`summary: ${oneLine(clip(task.summary, SUMMARY_CHARS))}`] : []),
-      ...(task.question ? [`question waiting: ${oneLine(clip(task.question, SUMMARY_CHARS))}`] : []),
+      ...(question ? [`question waiting: ${oneLine(clip(question, SUMMARY_CHARS))}`] : []),
       ...(JSON.parse(task.artifacts_json).length ? [`artifacts: ${JSON.parse(task.artifacts_json).map(oneLine).join(', ')}`] : []),
       ...(sent ? [`sent ${new Date(sent.at).toISOString().slice(0, 16)}Z as message_id=${metadataTag(sent.messageId ?? '')}: ${oneLine(clip(sent.text, SUMMARY_CHARS))}`] : []),
-      ...(delivery && !sent && ['offered', 'pending', 'unrelayed'].includes(delivery.state) && task.draft
-        ? [`draft never sent:\n${clip(task.draft, PARENT_DRAFT_CHARS).split('\n').map((line) => `| ${line}`).join('\n')}`] : []),
+      ...(showDraft && draft ? [`draft never sent:\n${clip(draft, PARENT_DRAFT_CHARS).split('\n').map((line) => `| ${line}`).join('\n')}`] : []),
       ...(task.model || task.effort ? [`worker: ${[task.runtime, task.model && `model ${task.model}`, task.effort && `effort ${task.effort}`].filter(Boolean).join(', ')}`] : []),
       `turns: ${task.turns}, updated ${new Date(task.updated_at_ms).toISOString().slice(0, 16)}Z`,
     ].join('\n');
@@ -815,7 +841,7 @@ export class TaskManager {
 
   // rows: accepted connector_events rows (oldest first); the first one is the
   // origin the result answers.
-  create({ rows, title, note = '', leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null }) {
+  create({ rows, title, note = '', reportToOwner = false, leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null }) {
     if (!rows.length) throw new Error('a task needs at least one input');
     if (parent && !this.get(parent)) throw new Error(`no task ${parent} to follow`);
     const [origin] = rows;
@@ -830,12 +856,12 @@ export class TaskManager {
     const settings = this.settingsFor(runtime, asked);
     this.transaction(() => {
       this.db.prepare(`INSERT INTO tasks(id, title, status, origin_seq, origin_event, origin_instance, origin_scope, origin_chat,
-        origin_thread, origin_message, origin_chat_type, origin_source, requester_id, requester_name, note, leads, runtime, model, effort,
+        origin_thread, origin_message, origin_chat_type, origin_source, requester_id, requester_name, note, report_to_owner, leads, runtime, model, effort,
         worker_profile, asked_model, asked_effort, asked_runtime, asked_model_runtime, session_id, workdir, parent_id, created_at_ms, updated_at_ms)
-        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         id, clip(title, 120), origin.seq, origin.event_id, origin.connector_instance, origin.scope_key, origin.chat_id ?? null,
         origin.thread_id ?? null, origin.message_id ?? null, origin.chat_type ?? null, origin.source, origin.sender_id ?? null,
-        requester, clip(note, 400), clip(String(leads ?? '').trim(), 3000), runtime, settings.model, settings.effort,
+        requester, clip(note, 400), reportToOwner ? 1 : 0, clip(String(leads ?? '').trim(), 3000), runtime, settings.model, settings.effort,
         workerProfile, asked.asked_model, asked.asked_effort, askedRuntime || null, asked.asked_model_runtime, randomUUID(), workdir, parent, time, time,
       );
       this.insertRound(id, 1, origin, requester, { firstTurn: 1 });
@@ -897,7 +923,11 @@ export class TaskManager {
       this.recordActivity('task.reopened', { summary: `${taskId} round ${opened.round}`, inboundSeq: rows[0].seq ?? null,
         metadata: { task: taskId, round: opened.round, from: task.status, workdir: opened.workdir_state, session: opened.session_state } });
     }
-    if (role === 'owner') this.request(taskId);
+    if (role === 'owner') {
+      // The request changed: an update from before is out of date.
+      this.progress?.drop(taskId, 'request_changed');
+      this.request(taskId);
+    }
     return this.get(taskId);
   }
 
@@ -1131,6 +1161,7 @@ export class TaskManager {
     if (!task) throw new Error(`no task ${taskId}`);
     if (ENDED.has(task.status)) return task;
     this.pending = this.pending.filter((id) => id !== taskId);
+    this.progress?.end(taskId, 'stopped');
     const slot = this.running.get(taskId);
     slot?.handle?.stop?.();
     this.db.prepare("UPDATE tasks SET status = 'stopped', ended_at_ms = ?, updated_at_ms = ? WHERE id = ?").run(this.now(), this.now(), taskId);
@@ -1275,7 +1306,55 @@ export class TaskManager {
     });
   }
 
-  report(taskId, { state, summary = '', draft = '', question = '', artifacts = [] }) {
+  reportsToOwner(task) {
+    return task.report_to_owner === 1 || Boolean(task.note?.trim().toLowerCase().startsWith(LEGACY_OWNER_REPORT_NOTE));
+  }
+
+  allowsProgressRoute(task, chatType) {
+    if (this.reportsToOwner(task)) return false;
+    // Older notes could be the only place a private route was recorded.
+    return chatType !== 'group' || task.report_to_owner != null || !task.note?.trim();
+  }
+
+  allowsPublicCheckpoint(task, event) {
+    if (!this.allowsProgressRoute(task, event.chatType)) return false;
+    // Every input of the task, in any round, came from the request's own
+    // chat: an update must not carry what was said to other people. The
+    // chat's threads have the same members, so they count as one place. A task
+    // it follows is background, not an input.
+    return !this.db.prepare(`SELECT 1 FROM task_inputs i LEFT JOIN connector_events e ON e.seq = i.seq
+      WHERE i.task_id = ? AND i.seq IS NOT ?
+        AND (e.seq IS NULL OR e.connector_instance IS NOT ? OR e.tenant_key IS NOT ? OR e.chat_id IS NOT ?) LIMIT 1`)
+      .get(task.id, event.seq, event.connectorInstance, event.tenantKey, event.chatId);
+  }
+
+  // Where an interim update of the task's current round would go (the
+  // round's request, as TaskProgress.originFor reads it), or null when the
+  // round takes none: progress is off, the task reports to the owner, the
+  // request is not a person's Lark chat message, or an input of the task came
+  // from another chat.
+  progressOrigin(task) {
+    if (!this.progress) return null;
+    const origin = this.progress.originFor(this.roundOf(task));
+    return origin && this.allowsPublicCheckpoint(task, origin) ? origin : null;
+  }
+
+  // Whether the task's worker may share an interim result now: its turn is
+  // on, has filed no final report, and has read every follow-up to the
+  // request, and the round takes an update. { task, round, turn, origin },
+  // or { reason } when it may not.
+  progressLive(taskId) {
+    const slot = this.running.get(taskId);
+    const task = this.get(taskId);
+    if (this.stopped || !slot || task?.status !== 'running') return { reason: 'not_running' };
+    if (slot.finalReported) return { reason: 'final_report' };
+    if (this.unseen(taskId).length > 0) return { reason: 'unread_input' };
+    const origin = this.progressOrigin(task);
+    if (!origin) return { reason: 'not_shareable' };
+    return { task, round: this.roundOf(task), turn: slot.turn, origin };
+  }
+
+  report(taskId, { state, summary = '', draft = '', question = '', artifacts = [], publicProgress = '' }) {
     if (!REPORT_STATES.includes(state)) throw new Error(`state must be one of ${REPORT_STATES.join(', ')}`);
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
@@ -1288,7 +1367,15 @@ export class TaskManager {
     this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
       .run(clip(summary || task.summary, 4_000), state === 'needs_user' ? clip(question, 2_000) : '',
         clip(draft || task.draft, 20_000), JSON.stringify(merged), this.now(), taskId);
-    if (state !== 'progress') this.db.prepare('UPDATE task_input_claims SET reported = 1 WHERE task_id = ?').run(taskId);
+    if (state === 'progress') {
+      if (this.progress && publicProgress) this.progress.submit(taskId, publicProgress);
+    } else {
+      const slot = this.running.get(taskId);
+      if (slot) slot.finalReported = true;
+      // The result supersedes any update still on its way.
+      this.progress?.drop(taskId, 'final_report');
+      this.db.prepare('UPDATE task_input_claims SET reported = 1 WHERE task_id = ?').run(taskId);
+    }
     return this.get(taskId);
   }
 
@@ -1369,6 +1456,7 @@ export class TaskManager {
             ...this.roundLines(task, owner)]
           : [`Requested by ${task.requester_name ?? 'unknown'}${where}. The request, as the agent received it:`, ...owner.map((row) => row.text)]),
         ...(context.length ? ['Context:', ...context.map((row) => row.text)] : []),
+        ...(this.reportsToOwner(task) ? ['Report only to the owner; this task stays silent in its origin chat.'] : []),
         ...(task.note ? [`Routing note from the agent: ${task.note}`] : []),
         // Where the router's memory lookups led: a start, never findings.
         ...(task.leads ? ['Leads from the agent\'s memory lookups. They may be incomplete or out of date: read their sources, search again as you need, and check what matters before you rely on it.', quoted(task.leads)] : []),
@@ -1550,7 +1638,9 @@ export class TaskManager {
     const fork = this.forkSource(task);
     const resumableSession = this.sessionOf(task);
     const inputs = this.undelivered(task.id);
-    const prompt = this.brief(task, inputs);
+    const brief = this.brief(task, inputs);
+    // A round that may take an interim update: the worker learns how to file one.
+    const prompt = this.progressOrigin(task) ? `${brief}\n\n${PROGRESS_BRIEF}` : brief;
     const skillQuery = this.skillQuery(task);
     const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
     this.transaction(() => {
@@ -1559,7 +1649,7 @@ export class TaskManager {
       this.claimInputs(this.get(task.id), inputs);
     });
     this.tokens.set(token, task.id);
-    const slot = { handle: null, reserved, startedAt: this.now() };
+    const slot = { handle: null, reserved, startedAt: this.now(), turn: task.turns + 1 };
     this.running.set(task.id, slot);
     this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, round: task.round ?? 1, turn: task.turns + 1, inputs: inputs.length } });
     let result;
@@ -1578,6 +1668,7 @@ export class TaskManager {
       result = { text: '', error: safeError(error) };
     } finally {
       this.tokens.delete(token);
+      this.progress?.end(task.id);
       this.running.delete(task.id);
     }
     // Shutting down: the task stays `running`, and restore() resumes it.
@@ -1595,7 +1686,13 @@ export class TaskManager {
     if (!task || task.status === 'stopped') return;
     const structured = this.db.prepare('SELECT * FROM task_reports WHERE task_id = ? AND id > ? ORDER BY id DESC LIMIT 1')
       .get(taskId, reportsBefore);
-    const final = structured && structured.state !== 'progress' ? structured : null;
+    // The ledger accepts ordinary progress reports as before, but a later
+    // progress row must not supersede an already filed final report.
+    let final = structured?.state === 'progress' ? null : structured;
+    if (!final && slot.finalReported) {
+      final = this.db.prepare("SELECT * FROM task_reports WHERE task_id = ? AND id > ? AND state != 'progress' ORDER BY id DESC LIMIT 1")
+        .get(taskId, reportsBefore);
+    }
     // A turn whose worker filed its final report is complete however its CLI
     // exited after that (often a rate limit on its closing words): the report
     // stands, and running the turn again could repeat what it did outside.
@@ -1726,6 +1823,7 @@ export class TaskManager {
       `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source}${chatTypeTag(origin.origin_chat_type)} message_id=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
       // The router's own routing note, such as where the result goes.
       ...(task.note ? [`note: ${oneLine(task.note)}`] : []),
+      ...(this.reportsToOwner(task) ? ['report_to: owner'] : []),
       // The worker did not run as task_create asked: the requester should know.
       ...(report.worker ? [`worker: ran ${oneLine(report.worker)}. Say so when you relay this.`] : []),
       // Its answer is not all of it: the model stopped at its output limit.
@@ -1848,6 +1946,7 @@ export class TaskManager {
   // again: after a failed turn as it was, after a finished one once more,
   // marked undelivered. Past that, it is logged and left.
   routerTurnEnded({ receiptIds = [], ok = true } = {}) {
+    this.progress?.routerTurnEnded(receiptIds);
     const ids = [...new Set(receiptIds.map((value) => RECEIPT.exec(String(value))?.[1]).filter(Boolean).map(Number))];
     let offered = 0;
     for (const id of ids) {
@@ -2175,6 +2274,7 @@ export class TaskManager {
   // and restore() starts them again.
   shutdown() {
     this.stopped = true;
+    this.progress?.shutdown();
     clearTimeout(this.reportRetry);
     this.reportRetry = null;
     for (const timer of this.sweepTimers ?? []) clearTimeout(timer);
