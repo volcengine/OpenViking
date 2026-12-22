@@ -309,6 +309,21 @@ def test_python_contract_renders_builtin_field_descriptions_like_json(
     )
 
 
+@pytest.mark.parametrize("output_format", ["python", "json"])
+@pytest.mark.parametrize("memory_type", ["preferences", "profile"])
+def test_extraction_guidance_is_scoped_to_enabled_memory_type(output_format, memory_type):
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(builtin_memory_templates_dir() / f"{memory_type}.yaml"))
+    context = _context([registry.get(memory_type)])
+
+    contract = create_extraction_output_protocol(output_format).render_contract(context)
+
+    assert ("Never infer a preference or habit from a one-off command" in contract) == (
+        memory_type == "preferences"
+    )
+    assert ("Omit uncertain self-descriptions" in contract) == (memory_type == "profile")
+
+
 def test_python_field_description_keeps_dsl_patch_instructions():
     schema = _preference_schema()
     schema.fields[1].description = (
