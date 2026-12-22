@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from openviking.core.peer_id import normalize_peer_id
 from openviking.observability.log_safety import short_hash
 
+from . import host_metrics
 from .billing import UpstreamBilling
 from .client import PEER_HEADER
 from .kernel import Budget
@@ -482,9 +483,6 @@ class ProxyRequest:
             if self.started is None:
                 self.started = time.monotonic()
                 self.metrics["added_ms"] = elapsed_ms(self.record.started)
-                self.metrics["pre_forward_summary_ms"] = round(
-                    self.record.summary_seconds * 1000, 2
-                )
             self.record.attempted = True
             self.model_call = self.begin_call(
                 self.call_kind, self.upstream, self.body, self.headers
@@ -498,7 +496,7 @@ class ProxyRequest:
                     self.target,
                     self.config.upstream_timeout_seconds,
                     trace_request_ctx=self.record if self.record.host_metrics else None,
-                    data=self.raw or None,
+                    data=host_metrics.main_body(self.raw or None, self.record),
                     headers=self.headers,
                     allow_redirects=False,
                 )
@@ -765,9 +763,8 @@ class ProxyRequest:
         body = await self.outgoing(body, upstream, prepared)
         if self.sealing:
             body = await self.egress(body, lambda _: SummaryError("summary_seal_failed"))
-        started = time.monotonic()
+        started = host_metrics.summary_started(self.record)
         call = self.begin_call("summary", upstream, body, headers)
-        self.record.summary_attempted = True
         self.record.attempted = True
         value, status = None, None
         complete, failure = False, ""
@@ -816,7 +813,7 @@ class ProxyRequest:
             )
             raise
         finally:
-            self.record.summary_seconds += time.monotonic() - started
+            host_metrics.summary_finished(self.record, started)
             self.billing.end(
                 call,
                 status=status,

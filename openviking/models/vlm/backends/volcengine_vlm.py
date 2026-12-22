@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """VolcEngine VLM backend implementation."""
 
+import asyncio
 import base64
 import json
 import time
@@ -9,12 +10,13 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
-from openviking.metrics.datasources.model_usage import provider_attempt
+from openviking.metrics.datasources.model_usage import provider_attempt, record_missing_usage
 from openviking.models.model_error import model_error_boundary
 from openviking.models.network import (
     create_optional_async_httpx_client,
     create_optional_sync_httpx_client,
 )
+from openviking.models.usage_guard import observe_model_usage
 from openviking.telemetry import tracer
 from openviking.utils.message_format import format_messages, sanitize_openai_messages
 from openviking.utils.multimodal import redact_image_data_urls
@@ -116,6 +118,20 @@ class VolcEngineVLM(OpenAIVLM):
             t0 = time.perf_counter()
             try:
                 response = await self._create_chat_completion(client, **kwargs)
+            except asyncio.CancelledError:
+                # Do not bill a cancellation as either a success or a provider failure.
+                with observe_model_usage():
+                    record_missing_usage(
+                        "vlm",
+                        self.provider,
+                        self.model,
+                        None,
+                        self.api_base,
+                        time.perf_counter() - t0,
+                        cost_bearer=self.cost_bearer,
+                        cancelled=True,
+                    )
+                raise
             except Exception as error:
                 self.record_failed_call(duration_seconds=time.perf_counter() - t0, error=error)
                 raise

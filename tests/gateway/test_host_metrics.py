@@ -1,14 +1,17 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+import asyncio
 import base64
 import json
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
+import aiohttp
 import pytest
 
-from openviking_gateway import proxy
+from openviking_gateway import host_metrics, proxy
 from openviking_gateway.host_metrics import HEADER, forwarding_trace
+from openviking_gateway.metric_recovery import RecoveryWriter
 from openviking_gateway.observe import RequestRecord
 from openviking_gateway.proxy import filtered_headers
 
@@ -50,25 +53,68 @@ async def test_unrequested_trace_does_not_record_a_send():
         assert "pre_forward_summary_ms" not in disabled.metrics
 
 
+def test_summary_clock_is_opt_in_and_its_failure_leaves_no_duration(monkeypatch):
+    clock = Mock(side_effect=[12.0, RuntimeError("clock failed")])
+    monkeypatch.setattr(host_metrics, "time", SimpleNamespace(monotonic=clock))
+    disabled = record(enabled=False)
+    host_metrics.summary_finished(disabled, host_metrics.summary_started(disabled))
+    clock.assert_not_called()
+    assert not disabled.summary_attempted
+    enabled = record()
+    host_metrics.summary_finished(enabled, host_metrics.summary_started(enabled))
+    assert enabled.summary_attempted and enabled.summary_seconds is None
+
+
+@pytest.mark.parametrize("bounded", [True, False])
+async def test_body_retains_aiohttp_write_and_cancellation_semantics(bounded):
+    r = record()
+    trace = forwarding_trace()
+    trace.freeze()
+    ctx = trace.trace_config_ctx(trace_request_ctx=r)
+    await trace.on_request_headers_sent.send(None, ctx, None)
+    body = host_metrics.main_body(b"abc", r)
+    writer = SimpleNamespace(write=AsyncMock(side_effect=asyncio.CancelledError()))
+    with pytest.raises(asyncio.CancelledError):
+        if bounded:
+            await body.write_with_length(writer, 2)
+        else:
+            await body.write(writer)
+    writer.write.assert_awaited_once_with(b"ab" if bounded else b"abc")
+    assert decode(r)["forwarded"] is None
+    assert "main_send_us" not in decode(r)
+
+
 @pytest.mark.parametrize("gateway_config", [{}, {"trusted_host_headers": True}])
 async def test_forwarding_trace_requires_trust_and_request_opt_in(running_gateway):
-    app, client, _, issued, _, _ = running_gateway
+    app, client, _, issued, captured, _ = running_gateway
     trusted = app.state.config.trusted_host_headers
     assert bool(app.state.http.trace_configs) is trusted
     with patch.object(proxy, "open_upstream", wraps=proxy.open_upstream) as upstream:
         for enabled in (False, True):
-            headers = {"Authorization": "Bearer " + issued["key"]}
+            headers = {
+                "Authorization": "Bearer " + issued["key"],
+                "X-OpenViking-Metric-Attempt": "a" * 32 + "." + "b" * 32,
+            }
             if enabled:
                 headers[HEADER] = "1"
-            response = await client.post(
-                "/v1/chat/completions",
-                headers=headers,
-                json={"model": "model", "messages": [{"role": "user", "content": "hello"}]},
-            )
+            with patch.object(app.state.management, "log", wraps=app.state.management.log) as log:
+                response = await client.post(
+                    "/v1/chat/completions",
+                    headers=headers,
+                    json={"model": "model", "messages": [{"role": "user", "content": "hello"}]},
+                )
             assert response.status_code == 200
             ctx = upstream.await_args.kwargs.get("trace_request_ctx")
             assert (ctx is not None) is (trusted and enabled)
             assert (HEADER in response.headers) is (trusted and enabled)
+            _, body, sent = captured[-1]
+            assert int(sent["Content-Length"]) == len(body)
+            assert "Transfer-Encoding" not in sent
+            if not (trusted and enabled):
+                assert isinstance(upstream.await_args.kwargs["data"], bytes)
+                assert not {"pre_forward_summary_ms", "metric_attempt", "forwarded"}.intersection(
+                    log.await_args.args[1]
+                )
 
 
 def test_main_attempt_and_session_isolation(monkeypatch):
@@ -77,6 +123,7 @@ def test_main_attempt_and_session_isolation(monkeypatch):
     assert not decode(r)["forwarded"]
     r.identify({"id": "credential", "account": "account", "user_id": "member-secret"})
     r.main_forwarded = True
+    r.main_send_ms = 930
     r.metrics.update(
         kind="user",
         protocol="anthropic",
@@ -101,10 +148,7 @@ def test_main_attempt_and_session_isolation(monkeypatch):
 
 
 async def test_main_send_boundaries():
-    import asyncio
     import socket
-
-    import aiohttp
 
     async def run():
         r = record()
@@ -136,6 +180,105 @@ async def test_main_send_boundaries():
                 assert decode(r) == first
 
     await run()
+
+
+async def test_write_failure_and_subsequent_retry_do_not_invent_first_send_time():
+    from aiohttp.http_writer import StreamWriter
+
+    messages = asyncio.Queue()
+
+    async def upstream(reader, writer):
+        try:
+            try:
+                await reader.readuntil(b"\r\n\r\n")
+            except asyncio.IncompleteReadError as error:
+                messages.put_nowait(error.partial)
+                return
+            messages.put_nowait(await reader.readexactly(2))
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            await writer.drain()
+        finally:
+            writer.close()
+
+    async with (
+        await asyncio.start_server(upstream, "127.0.0.1", 0) as server,
+        aiohttp.ClientSession(trace_configs=[forwarding_trace()]) as client,
+    ):
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        r = record()
+        r.metrics["added_ms"] = 99
+        with (
+            patch.object(StreamWriter, "write", side_effect=ConnectionResetError()),
+            pytest.raises(aiohttp.ClientError),
+        ):
+            await client.post(url, data=host_metrics.main_body(b"{}", r), trace_request_ctx=r)
+        assert await asyncio.wait_for(messages.get(), 2) == b""
+        facts = decode(r)
+        assert facts["forwarded"] is None
+        assert "added_ms" not in facts and "main_send_us" not in facts
+        await client.post(url, data=host_metrics.main_body(b"{}", r), trace_request_ctx=r)
+        assert await asyncio.wait_for(messages.get(), 2) == b"{}"
+        facts = decode(r)
+        assert facts["forwarded"] is True
+        assert "added_ms" not in facts and "main_send_us" not in facts
+
+
+async def test_written_request_cancelled_before_headers_is_recoverable():
+    received = asyncio.Event()
+
+    async def upstream(reader, writer):
+        try:
+            await reader.readuntil(b"\r\n\r\n")
+            if await reader.readexactly(2) == b"{}":
+                received.set()
+            await reader.read()
+        finally:
+            writer.close()
+
+    r = record(attempt="a" * 32 + "." + "b" * 32)
+    r.recovery_scope = "c" * 64
+    async with (
+        await asyncio.start_server(upstream, "127.0.0.1", 0) as server,
+        aiohttp.ClientSession(trace_configs=[forwarding_trace()]) as client,
+    ):
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        task = asyncio.create_task(
+            client.post(url, data=host_metrics.main_body(b"{}", r), trace_request_ctx=r)
+        )
+        await asyncio.wait_for(received.wait(), 2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    r.fail(499, "client_disconnected")
+    writer = RecoveryWriter(None)
+    writer.offer(r)
+    _, receipt = writer.queue.get_nowait()
+    facts = json.loads(base64.urlsafe_b64decode(json.loads(receipt)["metrics"]))
+    assert facts["forwarded"] is True and facts["main_send_us"] > 0
+    assert facts == decode(r)
+
+
+@pytest.mark.parametrize("gateway_config", [{"trusted_host_headers": True}])
+async def test_measurement_failures_preserve_upstream_and_cleanup(running_gateway, monkeypatch):
+    app, client, _, issued, captured, _ = running_gateway
+    broken = Mock(side_effect=RuntimeError("measurement unavailable"))
+    monkeypatch.setattr(host_metrics, "time", SimpleNamespace(time_ns=broken))
+    monkeypatch.setattr(app.state, "metric_recovery", SimpleNamespace(offer=broken), raising=False)
+    response = await client.post(
+        "/v1/chat/completions",
+        headers={
+            "Authorization": "Bearer " + issued["key"],
+            HEADER: "1",
+            "X-OpenViking-Metric-Attempt": "a" * 32 + "." + "b" * 32,
+        },
+        json={"model": "model", "messages": [{"role": "user", "content": "hello"}]},
+    )
+    assert response.status_code == 200 and len(captured) == 1
+    assert broken.call_count == 2
+    facts = json.loads(base64.urlsafe_b64decode(response.headers[HEADER]))
+    assert facts["forwarded"] is True
+    assert "main_send_us" not in facts and "added_ms" not in facts
+    assert app.state.stats.inflight_requests == app.state.stats.inflight_streams == 0
 
 
 def test_attempt_scope_and_summary_only():
@@ -180,8 +323,6 @@ def test_upstream_evidence_excludes_local_and_summary_failures():
 
 
 async def test_trusted_gateway_log_agrees_with_host_header():
-    from unittest.mock import AsyncMock
-
     for enabled in (True, False):
         r = record(enabled=enabled, attempt="a" * 32 + "." + "b" * 32)
         r.app.state.management = SimpleNamespace(log=AsyncMock())

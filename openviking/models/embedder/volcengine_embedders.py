@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Volcengine Embedder Implementation"""
 
+import asyncio
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, TypeVar
 
 import volcenginesdkarkruntime
 
 from openviking.metrics.datasources import EmbeddingEventDataSource
-from openviking.metrics.datasources.model_usage import provider_attempt
+from openviking.metrics.datasources.model_usage import provider_attempt, record_missing_usage
 from openviking.models.embedder.base import (
     DenseEmbedderBase,
     EmbeddingInput,
@@ -23,6 +24,7 @@ from openviking.models.network import (
     create_optional_async_httpx_client,
     create_optional_sync_httpx_client,
 )
+from openviking.models.usage_guard import observe_model_usage
 from openviking.observability.context import get_root_observability_context
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
@@ -33,7 +35,22 @@ logger = get_logger(__name__)
 
 VOLCENGINE_CLIENT_REQUEST_ID_HEADER = "X-Client-Request-Id"
 VOLCENGINE_CLIENT_REQUEST_ID = "ToB-direct,OpenViking_Service,openviking-service_cn-beijing"
+DEFAULT_VOLCENGINE_API_BASE = "https://ark.cn-beijing.volces.com/api/v3"
 T = TypeVar("T")
+
+
+def _missing_embedding_usage(embedder, response, duration_seconds, *, cancelled=False):
+    record_missing_usage(
+        "embedding",
+        "volcengine",
+        embedder.model_name,
+        response,
+        getattr(embedder, "api_base", None) or DEFAULT_VOLCENGINE_API_BASE,
+        duration_seconds,
+        account_id=getattr(embedder, "_account_id", None),
+        cost_bearer=getattr(embedder, "cost_bearer", None),
+        cancelled=cancelled,
+    )
 
 
 def _update_embedding_token_usage(embedder, response, *, duration_seconds: float) -> None:
@@ -41,30 +58,27 @@ def _update_embedding_token_usage(embedder, response, *, duration_seconds: float
     usage = getattr(response, "usage", None)
 
     if not usage:
-        from openviking.metrics.datasources.model_usage import record_missing_usage
-
-        record_missing_usage(
-            "embedding",
-            "volcengine",
-            embedder.model_name,
-            response,
-            getattr(embedder, "api_base", None),
-            duration_seconds,
-        )
+        _missing_embedding_usage(embedder, response, duration_seconds)
         return
 
     def value(name):
         amount = usage.get(name) if isinstance(usage, dict) else getattr(usage, name, None)
         return int(amount) if amount not in (None, "") else None
 
-    prompt = value("prompt_tokens")
-    total = value("total_tokens")
+    try:
+        prompt = value("prompt_tokens")
+        total = value("total_tokens")
+    except (TypeError, ValueError, OverflowError):
+        _missing_embedding_usage(embedder, response, duration_seconds)
+        return
     completion = max((total or 0) - (prompt or 0), 0)
-    get_current_telemetry().add_token_usage_by_source("embedding", prompt or 0, completion)
+    with observe_model_usage():
+        get_current_telemetry().add_token_usage_by_source("embedding", prompt or 0, completion)
     embedder.update_token_usage(
         model_name=embedder.model_name,
         provider="volcengine",
         response_model=getattr(response, "model", None),
+        usage_api_base=getattr(embedder, "api_base", None) or DEFAULT_VOLCENGINE_API_BASE,
         prompt_tokens=prompt or 0,
         usage_missing=prompt is None,
         completion_tokens=completion,
@@ -83,8 +97,10 @@ def _record_failed_embedding_call(embedder, *, duration_seconds: float, error: E
             prompt_tokens=0,
             completion_tokens=0,
             usage_missing=True,
-            api_base=getattr(embedder, "api_base", None),
+            api_base=getattr(embedder, "api_base", None) or DEFAULT_VOLCENGINE_API_BASE,
             error_code=extract_metric_error_code(error),
+            failed=True,
+            execution_account_id=getattr(embedder, "_account_id", None),
             cost_bearer=getattr(embedder, "cost_bearer", None),
             account_id=root_context.account_id if root_context is not None else None,
         )
@@ -104,9 +120,10 @@ def _measure_embedding_call(embedder, call: Callable[[], T]) -> T:
                 embedder, duration_seconds=time.perf_counter() - started, error=error
             )
             raise
-        embedder._update_telemetry_token_usage(
-            response, duration_seconds=time.perf_counter() - started
-        )
+        with observe_model_usage():
+            embedder._update_telemetry_token_usage(
+                response, duration_seconds=time.perf_counter() - started
+            )
         return response
 
 
@@ -116,14 +133,22 @@ async def _measure_embedding_call_async(embedder, call: Callable[[], Awaitable[T
         started = time.perf_counter()
         try:
             response = await call()
+        except asyncio.CancelledError:
+            # The SDK attempt began, but we cannot confirm its provider outcome.
+            with observe_model_usage():
+                _missing_embedding_usage(
+                    embedder, None, time.perf_counter() - started, cancelled=True
+                )
+            raise
         except Exception as error:
             _record_failed_embedding_call(
                 embedder, duration_seconds=time.perf_counter() - started, error=error
             )
             raise
-        embedder._update_telemetry_token_usage(
-            response, duration_seconds=time.perf_counter() - started
-        )
+        with observe_model_usage():
+            embedder._update_telemetry_token_usage(
+                response, duration_seconds=time.perf_counter() - started
+            )
         return response
 
 
@@ -238,7 +263,7 @@ class VolcengineDenseEmbedder(DenseEmbedderBase):
         self.provider = "volcengine"
 
         self.api_key = api_key
-        self.api_base = api_base or "https://ark.cn-beijing.volces.com/api/v3"
+        self.api_base = api_base or DEFAULT_VOLCENGINE_API_BASE
         self.dimension = dimension
         self.input_type = input_type
         self.extra_headers = _build_volcengine_headers(extra_headers)

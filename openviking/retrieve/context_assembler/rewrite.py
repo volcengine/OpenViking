@@ -13,8 +13,7 @@ import re
 from typing import Any, Collection, Dict, Literal, Optional, Tuple
 
 from openviking.config.vlm import VLMHandle
-from openviking.core.model_context import bind_vlm_purpose
-from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
+from openviking.core.model_context import bind_model_source, bind_vlm_purpose
 from openviking.prompts import render_prompt
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.logger import get_logger
@@ -101,7 +100,7 @@ async def rewrite_context(
     )
     before = _usage_snapshot(planner)
     try:
-        with bind_dashboard_token_source_type("semantic_search"):
+        with bind_model_source("semantic_search"):
             with bind_vlm_purpose("search_query"):
                 response = await asyncio.wait_for(
                     planner.get_completion_async(prompt),

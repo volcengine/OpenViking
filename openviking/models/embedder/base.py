@@ -6,12 +6,14 @@ import random
 import time
 import weakref
 from abc import ABC, abstractmethod
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from threading import Lock
 from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, TypeVar, Union
 
+from openviking.core.model_context import bind_embedding_purpose
 from openviking.models.model_error import model_error_kind
+from openviking.models.usage_guard import observe_model_usage
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.embedding_input import (
     resolve_embedding_max_input_tokens,
@@ -166,10 +168,6 @@ def extract_text_from_content(content: "EmbeddingInput") -> str:
 async def embed_compat(
     embedder: "EmbedderBase", content: "EmbeddingInput", *, is_query: bool = False
 ) -> "EmbedResult":
-    from contextlib import nullcontext
-
-    from openviking.observability.reporting.facts import bind_embedding_purpose
-
     with bind_embedding_purpose("search_query") if is_query else nullcontext():
         return await _embed_compat_impl(embedder, content, is_query=is_query)
 
@@ -415,30 +413,37 @@ class EmbedderBase(ABC):
                 semaphore = _get_async_embed_semaphore(self.max_concurrent)
             wait_started = time.monotonic()
             await semaphore.acquire()
-            wait_elapsed = time.monotonic() - wait_started
-        telemetry = get_current_telemetry()
-        telemetry.set("embedding.async.max_concurrent", self.max_concurrent)
-        telemetry.set("embedding.async.wait_ms", round(wait_elapsed * 1000, 3))
-
-        started = time.monotonic()
         previous_started_at = self._active_call_started_at
-        self._active_call_started_at = started
+        telemetry = None
+        started = None
         try:
+            with observe_model_usage():
+                if semaphore is not None:
+                    wait_elapsed = time.monotonic() - wait_started
+                telemetry = get_current_telemetry()
+                telemetry.set("embedding.async.max_concurrent", self.max_concurrent)
+                telemetry.set("embedding.async.wait_ms", round(wait_elapsed * 1000, 3))
+            started = time.monotonic()
+            self._active_call_started_at = started
             return await func()
         finally:
-            elapsed = time.monotonic() - started
-            telemetry.set("embedding.async.duration_ms", round(elapsed * 1000, 3))
-            if logger and elapsed >= 3.0:
-                logger.info(
-                    "slow model call operation=%s wait_ms=%.2f duration_ms=%.2f",
-                    operation_name,
-                    wait_elapsed * 1000,
-                    elapsed * 1000,
-                    extra={"operation": operation_name, "duration_ms": elapsed * 1000},
-                )
             self._active_call_started_at = previous_started_at
             if semaphore is not None:
                 semaphore.release()
+            # A failed observer must not leak a permit or mask the provider outcome.
+            if started is not None:
+                with observe_model_usage():
+                    elapsed = time.monotonic() - started
+                    if telemetry is not None:
+                        telemetry.set("embedding.async.duration_ms", round(elapsed * 1000, 3))
+                    if logger and elapsed >= 3.0:
+                        logger.info(
+                            "slow model call operation=%s wait_ms=%.2f duration_ms=%.2f",
+                            operation_name,
+                            wait_elapsed * 1000,
+                            elapsed * 1000,
+                            extra={"operation": operation_name, "duration_ms": elapsed * 1000},
+                        )
 
     @property
     def is_dense(self) -> bool:
@@ -485,6 +490,7 @@ class EmbedderBase(ABC):
         duration_seconds: float = 0.0,
         response_model: str | None = None,
         usage_missing: bool = False,
+        usage_api_base: str | None = None,
     ) -> None:
         """Update token usage
 
@@ -511,7 +517,7 @@ class EmbedderBase(ABC):
             EmbeddingEventDataSource.record_call(
                 response_model=response_model,
                 **({"usage_missing": True} if usage_missing else {}),
-                api_base=getattr(self, "api_base", None),
+                api_base=usage_api_base or getattr(self, "api_base", None),
                 provider=str(provider),
                 model_name=str(model_name),
                 duration_seconds=self._resolve_metrics_duration_seconds(duration_seconds),

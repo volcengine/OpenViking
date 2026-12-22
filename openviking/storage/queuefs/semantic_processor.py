@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping,
 import yaml
 
 from openviking.core.context import ContextLevel
-from openviking.core.model_context import bind_vlm_purpose
+from openviking.core.model_context import bind_model_source, bind_vlm_purpose
 from openviking.core.namespace import classify_uri, context_type_for_uri
 from openviking.models.model_error import ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.context import (
@@ -23,10 +23,7 @@ from openviking.observability.context import (
     reset_root_observability_context,
 )
 from openviking.observability.log_safety import safe_uri_for_log
-from openviking.observability.reporting.token_sources import (
-    bind_dashboard_token_source_type,
-    get_dashboard_token_source_type,
-)
+from openviking.observability.model_source import get_model_source
 from openviking.parse.image_rewrite import (
     IMAGE_MAPPINGS_FILENAME,
     rewrite_image_uris,
@@ -494,7 +491,7 @@ class SemanticProcessor(DequeueHandlerBase):
             ctx=self._ctx_from_semantic_msg(msg),
             skip_vectorization=msg.skip_vectorization,
             dashboard_source_type=msg.dashboard_source_type
-            or get_dashboard_token_source_type(generation_trigger=msg.generation_trigger)
+            or get_model_source(generation_trigger=msg.generation_trigger)
             or "",
             required=msg.generation_trigger in _REQUIRED_DIRECTORY_REFRESH_TRIGGERS,
         )
@@ -638,9 +635,9 @@ class SemanticProcessor(DequeueHandlerBase):
             telemetry_ctx = bind_telemetry(collector) if collector is not None else nullcontext()
             with (
                 telemetry_ctx,
-                bind_dashboard_token_source_type(
+                bind_model_source(
                     msg.dashboard_source_type
-                    or get_dashboard_token_source_type(generation_trigger=msg.generation_trigger)
+                    or get_model_source(generation_trigger=msg.generation_trigger)
                 ),
             ):
                 root_attrs = create_root_span_attributes(
@@ -868,9 +865,7 @@ class SemanticProcessor(DequeueHandlerBase):
                                     ctx=current_ctx,
                                     propagate_to_parent=msg.propagate_to_parent,
                                     dashboard_source_type=msg.dashboard_source_type
-                                    or get_dashboard_token_source_type(
-                                        generation_trigger=msg.generation_trigger
-                                    )
+                                    or get_model_source(generation_trigger=msg.generation_trigger)
                                     or "",
                                     required=msg.generation_trigger
                                     in _REQUIRED_DIRECTORY_REFRESH_TRIGGERS,

@@ -201,6 +201,10 @@ def make_subscriber(reporter, config, *, execution=False):
             payload["usage_purpose"] = _usage_purpose(name, payload)
             payload["call_count"] = 1
         if execution:
+            if source.get("execution_context_failed"):
+                # The event bus isolates and counts subscriber failures. Never
+                # attribute an execution using a potentially unrelated caller.
+                raise ValueError("missing execution attribution")
             if source.get("usage_missing"):
                 payload["prompt_tokens"] = payload["completion_tokens"] = None
             _execution_usage(payload, source)
@@ -272,6 +276,12 @@ def _execution_usage(payload, source):
     system_task = source.get("execution_system_task")
     if system_task:
         payload["system_task"] = system_task
+    # Account-bound embedding clients can outlive the request context. Use their
+    # owner on every outcome, without attaching another space's member to it.
+    if embedding and (owner := source.get("execution_account_id")):
+        payload["ov_account_id"] = owner
+    if embedding and source.get("execution_skip_member"):
+        payload["ov_user_id"] = None
     payload["actor_type"] = (
         "system" if system_task else ("user" if payload.get("ov_user_id") else "unknown")
     )
@@ -286,9 +296,12 @@ def _execution_usage(payload, source):
         payload["scope_type"] = "unknown"
     payload["model_id_status"] = "reported" if payload.get("model_id") else "missing"
     code = payload.get("error_code")
-    payload["execution_status"] = (
-        "success" if code == "OK" else ("failed" if code and code != "unknown" else "unknown")
-    )
+    if source.get("execution_failed"):
+        payload["execution_status"] = "failed"
+    else:
+        payload["execution_status"] = (
+            "success" if code == "OK" else ("failed" if code and code != "unknown" else "unknown")
+        )
     # Compile-triggered extraction is an OV subcall, never a managed main execution.
     if not embedding and payload["usage_purpose"] == "compile":
         payload["usage_purpose"] = "compile_subcall"
@@ -399,20 +412,24 @@ async def start_reporting(settings):
         return None
 
 
+async def _close_reporter(reporter, label):
+    if reporter is None:
+        return
+    try:
+        await asyncio.to_thread(reporter.close)
+    except Exception:
+        logger.error("%s reporting shutdown did not finish flushing", label)
+
+
 async def stop_reporting():
     global _reporter, _reporting_subscriber, _execution_reporter
     if _execution_reporter is not None:
         unregister_event_subscriber(_EXECUTION_SUBSCRIBER)
-        execution, _execution_reporter = _execution_reporter, None
-        try:
-            await asyncio.to_thread(execution.close)
-        except Exception:
-            logger.error("Execution reporting shutdown did not finish flushing")
     _reporting_subscriber = None
     unregister_event_subscriber(_SUBSCRIBER)
     reporter, _reporter = _reporter, None
-    if reporter is not None:
-        try:
-            await asyncio.to_thread(reporter.close)
-        except Exception:
-            logger.error("Remote reporting shutdown did not finish flushing")
+    execution, _execution_reporter = _execution_reporter, None
+    # Both writers begin draining immediately, even if one filesystem is slow.
+    await asyncio.gather(
+        _close_reporter(reporter, "Remote"), _close_reporter(execution, "Execution")
+    )

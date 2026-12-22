@@ -11,13 +11,11 @@ from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, 
 from weakref import WeakKeyDictionary
 
 from openviking.core.context import ContextLevel
+from openviking.core.model_context import bind_model_source
 from openviking.core.namespace import classify_uri
 from openviking.models.model_error import brief_for, model_error_kind
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
-from openviking.observability.reporting.token_sources import (
-    bind_dashboard_token_source_type,
-    get_dashboard_token_source_type,
-)
+from openviking.observability.model_source import get_model_source
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext
 from openviking.service.task.domain import TaskPatch, make_work_error
@@ -273,9 +271,7 @@ class SemanticTreeExecutor:
         self._coalesce_version = coalesce_version
         self._source = dict(source) if source else None
         self._generation_trigger = generation_trigger
-        self._dashboard_source_type = get_dashboard_token_source_type(
-            generation_trigger=generation_trigger
-        )
+        self._dashboard_source_type = get_model_source(generation_trigger=generation_trigger)
         self._aggregate_directory = aggregate_directory
         self._copy_source_uri = copy_source_uri
         self._write_embedding = write_embedding
@@ -418,7 +414,7 @@ class SemanticTreeExecutor:
         self._root_uri = parent
         with (
             bind_ingestion_source_type(self._source_type),
-            bind_dashboard_token_source_type(self._dashboard_source_type),
+            bind_model_source(self._dashboard_source_type),
         ):
             await self._file_summary_task(parent, uri)
 
@@ -455,7 +451,7 @@ class SemanticTreeExecutor:
                 try:
                     with (
                         bind_ingestion_source_type(self._source_type),
-                        bind_dashboard_token_source_type(self._dashboard_source_type),
+                        bind_model_source(self._dashboard_source_type),
                     ):
                         await self._file_summary_task(root_uri, root_uri)
                 finally:
@@ -654,7 +650,7 @@ class SemanticTreeExecutor:
         with (
             bind_telemetry(self._telemetry),
             bind_ingestion_source_type(self._source_type),
-            bind_dashboard_token_source_type(self._dashboard_source_type),
+            bind_model_source(self._dashboard_source_type),
             task_context,
         ):
             await self._run_work_bound(work)

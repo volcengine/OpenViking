@@ -4,13 +4,16 @@
 
 import base64
 import hmac
+import logging
 import os
 import time
 
 import aiohttp
 import orjson
+from aiohttp.payload import BytesPayload
 
 HEADER = "X-OpenViking-Request-Metrics"
+logger = logging.getLogger(__name__)
 
 
 def encode(record):
@@ -27,7 +30,7 @@ def encode(record):
         out["protocol"] = protocol
     if record.main_forwarded:
         # Preserve the send fact even if an early error prevented a timing update.
-        if (elapsed := getattr(record, "main_send_ms", m.get("added_ms"))) is not None:
+        if (elapsed := getattr(record, "main_send_ms", None)) is not None:
             out["added_ms"] = elapsed
         if "pre_forward_summary_ms" in m:
             out["summary_ms"] = m["pre_forward_summary_ms"]
@@ -71,17 +74,92 @@ def encode(record):
     return base64.urlsafe_b64encode(orjson.dumps(out)).decode("ascii")
 
 
+def summary_started(record):
+    if record.host_metrics:
+        record.summary_attempted = True
+        try:
+            return time.monotonic()
+        except Exception:
+            record.summary_seconds = None
+    return None
+
+
+def summary_finished(record, started):
+    if started is not None and record.summary_seconds is not None:
+        try:
+            record.summary_seconds += time.monotonic() - started
+        except Exception:
+            record.summary_seconds = None
+
+
+def _confirm_send(record):
+    """Accept one completed transport write or a response from the main hop."""
+    try:
+        if record is None or not record.host_metrics or record.main_forwarded is True:
+            return
+        record.main_forwarded = True
+        if stamp := getattr(record, "pending_send", None):
+            record.main_send_us, record.main_send_ms, summary_ms = stamp
+            if summary_ms is not None:
+                record.metrics["pre_forward_summary_ms"] = summary_ms
+    except Exception:
+        logger.warning("Gateway send measurement unavailable")
+
+
+class _ObservedBody(BytesPayload):
+    """Preserve aiohttp's byte payload framing and confirm only after a successful write."""
+
+    def __init__(self, data, record):
+        super().__init__(data)
+        self.record = record
+
+    async def write(self, writer):
+        await super().write(writer)
+        _confirm_send(self.record)
+
+    async def write_with_length(self, writer, content_length):
+        await super().write_with_length(writer, content_length)
+        _confirm_send(self.record)
+
+
+def main_body(data, record):
+    if data and record.host_metrics:
+        try:
+            return _ObservedBody(data, record)
+        except Exception:
+            logger.warning("Gateway body measurement unavailable")
+    return data
+
+
 def forwarding_trace():
-    """Only an opted-in main upstream call records a send. Connect errors never send headers."""
+    """The aiohttp headers hook runs before serialization, so its timestamp is provisional."""
     trace = aiohttp.TraceConfig()
 
-    async def sent(session, ctx, params):
+    async def sending(session, ctx, params):
         record = ctx.trace_request_ctx
-        if record is not None and record.host_metrics and not record.main_forwarded:
-            record.main_send_us = time.time_ns() // 1000
-            record.main_forwarded = True
-            record.main_send_ms = round((time.monotonic() - record.started) * 1000, 2)
-            record.metrics["pre_forward_summary_ms"] = round(record.summary_seconds * 1000, 2)
+        if record is None or not record.host_metrics or record.main_forwarded is True:
+            return
+        # A failover following an ambiguous write can confirm forwarding, but
+        # cannot establish *which* attempt wrote the first byte.
+        first = record.main_forwarded is False
+        record.main_forwarded = None
+        record.pending_send = None
+        if first:
+            try:
+                record.pending_send = (
+                    time.time_ns() // 1000,
+                    round((time.monotonic() - record.started) * 1000, 2),
+                    round(record.summary_seconds * 1000, 2)
+                    if record.summary_seconds is not None
+                    else None,
+                )
+            except Exception:
+                logger.warning("Gateway send timestamp unavailable")
 
-    trace.on_request_headers_sent.append(sent)
+    async def answered(session, ctx, params):
+        # Also covers bodyless requests and early responses such as HTTP 413.
+        _confirm_send(ctx.trace_request_ctx)
+
+    trace.on_request_headers_sent.append(sending)
+    trace.on_request_end.append(answered)
     return trace

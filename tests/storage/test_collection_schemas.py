@@ -255,6 +255,67 @@ def _build_operation_payload(msg: EmbeddingMsg) -> dict:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("task", ["create_collection", "workspace_init"])
+async def test_embedding_delivery_restores_only_internal_workspace_task(monkeypatch, task):
+    from openviking.core.model_context import bind_system_task, current_system_task
+    from openviking.observability.reporting import runtime
+
+    class _ReportingEmbedder(_DummyEmbedder):
+        def embed(self, text, is_query=False):
+            try_publish_event("embedding.call", {"prompt_tokens": 3})
+            return super().embed(text, is_query=is_query)
+
+    class _VikingDB:
+        is_closing = False
+
+        async def upsert(self, data, *, ctx, options=UpsertOptions()):
+            assert "_system_task" not in data
+            return data["id"]
+
+    embedder = _ReportingEmbedder()
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.get_openviking_config", lambda: _DummyConfig(embedder)
+    )
+    handler = TextEmbeddingHandler(_VikingDB())
+    context = Context(uri="viking://resources/sample", abstract="summary")
+    with bind_system_task(task):
+        message = EmbeddingMsgConverter.from_context(context, action=IndexAction.UPSERT)
+    retry = EmbeddingMsg.from_json(message.to_json())
+    assert retry.system_task == task
+    assert "_system_task" not in retry.context_data
+
+    with bind_dashboard_token_source_type(task):
+        ordinary = EmbeddingMsgConverter.from_context(context, action=IndexAction.UPSERT)
+    ordinary.source_type = task
+    ordinary.context_data["meta"] = {"_system_task": task, "system_task": task}
+    assert "_system_task" not in ordinary.to_dict()
+    malformed = {**ordinary.to_dict(), "_system_task": [task]}
+    assert "_system_task" not in EmbeddingMsg.from_dict(malformed).to_dict()
+    exported = []
+    reporter = SimpleNamespace(report=exported.append)
+    monkeypatch.setattr(runtime, "_execution_reporter", reporter)
+    register_event_subscriber(
+        "test-workspace-delivery",
+        make_subscriber(reporter, {}, execution=True),
+    )
+    try:
+        with bind_system_task("inherited"):
+            for payload in (
+                _build_operation_payload(message),
+                _build_operation_payload(retry),
+                _build_operation_payload(ordinary),
+                {"data": json.dumps(malformed)},
+                _build_queue_payload(),
+            ):
+                assert (await handler.on_dequeue(payload)).outcome is ProcessOutcome.SUCCESS
+                assert current_system_task() == "inherited"
+    finally:
+        unregister_event_subscriber("test-workspace-delivery")
+    assert [e.get("system_task") for e in exported] == [task, task, None, None, None]
+    assert [e["actor_type"] == "system" for e in exported] == [True, True, False, False, False]
+
+
+@pytest.mark.asyncio
 async def test_embedding_handler_delete_skips_embedder_and_strictly_deletes_ids(monkeypatch):
     class _DeletingVikingDB:
         is_closing = False

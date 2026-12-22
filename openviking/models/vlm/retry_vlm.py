@@ -41,8 +41,12 @@ class RetryVLM(VLMBase):
     def update_token_usage(self, *args, **kwargs) -> None:
         self.inner.update_token_usage(*args, **kwargs)
 
-    def record_failed_call(self, *, duration_seconds: float, error: Exception) -> None:
-        self.inner.record_failed_call(duration_seconds=duration_seconds, error=error)
+    def record_failed_call(
+        self, *, duration_seconds: float, error: Exception, response_model: str | None = None
+    ) -> None:
+        self.inner.record_failed_call(
+            duration_seconds=duration_seconds, error=error, response_model=response_model
+        )
 
     def get_completion(
         self,

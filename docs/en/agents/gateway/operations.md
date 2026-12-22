@@ -152,13 +152,19 @@ Enable `snapshot_interval_seconds: 60` for periodic status summaries. Alert on: 
 
 A trusted host can send `X-OpenViking-Request-Metrics: 1` to receive URL-safe base64 JSON in the response header of the same name. This requires `trusted_host_headers`. Strip the incoming client header, set it at the host, then remove it before relaying the response. The gateway filters this header from upstream responses.
 
-`forwarded` becomes true on the first primary HTTP header send. A failed connection or summary alone leaves it false. The trusted host can set `X-OpenViking-Metric-Attempt` to two random 32-character lowercase hex strings separated by a dot, identifying the ingress request and proxy attempt. Overwrite client values, match the returned `metric_attempt` and strip both internal headers on egress.
+The trusted host can set `X-OpenViking-Metric-Attempt` to two random 32-character lowercase hex strings separated by a dot, identifying the ingress request and proxy attempt. Overwrite client values, match the returned `metric_attempt` and strip both internal headers on egress.
 
-`main_send_us` is the first primary send time in Unix microseconds. Use it for ingress latency only with synchronized clocks, a matching attempt and a timestamp within the request. `added_ms` measures gateway preparation only. `summary_attempted` flags summary work and `summary_ms` includes network time. If a metric excludes inference only, omit samples with summary work until pure inference time is known. Treat absent recall and session fields as unknown.
+The response header and the recovery record use the same three values for `forwarded`.
+
+- `true` means the gateway completed the primary request body write to the local transport or received an upstream response. Determine model execution success separately.
+- `false` means the primary write never began, for example after a connection failure or a summary alone.
+- `null` means a write began but could not be confirmed, for example after a first-write error. Count this as missing forwarding evidence and exclude it from forwarded requests and latency samples.
+
+`main_send_us` records the start of the first primary send in Unix microseconds and is published only after confirmation. If an ambiguous write is followed by a successful retry, `forwarded` is `true` and the gateway omits both `main_send_us` and `added_ms`. Use the timestamp for ingress latency only with synchronized clocks, a matching attempt and a timestamp within the request. `added_ms` measures gateway preparation only. `summary_attempted` flags summary work and `summary_ms` includes network time. If a metric excludes inference only, omit samples with summary work until pure inference time is known. Treat absent recall and session fields as unknown.
 
 To correlate sessions, supply the same random `OPENVIKING_GATEWAY_SESSION_HMAC_KEY` of at least 32 bytes to all replicas through a secure runtime environment. The gateway returns an HMAC as `session_key` and omits the raw session ID. When the key is absent or too short, both trusted response headers and recovery receipts omit `session_key`. If a session was identified, they can still report `session_source` as `header`, `new`, or `reply_match` to flag gaps in coverage. Rotation changes the correlation key.
 
-For a trusted host requesting metrics with a valid attempt ID, the gateway logs `metric_attempt`, `forwarded`, `summary_attempted` and, when sent, `main_send_us`. Host metrics include `upstream_status` only when a primary upstream response matches the final status. A 401 without provider evidence requires separate attribution. Validate the attempt ID and strip internal measurement headers from external responses.
+For a trusted host requesting metrics with a valid attempt ID, the gateway logs `metric_attempt`, `forwarded`, `summary_attempted` and, when known, `main_send_us`. Host metrics include `upstream_status` only when a primary upstream response matches the final status. A 401 without provider evidence requires separate attribution. Validate the attempt ID and strip internal measurement headers from external responses.
 
 ### Recovering measurements after lost response headers
 

@@ -12,8 +12,8 @@ from openviking.observability.context import get_observability_context
 # Keep the existing import path for clients that bind model context directly.
 bind_vlm_purpose = model_context.bind_vlm_purpose
 bind_system_task = model_context.bind_system_task
+bind_embedding_purpose = model_context.bind_embedding_purpose
 
-_embedding_purpose = ContextVar("metric_embedding_purpose", default="unknown")
 _memory_type = ContextVar("metric_memory_type", default=None)
 _memory_task_id = ContextVar("metric_memory_task_id", default=None)
 _memory_source_task_ids = ContextVar("metric_memory_source_task_ids", default=None)
@@ -66,17 +66,6 @@ def bind_memory_batch(ctx, task_ids):
         _memory_batch_context.reset(token)
 
 
-@contextmanager
-def bind_embedding_purpose(purpose):
-    token = _embedding_purpose.set(
-        purpose if purpose in {"memory", "resource", "skill", "search_query"} else "unknown"
-    )
-    try:
-        yield
-    finally:
-        _embedding_purpose.reset(token)
-
-
 def event_context(name):
     """Use the existing Task context, including after queue delivery/restart."""
     if name in {"vlm.usage_missing", "embedding.usage_missing"}:
@@ -115,7 +104,7 @@ def event_context(name):
         if name == "vlm.call":
             batch_fields["usage_purpose"] = "memory_extract"
         elif name == "embedding.call":
-            batch_fields["usage_purpose"] = _embedding_purpose.get()
+            batch_fields["usage_purpose"] = model_context.current_embedding_purpose()
         return batch_fields
     if name == "file_mutation" and memory_task_id:
         # Shared memory batch workers outlive their first queue request. Use
@@ -160,21 +149,30 @@ def event_context(name):
                 "add_skill": "other",
             }.get(context.task_type, "unknown")
     if name == "embedding.call":
-        fields["usage_purpose"] = _embedding_purpose.get()
+        fields["usage_purpose"] = model_context.current_embedding_purpose()
     return fields
 
 
-def execution_context(name: str) -> dict:
+def execution_context(name: str, payload=None, context_fields=None) -> dict:
     purpose = (
-        _embedding_purpose.get()
+        model_context.current_embedding_purpose()
         if name.startswith("embedding.")
         else model_context.current_vlm_purpose()
     )
-    if not purpose and (_memory_batch_context.get() or _memory_task_id.get()):
+    if purpose in (None, "unknown") and (_memory_batch_context.get() or _memory_task_id.get()):
         purpose = "memory_extract" if name.startswith("vlm.") else "memory"
     result = {}
     if purpose and purpose != "unknown":
         result["execution_purpose"] = purpose
     if task := model_context.current_system_task():
         result["execution_system_task"] = task
+    if name.startswith("embedding.") and payload:
+        owner = payload.get("execution_account_id") or payload.get("account_id")
+        member_space = (
+            context_fields.get("account_id")
+            if context_fields and context_fields.get("user_id")
+            else getattr(get_observability_context().root, "account_id", None)
+        )
+        if owner and owner != member_space:
+            result["execution_skip_member"] = True
     return result

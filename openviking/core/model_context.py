@@ -20,6 +20,8 @@ VLMPurpose = Literal[
 # These bindings are internal to the executing code. A caller-supplied source
 # label or a missing member is never evidence of a library system task.
 _vlm_purpose: ContextVar[VLMPurpose | None] = ContextVar("execution_vlm_purpose", default=None)
+_embedding_purpose: ContextVar[str] = ContextVar("metric_embedding_purpose", default="unknown")
+_model_source: ContextVar[str | None] = ContextVar("dashboard_token_source_type", default=None)
 _system_task: ContextVar[str | None] = ContextVar("execution_system_task", default=None)
 
 
@@ -33,7 +35,22 @@ def bind_vlm_purpose(purpose: VLMPurpose) -> Iterator[None]:
 
 
 @contextmanager
-def bind_system_task(task: str) -> Iterator[None]:
+def bind_embedding_purpose(purpose: str) -> Iterator[None]:
+    token = _embedding_purpose.set(
+        purpose if purpose in {"memory", "resource", "skill", "search_query"} else "unknown"
+    )
+    try:
+        yield
+    finally:
+        _embedding_purpose.reset(token)
+
+
+def current_embedding_purpose() -> str:
+    return _embedding_purpose.get()
+
+
+@contextmanager
+def bind_system_task(task: str | None) -> Iterator[None]:
     token = _system_task.set(task)
     try:
         yield
@@ -47,3 +64,16 @@ def current_vlm_purpose() -> VLMPurpose | None:
 
 def current_system_task() -> str | None:
     return _system_task.get()
+
+
+@contextmanager
+def bind_model_source(source_type: str | None) -> Iterator[None]:
+    token = _model_source.set(source_type)
+    try:
+        yield
+    finally:
+        _model_source.reset(token)
+
+
+def current_model_source() -> str | None:
+    return _model_source.get()

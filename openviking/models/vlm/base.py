@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, List, Literal, Optional, Union
 
 from openviking.models.model_error import chat_finish_error, model_error_kind
+from openviking.models.usage_guard import observe_model_usage
 from openviking.telemetry import tracer
 from openviking.utils.exceptions import AllCredentialsFailedError
 from openviking.utils.model_retry import (
@@ -325,6 +326,7 @@ class VLMBase(ABC):
                 prompt_tokens=None if prompt_tokens is None else int(prompt_tokens),
                 completion_tokens=None if completion_tokens is None else int(completion_tokens),
                 error_code=_usage_error_code.get(),
+                failed=_usage_error_code.get() != "OK",
                 response_model=response_model,
                 cached_input_tokens=prompt_cached_tokens,
                 api_base=getattr(self, "api_base", None),
@@ -340,7 +342,10 @@ class VLMBase(ABC):
                 extra={"error_type": type(e).__name__, "degraded": True},
             )
 
-    def record_failed_call(self, *, duration_seconds: float, error: Exception) -> None:
+    @observe_model_usage()
+    def record_failed_call(
+        self, *, duration_seconds: float, error: Exception, response_model: str | None = None
+    ) -> None:
         """Record one failed provider request attempt without token usage."""
         from openviking.utils.model_aimd import record_model_request
 
@@ -364,6 +369,8 @@ class VLMBase(ABC):
                 prompt_tokens=None,
                 completion_tokens=None,
                 error_code=extract_metric_error_code(error),
+                failed=isinstance(error, Exception),
+                response_model=response_model,
                 api_base=getattr(self, "api_base", None),
                 cost_bearer=self.cost_bearer,
                 account_id=root_context.account_id if root_context is not None else None,
@@ -400,6 +407,14 @@ class VLMBase(ABC):
         choices = getattr(response, "choices", None)
         finish_reason = getattr(choices[0], "finish_reason", None) if choices else None
         error = chat_finish_error(finish_reason, self.provider)
+        with observe_model_usage():
+            self._record_chat_usage(response, duration_seconds, error)
+        if error:
+            raise error
+
+    def _record_chat_usage(
+        self, response, duration_seconds: float, error: Exception | None
+    ) -> None:
         usage = getattr(response, "usage", None)
         if usage:
             tracer.info(f"response.usage={usage}")
@@ -409,8 +424,8 @@ class VLMBase(ABC):
                 self.update_token_usage(
                     model_name=self.model or self._default_usage_model,
                     provider=self.provider,
-                    prompt_tokens=usage.prompt_tokens,
-                    completion_tokens=usage.completion_tokens,
+                    prompt_tokens=getattr(usage, "prompt_tokens", None),
+                    completion_tokens=getattr(usage, "completion_tokens", None),
                     duration_seconds=duration_seconds,
                     response_model=getattr(response, "model", None),
                     prompt_cached_tokens=getattr(prompt_details, "cached_tokens", None),
@@ -418,7 +433,11 @@ class VLMBase(ABC):
                     or 0,
                 )
         elif error:
-            self.record_failed_call(duration_seconds=duration_seconds, error=error)
+            self.record_failed_call(
+                duration_seconds=duration_seconds,
+                error=error,
+                response_model=getattr(response, "model", None),
+            )
         else:
             from openviking.metrics.datasources.model_usage import record_missing_usage
 
@@ -429,9 +448,8 @@ class VLMBase(ABC):
                 response,
                 getattr(self, "api_base", None),
                 duration_seconds,
+                cost_bearer=self.cost_bearer,
             )
-        if error:
-            raise error
 
     def _extract_content_from_response(self, response) -> str:
         if isinstance(response, str):

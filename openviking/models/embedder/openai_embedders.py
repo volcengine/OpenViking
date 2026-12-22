@@ -20,6 +20,7 @@ from openviking.models.network import (
     create_optional_async_httpx_client,
     create_optional_sync_httpx_client,
 )
+from openviking.models.usage_guard import observe_model_usage
 from openviking.models.vlm.registry import DEFAULT_AZURE_API_VERSION
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
@@ -247,11 +248,12 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
         completion_tokens = max(total_tokens - prompt_tokens, 0)
 
         # Update telemetry
-        get_current_telemetry().add_token_usage_by_source(
-            "embedding",
-            prompt_tokens,
-            completion_tokens,
-        )
+        with observe_model_usage():
+            get_current_telemetry().add_token_usage_by_source(
+                "embedding",
+                prompt_tokens,
+                completion_tokens,
+            )
 
         # Update token tracker
         reported = (
@@ -418,7 +420,8 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
                 if self.request_format == "messages"
                 else self.client.embeddings.create(**kwargs)
             )
-            self._update_telemetry_token_usage(response)
+            with observe_model_usage():
+                self._update_telemetry_token_usage(response)
             vector = response.data[0].embedding
 
             # Truncate vector if needed
@@ -451,7 +454,8 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
                 if self.request_format == "messages"
                 else await client.embeddings.create(**kwargs)
             )
-            self._update_telemetry_token_usage(response)
+            with observe_model_usage():
+                self._update_telemetry_token_usage(response)
             return EmbedResult(dense_vector=self._truncate_vector(response.data[0].embedding))
 
         try:

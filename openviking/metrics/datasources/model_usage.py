@@ -32,6 +32,7 @@ from typing import Any, Callable
 from uuid import uuid4
 
 from openviking.metrics.core.base import ReadEnvelope
+from openviking.models.usage_guard import observe_model_usage
 
 from .base import DomainStatsMetricDataSource, EventMetricDataSource
 
@@ -150,7 +151,10 @@ _attempt = ContextVar("model_attempt", default=None)
 @contextmanager
 def model_attempt():
     """Bind one identity across an SDK attempt and its success/failure observation."""
-    token = _attempt.set(uuid4().hex)
+    attempt_id = None
+    with observe_model_usage():
+        attempt_id = uuid4().hex
+    token = _attempt.set(attempt_id)
     try:
         yield
     finally:
@@ -159,9 +163,12 @@ def model_attempt():
 
 def provider_attempt() -> AbstractContextManager[None]:
     """Preserve attempt IDs for raw subscribers, even without a file writer."""
-    from openviking.observability.events import get_event_bus
+    with observe_model_usage():
+        from openviking.observability.events import get_event_bus
 
-    return model_attempt() if get_event_bus().has_subscribers() else nullcontext()
+        if get_event_bus().has_subscribers():
+            return model_attempt()
+    return nullcontext()
 
 
 def _dated_release(model: str) -> bool:
@@ -208,7 +215,26 @@ def _execution_fields(provider, api_base, response_model):
     return fields
 
 
-def record_missing_usage(kind, provider, model, response, api_base, duration_seconds):
+def _provider_dimensions(provider, api_base, response_model):
+    # Do not lose legacy calls if V2 dimension extraction breaks.
+    try:
+        return _execution_fields(provider, api_base, response_model)
+    except Exception:
+        return {"execution_context_failed": True}
+
+
+def record_missing_usage(
+    kind,
+    provider,
+    model,
+    response,
+    api_base,
+    duration_seconds,
+    *,
+    account_id=None,
+    cost_bearer=None,
+    cancelled=False,
+):
     """Missing usage is a coverage fact only. Do not increment legacy call trackers."""
     from openviking.telemetry import get_ingestion_source_type
 
@@ -220,8 +246,10 @@ def record_missing_usage(kind, provider, model, response, api_base, duration_sec
             "duration_seconds": duration_seconds,
             "source_type": get_ingestion_source_type(),
             "usage_missing": True,
-            "error_code": "OK",
-            **_execution_fields(provider, api_base, getattr(response, "model", None)),
+            "error_code": "unknown" if cancelled else "OK",
+            "cost_bearer": cost_bearer,
+            **({"execution_account_id": account_id} if account_id else {}),
+            **_provider_dimensions(provider, api_base, getattr(response, "model", None)),
         },
     )
 
@@ -249,6 +277,7 @@ class VLMEventDataSource(EventMetricDataSource):
         response_model: str | None = None,
         api_base: str | None = None,
         cached_input_tokens: int | None = None,
+        failed: bool = False,
     ) -> None:
         """
         Emit one VLM call event with model identity, latency, token usage, error code, and account context.
@@ -259,6 +288,7 @@ class VLMEventDataSource(EventMetricDataSource):
         EventMetricDataSource._emit(
             "vlm.call",
             {
+                **({"execution_failed": True} if failed else {}),
                 **(
                     {"cached_input_tokens": cached_input_tokens}
                     if cached_input_tokens is not None
@@ -273,7 +303,7 @@ class VLMEventDataSource(EventMetricDataSource):
                 "account_id": None if account_id is None else str(account_id),
                 "source_type": source_type,
                 "cost_bearer": cost_bearer,
-                **_execution_fields(provider, api_base, response_model),
+                **_provider_dimensions(provider, api_base, response_model),
             },
         )
 
@@ -301,12 +331,16 @@ class EmbeddingEventDataSource(EventMetricDataSource):
         response_model: str | None = None,
         api_base: str | None = None,
         usage_missing: bool = False,
+        failed: bool = False,
+        execution_account_id: str | None = None,
     ) -> None:
         """Emit one embedding provider call with tokens, latency, and optional account context."""
         EventMetricDataSource._emit(
             "embedding.call",
             {
                 **({"usage_missing": True} if usage_missing else {}),
+                **({"execution_failed": True} if failed else {}),
+                **({"execution_account_id": execution_account_id} if execution_account_id else {}),
                 "provider": str(provider),
                 "model_name": str(model_name),
                 "duration_seconds": float(duration_seconds),
@@ -316,7 +350,7 @@ class EmbeddingEventDataSource(EventMetricDataSource):
                 "account_id": None if account_id is None else str(account_id),
                 "source_type": source_type,
                 "cost_bearer": cost_bearer,
-                **_execution_fields(provider, api_base, response_model),
+                **_provider_dimensions(provider, api_base, response_model),
             },
         )
 

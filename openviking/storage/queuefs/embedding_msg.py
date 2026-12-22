@@ -106,6 +106,7 @@ class EmbeddingMsg:
     failure_requeue_count: int = 0
     source_type: str = ""
     dashboard_source_type: str = ""
+    system_task: str | None = None
 
     def __init__(
         self,
@@ -125,6 +126,7 @@ class EmbeddingMsg:
         *,
         payload: EmbeddingPayload | None = None,
         dashboard_source_type: str = "",
+        system_task: str | None = None,
     ) -> None:
         self.id = str(uuid4())
         self.telemetry_id = telemetry_id
@@ -134,6 +136,15 @@ class EmbeddingMsg:
         self.failure_requeue_count = max(int(failure_requeue_count or 0), 0)
         self.source_type = str(source_type or "")
         self.dashboard_source_type = str(dashboard_source_type or "")
+        # Only the internal queue envelope carries initialization provenance.
+        # Never infer it from ingestion labels or user-controlled context data.
+        self.system_task = (
+            system_task
+            if isinstance(payload, EmbedPayload)
+            and isinstance(system_task, str)
+            and system_task in ("create_collection", "workspace_init")
+            else None
+        )
         self.action = IndexAction(action)
         if payload is not None:
             if any(
@@ -244,6 +255,7 @@ class EmbeddingMsg:
         telemetry_id: str = "",
         source_type: str = "",
         dashboard_source_type: str = "",
+        system_task: str | None = None,
     ) -> "EmbeddingMsg":
         action = IndexAction(action)
         return cls(
@@ -252,6 +264,7 @@ class EmbeddingMsg:
             telemetry_id=telemetry_id,
             source_type=source_type,
             dashboard_source_type=dashboard_source_type,
+            system_task=system_task,
         )
 
     @classmethod
@@ -352,6 +365,8 @@ class EmbeddingMsg:
             data["source_type"] = self.source_type
         if self.dashboard_source_type:
             data["dashboard_source_type"] = self.dashboard_source_type
+        if self.system_task:
+            data["_system_task"] = self.system_task
         return data
 
     def to_json(self) -> str:
@@ -413,6 +428,7 @@ class EmbeddingMsg:
             obj = cls(
                 action=action,
                 payload=payload,
+                system_task=data.get("_system_task"),
                 telemetry_id=str(data.get("telemetry_id") or ""),
                 task_id=str(data.get("task_id") or ""),
                 _task_work_id=str(data.get("_task_work_id") or ""),

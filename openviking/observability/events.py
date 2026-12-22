@@ -141,7 +141,8 @@ def build_event(event_name: str, payload: dict[str, Any] | None = None) -> Obser
         normalized_payload["event_id"] = "evt_" + uuid4().hex
     from openviking.observability.reporting.facts import event_context
 
-    for key, value in event_context(str(event_name)).items():
+    context_fields = event_context(str(event_name))
+    for key, value in context_fields.items():
         if normalized_payload.get(key) is None:
             normalized_payload[key] = value
     if event_name == "http.request":
@@ -149,9 +150,15 @@ def build_event(event_name: str, payload: dict[str, Any] | None = None) -> Obser
         if tasks:
             normalized_payload["metric_tasks"] = list(tasks.values())
     if needs_execution_id(event_name):
-        from openviking.observability.reporting.fact_context import execution_context
+        # Failure of V2-only attribution must never suppress the original event.
+        try:
+            from openviking.observability.reporting.fact_context import execution_context
 
-        normalized_payload.update(execution_context(event_name))
+            normalized_payload.update(
+                execution_context(event_name, normalized_payload, context_fields)
+            )
+        except Exception:
+            normalized_payload["execution_context_failed"] = True
     metadata = _metadata_from_context(normalized_payload)
     return ObservabilityEvent(
         event_name=str(event_name),

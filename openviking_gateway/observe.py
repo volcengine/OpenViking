@@ -223,6 +223,7 @@ class RequestRecord:
         self.app, self.recorded = app, recorded
         # Set right before the first upstream request, a compaction summary included.
         self.attempted = self.streaming = False
+        # False before dispatch, None during an unconfirmed write, True on evidence.
         self.main_forwarded = self.host_metrics = False
         self.recovery_scope = None
         self.summary_seconds = 0.0
@@ -251,6 +252,8 @@ class RequestRecord:
             if self.host_metrics and metric_recovery.SCOPE.fullmatch(scope):
                 self.recovery_scope = scope
             for field, (name, pattern) in HOST_HEADERS.items():
+                if field == "metric_attempt" and not self.host_metrics:
+                    continue
                 if (value := request.headers.get(name)) and pattern.fullmatch(value):
                     self.metrics[field] = value
 
@@ -357,8 +360,11 @@ class RequestRecord:
             if self.main_forwarded and hasattr(self, "main_send_us"):
                 self.metrics["main_send_us"] = self.main_send_us
             # Independent of the response stream and the management log sink.
-            if writer := getattr(self.app.state, "metric_recovery", None):
-                writer.offer(self)
+            try:
+                if writer := getattr(self.app.state, "metric_recovery", None):
+                    writer.offer(self)
+            except Exception:
+                logger.warning("Gateway recovery unavailable; preserving request finalization")
         if stats := self.stats:
             stats.inflight_requests -= 1
             stats.inflight_streams -= self.streaming

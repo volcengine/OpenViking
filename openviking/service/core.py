@@ -15,10 +15,9 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
 
 from openviking.core.directories import DirectoryInitializer
-from openviking.core.model_context import bind_system_task
+from openviking.core.model_context import bind_model_source, bind_system_task
 from openviking.core.namespace import canonical_user_root
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
-from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.privacy.sanitizer import PrivacySanitizer
 from openviking.privacy.service import UserPrivacyConfigService
 from openviking.resource.watch_manager import WatchManager
@@ -728,7 +727,7 @@ class OpenVikingService:
                 "viking://resources/.abstract.md", ctx=default_ctx
             )
             source_type = "create_collection" if new_workspace else "workspace_init"
-            with bind_dashboard_token_source_type(source_type), bind_system_task(source_type):
+            with bind_model_source(source_type), bind_system_task(source_type):
                 (
                     account_count,
                     user_count,
@@ -1361,7 +1360,7 @@ class OpenVikingService:
         self._ensure_initialized()
         if not self._directory_initializer:
             return 0, 0
-        with bind_dashboard_token_source_type("create_account"):
+        with bind_model_source("create_account"):
             if lease_ref is not None:
                 return await self._directory_initializer.initialize_account_workspace(
                     ctx, lease_ref=lease_ref
@@ -1401,7 +1400,7 @@ class OpenVikingService:
                     f"User workspace is busy and cannot be initialized now: {ctx.user.user_id}",
                     uri=uri,
                 ) from exc
-            with bind_dashboard_token_source_type("register_user"):
+            with bind_model_source("register_user"):
                 return await self._directory_initializer.initialize_user_directories(
                     ctx, lease_ref=lease
                 )
