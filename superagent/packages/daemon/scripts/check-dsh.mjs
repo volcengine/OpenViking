@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { spawn, supportsFileModes } from '../src/platform/index.mjs';
 import {
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_PATH, DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE,
+  DSH_PROTOCOL,
   assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports, dshCommand, isDshNotReady,
   dshProfilePatchPath, retryDshNotReady, sanitizeDshEnv, writeDshPatch,
 } from '../src/dsh-runtime.mjs';
@@ -81,7 +82,7 @@ async function finish(error = null) {
     process.stderr.write(`${error.message}\n${stderr.slice(-4000)}\n`);
     process.exitCode = 1;
   } else {
-    process.stdout.write('DSH bridge: hello, settings, credentials, models, select, initialize, steer (incl. U+2028/U+2029), cancel and shutdown passed.\n');
+    process.stdout.write('DSH bridge: hello, settings, credentials, models, select, initialize, steer (incl. U+2028/U+2029), cancel, wait and shutdown passed.\n');
   }
 }
 
@@ -202,6 +203,8 @@ try {
     `superagent/hello did not expose bridge v${DSH_BRIDGE_VERSION}: ${JSON.stringify(hello)}`);
   assert.equal(hello.bridge, DSH_BRIDGE_ID);
   assert.equal(hello.version, DSH_BRIDGE_VERSION);
+  assert.deepEqual(hello.protocol, DSH_PROTOCOL);
+  assert.deepEqual(hello.capabilities, { events: [], rawEvents: false });
   assert.deepEqual([...hello.methods].sort(), [...DSH_BRIDGE_CLI_METHODS].sort(),
     'hello must advertise exactly the methods this release routes');
 

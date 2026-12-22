@@ -23,7 +23,7 @@ import { instanceDataDir } from './dsh-control-fixture.mjs';
 // started out of the shim.
 const BRIDGE_PEER = `
 let buffer = '';
-const METHODS = ['session/steer', 'session/cancel', 'superagent/llm/models',
+const METHODS = ['session/steer', 'session/cancel', 'session/wait', 'superagent/llm/models',
   'superagent/llm/model/info', 'superagent/session/model/select',
   'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release',
   'superagent/settings/describe', 'superagent/settings/mutate',
@@ -39,7 +39,7 @@ process.stdin.on('data', (chunk) => {
     if (frame.method === 'shutdown') { process.exit(0); }
     process.stdout.write(JSON.stringify({
       jsonrpc: '2.0', id: frame.id,
-      result: { bridge: 'superagent-dsh-bridge', version: 4, methods: METHODS },
+      result: { bridge: 'superagent-dsh-bridge', version: 5, protocol: { name: 'ovsa-session', version: 1 }, methods: METHODS },
     }) + '\\n');
   }
 });

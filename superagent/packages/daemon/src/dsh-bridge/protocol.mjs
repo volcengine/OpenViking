@@ -5,11 +5,13 @@
 // and the stdin/stdout router. Everything here runs inside the DSH process, so it
 // imports only Node built-ins and the contract.
 
-import { PassThrough } from 'node:stream';
+import { randomUUID } from 'node:crypto';
+import { PassThrough, Writable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import {
   DSH_BRIDGE_ID, DSH_BRIDGE_VERSION, DSH_ERROR_CODES, DSH_FRAME_LIMIT_BYTES, DSH_METHODS,
-  DSH_NOT_READY_CODE, DSH_SESSION_SERVICE, DSH_SETTINGS_METHOD_PREFIX, DSH_SETTINGS_NS,
+  DSH_NOT_READY_CODE, DSH_PROTOCOL, DSH_SESSION_SERVICE, DSH_SETTINGS_METHOD_PREFIX, DSH_SETTINGS_NS,
+  FORWARDED_NATIVE_METHODS,
 } from '../dsh-contract.mjs';
 
 export const BRIDGE_ID = DSH_BRIDGE_ID;
@@ -40,9 +42,28 @@ export class DshBridgeError extends Error {
 }
 
 const invalid = message => new DshBridgeError(-32602, message);
+// New methods carry the target INVALID_PARAMS code without changing the shape
+// of the existing -32602 sites in this probe.
+const invalidParams = message => new DshBridgeError(-32602, message, { code: DSH_ERROR_CODES.invalidParams });
 const notReady = service => new DshBridgeError(NOT_READY_CODE, `${service} is not ready`, {
   code: DSH_ERROR_CODES.notReady, service,
 });
+
+// Stock reports session/wait failures as plain messages. Only the two known
+// cases are normalized; every other stock failure keeps its message, code and
+// data and is never turned into "idle".
+const WAIT_ERROR_CODES = Object.freeze([
+  [/^unknown SDK session:/, DSH_ERROR_CODES.sessionNotFound],
+  [/^SDK server is not initialized\b/, DSH_ERROR_CODES.notInitialized],
+]);
+
+function waitError(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  const mapped = WAIT_ERROR_CODES.find(([pattern]) => pattern.test(message))?.[1];
+  if (mapped === undefined) return error;
+  const data = error?.data !== null && typeof error?.data === 'object' && !Array.isArray(error.data) ? error.data : {};
+  return new DshBridgeError(-32603, message, { ...data, code: mapped });
+}
 
 // DSH reports settings failures as plain `Error`s whose only signal is the message,
 // surface so callers route on `data.code` (design §4.2.1).
@@ -156,7 +177,7 @@ async function credentialPresence(credentials, ref) {
 
 // advertised list cannot drift from what the bridge answers.
 export function createBridgeHandlers({
-  ctx = {}, agents, createUserMessage,
+  ctx = {}, agents, createUserMessage, proxy = null,
   modelsTimeoutMs = MODELS_ROUTE_TIMEOUT_MS,
   modelInfoTimeoutMs = MODEL_INFO_TIMEOUT_MS,
 }) {
@@ -168,6 +189,11 @@ export function createBridgeHandlers({
   const trimId = (params) => {
     const id = text(params?.sessionId);
     if (!id) throw invalid('sessionId must be a non-empty string');
+    return id;
+  };
+  const waitId = (params) => {
+    const id = text(params?.sessionId);
+    if (!id) throw invalidParams('sessionId must be a non-empty string');
     return id;
   };
   const handlers = {
@@ -267,12 +293,31 @@ export function createBridgeHandlers({
       await requireService(ctx, 'credentials').unset(ref);
       return { ok: true };
     },
+    // Stock still owns the wait; the bridge correlates its response under an
+    // internal id and normalizes both sides of the call. It never creates a
+    // session: an unknown id is SESSION_NOT_FOUND, exactly as stock says.
+    async [DSH_METHODS.wait](params) {
+      const sessionId = waitId(params);
+      if (typeof proxy !== 'function') {
+        throw new DshBridgeError(-32603, 'session/wait cannot reach the stock server');
+      }
+      try {
+        await proxy(DSH_METHODS.wait, { sessionId }); // stock answers `{}` on success
+      } catch (error) {
+        throw waitError(error);
+      }
+      return { idle: true };
+    },
   };
 
   handlers[DSH_METHODS.hello] = () => ({
     bridge: BRIDGE_ID,
     version: BRIDGE_VERSION,
+    protocol: DSH_PROTOCOL,
     methods: Object.keys(handlers).filter(name => name !== DSH_METHODS.hello),
+    // Event subscription is S1: the probe advertises no OVSA events and keeps
+    // rawEvents off even when a caller asks for them.
+    capabilities: { events: [], rawEvents: false },
   });
   return handlers;
 }
@@ -355,11 +400,16 @@ function requestParams(params) {
 
 // here, everything else is forwarded byte-for-byte. The bridge's method names
 export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, input = process.stdin, output = process.stdout }) {
-  const handlers = createBridgeHandlers({ ctx, agents: ctx.agents, createUserMessage });
-  // Derived, never hand-listed: the advertised methods and the routed methods
-  const HANDLED = new Set(Object.keys(handlers));
   const forwarded = new PassThrough();
   const pending = new Set();
+  // A stock-proxied call (session/wait) travels under an internal id the daemon
+  // never sees. Stock's response to that id is consumed here; the daemon only
+  // receives the normalized answer under its own id.
+  const proxyPrefix = `ovsa-bridge-wait-${randomUUID()}-`;
+  const proxyPending = new Map();
+  let proxySeq = 0;
+  let finished = false;
+  let stockPending = EMPTY;
 
   // stdout carries the protocol only: an unserializable response is still answered
   // as a JSON-RPC frame, and a write failure goes to stderr.
@@ -376,10 +426,95 @@ export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, inpu
   };
   const respond = (id, { result, error }) => writeFrame({ jsonrpc: '2.0', id,
     ...(error ? { error } : { result: result === undefined ? null : result }) });
+  const writeOutput = (chunk) => {
+    try { output.write(chunk); } catch (error) { console.error(`[${BRIDGE_ID}] output write failed`, error); }
+  };
   const forward = (line) => {
     if (forwarded.writableEnded || forwarded.destroyed) return;
     try { forwarded.write(Buffer.concat([line, LF_BYTES])); } catch (error) { console.error(`[${BRIDGE_ID}] forward failed`, error); }
   };
+
+  // Stock no longer writes the real stdout: this tap correlates the responses
+  // to bridge-proxied internal ids and forwards every other frame byte-for-byte
+  // (notifications, responses to still-forwarded native methods, server calls).
+  const deliverStockLine = (line) => {
+    let frame = null;
+    try { frame = JSON.parse(line.toString('utf8')); } catch {}
+    if (frame && typeof frame === 'object' && !Array.isArray(frame)
+      && typeof frame.method !== 'string'
+      && (typeof frame.id === 'string' || typeof frame.id === 'number')
+      && (proxyPending.has(frame.id) || (typeof frame.id === 'string' && frame.id.startsWith(proxyPrefix)))) {
+      const waiter = proxyPending.get(frame.id);
+      if (waiter) {
+        proxyPending.delete(frame.id);
+        if (frame.error !== undefined) {
+          const detail = frame.error && typeof frame.error === 'object' ? frame.error : {};
+          waiter.reject(new DshBridgeError(
+            Number.isSafeInteger(detail.code) ? detail.code : -32603,
+            typeof detail.message === 'string' ? detail.message
+              : (typeof frame.error === 'string' ? frame.error : 'session/wait failed'),
+            detail.data,
+          ));
+        } else {
+          waiter.resolve(frame.result);
+        }
+      }
+      return; // an internal proxy response never leaks to the daemon
+    }
+    writeOutput(Buffer.concat([line, LF_BYTES]));
+  };
+  const stockOutput = new Writable({
+    write(chunk, _encoding, callback) {
+      try {
+        const current = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
+        stockPending = stockPending.length === 0 ? current : Buffer.concat([stockPending, current]);
+        for (;;) {
+          const newline = stockPending.indexOf(LF);
+          if (newline < 0) break;
+          const line = stockPending.subarray(0, newline);
+          stockPending = stockPending.subarray(newline + 1);
+          deliverStockLine(line);
+        }
+      } catch (error) { console.error(`[${BRIDGE_ID}] stock output failed`, error); }
+      callback();
+    },
+    final(callback) {
+      if (stockPending.length > 0) deliverStockLine(stockPending);
+      stockPending = EMPTY;
+      callback();
+    },
+  });
+
+  const proxyGone = detail => new DshBridgeError(-32603,
+    `session/wait failed: the DSH bridge ${detail} before the stock server answered`,
+    { code: DSH_ERROR_CODES.connectionLost });
+  const failProxyPending = (error) => {
+    for (const [id, waiter] of proxyPending) {
+      proxyPending.delete(id);
+      waiter.reject(error);
+    }
+  };
+  const proxy = (method, params) => new Promise((resolve, reject) => {
+    if (finished || forwarded.writableEnded || forwarded.destroyed) {
+      reject(proxyGone('closed'));
+      return;
+    }
+    const id = `${proxyPrefix}${++proxySeq}`;
+    proxyPending.set(id, { resolve, reject });
+    try {
+      forwarded.write(Buffer.concat([
+        Buffer.from(JSON.stringify({ jsonrpc: '2.0', id, method, params }), 'utf8'), LF_BYTES,
+      ]));
+    } catch (error) {
+      proxyPending.delete(id);
+      reject(error);
+    }
+  });
+
+  const handlers = createBridgeHandlers({ ctx, agents: ctx.agents, createUserMessage, proxy });
+  // Derived, never hand-listed: the advertised methods and the routed methods
+  const HANDLED = new Set(Object.keys(handlers));
+  const FORWARDED = new Set(FORWARDED_NATIVE_METHODS);
 
   const framer = new DshBridgeFramer({
     onFrame({ text, line }) {
@@ -387,10 +522,22 @@ export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, inpu
       try { frame = JSON.parse(text); } catch {
         return forward(line);
       }
-      if (!frame || typeof frame !== 'object' || Array.isArray(frame)
-        || typeof frame.method !== 'string' || !HANDLED.has(frame.method)
-        || (typeof frame.id !== 'string' && typeof frame.id !== 'number')) {
+      if (!frame || typeof frame !== 'object' || Array.isArray(frame) || typeof frame.method !== 'string') {
+        // Responses to stock's server->client requests and non-object frames
+        // keep the old path; the bridge does not interpret them.
         return forward(line);
+      }
+      const hasId = typeof frame.id === 'string' || typeof frame.id === 'number';
+      if (!hasId) {
+        // A notification has no id to answer. Known/whitelisted notifications
+        // keep the old forwarding; an unknown method never reaches stock.
+        if (HANDLED.has(frame.method) || FORWARDED.has(frame.method)) return forward(line);
+        return;
+      }
+      if (!HANDLED.has(frame.method)) {
+        if (FORWARDED.has(frame.method)) return forward(line);
+        // Unknown methods are refused here: stock never sees them.
+        return respond(frame.id, { error: { code: -32601, message: `method not found: ${frame.method}` } });
       }
       const task = (async () => {
         try {
@@ -408,11 +555,11 @@ export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, inpu
     },
   });
 
-  let finished = false;
   const finishInput = () => {
     if (finished) return;
     finished = true;
     framer.end();
+    failProxyPending(proxyGone('input closed'));
     forwarded.end();
   };
   input.on('data', chunk => framer.push(chunk));
@@ -422,8 +569,25 @@ export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, inpu
     console.error(`[${BRIDGE_ID}] input failed`, error);
     finishInput();
   });
+  forwarded.once('close', () => failProxyPending(proxyGone('input closed')));
+  forwarded.on('error', (error) => {
+    console.error(`[${BRIDGE_ID}] stock input failed`, error);
+    failProxyPending(proxyGone('input failed'));
+  });
+  stockOutput.once('close', () => failProxyPending(proxyGone('output closed')));
+  stockOutput.once('error', (error) => {
+    console.error(`[${BRIDGE_ID}] stock output failed`, error);
+    failProxyPending(proxyGone('output failed'));
+  });
+  if (typeof output?.once === 'function') {
+    output.once('close', () => failProxyPending(proxyGone('output closed')));
+    output.once('error', (error) => {
+      console.error(`[${BRIDGE_ID}] output failed`, error);
+      failProxyPending(proxyGone('output failed'));
+    });
+  }
   // A stdin that ended before the bridge was wired will never emit 'end'; the
   // stock server must still see EOF or it waits for input forever.
   if (input.readableEnded || input.destroyed) finishInput();
-  return stock.apply(ctx, { ...config, input: forwarded, output });
+  return stock.apply(ctx, { ...config, input: forwarded, output: stockOutput });
 }

@@ -9,13 +9,13 @@ import path from 'node:path';
 import test from 'node:test';
 import { supportsFileModes } from '../src/platform/index.mjs';
 import {
-  DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_PATH, DSH_BRIDGE_VERSION,
-  DSH_DEFAULT_MODEL, DSH_EFFORTS, DSH_LEGACY_PROFILE, DSH_NOT_READY_CODE,
-  assertDshNodeVersion, assertSupportedDshVersion,
+  DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_PATH, DSH_BRIDGE_VERSION, DSH_PROTOCOL,
+  DSH_DEFAULT_MODEL, DSH_EFFORTS, DSH_INSTALL_COMMAND, DSH_LEGACY_PROFILE, DSH_MINIMUM,
+  DSH_NOT_READY_CODE, DSH_TESTED, assertDshNodeVersion, assertSupportedDshVersion,
   bridgeHelloSupports, isDshNotReady, retryDshNotReady,
   buildDshPatch, dshCommand, dshLaunchArgs, dshProfilePatchHash, dshProfilePatchPath,
-  dshVersionText, escapeDshTemplate, parseDshModel, parseDshVersion, prepareDshEnvironment, sanitizeDshEnv,
-  writeDshPatch,
+  compareDshVersions, dshVersionText, escapeDshTemplate, isTestedDshVersion, parseDshModel,
+  parseDshVersion, prepareDshEnvironment, sanitizeDshEnv, writeDshPatch,
 } from '../src/dsh-runtime.mjs';
 
 function temp(t) {
@@ -25,17 +25,45 @@ function temp(t) {
   return directory;
 }
 
-test('DSH semver accepts prereleases and rejects out-of-range or malformed releases', () => {
-  // The native composition exists from 0.3.0 on; the gate pins the tested build.
+test('DSH semver accepts the minimum and anything newer, and rejects older or malformed releases', () => {
+  assert.equal(DSH_MINIMUM, '0.3.0-rc.1');
   assert.equal(assertSupportedDshVersion(' 0.3.0-rc.1\n'), '0.3.0-rc.1');
-  assert.deepEqual(parseDshVersion('0.3.0-rc.1').prerelease, ['rc', 1]);
-  // The 0.2.x host profile is gone; a bare 0.3.0 and a newer prerelease are both refused.
-  for (const value of ['0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.2', '0.3.0', '0.3.1-alpha.1', '0.3.99+private', '', 'v0.3.0', '0.3', '0.3.0-rc.01', '1.0.0', '0.3.0-rc..1']) {
+  assert.equal(assertSupportedDshVersion('0.3.0-rc.3'), '0.3.0-rc.3');
+  // No upper bound: a release nobody has tested yet still starts.
+  for (const value of ['0.3.0-rc.2', '0.3.0-rc.4', '0.3.0', '0.3.1-alpha.1', '0.3.99+private', '1.0.0']) {
+    assert.equal(assertSupportedDshVersion(value), value);
+  }
+  assert.ok(compareDshVersions('0.3.0-rc.1', '0.3.0-alpha.11') > 0);
+  assert.ok(compareDshVersions('0.3.0-rc.1', '0.3.0') < 0);
+  assert.ok(compareDshVersions('0.3.0-rc.10', '0.3.0-rc.2') > 0);
+  assert.deepEqual(parseDshVersion('0.3.0-alpha.1').prerelease, ['alpha', 1]);
+  // Anything below the minimum is refused before a process is started.
+  for (const value of ['0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.0', '0.2.99+private']) {
+    assert.throws(() => assertSupportedDshVersion(value), /unsupported DSH version/);
+  }
+  for (const value of ['', 'v0.3.0', '0.3', '0.3.0-rc.01', '0.3.0-rc..1']) {
     assert.throws(() => assertSupportedDshVersion(value));
   }
-  // Version text from stderr is read whatever the 0.x line is.
-  assert.equal(dshVersionText('', 'dsh 0.3.0-rc.1 (node 24)'), '0.3.0-rc.1');
-  assert.equal(dshVersionText('0.3.0-rc.1\n', ''), '0.3.0-rc.1');
+  assert.throws(() => assertSupportedDshVersion('0.2.2-rc.5'),
+    /requires 0\.3\.0-rc\.1 or newer \(npm i -g @deepseek-ai\/dsh\)/);
+});
+
+test('DSH tested releases are the ones the live suites passed on', () => {
+  assert.deepEqual([...DSH_TESTED], ['0.3.0-rc.1', '0.3.0-rc.3']);
+  for (const value of DSH_TESTED) assert.equal(isTestedDshVersion(value), true);
+  assert.equal(isTestedDshVersion(' 0.3.0-rc.3\n'), true);
+  assert.equal(isTestedDshVersion('0.3.0-rc.2'), false);
+  assert.equal(isTestedDshVersion('0.3.0'), false);
+  assert.equal(isTestedDshVersion(''), false);
+  assert.equal(DSH_INSTALL_COMMAND, 'npm i -g @deepseek-ai/dsh');
+});
+
+test('DSH version text falls back to a 0.x release on stderr, never to part of another number', () => {
+  assert.equal(dshVersionText('0.3.0-rc.3\n', 'ignored 0.3.0-rc.1'), '0.3.0-rc.3');
+  assert.equal(dshVersionText('', 'dsh 0.3.0-rc.3\n'), '0.3.0-rc.3');
+  assert.equal(dshVersionText('', 'launcher 0.3.0-rc.1 (node 24.22.3)\n'), '0.3.0-rc.1');
+  assert.equal(dshVersionText('', 'Chrome/130.0.6723.58 Electron/33.2.1\n'), '');
+  assert.equal(dshVersionText('', 'no version here\n'), '');
 });
 
 test('DSH model parser preserves explicit provider routes', () => {
@@ -202,7 +230,8 @@ test('patch file is private JSON-compatible YAML with an absolute bridge', t => 
 
 test('bridge handshake requires the id, the current bridge version and every method the caller uses', () => {
   const hello = (overrides = {}) => ({
-    bridge: 'superagent-dsh-bridge', version: DSH_BRIDGE_VERSION, methods: [...DSH_BRIDGE_CLI_METHODS], ...overrides,
+    bridge: 'superagent-dsh-bridge', version: DSH_BRIDGE_VERSION, protocol: DSH_PROTOCOL,
+    methods: [...DSH_BRIDGE_CLI_METHODS], ...overrides,
   });
   assert.equal(bridgeHelloSupports(hello(), DSH_BRIDGE_DAEMON_METHODS), true);
   assert.equal(bridgeHelloSupports(hello(), DSH_BRIDGE_CLI_METHODS), true);
@@ -211,6 +240,11 @@ test('bridge handshake requires the id, the current bridge version and every met
   // The previous release ships the previous surface; it must be refused, not
   // silently degraded.
   assert.equal(bridgeHelloSupports(hello({ version: DSH_BRIDGE_VERSION - 1 }), DSH_BRIDGE_DAEMON_METHODS), false);
+  // v5 must also name the OVSA protocol: a v4 hello (no protocol) and a
+  // mismatched protocol are refused even when the methods are present.
+  assert.equal(bridgeHelloSupports(hello({ protocol: undefined }), DSH_BRIDGE_DAEMON_METHODS), false);
+  assert.equal(bridgeHelloSupports(hello({ protocol: { name: 'ovsa-session', version: 2 } }), DSH_BRIDGE_DAEMON_METHODS), false);
+  assert.equal(bridgeHelloSupports(hello({ protocol: { name: 'other', version: 1 } }), DSH_BRIDGE_DAEMON_METHODS), false);
   assert.equal(bridgeHelloSupports(hello({ methods: ['session/steer', 'session/cancel'] }), DSH_BRIDGE_DAEMON_METHODS), false);
   // The daemon subset is satisfied by the CLI superset.
   assert.ok(DSH_BRIDGE_DAEMON_METHODS.every(method => DSH_BRIDGE_CLI_METHODS.includes(method)));

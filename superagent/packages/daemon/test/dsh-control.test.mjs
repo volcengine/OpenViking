@@ -122,6 +122,20 @@ test('a bridge without the configuration methods is refused and its process stop
   await waitUntil(() => !isAlive(pid), 'the refused process to exit');
 });
 
+test('a previous-release bridge v4 without the OVSA protocol is refused', async (t) => {
+  const dataDir = instanceDataDir(t);
+  const fake = fakeDsh(t, { mode: 'old-bridge' });
+  await assert.rejects(
+    () => DshControlClient.open({ dataDir, bin: fake.script, env: fake.env }),
+    (error) => error instanceof DshControlError
+      && error.code === 'PROTOCOL_UNSUPPORTED'
+      && /does not expose the superagent bridge/.test(error.message)
+      && /bridge v5 with protocol ovsa-session\/1 is required/.test(error.message),
+  );
+  const pid = fake.calls().find((call) => call.event === 'start').pid;
+  await waitUntil(() => !isAlive(pid), 'the refused process to exit');
+});
+
 test('NOT_READY is retried, other bridge errors are not', async (t) => {
   const dataDir = instanceDataDir(t);
   const fake = fakeDsh(t, { state: { notReady: 2 } });

@@ -11,7 +11,9 @@ import http from 'node:http';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { writeFileAtomic } from './atomic-write.mjs';
-import { DSH_BRIDGE_CLI_METHODS, bridgeHelloSupports } from './dsh-runtime.mjs';
+import {
+  DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_VERSION, DSH_PROTOCOL, bridgeHelloSupports,
+} from './dsh-runtime.mjs';
 import {
   DSH_ERROR_CODES, DSH_SETTINGS_NS, DSH_SETTINGS_OPERATIONS, DshSettingsFailure, DshSettingsSession,
   dshErrorCode, dshSettingsRequest,
@@ -162,6 +164,7 @@ export function createDshSettingsApi({ client, token, logger = null, timeouts = 
             ok: false,
             error: {
               message: 'this DSH does not expose the superagent bridge configuration methods; '
+                + `bridge v${DSH_BRIDGE_VERSION} with protocol ${DSH_PROTOCOL.name}/${DSH_PROTOCOL.version} is required; `
                 + 'upgrade DSH or check that the bridge module loads',
               data: { code: DSH_ERROR_CODES.bridgeIncompatible },
             },

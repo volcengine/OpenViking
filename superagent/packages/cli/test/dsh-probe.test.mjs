@@ -41,7 +41,7 @@ test('DSH script probe uses the OVSA interpreter and completes initialize, hello
     readline.createInterface({ input: process.stdin }).on('line', line => {
       const request = JSON.parse(line);
       fs.appendFileSync(process.env.HOME + '/requests', request.method + '\\n');
-      if (request.method === 'superagent/hello') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { bridge: 'superagent-dsh-bridge', version: 4, methods: ['session/steer', 'session/cancel', 'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select', 'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release', 'superagent/settings/describe', 'superagent/settings/mutate', 'superagent/credentials/set', 'superagent/credentials/unset'] } }) + '\\n');
+      if (request.method === 'superagent/hello') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { bridge: 'superagent-dsh-bridge', version: 5, protocol: { name: 'ovsa-session', version: 1 }, methods: ['session/steer', 'session/cancel', 'session/wait', 'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select', 'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release', 'superagent/settings/describe', 'superagent/settings/mutate', 'superagent/credentials/set', 'superagent/credentials/unset'] } }) + '\\n');
       else process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {} }) + '\\n');
     });
   `, '.cjs');
@@ -88,7 +88,7 @@ function dshCatalogueFixture(t, { catalogue, hello = true }) {
         PI_KEYS: Object.keys(process.env).filter(key => key.startsWith('PI_KEY_')),
       }) + '\\n');
       if (request.method === 'superagent/hello') {
-        const result = ${hello ? "{ bridge: 'superagent-dsh-bridge', version: 4, methods: ['session/steer', 'session/cancel', 'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select', 'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release', 'superagent/settings/describe', 'superagent/settings/mutate', 'superagent/credentials/set', 'superagent/credentials/unset'] }" : '{ error: { code: -32601, message: "method not found" } }'};
+        const result = ${hello ? "{ bridge: 'superagent-dsh-bridge', version: 5, protocol: { name: 'ovsa-session', version: 1 }, methods: ['session/steer', 'session/cancel', 'session/wait', 'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select', 'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release', 'superagent/settings/describe', 'superagent/settings/mutate', 'superagent/credentials/set', 'superagent/credentials/unset'] }" : '{ error: { code: -32601, message: "method not found" } }'};
         process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, ...(result.error ? { error: result.error } : { result }) }) + '\\n');
         return;
       }
@@ -212,10 +212,11 @@ test('DSH probe accepts a bridge without the credential write methods', async t 
       const request = JSON.parse(line);
       if (request.method === 'superagent/hello') {
         process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {
-          bridge: 'superagent-dsh-bridge', version: 4,
-          methods: ['session/steer', 'session/cancel', 'superagent/llm/models', 'superagent/llm/model/info',
-            'superagent/session/model/select', 'ovsa/session/bind', 'ovsa/session/abandon',
-            'ovsa/session/authority', 'ovsa/session/release',
+          bridge: 'superagent-dsh-bridge', version: 5,
+          protocol: { name: 'ovsa-session', version: 1 },
+          methods: ['session/steer', 'session/cancel', 'session/wait', 'superagent/llm/models',
+            'superagent/llm/model/info', 'superagent/session/model/select',
+            'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release',
             'superagent/settings/describe'],
         } }) + '\\n');
         return;
@@ -237,8 +238,38 @@ test('DSH probe rejects a bridge that lacks a method the daemon itself calls', a
       const request = JSON.parse(line);
       if (request.method === 'superagent/hello') {
         process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {
+          bridge: 'superagent-dsh-bridge', version: 5,
+          protocol: { name: 'ovsa-session', version: 1 },
+          methods: ['session/steer', 'session/cancel', 'session/wait', 'superagent/llm/models',
+            'superagent/llm/model/info', 'ovsa/session/bind', 'ovsa/session/abandon',
+            'ovsa/session/authority', 'ovsa/session/release',
+            'superagent/settings/describe', 'superagent/settings/mutate',
+            'superagent/credentials/set', 'superagent/credentials/unset'],
+        } }) + '\\n');
+        return;
+      }
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {} }) + '\\n');
+    });
+  `);
+  const result = await probeDsh(f.bin, f.options);
+  assert.equal(result.compatible, false);
+  assert.match(result.reason, /bridge handshake failed/);
+  await Promise.all(f.closed);
+});
+
+test('DSH probe rejects the previous bridge v4 handshake', async t => {
+  const f = fixture(t, `
+    const readline = require('node:readline');
+    readline.createInterface({ input: process.stdin }).on('line', line => {
+      const request = JSON.parse(line);
+      if (request.method === 'superagent/hello') {
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {
           bridge: 'superagent-dsh-bridge', version: 4,
-          methods: ['session/steer', 'session/cancel', 'superagent/llm/models', 'superagent/llm/model/info'],
+          methods: ['session/steer', 'session/cancel', 'session/wait',
+            'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
+            'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release',
+            'superagent/settings/describe', 'superagent/settings/mutate',
+            'superagent/credentials/set', 'superagent/credentials/unset'],
         } }) + '\\n');
         return;
       }

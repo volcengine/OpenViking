@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { supportsFileModes } from '../src/platform/index.mjs';
 import {
-  DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE,
+  DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE, DSH_PROTOCOL,
   bridgeHelloSupports, isDshNotReady, retryDshNotReady,
 } from '../src/dsh-runtime.mjs';
 import {
@@ -133,7 +133,10 @@ describe('live dsh bridge without a provider key', { skip: liveSkip }, () => {
     const hello = await dsh.hello();
     assert.equal(hello.bridge, DSH_BRIDGE_ID);
     assert.equal(hello.version, DSH_BRIDGE_VERSION);
+    assert.deepEqual(hello.protocol, DSH_PROTOCOL);
+    assert.deepEqual(hello.capabilities, { events: [], rawEvents: false });
     assert.ok(Array.isArray(hello.methods));
+    assert.ok(hello.methods.includes('session/wait'), 'session/wait is bridge-absorbed in v5');
     assert.equal(new Set(hello.methods).size, hello.methods.length, 'method names are unique');
     assert.deepEqual([...hello.methods].sort(), [...DSH_BRIDGE_CLI_METHODS].sort());
     assert.equal(hello.methods.length, DSH_BRIDGE_CLI_METHODS.length);
@@ -141,6 +144,17 @@ describe('live dsh bridge without a provider key', { skip: liveSkip }, () => {
     for (const name of ['superagent/settings/describe', 'superagent/settings/mutate', 'superagent/credentials/set', 'superagent/credentials/unset']) {
       assert.ok(hello.methods.includes(name), `hello must advertise ${name}`);
     }
+  });
+
+  test('session/wait is absorbed by the bridge and normalized against the real stock server', async () => {
+    assert.deepEqual(await dsh.rpc('session/wait', { sessionId }), { idle: true });
+    const missing = await dsh.rpcRaw('session/wait', { sessionId: 'missing-wait-session' });
+    assert.equal(missing.error?.code, -32603);
+    assert.match(missing.error?.message, /^unknown SDK session: missing-wait-session$/);
+    assert.deepEqual(missing.error?.data, { code: 'SESSION_NOT_FOUND' });
+    const unknown = await dsh.rpcRaw('session/query', { sessionId });
+    assert.equal(unknown.error?.code, -32601, 'a method outside the whitelist is refused, not forwarded');
+    assert.match(unknown.error?.message, /method not found: session\/query/);
   });
 
   test('a cold start answers NOT_READY and retryDshNotReady recovers', async (t) => {

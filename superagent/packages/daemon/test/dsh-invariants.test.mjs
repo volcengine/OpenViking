@@ -31,7 +31,7 @@ import { describe, it } from 'node:test';
 import { DshSessionClient, SessionLease } from '../src/dsh-client.mjs';
 import {
   DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_VERSION, DSH_ERROR_CODES,
-  DSH_METHODS, DSH_MODULES_SERVICE, DSH_NOTIFICATIONS, DSH_SESSION_ABANDON_METHOD,
+  DSH_METHODS, DSH_MODULES_SERVICE, DSH_NOTIFICATIONS, DSH_PROTOCOL, DSH_SESSION_ABANDON_METHOD,
   DSH_SESSION_BIND_METHOD, DSH_SESSION_RELEASE_METHOD, DSH_SESSION_SERVICE,
 } from '../src/dsh-contract.mjs';
 import { apply as applySessionsPlugin } from '../src/dsh-plugin/index.mjs';
@@ -108,6 +108,7 @@ function fakeChild({ behavior = {} } = {}) {
       } else {
         respond({
           bridge: DSH_BRIDGE_ID, version: DSH_BRIDGE_VERSION,
+          protocol: DSH_PROTOCOL,
           methods: [...DSH_BRIDGE_DAEMON_METHODS], ...(behavior.helloExtra ?? {}),
         });
       }

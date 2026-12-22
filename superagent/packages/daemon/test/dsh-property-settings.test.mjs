@@ -15,6 +15,7 @@ import {
   DshSettingsClient, ensureDshSettingsApi, readDshSettingsEndpoint, startDshSettingsApi,
 } from '../src/dsh-settings-api.mjs';
 import { DSH_BRIDGE_ID, DSH_BRIDGE_VERSION } from '../src/dsh-contract.mjs';
+import { DSH_PROTOCOL } from '../src/dsh-runtime.mjs';
 import { DSH_BRIDGE_CLI_METHODS } from '../src/dsh-runtime.mjs';
 import { checkProperty, dropOne } from './fixtures/dsh-property-gen.mjs';
 
@@ -43,6 +44,7 @@ function fakeClient() {
       if (method === 'superagent/hello') {
         return {
           bridge: DSH_BRIDGE_ID, version: DSH_BRIDGE_VERSION,
+          protocol: DSH_PROTOCOL,
           methods: [...DSH_BRIDGE_CLI_METHODS],
         };
       }

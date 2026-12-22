@@ -612,7 +612,8 @@ test('repair changes nothing when the probe cannot answer', (t) => {
   fs.writeFileSync(document, HEALTHY_DOCUMENT);
   const original = fs.readFileSync(document);
 
-  // A control process that answers `superagent/hello` but only speaks bridge v1.
+  // A control process that answers `superagent/hello` with the previous v4
+  // bridge surface (no OVSA protocol, no session/wait).
   const oldBridge = run(f, ['repair'], { env: { FAKE_DSH_MODE: 'old-bridge' } });
   assert.notEqual(oldBridge.status, 0, output(oldBridge));
   assert.match(output(oldBridge), /nothing was changed/);
@@ -1215,7 +1216,7 @@ test('the usage text warns that an interrupted import can leave an orphan creden
 // ---------------------------------------------------------------------------
 
 const CLIENT_BRIDGE = [
-  'session/steer', 'session/cancel',
+  'session/steer', 'session/cancel', 'session/wait',
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
   'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release',
   'superagent/settings/describe', 'superagent/settings/mutate',
@@ -1241,7 +1242,10 @@ function startSettingsEndpoint(t, f, { providers = {}, revision = 0, refuse = nu
         response.end(payload);
       };
       if (body.op === 'hello') {
-        send({ ok: true, result: { bridge: 'superagent-dsh-bridge', version: 4, methods: CLIENT_BRIDGE } });
+        send({ ok: true, result: {
+          bridge: 'superagent-dsh-bridge', version: 5,
+          protocol: { name: 'ovsa-session', version: 1 }, methods: CLIENT_BRIDGE,
+        } });
         return;
       }
       if (refuse && body.op === refuse.op) {

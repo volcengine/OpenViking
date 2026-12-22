@@ -46,12 +46,13 @@ const VERSION = process.env.FAKE_DSH_VERSION || '0.3.0-rc.1';
 const CREDENTIAL_REF = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const NOT_READY_CODE = -32002;
 const METHODS = Object.freeze([
-  'session/steer', 'session/cancel',
+  'session/steer', 'session/cancel', 'session/wait',
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset',
   'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release',
 ]);
+const PROTOCOL = Object.freeze({ name: 'ovsa-session', version: 1 });
 const SETTINGS_NS = 'llm-pi-ai';
 // Methods that resolve a DSH service, so they can be refused before the boot
 // completes exactly like the real bridge's NOT_READY answer.
@@ -435,7 +436,7 @@ function main() {
 
   const handlers = {
     initialize: () => ({ serverInfo: { name: 'fake-dsh', version: VERSION } }),
-    'superagent/hello': () => ({ bridge: 'superagent-dsh-bridge', version: 4, methods: [...METHODS] }),
+    'superagent/hello': () => ({ bridge: 'superagent-dsh-bridge', version: 5, protocol: PROTOCOL, methods: [...METHODS] }),
     'superagent/settings/describe': (params) => {
       const ns = typeof params.ns === 'string' && params.ns.trim() ? params.ns.trim() : SETTINGS_NS;
       if (ns !== SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);

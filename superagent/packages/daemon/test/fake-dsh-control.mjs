@@ -14,7 +14,8 @@
 //
 //   normal                    commit settings and credentials
 //   silent                    accept frames and never answer
-//   old-bridge                advertise bridge v1 so the client must refuse it
+//   old-bridge                advertise the previous bridge v4 surface (no protocol) so the client must refuse it
+//   no-config                 advertise bridge v5 with only one method (no settings/credentials) so the client must refuse it
 //   unreadable                settings/describe answers SETTINGS_INVALID
 //   describe-refused          settings/describe answers SETTINGS_NOT_CONFIGURABLE
 //   no-entry                  describe returns `descriptor: null`; mutate is refused
@@ -60,12 +61,13 @@ const competitorMarker = path.join(stateDir, 'competitor-ran');
 const mode = process.env.FAKE_DSH_MODE || 'normal';
 
 const METHODS = [
-  'session/steer', 'session/cancel',
+  'session/steer', 'session/cancel', 'session/wait',
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
   'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset',
 ];
+const PROTOCOL = Object.freeze({ name: 'ovsa-session', version: 1 });
 
 function load() {
   try { return JSON.parse(fs.readFileSync(statePath, 'utf8')); }
@@ -172,8 +174,12 @@ function handle(frame) {
   switch (frame.method) {
     case 'superagent/hello':
       respond(frame.id, mode === 'old-bridge'
-        ? { bridge: 'superagent-dsh-bridge', version: 1, methods: ['superagent/llm/models'] }
-        : { bridge: 'superagent-dsh-bridge', version: 4, methods: METHODS });
+        // The previous release's surface: bridge v4, no OVSA protocol.
+        ? { bridge: 'superagent-dsh-bridge', version: 4, methods: METHODS.filter(method => method !== 'session/wait') }
+        : mode === 'no-config'
+          // A v5 handshake that lacks the settings/credentials methods.
+          ? { bridge: 'superagent-dsh-bridge', version: 5, protocol: PROTOCOL, methods: ['superagent/llm/models'] }
+          : { bridge: 'superagent-dsh-bridge', version: 5, protocol: PROTOCOL, methods: METHODS });
       return;
     case 'superagent/settings/describe': {
       // A malformed document: the settings service cannot read it and says so

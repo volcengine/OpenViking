@@ -156,7 +156,11 @@ test('bridge forwards stock frames byte-for-byte and propagates EOF', async t =>
   await waitUntil(() => h.forwardedText() === '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\nnot-json\n', 'forwarded input');
   await waitUntil(() => h.applied()?.input.writableEnded === true, 'forwarded EOF');
   assert.equal(h.applied().maxTokensAsSuccess, true);
-  assert.equal(h.applied().output, h.output);
+  // v5: stock writes to the bridge's internal output tap, never the daemon's
+  // stdout directly; the tap forwards every non-proxied frame byte-for-byte
+  // (the pass-through is exercised in dsh-session-wait.test.mjs).
+  assert.notEqual(h.applied().output, h.output);
+  assert.equal(typeof h.applied().output.write, 'function');
 });
 
 test('bridge handles its own requests without forwarding them', async t => {

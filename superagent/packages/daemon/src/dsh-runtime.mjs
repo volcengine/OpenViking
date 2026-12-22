@@ -12,13 +12,14 @@ import { preparePrivateDirectory } from './private-temp.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { DSH_HOME_SHARED, dshAgentsHomePath, dshHomePath, dshHostHome } from './dsh-config.mjs';
 import {
-  DSH_NODE_MINIMUM, DSH_SUPPORTED_VERSIONS,
+  DSH_INSTALL_COMMAND, DSH_MINIMUM, DSH_NODE_MINIMUM, DSH_TESTED,
   assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports,
-  dshVersionText, isDshNotReady, parseDshVersion, retryDshNotReady,
+  compareDshVersions, dshVersionText, isDshNotReady, isTestedDshVersion,
+  parseDshVersion, retryDshNotReady,
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_PATH,
-  DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE, DSH_SESSION_ABANDON_METHOD, DSH_SESSION_AUTHORITY_METHOD,
-  DSH_SESSION_BIND_METHOD,
-  DSH_SESSION_RELEASE_METHOD, DSH_STOCK_SERVER_ROW_ID, dshBridgeRow,
+  DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE, DSH_PROTOCOL, DSH_SESSION_ABANDON_METHOD,
+  DSH_SESSION_AUTHORITY_METHOD, DSH_SESSION_BIND_METHOD,
+  DSH_SESSION_RELEASE_METHOD, DSH_STOCK_SERVER_ROW_ID, FORWARDED_NATIVE_METHODS, dshBridgeRow,
 } from './dsh-contract.mjs';
 
 const RUNTIME = getRuntimeDefinition('dsh');
@@ -55,13 +56,14 @@ export function dshProfilePatchHash({ dataDir, dshHomeMode = 'isolated', homeDir
 // spec, the error taxonomy and the version policy all live in dsh-contract.mjs;
 // they are re-exported here because this module is the daemon's DSH entry
 export {
-  DSH_NODE_MINIMUM, DSH_SUPPORTED_VERSIONS,
+  DSH_INSTALL_COMMAND, DSH_MINIMUM, DSH_NODE_MINIMUM, DSH_TESTED,
   assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports,
-  dshVersionText, isDshNotReady, parseDshVersion, retryDshNotReady,
+  compareDshVersions, dshVersionText, isDshNotReady, isTestedDshVersion,
+  parseDshVersion, retryDshNotReady,
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_PATH,
-  DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE, DSH_SESSION_ABANDON_METHOD, DSH_SESSION_AUTHORITY_METHOD,
-  DSH_SESSION_BIND_METHOD,
-  DSH_SESSION_RELEASE_METHOD,
+  DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE, DSH_PROTOCOL, DSH_SESSION_ABANDON_METHOD,
+  DSH_SESSION_AUTHORITY_METHOD, DSH_SESSION_BIND_METHOD,
+  DSH_SESSION_RELEASE_METHOD, FORWARDED_NATIVE_METHODS,
 };
 
 export function parseDshModel(value) {

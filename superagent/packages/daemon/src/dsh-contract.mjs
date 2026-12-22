@@ -13,7 +13,15 @@ export const DSH_BRIDGE_ROW_ID = 'superagent-dsh-bridge';
 export const DSH_BRIDGE_ID = DSH_BRIDGE_ROW_ID;
 
 // Bumped only when a caller-visible part of the bridge surface changes.
-export const DSH_BRIDGE_VERSION = 4;
+// v5: `session/wait` is answered by the bridge (proxied to stock and
+// normalized), the hello advertises the OVSA protocol, and unknown methods are
+// refused with -32601 instead of forwarded.
+export const DSH_BRIDGE_VERSION = 5;
+
+// The OVSA protocol hello advertises alongside the bridge version. The daemon,
+// the CLI probe and the bridge all gate on it; a v4 hello has none and is
+// refused fail-fast.
+export const DSH_PROTOCOL = Object.freeze({ name: 'ovsa-session', version: 1 });
 
 export const DSH_SESSIONS_ROW_ID = 'ovsa-sessions';
 export const DSH_SESSION_SERVICE = 'ovsaSessions';
@@ -92,6 +100,12 @@ export const DSH_ERROR_CODES = Object.freeze({
   settingsConflict: 'SETTINGS_CONFLICT',
   settingsOverridden: 'SETTINGS_OVERRIDDEN',
   settingsNotConfigurable: 'SETTINGS_NOT_CONFIGURABLE',
+  // New codes go live under their target names (schema §5); the DSH_* values
+  // above keep their S1 names until the separate rename change.
+  protocolUnsupported: 'PROTOCOL_UNSUPPORTED',
+  sessionNotFound: 'SESSION_NOT_FOUND',
+  notInitialized: 'NOT_INITIALIZED',
+  invalidParams: 'INVALID_PARAMS',
 });
 
 // The SDK's LF-framed line bound (SPEC §5.1). The daemon reads, the bridge
@@ -136,7 +150,7 @@ export const DSH_METHOD_OWNER = Object.freeze(Object.fromEntries([
   [DSH_METHODS.credentialsSet, 'bridge'],
   [DSH_METHODS.credentialsUnset, 'bridge'],
   [DSH_METHODS.prompt, 'stock'],
-  [DSH_METHODS.wait, 'stock'],
+  [DSH_METHODS.wait, 'bridge'],
   [DSH_METHODS.resume, 'stock'],
   [DSH_METHODS.workingDirectoryGet, 'stock'],
   [DSH_METHODS.initialize, 'stock'],
@@ -160,6 +174,7 @@ export const DSH_BRIDGE_DAEMON_METHODS = Object.freeze([
   DSH_METHODS.steer, DSH_METHODS.cancel,
   DSH_METHODS.models, DSH_METHODS.modelInfo, DSH_METHODS.modelSelect,
   DSH_METHODS.bind, DSH_METHODS.abandon, DSH_METHODS.authority, DSH_METHODS.release,
+  DSH_METHODS.wait,
 ]);
 export const DSH_BRIDGE_CLI_METHODS = Object.freeze([
   ...DSH_BRIDGE_DAEMON_METHODS,
@@ -167,12 +182,20 @@ export const DSH_BRIDGE_CLI_METHODS = Object.freeze([
   DSH_METHODS.credentialsSet, DSH_METHODS.credentialsUnset,
 ]);
 
-// Methods the daemon sends but will never see in hello: the stock server
-// answers them, and the bridge only forwards them. Listed so a drift test can
-export const DSH_STOCK_METHODS = Object.freeze([
-  DSH_METHODS.prompt, DSH_METHODS.wait, DSH_METHODS.resume,
+// Methods the daemon still sends and the stock server answers: the bridge
+// forwards only this explicit, short-lived whitelist. Every other method is
+// either handled by the bridge or refused with -32601; nothing else reaches
+// stock. Delete each entry when that method is absorbed.
+export const FORWARDED_NATIVE_METHODS = Object.freeze([
+  DSH_METHODS.prompt, DSH_METHODS.resume,
   DSH_METHODS.workingDirectoryGet, DSH_METHODS.initialize, DSH_METHODS.shutdown,
 ]);
+
+// Schema §0 name for the same binding table; kept as an alias.
+export const DSH_UPSTREAM_METHODS = FORWARDED_NATIVE_METHODS;
+
+/** @deprecated use FORWARDED_NATIVE_METHODS; retained as an alias for old imports. */
+export const DSH_STOCK_METHODS = FORWARDED_NATIVE_METHODS;
 
 export const DSH_SETTINGS_OPERATIONS = Object.freeze({
   hello: Object.freeze({ bridge: DSH_METHODS.hello, http: 'hello' }),
@@ -292,6 +315,8 @@ export function assertDshNodeVersion(value = process.versions.node) {
 export function bridgeHelloSupports(hello, methods) {
   return hello?.bridge === DSH_BRIDGE_ID
     && Number.isSafeInteger(hello?.version) && hello.version >= DSH_BRIDGE_VERSION
+    && hello?.protocol?.name === DSH_PROTOCOL.name
+    && hello?.protocol?.version === DSH_PROTOCOL.version
     && Array.isArray(hello?.methods)
     && methods.every(method => hello.methods.includes(method));
 }

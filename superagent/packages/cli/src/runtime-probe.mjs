@@ -17,7 +17,7 @@ import { JsonRpcPeer } from '../../daemon/src/runtime/jsonrpc-peer.mjs';
 import { writeControlPatch } from '../../daemon/src/dsh-control.mjs';
 import { DSH_METHODS } from '../../daemon/src/dsh-contract.mjs';
 import {
-  DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_VERSION,
+  DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_VERSION, DSH_PROTOCOL,
   assertDshNodeVersion, bridgeHelloSupports, dshCommand, sanitizeDshEnv, writeDshPatch,
 } from '../../daemon/src/dsh-runtime.mjs';
 
@@ -92,7 +92,7 @@ function probeInitialize(bin, {
         try { message = JSON.parse(line); } catch { continue; }
         if (bridge && message?.id === 2) {
           if (message.error || !bridgeHelloSupports(message.result, DSH_PROBE_METHODS)) {
-            finish(false, `${label} bridge handshake failed (requires v${DSH_BRIDGE_VERSION})`);
+            finish(false, `${label} bridge handshake failed (requires v${DSH_BRIDGE_VERSION} and protocol ${DSH_PROTOCOL.name}/${DSH_PROTOCOL.version})`);
           } else {
             bridge.stage = 'models';
             child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 4, method: DSH_METHODS.models, params: {} })}\n`);

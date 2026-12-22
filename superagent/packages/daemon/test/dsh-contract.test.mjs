@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 import {
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_PATH,
   DSH_BRIDGE_ROW_ID, DSH_BRIDGE_VERSION, DSH_DISABLED_HOST_ROWS, DSH_FRAME_LIMIT_BYTES,
-  DSH_ERROR_CODES, DSH_METHODS, DSH_METHOD_OWNER, DSH_MODULES_SERVICE, DSH_NODE_MINIMUM,
+  DSH_ERROR_CODES, DSH_METHODS, DSH_METHOD_OWNER, DSH_MINIMUM, DSH_MODULES_SERVICE, DSH_NODE_MINIMUM,
+  DSH_PROTOCOL, FORWARDED_NATIVE_METHODS,
   DSH_NOT_READY_CODE, DSH_NOTIFICATIONS, DSH_OVERLAY_FILENAME, DSH_PRESET_IDS,
   DSH_SESSION_ABANDON_METHOD, DSH_SESSION_ROLES, DSH_SESSION_SERVICE, DSH_SESSIONS_PATH,
   DSH_SESSIONS_ROW_ID, DSH_SETTINGS_NS, DSH_SUPPORTED_VERSIONS,
@@ -148,6 +149,8 @@ test('the bridge identity, rows and services have one definition', () => {
   assert.equal(DSH_BRIDGE_ROW_ID, DSH_BRIDGE_ID);
   assert.equal(RUNTIME_BRIDGE_ID, DSH_BRIDGE_ID);
   assert.equal(RUNTIME_BRIDGE_VERSION, DSH_BRIDGE_VERSION);
+  assert.equal(DSH_BRIDGE_VERSION, 5);
+  assert.deepEqual(DSH_PROTOCOL, { name: 'ovsa-session', version: 1 });
   assert.equal(MAX_FRAME_BYTES, DSH_FRAME_LIMIT_BYTES);
   assert.equal(SETTINGS_NAMESPACE, DSH_SETTINGS_NS);
 
@@ -155,6 +158,8 @@ test('the bridge identity, rows and services have one definition', () => {
   const hello = handlers[DSH_METHODS.hello]();
   assert.equal(hello.bridge, DSH_BRIDGE_ID);
   assert.equal(hello.version, DSH_BRIDGE_VERSION);
+  assert.deepEqual(hello.protocol, DSH_PROTOCOL);
+  assert.deepEqual(hello.capabilities, { events: [], rawEvents: false });
   const advertised = Object.keys(handlers).filter(method => method !== DSH_METHODS.hello).sort();
   assert.deepEqual([...hello.methods].sort(), advertised);
   for (const method of DSH_BRIDGE_CLI_METHODS) assert.ok(hello.methods.includes(method), method);
@@ -171,6 +176,12 @@ test('every method the daemon names has an owner, and the caller lists are subse
   assert.equal(new Set(DSH_BRIDGE_DAEMON_METHODS).size, DSH_BRIDGE_DAEMON_METHODS.length);
   assert.deepEqual(DSH_BRIDGE_CLI_METHODS.slice(0, DSH_BRIDGE_DAEMON_METHODS.length), DSH_BRIDGE_DAEMON_METHODS);
   for (const method of DSH_STOCK_METHODS) assert.equal(DSH_METHOD_OWNER[method], 'stock', method);
+  assert.equal(DSH_STOCK_METHODS, FORWARDED_NATIVE_METHODS, 'the old stock list is the forwarded whitelist alias');
+  assert.deepEqual([...FORWARDED_NATIVE_METHODS].sort(), [
+    DSH_METHODS.prompt, DSH_METHODS.resume, DSH_METHODS.workingDirectoryGet,
+    DSH_METHODS.initialize, DSH_METHODS.shutdown,
+  ].sort());
+  assert.equal(FORWARDED_NATIVE_METHODS.includes(DSH_METHODS.wait), false);
   for (const method of DSH_BRIDGE_CLI_METHODS) assert.ok(ownedBy('bridge').includes(method), method);
   // A method is answered by exactly one side, so a caller never needs a
   // fallback: the owner table is a partition of the names in DSH_METHODS.
@@ -192,7 +203,7 @@ test('the settings operations expose one bridge method each', () => {
 test('the HTTP envelope routes to the same bridge methods', async () => {
   const token = Buffer.alloc(32, 7);
   const calls = [];
-  const hello = { bridge: DSH_BRIDGE_ID, version: DSH_BRIDGE_VERSION, methods: [...DSH_BRIDGE_CLI_METHODS] };
+  const hello = { bridge: DSH_BRIDGE_ID, version: DSH_BRIDGE_VERSION, protocol: DSH_PROTOCOL, methods: [...DSH_BRIDGE_CLI_METHODS] };
   const client = {
     async request(method, params) {
       calls.push({ method, params });
@@ -342,12 +353,18 @@ test('the captured 0.3.0-rc.1 turn still matches the live contract', () => {
   assert.ok(fixture.sourceRef.length > 0);
   assert.equal(assertSupportedDshVersion(fixture.dshVersion), fixture.dshVersion);
   assert.equal(fixture.bridge.id, DSH_BRIDGE_ID);
-  assert.equal(fixture.bridge.version, DSH_BRIDGE_VERSION);
+  // The capture is a historical v4 surface (no OVSA protocol, no session/wait
+  // handler). The current bridge is v5: it adds the protocol and answers
+  // session/wait itself, while the capture's other methods remain advertised.
+  assert.equal(fixture.bridge.version, 4);
+  assert.ok(DSH_BRIDGE_VERSION > fixture.bridge.version, 'the capture predates the current bridge');
+  assert.equal(fixture.bridge.protocol, undefined);
+  assert.equal(fixture.bridge.methods.includes(DSH_METHODS.wait), false);
 
   const handlers = createBridgeHandlers({ ctx: { get() {} }, agents: new Map(), createUserMessage() {} });
   const advertised = Object.keys(handlers).filter(method => method !== DSH_METHODS.hello).sort();
-  assert.deepEqual([...fixture.bridge.methods].sort(), advertised,
-    'DSH really advertised this surface; a new handler must come with a new capture');
+  assert.deepEqual(advertised, [...fixture.bridge.methods, DSH_METHODS.wait].sort(),
+    'the current surface is the captured v4 surface plus the absorbed session/wait');
 
   const requests = fixture.frames.filter(entry => entry.dir === 'daemon->dsh').map(entry => entry.method);
   assert.deepEqual(requests, [

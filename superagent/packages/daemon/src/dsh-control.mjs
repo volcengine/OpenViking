@@ -8,7 +8,8 @@
 import path from 'node:path';
 import { DshSessionClient } from './dsh-client.mjs';
 import {
-  DSH_ERROR_CODES, DshSettingsFailure, DshSettingsSession, dshErrorCode, dshExitCode, dshSettingsRequest,
+  DSH_BRIDGE_VERSION, DSH_ERROR_CODES, DSH_PROTOCOL, DshSettingsFailure, DshSettingsSession,
+  dshErrorCode, dshExitCode, dshSettingsRequest,
 } from './dsh-contract.mjs';
 import { spawn } from './platform/index.mjs';
 import {
@@ -80,7 +81,7 @@ export class DshControlClient extends DshSettingsSession {
       },
       initialize: false,
       helloMethods: DSH_BRIDGE_CLI_METHODS,
-      helloMismatch: `this DSH does not expose the superagent bridge configuration methods (${DSH_BRIDGE_CLI_METHODS.join(', ')}); `
+      helloMismatch: `this DSH does not expose the superagent bridge configuration methods (${DSH_BRIDGE_CLI_METHODS.join(', ')}); bridge v${DSH_BRIDGE_VERSION} with protocol ${DSH_PROTOCOL.name}/${DSH_PROTOCOL.version} is required; `
         + 'upgrade DSH or check that the bridge module loads',
       spawnChild: spawnImpl,
       killOnTimeout: true,
@@ -145,6 +146,11 @@ export class DshControlClient extends DshSettingsSession {
       return new DshControlError(`DSH did not answer ${method} within ${timeoutMs}ms`, { stderr: this.stderr });
     }
     const code = dshErrorCode(error);
+    if (code === DSH_ERROR_CODES.protocolUnsupported) {
+      return new DshControlError(String(error?.message ?? 'incompatible DSH SDK bridge'), {
+        code: DSH_ERROR_CODES.protocolUnsupported, stderr: this.stderr,
+      });
+    }
     const exitCode = code === DSH_ERROR_CODES.connectionLost ? dshExitCode(error) : null;
     if (exitCode !== null) {
       return new DshControlError(`the DSH control process exited (code ${exitCode}) before answering`, { stderr: this.stderr });
