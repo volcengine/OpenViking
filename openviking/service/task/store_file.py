@@ -1419,7 +1419,7 @@ class FileTaskWorkStore(TaskWorkStore):
             return [
                 str(item["name"])
                 for item in await self._ls(self._task_root_dir(account_id))
-                if item.get("name")
+                if item.get("isDir") and item.get("name")
             ]
         except (AGFSNotFoundError, FileNotFoundError):
             return []
@@ -1457,7 +1457,7 @@ class FileTaskWorkStore(TaskWorkStore):
             return
         for account in accounts:
             raw_account_id = account.get("name")
-            if not raw_account_id:
+            if not raw_account_id or not account.get("isDir"):
                 continue
             account_id = str(raw_account_id)
             for user_id in await self._owner_users(account_id):
