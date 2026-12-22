@@ -114,7 +114,7 @@ def with_sources_list(
 
 
 def _rewrite_conflicts(tail: str, replace) -> str:
-    """Rewrite source markers in unfixed conflict match_text using the body's links."""
+    """Rewrite source markers in conflict records using the body's links."""
     if not tail or not MARKER.search(tail):
         return tail
 
@@ -134,14 +134,19 @@ def _rewrite_conflicts(tail: str, replace) -> str:
             except ValueError:
                 return match.group(0)
             raw = payload[position:end]
-            if (
-                isinstance(record, dict)
-                and record.get("state") == "unfixed"
-                and isinstance(record.get("match_text"), str)
-            ):
-                text = MARKER.sub(replace, record["match_text"])
-                if text != record["match_text"]:
-                    raw = json.dumps({**record, "match_text": text}, ensure_ascii=False)
+            if isinstance(record, dict):
+                updated = {}
+                record_changed = False
+                for key, value in record.items():
+                    if isinstance(value, str):
+                        text = MARKER.sub(replace, value)
+                        if text != value:
+                            record_changed = True
+                        updated[key] = text
+                    else:
+                        updated[key] = value
+                if record_changed:
+                    raw = json.dumps(updated, ensure_ascii=False)
                     changed = True
             records.append(raw)
             last_end = end
@@ -164,8 +169,8 @@ def resolve(text: str, sources: dict[int, dict]) -> str:
     """Return the page with each marker replaced by its source's number in the Sources list.
 
     The body then cites a source as "[3](viking://...)", and each URI is written in full once,
-    in the Sources list. Preserves retained citations on incremental updates and leaves trailing
-    CONFLICTS_CONTENT comments untouched.
+    in the Sources list. Markers in trailing CONFLICTS_CONTENT records are replaced too.
+    Preserves retained citations on incremental updates.
     """
     body, tail = _split_conflict_tail(text)
     body, existing_titles, had_heading = _extract_sources_section(body)
@@ -181,7 +186,7 @@ def resolve(text: str, sources: dict[int, dict]) -> str:
 
     unknown = []
     next_num = max(used_nums, default=0)
-    for match in MARKER.finditer(body):
+    for match in MARKER.finditer(body + "\n" + tail):
         number = int(match.group(1))
         source = sources.get(number)
         if source is None:
@@ -202,15 +207,13 @@ def resolve(text: str, sources: dict[int, dict]) -> str:
         source = sources[int(match.group(1))]
         return f"[{uri_to_num[source['uri']]}]({source['uri']})"
 
-    def replace_conflict(match: re.Match) -> str:
-        source = sources.get(int(match.group(1)))
-        if source is None or source["uri"] not in uri_to_num:
-            return match.group(0)
-        return f"[{uri_to_num[source['uri']]}]({source['uri']})"
-
     body = MARKER.sub(replace, body)
-    tail = _rewrite_conflicts(tail, replace_conflict)
+    tail = _rewrite_conflicts(tail, replace)
     cited_uris = _ordered_cited_uris(body, set(by_uri), existing_titles, False)
+    for match in NUMBERED_LINK.finditer(tail):
+        uri = match.group(2).rstrip(".,;:")
+        if (uri in by_uri or uri in existing_titles) and uri not in cited_uris:
+            cited_uris.append(uri)
 
     lines = []
     for position, uri in enumerate(cited_uris, 1):

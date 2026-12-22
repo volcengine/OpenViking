@@ -65,14 +65,6 @@ from vikingbot.providers.base import LLMProvider, LLMResponse, LLMStreamEvent
 from vikingbot.sandbox import SandboxManager
 from vikingbot.sandbox.base import SandboxBackend as WorkspaceSandbox
 
-_COMPILE_ISOLATED_EXEC_BACKENDS = frozenset(
-    {
-        SandboxBackend.SRT,
-        SandboxBackend.DOCKER,
-        SandboxBackend.OPENSANDBOX,
-        SandboxBackend.AIOSANDBOX,
-    }
-)
 _SKILL_EXCLUDED_FILES = frozenset(
     {".abstract.md", ".overview.md", ".relations.json", ".source.json"}
 )
@@ -507,14 +499,15 @@ class BotCompileService:
 
     def _compile_capabilities(self) -> CompileCapabilities:
         sandbox = getattr(self.config, "sandbox", None)
+        if not getattr(sandbox, "allow_compile_exec", False):
+            return CompileCapabilities(exec_enabled=False)
         try:
             backend = SandboxBackend(getattr(sandbox, "backend", None))
         except (TypeError, ValueError):
             return CompileCapabilities(exec_enabled=False)
         if backend == SandboxBackend.DIRECT:
-            direct = sandbox.backends.direct
-            return CompileCapabilities(exec_enabled=direct.allow_exec and direct.allow_compile_exec)
-        return CompileCapabilities(exec_enabled=backend in _COMPILE_ISOLATED_EXEC_BACKENDS)
+            return CompileCapabilities(exec_enabled=bool(sandbox.backends.direct.allow_exec))
+        return CompileCapabilities(exec_enabled=True)
 
     async def _prune_terminal_tasks(self) -> None:
         await self.store.prune_terminal(
@@ -910,6 +903,8 @@ class BotCompileService:
             """Seed bounded shards, then plan pages from the successfully read inputs."""
             ordered, deleted = await source_inventory()
             readable = []
+            heads: dict[str, str] = {}
+            sizes: dict[str, int] = {}
             for start in range(0, len(ordered), 8):
                 uris = ordered[start : start + 8]
                 contents = await asyncio.gather(
@@ -925,6 +920,9 @@ class BotCompileService:
                         raise content
                     else:
                         readable.append(uri)
+                        if isinstance(content, str):
+                            heads[uri] = content[:2000]
+                            sizes[uri] = len(content)
                         if recovery and isinstance(content, str):
                             source_hashes[uri] = content_hash(content)
                         for shard in packer.add(uri, content):
@@ -939,7 +937,12 @@ class BotCompileService:
                 pipeline.warnings.append(warning)
             for shard in packer.flush():
                 yield shard
-            await pipeline.plan_pages(readable, deleted=[notice["uri"] for notice in deleted])
+            await pipeline.plan_pages(
+                readable,
+                deleted=[notice["uri"] for notice in deleted],
+                heads=heads,
+                sizes=sizes,
+            )
 
         try:
             source_files, deleted_notices = await source_inventory()

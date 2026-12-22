@@ -71,7 +71,7 @@ compile:
 
 A worker may leave a `result.json` next to its pages; the pipeline records its `skipped` entries in task warnings and never publishes it.
 
-For a Wiki target, every source must be cited by a finished page. A worker whose pages do not cite an assigned source is asked once more to cite it or to skip it with a reason, and the same check asks a merge worker to keep every source its drafts cited. Skipped sources appear in the result warnings. Workers have no shell by default; enable `bot.sandbox.backends.direct.allow_compile_exec` (with `allow_exec: true`) or use an isolated sandbox backend if a custom Skill requires running scripts. The built-in LLM Wiki Skill uses `scripts/write_wiki.py` only when one agent runs the whole compile in a runtime that provides a shell.
+For a Wiki target, every source must be cited by a finished page. A worker whose pages do not cite an assigned source is asked once more to cite it or to skip it with a reason, and the same check asks a merge worker to keep every source its drafts cited. Skipped sources appear in the result warnings. Workers have no shell by default; set `bot.sandbox.allow_compile_exec = true` (with `allow_exec: true` on Direct) if a custom Skill requires running scripts. The built-in LLM Wiki Skill uses `scripts/write_wiki.py` only when one agent runs the whole compile in a runtime that provides a shell.
 
 ## Troubleshooting
 
@@ -79,7 +79,7 @@ For a Wiki target, every source must be cited by a finished page. A worker whose
 | --- | --- |
 | Compile Runtime unavailable | Confirm `openviking[bot]` is installed and `--with-bot` / server runtime config is active |
 | Source or Skill not found | Verify exact URIs, read ACLs, and that source ingestion completed |
-| Skill script fails to execute | On Direct sandbox, enable both `bot.sandbox.backends.direct.allow_exec` and `allow_compile_exec` (or switch to an isolated sandbox backend) so workers receive the `exec` tool; when one agent runs the whole compile, check that the runtime provides a shell |
+| Skill script fails to execute | Enable `bot.sandbox.allow_compile_exec` (and `bot.sandbox.backends.direct.allow_exec` on Direct) so workers receive the `exec` tool; when one agent runs the whole compile, check that the runtime provides a shell |
 | Output lacks citations or misses facts | Inspect read logs, tighten `--instruction` with explicit citation rules, and rerun against a fresh target |
 
 ## Related Documentation

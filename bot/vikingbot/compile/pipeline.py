@@ -557,7 +557,7 @@ class Pipeline:
             document.manifest = manifest
         return documents, digest(hashes)
 
-    async def plan_pages(self, uris, *, deleted=()) -> PagePlan | None:
+    async def plan_pages(self, uris, *, deleted=(), heads=None, sizes=None) -> PagePlan | None:
         """Return the page plan of this compile: one page per topic, each source document on it.
 
         Deleted source URIs are described as deletion notices so the page holding their subject
@@ -578,6 +578,8 @@ class Pipeline:
             deleted=deleted,
             roots=self.request.from_,
             concurrency=self.limits.io_concurrency,
+            heads=heads,
+            sizes=sizes,
         )
         self.titles = {document: details["title"] for document, details in described.items()}
         fingerprint = plan_digest(

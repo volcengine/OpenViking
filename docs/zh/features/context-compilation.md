@@ -71,7 +71,7 @@ compile:
 
 worker 可以在页面旁写一个 `result.json`，管线会把其中 `skipped` 记录到任务告警里，且不会发布它。
 
-对 Wiki 目标，每个来源都必须被最终页面引用。worker 的页面没有引用某个分到的来源时，管线会要求它再引用该来源，或在 `skipped` 里给出原因；合并 worker 也受同样的检查，必须保留草稿引用的每一个来源。被跳过的来源会列在结果的告警里。worker 默认没有 shell；若自定义 Skill 需要执行脚本，需开启 `bot.sandbox.backends.direct.allow_compile_exec`（同时保持 `allow_exec: true`）或使用隔离沙箱后端。内置 LLM Wiki Skill 只有在提供 shell 的运行时里由单个 agent 执行整个编译时，才会用到 `scripts/write_wiki.py`。
+对 Wiki 目标，每个来源都必须被最终页面引用。worker 的页面没有引用某个分到的来源时，管线会要求它再引用该来源，或在 `skipped` 里给出原因；合并 worker 也受同样的检查，必须保留草稿引用的每一个来源。被跳过的来源会列在结果的告警里。worker 默认没有 shell；若自定义 Skill 需要执行脚本，需开启 `bot.sandbox.allow_compile_exec = true`（Direct 同时保持 `allow_exec = true`）。内置 LLM Wiki Skill 只有在提供 shell 的运行时里由单个 agent 执行整个编译时，才会用到 `scripts/write_wiki.py`。
 
 ## 常见问题
 
@@ -79,7 +79,7 @@ worker 可以在页面旁写一个 `result.json`，管线会把其中 `skipped` 
 | --- | --- |
 | Compile Runtime 不可用 | 确认已安装 `openviking[bot]` 并启用 `--with-bot` / Compile Runtime 配置 |
 | 找不到来源或 Skill | 检查 URI 拼写、读权限及前置导入任务是否已完成 |
-| Skill 脚本无法执行 | Direct 沙箱需同时开启 `bot.sandbox.backends.direct.allow_exec` 与 `allow_compile_exec`（或改用隔离沙箱后端）才会给 worker 提供 `exec` 工具；单个 agent 执行整个编译时，检查运行时是否提供 shell |
+| Skill 脚本无法执行 | 开启 `bot.sandbox.allow_compile_exec`（Direct 还需开启 `bot.sandbox.backends.direct.allow_exec`）才会给 worker 提供 `exec` 工具；单个 agent 执行整个编译时，检查运行时是否提供 shell |
 | 正文缺少引用或遗漏要点 | 检查读取记录，在 `--instruction` 中明确引用要求，更换输出目录（`--to`）后重跑 |
 
 ## 相关文档

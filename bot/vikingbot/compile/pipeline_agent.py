@@ -97,11 +97,10 @@ class StoredPageTool(Tool):
         Markers stay in the page until the pipeline resolves them in-process.
         """
         if self.sources is not None:
-            body = citations.CONFLICT_COMMENT.split(text, 1)[0]
             unknown = sorted(
                 {
                     f"[[s{number}]]"
-                    for number in citations.cited_numbers(body)
+                    for number in citations.cited_numbers(text)
                     if number not in self.sources
                 }
             )

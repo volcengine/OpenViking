@@ -323,14 +323,14 @@ Restart `vikingbot gateway` after changing the configuration.
 | `bot.sandbox.backend` | `direct` | Execution backend |
 | `bot.sandbox.mode` | `shared` | Workspace isolation mode |
 | `bot.sandbox.backends.direct.allow_exec` | `true` | Allow agents to execute host commands through the built-in `exec` tool; disabling it also removes the tool from subagents and Compile |
-| `bot.sandbox.backends.direct.allow_compile_exec` | `false` | Compile workers use file and retrieval tools by default; both this setting and `allow_exec` must be `true` for Compile workers to execute host commands (for custom Skills with scripts) |
+| `bot.sandbox.allow_compile_exec` | `false` | Compile workers use file and retrieval tools by default; set this to `true` to let Compile workers execute commands on any sandbox backend (Direct also requires `allow_exec: true`; for custom Skills with scripts) |
 | `bot.heartbeat.enabled` | `true` | Whether to check `HEARTBEAT.md` periodically |
 | `bot.heartbeat.interval_seconds` | `600` | Heartbeat interval |
 | `bot.mode` | `normal` | One of `normal`, `readonly`, or `debug` |
 
 ### Compile execution
 
-Python VikingBot runs every `/runtime/v1/tasks` compile as a pipeline. It reads the sources, packs them into shards of at most `bot.compile.shard_chars`, and gives each shard to one worker that follows the Skill and writes Markdown drafts. A compile with several shards groups and merges the drafts before publication. The pipeline resolves marker citations in-process, validates the pages and publishes them together, and writes a root `index.md` when the Skill requires one. Workers have no shell by default; set `bot.sandbox.backends.direct.allow_compile_exec = true` (with `allow_exec = true`) or use an isolated sandbox backend when custom Skills need to run scripts. Incremental tasks read the differences between source snapshots. Resource, memory and Skill package targets are supported.
+Python VikingBot runs every `/runtime/v1/tasks` compile as a pipeline. It reads the sources, packs them into shards of at most `bot.compile.shard_chars`, and gives each shard to one worker that follows the Skill and writes Markdown drafts. A compile with several shards groups and merges the drafts before publication. The pipeline resolves marker citations in-process, validates the pages and publishes them together, and writes a root `index.md` when the Skill requires one. Workers have no shell by default; set `bot.sandbox.allow_compile_exec = true` (with `allow_exec = true` on Direct) when custom Skills need to run scripts. Incremental tasks read the differences between source snapshots. Resource, memory and Skill package targets are supported.
 
 ### OpenViking Recall Settings
 

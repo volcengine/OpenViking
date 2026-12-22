@@ -177,6 +177,8 @@ async def describe_documents(
     roots: Iterable[str] = (),
     head_chars: int = HEAD_CHARS,
     concurrency: int,
+    heads: dict[str, str] | None = None,
+    sizes: dict[str, int] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Return a description of every document, from its L0 or L1 when it has one.
 
@@ -222,40 +224,50 @@ async def describe_documents(
             }
         members = files[document]
         abstract, overview = "", ""
-        for name in (".abstract.md", ".overview.md"):
-            try:
-                text = await client.read_raw(f"{document}/{name}")
-            except Exception:  # noqa: BLE001 - a missing summary is described from the file head
-                continue
-            if text.strip():
+        # A file directly under an input root is its own document and has no summary files.
+        if document not in members:
+            for name in (".abstract.md", ".overview.md"):
+                try:
+                    text = await client.read_raw(f"{document}/{name}")
+                except Exception:  # noqa: BLE001 - a missing summary is described from the file head
+                    continue
+                if not text.strip():
+                    continue
                 if name == ".abstract.md":
-                    abstract = text
-                else:
-                    overview = text
+                    abstract = text.strip()[:head_chars]
+                    break
+                overview = text.strip()[:head_chars]
         summary = abstract or overview
         first_text = next(
             (uri for uri in members if VikingMultiReadTool._media_kind(uri) != "image"), None
         )
         first_head = ""
         if first_text:
-            try:
-                first_head = await client.read_raw(first_text, limit=max(head_chars // 40, 5))
-            except Exception as error:  # noqa: BLE001 - reported with the document
-                if not summary:
-                    raise CompileFailure(
-                        "SOURCE_READ_FAILED",
-                        f"{first_text}: {str(error)[:200]}",
-                        stage="pipeline",
-                    ) from error
+            if heads is not None and first_text in heads:
+                first_head = heads[first_text]
+            else:
+                try:
+                    first_head = await client.read_raw(first_text, limit=max(head_chars // 40, 5))
+                except Exception as error:  # noqa: BLE001 - reported with the document
+                    if not summary:
+                        raise CompileFailure(
+                            "SOURCE_READ_FAILED",
+                            f"{first_text}: {str(error)[:200]}",
+                            stage="pipeline",
+                        ) from error
         if not summary:
             summary = first_head
+        if sizes is not None and all(member in sizes for member in members):
+            size = sum(sizes[member] for member in members)
+        else:
+            size = sum(await asyncio.gather(*(chars_of(member) for member in members)))
         description = {
-            "abstract": abstract.strip(),
-            "overview": overview.strip(),
-            "head": summary[:head_chars].strip() if not abstract and not overview else "",
+            "abstract": abstract,
+            "overview": overview,
+            "head": "" if (abstract or overview) else summary[:head_chars].strip(),
             "title": document_title(first_head or summary, first_text or members[0]),
             "files": len(members),
-            "size": sum(await asyncio.gather(*(chars_of(member) for member in members))),
+            "size": size,
         }
         if document in deleted_files:
             description["deleted_files"] = deleted_files[document]

@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from vikingbot.compile.models import CompileFailure, CompileLimits
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.page_plan import (
+    HEAD_CHARS,
     PLAN_BATCH,
     Page,
     PagePlan,
@@ -42,13 +43,17 @@ async def test_documents_are_described_from_l0_then_l1_then_the_file_head():
     files = {
         f"{R}/a/one.md": "# A\n",
         f"{R}/a/.abstract.md": "L0 of A.",
-        f"{R}/b/.overview.md": "L1",
+        f"{R}/a/.overview.md": "L1 must not be read",
+        f"{R}/b/.overview.md": "L1" * 1000,
     }
     client = SimpleNamespace(read_raw=AsyncMock(side_effect=lambda uri, limit=-1: files[uri]))
     described = await describe_documents(client, [f"{R}/a/one.md", f"{R}/b/x.md"], concurrency=2)
     assert described[f"{R}/a"]["abstract"] == "L0 of A."
+    assert described[f"{R}/a"]["overview"] == ""
     assert described[f"{R}/a"]["title"] == "A"
-    assert described[f"{R}/b"]["overview"] == "L1"
+    assert described[f"{R}/b"]["overview"] == ("L1" * 1000)[:HEAD_CHARS]
+    reads = [call.args[0] for call in client.read_raw.await_args_list]
+    assert f"{R}/a/.overview.md" not in reads
     with pytest.raises(CompileFailure):
         await describe_documents(client, [f"{R}/missing.md"], concurrency=1)
 
@@ -72,6 +77,19 @@ async def test_documents_use_input_roots_and_bound_shared_stat_requests():
     )
     described = await describe_documents(client, list(files), roots=[R], concurrency=2)
     assert set(described) == {f"{R}/a.md", f"{R}/b.md", f"{R}/doc"}
+    reads = [call.args[0] for call in client.read_raw.await_args_list]
+    assert f"{R}/a.md/.abstract.md" not in reads and f"{R}/a.md/.overview.md" not in reads
+    client = SimpleNamespace(read_raw=AsyncMock(), stat=AsyncMock())
+    described = await describe_documents(
+        client,
+        [f"{R}/a.md"],
+        roots=[R],
+        concurrency=1,
+        heads={f"{R}/a.md": "# A\n"},
+        sizes={f"{R}/a.md": 123},
+    )
+    assert described[f"{R}/a.md"]["title"] == "A" and described[f"{R}/a.md"]["size"] == 123
+    assert client.read_raw.await_count == 0 and client.stat.await_count == 0
 
     files = {f"{R}/doc/{index}.md": "x" for index in range(32)}
     active = peak = 0
