@@ -1945,9 +1945,6 @@ class CompileLifecycle:
                     after["progress"] = {
                         "source_commit": run["meta"]["start_snapshot"],
                         "processed_roots": list(run["params"]["from"]),
-                        "instruction": run["params"].get("instruction"),
-                        # Empty uses Runtime's default model selection.
-                        "model_name": (run["params"].get("args") or {}).get("model_name", ""),
                         "skill_snapshot": {
                             "uri": run["params"]["skill"],
                             "snapshot_id": run["meta"]["skill_snapshot_id"],

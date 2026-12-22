@@ -130,6 +130,10 @@ class CompileInputs(BaseModel):
             self.instruction.strip() if self.instruction and self.instruction.strip() else None
         )
         self.args = dict(self.args) if self.args else None
+        if "is_full_mode" in (self.args or {}):
+            raise ValueError(
+                "args.is_full_mode is only valid for POST /api/v1/compile with compile_name"
+            )
         reserved = {"mode", "last_compile_time", "changes"}.intersection(self.args or {})
         if reserved:
             raise ValueError(
@@ -190,7 +194,10 @@ class CompileRequest(BaseModel):
         if "compile_name" in data:
             if set(data) - {"compile_name", "args"}:
                 raise ValueError(
-                    "To run a saved configuration, send compile_name and optional args."
+                    "To run a saved configuration, send compile_name and optional "
+                    "args to POST /api/v1/compile. "
+                    "Save the execution inputs with compile_name using POST /api/v1/compile/create. "
+                    "See https://docs.openviking.ai/en/api/23-agent-runtime"
                 )
             if data["compile_name"] is None:
                 raise ValueError("compile_name must not be null")
@@ -199,7 +206,10 @@ class CompileRequest(BaseModel):
                 if not isinstance(args, Mapping):
                     raise ValueError("Named Compile args must be a JSON object")
                 data = {**data, "args": {k: args[k] for k in ("owner_user_id",) if k in args}}
-                if args.get("is_full_mode") is True:
+                force_full = args.get("is_full_mode", False)
+                if not isinstance(force_full, bool):
+                    raise ValueError("args.is_full_mode must be a boolean")
+                if force_full:
                     data["args"]["is_full_mode"] = True
         else:
             inputs = CompileInputs.model_validate(data)

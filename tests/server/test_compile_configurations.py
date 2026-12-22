@@ -174,10 +174,15 @@ def test_execution_rejects_invalid_owner(owner, payload):
         CompileRequest.model_validate({**payload, "args": {"owner_user_id": owner}})
 
 
+@pytest.mark.parametrize("value", [None, "true", 1])
+def test_named_execution_rejects_non_boolean_full_mode(value):
+    with pytest.raises(ValidationError, match="args.is_full_mode must be a boolean"):
+        CompileRequest(compile_name="wiki", args={"is_full_mode": value})
+
+
 @pytest.mark.parametrize("owner", [{}, {"owner_user_id": "alice"}])
-@pytest.mark.parametrize("is_full_mode", [False, None, "true", 1])
-def test_named_execution_keeps_supported_args(owner, is_full_mode):
-    args = {**owner, "model_name": "ignored", "mode": "full", "is_full_mode": is_full_mode}
+def test_named_execution_keeps_supported_args(owner):
+    args = {**owner, "model_name": "ignored", "mode": "full", "is_full_mode": False}
     request = CompileRequest.model_validate({"compile_name": "wiki", "args": args})
     assert request.args == owner
 
@@ -322,6 +327,7 @@ async def test_creation_rejects_invalid_input_before_side_effects(
         assert "compile_name" in response.text
     for args, reason in (
         ({"auto_update": "false"}, "args.auto_update must be a boolean"),
+        ({"is_full_mode": True}, "args.is_full_mode is only valid"),
         (
             {
                 "auto_update": True,
@@ -893,7 +899,6 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert state["execution_context"]["owner_user_id"] == ctx.user.user_id
     assert "conflict_num" not in state
     assert state["progress"]["source_commit"] == run["meta"]["start_snapshot"]
-    assert state["progress"]["model_name"] == ""
     assert runtime.calls[-1]["args"]["changes"]["execution"]["mode"] == "full"
     assert "compile" not in runtime.calls[-1]
     assert "compile_name" not in runtime.calls[-1]
@@ -925,6 +930,8 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert state["task_first_create_time"] == created_at
     assert state["last_run_time"] == noop.created_at
     assert state["last_triggered_slot"] is None
+    assert state["args"] == noop_run["params"]["args"] == update.args
+    assert state["instruction"] == noop_run["params"]["instruction"] == update.instruction
 
     forced = await execute(
         {"compile_name": compile_name, "args": {"is_full_mode": True}}, "compile-forced-full"
@@ -942,8 +949,11 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert runtime.calls[-1]["args"]["changes"]["base"] == plan["head"]
 
     state_before_full = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
-    assert state_before_full["args"] == update.args
-    assert state_before_full["progress"]["model_name"] == "model-a"
+    assert set(state_before_full["progress"]) == {
+        "source_commit",
+        "processed_roots",
+        "skill_snapshot",
+    }
     runs_before_full = await store.list_runs(ctx.account_id, ctx.user.user_id, compile_name)
     full = await execute({**INPUTS, "to": inputs["to"]}, "compile-full-execution")
     assert full.status == "completed", full.error
