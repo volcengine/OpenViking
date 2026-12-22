@@ -88,7 +88,7 @@ For [rule compilation](rules.md), set `to` to `viking://~/memories/rules` and su
 | `X-Request-Id` | Header | string | No | `null` | Request correlation ID forwarded to Runtime as `X-Tt-Logid` |
 | `compile_name` | Body | string | Conditional | `null` | Saved configuration name (send only `compile_name` and optional `args`) |
 | `from` / `to` / `skill` / `instruction` | Body | array / string | Conditional | `null` | [Rule inputs](rules.md) or deprecated one-off full inputs (cannot be combined with `compile_name`) |
-| `args` | Body | object | No | `null` | Optional `session-id` (resume local conversation), `loop_turn` (Simple mode max rounds `max(150, loop_turn)`), and GLOBAL-only `owner_user_id`; rejects schedule controls and server-owned keys (`mode`, `last_compile_time`, `changes`) |
+| `args` | Body | object | No | `null` | Named runs support parameters such as `is_full_mode`, `session-id`, `loop_turn`, and `owner_user_id`. |
 
 **Request**
 
@@ -410,7 +410,7 @@ curl "http://localhost:1933/api/v1/compile/runs/cmp_0123456789abcdef?compile_nam
 }
 ```
 
-**Response fields**: `meta.trigger` (`initial` / `manual` / `scheduled`), `meta.mode` (`full` / `incremental`), `base_snapshot`, `start_snapshot`, `finish_snapshot`, `skill_snapshot_id` (`null` — Compile no longer snapshots Skills; older runs keep their saved value; editing/switching Skills now keeps the incremental baseline, while changing `to`, `instruction`, or `model_name` requires a full run), and optional `noop_reason` (`empty_sources` / `no_changes`, paired with `result.completion_status: "noop"`). Failures and cancellations roll back `to` to `start_snapshot` without advancing the baseline. Retention: Compile keeps runs from the last 15 days or the latest 15 full-success runs per `compile_name` (plus the latest incremental baseline and in-progress runs); 5-minute cleanup reclaims only unreferenced Compile-created snapshots (one-off tasks reclaim only snapshots they created; manual user snapshots are never removed). Returns `404 NOT_FOUND` if missing or expired.
+**Response fields**: `meta.trigger` (`initial` / `manual` / `scheduled`), `meta.mode` (`full` / `incremental`), `base_snapshot`, `start_snapshot`, `finish_snapshot`, `skill_snapshot_id` (`null` — Compile no longer snapshots Skills; older runs keep their saved value; changing `to` resets the incremental baseline), and optional `noop_reason` (`empty_sources` / `no_changes`, paired with `result.completion_status: "noop"`). Failures and cancellations roll back `to` to `start_snapshot` without advancing the baseline. Retention: Compile keeps runs from the last 15 days or the latest 15 full-success runs per `compile_name` (plus the latest incremental baseline and in-progress runs); 5-minute cleanup reclaims only unreferenced Compile-created snapshots (one-off tasks reclaim only snapshots they created; manual user snapshots are never removed). Returns `404 NOT_FOUND` if missing or expired.
 **SDK**: HTTP only.
 
 ### List Compile Run Outputs

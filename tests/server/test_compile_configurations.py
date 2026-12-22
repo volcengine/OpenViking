@@ -184,11 +184,11 @@ def test_rules_execution_accepts_source_objects_without_skill():
     assert request.skill is None and len(request.from_) == 2
 
 
-def test_named_execution_keeps_supported_args():
+@pytest.mark.parametrize("is_full_mode", [False, None, "true", 1])
+def test_named_execution_keeps_supported_args(is_full_mode):
     selection = {"owner_user_id": "alice", "session-id": "cmp_first", "loop_turn": 300}
-    request = CompileRequest.model_validate(
-        {"compile_name": "wiki", "args": {**selection, "model_name": "ignored", "mode": "full"}}
-    )
+    args = {**selection, "model_name": "ignored", "mode": "full", "is_full_mode": is_full_mode}
+    request = CompileRequest.model_validate({"compile_name": "wiki", "args": args})
     assert request.args == selection
 
 
@@ -984,7 +984,9 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
 
     added_source = SOURCE + "-added"
     await service.viking_fs.write_file(f"{added_source}/source.md", "source", ctx=ctx)
-    update = CompileConfigUpdate(**inputs, auto_update=False)
+    update = CompileConfigUpdate(
+        **inputs, auto_update=False, args={"model_name": "model-a"}, instruction="Summarize"
+    )
     for sources in ([SOURCE, added_source], [SOURCE]):
         update.from_ = sources
         await service.compile.update_config(update, ctx)
@@ -1001,17 +1003,23 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert state["last_run_time"] == noop.created_at
     assert state["last_triggered_slot"] is None
 
+    forced = await execute(
+        {"compile_name": compile_name, "args": {"is_full_mode": True}}, "compile-forced-full"
+    )
+    assert forced.status == "completed", forced.error
+    assert len(runtime.calls) == 2
+    assert "is_full_mode" not in runtime.calls[-1]["args"]
+    plan = runtime.calls[-1]["args"]["changes"]
+    assert plan["execution"]["mode"] == "full"
+
     await service.viking_fs.write_file(f"{SOURCE}/source.md", "updated", ctx=ctx)
     incremental = await execute({"compile_name": compile_name}, "compile-updated-source")
     assert incremental.status == "completed", incremental.error
     assert runtime.calls[-1]["args"]["changes"]["execution"]["mode"] == "incremental"
-    update.args = {"model_name": "model-a"}
-    await service.compile.update_config(update, ctx)
-    modeled = await execute({"compile_name": compile_name}, "compile-model-change")
-    assert modeled.status == "completed", modeled.error
-    assert runtime.calls[-1]["args"]["changes"]["execution"]["mode"] == "full"
+    assert runtime.calls[-1]["args"]["changes"]["base"] == plan["head"]
 
     state_before_full = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
+    assert state_before_full["args"] == update.args
     assert state_before_full["progress"]["model_name"] == "model-a"
     runs_before_full = await store.list_runs(ctx.account_id, ctx.user.user_id, compile_name)
     full = await execute({**INPUTS, "to": inputs["to"]}, "compile-full-execution")

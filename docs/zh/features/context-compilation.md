@@ -36,6 +36,12 @@ ov compile create --compile-name research-summary \
 ov compile --compile-name research-summary
 ```
 
+在 `--args` 中设置 `is_full_mode` 为 `true`，可强制本次执行全量编译。
+
+```bash
+ov compile --compile-name research-summary --args '{"is_full_mode":true}'
+```
+
 提交后立即返回 `cmp_...` 任务 ID，可查询状态、更新配置或取消任务：
 
 ```bash
@@ -91,7 +97,7 @@ ov compile update research-summary --auto-update true
 | Compile Runtime 不可用 | 确认已安装 `openviking[bot]` 并启用 `--with-bot` / Compile Runtime 配置 |
 | 找不到来源或 Skill | 检查 URI 拼写、读权限及前置导入任务是否已完成 |
 | Skill 脚本无法执行 | 检查 `ov.conf` 中的 `allow_compile_exec`（Direct）或 Docker 与容器工具（`opensandbox`） |
-| 正文缺少引用或遗漏要点 | 检查读取记录，在 `--instruction` 中明确引用要求，更换输出目录（`--to`）后重跑 |
+| 正文缺少引用或遗漏要点 | 检查读取记录，更新配置中的 `--instruction`，明确引用要求。按名称运行时传入 `--args '{"is_full_mode":true}'`，重新处理全部来源。 |
 
 ## 相关文档
 

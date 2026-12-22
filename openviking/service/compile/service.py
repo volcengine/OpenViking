@@ -209,10 +209,7 @@ class CompileRequest(BaseModel):
         if "compile_name" in data:
             if set(data) - {"compile_name", "args"}:
                 raise ValueError(
-                    "To run a saved configuration, send compile_name and optional "
-                    "args.owner_user_id or args.session-id to POST /api/v1/compile. "
-                    "Save the execution inputs with compile_name using POST /api/v1/compile/create. "
-                    "See https://docs.openviking.ai/en/api/23-agent-runtime"
+                    "To run a saved configuration, send compile_name and optional args."
                 )
             if data["compile_name"] is None:
                 raise ValueError("compile_name must not be null")
@@ -228,6 +225,8 @@ class CompileRequest(BaseModel):
                         if k in args
                     },
                 }
+                if args.get("is_full_mode") is True:
+                    data["args"]["is_full_mode"] = True
                 args = data["args"]
         else:
             if data.get("skill") is None and _is_rules_target_candidate(data.get("to")):
@@ -843,7 +842,8 @@ class CompileService:
             if owner_user_id != ctx.user.user_id:
                 submitted["args"] = {"owner_user_id": owner_user_id}
             for key in (request.args or {}).keys() - {"owner_user_id"}:
-                inputs.args = {**(inputs.args or {}), key: request.args[key]}
+                if key != "is_full_mode":
+                    inputs.args = {**(inputs.args or {}), key: request.args[key]}
                 submitted.setdefault("args", {})[key] = request.args[key]
         else:
             record = None
@@ -887,6 +887,8 @@ class CompileService:
         if trigger == "scheduled":
             payload["compile"]["scheduled_slot"] = scheduled_slot
         if record is not None:
+            if (request.args or {}).get("is_full_mode") is True:
+                payload["compile"]["is_full_mode"] = True
             private_payload = await self._private_args(
                 ctx.account_id, record["execution_context"].get("private_args") or {}
             )
