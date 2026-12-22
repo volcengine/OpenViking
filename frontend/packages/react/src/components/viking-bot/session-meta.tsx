@@ -1,5 +1,5 @@
 import { Tooltip } from '@arco-design/web-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ResourceLink } from '../../shared/resource-link/resource-link.js';
 import SessionFile from '../../../../icons/svg/viking-bot/session-file.svg?react';
 import { CopyAction } from './copy-action.js';
@@ -23,6 +23,7 @@ export function SessionMeta({
   const [locateTipOpen, setLocateTipOpen] = useState(false);
   const [locateTipDismissed, setLocateTipDismissed] = useState(false);
   const [locateTipReady, setLocateTipReady] = useState(false);
+  const locateLinkRef = useRef<HTMLAnchorElement>(null);
   const locateTipVisible = !locateTipDismissed && locateTipOpen;
   useEffect(() => {
     setLocateTipReady(locateTipVisible);
@@ -63,7 +64,11 @@ export function SessionMeta({
         {uri && onOpenUri ? (
           <Tooltip
             trigger={['hover', 'focus']}
-            triggerProps={{ mouseEnterDelay: 0, clickToClose: false }}
+            triggerProps={{
+              mouseEnterDelay: 0,
+              clickToClose: false,
+              getTargetDOMNode: () => locateLinkRef.current!,
+            }}
             escToClose
             popupVisible={locateTipVisible}
             onVisibleChange={(next) => {
@@ -79,6 +84,7 @@ export function SessionMeta({
             }
           >
             <ResourceLink
+              ref={locateLinkRef}
               className="ov-viking-bot__session-meta-action"
               aria-label={labels.locateSession}
               uri={uri}

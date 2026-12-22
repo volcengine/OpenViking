@@ -1,5 +1,5 @@
 import { Tooltip } from '@arco-design/web-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import ExternalLinkIcon from '../../../../../icons/svg/viking-bot/interaction-external-link.svg?react';
 import { ResourceLink } from '../../../shared/resource-link/resource-link.js';
 import { useI18nRevision } from '../../../shared/locale-context.js';
@@ -30,6 +30,7 @@ export function SkillDetailsLink({
   const tipId = useId();
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
+  const linkRef = useRef<HTMLAnchorElement>(null);
   useI18nRevision();
   const label = hitlLabels().skillDetails;
   if (unavailable && open) setOpen(false);
@@ -54,10 +55,15 @@ export function SkillDetailsLink({
         if (!unavailable) setOpen(next);
       }}
       trigger={['hover', 'focus']}
-      triggerProps={{ mouseEnterDelay: 120, clickToClose: false }}
+      triggerProps={{
+        mouseEnterDelay: 120,
+        clickToClose: false,
+        getTargetDOMNode: () => linkRef.current!,
+      }}
       escToClose
     >
       <ResourceLink
+        ref={linkRef}
         className="ov-viking-bot__interaction-option-action"
         uri={document}
         disabled={unavailable}

@@ -75,7 +75,11 @@ export function CopyFeedbackPopover({
   }, [popupVisible]);
   return (
     <>
-      <span ref={statusRef} className="ov-path-copy-status" role="status">
+      <span
+        ref={statusRef}
+        className="ov-path-copy-status"
+        role={hasFeedback || !disabled ? 'status' : undefined}
+      >
         {feedback}
       </span>
       <Popover

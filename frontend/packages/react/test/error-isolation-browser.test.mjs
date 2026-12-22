@@ -21,7 +21,7 @@ test('FileBrowser keeps tree, current selection and request state when a preview
     await settle(5);
     const fileTree = host.container.querySelector('.ov-file-tree');
     const calls = fetch.calls.length;
-    await host.render(tree(fetch, target, { slots: { actions: Crash } }));
+    await host.render(tree(fetch, target, { slots: { footerMeta: Crash } }));
     assert.ok(host.container.querySelector('.ov-error-boundary'));
     assert.equal(host.container.querySelector('.ov-file-tree'), fileTree);
     assert.equal(
@@ -58,7 +58,7 @@ test('FileBrowser passes its error slot to a failed preview while preserving the
     tree(fetch, target, {
       slots: {
         errorFallback: fallback,
-        actions: broken ? Crash : undefined,
+        footerMeta: broken ? Crash : undefined,
       },
     });
   const host = await mount(view(errorFallback, false));

@@ -1,4 +1,5 @@
 import { Tooltip } from '@arco-design/web-react';
+import { useRef } from 'react';
 import { ResourceLink } from '../../shared/resource-link/resource-link.js';
 import { FolderIcon } from '../../icons/index.js';
 import { renderFileTypeIcon } from '../../shared/file-type-icon.js';
@@ -13,6 +14,7 @@ export function SelectedEntry({
   blocked: boolean;
   onOpenEntry?: (entry: ContextPickerEntry) => void;
 }) {
+  const linkRef = useRef<HTMLAnchorElement>(null);
   return (
     <span className="ov-context-picker__selected-entry">
       {entry.type === 'directory' ? (
@@ -25,10 +27,14 @@ export function SelectedEntry({
       {onOpenEntry ? (
         <Tooltip
           trigger={['hover', 'focus']}
-          triggerProps={{ mouseEnterDelay: 0 }}
+          triggerProps={{
+            mouseEnterDelay: 0,
+            getTargetDOMNode: () => linkRef.current!,
+          }}
           content={entry.uri}
         >
           <ResourceLink
+            ref={linkRef}
             aria-label={entry.uri}
             uri={entry.uri}
             disabled={blocked}

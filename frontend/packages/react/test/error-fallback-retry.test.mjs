@@ -30,7 +30,7 @@ test('a block-inherited render function retries only its failed preview, retaini
           fallbackCalls++;
           return fallback({ reset });
         },
-        actions: Content,
+        footerMeta: Content,
       },
     });
   const host = await mount(view());

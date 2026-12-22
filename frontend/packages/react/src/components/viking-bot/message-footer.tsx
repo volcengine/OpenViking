@@ -45,10 +45,13 @@ function MessageTime({
       {time}
     </time>
   );
-  // 平时不渲染浮层：CopyFeedbackPopover 在没有反馈时会显示悬停提示。
-  if (!feedback) return date;
+  // 常驻包裹以保持 Popover 和 <time> 挂载稳定；无反馈时禁用浮层，不响应 hover 提示。
   return (
-    <CopyFeedbackPopover label={labels.debugCopied ?? ''} feedback={feedback}>
+    <CopyFeedbackPopover
+      label={labels.debugCopied ?? ''}
+      feedback={feedback}
+      disabled={!feedback}
+    >
       {date}
     </CopyFeedbackPopover>
   );

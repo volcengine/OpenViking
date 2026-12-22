@@ -127,7 +127,10 @@ export function SessionHistory({
             popupVisible={open}
             onVisibleChange={changeOpen}
             className={popupClass}
-            triggerProps={{ escToClose: true }}
+            triggerProps={{
+              escToClose: true,
+              getTargetDOMNode: () => trigger.current!,
+            }}
             content={
               open ? (
                 <div

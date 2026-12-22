@@ -1,3 +1,4 @@
+import { initI18n } from '@openviking/react/i18n';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
@@ -21,17 +22,20 @@ const options = [
   { id: 'two', label: 'Two' },
 ];
 
-for (const searchPlaceholder of ['选择范围', 'Find a scope']) {
+for (const [locale, searchPlaceholder] of [
+  ['zh', '搜索'],
+  ['en', 'Search'],
+]) {
   test(
     'search navigates enabled options without changing identity until confirmed: ' +
       searchPlaceholder,
     async () => {
+      await initI18n(locale);
       const changes = [];
       const view = await mount(
         h(ScopeCascade, {
           levels: [
             {
-              labels: { searchPlaceholder },
               options: [
                 ...options,
                 ...Array.from({ length: 8 }, (_, i) => ({

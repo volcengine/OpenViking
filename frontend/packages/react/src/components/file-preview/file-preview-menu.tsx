@@ -29,7 +29,7 @@ export function FilePreviewMenu({
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const keepOpenRef = useRef(false);
-  const focusOnOpenRef = useRef(false);
+  const focusOnOpenRef = useRef<'first' | 'last' | false>(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [feedbackAction, setFeedbackAction] = useState<{
@@ -43,13 +43,31 @@ export function FilePreviewMenu({
   }, [isOpen]);
   useEffect(() => {
     if (!isOpen || !focusOnOpenRef.current) return;
-    const first =
-      menuRef.current?.querySelector<HTMLButtonElement>(ENABLED_MENUITEM);
-    if (first) {
+    const items =
+      menuRef.current?.querySelectorAll<HTMLButtonElement>(ENABLED_MENUITEM);
+    const target =
+      focusOnOpenRef.current === 'last'
+        ? items?.[items.length - 1]
+        : items?.[0];
+    if (target) {
       focusOnOpenRef.current = false;
-      first.focus();
+      target.focus();
     }
   }, [isOpen, ready]);
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleFocusIn = (event: FocusEvent) => {
+      if (
+        event.target instanceof Node &&
+        !menuRef.current?.contains(event.target) &&
+        !triggerRef.current?.contains(event.target)
+      ) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('focusin', handleFocusIn);
+    return () => document.removeEventListener('focusin', handleFocusIn);
+  }, [isOpen]);
   const { copy, status } = useCopyFeedback(scope);
   const select = (action: FilePreviewAction, group: number) => {
     if (pending) return;
@@ -152,9 +170,12 @@ export function FilePreviewMenu({
         aria-busy={pending}
         aria-expanded={isOpen}
         onKeyDown={(event) => {
-          if (event.key === 'ArrowDown' && !disabled) {
+          if (
+            (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
+            !disabled
+          ) {
             event.preventDefault();
-            focusOnOpenRef.current = true;
+            focusOnOpenRef.current = event.key === 'ArrowUp' ? 'last' : 'first';
             setOpen(true);
           }
         }}
