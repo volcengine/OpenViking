@@ -23,26 +23,26 @@ from openviking.privacy.service import UserPrivacyConfigService
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_runtime import WatchRuntime
 from openviking.server.identity import RequestContext, Role
-from openviking.service.agent_evolution_service import AgentEvolutionService
-from openviking.service.compile_scheduler import CompileScheduler, build_credential_encryptor
-from openviking.service.compile_service import CompileService
-from openviking.service.compile_targets import CompileLifecycle, CompileStateStore, CompileStore
-from openviking.service.debug_service import DebugService
-from openviking.service.external_task_service import ExternalTaskService, set_external_task_service
-from openviking.service.fs_service import FSService
-from openviking.service.mcp_service import MCPService
-from openviking.service.mineru_preflight import wait_for_mineru_ready
-from openviking.service.pack_service import PackService
-from openviking.service.pack_tasks import PackTasks
-from openviking.service.resource_memory_link_service import ResourceMemoryLinkService
-from openviking.service.resource_service import ResourceService
-from openviking.service.rule_cleanup import RuleCleanupScheduler
-from openviking.service.rule_service import RuleService
-from openviking.service.search_service import SearchService
-from openviking.service.session_auto_commit import SessionAutoCommitScheduler
-from openviking.service.session_service import SessionService
-from openviking.service.task_tracker import get_task_tracker, set_task_tracker
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.agent_evolution.service import AgentEvolutionService
+from openviking.service.compile.scheduler import CompileScheduler, build_credential_encryptor
+from openviking.service.compile.service import CompileService
+from openviking.service.compile.targets import CompileLifecycle, CompileStateStore, CompileStore
+from openviking.service.debug.service import DebugService
+from openviking.service.external_task.service import ExternalTaskService, set_external_task_service
+from openviking.service.filesystem.directory_expire.processor import DirectoryTaskProcessor
+from openviking.service.filesystem.service import FSService
+from openviking.service.mcp.service import MCPService
+from openviking.service.pack.service import PackService
+from openviking.service.pack.tasks import PackTasks
+from openviking.service.resource.mineru_preflight import wait_for_mineru_ready
+from openviking.service.resource.service import ResourceService
+from openviking.service.rule.cleanup import RuleCleanupScheduler
+from openviking.service.rule.service import RuleService
+from openviking.service.search.service import SearchService
+from openviking.service.session.auto_commit import SessionAutoCommitScheduler
+from openviking.service.session.service import SessionService
+from openviking.service.task.tracker import get_task_tracker, set_task_tracker
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.session import create_session_compressor
 from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import init_context_collection
@@ -165,8 +165,10 @@ class OpenVikingService:
         self._pack_service = PackService(mount_store=self._live_context_mount_store)
         self._pack_tasks = PackTasks(self._pack_service)
         self._pack_tasks.full_dump_factory = self._create_full_dump
+        self._pack_tasks.full_restore_exclusive = lambda: (
+            self._config.storage.agfs.backend == "local" and bool(self._data_dir_lock_path)
+        )
         self._search_service = SearchService()
-        self._resource_memory_link_service = ResourceMemoryLinkService()
         self._resource_service = ResourceService()
         self._rule_service = RuleService()
         self._session_service = SessionService()
@@ -182,6 +184,7 @@ class OpenVikingService:
             self._fs_service,
         )
         self._external_task_service.register(self._compile_service)
+        self._compile_service.configure_rules(self._rule_service)
 
         # State
         self._initialized = False
@@ -694,6 +697,7 @@ class OpenVikingService:
             vlm_resolver=self._vlm_resolver,
             embedding_provider=self._embedding_provider,
             vector_config_resolver=self._vector_config_resolver,
+            content_cache_config=config.storage.agfs.content_cache,
         )
         if enable_recorder:
             logger.info("VikingFS IO Recorder enabled")
@@ -780,6 +784,7 @@ class OpenVikingService:
             semantic_processor=self._queue_manager.semantic_processor
             if self._queue_manager
             else None,
+            sessions=self._session_service,
         )
         self._pack_service.set_dependencies(
             viking_fs=self._viking_fs,
@@ -794,7 +799,6 @@ class OpenVikingService:
             resource_processor=self._resource_processor,
             skill_processor=self._skill_processor,
             watch_manager=self._watch_manager,
-            resource_memory_link_service=self._resource_memory_link_service,
             runtime_config_manager=self._runtime_config_manager,
         )
         self._external_task_service.register(self._resource_service._connector)
@@ -805,11 +809,6 @@ class OpenVikingService:
             vlm_resolver=self._vlm_resolver,
             privacy_config_service=self._privacy_config_service,
             privacy_sanitizer=self._privacy_sanitizer,
-        )
-        self._resource_memory_link_service.set_dependencies(
-            vikingdb=self._vikingdb_manager,
-            viking_fs=self._viking_fs,
-            session_service=self._session_service,
         )
         try:
             session_auto_commit_config = get_openviking_config().memory.session_auto_commit
@@ -868,14 +867,12 @@ class OpenVikingService:
             self.compile_config_cleanup = configured_compile_store.delete_config
             compile_store = configured_compile_store
         else:
-            compile_store = CompileStateStore(self._agfs_client)
+            compile_store = CompileStateStore(self._viking_fs._async_agfs)
             self.compile_config_cleanup = compile_store.delete_config
         compile_lifecycle = CompileLifecycle(compile_store, self._viking_fs)
         self._compile_service.configure_lifecycle(compile_lifecycle)
         get_task_tracker().compile_history_cleanup = compile_lifecycle.delete_expired
-        get_task_tracker().compile_oneoff_cleanup = (
-            compile_lifecycle.delete_oneoff_snapshots
-        )
+        get_task_tracker().compile_oneoff_cleanup = compile_lifecycle.delete_oneoff_snapshots
         if compile_config.scheduler_enabled:
             self._compile_scheduler = CompileScheduler(
                 self._compile_service,
@@ -887,6 +884,11 @@ class OpenVikingService:
             self._compile_service.configure_scheduler(self._compile_scheduler)
 
         if self._queue_manager:
+            self._queue_manager.get_queue(
+                self._queue_manager.DIRECTORY_TASK,
+                dequeue_handler=DirectoryTaskProcessor(self._fs_service),
+                allow_create=True,
+            )
             self._queue_manager.get_queue(self._queue_manager.DATA_CLEANUP, allow_create=True)
             for queue_name in (
                 self._queue_manager.EXTERNAL_PARSE,
@@ -1261,7 +1263,7 @@ class OpenVikingService:
             await self.initialize()
 
         effective_ctx = ctx or RequestContext(user=self.user, role=Role.ROOT)
-        from openviking.service.reindex_executor import ReindexExecutor
+        from openviking.service.search.reindex import ReindexExecutor
 
         executor = ReindexExecutor()
         execute_kwargs = {

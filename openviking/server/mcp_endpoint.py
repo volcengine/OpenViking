@@ -90,8 +90,8 @@ from openviking.server.routers.search import context_only_fields_error, resolve_
 from openviking.server.skill_ingest import install_skills
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import download_token_store, upload_token_store
-from openviking.service.fs_service import binary_file_read_error, is_binary_read_error
-from openviking.service.skill_sources import GIT_SKILL_SOURCE_PREFIXES
+from openviking.service.filesystem.service import binary_file_read_error, is_binary_read_error
+from openviking.service.skill.sources import GIT_SKILL_SOURCE_PREFIXES
 from openviking.session import history as _history
 from openviking.storage.abstract_overview import ABSTRACT_OVERVIEW_FILENAMES
 from openviking.storage.acl import AclSpec
@@ -1644,11 +1644,7 @@ async def remember(messages: list[StoreMessage]) -> str:
     added = 0
     for msg in messages:
         if msg.content:
-            add_async = getattr(session, "add_message_async", None)
-            if callable(add_async):
-                await add_async(msg.role, [TextPart(text=msg.content)])
-            else:
-                session.add_message(msg.role, [TextPart(text=msg.content)])
+            await session.add_message_async(msg.role, [TextPart(text=msg.content)])
             added += 1
     result = await service.sessions.commit_async(session_id, ctx)
     task_id = result.get("task_id")

@@ -1,3 +1,5 @@
+use futures::stream::{self, StreamExt};
+
 use super::*;
 
 impl GitService {
@@ -151,9 +153,15 @@ impl GitService {
         //      pruned is silently dropped (no error, no warn).
         let mut cleanup_exact: HashSet<String> = HashSet::new();
         let mut cleanup_prefixes: Vec<String> = Vec::new();
+        let mut known_file_info: HashMap<String, FileInfo> = HashMap::new();
 
-        // Lazily flatten prev_tree once if any explicit path requires it.
-        let mut prev_paths_cache: Option<Vec<(String, ObjectId)>> = None;
+        // `prev_lookup_cache` memoises decoded prev_tree subtree contents keyed
+        // on tree OID, pre-seeded with the editor's root entries so scoped
+        // lookups never flatten untouched parts of the account tree.
+        let mut prev_lookup_cache = crate::git::tree_builder::TreeLookupCache::new();
+        if let Some(t) = prev_tree {
+            prev_lookup_cache.seed(t, editor.root.clone());
+        }
         let collect_snapshot_log_paths = self.snapshot_log_store.is_some();
         let mut actual_changed_paths: Vec<String> = Vec::new();
 
@@ -174,91 +182,74 @@ impl GitService {
                             let listed =
                                 crate::git::enumerate::collect_under(&self.vfs, &account, p)
                                     .await?;
-                            for rel in listed {
+                            for (rel, file_info) in listed {
                                 if include_path(&rel) {
+                                    known_file_info.insert(rel.clone(), file_info);
                                     set.insert(rel);
                                 }
                             }
 
                             if let Some(t) = prev_tree {
-                                if prev_paths_cache.is_none() {
-                                    prev_paths_cache = Some(
+                                let prev_entry = crate::git::tree_builder::lookup_cached(
+                                    self.object_store.as_ref(),
+                                    &account,
+                                    t,
+                                    p,
+                                    &mut prev_lookup_cache,
+                                )
+                                .await?;
+                                let scoped_prev: Vec<String> = match prev_entry {
+                                    Some((subtree_oid, mode)) if mode.is_tree() => {
+                                        let pref = format!("{}/", p);
                                         crate::git::tree_builder::flatten(
                                             self.object_store.as_ref(),
                                             &account,
-                                            t,
+                                            subtree_oid,
                                             &None,
                                         )
-                                        .await?,
-                                    );
-                                }
-                                let pref = format!("{}/", p);
-                                for (path, _) in prev_paths_cache.as_ref().unwrap() {
-                                    if path != p && !path.starts_with(&pref) {
-                                        continue;
+                                        .await?
+                                        .into_iter()
+                                        .map(|(sub, _)| format!("{pref}{sub}"))
+                                        .collect()
                                     }
-                                    if should_track_path(path, &ignore_matcher) {
-                                        set.insert(path.clone());
+                                    Some(_) => vec![p.clone()],
+                                    None => Vec::new(),
+                                };
+                                for path in scoped_prev {
+                                    if should_track_path(&path, &ignore_matcher) {
+                                        set.insert(path);
                                     } else {
-                                        // Previously tracked under this scope but
-                                        // now ignored/pruned: drop it from the
-                                        // snapshot. Every entry here came from
-                                        // prev_tree, so the removal is a real
-                                        // change. Use should_track_path (not
-                                        // include_path) so `ignored` is not
-                                        // double-counted for paths that are also
-                                        // on disk — the on-disk pass already
-                                        // counted them.
                                         editor
-                                            .remove(self.object_store.as_ref(), &account, path)
+                                            .remove(self.object_store.as_ref(), &account, &path)
                                             .await?;
                                         if credited_removed.insert(path.clone()) {
                                             changed += 1;
                                             if collect_snapshot_log_paths {
-                                                actual_changed_paths.push(path.clone());
+                                                actual_changed_paths.push(path);
                                             }
                                         }
                                     }
                                 }
                             }
                         }
-                        Ok(_) => {
+                        Ok(info) => {
                             // File: take it verbatim, subject to pruning and ignore.
                             cleanup_exact.insert(p.clone());
                             cleanup_prefixes.push(format!("{}/", p));
                             if include_path(p) {
+                                known_file_info.insert(p.clone(), info);
                                 set.insert(p.clone());
                             } else if let Some(t) = prev_tree {
-                                // Explicit file is now ignored/pruned: drop it
-                                // from the snapshot if it was previously tracked.
-                                // Only counts as a change when it actually existed
-                                // in prev_tree — TreeEditor::remove silently
-                                // no-ops for missing paths (mirrors the main
-                                // loop's NotFound branch below).
-                                //
-                                // Reuse the already-flattened prev_paths_cache
-                                // (loading it once on first need) instead of a
-                                // per-file root-to-leaf `lookup` tree walk, so
-                                // a scoped commit listing many now-ignored
-                                // explicit files pays one flatten + O(1) probes
-                                // rather than K independent walks.
-                                if prev_paths_cache.is_none() {
-                                    prev_paths_cache = Some(
-                                        crate::git::tree_builder::flatten(
-                                            self.object_store.as_ref(),
-                                            &account,
-                                            t,
-                                            &None,
-                                        )
-                                        .await?,
-                                    );
-                                }
-                                let was_tracked = prev_paths_cache
-                                    .as_ref()
-                                    .unwrap()
-                                    .iter()
-                                    .any(|(pp, _)| pp == p);
-                                if was_tracked && credited_removed.insert(p.clone()) {
+                                let was_tracked_blob = crate::git::tree_builder::lookup_cached(
+                                    self.object_store.as_ref(),
+                                    &account,
+                                    t,
+                                    p,
+                                    &mut prev_lookup_cache,
+                                )
+                                .await?
+                                .is_some_and(|(_, mode)| !mode.is_tree());
+                                if was_tracked_blob && credited_removed.insert(p.clone()) {
                                     editor
                                         .remove(self.object_store.as_ref(), &account, p)
                                         .await?;
@@ -270,12 +261,6 @@ impl GitService {
                             }
                         }
                         Err(e) if is_not_found(&e) => {
-                            // Neither file nor directory in the VFS. Treat
-                            // it as a delete-by-name: feed `p` into the main
-                            // loop (where the NotFound branch will remove it
-                            // from the tree if it was a file) AND union in
-                            // every prev_tree path under "p/" so a missing
-                            // directory drops its whole subtree.
                             warn!(
                                 "commit path {:?} not found in VFS; \
                                  treating as deletion of any matching subtree",
@@ -284,82 +269,62 @@ impl GitService {
                             cleanup_exact.insert(p.clone());
                             cleanup_prefixes.push(format!("{}/", p));
 
-                            if include_path(p) {
+                            let track_exact = include_path(p);
+                            if track_exact {
                                 set.insert(p.clone());
-                            } else if let Some(t) = prev_tree {
-                                // `p` is gone from disk AND now ignored/pruned, so
-                                // it never enters the candidate set (the main
-                                // loop's NotFound branch won't see it). Mirror the
-                                // File branch: drop it from the snapshot directly
-                                // if it was previously tracked, so the user's
-                                // deletion is not silently lost as a Noop. Reuse
-                                // prev_paths_cache (loaded once on first need)
-                                // rather than a per-path `lookup` walk.
-                                if prev_paths_cache.is_none() {
-                                    prev_paths_cache = Some(
-                                        crate::git::tree_builder::flatten(
-                                            self.object_store.as_ref(),
-                                            &account,
-                                            t,
-                                            &None,
-                                        )
-                                        .await?,
-                                    );
-                                }
-                                let was_tracked = prev_paths_cache
-                                    .as_ref()
-                                    .unwrap()
-                                    .iter()
-                                    .any(|(pp, _)| pp == p);
-                                if was_tracked && credited_removed.insert(p.clone()) {
-                                    editor
-                                        .remove(self.object_store.as_ref(), &account, p)
-                                        .await?;
-                                    changed += 1;
-                                    if collect_snapshot_log_paths {
-                                        actual_changed_paths.push(p.clone());
-                                    }
-                                }
                             }
                             if let Some(t) = prev_tree {
-                                if prev_paths_cache.is_none() {
-                                    prev_paths_cache = Some(
-                                        crate::git::tree_builder::flatten(
-                                            self.object_store.as_ref(),
-                                            &account,
-                                            t,
-                                            &None,
-                                        )
-                                        .await?,
-                                    );
-                                }
-                                let pref = format!("{}/", p);
-                                for (path, _) in prev_paths_cache.as_ref().unwrap() {
-                                    if !path.starts_with(&pref) {
-                                        continue;
-                                    }
-                                    if should_track_path(path, &ignore_matcher) {
-                                        set.insert(path.clone());
-                                    } else {
-                                        // Previously tracked under this scope but
-                                        // now ignored/pruned: drop it from the
-                                        // snapshot. Every entry here came from
-                                        // prev_tree, so the removal is a real
-                                        // change. Use should_track_path (not
-                                        // include_path) so `ignored` is not
-                                        // double-counted for paths that are also
-                                        // on disk — the on-disk pass already
-                                        // counted them.
-                                        editor
-                                            .remove(self.object_store.as_ref(), &account, path)
-                                            .await?;
-                                        if credited_removed.insert(path.clone()) {
+                                let prev_entry = crate::git::tree_builder::lookup_cached(
+                                    self.object_store.as_ref(),
+                                    &account,
+                                    t,
+                                    p,
+                                    &mut prev_lookup_cache,
+                                )
+                                .await?;
+                                match prev_entry {
+                                    Some((_, mode)) if !mode.is_tree() => {
+                                        if !track_exact && credited_removed.insert(p.clone()) {
+                                            editor
+                                                .remove(self.object_store.as_ref(), &account, p)
+                                                .await?;
                                             changed += 1;
                                             if collect_snapshot_log_paths {
-                                                actual_changed_paths.push(path.clone());
+                                                actual_changed_paths.push(p.clone());
                                             }
                                         }
                                     }
+                                    Some((subtree_oid, _)) => {
+                                        let pref = format!("{}/", p);
+                                        let subtree_paths = crate::git::tree_builder::flatten(
+                                            self.object_store.as_ref(),
+                                            &account,
+                                            subtree_oid,
+                                            &None,
+                                        )
+                                        .await?;
+                                        for (sub, _) in subtree_paths {
+                                            let path = format!("{pref}{sub}");
+                                            if should_track_path(&path, &ignore_matcher) {
+                                                set.insert(path);
+                                            } else {
+                                                editor
+                                                    .remove(
+                                                        self.object_store.as_ref(),
+                                                        &account,
+                                                        &path,
+                                                    )
+                                                    .await?;
+                                                if credited_removed.insert(path.clone()) {
+                                                    changed += 1;
+                                                    if collect_snapshot_log_paths {
+                                                        actual_changed_paths.push(path);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    None => {}
                                 }
                             }
                         }
@@ -369,19 +334,12 @@ impl GitService {
 
                 set.into_iter().collect()
             }
-            // Full enumeration: union the files currently on disk with the
-            // paths recorded in prev_tree. `collect_all` only sees files that
-            // still exist, so a file deleted since the last commit would never
-            // become a candidate and its deletion would be silently lost. By
-            // adding prev_tree's paths, a path that's gone from disk falls into
-            // the `NotFound → remove` branch below and is dropped from the new
-            // snapshot. Deduped via BTreeSet so a path present in both sources
-            // is only processed once.
             None => {
                 let listed = crate::git::enumerate::collect_all(&self.vfs, &account).await?;
                 let mut set: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-                for p in listed {
+                for (p, file_info) in listed {
                     if include_path(&p) {
+                        known_file_info.insert(p.clone(), file_info);
                         set.insert(p);
                     }
                 }
@@ -397,11 +355,6 @@ impl GitService {
                         if should_track_path(&p, &ignore_matcher) {
                             set.insert(p);
                         } else {
-                            // Previously tracked but now ignored/pruned: drop it
-                            // from the next tree and from the commit index seed.
-                            // Use should_track_path (not include_path) so `ignored`
-                            // is not double-counted — paths still on disk were
-                            // already counted by the collect_all pass above.
                             editor
                                 .remove(self.object_store.as_ref(), &account, &p)
                                 .await?;
@@ -448,174 +401,80 @@ impl GitService {
             new_index_entries.retain(|path, _| should_track_path(path, &ignore_matcher));
         }
 
-        // 4. For each candidate: detect delete vs upsert. Blob writes on the
-        //    slow path go through Fast Path 3 (exists precheck) when enabled;
-        //    write_object is idempotent regardless.
-        //
-        //    `prev_lookup_cache` memoises decoded prev_tree subtree contents
-        //    keyed on tree OID, so K candidate paths sharing the same depth-D
-        //    ancestor chain pay D unique loads instead of K×D — every commit
-        //    in the same parent subtree only fetches each ancestor once.
-        //    Pre-seeded with the editor's root entries so the first
-        //    `lookup_cached` doesn't re-fetch what `from_tree` already decoded.
-        let mut prev_lookup_cache = crate::git::tree_builder::TreeLookupCache::new();
-        if let Some(t) = prev_tree {
-            prev_lookup_cache.seed(t, editor.root.clone());
-        }
-        // Racy-clean threshold: the time the loaded index was written (from the
-        // backend's own metadata). A cached entry is only trustworthy when its
-        // `mtime_ns` is strictly older than this — otherwise the file may have
-        // been changed (to the same size) within the same clock tick as the
-        // last commit, and `(size, mtime_ns)` cannot detect it. `None` (backend
-        // could not report a write time) forces every entry down the slow path.
+        // 4. For each candidate: detect delete vs upsert. Reuse `FileInfo`
+        //    collected during enumeration to skip redundant VFS stats, and
+        //    pipeline slow-path blob reads/hashes/writes with bounded
+        //    concurrency (16) while preserving deterministic tree order.
         let writer = self.write_store();
         let index_saved_at_ns: Option<i128> = prev_index.as_ref().and_then(|idx| idx.saved_at_ns);
+
+        struct ResolvedCandidate {
+            rel_path: String,
+            stat: Option<(u64, i128)>,
+            prev_entry: Option<(ObjectId, gix_object::tree::EntryMode)>,
+            oid: Option<ObjectId>,
+        }
+
+        let mut planned: Vec<ResolvedCandidate> = Vec::with_capacity(candidates.len());
+        let mut slow_indices: Vec<usize> = Vec::new();
+
         for rel_path in candidates {
-            let abs = format!("/local/{}/{}", account, rel_path);
-            // Candidates include previous snapshot blobs. If one has become a
-            // directory, remove the old blob rather than reading the directory as
-            // a file. Its current children are separate, later-sorted candidates.
-            let file_info = match self.vfs.stat(&abs).await {
-                Ok(info) if !info.is_dir => Some(info),
-                Ok(_) => None,
-                Err(e) if is_not_found(&e) => None,
-                Err(e) => return Err(e.into()),
+            let file_info = if let Some(info) = known_file_info.remove(&rel_path) {
+                if !info.is_dir {
+                    Some(info)
+                } else {
+                    None
+                }
+            } else {
+                let abs = format!("/local/{}/{}", account, rel_path);
+                match self.vfs.stat(&abs).await {
+                    Ok(info) if !info.is_dir => Some(info),
+                    Ok(_) => None,
+                    Err(e) if is_not_found(&e) => None,
+                    Err(e) => return Err(e.into()),
+                }
+            };
+            let prev_entry = match prev_tree {
+                Some(t) => {
+                    crate::git::tree_builder::lookup_cached(
+                        self.object_store.as_ref(),
+                        &account,
+                        t,
+                        &rel_path,
+                        &mut prev_lookup_cache,
+                    )
+                    .await?
+                }
+                None => None,
             };
             match file_info {
                 Some(info) => {
                     let stat = stat_signature(&info);
-
-                    // Fast Path 1: cached `(size, mtime_ns)` match → reuse oid,
-                    // skip vfs.read + write_object. The cached oid was once
-                    // written by a successful commit, so it's known good in
-                    // the object store. Guarded by the racy-clean check: the
-                    // entry's mtime must predate the index write, otherwise a
-                    // same-size change in the index's clock tick could slip
-                    // through undetected.
                     let cached = prev_index
                         .as_ref()
                         .and_then(|idx| idx.entries.get(&rel_path));
-                    let prev_entry = match prev_tree {
-                        Some(t) => {
-                            crate::git::tree_builder::lookup_cached(
-                                self.object_store.as_ref(),
-                                &account,
-                                t,
-                                &rel_path,
-                                &mut prev_lookup_cache,
-                            )
-                            .await?
-                        }
-                        None => None,
-                    };
-                    let oid = match (cached, stat) {
+                    let fast_oid = match (cached, stat) {
                         (Some(entry), Some((size, mtime_ns)))
                             if entry.size == size
                                 && entry.mtime_ns == mtime_ns
                                 && index_saved_at_ns.is_some_and(|saved| mtime_ns < saved) =>
                         {
-                            entry.oid
+                            Some(entry.oid)
                         }
-                        _ => {
-                            let bytes = self.vfs.read(&abs, 0, 0).await?;
-                            let oid = gix_object::compute_hash(
-                                gix_hash::Kind::Sha1,
-                                gix_object::Kind::Blob,
-                                &bytes,
-                            );
-                            let unchanged = prev_entry.as_ref().is_some_and(|(old, _)| *old == oid);
-                            if !unchanged
-                                && !(self.blob_exists_precheck
-                                    && writer.exists(&account, &oid).await?)
-                            {
-                                crate::git::util::put_hashed_object(
-                                    writer.as_ref(),
-                                    &account,
-                                    gix_object::Kind::Blob,
-                                    oid,
-                                    &bytes,
-                                )
-                                .await?;
-                            }
-                            oid
-                        }
+                        _ => None,
                     };
-
-                    // Skip the upsert if prev_tree already has this exact
-                    // path+oid — re-writing the same blob is not an editor
-                    // change and shouldn't count toward the no-op decision.
-                    let prev_was_tree = prev_entry
-                        .as_ref()
-                        .map(|(_, mode)| mode.is_tree())
-                        .unwrap_or(false);
-                    if prev_entry.as_ref().map(|(o, _)| *o) != Some(oid) {
-                        editor
-                            .upsert(self.object_store.as_ref(), &account, &rel_path, oid)
-                            .await?;
-                        changed += 1;
-                        if collect_snapshot_log_paths {
-                            actual_changed_paths.push(rel_path.clone());
-                            if prev_was_tree {
-                                let pref = format!("{}/", rel_path);
-                                if let Some(prev_paths) = &prev_paths_cache {
-                                    for (path, _) in prev_paths {
-                                        if path.starts_with(&pref) {
-                                            actual_changed_paths.push(path.clone());
-                                        }
-                                    }
-                                } else if let Some((old_tree_oid, _)) = prev_entry.as_ref() {
-                                    let subtree_paths = crate::git::tree_builder::flatten(
-                                        self.object_store.as_ref(),
-                                        &account,
-                                        *old_tree_oid,
-                                        &None,
-                                    )
-                                    .await?;
-                                    for (path, _) in subtree_paths {
-                                        actual_changed_paths.push(format!("{pref}{path}"));
-                                    }
-                                }
-                            }
-                        }
+                    let idx = planned.len();
+                    if fast_oid.is_none() {
+                        slow_indices.push(idx);
                     }
-
-                    // Record in the new index regardless of whether the editor
-                    // was touched — the on-disk file is still present and
-                    // its (size, mtime_ns, oid) is the new ground truth.
-                    if self.index_store.is_some() {
-                        if let Some((size, mtime_ns)) = stat {
-                            new_index_entries.insert(
-                                rel_path.clone(),
-                                IndexEntry {
-                                    size,
-                                    mtime_ns,
-                                    oid,
-                                },
-                            );
-                        } else {
-                            // No usable mtime → don't poison the cache.
-                            new_index_entries.remove(&rel_path);
-                        }
-                    }
+                    planned.push(ResolvedCandidate {
+                        rel_path,
+                        stat,
+                        prev_entry,
+                        oid: fast_oid,
+                    });
                 }
                 None => {
-                    // Only count as a change if the path actually existed
-                    // in prev_tree, since TreeEditor::remove silently no-ops
-                    // for missing paths. With no prev_tree (root commit) a
-                    // missing path is just irrelevant.
-                    let prev_entry = match prev_tree {
-                        Some(t) => {
-                            crate::git::tree_builder::lookup_cached(
-                                self.object_store.as_ref(),
-                                &account,
-                                t,
-                                &rel_path,
-                                &mut prev_lookup_cache,
-                            )
-                            .await?
-                        }
-                        None => None,
-                    };
                     if prev_entry.is_some() {
                         editor
                             .remove(self.object_store.as_ref(), &account, &rel_path)
@@ -625,10 +484,108 @@ impl GitService {
                             actual_changed_paths.push(rel_path.clone());
                         }
                     }
-                    // The file is gone (or became a directory): drop its cached blob.
                     if self.index_store.is_some() {
                         new_index_entries.remove(&rel_path);
                     }
+                }
+            }
+        }
+
+        if !slow_indices.is_empty() {
+            let slow_jobs: Vec<(usize, String, Option<ObjectId>)> = slow_indices
+                .into_iter()
+                .map(|idx| {
+                    let item = &planned[idx];
+                    (
+                        idx,
+                        item.rel_path.clone(),
+                        item.prev_entry.as_ref().map(|(o, _)| *o),
+                    )
+                })
+                .collect();
+            let blob_exists_precheck = self.blob_exists_precheck;
+            let slow_results: Vec<Result<(usize, ObjectId), GitError>> = stream::iter(slow_jobs)
+                .map(|(idx, rel_path, prev_oid)| {
+                    let vfs = self.vfs.clone();
+                    let writer = writer.clone();
+                    let account = account.clone();
+                    async move {
+                        let abs = format!("/local/{}/{}", account, rel_path);
+                        let bytes = vfs.read(&abs, 0, 0).await?;
+                        let oid = gix_object::compute_hash(
+                            gix_hash::Kind::Sha1,
+                            gix_object::Kind::Blob,
+                            &bytes,
+                        );
+                        let unchanged = prev_oid == Some(oid);
+                        if !unchanged
+                            && !(blob_exists_precheck && writer.exists(&account, &oid).await?)
+                        {
+                            crate::git::util::put_hashed_object(
+                                writer.as_ref(),
+                                &account,
+                                gix_object::Kind::Blob,
+                                oid,
+                                &bytes,
+                            )
+                            .await?;
+                        }
+                        Ok((idx, oid))
+                    }
+                })
+                .buffered(16)
+                .collect()
+                .await;
+            for res in slow_results {
+                let (idx, oid) = res?;
+                planned[idx].oid = Some(oid);
+            }
+        }
+
+        for item in planned {
+            let oid = item.oid.expect("planned candidate oid must be resolved");
+            let prev_was_tree = item
+                .prev_entry
+                .as_ref()
+                .map(|(_, mode)| mode.is_tree())
+                .unwrap_or(false);
+            if item.prev_entry.as_ref().map(|(o, _)| *o) != Some(oid) {
+                editor
+                    .upsert(self.object_store.as_ref(), &account, &item.rel_path, oid)
+                    .await?;
+                changed += 1;
+                if collect_snapshot_log_paths {
+                    actual_changed_paths.push(item.rel_path.clone());
+                    if prev_was_tree {
+                        let pref = format!("{}/", item.rel_path);
+                        if let Some((old_tree_oid, _)) = item.prev_entry.as_ref() {
+                            let subtree_paths = crate::git::tree_builder::flatten(
+                                self.object_store.as_ref(),
+                                &account,
+                                *old_tree_oid,
+                                &None,
+                            )
+                            .await?;
+                            for (path, _) in subtree_paths {
+                                actual_changed_paths.push(format!("{pref}{path}"));
+                            }
+                        }
+                    }
+                }
+            }
+
+            if self.index_store.is_some() {
+                if let Some((size, mtime_ns)) = item.stat {
+                    new_index_entries.insert(
+                        item.rel_path,
+                        IndexEntry {
+                            size,
+                            mtime_ns,
+                            oid,
+                        },
+                    );
+                } else {
+                    new_index_entries.remove(&item.rel_path);
                 }
             }
         }

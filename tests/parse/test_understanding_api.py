@@ -24,7 +24,7 @@ from openviking.parse.understanding_api import (
 )
 from openviking.server.config import EventReportingConfig
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.task.work_index import bind_task_context
 from openviking.utils.media_processor import UnifiedResourceProcessor
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking_cli.exceptions import InvalidArgumentError

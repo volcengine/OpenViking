@@ -1759,7 +1759,7 @@ def test_sqlite_meta_store_rejects_separate_backends(tmp_path):
 async def test_sqlite_meta_store_reuses_independent_data_after_reopen(tmp_path, initial_unified):
     from openviking.server.config import load_server_config
     from openviking.server.store_assembly import build_api_key_manager
-    from openviking.service.compile_targets import CompileLifecycle, new_record
+    from openviking.service.compile.targets import CompileLifecycle, new_record
     from tests.resource.test_watch_store import create
 
     @asynccontextmanager

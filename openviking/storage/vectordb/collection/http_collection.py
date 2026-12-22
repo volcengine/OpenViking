@@ -315,16 +315,21 @@ class HttpCollection(ICollection):
         result = json.loads(response.text)
         return result.get("data", [])
 
-    def fetch_data(self, primary_keys: List[Any]) -> FetchDataInCollectionResult:
+    def fetch_data(
+        self, primary_keys: List[Any], output_fields: Optional[List[str]] = None
+    ) -> FetchDataInCollectionResult:
         url = self.url_prefix + "api/vikingdb/data/fetch_in_collection"
+        params = {
+            "project": self.project_name,
+            "collection_name": self.collection_name,
+            "ids": json.dumps(primary_keys),
+        }
+        if output_fields is not None:
+            params["output_fields"] = json.dumps(output_fields)
         response = requests.get(
             url,
             headers=headers,
-            params={
-                "project": self.project_name,
-                "collection_name": self.collection_name,
-                "ids": json.dumps(primary_keys),
-            },
+            params=params,
             timeout=DEFAULT_TIMEOUT,
         )
         # logger.info(f"FetchData response: {response.text}")

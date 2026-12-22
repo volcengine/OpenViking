@@ -426,8 +426,8 @@ class APIKeyManager:
     async def get_user(self, account_id, user_id):
         return await self._store.get_user(account_id, user_id)
 
-    async def get_user_membership(self, account_id, user_id):
-        return await self._store.get_user_membership(account_id, user_id)
+    async def get_user_memberships(self, account_id, user_ids):
+        return await self._store.get_user_memberships(account_id, user_ids)
 
     async def export_account_state(self, account_id: str) -> AccountStateExport | None:
         return await self._store.export_account_state(account_id)

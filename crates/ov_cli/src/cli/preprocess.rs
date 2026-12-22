@@ -1,6 +1,6 @@
 //! Argument normalization and command detection before parsing.
 
-use crate::cli::Cli;
+use crate::cli::{Cli, Commands, is_rules_target};
 use crate::cli_arg_scan;
 use crate::output::OutputFormat;
 use clap::{CommandFactory, FromArgMatches};
@@ -316,7 +316,7 @@ fn command_tokens_for_config_gate(args: &[OsString]) -> Vec<String> {
 
 fn known_task_command_requires_config(tokens: &[String]) -> bool {
     match tokens.get(1).map(String::as_str) {
-        Some("status" | "cancel" | "list") => true,
+        Some("status" | "cancel" | "list" | "emit") => true,
         Some("watch") => match tokens.get(2).map(String::as_str) {
             None => true,
             Some(token) => is_watch_subcommand(token),
@@ -632,6 +632,24 @@ impl CliInvocation {
             }
         }
         let mut cli = parsed.and_then(|mut m| Cli::from_arg_matches_mut(&mut m));
+        if let Ok(cli_args) = &cli
+            && let Commands::Compile {
+                command: None,
+                compile_name: None,
+                skill: None,
+                to,
+                ..
+            } = &cli_args.command
+            && !to.as_deref().is_some_and(is_rules_target)
+        {
+            // Let clap format the missing skill with the invocation's actual flags.
+            cli = Cli::command()
+                .mut_subcommand("compile", |cmd| {
+                    cmd.mut_arg("skill", |arg| arg.required_unless_present("compile_name"))
+                })
+                .try_get_matches_from(&args)
+                .and_then(|mut m| Cli::from_arg_matches_mut(&mut m));
+        }
         // A malformed compile command may fail before clap recognizes the update subcommand.
         let private_compile_args = path.get(1).is_some_and(|name| name == "compile")
             && (cli.is_err() || command.get_name() == "update")

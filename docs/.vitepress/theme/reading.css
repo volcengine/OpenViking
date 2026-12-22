@@ -30,6 +30,13 @@
 .vp-doc p, .vp-doc li { line-height: 1.85; }
 .vp-doc p { color: var(--vp-c-text-1); }
 .vp-doc table { font-size: 16px; line-height: 1.65; }
+.vp-doc table.ov-grouped-table { display: table; width: 100%; font-size: 14px; line-height: 1.55; border-collapse: collapse; }
+.vp-doc table.ov-grouped-table tr:nth-child(2n) { background: transparent; }
+.vp-doc table.ov-grouped-table th, .vp-doc table.ov-grouped-table td { padding: 7px 10px; vertical-align: top; }
+.vp-doc table.ov-grouped-table td.ov-group { font-weight: 600; background: var(--vp-c-bg-soft); white-space: nowrap; vertical-align: middle; }
+.vp-doc table.ov-grouped-table td.ov-key { white-space: nowrap; }
+.vp-doc table.ov-grouped-table td.ov-def { white-space: nowrap; color: var(--vp-c-text-2); }
+@media (max-width: 767px) { .vp-doc table.ov-grouped-table { display: block; overflow-x: auto; } }
 .vp-doc blockquote > p { font-size: 17px; }
 .vp-doc a { text-underline-offset: .18em; text-decoration-thickness: 1px; }
 .vp-doc div[class*='language-'] code { font-size: 14px; line-height: 1.75; }
@@ -41,7 +48,7 @@
 .vp-doc :not(pre) > code { border-radius: 3px; }
 .VPDocFooter .pager-link { border-radius: 6px; }
 .VPFooter { background: var(--vp-c-bg-alt); }
-.VPFooter .message, .VPFooter .copyright { font-size: 11px; }
+.VPFooter .message, .VPFooter .copyright { font-size: 13px; }
 @media (min-width: 960px) { .VPDoc .content-container { max-width: 760px !important; } }
 @media (max-width: 767px) { .VPNavBarTitle .title::after { display: none; } .vp-doc { font-size: 17px; } .vp-doc h1 { font-size: 31px; } .vp-doc h2 { font-size: 25px; } .doc-breadcrumb { font-size: 12px; } }
 

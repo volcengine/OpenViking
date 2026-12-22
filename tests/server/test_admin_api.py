@@ -35,13 +35,10 @@ from openviking.server.user_config import (
     user_config_uri,
 )
 from openviking.service.core import OpenVikingService
-from openviking.service.deletion import DeletionService, setup_deletion
-from openviking.service.task_store import (
-    SYSTEM_TASK_ACCOUNT_ID,
-    SYSTEM_TASK_USER_ID,
-)
-from openviking.service.task_tracker import get_task_tracker
-from openviking.service.task_work_index import (
+from openviking.service.deletion.service import DeletionService, setup_deletion
+from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
+from openviking.service.task.tracker import get_task_tracker
+from openviking.service.task.work_index import (
     TaskWorkRejected,
     bind_task_context,
 )
@@ -428,6 +425,26 @@ async def test_delete_account_files_disables_automatic_pathlock(monkeypatch):
     await deletion._delete_account_files("account-to-delete")
 
     agfs.rm.assert_awaited_once_with(path, recursive=True, auto_pathlock=False)
+    service.viking_fs._read_cache.invalidate_prefix.assert_called_once_with(path)
+
+
+async def test_delete_account_files_clears_cache_after_partial_failure():
+    agfs = Mock()
+    agfs.rm = AsyncMock(side_effect=RuntimeError("rm failed after partial mutation"))
+    service = Mock()
+    service.viking_fs._async_agfs = agfs
+    deletion = DeletionService(
+        service=service,
+        manager=Mock(),
+        service_loop=asyncio.get_running_loop(),
+    )
+
+    with pytest.raises(RuntimeError, match="partial mutation"):
+        await deletion._delete_account_files("account-to-delete")
+
+    service.viking_fs._read_cache.invalidate_prefix.assert_called_once_with(
+        "/local/account-to-delete"
+    )
 
 
 async def test_delete_account_snapshots_removes_git_storage():
@@ -2304,9 +2321,7 @@ async def test_user_settings_preserve_policy_inheritance_backup_and_sparse_updat
         "resource_uri": "viking://resources/default",
         "skill_uri": "viking://user/bob/skills",
     }
-    assert (await read_user_config(fs, user_ctx)).add_targets.model_dump(
-        exclude_none=True
-    ) == {}
+    assert (await read_user_config(fs, user_ctx)).add_targets.model_dump(exclude_none=True) == {}
     assert cleared.json()["result"]["memory_policy"] == settings["memory_policy"]
 
     lightweight_admin_app.state.config.user_config_defaults = UserConfig(
@@ -2715,9 +2730,7 @@ async def test_delete_account_retries_cleanup_after_provider_failure(
     assert resp.status_code == 202
     failed = await _wait_for_task(admin_client, resp.json()["result"]["task_id"])
     assert failed["status"] == "failed" and "provider unavailable" in failed["error"]
-    denied = await admin_client.get(
-        "/api/v1/fs/ls?uri=viking://", headers={"X-API-Key": user_key}
-    )
+    denied = await admin_client.get("/api/v1/fs/ls?uri=viking://", headers={"X-API-Key": user_key})
     assert denied.status_code == 401
     assert await admin_app.state.api_key_manager.get_deletion(acct) is not None
     conflict = await admin_client.post(
@@ -2756,6 +2769,24 @@ async def test_create_duplicate_account_fails(admin_client: httpx.AsyncClient):
 
 
 # ---- User CRUD ----
+
+
+async def test_provisioning_with_automatic_privacy(admin_app, admin_client: httpx.AsyncClient):
+    """Provisioning writes of a new user sanitize under the workspace lease they already hold."""
+    admin_app.state.config.user_config_defaults = UserConfig(privacy={"mode": "auto"})
+    acct = _uid()
+    created = await admin_client.post(
+        "/api/v1/admin/accounts",
+        json={"account_id": acct, "admin_user_id": "alice"},
+        headers=root_headers(),
+    )
+    assert created.status_code == 200, created.text
+    registered = await admin_client.post(
+        f"/api/v1/admin/accounts/{acct}/users",
+        json={"user_id": "bob", "role": "user"},
+        headers=root_headers(),
+    )
+    assert registered.status_code == 200, registered.text
 
 
 @pytest.mark.parametrize("caller", ["root", "admin"])
@@ -2987,19 +3018,20 @@ async def test_global_identity_is_created_and_managed_by_root_only(
         headers=root_headers(),
     )
     assert root_role_change.status_code == 400
-    assert (await manager.get_user_membership(acct, "agent"))["role"] == Role.GLOBAL
+    assert (await manager.get_user_memberships(acct, ["agent"]))["agent"]["role"] == Role.GLOBAL
 
     await lightweight_admin_client.post(
         f"/api/v1/admin/accounts/{acct}/groups",
         json={"group_id": "engineering"},
         headers=root_headers(),
     )
-    add_member = await lightweight_admin_client.put(
-        f"/api/v1/admin/accounts/{acct}/groups/engineering/members",
-        json={"user_ids": ["agent"]},
-        headers={"X-API-Key": alice_key},
-    )
-    assert add_member.status_code == 403
+    for user_ids in (["agent"], ["alice", "agent"]):
+        add_member = await lightweight_admin_client.put(
+            f"/api/v1/admin/accounts/{acct}/groups/engineering/members",
+            json={"user_ids": user_ids},
+            headers={"X-API-Key": alice_key},
+        )
+        assert add_member.status_code == 403
 
     rotated = await lightweight_admin_client.post(
         f"/api/v1/admin/accounts/{acct}/users/agent/key",
@@ -3438,10 +3470,10 @@ async def test_user_list_hides_other_prefixes_and_mismatched_keys():
 async def test_sqlite_identity_cleanup_with_tasks_exceeding_variable_limit(
     admin_client, admin_service, admin_app, monkeypatch, tmp_path, scope
 ):
-    from openviking.service.compile_store_sqlite import SQLiteCompileStore
-    from openviking.service.compile_targets import new_record
-    from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
-    from openviking.service.task_tracker import TaskTracker, set_task_tracker
+    from openviking.service.compile.store_sqlite import SQLiteCompileStore
+    from openviking.service.compile.targets import new_record
+    from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
+    from openviking.service.task.tracker import TaskTracker, set_task_tracker
     from tests.service.test_task_store_sql_deletion import _LimitedConnection, _seed, _snapshot
 
     original_tracker = get_task_tracker()
@@ -3574,7 +3606,7 @@ async def test_remove_user(
         account_id=acct,
         user_id="bob",
     )
-    from openviking.service.compile_targets import new_record
+    from openviking.service.compile.targets import new_record
 
     compile_store = admin_service.compile.lifecycle.store
     compile_inputs = {
@@ -4657,7 +4689,7 @@ async def acl_account_client(monkeypatch, tmp_path):
 async def test_acl_principals_are_account_scoped(acl_account_client, monkeypatch, operation):
     from openviking.server.auth.plugins import ApiKeyAuthPlugin
     from openviking.server.routers import acl as acl_router
-    from openviking.service.fs_service import FSService
+    from openviking.service.filesystem.service import FSService
     from openviking.storage.viking_fs import VikingFS
     from tests.storage.test_vector_transfer import _RealAclMemoryTransferBackend, _record
 

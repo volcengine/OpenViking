@@ -9,17 +9,17 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.external_task_service import ExternalTaskService
-from openviking.service.task_domain import TaskPatch, WorkState
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskStatus, TaskTracker
+from openviking.service.external_task.service import ExternalTaskService
+from openviking.service.task.domain import TaskPatch, WorkState
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskStatus, TaskTracker
 from openviking_cli.exceptions import ConflictError, InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.test_task_tracker import _FakeAgfs
 
 
 def test_local_compile_uses_configured_poll_interval():
-    from openviking.service.compile_service import CompileService
+    from openviking.service.compile.service import CompileService
     from openviking_cli.utils.config.open_viking_config import CompileApiConfig
 
     config = CompileApiConfig(poll_interval_ms=250)
@@ -43,14 +43,14 @@ def test_local_compile_uses_configured_poll_interval():
 async def test_external_busy_preserves_delivery_and_provider_wait(monkeypatch, tmp_path, wait_at):
     import ragfs_python
 
-    import openviking.service.external_task_service as module
-    from openviking.service.external_task_service import ExternalTaskSnapshot
-    from openviking.service.task_work_index import extract_task_metadata
+    import openviking.service.external_task.service as module
+    from openviking.service.external_task.service import ExternalTaskSnapshot
+    from openviking.service.task.work_index import extract_task_metadata
     from openviking.storage.queuefs.external_task_processor import ExternalTaskProcessor
     from openviking.storage.queuefs.queue_manager import QueueManager
 
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     transport = ragfs_python.RAGFSBindingClient()
     transport.mount(
         "queuefs", "/queue", {"backend": "sqlite", "db_path": str(tmp_path / "queue.sqlite")}
@@ -175,17 +175,17 @@ async def test_external_cancel_during_finalization_keeps_work_running_until_clea
 ):
     import ragfs_python
 
-    import openviking.service.external_task_service as module
-    from openviking.service.external_task_service import (
+    import openviking.service.external_task.service as module
+    from openviking.service.external_task.service import (
         ExternalTaskCancellation,
         ExternalTaskSnapshot,
     )
-    from openviking.service.task_work_index import extract_task_metadata
+    from openviking.service.task.work_index import extract_task_metadata
     from openviking.storage.queuefs.external_task_processor import ExternalTaskProcessor
     from openviking.storage.queuefs.queue_manager import QueueManager
 
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     transport = ragfs_python.RAGFSBindingClient()
     transport.mount(
         "queuefs", "/queue", {"backend": "sqlite", "db_path": str(tmp_path / "queue.sqlite")}
@@ -283,16 +283,16 @@ async def test_external_cancel_during_finalization_keeps_work_running_until_clea
 async def test_external_interrupted_cancellation_cleanup_preserves_delivery(monkeypatch, tmp_path):
     import ragfs_python
 
-    from openviking.service.external_task_service import (
+    from openviking.service.external_task.service import (
         ExternalTaskCancellation,
         ExternalTaskSnapshot,
     )
-    from openviking.service.task_work_index import extract_task_metadata
+    from openviking.service.task.work_index import extract_task_metadata
     from openviking.storage.queuefs.external_task_processor import ExternalTaskProcessor
     from openviking.storage.queuefs.queue_manager import QueueManager
 
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     transport = ragfs_python.RAGFSBindingClient()
     transport.mount(
         "queuefs", "/queue", {"backend": "sqlite", "db_path": str(tmp_path / "queue.sqlite")}
@@ -378,7 +378,7 @@ async def test_external_interrupted_cancellation_cleanup_preserves_delivery(monk
 )
 def test_compile_builtin_skill_uri(skill, valid):
     """Compile accepts system Skill roots and rejects other system directories."""
-    from openviking.service.compile_service import CompileRequest, CompileService
+    from openviking.service.compile.service import CompileRequest, CompileService
     from openviking_cli.utils.config.open_viking_config import CompileApiConfig
 
     service = CompileService(CompileApiConfig(), ExternalTaskService(), SimpleNamespace())
@@ -397,7 +397,7 @@ def test_compile_builtin_skill_uri(skill, valid):
 
 @pytest.mark.parametrize("target", ["viking://user/alice/skills", "viking://agent/skills"])
 def test_compile_accepts_account_skill_targets(target):
-    from openviking.service.compile_service import CompileRequest, CompileService
+    from openviking.service.compile.service import CompileRequest, CompileService
     from openviking_cli.utils.config.open_viking_config import CompileApiConfig
 
     service = CompileService(CompileApiConfig(), ExternalTaskService(), SimpleNamespace())
@@ -415,7 +415,7 @@ def test_compile_accepts_account_skill_targets(target):
 
 async def test_compile_api_rejects_system_target_without_creating_task(service, app, client):
     from openviking.server.auth import get_request_context
-    from openviking.service.task_tracker import get_task_tracker
+    from openviking.service.task.tracker import get_task_tracker
 
     ctx = RequestContext(user=service.user, role=Role.USER, api_key="test-compile-key")
     app.dependency_overrides[get_request_context] = lambda: ctx
@@ -453,7 +453,7 @@ async def test_compile_api_rejects_system_source_without_creating_task(
     source, service, app, client
 ):
     from openviking.server.auth import get_request_context
-    from openviking.service.task_tracker import get_task_tracker
+    from openviking.service.task.tracker import get_task_tracker
 
     ctx = RequestContext(user=service.user, role=Role.ADMIN, api_key="test-compile-key")
     app.dependency_overrides[get_request_context] = lambda: ctx
@@ -482,7 +482,7 @@ async def test_compile_api_rejects_system_source_without_creating_task(
 
 @pytest.mark.parametrize("mode", ["memory", "recovery"])
 async def test_compile_bypasses_admission_for_memory_and_submission_recovery(mode):
-    from openviking.service.compile_service import CompileRequest, CompileService
+    from openviking.service.compile.service import CompileRequest, CompileService
     from openviking_cli.utils.config.open_viking_config import CompileApiConfig
 
     result = object()
@@ -502,7 +502,7 @@ async def test_compile_bypasses_admission_for_memory_and_submission_recovery(mod
 
 async def test_page_reads_past_200_and_isolates_owner():
     agfs = _FakeAgfs()
-    store = PersistentTaskStore(agfs)
+    store = FileTaskWorkStore(agfs)
     tracker = TaskTracker(store)
     owner = {"account_id": "acme", "user_id": "alice"}
     for index in range(205):
@@ -514,7 +514,7 @@ async def test_page_reads_past_200_and_isolates_owner():
         )
     await tracker.create("compile", task_id="foreign", account_id="acme", user_id="bob")
     # Empty cache: pagination must read durable records without repopulating all tasks.
-    store = PersistentTaskStore(agfs)
+    store = FileTaskWorkStore(agfs)
     tracker = TaskTracker(store)
     filters = {
         "task_type": "compile",
@@ -546,21 +546,21 @@ async def test_page_reads_past_200_and_isolates_owner():
 async def test_concurrent_submission_retry_and_restart(monkeypatch, stage, auth, waiting_config):
     import ragfs_python
 
-    import openviking.service.external_task_service as module
-    from openviking.service.compile_service import CompileService
-    from openviking.service.external_task_service import ExternalTaskSnapshot
+    import openviking.service.external_task.service as module
+    from openviking.service.compile.service import CompileService
+    from openviking.service.external_task.service import ExternalTaskSnapshot
     from openviking.storage.queuefs.external_task_processor import ExternalTaskProcessor
     from openviking.storage.queuefs.process_result import ProcessOutcome
     from openviking.storage.queuefs.queue_manager import QueueManager
     from openviking_cli.utils.config.open_viking_config import CompileApiConfig
 
     agfs = _FakeAgfs()
-    store = PersistentTaskStore(agfs)
+    store = FileTaskWorkStore(agfs)
     tracker = TaskTracker(store)
     # Recovery must not depend on a global tracker left by another test.
-    monkeypatch.setattr("openviking.service.task_tracker._instance", None)
+    monkeypatch.setattr("openviking.service.task.tracker._instance", None)
     monkeypatch.setattr(module, "get_task_tracker", lambda: tracker)
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     monkeypatch.setattr(
         "openviking.storage.queuefs.external_task_processor.get_task_tracker", lambda: tracker
     )
@@ -596,7 +596,7 @@ async def test_concurrent_submission_retry_and_restart(monkeypatch, stage, auth,
     try:
         results = await asyncio.gather(*(service.create("compile", **params) for _ in range(5)))
         assert len({t.task_id for t in results}) == 1
-        tracker = TaskTracker(PersistentTaskStore(agfs))
+        tracker = TaskTracker(FileTaskWorkStore(agfs))
         again = await service.create("compile", **params)
         assert again.task_id == results[0].task_id
         with pytest.raises(ConflictError):
@@ -614,7 +614,7 @@ async def test_concurrent_submission_retry_and_restart(monkeypatch, stage, auth,
         await tracker.start(
             waiting.task_id, stage="queued", account_id=other.account_id, user_id="bob"
         )
-        tracker = TaskTracker(PersistentTaskStore(agfs))
+        tracker = TaskTracker(FileTaskWorkStore(agfs))
         service = ExternalTaskService()
         service.register(provider)
         await manager.prepare_task_tracking(tracker)
@@ -650,13 +650,13 @@ async def test_concurrent_submission_retry_and_restart(monkeypatch, stage, auth,
 async def test_external_outcome_save_does_not_repeat_provider(monkeypatch, tmp_path, save_failures):
     import ragfs_python
 
-    from openviking.service.external_task_service import ExternalTaskSnapshot
+    from openviking.service.external_task.service import ExternalTaskSnapshot
     from openviking.storage.queuefs.external_task_processor import ExternalTaskProcessor
     from openviking.storage.queuefs.queue_manager import QueueManager
 
     agfs = _FakeAgfs()
-    tracker = TaskTracker(PersistentTaskStore(agfs))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     transport = ragfs_python.RAGFSBindingClient()
     queue_config = {"backend": "sqlite", "db_path": str(tmp_path / "queue.sqlite")}
     transport.mount("queuefs", "/queue", queue_config)
@@ -710,8 +710,8 @@ async def test_external_outcome_save_does_not_repeat_provider(monkeypatch, tmp_p
             assert await queue.dequeue_raw() is None
 
             # Restart preserves the original delivery and retries its saved outcome.
-            tracker = TaskTracker(PersistentTaskStore(agfs))
-            monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+            tracker = TaskTracker(FileTaskWorkStore(agfs))
+            monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
             service = ExternalTaskService()
             service.register(provider)
             queue.set_dequeue_handler(ExternalTaskProcessor(service))
@@ -738,7 +738,7 @@ async def test_external_outcome_save_does_not_repeat_provider(monkeypatch, tmp_p
 
 async def test_cursor_prunes_cold_expired_records_without_loading_cache():
     agfs = _FakeAgfs()
-    store = PersistentTaskStore(agfs)
+    store = FileTaskWorkStore(agfs)
     tracker = TaskTracker(store)
     owner = {"account_id": "acme", "user_id": "alice"}
     for task_id, status, days in [
@@ -754,7 +754,7 @@ async def test_cursor_prunes_cold_expired_records_without_loading_cache():
         payload["status"] = status.value
         payload["updated_at"] = time.time() - days * 86400
         agfs.files[path] = json.dumps(payload).encode()
-    store = PersistentTaskStore(agfs)
+    store = FileTaskWorkStore(agfs)
     tracker = TaskTracker(store)
     tracker.compile_history_cleanup = AsyncMock(side_effect=OSError("history cleanup"))
     await tracker.delete_expired()
@@ -781,7 +781,7 @@ async def test_cursor_prunes_cold_expired_records_without_loading_cache():
 async def test_cursor_cleanup_preserves_recreated_task(monkeypatch):
     """A second worker can expire a task before the client retries its original key."""
     agfs = _FakeAgfs()
-    store = PersistentTaskStore(agfs)
+    store = FileTaskWorkStore(agfs)
     tracker = TaskTracker(store)
     owner = {"account_id": "acme", "user_id": "alice"}
     task = await tracker.create("compile", task_id="cmp_" + "a" * 64, **owner)
@@ -792,7 +792,7 @@ async def test_cursor_cleanup_preserves_recreated_task(monkeypatch):
     payload["updated_at"] = time.time() - 2 * 86400
     agfs.files[path] = json.dumps(payload).encode()
 
-    store = PersistentTaskStore(agfs)
+    store = FileTaskWorkStore(agfs)
     tracker = TaskTracker(store)
     scanned = asyncio.Event()
     resume = asyncio.Event()
@@ -808,14 +808,14 @@ async def test_cursor_cleanup_preserves_recreated_task(monkeypatch):
     cleanup = asyncio.create_task(tracker.delete_expired())
     try:
         await asyncio.wait_for(scanned.wait(), timeout=3)
-        writer = TaskTracker(PersistentTaskStore(agfs))
+        writer = TaskTracker(FileTaskWorkStore(agfs))
         expired = await writer.delete_expired()
         assert [entry.task_id for entry in expired.deleted] == [task.task_id]
         recreated = await writer.create("compile", task_id=task.task_id, **owner)
         assert recreated.status == TaskStatus.PENDING
         resume.set()
         assert not (await asyncio.wait_for(cleanup, timeout=3)).deleted
-        restored = await TaskTracker(PersistentTaskStore(agfs)).get(task.task_id, **owner)
+        restored = await TaskTracker(FileTaskWorkStore(agfs)).get(task.task_id, **owner)
         assert restored is not None and restored.status == TaskStatus.PENDING
     finally:
         if not cleanup.done():

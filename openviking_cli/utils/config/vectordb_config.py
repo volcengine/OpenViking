@@ -248,8 +248,8 @@ class OpenGaussConfig(OpenGaussIndexConfig):
         ge=1,
         description="Number of shards per distributed collection table.",
     )
-    connection_pool_min_size: int = Field(default=1, ge=1, le=64)
-    connection_pool_max_size: int = Field(default=8, ge=1, le=128)
+    connection_pool_min_size: int = Field(default=32, ge=1, le=64)
+    connection_pool_max_size: int = Field(default=32, ge=1, le=128)
     candidate_limit: int = Field(default=1000, ge=1, le=10000)
 
     model_config = {"extra": "forbid"}
@@ -262,9 +262,13 @@ class OpenGaussConfig(OpenGaussIndexConfig):
     def validate_opengauss(self):
         self.validate_capabilities(distributed=self.is_distributed)
         if self.connection_pool_min_size > self.connection_pool_max_size:
-            raise ValueError(
-                "openGauss connection_pool_min_size cannot exceed connection_pool_max_size"
-            )
+            if "connection_pool_min_size" in self.model_fields_set:
+                raise ValueError(
+                    "openGauss connection_pool_min_size cannot exceed connection_pool_max_size"
+                )
+            self.connection_pool_min_size = self.connection_pool_max_size
+            # Keep the inferred default out of exclude_unset configuration overlays.
+            self.model_fields_set.discard("connection_pool_min_size")
         return self
 
 
@@ -434,8 +438,8 @@ class PgvectorConfig(BaseModel):
         description="libpq SSL mode (disable/allow/prefer/require/verify-ca/verify-full)",
     )
     index_type: Literal["flat", "hnsw"] = "flat"
-    connection_pool_min_size: int = Field(default=1, ge=1)
-    connection_pool_max_size: int = Field(default=10, ge=1)
+    connection_pool_min_size: int = Field(default=32, ge=1)
+    connection_pool_max_size: int = Field(default=32, ge=1)
     connection_pool_write_size: int = Field(
         default=0,
         ge=0,
@@ -468,7 +472,11 @@ class PgvectorConfig(BaseModel):
     @model_validator(mode="after")
     def validate_pool(self):
         if self.connection_pool_min_size > self.connection_pool_max_size:
-            raise ValueError("pgvector pool minimum must not exceed maximum")
+            if "connection_pool_min_size" in self.model_fields_set:
+                raise ValueError("pgvector pool minimum must not exceed maximum")
+            self.connection_pool_min_size = self.connection_pool_max_size
+            # Keep the inferred default out of exclude_unset configuration overlays.
+            self.model_fields_set.discard("connection_pool_min_size")
         if self.connection_pool_write_size >= self.connection_pool_max_size:
             raise ValueError("pgvector write pool size must be less than the total maximum")
         if self.ef_construction < 2 * self.m:

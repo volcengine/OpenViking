@@ -28,9 +28,16 @@ _API_KEY_ROOT_ALLOWED_PREFIXES = (
     "/api/v1/console",
     "/api/v1/tasks",
 )
+# Paths under a root-allowed prefix that remain user-scoped and must stay
+# unavailable to control-plane ROOT API keys.
+_API_KEY_ROOT_EXCLUDED_PATHS = {
+    "/api/v1/tasks/emit",
+}
 
 
 def _api_key_root_can_access_path(path: str) -> bool:
+    if path.rstrip("/") in _API_KEY_ROOT_EXCLUDED_PATHS:
+        return False
     if path in _API_KEY_ROOT_ALLOWED_PATHS:
         return True
     if re.fullmatch(
@@ -42,17 +49,6 @@ def _api_key_root_can_access_path(path: str) -> bool:
     if path.startswith(_API_KEY_ROOT_ALLOWED_PREFIXES):
         return True
     return False
-
-
-async def root_can_access_full_backup(request: Request) -> bool:
-    """Allow ROOT to submit full backups through the shared backup endpoint."""
-    if request.method != "POST" or request.url.path != "/api/v1/pack/backup":
-        return False
-    try:
-        body = await request.json()
-    except ValueError:
-        return False
-    return isinstance(body, dict) and body.get("full") is True
 
 
 def _remove_header(request: Request, name: bytes) -> None:
