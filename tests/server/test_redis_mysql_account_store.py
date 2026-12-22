@@ -65,7 +65,10 @@ async def backend(tmp_path, request):
             cache=CacheConfig(
                 instances={
                     "default": {"provider": "redis", "params": {"endpoints": [endpoint]}},
-                    "accountstore": {"provider": "redis", "params": {"endpoints": [endpoint]}},
+                    "accountstore": {
+                        "provider": "redis",
+                        "params": {"endpoints": [endpoint], "default_ttl_seconds": 90},
+                    },
                 }
             ),
             service_name=service,
@@ -138,26 +141,24 @@ async def test_account_cache_payload_ttl(backend):
     payloads = [key for key in keys if ":g:" in key]
     assert len(payloads) == 1
     payload = payloads[0]
-    expected_ttl = (
-        60 if backend.database == "postgres" else backend.reader._cache_runtime.default_ttl_seconds
-    )
+    expected_ttl = 60 if backend.database == "postgres" else 90
     assert (expected_ttl - 5) * 1000 < backend.inspection.pttl(payload) <= expected_ttl * 1000
     if backend.database == "postgres":
         assert payload.startswith("ov:redis-postgres:account-cache:")
-        backend.inspection.delete(payload)
-        reader = backend.make_store({"ttl_seconds": 1})
-        await reader.load()
-        await reader.get_user("acme", "alice")
-        assert 0 < backend.inspection.pttl(payload) <= 1000
+    backend.inspection.delete(payload)
+    reader = backend.make_store({"ttl_seconds": 1})
+    await reader.load()
+    await reader.get_user("acme", "alice")
+    assert 0 < backend.inspection.pttl(payload) <= 1000
 
-        await backend.sql.set_role("acme", "alice", "admin")
+    await backend.sql.set_role("acme", "alice", "admin")
 
-        async def wait_for_expiry():
-            while backend.inspection.exists(payload):
-                await asyncio.sleep(0.05)
+    async def wait_for_expiry():
+        while backend.inspection.exists(payload):
+            await asyncio.sleep(0.05)
 
-        await asyncio.wait_for(wait_for_expiry(), timeout=5)
-        assert (await reader.get_user("acme", "alice"))["role"] == "admin"
+    await asyncio.wait_for(wait_for_expiry(), timeout=5)
+    assert (await reader.get_user("acme", "alice"))["role"] == "admin"
 
 
 async def wait(event):

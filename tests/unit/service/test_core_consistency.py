@@ -145,18 +145,19 @@ def test_service_loads_account_store_runtime_from_config_file(
 ):
     registered = None
     config_file = None
+    cache = {"instance": "accountstore", "ttl_seconds": 120}
     if source != "registered":
         config_file = tmp_path / "ov.conf"
         account_store = {
             "provider": f" {provider.upper()} " if source == "file" else "file",
-            "params": {"cache": {"instance": "accountstore"}} if source == "file" else {},
+            "params": {"cache": cache} if source == "file" else {},
         }
         config_file.write_text(json.dumps({"server": {"account_store": account_store}}))
     if source != "file":
         registered = ServerConfig(
             account_store=AccountStoreConfig(
                 provider=f" {provider.upper()} ",
-                params={"cache": {"instance": "accountstore"}},
+                params={"cache": cache},
             )
         )
 

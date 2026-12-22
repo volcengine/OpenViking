@@ -207,22 +207,19 @@ class RedisSQLAccountStore(AccountStore):
             raise InvalidArgumentError(
                 f"redis_{self._database} account storage requires CacheRuntime"
             )
-        if self._default_ttl_seconds is None:
+        assert isinstance(cache_spec, dict)  # Checked by cache_instance_from_params.
+        ttl = cache_spec.get("ttl_seconds", self._default_ttl_seconds)
+        if ttl is None:
             ttl = cache_runtime.default_ttl_seconds
-            ttl_field = "CacheRuntime default_ttl_seconds"
-        else:
-            assert isinstance(cache_spec, dict)  # Checked by cache_instance_from_params.
-            ttl = cache_spec.get("ttl_seconds", self._default_ttl_seconds)
-            ttl_field = f"redis_{self._database} account storage cache.ttl_seconds"
-            if type(ttl) is not int:
-                raise InvalidArgumentError(f"{ttl_field} must be a positive integer")
-        if (
-            isinstance(ttl, bool)
-            or not isinstance(ttl, (int, float))
-            or ttl <= 0
-            or (isinstance(ttl, float) and not ttl.is_integer())
-        ):
-            raise InvalidArgumentError(f"{ttl_field} must be a positive integer")
+            if (
+                isinstance(ttl, bool)
+                or not isinstance(ttl, (int, float))
+                or ttl <= 0
+                or (isinstance(ttl, float) and not ttl.is_integer())
+            ):
+                raise InvalidArgumentError(
+                    "CacheRuntime default_ttl_seconds must be a positive integer"
+                )
 
         self._authority = authority
         self._service_name = normalized_service_name
@@ -246,13 +243,18 @@ class RedisSQLAccountStore(AccountStore):
             raise InvalidArgumentError(
                 f"redis_{cls._database} account storage requires cache.instance"
             )
-        allowed = {"instance"} if cls._default_ttl_seconds is None else {"instance", "ttl_seconds"}
-        unknown = set(cache) - allowed
+        unknown = set(cache) - {"instance", "ttl_seconds"}
         if unknown:
             raise InvalidArgumentError(
                 f"Unknown Redis {cls._database_label} account store cache parameters: "
                 f"{', '.join(sorted(unknown))}"
             )
+        if "ttl_seconds" in cache:
+            ttl = cache["ttl_seconds"]
+            if type(ttl) is not int or ttl <= 0:
+                raise InvalidArgumentError(
+                    f"redis_{cls._database} account storage cache.ttl_seconds must be a positive integer"
+                )
         instance = cache.get("instance")
         if not isinstance(instance, str) or not instance:
             raise InvalidArgumentError(

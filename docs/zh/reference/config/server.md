@@ -518,7 +518,9 @@ openviking-server --config /path/to/ov.conf
 }
 ```
 
-PostgreSQL 是权威数据源。缓存从写入 Redis 起默认 60 秒后过期，可用正整数 `params.cache.ttl_seconds` 覆盖。所有账号写入方应使用相同的 provider、服务名和 Redis 实例，确保写入后各副本的旧缓存失效。如果 Redis 失效操作失败，已有缓存可能在过期前继续返回旧数据。
+`redis_postgres` 和 `redis_mysql` 都可用正整数 `params.cache.ttl_seconds` 设置 TTL，从条目写入 Redis 时起按秒计时。省略时，`redis_postgres` 使用 60 秒，`redis_mysql` 使用所选缓存实例的 `default_ttl_seconds`。
+
+数据库仍是权威数据源。所有账号写入方应使用相同的 provider、服务名和 Redis 实例，确保写入后各副本的旧缓存失效。如果 Redis 失效操作失败，已有缓存可能在过期前继续返回旧数据。
 
 ## 检索、记忆与解析器（`retrieval` / `grep` / `memory` / `parsers`）
 

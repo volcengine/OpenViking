@@ -518,7 +518,9 @@ Install `openviking[postgres]` and apply `openviking/server/account_stores/sql/p
 }
 ```
 
-PostgreSQL remains the source of truth. Cached entries expire 60 seconds after they are written to Redis; set `params.cache.ttl_seconds` to a positive integer to override this. All account writers should use the same provider, service name, and Redis instance so writes invalidate cached reads across replicas. If Redis invalidation fails, an existing entry can remain stale until it expires.
+Both `redis_postgres` and `redis_mysql` accept a positive integer in `params.cache.ttl_seconds` to set the TTL in seconds from the time an entry is written to Redis. If omitted, `redis_postgres` uses 60 seconds and `redis_mysql` uses the selected cache instance's `default_ttl_seconds`.
+
+The database remains the source of truth. All account writers should use the same provider, service name, and Redis instance so writes invalidate cached reads across replicas. If Redis invalidation fails, an existing entry can remain stale until it expires.
 
 ## Retrieval, Memory, and Parsers (`retrieval` / `grep` / `memory` / `parsers`)
 
