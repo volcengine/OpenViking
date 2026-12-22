@@ -13,6 +13,7 @@ from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
 import yaml
+from pydantic import ValidationError
 
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import classify_uri, context_type_for_uri
@@ -1473,12 +1474,21 @@ class SemanticProcessor(DequeueHandlerBase):
                 file_uri = f"{dir_uri}/{name}"
                 try:
                     raw = await get_viking_fs().read_file(file_uri, ctx=ctx)
+                    memory = MemoryFileUtils.read(raw, uri=file_uri)
                 except Exception as exc:
-                    if not is_not_found_error(exc):
-                        raise
-                    entries.pop(name)
-                    continue
-                memory = MemoryFileUtils.read(raw, uri=file_uri)
+                    if is_not_found_error(exc):
+                        entries.pop(name)
+                        continue
+                    if isinstance(exc, ValidationError):
+                        entries.pop(name)
+                        logger.info(
+                            "Skipping malformed memory card during directory overview: uri=%s error_type=%s",
+                            safe_uri_for_log(file_uri),
+                            type(exc).__name__,
+                            extra={"degraded": True, "error_type": type(exc).__name__},
+                        )
+                        continue
+                    raise
                 fields[name] = memory.to_metadata()
                 if not entry["summary"]:
                     summary = memory.extra_fields.get("summary")
