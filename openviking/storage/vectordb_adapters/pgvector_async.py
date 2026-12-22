@@ -10,7 +10,7 @@ import json
 from psycopg_pool import AsyncConnectionPool
 
 from openviking.storage.errors import CollectionNotFoundError
-from openviking.storage.sql_runtime import get_shared_sql_runtime
+from openviking.storage.sql_runtime import SQLRuntime
 from openviking_cli.exceptions import FailedPreconditionError
 
 from .opengauss.retrieval import _validate_search_parameters
@@ -21,6 +21,9 @@ from .opengauss.sql import (
     _quote_identifier,
 )
 from .pgvector_adapter import PgvectorCollection
+
+# Isolate retrieval CPU from auth, audit and task-tracking callbacks.
+_dense_runtime = SQLRuntime()
 
 
 class _DenseQueryCollection(PgvectorCollection):
@@ -36,7 +39,7 @@ class _DenseQueryCollection(PgvectorCollection):
 class AsyncDenseReader:
     def __init__(self, adapter, connection_kwargs):
         self.adapter = adapter
-        self.runtime = get_shared_sql_runtime()
+        self.runtime = _dense_runtime
         self.kwargs = connection_kwargs.copy()
         self.conninfo = self.kwargs.pop("dsn", "")
         self.kwargs.update(
@@ -101,81 +104,49 @@ class AsyncDenseReader:
             raise
 
     async def _load_collection(self, conn):
-        name = self.adapter.collection_name
-        # A local drop only clears adapter._collection, and another replica may
-        # replace the table without touching either local handle. Check persisted
-        # identity and contracts before reusing even a warm collection handle.
-        async with conn.transaction(), conn.cursor() as cur:
-            await cur.execute(
-                f'SELECT meta_json, to_regclass(%s)::oid FROM "{_META_TABLE}" '
-                "WHERE table_name = %s",
-                (_quote_identifier(name), name),
-            )
-            row = await cur.fetchone()
-        if row is None:
-            raise CollectionNotFoundError(f"Collection {name} does not exist")
-        meta = json.loads(row[0])
-        if row[1] is None:
-            raise RuntimeError("pgvector collection metadata exists but table is missing")
-        if meta["_distance"] != self.adapter._distance_metric:
-            raise ValueError("pgvector collection distance differs from configured distance")
-        if self.adapter._dimension and meta["_dim"] != self.adapter._dimension:
-            raise ValueError("pgvector collection dimension differs from configured dimension")
-        if meta.get("_backend") != "pgvector":
-            raise ValueError("Collection metadata belongs to a different backend")
         from psycopg.errors import UndefinedTable
 
-        # The index catalog must be refreshed too: changing an index need not
-        # change the collection metadata or the business table's OID.
-        try:
-            async with conn.transaction(), conn.cursor() as cur:
+        name = self.adapter.collection_name
+        index = self.adapter._index_name
+        catalog = _quote_identifier(_index_meta_table_name(name))
+        # Read the table identity and both contracts in one autocommit statement.
+        # An index can be rebuilt without changing the business table's OID.
+        fields = "c.meta_json, to_regclass(%s)::oid"
+        async with conn.cursor() as cur:
+            try:
                 await cur.execute(
-                    "SELECT index_name, meta_json FROM "
-                    + _quote_identifier(_index_meta_table_name(name))
+                    f'SELECT {fields}, i.meta_json FROM "{_META_TABLE}" c '
+                    f"LEFT JOIN {catalog} i ON i.index_name = %s WHERE c.table_name = %s",
+                    (_quote_identifier(name), index, name),
                 )
-                rows = await cur.fetchall()
-        except UndefinedTable:
-            rows = []
-        snapshot = (row[0], row[1], tuple(sorted(rows)))
-        collection = self._collection
-        if collection is None or snapshot != self._catalog_snapshot:
-            # Never publish partial metadata to synchronous writes, or wait for
-            # their collection-loading locks while serving a dense query.
-            collection = _DenseQueryCollection(
-                None, name, meta, meta["_dim"], self.adapter._distance_metric
-            )
-            self.adapter._configure_retrieval(collection)
-            collection._search_implementation = self.adapter._config.search_implementation
-            collection._filtered_knn_schema = self.adapter._filtered_knn_schema
-            collection._filtered_knn_options = self.adapter._config.filtered_knn_options
-            for index, value in rows:
-                collection._indexes[index] = collection._normalized_index_meta(
-                    index, json.loads(value)
+            except UndefinedTable:
+                # A completed drop removes the per-collection catalog as well.
+                # Distinguish it from a live collection missing its index catalog.
+                await cur.execute(
+                    f'SELECT {fields}, NULL FROM "{_META_TABLE}" c WHERE c.table_name = %s',
+                    (_quote_identifier(name), name),
                 )
-            # Reuse an already loaded synchronous SQL builder only when its
-            # metadata agrees with the freshly read catalog. Do not mutate it.
-            handle = self.adapter._collection
-            if handle is not None:
-                raw = handle.dense_collection
-                if raw is None:
-                    raise RuntimeError("Collection is closed")
-                if raw._meta == meta and raw._indexes == collection._indexes:
-                    collection = raw
-        index = collection._indexes.get(self.adapter._index_name)
-        if not index:
-            raise FailedPreconditionError(
-                f"pgvector configured index {self.adapter._index_name!r} is missing"
-            )
-        if index["_pg_index_type"] != self.adapter._index_type:
-            raise ValueError("pgvector index_type differs from the persisted index")
-        if index["_distance"] != self.adapter._distance_metric:
-            raise ValueError("pgvector index distance differs from configured distance")
-        if (
-            self.adapter._index_type == "hnsw"
-            and index["build_params"] != self.adapter._build_params
-        ):
-            raise ValueError("pgvector build parameters differ; rebuild the index first")
-        index["search_params"] = dict(self.adapter._search_params)
+            snapshot = await cur.fetchone()
+        if snapshot is None:
+            raise CollectionNotFoundError(f"Collection {name} does not exist")
+        if self._collection is not None and snapshot == self._catalog_snapshot:
+            return self._collection
+
+        meta = json.loads(snapshot[0])
+        self.adapter._validate_collection_meta(meta, snapshot[1] is not None)
+        collection = _DenseQueryCollection(
+            None, name, meta, meta["_dim"], self.adapter._distance_metric
+        )
+        self.adapter._configure_pgvector_retrieval(collection)
+        index_meta = (
+            collection._normalized_index_meta(index, json.loads(snapshot[2]))
+            if snapshot[2] is not None
+            else None
+        )
+        self.adapter._validate_index_meta(index_meta)
+        if index_meta is not None:
+            index_meta["search_params"] = dict(self.adapter._search_params)
+            collection._indexes[index] = index_meta
         self._collection = collection
         self._catalog_snapshot = snapshot
         return collection
@@ -194,7 +165,7 @@ class AsyncDenseReader:
                 return []
             meta = collection._indexes.get(index)
             if meta and meta["_pg_index_type"] != "flat":
-                async with conn.transaction(), conn.cursor() as cur:
+                async with conn.cursor() as cur:
                     await cur.execute(*collection._physical_index_query(meta["_pg_index_name"]))
                     row = await cur.fetchone()
                 if not row or not collection._index_identity_matches(meta, row[0]):
@@ -203,7 +174,7 @@ class AsyncDenseReader:
                 raise FailedPreconditionError(f"pgvector index {index!r} is missing or invalid")
             physical_columns = set()
             if fields and _UNSTORED_FIELDS.intersection(fields):
-                async with conn.transaction(), conn.cursor() as cur:
+                async with conn.cursor() as cur:
                     await cur.execute(*collection._all_columns_query())
                     physical_columns = {row[0] for row in await cur.fetchall()}
             projection = collection._select_output_columns(

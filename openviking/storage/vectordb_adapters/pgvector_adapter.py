@@ -802,6 +802,26 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         adapter._sparse_weight = config.sparse_weight
         return adapter
 
+    def _validate_collection_meta(self, meta, table_exists):
+        if not table_exists:
+            raise RuntimeError("pgvector collection metadata exists but table is missing")
+        if meta["_distance"] != self._distance_metric:
+            raise ValueError("pgvector collection distance differs from configured distance")
+        if self._dimension and meta["_dim"] != self._dimension:
+            raise ValueError("pgvector collection dimension differs from configured dimension")
+        if meta.get("_backend") != "pgvector":
+            raise ValueError("Collection metadata belongs to a different backend")
+
+    def _validate_index_meta(self, index):
+        if not index:
+            raise RuntimeError(f"pgvector configured index {self._index_name!r} is missing")
+        if index["_pg_index_type"] != self._index_type:
+            raise ValueError("pgvector index_type differs from the persisted index")
+        if index["_distance"] != self._distance_metric:
+            raise ValueError("pgvector index distance differs from configured distance")
+        if self._index_type == "hnsw" and index["build_params"] != self._build_params:
+            raise ValueError("pgvector build parameters differ; rebuild the index first")
+
     def _load_existing_collection_if_needed(self, *, require_index=True):
         with self._load_lock:
             if self._collection is not None:
@@ -809,28 +829,14 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
             meta = _load_collection_meta(self._conn, self._collection_name)
             if meta is None:
                 return
-            if not self._table_exists(self._collection_name):
-                raise RuntimeError("pgvector collection metadata exists but table is missing")
-            if meta["_distance"] != self._distance_metric:
-                raise ValueError("pgvector collection distance differs from configured distance")
-            if self._dimension and meta["_dim"] != self._dimension:
-                raise ValueError("pgvector collection dimension differs from configured dimension")
-            if meta.get("_backend") != "pgvector":
-                raise ValueError("Collection metadata belongs to a different backend")
+            self._validate_collection_meta(meta, self._table_exists(self._collection_name))
             wrapped = self._wrap_collection(meta)
             if not require_index:
                 # Deleting a collection must not require a usable ANN index.
                 self._collection = wrapped
                 return
             index = wrapped.get_index_meta_data(self._index_name)
-            if not index:
-                raise RuntimeError(f"pgvector configured index {self._index_name!r} is missing")
-            if index["_pg_index_type"] != self._index_type:
-                raise ValueError("pgvector index_type differs from the persisted index")
-            if index["_distance"] != self._distance_metric:
-                raise ValueError("pgvector index distance differs from configured distance")
-            if self._index_type == "hnsw" and index["build_params"] != self._build_params:
-                raise ValueError("pgvector build parameters differ; rebuild the index first")
+            self._validate_index_meta(index)
             self._collection = wrapped
 
     def drop_collection(self) -> bool:
@@ -878,14 +884,17 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
             finally:
                 cursor.close()
 
-    def _wrap_collection(self, meta):
-        raw = PgvectorCollection(
-            self._conn, self._collection_name, meta, meta["_dim"], self._distance_metric
-        )
+    def _configure_pgvector_retrieval(self, raw):
         self._configure_retrieval(raw)
         raw._search_implementation = self._config.search_implementation
         raw._filtered_knn_schema = self._filtered_knn_schema
         raw._filtered_knn_options = self._config.filtered_knn_options
+
+    def _wrap_collection(self, meta):
+        raw = PgvectorCollection(
+            self._conn, self._collection_name, meta, meta["_dim"], self._distance_metric
+        )
+        self._configure_pgvector_retrieval(raw)
         # Search settings can change without rebuilding the physical index.
         if self._index_name in raw._indexes:
             raw._indexes[self._index_name]["search_params"] = dict(self._search_params)
