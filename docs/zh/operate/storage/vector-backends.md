@@ -77,7 +77,8 @@ VikingDB 是生产多副本与全功能检索（**BM25 关键词检索**、**Hyb
         "db_name": "openviking",
         "sslmode": "require",
         "index_type": "hnsw",
-        "connection_pool_max_size": 32,
+        "connection_pool_max_size": 64,
+        "async_read_pool_size": 32,
         "connection_pool_write_size": 2
       }
     }
@@ -85,9 +86,9 @@ VikingDB 是生产多副本与全功能检索（**BM25 关键词检索**、**Hyb
 }
 ```
 
-- 连接池默认最小 **32**、总上限 **32**、写连接预留 **0**（共享池）。`connection_pool_write_size` 为正数时，在总上限内拆分读写池。
+- 连接池默认最小 **32**、总上限 **64**、异步读预留 **32**、写连接预留 **0**（同步连接共享池）。`connection_pool_write_size` 为正数时，在同步连接预算内拆分读写池。
 - pgvector 与 openGauss 未显式配置 `connection_pool_min_size` 时，使用 `min(32, connection_pool_max_size)`，存量较小上限配置仍然有效；显式最小值超过上限仍会报错。
-- 普通稠密向量查询（native/enhanced）始终使用 psycopg 3 异步连接，冷启动集合元数据加载也走异步。`async_read_pool_size` 默认 **0**，表示自动预留非写入连接预算的一半；设为正数可显式指定预留数量，首次使用时开池。元数据加载、索引校验和搜索复用一次连接租借，分别提交事务。写入、标量、稀疏和高级排序仍使用同步连接。例如总上限 32、异步读 16、写预留 4，则剩余 12 个连接供同步读使用。至少保留一个未预留的同步连接，总上限至少为 2。
+- 普通稠密向量查询（native/enhanced）始终使用 psycopg 3 异步连接，冷启动集合元数据加载也走异步。`async_read_pool_size` 默认 **32**；显式设为 **0** 时，自动预留非写入连接预算的一半。未配置该字段且可用预算不足以容纳 32 时，也使用自动分配；显式正数必须符合预算。首次使用时开池。元数据加载、索引校验和搜索复用一次连接租借，分别提交事务。写入、标量、稀疏和高级排序仍使用同步连接。例如总上限 64、异步读 32、写预留 4，则剩余 28 个连接供同步读使用。至少保留一个未预留的同步连接，总上限至少为 2。
 - 默认启动预建 32 个连接；显式配置更小的最小值时按需扩容。健康连接归还后保留至各池上限供后续复用，拆分后的读写池也遵循此规则。
 - `index_type`：`hnsw` 仅支持 ≤ **2000 维**（4096 维模型须用 `flat`）；也可用 `dsn_env` 替代分字段连接；`search_implementation: "enhanced"` 支持 `bd-pgvector`（PG 17 且 ≤ 2000 维 HNSW）。大表窄目录查询建议对 `(account_id, rtrim(btrim(uri), '/') text_pattern_ops)` 建复合索引。
 

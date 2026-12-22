@@ -439,13 +439,14 @@ class PgvectorConfig(BaseModel):
     )
     index_type: Literal["flat", "hnsw"] = "flat"
     connection_pool_min_size: int = Field(default=32, ge=1)
-    connection_pool_max_size: int = Field(default=32, ge=1)
+    connection_pool_max_size: int = Field(default=64, ge=1)
     async_read_pool_size: int = Field(
-        default=0,
+        default=32,
         ge=0,
         description=(
             "Connections reserved from the total maximum for async dense queries. "
-            "Zero automatically reserves half of the non-write budget."
+            "Defaults to 32; if omitted and the budget cannot fit 32, reserves half "
+            "of the non-write budget. Zero also selects automatic sizing."
         ),
     )
     connection_pool_write_size: int = Field(
@@ -487,10 +488,17 @@ class PgvectorConfig(BaseModel):
             self.model_fields_set.discard("connection_pool_min_size")
         if self.connection_pool_write_size >= self.connection_pool_max_size:
             raise ValueError("pgvector write pool size must be less than the total maximum")
-        if self.async_read_pool_size == 0:
+        implicit_async_size = "async_read_pool_size" not in self.model_fields_set
+        if self.async_read_pool_size == 0 or (
+            implicit_async_size
+            and self.async_read_pool_size
+            >= self.connection_pool_max_size - self.connection_pool_write_size
+        ):
             self.async_read_pool_size = max(
                 1, (self.connection_pool_max_size - self.connection_pool_write_size) // 2
             )
+            if implicit_async_size:
+                self.model_fields_set.discard("async_read_pool_size")
         if (
             self.async_read_pool_size + self.connection_pool_write_size
             >= self.connection_pool_max_size

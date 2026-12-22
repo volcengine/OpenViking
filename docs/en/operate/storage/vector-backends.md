@@ -77,7 +77,8 @@ Install `pip install 'openviking[pgvector]'` and enable **pgvector 0.8.0+** in `
         "db_name": "openviking",
         "sslmode": "require",
         "index_type": "hnsw",
-        "connection_pool_max_size": 32,
+        "connection_pool_max_size": 64,
+        "async_read_pool_size": 32,
         "connection_pool_write_size": 2
       }
     }
@@ -85,9 +86,9 @@ Install `pip install 'openviking[pgvector]'` and enable **pgvector 0.8.0+** in `
 }
 ```
 
-- Pool defaults: minimum **32**, total maximum **32**, write reservation **0** (shared pool). A positive `connection_pool_write_size` splits the total budget between reads and writes.
+- Pool defaults: minimum **32**, total maximum **64**, async read reservation **32**, write reservation **0** (shared synchronous pool). A positive `connection_pool_write_size` splits the synchronous budget between reads and writes.
 - For pgvector and openGauss, an omitted `connection_pool_min_size` uses `min(32, connection_pool_max_size)`, so existing smaller maximums remain valid. An explicit minimum above the maximum is rejected.
-- Ordinary native and enhanced dense queries always use psycopg 3 async connections, including cold collection metadata loading. `async_read_pool_size` defaults to **0**, which automatically reserves half of the non-write connection budget; a positive value sets the reservation explicitly. The pool opens on first use. Metadata loading, index validation and search share one lease but retain separate transactions. Writes, scalar, sparse and advanced ranking operations use synchronous connections. For example, a maximum of 32 with 16 async reads and 4 reserved writes leaves 12 synchronous read connections. Leave at least one unreserved synchronous connection; the total maximum must be at least 2.
+- Ordinary native and enhanced dense queries always use psycopg 3 async connections, including cold collection metadata loading. `async_read_pool_size` defaults to **32**; explicitly setting **0** automatically reserves half of the non-write connection budget. If omitted and a smaller available budget cannot fit 32, it also uses automatic sizing. A positive explicit value must fit the budget. The pool opens on first use. Metadata loading, index validation and search share one lease but retain separate transactions. Writes, scalar, sparse and advanced ranking operations use synchronous connections. For example, a maximum of 64 with 32 async reads and 4 reserved writes leaves 28 synchronous read connections. Leave at least one unreserved synchronous connection; the total maximum must be at least 2.
 - The default prewarms 32 connections at startup. An explicitly smaller minimum allows growth on demand; healthy returns remain reusable up to each pool's maximum, including separate read/write pools.
 - `index_type`: `hnsw` supports ≤ **2000 dims** (use `flat` for 4096-dim models); `dsn_env` is an alternative to split fields; `search_implementation: "enhanced"` enables `bd-pgvector` (PG 17, ≤ 2000-dim HNSW). For narrow-directory queries on large tables, add a composite index on `(account_id, rtrim(btrim(uri), '/') text_pattern_ops)`.
 

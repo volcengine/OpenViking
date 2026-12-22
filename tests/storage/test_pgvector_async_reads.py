@@ -26,7 +26,17 @@ def test_async_size_reserves_existing_budget():
 
 
 @pytest.mark.parametrize(
-    "maximum,write_size,expected", [(32, 0, 16), (32, 4, 14), (4, 1, 1), (2, 0, 1)]
+    "maximum,write_size,expected",
+    [
+        (128, 0, 32),
+        (64, 0, 32),
+        (64, 4, 32),
+        (64, 32, 16),
+        (32, 0, 16),
+        (32, 4, 14),
+        (4, 1, 1),
+        (2, 0, 1),
+    ],
 )
 def test_default_dense_pool_is_always_enabled(maximum, write_size, expected):
     config = PgvectorConfig(connection_pool_max_size=maximum, connection_pool_write_size=write_size)
@@ -36,6 +46,32 @@ def test_default_dense_pool_is_always_enabled(maximum, write_size, expected):
         PgvectorConfig.model_validate(config.model_dump(exclude_unset=True)).async_read_pool_size
         == expected
     )
+    assert "async_read_pool_size" not in config.model_dump(exclude_unset=True)
+
+
+def test_default_dense_pool_reserves_32_connections():
+    config = PgvectorConfig()
+    assert config.async_read_pool_size == 32
+    assert config.connection_pool_max_size == 64
+    assert config.connection_pool_max_size - config.async_read_pool_size == 32
+    properties = PgvectorConfig.model_json_schema()["properties"]
+    assert properties["async_read_pool_size"]["default"] == 32
+    assert properties["connection_pool_max_size"]["default"] == 64
+
+
+@pytest.mark.parametrize("maximum,write_size,expected", [(64, 4, 30), (128, 0, 64), (4, 1, 1)])
+def test_explicit_zero_still_selects_automatic_sizing(maximum, write_size, expected):
+    config = PgvectorConfig(
+        connection_pool_max_size=maximum,
+        connection_pool_write_size=write_size,
+        async_read_pool_size=0,
+    )
+    assert config.async_read_pool_size == expected
+
+
+def test_explicit_async_size_is_not_reduced_to_fit_budget():
+    with pytest.raises(ValueError, match="unreserved"):
+        PgvectorConfig(connection_pool_max_size=32, async_read_pool_size=32)
 
 
 def test_single_connection_budget_cannot_disable_async_dense_reads():
