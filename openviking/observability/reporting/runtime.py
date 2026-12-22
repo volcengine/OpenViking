@@ -16,7 +16,7 @@ from openviking.observability.events import (
 
 from .config import load_configuration
 from .file_reporter import FileEventReporter
-from .token_sources import _usage_purpose, get_model_source_type
+from .token_sources import _usage_purpose, get_dashboard_token_source_type, get_model_source_type
 
 logger = logging.getLogger(__name__)
 _reporter = None
@@ -295,7 +295,9 @@ def _model_measurement(row, details):
     if not embedding and input_ok and valid(cache) and cache <= inputs:
         result.update(cache_status="complete", cached_input_tokens=cache)
     model = details.get("model")
-    if (
+    if row.get("provider") == "volcengine" and model == "doubao-seed-evolving":
+        result.update(model_id=model, model_id_status="reported")
+    elif (
         row.get("provider") == "volcengine"
         and type(model) is str
         and not model.lower().startswith("ep-")
