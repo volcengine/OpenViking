@@ -5,7 +5,7 @@ OpenViking 可以把 context collection 放在 Elasticsearch 里。这篇说明�
 ## 环境要求
 
 - Elasticsearch **8.0 及以上**，连接时拒绝 5.x/7.x。7.x 只能在图检索之后做过滤，账号或路径范围很窄时会返回不满一页，因此不作为向量库支持。
-- 可用的 `index_type` 跟服务端版本走：`hnsw` 8.0 起，`int8_hnsw` 8.12 起，`flat` 8.13 起，`bbq_hnsw` 8.18 起。建 collection 前先查版本，不够直接报错并说明要哪个版本，不会建到一半。
+- 可用的 `index_type` 跟服务端版本走：`hnsw` 8.0 起，`int8_hnsw` 8.12 起，`flat` 8.13 起，`bbq_hnsw` 8.18 起。默认是 `bbq_hnsw`，所以 8.0–8.17 的集群要显式写 `index_type`（`hnsw`、`int8_hnsw` 或 `flat`）。建 collection 前先查版本，不够直接报错并说明要哪个版本，不会建到一半。
 - 稠密向量要能放进 `dense_vector`：最多 **4096** 维。
 - 只支持稠密向量：8.11+ 的 `sparse_vector` 类型没有接，`sparse_weight` 必须为 `0`。
 - 可访问的 HTTP 地址，basic auth 或 API key 二选一。
@@ -26,7 +26,7 @@ OpenViking 可以把 context collection 放在 Elasticsearch 里。这篇说明�
         "hosts": ["https://es.internal:9200"],
         "username": "openviking",
         "password": "changeme",
-        "index_type": "hnsw",
+        "index_type": "bbq_hnsw",
         "m": 16,
         "ef_construction": 100,
         "num_candidates": 200,
@@ -45,7 +45,7 @@ OpenViking 可以把 context collection 放在 Elasticsearch 里。这篇说明�
 | `verify_certs` | `true` | 只有自签测试集群才设 `false` |
 | `ca_certs` | - | TLS 用的 CA 证书路径 |
 | `request_timeout` | `30` | 秒 |
-| `index_type` | `hnsw` | 直接写成 `dense_vector` 的 `index_options.type`，可选 `hnsw`、`int8_hnsw`、`flat`、`bbq_hnsw`，见下面的「索引类型」 |
+| `index_type` | `bbq_hnsw` | 直接写成 `dense_vector` 的 `index_options.type`，可选 `bbq_hnsw`、`int8_hnsw`、`hnsw`、`flat`，见下面的「索引类型」 |
 | `m`、`ef_construction` | `16`、`100` | HNSW 建图参数，`flat` 用不上 |
 | `num_candidates` | 不设 | 每个分片的 kNN 候选数，不设时用 Elasticsearch 的 `1.5 * k`。过滤很窄又在意召回时调大 |
 | `number_of_shards` / `number_of_replicas` | `1` / `0` | 索引设置 |
@@ -69,14 +69,14 @@ collection 就是 Elasticsearch 索引，所以名字必须是合法索引名：
 
 | `index_type` | 形态 | 内存 | 最低版本 |
 |---|---|---|---|
-| `hnsw` | float HNSW 图，默认值 | 1x | 8.0 |
+| `hnsw` | float HNSW 图 | 1x | 8.0 |
 | `int8_hnsw` | HNSW + 8 位标量量化 | 1/4 | 8.12 |
 | `flat` | 不建图，暴力精确检索 | 1x | 8.13 |
-| `bbq_hnsw` | HNSW + 二值量化 | 1/32 | 8.18 |
+| `bbq_hnsw` | HNSW + 二值量化，默认值 | 1/32 | 8.18 |
 
-默认 `hnsw`：召回最好，内存最大。`int8_hnsw` 是 9.0 默认给 float 向量的类型，内存降到约 1/4，召回损失很小，多数场景直接用它就够。`flat` 走精确检索，召回是 1.0，代价随数据量线性增长。`bbq_hnsw` 把每个维度压到 1 bit，内存降到大约 1/32，召回会低一点，是数据量大又想省内存时的选择。
+默认 `bbq_hnsw`：它把每个维度压到 1 bit，内存降到大约 1/32，是数据量大、内存吃紧时最划算的选项，代价是召回会低一点，用 `num_candidates` 能找回一部分。不在意内存、要最高召回就显式写 `hnsw`；`int8_hnsw` 在中间（约 1/4 内存，召回损失很小，也是 9.0 给 float 向量用的默认）；`flat` 走精确检索，召回是 1.0，代价随数据量线性增长。
 
-`bbq_hnsw` 还有个硬限制：向量维度至少 64。配置阶段就拦住，不会等到建索引才失败。
+`bbq_hnsw` 有个硬限制：向量维度至少 64。维度小于 64 的模型（比如一些小的本地 embedding）要显式改成 `hnsw` 或 `flat`，否则配置阶段就报错。
 
 量化不是白拿的：Elasticsearch 对量化字段默认在查询时多取 3 倍候选、再用原始 float 向量重排，所以 `num_candidates` 仍是主要的召回旋钮，过滤很窄时继续往上加。
 
@@ -88,7 +88,9 @@ collection 就是 Elasticsearch 索引，所以名字必须是合法索引名：
 
 **flat 是精确扫描。** `index_type: flat` 不建图，kNN 会扫过全部候选并精确打分，召回是 1.0，代价随数据量线性增长。几万条以内、或者精确性比延迟重要时用它；过滤后只剩几千条的场景也常常比 HNSW 快。
 
-**量化类型要自己选。** 9.0 默认把 `float` 向量建成 `int8_hnsw` 以省内存；这个后端默认仍写 `hnsw`，召回和普通 float HNSW 完全一致，代价是内存约为 9.0 默认值的 4 倍。想省内存就选 `int8_hnsw`（召回损失很小），数据量更大再上 `bbq_hnsw`（大约 1/32 内存，召回损失用 `num_candidates` 找回来）。换类型属于改 mapping：新建 collection 重新导入。
+**量化是默认路线。** 这个后端默认用 `bbq_hnsw`，内存只有 float HNSW 的大约 1/32。在意召回（比如短文本、区分度低的向量）就用 `int8_hnsw` 或 `hnsw`；换类型属于改 mapping：新建 collection 重新导入。
+
+**旧版默认值变了。** 早先的版本默认 `hnsw`，之前用它建过的 collection 现在打开会报 index_type 不一致，把配置显式写成 `index_type: hnsw` 就能继续用。
 
 **没有稀疏向量。** 稠密加稀疏的混合检索得换后端，`sparse_weight > 0` 在配置阶段就会被拒。
 

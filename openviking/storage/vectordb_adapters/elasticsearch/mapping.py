@@ -88,7 +88,7 @@ def validate_index_type(index_type: str, dim: int) -> str:
     if index_type.startswith("bbq_") and dim < BBQ_MIN_DIMENSION:
         raise ValueError(
             f"Elasticsearch index_type {index_type!r} needs at least {BBQ_MIN_DIMENSION} "
-            f"vector dimensions, got {dim}"
+            f"vector dimensions, got {dim}; use 'hnsw' or 'flat' for smaller vectors"
         )
     return index_type
 

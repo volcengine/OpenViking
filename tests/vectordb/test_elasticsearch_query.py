@@ -36,8 +36,22 @@ def test_backend_is_accepted_with_defaults():
     )
     assert config.backend == "elasticsearch"
     assert config.elasticsearch.hosts == ["http://127.0.0.1:9200"]
-    assert config.elasticsearch.index_type == "hnsw"
+    assert config.elasticsearch.index_type == "bbq_hnsw"
     assert config.elasticsearch.refresh == "wait_for"
+
+
+def test_default_index_type_does_not_need_a_resolved_dimension():
+    # ``dimension`` is normally filled in from the embedding config later, so an
+    # unresolved (0) dimension must not trip the bbq floor at load time.
+    config = VectorDBBackendConfig(backend="elasticsearch", elasticsearch=ElasticsearchConfig())
+    assert config.dimension == 0
+    assert config.elasticsearch.index_type == "bbq_hnsw"
+    with pytest.raises(ValidationError, match="use 'hnsw' or 'flat'"):
+        VectorDBBackendConfig(
+            backend="elasticsearch",
+            dimension=32,
+            elasticsearch=ElasticsearchConfig(),
+        )
 
 
 def test_backend_requires_a_host_with_scheme():
@@ -225,7 +239,7 @@ def test_unknown_index_type_is_rejected():
 
 
 def test_index_type_values_are_the_supported_ones():
-    for value in ["hnsw", "int8_hnsw", "flat", "bbq_hnsw"]:
+    for value in ["bbq_hnsw", "int8_hnsw", "hnsw", "flat"]:
         assert ElasticsearchConfig(index_type=value).index_type == value
     for unsupported in ["int4_hnsw", "bbq_flat", "none", "ivf_flat"]:
         with pytest.raises(ValidationError, match="index_type"):
@@ -241,10 +255,19 @@ def test_bbq_dimension_rule_applies_to_the_backend_config():
         )
     config = VectorDBBackendConfig(
         backend="elasticsearch",
-        dimension=1024,
+        dimension=64,
         elasticsearch=ElasticsearchConfig(index_type="bbq_hnsw"),
     )
     assert config.elasticsearch.index_type == "bbq_hnsw"
+    # hnsw/flat have no dimension floor.
+    assert (
+        VectorDBBackendConfig(
+            backend="elasticsearch",
+            dimension=8,
+            elasticsearch=ElasticsearchConfig(index_type="hnsw"),
+        ).elasticsearch.index_type
+        == "hnsw"
+    )
 
 
 def test_mapping_rejects_impossible_dimensions():

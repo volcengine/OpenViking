@@ -42,14 +42,18 @@ def make_adapter(
     *,
     name: str = "ctx_test",
     dim: int = DIM,
+    index_type: str = "hnsw",
     elasticsearch: ElasticsearchConfig | None = None,
     **config_kwargs,
 ) -> ElasticsearchCollectionAdapter:
+    # ``index_type`` defaults to hnsw here so the small-dimension schema below
+    # works; the library default (bbq_hnsw) has its own tests.
     config = VectorDBBackendConfig(
         backend="elasticsearch",
         name=name,
         dimension=dim,
-        elasticsearch=elasticsearch or ElasticsearchConfig(hosts=["http://es:9200"]),
+        elasticsearch=elasticsearch
+        or ElasticsearchConfig(hosts=["http://es:9200"], index_type=index_type),
         **config_kwargs,
     )
     client = ElasticsearchClient(config.elasticsearch.hosts, transport=fake.transport())
@@ -365,7 +369,9 @@ def test_pagination_beyond_max_result_window_fails():
     fake = FakeElasticsearch()
     adapter = created_adapter(
         fake,
-        elasticsearch=ElasticsearchConfig(hosts=["http://es:9200"], max_result_window=100),
+        elasticsearch=ElasticsearchConfig(
+            hosts=["http://es:9200"], index_type="hnsw", max_result_window=100
+        ),
     )
     adapter.upsert(records())
     with pytest.raises(ResourceExhaustedError, match="max_result_window"):
@@ -432,7 +438,10 @@ def test_knn_pagination_requests_a_page_sized_k_and_slices_locally():
 def test_num_candidates_is_configurable():
     fake = FakeElasticsearch(version="9.0.0")
     adapter = created_adapter(
-        fake, elasticsearch=ElasticsearchConfig(hosts=["http://es:9200"], num_candidates=64)
+        fake,
+        elasticsearch=ElasticsearchConfig(
+            hosts=["http://es:9200"], index_type="hnsw", num_candidates=64
+        ),
     )
     adapter.upsert(records())
     adapter.query(query_vector=[1.0, 0.0, 0.0, 0.0], limit=2)
@@ -520,6 +529,19 @@ def test_index_type_of_a_newer_server_is_refused_before_create(index_type, serve
     assert "ctx_test" not in fake.indices
 
 
+def test_index_type_defaults_to_bbq_hnsw():
+    fake = FakeElasticsearch(version="9.0.0")
+    # No index_type in the config: the library default applies.
+    adapter = created_adapter(
+        fake, dim=64, elasticsearch=ElasticsearchConfig(hosts=["http://es:9200"])
+    )
+    vector = fake.indices["ctx_test"]["mapping"]["properties"]["vector"]
+    assert vector["index_options"] == {"type": "bbq_hnsw", "m": 16, "ef_construction": 100}
+    adapter.upsert(records(64))
+    hits = adapter.query(query_vector=[1.0, *([0.0] * 63)], limit=1)
+    assert [hit["id"] for hit in hits] == ["r1"]
+
+
 def test_bbq_dimension_is_checked_before_the_index_is_created():
     fake = FakeElasticsearch(version="9.0.0")
     adapter = make_adapter(
@@ -536,6 +558,23 @@ def test_bbq_dimension_is_checked_before_the_index_is_created():
             index_name="default",
         )
     assert "ctx_test" not in fake.indices
+
+
+def test_small_dimensions_are_refused_with_a_hint_to_change_the_type():
+    fake = FakeElasticsearch(version="9.0.0")
+    adapter = make_adapter(
+        fake,
+        dim=0,
+        elasticsearch=ElasticsearchConfig(hosts=["http://es:9200"]),
+    )
+    with pytest.raises(ValueError, match="use 'hnsw' or 'flat'"):
+        adapter.create_collection(
+            adapter.collection_name,
+            schema_with_dim(32),
+            distance="cosine",
+            sparse_weight=0.0,
+            index_name="default",
+        )
 
 
 def test_probe_capabilities_describe_the_index_type():

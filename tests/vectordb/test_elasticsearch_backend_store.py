@@ -59,7 +59,7 @@ async def test_store_round_trip(fake_factory, version):
         backend="elasticsearch",
         name="context",
         dimension=DIM,
-        elasticsearch=ElasticsearchConfig(hosts=["http://es:9200"]),
+        elasticsearch=ElasticsearchConfig(hosts=["http://es:9200"], index_type="hnsw"),
     )
     backend = VikingVectorIndexBackend(config=config)
     backend.set_vector_config_resolver(_Resolver(config))

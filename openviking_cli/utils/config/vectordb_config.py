@@ -470,15 +470,14 @@ class ElasticsearchConfig(BaseModel):
 
     ``index_type`` is written verbatim as ``index_options.type``:
 
-    * ``hnsw`` (8.0+) - float HNSW graph, the backend's default;
-    * ``int8_hnsw`` (8.12+) - 8-bit scalar-quantized HNSW, about 4x less
-      memory; this is the type Elasticsearch 9 indexes ``float`` vectors with
-      when nothing is specified;
-    * ``bbq_hnsw`` (8.18+) - binary-quantized HNSW, about 32x less memory at
-      some cost in recall;
+    * ``hnsw`` (8.0+) - float HNSW graph, the most recall, the most memory;
+    * ``bbq_hnsw`` (8.18+) - binary-quantized HNSW, about 32x less memory, the
+      default; needs at least 64 vector dimensions;
+    * ``int8_hnsw`` (8.12+) - 8-bit scalar-quantized HNSW, about 4x less memory;
     * ``flat`` (8.13+) - brute-force exact kNN, no graph.
 
-    ``bbq_hnsw`` needs at least 64 dimensions.
+    The default is ``bbq_hnsw``, so a deployment with fewer than 64 dimensions
+    has to pick ``hnsw`` or ``flat`` explicitly.
     """
 
     hosts: list[str] = Field(
@@ -494,14 +493,13 @@ class ElasticsearchConfig(BaseModel):
     verify_certs: bool = Field(default=True, description="Verify the server TLS certificate")
     ca_certs: Optional[str] = Field(default=None, description="Path to a CA bundle for TLS")
     request_timeout: float = Field(default=30.0, gt=0, allow_inf_nan=False)
-    index_type: Literal["hnsw", "int8_hnsw", "flat", "bbq_hnsw"] = Field(
-        default="hnsw",
+    index_type: Literal["bbq_hnsw", "int8_hnsw", "hnsw", "flat"] = Field(
+        default="bbq_hnsw",
         description=(
-            "Elasticsearch index_options.type. 'hnsw' builds a float HNSW graph; "
-            "'int8_hnsw' is the 8-bit scalar-quantized graph with about 4x less memory "
-            "(8.12+, the type Elasticsearch 9 defaults to); 'flat' scans exactly without "
-            "a graph (8.13+); 'bbq_hnsw' is the binary-quantized graph with about 32x "
-            "less memory (8.18+, needs 64+ dimensions)"
+            "Elasticsearch index_options.type. 'bbq_hnsw' is the default: binary-quantized "
+            "HNSW, about 32x less memory, needs 64+ dimensions and 8.18+; 'int8_hnsw' is "
+            "8-bit quantization with about 4x less memory (8.12+); 'hnsw' is the float graph "
+            "with the best recall (8.0+); 'flat' scans exactly without a graph (8.13+)"
         ),
     )
     m: StrictInt = Field(
@@ -747,10 +745,13 @@ class VectorDBBackendConfig(BaseModel):
                     "or use a backend with sparse support"
                 )
             index_type = self.elasticsearch.index_type
-            if index_type.startswith("bbq_") and self.dimension < 64:
+            # ``dimension`` is often 0 here and resolved from the embedding
+            # config later, so the bbq floor is only checked against a known
+            # dimension; collection creation checks it again.
+            if index_type.startswith("bbq_") and 0 < self.dimension < 64:
                 raise ValueError(
                     f"elasticsearch index_type {index_type!r} needs at least 64 dimensions, "
-                    f"got {self.dimension}"
+                    f"got {self.dimension}; use 'hnsw' or 'flat' for smaller vectors"
                 )
         elif self.backend == "opengauss":
             if not self.opengauss:
