@@ -262,9 +262,13 @@ class OpenGaussConfig(OpenGaussIndexConfig):
     def validate_opengauss(self):
         self.validate_capabilities(distributed=self.is_distributed)
         if self.connection_pool_min_size > self.connection_pool_max_size:
-            raise ValueError(
-                "openGauss connection_pool_min_size cannot exceed connection_pool_max_size"
-            )
+            if "connection_pool_min_size" in self.model_fields_set:
+                raise ValueError(
+                    "openGauss connection_pool_min_size cannot exceed connection_pool_max_size"
+                )
+            self.connection_pool_min_size = self.connection_pool_max_size
+            # Keep the inferred default out of exclude_unset configuration overlays.
+            self.model_fields_set.discard("connection_pool_min_size")
         return self
 
 
@@ -468,7 +472,11 @@ class PgvectorConfig(BaseModel):
     @model_validator(mode="after")
     def validate_pool(self):
         if self.connection_pool_min_size > self.connection_pool_max_size:
-            raise ValueError("pgvector pool minimum must not exceed maximum")
+            if "connection_pool_min_size" in self.model_fields_set:
+                raise ValueError("pgvector pool minimum must not exceed maximum")
+            self.connection_pool_min_size = self.connection_pool_max_size
+            # Keep the inferred default out of exclude_unset configuration overlays.
+            self.model_fields_set.discard("connection_pool_min_size")
         if self.connection_pool_write_size >= self.connection_pool_max_size:
             raise ValueError("pgvector write pool size must be less than the total maximum")
         if self.ef_construction < 2 * self.m:

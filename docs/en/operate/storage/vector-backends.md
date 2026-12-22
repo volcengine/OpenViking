@@ -86,6 +86,7 @@ Install `pip install 'openviking[pgvector]'` and enable **pgvector 0.8.0+** in `
 ```
 
 - Pool defaults: minimum **32**, total maximum **32**, write reservation **0** (shared pool). A positive `connection_pool_write_size` splits the total budget between reads and writes.
+- For pgvector and openGauss, an omitted `connection_pool_min_size` uses `min(32, connection_pool_max_size)`, so existing smaller maximums remain valid. An explicit minimum above the maximum is rejected.
 - The default prewarms 32 connections at startup. An explicitly smaller minimum allows growth on demand; healthy returns remain reusable up to each pool's maximum, including separate read/write pools.
 - `index_type`: `hnsw` supports ≤ **2000 dims** (use `flat` for 4096-dim models); `dsn_env` is an alternative to split fields; `search_implementation: "enhanced"` enables `bd-pgvector` (PG 17, ≤ 2000-dim HNSW). For narrow-directory queries on large tables, add a composite index on `(account_id, rtrim(btrim(uri), '/') text_pattern_ops)`.
 
