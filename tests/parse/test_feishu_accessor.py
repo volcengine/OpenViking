@@ -764,6 +764,146 @@ def test_access_wiki_file_preserves_format_and_bounds_download(monkeypatch):
     response.__exit__.assert_called_once()
 
 
+class _StreamResponse:
+    def __init__(self, status_code, headers, chunks, error=None):
+        self.status_code = status_code
+        self.headers = headers
+        self._chunks = chunks
+        self._error = error
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def iter_content(self, chunk_size=64 * 1024):
+        yield from self._chunks
+        if self._error is not None:
+            raise self._error
+
+
+def _stream_download_inputs():
+    config = SimpleNamespace(domain="https://open.feishu.cn", timeout=30)
+    request = SimpleNamespace(
+        uri="/open-apis/drive/v1/files/token/download",
+        paths={},
+        queries={},
+        headers={},
+        token_types=set(),
+    )
+    option = SimpleNamespace(headers=None)
+    return config, request, option
+
+
+def test_stream_download_resumes_interrupted_body_with_range(monkeypatch):
+    import requests
+
+    config, request, option = _stream_download_inputs()
+    responses = [
+        _StreamResponse(
+            200,
+            {"Content-Length": "10"},
+            [b"abcd"],
+            requests.exceptions.ChunkedEncodingError("connection broken"),
+        ),
+        _StreamResponse(206, {"Content-Length": "6"}, [b"ef", b"ghij"]),
+    ]
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append((url, kwargs))
+        return responses[len(calls) - 1]
+
+    monkeypatch.setattr("requests.get", fake_get)
+    monkeypatch.setattr("time.sleep", lambda _seconds: None)
+
+    raw = FeishuAccessor._stream_download(config, request, option, max_bytes=1024)
+
+    assert raw.status_code == 200
+    assert raw.content == b"abcdefghij"
+    assert len(calls) == 2
+    assert "Range" not in calls[0][1]["headers"]
+    assert calls[1][1]["headers"]["Range"] == "bytes=4-"
+
+
+def test_stream_download_skips_prefix_when_resume_returns_full_body(monkeypatch):
+    import requests
+
+    config, request, option = _stream_download_inputs()
+    responses = [
+        _StreamResponse(
+            200,
+            {"Content-Length": "10"},
+            [b"abcd"],
+            requests.exceptions.ConnectionError("connection reset"),
+        ),
+        _StreamResponse(200, {"Content-Length": "10"}, [b"abcdefghij"]),
+    ]
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append((url, kwargs))
+        return responses[len(calls) - 1]
+
+    monkeypatch.setattr("requests.get", fake_get)
+    monkeypatch.setattr("time.sleep", lambda _seconds: None)
+
+    raw = FeishuAccessor._stream_download(config, request, option, max_bytes=1024)
+
+    assert raw.content == b"abcdefghij"
+    assert len(calls) == 2
+    assert calls[1][1]["headers"]["Range"] == "bytes=4-"
+
+
+def test_stream_download_retries_short_body_without_exception(monkeypatch):
+    config, request, option = _stream_download_inputs()
+    responses = [
+        _StreamResponse(200, {"Content-Length": "10"}, [b"abcd"]),
+        _StreamResponse(206, {"Content-Length": "6"}, [b"efghij"]),
+    ]
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append((url, kwargs))
+        return responses[len(calls) - 1]
+
+    monkeypatch.setattr("requests.get", fake_get)
+    monkeypatch.setattr("time.sleep", lambda _seconds: None)
+
+    raw = FeishuAccessor._stream_download(config, request, option, max_bytes=1024)
+
+    assert raw.content == b"abcdefghij"
+    assert len(calls) == 2
+    assert calls[1][1]["headers"]["Range"] == "bytes=4-"
+
+
+def test_stream_download_gives_up_after_retry_limit(monkeypatch):
+    import requests
+
+    config, request, option = _stream_download_inputs()
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append(kwargs)
+        status = 200 if len(calls) == 1 else 206
+        return _StreamResponse(
+            status,
+            {"Content-Length": "100"},
+            [b"ab"],
+            requests.exceptions.ChunkedEncodingError("connection broken"),
+        )
+
+    monkeypatch.setattr("requests.get", fake_get)
+    monkeypatch.setattr("time.sleep", lambda _seconds: None)
+
+    with pytest.raises(requests.exceptions.ChunkedEncodingError):
+        FeishuAccessor._stream_download(config, request, option, max_bytes=1024)
+
+    assert len(calls) == 6
+    assert calls[-1]["headers"]["Range"] == "bytes=10-"
+
+
 def test_access_downloads_json_drive_file_as_raw_bytes(monkeypatch):
     _install_fake_lark_modules(monkeypatch)
     _FakeTransport.response = _FakeRawResponse(

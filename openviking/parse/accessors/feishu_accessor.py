@@ -2002,36 +2002,104 @@ class FeishuAccessor(DataAccessor):
 
     @staticmethod
     def _stream_download(config, request, option, max_bytes: int):
-        """Bound binary downloads before buffering their entire response."""
+        """Bound binary downloads before buffering their entire response.
+
+        Large Drive files can take minutes to download; if the stream is cut
+        mid-body (IncompleteRead / connection reset), resume from the bytes
+        already buffered with a Range request instead of dropping the file.
+        """
+        import time
+
         import requests
         from lark_oapi.core.http.transport import _build_header, _build_url
         from lark_oapi.core.model import RawResponse
 
+        url = _build_url(config.domain, request.uri, request.paths)
+        base_headers = _build_header(request, option)
         raw = RawResponse()
-        with requests.get(
-            _build_url(config.domain, request.uri, request.paths),
-            headers=_build_header(request, option),
-            params=request.queries,
-            timeout=config.timeout,
-            stream=True,
-        ) as response:
-            raw.status_code = response.status_code
-            raw.headers = dict(response.headers)
-            success = 200 <= response.status_code < 300
-            length = response.headers.get("Content-Length", "")
-            if success and length.isdigit() and int(length) > max_bytes:
-                raise _FeishuDownloadLimitError()
-            # Error bodies are bounded too, but retain their original HTTP error.
-            limit = max_bytes if success else 64 * 1024
-            with BytesIO() as body:
-                for chunk in response.iter_content(chunk_size=64 * 1024):
-                    if body.tell() + len(chunk) > limit:
-                        if success:
+        body = BytesIO()
+        success = False
+        limit = 64 * 1024
+        total = None
+        have_response = False
+        last_error = None
+        for attempt in range(6):
+            headers = dict(base_headers)
+            if body.tell() > 0:
+                headers["Range"] = "bytes=%d-" % body.tell()
+            try:
+                with requests.get(
+                    url,
+                    headers=headers,
+                    params=request.queries,
+                    timeout=config.timeout,
+                    stream=True,
+                ) as response:
+                    if not have_response:
+                        raw.status_code = response.status_code
+                        raw.headers = dict(response.headers)
+                        success = 200 <= response.status_code < 300
+                        length = response.headers.get("Content-Length", "")
+                        if success and length.isdigit() and int(length) > max_bytes:
                             raise _FeishuDownloadLimitError()
-                        body.write(chunk[: limit - body.tell()])
-                        break
-                    body.write(chunk)
+                        if success and length.isdigit():
+                            total = int(length)
+                        # Error bodies are bounded too, but retain their original HTTP error.
+                        limit = max_bytes if success else 64 * 1024
+                        have_response = True
+                    if not success:
+                        with BytesIO() as errbody:
+                            for chunk in response.iter_content(chunk_size=64 * 1024):
+                                if errbody.tell() + len(chunk) > limit:
+                                    errbody.write(chunk[: limit - errbody.tell()])
+                                    break
+                                errbody.write(chunk)
+                            raw.content = errbody.getvalue()
+                        return raw
+                    if body.tell() > 0:
+                        if response.status_code == 416:
+                            break
+                        if response.status_code not in (200, 206):
+                            raise requests.exceptions.ConnectionError(
+                                "Feishu download resume failed: HTTP %s" % response.status_code
+                            )
+                    # A server that ignores Range returns the whole file again.
+                    skip = body.tell() if (body.tell() > 0 and response.status_code == 200) else 0
+                    for chunk in response.iter_content(chunk_size=64 * 1024):
+                        if skip > 0:
+                            if len(chunk) <= skip:
+                                skip -= len(chunk)
+                                continue
+                            chunk = chunk[skip:]
+                            skip = 0
+                        if body.tell() + len(chunk) > limit:
+                            raise _FeishuDownloadLimitError()
+                        body.write(chunk)
+                if total is not None and body.tell() < total:
+                    raise requests.exceptions.ConnectionError(
+                        "Feishu download incomplete: %d/%d bytes" % (body.tell(), total)
+                    )
                 raw.content = body.getvalue()
+                return raw
+            except _FeishuDownloadLimitError:
+                raise
+            except (requests.exceptions.RequestException, OSError) as exc:
+                last_error = exc
+                if attempt >= 5:
+                    raise
+                logger.info(
+                    "Feishu download interrupted; resuming offset=%d attempt=%d error_type=%s",
+                    body.tell(),
+                    attempt + 1,
+                    type(exc).__name__,
+                )
+                time.sleep(min(2.0, 0.5 * (attempt + 1)))
+        if total is not None and body.tell() >= total:
+            raw.content = body.getvalue()
+            return raw
+        if last_error is not None:
+            raise last_error
+        raw.content = body.getvalue()
         return raw
 
     def _raw_request_option(self, client, request, feishu_access_token):
