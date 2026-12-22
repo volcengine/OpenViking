@@ -2,7 +2,7 @@ import { resolveConfig } from "./config.mjs";
 import { promptText } from "./decode.mjs";
 import host from "./host.mjs";
 import { fillHistorySession, mountOpenVikingMcp } from "./mcp.mjs";
-import { loadCredentialFiles } from "./shared/credentials.mjs";
+import { CREDENTIAL_ENV_VARS, loadCredentialFiles } from "./shared/credentials.mjs";
 import {
   collectDeniedOvTools,
   createSessionPolicyStore,
@@ -24,10 +24,10 @@ const WRITE_EVENTS = new Set(["session/event", "compaction/start", "session/disp
 export function apply(ctx, input = {}) {
   const config = resolveConfig(input);
   const log = message => ctx.logger?.debug?.(`[openviking:dsh] ${message}`);
-  // No config file, URL env or host endpoint at boot means the resolved
-  // connection is only the built-in fallback. Mounting the MCP bridge on that
-  // fallback would exhaust its reconnect budget before ovcli.conf appears, so
-  // defer it until configFor sees a real source on a later session event.
+  // No config file, connection env or host connection input at boot means the
+  // resolved connection is only the built-in fallback. Mounting the MCP bridge
+  // on that fallback would exhaust its reconnect budget before ovcli.conf
+  // appears, so defer it until configFor sees a real source on a later event.
   const configSourcesPresent = () => {
     const { cliPath, ovPath } = loadCredentialFiles(process.env);
     return Boolean(
@@ -35,8 +35,13 @@ export function apply(ctx, input = {}) {
         ovPath ||
         input.apiKey ||
         input.endpoint ||
-        process.env.OPENVIKING_URL ||
-        process.env.OPENVIKING_BASE_URL
+        input.account ||
+        input.user ||
+        input.peerId ||
+        input.authMode ||
+        input.auth_mode ||
+        process.env.OPENVIKING_AUTH_MODE?.trim() ||
+        CREDENTIAL_ENV_VARS.some(name => Boolean(process.env[name]?.trim()))
     );
   };
   let awaitingConfig = !configSourcesPresent();

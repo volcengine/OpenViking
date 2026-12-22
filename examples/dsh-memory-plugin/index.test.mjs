@@ -14,7 +14,7 @@ const effectCtx = () => {
   return { disposers, effect(execute) { disposers.push(execute()); return async () => {}; } };
 };
 
-function setup(t, input = {}) {
+function setup(t, input = {}, env = {}) {
   const root = mkdtempSync(join(tmpdir(), "dsh-plugin-"));
   const saved = { ...process.env };
   for (const key of Object.keys(process.env)) if (key.startsWith("OPENVIKING_")) delete process.env[key];
@@ -25,6 +25,7 @@ function setup(t, input = {}) {
     OPENVIKING_STATE_DIR: join(root, "state"),
     OPENVIKING_HOOK_STATE_DIR: join(root, "hook-state"),
     OPENVIKING_PENDING_DIR: join(root, "pending"),
+    ...env,
   });
   const requests = [];
   const originalFetch = globalThis.fetch;
@@ -182,6 +183,26 @@ test("defers the MCP bridge until a config source appears and mounts it from the
   assert.equal(mcpConfig.serverName, "openviking");
   assert.match(mcpConfig.args[0], /mcp-proxy\.mjs$/);
   assert.equal(mcpConfig.env.OPENVIKING_URL, "http://127.0.0.1:1934");
+});
+
+test("mounts the MCP bridge at boot for env-only connections", async t => {
+  for (const [env, expectedKey, expectedValue] of [
+    [{ OPENVIKING_MCP_URL: "http://127.0.0.1:1934/mcp" }, "OPENVIKING_MCP_URL", "http://127.0.0.1:1934/mcp"],
+    [{ OPENVIKING_BEARER_TOKEN: "env-token" }, "OPENVIKING_API_KEY", "env-token"],
+    [{ OPENVIKING_API_KEY: "env-key" }, "OPENVIKING_API_KEY", "env-key"],
+  ]) {
+    await t.test(JSON.stringify(env), t => {
+      const { pluginCalls } = setup(t, { endpoint: undefined, apiKey: undefined }, env);
+      assert.equal(pluginCalls.length, 2);
+      assert.equal(pluginCalls[0][1].env[expectedKey], expectedValue);
+    });
+  }
+});
+
+test("mounts the MCP bridge at boot for an identity-only host connection", t => {
+  const { pluginCalls } = setup(t, { endpoint: undefined, apiKey: undefined, account: "acme" });
+  assert.equal(pluginCalls.length, 2);
+  assert.equal(pluginCalls[0][1].env.OPENVIKING_ACCOUNT, "acme");
 });
 
 test("session privacy policy enforces read-only, off, pre-injected stripping, and parent inheritance", async t => {
