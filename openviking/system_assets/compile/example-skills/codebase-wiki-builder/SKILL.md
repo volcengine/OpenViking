@@ -68,7 +68,7 @@ from = […/releases]
 
 | 输入角色 | 必读流程 | 主要读者产物 |
 |---|---|---|
-| source | [源码编译](references/source-workflow.md) | 固定：`index.md`、`README.md`，有模块内容时生成 `modules/*.md`；提供 pulls 时生成 `developer-profile.md` 并按确定证据增补模块演进/评审章节，提供 releases 且有记录时增补 `version-releases.md` |
+| source | [源码编译](references/source-workflow.md) | 固定：`index.md`、`README.md`，有模块内容时生成 `modules/*.md`；提供 pulls 时生成 `developer-profile.md` 并按确定或有依据的候选证据增补模块演进/评审章节（候选须标注），提供 releases 且有记录时增补 `version-releases.md` |
 | pulls | [PR 编译](references/pulls-workflow.md) | 无 source 时为 `index.md`、`README.md`，生成 `developer-profile.md`，有可展示材料时生成 `evolution.md`；有 source 时复用关联与统计规则，内容并入代码模块页和画像，不另生成 `evolution.md` |
 | releases | [发布编译](references/releases-workflow.md) | `index.md`、`README.md`、有记录的 `version-releases.md`；有 source 时作为代码 Wiki 的独立增补页 |
 

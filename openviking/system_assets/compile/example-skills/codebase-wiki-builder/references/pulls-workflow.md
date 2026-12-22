@@ -28,12 +28,12 @@
 1. 同 revision 的 symbol_id → Changed Files 路径；路径命中只形成文件级关联。
 2. 显式父事件关系可传递模块；内联评论有自身定位时不继承整个 PR 的模块。
 3. 路径证据不宣称精确行级归属，当前源码行号不能直接套历史变更；diff 不完整时仍记录相应覆盖缺口。
-4. 无定位/匹配不足事件进入分类任务；只有父事件且自身无 changed files/symbols 的子事件不单独分类，
-   等待 `explicit-parent` 继承。其他待关联事件较多时建议拆给多个子 Agent 并行，
+4. 无定位/匹配不足事件进入分类任务；父事件在本次输入中且自身无 changed files/symbols 的子事件不单独分类，
+   等待 `explicit-parent` 继承；父事件均不在本次输入中时仍进入分类。其他待关联事件较多时建议拆给多个子 Agent 并行，
    单任务不超过 batch-size，建议并发上限 4；没有子 Agent 工具或任务量较小时，主 Agent 可按任务顺序完成。
 5. 每个任务独立输出 task_id、input_fingerprint、event_id、module_ids、reason、
    evidence_refs、abstain。主 Agent 校验汇总后，保持原输入和 batch-size，在新目录用
-   `--decisions` 重跑；LLM 关系始终是 candidate，不能参与确定模块的评审排名。
+   `--decisions` 重跑；LLM 关系始终是 candidate，可按下述候选规则参与评审排名，但必须保留候选标记。
 6. 缺少子 Agent 工具本身不构成 blocked；主 Agent 顺序处理并保留确定性关联与实际可完成页面。
    pending_events=0 也不代表所有关联已确定。
 

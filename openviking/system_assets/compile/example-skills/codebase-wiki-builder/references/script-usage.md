@@ -104,8 +104,8 @@ python3 scripts/link_history.py --facts "<work>/facts" --modules "<work>/modules
 
 输出关联证据、未关联明细、module-catalog、task-manifest 与 tasks。
 路径命中代表文件归属，只形成文件级证据，不宣称符号或精确行级关联。
-只有父事件、自身没有 changed files 或 symbols 的子事件不单独分类，等待 `explicit-parent` 继承；
-有自己的文件或符号证据的事件仍进入分类任务。
+父事件在本次输入中、自身没有 changed files 或 symbols 的子事件不单独分类，等待 `explicit-parent` 继承；
+父事件均不在本次输入中时仍进入分类。有自己的文件或符号证据的事件也进入分类任务。
 当一个事件含多个文件而部分没有命中，已有确定性关联保留，同时生成补充分类任务。
 一个文件内的部分 hunk 未匹配不一定单独触发任务，模块覆盖仍需 Agent 复核。
 

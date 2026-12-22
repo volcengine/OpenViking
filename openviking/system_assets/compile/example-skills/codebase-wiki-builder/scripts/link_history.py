@@ -87,9 +87,10 @@ def changed_spans(file, side):
     return result
 
 
-def parent_location_only(event):
-    """A child without its own file/symbol evidence inherits its parent's module links."""
-    return bool(event.get("parent_event_ids")) and not event.get("changed_files") and not event.get("symbols")
+def parent_location_only(event, events):
+    """Wait for known parents; classify an orphan when none is in this input."""
+    return (any(parent in events for parent in event.get("parent_event_ids", []))
+            and not event.get("changed_files") and not event.get("symbols"))
 
 
 def associate(facts, module_file, event_file, output, *, batch_size=10, decisions=None):
@@ -186,7 +187,7 @@ def associate(facts, module_file, event_file, output, *, batch_size=10, decision
                                                             if r["event_id"] == eid})))
     catalog = [dict(module_id=mid, name=m["name"], description=m.get("description", ""),
                     reason=m["reason"], members=m["members"]) for mid, m in sorted(modules.items())]
-    classification_pending = [p for p in pending if not parent_location_only(p["event"])]
+    classification_pending = [p for p in pending if not parent_location_only(p["event"], events)]
     tasks, task_for_event = [], {}
     effective_batch_size = min(batch_size, max(1, (len(classification_pending) + 1) // 2))
     for offset in range(0, len(classification_pending), effective_batch_size):
@@ -246,7 +247,7 @@ def associate(facts, module_file, event_file, output, *, batch_size=10, decision
             state = "abstained"
         elif eid in handled:
             state = "classified-as-candidate"
-        elif parent_location_only(item["event"]):
+        elif parent_location_only(item["event"], events):
             state = "inherited-from-parent" if eid in linked_event_ids else "awaiting-parent"
         else:
             state = "pending"

@@ -46,7 +46,7 @@ extract_facts.py 与 link_history.py 的接口和 schema 保持不变。
 | releases_uri | 显式提供 releases 时 | releases 主输入及可选源码增补的发布输入 |
 | repo_id | 全部 | 可核验稳定仓库身份；未知时不与其他数据合并 |
 | repo、revision | 读取源码时 | repo 为可读本地快照或记录远端映射；只有本地 repo 才运行抽取脚本 |
-| work、output | 全部 | 新建且互不包含、均在输入之外；Compile 的 to 只接收正文 |
+| work、output | 全部 | 本地 work 与 CLI 中间输出使用新建空目录且互不包含、均在输入之外；Compile 的远端 to 可复用并由平台增量更新，Skill 不清空；to 只接收正文 |
 | revision、exclude | 执行抽取时 | 仅作为脚本内部选项，不是 Compile 请求参数；不因不生成 symbol 而排除语言或测试；非 Python 与 `.h` 保留文件级降级，由 Agent 回读源码 |
 | 窗口/时区/知识截点/身份映射 | pulls、releases 按需 | 记录真实来源；凭据只在运行时注入 |
 

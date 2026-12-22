@@ -102,8 +102,9 @@ PR 的关联 Commit、评论的父 PR 等只能按已知系统关系填 `parent_
 
 本脚本只有当前骨架：
 
-- 已有 `parent_event_ids` 且自身没有 `changed_files`、`symbols` 的事件不单独创建 LLM 分类任务；
+- 已有 `parent_event_ids`、至少一个父事件在本次输入中，且自身没有 `changed_files`、`symbols` 的事件不单独创建 LLM 分类任务；
   等待父事件分类后通过 `explicit-parent` 继承模块关联，状态记为 awaiting-parent/inherited-from-parent。
+  父事件均不在本次输入中时，该事件仍创建分类任务。
   自身有文件或符号证据的内联评论、Commit 等仍独立处理。
 - 同 revision 的 symbol_id 可形成符号级证据；Changed Files 路径命中形成文件级证据，不根据 hunk 与模块行范围生成精确行级归属。
 - 符号版本不一致时不采用该 symbol-id；diff 不完整或 hunk 缺失不影响已有路径证据，但相应覆盖缺口仍需记录。
