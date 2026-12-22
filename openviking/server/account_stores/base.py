@@ -3,20 +3,24 @@
 """Asynchronous account and API key persistence contract."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 
 from typing_extensions import deprecated
 
 from openviking.server.account_stores.models import (
-    AccountRestoreOperation,
-    AccountRestoreRecord,
     AccountStateExport,
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
+    FrozenFileChange,
+    GroupCreate,
     GroupSummary,
     TrustedAuthSnapshot,
+    UserCreate,
+    UserRoleChange,
     UsersPage,
     UserSummary,
+    _FrozenFilePolicy,
 )
 
 
@@ -29,13 +33,16 @@ class AccountStore(ABC):
         return False
 
     @abstractmethod
-    async def restore_batch(
-        self,
-        account_id: str,
-        operation: AccountRestoreOperation,
-        records: list[AccountRestoreRecord],
-    ) -> None:
-        """Apply at most 100 mutations atomically, checking roles against the final state."""
+    async def create_users(self, account_id: str, users: list[UserCreate]) -> None:
+        """Create at most 100 identities atomically, without credentials."""
+
+    @abstractmethod
+    async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
+        """Update at most 100 roles atomically, protecting the last active admin."""
+
+    @abstractmethod
+    async def create_groups(self, account_id: str, groups: list[GroupCreate]) -> None:
+        """Create at most 100 empty groups atomically."""
 
     @abstractmethod
     async def load(self) -> None: ...
@@ -61,12 +68,31 @@ class AccountStore(ABC):
         return {}
 
     async def set_frozen_file(
-        self, account_id: str, user_id: str, path: str, frozen: bool
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
     ) -> tuple[str, ...]:
         """Atomically change one path; providers without this capability reject it."""
         from openviking_cli.exceptions import FailedPreconditionError
 
         raise FailedPreconditionError("Account store does not support frozen files")
+
+    async def set_frozen_files(
+        self,
+        account_id: str,
+        changes: list[FrozenFileChange],
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
+    ) -> None:
+        """Apply at most 100 frozen-file changes atomically."""
+        from openviking.server.account_stores.models import validate_frozen_file_changes
+        from openviking_cli.exceptions import FailedPreconditionError
+
+        validate_frozen_file_changes(changes)
+        if changes:
+            raise FailedPreconditionError("Account store does not support frozen files")
 
     @abstractmethod
     async def create_account(
@@ -103,15 +129,23 @@ class AccountStore(ABC):
     @abstractmethod
     async def get_user(self, account_id: str, user_id: str) -> UserSummary | None: ...
 
-    async def get_user_membership(self, account_id: str, user_id: str) -> UserSummary | None:
-        """Point-read one user for the admin membership probe.
+    async def get_user_memberships(
+        self, account_id: str, user_ids: Sequence[str]
+    ) -> dict[str, UserSummary]:
+        """Point-read one or more users for admin membership probes.
 
         Mirrors ``get_account``: stores whose in-memory state can lag a peer
         process (FileStore with the watcher off) override this to refresh from
-        the persisted registry first. Query-per-call stores (MySQL) are always
-        fresh and keep the default delegation.
+        the persisted registry once per batch. Query-per-call stores (SQL)
+        override this with a single chunked ``IN`` query. Stores backed by
+        single-user RPCs inherit this default delegation.
         """
-        return await self.get_user(account_id, user_id)
+        result: dict[str, UserSummary] = {}
+        for user_id in dict.fromkeys(user_ids):
+            user = await self.get_user(account_id, user_id)
+            if user is not None:
+                result[user_id] = user
+        return result
 
     @deprecated(
         "get_user_for_management is a FileStore compatibility path and will be removed.",

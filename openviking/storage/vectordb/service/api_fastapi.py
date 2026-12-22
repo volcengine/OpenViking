@@ -274,11 +274,17 @@ async def update_data(request: DataUpsertRequest, req: Request):
 async def fetch_data(
     req: Request,
     ids: str = Query(..., description="Primary key list"),
+    output_fields: Optional[str] = Query(None, description="Optional output field list"),
     collection: Any = Depends(get_collection_dependency_snake),
 ):
     """Fetch data from collection"""
     primary_keys = data_utils.convert_dict(ids)
-    data = collection.fetch_data(primary_keys=primary_keys)
+    fields = data_utils.convert_dict(output_fields) if output_fields is not None else None
+    data = (
+        collection.fetch_data(primary_keys=primary_keys, output_fields=fields)
+        if fields is not None
+        else collection.fetch_data(primary_keys=primary_keys)
+    )
     return success_response("fetch data success", asdict(data), request=req)
 
 

@@ -38,6 +38,8 @@ class CompileLimits(BaseModel):
     subagent_iterations: int = Field(default=70, ge=1)
     # Per-task Map workers, also used for Resource source subagents.
     source_concurrency: int = Field(default=6, ge=1)
+    # Per-task workspace writes and OpenViking file reads, which use no model capacity.
+    io_concurrency: int = Field(default=6, ge=1)
     # Per-task Shuffle routing workers and embedding batches.
     shuffle_concurrency: int = Field(default=6, ge=1)
     # Maximum primary Markdown drafts per routing request.

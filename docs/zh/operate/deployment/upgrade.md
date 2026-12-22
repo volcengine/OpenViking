@@ -1,0 +1,56 @@
+---
+description: OpenViking 服务端、网关、SDK 与 Agent 插件的安全升级检查单与近期不兼容变更迁移说明。
+---
+
+# 升级与迁移指南
+
+本页提供通用的安全升级流程，以及近期版本中需要人工介入的迁移事项。完整逐版本更新记录请直接查阅 [GitHub Releases](https://github.com/volcengine/OpenViking/releases)；企业私有化 `ovadmin`/Operator 升级见[企业私有化部署](private-deployment.md)。
+
+## 安全升级检查单
+
+升级任何自建部署前，按以下顺序操作：
+
+1. **停止写入并排空后台队列：** 暂停外部写入、Watch 与批量导入，等待后台任务排空：
+   ```bash
+   ov system wait
+   ov status
+   ```
+2. **完成可恢复备份：** 用 `ov backup` 导出租户数据（见[备份与恢复](../storage/backup-and-restore.md)），并快照 workspace 卷、外部数据库、`ov.conf` 及本地加密密钥。
+3. **核对版本变更：** 对照目标版本的 [GitHub Releases](https://github.com/volcengine/OpenViking/releases) 与下文近期迁移项，确认配置字段或插件最低版本要求。
+4. **升级服务端与客户端：**
+   ```bash
+   # Python / CLI
+   pip install --upgrade openviking openviking-sdk
+   npm install -g @openviking/cli
+
+   # Docker（保留已有 /app/.openviking 挂载卷）
+   docker stop openviking && docker pull ghcr.io/volcengine/openviking:latest && docker rm openviking
+   # 使用原有挂载与参数重新执行 docker run
+   ```
+5. **健康检查与业务验收：** 执行 `openviking-server doctor`，确认 `GET /health` 与 `GET /ready` 正常，抽检存量账号的读取与检索，并按需单独升级 Agent 插件。
+
+## 近期关键变更与迁移
+
+### Working Memory 默认关闭迁移 {#working-memory-migration}
+
+新版默认关闭 Working Memory（`working_memory.enabled=false`；commit 仍保存原文并提取长期记忆，仅跳过归档 `overview` 与 checkpoint 摘要）：
+
+- **已持久化策略与在途队列**：旧版序列化会省略 `WM=true`，升级后缺少该字段的策略一律按 `false` 解析（如需保留请在 Studio 或策略 API 中显式开启）。新队列快照带 `memory_policy_version: 1`；无版本号的旧队列快照在恢复时仍沿用 `WM=true`，如需升级后零摘要生成请先排空队列。
+- **单独升级 Agent 插件**：升级 Python 包不会更新已安装的宿主插件副本。更新并重启对应插件后再切回客户端原生历史（旧版 takeover 插件不兼容新默认值；pi / OpenClaw 需服务端确认 `effective_enable_working_memory: true` 才会使用摘要）。
+- **历史视图与导出迁移**：关闭 WM 后，`GET /sessions/{id}/archives/{archive_id}` 返回原始 `messages`（`overview: ""`）；对于宿主侧已无完整记录的旧托管会话，先停写并用[历史导出工具](https://github.com/volcengine/OpenViking/blob/main/examples/session-history-export/README.md)导出。重新开启 WM 仅对后续 commit 生效，回滚前保留备份。
+
+### 其他近期不兼容变更速查
+
+| 变更项 | 影响与必做操作 |
+| --- | --- |
+| **火山引擎 KMS `key_file`** | `encryption.volcengine_kms.key_file` 现对服务端和网关均生效；配置了自定义路径时，升级前需将原有 `~/.openviking/openviking-volcengine-root-key.enc` 移至该路径，否则拒绝启动。 |
+| **Watch API 语义** | 带 `watch_interval > 0` 重新导入不再更新或恢复已有 Watch（冲突返回 `409`）；请改用 `PATCH /api/v1/watches/{task_id}` 或先删后建，Connector 共享目标统一按 `task_id` 管理。 |
+| **OpenViking 网关** | `session_ttl_seconds`（默认 `86400`）取代 `session_ttl_days`；每轮回复后立即写 OpenViking，告警需适配 `capture_issues: {"failed": n}`；未配置 `disabled_tools` 时默认启用全部工具；文件日志改按小时轮转（`requests.jsonl.YYYY-MM-DD_HH`）。 |
+| **LangChain / LangGraph** | 服务端已移除 `openviking.integrations.langchain`；请安装 `langchain-openviking` 并改用 `langchain_openviking` 导入前缀（推荐 `with_openviking_memory(..., history_factory=...)` 配合宿主原生历史）。 |
+| **编码 Agent 插件与 pi 扩展** | Claude Code / Codex 插件合并为 `examples/agent-hook-plugin` v1.0（Codex 升级后需重新信任 hooks）；工作区 Peer 默认改用 `git` 派生（沿用目录请设 `peer.source: "cwd"`）；pi 扩展 0.4.0 改为 `openviking_*` 服务端 MCP 工具并拒绝 Root Key。 |
+
+## 相关文档
+
+- [自建服务部署](self-hosted.md) 与 [企业私有化部署](private-deployment.md)
+- [备份与恢复运维手册](../storage/backup-and-restore.md)
+- [加密与公网访问](../security/encryption-and-proxy.md)

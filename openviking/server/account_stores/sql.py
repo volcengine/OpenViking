@@ -5,21 +5,15 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import binascii
-import hashlib
-import hmac
 import json
-import secrets
+from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from datetime import timezone
 from functools import lru_cache
 from typing import AsyncGenerator
 from uuid import uuid4
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import and_, bindparam, case, delete, func, insert, or_, select, tuple_, update
+from sqlalchemy import and_, bindparam, case, delete, func, insert, or_, select, update
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import (
@@ -28,27 +22,33 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.orm import undefer
 
 from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH
 from openviking.observability.reporting.facts import report_registry_change
 from openviking.server.account_stores.base import AccountStore
+from openviking.server.account_stores.credential_codec import (
+    AccountCredentialCodec,
+)
 from openviking.server.account_stores.models import (
-    AccountRestoreOperation,
-    AccountRestoreRecord,
     AccountStateExport,
     AccountSummary,
     AccountUserState,
     AuthSnapshot,
     DeletionRecord,
+    FrozenFileChange,
+    GroupCreate,
     GroupSummary,
     TrustedAuthSnapshot,
+    UserCreate,
+    UserRoleChange,
     UsersPage,
     UserSummary,
+    _FrozenFilePolicy,
     frozen_file_uri,
     update_frozen_files,
+    validate_frozen_file_changes,
     validate_frozen_files,
-    validate_restore_batch,
+    validate_write_batch,
 )
 from openviking.server.account_stores.sql_schema import (
     Account,
@@ -58,8 +58,6 @@ from openviking.server.account_stores.sql_schema import (
     User,
 )
 from openviking.server.identity import (
-    ACCOUNT_USER_ASSIGNABLE_ROLES,
-    ACCOUNT_USER_CREATION_ROLES,
     Role,
 )
 from openviking.storage.sql_runtime import (
@@ -79,7 +77,6 @@ from openviking_cli.exceptions import (
 )
 from openviking_cli.session.user_id import (
     validate_account_id,
-    validate_identifier_part,
     validate_user_id,
 )
 from openviking_cli.utils.config.config_utils import normalize_service_name
@@ -104,51 +101,6 @@ def _validate(value: str, validator, name: str, max_length: int = 64) -> None:
         raise InvalidArgumentError(f"{name} must not exceed {max_length} characters.")
 
 
-def _validate_role(role: str) -> Role:
-    if role == Role.ROOT:
-        raise PermissionDeniedError("Account users cannot be assigned ROOT")
-    if role not in ACCOUNT_USER_ASSIGNABLE_ROLES:
-        raise InvalidArgumentError("Account user role must be user or admin.")
-    return Role(role)
-
-
-def _validate_creation_role(role: str) -> Role:
-    """Role accepted when creating an account user; GLOBAL is creation-only."""
-    if role == Role.ROOT:
-        raise PermissionDeniedError("Account users cannot be assigned ROOT")
-    if role not in ACCOUNT_USER_CREATION_ROLES:
-        raise InvalidArgumentError("Account user role must be user, admin, or global.")
-    return Role(role)
-
-
-def validate_sql_restore_batch(
-    operation: AccountRestoreOperation, records: list[AccountRestoreRecord]
-) -> None:
-    """Validate SQL restore input before opening a transaction or invalidating Redis."""
-    validate_restore_batch(operation, records)
-    for record in records:
-        if "user_id" in record:
-            _validate(
-                record["user_id"],
-                validate_user_id,
-                "user_id",
-                64 if operation == "create_user" else _SQL_IDENTIFIER_MAX_LENGTH,
-            )
-        if "group_id" in record:
-            _validate(
-                record["group_id"],
-                lambda value: validate_identifier_part(value, "group_id"),
-                "group_id",
-                _SQL_IDENTIFIER_MAX_LENGTH,
-            )
-        if operation == "create_user":
-            _validate_creation_role(record["role"])
-        elif operation == "set_role":
-            _validate_role(record["role"])
-        elif operation == "set_frozen_file":
-            frozen_file_uri(record["user_id"], record["path"])
-
-
 def _like_pattern(pattern: str) -> str:
     escaped = []
     for character in pattern:
@@ -168,15 +120,6 @@ def _substring_pattern(value: str) -> str:
         "=" + character if character in {"%", "_", "="} else character for character in value
     )
     return f"%{escaped}%"
-
-
-def _credential_digest(api_key: str) -> str:
-    """Return the lookup digest for a high-entropy API key."""
-    return hashlib.sha256(api_key.encode()).hexdigest()
-
-
-_DIGEST_CREDENTIAL_PREFIX = "sha256:v1:"
-_ENCRYPTED_CREDENTIAL_PREFIX = "aesgcm:v1:"
 
 
 def _deletion(record) -> DeletionRecord | None:
@@ -200,7 +143,7 @@ def _auth_snapshot_statement(has_account_hint: bool, has_user_hint: bool):
     """Reuse query structure; credentials and authorization are always read live."""
     predicates = [
         Credential.service_name == bindparam("auth_service_name"),
-        Credential.lookup_digest == bindparam("auth_lookup_digest"),
+        Credential.lookup_digest.in_(bindparam("auth_lookup_digests", expanding=True)),
         Credential.revoked.is_(False),
         Account.deletion_task_id.is_(None),
         User.deletion_task_id.is_(None),
@@ -255,7 +198,7 @@ def _auth_snapshot_statement(has_account_hint: bool, has_user_hint: bool):
 
 @sql_runtime_store
 class SQLAccountStore(AccountStore):
-    """A manually provisioned relational account store scoped by service name."""
+    """A relational account store scoped by service name."""
 
     provider_name: str
     dependency_extra: str
@@ -287,13 +230,13 @@ class SQLAccountStore(AccountStore):
 
         credential_storage = values.pop("credential_storage", "hash")
         encryption_key = values.pop("credential_encryption_key", None)
-        self._credential_storage = self._validate_credential_storage(credential_storage)
-        self._credential_cipher = self._new_credential_cipher(encryption_key)
-        if self._credential_storage == "encrypted" and self._credential_cipher is None:
-            raise InvalidArgumentError(
-                f"encrypted {self.provider_name} credential storage requires "
-                "credential_encryption_key"
-            )
+        lookup_key = values.pop("credential_lookup_key", None)
+        self._credential_codec = AccountCredentialCodec(
+            credential_storage,
+            encryption_key,
+            lookup_key=lookup_key,
+            provider_name=self.provider_name,
+        )
         self._url, engine_options = self._connection_options(values)
         self._engine_options = engine_options
         self._sql_runtime = runtime or get_shared_sql_runtime()
@@ -301,65 +244,21 @@ class SQLAccountStore(AccountStore):
         self._engine: AsyncEngine | None = None
         self._sessions: async_sessionmaker[AsyncSession] | None = None
 
-    @staticmethod
-    def _validate_credential_storage(mode: object) -> str:
-        if mode not in {"hash", "encrypted"}:
-            raise InvalidArgumentError("credential_storage must be 'hash' or 'encrypted'")
-        return str(mode)
-
-    @staticmethod
-    def _new_credential_cipher(encryption_key: object) -> AESGCM | None:
-        if encryption_key is None:
-            return None
-        if not isinstance(encryption_key, str):
-            raise InvalidArgumentError("credential_encryption_key must be base64-encoded")
-        try:
-            key = base64.b64decode(encryption_key.encode(), altchars=b"-_", validate=True)
-        except (binascii.Error, ValueError, UnicodeError) as exc:
-            raise InvalidArgumentError("credential_encryption_key must be base64-encoded") from exc
-        if len(key) != 32:
-            raise InvalidArgumentError("credential_encryption_key must decode to exactly 32 bytes")
-        return AESGCM(key)
-
-    @staticmethod
-    def _credential_associated_data(account_id: str, user_id: str) -> bytes:
-        return f"{account_id}\0{user_id}".encode()
-
     def _encode_credential(self, account_id: str, user_id: str, api_key: str) -> str:
-        if self._credential_storage == "hash":
-            return _DIGEST_CREDENTIAL_PREFIX + _credential_digest(api_key)
-        assert self._credential_cipher is not None
-        nonce = secrets.token_bytes(12)
-        ciphertext = self._credential_cipher.encrypt(
-            nonce,
-            api_key.encode(),
-            self._credential_associated_data(account_id, user_id),
-        )
-        return _ENCRYPTED_CREDENTIAL_PREFIX + base64.urlsafe_b64encode(nonce + ciphertext).decode()
+        return self._credential_codec.encode(account_id, user_id, api_key)
 
     def _decrypt_credential(self, account_id: str, user_id: str, material: str) -> str | None:
-        if self._credential_cipher is None or not material.startswith(_ENCRYPTED_CREDENTIAL_PREFIX):
-            return None
-        try:
-            payload = base64.urlsafe_b64decode(
-                material[len(_ENCRYPTED_CREDENTIAL_PREFIX) :].encode()
-            )
-            return self._credential_cipher.decrypt(
-                payload[:12],
-                payload[12:],
-                self._credential_associated_data(account_id, user_id),
-            ).decode()
-        except (InvalidTag, ValueError, UnicodeError):
-            return None
+        return self._credential_codec.decrypt(account_id, user_id, material)
 
-    def _matches_credential(
+    def _credential_lookup_candidates(
+        self, api_key: str, account_id_hint: str | None, user_id_hint: str | None
+    ) -> tuple[str, ...]:
+        return self._credential_codec.lookup_candidates(api_key)
+
+    async def _matches_credential(
         self, account_id: str, user_id: str, material: str, api_key: str
     ) -> bool:
-        if material.startswith(_DIGEST_CREDENTIAL_PREFIX):
-            expected = _DIGEST_CREDENTIAL_PREFIX + _credential_digest(api_key)
-            return hmac.compare_digest(material, expected)
-        plaintext = self._decrypt_credential(account_id, user_id, material)
-        return plaintext is not None and hmac.compare_digest(plaintext, api_key)
+        return self._credential_codec.matches(account_id, user_id, material, api_key)
 
     def _new_credential(
         self,
@@ -376,7 +275,7 @@ class SQLAccountStore(AccountStore):
             user_pk=user_pk,
             active_user_pk=user_pk,
             material=self._encode_credential(account_id, user_id, api_key),
-            lookup_digest=_credential_digest(api_key),
+            lookup_digest=self._credential_codec.lookup_digest(api_key),
             prefix=api_key[:8],
             sequence=sequence,
         )
@@ -393,6 +292,20 @@ class SQLAccountStore(AccountStore):
     def _revocation_timestamp(self):
         raise NotImplementedError
 
+    def _configure_engine(self, engine: AsyncEngine) -> None:
+        """Install provider-specific connection and transaction settings."""
+
+    async def _initialize_schema(self, engine: AsyncEngine) -> None:
+        """Server databases are provisioned externally; local providers may create tables."""
+
+    async def _bootstrap_account(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        async with sessions() as session:
+            await session.execute(self._default_account_insert())
+            await session.commit()
+
+    async def _begin_read_snapshot(self, session: AsyncSession) -> None:
+        await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+
     async def load(self) -> None:
         if self._engine is not None:
             return
@@ -408,15 +321,16 @@ class SQLAccountStore(AccountStore):
 
         try:
             engine = create_async_engine(self._url, **self._engine_options)
+            self._configure_engine(engine)
+            await self._initialize_schema(engine)
             sessions: async_sessionmaker[AsyncSession] = async_sessionmaker(
                 engine, class_=SQLAsyncSession, expire_on_commit=False
             )
             async with sessions() as session:
                 for model in (Account, User, Group, GroupMember, Credential):
                     await session.execute(select(*model.__table__.columns).limit(1))
-                if self._bootstrap_default_account:
-                    await session.execute(self._default_account_insert())
-                    await session.commit()
+            if self._bootstrap_default_account:
+                await self._bootstrap_account(sessions)
         except ImportError:
             await wait_sql_cleanup(cleanup_failed_load())
             raise RuntimeError(
@@ -432,7 +346,13 @@ class SQLAccountStore(AccountStore):
                 or getattr(exc.orig, "sqlstate", None) in {"42P01", "42703"}
                 or any(
                     marker in message
-                    for marker in ("unknown column", "doesn't exist", "does not exist")
+                    for marker in (
+                        "unknown column",
+                        "doesn't exist",
+                        "does not exist",
+                        "no such table",
+                        "no such column",
+                    )
                 )
             ):
                 raise RuntimeError(
@@ -583,12 +503,14 @@ class SQLAccountStore(AccountStore):
             if deletion_task_id is not None:
                 return AccountStateExport(status="deleting", users={}, groups={})
             states = {}
+            user_ids: dict[int, str] = {}
             statement = (
                 select(
                     User.user_id,
                     User.role,
                     User.frozen_files,
                     User.deletion_task_id.is_not(None),
+                    User.user_pk,
                 )
                 .where(User.service_name == self._service_name, User.account_pk == account_pk)
                 .order_by(User.user_id)
@@ -599,7 +521,8 @@ class SQLAccountStore(AccountStore):
                 page = statement if cursor is None else statement.where(User.user_id > cursor)
                 async with self._session_factory() as session:
                     rows = (await session.execute(page)).all()
-                for user_id, role, value, deleting in rows:
+                for user_id, role, value, deleting, user_pk in rows:
+                    user_ids[user_pk] = user_id
                     states[user_id] = AccountUserState(
                         role=role,
                         frozen_files=validate_frozen_files(
@@ -612,8 +535,9 @@ class SQLAccountStore(AccountStore):
                 cursor = rows[-1][0]
                 await asyncio.sleep(0)
             groups: dict[str, list[str]] = {}
+            group_ids: dict[int, str] = {}
             group_statement = (
-                select(Group.group_id)
+                select(Group.group_id, Group.group_pk)
                 .where(
                     Group.service_name == self._service_name,
                     Group.account_pk == account_pk,
@@ -628,33 +552,17 @@ class SQLAccountStore(AccountStore):
                     page = page.where(Group.group_id > group_cursor)
                 async with self._session_factory() as session:
                     rows = (await session.execute(page)).all()
-                for (group_id,) in rows:
+                for group_id, group_pk in rows:
+                    group_ids[group_pk] = group_id
                     groups[group_id] = []
                 if len(rows) < self._maintenance_batch_size:
                     break
                 group_cursor = rows[-1][0]
                 await asyncio.sleep(0)
-            # Driving this query from GroupMember lets the composite primary key
-            # provide the cursor order without sorting the entire joined account.
+            # Reuse the identities already read above. Paging only the member
+            # primary key avoids planner-dependent joins and repeated user scans.
             statement = (
-                select(GroupMember.group_pk, GroupMember.user_pk, Group.group_id, User.user_id)
-                .select_from(GroupMember)
-                .join(
-                    Group,
-                    and_(
-                        Group.service_name == GroupMember.service_name,
-                        Group.account_pk == GroupMember.account_pk,
-                        Group.group_pk == GroupMember.group_pk,
-                    ),
-                )
-                .join(
-                    User,
-                    and_(
-                        User.service_name == GroupMember.service_name,
-                        User.account_pk == GroupMember.account_pk,
-                        User.user_pk == GroupMember.user_pk,
-                    ),
-                )
+                select(GroupMember.group_pk, GroupMember.user_pk)
                 .where(
                     GroupMember.service_name == self._service_name,
                     GroupMember.account_pk == account_pk,
@@ -679,8 +587,11 @@ class SQLAccountStore(AccountStore):
                     )
                 async with self._session_factory() as session:
                     rows = (await session.execute(page)).all()
-                for _, _, group_id, user_id in rows:
-                    groups.setdefault(group_id, []).append(user_id)
+                for group_pk, user_pk in rows:
+                    group_id = group_ids.get(group_pk)
+                    user_id = user_ids.get(user_pk)
+                    if group_id is not None and user_id is not None:
+                        groups[group_id].append(user_id)
                 if len(rows) < self._maintenance_batch_size:
                     break
                 cursor = rows[-1][:2]
@@ -735,9 +646,37 @@ class SQLAccountStore(AccountStore):
         }
 
     async def set_frozen_file(
-        self, account_id: str, user_id: str, path: str, frozen: bool
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
     ) -> tuple[str, ...]:
-        uri = frozen_file_uri(user_id, path)
+        changes = [FrozenFileChange(user_id, path, frozen)]
+        validate_frozen_file_changes(changes)
+        return (
+            await self._set_frozen_files(account_id, changes, _policy=_FrozenFilePolicy.USER_ONLY)
+        )[user_id]
+
+    async def set_frozen_files(
+        self,
+        account_id: str,
+        changes: list[FrozenFileChange],
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
+    ) -> None:
+        validate_frozen_file_changes(changes)
+        if changes:
+            await self._set_frozen_files(account_id, changes, _policy=_policy)
+
+    async def _set_frozen_files(
+        self,
+        account_id: str,
+        changes: list[FrozenFileChange],
+        *,
+        _policy: _FrozenFilePolicy,
+    ) -> dict[str, tuple[str, ...]]:
+        results = {}
         async with self._transaction() as session:
             account = await session.scalar(
                 select(Account)
@@ -747,20 +686,64 @@ class SQLAccountStore(AccountStore):
             if account is None:
                 raise NotFoundError(account_id, "account")
             self._require_active(account)
-            user = await self._lock_user(session, account, user_id)
-            if frozen:
-                self._require_active(user)
-                if user.role != Role.USER:
-                    raise PermissionDeniedError("Frozen files require a USER target")
-            await session.refresh(user, ["frozen_files"])
-            paths = update_frozen_files(
-                json.loads(user.frozen_files) if user.frozen_files is not None else [],
-                user_id,
-                uri,
-                frozen,
-            )
-            user.frozen_files = json.dumps(paths) if paths else None
-        return paths
+            users = {}
+            # All batches lock users in the same order before updating any row.
+            for user_id in sorted({change.user_id for change in changes}):
+                user = await self._lock_user(session, account, user_id)
+                await session.refresh(user, ["frozen_files"])
+                users[user_id] = user
+                results[user_id] = validate_frozen_files(
+                    json.loads(user.frozen_files) if user.frozen_files is not None else [], user_id
+                )
+            for change in changes:
+                user = users[change.user_id]
+                if change.frozen:
+                    self._require_active(user)
+                    if _policy is not _FrozenFilePolicy.RESTORE and user.role != Role.USER:
+                        raise PermissionDeniedError("Frozen files require a USER target")
+                results[change.user_id] = update_frozen_files(
+                    results[change.user_id],
+                    change.user_id,
+                    frozen_file_uri(change.user_id, change.path),
+                    change.frozen,
+                )
+            for user_id, user in users.items():
+                paths = results[user_id]
+                user.frozen_files = json.dumps(paths) if paths else None
+        return results
+
+    _MEMBERSHIP_IN_BATCH_SIZE = 500
+
+    async def get_user_memberships(
+        self, account_id: str, user_ids: Sequence[str]
+    ) -> dict[str, UserSummary]:
+        unique_ids = list(dict.fromkeys(user_ids))
+        if not unique_ids:
+            return {}
+        result: dict[str, UserSummary] = {}
+        async with self._session_factory() as session:
+            for offset in range(0, len(unique_ids), self._MEMBERSHIP_IN_BATCH_SIZE):
+                chunk = unique_ids[offset : offset + self._MEMBERSHIP_IN_BATCH_SIZE]
+                rows = (
+                    await session.scalars(
+                        select(User)
+                        .join(
+                            Account,
+                            and_(
+                                Account.service_name == User.service_name,
+                                Account.account_pk == User.account_pk,
+                            ),
+                        )
+                        .where(
+                            User.service_name == self._service_name,
+                            Account.account_id == account_id,
+                            User.user_id.in_(chunk),
+                        )
+                    )
+                ).all()
+                for user in rows:
+                    result[user.user_id] = UserSummary(user_id=user.user_id, role=user.role)
+        return result
 
     async def get_user(self, account_id: str, user_id: str) -> UserSummary | None:
         async with self._session_factory() as session:
@@ -844,176 +827,132 @@ class SQLAccountStore(AccountStore):
         except IntegrityError as exc:
             raise AlreadyExistsError(account_id, "account") from exc
 
-    async def restore_batch(
-        self,
-        account_id: str,
-        operation: AccountRestoreOperation,
-        records: list[AccountRestoreRecord],
-    ) -> None:
-        """Commit at most 100 identity/membership rows under one account lock."""
-        validate_sql_restore_batch(operation, records)
-        if not records:
+    def _user_values(self, account, record: UserCreate) -> dict:
+        return {
+            "service_name": self._service_name,
+            "account_pk": account.account_pk,
+            "user_id": record.user_id,
+            "role": record.role,
+        }
+
+    async def _find_create_conflict(
+        self, session: AsyncSession, account_pk: int, model, identifiers: list[str]
+    ) -> str | None:
+        """Diagnose a rolled-back INSERT with a tenant-scoped, non-locking read."""
+        identifier = model.user_id if model is User else model.group_id
+        existing = set(
+            (
+                await session.scalars(
+                    select(identifier).where(
+                        model.service_name == self._service_name,
+                        model.account_pk == account_pk,
+                        identifier.in_(identifiers),
+                    )
+                )
+            ).all()
+        )
+        return next((identifier for identifier in identifiers if identifier in existing), None)
+
+    async def create_users(self, account_id: str, users: list[UserCreate]) -> None:
+        validate_write_batch(users, UserCreate)
+        if not users:
             return
+        identifiers = [record.user_id for record in users]
+        account_pk = None
         try:
             async with self._transaction() as session:
                 account = await self._lock_account(session, account_id)
                 self._require_active(account)
-                scope = {"service_name": self._service_name, "account_pk": account.account_pk}
-                if operation in {"create_user", "create_group"}:
-                    model = User if operation == "create_user" else Group
-                    # Core executemany avoids one INSERT/returned auto-increment key
-                    # per ORM object; later membership batches read the real keys.
-                    await session.execute(
-                        insert(model.__table__), [{**scope, **record} for record in records]
-                    )
-                elif operation == "set_role":
-                    users = await self._restore_batch_users(session, account, records)
-                    roles = {}
-                    for record in records:
-                        user_id, role = record["user_id"], record["role"]
-                        user = users.get(user_id)
-                        if user is None:
-                            raise NotFoundError(user_id, "user")
-                        self._require_active(user)
-                        if user.role == Role.GLOBAL:
-                            raise InvalidArgumentError(
-                                "GLOBAL identities cannot change roles; delete and recreate instead."
-                            )
-                        roles[user_id] = role
-                    admin_delta = sum(
-                        int(role == Role.ADMIN) - int(users[user_id].role == Role.ADMIN)
-                        for user_id, role in roles.items()
-                    )
-                    if admin_delta < 0:
-                        count = await self._count_active_admins(session, account)
-                        if count + admin_delta <= 0:
-                            raise FailedPreconditionError(
-                                "Cannot demote the last active account admin"
-                            )
-                    for user_id, role in roles.items():
-                        users[user_id].role = role
-                elif operation == "set_frozen_file":
-                    users = await self._restore_batch_users(session, account, records, frozen=True)
-                    for record in records:
-                        user_id, frozen = record["user_id"], record["frozen"]
-                        user = users.get(user_id)
-                        if user is None:
-                            raise NotFoundError(user_id, "user")
-                        if frozen:
-                            self._require_active(user)
-                            if user.role != Role.USER:
-                                raise PermissionDeniedError("Frozen files require a USER target")
-                        paths = update_frozen_files(
-                            json.loads(user.frozen_files) if user.frozen_files is not None else [],
-                            user_id,
-                            frozen_file_uri(user_id, record["path"]),
-                            frozen,
-                        )
-                        user.frozen_files = json.dumps(paths) if paths else None
-                else:
-                    await self._restore_batch_members(session, account, operation, records)
+                account_pk = account.account_pk
+                await session.execute(
+                    insert(User.__table__), [self._user_values(account, record) for record in users]
+                )
         except IntegrityError as exc:
-            if operation not in {"create_user", "create_group"}:
+            # Unique constraints reject conflicts atomically without a precheck.
+            # Save the PK before rollback expires ORM state; diagnose without taking locks.
+            if account_pk is None:
                 raise
-            kind = "user" if operation == "create_user" else "group"
-            raise AlreadyExistsError("account restore batch", kind) from exc
+            async with self._session_factory() as session:
+                conflict = await self._find_create_conflict(session, account_pk, User, identifiers)
+            if conflict is None:
+                raise
+            raise AlreadyExistsError(conflict, "user") from exc
 
-    async def _restore_batch_users(self, session, account, records, *, frozen=False):
-        return {
-            user.user_id: user
-            for user in (
-                await session.scalars(
-                    select(User)
-                    .options(*([undefer(User.frozen_files)] if frozen else []))
-                    .where(
-                        User.service_name == self._service_name,
-                        User.account_pk == account.account_pk,
-                        User.user_id.in_(sorted({record["user_id"] for record in records})),
-                    )
-                    .order_by(User.user_pk)
-                    .with_for_update()
-                )
-            ).all()
-        }
-
-    async def _restore_batch_members(self, session, account, operation, records):
-        groups = {
-            group.group_id: group
-            for group in (
-                await session.scalars(
-                    select(Group)
-                    .where(
-                        Group.service_name == self._service_name,
-                        Group.account_pk == account.account_pk,
-                        Group.group_id.in_(sorted({record["group_id"] for record in records})),
-                    )
-                    .order_by(Group.group_pk)
-                    .with_for_update()
-                )
-            ).all()
-        }
-        users = await self._restore_batch_users(session, account, records)
-        pairs = set()
-        for record in records:
-            group = groups.get(record["group_id"])
-            if group is None:
-                raise NotFoundError(record["group_id"], "group")
-            user = users.get(record["user_id"])
-            if operation == "add_member":
-                if user is None:
-                    raise NotFoundError(record["user_id"], "user")
-                self._require_active(user)
-            if user is not None:
-                pairs.add((group.group_pk, user.user_pk))
-        if not pairs:
+    async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
+        validate_write_batch(changes, UserRoleChange, user_id_max_length=_SQL_IDENTIFIER_MAX_LENGTH)
+        if not changes:
             return
-        predicate = (
-            GroupMember.service_name == self._service_name,
-            GroupMember.account_pk == account.account_pk,
-            tuple_(GroupMember.group_pk, GroupMember.user_pk).in_(sorted(pairs)),
-        )
-        if operation == "remove_member":
-            await session.execute(delete(GroupMember).where(*predicate))
-        else:
-            existing = set(
-                (
-                    await session.execute(
-                        select(GroupMember.group_pk, GroupMember.user_pk).where(*predicate)
+        async with self._transaction() as session:
+            # In MySQL RR, acquire this lock before any non-locking read establishes
+            # the transaction snapshot, so the admin count sees the previous writer's commit.
+            account = await self._lock_account(session, account_id)
+            self._require_active(account)
+            users = {
+                user.user_id: user
+                for user in (
+                    await session.scalars(
+                        select(User)
+                        .where(
+                            User.service_name == self._service_name,
+                            User.account_pk == account.account_pk,
+                            User.user_id.in_([record.user_id for record in changes]),
+                        )
+                        .order_by(User.user_pk)
+                        .with_for_update()
                     )
                 ).all()
-            )
-            if added := pairs - existing:
+            }
+            delta = 0
+            for record in changes:
+                user = users.get(record.user_id)
+                if user is None:
+                    raise NotFoundError(record.user_id, "user")
+                self._require_active(user)
+                if user.role == Role.GLOBAL:
+                    raise InvalidArgumentError(
+                        "GLOBAL identities cannot change roles; delete and recreate instead."
+                    )
+                delta += int(record.role == Role.ADMIN) - int(user.role == Role.ADMIN)
+            # Keep COUNT after the account lock and locking user reads above; moving
+            # a consistent read before the lock can invalidate last-admin protection.
+            if delta < 0 and await self._count_active_admins(session, account) + delta <= 0:
+                raise FailedPreconditionError("Cannot demote the last active account admin")
+            for record in changes:
+                users[record.user_id].role = record.role
+
+    async def create_groups(self, account_id: str, groups: list[GroupCreate]) -> None:
+        validate_write_batch(groups, GroupCreate)
+        if not groups:
+            return
+        identifiers = [record.group_id for record in groups]
+        account_pk = None
+        try:
+            async with self._transaction() as session:
+                account = await self._lock_account(session, account_id)
+                self._require_active(account)
+                account_pk = account.account_pk
                 await session.execute(
-                    insert(GroupMember.__table__),
+                    insert(Group.__table__),
                     [
                         {
                             "service_name": self._service_name,
                             "account_pk": account.account_pk,
-                            "group_pk": group_pk,
-                            "user_pk": user_pk,
+                            "group_id": record.group_id,
                         }
-                        for group_pk, user_pk in sorted(added)
+                        for record in groups
                     ],
                 )
+        except IntegrityError as exc:
+            if account_pk is None:
+                raise
+            async with self._session_factory() as session:
+                conflict = await self._find_create_conflict(session, account_pk, Group, identifiers)
+            if conflict is None:
+                raise
+            raise AlreadyExistsError(conflict, "group") from exc
 
     async def create_user(self, account_id: str, user_id: str, role: str) -> None:
-        _validate(user_id, validate_user_id, "user_id")
-        role = _validate_creation_role(role)
-        try:
-            async with self._transaction() as session:
-                account = await self._lock_account(session, account_id)
-                self._require_active(account)
-                session.add(
-                    User(
-                        service_name=self._service_name,
-                        account_pk=account.account_pk,
-                        user_id=user_id,
-                        role=role,
-                    )
-                )
-                await session.flush()
-        except IntegrityError as exc:
-            raise AlreadyExistsError(user_id, "user") from exc
+        await self.create_users(account_id, [UserCreate(user_id, role)])
 
     async def create_user_with_api_key(
         self,
@@ -1022,18 +961,13 @@ class SQLAccountStore(AccountStore):
         role: str,
         api_key: str,
     ) -> None:
-        _validate(user_id, validate_user_id, "user_id")
-        role = _validate_creation_role(role)
+        record = UserCreate(user_id, role)
+        validate_write_batch([record], UserCreate)
         try:
             async with self._transaction() as session:
                 account = await self._lock_account(session, account_id)
                 self._require_active(account)
-                user = User(
-                    service_name=self._service_name,
-                    account_pk=account.account_pk,
-                    user_id=user_id,
-                    role=role,
-                )
+                user = User(**self._user_values(account, record))
                 session.add(user)
                 await session.flush()
                 session.add(
@@ -1101,7 +1035,7 @@ class SQLAccountStore(AccountStore):
         del fresh
         async with self._session_factory() as session:
             # One HTTP response must derive its rows and summary from one MVCC snapshot.
-            await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+            await self._begin_read_snapshot(session)
             account = await self._account_for_read(session, account_id)
             base = [
                 User.service_name == self._service_name,
@@ -1147,13 +1081,15 @@ class SQLAccountStore(AccountStore):
             users = list((await session.scalars(statement)).all())
             credentials = {}
             if users:
+                page_user_ids = statement.with_only_columns(User.user_pk).subquery()
                 credentials = {
                     credential.user_pk: credential
                     for credential in (
                         await session.scalars(
-                            select(Credential).where(
+                            select(Credential)
+                            .join(page_user_ids, Credential.user_pk == page_user_ids.c.user_pk)
+                            .where(
                                 Credential.service_name == self._service_name,
-                                Credential.user_pk.in_([user.user_pk for user in users]),
                                 Credential.revoked.is_(False),
                             )
                         )
@@ -1178,19 +1114,7 @@ class SQLAccountStore(AccountStore):
         }
 
     async def set_role(self, account_id: str, user_id: str, role: str) -> None:
-        role = _validate_role(role)
-        async with self._transaction() as session:
-            account = await self._lock_account(session, account_id)
-            self._require_active(account)
-            user = await self._lock_user(session, account, user_id)
-            self._require_active(user)
-            if user.role == Role.GLOBAL:
-                raise InvalidArgumentError(
-                    "GLOBAL identities cannot change roles; delete and recreate instead."
-                )
-            if role != Role.ADMIN:
-                await self._protect_last_admin(session, account, user)
-            user.role = role
+        await self.set_roles(account_id, [UserRoleChange(user_id, role)])
 
     async def ensure_trusted_identities(self, identities: dict[str, set[str]]) -> dict[str, int]:
         for account_id, user_ids in identities.items():
@@ -1417,26 +1341,7 @@ class SQLAccountStore(AccountStore):
         ]
 
     async def create_group(self, account_id: str, group_id: str) -> GroupSummary:
-        _validate(
-            group_id,
-            lambda value: validate_identifier_part(value, "group_id"),
-            "group_id",
-            _SQL_IDENTIFIER_MAX_LENGTH,
-        )
-        try:
-            async with self._transaction() as session:
-                account = await self._lock_account(session, account_id)
-                self._require_active(account)
-                session.add(
-                    Group(
-                        service_name=self._service_name,
-                        account_pk=account.account_pk,
-                        group_id=group_id,
-                    )
-                )
-                await session.flush()
-        except IntegrityError as exc:
-            raise AlreadyExistsError(group_id, "group") from exc
+        await self.create_groups(account_id, [GroupCreate(group_id)])
         return GroupSummary(group_id=group_id, member_count=0)
 
     async def _account_for_read(self, session: AsyncSession, account_id: str):
@@ -1683,25 +1588,36 @@ class SQLAccountStore(AccountStore):
         *,
         expected_api_key: str | None = None,
     ) -> None:
+        # Release the read session before waiting for a legacy Argon2 verification slot.
+        verified = None
+        if expected_api_key is not None:
+            verified = await self._active_credential(account_id, user_id)
+            if verified is not None and not await self._matches_credential(
+                account_id, user_id, verified.material, expected_api_key
+            ):
+                raise UnauthenticatedError("API key is no longer active")
+
         async with self._transaction() as session:
             account = await self._lock_account(session, account_id)
             self._require_active(account)
             user = await self._lock_user(session, account, user_id)
             self._require_active(user)
             if expected_api_key is not None:
-                # A locking read observes the current credential, even when a
-                # concurrent reset committed after request authentication.
+                if verified is None:
+                    raise UnauthenticatedError("API key is no longer active")
+                # A reset or revocation may have committed while verification was running.
                 current = await session.scalar(
-                    select(Credential.credential_id)
+                    select(Credential.material)
                     .where(
                         Credential.service_name == self._service_name,
                         Credential.user_pk == user.user_pk,
+                        Credential.active_user_pk == user.user_pk,
                         Credential.revoked.is_(False),
-                        Credential.lookup_digest == _credential_digest(expected_api_key),
+                        Credential.credential_id == verified.credential_id,
                     )
                     .with_for_update()
                 )
-                if current is None:
+                if current != verified.material:
                     raise UnauthenticatedError("API key is no longer active")
             sequence = await session.scalar(
                 select(func.coalesce(func.max(Credential.sequence), 0)).where(
@@ -1817,7 +1733,9 @@ class SQLAccountStore(AccountStore):
         statement = _auth_snapshot_statement(account_id_hint is not None, user_id_hint is not None)
         parameters = {
             "auth_service_name": self._service_name,
-            "auth_lookup_digest": _credential_digest(api_key),
+            "auth_lookup_digests": self._credential_lookup_candidates(
+                api_key, account_id_hint, user_id_hint
+            ),
         }
         if account_id_hint is not None:
             parameters["auth_account_id"] = account_id_hint
@@ -1830,7 +1748,7 @@ class SQLAccountStore(AccountStore):
         groups: set[str] = set()
         for credential_id, material, account_id, user_id, role, group_id in candidates:
             if credential_id not in verified:
-                verified[credential_id] = self._matches_credential(
+                verified[credential_id] = await self._matches_credential(
                     account_id, user_id, material, api_key
                 )
             if not verified[credential_id]:
@@ -1856,7 +1774,9 @@ class SQLAccountStore(AccountStore):
     ) -> tuple[str, str] | None:
         predicates = [
             Credential.service_name == self._service_name,
-            Credential.lookup_digest == _credential_digest(api_key),
+            Credential.lookup_digest.in_(
+                self._credential_lookup_candidates(api_key, account_id_hint, user_id_hint)
+            ),
             Credential.revoked.is_(False),
             Account.deletion_task_id.is_(None),
             User.deletion_task_id.is_(None),
@@ -1887,7 +1807,9 @@ class SQLAccountStore(AccountStore):
                 )
             ).all()
         for material, candidate_account_id, candidate_user_id in candidates:
-            if self._matches_credential(candidate_account_id, candidate_user_id, material, api_key):
+            if await self._matches_credential(
+                candidate_account_id, candidate_user_id, material, api_key
+            ):
                 return candidate_account_id, candidate_user_id
         return None
 
@@ -1923,10 +1845,10 @@ class SQLAccountStore(AccountStore):
                 )
             )
 
-    async def get_user_key_fingerprint(self, account_id: str, user_id: str) -> str | None:
+    async def _active_credential(self, account_id: str, user_id: str) -> Credential | None:
         async with self._session_factory() as session:
-            material = await session.scalar(
-                select(Credential.material)
+            return await session.scalar(
+                select(Credential)
                 .join(
                     User,
                     and_(
@@ -1950,4 +1872,8 @@ class SQLAccountStore(AccountStore):
                     User.deletion_task_id.is_(None),
                 )
             )
-        return hashlib.sha256(material.encode()).hexdigest() if material else None
+
+    async def get_user_key_fingerprint(self, account_id: str, user_id: str) -> str | None:
+        current = await self._active_credential(account_id, user_id)
+        material = current.material if current else None
+        return self._credential_codec.fingerprint(material) if material else None

@@ -23,7 +23,9 @@ class AccountConfigReader(Protocol):
 
 
 class AclPrincipalDirectory(Protocol):
-    async def get_user_membership(self, account_id: str, user_id: str) -> Any: ...
+    async def get_user_memberships(
+        self, account_id: str, user_ids: Sequence[str]
+    ) -> Mapping[str, Any]: ...
 
     async def get_groups(self, account_id: str) -> list[Any]: ...
 
@@ -304,7 +306,7 @@ def acl_ancestors(uri: str) -> list[str]:
 
 
 def has_implicit_manage(ctx: RequestContext, uri: str) -> bool:
-    return is_acl_uri(uri) and ctx.role == Role.ADMIN
+    return is_acl_uri(uri) and ctx.role in {Role.ADMIN, Role.ROOT}
 
 
 def acl_permission(acl: EffectiveAcl, ctx: RequestContext) -> AclLevel | None:
@@ -347,9 +349,11 @@ class AclManager:
             if kind == "user":
                 if identifier == "*":
                     continue
-                exists = await self._principal_directory.get_user_membership(
-                    ctx.account_id, identifier
-                )
+                exists = (
+                    await self._principal_directory.get_user_memberships(
+                        ctx.account_id, [identifier]
+                    )
+                ).get(identifier)
             else:
                 exists = any(
                     group["group_id"] == identifier
@@ -565,6 +569,19 @@ class AclManager:
             resource_uris.add(resource_uri)
         if not resource_uris:
             return list(records)
+
+        if (
+            update is None
+            and self._runtime_config is not None
+            and not await self.is_enabled(ctx.account_id)
+        ):
+            uncontrolled = EffectiveAcl(AclMode.NONE, DirectAcl(), DirectAcl()).context_fields()
+            return [
+                {**record, **uncontrolled}
+                if str(record.get("uri") or "") in resource_uris
+                else dict(record)
+                for record in records
+            ]
 
         effective = await self.resolve_many(resource_uris, ctx, update=update)
         return [

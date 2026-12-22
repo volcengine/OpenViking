@@ -26,18 +26,16 @@ class _FakeVikingFS:
         return False
 
 
-class _CtxAcceptingVectorStore:
-    async def filter(self, filter, limit=10, output_fields=None, ctx=None):
-        raise RuntimeError("vector backend unavailable")
+class _FailingVectorStore:
+    def __init__(self, error: Exception):
+        self._error = error
 
-
-class _CtxlessVectorStore:
-    async def filter(self, filter, limit=10, output_fields=None):
-        raise RuntimeError("vector backend unavailable")
+    async def get_strict(self, ids, *, ctx, output_fields=None):
+        raise self._error
 
 
 class _EmptyVectorStore:
-    async def filter(self, filter, limit=10, output_fields=None, ctx=None):
+    async def get_strict(self, ids, *, ctx, output_fields=None):
         return []
 
 
@@ -49,18 +47,18 @@ async def test_backend_failure_propagates_instead_of_reporting_missing_records()
     with pytest.raises(RuntimeError, match="vector backend unavailable"):
         await check_index_consistency(
             _FakeVikingFS(),
-            _CtxAcceptingVectorStore(),
+            _FailingVectorStore(RuntimeError("vector backend unavailable")),
             "viking://resources",
             _ENTRIES,
             _ctx(),
         )
 
 
-async def test_backend_failure_propagates_through_ctx_fallback():
-    with pytest.raises(RuntimeError, match="vector backend unavailable"):
+async def test_backend_type_error_propagates_unmasked():
+    with pytest.raises(TypeError, match="unexpected payload type"):
         await check_index_consistency(
             _FakeVikingFS(),
-            _CtxlessVectorStore(),
+            _FailingVectorStore(TypeError("unexpected payload type")),
             "viking://resources",
             _ENTRIES,
             _ctx(),

@@ -1,4 +1,5 @@
 import { CheckIcon, CopyIcon } from '../../icons/index.js';
+import { writeTextToClipboard } from '../../shared/clipboard.js';
 import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
 import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
 import type { ExperienceDashboardLabels } from './types.js';
@@ -34,7 +35,7 @@ export function ExperienceCopyAction({
       onClick={() =>
         void copy(async () => {
           if (!value) return false;
-          await navigator.clipboard.writeText(value);
+          await writeTextToClipboard(value);
           return true;
         })
       }

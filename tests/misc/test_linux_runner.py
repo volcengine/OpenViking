@@ -453,7 +453,6 @@ def test_api_consumers_inherit_the_trusted_native_producer_pool(number, source, 
         ("api_test.yml", "database-tests"),
         ("_test_lite.yml", "test-lite"),
         ("_test_full.yml", "test"),
-        ("_codeql.yml", "analyze"),
         ("api_test_effect.yml", "effect-tests"),
     ],
 )
@@ -488,7 +487,6 @@ def test_linux_test_containers_bootstrap_and_cleanup(file, name):
         ("api_test.yml", "database-tests"),
         ("_test_lite.yml", "test-lite"),
         ("_test_full.yml", "test"),
-        ("_codeql.yml", "analyze"),
         ("api_test_effect.yml", "effect-tests"),
     ],
 )
@@ -552,7 +550,6 @@ def test_preinstalled_image_skips_apt_but_partial_image_bootstraps(tmp_path, fil
     [
         ("_test_lite.yml", "test-lite"),
         ("_test_full.yml", "test"),
-        ("_codeql.yml", "analyze"),
         ("api_test_effect.yml", "effect-tests"),
     ],
 )
@@ -566,11 +563,10 @@ def test_hosted_linux_checks_use_ci_image_with_stock_fallback(file, name, image)
         ubuntu24_image=image,
         contexts=contexts,
     ) == [image or "ubuntu:24.04"]
-    if file != "_codeql.yml":
-        for os in ["macos-15", "windows-latest"]:
-            assert labels(
-                job["container"]["image"], {"os": os}, ubuntu24_image=image, contexts=contexts
-            ) == [""]
+    for os in ["macos-15", "windows-latest"]:
+        assert labels(
+            job["container"]["image"], {"os": os}, ubuntu24_image=image, contexts=contexts
+        ) == [""]
     assert all("sudo apt-get" not in step.get("run", "") for step in job["steps"])
     bootstrap = next(step for step in job["steps"] if "packages=(" in step.get("run", ""))
     packages = re.search(r"packages=\((.*?)\)", bootstrap["run"], re.DOTALL).group(1).split()

@@ -10,7 +10,7 @@ import hashlib
 import json
 import secrets
 import weakref
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from threading import Lock
 from typing import Any, TypeVar
 
@@ -21,16 +21,21 @@ from openviking.server.account_stores.models import (
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
+    FrozenFileChange,
+    GroupCreate,
     GroupSummary,
+    UserCreate,
+    UserRoleChange,
     UsersPage,
     UserSummary,
+    _FrozenFilePolicy,
+    validate_frozen_file_changes,
 )
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.redis_runtime import (
     get_shared_redis_runtime,
     wait_redis_cleanup,
 )
-from openviking.server.account_stores.sql import validate_sql_restore_batch
 from openviking.server.identity import Role
 from openviking_cli.exceptions import InvalidArgumentError, UnavailableError
 from openviking_cli.utils import get_logger
@@ -702,10 +707,14 @@ class RedisMySQLAccountStore(AccountStore):
         )
         return value if value is None else UserSummary(value)
 
-    async def get_user_membership(self, account_id: str, user_id: str) -> UserSummary | None:
+    async def get_user_memberships(
+        self, account_id: str, user_ids: Sequence[str]
+    ) -> dict[str, UserSummary]:
         # Bypass the read-through cache: the admin membership probe must reflect
         # the latest persisted state, which MySQL indexes directly.
-        return await self._read_mysql(lambda: self._mysql.get_user_membership(account_id, user_id))
+        return await self._read_mysql(
+            lambda: self._mysql.get_user_memberships(account_id, user_ids)
+        )
 
     async def get_user_group_ids(self, account_id: str, user_id: str) -> tuple[str, ...]:
         value = await self._read_through(
@@ -751,13 +760,31 @@ class RedisMySQLAccountStore(AccountStore):
         return await self._read_mysql(lambda: self._mysql.list_frozen_files(account_id))
 
     async def set_frozen_file(
-        self, account_id: str, user_id: str, path: str, frozen: bool
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
     ) -> tuple[str, ...]:
         return await self._mutate_account(
             account_id,
             lambda: self._mysql.set_frozen_file(account_id, user_id, path, frozen),
             user_id=user_id,
         )
+
+    async def set_frozen_files(
+        self,
+        account_id: str,
+        changes: list[FrozenFileChange],
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
+    ) -> None:
+        validate_frozen_file_changes(changes)
+        if changes:
+            await self._mutate_account(
+                account_id,
+                lambda: self._mysql.set_frozen_files(account_id, changes, _policy=_policy),
+            )
 
     async def create_account(
         self,
@@ -799,19 +826,23 @@ class RedisMySQLAccountStore(AccountStore):
     async def list_accounts(self, **kwargs) -> list[AccountSummary]:
         return await self._read_mysql(lambda: self._mysql.list_accounts(**kwargs))
 
-    async def restore_batch(self, account_id, operation, records) -> None:
-        validate_sql_restore_batch(operation, records)
-        if not records:
-            return
-        if operation == "set_frozen_file":
-            # Frozen-file policy reads bypass Redis.
-            await self._mysql.restore_batch(account_id, operation, records)
-            return
-        # One generation bump invalidates every identity affected by this transaction,
-        # including attempts cancelled after the MySQL commit.
-        await self._mutate_account(
-            account_id, lambda: self._mysql.restore_batch(account_id, operation, records)
-        )
+    async def create_users(self, account_id: str, users: list[UserCreate]) -> None:
+        if users:
+            await self._mutate_account(
+                account_id, lambda: self._mysql.create_users(account_id, users)
+            )
+
+    async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
+        if changes:
+            await self._mutate_account(
+                account_id, lambda: self._mysql.set_roles(account_id, changes)
+            )
+
+    async def create_groups(self, account_id: str, groups: list[GroupCreate]) -> None:
+        if groups:
+            await self._mutate_account(
+                account_id, lambda: self._mysql.create_groups(account_id, groups)
+            )
 
     async def create_user(self, account_id: str, user_id: str, role: str) -> None:
         await self._mutate_account(

@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.search_service import SearchService
+from openviking.service.search.service import SearchService
 from openviking.utils.model_retry import effective_max_retries
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier

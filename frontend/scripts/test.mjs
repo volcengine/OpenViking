@@ -66,6 +66,7 @@ try {
               'console-quick-inputs':
                 './src/modules/console/compile-quick-inputs.tsx',
               'ui-locale-context': './src/shared/locale-context.tsx',
+              clipboard: './src/shared/clipboard.ts',
               modal: './src/shared/feedback/scoped-modal.tsx',
               'breadcrumb-menu':
                 './src/components/file-preview/file-preview-breadcrumb-menu.tsx',

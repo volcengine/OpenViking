@@ -14,10 +14,21 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from openviking.server.account_stores.file import FileStore
+from openviking.server.account_stores.models import GroupCreate, UserCreate, UserRoleChange
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.postgres import PostgresAccountStore
 from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
-from openviking_cli.exceptions import FailedPreconditionError, InvalidArgumentError
+from openviking.server.api_keys.key_mgr import APIKeyManager
+from openviking.server.identity import RequestContext, Role
+from openviking.storage.ovpack.accounts import AccountRestore
+from openviking_cli.exceptions import (
+    AlreadyExistsError,
+    FailedPreconditionError,
+    InvalidArgumentError,
+    NotFoundError,
+    PermissionDeniedError,
+)
+from openviking_cli.session.user_id import UserIdentifier
 from tests.server.account_store_fakes import InMemoryAGFS
 
 
@@ -48,6 +59,12 @@ class ReadSession:
         self.queries.append(statement)
         return self.session.scalars(statement)
 
+    async def refresh(self, instance, attribute_names):
+        self.session.refresh(instance, attribute_names)
+
+    def add_all(self, instances):
+        self.session.add_all(instances)
+
     @asynccontextmanager
     async def begin(self):
         with self.session.begin():
@@ -74,7 +91,7 @@ def authority():
         connection.exec_driver_sql(
             """CREATE TABLE ov_accounts_groups (
                 group_pk INTEGER PRIMARY KEY, service_name TEXT, account_pk INTEGER,
-                group_id TEXT)"""
+                group_id TEXT, UNIQUE(service_name, account_pk, group_id))"""
         )
         connection.exec_driver_sql(
             """CREATE TABLE ov_accounts_group_members (
@@ -121,11 +138,8 @@ def authority():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["file", "sql"])
-@pytest.mark.parametrize("operation", ["create_group", "add_member", "remove_member"])
 @pytest.mark.parametrize("length", [255, 256])
-async def test_restore_group_identifier_length_matches_backends(
-    authority, backend, operation, length
-):
+async def test_restore_group_identifier_length_matches_backends(authority, backend, length):
     if backend == "file":
         store = FileStore(SimpleNamespace(agfs=InMemoryAGFS()))
         await store.load()
@@ -137,24 +151,16 @@ async def test_restore_group_identifier_length_matches_backends(
                 "ALTER TABLE ov_accounts_groups ADD COLUMN created_at DATETIME"
             )
     record = {"group_id": "g" * length}
-    if operation != "create_group":
-        record["user_id"] = "alice"
     try:
         if length == 256:
             before = await store.export_account_state("acme")
             with pytest.raises(InvalidArgumentError, match="group_id must not exceed 255"):
-                await store.restore_batch("acme", operation, [record])
+                await store.create_groups("acme", [GroupCreate(**record)])
             assert await store.export_account_state("acme") == before
         else:
-            if operation != "create_group":
-                await store.restore_batch(
-                    "acme", "create_group", [{"group_id": record["group_id"]}]
-                )
-            if operation == "remove_member":
-                await store.restore_batch("acme", "add_member", [record])
-            await store.restore_batch("acme", operation, [record])
+            await store.create_groups("acme", [GroupCreate(**record)])
             groups = (await store.export_account_state("acme"))["groups"]
-            assert groups[record["group_id"]] == (["alice"] if operation == "add_member" else [])
+            assert groups[record["group_id"]] == []
     finally:
         if backend == "file":
             await store.close()
@@ -169,8 +175,8 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
         if "frozen_files" not in statement.selected_columns.keys():
             return result
         rows = [
-            (user_id, role, frozen_files, int(deleting))
-            for user_id, role, frozen_files, deleting in result.all()
+            (user_id, role, frozen_files, int(deleting), user_pk)
+            for user_id, role, frozen_files, deleting, user_pk in result.all()
         ]
         return SimpleNamespace(all=lambda: rows)
 
@@ -209,18 +215,177 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
     assert "ov_accounts_users.user_id >" in str(authority.queries[2])
     monkeypatch.undo()
     with pytest.raises(InvalidArgumentError, match="at most 100"):
-        await authority.store.restore_batch(
-            "acme", "create_user", [{"user_id": f"x{i}", "role": "user"} for i in range(101)]
+        await authority.store.create_users(
+            "acme",
+            [
+                UserCreate(**record)
+                for record in [{"user_id": f"x{i}", "role": "user"} for i in range(101)]
+            ],
         )
     alice_user = {"user_id": "alice", "role": "user"}
-    await authority.store.restore_batch("acme", "set_role", [{"user_id": "alice", "role": "admin"}])
+    await authority.store.set_roles(
+        "acme", [UserRoleChange(**record) for record in [{"user_id": "alice", "role": "admin"}]]
+    )
     with pytest.raises(FailedPreconditionError, match="last active account admin"):
-        await authority.store.restore_batch("acme", "set_role", [alice_user])
-    await authority.store.restore_batch(
-        "acme", "set_role", [alice_user, {"user_id": "user-0", "role": "admin"}]
+        await authority.store.set_roles(
+            "acme", [UserRoleChange(**record) for record in [alice_user]]
+        )
+    await authority.store.set_roles(
+        "acme",
+        [
+            UserRoleChange(**record)
+            for record in [alice_user, {"user_id": "user-0", "role": "admin"}]
+        ],
     )
     users = (await authority.store.export_account_state("acme"))["users"]
     assert (users["alice"]["role"], users["user-0"]["role"]) == ("user", "admin")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["file", "sql"])
+async def test_typed_write_batches_validate_and_roll_back(authority, backend):
+    if backend == "file":
+        store = FileStore(SimpleNamespace(agfs=InMemoryAGFS()))
+        await store.load()
+        await store.create_account_with_api_key("acme", "alice", "alice-key")
+        await store.create_group("acme", "team")
+    else:
+        store = authority.store
+        with authority.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "ALTER TABLE ov_accounts_groups ADD COLUMN created_at DATETIME"
+            )
+    try:
+        before = await store.export_account_state("acme")
+        for write in (store.create_users, store.set_roles, store.create_groups):
+            await write("acme", [])
+        assert await store.export_account_state("acme") == before
+        for write, records, error in (
+            (
+                store.create_users,
+                [UserCreate("new", "user"), UserCreate("alice", "user")],
+                AlreadyExistsError,
+            ),
+            (
+                store.set_roles,
+                [UserRoleChange("alice", "admin"), UserRoleChange("missing", "user")],
+                NotFoundError,
+            ),
+            (store.create_groups, [GroupCreate("new"), GroupCreate("team")], AlreadyExistsError),
+        ):
+            with pytest.raises(error) as caught:
+                await write("acme", records)
+            if error is AlreadyExistsError:
+                resource, resource_type = (
+                    ("alice", "user") if isinstance(records[0], UserCreate) else ("team", "group")
+                )
+                assert caught.value.code == "ALREADY_EXISTS"
+                assert (
+                    caught.value.message
+                    == f"{resource_type.capitalize()} already exists: {resource}"
+                )
+                assert caught.value.details == {"resource": resource, "type": resource_type}
+                if backend == "sql":
+                    diagnostic = authority.queries[-1]
+                    assert diagnostic._for_update_arg is None
+                    assert "JOIN" not in str(diagnostic)
+                    assert diagnostic.compile().params["account_pk_1"] == 1
+            assert await store.export_account_state("acme") == before
+        for write, records, resource, resource_type in (
+            (store.create_users, [UserCreate("alice", "user")], "alice", "user"),
+            (store.create_groups, [GroupCreate("team")], "team", "group"),
+        ):
+            with pytest.raises(AlreadyExistsError) as caught:
+                await write("acme", records)
+            assert caught.value.code == "ALREADY_EXISTS"
+            assert caught.value.details == {"resource": resource, "type": resource_type}
+            assert await store.export_account_state("acme") == before
+        # Both providers report the first conflicting input ID when several exist.
+        authority.queries.clear()
+        await store.create_users("acme", [UserCreate("z-existing", "user")])
+        if backend == "sql":
+            assert len(authority.queries) == 2  # Account lock + INSERT, no precheck.
+        authority.queries.clear()
+        await store.create_groups("acme", [GroupCreate("z-existing")])
+        if backend == "sql":
+            assert len(authority.queries) == 2
+        for write, records, resource_type in (
+            (
+                store.create_users,
+                [UserCreate("z-existing", "user"), UserCreate("alice", "user")],
+                "user",
+            ),
+            (store.create_groups, [GroupCreate("z-existing"), GroupCreate("team")], "group"),
+        ):
+            with pytest.raises(AlreadyExistsError) as caught:
+                await write("acme", records)
+            assert caught.value.details == {"resource": "z-existing", "type": resource_type}
+        before = await store.export_account_state("acme")
+        for write, records in (
+            (store.create_users, [UserCreate("new", "user"), UserCreate("../bad", "user")]),
+            (store.create_users, [UserCreate("new", "user")] * 2),
+            (store.set_roles, [UserRoleChange("alice", "admin")] * 2),
+            (store.create_groups, [GroupCreate("new")] * 2),
+        ):
+            with pytest.raises(InvalidArgumentError):
+                await write("acme", records)
+            assert await store.export_account_state("acme") == before
+        with pytest.raises(InvalidArgumentError, match="at most 100"):
+            await store.create_users("acme", [UserCreate(f"u{i}", "user") for i in range(101)])
+        authority.queries.clear()
+        await store.create_users("acme", [UserCreate(f"u{i}", "user") for i in range(100)])
+        if backend == "sql":
+            assert len(authority.queries) == 2
+        assert (
+            len((await store.export_account_state("acme"))["users"]) == len(before["users"]) + 100
+        )
+        await store.set_roles("acme", [UserRoleChange("alice", "admin")])
+        await store.set_frozen_file("acme", "u0", "settings/old.md", True)
+        manager = APIKeyManager("root", store)
+        ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.ROOT)
+        snapshot = {
+            "version": 1,
+            "account_id": "acme",
+            "groups": [{"group_id": "team", "members": ["u0"]}],
+            "users": [{"user_id": "alice", "role": "user", "frozen_files": []}]
+            + [
+                {
+                    "user_id": user,
+                    "role": "admin",
+                    "frozen_files": ["viking://user/u0/settings/new.md"] if user == "u0" else [],
+                }
+                for user in [f"u{i}" for i in range(100)] + ["z-existing"]
+            ],
+        }
+        manager.add_group_members = AsyncMock(side_effect=asyncio.CancelledError)
+        with pytest.raises(asyncio.CancelledError):
+            await AccountRestore(manager, ctx, snapshot).restore()
+        assert (await store.export_account_state("acme"))["users"]["alice"]["role"] == "user"
+        del manager.add_group_members
+        await AccountRestore(manager, ctx, snapshot).restore()
+        state = await store.export_account_state("acme")
+        assert state["groups"]["team"] == ["u0"]
+        assert state["users"]["u0"]["role"] == "admin"
+        assert state["users"]["u0"]["frozen_files"] == ("viking://user/u0/settings/new.md",)
+        with pytest.raises(PermissionDeniedError):
+            await manager.set_frozen_file("acme", "u0", "settings/extra.md", True)
+        await AccountRestore(manager, ctx, snapshot).restore()
+        assert await store.export_account_state("acme") == state
+        for user in snapshot["users"]:
+            user["role"] = "user"
+        with pytest.raises(FailedPreconditionError, match="last active account admin"):
+            await AccountRestore(manager, ctx, snapshot).restore()
+        assert await store.export_account_state("acme") == state
+    finally:
+        if backend == "file":
+            await store.close()
+
+
+def test_account_restore_rejects_account_admin():
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ADMIN)
+    snapshot = {"version": 1, "account_id": "acme", "users": [], "groups": []}
+    with pytest.raises(PermissionDeniedError, match="Account restore requires ROOT"):
+        AccountRestore(None, ctx, snapshot)
 
 
 @pytest.mark.asyncio
@@ -257,7 +422,7 @@ async def test_group_memberships_keyset_pagination_and_empty_groups(authority, b
     for query in authority.queries[1:]:
         assert query._limit_clause.value == batch_size
         assert query._offset_clause is None
-        assert "credential" not in str(query).lower()
+        assert not any(word in str(query).lower() for word in ("credential", "join"))
     assert await authority.store.export_account_state("missing") is None
 
 
@@ -311,20 +476,21 @@ async def test_redis_export_bypasses_cache_and_deleting_skips_scans(authority):
         assert len(authority.queries) == 1
     reader._read_through.assert_not_awaited()
     reader._cache_runtime.execute_script.assert_not_awaited()
-    reader._mysql = SimpleNamespace(restore_batch=AsyncMock())
+    reader._mysql = SimpleNamespace(create_users=AsyncMock(), set_frozen_file=AsyncMock())
     reader._bump_generation = AsyncMock()
-    await reader.restore_batch("acme", "create_user", [])
-    with pytest.raises(InvalidArgumentError):
-        await reader.restore_batch("acme", "create_user", [{"user_id": "../bad", "role": "user"}])
-    reader._mysql.restore_batch.assert_not_awaited()
-    frozen = [{"user_id": "alice", "path": "settings/locked.md", "frozen": True}]
-    await reader.restore_batch("acme", "set_frozen_file", frozen)
-    reader._bump_generation.assert_not_awaited()
-    await reader.restore_batch("acme", "create_user", [{"user_id": "bob", "role": "user"}])
-    reader._mysql.restore_batch.side_effect = RuntimeError("failed")
+    await reader.create_users("acme", [UserCreate(**record) for record in []])
+    reader._mysql.create_users.assert_not_awaited()
+    await reader.set_frozen_file("acme", "alice", "settings/locked.md", True)
+    reader._bump_generation.assert_awaited_once()
+    await reader.create_users(
+        "acme", [UserCreate(**record) for record in [{"user_id": "bob", "role": "user"}]]
+    )
+    reader._mysql.create_users.side_effect = RuntimeError("failed")
     with pytest.raises(RuntimeError):
-        await reader.restore_batch("acme", "create_user", [{"user_id": "bob", "role": "user"}])
-    assert reader._bump_generation.await_count == 2
+        await reader.create_users(
+            "acme", [UserCreate(**record) for record in [{"user_id": "bob", "role": "user"}]]
+        )
+    assert reader._bump_generation.await_count == 3
 
 
 @pytest.mark.asyncio

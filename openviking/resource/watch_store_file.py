@@ -70,6 +70,22 @@ class _Row:
         return cls(task=WatchTask.from_dict({**data, "run_source_checkpoint_version": None}))
 
 
+def normalize_file_schedule(task: WatchTask) -> bool:
+    """Restore the persisted File schedule on startup and during offline import."""
+    if not task.is_active:
+        if task.next_execution_time is None:
+            return False
+        task.next_execution_time = None
+    elif task.watch_interval <= 0:
+        task.is_active = False
+        task.next_execution_time = None
+    elif task.next_execution_time is None:
+        task.next_execution_time = task.calculate_next_execution_time()
+    else:
+        return False
+    return True
+
+
 def _changed(task: WatchTask, **values: Any) -> WatchTask:
     return WatchTask.from_dict({**task.to_storage_dict(), **values})
 
@@ -171,19 +187,8 @@ class FileWatchStore(WatchStore):
                     "Failed to load task %s: %s", short_hash(str(task_id)), type(exc).__name__
                 )
                 continue
-            task = row.task
-            if not task.is_active:
-                if task.next_execution_time is not None:
-                    task.next_execution_time = None
-                    normalized = True
-            elif task.watch_interval <= 0:
-                task.is_active = False
-                task.next_execution_time = None
-                normalized = True
-            elif task.next_execution_time is None:
-                task.next_execution_time = task.calculate_next_execution_time()
-                normalized = True
-            rows[task.task_id] = row
+            normalized |= normalize_file_schedule(row.task)
+            rows[row.task.task_id] = row
         if skipped_tasks:
             logger.info("Watch store load incomplete skipped=%d degraded=true", skipped_tasks)
         if normalized:

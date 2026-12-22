@@ -326,7 +326,13 @@ impl ConfigStore {
         let target = fs::canonicalize(&self.active_path)?;
         let original = fs::read(&target)?;
         let current: Config = serde_json::from_slice(&original)?;
-        if current.url != expected.url || current.api_key != expected.api_key
+        if current.api_key_env().is_some() {
+            return Err(Error::Config(
+                "Cannot rotate an api_key managed through an environment variable. Rotate it at the source.".into(),
+            ));
+        }
+        if current.resolved_url()? != expected.url
+            || current.api_key != expected.api_key
             || current.extra_headers != expected.extra_headers
         {
             return Err(Error::Config(
@@ -702,6 +708,7 @@ pub(crate) async fn validate_candidate_config_with_role(
     config: &Config,
     require_api_key: bool,
 ) -> Result<Option<ApiKeyRole>> {
+    let config = config.clone().resolve_connection_env(false)?;
     config.validate_runtime_values()?;
 
     let api_key = non_empty_option(config.api_key.as_deref());

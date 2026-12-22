@@ -167,6 +167,17 @@ def user_space_fragment(ctx: RequestContext) -> str:
     return ctx.user.user_id
 
 
+def canonical_rules_root(ctx: RequestContext) -> str:
+    """Return the only rules compilation target for the authenticated user."""
+    return f"{canonical_user_root(ctx)}/memories/rules"
+
+
+def is_rules_uri(uri: str) -> bool:
+    """Match any user's rules root or descendants after resolving URI aliases."""
+    parts = uri_parts(uri)
+    return parts[:1] == ["user"] and parts[2:4] == ["memories", "rules"]
+
+
 def canonical_session_root(ctx: RequestContext) -> str:
     return f"{canonical_user_root(ctx)}/sessions"
 
