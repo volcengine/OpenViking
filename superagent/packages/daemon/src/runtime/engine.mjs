@@ -93,7 +93,7 @@ function outcomeOf(items, error = null) {
  *   could not be applied now: the engine asks for it again before the next turn. Null: this
  *   process cannot take them, only a launch can; the engine gives the session a new process
  * @property {boolean} [clearsEffort=false] an empty effort resets the native override
- * @property {() => boolean} [needsReload] profile changed; applySettings returns null to relaunch
+ * @property {() => boolean} [needsReload] profile or CLI changed; applySettings returns null to relaunch
  * @property {() => Promise<object[]|null>} listModels  contract.mjs ModelEntry; null: nothing
  *   newer than the session's `models`
  * @property {(body: string, turn: TurnHandle) => void} prompt  starts a turn. Never throws: a
