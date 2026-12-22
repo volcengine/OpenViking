@@ -10,9 +10,10 @@ import { PreviewMenuItem } from './file-preview-menu-item.js';
 import {
   focusBoundaryMenuItem,
   getMenuBoundaryDirection,
-} from './file-preview-menu-navigation.js';
+} from './menu-navigation.js';
 
-const ENABLED_MENUITEM = 'button[role="menuitem"]:not(:disabled)';
+const ENABLED_MENUITEM =
+  'button[role="menuitem"]:not(:disabled):not([aria-disabled="true"])';
 
 /** The preview owns commands and pending state; Dropdown owns menu interaction. */
 export function FilePreviewMenu({
