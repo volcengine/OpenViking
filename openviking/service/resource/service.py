@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 from openviking.connector.auth import (
@@ -167,6 +167,9 @@ _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
         "api_key",
         "parser_api",
         "parser_api_config",
+        "feishu_default_app",
+        "_feishu_deferred_source",
+        "_feishu_prepared_source",
     }
 )
 _ADD_RESOURCE_TRANSIENT_ARGS = frozenset({"tos_signature", "tos_access"})
@@ -175,6 +178,9 @@ _DISPLAY_RESOURCE_CONFIG_FIELDS = frozenset({"resource_name", "resource_tag"})
 
 _INTERNAL_INGESTION_FIELDS = frozenset(
     {
+        "feishu_default_app",
+        "_feishu_deferred_source",
+        "_feishu_prepared_source",
         "manage_watch",
         "parser_args",
         "resource_lock",
@@ -530,6 +536,8 @@ class ResourceService:
             )
 
         normalized = dict(args)
+        if "feishu_preflight" in normalized and type(normalized["feishu_preflight"]) is not bool:
+            raise InvalidArgumentError("args.feishu_preflight must be a boolean")
         validate_feishu_auth_args(normalized)
         from openviking.parse.accessors.feishu_session import normalize_lark_file
 
@@ -882,12 +890,13 @@ class ResourceService:
             queued_args = dict(msg.args)
             legacy_backend = normalize_parser_backend(queued_args.pop("parser_backend", None))
             feishu_prepared = queued_args.pop("_feishu_prepared_source", False)
+            feishu_deferred = queued_args.pop("_feishu_deferred_source", False)
             parser_backend = legacy_backend or (
                 ParserBackend.UNDERSTANDING
                 if msg.understanding_response_id is not None
                 or msg.understanding_file_id is not None
                 else None
-                if feishu_prepared
+                if feishu_prepared or feishu_deferred
                 else ParserBackend.INTERNAL
             )
             internal_kwargs: Dict[str, Any] = {"parser_backend": parser_backend}
@@ -923,23 +932,33 @@ class ResourceService:
                 # the accessor download an immutable revision without a second
                 # ls-remote. Transient: never persisted into watch kwargs.
                 internal_kwargs["git_head_sha_hint"] = msg.git_head_sha_hint
-            if feishu_prepared:
+            if feishu_prepared or feishu_deferred:
                 from openviking.service.task.tracker import get_task_tracker
 
                 tracker = get_task_tracker()
                 task = await tracker.get(msg.task_id, ctx.account_id, ctx.user.user_id)
                 saved = dict(task.meta.get("feishu_responses", {})) if task else {}
 
-                async def save_response(entry: str, response_id: str) -> None:
+                async def save_response(entry: str, response_id: str, *, source_name=None) -> None:
+                    meta = {"feishu_responses": {entry: response_id}}
+                    if source_name is not None:
+                        meta["feishu_source_name"] = source_name
                     await tracker.patch_task(
                         msg.task_id,
-                        TaskPatch(meta={"feishu_responses": {entry: response_id}}),
+                        TaskPatch(meta=meta),
                         account_id=ctx.account_id,
                         user_id=ctx.user.user_id,
                     )
                     saved[entry] = response_id
 
                 internal_kwargs["_feishu_checkpoint"] = (saved, save_response)
+                if feishu_deferred and saved.get("url"):
+                    from openviking.parse.understanding_api import PREPARED_RESPONSE_ID_ARG
+
+                    internal_kwargs[PREPARED_RESPONSE_ID_ARG] = saved["url"]
+                    internal_kwargs["parser_backend"] = ParserBackend.UNDERSTANDING
+                    if not msg.source_name and task.meta.get("feishu_source_name"):
+                        internal_kwargs["source_name"] = task.meta["feishu_source_name"]
             prepared_resource = None
             if msg.staged_source is not None:
                 with get_current_telemetry().measure("resource.source_prepare"):
@@ -977,51 +996,55 @@ class ResourceService:
 
                 internal_kwargs[PREPARED_FILE_ID_ARG] = msg.understanding_file_id
             try:
-                async with feishu_auth_scope(
-                    self._connector,
-                    path=msg.path,
-                    ctx=ctx,
-                    args=internal_kwargs,
-                    state=task_auth,
-                    prepared=(
-                        msg.understanding_response_id is not None
-                        or msg.understanding_file_id is not None
-                    ),
-                ) as auth_state:
-                    auth_kwargs, watch_auth_state = self._restore_source_task_auth(
-                        msg, auth_state or {}
-                    )
-                    internal_kwargs.update(auth_kwargs)
-                    result = await self._execute_resource_ingestion(
+                from openviking.parse.accessors.feishu_retry import feishu_identity_scope
+
+                with feishu_identity_scope((task_auth or {}).get("feishu_default_app")):
+                    async with feishu_auth_scope(
+                        self._connector,
                         path=msg.path,
                         ctx=ctx,
-                        to=target_uri,
-                        parent=parent_uri,
-                        to_is_directory=msg.to_is_directory,
-                        reason=msg.reason,
-                        instruction=msg.instruction,
-                        defer_post_processing=False,
-                        build_index=msg.build_index,
-                        summarize=msg.summarize,
-                        processing_mode=msg.processing_mode,
-                        parse_mode=msg.parse_mode,
-                        watch_interval=msg.watch_interval,
-                        is_active=msg.is_active,
-                        manage_watch=not msg.skip_watch_management,
-                        acl=msg.acl,
-                        tags=msg.tags,
-                        tag_mode=msg.tag_mode,
-                        allow_local_path_resolution=msg.allow_local_path_resolution,
-                        enforce_public_remote_targets=msg.enforce_public_remote_targets,
-                        resource_lock=resource_lock,
-                        stage_callback=stage_callback,
-                        watch_auth_state=watch_auth_state,
-                        prepared_resource=prepared_resource,
-                        internal_task=msg.internal_task,
-                        on_watch_ready=lambda task_id: setattr(msg, "watch_task_id", task_id),
-                        task_id=msg.task_id,
-                        **internal_kwargs,
-                    )
+                        args=internal_kwargs,
+                        state=task_auth,
+                        prepared=(
+                            msg.understanding_response_id is not None
+                            or msg.understanding_file_id is not None
+                            or bool(internal_kwargs.get("understanding_response_id"))
+                        ),
+                    ) as auth_state:
+                        auth_kwargs, watch_auth_state = self._restore_source_task_auth(
+                            msg, auth_state or {}
+                        )
+                        internal_kwargs.update(auth_kwargs)
+                        result = await self._execute_resource_ingestion(
+                            path=msg.path,
+                            ctx=ctx,
+                            to=target_uri,
+                            parent=parent_uri,
+                            to_is_directory=msg.to_is_directory,
+                            reason=msg.reason,
+                            instruction=msg.instruction,
+                            defer_post_processing=False,
+                            build_index=msg.build_index,
+                            summarize=msg.summarize,
+                            processing_mode=msg.processing_mode,
+                            parse_mode=msg.parse_mode,
+                            watch_interval=msg.watch_interval,
+                            is_active=msg.is_active,
+                            manage_watch=not msg.skip_watch_management,
+                            acl=msg.acl,
+                            tags=msg.tags,
+                            tag_mode=msg.tag_mode,
+                            allow_local_path_resolution=msg.allow_local_path_resolution,
+                            enforce_public_remote_targets=msg.enforce_public_remote_targets,
+                            resource_lock=resource_lock,
+                            stage_callback=stage_callback,
+                            watch_auth_state=watch_auth_state,
+                            prepared_resource=prepared_resource,
+                            internal_task=msg.internal_task,
+                            on_watch_ready=lambda task_id: setattr(msg, "watch_task_id", task_id),
+                            task_id=msg.task_id,
+                            **internal_kwargs,
+                        )
             except BaseException:
                 if msg.cleanup_empty_target_on_failure and resource_lock is not None:
                     await self._cleanup_reserved_target_if_empty(
@@ -1068,6 +1091,18 @@ class ResourceService:
         """Restore provider-specific request inputs from task-owned auth state."""
         if not task_auth:
             return {}, None
+        task_auth = dict(task_auth)
+        task_auth.pop("feishu_default_app", None)
+        explicit_lark_file = task_auth.pop("lark_file", None)
+        explicit_kwargs = {}
+        if explicit_lark_file is not None:
+            from openviking.parse.accessors.feishu_session import normalize_lark_file
+
+            explicit_kwargs = {"lark_file": normalize_lark_file({"lark_file": explicit_lark_file})}
+        if task_auth.get("provider") == "feishu_explicit":
+            return explicit_kwargs, None
+        if task_auth.get("provider") == "feishu_default":
+            return {}, None
         creating_watch = msg.watch_interval > 0 and not msg.skip_watch_management
         if is_external_feishu_auth(task_auth):
             return {}, task_auth if msg.watch_interval > 0 else None
@@ -1093,13 +1128,13 @@ class ResourceService:
                     raise InvalidArgumentError(
                         "Stored Feishu watch credentials are missing a refresh token."
                     )
-                watch_auth_state = dict(task_auth)
+                watch_auth_state = {**task_auth, **explicit_kwargs}
                 watch_auth_state.pop("domain", None)
                 watch_auth_state.pop("request_timeout", None)
             else:
                 watch_auth_state = None
             auth_kwargs = (
-                {FEISHU_ACCESS_TOKEN_ARG: token.strip()}
+                {FEISHU_ACCESS_TOKEN_ARG: token.strip(), **explicit_kwargs}
                 if msg.understanding_response_id is None and msg.understanding_file_id is None
                 else {}
             )
@@ -1119,6 +1154,29 @@ class ResourceService:
         return await self._viking_fs._async_agfs.pathlock_acquire_tree(
             dst_path,
             timeout_secs=0.0,
+        )
+
+    async def _preflight_feishu_source(self, path, config, options, *, recursive=False):
+        """Run explicitly requested remote checks before either submission route."""
+        enabled = options.get("feishu_preflight", False)
+        if type(enabled) is not bool:
+            raise InvalidArgumentError("args.feishu_preflight must be a boolean")
+        if not enabled:
+            return None
+        from openviking.parse.accessors.feishu_accessor import FeishuAccessor
+
+        token = options.get(FEISHU_ACCESS_TOKEN_ARG)
+        return await FeishuAccessor().preflight_source(
+            path,
+            feishu_access_token=token.strip() if isinstance(token, str) else None,
+            feishu_config=config,
+            **({"feishu_recursive": True} if recursive else {}),
+            **(
+                {FEISHU_APP_ID_ARG: options[FEISHU_APP_ID_ARG]}
+                if FEISHU_APP_ID_ARG in options
+                else {}
+            ),
+            **({"lark_file": options["lark_file"]} if options.get("lark_file") is not None else {}),
         )
 
     async def _prepare_standard_source_plan(
@@ -1228,9 +1286,8 @@ class ResourceService:
         elif feishu_source:
             from openviking.parse.feishu_import import recursive_wiki
 
-            recursive = FeishuAccessor._parse_feishu_url(path)[0] == "wiki" and recursive_wiki(
-                processor_kwargs
-            )
+            doc_type, _ = FeishuAccessor._parse_feishu_url(path)
+            recursive = doc_type == "wiki" and recursive_wiki(processor_kwargs)
             token = processor_kwargs.get(FEISHU_ACCESS_TOKEN_ARG)
             if isinstance(token, str) and token.strip():
                 task_auth = dict(
@@ -1252,7 +1309,10 @@ class ResourceService:
             )
             feishu_kwargs = dict(processor_kwargs)
             feishu_kwargs["feishu_config"] = feishu_config
-            from openviking.parse.accessors.feishu_auth import application_auth_state_for_request
+            from openviking.parse.accessors.feishu_auth import (
+                application_auth_state_for_request,
+                configured_feishu_app_ids,
+            )
             from openviking.parse.accessors.feishu_session import normalize_lark_file
 
             explicit_auth = normalize_lark_file(processor_kwargs) or {}
@@ -1263,34 +1323,46 @@ class ResourceService:
                     )
                     or task_auth
                 )
-            preflight = await FeishuAccessor().preflight_source(
-                path,
-                feishu_access_token=token.strip() if isinstance(token, str) else None,
-                feishu_config=feishu_config,
-                **({"feishu_recursive": True} if recursive else {}),
-                **(
-                    {
-                        key: processor_kwargs[key]
-                        for key in (FEISHU_APP_ID_ARG,)
-                        if key in processor_kwargs
-                    }
-                ),
-                **(
-                    {"lark_file": processor_kwargs["lark_file"]}
-                    if processor_kwargs.get("lark_file") is not None
-                    else {}
-                ),
+            if explicit_auth and processor_kwargs.get("lark_file") is not None:
+                task_auth = {**task_auth, "lark_file": explicit_auth}
+                task_auth.setdefault("provider", "feishu_explicit")
+            if not explicit_auth and not any(
+                key in processor_kwargs
+                for key in (FEISHU_ACCESS_TOKEN_ARG, "lark_file", OAUTH_REF_ARG)
+            ):
+                configured_ids = configured_feishu_app_ids(feishu_config)
+                selected_app = (
+                    task_auth.get("app_id")
+                    or processor_kwargs.get(FEISHU_APP_ID_ARG)
+                    or (configured_ids[0] if configured_ids else None)
+                )
+                if selected_app in configured_ids:
+                    task_auth = {**task_auth, "feishu_default_app": selected_app}
+                    task_auth.setdefault("provider", "feishu_default")
+            if doc_type == "base":
+                source_query = parse_qs(urlparse(path).query)
+                if source_query.get("view") and not source_query.get("table"):
+                    raise InvalidArgumentError(
+                        "Feishu Base URL with 'view' must also include 'table'"
+                    )
+            preflight = await self._preflight_feishu_source(
+                path, feishu_config, processor_kwargs, recursive=recursive
             )
-            source_name = source_name or preflight.source_name
-            feishu_kwargs["_feishu_resolved_type"] = preflight.doc_type
+            source_name = source_name or (preflight.source_name if preflight is not None else None)
+            resolved_type = preflight.doc_type if preflight is not None else doc_type
+            if resolved_type != "wiki":
+                feishu_kwargs["_feishu_resolved_type"] = resolved_type
             source_info = _ResourceSourceInfo(
                 source_name=source_name,
                 source_path=path,
-                source_format=preflight.source_format,
+                source_format=preflight.source_format
+                if preflight is not None
+                else ("directory" if doc_type == "folder" or recursive else "file"),
             )
             defer_unnamed_target = True
             direct_understanding = bool(
                 mode is ParseMode.DEFAULT
+                and (doc_type != "wiki" or preflight is not None)
                 and self._resource_processor.should_use_understanding_directly(
                     path,
                     **feishu_kwargs,
@@ -1306,7 +1378,7 @@ class ResourceService:
                 if watch_auth_state is None and task_auth.get("provider") != "feishu_application":
                     task_auth = {}
             else:
-                if preflight.doc_type in {"folder", "file", "slides"} or recursive:
+                if resolved_type in {"folder", "file", "slides"} or recursive:
                     if processor_kwargs.get("lark_file") is not None:
                         raise InvalidArgumentError(
                             "Feishu sources requiring preparation use args.feishu_access_token "
@@ -1316,6 +1388,9 @@ class ResourceService:
                     # These sources choose a content backend after source preparation.
                     queued_args["parser_backend"] = processor_kwargs.get("parser_backend")
                     queued_args["_feishu_prepared_source"] = True
+                elif doc_type == "wiki":
+                    queued_args["parser_backend"] = processor_kwargs.get("parser_backend")
+                    queued_args["_feishu_deferred_source"] = True
         else:
             prepared = await self._resource_processor.prepare_durable_source(
                 path,
@@ -2338,8 +2413,22 @@ class ResourceService:
                 isinstance(watch_auth_state, dict)
                 and watch_auth_state.get("provider") == "feishu_application"
             ):
-                from openviking.parse.accessors.feishu_auth import application_auth_args
+                from openviking.config.feishu import get_effective_feishu_config
+                from openviking.parse.accessors.feishu_auth import (
+                    application_auth_args,
+                    configured_feishu_app_ids,
+                )
 
+                if self._runtime_config_manager is None:
+                    raise RuntimeError("Runtime config manager is not initialized")
+                config = await get_effective_feishu_config(
+                    self._runtime_config_manager, ctx.account_id
+                )
+                if watch_auth_state["app_id"] in configured_feishu_app_ids(config):
+                    watch_auth_state = {
+                        **watch_auth_state,
+                        "feishu_default_app": watch_auth_state["app_id"],
+                    }
                 kwargs.update(application_auth_args(watch_auth_state))
             normalized_args.watch_auth_state = watch_auth_state
             # These sources derive their final file/title target during parsing.
@@ -2350,6 +2439,30 @@ class ResourceService:
                 and not (target_to and not is_content_root_uri(target_to, kind="resource"))
                 and (mode is ParseMode.NO_SPLIT or FeishuAccessor._is_feishu_url(path))
             )
+            if resolve_watch_target_now and FeishuAccessor._is_feishu_url(path):
+                enabled = kwargs.get("feishu_preflight", False)
+                if type(enabled) is not bool:
+                    raise InvalidArgumentError("args.feishu_preflight must be a boolean")
+                if enabled:
+                    from openviking.config.feishu import get_effective_feishu_config
+                    from openviking.parse.feishu_import import recursive_wiki
+
+                    if self._runtime_config_manager is None:
+                        raise RuntimeError("Runtime config manager is not initialized")
+                    config = await get_effective_feishu_config(
+                        self._runtime_config_manager, ctx.account_id
+                    )
+                    recursive = FeishuAccessor._parse_feishu_url(path)[
+                        0
+                    ] == "wiki" and recursive_wiki(kwargs)
+                    preflight = await self._preflight_feishu_source(
+                        path, config, kwargs, recursive=recursive
+                    )
+                    kwargs["_feishu_resolved_type"] = preflight.doc_type
+                    if preflight.resolved_wiki is not None:
+                        kwargs["_feishu_resolved_wiki"] = preflight.resolved_wiki
+                    if not kwargs.get("source_name") and preflight.source_name:
+                        kwargs["source_name"] = preflight.source_name
             source_plan = None
             if not resolve_watch_target_now:
                 source_plan = await self._prepare_standard_source_plan(

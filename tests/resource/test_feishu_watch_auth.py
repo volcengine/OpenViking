@@ -165,6 +165,35 @@ def test_refresh_user_token_marks_invalid_client_as_permanent(monkeypatch):
     assert exc_info.value.permanent is True
 
 
+@pytest.mark.parametrize("value", ["app-a", ["app-a", "app-b"]])
+def test_default_application_selects_first_configured_id(value):
+    from openviking.parse.accessors.feishu_auth import resolve_feishu_app_credentials
+
+    credentials = resolve_feishu_app_credentials(
+        config=FeishuConfig(app_id=value, app_secret="default-secret")
+    )
+    assert credentials.app_id == "app-a"
+    assert credentials.app_secret == "default-secret"
+
+
+def test_request_application_does_not_borrow_default_secret(monkeypatch):
+    from openviking.parse.accessors import feishu_auth
+
+    selected = []
+    binding = feishu_auth.FeishuClientAssertionBinding(
+        SimpleNamespace(retrieve_token=lambda _: SimpleNamespace(value="assertion")), "runtime"
+    )
+    monkeypatch.setattr(
+        feishu_auth, "_provider_factory", lambda app_id: selected.append(app_id) or binding
+    )
+    config = FeishuConfig(app_id=["app-a", "app-b"], app_secret="default-secret")
+    credentials = feishu_auth.resolve_feishu_app_credentials(config=config, app_id="app-b")
+    assert credentials.app_id == "app-b"
+    assert credentials.app_secret == ""
+    assert credentials.client_assertion_binding is binding
+    assert selected == ["app-b"]
+
+
 def test_assertion_watch_refresh_uses_sdk(monkeypatch):
     from openviking.parse.accessors import feishu_auth
     from openviking.parse.accessors.feishu_auth import FeishuClientAssertionBinding

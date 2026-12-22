@@ -545,15 +545,17 @@ openviking-server --config /path/to/ov.conf
     "session_commit": { "max_concurrent": 4 },
     "external_task": { "max_concurrent": 10 }
   },
+  "feishu": { "app_id": ["${FEISHU_APP_ID}", "cli_second_app"], "app_secret": "${FEISHU_APP_SECRET}", "domain": "https://open.feishu.cn" },
   "parsers": {
     "pdf": { "strategy": "auto", "mineru_endpoint": null, "mineru_token": null },
     "code": { "github_domains": ["github.com", "github.example.com"] },
     "directory": { "preserve_structure": true, "max_depth": 10, "max_concurrent": 4 },
-    "feishu": { "app_id": "${FEISHU_APP_ID}", "app_secret": "${FEISHU_APP_SECRET}", "domain": "https://open.feishu.cn" },
     "anydoc": { "enabled": true }
   }
 }
 ```
+
+`feishu.app_id` 支持字符串或应用 ID 列表，旧单值配置保持兼容。列表按配置顺序去重，第一项为省略请求 App ID 时使用的默认应用；`app_secret` 仅用于该默认应用。显式 `args.feishu_app_id` 保持现有 Client Assertion 认证方式，不能借用默认密钥；若 ID 在服务端名单中，后台请求启用 AIMD，名单外走有限退避。显式 user/tenant token 和 OAuth 身份仍只退避。账户级 `feishu.app_id` 也支持列表；空列表或空字符串保留 `FEISHU_APP_ID` 环境变量兜底，非字符串或空白列表项会被拒绝。
 
 <table class="ov-grouped-table">
   <thead>

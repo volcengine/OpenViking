@@ -972,6 +972,59 @@ def test_feishu_config_validates_constructor_values():
         FeishuConfig(domain="   ")
 
 
+@pytest.mark.parametrize(
+    "value,expected",
+    [(" app-a ", "app-a"), ([" app-a ", "app-b", "app-a"], ["app-a", "app-b"]), ([], [])],
+)
+def test_feishu_app_id_string_or_list_is_normalized(value, expected):
+    from openviking.config.account_config import AccountFeishuConfig
+    from openviking_cli.utils.config.parser_config import FeishuConfig
+
+    assert FeishuConfig(app_id=value).app_id == expected
+    assert AccountFeishuConfig(app_id=value).app_id == expected
+    validate_patch(AccountConfig, {"feishu": {"app_id": value}})
+
+
+@pytest.mark.parametrize("value", [True, 123, {}, [""], [" "], ["app-a", 1], ["app-a", None]])
+def test_feishu_app_id_rejects_invalid_list_entries(value):
+    from openviking.config.account_config import AccountFeishuConfig
+    from openviking_cli.utils.config.parser_config import FeishuConfig
+
+    with pytest.raises(ValueError, match="app_id"):
+        FeishuConfig(app_id=value)
+    with pytest.raises(ValueError):
+        AccountFeishuConfig(app_id=value)
+
+
+async def test_feishu_application_lists_survive_cluster_and_account_resolution():
+    from openviking.config.binding import manager_over_source
+    from openviking.config.feishu import get_effective_feishu_config
+    from openviking_cli.utils.config.open_viking_config import (
+        OpenVikingConfig,
+        OpenVikingConfigSingleton,
+    )
+
+    previous = OpenVikingConfigSingleton._instance
+    base = OpenVikingConfig.from_dict(
+        {"feishu": {"app_id": ["app-a", "app-b"], "app_secret": "default-secret"}}
+    )
+    OpenVikingConfigSingleton.set_instance(base)
+    manager = manager_over_source(MemoryConfigSource(), base_config=base)
+    try:
+        await manager.initialize()
+        assert (await get_effective_feishu_config(manager, "account")).app_id == ["app-a", "app-b"]
+        await manager.patch_account("account", {"feishu": {"app_id": ["account-a", "account-b"]}})
+        assert (await get_effective_feishu_config(manager, "account")).app_id == [
+            "account-a",
+            "account-b",
+        ]
+        await manager.patch_account("account", {"feishu": None})
+        assert (await get_effective_feishu_config(manager, "account")).app_id == ["app-a", "app-b"]
+    finally:
+        await manager.stop_refresh_loop()
+        OpenVikingConfigSingleton._instance = previous
+
+
 def test_manager_resolves_account_override_fallback_and_no_fallback():
     async def run():
         manager, holder = _make_manager(MemoryConfigSource())

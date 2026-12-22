@@ -129,6 +129,43 @@ async def run_watch_now(monkeypatch, resource_service, watch_vfs, task):
     assert await manager.trigger(task.task_id)
 
 
+@pytest.mark.parametrize(
+    "selected,expected", [("configured-app", "configured-app"), ("outside", None)]
+)
+async def test_watch_refresh_marks_only_configured_applications(
+    monkeypatch, resource_service, request_context, selected, expected
+):
+    from openviking_cli.utils.config.parser_config import FeishuConfig
+    from tests.parse.test_feishu_unified_import import _runtime_config_manager
+
+    resource_service._runtime_config_manager = _runtime_config_manager(
+        FeishuConfig(app_id=["first-app", "configured-app"])
+    )
+    source_plan = AsyncMock(return_value=None)
+    monkeypatch.setattr(resource_service, "_prepare_standard_source_plan", source_plan)
+    monkeypatch.setattr(
+        resource_service,
+        "_execute_resource_ingestion",
+        AsyncMock(return_value={"status": "success", "task_id": "task"}),
+    )
+    monkeypatch.setattr(
+        "openviking.parse.accessors.feishu_auth.application_auth_state_for_request",
+        lambda **_: {
+            "provider": "feishu_application",
+            "app_id": selected,
+            "auth_source": "client_assertion",
+        },
+    )
+    await resource_service.refresh_resource(
+        "https://example.feishu.cn/docx/doc",
+        ctx=request_context,
+        to="viking://resources/refresh",
+        watch_interval=30,
+        feishu_app_id=selected,
+    )
+    assert source_plan.await_args.kwargs["watch_auth_state"].get("feishu_default_app") == expected
+
+
 def disable_task_tracker(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "openviking.service.task.tracker.get_task_tracker",
@@ -595,6 +632,7 @@ class TestAddResourceArgs:
             allow_local_path_resolution=False,
             processor_kwargs={
                 "feishu_access_token": "u-refreshed",
+                "feishu_preflight": True,
             },
             watch_auth_state={
                 "provider": "feishu",
@@ -718,11 +756,13 @@ class TestAddResourceArgs:
         assert (task.next_execution_time is not None) is (is_active is not False)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("use_parent", [False, True])
     async def test_native_feishu_preflight_failure_does_not_create_watch(
         self,
         monkeypatch: pytest.MonkeyPatch,
         resource_service: ResourceService,
         request_context: RequestContext,
+        use_parent,
     ):
         to_uri = "viking://resources/failed_feishu"
 
@@ -738,9 +778,11 @@ class TestAddResourceArgs:
             await resource_service.add_resource(
                 path="https://example.feishu.cn/docx/doc_token",
                 ctx=request_context,
-                to=to_uri,
+                to=None if use_parent else to_uri,
+                parent="viking://resources" if use_parent else None,
                 watch_interval=30,
                 is_active=False,
+                args={"feishu_preflight": True},
             )
 
         assert await get_task_by_uri(resource_service, to_uri, request_context) is None

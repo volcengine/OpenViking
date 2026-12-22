@@ -14,6 +14,7 @@ from functools import partial
 from typing import Callable
 
 from openviking.models.model_error import ModelError, ModelErrorKind, model_error_kind
+from openviking.utils.aimd import AimdState
 from openviking.utils.exceptions import AllCredentialsFailedError
 from openviking_cli.utils import get_logger
 
@@ -216,7 +217,7 @@ class ModelRecoveryExhausted(ModelRateLimited):
         self.args = (self.message,)
 
 
-class ModelAimd:
+class ModelAimd(AimdState):
     """Congestion window shared by one effective model resource."""
 
     def __init__(
@@ -228,7 +229,7 @@ class ModelAimd:
         model_name: str = "unknown",
         provider: str = "unknown",
     ):
-        self.ceiling = self.limit = max(1, ceiling)
+        super().__init__(ceiling)
         self.role = role
         self.model_type = model_type
         self.model_name = model_name
@@ -238,7 +239,6 @@ class ModelAimd:
         self._last_success_at: float | None = None
         self._first_rate_limit_at: float | None = None
         self._probing = False
-        self._epoch = 0
         self._active = 0
         self._successes = 0
         self._reached_limit = False
@@ -303,9 +303,7 @@ class ModelAimd:
 
     def configure(self, ceiling: int) -> None:
         old_limit = self.limit
-        self.ceiling = max(1, ceiling)
-        self.limit = min(self.limit, self.ceiling)
-        if self.limit != old_limit:
+        if super().configure(ceiling):
             self._successes = 0
             self._reached_limit = False
             logger.debug(
@@ -351,9 +349,8 @@ class ModelAimd:
             )
             return 0.0
         old_limit = self.limit
-        self.limit = max(1, old_limit // 2)
+        self.limited(epoch)
         self._probing = self.limit == 1
-        self._epoch += 1
         self._successes = 0
         self._reached_limit = False
         self._last_provider_code = provider_code
@@ -392,7 +389,7 @@ class ModelAimd:
             if self._reached_limit and self._successes >= self.limit:
                 old_limit = self.limit
                 success_credit = self._successes
-                self.limit += 1
+                self.increase(epoch)
                 if old_limit == 1:
                     self.cooldown_until = 0.0
                 self._successes = 0

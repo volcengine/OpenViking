@@ -531,13 +531,24 @@ class TextConfig(ParserConfig):
             raise ValueError("max_paragraph_length must be positive")
 
 
+def normalize_feishu_app_id(value: Union[str, list[str]]) -> Union[str, list[str]]:
+    """Preserve the config shape while validating and normalizing application IDs."""
+    if isinstance(value, str):
+        return value.strip()
+    if not isinstance(value, list) or any(
+        not isinstance(item, str) or not item.strip() for item in value
+    ):
+        raise ValueError("app_id must be a string or a list of non-empty strings")
+    return list(dict.fromkeys(item.strip() for item in value))
+
+
 @dataclass
 class FeishuConfig(ParserConfig):
     """
     Configuration for Feishu/Lark document parsing.
 
     Attributes:
-        app_id: Feishu app ID (can also be set via FEISHU_APP_ID env var)
+        app_id: App ID or controlled ID list; the first ID is the default.
         app_secret: Feishu app secret (can also be set via FEISHU_APP_SECRET env var)
         domain: Feishu API domain
         max_rows_per_sheet: Maximum rows per sheet for spreadsheets
@@ -546,7 +557,7 @@ class FeishuConfig(ParserConfig):
         request_timeout: HTTP request timeout in seconds
     """
 
-    app_id: str = ""
+    app_id: Union[str, list[str]] = ""
     app_secret: str = ""
     domain: str = "https://open.feishu.cn"
     oauth_base_url: Optional[str] = None
@@ -568,6 +579,8 @@ class FeishuConfig(ParserConfig):
             ValueError: If configuration is invalid
         """
         super().validate()
+
+        self.app_id = normalize_feishu_app_id(self.app_id)
 
         if not isinstance(self.domain, str) or not self.domain.strip():
             raise ValueError("domain cannot be empty")
