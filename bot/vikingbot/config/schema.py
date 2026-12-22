@@ -495,6 +495,27 @@ class CompileConfig(BaseModel):
             "None inherits worker_concurrency."
         ),
     )
+    agent_runner: Literal["embedded", "http"] = Field(
+        default="embedded",
+        description=(
+            "embedded runs each model-driven step with the built-in agent loop; http sends it to "
+            "the agent runtime at agent_runner_url."
+        ),
+    )
+    agent_runner_url: str = Field(
+        default="",
+        description="Base URL of the agent runtime that implements the compile agent-run protocol.",
+    )
+
+    @model_validator(mode="after")
+    def require_agent_runner_url(self) -> "CompileConfig":
+        if self.agent_runner == "http" and not self.agent_runner_url.startswith(
+            ("http://", "https://")
+        ):
+            raise ValueError(
+                "agent_runner_url must be an http or https URL when agent_runner is http"
+            )
+        return self
 
 
 class AgentsConfig(BaseModel):

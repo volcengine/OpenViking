@@ -1,39 +1,28 @@
-"""The agent runner a compile pipeline hands each model-driven step to, and its in-process one."""
+"""The agent runners a compile pipeline hands each model-driven step to."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import asyncio
+from collections import Counter
+
+import httpx
 
 from vikingbot.agent.tools.filesystem import ReadFileTool
 from vikingbot.agent.tools.registry import ToolRegistry
-from vikingbot.compile import citations
-from vikingbot.compile.models import TURN_CUT_BY_OUTPUT_LIMIT
+from vikingbot.compile.models import TURN_CUT_BY_OUTPUT_LIMIT, AgentReply
+from vikingbot.compile.pipeline_agent import StoredPageTool, worker_tools
+from vikingbot.compile.renderer import validate_relative_file_path
+
+REQUEST_TIMEOUT_SECONDS = 60.0
+_RUN_STATES = ("running", "completed", "failed", "cancelled")
 
 
-@dataclass
-class AgentJob:
-    """One agent run for a compile worker, stated in terms any agent runtime can honour."""
+class AgentRunnerError(RuntimeError):
+    """An agent runtime refused a job, failed it, or answered in a shape the pipeline cannot read."""
 
-    stage: str
-    worker: str | None  # the worker the run is attributed to; a decision step has none
-    attempt_id: str | None  # the attempt a worker run belongs to; a decision step has none
-    messages: list[dict]  # the conversation so far, including earlier replies and corrections
-    files: dict[str, str]  # read-only inputs the messages refer to, by the path the agent sees
-    output: str | None  # directory the agent may write to; None when only a reply is expected
-    max_iterations: int
-    cite: dict[int, citations.Source] | None = None  # sources the output may cite as [[sN]] markers
-    reads: tuple[str, ...] = ()  # URIs the agent may read on demand (the Skill and the target)
-
-
-@dataclass
-class AgentReply:
-    """What a runner reports for one job."""
-
-    text: str | None  # the final reply; None when the turn budget ran out
-    usage: dict[str, int]
-    iterations: int = 0
-    tool_calls: int = 0
-    target_revisions: dict[str, str] = field(default_factory=dict)
+    def __init__(self, code: str, message: str = ""):
+        super().__init__(f"{code}: {message}" if message else code)
+        self.code = code
 
 
 class EmbeddedAgentRunner:
@@ -52,9 +41,6 @@ class EmbeddedAgentRunner:
             if job.files:
                 registry.register(ReadFileTool(allowed_paths=frozenset(job.files)))
             return registry, None
-        # pipeline_agent imports this module for AgentJob, so it is imported when a job runs.
-        from vikingbot.compile.pipeline_agent import worker_tools
-
         return await worker_tools(pipeline, job)
 
     async def run(self, job, *, on_plain_text=None) -> AgentReply:
@@ -118,3 +104,156 @@ class EmbeddedAgentRunner:
             tool_calls=len(calls),
             target_revisions=target_reader.target_revisions if target_reader else {},
         )
+
+
+class HttpAgentRunner:
+    """Send each job to an agent runtime that implements the compile agent-run protocol."""
+
+    tracks_target_reads = False
+
+    def __init__(self, pipeline, base_url, *, transport=None, poll_seconds=2.0):
+        self.pipeline = pipeline
+        self.base_url = base_url.rstrip("/")
+        self.poll_seconds = poll_seconds
+        self._transport = transport
+        self._sent: Counter[tuple] = Counter()
+
+    async def run(self, job, *, on_plain_text=None) -> AgentReply:
+        """Create the run, wait for it to end, and keep the files it wrote under the job's output."""
+        sandbox = self.pipeline.files.sandbox
+        written = {}
+        if job.output is not None:
+            for entry in await sandbox.list_files(job.output, max_entries=None):
+                relative = entry.path[len(job.output) + 1 :]
+                written[relative] = (await sandbox.read_file_bytes(entry.path)).decode("utf-8")
+        key = (job.stage, job.worker, job.attempt_id)
+        self._sent[key] += 1
+        created = await self._post("/agent/v1/runs", self._request(job, written), key=key)
+        run_id = created.get("run_id")
+        if not isinstance(run_id, str) or not run_id:
+            raise AgentRunnerError("invalid_response", "The created run has no run_id")
+        try:
+            status = await self._post("/agent/v1/runs/status", {"run_id": run_id})
+            while status["status"] == "running":
+                await asyncio.sleep(self.poll_seconds)
+                status = await self._post("/agent/v1/runs/status", {"run_id": run_id})
+        except asyncio.CancelledError:
+            await self._cancel(run_id)
+            raise
+        state, text, files, usage, error = self._checked(status)
+        if state != "completed":
+            raise AgentRunnerError(error.get("code") or state, error.get("message", ""))
+        if files and job.output is None:
+            raise AgentRunnerError(
+                "unexpected_files", "A job without an output directory returned files"
+            )
+        tool = StoredPageTool(None, sandbox, self.pipeline.target, sources=job.cite)
+        for relative, content in files.items():
+            path = f"{job.output}/{validate_relative_file_path(relative)}"
+            await sandbox.write_file_bytes(path, tool.stored(path, content.encode("utf-8")))
+        return AgentReply(text=text, usage=usage)
+
+    def _request(self, job, written):
+        """State the job as the protocol's create body."""
+        return {
+            "task_id": self.pipeline.session_key.chat_id,
+            "stage": job.stage,
+            "worker": job.worker,
+            "attempt_id": job.attempt_id,
+            "messages": job.messages,
+            "files": job.files,
+            "written": written,
+            "output": job.output,
+            "max_iterations": job.max_iterations,
+            "reads": list(job.reads),
+            "cite": {str(n): {"uri": s.uri, "label": s.title} for n, s in (job.cite or {}).items()},
+        }
+
+    def _headers(self):
+        """Forward the task's OpenViking identity the way the kernel forwards it to a Runtime."""
+        connection = self.pipeline.connection or {}
+        headers = {}
+        for name, header in (
+            ("api_key", "X-API-Key"),
+            ("account_id", "X-OpenViking-Account"),
+            ("user_id", "X-OpenViking-User"),
+            ("actor_peer_id", "X-OpenViking-Actor-Peer"),
+            ("request_id", "X-Tt-Logid"),
+        ):
+            if connection.get(name):
+                headers[header] = str(connection[name])
+        return headers
+
+    async def _post(self, path, body, *, key=None):
+        """Post to the runtime, retrying a transport failure or a busy answer like a model request."""
+        headers = self._headers()
+        if key is not None:
+            headers["Idempotency-Key"] = ":".join(
+                part or "-"
+                for part in (self.pipeline.session_key.chat_id, *key, str(self._sent[key]))
+            )
+        retries = self.pipeline.limits.model_retries
+        async with httpx.AsyncClient(transport=self._transport) as client:
+            for attempt in range(retries + 1):
+                failure = None
+                try:
+                    response = await client.post(
+                        self.base_url + path,
+                        json=body,
+                        headers=headers,
+                        timeout=REQUEST_TIMEOUT_SECONDS,
+                    )
+                    if response.status_code == 429 or response.status_code >= 500:
+                        failure = f"HTTP {response.status_code}: {response.text[:200]}"
+                except httpx.TransportError as exc:
+                    failure = str(exc)
+                if failure is None:
+                    break
+                if attempt == retries:
+                    raise AgentRunnerError("unavailable", failure)
+                await asyncio.sleep(min(0.5 * 2**attempt, 8.0))
+        if response.status_code >= 400:
+            raise AgentRunnerError(
+                "rejected", f"HTTP {response.status_code}: {response.text[:200]}"
+            )
+        try:
+            return response.json()
+        except ValueError:
+            raise AgentRunnerError("invalid_response", "The agent runtime did not return JSON")
+
+    async def _cancel(self, run_id):
+        """Ask the runtime to stop a run this task no longer waits for."""
+        try:
+            async with httpx.AsyncClient(transport=self._transport) as client:
+                await client.post(
+                    self.base_url + "/agent/v1/runs/cancel",
+                    json={"run_id": run_id},
+                    headers=self._headers(),
+                    timeout=REQUEST_TIMEOUT_SECONDS,
+                )
+        except httpx.HTTPError:
+            pass
+
+    @staticmethod
+    def _checked(status):
+        """Return the fields of a status body, refusing one that does not follow the protocol."""
+        state = status.get("status")
+        files = status.get("files", {})
+        usage = status.get("usage", {})
+        text = status.get("text")
+        error = status.get("error") or {}
+        shaped = (
+            state in _RUN_STATES
+            and isinstance(files, dict)
+            and all(isinstance(k, str) and isinstance(v, str) for k, v in files.items())
+            and isinstance(usage, dict)
+            and all(isinstance(v, int) for v in usage.values())
+            and (text is None or isinstance(text, str))
+            and isinstance(error, dict)
+            and all(isinstance(v, str) for v in error.values())
+        )
+        if not shaped:
+            raise AgentRunnerError(
+                "invalid_response", "The status body does not follow the protocol"
+            )
+        return state, text, files, usage, error

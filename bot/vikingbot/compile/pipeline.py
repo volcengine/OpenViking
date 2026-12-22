@@ -24,6 +24,8 @@ from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.models import (
     COMPILE_DRAFT_ROOT,
     RESULT_JSON,
+    AgentJob,
+    AgentReply,
     CompileFailure,
     has_directory_plan,
     utc_now,
@@ -75,7 +77,7 @@ from vikingbot.compile.renderer import (
     validate_relative_file_path,
 )
 from vikingbot.compile.results import Document, Source
-from vikingbot.compile.runner import AgentJob, AgentReply, EmbeddedAgentRunner
+from vikingbot.compile.runner import AgentJob, AgentReply, EmbeddedAgentRunner, HttpAgentRunner
 from vikingbot.compile.sources import IMAGE_ABSTRACT_REPRESENTATION
 
 # Total character budget for auto-inlining Skill reference/config files into the shared prompt.
@@ -103,7 +105,7 @@ class Pipeline:
         skill,
         usage,
         exec_enabled: bool = False,
-        runner=None,
+        agent_runner_url: str | None = None,
     ):
         self.client, self.limits, self.request = client, limits, request
         self.target, self.skill = request.to, skill
@@ -113,7 +115,11 @@ class Pipeline:
         self.exec_enabled = bool(exec_enabled)
         self.files = TaskFiles(sandbox)
         self.loop, self.session_key, self.connection = loop, session_key, connection
-        self.runner = runner or EmbeddedAgentRunner(self)
+        self.runner = (
+            HttpAgentRunner(self, agent_runner_url)
+            if agent_runner_url
+            else EmbeddedAgentRunner(self)
+        )
         self.usage = usage
         self.sources: dict[str, Source] = {}
         self.evidence, self.status = {}, {}
