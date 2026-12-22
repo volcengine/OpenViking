@@ -102,21 +102,21 @@ PR 的关联 Commit、评论的父 PR 等只能按已知系统关系填 `parent_
 
 本脚本只有当前骨架：
 
-- 有 complete diff、某侧 revision 等于骨架、源码非 dirty，且模块成员带有效行范围时，按该侧行范围相交。
-- `git_state=clean` 且 `working_tree_dirty=false` 时才允许 Git 快照的精确行匹配；`git_state=unknown`
-  （包括没有 git、HEAD 探测失败或 status 失败）一律降为文件级并记录 warning。
-  只有明确探测为非 Git 的 `git_state=not-git` 才可按 dirty 不适用处理，并结合显式 revision 与完整 diff 行匹配。
-  缺少 `git_state` 的旧事实包仅保留已知 clean Git HEAD 的精确匹配，其他情况重新生成 facts 后再判断。
-- 可比较侧存在时不再用另一陈旧侧的文件级命中扩大关联。
-- 不同版本、缺 revision、partial diff、dirty、Git 状态未知或模块成员无行范围时降为文件级。
-- 不做历史 checkout 或多版本重命名链推导；找不到路径/符号时交给子 Agent 候选归类。
+- 已有 `parent_event_ids` 且自身没有 `changed_files`、`symbols` 的事件不单独创建 LLM 分类任务；
+  等待父事件分类后通过 `explicit-parent` 继承模块关联，状态记为 awaiting-parent/inherited-from-parent。
+  自身有文件或符号证据的内联评论、Commit 等仍独立处理。
+- 同 revision 的 symbol_id 可形成符号级证据；Changed Files 路径命中形成文件级证据，不根据 hunk 与模块行范围生成精确行级归属。
+- 符号版本不一致时不采用该 symbol-id；diff 不完整或 hunk 缺失不影响已有路径证据，但相应覆盖缺口仍需记录。
+- 不切换历史版本或推导多版本重命名链；找不到路径/符号时进入候选归类，可由子 Agent 或主 Agent 完成。
 
 ## 语义候选与版本结论
 
-缺定位/截断/匹配失败事件保留原文和模块描述，进入子 Agent 任务。
+缺定位/截断/匹配失败事件保留原文和模块描述，进入分类任务；可并行分给子 Agent，也可由主 Agent 顺序处理。
 LLM 只能提出模块候选或 abstain，不能创造 PR↔Commit 系统关联、人物身份或已合并状态。
 未合并 PR、目标版本之后的讨论、非祖先 Commit 分开呈现。
 历史关联仅提供演进线索；是否影响当前代码需要源码与版本证据复核。
+候选关联可用于模块演进正文、主要参与模块、推荐 reviewer 和模块活动统计，但必须保留“候选/含候选”标记；
+同一 PR/模块的确定证据优先且不重复计数，confirmed/candidate 数量分别保存，候选不得升级为确定文件修改关系。
 
 ## 进入 Wiki 前的内容分析
 
@@ -126,5 +126,5 @@ LLM 只能提出模块候选或 abstain，不能创造 PR↔Commit 系统关联�
 两者相符不自动证明精确行级变更或合并状态。推理说明依据，不伪造 diff。
 候选标签和任务 ID 留在 work，正文对具体不确定结论作简洁说明。
 实际审批和评论从完整分片中提取，机器人总结与人工评审分开。
-源码不可用时只交付基于 PR 原文的主题演进与任务画像，明确其证据边界；
+源码不可用时只交付基于 PR 原文的主题演进与开发者画像，明确其证据边界；
 不制造确定模块归属、不声称已核实当前实现。此时跳过需要 facts/modules 的关联 CLI。

@@ -36,7 +36,7 @@
     task-manifest.json
     tasks/<task-id>.json
   decisions/
-    <task-id>.jsonl              # 每个子 Agent 独立写入
+    <task-id>.jsonl              # 每个任务执行者独立写入
     decisions.jsonl              # 主 Agent 合并
     manifest.json               # Agent：模型/提示、任务结果文件与状态
   links-final/                   # 带 --decisions 重跑；结构与首轮相同
@@ -56,7 +56,6 @@
   evolution.md                   # 仅无 source 的 pulls 主流程：跨模块/主题的 PR 演进
   developer-profile.md           # 只要 from 显式提供 pulls 就生成
   version-releases.md            # 提供 releases/tags 且有可读记录时生成
-  diagrams/<diagram-id>.mmd       # 可选，也可内嵌 Markdown
 ```
 
 上表是所有输入组合的产物并集，不是每次都生成的固定目录。实际白名单：
@@ -70,7 +69,7 @@
 | pulls + releases（无 source） | README、index、developer-profile；按实际数据生成 evolution、version-releases | modules、源码图表、完整代码模块页 |
 | 仅 releases | README、index；有可读记录时生成 version-releases | modules、evolution、developer-profile、源码图表 |
 
-每类输入独立判空：某一类为空只跳过它对应的页面、表格或章节，不影响其他有数据的输入；developer-profile 是例外，显式提供 pulls 时即使为空也生成，并保留固定四列。
+每类输入独立判空：某一类为空只跳过它对应的页面、表格或章节，不影响其他有数据的输入；developer-profile 是例外，显式提供 pulls 时即使为空也生成，并保留固定五列。
 只有全部已提供的主输入均确认为空时，不生成其他数据表、缺失页或解释为什么缺数据的段落；显式提供 pulls 时仍按前述例外生成 developer-profile；
 读取失败在 work 与运行报告记录，不能冒充空数据或成功完成。
 有部分材料时仅生成可支撑的目标页，缺口记入 work 与运行报告，不在正文解释；
@@ -84,7 +83,7 @@ work 中也只建立所运行阶段的目录；releases 不造空 facts/modules/
 只交付 facts 时，其内自带 README/meta 即可独立使用。
 最终 Wiki 引用的源码需保留版本/哈希和范围；若不随包带源码，引用真实源码浏览地址，
 不能仅留下本机临时路径。私有数据沿用原权限，不自动发布。
-有稳定源码/PR URI 时直接引用；非 Git 快照的行范围与读取内容哈希登记在 work 的 evidence-index，
+有稳定源码/PR URI 时直接引用；源码快照的行范围与读取内容哈希登记在 work 的 evidence-index，
 不要把 snapshot ID 复制到每页页头。历史陈述链接事件正文，不只链接候选关联 JSONL。
 来源与统计口径就近写在对应页面（模块页、开发者画像、版本发布），不再生成集中的 references/sources.md；
 无稳定来源链接时必要证据片段保存在 work，不向读者目录倾倒过程文件。
@@ -96,20 +95,16 @@ work 中也只建立所运行阶段的目录；releases 不造空 facts/modules/
 ## 骨架字段
 
 `meta.json` 的实际 schema 为 `repository-outline-v1`：
-`repo_id`、`repo`、`revision`、`git_head`、`git_state`、`working_tree_dirty`、`source_sha256`、`status`、
+`repo_id`、`repo`、`revision`、`source_sha256`、`status`、
 `analysis_mode`、`counts`、`engines`、`versions`、`scope`、`warnings`。
 
 - `analysis_mode` 为 outline/docs-only，`status` 为 complete/partial。
-- `engines` 为实际使用的 python-ast/tree-sitter/unparsed/header-unresolved；Go 使用 tree-sitter，不再输出 go-parser。
+- `engines` 为实际使用的 python-ast/unparsed/header-unresolved；只有 Python 生成 AST symbol，其他语言保留文件级证据。
 - complete 表示已登记源码的抽取未记 gap，不代表调用图或业务语义完整。
 - `skeleton.jsonl` 记录声明路径、闭区间行号、行数、符号与原始来源；resolution 固定 syntax。
-- `git_head` 是实际探测到的 Git HEAD，非 Git 或探测失败时为 null；`git_state` 为 clean/dirty/not-git/unknown，
-  `working_tree_dirty` 为 true/false/null。unknown（包括 HEAD 或 status 探测失败）写入 warnings 并禁止行级匹配；
-  只有 clean 或明确的 not-git 才满足工作树可比条件。
 - `source_sha256` 汇总所有未排除文件的内容哈希与完整路径清单；`files.jsonl` 记录已登记源码及保守降级 `.h` 的哈希/总行数/前端。
-  `.h` 未显式指定语言时为 `header-unknown` / `language_detection=unspecified`，提取器为 `header-unresolved`，
-  只保留文件级候选并记录 `header-language-unspecified` gap；`--header-language c|cpp` 时记录 `explicit`。
-- `scope.header_language` 保存本次显式指定的 `.h` 语言，未指定时为 null。
+  `.h` 为 `header-unknown` / `language_detection=unspecified`，提取器为 `header-unresolved`，
+  只保留文件级候选并记录 `header-language-unspecified` gap；`.c` 按 unsupported/unparsed 保留文件级证据。
 - `directory-paths.jsonl` 保留文件及目录路径。
 - `module-candidates.jsonl` 含文件与声明候选，无识别源码时含 README 候选。
 - 默认过滤和不可解析范围分别写 excluded/gaps；未知后缀在 `files.jsonl` 中没有逐文件记录，但仍保留路径并纳入 `source_sha256`。
@@ -140,7 +135,7 @@ work 中也只建立所运行阶段的目录；releases 不造空 facts/modules/
 
 仓库与 revision 必须匹配骨架。每模块要求唯一非空 ID、名称、聚类理由和非空 members。
 member 可以是现存符号 ID、文件/目录路径、文件中的有效行范围。
-目录成员展开为当前快照的下属文件；文件无范围代表文件级归属。
+目录成员展开为当前快照的下属文件；`.` 或 `./` 表示仓库根目录并展开全部文件，不能附带单个文件的行范围；文件无范围代表文件级归属。
 声明成员自动取得路径与行范围；若同时填 path 必须一致。
 使用粗粒度目录成员时在工作记录说明；正文仍需通过源码阅读解释实际业务函数和对象。
 空仓库没有任何成员时不运行关联 CLI，在 work/coverage.json 记录无可组织内容；
@@ -160,14 +155,15 @@ member 可以是现存符号 ID、文件/目录路径、文件中的有效行范
 {
   "event_id": "example/repo-123/pull_request/42",
   "module_id": "resource-lifecycle",
-  "method": "path-and-lines",
+  "method": "path",
   "resolution": "evidence-backed",
   "evidence": {
     "path": "src/resource.py",
     "side": "new",
-    "revision": "<facts-meta-revision>",
-    "member_range": [40, 72],
-    "changed_ranges": [[45, 50]]
+    "event_revision": "<event-after-revision>",
+    "module_revision": "<facts-meta-revision>",
+    "granularity": "file",
+    "reason": "path-hit"
   },
   "input_fingerprint": "<actual-input-fingerprint>"
 }
@@ -176,16 +172,15 @@ member 可以是现存符号 ID、文件/目录路径、文件中的有效行范
 | method | 含义 |
 |---|---|
 | symbol-id | 同 revision 的精确符号 ID |
-| path-and-lines | 同版本完整 diff 与带行范围的模块成员闭区间相交 |
 | path | 文件路径归属，不宣称符号精度 |
 | explicit-parent | 继承已有系统父事件的模块，evidence 保存 parent_event_id |
-| llm-inferred | 子 Agent 候选归类，evidence 保存 reason/evidence_refs/task_id |
+| llm-inferred | 子 Agent 或主 Agent 的候选归类，evidence 保存 reason/evidence_refs/task_id |
 
 多条证据可指向同一 event/module pair，`link_records` 不等于关联事件数。
 父关系继承 candidate 时仍为 candidate；不因传播升级。
-`unlinked-events.jsonl` 包括 pending / abstained / classified-as-candidate，
-因此文件非空不一定表示还有未执行任务。
-`meta.pending_events` 表示尚未回收的决策数；candidate/abstain 即使已处理，整体仍 partial。
+`unlinked-events.jsonl` 包括 pending / abstained / classified-as-candidate / awaiting-parent / inherited-from-parent，
+因此文件非空不一定表示还有未执行任务；`meta.pending_events` 只统计尚未回收的分类任务，
+candidate/abstain 即使已处理，整体仍 partial。
 实际任务/decisions 格式见 [脚本用法](script-usage.md)。
 
 当前 matcher 按文件是否有命中判断缺口，不对每个 hunk 的未归属片段做完整审计；
@@ -218,11 +213,18 @@ updated_at 不因编辑正文增加一次活动；缺时间单列。
 
 首页模块表第三列“推荐review人”使用每模块的实际已评审 PR 数，取最高者、并列全部列出。
 同一 reviewer 对同一 PR 的多次评审/行内意见去重；排除自评、机器人和仅受邀未评审者。
-不将全仓评审频次直接套到各模块。只有候选模块关联或缺少可用评审记录时，该单元格留空，
-不写占位文字。推荐只说明历史参与频次，不授予 Owner 身份。
+不将全仓评审频次直接套到各模块。确定关联的 reviewer 优先；候选模块关联也可参与排序，
+但含候选的结果必须标注“候选/含候选”，人数写成“N 个 PR（含候选）”，不得称为精确模块评审次数。
+缺少实际评审记录时该单元格留空，不写占位文字。推荐只说明历史参与线索，不授予 Owner 身份。
 
 明细至少保存 module_id、actor_id、role、metric、count、event_ids、window、
 resolution、identity_basis；count 必须等于其去重计数集合大小，另保留贡献单元去重映射。
+“主要参与模块”只统计本人 authored 且 merged 的 PR，最多 3 个，可合并 evidence-backed 确定关联与 llm-inferred 候选；
+默认按去重 PR 数排序，同一 PR/模块同时有确定和候选证据时只计一次并优先视为确定。
+只有文件级或 hunk 级增删行可按模块归属时，才用模块行数作为次级排序依据；PR 级总行数不得分摊到模块。
+含候选的模块必须标注“候选”或“含候选”。无 source、模块未冻结或无任何有依据的关联时留空。
+模块级活动统计可使用候选，但必须分别保存 confirmed_pr_count 与 candidate_pr_count，页面不得把候选数表述为精确模块次数；
+全仓 PR、Review 与增删行统计仍按原始事件精确计算，不需要模块关联。
 
 ## 输入组合与独立页
 
@@ -232,6 +234,8 @@ pulls 只读取显式输入，源码也必须显式提供才可用于模块关�
 读者页面目标与依赖读取是两个维度，不因为 pulls 需要源码就额外生成代码 Wiki。
 
 `developer-profile.md`：只要 `from` 显式提供 pulls（包括 `[pulls]` 和 `[source, pulls]`）就生成；未提供 pulls 时不生成。
+贡献表固定五列，开发者画像使用自然语言归纳，不在单元格堆叠 PR 标题、编号或评审计数；
+代表 event IDs、正文依据和模块聚合明细保存在 work，不要求在画像单元格中罗列 PR 链接。
 
 `version-releases.md`（消费 releases/tags；提供 releases 且有可读记录时生成）：
 

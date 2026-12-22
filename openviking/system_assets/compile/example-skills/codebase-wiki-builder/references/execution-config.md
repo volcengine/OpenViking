@@ -32,7 +32,7 @@ extract_facts.py 与 link_history.py 的接口和 schema 保持不变。
 | `[R, pulls]` | 代码 Wiki + PR 历史关联、模块增补与开发者画像 |
 | `[R, releases]` | 代码 Wiki + Release 归纳与版本发布页 |
 | `[R, pulls, releases]` | 上述内容按实际数据组合 |
-| `[pulls]` | PR 主题演进、人物统计与任务画像，不读 R |
+| `[pulls]` | PR 主题演进、人物统计与开发者画像，不读 R |
 | `[releases]` | 只读取并归纳 Release 记录 |
 
 ## 2. 输入与工作记录
@@ -47,7 +47,7 @@ extract_facts.py 与 link_history.py 的接口和 schema 保持不变。
 | repo_id | 全部 | 可核验稳定仓库身份；未知时不与其他数据合并 |
 | repo、revision | 读取源码时 | repo 为可读本地快照或记录远端映射；只有本地 repo 才运行抽取脚本 |
 | work、output | 全部 | 新建且互不包含、均在输入之外；Compile 的 to 只接收正文 |
-| engine、exclude、header_language | 执行抽取时 | 沿用已有参数；不因解析器不支持而排除语言或测试；`.h` 仅在明确知道语言时传 c/cpp，未知时保留文件级降级 |
+| revision、exclude | 执行抽取时 | 仅作为脚本内部选项，不是 Compile 请求参数；不因不生成 symbol 而排除语言或测试；非 Python 与 `.h` 保留文件级降级，由 Agent 回读源码 |
 | 窗口/时区/知识截点/身份映射 | pulls、releases 按需 | 记录真实来源；凭据只在运行时注入 |
 
 Agent 在 `work/run-manifest.json` 记录每个 input URI、角色、instruction 原文、
@@ -58,15 +58,13 @@ source/pulls/releases URI、requested_reads、actual_reads、快照/内容哈希
 
 ## 3. 版本与目录隔离
 
-- 源码：Git 记录 HEAD 和 dirty 状态；显式 revision 必须等于 checkout HEAD。
-  非 Git 按内容生成 snapshot ID；源码文件哈希变化时停止使用混合快照。
+- 源码：revision 采用调用方显式提供的值，缺省按全部未排除文件的内容生成 snapshot ID；
+  源码文件哈希变化时停止使用混合快照。
 - 历史：保存实际事件字段、版本、分片及哈希；不能用当前行号套不同 revision 的 diff。
-  当前源码、dirty 内容和历史提交分开。目标版本之后的讨论不能回填为当时事实。
+  当前源码与历史提交分开。目标版本之后的讨论不能回填为当时事实。
 - releases：保存原始发布字段及来源，不需要伪造源码 revision。
 - work 不在 output 内；CLI out 为 work/facts 或 work/links-*，不能指向最终发布目录。
   每次使用新空目录，禁止增量覆盖旧事实。独立事实包保留 README/meta/JSONL。
-- 不同运行使用同一 to 且已有内容时，不删除或覆盖旧产物来凑新清单；
-  要求独立新产物目录，不隐式合并不同运行。
 - 事实、modules、events 改变后旧 input_fingerprint 与分类决策失效；重新关联并统计。
   机械步骤与已冻结决策可重放；首次 LLM 结论不保证字节级一致。
 
@@ -76,7 +74,7 @@ source/pulls/releases URI、requested_reads、actual_reads、快照/内容哈希
 有 source → 准备源码结构 → 研读实现/测试 → 代码模块页与首页
          → 若显式提供 pulls：并行读取事件，模块冻结后关联并按需增补演进/评审
          → 若显式提供 releases：读取完整发布记录并归纳版本变化
-有 pulls 无 source → 读取完整事件 → 主题演进 + 人物统计/任务画像
+有 pulls 无 source → 读取完整事件 → 主题演进 + 人物统计/开发者画像
 有 releases → 读取完整发布记录 → 去重/分组/日期核验 → 版本发布页
 ```
 
@@ -91,12 +89,13 @@ source/pulls/releases URI、requested_reads、actual_reads、快照/内容哈希
 
 ## 5. 按需检查依赖
 
-- 需要运行源码抽取时检查 Python ≥ 3.10；Go 和其他 Tree-sitter 路径检查
-  Python 运行库和 grammar，不检查或安装 Go 工具链。缺失时明确范围，不暗装业务依赖。
+- 需要运行源码抽取时检查 Python ≥ 3.10；脚本仅使用标准库，不检查或安装外部语言工具链。
+  Python 不可用时保留真实源码阅读与手工证据，不暗装业务依赖。
 - 未提供 pulls 时不运行 link_history.py，不读取任何评审或事件数据。
 - 提供 pulls、可读源码且有合法骨架/模块/事件时运行 link_history.py 关联历史；
   无源码或缺少合法 facts/modules 时跳过关联，保留有证据的 PR 主题与人物分析。
 - releases 只需要发布数据只读能力与页面写作，不检查解析器或子 Agent 分类工具。
-- LLM 聚类/待关联事件归类按对应流程拆子 Agent；无能力时如实报告受阻范围。
+- LLM 聚类/待关联事件归类可按对应流程拆子 Agent 并行；无该能力或任务量较小时由主 Agent 顺序完成，
+  不因此报告 blocked。只有实际缺少读取、写入或其他必需能力时才报告对应受阻范围。
 - 远端接口与鉴权由执行环境提供，不修改 ovcli 配置，不切换实例，不自动抓取外部网站。
   Key 不写日志、manifest 或 Wiki。读取返回 401/403/404 时核实连接目标，不改用其他实例猜数据。

@@ -24,9 +24,9 @@ def relative_path(value):
     if not isinstance(value, str) or not value or "\\" in value:
         raise ValueError(f"Expected a repository-relative POSIX path: {value!r}")
     path = PurePosixPath(value)
-    if path.is_absolute() or ".." in path.parts or ":" in path.parts[0]:
+    if path.is_absolute() or ".." in path.parts or (path.parts and ":" in path.parts[0]):
         raise ValueError(f"Unsafe repository-relative path: {value!r}")
-    return str(path)
+    return "." if not path.parts else str(path)
 
 
 def load_rows(path):

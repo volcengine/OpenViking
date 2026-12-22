@@ -17,10 +17,6 @@ def line_range(start, end):
     return start, end
 
 
-def overlaps(a, b):
-    return a[0] <= b[1] and b[0] <= a[1]
-
-
 def module_index(facts, document):
     meta = json.loads((facts / "meta.json").read_text())
     if meta["schema_version"] != "repository-outline-v1":
@@ -58,15 +54,21 @@ def module_index(facts, document):
                 by_symbol.setdefault(sid, set()).add(mid)
             else:
                 path = relative_path(member.get("path"))
-                if path not in known_paths:
+                is_root = path == "."
+                if is_root and ("start_line" in member or "end_line" in member):
+                    raise ValueError("Repository-root module member cannot have a file line range")
+                if not is_root and path not in known_paths:
                     raise ValueError("Module member path is not in the snapshot: " + path)
                 span = None
-                if "start_line" in member or "end_line" in member:
+                if not is_root and ("start_line" in member or "end_line" in member):
                     span = line_range(member.get("start_line"), member.get("end_line"))
                     if span[1] > inventory.get(path, {}).get("line_count", 0):
                         raise ValueError("Module member range exceeds source: " + path)
-            targets = [r["path"] for r in path_records
-                       if r["kind"] == "file" and r["path"].startswith(path + "/")] if path in directories else [path]
+            if path == ".":
+                targets = [r["path"] for r in path_records if r["kind"] == "file"]
+            else:
+                targets = [r["path"] for r in path_records
+                           if r["kind"] == "file" and r["path"].startswith(path + "/")] if path in directories else [path]
             for target in targets:
                 by_path.setdefault(target, []).append((mid, span))
     if not modules:
@@ -83,6 +85,11 @@ def changed_spans(file, side):
         if count:
             result.append(line_range(start, start + count - 1))
     return result
+
+
+def parent_location_only(event):
+    """A child without its own file/symbol evidence inherits its parent's module links."""
+    return bool(event.get("parent_event_ids")) and not event.get("changed_files") and not event.get("symbols")
 
 
 def associate(facts, module_file, event_file, output, *, batch_size=10, decisions=None):
@@ -134,38 +141,15 @@ def associate(facts, module_file, event_file, output, *, batch_size=10, decision
                 path = relative_path(path)
                 members = by_path.get(path, [])
                 revision = changed.get(rev_key, event.get(rev_key))
-                spans = changed_spans(changed, side)
-                git_state = meta.get("git_state")
-                if git_state is None:
-                    # Compatibility with older facts: only a known clean Git HEAD stays exact.
-                    working_tree_comparable = (
-                        bool(meta.get("git_head")) and meta.get("working_tree_dirty") is False)
-                else:
-                    working_tree_comparable = git_state == "not-git" or (
-                        git_state == "clean" and meta.get("working_tree_dirty") is False)
-                exact = (revision == meta["revision"] and working_tree_comparable
-                         and spans and changed.get("diff_status") == "complete")
-                sides.append((side, path, members, revision, spans, bool(exact)))
-            # A comparable side is stronger than a stale side of the same diff.
-            # Do not widen a precise new-side hit with an old-side file-only hit.
-            if any(s[5] for s in sides):
-                sides = [s for s in sides if s[5]]
-            for side, path, members, revision, spans, exact in sides:
-                for mid, member_span in members:
-                    if exact and member_span is not None:
-                        intersections = [s for s in spans if overlaps(member_span, s)]
-                        if not intersections:
-                            continue
-                        method = "path-and-lines"
-                        proof = dict(path=path, side=side, revision=revision,
-                                     member_range=list(member_span), changed_ranges=intersections)
-                    else:
-                        method = "path"
-                        proof = dict(path=path, side=side, event_revision=revision,
-                                     module_revision=meta["revision"],
-                                     granularity="file", reason="no-comparable-complete-line-ranges")
+                changed_spans(changed, side)  # Validate normalized hunk ranges.
+                sides.append((side, path, members, revision))
+            for side, path, members, revision in sides:
+                for mid, _member_span in members:
+                    proof = dict(path=path, side=side, event_revision=revision,
+                                 module_revision=meta["revision"],
+                                 granularity="file", reason="path-hit")
                     matched = True
-                    add(eid, mid, method, proof)
+                    add(eid, mid, "path", proof)
             if not matched:
                 missing.append(dict(reason="changed-file-not-matched", changed_file=changed))
         changed_files_status = event.get("changed_files_status") or "unknown"
@@ -202,10 +186,11 @@ def associate(facts, module_file, event_file, output, *, batch_size=10, decision
                                                             if r["event_id"] == eid})))
     catalog = [dict(module_id=mid, name=m["name"], description=m.get("description", ""),
                     reason=m["reason"], members=m["members"]) for mid, m in sorted(modules.items())]
+    classification_pending = [p for p in pending if not parent_location_only(p["event"])]
     tasks, task_for_event = [], {}
-    effective_batch_size = min(batch_size, max(1, (len(pending) + 1) // 2))
-    for offset in range(0, len(pending), effective_batch_size):
-        batch = pending[offset:offset + effective_batch_size]
+    effective_batch_size = min(batch_size, max(1, (len(classification_pending) + 1) // 2))
+    for offset in range(0, len(classification_pending), effective_batch_size):
+        batch = classification_pending[offset:offset + effective_batch_size]
         tid = "associate-" + digest([fingerprint, [p["event"]["event_id"] for p in batch]])[:16]
         task = dict(task_id=tid, input_fingerprint=fingerprint, events=batch,
                     module_catalog="module-catalog.json",
@@ -252,10 +237,20 @@ def associate(facts, module_file, event_file, output, *, batch_size=10, decision
         remaining = [p for p in task["events"] if p["event"]["event_id"] not in handled]
         if remaining:
             open_tasks.append(dict(task, events=remaining))
-    unlinked = [dict(event_id=p["event"]["event_id"], reasons=p["reasons"],
-                     state="abstained" if p["event"]["event_id"] in {d["event_id"] for d in abstained}
-                     else "classified-as-candidate" if p["event"]["event_id"] in handled else "pending")
-                for p in pending]
+    linked_event_ids = {r["event_id"] for r in links.values()}
+    abstained_ids = {d["event_id"] for d in abstained}
+    unlinked = []
+    for item in pending:
+        eid = item["event"]["event_id"]
+        if eid in abstained_ids:
+            state = "abstained"
+        elif eid in handled:
+            state = "classified-as-candidate"
+        elif parent_location_only(item["event"]):
+            state = "inherited-from-parent" if eid in linked_event_ids else "awaiting-parent"
+        else:
+            state = "pending"
+        unlinked.append(dict(event_id=eid, reasons=item["reasons"], state=state))
     summary = dict(schema_version="module-history-links-v1", repo_id=meta["repo_id"],
                    revision=meta["revision"], input_fingerprint=fingerprint,
                    status="partial" if pending else "complete", events=len(events),

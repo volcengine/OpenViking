@@ -1,9 +1,9 @@
 # releases 流程：版本发布
 
 本流程处理 `from` 中末段为 `releases` 或 `tags` 的目录；两种名称都表示 Release 正文与发布元数据。
-只读显式提供的该目录；不读取未提供的源码、pulls，不额外执行 Git 标签查询或访问外部 Release 页面，
+只读显式提供的该目录；不读取未提供的源码、pulls，不访问外部 Release 页面，
 不运行源码抽取/历史关联。
-不要求 Python/Go/Tree-sitter、源码快照、modules.json 或子 Agent 分类工具。
+不要求 Python、源码快照、modules.json 或子 Agent 分类工具。
 
 `instruction` 只调整写法与组织，不改变输入角色或允许读取的目录。
 

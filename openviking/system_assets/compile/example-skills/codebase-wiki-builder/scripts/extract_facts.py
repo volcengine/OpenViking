@@ -5,13 +5,9 @@ from __future__ import annotations
 import argparse
 import ast
 import fnmatch
-import importlib
-import importlib.metadata
 import json
 import os
 from pathlib import Path
-import shutil
-import subprocess
 import sys
 import tempfile
 
@@ -20,34 +16,14 @@ from outline_common import digest, digest_file, empty_output, write_json, write_
 EXTENSIONS = {
     ".py": "python", ".pyi": "python", ".go": "go", ".js": "javascript", ".jsx": "javascript",
     ".mjs": "javascript", ".cjs": "javascript", ".ts": "typescript", ".tsx": "tsx",
-    ".java": "java", ".rs": "rust", ".c": "c", ".cc": "cpp",
+    ".java": "java", ".rs": "rust", ".cc": "cpp",
     ".cpp": "cpp", ".cxx": "cpp", ".hpp": "cpp",
-    ".rb": "unsupported", ".php": "unsupported", ".swift": "unsupported",
+    ".c": "unsupported", ".rb": "unsupported", ".php": "unsupported", ".swift": "unsupported",
     ".kt": "unsupported", ".kts": "unsupported", ".cs": "unsupported",
     ".scala": "unsupported", ".vue": "unsupported", ".svelte": "unsupported",
     ".sh": "unsupported", ".sql": "unsupported", ".lua": "unsupported",
 }
 SKIP = {".git", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cache", ".pytest_cache"}
-NODE_KINDS = {
-    "python": {"class_definition": "class", "function_definition": "function"},
-    "go": {"function_declaration": "function", "method_declaration": "method",
-           "type_spec": "type", "type_alias": "type"},
-    "javascript": {"function_declaration": "function", "generator_function_declaration": "function",
-                   "class_declaration": "class", "method_definition": "method"},
-    "typescript": {"function_declaration": "function", "class_declaration": "class",
-                   "method_definition": "method", "interface_declaration": "interface",
-                   "type_alias_declaration": "type", "enum_declaration": "enum"},
-    "java": {"class_declaration": "class", "interface_declaration": "interface",
-             "record_declaration": "class", "enum_declaration": "enum",
-             "method_declaration": "method", "constructor_declaration": "constructor"},
-    "rust": {"function_item": "function", "struct_item": "class", "enum_item": "enum",
-             "trait_item": "interface", "type_item": "type"},
-    "c": {"function_definition": "function", "struct_specifier": "class",
-          "enum_specifier": "enum", "type_definition": "type"},
-    "cpp": {"function_definition": "function", "class_specifier": "class",
-            "struct_specifier": "class", "enum_specifier": "enum"},
-}
-NODE_KINDS["tsx"] = NODE_KINDS["typescript"]
 
 
 def python_outline(data):
@@ -67,66 +43,7 @@ def python_outline(data):
     return result
 
 
-def tree_sitter_outline(data, language):
-    ts = importlib.import_module("tree_sitter")
-    package = "tree_sitter_" + ("typescript" if language == "tsx" else language)
-    grammar = importlib.import_module(package)
-    entry = "language_" + language if language in {"typescript", "tsx"} else "language"
-    parser = ts.Parser(ts.Language(getattr(grammar, entry)()))
-    # Require UTF-8 for this frontend; don't invent evidence over decoded replacement characters.
-    data.decode("utf-8-sig")
-    tree = parser.parse(data)
-    result = []
-    stack = [(tree.root_node, ())]
-    while stack:
-        node, parents = stack.pop()
-        if node.type == "ERROR" or node.is_missing:
-            continue
-        kind = NODE_KINDS[language].get(node.type)
-        name_node = node.child_by_field_name("name")
-        if node.type == "variable_declarator":
-            value = node.child_by_field_name("value")
-            if value is not None and value.type in {"arrow_function", "function_expression", "generator_function"}:
-                kind = "function"
-        if language in {"c", "cpp"} and node.type in {"declaration", "field_declaration"}:
-            declarator = node.child_by_field_name("declarator")
-            if declarator is not None and declarator.type == "function_declarator":
-                kind = ("method" if language == "cpp" and node.type == "field_declaration"
-                        else "function")
-        if kind and name_node is None and language in {"c", "cpp"}:
-            name_node = node.child_by_field_name("declarator")
-            while name_node is not None and name_node.child_by_field_name("declarator") is not None:
-                name_node = name_node.child_by_field_name("declarator")
-        if kind and name_node is not None and not node.has_error:
-            name = data[name_node.start_byte:name_node.end_byte].decode("utf-8")
-            if language == "go" and kind == "method":
-                receiver = node.child_by_field_name("receiver")
-                declarations = receiver.named_children if receiver is not None else []
-                receiver_type = declarations[0].child_by_field_name("type") if declarations else None
-                # Preserve receiver-qualified method names for value, pointer and generic receivers.
-                while receiver_type is not None and receiver_type.type in {"pointer_type", "generic_type"}:
-                    if receiver_type.type == "generic_type":
-                        receiver_type = receiver_type.child_by_field_name("type")
-                    else:
-                        children = receiver_type.named_children
-                        receiver_type = children[0] if children else None
-                if receiver_type is not None and receiver_type.type == "type_identifier":
-                    name = data[receiver_type.start_byte:receiver_type.end_byte].decode("utf-8") + "." + name
-            scope_name = ".".join((*parents, name))
-            boundary = node.parent if node.parent and node.parent.type == "decorated_definition" else node
-            start = boundary.start_point.row + 1
-            end = boundary.end_point.row + (1 if boundary.end_point.column else 0)
-            result.append(dict(name=scope_name, kind=kind, start_line=start, end_line=max(start, end)))
-            parents = (*parents, name)
-        stack.extend((child, parents) for child in reversed(node.named_children))
-    versions = {p: importlib.metadata.version(p.replace("_", "-"))
-                for p in ("tree_sitter", package)}
-    return result, tree.root_node.has_error, versions
-
-
-def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=(), header_language=None):
-    if header_language not in {None, "c", "cpp"}:
-        raise ValueError("header_language must be c, cpp, or None")
+def extract(repo, repo_id, output, *, revision=None, excludes=()):
     repo = Path(repo).resolve()
     if not repo.is_dir():
         raise ValueError("Repository directory does not exist")
@@ -150,7 +67,7 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=(),
                 continue
             paths.append(dict(path=rel, kind="file"))
             is_header = path.suffix.lower() == ".h"
-            language = header_language if is_header and header_language else EXTENSIONS.get(path.suffix.lower())
+            language = EXTENSIONS.get(path.suffix.lower())
             if is_header and language is None:
                 language = "header-unknown"
             is_readme = name.lower() == "readme" or name.lower().startswith("readme.")
@@ -167,30 +84,12 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=(),
                 record = dict(path=rel, language=language, sha256=file_sha256,
                               line_count=len(raw.splitlines()))
                 if is_header:
-                    record["language_detection"] = "explicit" if header_language else "unspecified"
+                    record["language_detection"] = "unspecified"
                 files.append(record)
     files.sort(key=lambda r: r["path"])
     snapshot_files.sort()
     snapshot = digest(dict(files=snapshot_files, paths=paths))
-    detected_revision, dirty, git_state = None, None, "unknown"
-    if shutil.which("git"):
-        git_env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
-        git = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
-                             capture_output=True, text=True, env=git_env)
-        if git.returncode == 0:
-            detected_revision = git.stdout.strip()
-            status = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"],
-                                    capture_output=True, text=True, env=git_env)
-            if status.returncode == 0:
-                dirty = bool(status.stdout)
-                git_state = "dirty" if dirty else "clean"
-        elif ("not a git repository" in git.stderr.lower()
-               and "or any of the parent directories" in git.stderr.lower()):
-            git_state = "not-git"
-        # Other failures (unsafe.directory, invalid GIT_DIR, unborn HEAD) remain unknown.
-    if revision and detected_revision and revision != detected_revision:
-        raise ValueError("--revision must equal checkout HEAD; historical sources require a separate checkout")
-    revision = revision or detected_revision or "snapshot:" + snapshot
+    revision = revision or "snapshot:" + snapshot
     symbols, gaps, versions = [], [], {"python": sys.version.split()[0]}
     for file in files:
         path, lang = file["path"], file["language"]
@@ -202,24 +101,13 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=(),
             rows, mode = [], "header-unresolved"
             gaps.append(dict(path=path, reason="header-language-unspecified"))
             file["partial"] = True
-        elif engine != "tree-sitter":
-            if lang == "python":
-                try:
-                    rows, mode = python_outline(data), "python-ast"
-                except (SyntaxError, ValueError) as exc:
-                    problem = "native-parse-failed: " + str(exc)
-            else:
-                problem = "native-adapter-unavailable"
-        if rows is None and engine != "native" and lang in NODE_KINDS:
+        elif lang == "python":
             try:
-                rows, errors, installed = tree_sitter_outline(data, lang)
-                mode, versions = "tree-sitter", {**versions, **installed}
-                file["fallback_reason"] = problem or "explicit-tree-sitter"
-                if errors:
-                    gaps.append(dict(path=path, reason="tree-sitter-error-nodes"))
-                    file["partial"] = True
-            except (ImportError, AttributeError, ValueError, UnicodeError) as exc:
-                problem += "; tree-sitter-unavailable-or-invalid: " + str(exc)
+                rows, mode = python_outline(data), "python-ast"
+            except (SyntaxError, ValueError) as exc:
+                problem = "python-ast-parse-failed: " + str(exc)
+        else:
+            problem = "declaration-extractor-unavailable"
         if rows is None:
             rows, mode = [], "unparsed"
             gaps.append(dict(path=path, reason=problem or "unsupported-language"))
@@ -246,18 +134,13 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=(),
                            start_line=r["start_line"], end_line=r["end_line"],
                            line_count=r["end_line"]) for r in readmes]
     warnings = ["Declarations only; no type checking, resolved calls or runtime flow is claimed."]
-    if git_state == "unknown":
-        warnings.append("git-state-unavailable: repository or working tree state is unknown; "
-                        "line-level history matching is disabled for this snapshot")
     meta = dict(schema_version="repository-outline-v1", repo_id=repo_id, repo=str(repo),
-                revision=revision, git_head=detected_revision, git_state=git_state,
-                working_tree_dirty=dirty, source_sha256=snapshot,
+                revision=revision, source_sha256=snapshot,
                 status="partial" if gaps else "complete",
                 analysis_mode="docs-only" if not files else "outline",
                 counts=dict(files=len(files), symbols=len(symbols), readmes=len(readmes), gaps=len(gaps)),
                 engines=sorted({f["extractor"] for f in files}), versions=versions,
-                scope=dict(exclude=list(excludes), default_excluded_directories=sorted(SKIP),
-                           header_language=header_language),
+                scope=dict(exclude=list(excludes), default_excluded_directories=sorted(SKIP)),
                 warnings=warnings)
     with tempfile.TemporaryDirectory(prefix=".outline-", dir=output.parent) as stage_name:
         stage = Path(stage_name)
@@ -269,8 +152,9 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=(),
         (stage / "README.md").write_text(
             "# 代码骨架\n\n先读 meta.json。skeleton.jsonl 的 path 相对源码根目录；start_line/end_line "
             "为从 1 开始的闭区间，line_count=end_line-start_line+1，包含空行及注释。\n\n"
-            "原生前端和 Tree-sitter 均仅提取声明；未进行类型检查或调用目标求解。"
-            "Tree-sitter 在类型与跨文件关系方面精度明显下降。gaps/excluded 单列未覆盖范围。"
+            "当前仅 Python 使用标准库 AST 提取函数和类声明；其他语言保留文件级证据并记入 gaps。"
+            "提取结果不包含类型检查、跨文件调用目标求解或运行流程。"
+            "gaps/excluded 单列未覆盖范围，Agent 仍需回读源码。"
             "module-candidates 为语义聚类输入，不是最终业务模块。\n\n"
             "无源码时使用 directory-paths/readmes；未识别后缀仍可从路径清单发现，"
             "docs-only 仅表示当前语言识别范围内未发现源码。\n", encoding="utf-8")
@@ -285,16 +169,13 @@ def main():
     parser.add_argument("--repo", type=Path, required=True)
     parser.add_argument("--repo-id", required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--revision")
-    parser.add_argument("--engine", choices=("auto", "native", "tree-sitter"), default="auto")
+    parser.add_argument("--revision", help="caller-provided source revision; "
+                                           "defaults to snapshot:<content-sha256>")
     parser.add_argument("--exclude", action="append", default=[])
-    parser.add_argument("--header-language", choices=("c", "cpp"),
-                        help="explicit language for .h files; default keeps them file-level and unresolved")
     args = parser.parse_args()
     try:
-        meta = extract(args.repo, args.repo_id, args.out, engine=args.engine,
-                       revision=args.revision, excludes=args.exclude,
-                       header_language=args.header_language)
+        meta = extract(args.repo, args.repo_id, args.out,
+                       revision=args.revision, excludes=args.exclude)
         print(json.dumps(meta, ensure_ascii=False))
     except (OSError, ValueError, TypeError) as exc:
         parser.exit(2, f"extract_facts: {exc}\n")
