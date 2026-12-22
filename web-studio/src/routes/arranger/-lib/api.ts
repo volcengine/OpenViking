@@ -653,54 +653,20 @@ export async function mutateOrdinaryResource(options: {
 }): Promise<void> {
   if (options.kind === 'delete') {
     assertMutationBoundary(options.source.uri, undefined, options.rootUri)
-    if (!options.liveIndex.complete) {
+    const source = normalizeVikingUri(options.source.uri)
+    const liveIndex = await loadLiveMounts(options.rootUri)
+    if (!liveIndex.complete) {
       throw new Error(i18n.t('arranger:errors.mountInventoryIncomplete'))
     }
-    const source = normalizeVikingUri(options.source.uri)
-    const entries = new Map<string, VikingFsEntry>([
-      [source, { ...options.source, uri: source }],
-    ])
-    if (options.source.isDir) {
-      let offset = 0
-      for (;;) {
-        const page = await listDirectory(source, offset, 500, true)
-        for (const entry of page.entries) {
-          const uri = normalizeVikingUri(entry.uri)
-          if (uri === source || !isWithinRoot(uri, source)) {
-            throw new Error(i18n.t('arranger:errors.preflightFailed'))
-          }
-          entries.set(uri, { ...entry, uri })
-        }
-        if (!page.hasMore) break
-        if (page.nextOffset <= offset) {
-          throw new Error(i18n.t('arranger:errors.preflightFailed'))
-        }
-        offset = page.nextOffset
-      }
-    }
 
-    // Collect the complete subtree before deleting anything.
-    const files: string[] = []
-    const directories: string[] = []
-    for (const entry of entries.values()) {
-      if (entry.isDir) {
-        directories.push(entry.uri)
-        continue
-      }
-      files.push(entry.uri)
-    }
-    for (const uri of files) {
-      // A live document without a mount record must be deleted as a file.
-      if (options.liveIndex.mounts.has(uri)) {
+    // Refresh mount records instead of relying on the expanded tree or listing depth.
+    for (const uri of liveIndex.mounts.keys()) {
+      if (options.source.isDir ? isWithinRoot(uri, source) : uri === source) {
         await unmountLiveContext(uri, true)
-      } else {
-        await removeResource(uri, false, true)
       }
     }
-    // Remove generated sidecars together with the directory after its files.
-    directories.sort((a, b) => b.split('/').length - a.split('/').length)
-    for (const uri of directories) {
-      await removeResource(uri, true, true)
+    if (options.source.isDir || !liveIndex.mounts.has(source)) {
+      await removeResource(source, options.source.isDir, true)
     }
     return
   }
