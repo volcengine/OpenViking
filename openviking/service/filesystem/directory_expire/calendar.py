@@ -13,6 +13,7 @@ from openviking.service.filesystem.directory_expire.scopes import (
     IterChildDirs,
     ScopeStats,
     async_iter_expired_calendar_days,
+    prune_empty_ancestors,
     record_cleanup_failure,
 )
 from openviking.storage.viking_fs import LS_ALL_NODES
@@ -95,6 +96,19 @@ class CalendarCleanup:
                 )
             else:
                 stats.deleted += 1
+                await prune_empty_ancestors(
+                    day_uri,
+                    root_uri,
+                    ctx,
+                    list_child_dirs=self._list_child_dirs,
+                    remove_directory=lambda u, c: self._fs.rm(u, ctx=c, recursive=True),
+                )
+
+    async def _list_child_dirs(
+        self, uri: str, ctx: "RequestContext"
+    ) -> list[tuple[str, str]]:
+        """Collect paged child-dir generator into a list for pruning helpers."""
+        return [item async for item in self._iter_child_dirs_paged(uri, ctx)]
 
     async def _iter_child_dirs_paged(
         self, uri: str, ctx: "RequestContext"

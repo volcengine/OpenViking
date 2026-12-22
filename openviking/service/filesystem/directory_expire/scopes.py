@@ -8,7 +8,9 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
-from typing import Any, AsyncIterator, Callable, Optional
+from typing import Any, AsyncIterator, Awaitable, Callable, Optional
+
+from openviking.server.error_mapping import is_not_found_error
 
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
@@ -227,3 +229,57 @@ def parse_older_than_days(value: str) -> int:
 
 def compute_cutoff_ms(now_ms: int, older_than_days: int) -> int:
     return now_ms - older_than_days * DAY_MS
+
+
+# ---------------------------------------------------------------------------
+# Ancestor pruning — remove empty parent chains after day-bucket expiry
+# ---------------------------------------------------------------------------
+
+
+async def prune_empty_ancestors(
+    day_uri: str,
+    root_uri: str,
+    ctx: RequestContext,
+    *,
+    list_child_dirs: Callable[[str, RequestContext], Awaitable[list[tuple[str, str]]]],
+    remove_directory: Callable[[str, RequestContext], Any],
+) -> None:
+    """Remove ``day_uri``'s ancestor directories up to (but not including)
+    ``root_uri`` when they become empty after the day-bucket is deleted.
+
+    Walks upward from the month bucket: if the parent has no remaining child
+    directories, deletes it and continues toward the root.  Stops as soon as
+    a parent still has children or the root is reached.  Any error during
+    the ls/rm is swallowed — pruning is best-effort and must never block
+    the actual day-expiry work that already happened.
+    """
+    from openviking_cli.utils.uri import VikingURI
+
+    current = VikingURI(day_uri).parent
+    if current is None:
+        return
+    root = root_uri.rstrip("/")
+    while True:
+        current_uri = current.uri.rstrip("/")
+        if current_uri == root:
+            return
+        try:
+            children = await list_child_dirs(current_uri, ctx)
+        except Exception as exc:
+            if is_not_found_error(exc):
+                parent = current.parent
+                if parent is None:
+                    return
+                current = parent
+                continue
+            return
+        if children:
+            return
+        try:
+            await remove_directory(current_uri, ctx)
+        except Exception:
+            return
+        parent = current.parent
+        if parent is None:
+            return
+        current = parent

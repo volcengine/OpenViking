@@ -16,6 +16,7 @@ from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
+    is_protected_container_root,
     may_include_hidden_actor_peers,
     uri_leaf_name,
     uri_parts,
@@ -821,12 +822,7 @@ class _OpsMixin:
                 "Copy source may include hidden peer data",
                 resource=canonical_uri,
             )
-        if real_ctx.role != Role.ROOT and uri_parts(canonical_uri) in (
-            [],
-            ["user"],
-            ["resources"],
-            ["temp"],
-        ):
+        if real_ctx.role != Role.ROOT and is_protected_container_root(uri_parts(canonical_uri)):
             raise PermissionDeniedError(
                 "Copying a namespace container root requires root access",
                 resource=canonical_uri,

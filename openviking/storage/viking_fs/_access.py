@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
     is_accessible as namespace_is_accessible,
+    is_protected_container_root,
 )
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
@@ -467,16 +468,16 @@ class _AccessMixin:
             if action is AclAction.MANAGE:
                 self._ensure_supported_delete_namespace(uri)
                 canonical_parts = self._safe_uri_parts(uri)
-                if real_ctx.role != Role.ROOT and (
-                    canonical_parts in (["resources"], ["agent"])
-                    or (canonical_parts[:1] == ["user"] and len(canonical_parts) == 2)
-                ):
+                if real_ctx.role != Role.ROOT and is_protected_container_root(canonical_parts):
                     raise PermissionDeniedError(
                         "Deleting a namespace root requires root access; use a concrete content "
                         "path instead.",
                         resource=uri,
                     )
             self._ensure_supported_write_namespace(uri)
+            # viking://temp is a multi-user shared container — also protected
+            # against non-ROOT writes at the write guard.  (is_protected_container_root
+            # covers it for rm, we keep this sibling check for writes.)
             if real_ctx.role != Role.ROOT and uri.rstrip("/") == "viking://temp":
                 raise PermissionDeniedError(
                     "Temp root is read-only for non-root users",
