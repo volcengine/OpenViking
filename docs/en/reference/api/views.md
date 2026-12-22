@@ -1,185 +1,191 @@
 ---
-description: HTTP API reference for creating, listing, getting, and deleting personal views, and the header that selects a view on business requests.
+description: HTTP API reference for creating, listing, getting and deleting personal views.
 ---
 
 # Views API
 
-Manage the current user's view definitions and select a view on business requests. See [Views](../../features/views.md) for concepts, mount rules, and what each kind of operation allows in a view.
+Manage the current user's views. Each view has a name, an optional description and a list of mounts.
 
-- **Prerequisite**: The server account store must be SQLite. With other backends, these endpoints and the view header return `400 INVALID_ARGUMENT`.
-- **Permission and scope**: Any authenticated user, managing only their own views. Management requests do not need `X-OpenViking-View`.
-- **Conventions**: All endpoints return the standard response format defined in [HTTP API & SDK Conventions](overview.md). Definition fields use capitalized names (`Name`, `Mounts`, `From`, and so on), matching YAML definition files.
+- **Availability**: Account storage must use SQLite. With other backends, managing or selecting a view returns `400 INVALID_ARGUMENT`.
+- **Authentication**: Authenticated users can manage and use only the views they create. The examples use the personal API key for `user_1` in the `effect_team` account.
+- **View selection**: Send `X-OpenViking-View: experiment` with requests to read, write or search. An invalid name, an unknown view or a repeated header returns `400 INVALID_ARGUMENT`. View management requests do not need this header.
+- **Conventions**: Responses follow the standard JSON envelope in [HTTP API & SDK Conventions](overview.md). See [Views](../../features/views.md) for mount examples and supported operations, and the [CLI Reference](../cli/ov.md#ov-view) for commands.
 
-## Selecting a view
+## View Management
 
-Business requests select a view with a header:
+### Create a View
 
-| Header | Description |
-|---|---|
-| `X-OpenViking-View` | View name. At most one per request; without it, native rules apply |
+`POST /api/v1/views` · Auth: Authenticated user
 
-- An unknown view or a repeated header returns `400 INVALID_ARGUMENT`.
-- `/api/v1/admin`, whole-account backup and restore, and related endpoints return `403 PERMISSION_DENIED` whenever a view is selected. Compile, Watch, Snapshot, and the dedicated Skill APIs require a view that mounts all four of your roots at their original paths. See [Views · What a view allows](../../features/views.md#what-a-view-allows) for the full rules.
+Create a view or replace a view with the same name. The server validates all mounts before replacing the entire definition in one operation. If validation fails, the existing definition stays in place.
 
-## View management
+**Parameters**
 
-### Create a view
-
-`POST /api/v1/views` · Permission: authenticated user
-
-Creates a view, or atomically replaces the whole definition of a view with the same name. Before saving, the server checks source directories, source authorizations, and write permissions. To subscribe to someone else's directory, pass the source user's API key in `source_keys`.
-
-**Request parameters**
-
-| Parameter | Location | Type | Required | Default | Description |
+| Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
-| `view` | Body | object | Yes | - | View definition |
+| `view` | Body | object | Yes | - | View definition. Field names are case sensitive |
 | `view.Name` | Body | string | Yes | - | View name matching `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$` |
-| `view.Description` | Body | string | No | `null` | Description |
-| `view.Mounts` | Body | array | Yes | - | Mount list; may be `[]` |
+| `view.Description` | Body | string | No | `null` | Description. Accepts an explicit `null` |
+| `view.Mounts` | Body | array | Yes | - | List of mounts. `[]` creates an empty view |
 | `view.Mounts[].From` | Body | string | Yes | - | Source directory URI |
-| `view.Mounts[].To` | Body | string | No | Same as `From` | Path inside the view |
-| `view.Mounts[].Account` | Body | string | No | Current account | Source account; cross-account sources must be under `viking://resources` |
-| `view.Mounts[].Access` | Body | string | No | `"inherit"` | `"inherit"`, `"ro"`, or `"rw"`; `"rw"` requires write permission at creation and is not allowed for external sources |
-| `source_keys` | Body | array | No | `[]` | API keys of source users, one per source user; never echoed in the response |
+| `view.Mounts[].To` | Body | string | No | Same as `From` | Directory URI in the view |
+| `view.Mounts[].Account` | Body | string | No | Current account | Account containing the source directory |
+| `view.Mounts[].Access` | Body | string | No | `"inherit"` | Access limit. `"inherit"` follows source permissions, `"ro"` allows reads only and `"rw"` requires write access at creation |
+| `source_keys` | Body | array | No | `[]` | API keys, one per source user. Keys never appear in the response |
 
-**Request example**
+**Mount rules**
+
+- Neither `From` nor `To` can be `viking://`. You can mount the same source directory more than once. Each `To` must be unique and cannot contain another mount. Omit optional mount fields to use their defaults. Mount fields reject explicit `null` values.
+- For a private directory belonging to another user in the same account, include that user's API key in `source_keys`. For another account, supply the source account administrator's API key. Only `viking://resources` and its subdirectories are available across accounts, and both accounts must use compatible embedding models. Both types of mounts are read only.
+
+This example assumes `viking://resources/exp-docs` exists in `effect_team`.
+
+**Request**
 
 ```bash
 curl -X POST http://localhost:1933/api/v1/views \
+  -H "X-API-Key: <api-key>" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <api-key>" \
   -d '{
     "view": {
-      "Name": "desk",
-      "Description": "Research material",
-      "Mounts": [
-        {"From": "viking://user"},
-        {"From": "viking://resources/research", "To": "viking://docs", "Access": "ro"}
-      ]
-    },
-    "source_keys": []
+      "Name": "experiment",
+      "Mounts": [{"From": "viking://resources/exp-docs"}]
+    }
   }'
 ```
 
-**Response example**
+**Response**
 
 ```json
 {
   "status": "ok",
   "result": {
-    "Name": "desk",
-    "Description": "Research material",
+    "Name": "experiment",
+    "Description": null,
     "Mounts": [
-      {"From": "viking://user", "To": "viking://user", "Account": "acme", "Access": "inherit"},
-      {"From": "viking://resources/research", "To": "viking://docs", "Account": "acme", "Access": "ro"}
+      {
+        "From": "viking://resources/exp-docs",
+        "To": "viking://resources/exp-docs",
+        "Account": "effect_team",
+        "Access": "inherit"
+      }
     ]
   }
 }
 ```
 
-**Response fields**: The definition with defaults filled in; an omitted `Description` is `null`. Common errors:
+**Response fields**: `result` contains the view definition with defaults filled in.
 
-| Error | Cause |
+| Error code | Description |
 |---|---|
-| `400 INVALID_ARGUMENT` | Invalid name, repeated field, `null` in a mount field, mounting `viking://`, `To` paths that repeat or nest, a source that is not a directory, incompatible cross-account embedding models, or a non-SQLite account store |
-| `400 INVALID_URI` | `From` or `To` is not a valid Viking URI |
-| `403 PERMISSION_DENIED` | Missing or invalid source authorization, a cross-account source outside `viking://resources`, `"rw"` on an external source, or no write permission on the source |
+| `400 INVALID_ARGUMENT` | Invalid name, fields or mount configuration, or incompatible embedding models across accounts |
+| `400 INVALID_URI` | Invalid URI format in `From` or `To` |
+| `403 PERMISSION_DENIED` | Missing or invalid API key for a source user, a directory outside the allowed scope for another account, or insufficient write access |
 
-**SDK**: Python `create_view(view, source_keys=[...])` (not yet available in the TypeScript and Go SDKs)
+**SDK**: Python `client.create_view(view, source_keys=[...])`.
 
-### List views
+### List Views
 
-`GET /api/v1/views` · Permission: authenticated user
+`GET /api/v1/views` · Auth: Authenticated user
 
-Lists the current user's view names in ascending order.
+List all views created by the current user, sorted by name.
 
-**Request parameters**: None.
+**Parameters**: None.
 
-**Request example**
+**Request**
 
 ```bash
 curl -X GET http://localhost:1933/api/v1/views \
-  -H "Authorization: Bearer <api-key>"
+  -H "X-API-Key: <api-key>"
 ```
 
-**Response example**
+**Response**
 
 ```json
-{"status": "ok", "result": ["desk", "project-a"]}
+{
+  "status": "ok",
+  "result": ["experiment"]
+}
 ```
 
-**Response fields**: An array of view names; `[]` when there are none.
-**SDK**: Python `list_views()`
+**Response fields**: `result` is an array of view names, or `[]` if there are none.
+**SDK**: Python `client.list_views()`.
 
-### Get a view
+### Get a View
 
-`GET /api/v1/views/{name}` · Permission: authenticated user
+`GET /api/v1/views/{name}` · Auth: Authenticated user
 
-Reads the full definition of one of the current user's views.
+Get the current user's view definition by name.
 
-**Request parameters**
+**Parameters**
 
-| Parameter | Location | Type | Required | Default | Description |
+| Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
 | `name` | Path | string | Yes | - | View name |
 
-**Request example**
+**Request**
 
 ```bash
-curl -X GET http://localhost:1933/api/v1/views/desk \
-  -H "Authorization: Bearer <api-key>"
+curl -X GET http://localhost:1933/api/v1/views/experiment \
+  -H "X-API-Key: <api-key>"
 ```
 
-**Response example**
+**Response**
 
 ```json
 {
   "status": "ok",
   "result": {
-    "Name": "desk",
-    "Description": "Research material",
+    "Name": "experiment",
+    "Description": null,
     "Mounts": [
-      {"From": "viking://user", "To": "viking://user", "Account": "acme", "Access": "inherit"}
+      {
+        "From": "viking://resources/exp-docs",
+        "To": "viking://resources/exp-docs",
+        "Account": "effect_team",
+        "Access": "inherit"
+      }
     ]
   }
 }
 ```
 
-**Response fields**: The same definition returned on creation. An invalid name returns `400 INVALID_ARGUMENT`; a missing view returns `404 NOT_FOUND`.
-**SDK**: Python `get_view(name)`
+**Response fields**: `result` contains the same definition returned at creation. An invalid name returns `400 INVALID_ARGUMENT`. A missing view returns `404 NOT_FOUND`.
+**SDK**: Python `client.get_view(name)`.
 
-### Delete a view
+### Delete a View
 
-`DELETE /api/v1/views/{name}` · Permission: authenticated user
+`DELETE /api/v1/views/{name}` · Auth: Authenticated user
 
-Deletes one of the current user's view definitions. Source directories and data are unchanged.
+Delete the current user's view definition. Source directories and files remain in place.
 
-**Request parameters**
+**Parameters**
 
-| Parameter | Location | Type | Required | Default | Description |
+| Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
 | `name` | Path | string | Yes | - | View name |
 
-**Request example**
+**Request**
 
 ```bash
-curl -X DELETE http://localhost:1933/api/v1/views/desk \
-  -H "Authorization: Bearer <api-key>"
+curl -X DELETE http://localhost:1933/api/v1/views/experiment \
+  -H "X-API-Key: <api-key>"
 ```
 
-**Response example**
+**Response**
 
 ```json
-{"status": "ok", "result": "desk"}
+{
+  "status": "ok",
+  "result": "experiment"
+}
 ```
 
-**Response fields**: The deleted view name. An invalid name returns `400 INVALID_ARGUMENT`; a missing view returns `404 NOT_FOUND`.
-**SDK**: Python `delete_view(name)`
+**Response fields**: `result` is the deleted view name. An invalid name returns `400 INVALID_ARGUMENT`. A missing view returns `404 NOT_FOUND`.
+**SDK**: Python `client.delete_view(name)`.
 
-## Related documents
+## Related Documentation
 
-- [Views](../../features/views.md)
 - [HTTP API & SDK Conventions](overview.md)
-- [Client configuration](../config/client.md)
-- [CLI reference](../cli/ov.md)
+- [Views](../../features/views.md)
+- [CLI Reference](../cli/ov.md#ov-view)

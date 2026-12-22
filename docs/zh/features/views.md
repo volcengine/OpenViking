@@ -1,135 +1,174 @@
 ---
-description: 为 Agent 组合一组可见目录（视图），按需改名、只读或订阅他人授权的目录，并了解各类操作在视图下的可用范围。
+description: 使用视图，Agent 上下文既可收窄至个人空间的部分目录，也可扩展至跨账号、跨用户的目录集合。
 ---
 
 # 视图
 
-**视图（View）** 是用户为自己命名的一组目录挂载。客户端选中视图后，请求只能看到挂载进来的目录：可以把目录换个路径展示、限制为只读，或者订阅同账号其他用户、其他账号授权的目录。视图只改变可见范围，不复制数据；每次访问仍按来源目录的实时权限检查。
+**视图（View）** 将 OpenViking 的多个源目录挂载到同一个 `viking://` 下，组织为一个虚拟目录树。视图只影响 Agent 对 OpenViking 的可见范围，并不会迁移真实的数据，其管理的接口见[视图 API](../reference/api/views.md)。客户端选中视图后，请求只能够访问到或作用于视图的目录树。
 
-接口契约见[视图 API](../reference/api/views.md)，CLI 命令见 [CLI 命令参考](../reference/cli/ov.md#ov-view)。
-
-## 适用场景
+## 使用场景
 
 | 场景 | 做法 |
 | --- | --- |
-| 让 Agent 只处理某个项目 | 只挂载项目目录，例如 `viking://resources/project-a` |
-| 给 Agent 只读参考资料 | 挂载资料目录并设置 `Access: ro` |
-| 用更短的路径组织资料 | 用 `To` 把来源目录挂到新的路径，例如 `viking://docs` |
-| 引用同事或其他团队的资料 | 订阅对方授权的目录（只读） |
-| 让 Agent 使用完整工作区 | 原路径挂载本人四个根目录，可再加同级共享目录 |
+| 让 Agent 只处理某个项目 | 在视图中只挂载项目目录，例如 `viking://resources/project-a` |
+| 给 Agent 只读参考资料 | 挂载资料目录并设置对应的访问权限为只读 |
+| 用更简洁的路径组织资料 | 在挂载来源目录时，使用新的路径别名，例如 `viking://docs` |
+| 引用同一团队其他用户或其他团队的资料 | 将对应的目录挂载到视图中 |
 
 ## 前置条件
 
-- 服务端账号存储使用 SQLite（`account_store.provider = "sqlite"`）。其他后端会拒绝视图管理和视图选择，未选视图的请求不受影响。
-- 按[快速开始](../getting-started/quickstart.md)完成 CLI 连接。订阅他人目录时，还需拿到来源用户的 API Key（见下文）。
+- 服务端账号存储使用 SQLite（[服务端配置](../reference/config/server.md)中的 `storage.meta_store.provider` 为 `sqlite`）。其他的存储后端会拒绝视图管理与访问（未选视图的普通请求不受影响）。
+- 按[快速开始](../getting-started/quickstart.md)完成 CLI 连接。
+- 若要引用他人目录（挂载至视图），还需拿到来源用户的 API Key。
 
-## 1. 编写定义
+## 实操
 
-将下例保存为 `desk.yaml`，把来源换成已有目录：
+### 编写视图定义
+
+假设需要一个名为 `coding-view` 的视图，让 Agent 能够看到如下三个目录：
+
+```
+viking://
+├── user/      ← 本人的 viking://user
+├── docs/      ← 本账号的 viking://resources/our-docs，可读写
+└── related/   ← alice_team 账号的 viking://resources/core-sdk，只读
+```
+
+那么，需要编写一个 YAML 文件来定义视图，即声明视图的名称、描述和挂载关系。上面的例子对应为如下的 `coding-view.yaml`：
 
 ```yaml
-Name: desk
-Description: 研究资料
+Name: coding-view
+Description: 我的研发视图
 Mounts:
   - From: viking://user
-  - From: viking://resources/research
+  - From: viking://resources/our-docs
     To: viking://docs
-    Access: ro
+    Access: rw
+  - From: viking://resources/core-sdk
+    Account: alice_team
+    To: viking://related
 ```
+
+该 YAML 文件中，`Mounts` 列表的每一项把源目录 `From` 挂载到视图中的 `To`（若省略 `To` 则保留原路径）
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
 | `Name` | 是 | 视图名称，匹配 `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$` |
-| `Description` | 否 | 说明文字 |
+| `Description` | 否 | 视图的描述说明 |
 | `Mounts[].From` | 是 | 来源目录 |
-| `Mounts[].To` | 否 | 视图中的路径，默认与 `From` 相同 |
+| `Mounts[].To` | 否 | 视图中的路径（别名），默认与 `From` 相同 |
 | `Mounts[].Account` | 否 | 来源账号，默认当前账号 |
-| `Mounts[].Access` | 否 | `inherit`（默认，沿用来源权限）、`ro`（只读）或 `rw`（创建时须有写权限） |
+| `Mounts[].Access` | 否 | `inherit`（默认，沿用来源的权限）、`ro`（只读）或 `rw`（可读写） |
 
-挂载规则：
+视图定义规则：
 
-- 不能直接挂载 `viking://`，四个根目录（`user`、`agent`、`resources`、`system`）需分别挂载。
-- 各 `To` 不得重名，也不得互相包含；同一来源可以挂到多个路径。
-- `Mounts: []` 是合法定义，选中后只看到空根目录。
-- 定义也可以写成 JSON。
+- `From` 和 `To` 都不能是 `viking://`，四个根目录（`user`、`agent`、`resources`、`system`）需分别挂载。
+- 各 `To` 不得重名，也不得互相包含。
+- 同一来源可以挂到多个路径（即 `From` 可以重复）。
+- `Access` 指定读写上限，但实际访问仍需要受到来源目录的权限限制。
+- 不需要的可选字段直接省略，不能写成空值（`null`）。
 
-## 2. 创建并使用视图
+视图的可挂载范围：
+
+| `From` 的范围 | 可用的 `Access` | 创建视图时的要求 |
+| --- | --- | --- |
+| 本人的目录，以及本账号的 `viking://resources` 及其子目录 | `inherit`、`ro`、`rw` | 设为 `rw` 时，本人须对来源目录有写权限 |
+| 本账号其他用户的私有目录，例如 `viking://user/<user_id>/...` | `inherit`、`ro`（均只能读） | 提供该用户的 API Key |
+| 其他账号的 `viking://resources` 及其子目录 | `inherit`、`ro`（均只能读） | 提供源账号管理员的 API Key，且两个账号的 Embedding 模型须兼容 |
+
+### 创建视图并管理
+
+本例挂载了 `alice_team` 账号的目录，需要该账号管理员的 API Key，这里假设已保存在环境变量 `ALICE_ADMIN_API_KEY` 中。
 
 ```bash
-ov view create -f desk.yaml
+ov view create -f coding-view.yaml --source-key env:ALICE_ADMIN_API_KEY
 ov view list
-ov view get desk
-
-ov --view desk ls viking://docs
-ov --view desk read viking://docs/notes.md
+ov view get coding-view
 ```
 
-- 同名创建会原子替换整份定义。删除视图只移除定义，不影响来源数据：`ov view delete desk`。
-- 长期使用时，在 [`ovcli.conf`](../reference/config/client.md) 中设置 `"view": "desk"`；单次命令用 `--view` 覆盖，移除该字段或设为 `null` 即清除选择。
-- Python SDK 用 `client.with_options(view="desk")` 派生选中视图的客户端，`with_options(view=None)` 清除选择。HTTP 和 MCP 在每次业务请求中携带 `X-OpenViking-View: desk`。
-- 选择不存在的视图返回 `400 INVALID_ARGUMENT`。管理视图本身时无需选择视图。
+`--source-key` 按来源用户传入，即使挂载了同一用户的多个目录，也只需传一次。`env:` 后面填写环境变量名，密钥无需写入定义文件。也可以用 `--source-key -` 从标准输入读取一行。
 
-## 3. 订阅他人授权的目录
+修改 YAML 后，重新执行 `ov view create`，并带上所有需要的 API Key。同名视图会被整体替换，校验失败时保留原有定义。来源用户更换 API Key 后，访问相应目录会返回 `403`，用新的 API Key 重新创建视图即可恢复。
 
-| 来源 | 定义写法 | 授权方式 | 限制 |
-| --- | --- | --- | --- |
-| 同账号其他用户的私有目录 | `From: viking://user/<user_id>/...` | 该用户的 API Key | 只读 |
-| 其他账号的共享资料 | 填写 `Account`，`From` 位于 `viking://resources/...` | 来源账号管理员的 API Key | 只读；双方 Embedding 模型须兼容 |
+`ov view delete coding-view` 只删除视图定义，源目录和文件都会保留。
 
-来源凭据通过 `--source-key` 单独传入，不要写进定义。每个来源用户传一次：
+### 使用视图
+
+选中视图后，请求中的路径都按视图的目录树解析。CLI 用 `--view` 选择视图：
 
 ```bash
-read -r -s BOB_KEY && export BOB_KEY
-ov view create -f team.yaml --source-key env:BOB_KEY
-unset BOB_KEY
+ov --view coding-view ls viking://
+ov --view coding-view grep init_client -u viking://related
+ov --view coding-view find "SDK 接入"
+ov --view coding-view write viking://docs/plan.md --mode create --content "SDK 接入方案"
 ```
 
-`--source-key -` 表示从标准输入读取一行。来源用户更换 API Key 后，用当前全部授权重新创建视图。
+`ls viking://` 只返回 `viking://docs`、`viking://related` 和 `viking://user` 三个目录，访问视图之外的路径（例如 `viking://resources`）会返回 `403 PERMISSION_DENIED`。`grep` 和 `find` 返回的都是视图中的路径（例如 `viking://related/client.py`），可以直接在同一视图中读取。最后一条命令在本账号的 `viking://resources/our-docs` 下创建 `plan.md`。如果把目标换成 `viking://related/plan.md`，写入会返回 `403 PERMISSION_DENIED`。
+
+除了在每条命令中加 `--view`，还可以为 CLI 设置默认视图，或在其他客户端中选择视图：
+
+- **CLI 默认视图**：在 [`ovcli.conf`](../reference/config/client.md) 中设置 `"view": "coding-view"` 后，命令无需再写 `--view`，单次命令仍可用 `--view` 覆盖。删除该项或设为 `null` 即可清除默认选择。
+- **HTTP 与 MCP**：在请求中加上 `X-OpenViking-View: coding-view`。
+- **Python SDK**：用 `client.with_options(view="coding-view")` 创建选中视图的客户端，用 `client.with_options(view=None)` 创建未选视图的客户端。
+
+以 HTTP 为例，在视图根目录检索：
+
+```bash
+curl -X POST http://localhost:1933/api/v1/search/find \
+  -H "X-API-Key: <api-key>" \
+  -H "X-OpenViking-View: coding-view" \
+  -H "Content-Type: application/json" \
+  -d '{"query":"SDK 接入","target_uri":"viking://"}'
+```
 
 ## 操作范围
 
-选中视图后，各类操作按以下三种规则处理。未选视图的请求始终按原生规则执行。
+### 在挂载的目录中操作
 
-### 按实际路径使用
-
-日常读写按每个实际路径检查挂载和权限：
-
-- `read`、`stat`、`ls`、`tree`、`abstract`、`overview` 可用于任意可见路径。
-- `write` 与 MCP `edit` 还要求挂载不是 `ro`、不是外部来源，且来源目录当前可写。
-- `grep` 和 `glob` 只接受一个起点，可从虚拟父目录跨挂载查询。`ov grep` 需用 `-u` 指定非根目录。HTTP API、Python SDK 和 MCP 的 `grep` 可以从 `viking://` 开始。四个入口的 `glob` 都支持根目录。
-- `find` 与列表模式 `search` 按可见路径返回并排序；上下文检索（`mode="context"`）只在可见的原生目录中召回。视图下不支持按标签筛选。
-- 一次性导入资源（`watch_interval=0`）、项目内 `mv`、批量写入、目录级 OVPack 导出导入与目录包下载都可用，前提是相关路径（含隐含目标）保持原路径和原身份，并满足该操作的原生权限：导出和下载只需读取，导入、移动和写入的目标需要写权限。显式 `ro` 挂载即使路径相同也不满足这一前提，上述操作都会被拒绝。
-- 普通任务进度（`/api/v1/tasks`）按任务实际涉及的路径判断可见性。
-- MCP 工具按原生挂载的 MCP Server 目录（`viking://~/tools/<server>` 或 `viking://agent/tools/<server>`）隔离：原生挂入对应 Server 目录即可通过 `list`/`find` 发现、显式或短名 `invoke` 调用并读取绑定该工具的 Live Context；默认 `list`/`find` 只返回可用 Server，未挂的根不拖累结果；未挂载的 Server（含 Live Context 触发）一律返回 `403` 且不触发上游调用。MCP Server 管理（增删、同步等）仍沿用原有根级权限。
-
-### 需要完整原生工作区
-
-Compile、Watch、Snapshot 与 Skill 专用接口作用于整个工作区，选中的视图必须按原路径挂载本人全部四个根目录。四根之外可以再加同级共享目录，但操作具体共享路径时仍按挂载和权限检查。
-
-- 子目录、只读挂载、改名挂载或其他来源都不能代替任何一根。
-- Skill 安装（HTTP 与 MCP）、只做文本校验的 `POST /api/v1/skills/validate`，以及 `watch_interval > 0` 的资源导入同样受限。
-- 拒绝发生在创建任务、入队、消费上传文件和写入之前。
-
-局部视图仍可读取可见的 `SKILL.md`、用通用 `find`/`search` 检索技能，或用 `list_only=true` 预览技能输入。
-
-### 需要清除视图选择
-
-`/api/v1/admin` 下的全部接口（含个人设置）、整账号备份与恢复，以及整账号或全量备份产物的下载、清单与分卷，只接受未选视图的请求。即使视图包含完整四根，或备份由未选视图的客户端创建，也会返回 `403 PERMISSION_DENIED`。管理员仍可在视图中操作普通资料。
-
-## 验证与常见问题
-
-| 现象 | 排查方式 |
+| 操作 | 如何选择目录 |
 | --- | --- |
-| 创建或选择视图返回 `400 INVALID_ARGUMENT` | 检查账号存储是否为 SQLite、视图名称是否合法、挂载路径是否重名或嵌套 |
-| 创建时返回 `403 PERMISSION_DENIED` | 订阅目录缺少来源授权、跨账号来源不在 `viking://resources`，或对外部来源使用了 `rw` |
-| 视图中能读不能写 | 检查挂载是否为 `ro`，以及来源目录的实时写权限 |
-| Compile、Watch、Skill 等接口返回 403 | 当前视图未按原路径挂载四个根目录；改用完整工作区视图 |
-| 管理接口在视图中返回 403 | 使用未选视图的客户端：去掉 `ovcli.conf` 中的 `view`，或在 Python 中用 `with_options(view=None)` |
+| 列目录、读文件、查看摘要、`write` 和 MCP `edit` | 可以使用视图中的新路径。写入还要求挂载允许写入，且本人对源目录有写权限 |
+| [检索](../reference/api/retrieval.md) | `find` 和列表模式的 `search` 可跨目录检索。上下文检索（`mode="context"`）只检索本人按原路径挂载且未设为 `ro` 的目录。视图下不支持按标签筛选 |
+| `grep` 和 `glob` | 选中视图时指定一个起点，可以是多个挂载共同的上级目录。`ov grep` 必须用 `-u` 指定非根路径。HTTP API、Python SDK 和 MCP 的 `grep` 及各入口的 `glob` 都可以从 `viking://` 开始 |
+| 一次性导入资源（`watch_interval=0`）、`mkdir`、`cp`、`mv`、`rm`、批量写入和[目录级 OVPack](../reference/api/ovpack.md) | 涉及的目录都要由本人按原路径挂载，且未设为 `ro`。导出和下载目录包需要读权限，其余操作的目标需要写权限，`rm` 还需要 `manage` 权限 |
+
+查看[任务](../reference/api/system-and-ops.md)进度、列出或取消任务时，服务端按当前视图检查任务涉及的路径。例如，导入时如果只指定了父目录，切换视图后也要按原路径挂载这个父目录，且不能设为 `ro`。
+
+查找或调用 [MCP 工具](../reference/api/live-context-and-mcp.md)时，请按原路径挂载对应的 MCP Server 目录（`viking://~/tools/<server>` 或 `viking://agent/tools/<server>`），保留默认的 `Access: inherit`。读取实时上下文（Live Context）时，如果视图未包含文档绑定的 Server，读取会返回 `403`。使用 `raw=true` 或分页读取可以跳过工具调用。
+
+### 需要挂载四个根目录的操作
+
+使用下表中的功能时，视图需要**至少同时**包含本人空间的四个根目录（`user`、`agent`、`resources`、`system`）。每项只需要写 `From` 即可保留原路径和默认的 `Access: inherit`，但挂载子目录、改名或设为 `ro` 都不能代替原来的根目录。
+
+```yaml
+Name: my-workspace-view
+Mounts:
+  - From: viking://user
+  - From: viking://agent
+  - From: viking://resources
+  - From: viking://system
+  ...
+```
+
+| 接口 | 使用说明 |
+| --- | --- |
+| [规则 API](../reference/api/rules.md) | `POST /api/v1/compile` 和 `/api/v1/compile/` 下的接口需要四个根目录。检索适用规则的 `POST /api/v1/rules/search` 没有这项要求 |
+| [资源与 Watch API](../reference/api/resources.md) | 管理 Watch 或导入资源时设置 `watch_interval > 0` 需要四个根目录 |
+| [技能 API](../reference/api/skills.md) | 包括通过 HTTP 或 MCP 安装技能、调用 `POST /api/v1/skills/validate` 校验技能。`coding-view` 仍可读取可见的 `SKILL.md`、用 `find` 检索技能或用 `list_only=true` 预览技能 |
+| [快照 API](../reference/api/snapshots.md) | `USER` 和 `ADMIN` 须指定路径，四个根目录之外可以另挂其他目录。仅本地 `ROOT` 可省略范围执行 `commit`、`log`、`restore` 或 `show`，此时视图中只能有这四个根目录。提交快照时仍会应用 `.ovgitignore` |
+
+四个根目录之外的挂载仍受各自的路径和读写限制。
+
+### 不支持视图的操作
+
+以下操作需要使用未选视图的客户端，并满足相应接口的权限要求。
+
+- 调用 [`/api/v1/admin` 下的接口](../reference/api/admin.md)。
+- 以 `ADMIN` 或 `ROOT` 身份通过 `/api/v1/snapshot/ignore` 读取、覆盖或删除 `.ovgitignore`。
+- 执行[账号备份与恢复](../reference/api/ovpack.md)，下载备份、查看清单或获取分卷。
 
 ## 相关文档
 
 - [视图 API](../reference/api/views.md)
-- [CLI 命令参考](../reference/cli/ov.md)
-- [客户端配置](../reference/config/client.md)
+- [CLI 命令参考](../reference/cli/ov.md#ov-view)
 - [访问控制与知识共享](access-control.md)
-- [租户、用户与 Peer 隔离](tenancy-and-peers.md)
