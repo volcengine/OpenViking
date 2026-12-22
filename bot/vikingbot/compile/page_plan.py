@@ -125,13 +125,23 @@ class _Reply(BaseModel):
     pages: list[Page]
 
 
-def document_id(uri: str) -> str:
+def document_id(uri: str, roots: Iterable[str] = ()) -> str:
     """Return the stable ID of the document a source URI belongs to.
 
     A document is the directory that holds the file, because a long document is split into
-    several files under its own directory. A file at the root of the sources is its own document.
+    several files under its own directory. A file directly under one of the input roots is
+    its own document.
     """
-    parent, _, name = uri.rstrip("/").rpartition("/")
+    normalized = uri.rstrip("/")
+    parent, _, name = normalized.rpartition("/")
+    if isinstance(roots, str):
+        roots = (roots,)
+    matching = [
+        root.rstrip("/") for root in roots if root and normalized.startswith(root.rstrip("/") + "/")
+    ]
+    if matching:
+        root = max(matching, key=len)
+        return normalized if parent == root else parent
     return parent if parent else name
 
 
@@ -164,6 +174,7 @@ async def describe_documents(
     uris: list[str],
     *,
     deleted: Iterable[str] = (),
+    roots: Iterable[str] = (),
     head_chars: int = HEAD_CHARS,
     concurrency: int,
 ) -> dict[str, dict[str, Any]]:
@@ -174,21 +185,24 @@ async def describe_documents(
     URIs are described from their paths alone, as deletion notices for the document they
     belonged to, without reading the missing files.
     """
+    roots = (roots,) if isinstance(roots, str) else tuple(roots)
     files: dict[str, list[str]] = {}
     for uri in dict.fromkeys(uris):
-        files.setdefault(document_id(uri), []).append(uri)
+        files.setdefault(document_id(uri, roots), []).append(uri)
     for members in files.values():
         members.sort()
     deleted_files: dict[str, list[str]] = {}
     for uri in dict.fromkeys(deleted):
-        deleted_files.setdefault(document_id(uri), []).append(uri)
+        deleted_files.setdefault(document_id(uri, roots), []).append(uri)
     for members in deleted_files.values():
         members.sort()
+    stat_slots = asyncio.Semaphore(max(1, concurrency))
 
     async def chars_of(uri: str) -> int:
         """Return the size of one file in bytes, or zero when it cannot be read."""
         try:
-            return int((await client.stat(uri)).get("size") or 0)
+            async with stat_slots:
+                return int((await client.stat(uri)).get("size") or 0)
         except Exception:  # noqa: BLE001 - a size that cannot be read does not block planning
             return 0
 
@@ -541,7 +555,7 @@ def plan_from_json(content: str) -> PagePlan | None:
         return None
 
 
-def pages_for(plan: PagePlan, uris: list[str]) -> list[dict[str, Any]]:
+def pages_for(plan: PagePlan, uris: list[str], roots: Iterable[str] = ()) -> list[dict[str, Any]]:
     """Return the planned pages a group of source URIs contributes to, in plan order.
 
     Each entry carries the page and the documents of the group that belong to it. A document
@@ -549,7 +563,7 @@ def pages_for(plan: PagePlan, uris: list[str]) -> list[dict[str, Any]]:
     """
     grouped: dict[str, list[str]] = {}
     for uri in uris:
-        grouped.setdefault(document_id(uri), []).append(uri)
+        grouped.setdefault(document_id(uri, roots), []).append(uri)
     result = []
     for page in plan.pages:
         documents = [document for document in page.documents if document in grouped]

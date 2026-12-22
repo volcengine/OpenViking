@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import posixpath
 import re
+from collections.abc import Iterable
 from copy import copy
 
 from openviking.core.namespace import classify_uri
@@ -26,6 +27,43 @@ from vikingbot.compile.skill_resources import EvidenceReader
 
 class InvalidDraft(ValueError):
     """An invalid or unfinished worker draft that can be regenerated in isolation."""
+
+
+class RecoveryReadTool(Tool):
+    """Record a complete read of a recovery shard bundle as recovery evidence."""
+
+    def __init__(self, tool, *, bundle: str, refs: Iterable[str], evidence: set[str]):
+        self.tool = tool
+        self.bundle = bundle
+        self.refs = tuple(refs)
+        self.evidence = evidence
+
+    @property
+    def name(self):
+        return self.tool.name
+
+    @property
+    def description(self):
+        return self.tool.description
+
+    @property
+    def parameters(self):
+        return self.tool.parameters
+
+    async def execute(self, tool_context, **kwargs):
+        result = await self.tool.execute(tool_context, **kwargs)
+        path = str(kwargs.get("path", ""))
+        while path.startswith("./"):
+            path = path[2:]
+        if (
+            path == self.bundle
+            and kwargs.get("offset", 1) == 1
+            and kwargs.get("limit") is None
+            and isinstance(result, str)
+            and not result.startswith("Error")
+        ):
+            self.evidence.update(self.refs)
+        return result
 
 
 class StoredPageTool(Tool):
@@ -141,7 +179,9 @@ class StoredPageTool(Tool):
         return result
 
 
-async def worker_tools(runtime, output_root, readonly_paths, data, sources=None):
+async def worker_tools(
+    runtime, output_root, readonly_paths, data, sources=None, *, bundle=None, bundle_refs=()
+):
     """Return the tools of one worker and its target reader.
 
     The target reader is returned as well because it records the revisions of the target
@@ -153,19 +193,26 @@ async def worker_tools(runtime, output_root, readonly_paths, data, sources=None)
     registry = ToolRegistry(config=runtime.loop.config)
     # The task prepared the Skill once, so every worker reads its attachments from that copy.
     read_roots = (runtime.skill_dir,)
+    recovery = (runtime.changes or {}).get("recovery_sources")
     for name in ("read_file", "write_file", "edit_file"):
         tool = runtime.loop.tools.get(name)
         if tool is None:
             raise ValueError(f"Compile requires {name}")
-        registry.register(
-            CompileChildTool(
-                StoredPageTool(tool, runtime.files.sandbox, runtime.target, sources=sources),
-                output_root,
-                merge_only=True,
-                readonly_paths=readonly_paths,
-                read_roots=read_roots,
-            )
+        child = CompileChildTool(
+            StoredPageTool(tool, runtime.files.sandbox, runtime.target, sources=sources),
+            output_root,
+            merge_only=True,
+            readonly_paths=readonly_paths,
+            read_roots=read_roots,
         )
+        if name == "read_file" and recovery and bundle:
+            child = RecoveryReadTool(
+                child,
+                bundle=bundle,
+                refs=bundle_refs,
+                evidence=runtime.recovery_evidence,
+            )
+        registry.register(child)
     reader = EvidenceReader(
         runtime.files,
         data,
@@ -233,7 +280,7 @@ def assigned_sources(runtime, inputs, drafts) -> dict[str, citations.Source]:
     uris = list(dict.fromkeys(uris))
     groups: dict[str, list[str]] = {}
     for uri in uris:
-        groups.setdefault(document_id(uri), []).append(uri)
+        groups.setdefault(document_id(uri, runtime.request.from_), []).append(uri)
     labels: dict[str, str] = {}
     for document, files in groups.items():
         title = runtime.titles.get(document) or files[0].rsplit("/", 1)[-1].removesuffix(".md")
@@ -315,10 +362,11 @@ async def output_problems(runtime, output_root, sources, *, merging: bool) -> li
     problems = []
     skipped = {} if merging else skipped_sources(manifest)
     # Before the citation script runs a page cites by marker; after it, by link.
+    cited = citations.cited_uris(pages)
     uncited = [
         citations.marker(source.number)
         for source in sources
-        if source.uri not in pages
+        if source.uri not in cited
         and citations.marker(source.number) not in pages
         and source.uri not in skipped
     ]
@@ -425,9 +473,26 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     if bundle:
         assignment["bundle"] = bundle
         readonly_paths[bundle] = f"{root}/{bundle}"
+    bundle_refs = (
+        [
+            item["id"]
+            for item in inputs
+            if isinstance(item, dict)
+            and "id" in item
+            and (item.get("payload") or {}).get("media_kind") != "image"
+        ]
+        if bundle
+        else ()
+    )
     await sandbox.write_file(f"{root}/assignment.json", json.dumps(assignment, ensure_ascii=False))
     registry, target_reader = await worker_tools(
-        runtime, output_root, readonly_paths, data, sources
+        runtime,
+        output_root,
+        readonly_paths,
+        data,
+        sources,
+        bundle=bundle,
+        bundle_refs=bundle_refs,
     )
     reading = (
         "Read assignment.json with read_file, then read the whole shard bundle it names with "

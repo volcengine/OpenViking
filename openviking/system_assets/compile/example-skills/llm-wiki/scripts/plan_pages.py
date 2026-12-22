@@ -27,15 +27,22 @@ _FRONTMATTER_TITLE = re.compile(r"^title:[ \t]*(.+?)[ \t]*$", re.M)
 _SEPARATOR_LINES = {"---", "..."}
 
 
-def ov(*args: str) -> str:
-    """Return the stdout of one ov command, or an empty string when it fails."""
+def ov(*args: str, required: bool = False) -> str:
+    """Return the stdout of one ov command; fail when a required read exits nonzero."""
     result = subprocess.run(["ov", *args], capture_output=True, text=True, check=False)
-    return result.stdout if result.returncode == 0 else ""
+    if result.returncode == 0:
+        return result.stdout
+    if required:
+        detail = (result.stderr or result.stdout or "").strip()
+        raise RuntimeError(f"ov {' '.join(args)} failed with exit {result.returncode}: {detail}")
+    return ""
 
 
 def list_markdown(directory: str) -> list[str]:
     """Return the URIs of the Markdown files under a directory, including hidden ones."""
-    listing = ov("ls", directory, "--recursive", "--all", "--simple", "-n", str(MAX_LISTED))
+    listing = ov(
+        "ls", directory, "--recursive", "--all", "--simple", "-n", str(MAX_LISTED), required=True
+    )
     return [line.strip() for line in listing.splitlines() if line.strip().endswith(".md")]
 
 
@@ -94,15 +101,19 @@ def main() -> int:
     args = parser.parse_args()
 
     files: dict[str, list[str]] = {}
-    for source in args.sources:
-        root = source.rstrip("/")
-        for uri in list_markdown(root):
-            if uri.rsplit("/", 1)[-1] in SIDECARS:
-                continue
-            document = document_of(uri, root)
-            members = files.setdefault(document, [])
-            if uri not in members:
-                members.append(uri)
+    try:
+        for source in args.sources:
+            root = source.rstrip("/")
+            for uri in list_markdown(root):
+                if uri.rsplit("/", 1)[-1] in SIDECARS:
+                    continue
+                document = document_of(uri, root)
+                members = files.setdefault(document, [])
+                if uri not in members:
+                    members.append(uri)
+    except RuntimeError as error:
+        print(f"plan_pages: {error}", file=sys.stderr)
+        return 1
 
     documents = []
     number = 0

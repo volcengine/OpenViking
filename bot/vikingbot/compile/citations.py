@@ -8,7 +8,10 @@ incremental citations intact.
 
 from __future__ import annotations
 
+import json
+import posixpath
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 MARKER = re.compile(r"\[\[\s*s(\d+)\s*\]\]")
@@ -18,6 +21,9 @@ CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
 _SOURCE_BULLET = re.compile(r"^- \[([^\]\n]*)\]\((viking://[^\r\n]+)\)[ \t]*$", re.M)
 _NUMBERED_LINK = re.compile(r"\[(\d+)\]\((viking://[^)\r\n]+)\)")
 _BARE_URI = re.compile(r"viking://[^\s)\]>\"]+")
+_LINK_DEST = re.compile(r"\]\(\s*<?([^)\r\n>]+?)>?(?:\s+[\"'][^\"']*[\"'])?\s*\)")
+_CONFLICT_BLOCK = re.compile(r"(<!--\s*CONFLICTS_CONTENT\b)(.*?)(-->)", re.DOTALL)
+_JSON_WS = re.compile(r"[ \t\r\n]*")
 
 
 @dataclass(frozen=True)
@@ -52,6 +58,61 @@ def cited_numbers(text: str) -> list[int]:
     for number in MARKER.findall(text):
         seen.setdefault(int(number), None)
     return list(seen)
+
+
+def link_targets(text: str) -> list[str]:
+    """Return Markdown link destinations and bare viking URIs in a page."""
+    targets: list[str] = []
+
+    def collect(match: re.Match) -> str:
+        targets.append(match.group(1).strip().rstrip(".,;:"))
+        return " "
+
+    rest = _LINK_DEST.sub(collect, text)
+    targets.extend(uri.rstrip(".,;:") for uri in _BARE_URI.findall(rest))
+    return [target for target in targets if target]
+
+
+def cited_uris(text: str) -> set[str]:
+    """Return the exact source URIs a page cites as links or bare URIs."""
+    return {
+        target.split("#", 1)[0].split("?", 1)[0]
+        for target in link_targets(text)
+        if target.startswith("viking://")
+    }
+
+
+def resolve_source_links(
+    text: str, sources: Iterable[str], roots: Iterable[str] = (), *, relative: bool = True
+) -> set[str]:
+    """Return the source URIs a page cites, mapping unique relative links to source URIs."""
+    known = set(sources)
+    cited = {uri for uri in cited_uris(text) if uri in known}
+    if not relative:
+        return cited
+    normalized_roots = [root.rstrip("/") for root in roots if root]
+    for target in link_targets(text):
+        path = target.split("#", 1)[0].split("?", 1)[0]
+        if path in cited:
+            continue
+        if path in known:
+            cited.add(path)
+            continue
+        if not path or "://" in path:
+            continue
+        relative_path = posixpath.normpath(path.lstrip("/"))
+        if relative_path in ("", ".") or relative_path.startswith(".."):
+            continue
+        candidates = {
+            f"{root}/{relative_path}"
+            for root in normalized_roots
+            if f"{root}/{relative_path}" in known
+        }
+        if not candidates:
+            candidates = {uri for uri in known if uri.endswith("/" + relative_path)}
+        if len(candidates) == 1:
+            cited.add(candidates.pop())
+    return cited
 
 
 def _label_of(title: str, uri: str) -> str:
@@ -113,7 +174,55 @@ def _ordered_cited_uris(body: str, known: set[str], existing_titles: dict[str, s
         cleaned = uri.rstrip(".,;:")
         if (cleaned in known or cleaned in existing_titles) and cleaned not in ordered:
             ordered.append(cleaned)
+    ordered.extend(uri for uri in existing_titles if uri not in ordered)
     return ordered
+
+
+def _rewrite_conflicts(tail: str, replace) -> str:
+    """Rewrite source markers in unfixed conflict match_text using the body's links."""
+    if not tail or not MARKER.search(tail):
+        return tail
+
+    def rewrite(match: re.Match) -> str:
+        prefix, payload, suffix = match.groups()
+        start = _JSON_WS.match(payload).end()
+        if start == len(payload):
+            return match.group(0)
+        decoder = json.JSONDecoder()
+        records = []
+        changed = False
+        position = start
+        last_end = start
+        while position < len(payload):
+            try:
+                record, end = decoder.raw_decode(payload, position)
+            except ValueError:
+                return match.group(0)
+            raw = payload[position:end]
+            if (
+                isinstance(record, dict)
+                and record.get("state") == "unfixed"
+                and isinstance(record.get("match_text"), str)
+            ):
+                text = MARKER.sub(replace, record["match_text"])
+                if text != record["match_text"]:
+                    raw = json.dumps({**record, "match_text": text}, ensure_ascii=False)
+                    changed = True
+            records.append(raw)
+            last_end = end
+            position = _JSON_WS.match(payload, end).end()
+            if position == len(payload):
+                break
+            if payload[position] != ",":
+                return match.group(0)
+            position = _JSON_WS.match(payload, position + 1).end()
+            if position == len(payload):
+                return match.group(0)
+        if not changed:
+            return match.group(0)
+        return prefix + payload[:start] + ",\n".join(records) + payload[last_end:] + suffix
+
+    return _CONFLICT_BLOCK.sub(rewrite, tail)
 
 
 def resolve(text: str, sources: dict[int, Source]) -> str:
@@ -157,7 +266,14 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
         source = sources[int(match.group(1))]
         return f"[{uri_to_num[source.uri]}]({source.uri})"
 
+    def replace_conflict(match: re.Match) -> str:
+        source = sources.get(int(match.group(1)))
+        if source is None or source.uri not in uri_to_num:
+            return match.group(0)
+        return f"[{uri_to_num[source.uri]}]({source.uri})"
+
     body = MARKER.sub(replace, body)
+    tail = _rewrite_conflicts(tail, replace_conflict)
     cited_uris = _ordered_cited_uris(body, set(by_uri), existing_titles)
 
     lines = []
@@ -196,8 +312,11 @@ __all__ = [
     "SECTION_END",
     "Source",
     "cited_numbers",
+    "cited_uris",
+    "link_targets",
     "marker",
     "resolve",
+    "resolve_source_links",
     "sources_of",
     "strip_sources_section",
     "to_markers",

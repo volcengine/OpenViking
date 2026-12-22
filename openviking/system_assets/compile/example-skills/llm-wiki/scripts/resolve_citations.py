@@ -22,6 +22,8 @@ CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
 SOURCE_BULLET = re.compile(r"^- \[([^\]\n]*)\]\((viking://[^\r\n]+)\)[ \t]*$", re.M)
 NUMBERED_LINK = re.compile(r"\[(\d+)\]\((viking://[^)\r\n]+)\)")
 BARE_URI = re.compile(r"viking://[^\s)\]>\"]+")
+CONFLICT_BLOCK = re.compile(r"(<!--\s*CONFLICTS_CONTENT\b)(.*?)(-->)", re.DOTALL)
+JSON_WS = re.compile(r"[ \t\r\n]*")
 
 
 def label_of(title: str, uri: str) -> str:
@@ -73,6 +75,7 @@ def _ordered_cited_uris(
         cleaned = uri.rstrip(".,;:")
         if (cleaned in known or cleaned in existing_titles) and cleaned not in ordered:
             ordered.append(cleaned)
+    ordered.extend(uri for uri in existing_titles if uri not in ordered)
     return ordered
 
 
@@ -98,6 +101,53 @@ def with_sources_list(
     if not lines:
         return text if not had_heading else body + ("\n\n" + tail if tail else "\n")
     return body + "\n\n## Sources\n\n" + "\n".join(lines) + "\n" + ("\n" + tail if tail else "")
+
+
+def _rewrite_conflicts(tail: str, replace) -> str:
+    """Rewrite source markers in unfixed conflict match_text using the body's links."""
+    if not tail or not MARKER.search(tail):
+        return tail
+
+    def rewrite(match: re.Match) -> str:
+        prefix, payload, suffix = match.groups()
+        start = JSON_WS.match(payload).end()
+        if start == len(payload):
+            return match.group(0)
+        decoder = json.JSONDecoder()
+        records = []
+        changed = False
+        position = start
+        last_end = start
+        while position < len(payload):
+            try:
+                record, end = decoder.raw_decode(payload, position)
+            except ValueError:
+                return match.group(0)
+            raw = payload[position:end]
+            if (
+                isinstance(record, dict)
+                and record.get("state") == "unfixed"
+                and isinstance(record.get("match_text"), str)
+            ):
+                text = MARKER.sub(replace, record["match_text"])
+                if text != record["match_text"]:
+                    raw = json.dumps({**record, "match_text": text}, ensure_ascii=False)
+                    changed = True
+            records.append(raw)
+            last_end = end
+            position = JSON_WS.match(payload, end).end()
+            if position == len(payload):
+                break
+            if payload[position] != ",":
+                return match.group(0)
+            position = JSON_WS.match(payload, position + 1).end()
+            if position == len(payload):
+                return match.group(0)
+        if not changed:
+            return match.group(0)
+        return prefix + payload[:start] + ",\n".join(records) + payload[last_end:] + suffix
+
+    return CONFLICT_BLOCK.sub(rewrite, tail)
 
 
 def resolve(text: str, sources: dict[int, dict]) -> str:
@@ -142,7 +192,14 @@ def resolve(text: str, sources: dict[int, dict]) -> str:
         source = sources[int(match.group(1))]
         return f"[{uri_to_num[source['uri']]}]({source['uri']})"
 
+    def replace_conflict(match: re.Match) -> str:
+        source = sources.get(int(match.group(1)))
+        if source is None or source["uri"] not in uri_to_num:
+            return match.group(0)
+        return f"[{uri_to_num[source['uri']]}]({source['uri']})"
+
     body = MARKER.sub(replace, body)
+    tail = _rewrite_conflicts(tail, replace_conflict)
     cited_uris = _ordered_cited_uris(body, set(by_uri), existing_titles, False)
 
     lines = []

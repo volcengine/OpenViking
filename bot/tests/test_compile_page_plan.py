@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Page planning: every source document is assigned to one Wiki page before sharding."""
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -61,6 +62,33 @@ async def test_a_document_title_comes_from_its_source_file_not_its_abstract():
     described = await describe_documents(client, [f"{R}/c/one.md"], concurrency=1)
     assert described[f"{R}/c"]["title"] == "Real document title"
     assert described[f"{R}/c"]["abstract"].startswith("---")
+
+
+async def test_documents_use_input_roots_and_bound_shared_stat_requests():
+    files = {f"{R}/a.md": "A", f"{R}/b.md": "B", f"{R}/doc/1.md": "1", f"{R}/doc/2.md": "2"}
+    client = SimpleNamespace(
+        read_raw=AsyncMock(side_effect=lambda uri, limit=-1: files[uri]),
+        stat=AsyncMock(return_value={"size": 1}),
+    )
+    described = await describe_documents(client, list(files), roots=[R], concurrency=2)
+    assert set(described) == {f"{R}/a.md", f"{R}/b.md", f"{R}/doc"}
+
+    files = {f"{R}/doc/{index}.md": "x" for index in range(32)}
+    active = peak = 0
+
+    async def stat(uri):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0)
+        active -= 1
+        return {"size": 1}
+
+    client = SimpleNamespace(
+        read_raw=AsyncMock(side_effect=lambda uri, limit=-1: files[uri]), stat=stat
+    )
+    await describe_documents(client, list(files), roots=[R], concurrency=2)
+    assert peak <= 2
 
 
 async def test_deleted_documents_are_described_as_notices_without_reading_sources():

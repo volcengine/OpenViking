@@ -202,6 +202,12 @@ class PipelineResume:
             return None
         if row.get("read_all_evidence"):
             runtime.recovery_evidence.update(fields["source_refs"])
+        skipped = row.get("skipped_ranges")
+        if isinstance(skipped, dict):
+            allowed = set(fields["source_refs"])
+            runtime.skipped_ranges.update(
+                {ref: str(reason) for ref, reason in skipped.items() if ref in allowed}
+            )
         return documents
 
 

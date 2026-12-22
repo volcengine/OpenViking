@@ -494,6 +494,10 @@ class Pipeline:
                 uri = self.evidence.get(ref, {}).get("uri")
                 if uri in skipped:
                     self.skipped_ranges[ref] = skipped[uri]
+        if stage == "map":
+            labels["skipped_ranges"] = {
+                ref: self.skipped_ranges[ref] for ref in source_refs if ref in self.skipped_ranges
+            }
         if (self.changes or {}).get("recovery_sources"):
             labels["read_all_evidence"] = all(ref in self.recovery_evidence for ref in source_refs)
         await self.loop.record(
@@ -569,11 +573,16 @@ class Pipeline:
             return None
         self.profile = profile
         described = await describe_documents(
-            self.client, uris, deleted=deleted, concurrency=self.limits.io_concurrency
+            self.client,
+            uris,
+            deleted=deleted,
+            roots=self.request.from_,
+            concurrency=self.limits.io_concurrency,
         )
         self.titles = {document: details["title"] for document, details in described.items()}
         fingerprint = plan_digest(
-            [document_id(uri) for uri in dict.fromkeys([*uris, *deleted])], described
+            [document_id(uri, self.request.from_) for uri in dict.fromkeys([*uris, *deleted])],
+            described,
         )
         if self.resume:
             recorded = self.resume.decision("page_plan")
@@ -656,7 +665,7 @@ class Pipeline:
         for index, batch in enumerate(seeded):
             for source in batch:
                 meta = source.metadata
-                doc = document_id(meta["uri"])
+                doc = document_id(meta["uri"], self.request.from_)
                 if doc not in assignment:
                     unplanned += 1
                     continue
@@ -678,7 +687,11 @@ class Pipeline:
             for batch in parts.values():
                 shards.append(batch)
                 self.shard_pages.append(
-                    pages_for(self.page_plan, [item.metadata["uri"] for item in batch])
+                    pages_for(
+                        self.page_plan,
+                        [item.metadata["uri"] for item in batch],
+                        self.request.from_,
+                    )
                     if len(parts) > 1
                     else group
                 )
@@ -834,6 +847,9 @@ class Pipeline:
                 "Finished pages still cite sources with [[sN]] markers: citation resolution did "
                 "not run on them"
             )
+        known = {metadata["uri"] for metadata in self.evidence.values() if metadata.get("uri")}
+        relative = not (self.profile and self.profile.cite_markers)
+        cited = citations.resolve_source_links(text, known, self.request.from_, relative=relative)
         skipped = {}
         for document in self.artifacts:
             skipped.update(skipped_sources(document.manifest))
@@ -846,7 +862,7 @@ class Pipeline:
                 self.warnings.append(
                     f"Source range skipped by a worker: {uri}: {self.skipped_ranges[ref]}"[:400]
                 )
-            elif uri not in skipped and uri not in text:
+            elif uri not in skipped and uri not in cited:
                 self.status[ref] = "unreferenced"
                 uncited.append(uri)
         for uri, reason in sorted(skipped.items()):

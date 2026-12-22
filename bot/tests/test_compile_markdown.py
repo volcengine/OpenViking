@@ -17,9 +17,10 @@ from vikingbot.agent.tools.shell import ExecTool
 from vikingbot.bus.queue import MessageBus
 from vikingbot.compile import citations
 from vikingbot.compile import pipeline as compile_pipeline
-from vikingbot.compile.hashing import content_hash
+from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.loop import CompileLoop
 from vikingbot.compile.models import (
+    COMPILE_DRAFT_ROOT,
     CompileFailure,
     CompileLimits,
     CompileRequest,
@@ -36,7 +37,7 @@ from vikingbot.compile.pipeline_agent import (
     resolve_output_citations,
     worker_tools,
 )
-from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS
+from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, PipelineResume
 from vikingbot.compile.plan import (
     CompileProfile,
     Contract,
@@ -711,11 +712,70 @@ async def test_service_reports_each_source_no_page_cites(pipeline, monkeypatch):
     ]
 
 
+def test_relative_source_links_require_unique_match_and_marker_skills_stay_strict(pipeline):
+    uri = "viking://resources/repo/docs/notes.md"
+    pipeline.request.from_ = ["viking://resources/repo"]
+    pipeline.evidence = {"s": {"uri": uri}}
+    pipeline.status = {"s": "prepared"}
+    pipeline.artifacts = []
+    pipeline.check_citations(["[notes](docs/notes.md)"])
+    assert pipeline.status == {"s": "prepared"} and not pipeline.warnings
+    pipeline.status = {"s": "prepared"}
+    pipeline.profile = CompileProfile(map=["write.md"], cite_markers=True)
+    pipeline.check_citations(["[notes](docs/notes.md)"])
+    assert pipeline.status == {"s": "unreferenced"}
+
+
+async def test_cached_map_draft_restores_skipped_sources(pipeline, tmp_path):
+    uri_a, uri_b = (f"viking://resources/source/{name}" for name in ("one.md", "two.md"))
+    pipeline.evidence = {"s1": {"uri": uri_a}, "s2": {"uri": uri_b}}
+    pipeline.status = {"s1": "prepared", "s2": "prepared"}
+    body = f"# Topic\n\n[Source]({uri_a})\n"
+    task_id, attempt_id = "cmp_previous", "attempt"
+    retained = (
+        Path(tmp_path).resolve() / task_id / COMPILE_DRAFT_ROOT / attempt_id / "output" / "topic.md"
+    )
+    retained.parent.mkdir(parents=True)
+    retained.write_text(body, encoding="utf-8")
+    base = {
+        "role": "assistant",
+        "task_id": task_id,
+        "stage": "map",
+        "worker": "map-0",
+        "attempt_id": attempt_id,
+        "source_refs": ["s1", "s2"],
+        "inputs": [],
+    }
+    messages = [
+        {**base, "kind": "assignment", "content": "Write map"},
+        {
+            **base,
+            "kind": "draft_result",
+            "content": "Done",
+            "outputs": ["topic.md"],
+            "output_hash": digest({"topic.md": content_hash(body)}),
+            "target_revisions": {},
+            "skipped_ranges": {"s2": "empty"},
+        },
+    ]
+    pipeline.resume = PipelineResume(Path(tmp_path).resolve(), {}, messages)
+    [document] = await pipeline.generate(
+        "map-0", "Write map", {"inputs": []}, ["s1", "s2"], stage="map"
+    )
+    assert document.path == "topic.md" and pipeline.skipped_ranges == {"s2": "empty"}
+    pipeline.artifacts = [document]
+    pipeline.warnings = []
+    pipeline.check_citations([body])
+    assert pipeline.status == {"s1": "prepared", "s2": "prepared"}
+    assert any(uri_b in warning for warning in pipeline.warnings)
+    assert pipeline.fully_published([uri_a, uri_b], [f"{pipeline.target}/topic.md"])
+
+
 async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline):
     await give_skill_a_citation_script(pipeline)
     uri = "viking://resources/source/a b.md"
     pipeline.evidence["source"] = {"uri": uri}
-    pipeline.titles = {"viking://resources/source": "One"}
+    pipeline.titles = {uri: "One"}
     drafts = [
         Document("topic.md", "drafts/one.md", ["source"]),
         Document("topic.md", "drafts/two.md"),
@@ -855,10 +915,7 @@ def incremental_request(request, **changes):
 async def test_complex_recovery_requires_read_evidence_for_unchanged_drafts(
     pipeline, monkeypatch, read_all
 ):
-    await configure_pipeline(pipeline, monkeypatch)
     pipeline.limits = pipeline.limits.model_copy(update={"shard_chars": ONE_SOURCE_SHARD})
-    original_worker = compile_pipeline.write_drafts
-
     source_files = [pipeline.request.from_[0] + "/" + name for name in ("one.md", "two.md")]
     expected = source_set_digest(source_files)
     pipeline.request = incremental_request(pipeline.request, recovery_sources=expected)
@@ -871,16 +928,33 @@ async def test_complex_recovery_requires_read_evidence_for_unchanged_drafts(
         side_effect=lambda uri: pages[uri.rsplit("/", 1)[1]].encode()
     )
     pipeline.client.git_show_bytes = AsyncMock(return_value=b"source fact")
+    proposal = PlanProposal(contract=contract(), plan=MAP_ONLY)
 
-    async def worker(runtime, system, data, *, worker, **labels):
-        assigned = data["inputs"][0]
-        if read_all or assigned["payload"]["uri"] == source_files[0]:
-            runtime.recovery_evidence.add(assigned["id"])
-        return await original_worker(runtime, system, data, worker=worker, **labels)
+    async def chat(**kwargs):
+        messages = kwargs["messages"]
+        if messages[0]["content"].startswith("Choose"):
+            return LLMResponse(proposal.model_dump_json())
+        results = [message for message in messages if message.get("role") == "tool"]
+        if not results:
+            read = ToolCallRequest("a", "read_file", {"path": "assignment.json"}, 0)
+            return LLMResponse("", tool_calls=[read])
+        assignment = json.loads(results[0]["content"])
+        uri = assignment["inputs"][0]["payload"]["uri"]
+        if len(results) == 1:
+            arguments = {"path": "inputs/shard.md"}
+            if not (read_all or uri == source_files[0]):
+                arguments["limit"] = 1
+            return LLMResponse("", tool_calls=[ToolCallRequest("b", "read_file", arguments, 0)])
+        if len(results) == 2:
+            name = "topic.md" if uri == source_files[0] else "independent.md"
+            page = f"# Topic\n\n[Source]({uri})\n"
+            write = ToolCallRequest("c", "write_file", {"path": name, "content": page}, 0)
+            return LLMResponse("", tool_calls=[write])
+        return LLMResponse("Done", finish_reason="stop")
 
+    pipeline.loop.provider.chat = chat
     task = SimpleNamespace(status="running", meta={}, result=None)
     service = compile_service_for_test(pipeline, task)
-    monkeypatch.setattr("vikingbot.compile.pipeline.write_drafts", worker)
     await service._run_pipeline("test", pipeline, source_files)
     assert task.status == "completed"
     assert task.result.completion_status is None
@@ -1370,6 +1444,22 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
     )
     assert out.index(f"- [A]({a})") < out.index(f"- [B]({b})")
 
+    conflict = (
+        "# T\n\nClaim [[s1]] and [[s2]].\n\n<!-- CONFLICTS_CONTENT\n"
+        '{"state":"unfixed","match_text":"Claim [[s1]] and [[s2]]."}\n-->\n'
+    )
+    conflict_out = citations.resolve(
+        conflict, {1: citations.Source(1, a, "A"), 2: citations.Source(2, b, "B")}
+    )
+    assert f'"match_text": "Claim [1]({a}) and [2]({b})."' in conflict_out
+    old = f"# T\n\nOld fact.\n\nNew [[s1]].\n\n## Sources\n\n- [A]({a})\n"
+    old_out = citations.resolve(old, {1: citations.Source(1, b, "B")})
+    assert f"- [A]({a})" in old_out and f"- [B]({b})" in old_out
+    numbered = citations.resolve(
+        f"[1]({a}) [2]({b}) [[s1]]", {1: citations.Source(1, "viking://resources/c.md", "C")}
+    )
+    assert "[3](viking://resources/c.md)" in numbered
+
     plan_mod, ww = _load_script("plan_pages"), _load_script("write_wiki")
     assert (
         plan_mod.document_of("viking://resources/d/a.md", "viking://resources/d")
@@ -1381,6 +1471,12 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
     assert res_mod.normalize_sources(reordered).index(f"- [A]({a})") < (
         res_mod.normalize_sources(reordered).index(f"- [B]({b})")
     )
+    script_conflict = res_mod.resolve(
+        conflict, {1: {"uri": a, "title": "A"}, 2: {"uri": b, "title": "B"}}
+    )
+    assert f'"match_text": "Claim [1]({a}) and [2]({b})."' in script_conflict
+    assert f"- [A]({a})" in res_mod.resolve(old, {1: {"uri": b, "title": "B"}})
+    assert ww.prepare_page(conflict)[1] == ww.prepare_page(script_conflict)[1] == 1
     p, cat, sent = tmp_path / "p.md", tmp_path / "s.json", {}
     p.write_text("# T\n\nFact [[s1]].\n\n<!-- CONFLICTS_CONTENT\n-->\n")
     cat.write_text(json.dumps({"documents": [{"files": [{"marker": "[[s1]]", "uri": a}]}]}))
@@ -1399,6 +1495,16 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
     )
     assert ww.main() == 0 and f"[1]({a})" in sent["md"] and "## Sources" in sent["md"]
 
+    def fake_ov(cmd, **kwargs):
+        failed = cmd[:2] != ["ov", "ls"] or cmd[2].endswith("bad")
+        return SimpleNamespace(returncode=1 if failed else 0, stdout="", stderr="unavailable")
+
+    monkeypatch.setattr(plan_mod.subprocess, "run", fake_ov)
+    monkeypatch.setattr(sys, "argv", ["p", str(tmp_path / "empty")])
+    assert plan_mod.main() == 0
+    monkeypatch.setattr(sys, "argv", ["p", str(tmp_path / "empty"), str(tmp_path / "bad")])
+    assert plan_mod.main() == 1
+
 
 @pytest.mark.asyncio
 async def test_worker_rollback_and_planned_links(pipeline):
@@ -1416,6 +1522,20 @@ async def test_worker_rollback_and_planned_links(pipeline):
     )
     src = {1: citations.Source(1, "viking://resources/a.md", "A")}
     assert await output_problems(pipeline, "out-l", [src[1]], merging=False) == []
+    both = [
+        citations.Source(1, "viking://resources/a.md", "A"),
+        citations.Source(2, "viking://resources/a.md.txt", "B"),
+    ]
+    await sb.write_file("out-l/entity/a.md", "# A\n\n[2](viking://resources/a.md.txt)\n")
+    assert any(
+        "[[s1]]" in problem
+        for problem in await output_problems(pipeline, "out-l", both, merging=False)
+    )
+    pipeline.evidence = {"x": {"uri": both[0].uri}, "y": {"uri": both[1].uri}}
+    pipeline.status = {"x": "prepared", "y": "prepared"}
+    pipeline.artifacts = []
+    pipeline.check_citations(["[2](viking://resources/a.md.txt)"])
+    assert pipeline.status == {"x": "unreferenced", "y": "prepared"}
 
     ctx = ToolContext(
         session_key=pipeline.session_key, sandbox_manager=pipeline.loop.sandbox_manager
