@@ -604,16 +604,6 @@ class PgvectorCollection(OpenGaussCollection):
         return SearchResult(data=items)
 
 
-class _PgvectorHandle(Collection):
-    def __init__(self, raw: PgvectorCollection):
-        super().__init__(raw)
-        self.dense_collection: PgvectorCollection | None = raw
-
-    def close(self):
-        self.dense_collection = None
-        super().close()
-
-
 class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
     """pgvector backend using PostgreSQL MVCC and pooled transactions."""
 
@@ -897,7 +887,7 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         # Search settings can change without rebuilding the physical index.
         if self._index_name in raw._indexes:
             raw._indexes[self._index_name]["search_params"] = dict(self._search_params)
-        return _PgvectorHandle(raw)
+        return Collection(raw)
 
     def _create_backend_collection(self, meta):
         meta = dict(meta)
