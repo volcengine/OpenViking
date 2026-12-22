@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Iterator, Mapping
+from typing import Iterator
 
 from openviking.telemetry import get_ingestion_source_type
 
@@ -45,50 +45,47 @@ def get_dashboard_token_source_type(
     return _semantic_sources.get(generation_trigger) if generation_trigger else None
 
 
-def _known_source(value: Any) -> str | None:
-    if isinstance(value, str):
-        value = value.strip()
-        if value and value not in {"unknown", "other"}:
-            return value
-    return None
+def get_model_source_type(task_type: str | None = None) -> str:
+    """Resolve model-call sources in the Dashboard export's existing order."""
+    return get_ingestion_source_type() or get_dashboard_token_source_type(task_type) or "unknown"
 
 
-def get_understanding_usage_source(
-    fields: Mapping[str, Any],
-    *,
-    fallback_source: str | None = None,
-    use_ambient_context: bool = True,
-) -> str:
-    """Prefer an actual task or source over the enclosing resource operation."""
-    source = _known_source(fields.get("task_type")) or _known_source(fields.get("source_type"))
-    if source is None and use_ambient_context:
-        source = _known_source(get_dashboard_token_source_type()) or _known_source(
-            get_ingestion_source_type()
-        )
-    return (
-        source
-        or _known_source(fields.get("usage_purpose"))
-        or _known_source(fallback_source)
-        or "other"
-    )
-
-
-def get_understanding_usage_purpose(
-    fields: Mapping[str, Any], *, use_ambient_context: bool = True
-) -> str:
-    """Keep a resolved purpose; infer it only if the producer has not set it."""
-    purpose = fields.get("usage_purpose")
-    if isinstance(purpose, str):
-        if _known_source(purpose):
+def _usage_purpose(name, payload):
+    purpose = payload.get("usage_purpose")
+    if name in {"understanding_call", "understanding_parse_usage"}:
+        if isinstance(purpose, str) and purpose.strip() not in {"", "unknown", "other"}:
             return purpose
-        if purpose.strip() == "other":
-            # A producer's fallback may be refined by recorded fields, but a
-            # later exporter's unrelated context is not evidence of its purpose.
-            use_ambient_context = False
-    source = get_understanding_usage_source(fields, use_ambient_context=use_ambient_context)
-    return {
-        "add_resource": "resource_parse",
-        "document": "resource_parse",
-        "repository": "resource_parse",
-        "session_commit": "memory_extract",
-    }.get(source, source)
+        source_type = payload.get("source_type")
+        if isinstance(source_type, str):
+            source_type = source_type.strip()
+        if not isinstance(source_type, str) or source_type in {"", "unknown", "other"}:
+            return "other"
+        return {
+            "session_commit": "memory_extract",
+            "add_resource": "resource_parse",
+            "document": "resource_parse",
+            "repository": "resource_parse",
+        }.get(source_type, source_type)
+    if isinstance(purpose, str) and purpose.strip() and purpose != "unknown":
+        return purpose
+    source_type = payload["source_type"]
+    if source_type in {"semantic_search", "skill_search"}:
+        return "search_query"
+    if name == "embedding_call":
+        return {
+            "session_commit": "memory",
+            "add_skill": "skill",
+            "add_resource": "resource",
+            "content_write": "resource",
+        }.get(source_type, "unknown")
+    if name == "vlm_call":
+        return {
+            "session_commit": "memory_extract",
+            "add_resource": "resource_parse",
+            "content_write": "resource_parse",
+            "document": "resource_parse",
+            "repository": "resource_parse",
+            "compile": "compile",
+            "add_skill": "other",
+        }.get(source_type, "unknown")
+    return "unknown"

@@ -26,6 +26,7 @@ from openviking.core.item_search import (
 from openviking.core.namespace import context_type_for_uri
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.observability.reporting.fact_context import bind_understanding_context
+from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.parse.image_rewrite import rewrite_image_uris
 from openviking.parse.mode import ParseMode, normalize_parse_mode
 from openviking.parse.tree_builder import TreeBuilder
@@ -856,7 +857,10 @@ class ResourceProcessor:
         self, source: Union[str, "LocalResource"], *, ctx: RequestContext, **kwargs
     ) -> str:
         kwargs = await self._parser_api_config_kwargs(ctx, kwargs)
-        with bind_understanding_context(ctx, source_type="add_resource"):
+        with (
+            bind_dashboard_token_source_type("add_resource"),
+            bind_understanding_context(ctx, task_bound=False),
+        ):
             return await self._get_media_processor().submit_understanding(source, **kwargs)
 
     @resource_account_scope
@@ -971,7 +975,7 @@ class ResourceProcessor:
                 kwargs = await self._parser_api_config_kwargs(ctx, kwargs)
                 with (
                     viking_fs.bind_request_context(ctx),
-                    bind_understanding_context(ctx, source_type="add_resource"),
+                    bind_understanding_context(ctx),
                 ):
                     parse_result = await media_processor.process(
                         source=path,

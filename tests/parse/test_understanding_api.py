@@ -2,7 +2,6 @@ import asyncio
 import io
 import json
 import zipfile
-from contextlib import AbstractContextManager, nullcontext
 from email.parser import BytesParser
 from email.policy import default
 from unittest.mock import AsyncMock
@@ -13,14 +12,8 @@ import pytest
 from openviking.config.binding import manager_over_source
 from openviking.config.parser_api import get_effective_parser_api_config
 from openviking.config.source import MemoryConfigSource
-from openviking.observability.context import (
-    bind_root_observability_context,
-    reset_root_observability_context,
-)
 from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
 from openviking.observability.reporting import runtime
-from openviking.observability.reporting.fact_context import bind_memory_batch, bind_memory_type
-from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.parse.accessors.base import LocalResource, SourceType
 from openviking.parse.output import LocalParseOutputStore
 from openviking.parse.parser_router import ParserRouter
@@ -32,7 +25,6 @@ from openviking.parse.understanding_api import (
 from openviking.server.config import EventReportingConfig
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task.work_index import bind_task_context
-from openviking.telemetry.span_models import RootSpanAttributes
 from openviking.utils.media_processor import UnifiedResourceProcessor
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking_cli.exceptions import InvalidArgumentError
@@ -370,8 +362,9 @@ def _api_with_transport(monkeypatch, handler):
         ("", "other"),
     ],
 )
+@pytest.mark.parametrize("terminal_on_submit", [False, True])
 async def test_completed_understanding_usage_is_reported_separately_from_calls(
-    monkeypatch, tmp_path, task_type, expected_purpose
+    monkeypatch, tmp_path, task_type, expected_purpose, terminal_on_submit
 ):
     monkeypatch.setenv("OV_RESOURCE_ID", "library")
     response = {
@@ -384,7 +377,11 @@ async def test_completed_understanding_usage_is_reported_separately_from_calls(
 
     def handle(request):
         requests.append(request.method)
-        body = {"id": response["id"]} if request.method == "POST" else response
+        body = (
+            {"id": response["id"]}
+            if request.method == "POST" and not terminal_on_submit
+            else response
+        )
         return httpx.Response(200, json=body)
 
     parser = _api_with_transport(monkeypatch, handle)
@@ -401,7 +398,9 @@ async def test_completed_understanding_usage_is_reported_separately_from_calls(
     register_event_subscriber("understanding-test-audit", shared_events.append)
     try:
         with bind_task_context("task-1", "space", "member", task_type=task_type):
-            assert await parser._create_response_for_file(file_id="file-1") == {"id": "response-1"}
+            assert await parser._create_response_for_file(file_id="file-1") == (
+                response if terminal_on_submit else {"id": "response-1"}
+            )
             assert await parser._poll_response(response_id="response-1") == response
             assert await parser._poll_response(response_id="response-1") == response
     finally:
@@ -410,13 +409,17 @@ async def test_completed_understanding_usage_is_reported_separately_from_calls(
 
     assert requests == ["POST", "GET", "GET"]
     assert [event.event_name for event in shared_events] == ["understanding_call"]
-    call, usage, replay = [json.loads(line) for line in log.read_text().splitlines()]
+    events = [json.loads(line) for line in log.read_text().splitlines()]
+    call = next(event for event in events if event["event_name"] == "understanding_call")
+    usage_events = [event for event in events if event["event_name"] == "understanding_parse_usage"]
+    assert len(usage_events) == (3 if terminal_on_submit else 2)
+    usage = usage_events[0]
     assert call["event_name"] == "understanding_call"
     assert call["call_count"] == 1
     assert call["usage_purpose"] == expected_purpose
     assert shared_events[0].payload["usage_purpose"] == expected_purpose
     assert "total_tokens" not in call
-    assert usage == replay
+    assert all(event == usage for event in usage_events)
     assert usage["event_name"] == "understanding_parse_usage"
     assert usage["usage_purpose"] == expected_purpose
     assert usage["response_id"] == "response-1"
@@ -431,36 +434,24 @@ async def test_completed_understanding_usage_is_reported_separately_from_calls(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("identity_case", "expected_request_id"),
-    [
-        ("absent", None),
-        ("matching", "resource-request"),
-        ("stale", ""),
-        ("stale_queue", ""),
-        ("stale_task", None),
-        ("stale_member_task", None),
-        ("stale_task_matching_root", "resource-request"),
-        ("stale_memory_batch", None),
-    ],
-)
-@pytest.mark.parametrize("failed", [False, True])
+@pytest.mark.parametrize("terminal_on_submit", [False, True])
 async def test_resource_submit_reports_usage_before_task_creation(
-    monkeypatch, tmp_path, identity_case, expected_request_id, failed
+    monkeypatch, tmp_path, terminal_on_submit
 ):
     response = {
-        "id": "early-response",
-        "status": "failed" if failed else "completed",
+        "id": "response-1",
+        "status": "completed",
         "updated_at": 1796745600,
         "usage": {"status": "complete", "total_tokens": 42},
     }
-    if failed:
-        response["error"] = {"code": "ParseFailed", "message": "document parse failed"}
-    requests = []
 
     def handler(request):
-        requests.append(request.method)
-        return httpx.Response(400 if failed else 200, json=response)
+        body = (
+            {"id": response["id"], "status": "queued"}
+            if request.method == "POST" and not terminal_on_submit
+            else response
+        )
+        return httpx.Response(200, json=body)
 
     parser = _api_with_transport(monkeypatch, handler)
     router = ParserRouter(parser_registry=object())
@@ -470,100 +461,36 @@ async def test_resource_submit_reports_usage_before_task_creation(
     media_processor = UnifiedResourceProcessor(vlm_processor=object())
     media_processor._parser_router = router
     processor._media_processor = media_processor
-    ctx = RequestContext(user=UserIdentifier("resource-space", "resource-member"), role=Role.USER)
+    ctx = RequestContext(user=UserIdentifier("space", "member"), role=Role.USER)
     log = tmp_path / "dashboard.jsonl"
-    config = EventReportingConfig(
-        enabled=True,
-        file_log={"path": str(log)},
-        telemetry={
-            "deployment": {"account_id": "cloud", "resource_id": "library", "region": "test"}
-        },
-    )
-    reporter = await runtime.start_reporting(config)
-    assert reporter is not None
-    root_token = None
-    if identity_case in {"matching", "stale", "stale_queue", "stale_task_matching_root"}:
-        matching_root = identity_case in {"matching", "stale_task_matching_root"}
-        root = RootSpanAttributes(
-            http_method="QUEUE" if identity_case == "stale_queue" else "POST",
-            http_route=(
-                "/queuefs/session_commit" if identity_case == "stale_queue" else "/api/v1/resources"
-            ),
-            request_id="resource-request",
-            account_id=ctx.account_id if matching_root else "old-space",
-            user_id=ctx.user.user_id if matching_root else "old-user",
-        )
-        root_token = bind_root_observability_context(root)
-    task_scope: AbstractContextManager[None] = nullcontext()
-    if identity_case in {"stale_task", "stale_member_task", "stale_task_matching_root"}:
-        task_scope = bind_task_context(
-            "previous-task",
-            ctx.account_id if identity_case == "stale_member_task" else "old-space",
-            "old-user",
-            task_type="session_commit",
-        )
-    elif identity_case == "stale_memory_batch":
-        old_ctx = RequestContext(user=UserIdentifier("old-space", "old-user"), role=Role.USER)
-        task_scope = bind_memory_batch(old_ctx, ["previous-commit"])
-    source_scope = bind_dashboard_token_source_type(
-        "session_commit" if identity_case.startswith("stale") else None
-    )
+    config = EventReportingConfig(enabled=True, file_log={"path": str(log)})
+    assert await runtime.start_reporting(config) is not None
     try:
-        with task_scope, source_scope:
-            if failed:
-                with pytest.raises(
-                    httpx.HTTPStatusError, match="document parse failed"
-                ) as exc_info:
-                    await processor.submit_understanding("https://example.test/report.pdf", ctx=ctx)
-                assert exc_info.value.response.status_code == 400
-            else:
-                assert (
-                    await processor.submit_understanding("https://example.test/report.pdf", ctx=ctx)
-                    == "early-response"
-                )
-        await asyncio.to_thread(reporter.flush)
-        submission_events = [json.loads(line) for line in log.read_text().splitlines()]
-        usage = next(
-            event
-            for event in submission_events
-            if event["event_name"] == "understanding_parse_usage"
+        assert await processor.submit_understanding("https://example.test/report.pdf", ctx=ctx) == (
+            "response-1"
         )
-        call = next(
-            event for event in submission_events if event["event_name"] == "understanding_call"
-        )
-        assert len(submission_events) == 2
-        assert usage["total_tokens"] == 42
-        assert usage["timestamp"] == 1796745600000
-        for event in (usage, call):
-            assert event["usage_purpose"] == "resource_parse"
-            assert event["ov_account_id"] == ctx.account_id
-            assert event["ov_user_id"] == ctx.user.user_id
-            assert not event.get("task_id")
-            assert not event.get("source_task_ids")
-            assert event["request_id"] == expected_request_id
-            assert event["source_type"] == "add_resource"
-        if root_token is not None:
-            reset_root_observability_context(root_token)
-            root_token = None
-        if not failed:
-            with bind_task_context(
-                "queued-task", ctx.account_id, ctx.user.user_id, task_type="add_resource"
-            ):
-                assert await parser._poll_response(response_id="early-response") == response
+        with bind_task_context(
+            "task-1", ctx.account_id, ctx.user.user_id, task_type="add_resource"
+        ):
+            assert await parser._poll_response(response_id="response-1") == response
     finally:
-        if root_token is not None:
-            reset_root_observability_context(root_token)
         await runtime.stop_reporting()
 
     events = [json.loads(line) for line in log.read_text().splitlines()]
-    usage_events = [event for event in events if event["event_name"] == "understanding_parse_usage"]
-    assert requests == (["POST"] if failed else ["POST", "GET"])
-    assert len(usage_events) == (1 if failed else 2)
-    if not failed:
-        assert usage_events[0]["event_id"] == usage_events[1]["event_id"]
-        assert usage_events[0]["total_tokens"] == usage_events[1]["total_tokens"] == 42
-        assert usage_events[1]["task_id"] == "queued-task"
-        assert usage_events[1]["usage_purpose"] == "resource_parse"
+    call = next(event for event in events if event["event_name"] == "understanding_call")
+    usage = [event for event in events if event["event_name"] == "understanding_parse_usage"]
+    assert call["source_type"] == "add_resource"
+    assert call["call_count"] == 1
+    assert "task_id" not in call
+    assert len(usage) == (2 if terminal_on_submit else 1)
+    assert usage[-1]["task_id"] == "task-1"
+    if terminal_on_submit:
+        assert usage[0]["event_id"] == usage[1]["event_id"]
+        assert "task_id" not in usage[0]
+    for event in events:
+        assert event["usage_purpose"] == "resource_parse"
+        assert (event["ov_account_id"], event["ov_user_id"]) == ("space", "member")
+    assert all(event["total_tokens"] == 42 for event in usage)
 
 
 @pytest.mark.asyncio
@@ -650,78 +577,6 @@ async def test_failed_understanding_reports_final_usage_and_preserves_error(
     assert sum(event["event_name"] == "understanding_call" for event in events) == (
         1 if stage == "submit" else 0
     )
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("task_ids", "memory_task_id", "expected_task_id", "expected_source_ids"),
-    [
-        (["commit-1"], None, "commit-1", ["commit-1"]),
-        (["commit-2", "commit-1"], None, "", ["commit-1", "commit-2"]),
-        (["commit-2", "commit-1"], "commit-2", "commit-2", ["commit-2"]),
-    ],
-)
-@pytest.mark.parametrize("stale_task", [False, True])
-async def test_understanding_usage_uses_memory_batch_context(
-    monkeypatch,
-    tmp_path,
-    task_ids,
-    memory_task_id,
-    expected_task_id,
-    expected_source_ids,
-    stale_task,
-):
-    response = {
-        "id": "memory-response",
-        "status": "completed",
-        "updated_at": 1796745600,
-        "usage": {"status": "complete", "total_tokens": 42},
-    }
-
-    def handler(request):
-        body = {"id": response["id"]} if request.method == "POST" else response
-        return httpx.Response(200, json=body)
-
-    parser = _api_with_transport(monkeypatch, handler)
-    log = tmp_path / "dashboard.jsonl"
-    config = EventReportingConfig(
-        enabled=True,
-        file_log={"path": str(log)},
-        telemetry={
-            "deployment": {"account_id": "cloud", "resource_id": "library", "region": "test"}
-        },
-    )
-    assert await runtime.start_reporting(config) is not None
-    ctx = RequestContext(user=UserIdentifier("memory-space", "memory-member"), role=Role.USER)
-    task_context = (
-        bind_task_context("stale-task", "old-space", "old-user", task_type="add_resource")
-        if stale_task
-        else nullcontext()
-    )
-    try:
-        with (
-            task_context,
-            bind_memory_batch(ctx, task_ids),
-            bind_memory_type("profile", task_id=memory_task_id),
-        ):
-            await parser._create_response_for_file(file_id="file-1")
-            assert await parser._poll_response(response_id="memory-response") == response
-    finally:
-        await runtime.stop_reporting()
-
-    call, usage = [json.loads(line) for line in log.read_text().splitlines()]
-    assert call["event_name"] == "understanding_call"
-    assert usage["event_name"] == "understanding_parse_usage"
-    assert call["usage_purpose"] == "memory_extract"
-    assert usage["usage_purpose"] == "memory_extract"
-    assert usage["total_tokens"] == 42
-    for event in (call, usage):
-        assert event["ov_account_id"] == "memory-space"
-        assert event["ov_user_id"] == "memory-member"
-        assert event["task_type"] == "session_commit"
-        assert event["task_id"] == expected_task_id
-        assert event["request_id"] == expected_task_id
-        assert event["source_task_ids"] == expected_source_ids
 
 
 @pytest.mark.asyncio
@@ -1207,9 +1062,7 @@ async def test_create_response_for_file_blank_instruction_keeps_single_content(
     await api._create_response_for_file(file_id="file-1", instruction=blank_instruction)
 
     payload = api._submit_response.await_args.args[0]
-    assert payload["input"][0]["content"] == [
-        {"type": "file", "file": {"file_id": "file-1"}}
-    ]
+    assert payload["input"][0]["content"] == [{"type": "file", "file": {"file_id": "file-1"}}]
 
 
 @pytest.mark.asyncio
@@ -1220,9 +1073,7 @@ async def test_create_response_for_file_default_instruction_keeps_single_content
     await api._create_response_for_file(file_id="file-1")
 
     payload = api._submit_response.await_args.args[0]
-    assert payload["input"][0]["content"] == [
-        {"type": "file", "file": {"file_id": "file-1"}}
-    ]
+    assert payload["input"][0]["content"] == [{"type": "file", "file": {"file_id": "file-1"}}]
 
 
 @pytest.mark.asyncio

@@ -15,9 +15,10 @@ _memory_source_task_ids = ContextVar("metric_memory_source_task_ids", default=No
 _memory_batch_context: ContextVar[dict[str, Any] | None] = ContextVar(
     "metric_memory_batch_context", default=None
 )
-_understanding_context: ContextVar[dict[str, str] | None] = ContextVar(
+_understanding_context: ContextVar[dict[str, Any] | None] = ContextVar(
     "metric_understanding_context", default=None
 )
+_UNDERSTANDING_EVENTS = {"understanding_call", "understanding_parse_usage"}
 
 
 def get_memory_type():
@@ -65,54 +66,18 @@ def bind_memory_batch(ctx, task_ids):
 
 
 @contextmanager
-def bind_understanding_context(ctx, *, source_type):
-    """Keep the authenticated caller and source available before a Task exists."""
-    fields = {"source_type": source_type}
-    account_id = getattr(ctx, "account_id", None)
-    user_id = getattr(getattr(ctx, "user", None), "user_id", None)
-    if account_id:
-        fields["account_id"] = account_id
-    if user_id:
-        fields["user_id"] = user_id
+def bind_understanding_context(ctx, *, task_bound=True):
+    """Use the resource caller's identity for Understanding events."""
+    fields = {
+        "account_id": ctx.account_id,
+        "user_id": ctx.user.user_id,
+        "task_bound": task_bound,
+    }
     token = _understanding_context.set(fields)
     try:
         yield
     finally:
         _understanding_context.reset(token)
-
-
-def _understanding_fields(fields):
-    from .token_sources import get_understanding_usage_purpose, get_understanding_usage_source
-
-    explicit = _understanding_context.get()
-    use_ambient_context = True
-    if explicit is not None:
-        owner_keys = ("account_id", "user_id")
-        task_owner_mismatch = any(
-            key in fields and key in explicit and fields[key] != explicit[key] for key in owner_keys
-        )
-        root = get_observability_context().root
-        root_owner_mismatch = root is not None and any(
-            key in explicit and getattr(root, key) != explicit[key] for key in owner_keys
-        )
-        if task_owner_mismatch:
-            # A Task or inherited queue root for another owner cannot attribute
-            # the current authenticated resource operation.
-            fields = {}
-        use_ambient_context = not (task_owner_mismatch or root_owner_mismatch)
-        fields.update({key: explicit[key] for key in owner_keys if key in explicit})
-        if not use_ambient_context or fields.get("task_type") in (None, "", "unknown", "other"):
-            fields["source_type"] = get_understanding_usage_source(
-                fields,
-                fallback_source=explicit["source_type"],
-                use_ambient_context=use_ambient_context,
-            )
-        if root_owner_mismatch:
-            fields.setdefault("request_id", "")
-    fields["usage_purpose"] = get_understanding_usage_purpose(
-        fields, use_ambient_context=use_ambient_context
-    )
-    return fields
 
 
 @contextmanager
@@ -146,8 +111,6 @@ def event_context(name):
         "skill_mutation",
         "vlm.call",
         "embedding.call",
-        "understanding_call",
-        "understanding_parse_usage",
     }:
         batch_fields = dict(memory_batch)
         sources = _memory_source_task_ids.get()
@@ -165,8 +128,6 @@ def event_context(name):
             batch_fields["usage_purpose"] = "memory_extract"
         elif name == "embedding.call":
             batch_fields["usage_purpose"] = _embedding_purpose.get()
-        elif name in {"understanding_call", "understanding_parse_usage"}:
-            return _understanding_fields(batch_fields)
         return batch_fields
     if name == "file_mutation" and memory_task_id:
         # Shared memory batch workers outlive their first queue request. Use
@@ -212,6 +173,26 @@ def event_context(name):
             }.get(context.task_type, "unknown")
     if name == "embedding.call":
         fields["usage_purpose"] = _embedding_purpose.get()
-    elif name in {"understanding_call", "understanding_parse_usage"}:
-        return _understanding_fields(fields)
+    elif name in _UNDERSTANDING_EVENTS:
+        from .token_sources import (
+            _usage_purpose,
+            get_dashboard_token_source_type,
+            get_model_source_type,
+        )
+
+        owner = _understanding_context.get()
+        if owner is not None:
+            if not owner["task_bound"]:
+                fields = {}
+            fields.update(account_id=owner["account_id"], user_id=owner["user_id"])
+        task_type = fields.get("task_type") or ""
+        source_type = get_model_source_type(task_type)
+        if source_type in ("unknown", "other"):
+            dashboard_source = get_dashboard_token_source_type(task_type)
+            source_type = task_type
+            if dashboard_source and dashboard_source not in ("unknown", "other"):
+                source_type = dashboard_source
+        fields["usage_purpose"] = _usage_purpose(name, {"source_type": source_type})
+        if name == "understanding_call":
+            fields["source_type"] = source_type or "unknown"
     return fields

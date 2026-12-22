@@ -8,7 +8,6 @@ import stat
 import subprocess
 import sys
 from textwrap import dedent
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -16,7 +15,6 @@ import pytest
 from openviking.config.config_file import preview_config_file
 from openviking.observability.events import ObservabilityEvent, build_event, try_publish_event
 from openviking.observability.reporting import runtime
-from openviking.observability.reporting.fact_context import bind_understanding_context
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.server.config import load_server_config
 from openviking.service.task.work_index import bind_task_context
@@ -161,14 +159,15 @@ def test_understanding_usage_preserves_zero_and_skips_unknown(monkeypatch, usage
         ("add_resource", None, None, "resource_parse"),
         ("content_write", None, None, "content_write"),
         ("connector_import", None, None, "connector_import"),
-        ("session_commit", "document", None, "memory_extract"),
-        ("compile", "document", None, "compile"),
+        ("session_commit", None, None, "memory_extract"),
+        ("session_commit", "document", None, "resource_parse"),
+        ("compile", None, None, "compile"),
         ("rule_compile", None, None, "rule_compile"),
         ("add_skill", None, None, "add_skill"),
-        ("admin_reindex", None, None, "admin_reindex"),
+        ("admin_reindex", None, None, "reindex"),
         ("", "document", None, "resource_parse"),
         ("", "repository", None, "resource_parse"),
-        ("", "document", "session_commit", "memory_extract"),
+        ("", "document", "session_commit", "resource_parse"),
         ("", None, "semantic_search", "semantic_search"),
         ("unknown", "document", None, "resource_parse"),
         ("unknown", None, None, "other"),
@@ -217,78 +216,9 @@ def test_understanding_usage_reports_purpose_without_changing_usage(
         "task-1",
     )
     assert "call_count" not in usage
+    assert "source_type" not in usage
 
 
-@pytest.mark.parametrize(
-    ("dashboard_source", "ingestion_source", "expected_source", "expected_purpose"),
-    [
-        ("session_commit", "document", "session_commit", "memory_extract"),
-        (None, "connector_import", "connector_import", "connector_import"),
-        ("unknown", "repository", "repository", "resource_parse"),
-        (None, None, "add_resource", "resource_parse"),
-    ],
-)
-def test_understanding_resource_context_is_fallback_for_actual_source(
-    monkeypatch, dashboard_source, ingestion_source, expected_source, expected_purpose
-):
-    reporter = Mock()
-    subscriber = runtime.make_subscriber(reporter, {})
-    monkeypatch.setattr(runtime, "_reporting_subscriber", subscriber)
-    ctx = SimpleNamespace(account_id="space", user=SimpleNamespace(user_id="member"))
-    with (
-        bind_understanding_context(ctx, source_type="add_resource"),
-        bind_dashboard_token_source_type(dashboard_source),
-        bind_ingestion_source_type(ingestion_source),
-    ):
-        runtime.report_understanding_usage(
-            "response-1",
-            {"usage": {"status": "complete", "total_tokens": 42}, "updated_at": 1796745600},
-        )
-        subscriber(build_event("understanding_call", {"provider": "understanding_api"}))
-
-    for report in reporter.report.call_args_list:
-        event = report.args[0]
-        assert event["source_type"] == expected_source
-        assert event["usage_purpose"] == expected_purpose
-        assert (event["ov_account_id"], event["ov_user_id"]) == ("space", "member")
-    assert reporter.report.call_count == 2
-
-
-@pytest.mark.parametrize(
-    ("task_owner", "source_type", "expected_purpose", "expected_task_id"),
-    [
-        ("space", "add_resource", "memory_extract", "commit-1"),
-        ("old-space", "add_resource", "resource_parse", None),
-        ("old-space", "other", "other", None),
-    ],
-)
-def test_understanding_context_uses_only_matching_task_ownership(
-    monkeypatch, task_owner, source_type, expected_purpose, expected_task_id
-):
-    reporter = Mock()
-    subscriber = runtime.make_subscriber(reporter, {})
-    monkeypatch.setattr(runtime, "_reporting_subscriber", subscriber)
-    ctx = SimpleNamespace(account_id="space", user=SimpleNamespace(user_id="member"))
-    with (
-        bind_task_context("commit-1", task_owner, "member", task_type="session_commit"),
-        bind_dashboard_token_source_type("session_commit"),
-        bind_understanding_context(ctx, source_type=source_type),
-    ):
-        runtime.report_understanding_usage(
-            "response-1",
-            {"usage": {"status": "complete", "total_tokens": 42}, "updated_at": 1796745600},
-        )
-        subscriber(build_event("understanding_call", {"provider": "understanding_api"}))
-
-    assert reporter.report.call_count == 2
-    for report in reporter.report.call_args_list:
-        event = report.args[0]
-        assert (event["ov_account_id"], event["ov_user_id"]) == ("space", "member")
-        assert event["usage_purpose"] == expected_purpose
-        assert event.get("task_id") == expected_task_id
-
-
-@pytest.mark.parametrize("event_name", ["understanding_call", "understanding_parse_usage"])
 @pytest.mark.parametrize(
     ("purpose", "source_type", "expected"),
     [
@@ -302,9 +232,7 @@ def test_understanding_context_uses_only_matching_task_ownership(
         (None, "document", "resource_parse"),
     ],
 )
-def test_understanding_export_preserves_explicit_purpose(
-    event_name, purpose, source_type, expected
-):
+def test_understanding_call_export_preserves_explicit_purpose(purpose, source_type, expected):
     reporter = Mock()
     subscriber = runtime.make_subscriber(reporter, {})
     fields: dict[str, object] = {
@@ -314,9 +242,7 @@ def test_understanding_export_preserves_explicit_purpose(
         "usage_purpose": purpose,
         "source_type": source_type,
     }
-    if event_name == "understanding_parse_usage":
-        fields.update(response_id="response-1", total_tokens=42, timestamp=1796745600000)
-    event = build_event(event_name, fields)
+    event = build_event("understanding_call", fields)
 
     with bind_dashboard_token_source_type("session_commit"):
         subscriber(event)
