@@ -5,10 +5,10 @@
 from collections.abc import Callable
 from typing import Any, Dict, List
 
+from openviking.core.model_context import bind_vlm_purpose
 from openviking.message import Message
 from openviking.message.part import ImagePart, TextPart
 from openviking.observability.log_safety import short_hash
-from openviking.observability.reporting.fact_context import bind_vlm_purpose
 
 IMAGE_DESCRIPTION_PROMPT = (
     "Describe this image for later memory extraction. Focus on durable, user-relevant "

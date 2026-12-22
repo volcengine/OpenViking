@@ -9,8 +9,8 @@ Analyzes session context to generate query plans.
 from typing import List, Optional
 
 from openviking.config.vlm import VLMHandle
+from openviking.core.model_context import bind_vlm_purpose
 from openviking.message import Message
-from openviking.observability.reporting.fact_context import bind_vlm_purpose
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.prompts import render_prompt
 from openviking_cli.retrieve.types import ContextType, QueryPlan, TypedQuery

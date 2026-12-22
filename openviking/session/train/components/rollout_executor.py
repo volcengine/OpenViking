@@ -11,8 +11,8 @@ from typing import Any
 from uuid import uuid4
 
 from openviking.config.vlm import VLMResolver
+from openviking.core.model_context import bind_vlm_purpose
 from openviking.message import Message, TextPart
-from openviking.observability.reporting.fact_context import bind_vlm_purpose
 from openviking.session.train.context import ExecutionContext
 from openviking.session.train.domain import Case, ExperienceSet, Rollout
 from openviking.telemetry import tracer

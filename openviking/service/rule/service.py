@@ -16,11 +16,11 @@ from uuid import uuid4
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from openviking.core.model_context import bind_vlm_purpose
 from openviking.core.namespace import canonical_rules_root, classify_uri
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.models.vlm.llm import parse_json_from_response
 from openviking.observability.log_safety import safe_uri_for_log
-from openviking.observability.reporting.fact_context import bind_vlm_purpose
 from openviking.parse.parsers.media.constants import MEDIA_EXTENSIONS
 from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext

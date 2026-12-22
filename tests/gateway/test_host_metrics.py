@@ -3,8 +3,12 @@
 import base64
 import json
 from types import SimpleNamespace
+from unittest.mock import patch
 
-from openviking_gateway.host_metrics import HEADER
+import pytest
+
+from openviking_gateway import proxy
+from openviking_gateway.host_metrics import HEADER, forwarding_trace
 from openviking_gateway.observe import RequestRecord
 from openviking_gateway.proxy import filtered_headers
 
@@ -34,6 +38,37 @@ def test_no_client_or_provider_metrics():
     assert HEADER not in record(enabled=False).headers()
     assert HEADER not in filtered_headers({HEADER: "forged"})
     assert HEADER not in filtered_headers({HEADER: "1"}, request=True)
+
+
+async def test_unrequested_trace_does_not_record_a_send():
+    trace = forwarding_trace()
+    trace.freeze()
+    for disabled in (record(trusted=False), record(enabled=False)):
+        ctx = trace.trace_config_ctx(trace_request_ctx=disabled)
+        await trace.on_request_headers_sent.send(None, ctx, None)
+        assert not disabled.main_forwarded and not hasattr(disabled, "main_send_us")
+        assert "pre_forward_summary_ms" not in disabled.metrics
+
+
+@pytest.mark.parametrize("gateway_config", [{}, {"trusted_host_headers": True}])
+async def test_forwarding_trace_requires_trust_and_request_opt_in(running_gateway):
+    app, client, _, issued, _, _ = running_gateway
+    trusted = app.state.config.trusted_host_headers
+    assert bool(app.state.http.trace_configs) is trusted
+    with patch.object(proxy, "open_upstream", wraps=proxy.open_upstream) as upstream:
+        for enabled in (False, True):
+            headers = {"Authorization": "Bearer " + issued["key"]}
+            if enabled:
+                headers[HEADER] = "1"
+            response = await client.post(
+                "/v1/chat/completions",
+                headers=headers,
+                json={"model": "model", "messages": [{"role": "user", "content": "hello"}]},
+            )
+            assert response.status_code == 200
+            ctx = upstream.await_args.kwargs.get("trace_request_ctx")
+            assert (ctx is not None) is (trusted and enabled)
+            assert (HEADER in response.headers) is (trusted and enabled)
 
 
 def test_main_attempt_and_session_isolation(monkeypatch):
@@ -70,9 +105,6 @@ async def test_main_send_boundaries():
     import socket
 
     import aiohttp
-    import pytest
-
-    from openviking_gateway.host_metrics import forwarding_trace
 
     async def run():
         r = record()

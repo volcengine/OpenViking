@@ -164,7 +164,7 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
                 recovery_writer(app),
                 aiohttp.ClientSession(
                     auto_decompress=False,
-                    trace_configs=[forwarding_trace()],
+                    trace_configs=[forwarding_trace()] if config.trusted_host_headers else [],
                     trust_env=False,
                     connector=aiohttp.TCPConnector(limit=1024, limit_per_host=512),
                 ) as http,

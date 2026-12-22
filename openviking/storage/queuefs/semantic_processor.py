@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping,
 import yaml
 
 from openviking.core.context import ContextLevel
+from openviking.core.model_context import bind_vlm_purpose
 from openviking.core.namespace import classify_uri, context_type_for_uri
 from openviking.models.model_error import ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.context import (
@@ -22,7 +23,6 @@ from openviking.observability.context import (
     reset_root_observability_context,
 )
 from openviking.observability.log_safety import safe_uri_for_log
-from openviking.observability.reporting.fact_context import bind_vlm_purpose
 from openviking.observability.reporting.token_sources import (
     bind_dashboard_token_source_type,
     get_dashboard_token_source_type,
@@ -105,6 +105,11 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 _REQUIRED_DIRECTORY_REFRESH_TRIGGERS = {"resource_ingest", "reindex"}
+
+
+async def _complete_resource_summary(vlm: "VLMHandle", prompt: str) -> str:
+    with bind_vlm_purpose("resource_summary"):
+        return await vlm.get_completion_async(prompt)
 
 
 def _executor_lock(msg: SemanticMsg, lock: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -1302,8 +1307,7 @@ class SemanticProcessor(DequeueHandlerBase):
                         "Code skeleton unavailable; using LLM fallback target=%s",
                         safe_uri_for_log(file_path),
                     )
-                with bind_vlm_purpose("resource_summary"):
-                    summary = await vlm.get_completion_async(prompt)
+                summary = await _complete_resource_summary(vlm, prompt)
         return result(summary.strip())
 
     @staticmethod
@@ -1521,8 +1525,7 @@ class SemanticProcessor(DequeueHandlerBase):
             if not vlm.is_available():
                 raise RuntimeError("VLM is unavailable for directory abstract generation")
             with bind_telemetry_stage("semantic_execute"):
-                with bind_vlm_purpose("resource_summary"):
-                    return await vlm.get_completion_async(prompt)
+                return await _complete_resource_summary(vlm, prompt)
 
         return await generate_directory_semantics(
             dir_uri,

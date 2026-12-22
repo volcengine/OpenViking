@@ -72,12 +72,12 @@ def encode(record):
 
 
 def forwarding_trace():
-    """Only the main upstream call supplies a record. Connect errors never send headers."""
+    """Only an opted-in main upstream call records a send. Connect errors never send headers."""
     trace = aiohttp.TraceConfig()
 
     async def sent(session, ctx, params):
         record = ctx.trace_request_ctx
-        if record is not None and not record.main_forwarded:
+        if record is not None and record.host_metrics and not record.main_forwarded:
             record.main_send_us = time.time_ns() // 1000
             record.main_forwarded = True
             record.main_send_ms = round((time.monotonic() - record.started) * 1000, 2)

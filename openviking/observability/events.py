@@ -59,6 +59,11 @@ class ObservabilityEventBus:
         with self._lock:
             self._subscribers.pop(key, None)
 
+    def has_subscribers(self) -> bool:
+        """Whether there are consumers at the start of an operation."""
+        with self._lock:
+            return bool(self._subscribers)
+
     def publish(self, event: ObservabilityEvent) -> None:
         """Deliver an event to every subscriber without raising to callers."""
         with self._lock:

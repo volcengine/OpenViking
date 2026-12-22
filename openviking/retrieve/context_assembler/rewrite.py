@@ -13,7 +13,7 @@ import re
 from typing import Any, Collection, Dict, Literal, Optional, Tuple
 
 from openviking.config.vlm import VLMHandle
-from openviking.observability.reporting.fact_context import bind_vlm_purpose
+from openviking.core.model_context import bind_vlm_purpose
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.prompts import render_prompt
 from openviking_cli.utils.config import get_openviking_config

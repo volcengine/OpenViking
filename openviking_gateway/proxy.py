@@ -497,7 +497,7 @@ class ProxyRequest:
                     self.request.method,
                     self.target,
                     self.config.upstream_timeout_seconds,
-                    trace_request_ctx=self.record,
+                    trace_request_ctx=self.record if self.record.host_metrics else None,
                     data=self.raw or None,
                     headers=self.headers,
                     allow_redirects=False,

@@ -6,7 +6,12 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
+from openviking.core import model_context
 from openviking.observability.context import get_observability_context
+
+# Keep the existing import path for clients that bind model context directly.
+bind_vlm_purpose = model_context.bind_vlm_purpose
+bind_system_task = model_context.bind_system_task
 
 _embedding_purpose = ContextVar("metric_embedding_purpose", default="unknown")
 _memory_type = ContextVar("metric_memory_type", default=None)
@@ -159,37 +164,17 @@ def event_context(name):
     return fields
 
 
-# These bindings are internal to the executing code. A caller-supplied source
-# label or a missing member is never evidence of a library system task.
-_vlm_purpose = ContextVar("execution_vlm_purpose", default=None)
-_system_task = ContextVar("execution_system_task", default=None)
-
-
-@contextmanager
-def bind_vlm_purpose(purpose: str):
-    token = _vlm_purpose.set(purpose)
-    try:
-        yield
-    finally:
-        _vlm_purpose.reset(token)
-
-
-@contextmanager
-def bind_system_task(task: str):
-    token = _system_task.set(task)
-    try:
-        yield
-    finally:
-        _system_task.reset(token)
-
-
 def execution_context(name: str) -> dict:
-    purpose = _embedding_purpose.get() if name.startswith("embedding.") else _vlm_purpose.get()
+    purpose = (
+        _embedding_purpose.get()
+        if name.startswith("embedding.")
+        else model_context.current_vlm_purpose()
+    )
     if not purpose and (_memory_batch_context.get() or _memory_task_id.get()):
         purpose = "memory_extract" if name.startswith("vlm.") else "memory"
     result = {}
     if purpose and purpose != "unknown":
         result["execution_purpose"] = purpose
-    if task := _system_task.get():
+    if task := model_context.current_system_task():
         result["execution_system_task"] = task
     return result

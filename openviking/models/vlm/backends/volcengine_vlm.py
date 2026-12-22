@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
-from openviking.metrics.datasources.model_usage import model_attempt
+from openviking.metrics.datasources.model_usage import provider_attempt
 from openviking.models.model_error import model_error_boundary
 from openviking.models.network import (
     create_optional_async_httpx_client,
@@ -98,6 +98,30 @@ class VolcEngineVLM(OpenAIVLM):
             cast_to=ChatCompletion,
             **stream_options,
         )
+
+    def _run_chat_attempt(self, client: Any, **kwargs: Any) -> Any:
+        with provider_attempt():
+            t0 = time.perf_counter()
+            try:
+                response = self._create_chat_completion(client, **kwargs)
+            except Exception as error:
+                self.record_failed_call(duration_seconds=time.perf_counter() - t0, error=error)
+                raise
+            elapsed = time.perf_counter() - t0
+            self._handle_chat_completion(response, duration_seconds=elapsed)
+        return response
+
+    async def _run_chat_attempt_async(self, client: Any, **kwargs: Any) -> Any:
+        with provider_attempt():
+            t0 = time.perf_counter()
+            try:
+                response = await self._create_chat_completion(client, **kwargs)
+            except Exception as error:
+                self.record_failed_call(duration_seconds=time.perf_counter() - t0, error=error)
+                raise
+            elapsed = time.perf_counter() - t0
+            self._handle_chat_completion(response, duration_seconds=elapsed)
+        return response
 
     def _parse_tool_calls(self, message) -> List[ToolCall]:
         """Parse tool calls from VolcEngine response message."""
@@ -254,15 +278,7 @@ class VolcEngineVLM(OpenAIVLM):
             kwargs["tool_choice"] = tool_choice or "auto"
 
         client = self.get_client()
-        with model_attempt():
-            t0 = time.perf_counter()
-            try:
-                response = self._create_chat_completion(client, **kwargs)
-            except Exception as error:
-                self.record_failed_call(duration_seconds=time.perf_counter() - t0, error=error)
-                raise
-            elapsed = time.perf_counter() - t0
-            self._handle_chat_completion(response, duration_seconds=elapsed)
+        response = self._run_chat_attempt(client, **kwargs)
         if tools is not None:
             result = self._build_vlm_response(response, has_tools=True)
             if not tools:
@@ -319,15 +335,7 @@ class VolcEngineVLM(OpenAIVLM):
         client = self.get_async_client()
 
         async def _call() -> Union[str, VLMResponse]:
-            with model_attempt():
-                t0 = time.perf_counter()
-                try:
-                    response = await self._create_chat_completion(client, **kwargs)
-                except Exception as error:
-                    self.record_failed_call(duration_seconds=time.perf_counter() - t0, error=error)
-                    raise
-                elapsed = time.perf_counter() - t0
-                self._handle_chat_completion(response, duration_seconds=elapsed)
+            response = await self._run_chat_attempt_async(client, **kwargs)
             if tools is not None:
                 result = self._build_vlm_response(response, has_tools=True)
                 if not tools:
@@ -502,15 +510,7 @@ class VolcEngineVLM(OpenAIVLM):
             kwargs["tool_choice"] = tool_choice or "auto"
 
         client = self.get_client()
-        with model_attempt():
-            t0 = time.perf_counter()
-            try:
-                response = self._create_chat_completion(client, **kwargs)
-            except Exception as error:
-                self.record_failed_call(duration_seconds=time.perf_counter() - t0, error=error)
-                raise
-            elapsed = time.perf_counter() - t0
-            self._handle_chat_completion(response, duration_seconds=elapsed)
+        response = self._run_chat_attempt(client, **kwargs)
         if tools is not None:
             result = self._build_vlm_response(response, has_tools=True)
             if not tools:
@@ -557,15 +557,7 @@ class VolcEngineVLM(OpenAIVLM):
             kwargs["tool_choice"] = tool_choice or "auto"
 
         client = self.get_async_client()
-        with model_attempt():
-            t0 = time.perf_counter()
-            try:
-                response = await self._create_chat_completion(client, **kwargs)
-            except Exception as error:
-                self.record_failed_call(duration_seconds=time.perf_counter() - t0, error=error)
-                raise
-            elapsed = time.perf_counter() - t0
-            self._handle_chat_completion(response, duration_seconds=elapsed)
+        response = await self._run_chat_attempt_async(client, **kwargs)
         if tools is not None:
             result = self._build_vlm_response(response, has_tools=True)
             if not tools:

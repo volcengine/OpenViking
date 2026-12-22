@@ -25,7 +25,7 @@ They only emit events or expose read APIs. Collectors are the only writers.
 from __future__ import annotations
 
 import re
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import date
 from typing import Any, Callable
@@ -155,6 +155,13 @@ def model_attempt():
         yield
     finally:
         _attempt.reset(token)
+
+
+def provider_attempt() -> AbstractContextManager[None]:
+    """Preserve attempt IDs for raw subscribers, even without a file writer."""
+    from openviking.observability.events import get_event_bus
+
+    return model_attempt() if get_event_bus().has_subscribers() else nullcontext()
 
 
 def _dated_release(model: str) -> bool:
