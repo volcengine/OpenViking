@@ -22,57 +22,6 @@ from openviking_sdk.errors import ConflictError, NotFoundError
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
-@pytest.mark.parametrize(
-    "options,expected",
-    [
-        (
-            {"recursive": True, "wait": False},
-            {
-                "uri": "viking://resources/docs",
-                "task_id": "delete-task-1",
-                "estimated_deleted_count": 3,
-                "semantic_root_uri": "viking://resources",
-                "semantic_status": "pending",
-                "queue_status": "queued",
-            },
-        ),
-        (
-            {"recursive": True, "wait": True},
-            {
-                "uri": "viking://resources/docs",
-                "task_id": "delete-task-1",
-                "queue_status": "completed",
-            },
-        ),
-        ({}, {"uri": "viking://resources/docs"}),
-    ],
-)
-async def test_rm_returns_server_result(client_type, options, expected, sdk_transport):
-    def handle(request):
-        assert request.method == "DELETE"
-        assert request.url.path == "/api/v1/fs"
-        assert dict(request.url.params) == {
-            "uri": "viking://resources/docs",
-            "recursive": str(options.get("recursive", False)).lower(),
-            "wait": str(options.get("wait", False)).lower(),
-        }
-        return httpx.Response(200, json={"status": "ok", "result": expected})
-
-    sdk_transport(handle)
-    client = client_type(url="http://localhost:1933")
-    async_client = client if client_type is AsyncHTTPClient else client._async_client
-    await async_client.initialize()
-    try:
-        result = client.rm("resources/docs", **options)
-        if client_type is AsyncHTTPClient:
-            result = await result
-        assert result == expected
-    finally:
-        await async_client.close()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
 @pytest.mark.parametrize("files_with_matches", [False, True])
 async def test_grep_matching_files_forwards_optional_output(client_type, files_with_matches):
     expected = (

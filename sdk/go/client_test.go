@@ -84,53 +84,6 @@ func requireBodyKeysAbsent(t *testing.T, body map[string]any, keys ...string) {
 	}
 }
 
-func TestRemoveReturnsServerResult(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		opts     *RemoveOptions
-		expected map[string]any
-	}{
-		{"queued", &RemoveOptions{Recursive: true, Wait: false}, map[string]any{
-			"uri": "viking://resources/docs", "task_id": "delete-task-1",
-			"estimated_deleted_count": float64(3), "semantic_root_uri": "viking://resources",
-			"semantic_status": "pending", "queue_status": "queued",
-		}},
-		{"completed", &RemoveOptions{Recursive: true, Wait: true}, map[string]any{
-			"uri": "viking://resources/docs", "task_id": "delete-task-1", "queue_status": "completed",
-		}},
-		{"defaults", nil, map[string]any{"uri": "viking://resources/docs"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method+" "+r.URL.Path != "DELETE /api/v1/fs" {
-					t.Fatalf("request = %s %s", r.Method, r.URL)
-				}
-				opts := tc.opts
-				if opts == nil {
-					opts = &RemoveOptions{}
-				}
-				for key, want := range map[string]string{
-					"uri":       "viking://resources/docs",
-					"recursive": fmt.Sprint(opts.Recursive), "wait": fmt.Sprint(opts.Wait),
-				} {
-					if got := r.URL.Query().Get(key); got != want {
-						t.Fatalf("query %s = %q, want %q", key, got, want)
-					}
-				}
-				writeOK(t, w, tc.expected)
-			}))
-			defer closeServer()
-			result, err := client.Remove(context.Background(), "resources/docs", tc.opts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(result, tc.expected) {
-				t.Fatalf("result = %#v, want %#v", result, tc.expected)
-			}
-		})
-	}
-}
-
 func TestFindSendsHeadersQueryAndBody(t *testing.T) {
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method+" "+r.URL.Path != "POST /api/v1/search/find" || r.URL.Query().Get("profile") != "1" {

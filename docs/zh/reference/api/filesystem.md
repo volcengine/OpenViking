@@ -311,9 +311,7 @@ curl -X POST http://localhost:1933/api/v1/fs/mkdir \
 
 **返回字段**：`uri`（创建的目录规范 URI）。`as_item=true` 时响应额外返回服务端生成的 `item_uuid` 与 `item_attrs`。常见错误：`400 INVALID_ARGUMENT`（托管工具/Skill 路径或客户端传入 `item_uuid`）、`403 PERMISSION_DENIED`、`501 NOT_IMPLEMENTED`（本地索引开启 `as_item=true`）。
 
-**SDK**：Python `client.mkdir(uri, description=..., acl=..., as_item=..., item_attrs=...)` · TypeScript `client.mkdir(uri, description, acl)` · Go `client.Mkdir(ctx, uri, description, acl...)`
-
-三种 SDK 均返回响应中的 `result`：Python 返回字典，TypeScript 返回 `Promise<JsonObject>`，Go 返回 `(map[string]any, error)`。Python 在 `as_item=true` 时保留 `item_uuid` 和 `item_attrs`。现有 Go 调用若只处理错误，需改为 `_, err := client.Mkdir(...)`。
+**SDK**：Python `client.mkdir(uri, description=..., acl=..., as_item=..., item_attrs=...)`（返回 `None`） · TypeScript `client.mkdir(uri, description, acl)` · Go `client.Mkdir(ctx, uri, description, acl...)`
 
 ### 删除文件或目录
 
@@ -352,8 +350,6 @@ curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-proje
 **返回字段**：`uri`（规范 URI）、`estimated_deleted_count`（递归删除时提交清理的向量记录数，未索引文件计为 `0`），触发父目录刷新或后台任务时可选返回 `semantic_root_uri`/`semantic_status`/`queue_status`/`task_id`。常见错误：`400 INVALID_URI` / `INVALID_ARGUMENT`（非法 URI、内部 `temp`/`queue`、托管工具/Skill 路径或删目录未传 `recursive=true`）、`403 PERMISSION_DENIED`。
 
 **SDK**：Python `client.rm(uri, recursive=..., wait=...)` · TypeScript `client.remove(uri, options)` · Go `client.Remove(ctx, uri, opts)`
-
-三种 SDK 均返回响应中的 `result`，保留服务端返回的 `task_id` 等字段。Python 返回字典，TypeScript 返回 `Promise<JsonObject>`，Go 返回 `(map[string]any, error)`。现有 Go 调用若只处理错误，需改为 `_, err := client.Remove(...)`。
 
 ### 复制文件或目录
 
@@ -445,8 +441,6 @@ curl -X POST http://localhost:1933/api/v1/fs/mv \
 **返回字段**：`from` 与 `to`（源与目标规范 URI）。常见错误：`400 INVALID_ARGUMENT`（类型冲突、源/目标重叠或托管工具/Skill 路径）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`（路径锁繁忙）。
 
 **SDK**：Python `client.mv(from_uri, to_uri)` · TypeScript `client.move(fromUri, toUri)` · Go `client.Move(ctx, fromURI, toURI)`
-
-三种 SDK 均返回响应中的 `result`，包含 `from` 和 `to`。Go 返回 `(map[string]any, error)`；现有调用若只处理错误，需改为 `_, err := client.Move(...)`。
 
 ## WebDAV（资源命名空间）
 

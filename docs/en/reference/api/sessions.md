@@ -216,8 +216,6 @@ curl -X DELETE http://localhost:1933/api/v1/sessions/a1b2c3d4 -H "X-API-Key: you
 **Response fields**: `session_id` of the deleted session. Errors: `404 NOT_FOUND` if the session does not exist.
 **SDK**: Python `client.delete_session(session_id)` · TypeScript `client.deleteSession(sessionId)` · Go `client.DeleteSession(ctx, sessionID)`
 
-All three SDKs return the response `result`, including `session_id`: a Python dictionary, TypeScript `Promise<JsonObject>`, or Go `(map[string]any, error)`. Python `client.session(session_id).delete()` also returns this dictionary in both sync and async clients. Existing Go callers that only handle the error must use `_, err := client.DeleteSession(...)`.
-
 ## Messages
 
 ### Add Message

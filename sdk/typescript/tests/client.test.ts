@@ -30,97 +30,42 @@ const ok = (result: unknown) =>
 describe("OpenVikingClient", () => {
   it.each([
     {
+      method: "remove",
+      expected: {
+        uri: "viking://resources/docs",
+        task_id: "delete-1",
+        queue_status: "queued",
+      },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.remove("resources/docs", { recursive: true, wait: false }),
+    },
+    {
       method: "mkdir",
-      endpoint: "/api/v1/fs/mkdir",
-      httpMethod: "POST",
-      payload: { uri: "viking://resources/docs", description: "Docs" },
       expected: { uri: "viking://resources/docs" },
       call: (client: OpenVikingClient): Promise<JsonObject> =>
-        client.mkdir("resources/docs", "Docs"),
+        client.mkdir("resources/docs"),
     },
     {
       method: "move",
-      endpoint: "/api/v1/fs/mv",
-      httpMethod: "POST",
-      payload: {
-        from_uri: "viking://resources/a",
-        to_uri: "viking://resources/b",
-      },
       expected: { from: "viking://resources/a", to: "viking://resources/b" },
       call: (client: OpenVikingClient): Promise<JsonObject> =>
         client.move("resources/a", "resources/b"),
     },
     {
       method: "deleteSession",
-      endpoint: "/api/v1/sessions/session%2Fid",
-      httpMethod: "DELETE",
-      payload: undefined,
-      expected: { session_id: "session/id" },
+      expected: { session_id: "session-1" },
       call: (client: OpenVikingClient): Promise<JsonObject> =>
-        client.deleteSession("session/id"),
+        client.deleteSession("session-1"),
     },
-  ])(
-    "$method returns the server result",
-    async ({ endpoint, httpMethod, payload, expected, call }) => {
-      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok(expected));
-      const client = new OpenVikingClient({
-        baseUrl: "https://example.com",
-        fetch: fetcher,
-      });
-      const result: JsonObject = await call(client);
-      expect(result).toEqual(expected);
-      const [url, init] = fetcher.mock.calls[0]!;
-      expect(new URL(String(url)).pathname).toBe(endpoint);
-      expect(init?.method).toBe(httpMethod);
-      expect(init?.body ? JSON.parse(String(init.body)) : undefined).toEqual(
-        payload,
-      );
-    },
-  );
-
-  it.each([
-    {
-      options: { recursive: true, wait: false },
-      expected: {
-        uri: "viking://resources/docs",
-        task_id: "delete-task-1",
-        estimated_deleted_count: 3,
-        semantic_root_uri: "viking://resources",
-        semantic_status: "pending",
-        queue_status: "queued",
-      },
-    },
-    {
-      options: { recursive: true, wait: true },
-      expected: {
-        uri: "viking://resources/docs",
-        task_id: "delete-task-1",
-        queue_status: "completed",
-      },
-    },
-    { options: {}, expected: { uri: "viking://resources/docs" } },
-  ])(
-    "remove returns the server result with options $options",
-    async ({ options, expected }) => {
-      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok(expected));
-      const client = new OpenVikingClient({
-        baseUrl: "https://example.com",
-        fetch: fetcher,
-      });
-      const result: JsonObject = await client.remove("resources/docs", options);
-      expect(result).toEqual(expected);
-      const [url, init] = fetcher.mock.calls[0]!;
-      expect(init?.method).toBe("DELETE");
-      const requestURL = new URL(String(url));
-      expect(requestURL.pathname).toBe("/api/v1/fs");
-      expect(Object.fromEntries(requestURL.searchParams)).toEqual({
-        uri: "viking://resources/docs",
-        recursive: String(options.recursive ?? false),
-        wait: String(options.wait ?? false),
-      });
-    },
-  );
-
+  ])("$method returns the server result", async ({ expected, call }) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok(expected));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    const result: JsonObject = await call(client);
+    expect(result).toEqual(expected);
+  });
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()

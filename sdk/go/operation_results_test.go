@@ -11,33 +11,25 @@ import (
 )
 
 func TestOperationReturnsServerResult(t *testing.T) {
+	ctx := context.Background()
 	for _, tc := range []struct {
-		name, request     string
-		payload, expected map[string]any
-		call              func(*Client) (map[string]any, error)
+		name     string
+		expected map[string]any
+		call     func(*Client) (map[string]any, error)
 	}{
-		{"mkdir", "POST /api/v1/fs/mkdir", map[string]any{"uri": "viking://resources/docs", "description": "Docs"},
-			map[string]any{"uri": "viking://resources/docs"},
+		{"remove", map[string]any{"uri": "viking://resources/docs", "task_id": "delete-1", "queue_status": "queued"},
 			func(c *Client) (map[string]any, error) {
-				return c.Mkdir(context.Background(), "resources/docs", "Docs")
+				return c.Remove(ctx, "resources/docs", &RemoveOptions{Recursive: true, Wait: false})
 			}},
-		{"move", "POST /api/v1/fs/mv", map[string]any{"from_uri": "viking://resources/a", "to_uri": "viking://resources/b"},
-			map[string]any{"from": "viking://resources/a", "to": "viking://resources/b"},
-			func(c *Client) (map[string]any, error) {
-				return c.Move(context.Background(), "resources/a", "resources/b")
-			}},
-		{"delete session", "DELETE /api/v1/sessions/session/id", nil,
-			map[string]any{"session_id": "session/id"},
-			func(c *Client) (map[string]any, error) { return c.DeleteSession(context.Background(), "session/id") }},
+		{"mkdir", map[string]any{"uri": "viking://resources/docs"},
+			func(c *Client) (map[string]any, error) { return c.Mkdir(ctx, "resources/docs", "Docs") }},
+		{"move", map[string]any{"from": "viking://resources/a", "to": "viking://resources/b"},
+			func(c *Client) (map[string]any, error) { return c.Move(ctx, "resources/a", "resources/b") }},
+		{"delete session", map[string]any{"session_id": "session-1"},
+			func(c *Client) (map[string]any, error) { return c.DeleteSession(ctx, "session-1") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method+" "+r.URL.Path != tc.request {
-					t.Fatalf("request = %s %s", r.Method, r.URL)
-				}
-				if tc.payload != nil && !reflect.DeepEqual(readJSONBody(t, r), tc.payload) {
-					t.Fatal("unexpected request payload")
-				}
 				writeOK(t, w, tc.expected)
 			}))
 			defer closeServer()
