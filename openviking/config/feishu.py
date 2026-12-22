@@ -18,6 +18,7 @@ _ACCOUNT_FEISHU_FIELDS = (
     "max_rows_per_sheet",
     "max_records_per_table",
     "download_images",
+    "include_source_url",
     "request_timeout",
 )
 

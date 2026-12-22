@@ -9,9 +9,14 @@ from zipfile import ZipFile
 import pytest
 
 from openviking.parse.accessors.base import LocalResource, SourceType
-from openviking.parse.accessors.feishu_accessor import FeishuAccessor, _FeishuWikiTreeNode
+from openviking.parse.accessors.feishu_accessor import (
+    FeishuAccessor,
+    FeishuDocument,
+    _FeishuWikiTreeNode,
+)
 from openviking.parse.base import NodeType, ResourceNode, create_parse_result
 from openviking.parse.feishu_import import FeishuImportPlan
+from openviking.parse.output import LocalParseOutputStore
 from openviking.parse.parser_router import ParserRouter
 from openviking.parse.parsers.directory import DirectoryParser
 from openviking.parse.understanding_api import UnderstandingAPI
@@ -42,6 +47,8 @@ def _runtime_config_manager(feishu_config=None):
     "path,options",
     [
         ("drive/folder/folder", {}),
+        ("wiki/space/123", {}),
+        ("wiki/settings/123?tab=members", {}),
         ("file/pdf", {}),
         ("wiki/root", {"feishu_recursive": True}),
     ],
@@ -50,6 +57,9 @@ def test_unsupported_direct_sources_require_preparation(path, options):
     api = UnderstandingAPI.__new__(UnderstandingAPI)
     assert not api.can_submit_url_directly(
         f"https://example.feishu.cn/{path}", feishu_access_token="user-token", **options
+    )
+    assert not api.can_submit_url_directly(
+        f"https://example.feishu.cn/{path}", lark_file={"user_access_token": "token"}, **options
     )
 
 
@@ -297,11 +307,12 @@ async def test_directory_virtual_url_obeys_include_filter(monkeypatch, tmp_path)
 
 
 @pytest.mark.asyncio
-async def test_media_prepare_enables_url_plan_only_for_correct_backend(monkeypatch, tmp_path):
+@pytest.mark.parametrize("path", ["drive/folder/f", "wiki/space/123"])
+async def test_media_prepare_enables_url_plan_only_for_correct_backend(monkeypatch, tmp_path, path):
     _configure_understanding(monkeypatch, ["pdf"])
     processor = UnifiedResourceProcessor(vlm_processor=object())
     resource = LocalResource(
-        tmp_path, SourceType.FEISHU, "https://example.feishu.cn/drive/folder/f", is_temporary=False
+        tmp_path, SourceType.FEISHU, f"https://example.feishu.cn/{path}", is_temporary=False
     )
     access = AsyncMock(return_value=resource)
     processor._accessor_registry = SimpleNamespace(access=access)
@@ -316,7 +327,9 @@ async def test_media_prepare_enables_url_plan_only_for_correct_backend(monkeypat
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind,recursive", [("folder", False), ("wiki", True), ("file", False)])
+@pytest.mark.parametrize(
+    "kind,recursive", [("folder", False), ("wiki_space", False), ("wiki", True), ("file", False)]
+)
 async def test_async_source_plan_does_not_submit_collection_or_file_url(
     monkeypatch, kind, recursive
 ):
@@ -349,7 +362,9 @@ async def test_async_source_plan_does_not_submit_collection_or_file_url(
         )
     )
     monkeypatch.setattr(FeishuAccessor, "preflight_source", preflight)
-    path = "drive/folder/root" if kind == "folder" else f"{kind}/root"
+    path = {"folder": "drive/folder/root", "wiki_space": "wiki/settings/123"}.get(
+        kind, f"{kind}/root"
+    )
     plan = await service._prepare_standard_source_plan(
         path=f"https://example.feishu.cn/{path}",
         ctx=RequestContext(user=UserIdentifier("account", "user"), role=Role.USER),
@@ -933,6 +948,127 @@ async def test_native_feishu_collection_keeps_binary_on_native_parser(monkeypatc
         }
     ]
     assert result.meta["failed_files"] == []
+
+
+async def test_space_import_paginates_and_reports_incomplete_snapshot(monkeypatch, tmp_path):
+    _configure_understanding(monkeypatch, [], enabled=False, max_files=2)
+    accessor = FeishuAccessor()
+    client = Mock()
+    monkeypatch.setattr(accessor, "_get_client", lambda **kw: client)
+
+    def api(method, request, token):
+        assert token == "user-token"
+        if method is client.wiki.v2.space.get:
+            assert request.space_id == "123"
+            return SimpleNamespace(
+                success=lambda: True, data=SimpleNamespace(space=SimpleNamespace(name="Team"))
+            )
+        else:
+            query = dict(request.queries)
+            parent = query.get("parent_node_token")
+            assert parent != ""
+            more = parent is None and "page_token" not in query
+            if more:
+                names = ["Public", "Excluded"]
+            elif parent is None:
+                assert query["page_token"] == "next"
+                names = ["Denied"]
+            elif parent == "Public":
+                names = ["Child"]
+            else:
+                names = []
+            data = {
+                "items": [
+                    {"node_token": n, "obj_type": "docx", "obj_token": "doc" + n, "title": n}
+                    for n in names
+                ],
+                "has_more": more,
+                "page_token": "next" if more else None,
+            }
+        return SimpleNamespace(success=lambda: True, data=data)
+
+    async def fetch(url, **kw):
+        token = url.rsplit("/", 1)[-1]
+        if token == "docDenied":
+            raise PermissionError("access denied")
+        return FeishuDocument("docx", token, "# Title\n\nBody", token, {})
+
+    monkeypatch.setattr(accessor, "_call_api", api)
+    monkeypatch.setattr(accessor, "_fetch_document", fetch)
+    options = {"feishu_access_token": "user-token", "feishu_include_source_url": True}
+    url = "https://example.feishu.cn/wiki/settings/123?tab=members"
+    preflight = await accessor.preflight_source(url, feishu_access_token="user-token")
+    assert (preflight.doc_type, preflight.source_name, preflight.source_format) == (
+        "wiki_space",
+        "Team",
+        "directory",
+    )
+    store = LocalParseOutputStore(str(tmp_path))
+    with await accessor.access(url, **options) as resource:
+        assert resource.is_temporary
+        assert resource.meta["feishu_include_source_url"] is True
+        assert not (resource.path / "_feishu_sources.md").exists()
+        child = (resource.path / "Public/Child.md").read_text(encoding="utf-8")
+        assert 'source_url: "https://example.feishu.cn/wiki/Child"' in child
+        result = await DirectoryParser().parse(
+            resource.path,
+            exclude="Excluded.md",
+            _source_meta=resource.meta,
+            _feishu_import_plan=resource.feishu_plan,
+            parse_output_store=store,
+        )
+    assert result.meta["file_count"] == 2
+    assert [(f["token"], f["status"]) for f in result.meta["failed_files"]] == [
+        ("docDenied", "failed")
+    ]
+    ref = result.artifact_ref
+    assert ref is not None
+    manifest = await store.read_text(ref, f"{ref.resource_rel}/_feishu_sources.md")
+    assert "Public/Child.md" in manifest and "https://example.feishu.cn/wiki/Child" in manifest
+    assert "Excluded" not in manifest and "Denied" not in manifest
+    with pytest.raises(PermissionError):
+        await accessor.access(url, strict=True, **options)
+
+
+async def test_drive_source_links_respect_boolean_override_and_preserve_user_content(
+    monkeypatch, tmp_path
+):
+    _configure_understanding(monkeypatch, [], enabled=False)
+    accessor = FeishuAccessor()
+    monkeypatch.setattr(accessor, "_drive_folder_display_name", lambda *a, **kw: "Folder")
+    monkeypatch.setattr(
+        accessor,
+        "_list_drive_folder_children",
+        lambda *a, **kw: [{"type": "docx", "name": "feishu_sources", "token": "note"}],
+    )
+    monkeypatch.setattr(
+        accessor,
+        "_fetch_document",
+        AsyncMock(return_value=FeishuDocument("docx", "note", "# Original", "My Note", {})),
+    )
+    url = "https://example.feishu.cn/drive/folder/root"
+    config = FeishuConfig(include_source_url=True)
+    with pytest.raises(InvalidArgumentError, match="must be a boolean"):
+        await accessor.access(url, feishu_include_source_url="false")
+    with await accessor.access(
+        url, feishu_config=config, feishu_include_source_url=False
+    ) as resource:
+        assert (resource.path / "feishu_sources.md").read_text(encoding="utf-8") == "# Original"
+    store = LocalParseOutputStore(str(tmp_path))
+    with await accessor.access(url, feishu_config=config) as resource:
+        result = await DirectoryParser().parse(
+            resource.path,
+            _source_meta=resource.meta,
+            _feishu_import_plan=resource.feishu_plan,
+            parse_output_store=store,
+        )
+    ref = result.artifact_ref
+    assert ref is not None
+    text = await store.read_text(ref, f"{ref.resource_rel}/feishu_sources/feishu_sources.md")
+    assert "# Original" in text and 'source_url: "https://example.feishu.cn/docx/note"' in text
+    assert "feishu_sources.md" in await store.read_text(
+        ref, f"{ref.resource_rel}/_feishu_sources.md"
+    )
 
 
 def wiki_accessor(monkeypatch):

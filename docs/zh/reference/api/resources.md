@@ -78,6 +78,12 @@ description: 导入资源、临时文件上传、共享资源操作、索引重�
 | 整站导入 | `site`（`true`/`false`）以及 `max_pages` 等 `webfeed` 覆盖参数 |
 | 飞书 / Lark | `feishu_access_token`（用户 token）、`feishu_refresh_token`（用户 token Watch，可同时传入 `feishu_app_id` + `feishu_app_secret`，否则由匹配的服务端 `FEISHU_APP_ID`/`FEISHU_APP_SECRET` 或 `ov.conf` `feishu.*` 刷新）、`feishu_app_id`（请求级应用导入，需宿主提供 Client Assertion）、`lark_file: {"tenant_access_token": "..."}`（一次性单文档，与用户 token 互斥）、`feishu_recursive`（递归 Wiki 子节点）、`feishu_max_download_bytes`（默认每次导入 1 GiB） |
 
+**飞书知识空间与原文链接**
+
+传入 `https://example.feishu.cn/wiki/space/123` 或 `/wiki/settings/123`，可将所有可访问的顶层节点及其子树导入为一个目录，并用一个 Watch 刷新。节点 URL（`/wiki/<node_token>`）仍默认只导入当前文档，设置 `args.feishu_recursive=true` 才会展开子树。目录导入使用应用凭证或 `args.feishu_access_token`，不支持 `lark_file`。
+
+`args.feishu_include_source_url` 可用布尔值覆盖 `feishu.include_source_url`（默认 `false`）。开启后，原生导出的 Markdown 在 YAML 头部包含 `source_url`、`feishu_title`、`feishu_doc_type` 和 `feishu_token`。云盘目录、递归 Wiki 节点和知识空间还会在输出根目录生成 `_feishu_sources.md`，列出成功导入的来源（含二进制文件）。清单不包含被过滤或失败的条目，也不占用源文件数量配额。仅在允许导入内容的读者查看原始链接及标识符时开启。
+
 **契约规则**：
 - **目标作用域**：支持 `viking://resources/...`、个人目录别名 `viking://~/resources/...`、`viking://user/{user_id}/resources/...` 与 `viking://user/{user_id}/peers/{peer_id}/resources/...`（`user_id`/`peer_id` 须为安全单段标识，禁止 `/`, `.`, `..`, `:`, `+`；拒绝无 uid 的 `viking://user/resources/...`）。省略 `to` 与 `parent` 时回退用户或服务端 `add_targets.resource_uri`。写权限在入队前校验；不可读同名冲突自动追加 `_1`、`_2`。
 - **飞书与凭据**：Mindnote 需 `mindnote:node:read`（图片下载需 `docs:document.media:download`，无权限时保留正文与原图链接）；Slides 导出为 PPTX（超时 120 秒）；私有域名须配置 `feishu.oauth_base_url`。Watch 私有凭据保存在服务端私有 Watch 状态中（仅在开启 VikingFS 文件加密时静态加密）。直接编辑纯文本请使用[内容 API](content.md)。

@@ -47,7 +47,7 @@ class _FakeVikingFS:
     async def write_file(self, uri: str, content) -> None:
         self.files[uri] = content.encode("utf-8") if isinstance(content, str) else content
 
-    async def write_file_bytes(self, uri: str, content: bytes) -> None:
+    async def write_file_bytes(self, uri: str, content: bytes, *, auto_pathlock=True) -> None:
         self.files[uri] = content
 
     async def delete_temp(self, uri: str) -> None:
@@ -619,7 +619,7 @@ async def test_direct_upload_failure_includes_file_error(
     video.write_bytes(b"01234567")
     fake_fs = _FakeVikingFS()
 
-    async def write_file_bytes(uri, content):
+    async def write_file_bytes(uri, content, *, auto_pathlock=True):
         if uri.endswith("video.mp4"):
             raise OSError("storage rejected video.mp4")
         fake_fs.files[uri] = content

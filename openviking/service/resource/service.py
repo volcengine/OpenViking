@@ -1306,7 +1306,7 @@ class ResourceService:
                 if watch_auth_state is None and task_auth.get("provider") != "feishu_application":
                     task_auth = {}
             else:
-                if preflight.doc_type in {"folder", "file", "slides"} or recursive:
+                if preflight.doc_type in {"folder", "wiki_space", "file", "slides"} or recursive:
                     if processor_kwargs.get("lark_file") is not None:
                         raise InvalidArgumentError(
                             "Feishu sources requiring preparation use args.feishu_access_token "

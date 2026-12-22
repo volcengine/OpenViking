@@ -68,6 +68,7 @@ class AccountFeishuConfig(BaseModel):
     max_rows_per_sheet: Optional[int] = RuntimeField(default=None, gt=0)
     max_records_per_table: Optional[int] = RuntimeField(default=None, gt=0)
     download_images: Optional[bool] = RuntimeField(default=None)
+    include_source_url: Optional[bool] = RuntimeField(default=None)
     request_timeout: Optional[float] = RuntimeField(default=None, gt=0)
 
 
