@@ -803,7 +803,7 @@ async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline):
     )
     page = await pipeline.files.sandbox.read_file(document.workspace_path)
     # The source the merged body cites, then the source only the other draft cited.
-    assert f"- [One]({uri})\n" in page
+    assert f"1. [One]({uri})\n" in page
     assert "two.md" not in page
     assert pipeline.loop.provider.chat.await_count == 2
 
@@ -1152,7 +1152,7 @@ async def test_file_worker_cites_or_declares_every_assigned_source(pipeline, ski
     )
     # The Skill's script turned the marker into a numbered link and wrote the Sources list.
     assert await pipeline.files.sandbox.read_file(document.workspace_path) == (
-        f"# T\n\nRule.[1]({uri})\n\n## Sources\n\n- [0]({uri})\n" if not skipped else "# T\n"
+        f"# T\n\nRule.[1]({uri})\n\n## Sources\n\n1. [0]({uri})\n" if not skipped else "# T\n"
     )
     # A source skipped by its number is stored by its URI.
     assert document.manifest == (
@@ -1428,21 +1428,21 @@ def _load_script(name: str):
 
 def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monkeypatch):
     a, b = "viking://resources/a.md", "viking://resources/b.md"
-    draft = f'# T\n\nX [1]({a}).\n\n## Sources\n\n- [A]({a})\n\n<!-- CONFLICTS_CONTENT\n{{"state":"unfixed"}}\n-->\n'
+    draft = f'# T\n\nX [1]({a}).\n\n## Sources\n\n1. [A]({a})\n\n<!-- CONFLICTS_CONTENT\n{{"state":"unfixed"}}\n-->\n'
     stripped = citations.strip_sources_section(
         citations.to_markers(draft, {1: citations.Source(1, a, "A")})
     )
     assert "[[s1]]" in stripped and "CONFLICTS_CONTENT" in stripped
 
-    inc = f'# T\n\nOld [1]({a}). New [[s1]].\n\n## Sources\n\n- [A]({a})\n\n<!-- CONFLICTS_CONTENT\n{{"reason":"[[s1]]"}}\n-->\n'
+    inc = f'# T\n\nOld [1]({a}). New [[s1]].\n\n## Sources\n\n1. [A]({a})\n\n<!-- CONFLICTS_CONTENT\n{{"reason":"[[s1]]"}}\n-->\n'
     out = citations.resolve(inc, {1: citations.Source(1, b, "B")})
-    assert f"[1]({a})" in out and f"[2]({b})" in out and f"- [A]({a})" in out
+    assert f"[1]({a})" in out and f"[2]({b})" in out and f"1. [A]({a})" in out
 
-    reordered = f"# T\n\n[2]({b}) then [1]({a}).\n\n## Sources\n\n- [B]({b})\n- [A]({a})\n"
+    reordered = f"# T\n\n[2]({b}) then [1]({a}).\n\n## Sources\n\n1. [B]({b})\n2. [A]({a})\n"
     out = citations.resolve(
         reordered, {1: citations.Source(1, a, "A"), 2: citations.Source(2, b, "B")}
     )
-    assert out.index(f"- [A]({a})") < out.index(f"- [B]({b})")
+    assert out.index(f"1. [A]({a})") < out.index(f"2. [B]({b})")
 
     conflict = (
         "# T\n\nClaim [[s1]] and [[s2]].\n\n<!-- CONFLICTS_CONTENT\n"
@@ -1452,9 +1452,9 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
         conflict, {1: citations.Source(1, a, "A"), 2: citations.Source(2, b, "B")}
     )
     assert f'"match_text": "Claim [1]({a}) and [2]({b})."' in conflict_out
-    old = f"# T\n\nOld fact.\n\nNew [[s1]].\n\n## Sources\n\n- [A]({a})\n"
+    old = f"# T\n\nOld fact.\n\nNew [[s1]].\n\n## Sources\n\n1. [A]({a})\n"
     old_out = citations.resolve(old, {1: citations.Source(1, b, "B")})
-    assert f"- [A]({a})" in old_out and f"- [B]({b})" in old_out
+    assert f"1. [B]({b})" in old_out and f"2. [A]({a})" in old_out
     numbered = citations.resolve(
         f"[1]({a}) [2]({b}) [[s1]]", {1: citations.Source(1, "viking://resources/c.md", "C")}
     )
@@ -1468,14 +1468,14 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
     assert plan_mod.title_of("CMS: Working with SEO\nBody", "x.md") == "CMS: Working with SEO"
     assert plan_mod.title_of("---\ntitle: Declared\n---\nBody", "x.md") == "Declared"
     res_mod = _load_script("resolve_citations")
-    assert res_mod.normalize_sources(reordered).index(f"- [A]({a})") < (
-        res_mod.normalize_sources(reordered).index(f"- [B]({b})")
+    assert res_mod.normalize_sources(reordered).index(f"1. [A]({a})") < (
+        res_mod.normalize_sources(reordered).index(f"2. [B]({b})")
     )
     script_conflict = res_mod.resolve(
         conflict, {1: {"uri": a, "title": "A"}, 2: {"uri": b, "title": "B"}}
     )
     assert f'"match_text": "Claim [1]({a}) and [2]({b})."' in script_conflict
-    assert f"- [A]({a})" in res_mod.resolve(old, {1: {"uri": b, "title": "B"}})
+    assert f"2. [A]({a})" in res_mod.resolve(old, {1: {"uri": b, "title": "B"}})
     assert ww.prepare_page(conflict)[1] == ww.prepare_page(script_conflict)[1] == 1
     p, cat, sent = tmp_path / "p.md", tmp_path / "s.json", {}
     p.write_text("# T\n\nFact [[s1]].\n\n<!-- CONFLICTS_CONTENT\n-->\n")

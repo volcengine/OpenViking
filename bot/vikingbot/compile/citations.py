@@ -18,7 +18,7 @@ MARKER = re.compile(r"\[\[\s*s(\d+)\s*\]\]")
 HEADING = re.compile(r"^## (?:Sources|来源)[ \t]*\r?$", re.M)
 SECTION_END = re.compile(r"^(?:## |<!--)", re.M)
 CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
-_SOURCE_BULLET = re.compile(r"^- \[([^\]\n]*)\]\((viking://[^\r\n]+)\)[ \t]*$", re.M)
+_SOURCE_ITEM = re.compile(r"^(?:- |\d+\. )\[([^\]\n]*)\]\((viking://[^\r\n]+)\)[ \t]*$", re.M)
 _NUMBERED_LINK = re.compile(r"\[(\d+)\]\((viking://[^)\r\n]+)\)")
 _BARE_URI = re.compile(r"viking://[^\s)\]>\"]+")
 _LINK_DEST = re.compile(r"\]\(\s*<?([^)\r\n>]+?)>?(?:\s+[\"'][^\"']*[\"'])?\s*\)")
@@ -136,7 +136,7 @@ def _extract_sources_section(body: str) -> tuple[str, dict[str, str], bool]:
     end = SECTION_END.search(body, heading.end())
     section = body[heading.end() : end.start() if end else len(body)]
     existing_titles: dict[str, str] = {}
-    for match in _SOURCE_BULLET.finditer(section):
+    for match in _SOURCE_ITEM.finditer(section):
         title, uri = match.group(1), match.group(2).rstrip(".,;:")
         existing_titles.setdefault(uri, title)
     cleaned = body[: heading.start()].rstrip()
@@ -277,10 +277,11 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
     cited_uris = _ordered_cited_uris(body, set(by_uri), existing_titles)
 
     lines = []
-    for uri in cited_uris:
+    for position, uri in enumerate(cited_uris, 1):
         source = by_uri.get(uri)
         title = (source.title if source and source.title else "") or existing_titles.get(uri, "")
-        lines.append(f"- [{_label_of(title, uri)}]({uri})")
+        number = uri_to_num.get(uri, position)
+        lines.append(f"{number}. [{_label_of(title, uri)}]({uri})")
 
     if not lines:
         if not had_heading:

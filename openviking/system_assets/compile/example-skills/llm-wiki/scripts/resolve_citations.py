@@ -19,7 +19,7 @@ MARKER = re.compile(r"\[\[\s*s(\d+)\s*\]\]")
 HEADING = re.compile(r"^## (?:Sources|来源)[ \t]*\r?$", re.M)
 SECTION_END = re.compile(r"^(?:## |<!--)", re.M)
 CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
-SOURCE_BULLET = re.compile(r"^- \[([^\]\n]*)\]\((viking://[^\r\n]+)\)[ \t]*$", re.M)
+SOURCE_ITEM = re.compile(r"^(?:- |\d+\. )\[([^\]\n]*)\]\((viking://[^\r\n]+)\)[ \t]*$", re.M)
 NUMBERED_LINK = re.compile(r"\[(\d+)\]\((viking://[^)\r\n]+)\)")
 BARE_URI = re.compile(r"viking://[^\s)\]>\"]+")
 CONFLICT_BLOCK = re.compile(r"(<!--\s*CONFLICTS_CONTENT\b)(.*?)(-->)", re.DOTALL)
@@ -45,13 +45,21 @@ def _extract_sources_section(body: str) -> tuple[str, dict[str, str], bool]:
     end = SECTION_END.search(body, heading.end())
     section = body[heading.end() : end.start() if end else len(body)]
     existing_titles: dict[str, str] = {}
-    for match in SOURCE_BULLET.finditer(section):
+    for match in SOURCE_ITEM.finditer(section):
         title, uri = match.group(1), match.group(2).rstrip(".,;:")
         existing_titles.setdefault(uri, title)
     cleaned = body[: heading.start()].rstrip()
     if end is not None:
         cleaned = (cleaned + "\n\n" if cleaned else "") + body[end.start() :]
     return cleaned, existing_titles, True
+
+
+def _source_numbers(body: str) -> dict[str, int]:
+    """Return the citation number each URI has in the body's numbered links."""
+    numbers: dict[str, int] = {}
+    for match in NUMBERED_LINK.finditer(body):
+        numbers.setdefault(match.group(2).rstrip(".,;:"), int(match.group(1)))
+    return numbers
 
 
 def _ordered_cited_uris(
@@ -93,11 +101,13 @@ def with_sources_list(
             if uri not in cited_uris:
                 cited_uris.append(uri)
 
+    numbers = _source_numbers(body)
     lines = []
-    for uri in cited_uris:
+    for position, uri in enumerate(cited_uris, 1):
         source = by_uri.get(uri)
         title = (source.get("title", "") if source else "") or existing_titles.get(uri, "")
-        lines.append(f"- [{label_of(title, uri)}]({uri})")
+        number = numbers.get(uri, position)
+        lines.append(f"{number}. [{label_of(title, uri)}]({uri})")
     if not lines:
         return text if not had_heading else body + ("\n\n" + tail if tail else "\n")
     return body + "\n\n## Sources\n\n" + "\n".join(lines) + "\n" + ("\n" + tail if tail else "")
@@ -203,10 +213,11 @@ def resolve(text: str, sources: dict[int, dict]) -> str:
     cited_uris = _ordered_cited_uris(body, set(by_uri), existing_titles, False)
 
     lines = []
-    for uri in cited_uris:
+    for position, uri in enumerate(cited_uris, 1):
         source = by_uri.get(uri)
         title = (source.get("title", "") if source else "") or existing_titles.get(uri, "")
-        lines.append(f"- [{label_of(title, uri)}]({uri})")
+        number = uri_to_num.get(uri, position)
+        lines.append(f"{number}. [{label_of(title, uri)}]({uri})")
     if not lines:
         return body + ("\n\n" + tail if tail else ("\n" if had_heading else ""))
     return body + "\n\n## Sources\n\n" + "\n".join(lines) + "\n" + ("\n" + tail if tail else "")
