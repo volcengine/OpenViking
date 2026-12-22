@@ -53,6 +53,7 @@ from vikingbot.compile.renderer import (
     validate_resource_markdown,
 )
 from vikingbot.compile.results import Document, Group, RouteDecision, RouteResponse
+from vikingbot.compile.runner import AgentJob, AgentReply
 from vikingbot.compile.service import BotCompileService
 from vikingbot.compile.skill_resources import EvidenceReader
 from vikingbot.compile.sources import split_source
@@ -248,6 +249,103 @@ async def test_plan_retries_after_an_invalid_reply(pipeline):
     assert decision == valid
     retry = pipeline.loop.provider.chat.await_args.kwargs["messages"]
     assert any("Correct the JSON result" in m["content"] for m in retry)
+
+
+async def test_ask_hands_a_job_to_the_runner_and_uses_its_reply(pipeline):
+    await pipeline.files.sandbox.write_file("drafts/a.md", "# A\n")
+    expected = PlanProposal(contract=contract(), plan=MAP_ONLY)
+
+    class Runner:
+        tracks_target_reads = True
+
+        async def run(self, job, *, on_plain_text=None):
+            self.job = job
+            return AgentReply(
+                expected.model_dump_json(), {"prompt_tokens": 7, "completion_tokens": 3}, 2, 1
+            )
+
+    pipeline.runner = Runner()
+    decision = await pipeline.ask(
+        "route", "Choose a plan", {"k": "v"}, PlanProposal, reads=["drafts/a.md"], worker="router"
+    )
+    assert decision == expected
+    job = pipeline.runner.job
+    assert (job.stage, job.worker, job.output) == ("route", "router", None)
+    assert job.messages[0]["content"].startswith("Choose a plan\nReturn one JSON object")
+    assert json.loads(job.messages[1]["content"]) == {"k": "v"}
+    assert job.files == {"drafts/a.md": "# A\n"}
+    assert pipeline.usage == {"prompt_tokens": 7, "completion_tokens": 3}
+
+
+async def test_ask_corrects_a_reply_the_runner_left_unchecked(pipeline):
+    expected = PlanProposal(contract=contract(), plan=MAP_ONLY)
+    seen = []
+
+    class Runner:
+        tracks_target_reads = True
+
+        async def run(self, job, *, on_plain_text=None):
+            seen.append([message["content"] for message in job.messages])
+            # Each reply goes back without on_plain_text ever seeing it.
+            return AgentReply("not JSON" if len(seen) == 1 else expected.model_dump_json(), {})
+
+    pipeline.runner = Runner()
+    decision = await pipeline.ask("plan", "Choose a plan", {}, PlanProposal)
+    assert decision == expected and len(seen) == 2
+    assert seen[1][2] == "not JSON"
+    assert seen[1][3].startswith("Correct the JSON result:")
+
+
+@pytest.mark.parametrize("staged", ["inputs/shard.md", "inputs/0.md"])
+async def test_write_drafts_hands_the_runner_the_staged_files(pipeline, staged):
+    [source] = [source for shard in await pipeline.seed(sources(1)) for source in shard]
+    await pipeline.files.sandbox.write_file("drafts/0.md", "# Draft\n")
+    assignment = {"inputs": [{"id": source.source_id, "payload": source.metadata}]}
+    if staged == "inputs/0.md":
+        assignment = {"documents": [vars(Document("topic.md", "drafts/0.md", [source.source_id]))]}
+    stage = "map" if "inputs" in assignment else "reduce"
+
+    class Runner:
+        tracks_target_reads = True
+
+        async def run(self, job, *, on_plain_text=None):
+            self.job = job
+            await pipeline.files.sandbox.write_file(f"{job.output}/topic.md", "# Topic\n")
+            revisions = {pipeline.target + "/topic.md": "rev"}
+            return AgentReply("Draft findings.", {"prompt_tokens": 5}, target_revisions=revisions)
+
+    pipeline.runner = Runner()
+    [document] = await pipeline.generate(
+        "map-0", "Generate Markdown", assignment, [source.source_id], stage=stage
+    )
+    assert document.worker_summary == "Draft findings." and document.target_sha256 == "rev"
+    job = pipeline.runner.job
+    root = f"{COMPILE_DRAFT_ROOT}/{job.attempt_id}"
+    assert job.output == f"{root}/output" and job.reads == (pipeline.request.skill, pipeline.target)
+    assert set(job.files) == {"assignment.json", staged}
+    # The job carries what the sandbox holds at the path the worker reads.
+    assert await pipeline.files.sandbox.read_file(f"{root}/{staged}") == job.files[staged]
+    assert json.loads(job.files["assignment.json"]).get("inputs") == assignment.get("inputs")
+
+
+async def test_a_runner_that_cannot_track_target_reads_stages_the_named_pages(pipeline):
+    pipeline.existing_target_uris = {"topic.md": pipeline.target + "/topic.md"}
+    pipeline.client.download_bytes = AsyncMock(return_value=b"# Old page\n")
+
+    class Runner:
+        tracks_target_reads = False
+
+        async def run(self, job, *, on_plain_text=None):
+            self.job = job
+            await pipeline.files.sandbox.write_file(f"{job.output}/topic.md", "# Topic\n")
+            return AgentReply("Draft findings.", {})
+
+    pipeline.runner = Runner()
+    [document] = await pipeline.generate(
+        "map-0", "Generate Markdown", {"pages": [{"path": "topic.md"}]}, [], stage="map"
+    )
+    assert document.target_sha256 == content_hash(b"# Old page\n")
+    assert pipeline.runner.job.files["target/topic.md"] == "# Old page\n"
 
 
 async def test_complex_followup_replans_after_target_changes(pipeline, monkeypatch):
@@ -1388,7 +1486,8 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
 
     await pipeline.prepare_skill()
     await pipeline.prepare_skill()  # a second call reuses the task's Skill
-    first, reader = await worker_tools(pipeline, "out", {}, {}, stage="map")
+    job = AgentJob("map", "drafts-0", "attempt", [], {"assignment.json": "{}"}, "out", 1)
+    first, reader = await worker_tools(pipeline, job)
 
     # One activation, one confirmation and one download for the whole task, not per worker.
     assert pipeline.client.get_skill.await_count == 2
@@ -1399,7 +1498,8 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
         == script
     )
     pipeline.exec_enabled = True
-    assert (await worker_tools(pipeline, "out", {}, {}, stage="map"))[0].has("exec")
+    with_exec, _ = await worker_tools(pipeline, job)
+    assert with_exec.has("exec")
     await pipeline.files.sandbox.write_file(f"{pipeline.skill_dir}/references/a.md", "# Ref\nRule.\n")
     pipeline.skill_files.append("references/a.md")
     await pipeline._load_inlined_references()

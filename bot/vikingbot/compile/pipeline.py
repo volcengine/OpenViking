@@ -18,13 +18,11 @@ from openviking.utils.path_safety import safe_join_viking_uri, sanitize_relative
 from openviking_cli.exceptions import OpenVikingError
 from vikingbot.agent.loop import _PlainTextDelivered, _PlainTextFinal
 from vikingbot.agent.remote_skills import SkillRuntimeContext
-from vikingbot.agent.tools.registry import ToolRegistry
 from vikingbot.compile import citations
 from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.models import (
     COMPILE_DRAFT_ROOT,
     RESULT_JSON,
-    TURN_CUT_BY_OUTPUT_LIMIT,
     CompileFailure,
     has_directory_plan,
     utc_now,
@@ -47,7 +45,6 @@ from vikingbot.compile.page_plan import (
     split_oversize_clusters,
 )
 from vikingbot.compile.pipeline_agent import (
-    LONG_WRITE_GUIDANCE,
     InvalidDraft,
     WorkerTurnBudget,
     skipped_sources,
@@ -77,6 +74,7 @@ from vikingbot.compile.renderer import (
     validate_relative_file_path,
 )
 from vikingbot.compile.results import Document, Source
+from vikingbot.compile.runner import AgentJob, AgentReply, EmbeddedAgentRunner
 
 # Total character budget for auto-inlining Skill reference/config files into the shared prompt.
 INLINE_REFERENCES_MAX_CHARS = 80_000
@@ -103,6 +101,7 @@ class Pipeline:
         skill,
         usage,
         exec_enabled: bool = False,
+        runner=None,
     ):
         self.client, self.limits, self.request = client, limits, request
         self.target, self.skill = request.to, skill
@@ -112,6 +111,7 @@ class Pipeline:
         self.exec_enabled = bool(exec_enabled)
         self.files = TaskFiles(sandbox)
         self.loop, self.session_key, self.connection = loop, session_key, connection
+        self.runner = runner or EmbeddedAgentRunner(self)
         self.usage = usage
         self.sources: dict[str, Source] = {}
         self.evidence, self.status = {}, {}
@@ -273,67 +273,30 @@ class Pipeline:
                 )
         return text
 
-    async def run_agent(
-        self, stage, registry, messages, *, on_plain_text=None, max_iterations=None, **worker
-    ):
-        """Run with stage-scoped tools and return the final reply, or None at the turn limit."""
-        metadata = {"stage": stage, **worker}
+    @property
+    def turn_budget(self):
+        """Return the model turns one worker may take when its caller sets no tighter limit."""
+        return max(self.limits.subagent_iterations, self.request.loop_turn or 0)
+
+    async def run_agent(self, job, *, on_plain_text=None) -> AgentReply:
+        """Run a job with the pipeline's runner and account for what it used."""
         started = time.monotonic()
-        usage: dict[str, int] = {}
-        with self.loop.capture_system_prompts(self.session_key, **metadata):
-            for attempt in range(2):
-                try:
-                    final, _, calls, _, iterations = await self.loop._run_agent_loop(
-                        messages=messages,
-                        session_key=self.session_key,
-                        tool_registry=registry,
-                        openviking_connection=self.connection,
-                        publish_events=False,
-                        inject_write_experience=False,
-                        require_natural_completion=True,
-                        max_iterations=max_iterations
-                        or max(self.limits.subagent_iterations, self.request.loop_turn or 0),
-                        agent_id=worker.get("worker", stage),
-                        channel_metadata=metadata,
-                        on_plain_text=on_plain_text,
-                        token_usage=usage,
-                        model_retries=self.limits.model_retries,
-                    )
-                    break
-                except ValueError as exc:
-                    if str(exc) != TURN_CUT_BY_OUTPUT_LIMIT or attempt:
-                        raise
-                    # A cut reply is not kept, so the worker resumes after its last tool result
-                    # and repeats the step that was cut with a smaller reply.
-                    notice = (
-                        "Your previous response was cut off by the output limit. "
-                        + LONG_WRITE_GUIDANCE
-                        if registry.get("write_file") is not None
-                        else "Your previous response was cut off by the output limit. Return a "
-                        "shorter valid JSON object."
-                    )
-                    last_content = messages[-1].get("content")
-                    if isinstance(last_content, list):
-                        last_content.append({"type": "text", "text": notice})
-                    elif isinstance(last_content, str):
-                        messages[-1]["content"] = last_content + " " + notice
-                    else:
-                        messages.append({"role": "user", "content": notice})
-        for name, value in usage.items():
+        reply = await self.runner.run(job, on_plain_text=on_plain_text)
+        for name, value in reply.usage.items():
             self.usage[name] = self.usage.get(name, 0) + value
         logger.info(
             "Compile worker finished: task={} stage={} worker={} iterations={} tool_calls={} "
             "input_tokens={} output_tokens={} seconds={:.1f}",
             self.session_key.chat_id,
-            stage,
-            worker.get("worker", stage),
-            iterations,
-            len(calls),
-            usage.get("prompt_tokens", 0),
-            usage.get("completion_tokens", 0),
+            job.stage,
+            job.worker or job.stage,
+            reply.iterations,
+            reply.tool_calls,
+            reply.usage.get("prompt_tokens", 0),
+            reply.usage.get("completion_tokens", 0),
             time.monotonic() - started,
         )
-        return final
+        return reply
 
     async def ask(
         self,
@@ -343,42 +306,55 @@ class Pipeline:
         schema,
         validate=None,
         *,
-        reader=None,
+        reads=(),
         record_fields=None,
         max_iterations=None,
         **worker,
     ):
         """Return a validated decision, persisting its optional resume metadata with the result."""
-        registry = ToolRegistry(config=self.loop.config)
-        if reader is not None:
-            registry.register(reader)
         result = None
         last_error = "no structured reply"
+        checked = False
 
-        async def check_reply(context):
-            """Accept a decision only after its schema and stage-specific rules both pass."""
-            nonlocal result, last_error
+        def check(text):
+            """Return the decision a reply holds, or the error that rejects it."""
             try:
-                decision = schema.model_validate(json_repair.loads(context.text))
+                decision = schema.model_validate(json_repair.loads(text))
                 if validate is not None:
                     validate(decision)
             except (ValueError, TypeError) as exc:
-                last_error = str(exc)
-                messages = self.loop.context.add_assistant_message(
-                    context.messages, context.text, []
-                )
-                messages.append({"role": "user", "content": f"Correct the JSON result: {exc}"})
-                return _PlainTextDelivered(messages=messages, tools_used=[])
-            result = decision
-            return _PlainTextFinal()
+                return None, str(exc)
+            return decision, None
+
+        async def check_reply(context):
+            """Accept a decision only after its schema and stage-specific rules both pass."""
+            nonlocal result, last_error, checked
+            checked = True
+            decision, error = check(context.text)
+            if error is None:
+                result = decision
+                return _PlainTextFinal()
+            last_error = error
+            messages = self.loop.context.add_assistant_message(context.messages, context.text, [])
+            messages.append({"role": "user", "content": f"Correct the JSON result: {error}"})
+            return _PlainTextDelivered(messages=messages, tools_used=[])
 
         if self.request.conversation_id and stage != "plan":
             # A resumed stage can use a plan written for an earlier instruction.
             data = {**data, "instruction": self.request.instruction}
-        await self.run_agent(
-            stage,
-            registry,
-            [
+        files = {}
+        for path in reads:
+            try:
+                files[path] = await self.files.sandbox.read_file(path)
+            except OSError:
+                # A draft the sandbox no longer holds is decided without its excerpt, as it was
+                # when the reader answered a failed read with an error.
+                continue
+        job = AgentJob(
+            stage=stage,
+            worker=worker.get("worker"),
+            attempt_id=None,
+            messages=[
                 {
                     "role": "system",
                     "content": system
@@ -387,10 +363,26 @@ class Pipeline:
                 },
                 {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
             ],
-            on_plain_text=check_reply,
-            max_iterations=max_iterations,
-            **worker,
+            files=files,
+            output=None,
+            max_iterations=max_iterations or self.turn_budget,
         )
+        spent = 0
+        while spent < job.max_iterations:
+            checked = False
+            reply = await self.run_agent(job, on_plain_text=check_reply)
+            spent += max(reply.iterations, 1)
+            if result is not None or checked or not (reply.text or "").strip():
+                break
+            # A runner that returns a reply no hook checked gets the same correction here.
+            decision, last_error = check(reply.text)
+            if decision is not None:
+                result = decision
+                break
+            job.messages = self.loop.context.add_assistant_message(job.messages, reply.text, [])
+            job.messages.append(
+                {"role": "user", "content": f"Correct the JSON result: {last_error}"}
+            )
         if result is None:
             raise ValueError(f"{stage}: no validated decision within the turn budget: {last_error}")
         await self.loop.record(
