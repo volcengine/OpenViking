@@ -74,6 +74,7 @@ async def test_service_applies_configured_queue_worker_limits(tmp_path, monkeypa
         assert manager._max_concurrent_for_queue(manager.REINDEX) == 4
         assert manager._max_concurrent_for_queue(manager.SESSION_COMMIT) == 5
         assert manager._max_concurrent_for_queue(manager.EXTERNAL_TASK) == 6
+        assert manager._max_concurrent_for_queue(manager.DIRECTORY_TASK) == 1
     finally:
         await service.close()
         set_task_tracker(None)

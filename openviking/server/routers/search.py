@@ -362,12 +362,17 @@ class GrepRequest(BaseModel):
     exclude_uri: Optional[str] = None
     pattern: str
     case_insensitive: bool = False
-    node_limit: Optional[int] = 256
-    level_limit: int = 10
     tags: Optional[List[str]] = None
-    include_tags: bool = False
+    # Output options: mode, context, then per-match metadata.
+    files_with_matches: bool = Field(
+        default=False,
+        description="Return unique matching file URIs instead of matching lines; context is ignored.",
+    )
     before_context: int = Field(default=0, ge=0)
     after_context: int = Field(default=0, ge=0)
+    include_tags: bool = False
+    node_limit: Optional[int] = 256
+    level_limit: int = 10
     strict: bool = Field(
         default=False,
         description="Scan filesystem content without full-text candidate retrieval; limits still apply.",
@@ -612,16 +617,17 @@ async def grep(
     result = await service.fs.grep(
         resolved_scopes,
         request.pattern,
-        ctx=_ctx,
         exclude_uri=resolved_exclude_uri,
         case_insensitive=request.case_insensitive,
-        node_limit=request.node_limit,
-        level_limit=request.level_limit,
         tags=request.tags,
-        include_tags=request.include_tags,
+        files_with_matches=request.files_with_matches,
         before_context=request.before_context,
         after_context=request.after_context,
+        include_tags=request.include_tags,
+        node_limit=request.node_limit,
+        level_limit=request.level_limit,
         strict=request.strict,
+        ctx=_ctx,
     )
     return Response(status="ok", result=result)
 

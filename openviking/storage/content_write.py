@@ -2196,6 +2196,7 @@ class ContentWriteCoordinator:
                 ctx=ctx,
                 lease=lease,
                 ingest_options=ingest_options,
+                defer_vector_hydration=True,
             )
 
             await self._commit_content(
@@ -2260,6 +2261,7 @@ class ContentWriteCoordinator:
                             options=ingest_options,
                             ctx=ctx,
                             lease=lease,
+                            file_content=final_bytes,
                         )
                         await lock_guard.close()
                         await enqueue_directory_refresh(parent.uri, 1, ctx=ctx)

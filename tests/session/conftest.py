@@ -57,7 +57,7 @@ async def client(
             )
             while True:
                 phase1 = await queued_session._read_phase1_meta(message.archive_uri)
-                if phase1.get("status") == "ready" or await queued_session._archive_file_exists(
+                if phase1.get("status") == "ready" or await queued_session._archives.file_exists(
                     message.archive_uri,
                     ".failed.json",
                 ):
@@ -101,10 +101,10 @@ async def session_with_messages(
         session_id="test_session_with_messages",
     )
 
-    session.add_message("user", [TextPart("Hello, this is a test message.")])
-    session.add_message("assistant", [TextPart("Hello! How can I help you today?")])
-    session.add_message("user", [TextPart("I need help with testing.")])
-    session.add_message("assistant", [TextPart("I can help you with testing.")])
+    await session.add_message_async("user", [TextPart("Hello, this is a test message.")])
+    await session.add_message_async("assistant", [TextPart("Hello! How can I help you today?")])
+    await session.add_message_async("user", [TextPart("I need help with testing.")])
+    await session.add_message_async("assistant", [TextPart("I can help you with testing.")])
 
     yield session
 
@@ -131,7 +131,7 @@ async def session_with_tool_call(
         tool_status="running",
     )
 
-    msg = session.add_message("assistant", [TextPart("Executing tool..."), tool_part])
+    msg = await session.add_message_async("assistant", [TextPart("Executing tool..."), tool_part])
 
     yield session, msg.id, tool_id
 

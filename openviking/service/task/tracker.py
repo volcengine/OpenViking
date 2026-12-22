@@ -96,6 +96,7 @@ _CANCELLABLE_TASK_TYPES = {
     "admin_reindex",
     "snapshot_restore_reindex",
     "compile_target_tag",
+    "directory_expire",
 }
 _IDENTITY_CLEANUP_TASK_TYPES = {"account_delete", "user_delete"}
 _CANCEL_POLL_INTERVAL = 30
@@ -1049,6 +1050,7 @@ class TaskTracker:
         *,
         before: tuple[float, str] | None = None,
         q: Optional[str] = None,
+        statuses: Optional[Collection[str]] = None,
     ) -> List[TaskRecord]:
         from openviking.service.task.pagination import matches
 
@@ -1062,6 +1064,7 @@ class TaskTracker:
             before=before,
             include_internal=include_internal,
             q=q,
+            statuses=statuses,
         )
         visible = {
             task.task_id: task
@@ -1074,6 +1077,7 @@ class TaskTracker:
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                statuses=statuses,
             )
         }
         ordered = sorted(
@@ -1396,7 +1400,12 @@ class TaskTracker:
                 missing = wanted.difference(works)
                 if missing:
                     raise KeyError(f"Work not found for Task {task_id}: {sorted(missing)}")
-                if all(work.state in TERMINAL_WORK_STATES for work in works.values()):
+                wanted = {
+                    work_id
+                    for work_id, work in works.items()
+                    if work.state not in TERMINAL_WORK_STATES
+                }
+                if not wanted:
                     return
                 if stop_waiting is not None and stop_waiting():
                     raise asyncio.CancelledError("Worker stopped with queued Work")

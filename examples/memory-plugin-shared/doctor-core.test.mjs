@@ -363,10 +363,29 @@ test("the hook hosts' doctor reports no hook-budget overrun at any request timeo
       .map((finding) => `${finding.title} → ${finding.fix}`);
   };
   try {
-    for (const client of ["cursor", "trae", "trae-cn", "zcode", "antigravity", "kimicode", "codebuddy", "qoder", "copilot"]) {
+    for (const client of ["cursor", "trae", "trae-cn", "zcode", "antigravity", "kimicode", "codebuddy", "qoder", "copilot", "mcode"]) {
       assert.deepEqual(budgetWarnings(client), [], client);
       assert.deepEqual(budgetWarnings(client, { OPENVIKING_TIMEOUT_MS: "35000" }), [], client);
     }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// MiniMax Code runs user hooks only with a top-level "enabled": true.
+test("the MiniMax Code doctor fails a hooks.json that is switched off", () => {
+  const home = mkdtempSync(join(tmpdir(), "ov-doctor-mcode-"));
+  const doctor = fileURLToPath(new URL("../agent-hook-plugin/scripts/ov-memory-doctor.mjs", import.meta.url));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("OPENVIKING_") && key !== "MINIMAX_DATA_DIR"));
+  try {
+    mkdirSync(join(home, ".minimax"), { recursive: true });
+    const hook = { hooks: [{ type: "command", command: "OPENVIKING_INTEGRATION_ID='openviking-memory' node /x/scripts/hook.mjs session-start mcode" }] };
+    writeFileSync(join(home, ".minimax", "hooks.json"), JSON.stringify({ enabled: false, hooks: { SessionStart: [hook] } }));
+    const out = spawnSync(process.execPath, [doctor, "mcode", "--offline", "--json"], {
+      cwd: home, env: withPath({ ...env, ...homeEnv(home) }, dirname(process.execPath)), encoding: "utf8",
+    });
+    const findings = JSON.parse(out.stdout).sections.flatMap((section) => section.findings);
+    assert.ok(findings.some((f) => f.level === "fail" && f.title === "MiniMax Code's user hooks are off"));
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

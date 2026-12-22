@@ -4,14 +4,17 @@
 """Tests for search endpoints: find, search, grep, glob."""
 
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+import pytest_asyncio
 
 from openviking.models.embedder.base import EmbedResult
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
+from openviking.service.filesystem.service import FSService
 from openviking.storage.vectordb.collection.vikingdb_clients import VikingDBClient
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_vector_index_backend import _SingleAccountBackend
@@ -19,6 +22,7 @@ from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.retrieve import ContextType, FindResult, MatchedContext
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig, VikingDBConfig
+from tests.utils.mock_agfs import MockLocalAGFS
 
 
 async def test_keyword_search_sends_args_to_vikingdb(
@@ -615,6 +619,109 @@ async def test_grep(client_with_resource, service):
     assert match["after_context"] == [
         {"line": 4, "content": "This is a sample markdown document for server testing."}
     ]
+
+
+@pytest_asyncio.fixture
+async def grep_files_client(tmp_path, monkeypatch):
+    from openviking.server.app import create_app
+    from openviking.server.config import ServerConfig
+    from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
+
+    agfs = MockLocalAGFS(root_path=tmp_path)
+    agfs.write(
+        "/local/account/resources/sample.md",
+        "before\n\nIntroduction\nIntroduction again\ntimeout one\ntimeout two\n",
+    )
+    agfs.write("/local/account/resources/sub/second.md", "timeout three\ntimeout four\n")
+    service = SimpleNamespace(fs=FSService(viking_fs=VikingFS(agfs=agfs)))
+    config = OpenVikingConfig.from_dict(
+        {
+            "service_name": "grep-files-test",
+            "enable_default_resources": False,
+            "gateway": {"enabled": False},
+            "storage": {"workspace": str(tmp_path)},
+        }
+    )
+    monkeypatch.setattr("openviking.server.app.get_openviking_config", lambda: config)
+    monkeypatch.setattr("openviking.server.routers.search.get_service", lambda: service)
+    app = create_app(config=ServerConfig(), service=service)
+    ctx = RequestContext(user=UserIdentifier("account", "user"), role=Role.ROOT)
+    app.dependency_overrides[get_request_context] = lambda: ctx
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        yield client, "viking://resources"
+
+
+@pytest.mark.parametrize("files_with_matches", [False, True])
+async def test_grep_file_output_contract(grep_files_client, files_with_matches):
+    client, root = grep_files_client
+    response = await client.post(
+        "/api/v1/search/grep",
+        json={
+            "uri": root,
+            "pattern": "Introduction",
+            "files_with_matches": files_with_matches,
+            "before_context": 2,
+            "after_context": 2,
+            "strict": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    if files_with_matches:
+        assert result["files"] == [f"{root}/sample.md"]
+        assert result["count"] == 1
+        assert "matches" not in result and "match_count" not in result
+    else:
+        assert result["matches"][0]["uri"] == f"{root}/sample.md"
+        assert "files" not in result
+
+
+async def test_grep_file_output_global_budget_and_context(grep_files_client):
+    client, root = grep_files_client
+    response = await client.post(
+        "/api/v1/search/grep",
+        json={
+            "uri": [root, f"{root}/sample.md"],
+            "pattern": "timeout",
+            "files_with_matches": True,
+            "node_limit": 2,
+            "before_context": 3,
+            "after_context": 3,
+        },
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert set(result["files"]) == {f"{root}/sample.md", f"{root}/sub/second.md"}
+    assert result["count"] == 2 and result["limit_reached"] is True
+    assert "matches" not in result and "match_count" not in result
+
+
+async def test_grep_file_output_empty_zero_and_invalid_regex(grep_files_client):
+    client, root = grep_files_client
+    for pattern, limit in [("not present", 3), ("timeout", 0)]:
+        response = await client.post(
+            "/api/v1/search/grep",
+            json={
+                "uri": root,
+                "pattern": pattern,
+                "files_with_matches": True,
+                "node_limit": limit,
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["result"]["files"] == []
+        assert response.json()["result"]["count"] == 0
+    invalid = await client.post(
+        "/api/v1/search/grep",
+        json={
+            "uri": root,
+            "pattern": "[",
+            "files_with_matches": True,
+        },
+    )
+    assert invalid.status_code == 400, invalid.text
 
 
 async def test_grep_filters_and_returns_resource_tags(client_with_resource):

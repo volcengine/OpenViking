@@ -19,6 +19,7 @@ import {
   writeHostJsonConfigs,
 } from "../lib/install/host-json-config.mjs";
 import {
+  mergeJsonHooks,
   powershellArg,
   powershellCommand,
   renderClaudeStatusline,
@@ -87,6 +88,28 @@ test("ownsHook recognises the win32 forms wherever OPENVIKING_HOME is, and nothi
   assert.ok(ownsHook({ command: "& 'C:\\node.exe' 'D:\\ctx\\agent-integrations\\cursor\\scripts\\hook.mjs' stop cursor" }));
   assert.ok(!ownsHook({ command: "& 'C:/x/node.exe' 'C:/Users/u/lint/scripts/hook.mjs' stop" }));
   assert.ok(!ownsHook({ type: "process", command: "C:/bin/fmt.exe", args: ["--check"] }));
+});
+
+test("MiniMax Code on win32: a cmd.exe line of double-quoted paths, refused when cmd would expand one, ours", () => {
+  const mcode = (options) => renderHost({ ...WIN, host: "mcode", ...options });
+  const { files, registrations } = mcode({});
+  assert.deepEqual(files.hooks.hooks.SessionStart[0].hooks[0], { type: "command", timeout: 10, command:
+    '"C:/Program Files/nodejs/node.exe" "%USERPROFILE%/.openviking/agent-integrations/mcode/scripts/hook.mjs" session-start mcode' });
+  assert.equal(files.hooks.hooks.SessionEnd[0].hooks[0].timeout, 3);
+  assert.ok(registrations.filter((reg) => reg.role === "hook").every((reg) => reg.form === "cmd"));
+  // Outside the profile the path is written as it is; & and spaces are literal inside the quotes.
+  assert.equal(mcode({ root: "D:\\ctx & co\\agent-integrations\\mcode" }).files.hooks.hooks.Stop[0].hooks[0].command,
+    '"C:/Program Files/nodejs/node.exe" "D:/ctx & co/agent-integrations/mcode/scripts/hook.mjs" stop mcode');
+  // A % in the profile name stays behind %USERPROFILE%; one in the written path is refused.
+  assert.doesNotThrow(() => mcode({ home: "C:\\Users\\50%", ovHome: "C:\\Users\\50%\\.openviking" }));
+  for (const root of ["D:\\50%off\\agent-integrations\\mcode", `${WIN_HOME}\\a!b\\agent-integrations\\mcode`]) {
+    assert.throws(() => mcode({ root }), UnsafePathError);
+  }
+  const handlers = Object.values(files.hooks.hooks).flat();
+  assert.ok(handlers.every(ownsHook));
+  assert.ok(handlers.every((group) => group.hooks.every((h) => !("args" in h || "shell" in h || "env" in h))));
+  const stale = JSON.parse(JSON.stringify(files.hooks.hooks.Stop[0]).replace("stop", "subagent-stop"));
+  assert.equal(mergeJsonHooks({ hooks: { SubagentStop: [stale] } }, files.hooks.hooks, { kind: "mcode" }).hooks.SubagentStop, undefined);
 });
 
 function tempHome(t) {

@@ -671,12 +671,21 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
                 )
             ) from None
         if not isinstance(account_store, dict) or account_store.keys() - {
-            "bootstrap_default_account", "params"
+            "bootstrap_default_account",
+            "params",
         }:
-            raise ValueError("storage.meta_store allows only account policy in server.account_store")
+            raise ValueError(
+                "storage.meta_store allows only account policy in server.account_store"
+            )
         account_params = account_store.get("params", {})
-        if not isinstance(account_params, dict) or account_params.keys() - {"read_only"}:
-            raise ValueError("storage.meta_store allows only read_only in server.account_store.params")
+        allowed_params = {"read_only"}
+        if meta_store.provider == "file":
+            allowed_params.update({"watch_enabled", "watch_interval_seconds"})
+        if not isinstance(account_params, dict) or account_params.keys() - allowed_params:
+            raise ValueError(
+                f"storage.meta_store allows only {', '.join(sorted(allowed_params))} "
+                "in server.account_store.params"
+            )
         if meta_store.provider == "http":
             meta = HTTPMetaStoreParams.model_validate(meta_store.params)
             params = {
@@ -684,12 +693,13 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
                 **meta.model_dump(include={"base_url", "token", "http_timeout_seconds"}),
                 "credential_encryption_key": meta.encryption_key,
             }
+        elif meta_store.provider == "file":
+            params = account_params
         else:
             if account_params.get("read_only", False) is not False:
-                raise ValueError("SQLite meta storage does not support account read_only")
-            params = meta_store.sqlite_store_params(
-                "account", storage_data.get("workspace", "./data")
-            )
+                backend = "SQL" if meta_store.provider in {"mysql", "postgres"} else "SQLite"
+                raise ValueError(f"{backend} meta storage does not support account read_only")
+            params = meta_store.store_params("account", storage_data.get("workspace", "./data"))
         server_data["account_store"] = {
             **account_store,
             "provider": meta_store.provider,
@@ -700,6 +710,11 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
         and str(account_store.get("provider")).strip().lower() == "http"
     ):
         raise ValueError("HTTP account storage must be configured through storage.meta_store")
+    elif isinstance(account_store, dict) and "provider" in account_store:
+        logger.error(
+            "server.account_store.provider is deprecated and will be removed "
+            "in the next version; use storage.meta_store instead"
+        )
     reporting = None
     if isinstance(server_data.get("observability"), dict):
         observability = dict(server_data["observability"])
