@@ -212,6 +212,68 @@ def paused_snapshot(backend, monkeypatch):
 
 
 @pytest.mark.parametrize("user_id", ["alice", None], ids=["user", "account"])
+async def test_trusted_snapshot_hot_read_and_cross_replica_invalidation(
+    backend, monkeypatch, user_id
+):
+    reader, writer = backend.reader, backend.writer
+    scripts = []
+    sql_calls = 0
+    execute_script = reader._cache_runtime.execute_script
+    load = backend.sql.get_trusted_auth_snapshot
+
+    async def observe_script(script_id, keys, args):
+        scripts.append(script_id)
+        return await execute_script(script_id, keys, args)
+
+    async def observe_sql(*args):
+        nonlocal sql_calls
+        sql_calls += 1
+        return await load(*args)
+
+    monkeypatch.setattr(reader._cache_runtime, "execute_script", observe_script)
+    monkeypatch.setattr(backend.sql, "get_trusted_auth_snapshot", observe_sql)
+
+    async def read():
+        return await reader.get_trusted_auth_snapshot("acme", "alice")
+
+    initial = await read()
+    assert initial["user"] == {"user_id": "alice", "role": "user"}
+    assert initial["group_ids"] == ()
+    assert initial["deletion"] is None
+    assert sql_calls == 1
+    scripts.clear()
+    assert await read() == initial
+    assert scripts == ["accountstore.v2.read_generations"]
+    assert sql_calls == 1
+
+    await writer.set_role("acme", "alice", "admin")
+    assert (await read())["user"]["role"] == "admin"
+    await writer.create_group("acme", "team")
+    await writer.add_group_members("acme", "team", ["alice"])
+    assert (await read())["group_ids"] == ("team",)
+    await writer.begin_deletion(
+        "acme", user_id, task_id="delete", owner_account_id="system", owner_user_id="system"
+    )
+    deleting = await read()
+    assert deleting["deletion"] == {
+        "task_id": "delete",
+        "owner_account_id": "system",
+        "owner_user_id": "system",
+    }
+    scripts.clear()
+    assert await read() == deleting
+    assert scripts == ["accountstore.v2.read_generations"]
+    assert sql_calls == 4
+
+    async def offline(*args):
+        raise OSError("offline")
+
+    monkeypatch.setattr(reader._cache_runtime, "execute_script", offline)
+    assert await read() == deleting
+    assert sql_calls == 5
+
+
+@pytest.mark.parametrize("user_id", ["alice", None], ids=["user", "account"])
 async def test_cached_snapshot_observes_role_groups_and_deletion(backend, user_id):
     reader, writer = backend.reader, backend.writer
     await snapshot(reader)

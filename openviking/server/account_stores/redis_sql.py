@@ -24,6 +24,7 @@ from openviking.server.account_stores.models import (
     FrozenFileChange,
     GroupCreate,
     GroupSummary,
+    TrustedAuthSnapshot,
     UserCreate,
     UserRoleChange,
     UsersPage,
@@ -712,6 +713,44 @@ class RedisSQLAccountStore(AccountStore):
             verify_cold_hints=True,
             read_payload=read_payload,
             make_payload=make_payload,
+        )
+
+    async def get_trusted_auth_snapshot(self, account_id: str, user_id: str) -> TrustedAuthSnapshot:
+        def read_payload(payload: dict[str, Any] | None) -> tuple[bool, Any]:
+            hit, value = self._read_nullable(payload)
+            if not hit or not isinstance(value, dict):
+                return False, None
+            if value.get("account_id") != account_id or value.get("user_id") != user_id:
+                return False, None
+            if "user" not in value or "deletion" not in value:
+                return False, None
+            user, deletion, groups = value["user"], value["deletion"], value.get("group_ids")
+            if user is not None and (
+                not isinstance(user, dict)
+                or user.get("user_id") != user_id
+                or not isinstance(user.get("role"), str)
+            ):
+                return False, None
+            if deletion is not None and (
+                not isinstance(deletion, dict) or not isinstance(deletion.get("task_id"), str)
+            ):
+                return False, None
+            if not isinstance(groups, list) or not all(isinstance(group, str) for group in groups):
+                return False, None
+            return True, TrustedAuthSnapshot(
+                account_id=account_id,
+                user_id=user_id,
+                user=user,
+                group_ids=tuple(groups),
+                deletion=deletion,
+            )
+
+        return await self._read_through(
+            account_id,
+            self._key(account_id, f"trusted_auth_snapshot:{_key_part(user_id)}"),
+            lambda: self._authority.get_trusted_auth_snapshot(account_id, user_id),
+            user_id=user_id,
+            read_payload=read_payload,
         )
 
     async def get_user(self, account_id: str, user_id: str) -> UserSummary | None:
