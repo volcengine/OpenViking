@@ -113,10 +113,14 @@ test('the client verifies the bridge, edits settings and credentials, and takes 
 
 test('a bridge without the configuration methods is refused and its process stopped', async (t) => {
   const dataDir = instanceDataDir(t);
-  const fake = fakeDsh(t, { mode: 'old-bridge' });
+  // v5 + protocol, but only one method: isolates the method-list gate from the
+  // version/protocol gate covered by the next test.
+  const fake = fakeDsh(t, { mode: 'no-config' });
   await assert.rejects(
     DshControlClient.open({ dataDir, bin: fake.script, env: fake.env }),
-    (error) => error instanceof DshControlError && /does not expose the superagent bridge/.test(error.message),
+    (error) => error instanceof DshControlError
+      && error.code === 'PROTOCOL_UNSUPPORTED'
+      && /does not expose the superagent bridge/.test(error.message),
   );
   const pid = fake.calls().find((call) => call.event === 'start').pid;
   await waitUntil(() => !isAlive(pid), 'the refused process to exit');
