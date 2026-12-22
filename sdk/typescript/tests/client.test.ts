@@ -18,6 +18,7 @@ import {
   OpenVikingError,
   normalizeURI,
   type AddResourceOptions,
+  type JsonObject,
 } from "../src/index.js";
 
 const ok = (result: unknown) =>
@@ -27,6 +28,44 @@ const ok = (result: unknown) =>
   });
 
 describe("OpenVikingClient", () => {
+  it.each([
+    {
+      method: "remove",
+      expected: {
+        uri: "viking://resources/docs",
+        task_id: "delete-1",
+        queue_status: "queued",
+      },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.remove("resources/docs", { recursive: true, wait: false }),
+    },
+    {
+      method: "mkdir",
+      expected: { uri: "viking://resources/docs" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.mkdir("resources/docs"),
+    },
+    {
+      method: "move",
+      expected: { from: "viking://resources/a", to: "viking://resources/b" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.move("resources/a", "resources/b"),
+    },
+    {
+      method: "deleteSession",
+      expected: { session_id: "session-1" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.deleteSession("session-1"),
+    },
+  ])("$method returns the server result", async ({ expected, call }) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok(expected));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    const result: JsonObject = await call(client);
+    expect(result).toEqual(expected);
+  });
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
