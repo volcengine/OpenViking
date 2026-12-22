@@ -9,14 +9,15 @@ from datetime import timezone
 from typing import TYPE_CHECKING, Any, AsyncIterator, Optional
 
 from openviking.core.namespace import canonical_session_root
-from openviking.observability.log_safety import safe_uri_for_log
-from openviking.service.filesystem.directory_expire.scopes import ScopeStats
+from openviking.server.error_mapping import is_not_found_error
+from openviking.service.filesystem.directory_expire.scopes import (
+    ScopeStats,
+    record_cleanup_failure,
+)
 from openviking.service.task.domain import ACTIVE_TASK_STATUSES
 from openviking.service.task.tracker import get_task_tracker
-from openviking.session.archive_store import is_storage_not_found
 from openviking.storage.viking_fs import LS_ALL_NODES
 from openviking.utils.time_utils import parse_iso_datetime
-from openviking_cli.utils import get_logger
 
 if TYPE_CHECKING:
     from openviking.server.identity import RequestContext
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
     from openviking.service.session.service import SessionService
     from openviking.storage.viking_fs import VikingFS
 
-logger = get_logger(__name__)
+_SCOPE_LABEL = "Session"
 
 _META_FILENAME = ".meta.json"
 _MESSAGES_FILENAME = "messages.jsonl"
@@ -92,7 +93,9 @@ class SessionCleanup:
             try:
                 activity = await self._last_activity_ms(session_uri, entry_mod_time, ctx)
             except Exception as exc:
-                self._record_error(stats, session_uri, exc)
+                record_cleanup_failure(
+                    stats, session_uri, exc, scope_label=_SCOPE_LABEL, kind="target"
+                )
                 continue
             if activity is None or activity > cutoff_ms:
                 stats.skipped += 1
@@ -106,7 +109,9 @@ class SessionCleanup:
             active_session_ids = await self._active_session_commit_ids(ctx)
         except Exception as exc:
             for _, session_uri, _ in candidates:
-                self._record_error(stats, session_uri, exc)
+                record_cleanup_failure(
+                    stats, session_uri, exc, scope_label=_SCOPE_LABEL, kind="target"
+                )
             return
 
         for session_id, session_uri, entry_mod_time in candidates:
@@ -124,7 +129,7 @@ class SessionCleanup:
                     stats.skipped += 1
                     continue
 
-                # Best-effort recheck immediately before deletion. This
+                # Best-effort recheck immediately before deletion.  This
                 # cleanup deliberately holds no session tree lock.
                 activity = await self._last_activity_ms(session_uri, entry_mod_time, ctx)
                 if activity is None or activity > cutoff_ms:
@@ -134,13 +139,15 @@ class SessionCleanup:
                 try:
                     await self._sessions.delete(session_id, ctx)
                 except Exception as exc:
-                    if is_storage_not_found(exc):
+                    if is_not_found_error(exc):
                         stats.skipped += 1
                         continue
                     raise
                 stats.deleted += 1
             except Exception as exc:
-                self._record_error(stats, session_uri, exc)
+                record_cleanup_failure(
+                    stats, session_uri, exc, scope_label=_SCOPE_LABEL, kind="target"
+                )
 
     async def _active_session_commit_ids(self, ctx: "RequestContext") -> Optional[set[str]]:
         tracker = self._get_tracker()
@@ -161,15 +168,6 @@ class SessionCleanup:
             if task.resource_id and task.status in ACTIVE_TASK_STATUSES
         }
 
-    @staticmethod
-    def _record_error(stats: ScopeStats, session_uri: str, exc: Exception) -> None:
-        stats.add_error(session_uri, str(exc) or type(exc).__name__)
-        logger.info(
-            "Session expiry target failed uri=%s error_type=%s",
-            safe_uri_for_log(session_uri),
-            type(exc).__name__,
-        )
-
     async def _last_activity_ms(
         self,
         session_uri: str,
@@ -180,7 +178,7 @@ class SessionCleanup:
         try:
             raw_meta = await self._viking_fs.read_file(f"{session_uri}/{_META_FILENAME}", ctx=ctx)
         except Exception as exc:
-            if not is_storage_not_found(exc):
+            if not is_not_found_error(exc):
                 raise
             meta_found = False
 
@@ -199,13 +197,13 @@ class SessionCleanup:
             if activity:
                 return max(activity)
 
-        # A pre-meta session has no JSON summary. Touch only its live message
+        # A pre-meta session has no JSON summary.  Touch only its live message
         # file, exactly as the retired directory TTL did, and fall back to the
         # directory timestamp when even that file is absent.
         try:
             stat = await self._viking_fs.stat_raw(f"{session_uri}/{_MESSAGES_FILENAME}", ctx=ctx)
         except Exception as exc:
-            if not is_storage_not_found(exc):
+            if not is_not_found_error(exc):
                 raise
             return _timestamp_ms(entry_mod_time)
 
@@ -232,7 +230,7 @@ class SessionCleanup:
                 offset=0,
             )
         except Exception as exc:
-            if is_storage_not_found(exc):
+            if is_not_found_error(exc):
                 return
             raise
 

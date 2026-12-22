@@ -105,7 +105,8 @@ class TestSessionLoad:
         loaded = client(session_id=session.session_id)
         await loaded.load()
 
-        assert loaded.compression.compression_index == 2
+        assert loaded._compression_index == 2
+        assert loaded.meta.commit_count == 2
         assert loaded.stats.compression_count == 2
 
 

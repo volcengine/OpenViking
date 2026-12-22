@@ -194,6 +194,23 @@ def test_json_protocol_preserves_stable_parser_and_empty_contract():
     )
 
 
+def test_json_format_retry_reports_the_parser_error():
+    context = _context([_preference_schema()])
+    protocol = create_extraction_output_protocol("json")
+
+    operations, error = protocol.parse('{"memory_operations": [{"type": "edit"}]}', context)
+
+    assert operations is None
+    assert error == "No expected fields found; got fields: memory_operations"
+    retry = protocol.render_format_retry(error)
+    assert error in retry
+    assert "Parser error: No expected fields found; got fields: memory_operations." in retry
+
+    plain = protocol.render_format_retry(None)
+    assert "Parser error" not in plain
+    assert "Your previous output could not be parsed as valid JSON. Please" in plain
+
+
 def test_python_contract_and_bindings_expose_only_selected_schema_fields():
     uri = "viking://user/alice/memories/preferences/editor.md"
     body = 'Use Vim\n  Keep "quotes", tabs\tand 中文; literal \\n.'

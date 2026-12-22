@@ -19,6 +19,10 @@ from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext
+from openviking.service.compile.consolidation_context_provider import (
+    ConsolidationExtractContextProvider,
+    build_consolidation_isolation_handler,
+)
 from openviking.service.compile.targets import commit_snapshot
 from openviking.service.filesystem.service import FSService
 from openviking.service.task.domain import (
@@ -28,10 +32,6 @@ from openviking.service.task.domain import (
 )
 from openviking.service.task.tracker import TaskRecord, get_task_tracker
 from openviking.service.task.work_index import bind_task_context
-from openviking.session.memory.consolidation_context_provider import (
-    ConsolidationExtractContextProvider,
-    build_consolidation_isolation_handler,
-)
 from openviking.session.memory.dataclass import ResolvedOperations
 from openviking.session.memory.extract_loop import ExtractLoop
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry, get_default_registry

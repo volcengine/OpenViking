@@ -175,6 +175,10 @@ def test_read_decorator_restores_scope_after_error(router):
 @pytest.mark.parametrize(
     "minimum,maximum,reserved,expected",
     [
+        (None, 32, 0, [(32, 32)]),
+        (None, 64, 0, [(32, 64)]),
+        (None, 10, 2, [(8, 8), (2, 2)]),
+        (None, 1, 0, [(1, 1)]),
         (1, 10, 0, [(1, 10)]),
         (1, 10, 2, [(1, 8), (1, 2)]),
         (10, 10, 2, [(8, 8), (2, 2)]),
@@ -197,9 +201,12 @@ def test_pool_budget_and_catalog_use_write_pool(monkeypatch, minimum, maximum, r
         pgvector_adapter.PgvectorCollectionAdapter
     )
     adapter._config = PgvectorConfig(
-        connection_pool_min_size=minimum,
+        **({"connection_pool_min_size": minimum} if minimum is not None else {}),
         connection_pool_max_size=maximum,
         connection_pool_write_size=reserved,
+    )
+    assert ("connection_pool_min_size" in adapter._config.model_dump(exclude_unset=True)) == (
+        minimum is not None
     )
     adapter._connect()
     try:

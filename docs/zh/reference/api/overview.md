@@ -242,7 +242,7 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 | POST | `/api/v1/pack/restore` | 恢复账号备份包 |
 | POST | `/api/v1/admin/full-backup` | 仅 ROOT：异步备份全部账号 |
 | POST | `/api/v1/admin/full-restore` | 仅 ROOT：使用 shared 清单和分片上传 ID 异步恢复全部账号 |
-| POST | `/api/v1/admin/full-restore/upload` | 仅 ROOT：将全量恢复输入上传至 shared 存储 |
+| POST | `/api/v1/admin/full-restore/upload` | 仅 ROOT：将全量恢复输入上传至 `viking://upload` 管理暂存区 |
 | GET | `/api/v1/pack/download/{task_id}` | 下载单文件 `.ovpack`，或列出分片/全量备份的文件清单 |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | 下载 `manifest.json` 或 `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载多文件分片导出/备份的单个分片 |

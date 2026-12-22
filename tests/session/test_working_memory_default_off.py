@@ -58,7 +58,7 @@ async def test_commit_wm_override_only_changes_queued_wm_field(session, monkeypa
     }
     session._meta.memory_policy = policy
     await session._save_meta()
-    session.add_message("user", [TextPart("remember this preference")])
+    await session.add_message_async("user", [TextPart("remember this preference")])
     queued = []
 
     async def enqueue(_name, data, *, group_key):
@@ -87,7 +87,7 @@ async def test_latest_done_without_wm_does_not_resurrect_older_summary(session, 
         )
         if enabled:
             await session._viking_fs.write_file(f"{uri}/.overview.md", "Old WM", ctx=session.ctx)
-    session.add_message("user", [TextPart("current input")])
+    await session.add_message_async("user", [TextPart("current input")])
     context = await session.get_session_context()
     assert context["latest_archive_overview"] == ""
     assert context["stats"]["failedArchives"] == 0
