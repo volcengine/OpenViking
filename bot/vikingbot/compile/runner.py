@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections import Counter
 
 import httpx
@@ -14,6 +15,8 @@ from vikingbot.compile.pipeline_agent import StoredPageTool, worker_tools
 from vikingbot.compile.renderer import validate_relative_file_path
 
 REQUEST_TIMEOUT_SECONDS = 60.0
+# A remote run that never ends must not hold its worker slot for the rest of the compile.
+RUN_TIMEOUT_SECONDS = 1800.0
 _RUN_STATES = ("running", "completed", "failed", "cancelled")
 
 
@@ -111,10 +114,19 @@ class HttpAgentRunner:
 
     tracks_target_reads = False
 
-    def __init__(self, pipeline, base_url, *, transport=None, poll_seconds=2.0):
+    def __init__(
+        self,
+        pipeline,
+        base_url,
+        *,
+        transport=None,
+        poll_seconds=2.0,
+        timeout_seconds=RUN_TIMEOUT_SECONDS,
+    ):
         self.pipeline = pipeline
         self.base_url = base_url.rstrip("/")
         self.poll_seconds = poll_seconds
+        self.timeout_seconds = timeout_seconds
         self._transport = transport
         self._sent: Counter[tuple] = Counter()
 
@@ -132,9 +144,15 @@ class HttpAgentRunner:
         run_id = created.get("run_id")
         if not isinstance(run_id, str) or not run_id:
             raise AgentRunnerError("invalid_response", "The created run has no run_id")
+        deadline = time.monotonic() + self.timeout_seconds
         try:
             status = await self._post("/agent/v1/runs/status", {"run_id": run_id})
             while status["status"] == "running":
+                if time.monotonic() >= deadline:
+                    await self._cancel(run_id)
+                    raise AgentRunnerError(
+                        "timeout", "The agent runtime did not finish the run in time"
+                    )
                 await asyncio.sleep(self.poll_seconds)
                 status = await self._post("/agent/v1/runs/status", {"run_id": run_id})
         except asyncio.CancelledError:
