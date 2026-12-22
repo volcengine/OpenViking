@@ -34,6 +34,10 @@ import { DSH_SETTINGS_NS as SETTINGS_NAMESPACE, dshSettingsRequest } from '../sr
 import { DshSettingsClient } from '../src/dsh-settings-api.mjs';
 import { MAX_FRAME_BYTES, DshBridgeFramer, NOT_READY_CODE, createBridgeHandlers } from '../src/dsh-bridge/protocol.mjs';
 import { applyDshTurnEvent, dshTurnState, dshTurnTerminal, dshTurnOutcome } from '../src/dsh-turn.mjs';
+import {
+  DSH_OVSA_EVENT_TYPES, DSH_OVSA_NOTIFICATIONS, DshEventStream,
+} from '../src/dsh-event-stream.mjs';
+import { ovsaPayload } from './dsh-ovsa-fixture.mjs';
 import { DshLeaseTransport, createDshDriver } from '../src/runtime/drivers/dsh.mjs';
 import { MODEL_ERROR_KINDS, classifyModelError } from '../src/runtime-catalog.mjs';
 
@@ -43,6 +47,23 @@ const daemonSource = path.join(superagentRoot, 'packages', 'daemon', 'src');
 const fixturePath = path.join(here, 'fixtures', 'dsh-0.3.0-rc.1-turn.json');
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 const flush = () => new Promise(resolve => setImmediate(resolve));
+const TRANSLATE_EVENTS = new Set(DSH_OVSA_EVENT_TYPES);
+
+// Map the captured native DSH events to the OVSA frames the S1 bridge sends:
+// dense seq per session starting at 1, sourceSeq = DSH event.seq, normalized
+// payload from the same schema mapping (test helper; the wire suite owns the
+// production mapper).
+function ovsaFromCaptured(events, sessionId, startSeq = 1) {
+  let seq = startSeq;
+  return events.filter(event => TRANSLATE_EVENTS.has(event.type)).map(event => ({
+    sessionId,
+    seq: seq++,
+    sourceSeq: event.seq,
+    turnId: event.type === 'user/message' ? null : (event.data?.turn ?? null),
+    type: event.type,
+    payload: ovsaPayload(event.type, event.data ?? {}),
+  }));
+}
 
 // Replay one captured frame list through the real worker pool. The prompt
 // answer names the message the session must report consuming, and the worker
@@ -51,21 +72,23 @@ async function replayWorkerTurn(t, { frames, sessionId, messageId, prompt, confi
   const events = frames
     .filter(entry => entry.dir === 'dsh->daemon' && entry.method === DSH_NOTIFICATIONS.sessionEvent)
     .map(entry => JSON.parse(JSON.stringify(entry.frame.params.event)));
+  const ovsaEvents = ovsaFromCaptured(events, sessionId);
   const lease = {
     spec: null, sessionId, state: 'new', calls: [], notifications: new Set(),
+    eventStream: new DshEventStream({ sessionId }),
     async open() { this.state = 'open'; return { sessionId }; },
     async resume() { this.state = 'open'; return { sessionId }; },
     async release() { this.state = 'sealed'; },
     async setAuthority() { return {}; },
     onNotification(fn) { this.notifications.add(fn); return () => this.notifications.delete(fn); },
     emit(event) {
-      const params = { sessionId, event };
-      for (const fn of this.notifications) fn({ method: 'session.event', params });
+      if (!this.eventStream.observeEvent(event)) return;
+      for (const fn of this.notifications) fn({ method: DSH_OVSA_NOTIFICATIONS.event, params: event });
     },
     request(method, params) {
       this.calls.push({ method, params });
       if (method === DSH_METHODS.prompt) {
-        for (const event of events) this.emit(event);
+        for (const event of ovsaEvents) this.emit(event);
         return Promise.resolve({ messageId });
       }
       if (method === DSH_METHODS.wait) return Promise.resolve({});
@@ -405,11 +428,10 @@ test('the captured prompt turn reduces to the same text, usage and session', () 
   const turn = fixture.turns.prompt;
   const sessionId = turn[0].frame.params.sessionId;
   const state = dshTurnState();
-  for (const entry of turn) {
-    if (entry.dir === 'dsh->daemon' && entry.method === DSH_NOTIFICATIONS.sessionEvent) {
-      applyDshTurnEvent(state, entry.frame.params);
-    }
-  }
+  const captured = turn
+    .filter(entry => entry.dir === 'dsh->daemon' && entry.method === DSH_NOTIFICATIONS.sessionEvent)
+    .map(entry => entry.frame.params.event);
+  for (const event of ovsaFromCaptured(captured, sessionId)) applyDshTurnEvent(state, event);
   state.nativeSession = sessionId;
   const outcome = dshTurnOutcome(state);
 
@@ -442,6 +464,7 @@ test('the captured steer turn ends the real driver with the same text and usage'
     sessionId,
     state: 'new',
     notifications: new Set(),
+    eventStream: new DshEventStream({ sessionId }),
     onNotification(fn) { this.notifications.add(fn); return () => this.notifications.delete(fn); },
     async open() {
       this.state = 'open';
@@ -486,7 +509,7 @@ test('the captured steer turn ends the real driver with the same text and usage'
   const transport = new DshLeaseTransport(client);
   transport.onStdout = chunk => driver.receive(chunk);
   await driver.preflight();
-  driver.attach({ write: (text, timeoutMs) => transport.write(text, timeoutMs), trace() {} });
+  driver.attach({ write: (text, timeoutMs) => transport.write(text, timeoutMs), trace() {}, transport });
   await transport.start(
     () => driver.launch({ dir: null, resume: null, model: 'capture-route/capture-model', effort: '',
       systemPrompt: 'CAPTURE POLICY', authorityToken: 'capture-authority' }),
@@ -503,11 +526,12 @@ test('the captured steer turn ends the real driver with the same text and usage'
   assert.ok(steerCall && waitCall, 'the driver sent its steer and its wait');
   assert.deepEqual(steerCall.params, capturedSteer.frame.params);
   assert.deepEqual(waitCall.params, capturedWait.frame.params);
-  for (const entry of turn) {
-    if (entry.dir !== 'dsh->daemon' || entry.method !== DSH_NOTIFICATIONS.sessionEvent) continue;
-    const frame = JSON.parse(JSON.stringify(entry.frame));
-    frame.params.sessionId = sessionId;
-    lease.notify(frame);
+  const capturedEvents = turn
+    .filter(entry => entry.dir === 'dsh->daemon' && entry.method === DSH_NOTIFICATIONS.sessionEvent)
+    .map(entry => entry.frame.params.event);
+  for (const event of ovsaFromCaptured(capturedEvents, sessionId)) {
+    if (!lease.eventStream.observeEvent(event)) continue;
+    lease.notify({ method: DSH_OVSA_NOTIFICATIONS.event, params: event });
   }
   await flush();
   for (const resolve of waits.splice(0)) resolve({});

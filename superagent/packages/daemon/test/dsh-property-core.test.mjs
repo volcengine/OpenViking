@@ -12,7 +12,9 @@ import { DshSessionBook } from '../src/dsh-session-book.mjs';
 import { DshWorkerPool } from '../src/dsh-worker.mjs';
 import { Store } from '../src/store.mjs';
 import { applyDshTurnEvent, dshTurnOutcome, dshTurnState } from '../src/dsh-turn.mjs';
-import { checkProperty, dropOne, makeRng, simplifyFields } from './fixtures/dsh-property-gen.mjs';
+import { checkProperty } from './fixtures/dsh-property-gen.mjs';
+import { DshEventStream, DSH_OVSA_NOTIFICATIONS } from '../src/dsh-event-stream.mjs';
+import { ovsaPayload, toOvsaEvent } from './dsh-ovsa-fixture.mjs';
 
 const quiet = Object.freeze({
   debug() {}, info() {}, warn() {}, error() {}, child() { return this; },
@@ -292,10 +294,12 @@ function workerClient({ sessions = null } = {}) {
         authorityUpdates: [],
         prompts: [],
         notifications: new Set(),
+        ovsaSeq: 0,
         async open() { lease.state = 'open'; return { sessionId: lease.sessionId, cwd: spec.cwd }; },
         async resume(id) {
           if (client.failResume) { lease.state = 'failed'; throw client.failResume; }
           lease.sessionId = id;
+          if (lease.eventStream) lease.eventStream.sessionId = id;
           lease.state = 'open';
           return { sessionId: id };
         },
@@ -319,11 +323,19 @@ function workerClient({ sessions = null } = {}) {
         },
         onNotification(fn) { lease.notifications.add(fn); return () => lease.notifications.delete(fn); },
         emit(event) {
-          const params = { sessionId: lease.sessionId, event };
-          for (const fn of lease.notifications) fn({ method: 'session.event', params });
+          const type = event.type;
+          const seq = ++lease.ovsaSeq;
+          const params = {
+            sessionId: lease.sessionId, seq, sourceSeq: seq,
+            turnId: type === 'user/message' ? null : 1,
+            type, payload: ovsaPayload(type, event.data ?? event.payload ?? {}),
+          };
+          if (!lease.eventStream.observeEvent(params)) return;
+          for (const fn of lease.notifications) fn({ method: DSH_OVSA_NOTIFICATIONS.event, params });
         },
         async release() { lease.releases += 1; lease.state = 'sealed'; },
       };
+      lease.eventStream = new DshEventStream({ sessionId: lease.sessionId });
       client.leases.push(lease);
       return lease;
     },
@@ -511,7 +523,7 @@ test('property: truncated iff the terminal verdict is max-tokens', async () => {
     shrink: (input) => dropOne(input.events).map((events) => ({ events })),
     async check({ events }) {
       const turn = dshTurnState({ sessionId: 's1' });
-      for (const event of events) applyDshTurnEvent(turn, { event });
+      for (const event of events) applyDshTurnEvent(turn, toOvsaEvent(event));
       const outcome = dshTurnOutcome(turn);
 
       const terminals = events.filter((event) => event.type === 'turn/end' && event.data.reason.kind !== 'forked');

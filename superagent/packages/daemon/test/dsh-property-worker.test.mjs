@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DSH_WORKER_MAX_CONCURRENCY, DshWorkerPool, dshWorkerConcurrency } from '../src/dsh-worker.mjs';
 import { checkProperty } from './fixtures/dsh-property-gen.mjs';
+import { DshEventStream, DSH_OVSA_NOTIFICATIONS } from '../src/dsh-event-stream.mjs';
+import { ovsaPayload } from './dsh-ovsa-fixture.mjs';
 
 const config = { workspace: '/tmp/w', dataDir: '/tmp/prop-data', actionSocketPath: '/tmp/prop-data/a.sock' };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -33,7 +35,7 @@ function gatedClient() {
       const id = `session-${next}`;
       const lease = {
         spec, sessionId: id, attempt: `attempt-${next}`, authority: spec.authority,
-        state: 'new', releases: 0, notifications: new Set(),
+        state: 'new', releases: 0, notifications: new Set(), ovsaSeq: 0,
         async open() { lease.state = 'open'; return { sessionId: id, cwd: spec.cwd }; },
         async resume(sessionId) { lease.sessionId = sessionId; lease.state = 'open'; return { sessionId }; },
         async setAuthority(authority) { lease.authority = authority; return { authority }; },
@@ -54,11 +56,19 @@ function gatedClient() {
         },
         onNotification(fn) { lease.notifications.add(fn); return () => lease.notifications.delete(fn); },
         emit(event) {
-          const params = { sessionId: lease.sessionId, event };
-          for (const fn of lease.notifications) fn({ method: 'session.event', params });
+          const type = event.type;
+          const seq = ++lease.ovsaSeq;
+          const params = {
+            sessionId: lease.sessionId, seq, sourceSeq: seq,
+            turnId: type === 'user/message' ? null : 1,
+            type, payload: ovsaPayload(type, event.data ?? event.payload ?? {}),
+          };
+          if (!lease.eventStream.observeEvent(params)) return;
+          for (const fn of lease.notifications) fn({ method: DSH_OVSA_NOTIFICATIONS.event, params });
         },
         async release() { lease.releases += 1; lease.state = 'sealed'; },
       };
+      lease.eventStream = new DshEventStream({ sessionId: lease.sessionId });
       client.leases.push(lease);
       return lease;
     },

@@ -11,6 +11,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { createDshDriver, DshLeaseTransport } from '../src/runtime/drivers/dsh.mjs';
 import { DshSessionBook, routerScope } from '../src/dsh-session-book.mjs';
+import { DshEventStream, DSH_OVSA_NOTIFICATIONS } from '../src/dsh-event-stream.mjs';
+import { ovsaPayload } from './dsh-ovsa-fixture.mjs';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const quiet = { info() {}, warn() {}, error() {}, debug() {} };
@@ -73,6 +75,8 @@ class FakeLease {
     this.sessionId = sessionId;
     this.state = 'new';
     this.notifications = new Set();
+    this.eventStream = new DshEventStream({ sessionId });
+    this.ovsaSeq = 0;
   }
 
   async open() {
@@ -99,6 +103,13 @@ class FakeLease {
   onNotification(fn) { this.notifications.add(fn); return () => { this.notifications.delete(fn); }; }
 
   notify(frame) {
+    const method = frame?.method;
+    if (method === DSH_OVSA_NOTIFICATIONS.event && frame.params?.sessionId === this.sessionId) {
+      if (!this.eventStream.observeEvent(frame.params)) return;
+    } else if (method === DSH_OVSA_NOTIFICATIONS.gap && frame.params?.sessionId === this.sessionId) {
+      this.eventStream.observeGap(frame.params);
+      return;
+    }
     for (const fn of this.notifications) fn(frame);
   }
 
@@ -133,7 +144,7 @@ async function fixture(t, options = {}) {
   const requests = [];
   await driver.preflight();
   // The engine forwards the caller's deadline through the transport.
-  driver.attach({ write: (text, timeoutMs) => transport.write(text, timeoutMs), trace: () => {} });
+  driver.attach({ write: (text, timeoutMs) => transport.write(text, timeoutMs), trace: () => {}, transport });
   const start = transport.start(
     () => driver.launch({ dir: null, resume: options.resume, ...params }),
     async () => {
@@ -150,7 +161,42 @@ async function fixture(t, options = {}) {
     calls: method => fake.calls.filter(frame => frame.method === method),
     lease: () => fake.leases.at(-1),
     event(type, data, sessionId = requests.at(-1)?.sessionId) {
-      fake.leases.at(-1).notify({ method: 'session.event', params: { sessionId, event: { type, data } } });
+      const lease = fake.leases.at(-1);
+      const seq = sessionId === lease.sessionId ? ++lease.ovsaSeq : 1;
+      return f.eventAt(type, data, seq, sessionId);
+    },
+    // Emit at an explicit seq (for duplicate/out-of-order tests); does not
+    // advance the lease's dense counter.
+    eventAt(type, data, seq, sessionId = requests.at(-1)?.sessionId) {
+      const lease = fake.leases.at(-1);
+      lease.notify({
+        method: DSH_OVSA_NOTIFICATIONS.event,
+        params: {
+          sessionId, seq, sourceSeq: seq, turnId: type === 'user/message' ? null : 1,
+          type, payload: ovsaPayload(type, data),
+        },
+      });
+    },
+    // A seq the sender allocated but never delivered at all (neither event nor
+    // gap), making the next emitted event jump over it.
+    skipSeq(count = 1) {
+      fake.leases.at(-1).ovsaSeq += count;
+    },
+    gap(fromSeq, toSeq, reason = 'translate_failed', sessionId = requests.at(-1)?.sessionId) {
+      const lease = fake.leases.at(-1);
+      // The sender allocated these seqs before discovering it could not deliver
+      // them; keep the fake's counter in step so the next event follows the gap.
+      if (sessionId === lease.sessionId && toSeq > lease.ovsaSeq) lease.ovsaSeq = toSeq;
+      lease.notify({
+        method: DSH_OVSA_NOTIFICATIONS.gap,
+        params: { sessionId, fromSeq, toSeq, reason },
+      });
+    },
+    status(status, sessionId = requests.at(-1)?.sessionId) {
+      fake.leases.at(-1).notify({
+        method: DSH_OVSA_NOTIFICATIONS.status,
+        params: { sessionId, status },
+      });
     },
     idle: async (n = 1) => {
       for (let i = 0; i < n; i += 1) {
@@ -418,7 +464,87 @@ test('a forked turn/end keeps the router waiting for the parent terminal', async
   assert.equal(f.calls('session/wait').length, 2);
 });
 
-test('preflight refuses any DSH but 0.3.0-rc.1 before a lease is asked for', async t => {
+test('a plain gap fails the turn with the gap error and leaves the connection alive', async t => {
+  const f = await fixture(t);
+  f.driver.prompt('input', f.turn());
+  await f.acknowledge(); // user/message seq 1
+  f.gap(2, 2, 'translate_failed');
+  f.event('turn/end', { reason: { kind: 'completed' } }); // seq 3
+  await f.idle();
+  const ended = f.seen.find(([name]) => name === 'end')[1];
+  assert.equal(ended.error.message, 'dsh event stream gap: seq 2..2');
+  assert.deepEqual(ended.error.eventsLost, [{ kind: 'gap', fromSeq: 2, toSeq: 2, reason: 'translate_failed' }]);
+  assert.equal(f.seen.some(([name]) => name === 'fatal'), false, 'a plain gap never kills the shared process');
+  assert.equal(f.transport.running, true, 'the connection stays open');
+
+  // The next turn on the same lease continues from the advanced expectation.
+  f.driver.prompt('again', f.turn());
+  await f.acknowledge(1);
+  f.event('turn/end', { reason: { kind: 'completed' } });
+  await f.idle();
+  assert.deepEqual(f.seen.filter(([name]) => name === 'end').at(-1)[1], {},
+    'a later dense turn still completes on the same lease');
+});
+
+test('an unannounced jump over a max-tokens turn is an error, not a truncated success', async t => {
+  const f = await fixture(t);
+  f.driver.prompt('input', f.turn());
+  await f.acknowledge(); // seq 1
+  f.skipSeq(1); // seq 2 allocated-but-undelivered, no gap
+  f.event('assistant/message', { message: { content: [{ type: 'text', text: 'cut' }] } }); // seq 3
+  f.event('turn/end', { reason: { kind: 'max-tokens' } }); // seq 4
+  await f.idle();
+  const ended = f.seen.find(([name]) => name === 'end')[1];
+  assert.equal(ended.error.message, 'dsh event stream gap: seq 2..2');
+  assert.equal(ended.truncated, undefined, 'truncated success is overridden by eventsLost');
+  assert.equal(ended.error.failure, undefined);
+  assert.deepEqual(ended.error.eventsLost, [{ kind: 'gap', fromSeq: 2, toSeq: 2, reason: 'unannounced' }]);
+});
+
+test('a duplicate event is not reduced twice and still fails the turn as out of order', async t => {
+  const f = await fixture(t);
+  f.driver.prompt('input', f.turn());
+  await f.acknowledge(); // seq 1
+  f.event('assistant/message', { message: { content: [{ type: 'text', text: 'once' }] } }); // seq 2
+  f.eventAt('assistant/message', { message: { content: [{ type: 'text', text: 'again' }] } }, 2); // duplicate seq 2
+  f.event('turn/end', { reason: { kind: 'completed' } }); // seq 3
+  await f.idle();
+  assert.deepEqual(f.seen.filter(([name]) => name === 'note').map(([, value]) => value), ['once'],
+    'the duplicate event authored no second note');
+  const ended = f.seen.find(([name]) => name === 'end')[1];
+  assert.equal(ended.error.message, 'dsh event stream out of order: seq 2 (expected 3)');
+  assert.deepEqual(ended.error.eventsLost, [{ kind: 'out-of-order', seq: 2, expected: 3 }]);
+  assert.equal(f.seen.some(([name]) => name === 'fatal'), false);
+});
+
+test('unconfirmed accepted input plus eventsLost reports the gap on the fatal path', async t => {
+  const f = await fixture(t);
+  f.driver.prompt('input', f.turn());
+  // The input's seq 1 is lost (gap explains it); turn/end is seq 2.
+  f.gap(1, 1, 'oversized');
+  f.event('turn/end', { reason: { kind: 'completed' } });
+  await f.idle(5);
+  const fatal = f.seen.find(([name]) => name === 'fatal')[1];
+  assert.equal(fatal.message, 'dsh event stream gap: seq 1..1');
+  assert.equal(f.seen.some(([name]) => name === 'end'), false, 'never a completed turn');
+});
+
+test('a clean cancellation without lost events keeps its cancelled verdict', async t => {
+  const f = await fixture(t);
+  const handle = f.turn();
+  f.driver.prompt('input', handle);
+  await f.acknowledge();
+  const cancelled = f.driver.cancel();
+  await flush();
+  f.event('turn/end', { reason: { kind: 'aborted' } });
+  await f.idle(2);
+  await cancelled;
+  const ended = f.seen.find(([name]) => name === 'end')[1];
+  assert.match(ended.error.message, /cancelled|aborted/);
+  assert.equal(ended.eventsLost, undefined);
+});
+
+test('preflight refuses a DSH below the minimum before a lease is asked for', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-driver-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const driver = createDshDriver({
@@ -427,6 +553,20 @@ test('preflight refuses any DSH but 0.3.0-rc.1 before a lease is asked for', asy
     probe: async () => ({ stdout: '0.2.3-alpha.4\n' }),
   });
   await assert.rejects(driver.preflight(), /unsupported DSH version 0\.2\.3-alpha\.4/);
+});
+
+test('preflight admits an untested release above the minimum and warns once', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-driver-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const warnings = [];
+  const logger = { info() {}, error() {}, debug() {}, warn: (event, fields) => warnings.push([event, fields]) };
+  const driver = createDshDriver({
+    config: { dataDir: dir, workspace: dir, connectors: [], dshSkillRoots: [] }, logger,
+    host: {}, timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 },
+    probe: async () => ({ stdout: '0.3.0-rc.2\n' }),
+  });
+  await driver.preflight();
+  assert.deepEqual(warnings, [['dsh_version_untested', { version: '0.3.0-rc.2', tested: '0.3.0-rc.1, 0.3.0-rc.3' }]]);
 });
 
 test('the version probe carries no authority and no action socket', async t => {

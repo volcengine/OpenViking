@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // The DSH turn reducer: one verdict for the router driver and the worker pool.
-// These tests pin the terminal table, the effects each consumer reads, and the
-// wait loop's consumption proof, without starting DSH or a process.
+// These tests pin the terminal table, the OVSA payload effects each consumer
+// reads, the eventsLost failure-first rule and the wait loop's consumption
+// proof, without starting DSH or a process.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,11 @@ import {
   markDshEntryObserved, waitForDshTurn,
 } from '../src/dsh-turn.mjs';
 
-const event = (type, data = {}) => ({ event: { type, data } });
+// OVSA event shape: `{type, payload}` (the daemon reads no DSH `data` envelope).
+const event = (type, payload = {}) => ({ type, payload });
+const assistant = (text, { reasoning = '', usage } = {}) => event('assistant/message', {
+  text, reasoning, ...(usage === undefined ? {} : { usage }),
+});
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -40,6 +45,7 @@ test('the terminal table is one closed vocabulary', () => {
     ['completed', 'completed', false, null],
     ['max-tokens', 'max-tokens', true, null],
     ['aborted', 'cancelled', false, 'dsh turn ended: aborted'],
+    ['cancelled', 'cancelled', false, 'dsh turn ended: cancelled'],
   ];
   for (const [reason, kind, truncated, message] of cases) {
     const turn = dshTurnState();
@@ -53,9 +59,7 @@ test('the terminal table is one closed vocabulary', () => {
 
 test('max-tokens is a truncated success, not a failed turn', () => {
   const turn = dshTurnState();
-  applyDshTurnEvent(turn, event('assistant/message', {
-    message: { content: [{ type: 'text', text: 'cut off' }] }, usage: { outputTokens: 4 },
-  }));
+  applyDshTurnEvent(turn, assistant('cut off', { usage: { outputTokens: 4 } }));
   applyDshTurnEvent(turn, event('turn/end', { reason: { kind: 'max-tokens' } }));
   const outcome = dshTurnOutcome(turn);
   assert.equal(outcome.error, null);
@@ -74,18 +78,18 @@ test('an error reason carries the provider failure; an abort is cancelled', () =
   assert.deepEqual(outcome.failure, { status: 429, code: 'RATE_LIMIT_ERROR' });
   assert.equal(outcome.terminal.kind, 'error');
 
-  const aborted = dshTurnState();
-  applyDshTurnEvent(aborted, event('turn/end', { reason: { kind: 'aborted' } }));
-  assert.equal(dshTurnTerminal(aborted).kind, 'cancelled');
+  const cancelled = dshTurnState();
+  applyDshTurnEvent(cancelled, event('turn/end', { reason: { kind: 'cancelled' } }));
+  assert.equal(dshTurnTerminal(cancelled).kind, 'cancelled');
 
   const abortedWithDetail = dshTurnState();
   applyDshTurnEvent(abortedWithDetail, event('turn/end', {
     reason: { kind: 'aborted', error: { message: 'stopped', code: 'RATE_LIMIT', status: 429 } },
   }));
-  const cancelled = dshTurnTerminal(abortedWithDetail);
-  assert.equal(cancelled.kind, 'cancelled');
+  const cancelledDetail = dshTurnTerminal(abortedWithDetail);
+  assert.equal(cancelledDetail.kind, 'cancelled');
   // Cancellation is not a provider failure to retry.
-  assert.equal(cancelled.failure, null);
+  assert.equal(cancelledDetail.failure, null);
 });
 
 test('forked is a step boundary that keeps waiting, not a terminal verdict', () => {
@@ -97,7 +101,7 @@ test('forked is a step boundary that keeps waiting, not a terminal verdict', () 
   assert.equal(dshTurnTerminal(turn).kind, 'error');
   assert.match(dshTurnTerminal(turn).error.message, /missing terminal event/);
 
-  applyDshTurnEvent(turn, event('assistant/message', { message: { content: [{ type: 'text', text: 'parent' }] } }));
+  applyDshTurnEvent(turn, assistant('parent'));
   applyDshTurnEvent(turn, event('turn/end', { reason: { kind: 'completed' } }));
   assert.equal(dshTurnTerminal(turn).kind, 'completed');
 });
@@ -129,12 +133,10 @@ test('unknown terminal kinds fail as errors with the kind in the message', () =>
 
 test('text is the last assistant message; usage is summed and an unreported cache reading voids the subset', () => {
   const turn = dshTurnState();
-  applyDshTurnEvent(turn, event('assistant/message', {
-    message: { content: [{ type: 'reasoning', text: 'think' }, { type: 'text', text: 'first' }] },
-    usage: { inputTokens: 10, cacheReadTokens: 4, outputTokens: 2 },
+  applyDshTurnEvent(turn, assistant('first', {
+    reasoning: 'think', usage: { inputTokens: 10, cacheReadTokens: 4, outputTokens: 2 },
   }));
-  applyDshTurnEvent(turn, event('assistant/message', {
-    message: { content: [{ type: 'text', text: 'final' }] },
+  applyDshTurnEvent(turn, assistant('final', {
     usage: { inputTokens: 1, outputTokens: 3, reasoningTokens: 7 },
   }));
   assert.equal(turn.text, 'final');
@@ -148,29 +150,33 @@ test('text is the last assistant message; usage is summed and an unreported cach
 
 test('effects carry text, reasoning, usage, tool calls and results for the driver to forward', () => {
   const turn = dshTurnState();
-  const assistant = applyDshTurnEvent(turn, event('assistant/message', {
-    message: { content: [
-      { type: 'reasoning', text: 'why' },
-      { type: 'text', text: 'hello' },
-    ] },
-    usage: { inputTokens: 2, outputTokens: 1 },
+  const assistantEffects = applyDshTurnEvent(turn, event('assistant/message', {
+    text: 'hello', reasoning: 'why', usage: { inputTokens: 2, outputTokens: 1 },
   }));
-  assert.deepEqual(assistant.map(effect => effect.type), ['reasoning', 'text', 'usage']);
-  assert.deepEqual(assistant[0], { type: 'reasoning', text: 'why' });
-  assert.deepEqual(assistant[1], { type: 'text', text: 'hello' });
-  assert.equal(assistant[2].usage.inputTokens, 2);
+  assert.deepEqual(assistantEffects.map(effect => effect.type), ['reasoning', 'text', 'usage']);
+  assert.deepEqual(assistantEffects[0], { type: 'reasoning', text: 'why' });
+  assert.deepEqual(assistantEffects[1], { type: 'text', text: 'hello' });
+  assert.equal(assistantEffects[2].usage.inputTokens, 2);
 
   const [call] = applyDshTurnEvent(turn, event('tool/call', {
-    callId: 'c1', name: 'mcp__fs__read_file', arguments: '{"path":"a.txt"}',
+    id: 'c1', name: 'mcp__fs__read_file', input: { path: 'a.txt' },
   }));
   assert.deepEqual(call, {
     type: 'tool-call', id: 'c1', name: 'read_file', server: 'fs', input: { path: 'a.txt' },
   });
 
   const [result] = applyDshTurnEvent(turn, event('tool/result', {
-    message: { toolCallId: 'c1', content: [{ type: 'text', text: 'contents' }] },
+    id: 'c1', failed: false, output: 'contents',
   }));
   assert.deepEqual(result, { type: 'tool-result', id: 'c1', failed: false, output: 'contents' });
+});
+
+test('an empty or missing assistant text does not erase an earlier answer', () => {
+  const turn = dshTurnState();
+  applyDshTurnEvent(turn, assistant('kept'));
+  applyDshTurnEvent(turn, event('assistant/message', { text: '', reasoning: 'more' }));
+  assert.equal(turn.text, 'kept');
+  assert.equal(turn.reasoning, 'more');
 });
 
 test('user messages are the consumption proof an accepted input is matched against', () => {
@@ -185,13 +191,55 @@ test('user messages are the consumption proof an accepted input is matched again
   assert.equal(markDshEntryObserved(turn, { id: 'm2', observed: false }), false);
 });
 
+test('eventsLost overrides completed and max-tokens with an explicit gap error', () => {
+  for (const kind of ['completed', 'max-tokens']) {
+    const turn = dshTurnState();
+    applyDshTurnEvent(turn, assistant('partial'));
+    applyDshTurnEvent(turn, event('turn/end', { reason: { kind } }));
+    const lost = [
+      { kind: 'gap', fromSeq: 3, toSeq: 4, reason: 'oversized' },
+      { kind: 'gap', fromSeq: 9, toSeq: 9, reason: 'serialize_failed' },
+    ];
+    const outcome = dshTurnOutcome(turn, { eventsLost: lost });
+    assert.equal(outcome.terminal.kind, 'error', kind);
+    assert.equal(outcome.truncated, false, `${kind} must not stay a truncated success`);
+    assert.equal(outcome.failure, null, 'a gap is not a model failure to retry');
+    assert.equal(outcome.error.message, 'dsh event stream gap: seq 3..4, 9..9');
+    assert.deepEqual(outcome.error.eventsLost, lost);
+    assert.equal(outcome.text, 'partial', 'partial text may remain for diagnostics, never as success');
+  }
+
+  // An out-of-order/duplicate-only loss has its own wording.
+  const disorder = dshTurnState();
+  applyDshTurnEvent(disorder, event('turn/end', { reason: { kind: 'completed' } }));
+  const outcome = dshTurnOutcome(disorder, {
+    eventsLost: [{ kind: 'out-of-order', seq: 2, expected: 3 }],
+  });
+  assert.equal(outcome.terminal.kind, 'error');
+  assert.equal(outcome.error.message, 'dsh event stream out of order: seq 2 (expected 3)');
+
+  // No loss: the normal verdict is untouched.
+  const clean = dshTurnState();
+  applyDshTurnEvent(clean, event('turn/end', { reason: { kind: 'completed' } }));
+  assert.equal(dshTurnOutcome(clean, { eventsLost: [] }).terminal.kind, 'completed');
+});
+
+test('missing terminal evidence and a gap are reported together without losing the gap', () => {
+  const turn = dshTurnState();
+  const outcome = dshTurnOutcome(turn, {
+    eventsLost: [{ kind: 'gap', fromSeq: 1, toSeq: 2, reason: 'unannounced' }],
+  });
+  assert.equal(outcome.terminal.kind, 'error');
+  assert.equal(outcome.error.message, 'dsh event stream gap: seq 1..2');
+});
+
 test('the wait loop requires every accepted input to be reported consumed', async () => {
   const turn = dshTurnState();
   const entry = { id: 'm1', observed: false, sent: Promise.resolve() };
   // The first idle leaves it unobserved; the loop retries, and the event lands
   // before the second look.
   let waits = 0;
-  const request = async (method, params, timeout) => {
+  const request = async (method) => {
     if (method !== 'session/wait') return {};
     waits += 1;
     if (waits === 2) applyDshTurnEvent(turn, event('user/message', { id: 'm1' }));

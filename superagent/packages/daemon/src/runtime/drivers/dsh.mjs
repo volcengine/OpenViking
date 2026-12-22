@@ -12,17 +12,25 @@ import {
 } from '../../dsh-contract.mjs';
 import {
   assertDshNodeVersion, assertSupportedDshVersion,
-  DSH_DEFAULT_MODEL, DSH_EFFORTS, dshModelSelection,
-  dshVersionText, parseDshModel,
+  DSH_DEFAULT_MODEL, DSH_EFFORTS, DSH_TESTED, dshModelSelection,
+  dshVersionText, isTestedDshVersion, parseDshModel,
   retryDshNotReady, sanitizeDshEnv,
 } from '../../dsh-runtime.mjs';
 import { routerScope } from '../../dsh-session-book.mjs';
 import {
   applyDshTurnEvent, cancelDshTurn, dshTurnOutcome, dshTurnState, waitForDshTurn,
 } from '../../dsh-turn.mjs';
+import {
+  DSH_OVSA_NOTIFICATIONS, dshEventsLostError,
+} from '../../dsh-event-stream.mjs';
 import { JsonRpcPeer } from '../jsonrpc-peer.mjs';
 
 const live = (link, current) => link === current && !current.peer.closed;
+
+// The per-lease continuity tracker hangs off the SessionLease the transport
+// opened; the engine hands the transport to the driver at attach time. A test
+// driver with no transport simply has no tracker (no events are lost).
+const streamOf = attached => attached.transport?.lease?.eventStream ?? null;
 
 /**
  * The one `RuntimeTransport` for DSH sessions (SPEC §5.3): a lease on the
@@ -217,30 +225,43 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     }
     if (frame.params?.sessionId !== attached.sessionId) return;
     const turn = attached.turn;
-    if (!turn) return;
-    if (frame.method === DSH_NOTIFICATIONS.sessionStatus) {
-      host.modelWorking(frame.params.status === 'running');
+    // S1: the daemon reads only OVSA notifications. `ovsa/session/status` keeps
+    // the modelWorking signal; `ovsa/session/event` is the only reducer input.
+    // Native `session.event`/`session.status` are ignored (and filtered before
+    // they reach this listener).
+    if (frame.method === DSH_OVSA_NOTIFICATIONS.status) {
+      if (turn) host.modelWorking(frame.params.status === 'running');
       return;
     }
-    if (frame.method !== DSH_NOTIFICATIONS.sessionEvent) return;
-    for (const effect of applyDshTurnEvent(turn.state, frame.params)) {
-      if (effect.type === 'text') host.note(effect.text);
-      else if (effect.type === 'reasoning') host.thinking(effect.text);
-      else if (effect.type === 'usage') host.usage(effect.usage);
-      else if (effect.type === 'tool-call') {
-        host.modelWorking(false);
-        host.toolCalled({ id: effect.id, name: effect.name, server: effect.server, input: effect.input });
-      } else if (effect.type === 'tool-result') {
-        host.toolEnded({ id: effect.id, failed: effect.failed, output: effect.output });
-        host.modelWorking(true);
-      } else if (effect.type === 'user-message') {
-        for (const entry of turn.entries) observed(turn, entry);
+    if (frame.method !== DSH_OVSA_NOTIFICATIONS.event || !turn) return;
+    try {
+      for (const effect of applyDshTurnEvent(turn.state, frame.params)) {
+        if (effect.type === 'text') host.note(effect.text);
+        else if (effect.type === 'reasoning') host.thinking(effect.text);
+        // Per-message usage accumulates across the turn, and an omitted cache
+        // reading counts as zero for that step: declare the paired 'turn' totals.
+        else if (effect.type === 'usage') host.usage({ inputScope: 'turn', ...effect.usage });
+        else if (effect.type === 'tool-call') {
+          host.modelWorking(false);
+          host.toolCalled({ id: effect.id, name: effect.name, server: effect.server, input: effect.input });
+        } else if (effect.type === 'tool-result') {
+          host.toolEnded({ id: effect.id, failed: effect.failed, output: effect.output });
+          host.modelWorking(true);
+        } else if (effect.type === 'user-message') {
+          for (const entry of turn.entries) observed(turn, entry);
+        }
       }
+    } catch (error) {
+      // A listener exception on a valid event must not silently drop that
+      // event's effects: mark its seq lost so the turn fails with a gap error,
+      // and keep the connection alive for the rest of the stream.
+      streamOf(attached)?.recordProcessingFailure(frame.params?.seq);
+      logger?.warn?.('dsh_turn_event_failed', { error: error?.message ?? String(error), seq: frame.params?.seq });
     }
   }
 
-  function outcome(turn) {
-    const outcome = dshTurnOutcome(turn.state);
+  function outcome(turn, eventsLost = []) {
+    const outcome = dshTurnOutcome(turn.state, { eventsLost });
     if (!outcome.error) return outcome.truncated ? { truncated: true } : {};
     if (outcome.failure) outcome.error.failure = outcome.failure;
     return { error: outcome.error };
@@ -256,17 +277,30 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       isCurrent: () => live(link, attached) && attached.turn === turn,
     });
     if (!live(link, attached) || attached.turn !== turn || waited.status === 'stale') return;
+    // Take the stream losses once, after the wait has settled: gaps/jumps may
+    // have arrived at any point during the turn. A plain gap is a turn-level
+    // data-integrity failure, not a connection failure, so it never kills the
+    // shared DSH process here.
+    const eventsLost = streamOf(attached)?.takeEventsLost() ?? [];
+    if (eventsLost.length > 0) {
+      // A cancelled turn is reported as cancelled by the engine, so the loss
+      // must still be visible in the log even when the error text is replaced.
+      logger?.warn?.('dsh_turn_events_lost', { sessionId: attached.sessionId, eventsLost });
+    }
     if (waited.status === 'failed') {
+      // A lost/failed wait is still a transport-level failure: the existing
+      // fatal path reconnects (and the worker's ledger retry picks it up).
       host.fatal(waited.error);
       return;
     }
     if (waited.status === 'unconfirmed') {
       // Never replay input the SDK accepted but did not report consuming.
-      host.fatal(new Error('dsh did not confirm consumption of accepted input'));
+      host.fatal(dshEventsLostError(eventsLost)
+        ?? new Error('dsh did not confirm consumption of accepted input'));
       return;
     }
     attached.turn = null;
-    turn.handle.ended(outcome(turn));
+    turn.handle.ended(outcome(turn, eventsLost));
   }
 
   function send(attached, turn, body, handle, primary) {
@@ -275,7 +309,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       const error = new Error(`dsh input exceeds the ${DSH_FRAME_LIMIT_BYTES}-byte SDK frame limit`);
       if (primary) { attached.turn = null; handle.ended({ error, refused: true }); }
       else handle.dropped(error);
-      return;
+      return false;
     }
     const entry = { handle, primary, id: null, observed: false };
     turn.entries.push(entry);
@@ -289,6 +323,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       // fails its live inputs; it must not resend them in the same session.
       if (live(link, attached) && attached.turn === turn) host.fatal(error);
     });
+    return true;
   }
 
   async function select(attached, model, effort, timeout = timeouts.controlTimeoutMs) {
@@ -347,7 +382,10 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       // this instance's environment may reach a one-shot run.
       const answer = await probe(invocation.command, invocation.args, sanitizeDshEnv(process.env, home));
       version = dshVersionText(answer.stdout, answer.stderr);
-      if (version) assertSupportedDshVersion(version);
+      if (version) {
+        assertSupportedDshVersion(version);
+        if (!isTestedDshVersion(version)) logger.warn('dsh_version_untested', { version, tested: DSH_TESTED.join(', ') });
+      }
     },
     launch({ resume, systemPrompt, authorityToken, model, effort }) {
       lease = {
@@ -372,7 +410,12 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       return lease;
     },
     attach(io) {
-      const attached = { sessionId: null, turn: null, model: '', effort: '', models: [] };
+      const attached = {
+        sessionId: null, turn: null, model: '', effort: '', models: [],
+        // The engine passes the lease transport; its `lease.eventStream` is the
+        // per-lease continuity tracker created before bind/open.
+        transport: io.transport ?? null,
+      };
       attached.peer = new JsonRpcPeer({ ...io, label: 'dsh', logger, idPrefix: 'dsh',
         maxFrameBytes: DSH_FRAME_LIMIT_BYTES, defaultTimeoutMs: timeouts.controlTimeoutMs,
         // The engine says the transport takes frame values (a shared lease):
@@ -450,8 +493,13 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       const attached = link;
       const turn = { handle, entries: [], state: dshTurnState({ sessionId: attached.sessionId }) };
       attached.turn = turn;
-      send(attached, turn, body, handle, true);
-      void settle(attached, turn);
+      const stream = streamOf(attached);
+      // The turn window opens before the prompt is sent, so a loss already
+      // pending on the lease is inherited and any gap arriving for this turn is
+      // attributed to it; a refused prompt closes the window without a turn.
+      stream?.noteTurnStart?.();
+      if (!send(attached, turn, body, handle, true)) stream?.noteTurnEnd?.();
+      else void settle(attached, turn);
     },
     canSteer: () => Boolean(link?.turn && !link.turn.state.cancelled),
     steer(body, handle) { send(link, link.turn, body, handle, false); },

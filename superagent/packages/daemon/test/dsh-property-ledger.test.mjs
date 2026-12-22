@@ -16,6 +16,8 @@ import { Store } from '../src/store.mjs';
 import { DshSessionBook } from '../src/dsh-session-book.mjs';
 import { DshWorkerPool } from '../src/dsh-worker.mjs';
 import { checkProperty, dropOne } from './fixtures/dsh-property-gen.mjs';
+import { DshEventStream, DSH_OVSA_NOTIFICATIONS } from '../src/dsh-event-stream.mjs';
+import { ovsaPayload } from './dsh-ovsa-fixture.mjs';
 
 const quiet = Object.freeze({
   debug() {}, info() {}, warn() {}, error() {}, child() { return this; },
@@ -61,6 +63,7 @@ function scriptedWorkerClient() {
         releases: 0,
         prompts: [],
         notifications: new Set(),
+        ovsaSeq: 0,
         async open() {
           if (client.loseOnOpen) { lease.state = 'lost'; throw Object.assign(new Error('dsh exited (code 1, signal null)'), { code: 'DSH_CONNECTION_LOST' }); }
           lease.state = 'open';
@@ -90,11 +93,19 @@ function scriptedWorkerClient() {
         },
         onNotification(fn) { lease.notifications.add(fn); return () => lease.notifications.delete(fn); },
         emit(event) {
-          const params = { sessionId: lease.sessionId, event };
-          for (const fn of lease.notifications) fn({ method: 'session.event', params });
+          const type = event.type;
+          const seq = ++lease.ovsaSeq;
+          const params = {
+            sessionId: lease.sessionId, seq, sourceSeq: seq,
+            turnId: type === 'user/message' ? null : 1,
+            type, payload: ovsaPayload(type, event.data ?? event.payload ?? {}),
+          };
+          if (!lease.eventStream.observeEvent(params)) return;
+          for (const fn of lease.notifications) fn({ method: DSH_OVSA_NOTIFICATIONS.event, params });
         },
         async release() { lease.releases += 1; lease.state = 'sealed'; },
       };
+      lease.eventStream = new DshEventStream({ sessionId: lease.sessionId });
       client.leases.push(lease);
       return lease;
     },

@@ -10,17 +10,30 @@ import { dshInvocation } from '../../../managed-dsh.cjs';
 import { spawn, spawnDetached, terminateProcessTree } from './platform/index.mjs';
 import { JsonRpcPeer } from './runtime/jsonrpc-peer.mjs';
 import {
-  DSH_ERROR_CODES, DSH_FRAME_LIMIT_BYTES, DSH_METHODS, DSH_NOTIFICATIONS, isDshConnectionLost,
+  DSH_BRIDGE_ROW_ID, DSH_ERROR_CODES, DSH_FRAME_LIMIT_BYTES, DSH_METHODS, DSH_NOTIFICATIONS,
+  DSH_SESSIONS_ROW_ID, isDshConnectionLost,
 } from './dsh-contract.mjs';
 import {
   DSH_BRIDGE_DAEMON_METHODS, DSH_SESSION_ABANDON_METHOD, DSH_SESSION_AUTHORITY_METHOD,
   DSH_SESSION_RELEASE_METHOD,
-  bridgeHelloSupports, isDshNotReady, retryDshNotReady,
+  bridgeHelloSupports, DSH_TESTED, isDshNotReady, retryDshNotReady,
 } from './dsh-runtime.mjs';
+import {
+  DSH_OVSA_EVENT_TYPES, DSH_OVSA_NOTIFICATIONS, DshEventStream,
+} from './dsh-event-stream.mjs';
+
+const OVSA_NOTIFICATION_METHODS = new Set(Object.values(DSH_OVSA_NOTIFICATIONS));
 
 // Sealed sessions that may stay resident before the process is recycled (D3).
 const DSH_RECYCLE_SEALED_SESSIONS = 64;
 const TERMINATE_GRACE_MS = 2_000;
+// When the loader settles, DSH prints every row that did not activate as
+// `<id> (<name>): <reason>` on stderr. Without the bridge row nothing can bind
+// and without the sessions plugin no role exists, so that line is the start's
+// real failure instead of a start-timeout wait. Every other stderr line stays
+// unread (SPEC §5.7.5).
+const BRIDGE_LOAD_FAILURE = new RegExp(`^(?:${DSH_BRIDGE_ROW_ID}|${DSH_SESSIONS_ROW_ID}) \\(.+\\): \\S`);
+const BRIDGE_LOAD_FAILURE_CHARS = 800;
 
 /** This process is gone: every live input is lost and sessions must be rebuilt. */
 export class DshConnectionLostError extends Error {
@@ -54,7 +67,7 @@ export class DshSessionClient {
     launch, handshake = {}, logger = null, timeouts = {}, recycleSealedSessions = DSH_RECYCLE_SEALED_SESSIONS,
     spawnChild = spawn, initialize = true, helloMethods = DSH_BRIDGE_DAEMON_METHODS,
     helloMismatch = 'incompatible DSH SDK bridge: bridge v5 with protocol ovsa-session/1 and the ovsa/session/bind, abandon and release methods are required',
-    killOnTimeout = false, onSpawn = null,
+    killOnTimeout = false, onSpawn = null, subscribeEvents = initialize,
   } = {}) {
     if (!launch || !Array.isArray(launch.args)) throw new Error('dsh client requires launch args');
     this.launch = launch;
@@ -69,6 +82,11 @@ export class DshSessionClient {
     this.recycleSealedSessions = recycleSealedSessions;
     this.spawnChild = spawnChild;
     this.initialize = initialize;
+    // S1: the daemon client subscribes to OVSA events in its hello. The
+    // short-lived control client does not consume events, so it keeps the
+    // default-off hello (an empty `capabilities.events` must not fail it).
+    this.subscribeEvents = subscribeEvents === true;
+    this.eventCapabilities = [];
     this.helloMethods = helloMethods;
     this.helloMismatch = helloMismatch;
     this.killOnTimeout = killOnTimeout;
@@ -138,6 +156,10 @@ export class DshSessionClient {
       if (this.state === 'running') return this;
       if (this.state === 'starting') throw new Error('dsh client is already starting');
       this.state = 'starting';
+      // A loader row printed before the first answer rejects this promise; the
+      // handshake races it against the hello request (`_handshake`).
+      this.loadFailure = new Promise((_, reject) => { this.failLoad = reject; });
+      this.loadFailure.catch(() => {});
       try {
         this._spawn();
         await this._handshake();
@@ -212,7 +234,11 @@ export class DshSessionClient {
   }
 
   async _handshake() {
-    const helloRequest = this._call(DSH_METHODS.hello, {}, this.timeouts.startTimeoutMs);
+    const helloRequest = this._call(
+      DSH_METHODS.hello,
+      this.subscribeEvents ? { capabilities: { events: true } } : {},
+      this.timeouts.startTimeoutMs,
+    );
     // The loader-failure branch never settles on success; keep its eventual
     // rejection from becoming an unhandled one when hello answers first.
     helloRequest.catch(() => {});
@@ -222,7 +248,24 @@ export class DshSessionClient {
       error.code = DSH_ERROR_CODES.protocolUnsupported;
       throw error;
     }
+    const events = hello?.capabilities?.events;
+    this.eventCapabilities = Array.isArray(events) ? events.filter(type => typeof type === 'string') : [];
+    if (this.subscribeEvents) {
+      const missing = DSH_OVSA_EVENT_TYPES.filter(type => !this.eventCapabilities.includes(type));
+      if (missing.length > 0) {
+        // A subscribed bridge that cannot advertise the five translated event
+        // types would leave the daemon reducing a turn with no events at all;
+        // fail the start instead of running silently blind.
+        const error = new Error(
+          'incompatible DSH SDK bridge: hello did not advertise the required OVSA events '
+          + `(missing: ${missing.join(', ')}; got: ${JSON.stringify(events ?? null)})`,
+        );
+        error.code = DSH_ERROR_CODES.protocolUnsupported;
+        throw error;
+      }
+    }
     if (this.initialize) await this._call(DSH_METHODS.initialize, { approvalRequests: true, ...this.handshake }, this.timeouts.startTimeoutMs);
+    this.loadFailure = null;
     this.serverInfo = hello;
     return hello;
   }
@@ -260,6 +303,7 @@ export class DshSessionClient {
     if (this.leases.has(sessionId)) throw new Error(`dsh session ${sessionId} already has a live lease`);
     this.leases.delete(lease.sessionId);
     lease._sessionId = sessionId;
+    lease.eventStream.sessionId = sessionId;
     this.leases.set(sessionId, lease);
   }
 
@@ -274,10 +318,13 @@ export class DshSessionClient {
       return;
     }
     if (typeof frame.method !== 'string') return;
+    // S1: only OVSA notifications are routed to a lease. Native `session.event`,
+    // `session.status`, `subagent.*` and anything else are ignored (the
+    // subscribed bridge filters them; this is the daemon's second guard, so a
+    // native event can never be reduced twice or crash the client).
+    if (!OVSA_NOTIFICATION_METHODS.has(frame.method)) return;
     const params = frame.params ?? {};
-    const sessionId = frame.method === DSH_NOTIFICATIONS.subagentStarted || frame.method === DSH_NOTIFICATIONS.subagentFinished
-      ? params.parentSessionId
-      : params.sessionId;
+    const sessionId = params.sessionId;
     const lease = typeof sessionId === 'string' ? this.leases.get(sessionId) : undefined;
     lease?._notify(frame);
   }
@@ -421,6 +468,10 @@ export class SessionLease {
     this.client = client;
     this.spec = spec;
     this._sessionId = sessionId;
+    // The continuity tracker is created with the lease, before bind/open and
+    // independently of any turn listener: open/resume notifications and events
+    // arriving while no turn is open are still observed here.
+    this.eventStream = new DshEventStream({ sessionId });
     // One bind/abandon pair for this attempt. A retry after a lost answer
     // carries the same id, so the plugin can tell it apart from a new attempt
     // (and refuse a bind that an abandon already rolled back).
@@ -589,17 +640,48 @@ export class SessionLease {
     return () => { this.notifications.delete(fn); };
   }
 
+  /** Open a turn window on this lease; pending losses belong to the turn. */
+  noteTurnStart() { return this.eventStream.noteTurnStart(); }
+
+  /** Close the turn window; later losses are pending for the next turn. */
+  noteTurnEnd() { return this.eventStream.noteTurnEnd(); }
+
+  /** Hand the turn's (and any pending) losses to the caller and clear them. */
+  takeEventsLost() { return this.eventStream.takeEventsLost(); }
+
   _notify(frame) {
+    const method = frame?.method;
+    const params = frame?.params ?? {};
+    // S1: native notifications are not part of the OVSA stream. Ignore them
+    // here as well as in `_dispatch`; a lease must never reduce a native event.
+    if (method !== DSH_OVSA_NOTIFICATIONS.event
+      && method !== DSH_OVSA_NOTIFICATIONS.status
+      && method !== DSH_OVSA_NOTIFICATIONS.gap) return;
+    // A frame addressed to another session must neither advance this stream's
+    // continuity state nor reach its listeners.
+    if (params.sessionId !== this._sessionId) return;
+    if (method === DSH_OVSA_NOTIFICATIONS.event) {
+      // Duplicate/out-of-order events are recorded and withheld, never passed
+      // to a reducer that could apply the same text or tool effect twice.
+      if (!this.eventStream.observeEvent(params)) return;
+    } else if (method === DSH_OVSA_NOTIFICATIONS.gap) {
+      // A gap explains lost seqs; it is tracker input, not a reducer event.
+      this.eventStream.observeGap(params);
+      return;
+    }
     // The frame the client already parsed is handed on as it is: a transport
     // that can route structured frames avoids re-encoding it, and the JSON-RPC
     // envelope stays intact for a trace. Only a missing `params` is defaulted,
     // as `{ method, params }` promised.
     const event = frame.params == null ? { ...frame, params: {} } : frame;
+    let failed = false;
     for (const fn of this.notifications) {
       try { fn(event); } catch (error) {
+        if (method === DSH_OVSA_NOTIFICATIONS.event) failed = true;
         this.client.logger?.warn?.('dsh_notification_handler_failed', { error: error.message });
       }
     }
+    if (failed) this.eventStream.recordProcessingFailure(params.seq);
   }
 
   _lost() {

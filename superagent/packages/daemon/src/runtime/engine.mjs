@@ -162,7 +162,7 @@ function outcomeOf(items, error = null, { truncated = false, inboundSeqs = null 
  * `host` is `_host()` below: what happens inside a turn, for the activity log and `/status`, plus
  * `settingsChanged`, `openVikingLoaded` and `fatal`.
  *
- * A driver never touches the process: it is given `attach({write, trace})`, `receive` and
+ * A driver never touches the process: it is given `attach({write, trace, transport})`, `receive` and
  * `detach`, and the engine puts those on a `RuntimeTransport` (contract.mjs). One that owns a
  * child process (every CLI but DSH) gets `RuntimeProcessTransport`, the default; DSH, which runs
  * each session as a lease on one shared native client, is given one over its lease.
@@ -436,6 +436,10 @@ export class SessionRuntime {
       write: (text, timeoutMs, frame) => transport.write(text, timeoutMs, frame),
       trace: this.trace,
       structured,
+      // The lease transport owns the bound session's OVSA continuity tracker
+      // (`transport.lease.eventStream`); drivers that consume events look it up
+      // through this handle instead of re-deriving it per turn.
+      transport,
     });
     let opened;
     try {

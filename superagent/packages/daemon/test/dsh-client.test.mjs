@@ -5,10 +5,12 @@
 // the native SDK server's session methods (see fake-dsh.mjs).
 
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import { PassThrough } from 'node:stream';
 import path from 'node:path';
 import test from 'node:test';
-import { DshConnectionLostError } from '../src/dsh-client.mjs';
+import { DshConnectionLostError, DshSessionClient } from '../src/dsh-client.mjs';
 import { DshLeaseTransport } from '../src/runtime/drivers/dsh.mjs';
 import { dshCommand } from '../src/dsh-runtime.mjs';
 import { JsonRpcPeer } from '../src/runtime/jsonrpc-peer.mjs';
@@ -19,6 +21,18 @@ import {
 import { createDshClientFixture as fixture } from './dsh-client-fixture.mjs';
 
 const realDsh = await realDshAvailability();
+
+// A process that speaks no protocol: only its stderr says anything.
+function silentChild() {
+  const child = new EventEmitter();
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.pid = 424242;
+  child.exitCode = null;
+  child.kill = () => {};
+  return child;
+}
 
 function waitFor(predicate, { timeoutMs = 5_000, label = 'condition' } = {}) {
   return new Promise((resolve, reject) => {
@@ -36,6 +50,23 @@ function waitFor(predicate, { timeoutMs = 5_000, label = 'condition' } = {}) {
 
 const delay = ms => new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref?.(); });
 
+test('a bridge row that did not load fails the start on the loader line, not a timeout', async () => {
+  const child = silentChild();
+  const client = new DshSessionClient({
+    launch: { bin: 'dsh', args: [], cwd: process.cwd(), env: {} },
+    timeouts: { startTimeoutMs: 20_000, controlTimeoutMs: 2_000 },
+    spawnChild: () => child,
+  });
+  const starting = client.start();
+  child.stderr.write('superagent-dsh-bridge (/ovsa/dsh-bridge.mjs): failed to import: Cannot find module\n');
+  await assert.rejects(starting, (error) => {
+    assert.match(error.message, /did not load the OVSA bridge or sessions plugin: superagent-dsh-bridge/);
+    assert.match(error.message, /tested DSH releases: 0\.3\.0-rc\.1, 0\.3\.0-rc\.3/);
+    return true;
+  });
+  assert.equal(client.stateName, 'stopped');
+});
+
 test('a client starts one process with the profile and overlay, then stops it', async t => {
   const { client, requests } = fixture(t);
   assert.equal(client.stateName, 'stopped');
@@ -50,6 +81,13 @@ test('a client starts one process with the profile and overlay, then stops it', 
   assert.equal(spawn.profile, 'sdk-preset');
   const methods = requests().filter(entry => entry.event === 'request').map(entry => entry.method);
   assert.deepEqual(methods.slice(0, 2), ['superagent/hello', 'initialize']);
+  // S1: the daemon client subscribes to the OVSA event stream in its hello and
+  // keeps the bridge's advertised capability list for tests/diagnostics.
+  const hello = requests().find(entry => entry.event === 'request' && entry.method === 'superagent/hello');
+  assert.deepEqual(hello.params, { capabilities: { events: true } });
+  assert.deepEqual(client.eventCapabilities, [
+    'user/message', 'assistant/message', 'tool/call', 'tool/result', 'turn/end',
+  ]);
 
   await client.stop();
   assert.equal(client.stateName, 'stopped');
@@ -114,14 +152,21 @@ test('a prompt returns a messageId and its turn notifications reach the lease', 
   lease.onNotification(frame => seen.push(frame));
   const receipt = await lease.request('session/prompt', { contentBlocks: [{ type: 'text', text: 'hi' }] });
   assert.match(receipt.messageId, /^msg-/);
-  await waitFor(() => seen.some(frame => frame.params?.event?.type === 'turn/end'), { label: 'turn/end' });
-  const types = seen.filter(frame => frame.method === 'session.event').map(frame => frame.params.event.type);
+  await waitFor(() => seen.some(frame => frame.method === 'ovsa/session/event' && frame.params?.type === 'turn/end'), { label: 'turn/end' });
+  const events = seen.filter(frame => frame.method === 'ovsa/session/event');
+  const types = events.map(frame => frame.params.type);
   assert.deepEqual(types, ['user/message', 'assistant/message', 'turn/end']);
-  const answer = seen.find(frame => frame.params?.event?.type === 'assistant/message');
-  assert.equal(answer.params.event.data.message.content[0].text, 'echo: hi');
-  assert.deepEqual(seen.filter(frame => frame.method === 'session.status').map(frame => frame.params.status), ['running', 'idle']);
+  assert.deepEqual(events.map(frame => frame.params.seq), [1, 2, 3], 'OVSA seq is dense per bound session');
+  assert.deepEqual(events.map(frame => frame.params.sourceSeq), [1, 2, 3]);
+  const answer = events.find(frame => frame.params.type === 'assistant/message');
+  assert.equal(answer.params.payload.text, 'echo: hi');
+  // The payload is OVSA-normalized: no DSH `data` envelope leaks into it.
+  assert.equal(Object.hasOwn(answer.params.payload, 'message'), false);
+  assert.deepEqual(seen.filter(frame => frame.method === 'ovsa/session/status').map(frame => frame.params.status), ['running', 'idle']);
   // Every frame is the leased session's, never another session's.
   assert.ok(seen.every(frame => frame.params.sessionId === lease.sessionId));
+  // The native stream the wire layer filters never reaches a lease listener.
+  assert.equal(seen.some(frame => frame.method === 'session.event' || frame.method === 'session.status'), false);
   await client.stop();
 });
 
@@ -221,7 +266,7 @@ test('the lease transport routes frames and notifications through one session', 
     params: { contentBlocks: [{ type: 'text', text: 'transport' }] },
   }));
   await waitFor(() => frames.some(frame => frame.id === 'r1' && frame.result?.messageId), { label: 'the routed reply' });
-  await waitFor(() => frames.some(frame => frame.method === 'session.event'), { label: 'a routed notification' });
+  await waitFor(() => frames.some(frame => frame.method === 'ovsa/session/event'), { label: 'a routed notification' });
 
   await transport.stop();
   assert.equal(transport.running, false);

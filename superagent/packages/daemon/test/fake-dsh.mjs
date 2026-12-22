@@ -8,7 +8,7 @@
 // `superagent/llm/models`, `superagent/llm/model/info`), persisting state into the same
 // two files the real settings and credentials services write:
 //
-//   <DSH_HOME>/profiles/sdk/cordis.patch.yml   the llm-pi-ai providers
+//   <DSH_HOME>/profiles/<profile>/cordis.patch.yml   the llm-pi-ai providers
 //   <DSH_HOME>/.credentials.yaml               the stored references
 //
 // The patch document is JSON: JSON is a YAML subset, which is the same
@@ -26,6 +26,10 @@
 //   FAKE_DSH_FAIL_RESUME_ONCE  answer the first `session/resume` with an error
 //   FAKE_DSH_FAIL_CREATE_ONCE  answer the first `session/working-directory/get` with an error
 //   FAKE_DSH_TURN_DELAY_MS   delay between a prompt's notifications (default 0)
+//   FAKE_DSH_GAP_ONCE        answer the first turn's assistant event with a gap
+//                            (`translate_failed`/`serialize_failed`/`oversized`)
+//   FAKE_DSH_SKIP_ASSISTANT_ONCE  omit the first turn's assistant event without
+//                            a gap (an unannounced seq jump)
 //   FAKE_DSH_CONFLICT_ONCE   answer the first `settings/mutate` with SETTINGS_CONFLICT
 //   FAKE_DSH_HIDE_ROUTE_MODELS  omit custom routes from `superagent/llm/models`
 //   FAKE_DSH_REQUIRE_BIND=0  accept session methods without `ovsa/session/bind`
@@ -53,6 +57,9 @@ const METHODS = Object.freeze([
   'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release',
 ]);
 const PROTOCOL = Object.freeze({ name: 'ovsa-session', version: 1 });
+// The five translated event types the S1 bridge advertises when the hello
+// requests `{capabilities:{events:true}}`.
+const OVSA_EVENTS = Object.freeze(['user/message', 'assistant/message', 'tool/call', 'tool/result', 'turn/end']);
 const SETTINGS_NS = 'llm-pi-ai';
 // Methods that resolve a DSH service, so they can be refused before the boot
 // completes exactly like the real bridge's NOT_READY answer.
@@ -280,6 +287,9 @@ function main() {
   }
   let sessionSeq = 0;
   let messageSeq = 0;
+  let subscribed = false;
+  let gapOnce = process.env.FAKE_DSH_GAP_ONCE || null;
+  let skipAssistantOnce = process.env.FAKE_DSH_SKIP_ASSISTANT_ONCE === '1';
   let createFailedOnce = false;
   let resumeFailedOnce = false;
   const requireBind = process.env.FAKE_DSH_REQUIRE_BIND !== '0';
@@ -396,9 +406,38 @@ function main() {
     write({ jsonrpc: '2.0', method, params });
   }
 
-  function emit(session, type, data) {
+  // One translated event: OVSA seq (only translated types take one) and the
+  // DSH source seq both advance; the fake emits no drop-type events, so the two
+  // counters stay equal unless a test consumes a seq through a gap/drop below.
+  function emit(session, type, payload) {
     sessionSeq += 1;
-    notify('session.event', { sessionId: session.id, event: { type, seq: sessionSeq, data } });
+    if (!OVSA_EVENTS.includes(type)) {
+      if (!subscribed) notify('session.event', { sessionId: session.id, event: { type, seq: sessionSeq, data: payload } });
+      return;
+    }
+    session.ovsaSeq = (session.ovsaSeq ?? 0) + 1;
+    if (!subscribed) {
+      // A non-subscribed reader keeps the pre-S1 native stream.
+      notify('session.event', { sessionId: session.id, event: { type, seq: sessionSeq, data: payload } });
+      return;
+    }
+    notify('ovsa/session/event', {
+      sessionId: session.id,
+      seq: session.ovsaSeq,
+      sourceSeq: sessionSeq,
+      turnId: type === 'user/message' ? null : (session.turn ?? 1),
+      type,
+      payload,
+    });
+  }
+
+  function emitGap(session, fromSeq, toSeq, reason) {
+    notify('ovsa/session/gap', { sessionId: session.id, fromSeq, toSeq, reason });
+  }
+
+  function notifyStatus(session, status) {
+    if (subscribed) notify('ovsa/session/status', { sessionId: session.id, status });
+    else notify('session.status', { sessionId: session.id, status });
   }
 
   function sessionOf(params, { create = false } = {}) {
@@ -407,7 +446,7 @@ function main() {
     const existing = sessions.get(id);
     if (existing) return existing;
     if (!create) throw new Error(`unknown SDK session: ${id}`);
-    const session = { id, bound: null, attempt: null, created: false, sealed: false };
+    const session = { id, bound: null, attempt: null, created: false, sealed: false, ovsaSeq: 0 };
     sessions.set(id, session);
     return session;
   }
@@ -424,19 +463,41 @@ function main() {
   }
 
   function runTurn(session, messageId, text) {
-    notify('session.status', { sessionId: session.id, status: 'running' });
+    session.turn = 1;
+    notifyStatus(session, 'running');
     emit(session, 'user/message', { id: messageId });
-    emit(session, 'assistant/message', {
-      message: { content: [{ type: 'text', text: `echo: ${text}` }] },
+    const assistant = {
+      text: `echo: ${text}`,
       usage: { inputTokens: 3, outputTokens: 4, cacheReadTokens: 0, reasoningTokens: 0 },
-    });
+    };
+    if (subscribed && skipAssistantOnce) {
+      // Consume the seq as an allocated-but-never-delivered event with no gap:
+      // the daemon sees the next event jump over it.
+      skipAssistantOnce = false;
+      sessionSeq += 1;
+      session.ovsaSeq += 1;
+    } else if (subscribed && gapOnce) {
+      // Allocate the seq, then answer with a gap instead of the event.
+      gapOnce = null;
+      sessionSeq += 1;
+      session.ovsaSeq += 1;
+      emitGap(session, session.ovsaSeq, session.ovsaSeq, process.env.FAKE_DSH_GAP_REASON || 'translate_failed');
+    } else {
+      emit(session, 'assistant/message', assistant);
+    }
     emit(session, 'turn/end', { reason: { kind: 'completed' } });
-    notify('session.status', { sessionId: session.id, status: 'idle' });
+    notifyStatus(session, 'idle');
   }
 
   const handlers = {
     initialize: () => ({ serverInfo: { name: 'fake-dsh', version: VERSION } }),
-    'superagent/hello': () => ({ bridge: 'superagent-dsh-bridge', version: 5, protocol: PROTOCOL, methods: [...METHODS] }),
+    'superagent/hello': (params) => {
+      subscribed = params?.capabilities?.events === true;
+      return {
+        bridge: 'superagent-dsh-bridge', version: 5, protocol: PROTOCOL, methods: [...METHODS],
+        capabilities: { events: subscribed ? [...OVSA_EVENTS] : [], rawEvents: false },
+      };
+    },
     'superagent/settings/describe': (params) => {
       const ns = typeof params.ns === 'string' && params.ns.trim() ? params.ns.trim() : SETTINGS_NS;
       if (ns !== SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
@@ -567,8 +628,9 @@ function main() {
       const messageId = `msg-${++messageSeq}`;
       const text = (params.contentBlocks ?? []).filter(block => block?.type === 'text').map(block => block.text).join('');
       setImmediate(() => {
+        session.turn = 1;
         emit(session, 'user/message', { id: messageId });
-        emit(session, 'assistant/message', { message: { content: [{ type: 'text', text: `echo: ${text}` }] } });
+        emit(session, 'assistant/message', { text: `echo: ${text}` });
         emit(session, 'turn/end', { reason: { kind: 'completed' } });
       });
       return { messageId };

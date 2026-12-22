@@ -5,7 +5,14 @@
 // driver turns the effects into host callbacks and an outcome, the worker pool
 // turns the same state into a CLI result, so neither can disagree about what a
 // turn meant.
+//
+// S1: the daemon consumes OVSA events, `{sessionId, seq, sourceSeq, turnId,
+// type, payload}`. `payload` is already the normalized data described in
+// `ovsa-session-protocol-v1.md` §2.2; the reducer never reads DSH's native
+// `event.data`, and `SessionLease._notify` drops native
+// `session.event`/`session.status` before they can reach a listener.
 import { DSH_METHODS } from './dsh-contract.mjs';
+import { dshEventsLostError } from './dsh-event-stream.mjs';
 import { turnFailure } from './runtime-input.mjs';
 import { addInputUsage } from './runtime/usage.mjs';
 
@@ -18,7 +25,7 @@ export const DSH_FORKED_WAIT_ROUNDS = 3;
 
 const finite = value => (Number.isFinite(value) ? value : 0);
 
-// (the shared `addInputUsage` rule), so no panel reads a 0 it cannot prove.
+// Follows the shared `addInputUsage` rule, so no panel reads a 0 it cannot prove.
 export function addDshUsage(target, usage = {}) {
   addInputUsage(target, usage.inputTokens, usage.cacheReadTokens);
   target.outputTokens += finite(usage.outputTokens);
@@ -26,21 +33,22 @@ export function addDshUsage(target, usage = {}) {
   return target;
 }
 
-function assistantBlocks(message) {
-  const blocks = message?.content ?? [];
+/**
+ * Read one OVSA event into `{type, payload, turnId, seq, sourceSeq}`. The
+ * payload is the wire layer's normalized object; nothing here reads DSH's
+ * native `event.data`.
+ */
+export function dshSessionEvent(params) {
   return {
-    text: blocks.filter(block => block.type === 'text').map(block => block.text).join('\n'),
-    reasoning: blocks.filter(block => block.type === 'reasoning').map(block => block.text).join('\n'),
+    type: params?.type,
+    payload: params?.payload ?? {},
+    turnId: params?.turnId ?? null,
+    seq: params?.seq ?? null,
+    sourceSeq: params?.sourceSeq ?? null,
   };
 }
 
-export function dshSessionEvent(params) {
-  const { type, data = {} } = params?.event ?? {};
-  const content = type === 'assistant/message' ? assistantBlocks(data.message) : null;
-  return { type, data, ...(content ?? {}) };
-}
-
-// or steers) beside it; the reducer only records what DSH reported.
+// The reducer only records what DSH reported; inputs and steers live beside it.
 export function dshTurnState({ sessionId = null } = {}) {
   return {
     text: '',
@@ -49,62 +57,75 @@ export function dshTurnState({ sessionId = null } = {}) {
     nativeSession: sessionId,
     reason: null,
     forked: 0,
-    // An `error` session event, used only when no `turn/end` ever arrives.
+    // An `error` event, used only when no `turn/end` ever arrives.
     streamError: null,
     seen: new Set(),
     cancelled: false,
   };
 }
 
-function toolCall(data) {
-  let input;
-  try { input = JSON.parse(data.arguments); } catch { input = data.arguments; }
-  const parts = /^mcp__(.*?)__(.+)$/.exec(data.name ?? '');
-  return { type: 'tool-call', id: data.callId, name: parts?.[2] ?? data.name, server: parts?.[1], input };
+function toolCall(payload) {
+  const parts = /^mcp__(.*?)__(.+)$/.exec(payload?.name ?? '');
+  return {
+    type: 'tool-call',
+    id: payload?.id,
+    name: parts?.[2] ?? payload?.name,
+    server: parts?.[1],
+    input: payload?.input,
+  };
 }
 
-function toolResult(data) {
-  const message = data.message ?? {};
+function toolResult(payload) {
   return {
     type: 'tool-result',
-    id: message.toolCallId,
-    failed: message.isError === true || Boolean(data.error),
-    output: (message.content ?? []).filter(block => block.type === 'text').map(block => block.text).join('\n'),
+    id: payload?.id,
+    failed: payload?.failed === true,
+    output: typeof payload?.output === 'string' ? payload.output : '',
   };
 }
 
 export function applyDshTurnEvent(turn, params) {
-  const { type, data, text, reasoning } = dshSessionEvent(params);
+  const { type, payload } = dshSessionEvent(params);
   if (type === 'assistant/message') {
     const blockEffects = [];
-    for (const block of data.message?.content ?? []) {
-      if (block.type === 'text') blockEffects.push({ type: 'text', text: block.text || '' });
-      else if (block.type === 'reasoning') blockEffects.push({ type: 'reasoning', text: block.text || '' });
+    const text = typeof payload.text === 'string' ? payload.text : '';
+    const reasoning = typeof payload.reasoning === 'string' ? payload.reasoning : '';
+    // OVSA normalizes text and reasoning into two fields; keep the established
+    // effect order (reasoning, then text, then the paired usage total).
+    if (reasoning) {
+      blockEffects.push({ type: 'reasoning', text: reasoning });
+      turn.reasoning = turn.reasoning ? `${turn.reasoning}\n${reasoning}` : reasoning;
     }
-    if (text) turn.text = text;
-    if (reasoning) turn.reasoning = turn.reasoning ? `${turn.reasoning}\n${reasoning}` : reasoning;
-    if (data.usage) {
-      addDshUsage(turn.usage, data.usage);
+    if (text) {
+      turn.text = text;
+      blockEffects.push({ type: 'text', text });
+    }
+    if (payload.usage && typeof payload.usage === 'object') {
+      addDshUsage(turn.usage, payload.usage);
       blockEffects.push({ type: 'usage', usage: { ...turn.usage } });
     }
     return blockEffects;
   }
   if (type === 'user/message') {
-    turn.seen.add(data.id);
-    return [{ type: 'user-message', id: data.id }];
+    turn.seen.add(payload.id);
+    return [{ type: 'user-message', id: payload.id }];
   }
-  if (type === 'tool/call') return [toolCall(data)];
-  if (type === 'tool/result') return [toolResult(data)];
+  if (type === 'tool/call') return [toolCall(payload)];
+  if (type === 'tool/result') return [toolResult(payload)];
   if (type === 'turn/end') {
-    if (data.reason?.kind === 'forked') {
+    const reason = payload.reason ?? null;
+    if (reason?.kind === 'forked') {
       turn.forked += 1;
-      return [{ type: 'forked', reason: data.reason }];
+      return [{ type: 'forked', reason }];
     }
-    turn.reason = data.reason ?? null;
-    return [{ type: 'turn-end', reason: data.reason ?? null }];
+    turn.reason = reason;
+    return [{ type: 'turn-end', reason }];
   }
   if (type === 'error') {
-    turn.streamError = data.message || data.error?.message || 'dsh failed';
+    // Reserved OVSA type; the current plugin does not produce it, but the
+    // reducer keeps the missing-terminal fallback for an explicit stream error.
+    turn.streamError = typeof payload.message === 'string' && payload.message
+      ? payload.message : 'dsh failed';
     return [{ type: 'error', message: turn.streamError }];
   }
   return [];
@@ -116,7 +137,14 @@ export function markDshEntryObserved(turn, entry) {
 }
 
 // only speaks when no `turn/end` arrived. `max-tokens` is success with
-export function dshTurnTerminal(turn, { fallback = 'dsh turn ended: missing terminal event' } = {}) {
+// `eventsLost` (from the lease stream tracker) takes precedence over every
+// terminal reason: a turn whose events were lost is an error, never a completed
+// or truncated success, and never triggers a model fallback or retry.
+export function dshTurnTerminal(turn, { fallback = 'dsh turn ended: missing terminal event', eventsLost = [] } = {}) {
+  const gapError = dshEventsLostError(eventsLost);
+  if (gapError) {
+    return { kind: 'error', truncated: false, reason: turn.reason ?? null, error: gapError, failure: null };
+  }
   const reason = turn.reason;
   if (!reason) {
     return {
@@ -133,8 +161,12 @@ export function dshTurnTerminal(turn, { fallback = 'dsh turn ended: missing term
   }
   const detail = reason.error ?? {};
   const error = new Error(detail.message || detail.reason || `dsh turn ended: ${kind || 'missing terminal event'}`);
-  return { kind: kind === 'aborted' ? 'cancelled' : 'error', truncated: false, reason, error,
-    failure: kind === 'aborted' ? null : turnFailure({ status: detail.status, code: detail.code }) };
+  // The plugin normalizes DSH's `aborted` to `cancelled`; both are kept as a
+  // non-retryable cancelled verdict with no provider failure attached.
+  if (kind === 'cancelled' || kind === 'aborted') {
+    return { kind: 'cancelled', truncated: false, reason, error, failure: null };
+  }
+  return { kind: 'error', truncated: false, reason, error, failure: turnFailure({ status: detail.status, code: detail.code }) };
 }
 
 export function dshTurnOutcome(turn, options) {

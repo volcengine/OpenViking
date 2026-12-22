@@ -10,7 +10,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDshDriver, DshLeaseTransport } from '../src/runtime/drivers/dsh.mjs';
+import { DshEventStream, DSH_OVSA_NOTIFICATIONS } from '../src/dsh-event-stream.mjs';
 import { checkProperty } from './fixtures/dsh-property-gen.mjs';
+import { ovsaPayload } from './dsh-ovsa-fixture.mjs';
 
 const quiet = { info() {}, warn() {}, error() {}, debug() {} };
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -35,6 +37,7 @@ function fakeClient() {
         attempt: `attempt-${leases.length + 1}`,
         state: 'new',
         notifications: new Set(),
+        ovsaSeq: 0,
         async open() {
           lease.state = 'open';
           return { sessionId: lease.sessionId, cwd: spec.cwd };
@@ -45,12 +48,22 @@ function fakeClient() {
           return { sessionId };
         },
         onNotification(fn) { lease.notifications.add(fn); return () => lease.notifications.delete(fn); },
-        notify(frame) { for (const fn of lease.notifications) fn(frame); },
+        notify(frame) {
+          const method = frame?.method;
+          if (method === DSH_OVSA_NOTIFICATIONS.event && frame.params?.sessionId === lease.sessionId) {
+            if (!lease.eventStream.observeEvent(frame.params)) return;
+          } else if (method === DSH_OVSA_NOTIFICATIONS.gap && frame.params?.sessionId === lease.sessionId) {
+            lease.eventStream.observeGap(frame.params);
+            return;
+          }
+          for (const fn of lease.notifications) fn(frame);
+        },
         async release() { lease.state = 'sealed'; },
         request(method, params, timeoutMs) {
           return client.answer(method, params, timeoutMs);
         },
       };
+      lease.eventStream = new DshEventStream({ sessionId: lease.sessionId });
       leases.push(lease);
       return lease;
     },
@@ -99,7 +112,7 @@ async function createDriverHarness({ resume = null } = {}) {
   transport.onExit = (exit) => exits.push(exit);
   const params = { model: 'test/model', effort: 'high', systemPrompt: 'POLICY', authorityToken: 'token' };
   await driver.preflight();
-  driver.attach({ write: (text, timeoutMs) => transport.write(text, timeoutMs), trace: () => {} });
+  driver.attach({ write: (text, timeoutMs) => transport.write(text, timeoutMs), trace: () => {}, transport });
   const requests = [];
   await transport.start(
     () => driver.launch({ dir: null, resume, ...params }),
@@ -114,7 +127,20 @@ async function createDriverHarness({ resume = null } = {}) {
     driver, transport, fake, seen, exits, lease, sessionId,
     turn: () => ({ acknowledged: () => seen.push(['ack']), ended: (value) => seen.push(['end', value]) }),
     event(type, data, id = sessionId) {
-      lease.notify({ method: 'session.event', params: { sessionId: id, event: { type, data } } });
+      const seq = id === lease.sessionId ? ++lease.ovsaSeq : 1;
+      lease.notify({
+        method: DSH_OVSA_NOTIFICATIONS.event,
+        params: {
+          sessionId: id, seq, sourceSeq: seq, turnId: type === 'user/message' ? null : 1,
+          type, payload: ovsaPayload(type, data),
+        },
+      });
+    },
+    status(status, id = sessionId) {
+      lease.notify({
+        method: DSH_OVSA_NOTIFICATIONS.status,
+        params: { sessionId: id, status },
+      });
     },
     async idle(n = 1) {
       for (let i = 0; i < n; i += 1) {
@@ -191,7 +217,7 @@ test('property: only the attached session reaches the root turn', async () => {
             f.event('turn/end', { reason: { kind: 'completed' } }, id);
             if (!frame.foreign) rootEnded = true;
           } else if (frame.kind === 'status') {
-            f.lease.notify({ method: 'session.status', params: { sessionId: id, status: 'running' } });
+            f.status('running', id);
           } else if (frame.kind === 'error') {
             f.event('error', { message: `stream failed ${frame.text}` }, id);
             if (!frame.foreign) rootError = `stream failed ${frame.text}`;
@@ -239,8 +265,9 @@ test('property: only the attached session reaches the root turn', async () => {
 });
 
 function leaseNotifyStatus(f, sessionId, status) {
-  // `session.status` arrives on the same notification stream, not as an event.
-  f.lease.notify({ method: 'session.status', params: { sessionId, status } });
+  // `ovsa/session/status` arrives on the same notification stream, not as an
+  // event and without an OVSA seq.
+  f.status(status, sessionId);
 }
 
 test('property: a request deadline survives the lease transport', async () => {

@@ -44,6 +44,10 @@ import {
   markDshEntryObserved, waitForDshTurn,
 } from '../src/dsh-turn.mjs';
 import {
+  DSH_OVSA_EVENT_TYPES, DSH_OVSA_NOTIFICATIONS, DshEventStream,
+} from '../src/dsh-event-stream.mjs';
+import { ovsaPayload } from './dsh-ovsa-fixture.mjs';
+import {
   dshSettingsEndpointPath, ensureDshSettingsApi, readDshSettingsEndpoint, startDshSettingsApi,
 } from '../src/dsh-settings-api.mjs';
 import { Store } from '../src/store.mjs';
@@ -109,7 +113,12 @@ function fakeChild({ behavior = {} } = {}) {
         respond({
           bridge: DSH_BRIDGE_ID, version: DSH_BRIDGE_VERSION,
           protocol: DSH_PROTOCOL,
-          methods: [...DSH_BRIDGE_DAEMON_METHODS], ...(behavior.helloExtra ?? {}),
+          methods: [...DSH_BRIDGE_DAEMON_METHODS],
+          capabilities: {
+            events: frame.params?.capabilities?.events === true ? [...DSH_OVSA_EVENT_TYPES] : [],
+            rawEvents: false,
+          },
+          ...(behavior.helloExtra ?? {}),
         });
       }
       return;
@@ -830,6 +839,7 @@ function workerClient({ holdPrompt = false, sealOnRelease = false, holdOpen = fa
           if (sealedSessions.has(sessionId)) throw new Error(`OVSA session ${sessionId} is already bound`);
           this.state = 'open';
           this.sessionId = sessionId;
+          if (this.eventStream) this.eventStream.sessionId = sessionId;
           this.calls.push('resume');
           return { sessionId };
         },
@@ -878,12 +888,24 @@ function workerClient({ holdPrompt = false, sealOnRelease = false, holdOpen = fa
           this.notifications.add(fn);
           return () => this.notifications.delete(fn);
         },
+        eventStream: new DshEventStream(),
         emit(event) {
+          // The wire layer allocates the OVSA seq before mapping; the fake does
+          // the same so continuity sees the dense 1,2,3… stream.
+          const type = event.type;
+          const seq = (this.ovsaSeq = (this.ovsaSeq ?? 0) + 1);
+          const params = {
+            sessionId: this.sessionId, seq, sourceSeq: seq,
+            turnId: type === 'user/message' ? null : 1,
+            type, payload: ovsaPayload(type, event.data ?? event.payload ?? {}),
+          };
+          if (!this.eventStream.observeEvent(params)) return;
           for (const fn of this.notifications) {
-            fn({ method: DSH_NOTIFICATIONS.sessionEvent, params: { sessionId: this.sessionId, event } });
+            fn({ method: DSH_OVSA_NOTIFICATIONS.event, params });
           }
         },
       };
+      lease.eventStream.sessionId = lease.sessionId;
       client.leases.push(lease);
       return lease;
     },
@@ -1012,10 +1034,14 @@ describe('authority refresh per turn (AU)', () => {
 // ---------------------------------------------------------------------------
 // Turn reducer: one terminal verdict, usage quality, the bounded wait loop.
 // ---------------------------------------------------------------------------
-const event = (type, data = {}) => ({ event: { type, data } });
-const assistant = (content, usage = null) => event('assistant/message', { message: { content }, ...(usage ? { usage } : {}) });
+const event = (type, payload = {}) => ({ type, payload });
+const assistant = (content, usage = null) => event('assistant/message', {
+  text: content.filter(block => block.type === 'text').map(block => block.text).join('\n'),
+  reasoning: content.filter(block => block.type === 'reasoning').map(block => block.text).join('\n'),
+  ...(usage ? { usage } : {}),
+});
 const turnEnd = (kind) => event('turn/end', { reason: { kind } });
-const usageStep = (usage) => event('assistant/message', { message: { content: [{ type: 'text', text: 'x' }] }, usage });
+const usageStep = (usage) => event('assistant/message', { text: 'x', usage });
 
 describe('turn reducer (TR)', () => {
   it('TR1: the terminal verdict is one value from a closed vocabulary; a fork is not a verdict', () => {
@@ -1130,29 +1156,32 @@ describe('turn reducer (TR)', () => {
 // Event routing on a real client: the sessionId filter and order.
 // ---------------------------------------------------------------------------
 describe('event routing (EV)', () => {
-  it('EV1: a lease receives only frames for its session or a subagent it owns', async (t) => {
+  it('EV1: a lease receives only OVSA events for its own session', async (t) => {
     const { client, spawned } = clientHarness(t);
     await client.start();
     const lease = client.lease(bindSpec());
     const seen = [];
-    lease.onNotification(({ method, params }) => seen.push([method, params.event?.type ?? params.childSessionId ?? null]));
+    lease.onNotification(({ method, params }) => seen.push([method, params.type ?? params.status ?? null]));
     const push = (frames) => spawned[0].stdout.emit('data', frames.map((frame) => JSON.stringify(frame)).join('\n') + '\n');
-    const sessionEvent = (sessionId, type) => ({
-      jsonrpc: '2.0', method: DSH_NOTIFICATIONS.sessionEvent, params: { sessionId, event: { type } },
+    const sessionEvent = (sessionId, seq, type) => ({
+      jsonrpc: '2.0', method: DSH_OVSA_NOTIFICATIONS.event,
+      params: { sessionId, seq, sourceSeq: seq, turnId: 1, type, payload: { id: `m-${type}` } },
     });
-    push([sessionEvent(lease.sessionId, 'first')]);
-    push([sessionEvent('another-session', 'foreign')]);
+    push([sessionEvent(lease.sessionId, 1, 'user/message')]);
+    push([sessionEvent('another-session', 1, 'assistant/message')]);
+    // Native notifications are S1-ignored: no lease may reduce them.
     push([{
       jsonrpc: '2.0', method: DSH_NOTIFICATIONS.subagentStarted,
       params: { parentSessionId: lease.sessionId, childSessionId: 'child-1' },
     }]);
-    push([sessionEvent(lease.sessionId, 'last')]);
+    push([{ jsonrpc: '2.0', method: DSH_NOTIFICATIONS.sessionStatus,
+      params: { sessionId: lease.sessionId, status: 'running' } }]);
+    push([sessionEvent(lease.sessionId, 2, 'turn/end')]);
     await tick();
     assert.deepEqual(seen, [
-      [DSH_NOTIFICATIONS.sessionEvent, 'first'],
-      [DSH_NOTIFICATIONS.subagentStarted, 'child-1'],
-      [DSH_NOTIFICATIONS.sessionEvent, 'last'],
-    ], 'foreign sessions are dropped and the order is the read order');
+      [DSH_OVSA_NOTIFICATIONS.event, 'user/message'],
+      [DSH_OVSA_NOTIFICATIONS.event, 'turn/end'],
+    ], 'foreign sessions and native notifications are dropped; order is the read order');
   });
 
   it('EV2: a sealed session’s frames are dropped, and one throwing handler does not stop the rest', async (t) => {
@@ -1161,15 +1190,16 @@ describe('event routing (EV)', () => {
     const lease = client.lease(bindSpec());
     const received = [];
     lease.onNotification(() => { throw new Error('handler failed'); });
-    lease.onNotification(({ params }) => received.push(params.event.type));
-    const frame = (sessionId, type) => JSON.stringify({
-      jsonrpc: '2.0', method: DSH_NOTIFICATIONS.sessionEvent, params: { sessionId, event: { type } },
+    lease.onNotification(({ params }) => received.push(params.type));
+    const frame = (sessionId, seq, type) => JSON.stringify({
+      jsonrpc: '2.0', method: DSH_OVSA_NOTIFICATIONS.event,
+      params: { sessionId, seq, sourceSeq: seq, turnId: 1, type, payload: {} },
     });
-    spawned[0].stdout.emit('data', `${frame(lease.sessionId, 'event-1')}\n`);
+    spawned[0].stdout.emit('data', `${frame(lease.sessionId, 1, 'event-1')}\n`);
     await tick();
     assert.deepEqual(received, ['event-1'], 'the second handler still saw the event');
     await lease.release();
-    spawned[0].stdout.emit('data', `${frame(lease.sessionId, 'after-release')}\n`);
+    spawned[0].stdout.emit('data', `${frame(lease.sessionId, 2, 'after-release')}\n`);
     await tick();
     assert.deepEqual(received, ['event-1'], 'a released session’s frames are not delivered');
   });

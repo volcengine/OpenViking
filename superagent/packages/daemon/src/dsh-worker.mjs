@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { dshBindSpec } from './dsh-config.mjs';
-import { DSH_METHODS, DSH_NOTIFICATIONS, isDshSessionLost } from './dsh-contract.mjs';
+import { DSH_METHODS, isDshSessionLost } from './dsh-contract.mjs';
 import { DshSessionBook, taskScope } from './dsh-session-book.mjs';
 import { dshModelSelection } from './dsh-runtime.mjs';
 import {
   applyDshTurnEvent, cancelDshTurn, dshTurnOutcome, dshTurnState,
   isDshConnectionLost, waitForDshTurn,
 } from './dsh-turn.mjs';
+import { DSH_OVSA_NOTIFICATIONS, dshEventsLostError } from './dsh-event-stream.mjs';
 
 // One worker turn on the shared DSH process. A task keeps its session across
 // turns: the lease is never released (release seals a session in DSH 0.3.0, and
@@ -209,18 +210,47 @@ export class DshWorkerPool {
 
   async _run({ task, lease, entry, claim, prompt, model, effort, onSession, control }) {
     const state = dshTurnState({ sessionId: lease.sessionId });
+    // The lease's continuity tracker was created before bind/open; the turn
+    // listener only feeds the reducer. Losses observed before this turn are
+    // adopted by noteTurnStart and fail this turn with the rest.
+    const stream = lease.eventStream ?? null;
+    stream?.noteTurnStart?.();
     const off = lease.onNotification(({ method, params }) => {
-      if (method === DSH_NOTIFICATIONS.sessionEvent) applyDshTurnEvent(state, params);
+      // S1: OVSA events only; gaps/status were handled by the lease tracker and
+      // native `session.event` never reaches a listener.
+      if (method === DSH_OVSA_NOTIFICATIONS.event) applyDshTurnEvent(state, params);
     });
     // `knownOutcome` is the verdict a caller already took: the success path
     // needs it before `finish` is reached (`outcome.error`, `failure`), and
     // computing the terminal verdict twice per turn is pure duplicate work.
     const finish = (error = null, extra = {}, knownOutcome = null) => {
+      // Take the stream losses before detaching the listener: an unexplained
+      // jump, a gap, or a duplicate observed during the turn (or pending from
+      // before it) becomes this turn's explicit error. A stopped turn keeps its
+      // control-flow verdict and carries the losses as metadata.
+      const eventsLost = stream?.takeEventsLost?.() ?? [];
       off();
-      const outcome = knownOutcome ?? dshTurnOutcome(state);
+      const gapError = dshEventsLostError(eventsLost);
+      if (eventsLost.length > 0) {
+        this.logger?.warn?.('dsh_worker_events_lost', { sessionId: lease.sessionId, eventsLost });
+      }
+      // A gap verdict overrides completed/max-tokens and any other terminal
+      // reason: never report a turn with missing events as a success.
+      const outcome = gapError || !knownOutcome
+        ? dshTurnOutcome(state, { eventsLost })
+        : knownOutcome;
+      const extras = eventsLost.length > 0
+        ? { ...extra, eventsLost: true, eventsLostRanges: eventsLost }
+        : { ...extra };
+      // Connection loss and a daemon stop keep their established control-flow
+      // semantics; every other failure with lost events is reported as the
+      // stream gap (failure-first), including an unconfirmed input.
+      if (gapError && error !== 'stopped' && extras.connectionLost !== true) {
+        error = gapError.message;
+      }
       // 'stopped' is a daemon shutdown: the task keeps the session it is in.
       if (error && error !== 'stopped') {
-        if (extra.connectionLost === true) {
+        if (extras.connectionLost === true) {
           // The process died, not the session: keep the session the ledger
           // records and drop the dead lease without releasing it. A row this
           // claim created for a pre-ledger task is not a checkpoint, so it is
@@ -231,6 +261,8 @@ export class DshWorkerPool {
         } else {
           // A turn that failed records no session to resume: clear the ledger
           // under this turn's claim, so a newer turn's write is never undone.
+          // A gap failure takes this path: the process is healthy, but the turn
+          // is not reusable and the next turn starts a new session.
           this.book.clearTask(claim);
           void this.book.close(entry);
         }
@@ -251,7 +283,7 @@ export class DshWorkerPool {
         error,
         truncated: outcome.truncated,
         ...(error && error !== 'stopped' && outcome.failure ? { failure: outcome.failure } : {}),
-        ...extra,
+        ...extras,
       };
     };
     // A stop sends the cancel at once but resolves its promise only when the
@@ -295,6 +327,8 @@ export class DshWorkerPool {
       if (cancellation.requested) { await cancellation.promise; return finish('stopped'); }
       if (waited.status === 'failed') throw waited.error;
       if (waited.status === 'unconfirmed') {
+        // finish() prefers the gap message when events were lost; otherwise the
+        // accepted input is not proven consumed and the turn fails unconfirmed.
         return finish('dsh did not confirm consumption of accepted input', { unconfirmed: true });
       }
       const outcome = dshTurnOutcome(state);
