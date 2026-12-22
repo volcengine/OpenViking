@@ -31,10 +31,10 @@ async def session_search(offline_resource_api, service, monkeypatch):
     provider = service.viking_fs._embedding_provider
     original_embed = provider.embed
 
-    async def record_embed(account_id, content, *, is_query=False):
+    async def record_embed(account_id, content, *, is_query=False, **kwargs):
         if is_query:
             embedded.append(content)
-        return await original_embed(account_id, content, is_query=is_query)
+        return await original_embed(account_id, content, is_query=is_query, **kwargs)
 
     monkeypatch.setattr(provider, "embed", record_embed)
 
