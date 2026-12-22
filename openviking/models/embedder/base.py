@@ -27,7 +27,7 @@ logger = get_logger(__name__)
 
 @dataclass
 class _SharedQueryEmbedding:
-    task: "asyncio.Task[EmbedResult]"
+    task: "asyncio.Future[EmbedResult]"
     waiters: int = 0
 
 
@@ -36,7 +36,7 @@ class QueryEmbeddingCache(dict[Any, _SharedQueryEmbedding]):
 
     def __init__(self) -> None:
         super().__init__()
-        self._pending_tasks: set[asyncio.Task] = set()
+        self._pending_tasks: set[asyncio.Future] = set()
 
     async def run(
         self,
@@ -45,7 +45,7 @@ class QueryEmbeddingCache(dict[Any, _SharedQueryEmbedding]):
     ) -> "EmbedResult":
         entry = self.get(key)
         if entry is None:
-            entry = _SharedQueryEmbedding(asyncio.create_task(factory()))
+            entry = _SharedQueryEmbedding(asyncio.ensure_future(factory()))
             self[key] = entry
             entry.task.add_done_callback(lambda done: self._discard_unsuccessful(key, entry, done))
 
@@ -64,7 +64,7 @@ class QueryEmbeddingCache(dict[Any, _SharedQueryEmbedding]):
         self,
         key: Any,
         entry: _SharedQueryEmbedding,
-        done: "asyncio.Task[EmbedResult]",
+        done: "asyncio.Future[EmbedResult]",
     ) -> None:
         self._pending_tasks.discard(done)
         if (done.cancelled() or done.exception() is not None) and self.get(key) is entry:
@@ -188,13 +188,11 @@ async def _embed_compat_impl(
     from openviking.telemetry import bind_telemetry_stage
 
     if isinstance(embedder, AccountBoundEmbedder):
-        if is_query:
-            key = await embedder.query_embedding_cache_key(content)
-            return await _embed_from_request_cache(
-                key,
-                lambda: embedder.embed_compatible(content, is_query=True),
-            )
-        return await embedder.embed_compatible(content, is_query=is_query)
+        return await embedder.embed_compatible(
+            content,
+            is_query=is_query,
+            query_cache=query_embed_cache_var.get() if is_query else None,
+        )
     stage = "embed_query" if is_query else "embed_resource"
     embedding_input = embedder.prepare_embedding_input(content)
     if is_query:

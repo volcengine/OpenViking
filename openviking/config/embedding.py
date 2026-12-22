@@ -8,12 +8,13 @@ import asyncio
 import hashlib
 import json
 import threading
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 
 from openviking.concurrency import AsyncSemaphore
 from openviking.config.scope import ScopeKind
 from openviking.config.vector import AccountVectorConfigResolver, VectorRuntimeSettings
-from openviking.models.embedder.base import EmbedderBase
+from openviking.models.embedder.base import EmbedderBase, QueryEmbeddingCache
 from openviking.models.embedder.retry_embedder import RetryEmbedder
 from openviking.models.vlm.token_usage import TokenUsageTracker
 from openviking.service.task.tracker_concurrency import KeyedAsyncLockPool
@@ -231,28 +232,45 @@ class AccountEmbeddingProvider:
             raise ValueError("account_id is required")
         return AccountBoundEmbedder(self, account_id)
 
-    async def query_cache_key(self, account_id: str, content) -> tuple[str, str, str]:
-        """Describe a query input without borrowing the account resource."""
-        resource = await self._resource_for(account_id)
-        prepared = resource.embedder.prepare_embedding_input(content)
-        return account_id, resource.fingerprint, repr(prepared)
-
     async def supports_multimodal(self, account_id: str) -> bool:
         """Report the current resource's multimodal capability without borrowing it."""
         resource = await self._resource_for(account_id)
         return bool(resource.embedder.supports_multimodal)
 
-    async def embed(self, account_id: str, content, *, is_query: bool = False):
+    async def embed(
+        self,
+        account_id: str,
+        content,
+        *,
+        is_query: bool = False,
+        query_cache: QueryEmbeddingCache | None = None,
+    ):
         resource = await self._borrow(account_id)
-        try:
+        with ExitStack() as lease:
+            lease.callback(self._discard_retired, resource)
+            lease.callback(resource.release)
             prepared = resource.embedder.prepare_embedding_input(content)
-            if offline_model_calls.get():
-                queue = self._offline_queue_for(resource)
-                return await queue.call(self._execute, resource, prepared, is_query)
-            return await self._execute(resource, prepared, is_query)
-        finally:
-            resource.release()
-            self._discard_retired(resource)
+
+            async def execute():
+                if offline_model_calls.get():
+                    queue = self._offline_queue_for(resource)
+                    return await queue.call(self._execute, resource, prepared, is_query)
+                return await self._execute(resource, prepared, is_query)
+
+            if not is_query or query_cache is None:
+                return await execute()
+
+            def start_task():
+                task = asyncio.create_task(execute())
+                # A miss transfers the borrow to the shared task, even if the
+                # first waiter is cancelled before the task starts.
+                task_lease = lease.pop_all()
+                task.add_done_callback(lambda _: task_lease.close())
+                return task
+
+            return await query_cache.run(
+                (account_id, resource.fingerprint, repr(prepared)), start_task
+            )
 
     def _discard_retired(self, resource: _EmbeddingResource) -> None:
         if resource.status().closed:
@@ -402,11 +420,10 @@ class AccountBoundEmbedder:
         self.provider = provider
         self.account_id = account_id
 
-    async def embed_compatible(self, content, *, is_query=False):
-        return await self.provider.embed(self.account_id, content, is_query=is_query)
-
-    async def query_embedding_cache_key(self, content):
-        return await self.provider.query_cache_key(self.account_id, content)
+    async def embed_compatible(self, content, *, is_query=False, query_cache=None):
+        return await self.provider.embed(
+            self.account_id, content, is_query=is_query, query_cache=query_cache
+        )
 
     async def supports_multimodal_async(self) -> bool:
         return await self.provider.supports_multimodal(self.account_id)

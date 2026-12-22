@@ -10,6 +10,7 @@ import pytest
 
 from openviking.config.embedding import AccountEmbeddingProvider
 from openviking.config.vector import VectorRuntimeSettings
+from openviking.models.embedder.base import QueryEmbeddingCache
 from openviking.service.core import OpenVikingService
 from openviking_cli.utils.config.embedding_config import EmbeddingConfig
 from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
@@ -61,7 +62,10 @@ async def test_account_embedding_status_exposes_configured_models(monkeypatch) -
 
 
 @pytest.mark.asyncio
-async def test_service_waits_for_account_embedder_before_closing_storage(monkeypatch) -> None:
+@pytest.mark.parametrize("cached", [False, True], ids=["direct", "shared-query"])
+async def test_service_waits_for_account_embedder_before_closing_storage(
+    monkeypatch, cached
+) -> None:
     events = []
     started, storage_closing = asyncio.Event(), asyncio.Event()
 
@@ -132,7 +136,10 @@ async def test_service_waits_for_account_embedder_before_closing_storage(monkeyp
         "openviking.service.core.get_task_tracker", lambda: SimpleNamespace(close=AsyncMock())
     )
 
-    pending = asyncio.create_task(provider.embed("account-a", "query", is_query=True))
+    cache = QueryEmbeddingCache() if cached else None
+    pending = asyncio.create_task(
+        provider.embed("account-a", "query", is_query=True, query_cache=cache)
+    )
     closing = None
     try:
         await asyncio.wait_for(started.wait(), 2)
@@ -158,6 +165,8 @@ async def test_service_waits_for_account_embedder_before_closing_storage(monkeyp
         pending.cancel()
         tasks = (pending,) if closing is None else (pending, closing)
         await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 3)
+        if cache is not None:
+            await cache.close()
 
     assert events == [
         "background",

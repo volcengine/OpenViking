@@ -89,11 +89,14 @@ async def test_an_aborted_request_does_not_leave_its_query_cached():
     assert (await embed_compat(embedder, "alpha", is_query=True)).dense_vector == [2.0]
 
 
-async def test_account_query_cache_isolated_by_account_and_config(mock_openai_transport):
+async def test_account_query_cache_isolated_by_account_and_config(
+    mock_openai_transport, monkeypatch
+):
     from openviking.config.binding import manager_over_source
     from openviking.config.embedding import AccountEmbeddingProvider
     from openviking.config.source import MemoryConfigSource
     from openviking.config.vector import AccountVectorConfigResolver
+    from openviking.models.embedder.base import QueryEmbeddingCache
     from openviking_cli.utils.config import set_openviking_config
     from openviking_cli.utils.config.open_viking_config import (
         OpenVikingConfig,
@@ -120,6 +123,7 @@ async def test_account_query_cache_isolated_by_account_and_config(mock_openai_tr
     mock_openai_transport(respond)
     base = OpenVikingConfig.from_dict(
         {
+            "vlm": {"provider": "openai", "model": "test", "api_key": "test-key"},
             "embedding": {
                 "dense": {
                     "model": "shared-name",
@@ -128,7 +132,7 @@ async def test_account_query_cache_isolated_by_account_and_config(mock_openai_tr
                     "api_key": "cluster-key",
                     "api_base": "https://provider.example.test/v1",
                 }
-            }
+            },
         }
     )
     set_openviking_config(base)
@@ -161,19 +165,29 @@ async def test_account_query_cache_isolated_by_account_and_config(mock_openai_tr
             # Both accounts still use the same configuration and provider key.
             assert requests == ["Bearer cluster-key", "Bearer cluster-key"]
 
+        # Rotate after computing A's key but before the cache starts its shared task.
+        async def rotate(key):
             await manager.patch_account(
                 "a",
-                {
-                    "embedding": {
-                        "dense": {
-                            "credentials": [{"provider": "openai", "api_key": "rotated-key"}],
-                        }
-                    }
-                },
+                {"embedding": {"dense": {"credentials": [{"provider": "openai", "api_key": key}]}}},
             )
+
+        run = QueryEmbeddingCache.run
+
+        async def rotate_before_run(cache, *args, **kwargs):
+            await rotate("rotated-key")
+            return await run(cache, *args, **kwargs)
+
+        async with query_embed_cache_scope():
+            with monkeypatch.context() as patch:
+                patch.setattr(QueryEmbeddingCache, "run", rotate_before_run)
+                assert (await embed_compat(first, "same-text", is_query=True)).dense_vector == [3.0]
+            assert requests[-1] == "Bearer cluster-key"
+            assert (await embed_compat(first, "same-text", is_query=True)).dense_vector == [4.0]
+            assert requests[-1] == "Bearer rotated-key"
+            await rotate("cluster-key")
             assert (await embed_compat(first, "same-text", is_query=True)).dense_vector == [3.0]
-            assert (await embed_compat(second, "same-text", is_query=True)).dense_vector == [2.0]
-            assert requests == ["Bearer cluster-key", "Bearer cluster-key", "Bearer rotated-key"]
+            assert len(requests) == 4
     finally:
         await provider.close()
         OpenVikingConfigSingleton.reset_instance()
