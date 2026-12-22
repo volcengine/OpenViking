@@ -309,14 +309,6 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
     if all_applied:
         return result_content
 
-    # Batch fallback replays every block, even exact deletes. A copied line
-    # ending would count as an extra line and could delete a neighbor.
-    if len(patch.blocks) > 1 and any(
-        isinstance(block, DeleteBlock) and (block.delete[0] in "\r\n" or block.delete[-1] in "\r\n")
-        for block in patch.blocks
-    ):
-        raise PatchParseError("Remove surrounding line endings from DELETE before fuzzy retry")
-
     # Fall back to line-based approach for complex cases
     fuzzy_threshold = 0.8
     buffer_lines = 40

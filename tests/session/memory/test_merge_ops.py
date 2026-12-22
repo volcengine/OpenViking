@@ -443,13 +443,12 @@ class TestApplyStrPatch:
         assert apply_str_patch("first\nkeep\nlast", patch) == "keep\ndone"
 
     @pytest.mark.parametrize("delete_first", [True, False])
-    def test_wrapped_delete_is_not_replayed_as_two_lines_on_fuzzy_fallback(self, delete_first):
+    def test_wrapped_delete_at_eof_allows_batch_fuzzy_fallback(self, delete_first):
         delete = DeleteBlock(delete="delete this sentence\n")
         edit = SearchReplaceBlock(search="hello worle", replace="done")
         patch = StrPatch(blocks=[delete, edit] if delete_first else [edit, delete])
 
-        with pytest.raises(PatchParseError, match="fuzzy"):
-            apply_str_patch("delete this sentence\nB\nhello world", patch)
+        assert apply_str_patch("hello world\nB\ndelete this sentence\n", patch) == "done\nB"
 
     @pytest.mark.parametrize("delete", ["duplicate", "duplicate\n"])
     def test_duplicate_delete_is_rejected(self, delete):
