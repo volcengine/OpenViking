@@ -5,7 +5,7 @@ import json
 
 import httpx
 import pytest
-from openviking_sdk import AsyncHTTPClient, SyncHTTPClient
+from openviking_sdk import AsyncHTTPClient, OpenVikingError, SyncHTTPClient
 
 
 @pytest.fixture
@@ -81,3 +81,37 @@ def test_bad_view(view, requests):
     with pytest.raises(ValueError):
         AsyncHTTPClient(view=view)
     assert not requests
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status,code,message,visible",
+    [
+        (400, "INVALID_ARGUMENT", "Use Access: ro for external mounts", True),
+        (403, "PERMISSION_DENIED", "External mounts are read-only", True),
+        (400, "INVALID_ARGUMENT", "Use Access: ro for external mounts: secret", False),
+        (422, "INVALID_ARGUMENT", "Use Access: ro for external mounts", False),
+        (403, "OTHER", "External mounts are read-only", False),
+    ],
+)
+async def test_source_key_errors_only_expose_known_messages(
+    sdk_transport, status, code, message, visible
+):
+    view = {"Name": "E", "Mounts": [{"From": "viking://user/work"}]}
+
+    def reply(request):
+        assert json.loads(request.content) == {"view": view, "source_keys": ["secret"]}
+        error = {"code": code, "message": message, "details": {"echo": "secret"}}
+        return httpx.Response(status, json={"status": "error", "error": error})
+
+    sdk_transport(reply)
+    client = AsyncHTTPClient(url="http://testserver")
+    await client.initialize()
+    try:
+        with pytest.raises(OpenVikingError) as exc:
+            await client.create_view(view, source_keys=["secret"])
+        expected = message if visible else f"View creation failed (HTTP {status})"
+        assert str(exc.value) == expected
+        assert not exc.value.details
+    finally:
+        await client.close()

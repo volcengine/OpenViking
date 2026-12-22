@@ -120,6 +120,10 @@ class Mount:
         return visible + ("/" if uri.endswith("/") and not visible.endswith("/") else "")
 
 
+class OutsideViewError(PermissionDeniedError):
+    """No mount or virtual directory covers the requested path."""
+
+
 @dataclass(frozen=True)
 class MountTable:
     name: str
@@ -176,7 +180,7 @@ class MountTable:
             if mount is not None:
                 return mount
             path = path.rpartition("/")[0]
-        raise PermissionDeniedError("Path is outside the selected view", resource=uri)
+        raise OutsideViewError("Path is outside the selected view", resource=uri)
 
     def walk(self, uri: str, *, depth=None, descending=False):
         stack = [(uri, 0)]
@@ -221,7 +225,7 @@ class RequestView:
             m = self.table.lookup(uri)
             if m is None or not m.native:
                 raise PermissionDeniedError(
-                    "Operation requires an unchanged native path", resource=uri
+                    "Operation requires a mount at the original path", resource=uri
                 )
 
     def can_read_native(self, *uris: str) -> bool:

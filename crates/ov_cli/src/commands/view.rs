@@ -86,28 +86,32 @@ pub async fn create(
         .collect::<Result<Vec<_>>>()?;
     let body = json!({"view": view, "source_keys": keys});
     let response = client.post::<_, Value>(VIEWS_PATH, &body).await;
-    let result = if keys.is_empty() {
-        response?
-    } else {
-        // Validation and gateway errors may include the original request body.
-        let result = response.map_err(|error| match error {
-            Error::Api {
-                status: Some(status),
-                ..
-            } => Error::api_with_status(
-                "View creation failed. Check definition and source authorization.",
-                status,
-            ),
-            _ => Error::Client(
-                "View creation failed. Check connection and source authorization.".into(),
-            ),
-        })?;
-        let text = result.to_string();
-        if keys.iter().any(|key| text.contains(key)) {
-            return Err(Error::Client("Unsafe view creation response".into()));
+    if keys.is_empty() {
+        return show(response?, output_format, compact);
+    }
+    // Only forward known messages. Validation and gateway errors can echo source keys.
+    let result = response.map_err(|error| match error {
+        Error::Api {
+            status: Some(status),
+            message,
+            code,
+            ..
+        } => {
+            let safe = match (status, code.as_deref(), message.as_str()) {
+                (400, Some("INVALID_ARGUMENT"), "Use Access: ro for external mounts")
+                | (403, Some("PERMISSION_DENIED"), "External mounts are read-only") => &message,
+                _ => "View creation failed. Check definition and source authorization.",
+            };
+            Error::api_with_status(safe, status)
         }
-        result
-    };
+        _ => {
+            Error::Client("View creation failed. Check connection and source authorization.".into())
+        }
+    })?;
+    let text = result.to_string();
+    if keys.iter().any(|key| text.contains(key)) {
+        return Err(Error::Client("Unsafe view creation response".into()));
+    }
     show(result, output_format, compact)
 }
 

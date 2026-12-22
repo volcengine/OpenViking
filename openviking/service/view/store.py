@@ -127,12 +127,18 @@ class ViewStore:
     def get(self, key: Key):
         with self._lock, self._transaction(key[0]) as db:
             row = db.execute(
-                "SELECT definition FROM ov_workspace_views WHERE service_name=? AND user_pk=? AND name=?",
+                "SELECT definition, mounts FROM ov_workspace_views WHERE service_name=? AND user_pk=? AND name=?",
                 (self.service, *key),
             ).fetchone()
         if not row:
             raise NotFoundError(key[1], "view")
-        return json.loads(row[0])
+        definition = json.loads(row[0])
+        # Older views stored inherit even for read-only external grants.
+        external = {m["target"] for m in json.loads(row[1]) if m["grant"]}
+        for mount in definition["Mounts"]:
+            if mount["To"] in external:
+                mount["Access"] = "ro"
+        return definition
 
     def list(self, owner: int):
         with self._lock, self._transaction(owner) as db:

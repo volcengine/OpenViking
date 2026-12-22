@@ -11,6 +11,7 @@ from openviking.service.view.model import (
     ROOT,
     Grant,
     Mount,
+    MountSpec,
     MountTable,
     RequestView,
     ViewDefinition,
@@ -153,11 +154,13 @@ async def create_view(request, service, ctx, definition: ViewDefinition, keys):
                 raise PermissionDeniedError("Source authorization required")
             if spec.access == "rw":
                 raise PermissionDeniedError("External mounts are read-only")
+            if spec.access == "inherit" and "access" in spec.model_fields_set:
+                raise InvalidArgumentError("Use Access: ro for external mounts")
             grant = Grant(account, user, source_users[account, user][1], account != ctx.account_id)
-        mounts.append(Mount(source, target, spec.access, grant))
-        normalized.append(
-            spec.model_copy(update={"source": source, "target": target, "account": account})
-        )
+
+        access = "ro" if grant else spec.access
+        mounts.append(Mount(source, target, access, grant))
+        normalized.append(MountSpec(From=source, To=target, Account=account, Access=access))
     table = MountTable.compile(name, mounts)
     if foreign:
         expected = await _model(service, ctx.account_id)

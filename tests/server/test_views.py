@@ -5,6 +5,8 @@
 import asyncio
 import json
 import secrets
+import sqlite3
+from contextlib import asynccontextmanager
 
 import httpx
 import pytest
@@ -52,7 +54,7 @@ async def users(service, tmp_path):
                 headers.update(SELECT)
             response = await client.request(method, BASE + path, headers=headers, **kwargs)
             assert response.status_code == status, response.text[:300]
-            return response.json().get("result")
+            return response.json()["error"] if status >= 400 else response.json().get("result")
 
         async def create(mounts, source=(), status=200):
             body = {
@@ -139,6 +141,59 @@ async def test_definition_replacement_is_atomic_and_private(mixed, caplog):
     assert await api("GET", "/views", view=False) == []
 
 
+async def test_access_follows_source_even_when_target_looks_local(mixed):
+    api, create = mixed
+    api.keys["remote"] = await api.manager.create_account("external", "owner")
+    private = {"From": EXTERNAL[0]["From"], "To": HOME}
+    public = {"From": "viking://resources", "Account": "external", "To": DOCS}
+    local = {"From": HOME, "To": EXTERNAL[0]["From"]}
+    sources = ["work", "remote"]
+    saved = await create([local, private, public], sources)
+    assert [m["Access"] for m in saved["Mounts"]] == ["inherit", "ro", "ro"]
+
+    for mount in (private, public):
+        error = await create([dict(mount, Access="inherit")], sources, status=400)
+        assert error["code"] == "INVALID_ARGUMENT"
+        assert error["message"] == "Use Access: ro for external mounts"
+        error = await create([dict(mount, Access="rw")], sources, status=403)
+        assert error["code"] == "PERMISSION_DENIED"
+        assert error["message"] == "External mounts are read-only"
+
+    api.state.view_store.close()
+    assert await api("GET", "/views/desk", view=False) == saved
+    assert await api("GET", "/content/read", params={"uri": HOME + FILE}) == "ViewToken work"
+    await api("POST", "/content/write", json={"uri": HOME + FILE, "content": "bad"}, status=403)
+    assert await create(saved["Mounts"], sources) == saved
+
+
+async def test_legacy_external_inherit_can_be_read_and_resubmitted(mixed):
+    api, create = mixed
+    saved = await api("GET", "/views/desk", view=False)
+    store = api.state.view_store
+    store.close()
+    # The old writer stored inherit in both JSON columns, alongside the original grants.
+    with sqlite3.connect(store.path) as db:
+        definition, mounts = db.execute(
+            "SELECT definition, mounts FROM ov_workspace_views"
+        ).fetchone()
+        legacy = json.loads(definition)
+        table = json.loads(mounts)
+        for spec in legacy["Mounts"]:
+            spec["Access"] = "inherit"
+        for mount in table:
+            mount["access"] = "inherit"
+        db.execute(
+            "UPDATE ov_workspace_views SET definition=?, mounts=?",
+            (json.dumps(legacy), json.dumps(table)),
+        )
+
+    assert await api("GET", "/views/desk", view=False) == saved
+    uri = SHARED + "/work" + FILE
+    assert await api("GET", "/content/read", params={"uri": uri}) == "ViewToken work"
+    await api("POST", "/content/write", json={"uri": uri, "content": "bad"}, status=403)
+    assert await create(saved["Mounts"], ["work", "shop"]) == saved
+
+
 async def test_non_sqlite(client):
     assert (await client.get(BASE + "/views")).status_code == 400
     response = await client.get(BASE + "/fs/ls", params={"uri": "viking://"}, headers=SELECT)
@@ -173,6 +228,33 @@ async def test_read_and_write_use_only_visible_paths(mixed):
     )
     assert result["uri"] == DOCS + FILE
     assert await api("GET", "/content/read", view=False, params={"uri": HOME + FILE}) == "updated"
+
+
+async def test_native_operations_distinguish_aliases_from_invalid_paths(mixed):
+    api, create = mixed
+    await create([OWN, {"From": HOME, "To": DOCS, "Access": "rw"}, EXTERNAL[0]], ["work"])
+    alias = DOCS + FILE
+    native = HOME + FILE
+    for path in (DOCS, alias, SHARED, SHARED + "/work/missing.md"):
+        error = await api("DELETE", "/fs", params={"uri": path}, status=403)
+        assert error["code"] == "PERMISSION_DENIED"
+        assert error["message"] == "Operation requires a mount at the original path"
+        assert error["details"]["resource"] == path
+
+    await api("DELETE", "/resources", params={"uri": alias}, status=403)
+    await api("POST", "/fs/mkdir", json={"uri": DOCS + "/new"}, status=403)
+    for operation in ("cp", "mv"):
+        for source, target in ((alias, native), (native, alias)):
+            body = {"from_uri": source, "to_uri": target}
+            error = await api("POST", "/fs/" + operation, json=body, status=403)
+            assert error["details"]["resource"] == alias
+
+    for uri in (SHARED + "/missing", "viking://temp/a", DOCS + "/../a", HOME + "/../a"):
+        error = await api("DELETE", "/fs", params={"uri": uri}, status=400)
+        assert error["code"] == "INVALID_URI"
+    error = await api("DELETE", "/fs", view=False, params={"uri": alias}, status=400)
+    assert error["code"] == "INVALID_URI"
+    assert await api("GET", "/content/read", params={"uri": alias}) == "ViewToken assistant"
 
 
 async def test_scoped_mutations(mixed):
@@ -365,34 +447,108 @@ async def test_context_only_uses_native_directories(mixed):
     assert await entries(True) == []
 
 
-async def test_mcp_projection_and_revocation(mixed):
+@asynccontextmanager
+async def mcp_tools(api):
     from openviking.server.mcp_endpoint import mcp_lifespan
 
-    api, _ = mixed
     headers = {
-        **SELECT,
         "X-API-Key": api.keys["assistant"],
         "Accept": "application/json, text/event-stream",
     }
 
-    async def tool(name, fail=False, **arguments):
+    async def tool(name, error_code=None, view=True, **arguments):
         params = {"name": name, "arguments": arguments}
         response = await api.client.post(
             "/mcp",
-            headers=headers,
+            headers={**headers, **SELECT} if view else headers,
             json={"jsonrpc": "2.0", "method": "tools/call", "id": 1, "params": params},
         )
         response.raise_for_status()
         events = [line[6:] for line in response.text.splitlines() if line.startswith("data: ")]
         result = (json.loads(events[0]) if events else response.json())["result"]
-        assert result["isError"] == fail
+        assert result["isError"] == (error_code is not None)
+        if error_code:
+            assert result["structuredContent"]["error"]["code"] == error_code
         return result["content"][0]["text"]
 
-    work = SHARED + "/work" + FILE
     async with mcp_lifespan():
+        yield tool
+
+
+async def test_mcp_mutations_validate_literals_before_expansion(mixed):
+    api, _ = mixed
+    async with mcp_tools(api) as tool:
+        home = "viking://~/resources/personal"
+        source = home + FILE
+        alias = SHARED + "/work" + FILE
+        for invalid in (
+            source + "?query",
+            source + "/%2e%2e/a",
+            source + "%2fa",
+            source + "?date={calendar:invalid}",
+            home + "/../{calendar:invalid}/x",
+            home + "/a%2fb/{calendar:invalid}",
+        ):
+            for name, args in [
+                ("rm", {"uri": invalid}),
+                ("mv", {"from_uri": invalid, "to_uri": source}),
+                ("mv", {"from_uri": source, "to_uri": invalid}),
+            ]:
+                native = await tool(name, view=False, error_code="INVALID_URI", **args)
+                assert native.startswith("INVALID_URI:")
+                assert await tool(name, error_code="INVALID_URI", **args) == native
+
+        await tool("rm", uri=alias + "?date={calendar:invalid}", error_code="INVALID_URI")
+        for name, args in [("rm", {"uri": alias}), ("mv", {"from_uri": source, "to_uri": alias})]:
+            error = await tool(name, error_code="PERMISSION_DENIED", **args)
+            assert error == "PERMISSION_DENIED: Operation requires a mount at the original path"
+
+        target = home + "/notes#1.md"
+        await tool("mv", from_uri=source, to_uri=target)
+        assert await api("GET", "/content/read", params={"uri": target}) == "ViewToken assistant"
+        await tool("rm", uri=target)
+        await api("GET", "/fs/stat", params={"uri": target}, status=404)
+
+
+async def test_mcp_mutations_check_fixed_prefix_before_resolving_variables(users):
+    from openviking.core.path_variables import resolve_path_variables
+
+    api, create = users
+    project = "viking://resources/project"
+    await write(api, project + FILE, "original")
+    year = resolve_path_variables("{calendar:year}")
+    await create(
+        [
+            {"From": project},
+            {"From": project, "To": "viking://notes/work"},
+            {"From": project, "To": f"viking://notes/{year}"},
+            {"From": project, "To": f"viking://{year}/docs"},
+        ]
+    )
+    async with mcp_tools(api) as tool:
+        for uri, code in [
+            ("viking://nosuchroot/a/{calendar:invalid}", "INVALID_URI"),
+            ("viking://notes/miss/{calendar:invalid}", "INVALID_URI"),
+            ("viking://notes/a{b}/{calendar:invalid}", "INVALID_URI"),
+            ("viking://{calendar:year}/docs/leaf", "PERMISSION_DENIED"),
+            ("viking://notes/{calendar:year}/leaf", "PERMISSION_DENIED"),
+        ]:
+            await tool("rm", uri=uri, error_code=code)
+            await tool("mv", from_uri=uri, to_uri=project + "/new.md", error_code=code)
+            await tool("mv", from_uri=project + FILE, to_uri=uri, error_code=code)
+
+    assert await api("GET", "/content/read", params={"uri": project + FILE}) == "original"
+
+
+async def test_mcp_projection_and_revocation(mixed):
+    api, _ = mixed
+    async with mcp_tools(api) as tool:
+        work = SHARED + "/work" + FILE
         assert work in await tool("grep", uri="viking://", pattern="ViewToken")
         assert work in await tool("glob", uri=SHARED, pattern="work/**")
-        await tool("edit", uri=work, old_string="work", new_string="edited", fail=True)
+        await tool(
+            "edit", uri=work, old_string="work", new_string="edited", error_code="PERMISSION_DENIED"
+        )
         await tool("edit", uri=HOME + FILE, old_string="assistant", new_string="edited", wait=True)
         assert (
             await api("GET", "/content/read", view=False, params={"uri": HOME + FILE})

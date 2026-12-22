@@ -57,6 +57,7 @@ from openviking.core.retrieval_types import SearchType
 from openviking.core.search_args import validate_search_args
 from openviking.core.uri_validation import (
     validate_content_target_uri,
+    validate_mutation_path,
     validate_request_viking_uri,
     validate_visible_uri,
 )
@@ -99,14 +100,12 @@ from openviking.storage.abstract_overview import ABSTRACT_OVERVIEW_FILENAMES
 from openviking.storage.acl import AclSpec
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking.utils.media_limits import MAX_INLINE_TOOL_RESULT_MEDIA_BYTES
-from openviking.utils.path_safety import validate_safe_viking_uri_path
 from openviking.utils.search_filters import resolve_context_types
 from openviking.utils.skill_processor import SkillProcessor
 from openviking.utils.tags import normalize_search_tags
 from openviking.utils.time_decay import validate_event_time_decay_request
 from openviking_cli.exceptions import (
     InvalidArgumentError,
-    InvalidURIError,
     NotFoundError,
     OpenVikingError,
     PermissionDeniedError,
@@ -1307,9 +1306,8 @@ async def download(uri: str) -> str:
     """Get a short-lived URL for downloading the original bytes of one file (any type, including PDF, images, archives, audio and video). It does not return the content; use `read` to read text. Fetch the URL with `curl -fL -o <local path> <url>`; no OpenViking API key is needed. The link works once and expires in about 10 minutes; call download again for a new link. Directories are not supported: use `list` or `tree` and download files one at a time."""
     service = get_service()
     ctx = _get_ctx()
-    resolved_uri = _resolve_mcp_workspace_uri(uri, ctx)
+    resolved_uri = validate_request_viking_uri(resolve_path_variables(uri), ctx)
     server_config = get_server_config()
-    ctx.require_native(resolved_uri)
     stat_ctx = ctx
     if (
         server_config is not None
@@ -2698,11 +2696,7 @@ async def glob(pattern: str, uri: str = "viking://", node_limit: int = 100) -> s
 
 
 def _resolve_mcp_mutation_uri(uri: str, ctx: RequestContext) -> str:
-    # Validate before alias expansion, which can strip a query from a user URI.
-    try:
-        validate_safe_viking_uri_path(uri)
-    except ValueError as exc:
-        raise InvalidURIError(uri, str(exc)) from exc
+    validate_mutation_path(uri, ctx)
     return validate_request_viking_uri(resolve_path_variables(uri), ctx)
 
 

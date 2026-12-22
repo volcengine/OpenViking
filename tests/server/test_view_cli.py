@@ -16,6 +16,7 @@ import pytest
 @pytest.fixture
 def recorder():
     requests = []
+    errors = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
@@ -24,16 +25,21 @@ def recorder():
             result = {"matches": [], "count": 0, "files_scanned": 0}
             if self.path == "/api/v1/views":
                 result = requests[-1][2]["view"]
-            self.send_response(200)
+            status, reply = 200, {"status": "ok", "result": result}
+            if errors:
+                status, code, message = errors.pop()
+                error = {"code": code, "message": message, "details": requests[-1][2]}
+                reply = {"status": "error", "error": error}
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({"status": "ok", "result": result}).encode())
+            self.wfile.write(json.dumps(reply).encode())
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            yield f"http://127.0.0.1:{server.server_port}", requests
+            yield f"http://127.0.0.1:{server.server_port}", requests, errors
         finally:
             server.shutdown()
             thread.join()
@@ -42,7 +48,7 @@ def recorder():
 @pytest.mark.skipif(not os.getenv("OV_TEST_BINARY"), reason="requires a built ov executable")
 def test_cli_views(tmp_path, recorder):
     binary = Path(os.environ["OV_TEST_BINARY"]).resolve()
-    url, requests = recorder
+    url, requests, errors = recorder
     config = tmp_path / "ovcli.conf"
     settings = {"url": url, "actor_peer_id": "p1", "echo_command": False, "view": "M"}
     config.write_text(json.dumps(settings))
@@ -54,7 +60,7 @@ def test_cli_views(tmp_path, recorder):
         "SOURCE": first,
     }
 
-    def run(*args, reject=False):
+    def run(*args, reject=False, server_error=False):
         before = len(requests)
         proc = subprocess.run(
             [binary, "-o", "json", *args],
@@ -70,8 +76,11 @@ def test_cli_views(tmp_path, recorder):
             assert proc.returncode != 0
             assert len(requests) == before
             return
-        assert proc.returncode == 0, proc.stderr
         assert len(requests) == before + 1
+        if server_error:
+            assert proc.returncode != 0
+            return json.loads(proc.stdout or proc.stderr)["error"]
+        assert proc.returncode == 0, proc.stderr
         return requests[-1]
 
     (tmp_path / "spec.yaml").write_text("Name: E\nMounts: []\n")
@@ -80,6 +89,21 @@ def test_cli_views(tmp_path, recorder):
     assert path == "/api/v1/views" and "X-OpenViking-View" not in headers
     assert body["view"] == {"Name": "E", "Mounts": []}
     assert all(a == b for a, b in zip(body["source_keys"], (first, second), strict=True))
+
+    (tmp_path / "spec.yaml").write_text("Name: E\nMounts:\n  - From: viking://user/work\n")
+    for status, code, message, visible in [
+        (400, "INVALID_ARGUMENT", "Use Access: ro for external mounts", True),
+        (403, "PERMISSION_DENIED", "External mounts are read-only", True),
+        (422, "INVALID_ARGUMENT", "Use Access: ro for external mounts", False),
+        (400, "INVALID_ARGUMENT", "Use Access: ro for external mounts " + first, False),
+    ]:
+        errors.append((status, code, message))
+        error = run("view", "create", "-f", "spec.yaml", *keys, server_error=True)
+        assert "Access" not in requests[-1][2]["view"]["Mounts"][0]
+        if visible:
+            assert error == {"code": code, "message": message}
+        else:
+            assert error["message"].startswith("View creation failed")
 
     for flags, view in [((), "M"), (("--view", "V"), "V"), ((), None)]:
         if view is None:
