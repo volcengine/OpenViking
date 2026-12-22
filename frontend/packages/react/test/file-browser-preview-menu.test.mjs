@@ -88,3 +88,78 @@ test('menu keyboard navigation skips disabled commands and Escape restores the t
     await view.unmount();
   }
 });
+
+test('mouse-opened menu supports ArrowDown/ArrowUp from trigger and clears focus state on close', async () => {
+  const fetch = fixture(() => ok({ uri }));
+  const disabledLast = (context) => [
+    ...context.defaultActions,
+    [
+      {
+        key: 'disabled',
+        icon: h('svg'),
+        label: 'Disabled',
+        disabled: true,
+        onClick: () => {},
+      },
+    ],
+  ];
+  const allDisabled = (context) =>
+    disabledLast(context).map((group) =>
+      group.map((action) => ({ ...action, disabled: true })),
+    );
+  const view = await mount(
+    tree(fetch, { previewActions: { items: disabledLast } }),
+  );
+  const key = async (node, value) =>
+    act(async () => {
+      node.dispatchEvent(
+        new window.KeyboardEvent('keydown', { key: value, bubbles: true }),
+      );
+    });
+  try {
+    const trigger = more();
+    await act(async () => trigger.focus());
+    await click(trigger);
+    assert.ok(document.querySelector('[role="menu"]'));
+    assert.equal(document.activeElement === trigger, true);
+    await key(trigger, 'ArrowDown');
+    assert.equal(document.activeElement === menuItem('Download'), true);
+
+    await key(document.activeElement, 'Escape');
+    assert.equal(document.querySelector('[role="menu"]'), null);
+    await act(async () => trigger.focus());
+    await click(trigger);
+    assert.ok(document.querySelector('[role="menu"]'));
+    assert.equal(document.activeElement === trigger, true);
+    await key(trigger, 'ArrowUp');
+    assert.equal(document.activeElement === menuItem('Delete'), true);
+
+    await key(document.activeElement, 'Tab');
+    assert.equal(document.querySelector('[role="menu"]'), null);
+    await act(async () => trigger.focus());
+    await click(trigger);
+    assert.ok(document.querySelector('[role="menu"]'));
+    assert.equal(document.activeElement === trigger, true);
+    await click(trigger);
+    assert.equal(document.querySelector('[role="menu"]'), null);
+
+    await view.render(tree(fetch, { previewActions: { items: allDisabled } }));
+    const disabledTrigger = more();
+    await act(async () => disabledTrigger.focus());
+    await key(disabledTrigger, 'ArrowDown');
+    assert.ok(document.querySelector('[role="menu"]'));
+    await key(disabledTrigger, 'ArrowUp');
+    assert.equal(document.activeElement === disabledTrigger, true);
+    await click(disabledTrigger);
+    assert.equal(document.querySelector('[role="menu"]'), null);
+
+    await view.render(tree(fetch, { previewActions: { items: disabledLast } }));
+    const reopenedTrigger = more();
+    await act(async () => reopenedTrigger.focus());
+    await click(reopenedTrigger);
+    assert.ok(document.querySelector('[role="menu"]'));
+    assert.equal(document.activeElement === reopenedTrigger, true);
+  } finally {
+    await view.unmount();
+  }
+});
