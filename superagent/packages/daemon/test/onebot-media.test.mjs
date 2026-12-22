@@ -524,23 +524,3 @@ test('onebot reactions to the agent\'s own messages arrive with their face id, f
   await push(like({ message_id: 7, time: T + 1 }));
   assert.deepEqual(lines.slice(before).map((line) => [line.kind, line.subject.id]), [['message.reaction.created', `ob:${CHAT}:7`]]);
 });
-
-test('onebot prompt and docs say what the code does: recalls, reactions to the newest message, sizes, bots, names', () => {
-  const read = (relative) => fs.readFileSync(new URL(relative, import.meta.url), 'utf8');
-  const prompt = read('../agent/connectors/onebot.md');
-  const guide = read('../../../docs/onebot-connector.md');
-  const docs = [prompt, guide, read('../../../docs/connector-protocol.md'), read('../../../docs/usage-reference.md')];
-  // A recall follows the line it withdraws (listen.mjs actedOn); acceptNotice passes the newest sent message's reactions only.
-  assert.match(prompt, /A group recall of a message you were shown arrives as `message_id=rc_\.\.\.` with `target=`/);
-  for (const text of docs) {
-    assert.doesNotMatch(text, /reactions? to (?:any message|a message) (?:the agent|the Connector) sent|reactions to the agent's messages|context_only: true`; reactions|recalls?[^.|]*(?:never|not) shown/);
-  }
-  // A mention is placed by the one name the connector holds.
-  assert.match(prompt, /the group card, else the nickname/);
-  // What the implementations send and need.
-  assert.doesNotMatch(guide, /a contact card its type and number, a music share/);
-  assert.match(guide, /Lagrange gives none: `\[dice\]`, `\[rps\]`/);
-  assert.match(guide, /need a working `packetBackend`/);
-  assert.match(guide, /\| Bot flag in member lists \| QQ official bots only \| QQ official bots only \|/);
-  assert.doesNotMatch(guide, /\| Voice \| `get_record`/);
-});

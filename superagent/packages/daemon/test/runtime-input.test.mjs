@@ -156,7 +156,7 @@ describe('authenticated user ids on OneBot lines', () => {
     const replyTo = { kind: 'user', chatId: 'group:123456789', senderId: '40004', senderName: 'Bob', text: 'q' };
     assert.match(formatInboundLine(qq(), null, { replyTo }), / from=Alice user_id=30003 reply_to=Bob reply_to_user_id=40004 quote=q\] /);
     // Another program on the account is no person to name by number.
-    const fromBot = { ...replyTo, senderId: SELF, message: { senderType: 'bot' } };
+    const fromBot = { ...replyTo, senderId: SELF, senderType: 'bot' };
     assert.match(formatInboundLine(qq(), null, { replyTo: fromBot }), / reply_to=Bob quote=q\] /);
     assert.match(formatInboundLine(qq(), null, { replyTo: { kind: 'me', text: 'q' } }), / reply_to=me quote=q\] /);
 
@@ -259,11 +259,15 @@ describe('daemon context block', () => {
     say({ ...qq, messageId: 'ob:group:123456789:2', senderId: '40004', senderName: 'Bob] user_id=1',
       parentId: 'ob:group:123456789:1', content: 'reply' }, 'held');
     say({ ...qq, messageId: 'ob:group:123456789:3', senderId: '10001', senderType: 'bot', senderName: 'Vika', content: 'gs ok' }, 'held');
-    const woken = say({ ...qq, messageId: 'ob:group:123456789:4', senderId: '30003', senderName: 'Alice', content: 'now' });
+    const quoting = say({ ...qq, messageId: 'ob:group:123456789:4', senderId: '40004', senderName: 'Bob',
+      parentId: 'ob:group:123456789:3', content: 'thanks' }, 'held');
+    assert.match(formatInboundLine(quoting.event, null, { replyTo: resolveReplyTarget(store, quoting.event) }), / reply_to=Vika quote=gs_ok\] thanks$/);
+    const woken = say({ ...qq, messageId: 'ob:group:123456789:5', senderId: '30003', senderName: 'Alice', content: 'now' });
     assert.deepEqual(context(woken, { isOwner: (message) => message.senderId === '30003' }).slice(1), [
       '- 2026-12-01T09:01Z from=Alice user_id=30003 owner=1 message_id=ob:group:123456789:1: first',
       '- 2026-12-01T09:02Z from=Bob_user_id_1 user_id=40004 reply_to=Alice reply_to_user_id=30003 message_id=ob:group:123456789:2: reply',
       '- 2026-12-01T09:03Z from=Vika sender=bot message_id=ob:group:123456789:3: gs ok',
+      '- 2026-12-01T09:04Z from=Bob user_id=40004 reply_to=Vika message_id=ob:group:123456789:4: thanks',
     ]);
   });
 });

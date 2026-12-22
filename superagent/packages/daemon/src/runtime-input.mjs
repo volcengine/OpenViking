@@ -48,7 +48,7 @@ export function userIdTag(source, senderType, senderId, key = 'user_id') {
 }
 
 function replyToUserIdTag(source, replyTo) {
-  return replyTo?.kind === 'user' ? userIdTag(source, replyTo.message?.senderType, replyTo.senderId, 'reply_to_user_id') : '';
+  return replyTo?.kind === 'user' ? userIdTag(source, replyTo.senderType, replyTo.senderId, 'reply_to_user_id') : '';
 }
 
 // Whom the @s in the text call, in text order. A OneBot chat's tenant is the
@@ -429,6 +429,8 @@ export function resolveReplyTarget(store, message) {
     // Without the text the model could not tell which of someone's messages
     // was quoted.
     const { message: quoted, ...user } = author;
+    // A bot's message is quoted like anyone's, but its id is not a person's.
+    if (BOT_SENDERS.has(quoted?.senderType)) user.senderType = quoted.senderType;
     return quoted && message.messageType !== 'reaction' ? { ...user, text: quotedContent(quoted) } : user;
   }
   return author ?? { kind: 'unknown', id: parentId };

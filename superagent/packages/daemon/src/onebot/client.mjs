@@ -331,16 +331,18 @@ export class OneBotClient {
   }
 
   // Outbound reaches connected chats only: a group that is not "off", the
-  // owner, and under "private": "friends" a friend of the account. Where the
-  // friend list cannot be read, a friend is someone who has written to the
-  // account in a friend chat (accept). A send to anyone else would open a
-  // temporary session, which this connector never does.
+  // owner, and under "private": "friends" a friend of the account: someone
+  // the kept friend list names, else one read now, since they may have become
+  // a friend after it was kept. Where the friend list cannot be read, a friend
+  // is someone who has written to the account in a friend chat (accept). A
+  // send to anyone else would open a temporary session, which this connector
+  // never does.
   async target(chat, signal = this.actionSignal()) {
     const parsed = this.connected(chat);
     if (parsed.kind === 'group' || parsed.id === this.account.ownerId) return parsed;
     let friends = null;
     try {
-      friends = await this.friends(AbortSignal.any([signal, AbortSignal.timeout(FRIEND_LOOKUP_MS)]));
+      friends = await this.friends(AbortSignal.any([signal, AbortSignal.timeout(FRIEND_LOOKUP_MS)]), parsed.id);
     } catch { /* the fallback below */ }
     if (friends ? friends.some((friend) => friend.id === parsed.id) : this.state.people(chat).some((person) => person.id === parsed.id)) {
       return parsed;
@@ -638,9 +640,13 @@ export class OneBotClient {
 
   // The account's friends from get_friend_list, kept for a minute as the
   // groups are; null where the implementation has no friend list. A friend
-  // is named by the remark the account gave them, else their nickname.
-  async friends(signal) {
-    if (this.friendList && this.now() < this.friendList.until) return this.friendList.friends;
+  // is named by the remark the account gave them, else their nickname. A kept
+  // list that does not name `sought` is read again.
+  async friends(signal, sought = null) {
+    if (this.friendList && this.now() < this.friendList.until) {
+      const { friends } = this.friendList;
+      if (!sought || !friends || friends.some((friend) => friend.id === sought)) return friends;
+    }
     let friends = null;
     try {
       const list = await this.call('get_friend_list', {}, signal);
@@ -748,11 +754,13 @@ export class OneBotClient {
       this.state.recordRoute(message.message_id, route);
       if (message.sender.type === 'user' && message.sender.name) this.state.rememberPerson(chat, message.sender.id, message.sender.name);
     }
-    // A full page says there may be more; the next one starts before the
-    // oldest message read, shown or not.
+    // Any message read says there may be more before it: an implementation
+    // leaves out of a page what it cannot convert, so a short page is not the
+    // end. The next page starts before the oldest message read, shown or not,
+    // and the end is a page with nothing before its anchor.
     const oldest = newest.at(-1);
-    const more = Boolean(oldest) && page.messages.length >= count;
-    return { chat_id: chat, messages: items.map((item) => item.message), has_more: more, next_cursor: more ? historyCursor(oldest) : null };
+    return { chat_id: chat, messages: items.map((item) => item.message), has_more: Boolean(oldest),
+      next_cursor: oldest ? historyCursor(oldest) : null };
   }
 
   // Stops delivering; the socket stays open, because the Core still sends

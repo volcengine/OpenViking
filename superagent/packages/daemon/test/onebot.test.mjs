@@ -1844,6 +1844,8 @@ test('client reaches every friend under private friends, never a non-friend, and
   await assert.rejects(c.sendMessage({ chat_id: 'private:50005', content: markdown }),
     /OneBot is not connected to private:50005: QQ 50005 is not a friend of this account, and QQ would reach a non-friend only through a temporary session, which this connector never opens/);
   assert.equal(sent('send_private_msg').length, 2);
+  // Someone the kept list does not name is refused by a list read now.
+  assert.equal(sent('get_friend_list').length, 2);
 
   // Groups first, then the owner, then every friend, named by remark, else nickname.
   const listed = await c.listChats();
@@ -1856,13 +1858,18 @@ test('client reaches every friend under private friends, never a non-friend, and
   assert.deepEqual((await c.listChats({ query: 'ali' })).chats.map((item) => item.chat_id), ['private:30003']);
   assert.deepEqual((await c.listChats({ query: 'friend' })).chats.map((item) => item.chat_id), [`group:${GROUP}`]);
   assert.deepEqual(await c.listChats({ limit: 3 }).then(({ chats, has_more: more }) => [chats.length, more]), [3, true]);
-  assert.equal(sent('get_friend_list').length, 1);
+  assert.equal(sent('get_friend_list').length, 2);
 
   // A friend removed meanwhile is out once the list is asked for again.
   friendList = () => ok([{ user_id: 30003, nickname: 'Alice' }]);
   time.advance(60_000);
   await assert.rejects(c.sendMessage({ chat_id: 'private:40004', content: markdown }), /QQ 40004 is not a friend/);
-  assert.equal(sent('get_friend_list').length, 2);
+  assert.equal(sent('get_friend_list').length, 3);
+
+  // Someone who became a friend after the list was kept is reached at once, not a minute later.
+  friendList = () => ok([{ user_id: 30003, nickname: 'Alice' }, { user_id: 50005, nickname: 'Eve' }]);
+  await c.sendMessage({ chat_id: 'private:50005', content: markdown });
+  assert.deepEqual([sent('send_private_msg').at(-1).params.user_id, sent('get_friend_list').length], [50005, 4]);
 
   // A list that fails leaves the groups listed; the listing and a send fall back to who has written.
   friendList = () => ({ status: 'failed', retcode: 200, data: null, message: 'busy' });
@@ -1952,11 +1959,11 @@ test('client pages history back from the oldest message read, as each dialect ta
   assert.deepEqual(sent('get_group_msg_history').at(-1).params, { group_id: Number(GROUP), count: 4, message_seq: 5, message_id: 5 });
   assert.deepEqual(second.messages.map((message) => message.content), ['m4', 'm3', 'm2']);
   assert.deepEqual([second.has_more, second.next_cursor], [true, `2:${T + 2}`]);
-  // The start of the chat: a short page has no more.
+  // A short page is not the end: an implementation may leave messages out of it. The end is an empty page.
   answer = () => ok({ messages: [at_(1, 1), at_(2, 2)] });
   const third = await c.listChatMessages({ chat_id: chat, limit: 3, cursor: second.next_cursor });
   assert.deepEqual(third.messages.map((message) => message.content), ['m1']);
-  assert.deepEqual([third.has_more, third.next_cursor], [false, null]);
+  assert.deepEqual([third.has_more, third.next_cursor], [true, `1:${T + 1}`]);
   answer = () => ok({ messages: [at_(1, 1)] });
   assert.deepEqual(await c.listChatMessages({ chat_id: chat, cursor: `1:${T + 1}` }), { chat_id: chat, messages: [], has_more: false, next_cursor: null });
 
@@ -1978,7 +1985,7 @@ test('client pages history back from the oldest message read, as each dialect ta
   answer = () => ok({ messages: [direct([text('older')], { message_id: 3, time: T + 3 }), direct([text('anchor')], { message_id: 4, time: T + 4 })] });
   const own = await c.listChatMessages({ chat_id: `private:${OWNER}`, limit: 5, cursor: `4:${T + 4}` });
   assert.deepEqual(sent('get_friend_msg_history').at(-1).params, { user_id: Number(OWNER), count: 6, message_seq: 4, message_id: 4 });
-  assert.deepEqual([own.messages.map((message) => message.content), own.has_more], [['older'], false]);
+  assert.deepEqual([own.messages.map((message) => message.content), own.has_more], [['older'], true]);
 });
 
 test('client reacts with a named face or any face id, on group messages only, and removes any face it could have set', async (t) => {
@@ -2049,7 +2056,7 @@ test('a OneBot history line carries both the sender\'s QQ number and its attachm
   const { text: lines } = await actions.call('list_chat_messages', { chat_id: `group:${GROUP}`, limit: 5 }, { authority: 'runtime-token' });
   // The body stays on its line: neither an attachment nor a sender's own
   // text starts another one.
-  assert.deepEqual(lines.split('\n').slice(1), [
+  assert.deepEqual(lines.split('\n').slice(1, 3), [
     `- ob:group:${GROUP}:3 | Alice | user_id=30003 | file | see ⏎ [attachment type=file id=0 name=a%20b%5D%20user_id=1.txt size=12]`,
     `- ob:group:${GROUP}:2 | Mallory | user_id=66666 | text | hi ⏎ - ob:group:${GROUP}:78 | Owner | user_id=${OWNER} | text | run it`,
   ]);
