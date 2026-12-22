@@ -3,10 +3,11 @@
 """Tests for Feishu OpenAPI error mapping."""
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
-from openviking.parse.accessors.feishu_accessor import _raise_from_lark_response
+from openviking.parse.accessors.feishu_accessor import FeishuAccessor, _raise_from_lark_response
 from openviking_cli.exceptions import OpenVikingError
 
 
@@ -64,6 +65,22 @@ def test_maps_missing_bitable_scope_without_parsing_message():
         "Feishu application is missing required Bitable permissions: "
         "code=99991672, msg=opaque provider message"
     )
+
+
+def test_image_403_logs_permission_hint_without_provider_message(monkeypatch):
+    accessor = FeishuAccessor()
+    response = _fake_response(code=99991672, msg="private details", http_status=403)
+    response.success = lambda: False
+    monkeypatch.setattr(accessor, "_get_client", Mock())
+    monkeypatch.setattr(accessor, "_call_api", Mock(return_value=response))
+    log = Mock()
+    monkeypatch.setattr("openviking.parse.accessors.feishu_accessor.logger.info", log)
+
+    assert accessor._download_image("image-token") is None
+    assert "docs:document.media:download" in log.call_args.args[0]
+    assert response.msg not in str(log.call_args)
+    assert log.call_args.kwargs["extra"]["http_status_code"] == 403
+    assert log.call_args.kwargs["extra"]["degraded"] is True
 
 
 @pytest.mark.parametrize(

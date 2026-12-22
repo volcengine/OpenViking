@@ -3026,11 +3026,14 @@ class FeishuAccessor(DataAccessor):
         if not raw_resp.success():
             raw = getattr(raw_resp, "raw", None)
             http_status = getattr(raw, "status_code", None)
-            detail = getattr(raw_resp, "msg", "") or f"HTTP {http_status}"
+            message = "image download rejected; omitting image"
             if http_status == 403:
-                detail = f"{detail} (missing Feishu permission docs:document.media:download)"
+                message = (
+                    "image download forbidden; omitting image "
+                    "(check docs:document.media:download or document export permission)"
+                )
             logger.info(
-                "Image download rejected; omitting image",
+                message,
                 extra=safe_log_fields(
                     {
                         "error_code": str(getattr(raw_resp, "code", "")),
@@ -3467,19 +3470,7 @@ class FeishuAccessor(DataAccessor):
             )
             return None
 
-        rows = self._trim_empty_columns(rows)
         return format_table_to_markdown(rows, has_header=True) if rows else None
-
-    @staticmethod
-    def _trim_empty_columns(rows: List[List[str]]) -> List[List[str]]:
-        """Remove trailing columns that are empty in every row."""
-        if not rows:
-            return rows
-        last_col = 0
-        for col in range(max(len(row) for row in rows)):
-            if any(col < len(row) and row[col].strip() for row in rows):
-                last_col = col + 1
-        return [row[:last_col] for row in rows] if last_col else []
 
     def _parse_sheets(
         self,
@@ -3531,7 +3522,6 @@ class FeishuAccessor(DataAccessor):
                 markdown_parts.append("\n\n".join(parts))
                 continue
 
-            parts.append(f"**Dimensions:** {row_count} rows x {col_count} columns")
             rows_to_read = min(row_count, config.max_rows_per_sheet)
             rows = self._read_sheet_range(
                 token,
@@ -3541,7 +3531,11 @@ class FeishuAccessor(DataAccessor):
                 feishu_access_token=feishu_access_token,
             )
             if rows:
+                actual_cols = max(len(row) for row in rows)
+                parts.append(f"**Dimensions:** {len(rows)} rows x {actual_cols} columns")
                 parts.append(format_table_to_markdown(rows, has_header=True))
+            else:
+                parts.append("*Empty sheet*")
             if row_count > config.max_rows_per_sheet:
                 parts.append(
                     f"\n*... {row_count - config.max_rows_per_sheet} more rows truncated ...*"
@@ -3620,7 +3614,44 @@ class FeishuAccessor(DataAccessor):
 
         data = json.loads(response.raw.content)
         values = data.get("data", {}).get("valueRange", {}).get("values", [])
-        return [[str(cell) if cell is not None else "" for cell in row] for row in values]
+        formatted = [[self._format_sheet_cell(cell) for cell in row] for row in values]
+        return self._trim_sheet_rows(formatted)
+
+    @classmethod
+    def _format_sheet_cell(cls, cell: Any) -> str:
+        """Normalize Feishu sheet cell values, including @mention dicts and rich-text segments."""
+        if cell is None:
+            return ""
+        if isinstance(cell, dict):
+            cell_type = str(cell.get("type") or "").lower()
+            category = str(cell.get("category") or "").lower()
+            if cell_type == "mention" or category == "at-user-block":
+                text = cell.get("text") or cell.get("name") or cell.get("en_name") or ""
+                return str(text)
+            if cell.get("text") is not None:
+                text = str(cell["text"])
+                link = cell.get("link")
+                if isinstance(link, str) and link and link != text and cell_type == "url":
+                    return f"[{text}]({link})"
+                return text
+            if cell.get("name") is not None:
+                return str(cell["name"])
+        if isinstance(cell, list):
+            return "".join(cls._format_sheet_cell(part) for part in cell)
+        return str(cell)
+
+    @staticmethod
+    def _trim_sheet_rows(rows: List[List[str]]) -> List[List[str]]:
+        """Drop completely empty rows and trim trailing completely empty columns."""
+        # The formatter pads ragged rows. Keep interior gaps at their original indices.
+        trimmed = []
+        for row in rows:
+            end = len(row)
+            while end and not row[end - 1].strip():
+                end -= 1
+            if end:
+                trimmed.append(row[:end])
+        return trimmed
 
     @staticmethod
     def _col_number_to_letter(number: int) -> str:
