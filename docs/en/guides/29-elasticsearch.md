@@ -11,9 +11,9 @@ it. It is written against Elasticsearch **9.0**; 8.x servers use the same
   only filter *after* the graph walk, which makes narrow ACL or path filters
   return short pages, so it is not offered as a vector store.
 - Which `index_type` values exist depends on the server: `hnsw` from 8.0,
-  `flat` from 8.13 and `bbq_hnsw` from 8.18. The version is checked before the
-  collection is created, so a mapping the cluster cannot take fails immediately
-  instead of halfway through.
+  `int8_hnsw` from 8.12, `flat` from 8.13 and `bbq_hnsw` from 8.18. The version
+  is checked before the collection is created, so a mapping the cluster cannot
+  take fails immediately instead of halfway through.
 - Dense embeddings that fit `dense_vector`: at most **4096** dimensions.
 - Dense-only: the 8.11+ `sparse_vector` type is not wired up, so
   `sparse_weight` must be `0`.
@@ -55,8 +55,8 @@ needed, and no Elasticsearch client version has to match the server.
 | `verify_certs` | `true` | Set `false` only for a self-signed test cluster |
 | `ca_certs` | - | CA bundle path for TLS |
 | `request_timeout` | `30` | Seconds |
-| `index_type` | `hnsw` | Written verbatim as the `dense_vector` field's `index_options.type`: `hnsw`, `flat` or `bbq_hnsw` |
-| `m`, `ef_construction` | `16`, `100` | HNSW build parameters; the flat index types do not use them |
+| `index_type` | `hnsw` | Written verbatim as the `dense_vector` field's `index_options.type`: `hnsw`, `int8_hnsw`, `flat` or `bbq_hnsw` |
+| `m`, `ef_construction` | `16`, `100` | HNSW build parameters; `flat` does not use them |
 | `num_candidates` | unset | Per-shard candidate list for kNN; unset uses Elasticsearch's `1.5 * k`. Raise it when filters are narrow and recall matters |
 | `number_of_shards` / `number_of_replicas` | `1` / `0` | Index settings |
 | `refresh` | `wait_for` | `wait_for` makes writes visible before they return; `false` is faster for bulk import but reads lag by `index.refresh_interval` |
@@ -87,19 +87,23 @@ fails instead of silently truncating.
 ## Index types
 
 `index_type` is Elasticsearch's own `index_options.type`. It is part of the
-mapping, so it is fixed for the lifetime of a collection. Three types are
+mapping, so it is fixed for the lifetime of a collection. Four types are
 supported:
 
 | `index_type` | Shape | Memory | Minimum server |
 |---|---|---|---|
 | `hnsw` | float HNSW graph, the default | 1x | 8.0 |
+| `int8_hnsw` | HNSW over 8-bit quantized vectors | 1/4 | 8.12 |
 | `flat` | no graph, exact brute-force kNN | 1x | 8.13 |
 | `bbq_hnsw` | HNSW over binary-quantized vectors | 1/32 | 8.18 |
 
-`hnsw` gives the best recall and uses the most memory. `flat` answers exactly
-(recall 1.0) at a cost that grows with the collection. `bbq_hnsw` compresses each
-dimension to one bit, cutting memory to roughly 1/32 for a small hit in recall,
-which is what you want when many vectors do not fit in RAM.
+`hnsw` gives the best recall and uses the most memory. `int8_hnsw` is what
+Elasticsearch 9 indexes `float` vectors with when nothing is specified: about a
+quarter of the memory with a small recall cost, which is the sane default for
+most collections. `flat` answers exactly (recall 1.0) at a cost that grows with
+the collection. `bbq_hnsw` compresses each dimension to one bit, cutting memory
+to roughly 1/32 for a larger recall hit, which is what you want when many
+vectors do not fit in RAM.
 
 `bbq_hnsw` has one hard limit: at least 64 dimensions. That is rejected at
 configuration time, before an index has to be created.
@@ -111,24 +115,26 @@ the recall knob; keep raising it when filters are narrow.
 ## Scores
 
 `_score` is Elasticsearch's kNN score, not the raw similarity: `(1 + cosine)/2`
-for `cosine`, `(1 + dot)/2` for `ip`, and `1 / (1 + l2²)` for `l2`. All three
+for `cosine`, `(1 + dot)/2` for `ip`, and `1 / (1 + l2²)` for `l2`. All four
 index types use that scale, `flat` included. Ordering is the same as scoring with
 the similarity function directly, but absolute values live on a 0-1 scale, so do
 not copy thresholds calibrated on another backend.
 
 ## Trade-offs
 
-**Flat scans.** `index_type: flat` builds no graph, so kNN scores every candidate
-exactly: recall is 1.0 and cost grows with collection size. Use it for small
-collections, when exactness matters more than latency, or when a filter leaves
-only a few thousand vectors, which is often faster than HNSW.
+**Index types scan or graph.** `index_type` decides the shape: `hnsw`,
+`int8_hnsw` and `bbq_hnsw` build a graph, `flat` does not. `flat` scores every
+candidate exactly (recall 1.0) at a cost that grows with the collection, so use
+it for small collections, when exactness matters more than latency, or when a
+filter leaves only a few thousand vectors.
 
 **Quantization is a choice.** 9.0 indexes `float` vectors as `int8_hnsw` by
 default for memory reasons. This backend writes an explicit `hnsw` so recall
 matches a plain float HNSW graph, at about 4x the RAM of the 9.0 default. Pick
-`bbq_hnsw` instead when memory is the constraint: about 1/32 of the memory, with
-the recall loss bought back through `num_candidates`. Changing the type is a
-mapping change: create the collection with the type you want and re-import.
+`int8_hnsw` to get that memory back with a small recall cost, or `bbq_hnsw` when
+memory is the real constraint: about 1/32 of the memory, with the recall loss
+bought back through `num_candidates`. Changing the type is a mapping change:
+create the collection with the type you want and re-import.
 
 **No sparse vectors.** Hybrid dense+sparse retrieval needs another backend;
 `sparse_weight > 0` is rejected at configuration time.

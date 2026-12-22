@@ -21,14 +21,15 @@ MAX_VECTOR_DIMENSION = 4096
 # checks the connected version before creating the index.
 INDEX_TYPE_MIN_VERSION: dict[str, tuple[int, int]] = {
     "hnsw": (8, 0),
+    "int8_hnsw": (8, 12),
     "flat": (8, 13),
     "bbq_hnsw": (8, 18),
 }
 
 # Only the HNSW index types build a graph, so only they take ``m`` and
 # ``ef_construction``; Elasticsearch rejects those keys on a flat index.
-GRAPH_INDEX_TYPES = frozenset({"hnsw", "bbq_hnsw"})
-QUANTIZED_INDEX_TYPES = frozenset({"bbq_hnsw"})
+GRAPH_INDEX_TYPES = frozenset({"hnsw", "int8_hnsw", "bbq_hnsw"})
+QUANTIZED_INDEX_TYPES = frozenset({"int8_hnsw", "bbq_hnsw"})
 
 # bbq quantizes each dimension to one bit and rejects smaller vectors.
 BBQ_MIN_DIMENSION = 64

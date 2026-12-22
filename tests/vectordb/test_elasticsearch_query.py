@@ -167,7 +167,7 @@ def test_flat_mapping_writes_the_flat_index_type_and_skips_graph_options():
     assert vector["index_options"] == {"type": "flat"}
 
 
-@pytest.mark.parametrize("index_type", ["hnsw", "bbq_hnsw"])
+@pytest.mark.parametrize("index_type", ["hnsw", "int8_hnsw", "bbq_hnsw"])
 def test_graph_index_types_carry_the_build_parameters(index_type):
     body = build_mapping(
         fields=[{"FieldName": "vector", "FieldType": "vector", "Dim": 128}],
@@ -216,7 +216,7 @@ def test_unknown_index_type_is_rejected():
         build_mapping(
             fields=[{"FieldName": "vector", "FieldType": "vector", "Dim": 4}],
             distance="cosine",
-            index_type="int8_hnsw",
+            index_type="int4_hnsw",
             m=16,
             ef_construction=100,
             number_of_shards=1,
@@ -225,9 +225,9 @@ def test_unknown_index_type_is_rejected():
 
 
 def test_index_type_values_are_the_supported_ones():
-    for value in ["hnsw", "flat", "bbq_hnsw"]:
+    for value in ["hnsw", "int8_hnsw", "flat", "bbq_hnsw"]:
         assert ElasticsearchConfig(index_type=value).index_type == value
-    for unsupported in ["int8_hnsw", "none", "ivf_flat"]:
+    for unsupported in ["int4_hnsw", "bbq_flat", "none", "ivf_flat"]:
         with pytest.raises(ValidationError, match="index_type"):
             ElasticsearchConfig(index_type=unsupported)
 

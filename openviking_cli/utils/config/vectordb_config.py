@@ -471,9 +471,12 @@ class ElasticsearchConfig(BaseModel):
     ``index_type`` is written verbatim as ``index_options.type``:
 
     * ``hnsw`` (8.0+) - float HNSW graph, the backend's default;
-    * ``flat`` (8.13+) - brute-force exact kNN, no graph;
-    * ``bbq_hnsw`` (8.18+) - HNSW over binary-quantized vectors, about 32x
-      less memory at some cost in recall.
+    * ``int8_hnsw`` (8.12+) - 8-bit scalar-quantized HNSW, about 4x less
+      memory; this is the type Elasticsearch 9 indexes ``float`` vectors with
+      when nothing is specified;
+    * ``bbq_hnsw`` (8.18+) - binary-quantized HNSW, about 32x less memory at
+      some cost in recall;
+    * ``flat`` (8.13+) - brute-force exact kNN, no graph.
 
     ``bbq_hnsw`` needs at least 64 dimensions.
     """
@@ -491,12 +494,14 @@ class ElasticsearchConfig(BaseModel):
     verify_certs: bool = Field(default=True, description="Verify the server TLS certificate")
     ca_certs: Optional[str] = Field(default=None, description="Path to a CA bundle for TLS")
     request_timeout: float = Field(default=30.0, gt=0, allow_inf_nan=False)
-    index_type: Literal["hnsw", "flat", "bbq_hnsw"] = Field(
+    index_type: Literal["hnsw", "int8_hnsw", "flat", "bbq_hnsw"] = Field(
         default="hnsw",
         description=(
-            "Elasticsearch index_options.type. 'hnsw' builds a float HNSW graph; 'flat' "
-            "scans exactly without a graph (8.13+); 'bbq_hnsw' builds an HNSW graph over "
-            "binary-quantized vectors, about 32x less memory (8.18+, needs 64+ dimensions)"
+            "Elasticsearch index_options.type. 'hnsw' builds a float HNSW graph; "
+            "'int8_hnsw' is the 8-bit scalar-quantized graph with about 4x less memory "
+            "(8.12+, the type Elasticsearch 9 defaults to); 'flat' scans exactly without "
+            "a graph (8.13+); 'bbq_hnsw' is the binary-quantized graph with about 32x "
+            "less memory (8.18+, needs 64+ dimensions)"
         ),
     )
     m: StrictInt = Field(

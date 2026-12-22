@@ -13,8 +13,9 @@ Design notes
 * Indexed dense search uses the top-level ``knn`` search, whose ``filter`` is
   applied inside the graph walk, so a narrow ACL or path scope still returns
   ``limit`` rows. ``index_type`` selects Elasticsearch's
-  ``index_options.type``: ``hnsw`` (float graph), ``bbq_hnsw`` (binary
-  quantized graph) or ``flat`` (no graph, exact scan).
+  ``index_options.type``: ``hnsw`` (float graph), ``int8_hnsw`` (8-bit
+  scalar-quantized graph, the 9.0 default), ``bbq_hnsw`` (binary-quantized
+  graph) or ``flat`` (no graph, exact scan).
 * Collection and index metadata live in a companion ``<collection>__ov_meta``
   index, because Elasticsearch has no table catalog to hold them.
 """

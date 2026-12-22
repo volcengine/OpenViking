@@ -26,10 +26,11 @@ def _segments(path: str) -> list[str]:
 # mapping this backend writes has to be one a real cluster would take.
 _INDEX_TYPE_MIN_VERSION = {
     "hnsw": (8, 0),
+    "int8_hnsw": (8, 12),
     "flat": (8, 13),
     "bbq_hnsw": (8, 18),
 }
-_GRAPH_INDEX_TYPES = {"hnsw", "bbq_hnsw"}
+_GRAPH_INDEX_TYPES = {"hnsw", "int8_hnsw", "bbq_hnsw"}
 _BBQ_MIN_DIMS = 64
 
 

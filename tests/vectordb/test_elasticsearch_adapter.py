@@ -466,6 +466,8 @@ def test_flat_index_type_creates_a_searchable_flat_field():
     ("index_type", "server", "dim"),
     [
         ("hnsw", "8.0.0", DIM),
+        ("int8_hnsw", "8.12.0", DIM),
+        ("int8_hnsw", "9.0.0", DIM),
         ("flat", "8.13.0", DIM),
         ("bbq_hnsw", "8.18.0", 64),
         ("bbq_hnsw", "9.0.0", 64),
@@ -482,7 +484,9 @@ def test_every_index_type_round_trips_on_a_supporting_server(index_type, server,
     assert mapping["index_options"]["type"] == index_type
     index_meta = adapter.get_collection().get_index_meta_data("default")
     assert index_meta["VectorIndex"]["IndexType"] == index_type
-    expected_build = {"m": 16, "ef_construction": 100} if index_type in {"hnsw", "bbq_hnsw"} else {}
+    expected_build = (
+        {"m": 16, "ef_construction": 100} if index_type in {"hnsw", "int8_hnsw", "bbq_hnsw"} else {}
+    )
     assert index_meta["build_params"] == expected_build
 
     adapter.upsert(records(dim))
@@ -493,6 +497,7 @@ def test_every_index_type_round_trips_on_a_supporting_server(index_type, server,
 @pytest.mark.parametrize(
     ("index_type", "server", "needed", "dim"),
     [
+        ("int8_hnsw", "8.11.4", "8.12", DIM),
         ("flat", "8.12.2", "8.13", DIM),
         ("bbq_hnsw", "8.17.1", "8.18", 64),
     ],

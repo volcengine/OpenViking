@@ -5,9 +5,9 @@
 Elasticsearch stores dense vectors in ``dense_vector`` fields. Indexed search
 uses the top-level ``knn`` search, whose ``filter`` is applied during the graph
 walk, so narrow ACL or path filters still return ``limit`` rows.
-``index_type`` selects the Elasticsearch ``index_options.type``: ``hnsw`` and
-``bbq_hnsw`` build a graph over float or binary-quantized vectors, ``flat``
-answers exactly by scanning without one.
+``index_type`` selects the Elasticsearch ``index_options.type``: ``hnsw``,
+``int8_hnsw`` and ``bbq_hnsw`` build a graph over float, 8-bit or binary-quantized
+vectors, and ``flat`` answers exactly by scanning without one.
 
 What this backend does not do, on purpose:
   * sparse vectors (the 8.11+ ``sparse_vector`` type is not wired up;
