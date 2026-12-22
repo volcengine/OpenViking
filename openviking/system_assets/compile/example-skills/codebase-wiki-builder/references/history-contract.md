@@ -51,6 +51,7 @@ Review/Comment 时间只用于相应评审或讨论，不能代作 PR 的创建/
 | `coverage`、`content_hash` | 补充各类字段缺口与冻结内容版本；CLI 保留但不代替 Agent 的覆盖核对 |
 
 只有 event_id/repo_id 由 CLI 做最小必填检查；业务字段的存在性与语义由 Agent 核实。
+`changed_files_status` 缺省按 unknown 处理，不得视为 complete；已有文件命中也不能消除该覆盖缺口。
 同 ID 内容相同可去重，内容冲突报错；不同类型即使平台编号相同也必须使用不同 ID。
 
 各类型需要额外保留：
@@ -102,8 +103,10 @@ PR 的关联 Commit、评论的父 PR 等只能按已知系统关系填 `parent_
 本脚本只有当前骨架：
 
 - 有 complete diff、某侧 revision 等于骨架、源码非 dirty，且模块成员带有效行范围时，按该侧行范围相交。
+- `git_head` 非空时必须明确得到 `working_tree_dirty=false`；Git status 失败导致 dirty 未知时禁止精确行匹配。
+  非 Git 快照的 `git_head=null` 且 dirty 不适用，可按显式 revision 与完整 diff 进行行匹配。
 - 可比较侧存在时不再用另一陈旧侧的文件级命中扩大关联。
-- 不同版本、缺 revision、partial diff、dirty 或模块成员无行范围时降为文件级。
+- 不同版本、缺 revision、partial diff、dirty、Git 状态未知或模块成员无行范围时降为文件级。
 - 不做历史 checkout 或多版本重命名链推导；找不到路径/符号时交给子 Agent 候选归类。
 
 ## 语义候选与版本结论

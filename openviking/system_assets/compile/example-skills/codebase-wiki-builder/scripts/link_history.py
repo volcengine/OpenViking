@@ -135,7 +135,9 @@ def associate(facts, module_file, event_file, output, *, batch_size=10, decision
                 members = by_path.get(path, [])
                 revision = changed.get(rev_key, event.get(rev_key))
                 spans = changed_spans(changed, side)
-                exact = (revision == meta["revision"] and meta.get("working_tree_dirty") is not True
+                working_tree_comparable = meta.get("working_tree_dirty") is not True and (
+                    not meta.get("git_head") or meta.get("working_tree_dirty") is False)
+                exact = (revision == meta["revision"] and working_tree_comparable
                          and spans and changed.get("diff_status") == "complete")
                 sides.append((side, path, members, revision, spans, bool(exact)))
             # A comparable side is stronger than a stale side of the same diff.
@@ -160,8 +162,9 @@ def associate(facts, module_file, event_file, output, *, batch_size=10, decision
                     add(eid, mid, method, proof)
             if not matched:
                 missing.append(dict(reason="changed-file-not-matched", changed_file=changed))
-        if event.get("changed_files_status", "complete") != "complete":
-            missing.append(dict(reason="changed-files-incomplete", status=event.get("changed_files_status")))
+        changed_files_status = event.get("changed_files_status") or "unknown"
+        if changed_files_status != "complete":
+            missing.append(dict(reason="changed-files-incomplete", status=changed_files_status))
         unresolved[eid] = missing
 
     def propagate():

@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 
-from outline_common import digest, empty_output, write_json, write_rows
+from outline_common import digest, digest_file, empty_output, write_json, write_rows
 
 EXTENSIONS = {
     ".py": "python", ".pyi": "python", ".go": "go", ".js": "javascript", ".jsx": "javascript",
@@ -88,6 +88,11 @@ def tree_sitter_outline(data, language):
             value = node.child_by_field_name("value")
             if value is not None and value.type in {"arrow_function", "function_expression", "generator_function"}:
                 kind = "function"
+        if language in {"c", "cpp"} and node.type in {"declaration", "field_declaration"}:
+            declarator = node.child_by_field_name("declarator")
+            if declarator is not None and declarator.type == "function_declarator":
+                kind = ("method" if language == "cpp" and node.type == "field_declaration"
+                        else "function")
         if kind and name_node is None and language in {"c", "cpp"}:
             name_node = node.child_by_field_name("declarator")
             while name_node is not None and name_node.child_by_field_name("declarator") is not None:
@@ -124,7 +129,7 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=())
     if not repo.is_dir():
         raise ValueError("Repository directory does not exist")
     output = empty_output(output, repo)
-    files, paths, readmes, skipped = [], [], [], []
+    files, paths, readmes, skipped, snapshot_files = [], [], [], [], []
     for directory, dirs, names in os.walk(repo, followlinks=False):
         for name in sorted(list(dirs)):
             path = Path(directory, name)
@@ -143,18 +148,22 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=())
                 continue
             paths.append(dict(path=rel, kind="file"))
             language = EXTENSIONS.get(path.suffix.lower())
-            if name.lower() == "readme" or name.lower().startswith("readme."):
+            is_readme = name.lower() == "readme" or name.lower().startswith("readme.")
+            if is_readme or language:
                 raw = path.read_bytes()
-                readmes.append(dict(path=rel, sha256=digest(raw), start_line=1,
+                file_sha256 = digest(raw)
+            else:
+                file_sha256 = digest_file(path)
+            snapshot_files.append((rel, file_sha256))
+            if is_readme:
+                readmes.append(dict(path=rel, sha256=file_sha256, start_line=1,
                                     end_line=len(raw.splitlines()), content=raw.decode("utf-8", errors="replace")))
             if language:
-                raw = path.read_bytes()
-                files.append(dict(path=rel, language=language, sha256=digest(raw),
+                files.append(dict(path=rel, language=language, sha256=file_sha256,
                                   line_count=len(raw.splitlines())))
     files.sort(key=lambda r: r["path"])
-    snapshot = digest(dict(files=[(f["path"], f["sha256"]) for f in files],
-                           readmes=[(r["path"], r["sha256"]) for r in readmes],
-                           paths=paths))
+    snapshot_files.sort()
+    snapshot = digest(dict(files=snapshot_files, paths=paths))
     detected_revision, dirty = None, None
     if shutil.which("git"):
         git = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True)
@@ -204,9 +213,9 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=())
             symbols.append(dict(row, symbol_id=sid, path=path, line_count=end-start+1,
                                 language=lang, repo_id=repo_id, revision=revision,
                                 source_sha256=file["sha256"], extractor=mode, resolution="syntax"))
-    for file in files:
-        if digest((repo / file["path"]).read_bytes()) != file["sha256"]:
-            raise ValueError("Source changed before publication: " + file["path"])
+    for rel, file_sha256 in snapshot_files:
+        if digest_file(repo / rel) != file_sha256:
+            raise ValueError("Source changed before publication: " + rel)
     # Every file is a candidate too: top-level code and unsupported syntax stay visible.
     candidates = [dict(candidate_id="file:" + f["path"], kind="file", path=f["path"],
                        start_line=1 if f["line_count"] else 0, end_line=f["line_count"],
@@ -216,13 +225,18 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=())
         candidates = [dict(candidate_id="doc:" + r["path"], kind="document", path=r["path"],
                            start_line=r["start_line"], end_line=r["end_line"],
                            line_count=r["end_line"]) for r in readmes]
+    warnings = ["Declarations only; no type checking, resolved calls or runtime flow is claimed."]
+    if detected_revision and dirty is None:
+        warnings.append("git-status-unavailable: working tree state is unknown; "
+                        "line-level history matching is disabled for this Git HEAD")
     meta = dict(schema_version="repository-outline-v1", repo_id=repo_id, repo=str(repo),
-                revision=revision, working_tree_dirty=dirty, source_sha256=snapshot,
-                status="partial" if gaps else "complete", analysis_mode="docs-only" if not files else "outline",
+                revision=revision, git_head=detected_revision, working_tree_dirty=dirty,
+                source_sha256=snapshot, status="partial" if gaps else "complete",
+                analysis_mode="docs-only" if not files else "outline",
                 counts=dict(files=len(files), symbols=len(symbols), readmes=len(readmes), gaps=len(gaps)),
                 engines=sorted({f["extractor"] for f in files}), versions=versions,
                 scope=dict(exclude=list(excludes), default_excluded_directories=sorted(SKIP)),
-                warnings=["Declarations only; no type checking, resolved calls or runtime flow is claimed."])
+                warnings=warnings)
     with tempfile.TemporaryDirectory(prefix=".outline-", dir=output.parent) as stage_name:
         stage = Path(stage_name)
         for filename, records in (("files.jsonl", files), ("skeleton.jsonl", symbols),

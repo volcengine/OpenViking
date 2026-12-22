@@ -12,6 +12,14 @@ def digest(value):
     return hashlib.sha256(data).hexdigest()
 
 
+def digest_file(path):
+    hasher = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
 def relative_path(value):
     if not isinstance(value, str) or not value or "\\" in value:
         raise ValueError(f"Expected a repository-relative POSIX path: {value!r}")

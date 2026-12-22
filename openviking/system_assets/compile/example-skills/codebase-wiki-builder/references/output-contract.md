@@ -96,16 +96,19 @@ work 中也只建立所运行阶段的目录；releases 不造空 facts/modules/
 ## 骨架字段
 
 `meta.json` 的实际 schema 为 `repository-outline-v1`：
-`repo_id`、`repo`、`revision`、`working_tree_dirty`、`source_sha256`、`status`、
+`repo_id`、`repo`、`revision`、`git_head`、`working_tree_dirty`、`source_sha256`、`status`、
 `analysis_mode`、`counts`、`engines`、`versions`、`scope`、`warnings`。
 
 - `analysis_mode` 为 outline/docs-only，`status` 为 complete/partial。
 - `engines` 为实际使用的 python-ast/tree-sitter/unparsed；Go 使用 tree-sitter，不再输出 go-parser。
 - complete 表示已登记源码的抽取未记 gap，不代表调用图或业务语义完整。
 - `skeleton.jsonl` 记录声明路径、闭区间行号、行数、符号与原始来源；resolution 固定 syntax。
-- `files.jsonl` 含源码文件哈希/总行数/前端，`directory-paths.jsonl` 保留文件及目录路径。
+- `git_head` 是实际探测到的 Git HEAD，非 Git 或探测失败时为 null；`working_tree_dirty` 为 true/false/null。
+  对已识别的 Git HEAD，只有明确 dirty=false 才允许历史行级匹配；status 失败时为 null 并写入 warnings。
+- `source_sha256` 汇总所有未排除文件的内容哈希与完整路径清单；`files.jsonl` 则只记录已识别源码的哈希/总行数/前端。
+- `directory-paths.jsonl` 保留文件及目录路径。
 - `module-candidates.jsonl` 含文件与声明候选，无识别源码时含 README 候选。
-- 默认过滤和不可解析范围分别写 excluded/gaps；未知后缀只有路径记录。
+- 默认过滤和不可解析范围分别写 excluded/gaps；未知后缀在 `files.jsonl` 中没有逐文件记录，但仍保留路径并纳入 `source_sha256`。
 
 ## 模块定义
 
