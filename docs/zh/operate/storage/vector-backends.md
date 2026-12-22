@@ -77,7 +77,7 @@ VikingDB 是生产多副本与全功能检索（**BM25 关键词检索**、**Hyb
         "db_name": "openviking",
         "sslmode": "require",
         "index_type": "hnsw",
-        "connection_pool_max_size": 10,
+        "connection_pool_max_size": 32,
         "connection_pool_write_size": 2
       }
     }
@@ -85,6 +85,8 @@ VikingDB 是生产多副本与全功能检索（**BM25 关键词检索**、**Hyb
 }
 ```
 
+- 连接池默认最小 **32**、总上限 **32**、写连接预留 **0**（共享池）。`connection_pool_write_size` 为正数时，在总上限内拆分读写池。
+- 默认启动预建 32 个连接；显式配置更小的最小值时按需扩容。健康连接归还后保留至各池上限供后续复用，拆分后的读写池也遵循此规则。
 - `index_type`：`hnsw` 仅支持 ≤ **2000 维**（4096 维模型须用 `flat`）；也可用 `dsn_env` 替代分字段连接；`search_implementation: "enhanced"` 支持 `bd-pgvector`（PG 17 且 ≤ 2000 维 HNSW）。大表窄目录查询建议对 `(account_id, rtrim(btrim(uri), '/') text_pattern_ops)` 建复合索引。
 
 ### NVIDIA cuVS（单机 GPU 稠密检索）

@@ -8,6 +8,7 @@ import fnmatch
 import hashlib
 import hmac
 import json
+from collections.abc import Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import datetime, timezone
 from typing import Dict, Optional
@@ -1657,19 +1658,31 @@ class FileStore(AccountStore):
         user = account.users.get(user_id)
         return UserSummary(user_id=user_id, role=user.get("role", Role.USER)) if user else None
 
-    async def get_user_membership(self, account_id: str, user_id: str) -> UserSummary | None:
-        """Refresh-first point read, symmetric with ``get_account``.
+    async def get_user_memberships(
+        self, account_id: str, user_ids: Sequence[str]
+    ) -> dict[str, UserSummary]:
+        """Refresh-first batch point read, symmetric with ``get_account``.
 
         The hot-path ``get_user`` reads in-memory state directly; this admin
-        probe first honors the persisted registry when the watcher is off, so a
-        user created or re-roled by a peer process is visible cross-instance
-        instead of returning a stale 404 or role. Mirrors
-        ``list_users_page(fresh=False)``: the refresh raises
-        ``NotFoundError(account)`` for an unknown account and that bubbles up as
-        a 404, matching the list endpoint.
+        probe first honors the persisted registry once per batch when the
+        watcher is off, so users created or re-roled by a peer process are
+        visible cross-instance instead of returning a stale 404 or role.
+        Mirrors ``list_users_page(fresh=False)``: the refresh raises
+        ``NotFoundError(account)`` for an unknown account and that bubbles up
+        as a 404, matching the list endpoint.
         """
+        unique_ids = list(dict.fromkeys(user_ids))
+        if not unique_ids:
+            return {}
         await self._refresh_users_for_management_read(account_id)
-        return await self.get_user(account_id, user_id)
+        account = self._accounts.get(account_id)
+        if account is None:
+            return {}
+        return {
+            user_id: UserSummary(user_id=user_id, role=user.get("role", Role.USER))
+            for user_id in unique_ids
+            if (user := account.users.get(user_id)) is not None
+        }
 
     @deprecated(
         "get_user_for_management is a FileStore compatibility path and will be removed.",

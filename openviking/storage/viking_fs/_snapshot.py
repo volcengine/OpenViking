@@ -9,6 +9,7 @@ from dataclasses import replace
 from functools import partial
 from typing import Any, Dict, List, Literal, Optional, Union
 
+from openviking.core.namespace import may_include_hidden_actor_peers
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
 from openviking.observability.reporting.facts import report_restored_files
 from openviking.pyagfs.exceptions import (
@@ -81,41 +82,37 @@ class _SnapshotMixin:
                 resource=".ovgitignore",
             )
 
-    async def _snapshot_scope_uris(
+    def _ensure_snapshot_scope_boundaries(
         self,
         uris: List[str],
         ctx: RequestContext,
-    ) -> List[str]:
-        """Return each requested snapshot scope and all current descendants."""
-        result: List[str] = []
-        acl_enabled = await self._acl_enabled(ctx)
+    ) -> None:
+        """Reject cross-user containers and hidden peer scopes before locking or git access."""
+        if ctx.role == Role.ROOT:
+            return
         for uri in uris:
-            path = self._uri_to_path(uri, ctx=ctx)
-            try:
-                stat = await self._async_agfs.stat(path)
-            except Exception as exc:
-                if not is_not_found_error(exc):
-                    raise
-            else:
-                if isinstance(stat, dict) and stat.get("isDir", False):
-                    entries = await self._async_agfs.tree_directory(
-                        path,
-                        show_hidden=True,
-                        node_limit=None,
-                        level_limit=None,
-                    )
-                    result.extend(
-                        self._path_to_uri(entry["path"], ctx=ctx)
-                        for entry in entries
-                        if self._is_tree_entry_visible(
-                            entry,
-                            path,
-                            ctx,
-                            acl_enabled=acl_enabled,
-                        )
-                    )
-            result.append(uri)
-        return list(dict.fromkeys(result))
+            parts = self._safe_uri_parts(uri)
+            if (
+                not parts
+                or parts == ["user"]
+                or not self._is_accessible(uri, ctx)
+                or may_include_hidden_actor_peers(uri, ctx)
+            ):
+                raise PermissionDeniedError(
+                    f"Access denied for {uri}: read permission required",
+                    resource=uri,
+                )
+
+    async def _ensure_snapshot_scope_access(
+        self,
+        uris: List[str],
+        ctx: RequestContext,
+    ) -> None:
+        """Authorize each requested snapshot scope and check shared ACL descendants."""
+        self._ensure_snapshot_scope_boundaries(uris, ctx)
+        await self._ensure_access_many(uris, ctx, action=AclAction.READ)
+        for uri in uris:
+            await self._ensure_descendant_access(uri, ctx, action=AclAction.READ)
 
     async def _ensure_restore_plan_access(
         self,
@@ -309,6 +306,7 @@ class _SnapshotMixin:
         if real_ctx.role == Role.ROOT or not paths:
             return await self._async_agfs.run("git_commit", **kwargs)
         read_uris = self._snapshot_read_check_uris(paths, real_ctx)
+        self._ensure_snapshot_scope_boundaries(read_uris, real_ctx)
 
         from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 
@@ -355,8 +353,7 @@ class _SnapshotMixin:
                     uri=paths[0],
                 ) from exc
         try:
-            scope_uris = await self._snapshot_scope_uris(read_uris, real_ctx)
-            await self._ensure_access_many(scope_uris, real_ctx, action=AclAction.READ)
+            await self._ensure_snapshot_scope_access(read_uris, real_ctx)
             return await self._async_agfs.run("git_commit", **kwargs)
         finally:
             if lease is not None:
@@ -633,9 +630,7 @@ class _SnapshotMixin:
                             read_cache.invalidate_prefix(f"/local/{real_ctx.account_id}")
                         else:
                             tree_uri = self._tree_path_to_uri(tree_dir or "")
-                            read_cache.invalidate_prefix(
-                                self._uri_to_path(tree_uri, ctx=real_ctx)
-                            )
+                            read_cache.invalidate_prefix(self._uri_to_path(tree_uri, ctx=real_ctx))
             except GitRestoreWritebackPartialError as exc:
                 # The ref already advanced — capture the exception and
                 # finish the lock scope cleanly. Reindex scheduling and
@@ -967,8 +962,7 @@ class _SnapshotMixin:
                     "Snapshot log requires explicit paths",
                     resource="viking://",
                 )
-            scope_uris = await self._snapshot_scope_uris(paths, real_ctx)
-            await self._ensure_access_many(scope_uris, real_ctx, action=AclAction.READ)
+            await self._ensure_snapshot_scope_access(paths, real_ctx)
         account = real_ctx.account_id
         tree_paths = (
             None if not paths else [self._uri_to_tree_path(path, ctx=real_ctx) for path in paths]

@@ -479,6 +479,12 @@ pub(super) async fn dispatch(
                 )
                 .await
             }
+            TaskCommands::Emit { task_type, args } => {
+                let client = ctx.get_client();
+                let args = handlers::parse_cli_args(args.as_deref())?.unwrap_or_default();
+                commands::task::emit(&client, &task_type, args, ctx.output_format, ctx.compact)
+                    .await
+            }
             TaskCommands::Watch { action } => {
                 let client = ctx.get_client();
                 match action {

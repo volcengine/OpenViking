@@ -138,7 +138,9 @@ async def _require_single_admin_account(request: Request, ctx: RequestContext) -
             "OVPack backup and restore are not supported for multi-user accounts"
         )
     if ctx.role != Role.ROOT:
-        user = await manager.get_user_membership(ctx.account_id, ctx.user.user_id)
+        user = (await manager.get_user_memberships(ctx.account_id, [ctx.user.user_id])).get(
+            ctx.user.user_id
+        )
         if user is None or user.get("role") != Role.ADMIN:
             raise PermissionDeniedError(
                 "OVPack backup and restore require ROOT or the administrator of a single-user account"

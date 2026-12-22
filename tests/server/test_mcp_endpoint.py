@@ -1376,8 +1376,15 @@ async def test_store_batch_messages(service, submitted, archived):
     accepted = re.search(r"session (mcp-store-[0-9a-f]+), task_id=([^)]+)\)", result)
     assert accepted is not None
     session_id, task_id = accepted.groups()
-    task = await service.sessions.get_commit_task(task_id, ctx)
-    assert task is not None
+    from openviking.service.task.tracker import get_task_tracker
+
+    task_record = await get_task_tracker().get(
+        task_id,
+        account_id=ctx.account_id,
+        user_id=ctx.user.user_id,
+    )
+    assert task_record is not None
+    task = task_record.to_dict()
     assert (task["task_type"], task["resource_id"]) == ("session_commit", session_id)
     session = await service.sessions.open(session_id, ctx)
     archive = await service.viking_fs.read_file(

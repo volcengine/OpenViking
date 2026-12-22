@@ -196,6 +196,7 @@ class TaskWorkStore(Protocol):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        statuses: Optional[Collection[str]] = None,
     ) -> List[TaskRecord]: ...
 
     async def list_durable(

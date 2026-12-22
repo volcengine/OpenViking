@@ -38,7 +38,7 @@ async def test_commit_reports_memory_usage_events_to_sink(
         sinks=[RecordingSink()],
     )
     service.sessions.set_usage_reporter(reporter)
-    session.add_message(
+    await session.add_message_async(
         "user",
         [
             ToolPart(

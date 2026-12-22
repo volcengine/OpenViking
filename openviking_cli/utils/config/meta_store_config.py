@@ -156,6 +156,8 @@ class MetaStoreConfig(BaseModel):
         if info.data.get("provider") == "sqlite":
             return SQLiteMetaStoreParams.model_validate(value).model_dump()
         if info.data.get("provider") in {"mysql", "postgres"}:
+            if info.data["provider"] == "postgres":
+                value = {"maxsize": 32, **value}
             params = SQLMetaStoreParams.model_validate(value)
             if info.data["provider"] == "mysql":
                 from openviking.storage.mysql_config import mysql_connection_options

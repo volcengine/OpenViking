@@ -46,7 +46,7 @@ Supported sources: Documents (`.pdf`, `.md`, `.html`, `.doc`/`.docx`/`.odt`/`.rt
 | `create_parent` | Body | boolean | No | `false` | Automatically create missing parent directories |
 | `add_type` | Body | string | No | `null` | Explicit Connector type; requires `path` and exact `to`; forbidden with `parent` or `temp_file_id` |
 | `source_name` | Body | string | No | `null` | Display name; defaults to the uploaded file's original filename |
-| `reason` | Body | string | No | `""` | Why the resource was added; when non-empty, triggers memory extraction with resource URI references (retained if the resource is deleted) |
+| `reason` | Body | string | No | `""` | Import context. For non-Connector imports, the parser uses `reason` when `instruction` is empty. |
 | `instruction` | Body | string | No | `""` | Semantic extraction hint (experimental) |
 | `processing_mode` | Body | string | No | `"semantic_and_vectors"` | `"semantic_and_vectors"` generates `.abstract.md`/`.overview.md` and vectors; `"vectors_only"` skips VLM summaries, keeps existing summaries, and updates file vectors only |
 | `strict` | Body | boolean | No | `false` | `false` allows partial commits only on a brand-new empty native target (`status="partial"`, `import_complete=false`, `failed_files`); existing-target updates always reject incomplete rounds |
