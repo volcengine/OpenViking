@@ -440,6 +440,11 @@ class PgvectorConfig(BaseModel):
     index_type: Literal["flat", "hnsw"] = "flat"
     connection_pool_min_size: int = Field(default=32, ge=1)
     connection_pool_max_size: int = Field(default=32, ge=1)
+    async_read_pool_size: int = Field(
+        default=0,
+        ge=0,
+        description="Connections reserved from the total maximum for async dense queries (0 disables).",
+    )
     connection_pool_write_size: int = Field(
         default=0,
         ge=0,
@@ -479,6 +484,11 @@ class PgvectorConfig(BaseModel):
             self.model_fields_set.discard("connection_pool_min_size")
         if self.connection_pool_write_size >= self.connection_pool_max_size:
             raise ValueError("pgvector write pool size must be less than the total maximum")
+        if (
+            self.async_read_pool_size + self.connection_pool_write_size
+            >= self.connection_pool_max_size
+        ):
+            raise ValueError("pgvector pool must retain at least one unreserved sync connection")
         if self.ef_construction < 2 * self.m:
             raise ValueError("pgvector ef_construction must be at least twice m")
         return self

@@ -395,7 +395,11 @@ class PgvectorCollection(OpenGaussCollection):
         # Reject incomplete concurrent builds, partial indexes and expression
         # indexes: their presence does not certify this collection's ANN index.
         # Use the concurrent read path rather than queue behind other collection operations.
-        _, rows = self._query_rows(
+        _, rows = self._query_rows(*self._physical_index_query(physical_index_name))
+        return rows[0][0] if rows else None
+
+    def _physical_index_query(self, physical_index_name):
+        return (
             """
             SELECT pg_get_indexdef(i.indexrelid)
             FROM pg_index i
@@ -411,7 +415,6 @@ class PgvectorCollection(OpenGaussCollection):
             """,
             (self._name, physical_index_name),
         )
-        return rows[0][0] if rows else None
 
     def create_index(self, index_name, meta_data):
         _validate_identifier(index_name)
@@ -444,14 +447,19 @@ class PgvectorCollection(OpenGaussCollection):
         return _PgIndex(index_name, meta)
 
     def _apply_search_params_on_cursor(self, cursor, index_name):
+        for statement in self._search_param_statements(index_name):
+            cursor.execute(statement)
+
+    def _search_param_statements(self, index_name):
         meta = self._indexes[index_name]
         if meta["_pg_index_type"] == "flat":
             # Flat means exact even if another administrator added an ANN index.
-            cursor.execute("SET LOCAL enable_indexscan = off")
-        else:
-            ef = int(meta["search_params"].get("ef_search", 100))
-            cursor.execute(f"SET LOCAL hnsw.ef_search = {ef}")
-            cursor.execute("SET LOCAL hnsw.iterative_scan = 'strict_order'")
+            return ["SET LOCAL enable_indexscan = off"]
+        ef = int(meta["search_params"].get("ef_search", 100))
+        return [
+            f"SET LOCAL hnsw.ef_search = {ef}",
+            "SET LOCAL hnsw.iterative_scan = 'strict_order'",
+        ]
 
     def upsert_data(self, data_list, ttl=0):
         if ttl:
@@ -531,40 +539,54 @@ class PgvectorCollection(OpenGaussCollection):
         self._validate_ranked_filters(filters)
         if dense_vector is None or dense_vector == [] or limit == 0:
             return SearchResult(data=[])
+        metric, sql, params = self._dense_search_sql(
+            index_name, dense_vector, limit, offset, filters, output_fields
+        )
+        columns, rows = self._query_rows(sql, params, index_name)
+        return self._dense_result(index_name, metric, columns, rows)
+
+    def _dense_search_sql(
+        self, index_name, dense_vector, limit, offset, filters, output_fields, *, projection=None
+    ):
         vector = _validate_vector(dense_vector, self._dim)
         metric, op = self._resolve_distance_and_op(index_name)
+        if projection is None:
+            projection = self._select_output_columns(output_fields)
         vector_text = str(vector)
         if self._uses_enhanced_search(index_name):
             ctes, params = self._dense_candidate_ctes(
                 index_name, vector_text, limit + offset, filters
             )
-            columns, rows = self._query_rows(
+            return (
+                metric,
                 self._candidate_query_sql(
                     ctes,
-                    f"SELECT {self._select_output_columns(output_fields)}, "
+                    f"SELECT {projection}, "
                     f"vector {op} %s::vector AS _ov_distance "
                     f"FROM {_quote_identifier(self._name)} "
                     "WHERE id IN (SELECT _ov_candidate_id FROM dense_candidates) "
                     f'ORDER BY vector {op} %s::vector, id COLLATE "C" LIMIT %s OFFSET %s',
                 ),
                 [*params, vector_text, vector_text, limit, offset],
-                index_name,
             )
-            columns, rows = self._consume_candidate_rows(columns, rows, index_name)
         else:
             where, params = _build_where_clause(
                 self._normalize_filter_date_times(filters), self._array_fields
             )
             condition = f"({where}) AND " if where else ""
-            columns, rows = self._query_rows(
-                f"SELECT {self._select_output_columns(output_fields)}, "
+            return (
+                metric,
+                f"SELECT {projection}, "
                 f"vector {op} %s::vector AS _ov_distance "
                 f"FROM {_quote_identifier(self._name)} "
                 f'WHERE {condition}"vector" IS NOT NULL '
                 f"ORDER BY vector {op} %s::vector, id LIMIT %s OFFSET %s",
                 [vector_text, *params, vector_text, limit, offset],
-                index_name,
             )
+
+    def _dense_result(self, index_name, metric, columns, rows):
+        if self._uses_enhanced_search(index_name):
+            columns, rows = self._consume_candidate_rows(columns, rows, index_name)
         items = []
         for row in rows:
             # NaN zero-vector distances sort last, so removing them after native
@@ -580,6 +602,16 @@ class PgvectorCollection(OpenGaussCollection):
                 )
             )
         return SearchResult(data=items)
+
+
+class _PgvectorHandle(Collection):
+    def __init__(self, raw: PgvectorCollection):
+        super().__init__(raw)
+        self.dense_collection: PgvectorCollection | None = raw
+
+    def close(self):
+        self.dense_collection = None
+        super().close()
 
 
 class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
@@ -613,6 +645,13 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         self._sparse_weight = 0.0
         self._load_lock = threading.RLock()
         self._connect()
+
+    def make_async_reader(self):
+        if not self._config.async_read_pool_size:
+            return None
+        from .pgvector_async import AsyncDenseReader
+
+        return AsyncDenseReader(self, self._async_connection_kwargs)
 
     def _connect(self):
         if PGVECTOR_SPLIT_CONNECTION_FIELDS & self._config.model_fields_set:
@@ -656,7 +695,9 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
 
         try:
             minimum = self._config.connection_pool_min_size
-            maximum = self._config.connection_pool_max_size
+            maximum = self._config.connection_pool_max_size - self._config.async_read_pool_size
+            minimum = min(minimum, maximum)
+            self._async_connection_kwargs = connection_kwargs.copy()
             write_size = self._config.connection_pool_write_size
             if write_size:
                 # Each pool needs one connection; min/max remain aggregate budgets.
@@ -850,7 +891,7 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         # Search settings can change without rebuilding the physical index.
         if self._index_name in raw._indexes:
             raw._indexes[self._index_name]["search_params"] = dict(self._search_params)
-        return Collection(raw)
+        return _PgvectorHandle(raw)
 
     def _create_backend_collection(self, meta):
         meta = dict(meta)

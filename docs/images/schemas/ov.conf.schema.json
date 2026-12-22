@@ -3445,6 +3445,13 @@
       "additionalProperties": false,
       "description": "PostgreSQL + pgvector. Supports split-field connection parameters or a DSN environment variable.",
       "properties": {
+        "async_read_pool_size": {
+          "default": 0,
+          "description": "Connections reserved from the total maximum for async dense queries (0 disables).",
+          "minimum": 0,
+          "title": "Async Read Pool Size",
+          "type": "integer"
+        },
         "candidate_limit": {
           "default": 1000,
           "maximum": 10000,
