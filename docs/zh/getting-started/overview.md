@@ -18,6 +18,7 @@ OpenViking 是面向 AI Agent 的开源上下文数据库，将资料、记忆�
 | 接入实时外部系统状态 | 将远程 MCP 工具挂载为可检索的实时上下文节点 | [实时上下文](../features/live-context.md) |
 | 按规范约束检查任务与行动 | 将规范或策略编译为规则（Rule），按任务召回适用条款 | [规则（Beta）](../features/rules.md) |
 | 将原始资料整理成结构化知识 | 按技能将资料增量编译为 Wiki、知识图谱或报告 | [上下文编译](../features/context-compilation.md) |
+| 导入 3D / CAD / 多模态资料并保留细节 | 通过 Understanding API 将 STEP、DWG、音视频等 43 种文件解析为 Markdown + JSON 产物 | [多模态内容理解](../features/understanding-api.md) |
 | 多团队隔离、目录共享与凭据脱敏 | Account / User / Peer 隔离、目录 ACL 与版本化隐私脱敏 | [租户、用户与 Peer 隔离](../features/tenancy-and-peers.md) · [访问控制](../features/access-control.md) |
 
 ## 上下文类型
