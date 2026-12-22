@@ -382,6 +382,14 @@ The server supports [accounts and user isolation](https://docs.openviking.ai/en/
 
 </td>
 </tr>
+<tr>
+<td colspan="2" valign="top">
+
+<h3>🧩 Understanding API</h3>
+<p>A hosted multimodal parsing service that sits next to your OpenViking instance. It turns PDFs, Office docs, images, audio/video, <b>3D STEP models</b>, and <b>CAD DWG drawings</b> (43 formats total) into Markdown + JSON artifacts that feed directly into OpenViking's retrieval and Agent pipeline. Benchmark scores: OmniDocBench <b>98.58</b>, PureDocBench <b>80.45</b>. Billed by usage at ¥4.8 / million tokens. See the <a href="https://openviking.ai/understanding-api?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme">product page</a> or jump to the <a href="docs/en/features/understanding-api.md">setup guide</a>.</p>
+
+</td>
+</tr>
 </table>
 
 ## Research

@@ -455,7 +455,7 @@ openviking-server --config /path/to/ov.conf
     <tr>
       <td class="ov-key"><code>temp_upload.default_mode</code></td>
       <td class="ov-def"><code>"local"</code></td>
-      <td>多副本须设 <code>"shared"</code>（上限 <code>512 MiB</code>，保留 <code>12 h</code>）</td>
+      <td>多副本须设 <code>"shared"</code>（上限 <code>512 MiB</code>，默认保留 <code>2 d</code>，按日桶清理）</td>
     </tr>
     <tr>
       <td class="ov-key"><code>cors_origins</code> / <code>with_bot</code></td>
@@ -615,7 +615,7 @@ openviking-server --config /path/to/ov.conf
     <tr>
       <td class="ov-key"><code>parser_api</code> / <code>compile_api</code> / <code>bot.compile</code> / <code>rules</code></td>
       <td class="ov-def">未启用 / 默认</td>
-      <td>外部 Understanding API、远程 Compile Runtime、Bot Compile 并发（受 <code>vlm.max_concurrent</code> 约束）与 Compiled Rule</td>
+      <td>外部 <a href="../../features/understanding-api">Understanding API</a>、远程 Compile Runtime、Bot Compile 并发（受 <code>vlm.max_concurrent</code> 约束）与 Compiled Rule</td>
     </tr>
   </tbody>
 </table>

@@ -2,21 +2,7 @@ import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
 import FilterIcon from '../../../../icons/svg/file-browser/search-filter.svg?react';
 import RefreshIcon from '../../../../icons/svg/file-browser/refresh-cw-01.svg?react';
 
-/**
- * 左栏的搜索行：一个搜索框形态的入口、内嵌的高级筛选按钮，以及独立的刷新。
- *
- * 与 `FileTreeToolbar` 分开而不是复用：那个是 `FileTree` 的公开工具栏，两段式
- * （搜索按钮 + 刷新按钮），改成设计稿的三段式会波及 `FileTree` 的所有使用方。
- * 这里的形态只属于文件浏览模块。
- *
- * The search row of the left column: a search-box-shaped entry with an embedded
- * advanced-filter button and a separate refresh.
- *
- * It is separate from `FileTreeToolbar` rather than reusing it: that one is
- * `FileTree`'s public toolbar with two segments (search and refresh), and reshaping it
- * into the design's three would affect every `FileTree` consumer. This shape belongs
- * to the file browser alone.
- */
+/** 文件浏览器拥有搜索、筛选和刷新。FileBrowser owns search, filtering and refresh. */
 export interface FileBrowserToolbarProps {
   /** 刷新是否进行中。Whether a refresh is running. */
   refreshing: boolean;

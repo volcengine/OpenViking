@@ -40,7 +40,7 @@ for (const phase of ['child-layout', 'parent-layout', 'ref']) {
         { analytics },
         h(FileTree, {
           rows: [row],
-          onSelect() {},
+          onRowSelect() {},
           ref:
             phase === 'ref'
               ? (handle) => {
@@ -49,7 +49,7 @@ for (const phase of ['child-layout', 'parent-layout', 'ref']) {
               : undefined,
           slots:
             phase === 'child-layout'
-              ? { toolbar: h(Child, { revision }) }
+              ? { rowTrailing: () => h(Child, { revision }) }
               : undefined,
         }),
       );
@@ -89,7 +89,7 @@ test('AgentConnect locale changes preserve exposure when the catalog is cached; 
     h(
       OpenVikingProvider,
       { analytics },
-      h(AgentConnect, { apiKey: 'sample-key', selectedId }),
+      h(AgentConnect, { apiKey: 'sample-key', selectedKey: selectedId }),
     );
   await initI18n('en');
   const mounted = await mount(view());

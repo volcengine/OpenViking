@@ -134,7 +134,6 @@ test('ordinary filesystem paths retain percent sequences in literal names', asyn
 test('explicit FileTree row names keep their host-provided text', async () => {
   const view = await mount(
     h(FileTree, {
-      isReady: true,
       rows: [
         {
           kind: 'entry',

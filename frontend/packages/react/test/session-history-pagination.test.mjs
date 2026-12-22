@@ -2,7 +2,7 @@ import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h, StrictMode } from 'react';
-import { VikingBotSessionActions } from '@openviking/react/components/viking-bot';
+import { VikingBotSessionActions } from './helpers/internal-hooks.mjs';
 import { waitForPopup } from './helpers/popup-dom.mjs';
 
 const session = (id) => ({ id, title: id });
@@ -14,8 +14,8 @@ const tree = (props) =>
       sessions: {
         hasMore: true,
         items: [session('first')],
-        currentId: 'active',
-        onSelect() {},
+        activeKey: 'active',
+        onActiveChange() {},
         onNew() {},
         ...props,
       },
@@ -63,7 +63,11 @@ test('opening history seeks the current session one page at a time', async () =>
     );
     assert.equal(loadMore().disabled, false);
     await click(loadMore());
-    assert.deepEqual(requests, [[], [], []]);
+    assert.equal(requests.length, 3);
+    for (const args of requests) {
+      assert.equal(args.length, 1);
+      assert.equal(typeof args[0].throwIfAborted, 'function');
+    }
   } finally {
     pages.forEach(({ resolve }) => resolve());
     await view.unmount();
@@ -75,8 +79,7 @@ test('unchanged history pages stop the automatic seek but allow manual retry', a
   const requests = [];
   const props = {
     scopeKey: 'account-1',
-    onLoadMore: () => assert.fail('the opt-in loader takes precedence'),
-    onLoadMoreWithSignal: (signal) => {
+    onLoadMore: (signal) => {
       requests.push(signal);
       if (requests.length === 2) return pending.promise;
     },
@@ -112,7 +115,7 @@ test('a page error is shown and closing history cancels a retry', async () => {
   const retry = Promise.withResolvers();
   const requests = [];
   const props = {
-    onLoadMoreWithSignal: (signal) => {
+    onLoadMore: (signal) => {
       requests.push(signal);
       if (requests.length === 1) throw new Error('Page unavailable');
       if (requests.length === 2) return retry.promise;

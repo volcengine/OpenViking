@@ -3591,14 +3591,20 @@ async def test_remove_user(
         admin_service.privacy_configs.data_policies
     )
     await admin_app.state.api_key_manager.set_frozen_file(acct, "bob", "memories/private.md", True)
-    alice_upload_uri = "viking://upload/1800000000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    bob_upload_uri = "viking://upload/1800000000000-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    alice_upload_uri = "viking://buckets/temp/alice/2026/12/21/up-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    bob_upload_uri = "viking://buckets/temp/bob/2026/12/21/up-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     upload_ctx = RequestContext(user=UserIdentifier(acct, "alice"), role=Role.ROOT)
     for upload_uri, user_id in ((alice_upload_uri, "alice"), (bob_upload_uri, "bob")):
+        owner_ctx = RequestContext(user=UserIdentifier(acct, user_id), role=Role.USER)
+        await admin_service.viking_fs.write_file(
+            f"{upload_uri}/content",
+            "upload",
+            ctx=owner_ctx,
+        )
         await admin_service.viking_fs.write_file(
             f"{upload_uri}/meta",
             json.dumps({"account": acct, "user": user_id}),
-            ctx=upload_ctx,
+            ctx=owner_ctx,
         )
     bob_task = await get_task_tracker().create(
         "session_commit",

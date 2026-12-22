@@ -65,6 +65,7 @@ from openviking.service.filesystem.directory_expire.scopes import (
     resolve_scopes,
 )
 from openviking.service.filesystem.directory_expire.sessions import SessionCleanup
+from openviking.service.filesystem.directory_expire.temp import TempBucketCleanup
 from openviking.service.task.tracker import (
     TaskAlreadyActive,
     TaskRecord,
@@ -79,8 +80,10 @@ from openviking.session.memory.account_templates import (
 from openviking.session.memory.utils.content_visibility import visible_content
 from openviking.storage.abstract_overview import (
     body_for_preview,
+    ensure_resource_parent_directories,
     is_abstract_overview_uri,
     render_abstract_overview,
+    write_default_directory_abstract,
 )
 from openviking.storage.acl import AclAction, AclMode, AclSpec
 from openviking.storage.content_write import ContentWriteCoordinator
@@ -569,7 +572,7 @@ class FSService:
         validate_item_declaration(as_item, item_attrs)
         viking_fs = self._ensure_initialized()
         self._reject_storage_internal_target(uri)
-        directory_uri, abstract_uri = self._resolve_directory_uris(uri)
+        directory_uri = VikingURI(uri).join(".abstract.md").parent.uri
         namespace_policy = namespace_policy_for_uri(directory_uri)
         await viking_fs._ensure_access(directory_uri, ctx, action=AclAction.WRITE)
         file_only = namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY
@@ -608,40 +611,18 @@ class FSService:
                 if as_item
                 else (None, None)
             )
+            await ensure_resource_parent_directories(viking_fs, directory_uri, ctx=ctx)
             await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
             if file_only:
                 return None
 
-            abstract = self._normalize_directory_description(description) or (
-                f"# {uri_leaf_name(directory_uri)}"
-            )
-            await viking_fs.write_file(
-                abstract_uri,
-                render_abstract_overview(
-                    ContextLevel.ABSTRACT,
-                    directory_uri,
-                    abstract,
-                    {
-                        "generated_by": {"component": "FSService", "trigger": "mkdir"},
-                        "freshness": {
-                            "total_entries": 0,
-                            "sampled_entries": 0,
-                            "unsampled_entries": 0,
-                            "pending_child_changes": 0,
-                        },
-                    },
-                ),
+            await write_default_directory_abstract(
+                viking_fs,
+                directory_uri,
                 ctx=ctx,
+                description=description,
                 lease_ref=lease,
-            )
-            await vectorize_directory_meta(
-                uri=directory_uri,
-                abstract=abstract,
-                overview="",
-                context_type=context_type_for_uri(directory_uri),
-                ctx=ctx,
                 ingest_options=IngestOptions(acl_update=acl_update, item_root=item_root),
-                include_overview=False,
             )
             return declaration
 
@@ -649,19 +630,6 @@ class FSService:
         """Lock the target subtree, including when the target does not exist."""
         viking_fs = self._ensure_initialized()
         return {"path": viking_fs._uri_to_path(uri, ctx=ctx), "kind": "tree"}
-
-    @staticmethod
-    def _normalize_directory_description(description: Optional[str]) -> Optional[str]:
-        if description is None:
-            return None
-        abstract = description.strip()
-        return abstract or None
-
-    @staticmethod
-    def _resolve_directory_uris(uri: str) -> tuple[str, str]:
-        abstract_uri = VikingURI(uri).join(".abstract.md").uri
-        directory_uri = VikingURI(abstract_uri).parent.uri
-        return directory_uri, abstract_uri
 
     async def rm(
         self,
@@ -2604,18 +2572,25 @@ class FSService:
     async def execute_directory_expire(self, message: DirectoryTaskMessage) -> dict[str, Any]:
         """Run one queue message without mutating its enqueue-time cutoff."""
         viking_fs = self._ensure_initialized()
-        sessions = self._sessions
-        if sessions is None:
-            raise NotInitializedError("SessionService")
+
+        requested_scope = normalize_scope(message.scope)
+        if (
+            DirectoryTaskScope.SESSIONS in resolve_scopes(requested_scope)
+            and self._sessions is None
+        ):
+            raise NotInitializedError(
+                "SessionService",
+                details={"scope": requested_scope.value, "missing": "SessionService"},
+            )
 
         ctx = RequestContext(
             user=UserIdentifier(message.account_id, message.user_id),
             role=Role.USER,
         )
         calendar = CalendarCleanup(self)
-        session_cleanup = SessionCleanup(self, viking_fs, sessions)
+        session_cleanup = SessionCleanup(self, viking_fs, self._sessions)
+        temp_cleanup = TempBucketCleanup(viking_fs)
 
-        requested_scope = normalize_scope(message.scope)
         result: dict[str, Any] = {
             "scope": requested_scope.value,
             "older_than_days": message.older_than_days,
@@ -2628,6 +2603,8 @@ class FSService:
                 await calendar.clean(ctx, message.cutoff_ms, stats)
             elif scope is DirectoryTaskScope.SESSIONS:
                 await session_cleanup.clean(ctx, message.cutoff_ms, stats)
+            elif scope is DirectoryTaskScope.TEMP:
+                await temp_cleanup.clean(ctx, message.cutoff_ms, stats)
             else:  # pragma: no cover - resolve_scopes rejects additions first
                 raise NotInitializedError(f"DirectoryTaskScope:{scope.value}")
             result["scopes"][scope.value] = stats.to_dict()

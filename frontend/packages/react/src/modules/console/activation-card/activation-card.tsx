@@ -7,23 +7,21 @@ import {
   WikiBookIcon,
 } from '../../../icons/index.js';
 import { useI18nRevision } from '../../../shared/locale-context.js';
-import { type Locale } from '../../../shared/locale.js';
 
 import { IconLoading } from '@arco-design/web-react/icon/index.js';
 
 import type { BotActivationState } from '../use-bot-activation.js';
 import { useActivationAnnouncement } from './use-activation-announcement.js';
 
-export interface ConsoleActivationCardProps {
+interface ConsoleActivationCardProps {
   status: 'checking' | 'cancelled' | 'inactive' | 'activating' | 'error';
-  locale?: Locale;
-  onAction?: MouseEventHandler<HTMLButtonElement>;
+  title?: string;
+  description?: string;
   actionDisabled?: boolean;
   actions?: ReactNode;
   media?: ReactNode;
   intro?: ReactNode;
-  title?: string;
-  description?: string;
+  onAction?: MouseEventHandler<HTMLButtonElement>;
 }
 
 export function ConsoleActivationStatus({
@@ -34,7 +32,6 @@ export function ConsoleActivationStatus({
   status: BotActivationState['status'];
   active: boolean;
   identity: object;
-  locale?: Locale;
 }) {
   useI18nRevision();
   const labels = getBuiltInLabels();

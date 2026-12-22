@@ -728,7 +728,6 @@ export function TasksRoute({
           <QueueStatusCard
             title={t('labels.taskQueueStatus')}
             customRows={kpiData.typeRows}
-            isHealthy={kpiData.failed === 0}
           />
         </div>
 
@@ -738,7 +737,6 @@ export function TasksRoute({
             <QueueStatusCard
               title={t('labels.processQueueStatus')}
               customRows={queueRows}
-              isHealthy={kpiData.failed === 0}
             />
           </div>
         )}

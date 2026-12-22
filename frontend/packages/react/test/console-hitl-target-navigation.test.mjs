@@ -20,7 +20,7 @@ test('built-in targets leave missing or namespace-root suggestions blank and acc
     );
     try {
       await view.start();
-      assert.equal(view.props.interaction.request.initialValue, undefined);
+      assert.equal(view.props.interaction.request.defaultValue, undefined);
       assert.equal(
         view.container.querySelector('button[type=submit]').disabled,
         true,

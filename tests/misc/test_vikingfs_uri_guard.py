@@ -199,7 +199,11 @@ class TestVikingFSURITraversalGuard:
     async def test_rm_rejects_temp_root_for_non_root_before_side_effects(self) -> None:
         fs = _make_viking_fs(with_vector_store=True)
 
-        with pytest.raises(PermissionDeniedError, match="Temp root is read-only"):
+        # viking://temp is a multi-user shared container root — MANAGE
+        # deletion is rejected by the unified protected-container guard,
+        # while WRITE mutations are rejected by the dedicated temp-root
+        # guard.  Either raises before any side effects.
+        with pytest.raises(PermissionDeniedError):
             await fs.rm("viking://temp", recursive=True, ctx=_user_ctx())
 
         fs.agfs.ls.assert_not_called()

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { VikingBotProps } from '@openviking/react/components/viking-bot'
+import type { ConsoleManagedConversation } from '@openviking/react/modules/console'
 import { Loader2Icon, CircleAlertIcon, Trash2Icon } from 'lucide-react'
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { DeleteConversation } from '#/features/workbench/sessions/components/delete-conversation'
@@ -29,7 +29,7 @@ export function AgentPanel({
 }: {
   initialSessionId?: string
   onSessionChange: (id: string) => void
-  children: (conversation: Partial<VikingBotProps>) => ReactNode
+  children: (conversation: ConsoleManagedConversation) => ReactNode
 }) {
   const { t } = useTranslation(['filesystem', 'sessions'])
   const { identityScopeKey } = useAppConnection()
@@ -71,15 +71,14 @@ export function AgentPanel({
   }, [onSessionChange])
   const error = health.isError ? getErrorMessage(health.error) : ''
   const prompts = t('agent.empty.prompts', { returnObjects: true })
-  const conversation: Partial<VikingBotProps> = {
-    isAvailable: !error && !health.isLoading,
+  const conversation: ConsoleManagedConversation = {
+    unavailable: Boolean(error) || health.isLoading,
     unavailableMessage: error ? t('agent.botDisabledFooter') : undefined,
     labels: {
       welcomeTitle: t('agent.empty.heading'),
       welcomeDescription: t('agent.empty.body'),
       sessionHistory: t('agent.history'),
       newSession: t('agent.newSession'),
-      thinking: t('sessions:chat.generating'),
       reasoning: t('sessions:chat.reasoning'),
       copy: t('sessions:chat.copy'),
     },
@@ -88,32 +87,34 @@ export function AgentPanel({
           .filter((item): item is string => typeof item === 'string')
           .map((prompt) => ({ id: prompt, label: prompt, prompt }))
       : [],
-    onCopy: (text) => void copyTextToClipboard(text),
+    onCopy: copyTextToClipboard,
     sessions: {
       items: history.map((item) => ({
         id: item.session_id,
         title: getTitle(item.session_id),
       })),
-      currentId: sessionId,
-      isLoading: sessions.isLoading,
-      onSelect: select,
+      activeKey: sessionId,
+      loading: sessions.isLoading,
+      onActiveChange: select,
       onNew: reset,
     },
-    headerActions: sessionId ? (
-      <SessionDeleteAction
-        title={getTitle(sessionId)}
-        onClick={() => setDeleteSessionId(sessionId)}
-      />
-    ) : undefined,
-    messageList: health.isLoading ? (
-      <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-        <Loader2Icon className="size-4 animate-spin" />
-        {t('agent.detectingBot')}
-      </div>
-    ) : error ? (
-      <BotModePrompt detail={error} onRetry={() => void health.refetch()} />
-    ) : undefined,
-    composer: error ? false : undefined,
+    slots: {
+      headerActions: sessionId ? (
+        <SessionDeleteAction
+          title={getTitle(sessionId)}
+          onClick={() => setDeleteSessionId(sessionId)}
+        />
+      ) : undefined,
+      messageList: health.isLoading ? (
+        <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Loader2Icon className="size-4 animate-spin" />
+          {t('agent.detectingBot')}
+        </div>
+      ) : error ? (
+        <BotModePrompt detail={error} onRetry={() => void health.refetch()} />
+      ) : undefined,
+      composer: error ? false : undefined,
+    },
   }
   return (
     <>

@@ -455,7 +455,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
     <tr>
       <td class="ov-key"><code>temp_upload.default_mode</code></td>
       <td class="ov-def"><code>"local"</code></td>
-      <td>Set <code>"shared"</code> on multi-replica clusters (<code>512 MiB</code> cap, <code>12 h</code> retention)</td>
+      <td>Set <code>"shared"</code> on multi-replica clusters (<code>512 MiB</code> cap, <code>2 d</code> default retention; day-bucket cleanup)</td>
     </tr>
     <tr>
       <td class="ov-key"><code>cors_origins</code> / <code>with_bot</code></td>
@@ -615,7 +615,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
     <tr>
       <td class="ov-key"><code>parser_api</code> / <code>compile_api</code> / <code>bot.compile</code> / <code>rules</code></td>
       <td class="ov-def">Off / defaults</td>
-      <td>External Understanding API, remote Compile Runtime, Bot Compile concurrency (bounded by <code>vlm.max_concurrent</code>), and Compiled Rules</td>
+      <td>External <a href="../../features/understanding-api">Understanding API</a>, remote Compile Runtime, Bot Compile concurrency (bounded by <code>vlm.max_concurrent</code>), and Compiled Rules</td>
     </tr>
   </tbody>
 </table>

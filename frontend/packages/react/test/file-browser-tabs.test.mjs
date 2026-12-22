@@ -60,7 +60,7 @@ test('a tree row keeps its own aria-expanded under the hover popover', async () 
       type: 'file',
     },
   ];
-  const tree = await mount(createElement(FileTree, { rows, isReady: true }));
+  const tree = await mount(createElement(FileTree, { rows }));
   const nodes = [...tree.container.querySelectorAll('[role="treeitem"]')];
   assert.equal(nodes.length, 2);
   // 目录行保留真实展开态；文件行完全没有该属性。
