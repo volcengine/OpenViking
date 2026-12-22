@@ -644,7 +644,7 @@ openviking-server --config /path/to/ov.conf
     <tr>
       <td class="ov-key"><code>parser_api</code> / <code>compile_api</code> / <code>bot.compile</code> / <code>rules</code></td>
       <td class="ov-def">未启用 / 默认</td>
-      <td>外部 <a href="../../features/understanding-api">Understanding API</a>、远程 Compile Runtime、Bot Compile 并发（受 <code>vlm.max_concurrent</code> 约束）与 Compiled Rule</td>
+      <td>外部 <a href="../../features/understanding-api">Understanding API</a>、远程 Compile Runtime、Bot Compile 并发（受 <code>vlm.max_concurrent</code> 约束）与 Agent 执行器（内置或 HTTP）、Compiled Rule</td>
     </tr>
   </tbody>
 </table>

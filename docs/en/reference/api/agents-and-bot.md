@@ -827,6 +827,122 @@ curl -X POST "$COMPILE_API_BASE_URL/runtime/v1/tasks/archive" \
 **Response fields**: Returns `200 OK` with `{}` without modifying or deleting the task.
 **SDK**: Server-to-Runtime protocol (HTTP only).
 
+## Compile Agent Execution Protocol
+
+When `bot.compile.agent_runner` is `http`, the compile Runtime sends each model-driven step to the agent runtime named by `bot.compile.agent_runner_url` instead of running the built-in agent loop. That service implements the three endpoints below: it receives one job and returns one result. The Runtime forwards the task's `X-API-Key`, `X-OpenViking-Account`, and `X-OpenViking-User`, plus optional `X-OpenViking-Actor-Peer` / `X-Tt-Logid`. Validation of the output, citation marker resolution and publication stay with the Runtime.
+
+### Create Agent Run
+
+`POST /agent/v1/runs` · Auth: `Forwarded task identity`
+
+Accepts one model-driven step and returns `202 Accepted` with a `run_id`. Repeated requests with the same `Idempotency-Key` must return the same `run_id` without running the job again.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `Idempotency-Key` | Header | string | Yes | `—` | Task ID, stage, worker, attempt and sequence number joined by colons |
+| `task_id` | Body | string | Yes | `—` | Compile task ID |
+| `stage` | Body | string | Yes | `—` | Stage name, such as `map` or `page_plan` |
+| `worker` | Body | string | No | `null` | Worker name; a decision step has none |
+| `attempt_id` | Body | string | No | `null` | Identifier of the worker's current attempt |
+| `messages` | Body | array | Yes | `—` | The conversation so far, including earlier replies and corrections |
+| `files` | Body | object | Yes | `—` | Read-only inputs staged before the run: relative path to content |
+| `written` | Body | object | Yes | `{}` | Files written by earlier runs of the same job, supplied on a correction |
+| `output` | Body | string | No | `null` | Directory the agent may write to; `null` when only a reply is expected |
+| `max_iterations` | Body | integer | Yes | `—` | Turn limit |
+| `reads` | Body | array | Yes | `[]` | URIs the agent may read on demand: the Skill and the target |
+| `cite` | Body | object | No | `null` | Sources the output may cite with `[[sN]]` markers: number to `uri` and `label` |
+
+**Request**
+
+```bash
+curl -X POST "$AGENT_RUNNER_URL/agent/v1/runs" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -H "Idempotency-Key: cmp_0123456789abcdef:map:map-5:a1:1" \
+  -d '{
+    "task_id": "cmp_0123456789abcdef",
+    "stage": "map",
+    "worker": "map-5",
+    "attempt_id": "a1",
+    "messages": [
+      {"role": "system", "content": "Follow the Skill on the assigned materials..."},
+      {"role": "user", "content": "Process assignment.json and write the requested Markdown files."}
+    ],
+    "files": {"assignment.json": "{\"pages\": [...]}", "inputs/shard.md": "## Source 1 of 3: ..."},
+    "written": {},
+    "output": "__compile_staging__/drafts/a1/output",
+    "max_iterations": 70,
+    "reads": ["viking://agent/skills/llm-wiki", "viking://resources/research-wiki"],
+    "cite": {"1": {"uri": "viking://resources/research/a.md", "label": "A"}}
+  }'
+```
+
+**Response**
+
+```json
+{
+  "run_id": "run-123"
+}
+```
+
+**Response fields**: Returns `202 Accepted` with `run_id` (`string`). A request the service cannot accept returns `4xx` without starting the run.
+**SDK**: Runtime-to-agent-runtime protocol (HTTP only).
+
+### Get Agent Run Status
+
+`POST /agent/v1/runs/status`
+
+The Runtime polls this endpoint until `status` is no longer `running`. When completed, `files` holds the files the agent wrote under `output` (relative path to content), and `usage` uses the counter names of the built-in loop (`prompt_tokens`, `completion_tokens`, `total_tokens`, `cache_read_input_tokens`).
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `run_id` | Body | string | Yes | `—` | Identifier returned when the run was created |
+
+**Request**
+
+```bash
+curl -X POST "$AGENT_RUNNER_URL/agent/v1/runs/status" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"run_id": "run-123"}'
+```
+
+**Response**
+
+```json
+{
+  "status": "completed",
+  "text": "Wrote 3 pages.",
+  "files": {"concept/cache.md": "# Cache\n\n..."},
+  "usage": {"prompt_tokens": 1200, "completion_tokens": 300, "total_tokens": 1500, "cache_read_input_tokens": 0},
+  "error": null
+}
+```
+
+**Response fields**: `status` is `running`, `completed`, `failed` or `cancelled`. When `failed`, `error` is `{"code": "...", "message": "..."}`. The Runtime treats both `failed` and `cancelled` as a failed step.
+**SDK**: Runtime-to-agent-runtime protocol (HTTP only).
+
+### Cancel Agent Run
+
+`POST /agent/v1/runs/cancel`
+
+Called on a best-effort basis when the compile task is cancelled. The request body and response fields are the same as for getting the status.
+
+**Request**
+
+```bash
+curl -X POST "$AGENT_RUNNER_URL/agent/v1/runs/cancel" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"run_id": "run-123"}'
+```
+
+**SDK**: Runtime-to-agent-runtime protocol (HTTP only).
+
 ## VikingBot Proxy API
 
 Mounted under `/bot/v1` when OpenViking Server starts with `--with-bot` (returns `503 Service Unavailable` when disabled; `502 Bad Gateway` if the local VikingBot Gateway is unreachable). Responses are forwarded directly from VikingBot without the `{status, result}` wrapper. Not wrapped by the Python/TypeScript/Go SDKs.

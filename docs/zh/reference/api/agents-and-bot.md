@@ -827,6 +827,122 @@ curl -X POST "$COMPILE_API_BASE_URL/runtime/v1/tasks/archive" \
 **返回字段**：返回 `200 OK` 与 `{}`，不修改或删除原任务。
 **SDK**：服务端到 Runtime 内部协议（仅 HTTP）。
 
+## 编译 Agent 执行协议
+
+`bot.compile.agent_runner` 为 `http` 时，编译 Runtime 把每一次模型调用交给 `bot.compile.agent_runner_url` 指向的 Agent 执行服务，而不是用内置的 agent 循环。执行服务实现下列三个端点：接收一次调用的任务，返回一次结果。Runtime 调用时转发任务的 `X-API-Key`、`X-OpenViking-Account`、`X-OpenViking-User`，以及可选的 `X-OpenViking-Actor-Peer` / `X-Tt-Logid`。产物的校验、引用标记的解析和发布仍由 Runtime 完成。
+
+### 创建 Agent 运行
+
+`POST /agent/v1/runs` · 权限：`透传任务身份`
+
+接收一次模型调用的任务，返回 `202 Accepted` 与 `run_id`。同一 `Idempotency-Key` 的重复请求必须返回同一个 `run_id`，不得重复执行。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `Idempotency-Key` | Header | string | 是 | `—` | 任务 ID、阶段、worker、尝试编号与序号，以冒号连接 |
+| `task_id` | Body | string | 是 | `—` | 编译任务 ID |
+| `stage` | Body | string | 是 | `—` | 阶段名，如 `map`、`page_plan` |
+| `worker` | Body | string | 否 | `null` | worker 名称；决策类调用没有 |
+| `attempt_id` | Body | string | 否 | `null` | worker 本次尝试的标识 |
+| `messages` | Body | array | 是 | `—` | 到目前为止的对话，含此前的回复与修正要求 |
+| `files` | Body | object | 是 | `—` | 执行前已就位的只读文件：相对路径到内容 |
+| `written` | Body | object | 是 | `{}` | 同一任务此前写出的文件，修正时提供 |
+| `output` | Body | string | 否 | `null` | 允许写入的目录；为 `null` 时只需要最终回复 |
+| `max_iterations` | Body | integer | 是 | `—` | 轮数上限 |
+| `reads` | Body | array | 是 | `[]` | 可按需读取的 URI：Skill 与目标目录 |
+| `cite` | Body | object | 否 | `null` | 产物可用 `[[sN]]` 标记引用的来源：编号到 `uri` 与 `label` |
+
+**请求示例**
+
+```bash
+curl -X POST "$AGENT_RUNNER_URL/agent/v1/runs" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -H "Idempotency-Key: cmp_0123456789abcdef:map:map-5:a1:1" \
+  -d '{
+    "task_id": "cmp_0123456789abcdef",
+    "stage": "map",
+    "worker": "map-5",
+    "attempt_id": "a1",
+    "messages": [
+      {"role": "system", "content": "Follow the Skill on the assigned materials..."},
+      {"role": "user", "content": "Process assignment.json and write the requested Markdown files."}
+    ],
+    "files": {"assignment.json": "{\"pages\": [...]}", "inputs/shard.md": "## Source 1 of 3: ..."},
+    "written": {},
+    "output": "__compile_staging__/drafts/a1/output",
+    "max_iterations": 70,
+    "reads": ["viking://agent/skills/llm-wiki", "viking://resources/research-wiki"],
+    "cite": {"1": {"uri": "viking://resources/research/a.md", "label": "A"}}
+  }'
+```
+
+**返回示例**
+
+```json
+{
+  "run_id": "run-123"
+}
+```
+
+**返回字段**：返回 `202 Accepted` 与 `run_id`（`string`）。无法接受的请求返回 `4xx`，且不开始执行。
+**SDK**：Runtime 到 Agent 执行服务的内部协议（仅 HTTP）。
+
+### 查询 Agent 运行状态
+
+`POST /agent/v1/runs/status`
+
+Runtime 轮询该端点，直到 `status` 不再是 `running`。完成时 `files` 是 agent 写在 `output` 下的文件（相对路径到内容），`usage` 的计数名与内置循环一致（`prompt_tokens`、`completion_tokens`、`total_tokens`、`cache_read_input_tokens`）。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `run_id` | Body | string | 是 | `—` | 创建 Agent 运行时返回的标识 |
+
+**请求示例**
+
+```bash
+curl -X POST "$AGENT_RUNNER_URL/agent/v1/runs/status" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"run_id": "run-123"}'
+```
+
+**返回示例**
+
+```json
+{
+  "status": "completed",
+  "text": "Wrote 3 pages.",
+  "files": {"concept/cache.md": "# Cache\n\n..."},
+  "usage": {"prompt_tokens": 1200, "completion_tokens": 300, "total_tokens": 1500, "cache_read_input_tokens": 0},
+  "error": null
+}
+```
+
+**返回字段**：`status` 为 `running`、`completed`、`failed` 或 `cancelled`。`failed` 时 `error` 为 `{"code": "...", "message": "..."}`；Runtime 把 `failed` 与 `cancelled` 都当作这次调用失败。
+**SDK**：Runtime 到 Agent 执行服务的内部协议（仅 HTTP）。
+
+### 取消 Agent 运行
+
+`POST /agent/v1/runs/cancel`
+
+编译任务被取消时由 Runtime 尽力调用，请求体与返回字段同「查询 Agent 运行状态」。
+
+**请求示例**
+
+```bash
+curl -X POST "$AGENT_RUNNER_URL/agent/v1/runs/cancel" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"run_id": "run-123"}'
+```
+
+**SDK**：Runtime 到 Agent 执行服务的内部协议（仅 HTTP）。
+
 ## VikingBot 代理 API
 
 OpenViking 服务端带 `--with-bot` 启动后在 `/bot/v1` 挂载（未启用返回 `503 Service Unavailable`，本地 VikingBot Gateway 不可达返回 `502 Bad Gateway`）。响应直接透传 VikingBot，不使用 `{status, result}` 标准响应格式；标准 Python/TypeScript/Go SDK 暂不封装本组端点。
