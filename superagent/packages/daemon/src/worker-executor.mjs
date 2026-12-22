@@ -444,15 +444,18 @@ export class WorkerExecutor {
   // without a model of its own; preferences(task): the turn's policy context;
   // skills: agents[].ovSkillRecall lookups pushed with a turn's brief;
   // onAgentSession/onAgentUsage: instance usage reporting for a CLI worker;
-  // dshClient: the shared DSH client a DSH turn leases (SPEC §5.3).
+  // dshClient: the shared DSH client a DSH turn leases (SPEC §5.3);
+  // ensureClient: starts that shared client before a worker turn when the
+  // instance did not boot on DSH.
   constructor({
     config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null,
     skills = null, onAgentSession = null, onAgentUsage = null, dshClient = null, sessionBook = null,
+    ensureClient = null,
   }) {
     Object.assign(this, { config, logger, settings, spawn, preferences, skills, onAgentSession, onAgentUsage, sessionBook });
     this.dshWorkerLimit = dshWorkerConcurrency(config);
     this.dshPool = dshClient
-      ? new DshWorkerPool({ client: dshClient, config, limit: this.dshWorkerLimit, logger, book: sessionBook })
+      ? new DshWorkerPool({ client: dshClient, config, limit: this.dshWorkerLimit, logger, book: sessionBook, ensureClient })
       : null;
   }
 
