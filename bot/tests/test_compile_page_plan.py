@@ -46,9 +46,21 @@ async def test_documents_are_described_from_l0_then_l1_then_the_file_head():
     client = SimpleNamespace(read_raw=AsyncMock(side_effect=lambda uri, limit=-1: files[uri]))
     described = await describe_documents(client, [f"{R}/a/one.md", f"{R}/b/x.md"], concurrency=2)
     assert described[f"{R}/a"]["abstract"] == "L0 of A."
+    assert described[f"{R}/a"]["title"] == "A"
     assert described[f"{R}/b"]["overview"] == "L1"
     with pytest.raises(CompileFailure):
         await describe_documents(client, [f"{R}/missing.md"], concurrency=1)
+
+
+async def test_a_document_title_comes_from_its_source_file_not_its_abstract():
+    files = {
+        f"{R}/c/one.md": "Real document title\nBody.\n",
+        f"{R}/c/.abstract.md": "---\ndirectory: x\n---\n\nThis directory contains prose.\n",
+    }
+    client = SimpleNamespace(read_raw=AsyncMock(side_effect=lambda uri, limit=-1: files[uri]))
+    described = await describe_documents(client, [f"{R}/c/one.md"], concurrency=1)
+    assert described[f"{R}/c"]["title"] == "Real document title"
+    assert described[f"{R}/c"]["abstract"].startswith("---")
 
 
 async def test_deleted_documents_are_described_as_notices_without_reading_sources():

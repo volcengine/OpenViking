@@ -7,12 +7,13 @@ Writes one JSON object to stdout: {"documents": [{"id": ..., "title": ..., "summ
 "files": [{"marker": "[[s1]]", "uri": ..., "title": ...}]}]}. A document is a directory that
 holds the files of one document; a file at the top level of the source is a document of its
 own. Its summary is the directory's L0 (.abstract.md), else its L1 (.overview.md), else the
-head of its first file. Each file gets the marker a page cites it with. Files are read
-through `ov`.
+head of its first file. Its title comes from the first file itself, never from a summary
+sidecar. Each file gets the marker a page cites it with. Files are read through `ov`.
 """
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,9 @@ from pathlib import Path, PurePosixPath
 SIDECARS = (".abstract.md", ".overview.md")
 HEAD_LINES = 20
 MAX_LISTED = 20000
+_FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+_FRONTMATTER_TITLE = re.compile(r"^title:[ \t]*(.+?)[ \t]*$", re.M)
+_SEPARATOR_LINES = {"---", "..."}
 
 
 def ov(*args: str) -> str:
@@ -43,15 +47,38 @@ def read(uri: str) -> str:
         return target.read_text(encoding="utf-8", errors="replace") if target.exists() else ""
 
 
+def read_head(uri: str) -> str:
+    """Return the first lines of one file."""
+    with tempfile.TemporaryDirectory() as folder:
+        target = Path(folder) / "head"
+        ov("get", uri, str(target))
+        if not target.exists():
+            return ""
+        with target.open(encoding="utf-8", errors="replace") as handle:
+            return "".join(handle.readline() for _ in range(HEAD_LINES))
+
+
 def document_of(uri: str, root: str) -> str:
     """Return the URI of the document a file belongs to: its directory, or itself at the root."""
     parent = uri.rstrip("/").rpartition("/")[0]
     return uri if parent == root else parent
 
 
-def title_of(summary: str, fallback: str) -> str:
-    """Return the first heading of a text, else the first line, else the file name."""
-    lines = [line.strip() for line in summary.splitlines() if line.strip()]
+def title_of(text: str, fallback: str) -> str:
+    """Return a document title from its frontmatter title, heading, first line or file name."""
+    frontmatter = _FRONTMATTER.match(text)
+    if frontmatter:
+        declared = _FRONTMATTER_TITLE.search(frontmatter.group(1))
+        if declared:
+            title = declared.group(1).strip().strip("\"'")
+            if title:
+                return title
+        text = text[frontmatter.end() :]
+    lines = [
+        line.strip()
+        for line in text.splitlines()
+        if line.strip() and line.strip() not in _SEPARATOR_LINES
+    ]
     heading = next((line.lstrip("#").strip() for line in lines if line.startswith("#")), "")
     if heading:
         return heading
@@ -88,14 +115,12 @@ def main() -> int:
                 if text.strip():
                     summary = text
                     break
+        first_head = read_head(members[0])
         if not summary:
-            with tempfile.TemporaryDirectory() as folder:
-                target = Path(folder) / "head"
-                ov("get", members[0], str(target))
-                if target.exists():
-                    with target.open(encoding="utf-8", errors="replace") as handle:
-                        summary = "".join(handle.readline() for _ in range(HEAD_LINES))
-        title = title_of(summary, members[0])
+            summary = first_head
+        title = title_of(first_head, members[0])
+        if not first_head.strip():
+            title = title_of(summary, members[0])
         cited = []
         for position, member in enumerate(members, 1):
             number += 1

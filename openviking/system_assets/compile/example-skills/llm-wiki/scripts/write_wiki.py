@@ -153,6 +153,8 @@ def main() -> int:
                 "given; pass the output of plan_pages.py with --sources so the markers "
                 "become links"
             )
+        else:
+            content = resolve_citations.normalize_sources(content)
         # shortcut: append counts input only; read remote content if whole-page counts are needed.
         content, count, dropped = prepare_page(content)
     except (OSError, UnicodeError, ValueError) as error:

@@ -1364,10 +1364,22 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
     out = citations.resolve(inc, {1: citations.Source(1, b, "B")})
     assert f"[1]({a})" in out and f"[2]({b})" in out and f"- [A]({a})" in out
 
+    reordered = f"# T\n\n[2]({b}) then [1]({a}).\n\n## Sources\n\n- [B]({b})\n- [A]({a})\n"
+    out = citations.resolve(
+        reordered, {1: citations.Source(1, a, "A"), 2: citations.Source(2, b, "B")}
+    )
+    assert out.index(f"- [A]({a})") < out.index(f"- [B]({b})")
+
     plan_mod, ww = _load_script("plan_pages"), _load_script("write_wiki")
     assert (
         plan_mod.document_of("viking://resources/d/a.md", "viking://resources/d")
         == "viking://resources/d/a.md"
+    )
+    assert plan_mod.title_of("CMS: Working with SEO\nBody", "x.md") == "CMS: Working with SEO"
+    assert plan_mod.title_of("---\ntitle: Declared\n---\nBody", "x.md") == "Declared"
+    res_mod = _load_script("resolve_citations")
+    assert res_mod.normalize_sources(reordered).index(f"- [A]({a})") < (
+        res_mod.normalize_sources(reordered).index(f"- [B]({b})")
     )
     p, cat, sent = tmp_path / "p.md", tmp_path / "s.json", {}
     p.write_text("# T\n\nFact [[s1]].\n\n<!-- CONFLICTS_CONTENT\n-->\n")

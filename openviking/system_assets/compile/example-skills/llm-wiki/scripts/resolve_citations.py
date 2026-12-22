@@ -20,7 +20,7 @@ HEADING = re.compile(r"^## (?:Sources|来源)[ \t]*\r?$", re.M)
 SECTION_END = re.compile(r"^(?:## |<!--)", re.M)
 CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
 SOURCE_BULLET = re.compile(r"^- \[([^\]\n]*)\]\((viking://[^\r\n]+)\)[ \t]*$", re.M)
-NUMBERED_LINK = re.compile(r"\[(\d+)\]\((viking://[^\r\n]+)\)")
+NUMBERED_LINK = re.compile(r"\[(\d+)\]\((viking://[^)\r\n]+)\)")
 BARE_URI = re.compile(r"viking://[^\s)\]>\"]+")
 
 
@@ -52,29 +52,43 @@ def _extract_sources_section(body: str) -> tuple[str, dict[str, str], bool]:
     return cleaned, existing_titles, True
 
 
-def with_sources_list(text: str, sources: dict[int, dict]) -> str:
+def _ordered_cited_uris(
+    body: str, known: set[str], existing_titles: dict[str, str], include_unknown_numbered: bool
+) -> list[str]:
+    """Return cited source URIs in citation-number order, then bare links in body order."""
+    numbered: dict[int, str] = {}
+    extra: list[str] = []
+    for match in NUMBERED_LINK.finditer(body):
+        uri = match.group(2).rstrip(".,;:")
+        if not include_unknown_numbered and uri not in known and uri not in existing_titles:
+            continue
+        number = int(match.group(1))
+        if number not in numbered:
+            numbered[number] = uri
+        elif uri not in numbered.values() and uri not in extra:
+            extra.append(uri)
+    ordered = list(dict.fromkeys(numbered[number] for number in sorted(numbered)))
+    ordered.extend(uri for uri in extra if uri not in ordered)
+    for uri in BARE_URI.findall(body):
+        cleaned = uri.rstrip(".,;:")
+        if (cleaned in known or cleaned in existing_titles) and cleaned not in ordered:
+            ordered.append(cleaned)
+    return ordered
+
+
+def with_sources_list(
+    text: str, sources: dict[int, dict], *, include_unknown_numbered: bool = False
+) -> str:
     """Return the page with a Sources section listing the sources its body cites."""
     body, tail = _split_conflict_tail(text)
     body, existing_titles, had_heading = _extract_sources_section(body)
     by_uri = {source["uri"]: source for source in sources.values()}
-    cited_uris: list[str] = []
-
-    def remember(uri: str) -> None:
-        cleaned_uri = uri.rstrip(".,;:")
-        if cleaned_uri not in cited_uris:
-            cited_uris.append(cleaned_uri)
-
-    for match in NUMBERED_LINK.finditer(body):
-        uri = match.group(2).rstrip(".,;:")
-        if uri in by_uri or uri in existing_titles:
-            remember(uri)
+    cited_uris = _ordered_cited_uris(body, set(by_uri), existing_titles, include_unknown_numbered)
     for number in (int(value) for value in MARKER.findall(body)):
         if number in sources:
-            remember(sources[number]["uri"])
-    for uri in BARE_URI.findall(body):
-        cleaned_uri = uri.rstrip(".,;:")
-        if cleaned_uri in by_uri or cleaned_uri in existing_titles:
-            remember(cleaned_uri)
+            uri = sources[number]["uri"]
+            if uri not in cited_uris:
+                cited_uris.append(uri)
 
     lines = []
     for uri in cited_uris:
@@ -129,22 +143,7 @@ def resolve(text: str, sources: dict[int, dict]) -> str:
         return f"[{uri_to_num[source['uri']]}]({source['uri']})"
 
     body = MARKER.sub(replace, body)
-
-    cited_uris: list[str] = []
-
-    def remember(uri: str) -> None:
-        cleaned_uri = uri.rstrip(".,;:")
-        if cleaned_uri not in cited_uris:
-            cited_uris.append(cleaned_uri)
-
-    for match in NUMBERED_LINK.finditer(body):
-        uri = match.group(2).rstrip(".,;:")
-        if uri in by_uri or uri in existing_titles:
-            remember(uri)
-    for uri in BARE_URI.findall(body):
-        cleaned_uri = uri.rstrip(".,;:")
-        if cleaned_uri in by_uri or cleaned_uri in existing_titles:
-            remember(cleaned_uri)
+    cited_uris = _ordered_cited_uris(body, set(by_uri), existing_titles, False)
 
     lines = []
     for uri in cited_uris:
@@ -154,6 +153,15 @@ def resolve(text: str, sources: dict[int, dict]) -> str:
     if not lines:
         return body + ("\n\n" + tail if tail else ("\n" if had_heading else ""))
     return body + "\n\n## Sources\n\n" + "\n".join(lines) + "\n" + ("\n" + tail if tail else "")
+
+
+def normalize_sources(text: str) -> str:
+    """Return the page with its Sources list ordered to match its body citation numbers."""
+    body, _ = _split_conflict_tail(text)
+    body, _, _ = _extract_sources_section(body)
+    if not NUMBERED_LINK.search(body):
+        return text
+    return with_sources_list(text, {}, include_unknown_numbered=True)
 
 
 def main() -> int:

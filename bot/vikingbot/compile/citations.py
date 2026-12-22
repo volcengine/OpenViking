@@ -16,7 +16,7 @@ HEADING = re.compile(r"^## (?:Sources|来源)[ \t]*\r?$", re.M)
 SECTION_END = re.compile(r"^(?:## |<!--)", re.M)
 CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
 _SOURCE_BULLET = re.compile(r"^- \[([^\]\n]*)\]\((viking://[^\r\n]+)\)[ \t]*$", re.M)
-_NUMBERED_LINK = re.compile(r"\[(\d+)\]\((viking://[^\r\n]+)\)")
+_NUMBERED_LINK = re.compile(r"\[(\d+)\]\((viking://[^)\r\n]+)\)")
 _BARE_URI = re.compile(r"viking://[^\s)\]>\"]+")
 
 
@@ -93,6 +93,29 @@ def strip_sources_section(text: str) -> str:
     return cleaned + "\n" if cleaned else ""
 
 
+def _ordered_cited_uris(body: str, known: set[str], existing_titles: dict[str, str]) -> list[str]:
+    """Return cited source URIs in citation-number order, then bare links in body order."""
+    numbered: dict[int, str] = {}
+    extra: list[str] = []
+    for match in _NUMBERED_LINK.finditer(body):
+        uri = match.group(2).rstrip(".,;:")
+        if uri not in known and uri not in existing_titles:
+            continue
+        number = int(match.group(1))
+        if number not in numbered:
+            numbered[number] = uri
+        elif uri not in numbered.values() and uri not in extra:
+            extra.append(uri)
+    ordered = [numbered[number] for number in sorted(numbered)]
+    ordered = list(dict.fromkeys(ordered))
+    ordered.extend(uri for uri in extra if uri not in ordered)
+    for uri in _BARE_URI.findall(body):
+        cleaned = uri.rstrip(".,;:")
+        if (cleaned in known or cleaned in existing_titles) and cleaned not in ordered:
+            ordered.append(cleaned)
+    return ordered
+
+
 def resolve(text: str, sources: dict[int, Source]) -> str:
     """Replace ``[[sN]]`` markers in the page body with numbered links and rebuild Sources.
 
@@ -135,22 +158,7 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
         return f"[{uri_to_num[source.uri]}]({source.uri})"
 
     body = MARKER.sub(replace, body)
-
-    cited_uris: list[str] = []
-
-    def remember(uri: str) -> None:
-        cleaned_uri = uri.rstrip(".,;:")
-        if cleaned_uri not in cited_uris:
-            cited_uris.append(cleaned_uri)
-
-    for match in _NUMBERED_LINK.finditer(body):
-        uri = match.group(2).rstrip(".,;:")
-        if uri in by_uri or uri in existing_titles:
-            remember(uri)
-    for uri in _BARE_URI.findall(body):
-        cleaned_uri = uri.rstrip(".,;:")
-        if cleaned_uri in by_uri or cleaned_uri in existing_titles:
-            remember(cleaned_uri)
+    cited_uris = _ordered_cited_uris(body, set(by_uri), existing_titles)
 
     lines = []
     for uri in cited_uris:

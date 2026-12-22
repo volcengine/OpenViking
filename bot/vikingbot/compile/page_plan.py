@@ -32,9 +32,11 @@ PLAN_BATCH = 120
 # reader gets a page about one subject and a worker writes a page that fits one reply.
 PAGE_SOURCE_CHARS = 28_000
 PAGE_TYPES = ("entity", "concept", "method", "comparison", "analysis")
-_FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n.*?\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+_FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+_FRONTMATTER_TITLE = re.compile(r"^title:[ \t]*(.+?)[ \t]*$", re.M)
 _TITLE = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*\r?$", re.M)
 _WS = re.compile(r"\s+")
+_SEPARATOR_LINES = {"---", "..."}
 
 _PLANNER = """You plan the pages of a Wiki from a catalog of source documents.
 Work in two steps. First list the subjects the documents are about, then assign every document
@@ -135,11 +137,25 @@ def document_id(uri: str) -> str:
 
 def document_title(head: str, uri: str) -> str:
     """Return the title of a document from the first lines of its first file."""
-    body = _FRONTMATTER.sub("", head, count=1)
-    match = _TITLE.search(body)
+    frontmatter = _FRONTMATTER.match(head)
+    if frontmatter:
+        declared = _FRONTMATTER_TITLE.search(frontmatter.group(1))
+        if declared:
+            title = _WS.sub(" ", declared.group(1).strip().strip("\"'")).strip()
+            if title:
+                return title
+        head = head[frontmatter.end() :]
+    match = _TITLE.search(head)
     if match:
         return _WS.sub(" ", match.group(1)).strip()
-    first = next((line.strip() for line in body.splitlines() if line.strip()), "")
+    first = next(
+        (
+            line.strip()
+            for line in head.splitlines()
+            if line.strip() and line.strip() not in _SEPARATOR_LINES
+        ),
+        "",
+    )
     return _WS.sub(" ", first).strip() or uri.rsplit("/", 1)[-1]
 
 
@@ -206,20 +222,24 @@ async def describe_documents(
         first_text = next(
             (uri for uri in members if VikingMultiReadTool._media_kind(uri) != "image"), None
         )
-        if not summary and first_text:
+        first_head = ""
+        if first_text:
             try:
-                summary = await client.read_raw(first_text, limit=max(head_chars // 40, 5))
+                first_head = await client.read_raw(first_text, limit=max(head_chars // 40, 5))
             except Exception as error:  # noqa: BLE001 - reported with the document
-                raise CompileFailure(
-                    "SOURCE_READ_FAILED",
-                    f"{first_text}: {str(error)[:200]}",
-                    stage="pipeline",
-                ) from error
+                if not summary:
+                    raise CompileFailure(
+                        "SOURCE_READ_FAILED",
+                        f"{first_text}: {str(error)[:200]}",
+                        stage="pipeline",
+                    ) from error
+        if not summary:
+            summary = first_head
         description = {
             "abstract": abstract.strip(),
             "overview": overview.strip(),
             "head": summary[:head_chars].strip() if not abstract and not overview else "",
-            "title": document_title(summary, first_text or members[0]),
+            "title": document_title(first_head or summary, first_text or members[0]),
             "files": len(members),
             "size": sum(await asyncio.gather(*(chars_of(member) for member in members))),
         }
