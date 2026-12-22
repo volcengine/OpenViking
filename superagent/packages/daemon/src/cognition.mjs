@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { lookupMemberName } from './roster.mjs';
-import { chatTag, isoMinute, oneLine, shortenId, formatInboundLine, metadataTag } from './runtime-input.mjs';
+import { chatTag, isoMinute, oneLine, shortenId, formatInboundLine, metadataTag, userIdTag } from './runtime-input.mjs';
 import { normalizeEvent } from './event.mjs';
 import { estimateTokens } from './token-estimate.mjs';
 
@@ -18,7 +18,8 @@ export function formatCognitionJournalLine(item) {
     if (item.metadata?.event) return formatInboundLine(normalizeEvent(item.metadata.event));
     const from = lookupMemberName(item.chatId, item.actor) ?? shortenId(item.actor);
     return `[chat=${chatTag(item.chatId, item.threadId)} source=${item.metadata?.source || 'lark'} message_id=${item.messageId}`
-      + ` time=${isoMinute(item.atMs)} from=${from}] ${oneLine(item.text)}`;
+      + ` time=${isoMinute(item.atMs)} from=${from}${item.actor === 'unknown' ? '' : userIdTag(item.metadata?.source, null, item.actor)}]`
+      + ` ${oneLine(item.text)}`;
   }
   if (item.kind === 'outbound') {
     // PENDING means the external action may already have happened. Render it
