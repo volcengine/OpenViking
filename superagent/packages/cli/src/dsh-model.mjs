@@ -1210,25 +1210,26 @@ async function migrateCommand({ argv, env, stdout, prompter }) {
   const homeDir = dshHostHome(env);
   // Loaded here, not at the top: the migration reader is the only thing in this
   // command group that parses a settings document, and `list` must not pay for it.
-  const { readDshRoutes } = await import('../../daemon/src/dsh-settings-migrate.mjs');
-  const legacy = readDshRoutes({ dataDir: agent.dataDir, dshHomeMode: agent.dshHomeMode, homeDir, profile: LEGACY_PROFILE });
-  if (legacy.routes.length === 0) {
+  const {
+    readDshRoutes, readDshMigrationPending, writeDshMigrationPending, clearDshMigrationPending,
+  } = await import('../../daemon/src/dsh-settings-migrate.mjs');
+  const { dataDir } = agent;
+  const legacy = readDshRoutes({ dataDir, dshHomeMode: agent.dshHomeMode, homeDir, profile: LEGACY_PROFILE });
+  // The daemon leaves this record when its automatic migration wrote routes
+  // but could not verify them; this command shares it so a manual retry also
+  // re-verifies instead of trusting a profile that merely holds a route.
+  const pending = readDshMigrationPending({ dataDir });
+  if (legacy.routes.length === 0 && !pending) {
     stdout.write(t(`旧 profile（${LEGACY_PROFILE}）没有 model route，无需迁移。\n`,
       `The legacy profile (${LEGACY_PROFILE}) holds no model routes; nothing to migrate.\n`));
     return 0;
   }
 
-  const outcome = await withControl({ agent, deployment, env }, async (client, session) => {
-    const { providers } = await describeProviders(client);
-    const present = Object.keys(providers);
-    if (present.length > 0) return { status: 'current', present, live: session.live };
-    await updateSettings(client, () => legacy.routes.map((route) => ({
-      op: 'set', path: ['providers', route], value: legacy.providers[route],
-    })), { dataDir: agent.dataDir, dshHomeMode: agent.dshHomeMode, homeDir });
-    // Two proofs, the same pair the daemon's own migration uses: the document
-    // keeps every route, and a model adapter serves each one.
+  // Two proofs, the same pair the daemon's own migration uses: the document
+  // keeps every route, and a model adapter serves each one.
+  const verifiedRoutes = async (client, routes) => {
     const verified = await describeProviders(client);
-    const missing = legacy.routes.filter((route) => !Object.hasOwn(verified.providers, route));
+    const missing = routes.filter((route) => !Object.hasOwn(verified.providers, route));
     if (missing.length > 0) {
       throw new Error(t(
         `route 写入后 describe 里看不到：${missing.join(', ')}（${legacy.path} 保留未动）`,
@@ -1243,7 +1244,7 @@ async function migrateCommand({ argv, env, stdout, prompter }) {
         `The routes were written, but the model catalogue could not be read, so they are unconfirmed: ${error.message}`));
     }
     const listed = new Map((catalogue?.providers ?? []).map((entry) => [entry.provider, entry]));
-    const unserved = legacy.routes.filter((route) => !listed.get(route) || listed.get(route).error);
+    const unserved = routes.filter((route) => !listed.get(route) || listed.get(route).error);
     if (unserved.length > 0) {
       const detail = unserved.map((route) => `  ${route}: ${listed.get(route)?.error ?? t('没有 model 适配器', 'no model adapter')}`).join('\n');
       throw new Error(t(
@@ -1252,8 +1253,47 @@ async function migrateCommand({ argv, env, stdout, prompter }) {
         `The routes are in sdk-preset, but no adapter serves them:\n${detail}\n`
         + 'Fix them with ovsa dsh model and run ovsa dsh model migrate again.'));
     }
+  };
+
+  const outcome = await withControl({ agent, deployment, env }, async (client, session) => {
+    const { providers } = await describeProviders(client);
+    const present = Object.keys(providers);
+    const pendingRoutes = pending ? pending.routes.filter((route) => present.includes(route)) : [];
+    if (pendingRoutes.length > 0) {
+      await verifiedRoutes(client, pendingRoutes);
+      clearDshMigrationPending({ dataDir });
+      return { status: 'verified', present, verified: pendingRoutes, live: session.live };
+    }
+    if (pending) {
+      // None of the routes the record wrote is in the profile (the write did
+      // not land, or they were removed): drop it and continue normally.
+      clearDshMigrationPending({ dataDir });
+      if (legacy.routes.length === 0) return { status: 'absent', live: session.live };
+    }
+    if (present.length > 0) return { status: 'current', present, live: session.live };
+    if (legacy.routes.length === 0) return { status: 'absent', live: session.live };
+    // Recorded before the write, cleared only after both proofs pass: a
+    // failure here or a crash leaves the pending record for the next start.
+    writeDshMigrationPending({ dataDir }, legacy.routes);
+    await updateSettings(client, () => legacy.routes.map((route) => ({
+      op: 'set', path: ['providers', route], value: legacy.providers[route],
+    })), { dataDir, dshHomeMode: agent.dshHomeMode, homeDir });
+    await verifiedRoutes(client, legacy.routes);
+    clearDshMigrationPending({ dataDir });
     return { status: 'migrated', live: session.live };
   });
+
+  if (outcome.status === 'verified') {
+    stdout.write(t(
+      `sdk-preset 里已经有 route（${outcome.present.join(', ')}）；待校验的迁移（${outcome.verified.join(', ')}）已通过校验，没有写入。\n`,
+      `sdk-preset already has routes (${outcome.present.join(', ')}); the pending migration (${outcome.verified.join(', ')}) is verified, nothing was written.\n`));
+    return 0;
+  }
+  if (outcome.status === 'absent') {
+    stdout.write(t(`旧 profile（${LEGACY_PROFILE}）没有 model route，无需迁移。\n`,
+      `The legacy profile (${LEGACY_PROFILE}) holds no model routes; nothing to migrate.\n`));
+    return 0;
+  }
 
   if (outcome.status === 'current') {
     stdout.write(t(
