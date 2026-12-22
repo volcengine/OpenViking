@@ -395,10 +395,9 @@ class TempUploadStore:
     @asynccontextmanager
     async def _lock_shared_upload_dir(uri: str, ctx: RequestContext):
         vfs = get_viking_fs()
-        agfs = vfs._async_agfs
-        guard = PathLockGuard(agfs)
+        guard = PathLockGuard(vfs.async_agfs)
         try:
-            await guard.acquire(lambda: agfs.pathlock_acquire_tree(vfs._uri_to_path(uri, ctx=ctx)))
+            await guard.acquire(lambda: vfs.pathlock_tree(uri, ctx=ctx))
             yield guard.lease
         finally:
             await guard.close()

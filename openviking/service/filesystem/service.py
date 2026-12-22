@@ -2605,17 +2605,25 @@ class FSService:
     async def execute_directory_expire(self, message: DirectoryTaskMessage) -> dict[str, Any]:
         """Run one queue message without mutating its enqueue-time cutoff."""
         viking_fs = self._ensure_initialized()
-        sessions = self._sessions
+
+        requested_scope = normalize_scope(message.scope)
+        if (
+            DirectoryTaskScope.SESSIONS in resolve_scopes(requested_scope)
+            and self._sessions is None
+        ):
+            raise NotInitializedError(
+                "SessionService",
+                details={"scope": requested_scope.value, "missing": "SessionService"},
+            )
 
         ctx = RequestContext(
             user=UserIdentifier(message.account_id, message.user_id),
             role=Role.USER,
         )
         calendar = CalendarCleanup(self)
-        session_cleanup = SessionCleanup(self, viking_fs, sessions) if sessions is not None else None
+        session_cleanup = SessionCleanup(self, viking_fs, self._sessions)
         temp_cleanup = TempBucketCleanup(viking_fs)
 
-        requested_scope = normalize_scope(message.scope)
         result: dict[str, Any] = {
             "scope": requested_scope.value,
             "older_than_days": message.older_than_days,
@@ -2627,8 +2635,6 @@ class FSService:
             if scope is DirectoryTaskScope.EVENTS:
                 await calendar.clean(ctx, message.cutoff_ms, stats)
             elif scope is DirectoryTaskScope.SESSIONS:
-                if session_cleanup is None:
-                    raise NotInitializedError("SessionService")
                 await session_cleanup.clean(ctx, message.cutoff_ms, stats)
             elif scope is DirectoryTaskScope.TEMP:
                 await temp_cleanup.clean(ctx, message.cutoff_ms, stats)

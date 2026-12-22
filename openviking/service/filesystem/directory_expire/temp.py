@@ -13,6 +13,7 @@ from openviking.service.filesystem.directory_expire.scopes import (
     async_iter_expired_calendar_days,
     record_cleanup_failure,
 )
+from openviking.service.task.tracker import get_task_tracker
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import LS_ALL_NODES
 
@@ -142,8 +143,6 @@ class TempBucketCleanup:
             if is_not_found_error(exc):
                 return False
             raise
-
-        from openviking.service.task.tracker import get_task_tracker
 
         tracker = get_task_tracker()
         for reference in refs:
