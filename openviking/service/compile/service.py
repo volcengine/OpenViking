@@ -209,7 +209,10 @@ class CompileRequest(BaseModel):
         if "compile_name" in data:
             if set(data) - {"compile_name", "args"}:
                 raise ValueError(
-                    "To run a saved configuration, send compile_name and optional args."
+                    "To run a saved configuration, send compile_name and optional "
+                    "args to POST /api/v1/compile. "
+                    "Save the execution inputs with compile_name using POST /api/v1/compile/create. "
+                    "See https://docs.openviking.ai/en/api/23-agent-runtime"
                 )
             if data["compile_name"] is None:
                 raise ValueError("compile_name must not be null")
