@@ -553,6 +553,10 @@ export class WorkerExecutor {
       const ledgerRecord = task.runtime === 'dsh' ? this.sessionBook?.taskSession?.(task.id) ?? null : null;
       const resumeSession = ledgerRecord ? ledgerRecord.sessionId ?? null : task.native_session ?? null;
       if (resumeSession && cachedPolicy(task.id) !== policy) {
+        // The ledger, not the task projection, is authoritative for a DSH
+        // task: clear it under a fresh owner claim too, or every retry keeps
+        // resuming the session the changed policy refuses and never opens one.
+        if (task.runtime === 'dsh') this.sessionBook?.resetTask?.(task.id);
         return { text: '', error: 'The fixed Worker policy changed; rebuild this session from the task record.', sessionLost: true, policyChanged: true };
       }
       // A followed task is still useful through its brief and artifacts when

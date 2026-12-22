@@ -6,6 +6,8 @@
 // an owner claim, so a replaced runtime or a finished turn cannot write its
 // session back; the process part is the registry of live leases.
 
+import { randomUUID } from 'node:crypto';
+
 const ROUTER_KEY = 'router';
 
 export function routerScope() {
@@ -128,5 +130,16 @@ export class DshSessionBook {
 // runtime: its dsh session must not be resumed if it ever comes back.
   forgetTask(taskId) {
     return this.store?.deleteScopedSession?.(taskScope(taskId).key) ?? false;
+  }
+
+  // A task's fixed Worker policy changed: the session recorded under the old
+  // policy must not be resumed. Claim the row under a fresh owner and clear
+  // its session (owner CAS), leaving the authoritative empty row a failed
+  // turn leaves: the next turn opens a new session, and a late write from the
+  // old owner cannot put the retired session back.
+  resetTask(taskId, owner = `policy:${randomUUID()}`) {
+    const claim = this.claimTask(taskId, owner);
+    if (!claim) return false;
+    return this.clearTask(claim);
   }
 }
