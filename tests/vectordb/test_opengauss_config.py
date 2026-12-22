@@ -176,7 +176,18 @@ def test_build_default_index_meta_uses_configured_index_knobs():
     assert meta["ScalarIndex"] == ["uri"]
 
 
-def test_direct_adapter_constructor_validates_and_normalizes_all_config_fields():
+@pytest.mark.parametrize(
+    "pool_settings,minimum,maximum",
+    [
+        ({"connection_pool_min_size": "2", "connection_pool_max_size": "4"}, 2, 4),
+        ({"connection_pool_max_size": 8}, 8, 8),
+        ({}, 32, 32),
+        ({"connection_pool_max_size": 64}, 32, 64),
+    ],
+)
+def test_direct_adapter_constructor_validates_and_normalizes_all_config_fields(
+    pool_settings, minimum, maximum
+):
     with patch.object(OpenGaussCollectionAdapter, "_connect", return_value=None):
         adapter = OpenGaussCollectionAdapter(
             collection_name="context",
@@ -190,16 +201,15 @@ def test_direct_adapter_constructor_validates_and_normalizes_all_config_fields()
                 shard_count="4",
                 index_type="hnsw",
                 maintenance_work_mem_mb=128,
-                connection_pool_min_size="2",
-                connection_pool_max_size="4",
+                **pool_settings,
             ),
         )
 
     assert adapter._port == 5432
     assert adapter._shard_count == 4
     assert adapter._maintenance_work_mem_mb == 128
-    assert adapter._connection_pool_min_size == 2
-    assert adapter._connection_pool_max_size == 4
+    assert adapter._connection_pool_min_size == minimum
+    assert adapter._connection_pool_max_size == maximum
 
 
 @pytest.mark.parametrize(

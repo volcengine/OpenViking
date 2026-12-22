@@ -839,3 +839,96 @@ async def read_abstract_overview_pending_snapshot(
     finally:
         if owns_lease:
             await viking_fs._async_agfs.pathlock_release(snapshot_lease)
+
+
+async def write_default_directory_abstract(
+    viking_fs: Any,
+    directory_uri: str,
+    *,
+    ctx: RequestContext,
+    description: Optional[str] = None,
+    lease_ref: Optional[Dict[str, Any]] = None,
+    ingest_options: Any = None,
+) -> None:
+    """Write a default .abstract.md sidecar and submit its L0 vector record."""
+    from openviking.core.namespace import context_type_for_uri, uri_leaf_name
+    from openviking.utils.embedding_utils import vectorize_directory_meta
+
+    directory_uri = directory_uri.rstrip("/")
+    abstract = (description or "").strip() or f"# {uri_leaf_name(directory_uri)}"
+    meta = {
+        "generated_by": {"component": "FSService", "trigger": "mkdir"},
+        "freshness": {
+            "total_entries": 0,
+            "sampled_entries": 0,
+            "unsampled_entries": 0,
+            "pending_child_changes": 0,
+        },
+    }
+    await viking_fs.write_file(
+        f"{directory_uri}/.abstract.md",
+        render_abstract_overview(ContextLevel.ABSTRACT, directory_uri, abstract, meta),
+        ctx=ctx,
+        lease_ref=lease_ref,
+    )
+    await vectorize_directory_meta(
+        uri=directory_uri,
+        abstract=abstract,
+        overview="",
+        context_type=context_type_for_uri(directory_uri),
+        ctx=ctx,
+        ingest_options=ingest_options,
+        include_overview=False,
+        viking_fs=viking_fs,
+    )
+
+
+async def ensure_resource_parent_directories(
+    viking_fs: Any,
+    target_uris: str | Sequence[str],
+    *,
+    ctx: RequestContext,
+) -> None:
+    """Ensure missing viking://resources ancestor directories have default L0 records."""
+    from openviking.storage.acl import (
+        DIRECTORY_ACL_LOCK_TIMEOUT_SECS,
+        acl_ancestors,
+        is_acl_uri,
+    )
+
+    checked: set[str] = set()
+    to_init: dict[str, None] = {}
+    for raw in (target_uris,) if isinstance(target_uris, str) else target_uris:
+        if not is_acl_uri(raw):
+            continue
+        missing: list[str] = []
+        for uri in reversed(acl_ancestors(raw)[1:-1]):
+            if uri in checked or uri in to_init:
+                break
+            try:
+                await viking_fs.stat_raw(f"{uri}/.abstract.md", ctx=ctx)
+                checked.add(uri)
+                break
+            except Exception as exc:
+                if not is_not_found_error(exc):
+                    raise
+            missing.append(uri)
+        for uri in reversed(missing):
+            to_init[uri] = None
+    for dir_uri in to_init:
+        await viking_fs.mkdir(dir_uri, exist_ok=True, ctx=ctx)
+        abstract_uri = f"{dir_uri}/.abstract.md"
+        lease = await viking_fs._async_agfs.pathlock_acquire_exact(
+            viking_fs._uri_to_path(abstract_uri, ctx=ctx),
+            timeout_secs=DIRECTORY_ACL_LOCK_TIMEOUT_SECS,
+        )
+        try:
+            try:
+                await viking_fs.stat_raw(abstract_uri, ctx=ctx, refresh=True)
+                continue
+            except Exception as exc:
+                if not is_not_found_error(exc):
+                    raise
+            await write_default_directory_abstract(viking_fs, dir_uri, ctx=ctx, lease_ref=lease)
+        finally:
+            await viking_fs._async_agfs.pathlock_release(lease)

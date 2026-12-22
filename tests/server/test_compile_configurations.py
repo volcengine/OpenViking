@@ -14,17 +14,17 @@ from pydantic import ValidationError
 
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
-from openviking.service.compile_scheduler import CompileScheduler
-from openviking.service.compile_service import (
+from openviking.service.compile.scheduler import CompileScheduler
+from openviking.service.compile.service import (
     CompileConfigUpdate,
     CompileCreateRequest,
     CompileRequest,
     CompileSessionAccepted,
     CompileSessionStatus,
 )
-from openviking.service.compile_targets import new_record, parse_schedule
-from openviking.service.external_task_service import CompileDependencyFailure
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.compile.targets import new_record, parse_schedule
+from openviking.service.external_task.service import CompileDependencyFailure
+from openviking.service.task.tracker import get_task_tracker
 from openviking.storage.errors import ResourceBusyError
 from openviking.storage.queuefs import get_queue_manager
 from openviking.storage.queuefs.compile_target_tag_processor import CompileTargetTagProcessor
@@ -174,11 +174,26 @@ def test_execution_rejects_invalid_owner(owner, payload):
         CompileRequest.model_validate({**payload, "args": {"owner_user_id": owner}})
 
 
+def test_rules_execution_accepts_source_objects_without_skill():
+    request = CompileRequest.model_validate(
+        {
+            "to": "viking://~/memories/rules",
+            "from": ["viking://resources/a", {"path": "https://example.com/r.md"}],
+        }
+    )
+    assert request.skill is None and len(request.from_) == 2
+
+
+@pytest.mark.parametrize("value", [None, "true", 1])
+def test_named_execution_rejects_non_boolean_full_mode(value):
+    with pytest.raises(ValidationError, match="args.is_full_mode must be a boolean"):
+        CompileRequest(compile_name="wiki", args={"is_full_mode": value})
+
+
 def test_named_execution_keeps_supported_args():
     selection = {"owner_user_id": "alice", "session-id": "cmp_first", "loop_turn": 300}
-    request = CompileRequest.model_validate(
-        {"compile_name": "wiki", "args": {**selection, "model_name": "ignored", "mode": "full"}}
-    )
+    args = {**selection, "model_name": "ignored", "mode": "full", "is_full_mode": False}
+    request = CompileRequest.model_validate({"compile_name": "wiki", "args": args})
     assert request.args == selection
 
 
@@ -331,6 +346,7 @@ async def test_creation_rejects_invalid_input_before_side_effects(
         assert "compile_name" in response.text
     for args, reason in (
         ({"auto_update": "false"}, "args.auto_update must be a boolean"),
+        ({"is_full_mode": True}, "args.is_full_mode is only valid"),
         (
             {
                 "auto_update": True,
@@ -521,6 +537,31 @@ async def test_same_name_configuration_and_runs_are_user_scoped(service, app, cl
     assert changed.status_code == 200, changed.text
     assert (await service.compile.get_config(name, ctx))["instruction"] == ctx.user.user_id
     assert (await service.compile.get_config(name, other))["instruction"] == "updated"
+
+
+async def test_update_config_rejects_stale_revision_under_lock(service, app, client, monkeypatch):
+    ctx, _ = await prepare(service, app, monkeypatch)
+    name = SAVED_INPUTS["compile_name"]
+    original = {**SAVED_INPUTS, "args": {"language": "zh", "style": "old"}}
+    assert (await client.post("/api/v1/compile/create", json=original)).status_code == 200
+    saved = await client.get("/api/v1/compile/config", params={"compile_name": name})
+    revision = saved.json()["result"]["revision"]
+    store = service.compile.lifecycle.store
+    scope = (ctx.account_id, ctx.user.user_id, name)
+    stale = await store.get(*scope)
+    monkeypatch.setattr(service.compile, "_configuration", AsyncMock(return_value=stale))
+    # Run progress is not a configuration edit.
+    await store.update_config(*scope, {"progress": {"source_commit": "baseline"}})
+    body = {**SAVED_INPUTS, "auto_update": False, "expected_revision": revision}
+    path = "/api/v1/compile/config/update"
+    updated = await client.post(path, json={**body, "args": {"language": "zh"}})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["result"]["revision"] != revision
+    response = await client.post(path, json={**body, "instruction": "stale"})
+    assert response.status_code == 409, response.text
+    current = await store.get(*scope)
+    assert current["args"] == {"language": "zh"}
+    assert current["instruction"] is None
 
 
 async def test_update_config_revalidates_target_against_locked_state(
@@ -935,7 +976,6 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert state["execution_context"]["owner_user_id"] == ctx.user.user_id
     assert "conflict_num" not in state
     assert state["progress"]["source_commit"] == run["meta"]["start_snapshot"]
-    assert state["progress"]["model_name"] == ""
     assert runtime.calls[-1]["args"]["changes"]["execution"]["mode"] == "full"
     assert "compile" not in runtime.calls[-1]
     assert "compile_name" not in runtime.calls[-1]
@@ -949,7 +989,9 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
 
     added_source = SOURCE + "-added"
     await service.viking_fs.write_file(f"{added_source}/source.md", "source", ctx=ctx)
-    update = CompileConfigUpdate(**inputs, auto_update=False)
+    update = CompileConfigUpdate(
+        **inputs, auto_update=False, args={"model_name": "model-a"}, instruction="Summarize"
+    )
     for sources in ([SOURCE, added_source], [SOURCE]):
         update.from_ = sources
         await service.compile.update_config(update, ctx)
@@ -965,19 +1007,26 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert state["task_first_create_time"] == created_at
     assert state["last_run_time"] == noop.created_at
     assert state["last_triggered_slot"] is None
+    assert state["args"] == noop_run["params"]["args"] == update.args
+    assert state["instruction"] == noop_run["params"]["instruction"] == update.instruction
+
+    forced = await execute(
+        {"compile_name": compile_name, "args": {"is_full_mode": True}}, "compile-forced-full"
+    )
+    assert forced.status == "completed", forced.error
+    assert len(runtime.calls) == 2
+    assert "is_full_mode" not in runtime.calls[-1]["args"]
+    plan = runtime.calls[-1]["args"]["changes"]
+    assert plan["execution"]["mode"] == "full"
 
     await service.viking_fs.write_file(f"{SOURCE}/source.md", "updated", ctx=ctx)
     incremental = await execute({"compile_name": compile_name}, "compile-updated-source")
     assert incremental.status == "completed", incremental.error
     assert runtime.calls[-1]["args"]["changes"]["execution"]["mode"] == "incremental"
-    update.args = {"model_name": "model-a"}
-    await service.compile.update_config(update, ctx)
-    modeled = await execute({"compile_name": compile_name}, "compile-model-change")
-    assert modeled.status == "completed", modeled.error
-    assert runtime.calls[-1]["args"]["changes"]["execution"]["mode"] == "full"
+    assert runtime.calls[-1]["args"]["changes"]["base"] == plan["head"]
 
     state_before_full = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
-    assert state_before_full["progress"]["model_name"] == "model-a"
+    assert set(state_before_full["progress"]) == {"source_commit", "processed_roots"}
     runs_before_full = await store.list_runs(ctx.account_id, ctx.user.user_id, compile_name)
     full = await execute({**INPUTS, "to": inputs["to"]}, "compile-full-execution")
     assert full.status == "completed", full.error

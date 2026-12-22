@@ -10,13 +10,8 @@ import type {
 export type OpenUri = (_uri: string) => void;
 
 export interface ConsoleTaskNotificationsProps {
-  locale: Locale;
-  hideCommandTaskNotifications?: boolean;
-  notificationStyle?: 'native' | 'workbench';
   extraNotices?: readonly NotificationItem[];
   onRemoveExtraNotice?: (_id: string) => void;
-  /** 宿主翻译刷新版本号；远端词条异步到达时递增以重放通知。 */
-  translationRevision?: number;
   onOpenMemoryUri?: OpenUri;
   notices?: ConsoleTaskNoticeOptions;
   onTaskTrackingChange?: (
@@ -27,7 +22,6 @@ export interface ConsoleTaskNotificationsProps {
 export function buildTaskNoticeVersion({
   locale,
   copyRevision,
-  translationRevision,
   task,
   override,
   memoryCompleted,
@@ -35,7 +29,6 @@ export function buildTaskNoticeVersion({
 }: {
   locale: Locale;
   copyRevision: number;
-  translationRevision: number;
   task: TrackedTask;
   override?: Partial<ConsoleTaskNoticeContent>;
   memoryCompleted: boolean;
@@ -44,7 +37,6 @@ export function buildTaskNoticeVersion({
   return JSON.stringify([
     locale,
     copyRevision,
-    translationRevision,
     task.key,
     task.status,
     task.stage,
@@ -53,7 +45,7 @@ export function buildTaskNoticeVersion({
     task.uri,
     task.compile,
     override?.type,
-    override?.showResourceUri,
+    override?.resourceUriDisabled,
     task.counts,
     task.items,
     memoryCompleted,

@@ -39,7 +39,7 @@ PROVIDER_BINDING = frozenset(
 # binding. Cluster-maintained runtime switches (encoding_format, cache_dir,
 # enable_fusion, res_level, max_video_frames) are intentionally not listed: they
 # are behavior/infra defaults, not tenant routing or credentials.
-PROVIDER_SPECIFIC_ISOLATED = frozenset({"extra_body", "model_path"})
+PROVIDER_SPECIFIC_ISOLATED = frozenset({"extra_body", "model_path", "request_format"})
 BACKEND_CONNECTIONS = frozenset(
     {"path", "url", "volcengine", "vikingdb", "cuvs", "opengauss", "pgvector", "custom_params"}
 )
@@ -124,7 +124,7 @@ def resolve_effective_vectordb(
         account = AccountVectorDBConfig.model_validate(account)
     if cluster is None and account is None:
         raise ValueError("Account requires settings.vectordb or cluster storage.vectordb")
-    base = cluster.model_dump(by_alias=True) if cluster is not None else {}
+    base = cluster.model_dump(by_alias=True, exclude_unset=True) if cluster is not None else {}
     override = _account_values(account)
     if "project_name" in override:
         override["project"] = override.pop("project_name")

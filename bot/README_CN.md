@@ -320,18 +320,14 @@ export OPENVIKING_CONFIG_FILE=/path/to/ov.conf
 | `bot.sandbox.backend` | `direct` | 执行后端 |
 | `bot.sandbox.mode` | `shared` | 工作区隔离方式 |
 | `bot.sandbox.backends.direct.allow_exec` | `true` | 是否允许 Agent 通过内置 `exec` 工具在宿主机执行命令；关闭后也禁止子 Agent 和 Compile 使用该工具 |
-| `bot.sandbox.backends.direct.allow_compile_exec` | `false` | Compile 默认使用专用读取工具；只有此项和 `allow_exec` 均为 `true` 时，才允许 Compile Agent 在宿主机执行命令 |
+| `bot.sandbox.allow_compile_exec` | `false` | Compile worker 默认仅使用文件与检索工具；设为 `true` 后所有沙箱后端都允许 Compile worker 执行命令（Direct 还需 `allow_exec: true`；用于带自定义脚本的 Skill） |
 | `bot.heartbeat.enabled` | `true` | 是否周期检查 `HEARTBEAT.md` |
 | `bot.heartbeat.interval_seconds` | `600` | 心跳间隔 |
 | `bot.mode` | `normal` | 可选 `normal`、`readonly`、`debug` |
 
-### 编译执行模式
+### 编译执行
 
-Python VikingBot 的 `/runtime/v1/tasks` 默认使用 `bot.compile.mode = "simple"`。每个任务启动一个 AgentLoop，按 Skill 和 instruction 分页读取源，边读边向目标目录写入单个文本文件。增量任务还可以读取源快照之间的差异。simple 支持资源和 memory 目标。发布 Skill 包或使用原有编译流程，请在 `ov.conf` 中显式配置 complex：
-
-```json
-{ "bot": { "compile": { "mode": "complex" } } }
-```
+Python VikingBot 的 `/runtime/v1/tasks` 一律以管线执行编译：读取来源，按 `bot.compile.shard_chars` 把来源打包成分片，每个分片交给一个 worker，worker 按 Skill 写出 Markdown 草稿。分片多于一个时，管线在发布前对草稿分组、合并。管线在进程内解析引用标记、校验页面后统一发布，Skill 要求根索引时由管线写出 `index.md`。worker 默认没有 shell；若自定义 Skill 需要执行脚本，需开启 `bot.sandbox.allow_compile_exec = true`（Direct 同时保持 `allow_exec = true`）。增量任务读取源快照之间的差异。支持 resource、memory 和 Skill 包三类目标。
 
 ### OpenViking 召回配置
 

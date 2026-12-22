@@ -9,6 +9,7 @@ from typing import Any
 
 from loguru import logger
 
+from openviking.utils.model_aimd import ModelRecoveryExhausted
 from openviking.utils.rule_delivery import MAX_RULE_RESULT_CHARS, bound_rule_text
 from vikingbot.agent.tools.base import TOOL_RESULT_DIRECTORY
 from vikingbot.config.schema import SessionKey
@@ -516,6 +517,8 @@ class LoopCompactionMixin:
                 if summary:
                     return summary
                 logger.warning("Tool-loop compaction summary attempt {}/3 was empty", attempt)
+            except ModelRecoveryExhausted:
+                raise
             except Exception as exc:
                 logger.warning("Tool-loop compaction summary attempt {}/3 failed: {}", attempt, exc)
         return ""

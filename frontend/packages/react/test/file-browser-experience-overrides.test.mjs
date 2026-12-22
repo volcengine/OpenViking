@@ -19,16 +19,15 @@ const fixture = () =>
       return ok({ items: [], total: 0, has_more: false });
     return ok('Document');
   });
-const render = (fetch, dataSource, currentUri = uri, sections) =>
+const render = (fetch, dataSource, currentUri = uri) =>
   h(
     OpenVikingProvider,
     { fetch },
     h(FileBrowser, {
       rootUri: directory,
       uri: currentUri,
-      dashboardKinds: ['experience'],
+
       experienceDataSource: dataSource,
-      experienceDashboardSlots: { sections },
     }),
   );
 
@@ -44,7 +43,7 @@ const openDashboard = (container) =>
     ),
   );
 
-test('experience metrics and section rendering can be overridden independently', async () => {
+test('custom metrics recover independently of native sources', async () => {
   await initI18n('en');
   const fetch = fixture();
   const requests = [];
@@ -56,13 +55,7 @@ test('experience metrics and section rendering can be overridden independently',
       return { injectionCount: 2, recallCount: 4, injectionRate: 0.5 };
     },
   };
-  const sections = {
-    effect: ({ data }, content) =>
-      data.effect
-        ? h('div', null, `Custom recalls: ${data.effect.recallCount}`)
-        : content,
-  };
-  const view = await mount(render(fetch, dataSource, uri, sections));
+  const view = await mount(render(fetch, dataSource, uri));
   try {
     await openDashboard(view.container);
     assert.match(view.container.textContent, /Metrics unavailable/);
@@ -72,7 +65,11 @@ test('experience metrics and section rendering can be overridden independently',
         (button) => button.textContent === 'Retry',
       ),
     );
-    assert.match(view.container.textContent, /Custom recalls: 4/);
+    assert.match(
+      view.container.querySelector('.ov-experience-dashboard__metrics')
+        .textContent,
+      /50/,
+    );
     const previous = requests.at(-1);
     await click(
       view.container.querySelector(

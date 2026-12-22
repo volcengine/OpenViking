@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import CloseIcon from '../../../../../icons/svg/viking-bot/remove.svg?react';
 import type { ReactNode } from 'react';
-import type { NoticeItem } from './types.js';
+import type { StackCard } from './use-stack-notices.js';
 import { StatusIcon } from './status-icon.js';
 
 export function Notice({
@@ -17,7 +17,7 @@ export function Notice({
 }: {
   active: boolean;
   kind: 'notification' | 'toast';
-  notice: NoticeItem;
+  notice: StackCard;
   closeLabel: string;
   onRemove: (_id: string) => void;
   /** 卡片底部的一条附加区域，例如堆叠时的「N 个更多通知」。 */
@@ -25,6 +25,7 @@ export function Notice({
 }) {
   const {
     id,
+    stack,
     type,
     title,
     content,
@@ -49,19 +50,24 @@ export function Notice({
     }
   }, []);
   const dismiss = useCallback(() => {
+    if (stack) return stack.dismiss(id);
     onDismiss?.();
     onRemove(id);
-  }, [onDismiss, onRemove, id]);
-  // Effect necessity: synchronize the browser auto-dismiss timer with notice updates,
-  // hover and keyboard focus; elapsed time cannot be handled by click events.
-  // Cleanup cancels the old timer on update/unmount.
+  }, [id, onDismiss, onRemove, stack]);
+  // Coordinate browser hover/focus with the logical stack timer. Release a
+  // pause when a visible card is folded or unmounted. Standalone notices own
+  // their timer and clear it on the next change or unmount.
+  const paused = hovered || focused || !active;
   useEffect(() => {
-    if (!active || duration <= 0 || hovered || focused) {
-      return;
+    if (stack) {
+      if (!paused) return;
+      stack.pause(id, true);
+      return () => stack.pause(id, false);
     }
+    if (paused || duration <= 0) return;
     const timer = window.setTimeout(dismiss, duration);
     return () => window.clearTimeout(timer);
-  }, [notice, duration, hovered, focused, dismiss, active]);
+  }, [stack, id, paused, duration, dismiss]);
   const close = () => {
     const element = root.current;
     if (element?.contains(document.activeElement)) {

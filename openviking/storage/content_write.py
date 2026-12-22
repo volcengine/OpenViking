@@ -41,18 +41,18 @@ from openviking.resource.processing_mode import (
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import map_exception, mapped_error_result
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import (
+from openviking.service.task.domain import (
     collect_queue_work_errors,
     resolve_queue_status_error_code,
     task_failure_to_error,
 )
-from openviking.service.task_tracker import (
+from openviking.service.task.tracker import (
     TaskStatus,
     get_task_tracker,
     wait_for_enqueued_work,
 )
-from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import (
+from openviking.service.task.tracker_concurrency import run_to_completion
+from openviking.service.task.work_index import (
     bind_task_context,
     get_task_context,
 )
@@ -65,6 +65,7 @@ from openviking.session.memory.utils.resource_refs import (
 )
 from openviking.storage.abstract_overview import (
     AbstractOverviewFormatError,
+    ensure_resource_parent_directories,
     is_abstract_overview_uri,
     prepare_abstract_overview_write,
 )
@@ -921,6 +922,11 @@ class ContentWriteCoordinator:
                     ],
                     ctx=authorized_ctx,
                 )
+                new_uris = [op["uri"] for op, existed, _ in pending if not existed]
+                if new_uris:
+                    await ensure_resource_parent_directories(
+                        self._viking_fs, new_uris, ctx=authorized_ctx
+                    )
             try:
                 for operation, existed, write_mode in pending:
                     uri = operation["uri"]
@@ -2196,8 +2202,11 @@ class ContentWriteCoordinator:
                 ctx=ctx,
                 lease=lease,
                 ingest_options=ingest_options,
+                defer_vector_hydration=True,
             )
 
+            if is_new_file:
+                await ensure_resource_parent_directories(self._viking_fs, uri, ctx=ctx)
             await self._commit_content(
                 [uri],
                 lease,
@@ -2260,6 +2269,7 @@ class ContentWriteCoordinator:
                             options=ingest_options,
                             ctx=ctx,
                             lease=lease,
+                            file_content=final_bytes,
                         )
                         await lock_guard.close()
                         await enqueue_directory_refresh(parent.uri, 1, ctx=ctx)

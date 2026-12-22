@@ -15,10 +15,10 @@ from openviking.parse.understanding_api import (
     UnderstandingAPI,
 )
 from openviking.server.identity import RequestContext, Role
-from openviking.service.resource_service import ResourceService
-from openviking.service.task_domain import QueueWorkSummary, WorkSummary
-from openviking.service.task_tracker import TaskStatus, TaskTracker
-from openviking.service.task_work_index import TASK_WORK_ID_FIELD
+from openviking.service.resource.service import ResourceService
+from openviking.service.task.domain import QueueWorkSummary, WorkSummary
+from openviking.service.task.tracker import TaskStatus, TaskTracker
+from openviking.service.task.work_index import TASK_WORK_ID_FIELD
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg, AddResourcePhase
 from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
 from openviking.storage.queuefs.queue_manager import QueueManager
@@ -116,7 +116,6 @@ async def _interrupt_staged_add_resource(monkeypatch, task_status):
     )
     service = SimpleNamespace(
         execute_add_resource_job=AsyncMock(side_effect=asyncio.CancelledError),
-        _link_resource_reason_memory=AsyncMock(),
         _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
     )
     viking_fs = SimpleNamespace(
@@ -625,7 +624,7 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     queue_manager = SimpleNamespace(enqueue=AsyncMock())
     feishu_config = FeishuConfig(app_id="account-app", app_secret="account-secret")
     monkeypatch.setattr(
-        "openviking.service.task_tracker.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
         Mock(return_value=task_tracker),
     )
     monkeypatch.setattr(
@@ -645,14 +644,14 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
         SimpleNamespace(should_delegate=Mock(return_value=False)),
     )
     monkeypatch.setattr(
-        "openviking.service.resource_service.is_git_repo_url",
+        "openviking.service.resource.service.is_git_repo_url",
         Mock(return_value=False),
     )
     monkeypatch.setattr(
         "openviking.connector.delegate.ConnectorDelegate.supported_args",
         Mock(return_value=set()),
     )
-    monkeypatch.setattr("openviking.service.resource_service.uuid4", Mock(return_value="task-1"))
+    monkeypatch.setattr("openviking.service.resource.service.uuid4", Mock(return_value="task-1"))
 
     async def preflight(_self, _source, *, feishu_access_token=None, **kwargs):
         assert feishu_access_token == "u-secret"
@@ -772,7 +771,7 @@ async def test_local_source_job_stages_snapshot_before_enqueue(monkeypatch, tmp_
         SimpleNamespace(should_delegate=Mock(return_value=False)),
     )
     monkeypatch.setattr(
-        "openviking.service.resource_service.is_git_repo_url",
+        "openviking.service.resource.service.is_git_repo_url",
         Mock(return_value=False),
     )
     ctx = RequestContext(
@@ -882,7 +881,7 @@ async def test_uat_producer_cancellation_respects_queue_ownership(
         pathlock_release=release,
     )
     monkeypatch.setattr(
-        "openviking.service.task_tracker.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
         Mock(return_value=task_tracker),
     )
     monkeypatch.setattr(
@@ -911,7 +910,7 @@ async def test_uat_producer_cancellation_respects_queue_ownership(
         SimpleNamespace(should_delegate=Mock(return_value=False)),
     )
     monkeypatch.setattr(
-        "openviking.service.resource_service.is_git_repo_url",
+        "openviking.service.resource.service.is_git_repo_url",
         Mock(return_value=False),
     )
     monkeypatch.setattr(
@@ -1139,8 +1138,10 @@ async def test_prepared_add_resource_job_forwards_processing_mode():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["", "Keep for quarterly planning"])
 async def test_add_resource_processor_persists_final_uri_and_cleans_staged_source(
     monkeypatch,
+    reason,
 ):
     final_uri = "viking://resources/真实文档标题"
     telemetry_id = "telemetry-final-resource"
@@ -1166,7 +1167,6 @@ async def test_add_resource_processor_persists_final_uri_and_cleans_staged_sourc
         execute_add_resource_job=AsyncMock(
             return_value={"status": "success", "root_uri": final_uri}
         ),
-        _link_resource_reason_memory=AsyncMock(),
         _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
     )
     monkeypatch.setattr(
@@ -1196,6 +1196,7 @@ async def test_add_resource_processor_persists_final_uri_and_cleans_staged_sourc
         user_id="user-1",
         role="user",
         bypass_acl=True,
+        reason=reason,
         telemetry_id=telemetry_id,
         defer_target_resolution=True,
         internal_task=True,
@@ -1314,7 +1315,6 @@ async def test_add_resource_processor_collects_stats_without_registered_telemetr
     processor = AddResourceProcessor(
         SimpleNamespace(
             execute_add_resource_job=AsyncMock(side_effect=execute_add_resource_job),
-            _link_resource_reason_memory=AsyncMock(),
             _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
         ),
         QueueManager.ADD_RESOURCE,
@@ -1356,7 +1356,6 @@ async def test_add_resource_processor_replay_skips_lock_adopt_when_result_exists
         execute_add_resource_job=AsyncMock(
             return_value={"status": "success", "root_uri": "viking://resources/duplicated"}
         ),
-        _link_resource_reason_memory=AsyncMock(),
         _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
     )
     task_tracker = SimpleNamespace(

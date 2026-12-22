@@ -49,6 +49,9 @@ import {
   PROFILE_LIMITS,
   QUOTA_LIMIT,
   RECALL_PEER_SCOPES,
+  disabledToolNames,
+  offeredTools,
+  toolPermission,
 } from '#legacy/features/admin/gateway/lib/profile-schema'
 import { useTools } from '#legacy/features/admin/gateway/lib/use-gateway'
 import type {
@@ -303,6 +306,7 @@ export function ProfileSettingsForm({
 }: ProfileSettingsFormProps) {
   const { t, i18n } = useTranslation('gateway')
   const tools = useTools({ enabled: value.gateway_tools })
+  const enabledTools = offeredTools(value, tools.data ?? [])
   const locale = i18n.resolvedLanguage
   // Limits the admin turned off, restored if they turn the limit back on.
   const [lastQuotas, setLastQuotas] = React.useState(value.quotas)
@@ -366,7 +370,7 @@ export function ProfileSettingsForm({
   const toolOption = (tool: GatewayTool) => (
     <OptionCheckbox
       key={tool.name}
-      checked={!value.disabled_tools.includes(tool.name)}
+      checked={enabledTools.includes(tool)}
       label={tool.name}
       description={tool.description}
       badge={
@@ -380,16 +384,21 @@ export function ProfileSettingsForm({
           </Badge>
         ) : undefined
       }
-      onCheckedChange={(checked) =>
+      onCheckedChange={(checked) => {
+        // Old gateways match literal names. Split a legacy exclusion only
+        // when granting one of the permissions it covers.
+        const disabled = value.disabled_tools
+        const permission = toolPermission(tool)
+        const split = checked && (permission === 'rm' || permission === 'mv')
         onChange({
           disabled_tools: toggleItem(
-            value.disabled_tools,
-            tool.name,
+            split ? [...disabledToolNames(disabled)] : disabled,
+            split ? permission : tool.name,
             !checked,
             (tools.data ?? []).map((entry) => entry.name),
           ),
         })
-      }
+      }}
     />
   )
 

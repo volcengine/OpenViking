@@ -42,13 +42,8 @@ export default function CommandConsoleCrash() {
           : 'When the first host-rendered result fails, only that result shows the fallback; the other record and the input stay usable.'
       }
     >
-      <div style={{ height: 420 }}>
-        <CommandConsole
-          locale={zh ? 'zh-CN' : 'en-US'}
-          records={records}
-          value={value}
-          onValueChange={setValue}
-        />
+      <div style={{ height: 800 }}>
+        <CommandConsole records={records} value={value} onChange={setValue} />
       </div>
     </RenderFailureDemo>
   );

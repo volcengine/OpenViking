@@ -1,5 +1,3 @@
-受控的文件与目录选择弹窗。
+# ContextPicker
 
-`@openviking/react/components/context-picker` · `@openviking/react/components/context-picker/style.css`
-
-[组件文档](https://volcengine.github.io/OpenViking/ui/components/context-picker)
+供 VikingBot、Console 和 FileBrowser 内部组合使用。独立目录树使用 FileTree。

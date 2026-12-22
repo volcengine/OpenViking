@@ -1,7 +1,7 @@
 import { Button, Checkbox } from '@arco-design/web-react';
 
 import { useMemo, useState } from 'react';
-import { useLang } from '@rspress/core/runtime';
+import { getI18n } from '@openviking/react/i18n';
 import { OpenVikingProvider } from '@openviking/react/client';
 import type {
   OpenVikingAnalyticsEvent,
@@ -13,8 +13,7 @@ import '@openviking/react/components/file-tree/style.css';
 import '@openviking/react/components/file-preview/style.css';
 
 export default function AnalyticsDemo() {
-  const zh = useLang() === 'zh';
-  const locale = zh ? 'zh-CN' : 'en-US';
+  const zh = Boolean(getI18n().language?.startsWith('zh'));
   const [enabled, setEnabled] = useState(false);
   const [onlyCopy, setOnlyCopy] = useState(false);
   const [fail, setFail] = useState(false);
@@ -57,31 +56,57 @@ export default function AnalyticsDemo() {
           {zh ? '清空日志' : 'Clear log'}
         </Button>
       </div>
-      <OpenVikingProvider locale={locale} analytics={analytics}>
+      <OpenVikingProvider analytics={analytics}>
         <FileTree
           rows={[
             {
               kind: 'entry',
               id: 'example',
               depth: 0,
-              name: 'example.txt',
-              uri: 'viking://resources/example.txt',
+              name: 'README.md',
+              uri: 'viking://resources/handbook/README.md',
+              type: 'file',
+            },
+            {
+              kind: 'entry',
+              id: 'release',
+              depth: 0,
+              name: 'release-plan.md',
+              uri: 'viking://resources/handbook/release-plan.md',
+              type: 'file',
+            },
+            {
+              kind: 'entry',
+              id: 'metrics',
+              depth: 0,
+              name: 'metrics.csv',
+              uri: 'viking://resources/handbook/metrics.csv',
               type: 'file',
             },
           ]}
-          selectedId={selected}
-          onSelect={(row) => setSelected(row.id)}
+          selectedKey={selected}
+          onRowSelect={(row) => setSelected(row.id)}
         />
-        <div style={{ height: 280 }}>
+        <div style={{ height: 800, marginTop: 12 }}>
           <FilePreview
             tabs={[
               {
                 kind: 'file',
                 key: 'example',
                 source: {
-                  fileName: 'example.txt',
-                  path: 'viking://resources/example.txt',
-                  content: 'Hello OpenViking',
+                  fileName: 'README.md',
+                  path: 'viking://resources/handbook/README.md',
+                  content: [
+                    '# OpenViking Analytics Demo',
+                    '',
+                    'Enable analytics above, then select rows in the tree or click **Copy path** in the preview toolbar to inspect emitted event payloads below.',
+                    '',
+                    '## Tracked Interactions',
+                    '',
+                    '- File selection in `FileTree`',
+                    '- Copy URI path in `FilePreview`',
+                    '- Component exposure deduplication across renders',
+                  ].join('\n'),
                 },
               },
             ]}

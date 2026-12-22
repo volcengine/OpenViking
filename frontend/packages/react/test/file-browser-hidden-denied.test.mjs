@@ -31,19 +31,27 @@ test('hiding denied entries is opt-in and keeps traversal-only directories usabl
         : '',
     ),
   );
-  const element = (hideDeniedEntries) =>
+  const element = (acl) =>
     h(
       OpenVikingProvider,
       { fetch, accountId: 'demo' },
-      h(FileBrowser, { rootUri: ROOT, hideDeniedEntries, dashboardKinds: [] }),
+      h(FileBrowser, {
+        rootUri: ROOT,
+        acl,
+        slots: { dashboard: null },
+      }),
     );
-  const view = await mount(element(undefined));
+  const view = await mount(element(false));
   try {
     assert.equal(row(view, denied).getAttribute('aria-disabled'), 'true');
     const calls = fetch.calls.length;
     await view.render(element(true));
-    assert.equal(row(view, denied) === null, true);
+    assert.equal(row(view, denied), null);
     assert.equal(fetch.calls.length, calls);
+    await view.render(element({ deniedEntries: 'show' }));
+    assert.equal(row(view, denied).getAttribute('aria-disabled'), 'true');
+    await view.render(element({ enabled: false, deniedEntries: 'hide' }));
+    assert.equal(row(view, denied) === null, true);
     assert.ok(row(view, container));
     await act(async () =>
       row(view, container).querySelector('[data-role="toggle"]').click(),
@@ -82,7 +90,7 @@ test('a page containing only denied entries retains pagination and permission me
   let state;
   function Probe() {
     const client = useOvClient();
-    state = useFsTree({ client, rootUri: ROOT, hideDeniedEntries: true });
+    state = useFsTree({ client, rootUri: ROOT, filterDeniedEntries: true });
     return null;
   }
   const view = await mount(h(HookProvider, { fetch, queryClient }, h(Probe)));

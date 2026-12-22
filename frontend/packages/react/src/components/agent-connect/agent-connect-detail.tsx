@@ -19,7 +19,7 @@ interface DetailViewProps {
   baseUrl: string;
   isEnterprise: boolean;
   agreementUrl?: string;
-  onCopy?: (_text: string) => void;
+  onCopy?: () => void;
 }
 
 /** 指南和凭据变化时重建复制区；切换语言保留曝光周期，凭据不进入 DOM 或 React key。 */

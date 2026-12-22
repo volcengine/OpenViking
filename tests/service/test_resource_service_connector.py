@@ -23,16 +23,17 @@ from openviking.resource.watch_runtime import WatchRuntime
 from openviking.resource.watch_store_file import FileWatchStore
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.service import resource_service as resource_service_module
-from openviking.service.deletion import DeletionService
-from openviking.service.external_task_service import (
+from openviking.service.deletion.service import DeletionService
+from openviking.service.external_task.service import (
     ExternalTaskError,
     ExternalTaskService,
     ExternalTaskSnapshot,
 )
-from openviking.service.resource_service import ResourceService
-from openviking.service.task_store import PersistentTaskStore, StoreOperationResult
-from openviking.service.task_tracker import TaskRecord, TaskStatus, TaskTracker
+from openviking.service.resource import service as resource_service_module
+from openviking.service.resource.service import ResourceService
+from openviking.service.task.store_base import StoreOperationResult
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskRecord, TaskStatus, TaskTracker
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg, AddResourcePhase
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import (
@@ -217,8 +218,8 @@ def _task_tracker():
 
 def _use_tracker(monkeypatch, tracker):
     for target in (
-        "openviking.service.task_tracker.get_task_tracker",
-        "openviking.service.external_task_service.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
+        "openviking.service.external_task.service.get_task_tracker",
         "openviking.connector.delegate.get_task_tracker",
         "openviking.resource.watch_manager.get_task_tracker",
     ):
@@ -327,7 +328,7 @@ async def admission_watch_service(monkeypatch, tmp_path, ctx, service):
     vfs = VikingFS(agfs=agfs, encryptor=_FakeEncryptor())
     await vfs.mkdir("viking://resources", ctx=ctx, exist_ok=True)
     service._viking_fs = vfs
-    tracker = TaskTracker(PersistentTaskStore(agfs))
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     _use_tracker(monkeypatch, tracker)
     manager = WatchManager(
         FileWatchStore(vfs), viking_fs=vfs, tracker=tracker, resource_service=service
@@ -384,7 +385,7 @@ async def test_first_connector_submission_rejects_a_revoked_watch(
     owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
     client = SimpleNamespace(submit_doc_add=AsyncMock())
     _install_connector_dependencies(monkeypatch, tracker, client, discard_monitor=False)
-    monkeypatch.setattr("openviking.service.deletion.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.deletion.service.get_task_tracker", lambda: tracker)
     manager = build_api_key_manager("root", VikingFS(agfs=InMemoryAGFS()))
     await manager.load()
     await manager.create_account(ctx.account_id, "admin")
@@ -447,7 +448,7 @@ async def test_trusted_submission_allows_an_identity_pending_registration(
         iter_deletions=AsyncMock(return_value=[]),
     )
     queue = SimpleNamespace(snapshot=AsyncMock(return_value=[]), set_dequeue_handler=Mock())
-    monkeypatch.setattr("openviking.service.deletion.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.deletion.service.get_task_tracker", lambda: tracker)
     await DeletionService(
         service=SimpleNamespace(
             viking_fs=service._viking_fs,
@@ -1261,9 +1262,7 @@ async def test_add_resource_routes_git_repo_to_connector(
         auth_config=None,
         extra_params=None,
     )
-    assert (
-        tracker.create.await_args.kwargs["meta"]["request"]["reason"] == "track quarterly reports"
-    )
+    assert tracker.create.await_args.kwargs["meta"]["request"]["reason"] == ""
     record_import.assert_called_once_with(
         pipeline="connector",
         source_type="repository",
@@ -2178,16 +2177,8 @@ async def test_tos_connector_forwards_tags_and_mode(monkeypatch, connector_confi
 
 
 @pytest.mark.asyncio
-async def test_connector_finalization_links_reason_memory_on_success(monkeypatch, ctx, service):
-    tracker = _task_tracker()
-    _use_tracker(monkeypatch, tracker)
-    memory_links = SimpleNamespace(
-        on_resource_added=AsyncMock(return_value={"status": "accepted", "task_id": "memory-1"})
-    )
-    provider = ConnectorDelegate(
-        viking_fs=service._viking_fs,
-        resource_memory_link_service=memory_links,
-    )
+async def test_connector_finalization_ignores_stored_reason(ctx, service):
+    provider = ConnectorDelegate(viking_fs=service._viking_fs)
     task = TaskRecord(
         task_id="task-1",
         task_type="connector_import",
@@ -2211,10 +2202,7 @@ async def test_connector_finalization_links_reason_memory_on_success(monkeypatch
 
     outcome = await provider.on_finish(task, ExternalTaskSnapshot(status="completed"))
 
-    assert outcome.result["memory_linking"]["task_id"] == "memory-1"
-    link_kwargs = memory_links.on_resource_added.await_args.kwargs
-    assert link_kwargs["reason"] == "track quarterly reports"
-    assert link_kwargs["resource_uri"] == "viking://resources/imports"
+    assert outcome.result == {}
 
 
 @pytest.mark.asyncio
@@ -2327,10 +2315,7 @@ async def test_connector_completion_is_ignored_after_its_task_is_ended(
     service = admission_watch_service.service
     tracker = admission_watch_service.tracker
     owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
-    memory_links = SimpleNamespace(on_resource_added=AsyncMock(return_value={"status": "accepted"}))
-    provider = ConnectorDelegate(
-        viking_fs=service._viking_fs, resource_memory_link_service=memory_links
-    )
+    provider = ConnectorDelegate(viking_fs=service._viking_fs)
     apply_acl = AsyncMock()
     monkeypatch.setattr(service._viking_fs, "set_acl", apply_acl)
     external_tasks = ExternalTaskService()
@@ -2384,12 +2369,10 @@ async def test_connector_completion_is_ignored_after_its_task_is_ended(
     current = await tracker.get(record.task_id, **owner)
     if cleanup == "none":
         apply_acl.assert_awaited_once()
-        memory_links.on_resource_added.assert_awaited_once()
         assert current.status == TaskStatus.COMPLETED
         assert current.result["connector_states"] == {"cursor": "late"}
     else:
         apply_acl.assert_not_awaited()
-        memory_links.on_resource_added.assert_not_awaited()
         if cleanup == "task-deleted":
             assert current is None
         else:
