@@ -157,16 +157,51 @@ def test_managed_identity_uses_one_shared_bucket_without_extra_backoff(monkeypat
 
 
 @pytest.mark.parametrize(
-    "path",
-    ["/open-apis/doc/v2/{token}/raw_content", "/open-apis/drive/explorer/v2/folder/{token}/meta"],
+    "uri",
+    ["/open-apis/unregistered/v1/items/item", "/open-apis/drive/v1/medias/media/download"],
 )
-def test_quota_keys_do_not_include_document_tokens(path):
-    from openviking.parse.accessors.feishu_retry import _quota
+def test_managed_api_without_quota_uses_bounded_backoff(monkeypatch, uri):
+    from openviking.parse.accessors import feishu_retry as module
 
-    first = _quota(request(uri=path.format(token="private-one")))
-    second = _quota(request(uri=path.format(token="private-two")))
-    assert first == second
-    assert "private" not in first[0]
+    waits, calls = [], []
+    monkeypatch.setattr(module, "_sleep", lambda delay, _: waits.append(delay))
+    monkeypatch.setattr(module.random, "uniform", lambda *_: 0)
+    monkeypatch.setattr(
+        "openviking.utils.adaptive_rate_limit.AdaptiveRateLimiter",
+        lambda *_: pytest.fail("API without a quota must not create a bucket"),
+    )
+    failed = response(99991400, 400)
+    with module.feishu_execution_scope(), module.feishu_identity_scope("configured-app"):
+        assert (
+            module.call_feishu(
+                lambda: calls.append(1) or failed,
+                request(uri=uri),
+                domain="https://open.feishu.cn",
+                app_id="configured-app",
+            )
+            is failed
+        )
+    assert calls == [1] * 4
+    assert waits == [1, 2, 4]
+    assert not module._registry
+
+
+def test_configured_quota_uses_shared_official_api_bucket():
+    from openviking.parse.accessors import feishu_retry as module
+
+    with module.feishu_execution_scope(), module.feishu_identity_scope("configured-app"):
+        assert module.call_feishu(
+            lambda: response(),
+            request(uri="/open-apis/drive/v1/medias/media/download"),
+            domain="https://open.feishu.cn",
+            app_id="configured-app",
+            max_qps={"drive.v1.media.download": 2.5},
+        ).success()
+    assert set(module._registry) == {
+        ("https://open.feishu.cn", "configured-app", "drive.v1.media.download")
+    }
+    assert next(iter(module._registry.values())).limiter.rate == 2.5
+    module._registry.clear()
 
 
 def test_sdk_transport_retries_only_the_failed_request(monkeypatch):
@@ -335,3 +370,56 @@ async def test_post_admission_state_is_checked_before_invoking(
     assert calls == []
     assert not next(iter(module._registry.values())).limiter._waiters
     module._registry.clear()
+
+
+@pytest.mark.parametrize(
+    "uri,name,rate",
+    [
+        ("/open-apis/docx/v1/documents/real-id/blocks", "docx.v1.document_block.list", 4),
+        ("/open-apis/wiki/v2/spaces/space/nodes", "wiki.v2.space_node.list", 80 / 60),
+        ("/open-apis/drive/v1/files/file/download", "drive.v1.file.download", 4),
+        ("/open-apis/drive/v1/medias/file/download", "drive.v1.media.download", None),
+        ("/open-apis/unregistered/v1/items/token", None, None),
+    ],
+)
+def test_official_api_names_and_optional_defaults(uri, name, rate):
+    from openviking.parse.accessors.feishu_retry import _quota
+
+    assert _quota(request(uri=uri)) == (name, rate)
+
+
+def test_configured_quota_overrides_default_and_enables_registered_api():
+    from openviking.parse.accessors.feishu_retry import _quota
+
+    quotas = {"docx.v1.document_block.list": 2.5, "drive.v1.media.download": 3.0}
+    assert _quota(
+        request("GET", "/open-apis/docx/v1/documents/doc/blocks"),
+        quotas,
+    ) == ("docx.v1.document_block.list", 2.5)
+    assert _quota(
+        request("GET", "/open-apis/drive/v1/medias/media/download"),
+        quotas,
+    ) == ("drive.v1.media.download", 3.0)
+
+
+def test_quota_matching_checks_method_and_full_path():
+    from openviking.parse.accessors.feishu_retry import _quota
+
+    assert _quota(request("POST", "/open-apis/docx/v1/documents/doc/blocks")) == (None, None)
+
+
+def test_registered_api_templates_match_the_official_sdk():
+    import importlib
+
+    from openviking.parse.accessors.feishu_retry import _quota
+    from openviking_cli.utils.config.parser_config import FEISHU_APIS
+
+    for name, (route, rate) in FEISHU_APIS.items():
+        domain, version, resource, operation = name.split(".")
+        request_class = (
+            "".join(part.title() for part in f"{operation}_{resource}".split("_")) + "Request"
+        )
+        module = importlib.import_module(f"lark_oapi.api.{domain}.{version}")
+        request = getattr(module, request_class).builder().build()
+        assert f"{request.http_method.name} {request.uri}" == route, name
+        assert _quota(request) == (name, rate)

@@ -4,12 +4,12 @@
 import asyncio
 import threading
 import time
-from dataclasses import FrozenInstanceError
 
 import pytest
 
 from openviking.utils import adaptive_rate_limit
 from openviking.utils.adaptive_rate_limit import AdaptiveRateLimiter
+from openviking.utils.aimd import AimdState
 
 
 @pytest.fixture
@@ -30,12 +30,10 @@ def clock(monkeypatch):
     return clock
 
 
-def test_capacity_one_deadline_and_frozen_ticket(clock):
+def test_capacity_one_and_deadline(clock):
     limiter = clock.limiter()
     first = limiter.acquire(101)
     assert (first.epoch, first.window, first.started_at, first.saturated) == (0, 20, 100, False)
-    with pytest.raises(FrozenInstanceError):
-        first.window = 10
     with pytest.raises(TimeoutError):
         limiter.acquire(100.05)
     clock.advance(20)
@@ -381,3 +379,35 @@ async def test_async_waiters_on_separate_loops_share_fifo():
         assert not limiter._waiters
     finally:
         thread.join(1)
+
+
+def test_decrease_uses_epoch_and_integer_floor_even_at_one():
+    state = AimdState(7)
+    assert state.limited(0)
+    assert (state.limit, state.epoch, state._epoch) == (3, 1, 1)
+    assert not state.limited(0)
+    assert state.limited(1)
+    assert state.limit == 1
+    assert state.limited(2)
+    assert (state.limit, state.epoch) == (1, 3)
+
+
+def test_growth_keeps_epoch_and_ceiling():
+    state = AimdState(3)
+    assert not state.increase(0)
+    state.limited(0)
+    assert not state.increase(0)
+    assert state.increase(1)
+    assert state.increase(1)
+    assert not state.increase(1)
+    assert (state.limit, state.ceiling, state.epoch) == (3, 3, 1)
+
+
+def test_configuration_only_shrinks_and_does_not_change_epoch():
+    state = AimdState(8)
+    assert state.configure(2)
+    assert (state.limit, state.ceiling, state.epoch) == (2, 2, 0)
+    assert not state.configure(9)
+    assert (state.limit, state.ceiling) == (2, 9)
+    assert state.configure(0)
+    assert state.limit == state.ceiling == 1

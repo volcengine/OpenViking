@@ -5,7 +5,6 @@
 import asyncio
 import math
 import random
-import re
 import threading
 import time
 from contextlib import contextmanager
@@ -15,6 +14,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
 from openviking_cli.exceptions import ResourceExhaustedError
+from openviking_cli.utils.config.parser_config import FEISHU_API_PATTERNS
 
 FEISHU_RETRY_SECONDS = 60.0
 FEISHU_BACKOFF_RETRIES = 3
@@ -99,25 +99,14 @@ def _method(request):
     return str(getattr(method, "name", method)).upper()
 
 
-def _quota(request):
-    """Normalize resource identifiers; group only known shared quotas."""
+def _quota(request, max_qps=None):
+    """Resolve an official operation name and its optional trusted ceiling."""
     uri = getattr(request, "uri", "") or "/unknown"
-    if re.fullmatch(r"/open-apis/docx/v1/documents/[^/]+/blocks", uri):
-        return "docx.blocks", 4.0
-    if re.fullmatch(r"/open-apis/wiki/v2/spaces/[^/]+/nodes", uri):
-        return "wiki.children", 80 / 60
-    if re.fullmatch(r"/open-apis/drive/v1/files/[^/]+/download", uri):
-        return "drive.download", 4.0
-    # SDK URIs contain :placeholders; raw requests interpolate identifiers.
-    uri = re.sub(r"(/open-apis/doc/v2/)(?!meta/)[^/]+(?=/raw_content$)", r"\1:id", uri)
-    uri = re.sub(
-        r"/(documents|blocks|spaces|spreadsheets|apps|tables|files|medias|mindnotes|whiteboards|export_tasks|folder)/[^/]+",
-        r"/\1/:id",
-        uri,
-    )
-    uri = re.sub(r"/values/[^/]+", "/values/:range", uri)
-    uri = re.sub(r"/meta/[^/]+", "/meta/:id", uri)
-    return f"{_method(request)} {uri}", 1.0
+    route = f"{_method(request)} {uri.partition('?')[0]}"
+    for name, pattern, default_rate in FEISHU_API_PATTERNS:
+        if pattern.fullmatch(route):
+            return name, (max_qps or {}).get(name, default_rate)
+    return None, None
 
 
 def _limited(response, request):
@@ -181,15 +170,18 @@ class _Bucket:
 
 
 @contextmanager
-def _borrow(request, domain, app_id):
+def _borrow(request, domain, app_id, max_qps=None):
     global _last_sweep
     execution = _execution.get()
     if execution is None or not app_id or app_id != _identity.get():
         yield None
         return
+    group, rate = _quota(request, max_qps)
+    if rate is None:
+        yield None
+        return
     from openviking.utils.adaptive_rate_limit import AdaptiveRateLimiter
 
-    group, rate = _quota(request)
     key = (domain.rstrip("/"), app_id, group)
     with _registry_lock:
         now = time.monotonic()
@@ -204,6 +196,8 @@ def _borrow(request, domain, app_id):
             _last_sweep = now
         entry = _registry.get(key)
         if entry is None:
+            # Ceilings are startup configuration; keep the same bucket and its
+            # congestion/reset state until process restart or idle eviction.
             entry = _registry[key] = _Bucket(AdaptiveRateLimiter(rate))
         entry.borrowers += 1
     try:
@@ -262,11 +256,11 @@ class _Attempt:
         return self.response
 
 
-def call_feishu(invoke, request, *, domain="", app_id=None):
+def call_feishu(invoke, request, *, domain="", app_id=None, max_qps=None):
     execution = _execution.get()
     if execution is None:
         return invoke()
-    with _borrow(request, domain, app_id) as limiter:
+    with _borrow(request, domain, app_id, max_qps) as limiter:
         attempt = _Attempt(request, execution, limiter)
         while time.monotonic() < attempt.deadline:
             _check_cancelled(execution)
@@ -297,11 +291,11 @@ def call_feishu(invoke, request, *, domain="", app_id=None):
         return attempt.result()
 
 
-async def call_feishu_async(invoke, request, *, domain="", app_id=None):
+async def call_feishu_async(invoke, request, *, domain="", app_id=None, max_qps=None):
     execution = _execution.get()
     if execution is None:
         return await invoke()
-    with _borrow(request, domain, app_id) as limiter:
+    with _borrow(request, domain, app_id, max_qps) as limiter:
         attempt = _Attempt(request, execution, limiter)
         while time.monotonic() < attempt.deadline:
             _check_cancelled(execution)

@@ -966,10 +966,33 @@ def test_feishu_cluster_patch_rejects_unknown_fields():
 def test_feishu_config_validates_constructor_values():
     from openviking_cli.utils.config.parser_config import FeishuConfig
 
+    assert FeishuConfig().max_qps == {}
     with pytest.raises(ValueError, match="request_timeout"):
         FeishuConfig(request_timeout=0)
     with pytest.raises(ValueError, match="domain"):
         FeishuConfig(domain="   ")
+
+
+def test_feishu_qps_is_cluster_owned_and_inherited_by_account():
+    from types import SimpleNamespace
+
+    from openviking.config.account_config import AccountFeishuConfig
+    from openviking.config.feishu import resolve_feishu_config
+    from openviking_cli.utils.config.parser_config import FeishuConfig
+
+    quotas = {"docx.v1.document_block.list": 2.5}
+    cluster = SimpleNamespace(feishu=FeishuConfig(max_qps=quotas))
+    account = SimpleNamespace(feishu=AccountFeishuConfig(app_id="account-app"))
+    config = resolve_feishu_config(SimpleNamespace(cluster=cluster, account=account))
+    assert config.max_qps == quotas
+    config.max_qps["docx.v1.document_block.list"] = 9
+    assert cluster.feishu.max_qps == quotas
+    with pytest.raises(ConfigPatchError):
+        validate_patch(AccountConfig, {"feishu": {"max_qps": quotas}})
+    from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
+
+    with pytest.raises(ConfigPatchError):
+        validate_patch(OpenVikingConfig, {"feishu": {"max_qps": quotas}})
 
 
 @pytest.mark.parametrize(
@@ -1555,3 +1578,29 @@ def test_git_gc_config_defaults_and_minimum():
     assert GitSnapshotConfig().gc.grace_seconds == 3600
     with pytest.raises(ValidationError):
         GitSnapshotGcConfig(grace_seconds=599)
+
+
+@pytest.mark.parametrize(
+    "rate", [0, -1, True, "4", None, float("inf"), float("nan"), 5e-324, 10**400]
+)
+def test_qps_config_rejects_invalid_rates(rate):
+    from openviking_cli.utils.config.parser_config import FeishuConfig
+
+    with pytest.raises(ValueError, match="max_qps"):
+        FeishuConfig(max_qps={"docx.v1.document_block.list": rate})
+
+
+@pytest.mark.parametrize("quotas", [None, [], {"default": 1}, {"docx.blocks": 4}])
+def test_qps_config_rejects_unknown_keys_and_non_objects(quotas):
+    from openviking_cli.utils.config.parser_config import FeishuConfig
+
+    with pytest.raises(ValueError, match="max_qps"):
+        FeishuConfig(max_qps=quotas)
+
+
+@pytest.mark.parametrize("rate", [True, "4"])
+def test_qps_validation_is_preserved_when_loading_ov_conf(rate):
+    from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
+
+    with pytest.raises(ValueError, match="max_qps"):
+        OpenVikingConfig.from_dict({"feishu": {"max_qps": {"docx.v1.document_block.list": rate}}})

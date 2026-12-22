@@ -83,7 +83,37 @@ Supported sources: Documents (`.pdf`, `.md`, `.html`, `.doc`/`.docx`/`.odt`/`.rt
 - **Feishu & credentials**: Mindnote requires `mindnote:node:read` (and `docs:document.media:download` for images; missing media scope preserves text and original image links); Slides export to PPTX (120s timeout); custom domains require `feishu.oauth_base_url`. Watch credentials are stored server-side in private watch state (encrypted at rest only when VikingFS file encryption is enabled). For direct plain-text edits, use [Content API](content.md).
 - **Partial first imports**: Under `strict=false`, only a genuinely empty, newly reserved native target commits partial results; zero successful files, root/auth failures, or existing-target update failures reject the round. Nested ZIP failures report archive-qualified paths (`bundle.zip/path/to/file`).
 
-- **Feishu flow control and retries**: Preflight is disabled by default; background tasks report remote permission and content errors. Server application credentials from configuration or environment variables share an AIMD token bucket per quota. Request-supplied App IDs in the configured application list also use AIMD. App IDs outside the list, explicit tokens, and OAuth identities use bounded backoff without a shared bucket. Only GET throttling and transient errors are retried, with at most three additional backoff attempts and a 60-second admission/retry budget per API call. Server recovery headers are honored. `wait=true` waits for background retries. Understanding jobs may still be created during submission; Feishu calls within that remote service are outside this limiter.
+- **Feishu flow control and retries**: Preflight is disabled by default; background tasks report remote permission and content errors. Server application credentials from configuration/environment, or request-supplied App IDs in the configured list, share AIMD token buckets for APIs with configured or built-in ceilings. APIs without ceilings, App IDs outside the list, explicit tokens, and OAuth identities use bounded backoff without a bucket. Only GET throttling and transient errors are retried, with at most three additional backoff attempts and a 60-second admission/retry budget per API call. Server recovery headers are honored. `wait=true` waits for background retries. Understanding jobs may still be created during submission; Feishu calls within that remote service are outside this limiter.
+
+**Feishu QPS configuration**: Set `feishu.max_qps` in the startup `ov.conf`, using official SDK `domain.version.resource.method` identifiers. Values are requests per second and must be finite positive numbers. Overrides take precedence over built-in ceilings; `default`, custom aliases and URL keys are rejected. Omitted overrides use built-in ceilings; APIs with neither use backoff. Restart the service after changing ceilings. Account configuration and request `args` cannot override this cluster policy. Each managed application has its own buckets, shared within one process.
+
+```json
+{
+  "feishu": {
+    "max_qps": {
+      "docx.v1.document_block.list": 4.0,
+      "wiki.v2.space_node.list": 1.0,
+      "drive.v1.media.download": 2.0
+    }
+  }
+}
+```
+
+| Official identifier prefix | Supported methods (join as `prefix.method`) | Built-in pacing ceiling |
+|---|---|---|
+| `docx.v1.document_block` | `list`, `get` | `list`: 4 QPS; `get`: none |
+| `wiki.v2.space_node` | `list` | 80/min (about 1.333 QPS) |
+| `wiki.v2.space` | `get_node` | None |
+| `drive.v1.file` | `list`, `download` | `download`: 4 QPS; `list`: none |
+| `drive.v1.media` | `download` | None |
+| `drive.v1.export_task` | `create`, `get`, `download` | None; `create` is not automatically replayed |
+| `bitable.v1.app_table` | `list` | None |
+| `bitable.v1.app_table_field` | `list` | None |
+| `bitable.v1.app_table_record` | `list` | None |
+| `board.v1.whiteboard_node` | `list` | None |
+| `board.v1.whiteboard` | `download_as_image` | None |
+
+Built-in ceilings reserve 20% below published quotas: [document blocks](https://open.feishu.cn/document/server-docs/docs/docs/docx-v1/document/list) 5 QPS, [Wiki children](https://open.feishu.cn/document/server-docs/docs/wiki-v2/space-node/list) 100/min, and [file downloads](https://open.feishu.cn/document/server-docs/docs/drive-v1/download/download) 5 QPS. APIs outside the table require registering their official identifier and request path before accepting overrides. Unregistered legacy Doc, Sheets v2 and Mindnote APIs use backoff.
 
 **Request**
 

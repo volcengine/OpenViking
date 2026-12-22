@@ -1983,7 +1983,10 @@ class FeishuAccessor(DataAccessor):
             session.context.config
         ):
             return {}
-        return {"domain": credentials.domain, "app_id": app_id}
+        identity: dict[str, Any] = {"domain": credentials.domain, "app_id": app_id}
+        if session.context.config.max_qps:
+            identity["max_qps"] = session.context.config.max_qps
+        return identity
 
     @classmethod
     def _raw_feishu_error(cls, raw_resp: Any) -> Optional[Tuple[int, str]]:
