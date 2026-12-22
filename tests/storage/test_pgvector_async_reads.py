@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from openviking.storage.errors import CollectionNotFoundError
 from openviking.storage.expr import Eq, Or
 from openviking.storage.vectordb_adapters.factory import create_collection_adapter
 from openviking.storage.vectordb_adapters.pgvector_adapter import PgvectorCollectionAdapter
@@ -262,6 +263,150 @@ async def test_cold_metadata_failure_does_not_cache_or_fall_back(db, monkeypatch
         assert await facade.call("query", query_vector=[1, 0, 0]) == db.query(
             query_vector=[1, 0, 0]
         )
+    finally:
+        await facade.call("close")
+
+
+@pytest.mark.parametrize(
+    "db", [("flat", "native"), ("hnsw", "native"), ("hnsw", "enhanced")], indirect=True
+)
+@pytest.mark.parametrize("cold_start", [False, True])
+@pytest.mark.parametrize("drop_path", ["direct", "facade", "replica"])
+async def test_dense_query_after_drop_reports_collection_not_found(
+    db, monkeypatch, cold_start, drop_path
+):
+    target = type(db)(db.collection_name, db._config) if cold_start else db
+    target._dimension = 3
+    facade = _AsyncVectorAdapter(target)
+    reader = facade._async_reader
+    query = {"query_vector": [1, 0, 0]}
+    try:
+        assert await facade.call("query", **query)
+        assert reader._collection is not None
+        if cold_start:
+            assert target._collection is None
+        if drop_path == "facade":
+            assert await facade.call("drop_collection")
+        elif drop_path == "replica":
+            other = type(db)(db.collection_name, db._config)
+            try:
+                assert other.drop_collection()
+            finally:
+                other.close()
+        else:
+            assert target.drop_collection()
+        if drop_path != "replica":
+            assert target._collection is None
+        monkeypatch.setattr(target, "query", Mock(side_effect=AssertionError("sync fallback")))
+        for limit in (10, 0):
+            with pytest.raises(CollectionNotFoundError, match="does not exist"):
+                await facade.call("query", **query, limit=limit)
+            assert reader._collection is None
+            assert reader._catalog_snapshot is None
+    finally:
+        await facade.call("close")
+
+
+@pytest.mark.parametrize(
+    "db", [("flat", "native"), ("hnsw", "native"), ("hnsw", "enhanced")], indirect=True
+)
+@pytest.mark.parametrize("change", ["same", "schema", "dimension", "index", "distance"])
+async def test_cold_reader_revalidates_collection_recreated_by_another_adapter(db, change):
+    cold = type(db)(db.collection_name, db._config)
+    cold._dimension = 3
+    facade = _AsyncVectorAdapter(cold)
+    reader = facade._async_reader
+    replacement = None
+    try:
+        assert await facade.call("query", query_vector=[1, 0, 0])
+        old_handle = reader._collection
+        old_snapshot = reader._catalog_snapshot
+        assert old_handle is not None and cold._collection is None
+        assert db.drop_collection()
+        config = db._config.model_dump(exclude_unset=True)
+        if change == "index":
+            config["index_type"] = "hnsw" if config["index_type"] == "flat" else "flat"
+        replacement = type(db)(db.collection_name, PgvectorConfig.model_validate(config))
+        dimension = 4 if change == "dimension" else 3
+        distance = "l2" if change == "distance" else "cosine"
+        replacement._dimension = dimension
+        replacement._distance_metric = distance
+        schema = {
+            "Fields": [
+                {"FieldName": "id", "FieldType": "string", "IsPrimaryKey": True},
+                {"FieldName": "vector", "FieldType": "vector", "Dim": dimension},
+                {
+                    "FieldName": "account_id",
+                    "FieldType": "list<string>" if change == "schema" else "string",
+                },
+                {"FieldName": "content", "FieldType": "text"},
+            ],
+            "ScalarIndex": ["account_id"],
+        }
+        assert replacement.create_collection(
+            db.collection_name, schema, distance=distance, sparse_weight=0, index_name="default"
+        )
+        replacement.upsert(
+            [
+                {
+                    "id": "replacement",
+                    "vector": [1, 0, 0] + ([0] if dimension == 4 else []),
+                    "account_id": ["one"] if change == "schema" else "one",
+                    "content": "new",
+                }
+            ]
+        )
+        query = {"query_vector": [1, 0, 0], "filter": Eq("account_id", "one")}
+        mismatch = {
+            "dimension": "dimension differs",
+            "index": "index_type differs",
+            "distance": "distance differs",
+        }
+        if change in mismatch:
+            for limit in (10, 0):
+                with pytest.raises(ValueError, match=mismatch[change]):
+                    await facade.call("query", **query, limit=limit)
+                assert reader._collection is None
+        else:
+            rows = await facade.call("query", **query)
+            assert [row["id"] for row in rows] == ["replacement"]
+            assert reader._collection is not old_handle
+            assert reader._catalog_snapshot != old_snapshot
+            assert cold._collection is None
+            if change == "schema":
+                assert rows[0]["account_id"] == ["one"]
+                assert "account_id" in reader._collection._array_fields
+    finally:
+        await facade.call("close")
+        if replacement is not None:
+            try:
+                replacement.drop_collection()
+            finally:
+                replacement.close()
+
+
+@pytest.mark.parametrize("db", [("hnsw", "native"), ("hnsw", "enhanced")], indirect=True)
+async def test_cold_reader_revalidates_index_build_parameters(db):
+    cold = type(db)(db.collection_name, db._config)
+    cold._dimension = 3
+    facade = _AsyncVectorAdapter(cold)
+    try:
+        assert await facade.call("query", query_vector=[1, 0, 0])
+        collection = db.get_collection()
+        collection.drop_index("default")
+        meta = db._build_default_index_meta(
+            index_name="default",
+            distance="cosine",
+            use_sparse=False,
+            sparse_weight=0,
+            scalar_index_fields=["account_id"],
+        )
+        meta["build_params"] = {"m": 32, "ef_construction": 64}
+        collection.create_index("default", meta)
+        with pytest.raises(ValueError, match="build parameters differ"):
+            await facade.call("query", query_vector=[1, 0, 0])
+        assert facade._async_reader._collection is None
+        assert cold._collection is None
     finally:
         await facade.call("close")
 
