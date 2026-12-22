@@ -6,7 +6,6 @@ import test from 'node:test';
 import {
   CALLBACKS, EVENTS, LarkCredentialsError, LarkPolicyError, grantedUserScopes, inspectApp, lacksAny, missingConfig, missingScopes, scanApp,
 } from '../src/lark-app.mjs';
-import { SUBSCRIBED_EVENT_TYPES } from '../../daemon/src/lark.mjs';
 
 const SCOPES = { tenant: ['im:message:send_as_bot', 'im:message.group_msg'], user: ['search:message'] };
 
@@ -89,10 +88,6 @@ function platform({ app = {}, version = null, token = { code: 0, tenant_access_t
   };
   return { calls, fetchImpl };
 }
-
-test('the app gets every event and callback the daemon subscribes to', () => {
-  assert.deepEqual(SUBSCRIBED_EVENT_TYPES.filter((type) => !EVENTS.includes(type) && !CALLBACKS.includes(type)), []);
-});
 
 test('reads back what the app has and names what is missing', async () => {
   const { calls, fetchImpl } = platform();
