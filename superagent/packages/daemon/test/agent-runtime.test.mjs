@@ -100,7 +100,7 @@ function autoAnsweringAgy(spawns, { defaultModel = 'gemini-3.8-flash-low', model
       if (message.method === 'initialize') {
         answer(message.id, {
           protocolVersion: 1,
-          agentInfo: { name: 'Antigravity ACP Server', version: '1.5.3' },
+          agentInfo: { name: 'Antigravity ACP Server', version: '1.6.1' },
           agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } },
         });
       } else if (message.method === 'session/new' || message.method === 'session/load') {

@@ -3,7 +3,7 @@
 
 import path from 'node:path';
 import { agentToolServer } from '../../actions/api.mjs';
-import { AGENT_TERMINATED, agyCanSteer, agyHandshakeProblem } from '../../agy-runtime.mjs';
+import { AGENT_TERMINATED, agyHandshakeProblem } from '../../agy-runtime.mjs';
 import { agyWorkspaceOpenVikingPieces, prepareAgyGeminiDir } from '../../ov-isolation.mjs';
 import { runtimeChildEnv } from '../child-env.mjs';
 import { createAcpDriver } from './acp.mjs';
@@ -18,6 +18,8 @@ import { createAcpDriver } from './acp.mjs';
 // - "Authentication required" (measured on 1.5.3) is an account problem,
 //   never a lost transcript.
 // - A session/prompt sent while a cancel settles is refused with -32603.
+// - The Core's tools load lazily through call_mcp_tool (from 1.5.26, the
+//   oldest agy the handshake accepts: agy-runtime.mjs).
 export const agyDialect = Object.freeze({
   id: 'agy',
   // As before the shared engine, so stored sessions keep resuming.
@@ -46,12 +48,12 @@ export const agyDialect = Object.freeze({
     };
   },
 
-  // An older agy still runs; it only takes mid-turn input as the next turn.
+  // Refuses an agy older than AGY_MINIMUM. Every agy it accepts hands a live
+  // turn over to a newer session/prompt (from 1.5.20 on).
   checkAgent(initialized) {
     const problem = agyHandshakeProblem(initialized);
     if (problem) throw new Error(problem);
-    const version = initialized.agentInfo.version ?? '';
-    return { version, steer: agyCanSteer(version) };
+    return { version: initialized.agentInfo.version, steer: true };
   },
 
   sessionParams({ config, authorityToken, systemPrompt }) {
