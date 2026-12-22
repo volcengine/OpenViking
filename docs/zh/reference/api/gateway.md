@@ -212,7 +212,7 @@ curl "http://127.0.0.1:1933/gateway/admin/logs?limit=50" \
 ]
 ```
 
-**返回字段**：元数据按分组涵盖身份与路由（`request_id`、`endpoint`、`kind`、`model`、`stream`、`upstream_id`、`credential_id`、`session`、`protocol`、`peer`、`session_source`）、状态/转移/错误（`status`、客户端中断为 `499`、`error_reason`、`error_origin`、`error_class`、`upstream_error_code`、`stream_error`、`client_disconnected`、`failover[]`、`degradation`、`degradations`、`revocation_reason`、`bookkeeping_failed`）、记忆/工具/压缩（`recall_reason`、`recall_count`、`recall_ms`、`replay_hits`、`capture_status`、`capture_reason`、`capture_messages`、`openviking_session`、`tool_skip_reason`、`tool_stop_reason`、`compaction_failed`、`context_tokens`、`context_window`）与用量/耗时（`input_tokens` 含缓存读写、`output_tokens`、`first_upstream_*` / `hidden_upstream_*`、`upstream_calls[]`、`read_ms` / `auth_ms` / `route_ms` / `prepare_ms` / `added_ms` / `upstream_ttfb_ms` / `first_chunk_ms` / `total_ms` / `compaction_ms`）。`estimated_cost` 读取时计算（无定价时省略，不可估时为 `null`）。另在 `snapshot_interval_seconds > 0` 时，各网关进程周期输出 `{"event": "snapshot", "schema": 1}` 区间状态行，不含租户 ID。
+**返回字段**：元数据按分组涵盖身份与路由（`request_id`、`endpoint`、`kind`、`model`、`stream`、`upstream_id`、`credential_id`、`session`、`protocol`、`peer`、`session_source`，以及 `chain`：`hit` 或 `miss`，表示网关是否有 `previous_response_id` 所指回复的记录）、状态/转移/错误（`status`、客户端中断为 `499`、`error_reason`、`error_origin`、`error_class`、`upstream_error_code`、`stream_error`、`client_disconnected`、`failover[]`、`degradation`、`degradations`、`revocation_reason`、`bookkeeping_failed`）、记忆/工具/压缩（`recall_reason`、`recall_count`、`recall_ms`、`replay_hits`、`capture_status`、`capture_reason`、`capture_messages`、`openviking_session`、`tool_skip_reason`、`tool_stop_reason`、`compaction_failed`、`context_tokens`、`context_window`）与用量/耗时（`input_tokens` 含缓存读写、`output_tokens`、`first_upstream_*` / `hidden_upstream_*`、`upstream_calls[]`、`read_ms` / `auth_ms` / `route_ms` / `prepare_ms` / `added_ms` / `upstream_ttfb_ms` / `first_chunk_ms` / `total_ms` / `compaction_ms`）。`estimated_cost` 读取时计算（无定价时省略，不可估时为 `null`）。另在 `snapshot_interval_seconds > 0` 时，各网关进程周期输出 `{"event": "snapshot", "schema": 1}` 区间状态行，不含租户 ID。
 **SDK**：仅 HTTP。
 
 ### 查询客户端接入地址
@@ -934,7 +934,7 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/keys/3f9c01?account_id=team"
 
 `POST /gateway/admin/keys/{identifier}/capture/reset` · 权限：`OpenViking API Key`
 
-重置指定对话在网关侧的保存状态，使下一轮结束时将完整历史写入一个新的 OpenViking 会话。
+重置指定对话在网关侧的保存状态，使下一轮结束时将客户端回传的历史写入一个新的 OpenViking 会话（参见 [Responses 历史](../../agents/gateway/connect-clients.md#responses-history)）。
 
 **请求参数**
 

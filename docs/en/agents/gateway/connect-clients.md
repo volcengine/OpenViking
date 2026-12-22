@@ -6,7 +6,7 @@ description: Connect Claude Code, Codex, chat apps, and SDKs to OpenViking Gatew
 
 Every client needs three things: the **gateway address** (`<server>/gateway`), a **gateway key** (`ovgw_…`, or a user's OpenViking API key if `openviking_keys: true`), and an enabled **upstream** speaking the client's API and model.
 
-Two universal rules: direct subscription logins are rejected (use an API-key upstream or proxy such as CLIProxyAPI for Codex), and OpenAI **Responses** clients must send full history with `store: false`.
+Direct subscription logins are rejected (use an API-key upstream or proxy such as CLIProxyAPI for Codex). OpenAI **Responses** clients can send full history or continue a stored reply; see [Responses API](#responses-history).
 
 ## Client settings at a glance {#client-settings}
 
@@ -89,7 +89,7 @@ reply = client.chat.completions.create(
 )
 ```
 
-- Pass `"stream_options": {"include_usage": true}` on streaming Chat Completions; Responses requires full history and `store: false`; Anthropic uses `…/gateway`.
+- Pass `"stream_options": {"include_usage": true}` on streaming Chat Completions; Responses accepts [full history or `previous_response_id`](#responses-history); Anthropic uses `…/gateway`.
 - Embedded apps can send `X-OpenViking-Session-Prefix: <prefix>` (1–32 alnum/`_`/`-`) to customize saved session prefixes.
 - Mid-stream provider drops or timeouts emit a protocol-native error event (`error` / `response.failed`) before closing the stream.
 
@@ -120,10 +120,35 @@ from volcenginesdkarkruntime import Ark
 client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway-key>")
 ```
 
+## Responses API: full history or `previous_response_id` {#responses-history}
+
+A Responses client can resend the whole conversation in `input`, or let the provider store replies and send only new input with `previous_response_id`. The request's shape decides what the gateway adds:
+
+| Request | OpenViking context |
+| --- | --- |
+| Whole conversation in `input`, with any `store` value | Recall, OpenViking tools, saving, and compaction |
+| `previous_response_id` naming a known reply, `store` not `false` | Recall, OpenViking tools, and saving; no compaction |
+| `store: false` with `item_reference` items in `input` | Recall, saving, and compaction; no OpenViking tools |
+| `conversation`, `background: true`, stored requests with `item_reference` items, or any other `previous_response_id` | None: logged as **Forwarded** |
+
+A **known reply** is a stored reply to a request from the first two rows, made with the same gateway key, whose record has not expired. If your provider does not store replies, for example under zero data retention, send the whole conversation with `store: false`.
+
+When a request continues a known reply:
+
+- **Recall** searches on the new user message only. The opening context and earlier recalled memory are already with the provider and are not sent again.
+- **Long conversations**: the provider holds the history, so the gateway can neither compact it nor start a new [agent-managed window](#agent-managed-context-windows). Send the whole conversation in `input` if you need either.
+- **Saving**: a reply that calls client tools is saved once the next request continues it. A failed save is not backfilled, and **Resync conversation** writes only later messages, because earlier ones are not resent.
+
+For every stored reply, with or without OpenViking context:
+
+- **Routing**: a request naming it in `previous_response_id` goes to the upstream that produced it and never fails over. If that upstream is no longer available to the key or model, normal routing applies and the provider that receives the request decides whether it knows the ID.
+- **Record**: the gateway keeps a record per reply for `response_ttl_seconds` (30 days by default); set it no shorter than the provider's own retention. A successful `DELETE /v1/responses/{id}` through the gateway removes the record too.
+- **Fetching by ID**: `GET /v1/responses/{id}` returns what the provider stored. If OpenViking tools ran, that is the reply's first step, not its final answer.
+
 ## Verify connection and conversation recognition {#conversation-recognition}
 
 Send two messages in one chat and confirm Studio **Requests** shows both as `200`, under the same **Conversation**, with **Saving** = **On**. Header precedence:
-`X-OpenViking-Session` → `thread-id` → `x-claude-code-session-id` → `x-opencode-session-id` → `x-deepseek-harness-session-id` → `Ark-Agent-Session-Id` → `x-session-id` → `session-id` → `session_id` (requires `underscores_in_headers on` in nginx), falling back to latest assistant reply matching.
+`X-OpenViking-Session` → `thread-id` → `x-claude-code-session-id` → `x-opencode-session-id` → `x-deepseek-harness-session-id` → `Ark-Agent-Session-Id` → `x-session-id` → `session-id` → `session_id` (requires `underscores_in_headers on` in nginx), falling back to latest assistant reply matching. A request that continues a [known reply](#responses-history) by `previous_response_id` stays in that reply's conversation, whatever its headers say.
 
 ## Built-in OpenViking tools {#openviking-tools}
 
@@ -139,11 +164,11 @@ Tools mirror your OpenViking server's MCP surface (prefixed `openviking_`): `fin
 
 ### Client requirements and skip reasons {#client-requirements}
 
-Clients must resend full history (`store: false` on Responses). Tool availability locks on the first eligible request; inspect `tool_skip_reason` in **Requests**:
+Clients must resend full history; on Responses they can also [continue a known reply](#responses-history). Tool availability locks on the first eligible request; inspect `tool_skip_reason` in **Requests**:
 
 | `tool_skip_reason` | Cause |
 | --- | --- |
-| `tools_require_full_history` | Responses lacked `store: false` or full history |
+| `tools_require_full_history` | Responses request with `store: false` refers to earlier items by `item_reference`; send the items themselves |
 | `upstream_tools_disabled` | Upstream disabled **Allow OpenViking tools** |
 | `tools_multiple_choices` / `tools_structured_output` | `n > 1` or structured output requested |
 | `tools_non_function` / `tools_forced_choice` | Non-function tool or `tool_choice` not `auto`/`none` |

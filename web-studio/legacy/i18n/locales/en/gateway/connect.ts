@@ -88,7 +88,7 @@ const connect = {
     codex: {
       name: 'Codex CLI',
       intro:
-        "OpenAI's command-line coding agent. It sends the full history with every request, which is what the gateway needs for Responses.",
+        "OpenAI's command-line coding agent. It sends the full history with every request.",
       steps: {
         config:
           'Add the gateway as a provider in `~/.codex/config.toml`. The two top-level lines must come before any `[section]`.',
@@ -121,7 +121,7 @@ const connect = {
         streaming:
           "When streaming, request usage with `stream_options.include_usage`. Otherwise streamed replies carry no token counts, so Requests can't show them and the gateway can't tell when a long conversation is about to fill the context window.",
         otherApis:
-          'SDKs for the other APIs work the same way: point the Anthropic SDK at the address without `/v1`, and send the full history with `store: false` in every Responses request. The upstream must speak the same API as the SDK.',
+          'SDKs for the other APIs work the same way: point the Anthropic SDK at the address without `/v1`, and in Responses requests send the full history or continue a stored reply with `previous_response_id`. The upstream must speak the same API as the SDK.',
         models:
           "When a client lists models, the gateway answers with the models and aliases configured on the key's upstreams.",
       },

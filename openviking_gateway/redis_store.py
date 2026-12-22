@@ -282,6 +282,10 @@ class RedisManagementStore:
                 user = await self.client.hget(self.object_key(account, kind, identifier), "u")
                 if user == h(user_id).encode():
                     await self.delete(account, kind, identifier)
+        # Response records have no index to walk.
+        async for key in self.backend.scan(self.account_prefix(account) + "o:responses:*"):
+            if await self.client.hget(key, "u") == h(user_id).encode():
+                await self.backend.unlink([key])
         key = self.account_prefix(account) + "log"
         await self.backend.script("log_delete_user")(
             keys=[key, key + ":rebuild"], args=[h(user_id)]

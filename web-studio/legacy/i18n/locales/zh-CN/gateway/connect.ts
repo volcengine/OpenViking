@@ -84,8 +84,7 @@ const connect = {
     },
     codex: {
       name: 'Codex CLI',
-      intro:
-        'OpenAI 推出的命令行编程 Agent。它的每个请求都带完整历史，正好满足网关对 Responses 的要求。',
+      intro: 'OpenAI 推出的命令行编程 Agent。它的每个请求都带完整历史。',
       steps: {
         config:
           '在 `~/.codex/config.toml` 中把网关添加为服务商。开头两行顶层设置必须写在所有 `[section]` 之前。',
@@ -117,7 +116,7 @@ const connect = {
         streaming:
           '流式调用时，用 `stream_options.include_usage` 请求返回用量。否则流式回复不带 Token 数，请求日志无法显示用量，网关也无法判断长对话是否快要撑满上下文窗口。',
         otherApis:
-          '另外两种 API 的 SDK 用法相同：Anthropic SDK 使用不带 `/v1` 的地址；Responses API 的每个请求都要带完整历史并设置 `store: false`。上游使用的 API 必须和 SDK 一致。',
+          '另外两种 API 的 SDK 用法相同：Anthropic SDK 使用不带 `/v1` 的地址；Responses API 可以每次带完整历史，也可以用 `previous_response_id` 接续已存储的回复。上游使用的 API 必须和 SDK 一致。',
         models:
           '客户端获取模型列表时，网关返回密钥所绑定上游上配置的模型和别名。',
       },

@@ -392,6 +392,18 @@ async def test_responses_mapping_stays_on_winner_and_resource_requests_do_not_re
     )
     assert response.status_code == 200, response.text
     assert [name for name, _, _ in calls] == ["a", "b"]
+    # A chain stays on the upstream that holds it, whatever that one answers.
+    chain = {"model": "model", "previous_response_id": "resp-1", "input": "And then?"}
+    calls = backend(app, {}, path="/v1/responses")
+    response = await client.post("/v1/responses", headers=AUTH, json=chain)
+    assert response.status_code == 200, response.text
+    assert [name for name, _, _ in calls] == ["b"]
+    calls = backend(app, {"b": (429, ERROR)}, path="/v1/responses")
+    response = await client.post("/v1/responses", headers=AUTH, json=chain)
+    assert response.status_code == 429 and response.content == ERROR
+    assert [name for name, _, _ in calls] == ["b"]
+    row = (await app.state.management.logs("other"))[0]
+    assert row["chain"] == "hit" and "failover" not in row
     response = await client.get("/v1/responses/resp-1", headers=AUTH)
     assert response.status_code == 200, response.text
     assert captured[-1][2]["Authorization"] == "Bearer b-secret"

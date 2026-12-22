@@ -241,7 +241,7 @@ const upstreams = {
       options: {
         anthropic: 'Claude Code and Anthropic SDKs',
         chat: 'Most chat clients and SDKs',
-        responses: 'Codex CLI; full history only',
+        responses: 'Codex CLI and OpenAI SDKs',
       },
     },
     vendor: {

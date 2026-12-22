@@ -203,6 +203,8 @@ class ToolRound:
     usage: dict
     # The upstream stopped to have tools run, so the round's calls are complete.
     tool_stop: bool
+    # The id later requests can continue the round by; empty when the provider did not keep it.
+    id: str = ""
 
 
 class ToolProtocol(ABC):
@@ -237,6 +239,8 @@ class ToolProtocol(ABC):
         self.started = False
         # Text the reply starts with, shown before any upstream content.
         self.lead = ""
+        # The stored reply the client's request names, as the client knows it.
+        self.parent = ""
 
     @classmethod
     def messages(cls, body: dict) -> list:
@@ -245,8 +249,23 @@ class ToolProtocol(ABC):
 
     @staticmethod
     def enhanced_supported(body: dict) -> bool:
-        """Whether the body carries the whole history, which recall and replay need."""
+        """Whether the gateway can follow the history: it is in the body or in a stored chain."""
         return True
+
+    @staticmethod
+    def stored(body: dict) -> bool:
+        """Whether the provider keeps the reply, so a later request can continue it by id."""
+        return False
+
+    @staticmethod
+    def parent_id(body: dict) -> str:
+        """The id of the stored reply the body continues, or an empty string."""
+        return ""
+
+    @classmethod
+    def chained(cls, body: dict, tail: str, pending: list[dict]) -> dict:
+        """``body`` continuing the reply ``tail``, with the tool results still owed to it first."""
+        return body
 
     @staticmethod
     def is_reply(message: dict) -> bool:
@@ -477,6 +496,10 @@ class ToolProtocol(ABC):
     @abstractmethod
     def results(self, receipts: list[dict]) -> list[dict]:
         """Encode executor receipts as native tool-result messages."""
+
+    def continuation(self, body: dict, round: ToolRound, results: list[dict]) -> dict:
+        """The next upstream request after ``round``, sent with ``body``, and its tool results."""
+        return {**body, self.field: [*body[self.field], *round.output, *results]}
 
     @abstractmethod
     def final(self, usage: dict) -> dict:

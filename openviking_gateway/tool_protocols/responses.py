@@ -23,6 +23,8 @@ from .common import (
 CLIENT_CALLS = {"function_call", "custom_tool_call"}
 TOOL_OUTPUTS = {"function_call_output", "custom_tool_call_output"}
 ANNOUNCEMENTS = {"response.created", "response.in_progress"}
+# How the ids of the gateway's own notice items start.
+NOTICE_ID = "msg_ovgw-"
 RESPONSE_ERROR_CODES = frozenset(
     {
         "server_error",
@@ -64,6 +66,23 @@ def response_error_code(detail):
     )
 
 
+def is_reference(item):
+    return string_type(item) == "item_reference"
+
+
+def without_notice_references(body):
+    """``body`` without references to the gateway's notices, which no provider stored."""
+    items = body.get("input")
+    if not isinstance(items, list):
+        return body
+    kept = [
+        item
+        for item in items
+        if not (is_reference(item) and str(item.get("id")).startswith(NOTICE_ID))
+    ]
+    return body if len(kept) == len(items) else {**body, "input": kept}
+
+
 class ResponsesProtocol(ToolProtocol):
     field = "input"
     id_prefix = "resp_"
@@ -75,12 +94,33 @@ class ResponsesProtocol(ToolProtocol):
         content = body.get("input", [])
         return [{"role": "user", "content": content}] if isinstance(content, str) else content
 
+    @classmethod
+    def enhanced_supported(cls, body):
+        # A conversation object or a background reply is not followed.
+        if body.get("conversation") or body.get("background"):
+            return False
+        if not cls.stored(body):
+            # Its reply cannot be continued by id, so hidden rounds could not chain from it.
+            return not cls.parent_id(body)
+        # Referenced items are with the provider only.
+        items = body.get("input")
+        return not (isinstance(items, list) and any(map(is_reference, items)))
+
     @staticmethod
-    def enhanced_supported(body):
-        # Stored or server-side history is not in the body.
-        return body.get("store") is False and not any(
-            body.get(k) for k in ("previous_response_id", "conversation", "background")
-        )
+    def stored(body):
+        return body.get("store") is not False
+
+    @staticmethod
+    def parent_id(body):
+        parent = body.get("previous_response_id")
+        return parent if isinstance(parent, str) else ""
+
+    @classmethod
+    def chained(cls, body, tail, pending):
+        body = {**body, "previous_response_id": tail}
+        if pending:
+            body["input"] = [*pending, *cls.messages(body)]
+        return body
 
     @staticmethod
     def is_reply(message):
@@ -124,6 +164,9 @@ class ResponsesProtocol(ToolProtocol):
     @classmethod
     def add_tools(cls, body, tools):
         super().add_tools(body, tools)
+        if cls.stored(body):
+            # The provider keeps the reasoning, and no round resends it.
+            return
         body["include"] = list(
             dict.fromkeys([*body.get("include", []), "reasoning.encrypted_content"])
         )
@@ -161,6 +204,8 @@ class ResponsesProtocol(ToolProtocol):
             cls.disable_tools(request)
         # Some models reason without a reasoning field, so the headroom does not depend on it.
         request["max_output_tokens"] = max_tokens + headroom
+        # Nothing continues it by id, and the client could not delete a copy it never saw.
+        request["store"] = False
         return request
 
     @staticmethod
@@ -195,7 +240,16 @@ class ResponsesProtocol(ToolProtocol):
         value = {**value, "id": self.identifier}
         if isinstance(value.get("tools"), list):
             value["tools"] = [t for t in value["tools"] if not t.get("name", "").startswith(PREFIX)]
+        if "previous_response_id" in value:
+            # The upstream names the reply the gateway continued, which the client may not know.
+            value["previous_response_id"] = self.parent or None
         return value
+
+    def adopt(self, response):
+        """Show a stored reply under its first round's id, which the provider can resolve."""
+        if self.stored(self.body) and not self.started:
+            self.identifier = response.get("id") or self.identifier
+        self.started = True
 
     def accumulate(self, value):
         kind = value.get("type")
@@ -223,7 +277,7 @@ class ResponsesProtocol(ToolProtocol):
         if kind in ANNOUNCEMENTS:
             if self.announce:
                 self.envelope = copy.deepcopy(value["response"])
-                self.started = True
+                self.adopt(value["response"])
                 return [{**value, "response": {**value["response"], "output": []}}]
             return []
         if kind in {"response.completed", "response.incomplete"}:
@@ -250,6 +304,7 @@ class ResponsesProtocol(ToolProtocol):
 
     def load(self, value):
         self.envelope = copy.deepcopy(value)
+        self.adopt(value)
         self.finish, self.usage = value.get("status"), value.get("usage") or {}
         self.output = copy.deepcopy(value.get("output") or [])
         self.lead_notice()
@@ -298,7 +353,14 @@ class ResponsesProtocol(ToolProtocol):
             if item["type"] in CLIENT_CALLS
         ]
 
-        return ToolRound(self.output, self.calls, self.usage, self.finish == "completed")
+        return ToolRound(
+            self.output,
+            self.calls,
+            self.usage,
+            self.finish == "completed",
+            # Some providers keep no reply, whatever the request asked for.
+            "" if self.envelope.get("store") is False else self.envelope.get("id") or "",
+        )
 
     def publish_calls(self, client):
         ids, events = {c["id"] for c in client}, []
@@ -315,7 +377,7 @@ class ResponsesProtocol(ToolProtocol):
     def open_notice(self):
         # Notices are a gateway-written assistant message, streamed like a model's.
         item = {
-            "id": "msg_" + uuid.uuid4().hex,
+            "id": NOTICE_ID + uuid.uuid4().hex,
             "type": "message",
             "status": "in_progress",
             "content": [],
@@ -374,6 +436,12 @@ class ResponsesProtocol(ToolProtocol):
             }
             for r in results
         ]
+
+    def continuation(self, body, round, results):
+        if round.id and self.stored(body):
+            # The provider holds everything up to the round.
+            return {**body, "previous_response_id": round.id, "input": results}
+        return super().continuation(body, round, results)
 
     def final(self, usage):
         return self.public_response({**self.envelope, "output": self.visible, "usage": usage})

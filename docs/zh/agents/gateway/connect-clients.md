@@ -6,7 +6,7 @@ description: 将 Claude Code、Codex、聊天应用与 SDK 接入 OpenViking 网
 
 接入任意客户端只需三项：**网关地址**（`<server>/gateway`）、**网关密钥**（`ovgw_…`，开启 `openviking_keys: true` 时也可用 OpenViking API Key）以及绑定匹配协议的**已启用上游**。
 
-通用前提：不接受直连订阅令牌（Codex 可经 CLIProxyAPI 代理）；OpenAI **Responses** 每轮须发完整历史并设 `store: false`。
+通用前提：不接受直连订阅令牌（Codex 可经 CLIProxyAPI 代理）。OpenAI **Responses** 客户端可发完整历史，也可接续已存储的回复，见 [Responses API](#responses-history)。
 
 ## 客户端设置一览 {#client-settings}
 
@@ -89,7 +89,7 @@ reply = client.chat.completions.create(
 )
 ```
 
-- Chat Completions 流式建议带 `"stream_options": {"include_usage": true}`；Responses 须带完整历史且 `store: false`；Anthropic 指向 `…/gateway`。
+- Chat Completions 流式建议带 `"stream_options": {"include_usage": true}`；Responses 支持[完整历史或 `previous_response_id`](#responses-history)；Anthropic 指向 `…/gateway`。
 - 嵌入应用可发 `X-OpenViking-Session-Prefix: <prefix>`（1–32 位字母/数字/`_`/`-`）定制保存会话名前缀。
 - 流式中途上游超时/断连时，网关追加原生错误事件（`error` / `response.failed`）并关闭流。
 
@@ -120,10 +120,35 @@ from volcenginesdkarkruntime import Ark
 client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway-key>")
 ```
 
+## Responses API：完整历史或 `previous_response_id` {#responses-history}
+
+Responses 客户端可以每轮在 `input` 中回传整段对话，也可以让服务商存储回复，只发新增输入并带上 `previous_response_id`。网关补充哪些内容取决于请求形态：
+
+| 请求 | OpenViking 上下文 |
+| --- | --- |
+| `input` 含整段对话，`store` 取任意值 | 召回、OpenViking 工具、保存与压缩 |
+| `previous_response_id` 指向已知回复，且 `store` 不为 `false` | 召回、OpenViking 工具与保存；不压缩 |
+| `store: false` 且 `input` 含 `item_reference` 条目 | 召回、保存与压缩；不提供 OpenViking 工具 |
+| 带 `conversation`、`background: true`，存储回复且含 `item_reference` 条目，或其他 `previous_response_id` | 无，日志记为**直接转发** |
+
+**已知回复**指用同一把网关密钥发出的前两类请求所得到、由服务商存储且记录尚未过期的回复。若服务商不存储回复（例如启用了零数据保留），请发送整段对话并设置 `store: false`。
+
+请求接续已知回复时：
+
+- **召回**：只对新用户消息检索。会话初始上下文与此前召回的记忆已在服务商侧，不再重发。
+- **长对话**：历史由服务商持有，网关既不能压缩，也不能开启新的 [Agent 自管窗口](#agent-managed-context-windows)。需要这两项能力时，请在 `input` 中回传整段对话。
+- **保存**：调用客户端工具的回复，在下一个请求接续它时保存。客户端不会重发较早的消息，因此保存失败不会补写，**重新同步对话**也只写入之后的消息。
+
+对每条由服务商存储的回复，无论是否补充过 OpenViking 上下文：
+
+- **路由**：用 `previous_response_id` 指向它的请求会发往生成它的上游，且不做故障转移。若该密钥或模型已无法使用这个上游，则按常规路由，由收到请求的服务商判断是否认识该 ID。
+- **记录**：网关为每条回复保留一份记录，时长为 `response_ttl_seconds`（默认 30 天），不应短于服务商自身的保留期。经网关成功执行 `DELETE /v1/responses/{id}` 会同时删除该记录。
+- **按 ID 查询**：`GET /v1/responses/{id}` 返回服务商存储的内容。若执行过 OpenViking 工具，返回的是这条回复的第一步，而非最终回答。
+
 ## 验证接入与对话识别机制 {#conversation-recognition}
 
 连发两条消息，在 Studio **请求日志**核对两条均为 `200`、同一**对话**且**保存**为**正常**。对话识别按优先级取首个存在的请求头：
-`X-OpenViking-Session` → `thread-id` → `x-claude-code-session-id` → `x-opencode-session-id` → `x-deepseek-harness-session-id` → `Ark-Agent-Session-Id` → `x-session-id` → `session-id` → `session_id`（nginx 需 `underscores_in_headers on`），均无则按最近助手回复反查。
+`X-OpenViking-Session` → `thread-id` → `x-claude-code-session-id` → `x-opencode-session-id` → `x-deepseek-harness-session-id` → `Ark-Agent-Session-Id` → `x-session-id` → `session-id` → `session_id`（nginx 需 `underscores_in_headers on`），均无则按最近助手回复反查。用 `previous_response_id` 接续[已知回复](#responses-history)的请求始终归入该回复所在的对话，不受请求头影响。
 
 ## 内置 OpenViking 工具 {#openviking-tools}
 
@@ -139,11 +164,11 @@ client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway
 
 ### 客户端要求与不提供工具的原因 {#client-requirements}
 
-客户端须每轮回传完整历史（Responses 须 `store: false`）。工具开关在首个可用请求锁定，跳过原因见日志 `tool_skip_reason`：
+客户端须每轮回传完整历史；Responses 也可[接续已知回复](#responses-history)。工具开关在首个可用请求锁定，跳过原因见日志 `tool_skip_reason`：
 
 | `tool_skip_reason` | 原因 |
 | --- | --- |
-| `tools_require_full_history` | Responses 未设 `store: false` 或缺完整历史 |
+| `tools_require_full_history` | `store: false` 的 Responses 请求用 `item_reference` 引用较早条目；请改为发送条目原文 |
 | `upstream_tools_disabled` | 上游关闭了**允许 OpenViking 工具** |
 | `tools_multiple_choices` / `tools_structured_output` | `n > 1` 或要求结构化输出 |
 | `tools_non_function` / `tools_forced_choice` | 非 function 工具或 `tool_choice` 非 `auto`/`none` |

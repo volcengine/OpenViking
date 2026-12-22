@@ -63,7 +63,7 @@ Key rules:
 ### Routing, failover, and X-OpenViking-Upstream-URL {#routing}
 
 - **Ordering**: top-down (`priority` descending) picks the first enabled, bound upstream matching protocol and model (an empty model list shadows lower same-protocol upstreams).
-- **Failover (`failover`, off by default)**: switches to the next stored-key upstream **only before any response bytes reach the client** on connection errors, `402`/`429`/`5xx`, or overdue `403` (**never** on timeouts, other `4xx`, mid-stream, or tool-loop follow-ups; subsequent turns still try the original upstream first).
+- **Failover (`failover`, off by default)**: switches to the next stored-key upstream **only before any response bytes reach the client** on connection errors, `402`/`429`/`5xx`, or overdue `403` (**never** on timeouts, other `4xx`, mid-stream, tool-loop follow-ups, or requests that [continue a stored Responses reply](connect-clients.md#responses-history); subsequent turns still try the original upstream first).
 - **Per-request routing**: pass `X-OpenViking-Upstream-URL` with an exact bound Base URL (`403 upstream_url_not_allowed` otherwise). Blocked/key-missing upstreams fail requests directly without failover.
 
 ### Test, import from OpenViking, and custom upstreams {#import-and-custom-upstreams}
@@ -139,7 +139,7 @@ Shows latest 1,000 records (30 s auto-refresh) with filters (**Issues**, **Reque
 
 ### Saving status and resyncing a conversation {#saving-status}
 
-**Saving** shows **On**, **Off**, or **Failed** (hover for reason code; next finished turn backfills). Expand any row → **Resync conversation…** to rewrite full history into a fresh OpenViking session on the next turn.
+**Saving** shows **On**, **Off**, or **Failed** (hover for reason code; next finished turn backfills). Expand any row → **Resync conversation…** to rewrite full history into a fresh OpenViking session on the next turn. Both need a client that [resends full history](connect-clients.md#responses-history).
 
 ## Next steps {#next-steps}
 

@@ -47,18 +47,30 @@ a `ToolRound` so the loop does not inspect partial protocol state. Relayed repli
 through the same assemblers via `ResponseCapture`, so completion follows one rule on every
 path: a reply ending in client tool calls hands the turn off (finished, not complete), and
 only the request whose reply ends the user's turn writes it to OpenViking, once the reply
-is sent. All event producers return native JSON (or the Chat `[DONE]` marker); only `encode()` returns bytes. No storage
+is sent. A stored Responses request writes what the client sent at once, because a client
+that continues by id never resends it. All event producers return native JSON (or the Chat `[DONE]` marker); only `encode()` returns bytes. No storage
 port or record kind is protocol-specific. A hidden record's required `visible_count` makes an entire
-Responses output array one replayable span. Responses requires full input history and
-`store: false`; native reasoning items remain intact. Anthropic joins gateway and client
+Responses output array one replayable span, and native reasoning items remain intact. Anthropic joins gateway and client
 results in the user message immediately following the original tool call.
 
 Protocol changes reviewers should account for:
 
-- The former `tools_chat_only` skip reason is now `tools_require_full_history`, because
-  Responses tools require full history with `store: false` and no `item_reference`.
-- Responses tool requests add `reasoning.encrypted_content` to `include`, preserving the
-  client's other entries. Opaque reasoning is retained in native records and continuations.
+- Responses requests are enhanced with full history in `input`, or with a
+  `previous_response_id` whose record holds a session. `conversation`, `background`, a parent
+  with `store: false`, and stored bodies with `item_reference` items are only relayed.
+- `tools_require_full_history` means a `store: false` Responses body with
+  `item_reference` items: it is enhanced, but gets no gateway tools.
+- A stored reply's record (`responses` in the management store) is written before the client
+  receives the reply's end. It pins later requests to the upstream and holds the session, the
+  recall so far, the last hidden round's id, tool results the provider still lacks, and a
+  reply that hands off, until the request that continues it writes it to OpenViking.
+- Hidden rounds of a stored request continue by `previous_response_id` and send only the tool
+  results; the client sees the first round's id. With `store: false`, or when the provider
+  did not keep the round, the next one resends the body.
+- A request that continues a stored reply is never compacted and never starts a new window.
+- Responses tool requests with `store: false` add `reasoning.encrypted_content` to `include`,
+  preserving the client's other entries. Opaque reasoning is retained in native records and
+  continuations.
 - When Anthropic tools are blocked, thinking is removed only if this request matches a
   stored hidden round; actual removal reports `hidden_tool_history_unavailable`.
   Ordinary client tool-result continuations keep their thinking and signatures.

@@ -64,7 +64,7 @@ const enums = {
   },
   toolSkipReason: {
     tools_require_full_history:
-      'Responses 请求需回传完整对话，并设置 store: false',
+      '请求用 item_reference 引用了较早的条目，请改为回传完整对话',
     upstream_tools_disabled: '这个上游关闭了 OpenViking 工具',
     tools_multiple_choices: '请求要求返回多个候选结果（n > 1）',
     tools_structured_output: '请求要求结构化输出',

@@ -180,6 +180,12 @@ async def test_stateful_responses_and_counting(running_gateway):
     assert response.status_code == 200 and seen[-1][1] == raw
     assert (await client.get("/v1/responses/resp-1", headers=headers)).status_code == 200
     assert (await client.get("/v1/responses/unknown", headers=headers)).status_code == 404
+    raw = raw.replace(b"old", b"resp-1")
+    response = await client.post("/v1/responses", headers=headers, content=raw)
+    assert response.status_code == 200 and seen[-1][1] == raw
+    # Deleting the stored response removes the gateway's record of it.
+    assert (await client.delete("/v1/responses/resp-1", headers=headers)).status_code == 200
+    assert (await client.get("/v1/responses/resp-1", headers=headers)).status_code == 404
     body = {"model": "model", "messages": [{"role": "user", "content": "Remember this request"}]}
     # A token count joins the conversation by its session header.
     headers["X-OpenViking-Session"] = "counted"
