@@ -1436,3 +1436,62 @@ test('migrate is the command a shared-home instance runs once', async (t) => {
   assert.ok(fs.readFileSync(legacy).equals(before), 'the operator’s own document is untouched');
   assert.match(result.stdout, /Moved 1 route\(s\) to sdk-preset/);
 });
+
+test('migrate leaves a pending record on a refused catalogue and re-verifies it on retry', async (t) => {
+  const f = fixture(t);
+  legacyDocument(f);
+  let served = false;
+  const endpoint = await startSettingsEndpoint(t, f, {
+    providers: {},
+    models: (state) => ({
+      ok: true,
+      result: {
+        providers: served ? Object.entries(state.providers).map(([route, profile]) => ({
+          provider: route,
+          name: profile.displayName || route,
+          models: (profile.models || []).map((model) => ({ id: model.id, name: model.name || model.id, inputModalities: ['text'] })),
+          error: null,
+          credential: profile.apiKeyEnv ? { ref: profile.apiKeyEnv, present: true, known: true } : null,
+        })) : [],
+      },
+    }),
+  });
+  const pendingFile = path.join(f.agent().dataDir, 'dsh', 'settings-migration.json');
+
+  const refused = await runAsync(f, ['migrate']);
+  assert.notEqual(refused.status, 0, output(refused));
+  assert.match(output(refused), /no adapter serves them/);
+  assert.deepEqual(Object.keys(endpoint.state.providers), ['legacy'], 'the routes were written before verification failed');
+  assert.deepEqual(JSON.parse(fs.readFileSync(pendingFile, 'utf8')).routes, ['legacy']);
+  assert.equal(endpoint.state.revision, 1);
+
+  const stillRefused = await runAsync(f, ['migrate']);
+  assert.notEqual(stillRefused.status, 0, output(stillRefused));
+  assert.match(output(stillRefused), /no adapter serves them/);
+  assert.doesNotMatch(output(stillRefused), /already has routes .*nothing was written/);
+  assert.equal(endpoint.received.filter((body) => body.op === 'mutate').length, 1, 'the retry verifies rather than rewriting');
+
+  served = true;
+  const recovered = await runAsync(f, ['migrate']);
+  assert.equal(recovered.status, 0, output(recovered));
+  assert.match(output(recovered), /pending migration \(legacy\) is verified, nothing was written/);
+  assert.equal(fs.existsSync(pendingFile), false, 'the accepted migration clears its pending record');
+  assert.equal(endpoint.received.filter((body) => body.op === 'mutate').length, 1);
+
+  const later = await runAsync(f, ['migrate']);
+  assert.equal(later.status, 0, output(later));
+  assert.match(output(later), /already has routes \(legacy\); nothing was written/);
+});
+
+test('migrate names a corrupt pending record instead of ignoring it', async (t) => {
+  const f = fixture(t);
+  legacyDocument(f);
+  const pendingFile = path.join(f.agent().dataDir, 'dsh', 'settings-migration.json');
+  fs.mkdirSync(path.dirname(pendingFile), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(pendingFile, '{not json', { mode: 0o600 });
+  const result = run(f, ['migrate']);
+  assert.notEqual(result.status, 0, output(result));
+  assert.ok(output(result).includes(pendingFile), 'the error names the actual record file');
+  assert.match(output(result), /remove or repair the file/);
+  assert.deepEqual(f.calls(), [], 'the corrupt record stops the command before any DSH is started');
+});
