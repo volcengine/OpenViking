@@ -110,6 +110,7 @@ def dense_config(request):
             "search_implementation": implementation,
             "index_type": index,
             "connection_pool_max_size": 2,
+            "async_read_pool_size": 1,
         },
     )
     owner = create_collection_adapter(config)
@@ -359,9 +360,11 @@ def test_4096_flat_roundtrip():
     [
         {"connection_pool_min_size": 3, "connection_pool_max_size": 2},
         {"connection_pool_write_size": -1},
+        {"async_read_pool_size": -1},
+        {"connection_pool_max_size": 0},
         {"connection_pool_write_size": 64},
         {"connection_pool_write_size": 65},
-        {"connection_pool_max_size": 1, "connection_pool_write_size": 1},
+        {"connection_pool_max_size": 2, "connection_pool_write_size": 2},
         {"m": 40, "ef_construction": 64},
         {"ef_search": 0},
         {"candidate_limit": 10001},
@@ -683,9 +686,7 @@ def test_reserved_write_pool_survives_read_saturation(adapter):
     held = []
     try:
         for _ in range(
-            adapter._config.connection_pool_max_size
-            - adapter._config.async_read_pool_size
-            - adapter._config.connection_pool_write_size
+            adapter._config.connection_pool_max_size - adapter._config.connection_pool_write_size
         ):
             held.append(read._pool.getconn())
         read._timeout = 0.05

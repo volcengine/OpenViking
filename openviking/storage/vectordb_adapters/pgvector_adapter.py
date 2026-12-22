@@ -693,12 +693,11 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
 
         try:
             minimum = self._config.connection_pool_min_size
-            maximum = self._config.connection_pool_max_size - self._config.async_read_pool_size
-            minimum = min(minimum, maximum)
+            maximum = self._config.connection_pool_max_size
             self._async_connection_kwargs = connection_kwargs.copy()
             write_size = self._config.connection_pool_write_size
             if write_size:
-                # Each pool needs one connection; min/max remain aggregate budgets.
+                # Each pool needs one connection; min/max apply across synchronous pools.
                 minimum = max(minimum, 2)
                 write_min = max(1, minimum * write_size // maximum)
                 read_pool = create_pool(minimum - write_min, maximum - write_size)

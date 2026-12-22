@@ -439,21 +439,24 @@ class PgvectorConfig(BaseModel):
     )
     index_type: Literal["flat", "hnsw"] = "flat"
     connection_pool_min_size: int = Field(default=32, ge=1)
-    connection_pool_max_size: int = Field(default=64, ge=1)
+    connection_pool_max_size: int = Field(
+        default=64,
+        ge=1,
+        description="Maximum synchronous connections per adapter, including reserved writes.",
+    )
     async_read_pool_size: int = Field(
-        default=32,
+        default=64,
         ge=0,
         description=(
-            "Connections reserved from the total maximum for async dense queries. "
-            "Defaults to 32; if omitted and the budget cannot fit 32, reserves half "
-            "of the non-write budget. Zero also selects automatic sizing."
+            "Maximum async dense-read connections per adapter, independent of synchronous connections. "
+            "Zero selects the default of 64."
         ),
     )
     connection_pool_write_size: int = Field(
         default=0,
         ge=0,
         description=(
-            "Connections reserved for writes from the total pool maximum. "
+            "Connections reserved for writes from the synchronous pool maximum. "
             "Zero keeps one shared pool; positive values enable separate read/write pools."
         ),
     )
@@ -487,23 +490,9 @@ class PgvectorConfig(BaseModel):
             # Keep the inferred default out of exclude_unset configuration overlays.
             self.model_fields_set.discard("connection_pool_min_size")
         if self.connection_pool_write_size >= self.connection_pool_max_size:
-            raise ValueError("pgvector write pool size must be less than the total maximum")
-        implicit_async_size = "async_read_pool_size" not in self.model_fields_set
-        if self.async_read_pool_size == 0 or (
-            implicit_async_size
-            and self.async_read_pool_size
-            >= self.connection_pool_max_size - self.connection_pool_write_size
-        ):
-            self.async_read_pool_size = max(
-                1, (self.connection_pool_max_size - self.connection_pool_write_size) // 2
-            )
-            if implicit_async_size:
-                self.model_fields_set.discard("async_read_pool_size")
-        if (
-            self.async_read_pool_size + self.connection_pool_write_size
-            >= self.connection_pool_max_size
-        ):
-            raise ValueError("pgvector pool must retain at least one unreserved sync connection")
+            raise ValueError("pgvector write pool size must be less than the synchronous maximum")
+        if self.async_read_pool_size == 0:
+            self.async_read_pool_size = 64
         if self.ef_construction < 2 * self.m:
             raise ValueError("pgvector ef_construction must be at least twice m")
         return self

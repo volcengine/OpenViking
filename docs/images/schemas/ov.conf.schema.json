@@ -3446,8 +3446,8 @@
       "description": "PostgreSQL + pgvector. Supports split-field connection parameters or a DSN environment variable.",
       "properties": {
         "async_read_pool_size": {
-          "default": 32,
-          "description": "Connections reserved from the total maximum for async dense queries. Defaults to 32; if omitted and the budget cannot fit 32, reserves half of the non-write budget. Zero also selects automatic sizing.",
+          "default": 64,
+          "description": "Maximum async dense-read connections per adapter, independent of synchronous connections. Zero selects the default of 64.",
           "minimum": 0,
           "title": "Async Read Pool Size",
           "type": "integer"
@@ -3461,6 +3461,7 @@
         },
         "connection_pool_max_size": {
           "default": 64,
+          "description": "Maximum synchronous connections per adapter, including reserved writes.",
           "minimum": 1,
           "title": "Connection Pool Max Size",
           "type": "integer"
@@ -3473,7 +3474,7 @@
         },
         "connection_pool_write_size": {
           "default": 0,
-          "description": "Connections reserved for writes from the total pool maximum. Zero keeps one shared pool; positive values enable separate read/write pools.",
+          "description": "Connections reserved for writes from the synchronous pool maximum. Zero keeps one shared pool; positive values enable separate read/write pools.",
           "minimum": 0,
           "title": "Connection Pool Write Size",
           "type": "integer"

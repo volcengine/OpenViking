@@ -48,11 +48,6 @@ class AsyncDenseReader:
             options="-c client_encoding=UTF8 -c search_path=public",
         )
         self.size = adapter._config.async_read_pool_size
-        self.minimum = max(
-            0,
-            adapter._config.connection_pool_min_size
-            - (adapter._config.connection_pool_max_size - self.size),
-        )
         self.pool = None
         self._init_lock = None
         self._collection = None
@@ -76,7 +71,7 @@ class AsyncDenseReader:
                         self.conninfo,
                         kwargs=self.kwargs,
                         open=False,
-                        min_size=self.minimum,
+                        min_size=0,
                         max_size=self.size,
                         timeout=10,
                     )
