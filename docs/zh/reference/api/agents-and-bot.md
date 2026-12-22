@@ -90,6 +90,8 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 | `from` / `to` / `skill` / `instruction` | Body | array / string | 条件必填 | `null` | [规则编译参数](rules.md)或已弃用的一次性全量输入（不可与 `compile_name` 混用） |
 | `args` | Body | object | 否 | `null` | 按名称运行时支持 `is_full_mode`（仅布尔值 `true` 强制本次全量编译）、`session-id`（续接本地会话）、`loop_turn`（每个编译 worker 的轮数上限 `max(150, loop_turn)`）及仅限 GLOBAL 角色使用的 `owner_user_id`。不支持调度字段与服务端内部键（`mode`、`last_compile_time`、`changes`）。 |
 
+`args.is_full_mode` 仅用于按名称运行。传入非布尔值（包括 `null`）或在创建配置、更新配置、一次性编译时传入该字段，均返回 `400 INVALID_ARGUMENT`。传入 `false` 与省略该字段等效。
+
 **请求示例**
 
 ```bash

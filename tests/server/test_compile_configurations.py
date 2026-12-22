@@ -184,10 +184,15 @@ def test_rules_execution_accepts_source_objects_without_skill():
     assert request.skill is None and len(request.from_) == 2
 
 
-@pytest.mark.parametrize("is_full_mode", [False, None, "true", 1])
-def test_named_execution_keeps_supported_args(is_full_mode):
+@pytest.mark.parametrize("value", [None, "true", 1])
+def test_named_execution_rejects_non_boolean_full_mode(value):
+    with pytest.raises(ValidationError, match="args.is_full_mode must be a boolean"):
+        CompileRequest(compile_name="wiki", args={"is_full_mode": value})
+
+
+def test_named_execution_keeps_supported_args():
     selection = {"owner_user_id": "alice", "session-id": "cmp_first", "loop_turn": 300}
-    args = {**selection, "model_name": "ignored", "mode": "full", "is_full_mode": is_full_mode}
+    args = {**selection, "model_name": "ignored", "mode": "full", "is_full_mode": False}
     request = CompileRequest.model_validate({"compile_name": "wiki", "args": args})
     assert request.args == selection
 
@@ -341,6 +346,7 @@ async def test_creation_rejects_invalid_input_before_side_effects(
         assert "compile_name" in response.text
     for args, reason in (
         ({"auto_update": "false"}, "args.auto_update must be a boolean"),
+        ({"is_full_mode": True}, "args.is_full_mode is only valid"),
         (
             {
                 "auto_update": True,

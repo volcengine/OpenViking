@@ -90,6 +90,8 @@ For [rule compilation](rules.md), set `to` to `viking://~/memories/rules` and su
 | `from` / `to` / `skill` / `instruction` | Body | array / string | Conditional | `null` | [Rule inputs](rules.md) or deprecated one-off full inputs (cannot be combined with `compile_name`) |
 | `args` | Body | object | No | `null` | Named runs support `is_full_mode` (only the boolean `true` forces a full compile for this run), `session-id` (resume a local conversation), `loop_turn` (maximum turns per compile worker `max(150, loop_turn)`), and `owner_user_id` (GLOBAL only). Scheduling fields and server-owned keys (`mode`, `last_compile_time`, `changes`) are unsupported. |
 
+Use `args.is_full_mode` only when running a saved configuration by name. The API returns `400 INVALID_ARGUMENT` for non-boolean values (including `null`) or if you supply this field when creating or updating a configuration or submitting a one-off compile. Passing `false` is equivalent to omitting the field.
+
 **Request**
 
 ```bash
