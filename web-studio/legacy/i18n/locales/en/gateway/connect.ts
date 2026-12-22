@@ -5,9 +5,10 @@ const connect = {
   address: {
     title: 'Gateway address',
     description:
-      'Clients send their model requests here instead of to the provider. Anthropic clients use the address as it is; OpenAI-compatible clients add `/v1`.',
-    anthropic: 'Claude Code and Anthropic SDKs',
+      'Clients send their model requests here instead of to the provider. Anthropic and Google GenAI SDKs use the address as it is; OpenAI-compatible clients add `/v1`, and the Vercel AI SDK for Gemini adds `/v1beta`.',
+    anthropic: 'Claude Code, Anthropic and Google GenAI SDKs',
     openai: 'OpenAI-compatible clients and SDKs',
+    aiSdk: 'Vercel AI SDK for Gemini',
     loopback: {
       title: "Only the gateway's own machine can use this address",
       embedded:
@@ -59,6 +60,7 @@ const connect = {
     key: 'Terminal',
     settings: 'Client settings',
     python: 'Python',
+    aiSdk: 'TypeScript',
     curl: 'Terminal',
     connection: 'Connection',
     headers: 'Headers',
@@ -88,7 +90,7 @@ const connect = {
     codex: {
       name: 'Codex CLI',
       intro:
-        "OpenAI's command-line coding agent. It sends the full history with every request, which is what the gateway needs for Responses.",
+        "OpenAI's command-line coding agent. It sends the full history with every request.",
       steps: {
         config:
           'Add the gateway as a provider in `~/.codex/config.toml`. The two top-level lines must come before any `[section]`.',
@@ -121,7 +123,7 @@ const connect = {
         streaming:
           "When streaming, request usage with `stream_options.include_usage`. Otherwise streamed replies carry no token counts, so Requests can't show them and the gateway can't tell when a long conversation is about to fill the context window.",
         otherApis:
-          'SDKs for the other APIs work the same way: point the Anthropic SDK at the address without `/v1`, and send the full history with `store: false` in every Responses request. The upstream must speak the same API as the SDK.',
+          'SDKs for the other APIs work the same way: point the Anthropic SDK at the address without `/v1`, and in Responses requests send the full history or continue a stored reply with `previous_response_id`. The upstream must speak the same API as the SDK.',
         models:
           "When a client lists models, the gateway answers with the models and aliases configured on the key's upstreams.",
       },
@@ -215,6 +217,25 @@ const connect = {
       notes: {
         routing:
           'The paths only decide which API the client speaks. Requests go to whichever upstream bound to the key speaks that API and serves the model, usually one with Volcano Engine Ark or BytePlus ModelArk as its provider.',
+      },
+    },
+    gemini: {
+      name: 'Gemini SDKs',
+      intro:
+        "Google's GenAI SDKs and the Vercel AI SDK, through the Gemini Interactions API. Conversations read and write OpenViking context.",
+      steps: {
+        endpoints:
+          "Replace Google's address with the gateway address for your SDK, and the Gemini API key with the gateway key. Google's SDKs add the API version themselves; the Vercel AI SDK needs `/v1beta` in the address.",
+        python: 'With the Google GenAI SDK for Python:',
+        aiSdk: 'With the Vercel AI SDK:',
+      },
+      identity:
+        'Send `X-OpenViking-Session` with an id per conversation, as with other chat clients. A request with `previous_interaction_id` always stays in the conversation of the reply it continues.',
+      notes: {
+        interactionsOnly:
+          'Call `client.interactions` or `google.interactions(…)`. Other Gemini API features, such as `generateContent`, are not supported.',
+        relayed:
+          'Agent and background requests, and requests that ask for image, audio or video output, are forwarded without OpenViking context.',
       },
     },
   },

@@ -144,7 +144,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
     <tr>
       <td class="ov-key"><code>response_ttl_seconds</code></td>
       <td class="ov-def"><code>2592000</code>（30 天）</td>
-      <td>Responses 响应 ID 与上游映射的保留秒数（<code>&gt;= 60</code>）</td>
+      <td>已存储 Responses 与 Interactions 回复的记录保留秒数，请求凭该记录按 ID 接续回复（<code>&gt;= 60</code>）。Google 付费层保留交互 55 天，可设为 <code>4752000</code> 与之一致</td>
     </tr>
     <tr>
       <td class="ov-key"><code>openviking_auto_commit</code></td>
@@ -331,7 +331,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 
 | 列表 | 条目格式 | 命中效果 |
 | --- | --- | --- |
-| `auxiliary_patterns` | 不区分大小写正则 | 匹配 Messages `system`、Responses `instructions`、最后一条用户消息及工具结果后附加文本；命中后归类为**辅助请求**（不检查 Chat Completions `messages` / Responses `input` 内的 system 消息） |
+| `auxiliary_patterns` | 不区分大小写正则 | 匹配 Messages `system`、Responses `instructions`、Interactions `system_instruction`、最后一条用户消息及工具结果后附加文本；命中后归类为**辅助请求**（不检查 Chat Completions `messages` / Responses `input` 内的 system 消息和 Interactions `system_input` 步骤） |
 | `noise_patterns` | 区分大小写正则 | 分类、召回和保存时忽略，仍原样发给模型；剔除后为空的用户消息视为本轮延续 |
 | `noise_tags` | 标签名 | 不区分大小写的 `<tag ...>...</tag>` 块，处理同 `noise_patterns` |
 | `plugin_tags` | 标签名 | 代码块之外出现完整 `<tag>...</tag>` 时识别为客户端 OpenViking 记忆插件，该对话此后仅透传转发 |
@@ -559,7 +559,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
       <td class="ov-key"><code>gateway_tools</code></td>
       <td>OpenViking 工具</td>
       <td class="ov-def"><code>true</code></td>
-      <td>为 Chat Completions、完整历史 Responses 和 Anthropic Messages 提供 OpenViking 工具</td>
+      <td>为 Chat Completions、Responses、Anthropic Messages 和 Gemini Interactions 提供 OpenViking 工具</td>
     </tr>
     <tr>
       <td class="ov-key"><code>disabled_tools</code></td>
@@ -633,13 +633,13 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
       <td class="ov-key"><code>protocol</code></td>
       <td>协议</td>
       <td class="ov-def">必填</td>
-      <td><code>anthropic</code>、<code>chat</code>、<code>responses</code></td>
+      <td><code>anthropic</code>、<code>chat</code>、<code>responses</code>、<code>interactions</code></td>
     </tr>
     <tr>
       <td class="ov-key"><code>base_url</code></td>
       <td>Base URL</td>
       <td class="ov-def">必填</td>
-      <td>服务商 HTTP(S) 端点地址</td>
+      <td>服务商 HTTP(S) 端点地址；<code>interactions</code> 不含 API 版本（<code>https://generativelanguage.googleapis.com</code>）</td>
     </tr>
     <tr>
       <td class="ov-key"><code>append_endpoint_path</code></td>
@@ -666,8 +666,8 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
     <tr>
       <td class="ov-key"><code>key_header</code></td>
       <td>密钥发送方式</td>
-      <td class="ov-def"><code>"authorization"</code></td>
-      <td><code>"authorization"</code>、<code>"api-key"</code>、<code>"x-api-key"</code>（<code>base_url</code> 含 <code>{api_key}</code> 时忽略）</td>
+      <td class="ov-def"><code>"authorization"</code>；<code>interactions</code> 为 <code>"x-goog-api-key"</code></td>
+      <td><code>"authorization"</code>、<code>"api-key"</code>、<code>"x-api-key"</code>、<code>"x-goog-api-key"</code>（<code>base_url</code> 含 <code>{api_key}</code> 时忽略）</td>
     </tr>
     <tr>
       <td class="ov-key"><code>api_key</code></td>

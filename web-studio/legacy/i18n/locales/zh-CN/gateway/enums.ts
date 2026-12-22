@@ -3,6 +3,7 @@ const enums = {
     anthropic: 'Anthropic Messages',
     chat: 'Chat Completions',
     responses: 'Responses',
+    interactions: 'Gemini Interactions',
   },
   vendor: {
     generic: '通用',
@@ -64,11 +65,12 @@ const enums = {
   },
   toolSkipReason: {
     tools_require_full_history:
-      'Responses 请求需回传完整对话，并设置 store: false',
+      '请求用 item_reference 引用了较早的条目，请改为回传完整对话',
     upstream_tools_disabled: '这个上游关闭了 OpenViking 工具',
     tools_multiple_choices: '请求要求返回多个候选结果（n > 1）',
     tools_structured_output: '请求要求结构化输出',
     tools_non_function: '客户端传入了非函数类型的工具',
+    tools_builtin_only: '请求只声明了服务商的内置工具，例如 Google 搜索',
     tools_forced_choice: '客户端指定了必须调用的工具',
     deepseek_reasoning_history_required:
       'DeepSeek 开启了思考模式，但之前回复的推理内容补不回来',

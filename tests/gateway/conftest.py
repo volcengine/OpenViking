@@ -14,6 +14,7 @@ import orjson
 import pytest
 import pytest_asyncio
 from aiohttp import web
+from fixtures import interactions as google
 
 from openviking.crypto import FileEncryptor, LocalFileProvider
 from openviking_gateway.app import create_app
@@ -449,6 +450,8 @@ async def gateway_backend():
             )
             await response.prepare(request)
             stream = b'data: {"id":"r-1","choices":[{"delta":{"content":"hello"},"finish_reason":null}]}\r\n\r\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":123,"completion_tokens":1,"prompt_tokens_details":{"cached_tokens":100}}}\n\ndata: [DONE]\n\n'
+            if "/interactions" in request.path:
+                stream = google.TEXT_STREAM
             for start in range(0, len(stream), 7):
                 await response.write(stream[start : start + 7])
             await response.write_eof()
@@ -468,6 +471,8 @@ async def gateway_backend():
                     ],
                 }
             )
+        if "/interactions" in request.path:
+            return web.json_response(google.TEXT_REPLY)
         if request.path.endswith("count_tokens"):
             return web.json_response({"input_tokens": 20})
         if request.path.endswith("messages"):
@@ -507,11 +512,11 @@ def default_upstreams(base):
         protocol: {
             "name": protocol,
             "protocol": protocol,
-            "base_url": base if protocol == "anthropic" else base + "/v1",
+            "base_url": base if protocol in ("anthropic", "interactions") else base + "/v1",
             "api_key": "model-secret",
             "models": ["model", "error"],
         }
-        for protocol in ("chat", "anthropic", "responses")
+        for protocol in ("chat", "anthropic", "responses", "interactions")
     }
 
 
@@ -557,7 +562,7 @@ async def serve_gateway(tmp_path, gateway_backend, gateway_config):
                         "name": "test",
                         "openviking_key": "user-key",
                         "policy_id": "default",
-                        "upstream_ids": ["chat", "anthropic", "responses"],
+                        "upstream_ids": list(default_upstreams(base)),
                     },
                 )
                 assert minted.status_code == 200, minted.text

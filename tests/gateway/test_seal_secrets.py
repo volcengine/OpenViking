@@ -10,7 +10,9 @@ import pytest
 import pytest_asyncio
 from aiohttp import web
 from conftest import MCP_TOOLS, mcp_tool, privacy_reference
+from fixtures import interactions as google
 from test_compaction import INSTRUCTION_START, summary_response
+from test_native_tools import native_events, user_item
 
 from openviking_gateway import sealing
 from openviking_gateway.protocols import SSEDecoder, text_content
@@ -27,7 +29,12 @@ from openviking_gateway.sealing import (
 
 VALUE = "sk-live-abcdef123456"
 TOKEN = "ghp_NEWTOKEN1234567890"
-PATHS = {"chat": "/v1/chat/completions", "anthropic": "/v1/messages", "responses": "/v1/responses"}
+PATHS = {
+    "chat": "/v1/chat/completions",
+    "anthropic": "/v1/messages",
+    "responses": "/v1/responses",
+    "interactions": "/v1/interactions",
+}
 
 
 # The fake OpenViking's version: one with the seal endpoint, as a dev build of that release.
@@ -63,7 +70,7 @@ def sent_texts(fake):
 
 def request(protocol, messages, stream=False, tools=None):
     body = {"model": "model", "stream": stream}
-    if protocol == "responses":
+    if protocol in ("responses", "interactions"):
         body.update(input=messages, store=False)
     else:
         body["messages"] = messages
@@ -75,6 +82,8 @@ def request(protocol, messages, stream=False, tools=None):
 
 
 def user(protocol, text):
+    if protocol == "interactions":
+        return user_item(protocol, text)
     kind = "input_text" if protocol == "responses" else "text"
     return {"role": "user", "content": [{"type": kind, "text": text}]}
 
@@ -196,18 +205,21 @@ async def test_current_profile_applies_to_an_earlier_session(running_gateway):
 # Sealing.
 
 
-@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses", "interactions"])
 @pytest.mark.parametrize("stream", [False, True])
 async def test_content_is_sealed(running_gateway, protocol, stream):
     app, client, admin, key, captured, _ = running_gateway
     await profile(client, admin)
     reference = privacy(app).register(VALUE, "github")
-    body = request(protocol, [user(protocol, "deploy with " + VALUE)], stream)
+    typed = user(protocol, f"deploy with {VALUE} or {TOKEN}")
+    body = request(protocol, [typed], stream)
     response = await client.post(PATHS[protocol], headers=auth(key), json=body)
     assert response.status_code == 200, response.text
     upstream = model_bodies(captured)[-1]
     assert VALUE not in json.dumps(upstream)
     assert reference in json.dumps(upstream)
+    # A token nobody registered is enrolled because the user typed it.
+    assert TOKEN not in json.dumps(upstream) and privacy(app).values[TOKEN] in json.dumps(upstream)
     record = (await logs(client, admin))[0]
     assert record["secrets_sealed"] >= 1 and record["seal_calls"] >= 1
     assert VALUE not in json.dumps(record) and reference not in json.dumps(record)
@@ -361,6 +373,18 @@ def full_history(protocol):
         ]
         definition = {"name": "sh", "description": "tool " + DEFINITION, "parameters": {}}
         return request("chat", messages, tools=[{"type": "function", "function": definition}])
+    if protocol == "interactions":
+        text = "assistant " + ASSISTANT
+        steps = [
+            user(protocol, "first " + OLD),
+            {"type": "model_output", "content": [{"type": "text", "text": text}]},
+            {"type": "function_call", "id": "c", "name": "sh", "arguments": {}},
+            {"type": "function_result", "call_id": "c", "name": "sh", "result": "out " + TOOL_OUT},
+            {"type": "user_input", "content": latest},
+        ]
+        tools = [{"type": "function", "name": "sh", "description": "tool " + DEFINITION}]
+        body = request(protocol, steps, tools=tools)
+        return {**body, "system_instruction": "system " + SYSTEM}
     items = [
         user("responses", "first " + OLD),
         {
@@ -377,7 +401,7 @@ def full_history(protocol):
     return {**body, "instructions": "system " + SYSTEM}
 
 
-@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses", "interactions"])
 async def test_enroll_tool_secrets_enrolls_tool_output_in_every_turn(running_gateway, protocol):
     app, client, admin, key, captured, _ = running_gateway
     await profile(client, admin, enroll_tool_secrets=True)
@@ -396,6 +420,45 @@ async def test_enroll_tool_secrets_enrolls_tool_output_in_every_turn(running_gat
     # The note names the token the user typed in the latest turn only.
     assert upstream.count("OpenViking stored a secret") == 1
     assert json.dumps(secret_note([fake.values[TOKEN]]))[1:-1] in upstream
+    if protocol == "interactions":
+        # Google's page returns one tool result as a bare step object.
+        fresh = "ghp_SINGLERESULT1234"
+        single = {**google.RESULT_REQUEST["input"], "result": "out " + fresh}
+        body = {**google.RESULT_REQUEST, "model": "model", "input": single}
+        response = await client.post(PATHS[protocol], headers=auth(key), json=body)
+        assert response.status_code == 200, response.text
+        sent = model_bodies(captured)[-1]["input"]
+        assert sent == {**single, "result": "out " + fake.values[fresh]}
+
+
+async def test_interactions_result_fields_are_sealed(running_gateway):
+    app, client, admin, key, captured, _ = running_gateway
+    await profile(client, admin)
+    reference = privacy(app).register(VALUE, "github")
+    kept = [
+        {"type": "thought", "signature": VALUE, "summary": [{"type": "text", "text": VALUE}]},
+        {
+            "type": "function_call",
+            "id": "c",
+            "name": "sh",
+            "arguments": {},
+            "signature": VALUE,
+        },
+    ]
+    result = {"type": "function_result", "call_id": "c", "name": "sh"}
+    fields = ("status", "name", "text")
+    steps = [
+        user("interactions", "check it"),
+        *kept,
+        {**result, "result": dict.fromkeys(fields, VALUE)},
+    ]
+    response = await client.post(
+        PATHS["interactions"], headers=auth(key), json=request("interactions", steps)
+    )
+    assert response.status_code == 200, response.text
+    sent = model_bodies(captured)[-1]["input"]
+    assert sent[1:3] == kept
+    assert sent[3] == {**result, "result": dict.fromkeys(fields, reference)}
 
 
 @pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
@@ -645,6 +708,18 @@ def tool_reply(protocol, name, arguments, text, stream):
             },
             {"type": "message_stop"},
         ]
+    if protocol == "interactions":
+        steps = [
+            {"type": "model_output", "content": [{"type": "text", "text": text}]},
+            {
+                "type": "function_call",
+                "id": "call_1",
+                "name": name,
+                "arguments": json.loads(arguments),
+            },
+        ]
+        value = {"id": "int_1", "status": "requires_action", "steps": steps, "usage": {}}
+        return native_events(protocol, value) if stream else value
     message = {
         "type": "message",
         "id": "msg_1",
@@ -735,6 +810,9 @@ def client_view(protocol, response, stream):
             text = next(b["text"] for b in value["content"] if b["type"] == "text")
             call = next(b for b in value["content"] if b["type"] == "tool_use")
             return text, json.dumps(call["input"])
+        if protocol == "interactions":
+            output, call = value["steps"]
+            return output["content"][0]["text"], json.dumps(call["arguments"])
         items = value["output"]
         text = next(i for i in items if i["type"] == "message")["content"][0]["text"]
         return text, next(i for i in items if i["type"] == "function_call")["arguments"]
@@ -759,6 +837,9 @@ def client_view(protocol, response, stream):
             e["delta"].get("partial_json", "") for e in events if e["type"] == "content_block_delta"
         )
         return text, arguments
+    if protocol == "interactions":
+        deltas = [e["delta"] for e in events if e["event_type"] == "step.delta"]
+        return tuple("".join(d.get(k, "") for d in deltas) for k in ("text", "arguments"))
     deltas = "".join(
         e["delta"] for e in events if e["type"] == "response.function_call_arguments.delta"
     )
@@ -789,7 +870,7 @@ async def call_tool(client, key, protocol, stream, name="shell"):
 @pytest.mark.parametrize(
     ("path", "category"), [("relay", "credential"), ("tool_loop", "credential"), ("relay", "auto")]
 )
-@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses", "interactions"])
 @pytest.mark.parametrize("stream", [False, True])
 async def test_tool_arguments_are_unsealed(running_gateway, protocol, stream, path, category):
     app, client, admin, key, _, _ = running_gateway
@@ -807,9 +888,18 @@ async def test_tool_arguments_are_unsealed(running_gateway, protocol, stream, pa
     record = (await logs(client, admin))[0]
     assert ("hidden_rounds" in record) == (path == "tool_loop")
     assert record["secrets_unsealed"] == 1
+    if protocol == "interactions" and path == "relay":
+        # A step can add the tools; a reply fetched later could not be unsealed.
+        added = {"type": "system_input", "added_tools": shell_tools(protocol)}
+        body = request(protocol, [added, user(protocol, "list my repos")], stream)
+        response = await client.post(PATHS[protocol], headers=auth(key), json=body)
+        assert json.loads(client_view(protocol, response, stream)[1]) == json.loads(sent)
+        body["background"] = True
+        response = await client.post(PATHS[protocol], headers=auth(key), json=body)
+        assert response.status_code == 400 and "(background)" in response.text
 
 
-@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses", "interactions"])
 async def test_openviking_tools_and_ov_privacy_commands_keep_references(running_gateway, protocol):
     app, client, admin, key, _, _ = running_gateway
     await profile(client, admin)

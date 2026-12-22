@@ -223,13 +223,14 @@ const upstreams = {
       options: {
         anthropic: 'Claude Code 和 Anthropic SDK',
         chat: '大多数聊天客户端和 SDK',
-        responses: 'Codex CLI，只支持携带完整历史的请求',
+        interactions: 'Google GenAI SDK 和 Vercel AI SDK',
+        responses: 'Codex CLI 和 OpenAI SDK',
       },
     },
     vendor: {
       label: '服务商',
       description:
-        '选定服务商后，下方只能选它提供的协议。列表里没有的服务商，以及 LiteLLM 这类兼容代理，请选“通用”。',
+        '选定服务商后，下方只能选它提供的协议。列表里没有的服务商（例如 Google），以及 LiteLLM 这类兼容代理，请选“通用”。',
       hints: {
         deepseek:
           '请求带工具时，DeepSeek 要求回传之前每条回复的推理内容。网关会补回客户端丢掉的部分，所以 OpenViking 工具可以正常使用；如果在下方关闭补全，只有请求关闭了思考模式才会提供这些工具。',
@@ -241,12 +242,14 @@ const upstreams = {
     baseUrl: {
       label: 'Base URL',
       description:
-        '照服务商 SDK 文档填写 base_url，网关在后面拼接 /chat/completions、/responses 或 /v1/messages。同一服务商的不同协议地址不同时，请分别添加上游。地址里可以带查询参数，密钥请写成 {api_key}。',
+        '照服务商 SDK 文档填写 base_url，网关在后面拼接 /chat/completions、/responses、/v1/messages 或 /v1/interactions（客户端使用 v1beta 时为 /v1beta/interactions）。同一服务商的不同协议地址不同时，请分别添加上游。地址里可以带查询参数，密钥请写成 {api_key}。',
       preview: '请求将发往',
       missingPath:
         '这个服务商的 base_url 需要带路径，只填域名会请求到错误地址。',
       anthropicVersion:
         'Anthropic 的 base_url 不需要 /v1，网关会自动拼接 /v1/messages。',
+      interactionsVersion:
+        'Gemini Interactions 的 base_url 不需要 /v1 或 /v1beta，网关会按客户端使用的版本自动拼接。',
       removeVersion: '去掉 /v1',
       correctPath: '改用 {{url}}',
       useDefault: '使用默认地址',
@@ -261,6 +264,7 @@ const upstreams = {
       authorization: 'Authorization: Bearer',
       apiKey: 'api-key 请求头（Azure OpenAI）',
       xApiKey: 'x-api-key 请求头',
+      xGoogApiKey: 'x-goog-api-key 请求头（Google Gemini）',
       inUrl: '放在地址里（{api_key}），不发送鉴权请求头',
     },
     authMode: {

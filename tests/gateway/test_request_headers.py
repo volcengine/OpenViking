@@ -38,6 +38,67 @@ def bearer(issued, **headers):
     return {"Authorization": "Bearer " + issued["key"], **headers}
 
 
+async def test_interactions_auth_and_paths(running_gateway):
+    _, client, admin, issued, captured, _ = running_gateway
+    path, key = "/v1beta/interactions", issued["key"]
+    body = {"model": "model", "input": "Tell me a joke.", "store": False}
+    for query, headers in [
+        ("", {"x-goog-api-key": key}),
+        (f"?key={key}&alt=json", {}),
+        (f"?key={key}", bearer(issued, **{"x-goog-api-key": key})),
+    ]:
+        response = await client.post(path + query, headers=headers, json=body)
+        assert response.status_code == 200, response.text
+        sent = captured[-1]
+        assert sent[0] == path and sent[2]["x-goog-api-key"] == "model-secret"
+        assert key not in str(sent)
+    for query, headers in [
+        ("", bearer(issued, **{"x-goog-api-key": "ovgw_other"})),
+        ("?key=ovgw_other", {"x-goog-api-key": key}),
+    ]:
+        response = await client.post(path + query, headers=headers, json=body)
+        assert response.status_code == 401 and response.json()["reason"] == "credential_conflict"
+    response = await client.post("/v1/interactions", headers={"x-goog-api-key": key}, json=body)
+    assert response.status_code == 200 and captured[-1][0] == "/v1/interactions"
+    # Nothing else of Google's API is served, and other protocols do not know its header.
+    response = await client.post("/v1beta/models/x:generateContent", headers=bearer(issued))
+    assert response.status_code == 404
+    google = {"x-goog-api-key": key}
+    response = await client.post("/v1/chat/completions", headers=google, json=CHAT)
+    assert response.status_code == 401
+    google["x-goog-api-key"] = "own"
+    response = await client.post(
+        "/v1/chat/completions", headers=bearer(issued, **google), json=CHAT
+    )
+    assert response.status_code == 200 and captured[-1][2]["x-goog-api-key"] == "own"
+
+    # An agent request passes a key's model list by its agent's name.
+    stored = (await client.get("/admin/upstreams", headers=admin)).json()
+    upstream = {
+        "name": "agents",
+        "protocol": "interactions",
+        "base_url": next(u["base_url"] for u in stored if u["id"] == "interactions"),
+        "aliases": {"deep-research": "other"},
+        "api_key": "model-secret",
+    }
+    response = await client.put("/admin/upstreams/interactions", headers=admin, json=upstream)
+    assert response.status_code == 200, response.text
+    request = {
+        "name": "agents",
+        "openviking_key": "user-key",
+        "policy_id": "default",
+        "upstream_ids": ["interactions"],
+        "models": ["deep-research"],
+    }
+    limited = (await client.post("/admin/keys", headers=admin, json=request)).json()
+    for agent, status in [("deep-research", 200), ("another", 403)]:
+        body = {"agent": agent, "input": "Tell me a joke.", "background": True}
+        response = await client.post(path, headers=bearer(limited), json=body)
+        assert response.status_code == status, response.text
+        if status == 200:
+            assert json.loads(captured[-1][1]) == body
+
+
 async def test_request_id_is_returned_on_success_error_and_stream(running_gateway, capsys):
     _, client, _, issued, _, _ = running_gateway
     for headers, body, status in [

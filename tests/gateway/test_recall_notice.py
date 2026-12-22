@@ -7,7 +7,15 @@ import pytest
 from aiohttp import web
 from conftest import replay_records
 from test_app import enable_tools
-from test_native_tools import native_events, native_response, request_body, visible_response
+from test_native_tools import (
+    OUTPUT,
+    native_response,
+    request_body,
+    stream_bytes,
+    user_item,
+    visible_response,
+)
+from test_native_tools import PATHS as NATIVE_PATHS
 
 from openviking_gateway.blocks import gateway_note
 from openviking_gateway.capture import capture_messages
@@ -18,10 +26,10 @@ from openviking_gateway.protocols import SSEDecoder
 from openviking_gateway.tool_protocols import tool_protocol
 from openviking_gateway.tool_protocols.common import merge_delta, sse
 
-PATHS = {"chat": "/v1/chat/completions", "anthropic": "/v1/messages", "responses": "/v1/responses"}
+PATHS = {"chat": "/v1/chat/completions", **NATIVE_PATHS}
 # What the test gateway's search returns: one memory without a category.
 NOTICE = "> OpenViking recall: 1 item (1 memory) — x\n\n"
-FIELD = {"chat": "messages", "anthropic": "messages", "responses": "input"}
+FIELD = {"chat": "messages", "anthropic": "messages", "responses": "input", "interactions": "input"}
 
 
 def entry(uri, category=None):
@@ -133,7 +141,7 @@ def test_anthropic_strip_drops_the_lead_block(trimmed):
     assert adapter.strip_lead(string) == [{"role": "assistant", "content": "A."}]
 
 
-@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses", "interactions"])
 def test_strip_leaves_other_text_alone(protocol):
     messages = [
         {"role": "user", "content": SHOWN},
@@ -149,6 +157,9 @@ def test_strip_leaves_other_text_alone(protocol):
         # A line that only resembles a notice.
         {"role": "assistant", "content": "> OpenViking recall: x\nno blank line"},
     ]
+    if protocol == "interactions":
+        types = {"user": "user_input", "assistant": "model_output"}
+        messages = [{"type": types[m["role"]], "content": m["content"]} for m in messages]
     assert tool_protocol(protocol).strip_lead(messages) is messages
 
 
@@ -329,9 +340,7 @@ def chat_events(value):
 def wire_bytes(protocol, value):
     if protocol == "chat":
         return b"".join(sse(e) for e in chat_events(value)) + b"data: [DONE]\n\n"
-    return b"".join(
-        b"event: " + e["type"].encode() + b"\n" + sse(e) for e in native_events(protocol, value)
-    )
+    return stream_bytes(protocol, value)
 
 
 async def reply(request, protocol, value, streaming):
@@ -348,8 +357,8 @@ async def reply(request, protocol, value, streaming):
 
 def visible_output(protocol, response, streaming):
     """The reply as the client keeps it in its history."""
-    if protocol == "responses":
-        return visible_response(protocol, response, streaming)["output"]
+    if protocol in ("responses", "interactions"):
+        return visible_response(protocol, response, streaming)[OUTPUT[protocol]]
     if protocol == "anthropic":
         content = visible_response(protocol, response, streaming)["content"]
         return [{"role": "assistant", "content": content}]
@@ -395,7 +404,7 @@ def model_backend(app, protocol, streaming, requests, upstream, respond):
     app.state.test_backend["handler"] = backend
 
 
-@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses", "interactions"])
 @pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.parametrize("tools", [False, True])
 async def test_notice_leads_the_reply_and_never_reaches_the_model(
@@ -424,6 +433,10 @@ async def test_notice_leads_the_reply_and_never_reaches_the_model(
         if protocol == "responses":
             assert output[0]["role"] == "assistant" and output[0]["content"][0]["text"] == NOTICE
             model = output[1:]
+        elif protocol == "interactions":
+            content = [{"type": "text", "text": NOTICE}]
+            assert output[0] == {"type": "model_output", "content": content}
+            model = output[1:]
         elif protocol == "anthropic":
             assert output[0]["content"][0] == {"type": "text", "text": NOTICE}
             model = [{**output[0], "content": output[0]["content"][1:]}]
@@ -434,17 +447,19 @@ async def test_notice_leads_the_reply_and_never_reaches_the_model(
             last = upstream[-1]
             expected = {
                 "responses": last.get("output"),
+                "interactions": last.get("steps"),
                 "anthropic": [{"role": "assistant", "content": last.get("content")}],
                 "chat": [{"role": "assistant", "content": f"answer-{len(upstream)}"}],
             }
             assert model == expected[protocol]
         if turn == 0:
-            body[field] += [*output, {"role": "user", "content": "Continue"}]
+            body[field] += [*output, user_item(protocol, "Continue")]
     replay = requests[-1][field]
     first = upstream[0]
     assert replay[0] == requests[0][field][0]
-    if protocol == "responses":
-        assert replay[1 : 1 + len(first["output"])] == first["output"]
+    items = first.get(OUTPUT.get(protocol), [])
+    if field == "input":
+        assert replay[1 : 1 + len(items)] == items
     elif protocol == "anthropic":
         assert replay[1] == {"role": "assistant", "content": first["content"]}
     else:
@@ -452,7 +467,7 @@ async def test_notice_leads_the_reply_and_never_reaches_the_model(
         assert {k: v for k, v in replay[1].items() if k != "reasoning_content"} == reply_message
     if tools:
         # The hidden transcript replaced the visible reply, tool results included.
-        results = replay[2] if protocol != "responses" else replay[1 + len(first["output"])]
+        results = replay[1 + len(items)] if field == "input" else replay[2]
         assert "gateway-1" in orjson.dumps(results).decode()
     # No model request ever carries a notice, recall or tool.
     assert not any("> OpenViking" in orjson.dumps(r).decode() for r in requests)
@@ -509,7 +524,7 @@ async def test_anthropic_reasoning_restore_ignores_the_notice(running_gateway):
     assert requests[-1]["messages"][1] == {"role": "assistant", "content": upstream[0]["content"]}
 
 
-@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses", "interactions"])
 @pytest.mark.parametrize("streaming", [False, True])
 async def test_flag_off_relays_upstream_bytes(running_gateway, protocol, streaming):
     app, client, admin, key, _, _ = running_gateway

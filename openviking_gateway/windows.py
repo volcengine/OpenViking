@@ -75,6 +75,8 @@ def active(request):
     return (
         request.tools_active
         and not request.disabled
+        # The provider holds a chain's history, so no window can replace it.
+        and not request.parent
         and request.kind in {"user", "continuation"}
         and any(t["function"]["name"] == NEW_CONTEXT for t in request.root["tools"])
     )
@@ -191,8 +193,9 @@ async def new_context(request, credential, args):
     position = max((i for i, a in enumerate(request.capture_chain) if a), default=-1)
     # Without a client message there is nothing to cut at. A cut this request was built
     # on (a compaction just now, or a reset stored by an earlier attempt) keeps its
-    # stored text, so a new window there could never be replayed.
-    if position < 0 or request.capture_chain[position] not in request.body_chain:
+    # stored text, so a new window there could never be replayed. A history the provider
+    # holds cannot be cut at all.
+    if request.parent or position < 0 or request.capture_chain[position] not in request.body_chain:
         return {"content": STAY, "failed": True}
     window = window_number(request, position) + 1
     parts = [
@@ -243,7 +246,9 @@ async def context_remaining(request, credential, args):
     gap = since(request)
     if gap:
         lines.append(f"Time since the user's previous message: {gap}.")
-    if ratio >= policy.window_hard_ratio:
+    if request.parent and ratio >= policy.window_soft_ratio:
+        advice = STAY
+    elif ratio >= policy.window_hard_ratio:
         advice = "call openviking_new_context now, on its own, with complete notes."
     elif ratio >= policy.window_soft_ratio:
         advice = (

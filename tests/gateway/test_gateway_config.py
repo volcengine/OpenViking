@@ -2,12 +2,13 @@
 
 import json
 import sys
+from typing import get_args
 
 import pytest
 from pydantic import ValidationError
 
 from openviking.crypto import FileEncryptor
-from openviking_gateway import cli, protocols
+from openviking_gateway import cli, protocols, sealing
 from openviking_gateway.app import create_app
 from openviking_gateway.cli import load_config
 from openviking_gateway.client import VikingError
@@ -17,7 +18,13 @@ from openviking_gateway.config import (
     GatewayConfig,
     StandaloneGatewayConfig,
 )
+from openviking_gateway.management import UPSTREAM_TEST_PATHS, register_user
+from openviking_gateway.models import ProtocolName
+from openviking_gateway.proxy import PRIMARY_PATH
 from openviking_gateway.standalone import build_encryptor
+from openviking_gateway.state_store import Document, get_state
+from openviking_gateway.storage import delete_user_data, digest
+from openviking_gateway.tool_protocols import PROTOCOLS
 
 
 @pytest.fixture(autouse=True)
@@ -29,6 +36,31 @@ def clean_environment(monkeypatch, tmp_path):
         cli, "DEFAULT_CONFIGS", (tmp_path / "home" / "gateway.conf", tmp_path / "etc.conf")
     )
     monkeypatch.setattr(cli, "USER_CONFIG", tmp_path / "home" / "gateway.conf")
+
+
+async def test_every_protocol_is_wired(running_gateway):
+    app = running_gateway[0]
+    names = set(get_args(ProtocolName))
+    for table in (PROTOCOLS, PRIMARY_PATH, UPSTREAM_TEST_PATHS, sealing.EVENTS, sealing.REPLIES):
+        assert set(table) == names
+    state = app.state.store.state
+    scopes = {name: digest("tenant\0alice\0" + name) for name in names}
+
+    async def write():
+        return {n: await state.swap(s, "session", Document(), {}) for n, s in scopes.items()}
+
+    async def versions():
+        return {n: (await get_state(state, s, "session")).version for n, s in scopes.items()}
+
+    assert await write() == dict.fromkeys(names, True)
+    await delete_user_data(app.state.management, app.state.store, "tenant", "alice")
+    assert await versions() == dict.fromkeys(names, 0)
+    # A deleted user's scopes refuse state until a new key registers the user again.
+    for scope in scopes.values():
+        with pytest.raises(RuntimeError, match="deleted"):
+            await state.swap(scope, "session", Document(), {})
+    await register_user(app, "tenant", "alice")
+    assert await write() == dict.fromkeys(names, True)
 
 
 def test_removed_fields_are_ignored_with_one_warning(caplog):

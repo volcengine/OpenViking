@@ -13,7 +13,7 @@ from openviking_gateway.client import VikingError
 from openviking_gateway.tool_catalog import select_tools
 from openviking_gateway.tool_protocols import ResponseCapture
 
-PROTOCOLS = ["chat", "anthropic", "responses"]
+PROTOCOLS = ["chat", "anthropic", "responses", "interactions"]
 TURN = ["Question 0", "Answer 0", "Fix the build"]
 FULL = [*TURN, "Step 0", "call-0", "Step 1", "call-1", "Done"]
 
@@ -24,6 +24,9 @@ def call(protocol, index, text=True):
     if protocol == "anthropic":
         use = {"type": "tool_use", "id": ident, "name": "run", "input": {}}
         return [{"role": "assistant", "content": [{"type": "text", "text": note}] * text + [use]}]
+    if protocol == "interactions":
+        item = {"type": "function_call", "id": ident, "name": "run", "arguments": {}}
+        return [answer(note, protocol), item] if text else [item]
     if protocol == "responses":
         item = {"type": "function_call", "call_id": ident, "name": "run", "arguments": "{}"}
         message = {
@@ -47,12 +50,16 @@ def result(protocol, index):
     if protocol == "anthropic":
         block = {"type": "tool_result", "tool_use_id": ident, "content": output}
         return {"role": "user", "content": [block]}
+    if protocol == "interactions":
+        return {"type": "function_result", "call_id": ident, "name": "run", "result": output}
     if protocol == "responses":
         return {"type": "function_call_output", "call_id": ident, "output": output}
     return {"role": "tool", "tool_call_id": ident, "content": output}
 
 
-def answer(text):
+def answer(text, protocol="chat"):
+    if protocol == "interactions":
+        return {"type": "model_output", "content": [{"type": "text", "text": text}]}
     return {"role": "assistant", "content": text}
 
 
@@ -63,13 +70,16 @@ class Conversation:
         self.kernel, self.store = setup[0], setup[1]
         self.credential, self.policy, self.protocol, self.peer = credential, policy, protocol, peer
         self.messages = messages or [*history(1), {"role": "user", "content": "Fix the build"}]
+        if protocol == "interactions":
+            types = {"user": "user_input", "assistant": "model_output"}
+            self.messages = [
+                {"type": types[m["role"]], "content": m["content"]} for m in self.messages
+            ]
 
     async def prepare(self, **kwargs):
-        body = {
-            "model": "model",
-            "input" if self.protocol == "responses" else "messages": [*self.messages],
-        }
-        if self.protocol == "responses":
+        field = "input" if self.protocol in ("responses", "interactions") else "messages"
+        body = {"model": "model", field: [*self.messages]}
+        if field == "input":
             body["store"] = False
         return await self.kernel.prepare(
             body,
@@ -95,7 +105,7 @@ class Conversation:
             items[-1],
             usage=usage,
             complete="call-" not in str(items),
-            output_items=items if self.protocol == "responses" else None,
+            output_items=items if self.protocol in ("responses", "interactions") else None,
         )
         await self.kernel.completed(request, self.credential, response)
         saved = await self.kernel.save(request, self.credential, response)
@@ -141,7 +151,7 @@ async def test_tool_loop_turn_is_saved_once_with_its_tool_pairs_and_peers(
     # A cut saves the history up to it at once, the turn's end the rest.
     assert sent(viking) == ({session: [*TURN, "Step 0", "call-0"]} if cut else {})
     chat.messages.append(result(protocol, 1))
-    await chat.reply([answer("Done")])
+    await chat.reply([answer("Done", protocol)])
     assert sent(viking) == {session: FULL}
     assert_once(viking)
     messages = [m for batch in viking.writes for m in batch]

@@ -241,13 +241,14 @@ const upstreams = {
       options: {
         anthropic: 'Claude Code and Anthropic SDKs',
         chat: 'Most chat clients and SDKs',
-        responses: 'Codex CLI; full history only',
+        interactions: 'Google GenAI SDKs and Vercel AI SDK',
+        responses: 'Codex CLI and OpenAI SDKs',
       },
     },
     vendor: {
       label: 'Provider',
       description:
-        'Limits the protocols below to the ones this provider offers. For a provider not listed here, or a compatible proxy such as LiteLLM, choose Generic.',
+        'Limits the protocols below to the ones this provider offers. For a provider not listed here, such as Google, or a compatible proxy such as LiteLLM, choose Generic.',
       hints: {
         deepseek:
           'With tools present, DeepSeek needs the reasoning of every earlier reply. The gateway restores what clients drop, so OpenViking tools work; if you turn that off below, they are only offered when a request turns thinking off.',
@@ -259,12 +260,14 @@ const upstreams = {
     baseUrl: {
       label: 'Base URL',
       description:
-        "Use base_url from the provider's SDK documentation. The gateway appends /chat/completions, /responses or /v1/messages. Add separate upstreams when a provider uses different base URLs for different protocols. The URL may include a query; write the key as {api_key}.",
+        "Use base_url from the provider's SDK documentation. The gateway appends /chat/completions, /responses, /v1/messages or /v1/interactions (/v1beta/interactions when the client calls that version). Add separate upstreams when a provider uses different base URLs for different protocols. The URL may include a query; write the key as {api_key}.",
       preview: 'Requests go to',
       missingPath:
         'This provider needs a path in base_url. A domain alone sends requests to the wrong address.',
       anthropicVersion:
         'Anthropic base_url must omit /v1. The gateway appends /v1/messages.',
+      interactionsVersion:
+        'Gemini Interactions base_url must omit /v1 and /v1beta. The gateway appends the version each client uses.',
       removeVersion: 'Remove /v1',
       correctPath: 'Use {{url}}',
       useDefault: 'Use default',
@@ -279,6 +282,7 @@ const upstreams = {
       authorization: 'Authorization: Bearer',
       apiKey: 'api-key header (Azure OpenAI)',
       xApiKey: 'x-api-key header',
+      xGoogApiKey: 'x-goog-api-key header (Google Gemini)',
       inUrl: 'In the URL ({api_key}); no auth header is sent',
     },
     authMode: {

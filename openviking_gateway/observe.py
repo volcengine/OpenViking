@@ -200,13 +200,18 @@ def endpoint(path):
         if path.startswith(prefix):
             path = "/v1/" + path.removeprefix(prefix)
             break
+    if path.startswith("/v1beta/interactions"):
+        path = "/v1/" + path.removeprefix("/v1beta/")
     if path.startswith("/v1/responses/"):
         return "responses_item"
+    if path.startswith("/v1/interactions/"):
+        return "interactions_item"
     return {
         "/v1/messages": "messages",
         "/v1/messages/count_tokens": "count_tokens",
         "/v1/chat/completions": "chat",
         "/v1/responses": "responses",
+        "/v1/interactions": "interactions",
     }.get(path, "other")
 
 

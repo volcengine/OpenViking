@@ -117,6 +117,67 @@ class Prepared:
     # text, which the turn's injection notes.
     sealed: bool = False
     temporary: list[str] = field(default_factory=list)
+    # The record of the stored reply this request continues, and whether its own reply
+    # ended the turn: ``ledger`` decides it once for a reply that can be continued by id,
+    # None for any other.
+    parent: dict | None = None
+    ended: bool | None = None
+
+    @property
+    def after(self):
+        """The anchor of the stored reply the request continues; its own go on from it."""
+        return (self.parent or {}).get("anchor", "")
+
+    @property
+    def cuttable(self):
+        """Whether the gateway may replace part of the history: its protocol allows it and
+        no provider holds it."""
+        return not self.parent and tool_protocol(self.protocol).cuts_history
+
+    @property
+    def captures(self):
+        """Whether the request's turn goes to OpenViking."""
+        return (
+            not self.disabled
+            and self.kind in {"user", "continuation"}
+            and Policy.model_validate(self.root["policy"]).capture
+        )
+
+
+def called_gateway(records, chain, parent):
+    """Whether the model called a gateway tool in this history or the chain before it."""
+    return bool((parent or {}).get("hidden")) or any((K.HIDDEN, a) in records for a in chain)
+
+
+def injections(request):
+    """The history's injections with their indexes, those of a chain's earlier turns as one."""
+    carried = (request.parent or {}).get("recall")
+    return [
+        # A chain is never cut, so the first index keeps it in view.
+        *([(0, carried)] if carried else []),
+        *(
+            (index, request.records[K.INJECTION, anchor])
+            for index, anchor in enumerate(request.chain)
+            if (K.INJECTION, anchor) in request.records
+        ),
+    ]
+
+
+def carried_recall(request):
+    """All injections up to this reply as one, for the requests that continue it by id."""
+    every, cut = injections(request), active_cut(request)
+    if not every:
+        return None
+    current = [value for index, value in every if index > cut]
+    return {
+        "uris": list(dict.fromkeys(u for v in current for u in v.get("uris", []))),
+        "tokens": sum(v.get("tokens", 0) for v in current),
+        **{
+            flag: True
+            for flag in ("tools_noted", "seal_noted")
+            if any(v.get(flag) for _, v in every)
+        },
+    }
 
 
 class Budget:
@@ -208,21 +269,24 @@ class MemoryKernel:
             for m in messages
         ], sorted(known)
 
-    async def identity(self, scope, messages, protocol, headers):
+    async def identity(self, scope, messages, protocol, headers, parent=None):
         """Resolve the session and the sessions whose replies the history contains.
 
         Replies are matched in the chain flavour ``completed`` records them in. A
         request without a session header continues the session that produced the
         latest reply it contains, or starts a new one when two sessions produced it.
+        One that continues a stored reply by id stays in the session of its record
+        ``parent``, and its anchors go on from that reply's.
         """
-        sid = session_id(headers)
+        sid = parent["session"] if parent else session_id(headers)
+        after = [(parent or {}).get("anchor", "")]
         adapter = tool_protocol(protocol)
 
         def chains():
-            chain = prefix_chain(messages)
+            chain = prefix_chain(messages, after)
             if not adapter.canonicalizes_history:
                 return chain, chain
-            return chain, hidden_chain(messages, protocol)
+            return chain, hidden_chain(messages, protocol, after)
 
         # Small prompts need no executor; large payloads must not block the loop.
         if len(messages) > 32 or any(len(m.get("content") or "") > 8192 for m in messages):
@@ -234,7 +298,7 @@ class MemoryKernel:
         ]
         owners = await self.store.replay.replies(scope, endpoints) if endpoints else {}
         anonymous = sid is None
-        source = "header"
+        source = "response" if parent else "header"
         if anonymous:
             latest = next((owners[a] for a in reversed(endpoints) if a in owners), set())
             sid = next(iter(latest)) if len(latest) == 1 else "anonymous-" + uuid.uuid4().hex
@@ -259,24 +323,28 @@ class MemoryKernel:
         sealed=False,
         temporary=(),
         session_prefix=None,
+        parent=None,
     ):
         """Build the upstream body; ``summarize(prepared, body)`` sends a summary request.
 
         ``budget`` is the caller's preparation limit; a compaction does not count against it.
+        ``parent`` is the record of the stored reply the body continues by id: the body then
+        holds only what follows it.
         """
         adapter = tool_protocol(protocol)
-        sent = adapter.messages(body)
-        if not isinstance(sent, list) or not all(isinstance(m, dict) for m in sent):
+        given = adapter.messages(body)
+        if not isinstance(given, list) or not all(isinstance(m, dict) for m in given):
             raise ValueError("invalid message list")
         # The lead is the gateway's, not the model's: the client resends it, but nothing
         # matches, captures or forwards it, as replies were recorded without it.
-        sent = adapter.strip_lead(sent)
+        sent = adapter.strip_lead(given)
         scope = digest(credential["account"] + "\0" + credential["user_id"] + "\0" + protocol)
         # Anchors, capture and recall read the history as the gateway relayed it;
         # the upstream still gets exactly what the client sent.
         messages, thinking = await self.sent_history(scope, sent, protocol)
+        messages = adapter.view(messages)
         sid, anonymous, chain, body_chain, ancestors, source = await self.identity(
-            scope, messages, protocol, headers
+            scope, messages, protocol, headers, parent
         )
         as_text = (
             {a for a, m, s in zip(body_chain, messages, sent, strict=True) if m != s}
@@ -286,13 +354,14 @@ class MemoryKernel:
         records, observations, capture = await self.store.load(
             scope, sid, list(dict.fromkeys(["", *chain, *body_chain])), ancestors
         )
-        plugin = plugin_present(body, headers)
+        seen = adapter.read(body)
+        plugin = plugin_present(seen, headers)
         root = await self.session_root(
             records, scope, sid, body, upstream, policy, credential, counting
         )
         upstream = next((u for u in upstreams if u["id"] == root["upstream_id"]), upstream)
         policy = Policy.model_validate(root["policy"])
-        kind, anchor = classify(body, headers, messages)
+        kind, anchor = classify(seen, headers, messages)
         # A count measures the client's prompt without changing the session. Registering
         # its tools, or treating its empty tool list as a side request, would make later
         # identical counts depend on what happened to be counted before.
@@ -303,11 +372,12 @@ class MemoryKernel:
             elif (
                 kind == "user"
                 and (K.CLIENT_TOOLS, "") in records
+                and not parent
                 and not any(adapter.is_reply(m) for m in messages)
             ):
                 # Clients such as Claude Code send side requests, like summarizing a fetched
                 # page, under the conversation's session header: a fresh exchange without
-                # tools. A turn of the conversation itself resends its replies.
+                # tools. A turn of the conversation itself resends its replies or names one.
                 kind = "auxiliary"
         disabled = (K.DISABLED, "") in records
         if plugin and not disabled:
@@ -337,6 +407,7 @@ class MemoryKernel:
             body_chain,
             counting,
             sealed,
+            parent,
         )
         kind = "count" if counting else kind
         result = {**body, adapter.field: [dict(m) for m in sent]}
@@ -366,6 +437,7 @@ class MemoryKernel:
             session_prefix=session_prefix,
             sealed=sealed,
             temporary=list(temporary),
+            parent=parent,
             metrics={
                 "kind": kind,
                 "replay_hits": 0,
@@ -405,14 +477,22 @@ class MemoryKernel:
                 summarize
                 and policy.compaction
                 and not disabled
+                and prepared.cuttable
                 and prepared.context_tokens >= policy.compaction_threshold * prepared.context_window
             ):
                 with (budget or Budget(0)).paused():
                     await self.compact(prepared, credential, policy, summarize)
         # Recall and window signals come after any new cut, so they describe the
         # context the model actually gets.
+        # A request that resumes a cut-off reply repeats its prompt: nothing new to recall for.
+        resumed = bool(body.get("continuation_token"))
         if not disabled:
-            if kind == "user" and anchor >= 0 and (K.INJECTION, chain[anchor]) not in records:
+            if (
+                kind == "user"
+                and not resumed
+                and anchor >= 0
+                and (K.INJECTION, chain[anchor]) not in records
+            ):
                 await self.recall(prepared, credential, policy)
             await remind(self.store, prepared, policy)
         if (
@@ -420,14 +500,20 @@ class MemoryKernel:
             and kind == "user"
             and anchor >= 0
             and policy.show_recall
+            and not resumed
             and not reply_block_reason(body)
         ):
             # A retry of the turn shows the same notice: it is part of the immutable decision.
             decision = prepared.records.get((K.INJECTION, chain[anchor]), {})
             prepared.reply_lead = decision.get("notice", "")
         self.assemble(prepared)
-        if isinstance(body.get("input"), str) and result.get("input") == sent:
-            result["input"] = body["input"]
+        original = body.get(adapter.field)
+        if original is not given and result[adapter.field] == given:
+            # Nothing was added: the client's own form goes out, also when it sent none.
+            if original is None:
+                del result[adapter.field]
+            else:
+                result[adapter.field] = original
         return prepared
 
     async def session_root(
@@ -464,12 +550,14 @@ class MemoryKernel:
         body_chain,
         counting=False,
         sealed=False,
+        parent=None,
     ):
         """The root with the session's gateway tools and why there are none."""
         policy = root["policy"]
+        adapter = tool_protocol(protocol)
         # A branch where the model called a gateway tool keeps the tools, so its
         # history still replays.
-        used = any((K.HIDDEN, anchor) in records for anchor in body_chain)
+        used = called_gateway(records, body_chain, parent)
         # Sessions created before tools had their own record keep them in the root.
         decision = records.get((K.TOOLS, "")) or (root if "tools" in root else None)
         if decision is None:
@@ -480,8 +568,12 @@ class MemoryKernel:
                 return {**root, "tools": [], "tool_skip_reason": ""}
             if tool_block_reason(body, protocol, upstream):
                 return {**root, "tools": [], "tool_skip_reason": ""}
+            # Window tools cut the history.
+            selection = policy if adapter.cuts_history else {**policy, "agent_windows": False}
             try:
-                tools = select_tools(await self.viking.tools(credential["openviking_key"]), policy)
+                tools = select_tools(
+                    await self.viking.tools(credential["openviking_key"]), selection
+                )
             except VikingError:
                 # Nothing is stored, so the conversation's next request loads again.
                 return {**root, "tools": [], "tool_skip_reason": "tools_unavailable"}
@@ -506,7 +598,7 @@ class MemoryKernel:
         # A token count may cover only part of the client's tools, so it never decides.
         if tools and closed is None and owner and not counting and not used:
             names = [t["function"]["name"].removeprefix(PREFIX) for t in tools]
-            if client_openviking_tools(body, names):
+            if client_openviking_tools(adapter.read(body), names):
                 closed = await self.store.replay.put(
                     scope, sid, K.TOOLS_CLOSED, "", {"reason": "tool_name_collision"}
                 )
@@ -539,7 +631,7 @@ class MemoryKernel:
             if reason or collision:
                 request.metrics["tool_skip_reason"] = reason or "tool_name_collision"
                 request.hidden_history_unavailable = hidden
-            elif owner or hidden:
+            elif owner or hidden or (request.parent or {}).get("hidden"):
                 # Only the conversation's own turns get gateway tools. Others that resend
                 # history using them still replay it byte for byte, for provider caches and
                 # thinking signatures, but the tool loop refuses their calls.
@@ -585,11 +677,7 @@ class MemoryKernel:
 
     async def recall(self, request, credential, policy):
         started = time.monotonic()
-        existing = [
-            (index, request.records[K.INJECTION, anchor])
-            for index, anchor in enumerate(request.chain)
-            if (K.INJECTION, anchor) in request.records
-        ]
+        existing = injections(request)
         # The budget is per context window: a cut frees the recall it replaced.
         cut = active_cut(request)
         current = [value for index, value in existing if index > cut]
@@ -870,23 +958,54 @@ class MemoryKernel:
         if request.ancestors or request.thinking:
             await self.store.keep(request.scope, request.ancestors, request.thinking)
 
+    def ledger(self, request, response):
+        """What a stored reply's record says about continuing it by id."""
+        output, chain = response.output, reply_chain(request, response.output)
+        usage = response.context_usage or response.usage or {}
+        value = {
+            "session": request.session,
+            "context": usage.get("input_tokens", 0) + usage.get("output_tokens", 0),
+        }
+        if anchor := next((a for a in reversed([request.after, *chain]) if a), ""):
+            value["anchor"] = anchor
+        if recall := carried_recall(request):
+            value["recall"] = recall
+        # Once the model called a gateway tool, the chain keeps the tools.
+        if request.metrics.get("hidden_rounds") or called_gateway(
+            request.records, request.body_chain, request.parent
+        ):
+            value["hidden"] = True
+        request.ended = bool(response.complete and response.message)
+        if request.captures and output and not request.ended:
+            value["open"] = {"messages": output, "chain": chain[len(request.capture_chain) :]}
+        return value
+
     async def save(self, request, credential, response):
-        """Write the turn this reply ends to OpenViking; returns how many messages went.
+        """Write what this reply settles to OpenViking; returns how many messages went.
 
         A reply that hands the turn to client tools ends nothing: the continuation
-        that answers saves the whole turn.
+        that answers saves the whole turn. One that can be continued by id may never
+        be resent, so what the client sent is written at once, and the reply waits in
+        its record for the request that continues it.
         """
-        if (
-            request.disabled
-            or request.kind not in {"user", "continuation"}
-            or not response.complete
-            or not response.message
-            or request.anchor < 0
-            or not Policy.model_validate(request.root["policy"]).capture
-        ):
+        ended = request.ended
+        if ended is None:
+            ended = bool(response.complete and response.message)
+            if not ended:
+                return 0
+        messages, chain = request.messages, request.capture_chain
+        if not messages or not request.captures:
             return 0
-        messages = [*request.messages, *response.output]
-        chain = reply_chain(request, response.output)
+        if request.parent:
+            # The reply the request answers was not written yet.
+            held = request.parent.get("open") or {"messages": [], "chain": []}
+            messages, chain = [*held["messages"], *messages], [*held["chain"], *chain]
+        elif request.anchor < 0:
+            return 0
+        if not ended:
+            return await self.capture.save(request, credential, messages, chain, len(messages))
+        reply = reply_chain(request, response.output)[len(request.capture_chain) :]
+        messages, chain = [*messages, *response.output], [*chain, *reply]
         return await self.capture.save(request, credential, messages, chain)
 
     @staticmethod
@@ -959,6 +1078,10 @@ class MemoryKernel:
         cut, so usage from subagents, other branches or before a cut is ignored.
         Otherwise the estimate covers the whole body the upstream would get.
         """
+        if request.parent:
+            # The provider holds the history: its last count plus what this request adds.
+            added = await asyncio.to_thread(estimate, request.messages)
+            return request.parent.get("context", 0) + added
         usage = request.observation.value.get("usage", {})
         anchor, chain = usage.get("anchor"), request.capture_chain
         index = chain.index(anchor) if anchor and anchor in chain else -1

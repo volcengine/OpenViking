@@ -34,6 +34,7 @@ from .protocols import (
     text_content,
     unwrap_client,
 )
+from .tool_protocols import tool_protocol
 
 logger = logging.getLogger(__name__)
 MAX_PREVIOUS = 5
@@ -111,10 +112,16 @@ def anchor_of(captured):
     return captured["source_message_ids"][0].removeprefix(SOURCE)
 
 
-def segment(value, messages, chain, start, stop):
+def segment(request, value, messages, chain, start, stop):
     """messages[start:stop] as OpenViking messages, the users' naming their peers."""
-    peers = peer_anchors(value.get("peers"), messages[:stop], chain[:stop])
-    return with_peers(capture_messages(messages[start:stop], chain[start:stop]), peers)
+    if request.parent:
+        # Every user message of a request that continues a stored reply came with it.
+        peers = dict.fromkeys(chain, request.peer)
+    else:
+        peers = peer_anchors(value.get("peers"), messages[:stop], chain[:stop])
+    # Replies are native items; the request's own messages are already viewed.
+    view = tool_protocol(request.protocol).view
+    return with_peers(capture_messages(view(messages[start:stop]), chain[start:stop]), peers)
 
 
 class CapturePipeline:
@@ -155,7 +162,8 @@ class CapturePipeline:
         the cursor is another branch or was edited: it goes on in the same OpenViking
         session from the turn's user message, so OpenViking may then hold a message of
         it twice, and keeps what the client dropped. A write whose response is lost is
-        sent again by the next turn; that rare duplicate is accepted too.
+        sent again by the next turn; that rare duplicate is accepted too. A request that
+        continues a stored reply holds only new messages, so all of them are written.
         """
         ended, stop = stop is None, len(messages) if stop is None else stop
         policy = Policy.model_validate(request.root["policy"])
@@ -170,8 +178,8 @@ class CapturePipeline:
         if cursor in positions:
             start = positions[cursor] + 1
         else:
-            start = request.anchor if cursor else 0
-        captured = await asyncio.to_thread(segment, value, messages, chain, start, stop)
+            start = request.anchor if cursor and not request.parent else 0
+        captured = await asyncio.to_thread(segment, request, value, messages, chain, start, stop)
         if not captured:
             return 0
         key, session = credential["openviking_key"], value["ov_session"]
@@ -432,13 +440,15 @@ def record_peers(value, request):
     and later requests leave it unchanged. The map covers the user messages of the
     current history, so a turn saved late still names the peers of its messages.
     User messages after the request's last one, such as text sent beside a tool
-    result, are not mapped and carry no peer.
+    result, are not mapped and carry no peer. A request that continues a stored reply
+    needs no map: all its user messages are its own.
     """
+    if request.parent:
+        return value
     peers = value.get("peers") or {}
     stop = request.anchor + 1
     keys = peer_keys(request.messages[:stop], request.capture_chain[:stop])
-    recorded = {key: peers.get(key, request.peer) for key in keys if key}
-    return {**value, "peers": recorded}
+    return {**value, "peers": {key: peers.get(key, request.peer) for key in keys if key}}
 
 
 def peer_anchors(peers, messages, chain):

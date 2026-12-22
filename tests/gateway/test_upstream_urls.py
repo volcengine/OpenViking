@@ -23,12 +23,13 @@ def test_upstream_url_vectors(vector):
         "base_url": vector["base_url"],
         "append_endpoint_path": vector.get("append_endpoint_path", True),
     }
+    arguments = (vector["path"], vector.get("query", ""), vector.get("version", "/v1"))
     if vector.get("error"):
         with pytest.raises(HTTPException) as error:
-            upstream_url(upstream, vector["path"], vector.get("query", ""))
+            upstream_url(upstream, *arguments)
         assert error.value.status_code == 404
     else:
-        assert upstream_url(upstream, vector["path"], vector.get("query", "")) == vector["expected"]
+        assert upstream_url(upstream, *arguments) == vector["expected"]
 
 
 def test_upstream_url_can_skip_endpoint_path():
@@ -46,6 +47,7 @@ def test_upstream_url_can_skip_endpoint_path():
         ("api/v3", "embeddings"),
         ("api/compatible/v1", "messages/count_tokens"),
         ("v1", "responses/id/cancel"),
+        ("v1beta", "interactions/id/cancel"),
     ],
 )
 def test_all_client_prefixes_normalize(prefix, suffix):
@@ -58,6 +60,8 @@ def test_all_client_prefixes_normalize(prefix, suffix):
 def test_anthropic_base_rejects_v1_suffix(base):
     with pytest.raises(ValidationError, match="appends /v1/messages"):
         Upstream(name="test", protocol="anthropic", base_url=base)
+    with pytest.raises(ValidationError, match="appends the version"):
+        Upstream(name="test", protocol="interactions", base_url=base.rstrip("/") + "beta")
 
 
 @pytest.mark.parametrize(
@@ -115,12 +119,28 @@ def test_upstream_auth_headers(protocol):
 
 
 @pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ({}, {"x-goog-api-key": "secret"}),
+        ({"key_header": "authorization"}, {"Authorization": "Bearer secret"}),
+        ({"base_url": "https://example.test?key={api_key}"}, {}),
+    ],
+)
+def test_interactions_upstream_auth_headers(settings, expected):
+    values = {"name": "test", "protocol": "interactions", "base_url": "https://example.test"}
+    upstream = Upstream(**{**values, "api_key": "secret", **settings}).model_dump()
+    headers = upstream_headers(upstream, {"X-Goog-Api-Key": "ovgw_fake", "Api-Revision": "r"})
+    assert headers == {**expected, "Api-Revision": "r", "accept-encoding": "identity"}
+
+
+@pytest.mark.parametrize(
     ("key_header", "base_url", "expected"),
     [
         ("api-key", "https://example.test/chat", {"api-key": "secret"}),
         ("x-api-key", "https://example.test/chat", {"x-api-key": "secret"}),
         ("authorization", "https://example.test/chat?key={api_key}", {}),
         ("api-key", "https://example.test/{api_key}/chat", {}),
+        ("x-goog-api-key", "https://example.test/chat", {"x-goog-api-key": "secret"}),
     ],
 )
 def test_key_header_and_url_placeholder(key_header, base_url, expected):
@@ -135,7 +155,7 @@ def test_key_header_and_url_placeholder(key_header, base_url, expected):
         {},
     )
     auth = {
-        k: v for k, v in headers.items() if k.lower() in {"authorization", "api-key", "x-api-key"}
+        k: v for k, v in headers.items() if k.lower() in {"authorization", key_header, "x-api-key"}
     }
     assert auth == expected
     assert headers["custom"] == "1"

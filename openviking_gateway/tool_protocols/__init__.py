@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Native protocol adapters: what the gateway knows about each wire protocol."""
 
+from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -9,9 +10,15 @@ from ..records import RecordKind as K
 from .anthropic import AnthropicProtocol
 from .chat import ChatProtocol
 from .common import ToolProtocol
+from .interactions import InteractionsProtocol
 from .responses import ResponsesProtocol
 
-PROTOCOLS = {"chat": ChatProtocol, "responses": ResponsesProtocol, "anthropic": AnthropicProtocol}
+PROTOCOLS = {
+    "chat": ChatProtocol,
+    "responses": ResponsesProtocol,
+    "anthropic": AnthropicProtocol,
+    "interactions": InteractionsProtocol,
+}
 
 
 def tool_protocol(protocol: str) -> type[ToolProtocol]:
@@ -95,9 +102,11 @@ def reply_chain(request, output: list[dict]) -> list[str]:
     """``hidden_chain`` of the request's history followed by ``output``.
 
     The request's ``capture_chain`` is that history's chain already, so only ``output``
-    is hashed: a reply costs its own size, not the whole history's.
+    is hashed: a reply costs its own size, not the whole history's. ``after`` anchors
+    the history before the request's.
     """
-    return [*request.capture_chain, *hidden_chain(output, request.protocol, request.capture_chain)]
+    before = [request.after, *request.capture_chain]
+    return [*request.capture_chain, *hidden_chain(output, request.protocol, before)]
 
 
 def replay_hidden(
@@ -105,12 +114,14 @@ def replay_hidden(
 ) -> list[dict]:
     """Expand each matching visible span into its immutable native transcript."""
     result, offsets = [], []
+    places = tool_protocol(protocol).places(messages)
     for index, (message, anchor) in enumerate(zip(messages, chain, strict=True)):
         offsets.append(len(result))
         result.append(message)
         record = records.get((K.HIDDEN, anchor))
         if record:
             count = record["visible_count"]
-            if 0 < count <= index + 1:
-                result[offsets[index + 1 - count] :] = record["messages"]
+            if 0 < count <= places[index] + 1:
+                start = bisect_left(places, places[index] + 1 - count)
+                result[offsets[start] :] = record["messages"]
     return tool_protocol(protocol).join_replayed_history(result)

@@ -59,6 +59,7 @@ import {
   baseUrlChanged,
   baseUrlCorrection,
   defaultBaseUrl,
+  defaultKeyHeader,
   endpointPreview,
   protocolFor,
   replayReasoningSetting,
@@ -77,6 +78,7 @@ const KEY_HEADER_LABELS: Record<KeyHeader, string> = {
   authorization: 'authorization',
   'api-key': 'apiKey',
   'x-api-key': 'xApiKey',
+  'x-goog-api-key': 'xGoogApiKey',
 }
 
 /** Providers with a hint of their own under `upstreams.form.vendor.hints`. */
@@ -239,8 +241,13 @@ export function UpstreamForm({
   function switchEndpoint(vendor: Vendor, protocol: Protocol) {
     if (vendor !== draft.vendor) onChange('vendor', vendor)
     if (protocol !== draft.protocol) onChange('protocol', protocol)
-    if (vendor !== 'generic' && draft.key_header !== 'authorization') {
-      onChange('key_header', 'authorization')
+    // Generic keeps the header the admin picked while its default is the same.
+    const keyHeader = defaultKeyHeader(protocol)
+    if (
+      keyHeader !== draft.key_header &&
+      (vendor !== 'generic' || keyHeader !== defaultKeyHeader(draft.protocol))
+    ) {
+      onChange('key_header', keyHeader)
     }
     const baseUrl = baseUrlAfterSwitch(draft, vendor, protocol)
     if (baseUrl !== draft.base_url) onFill('base_url', baseUrl)
@@ -307,7 +314,7 @@ export function UpstreamForm({
             value={draft.protocol}
             aria-label={t('upstreams.form.protocol.label')}
             aria-invalid={Boolean(error('protocol'))}
-            className="grid gap-2 md:grid-cols-3"
+            className="grid gap-2 md:grid-cols-2"
             onValueChange={(value) => {
               const protocol = PROTOCOLS.find((item) => item === value)
               if (protocol) switchEndpoint(draft.vendor, protocol)

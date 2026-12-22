@@ -29,7 +29,7 @@ from .models import (
     UpstreamTestRequest,
     validation_detail,
 )
-from .observe import GatewayError
+from .observe import GatewayError, endpoint
 from .overview import overview_summary
 from .protocols import text_content
 from .proxy import default_policy, fill_key, upstream_headers, upstream_key, upstream_url
@@ -55,6 +55,7 @@ UPSTREAM_TEST_PATHS = {
     "anthropic": "/v1/messages",
     "chat": "/v1/chat/completions",
     "responses": "/v1/responses",
+    "interactions": "/v1/interactions",
 }
 UPSTREAM_TEST_PROMPT = "Reply with only OK."
 UPSTREAM_TEST_RESPONSE_LIMIT = 16_384
@@ -110,6 +111,9 @@ def upstream_test_payload(upstream, model, tools):
             "max_output_tokens": 64,
             "store": False,
         }
+    elif upstream["protocol"] == "interactions":
+        # No output limit: a thinking model can spend a small one before it writes text.
+        payload = {**common, "input": UPSTREAM_TEST_PROMPT, "store": False}
     else:
         payload = {
             **common,
@@ -135,6 +139,18 @@ def upstream_test_output(protocol, body):
         return False
 
 
+def listed_models(protocol, body):
+    """The model ids of a provider's model list, or None when the body is not one."""
+    key, name = ("models", "name") if protocol == "interactions" else ("data", "id")
+    if not isinstance(body, dict) or not isinstance(body.get(key), list):
+        return None
+    return [
+        model[name].removeprefix("models/") if protocol == "interactions" else model[name]
+        for model in body[key]
+        if isinstance(model, dict) and isinstance(model.get(name), str)
+    ]
+
+
 def fail(status, reason, detail=None, **extra):
     raise HTTPException(status, {"reason": reason, "detail": detail or DETAILS[reason], **extra})
 
@@ -153,18 +169,23 @@ async def read_body(request, model, prepare=None):
 def request_credential(request):
     """The key in ``X-API-Key`` or a Bearer ``Authorization``; two different keys fail.
 
-    A front end may authorize a request by one of the headers while the gateway reads
-    the other, so the request must not name two keys.
+    Interactions routes also take it where Google's clients send theirs: ``x-goog-api-key``
+    or ``?key=``. A front end may authorize a request by one of these while the gateway reads
+    another, so the request must not name two keys.
     """
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     bearer = token.strip() if scheme.lower() == "bearer" else ""
-    key = request.headers.get("x-api-key")
-    if key and bearer and key != bearer:
+    keys = {"X-API-Key": request.headers.get("x-api-key"), "Authorization": bearer}
+    path = request.url.path.removeprefix(request.scope.get("root_path", ""))
+    if endpoint(path) in {"interactions", "interactions_item"}:
+        keys["x-goog-api-key"] = request.headers.get("x-goog-api-key")
+        keys["?key="] = request.query_params.get("key")
+    keys = {name: key for name, key in keys.items() if key}
+    if len(set(keys.values())) > 1:
         raise GatewayError(
-            "credential_conflict",
-            "X-API-Key and Authorization carry different keys; send one key.",
+            "credential_conflict", " and ".join(keys) + " carry different keys; send one key."
         )
-    return key or bearer
+    return next(iter(keys.values()), "")
 
 
 @dataclass
@@ -233,7 +254,7 @@ async def caller(request, *, require_identity=True, write=False):
 
 async def register_user(app, account_id, user_id, ttl=None):
     """Record a new key's user and lift an earlier deletion of their gateway data."""
-    for protocol in ("anthropic", "chat", "responses"):
+    for protocol in ("anthropic", "chat", "responses", "interactions"):
         await app.state.store.allow_scope(digest(account_id + "\0" + user_id + "\0" + protocol))
     await app.state.management.save(account_id, "users", user_id, {"user_id": user_id}, ttl=ttl)
 
@@ -644,7 +665,7 @@ def register_management(app):
                         body = None
                     failed = isinstance(body, dict) and body.get("error")
                     if truncated or (
-                        isinstance(body, dict) and isinstance(body.get("data"), list) and not failed
+                        listed_models(upstream["protocol"], body) is not None and not failed
                     ):
                         # A list too large to read whole still answered this key: error
                         # bodies and the pages a wrong address serves are small.
@@ -698,7 +719,9 @@ def register_management(app):
             url = upstream_url(upstream, UPSTREAM_TEST_PATHS[upstream["protocol"]])
             reason = "exact_endpoint_untestable"
             return {"ok": False, "reason": reason, "url": url, "kind": "models", "models": []}
-        query = "limit=1000" if upstream["protocol"] == "anthropic" else ""
+        query = {"anthropic": "limit=1000", "interactions": "pageSize=1000"}.get(
+            upstream["protocol"], ""
+        )
         url = upstream_url(upstream, "/v1/models", query)
         result = {"ok": False, "url": url, "kind": "models", "models": []}
         try:
@@ -734,16 +757,13 @@ def register_management(app):
                     body = json.loads(raw) if not truncated else None
                 except (TypeError, ValueError):
                     body = None
-                if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+                models = listed_models(upstream["protocol"], body)
+                if models is None:
                     return {**result, "reason": "invalid_response"}
-                models = dict.fromkeys(
-                    model["id"]
-                    for model in body["data"]
-                    if isinstance(model, dict) and isinstance(model.get("id"), str)
-                )
-                if body.get("has_more"):
+                if body.get("has_more") or body.get("nextPageToken"):
                     result["truncated"] = True
-                return {**result, "ok": True, "reason": "passed", "models": list(models)}
+                models = list(dict.fromkeys(models))
+                return {**result, "ok": True, "reason": "passed", "models": models}
         except (aiohttp.ClientError, asyncio.TimeoutError):
             return {**result, "reason": "upstream_unavailable"}
 

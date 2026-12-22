@@ -125,6 +125,10 @@ function AddressCard({ info }: { info: ConnectionInfo }) {
             label={t('connect.address.openai')}
             value={`${base}/v1`}
           />
+          <AddressRow
+            label={t('connect.address.aiSdk')}
+            value={`${base}/v1beta`}
+          />
         </dl>
         {warning ? (
           <Notice

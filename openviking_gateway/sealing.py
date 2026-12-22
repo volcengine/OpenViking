@@ -129,6 +129,7 @@ TOOL_KEYS = frozenset(
         "server_label",
         "server_name",
         "cache_control",
+        "signature",
     }
 )
 TOOL_NODE = re.compile(r"(?:tool_use|tool_result|_call|_call_output)$")
@@ -328,10 +329,14 @@ class Walker:
                 return
             kind = string_type(node)
             if kind in ("redacted_thinking", "reasoning") or (
-                kind == "thinking" and node.get("signature")
+                kind in ("thinking", "thought") and node.get("signature")
             ):
                 return
-            if TOOL_NODE.search(kind) or node.get("role") in ("tool", "function"):
+            if (
+                TOOL_NODE.search(kind)
+                or kind == "function_result"
+                or node.get("role") in ("tool", "function")
+            ):
                 self.tool(node, path)
                 return
             for name, value in node.items():
@@ -389,7 +394,7 @@ def enroll_marks(body, protocol, headers):
     if not isinstance(messages, list) or not all(isinstance(m, dict) for m in messages):
         return set()
     try:
-        kind, anchor = classify(body, headers, messages)
+        kind, anchor = classify(adapter.read(body), headers, adapter.view(messages))
     except (TypeError, AttributeError, KeyError):
         # A malformed history enrolls nothing; its strings are still sealed.
         return set()
@@ -416,21 +421,23 @@ def enroll_sources(body, protocol):
     instructions and tool definitions are never sources."""
     if protocol is None:
         return set()
-    field = tool_protocol(protocol).field
-    history = body.get(field)
-    if isinstance(history, str):
-        return {(id(body), field)}
+    adapter = tool_protocol(protocol)
+    if isinstance(body.get(adapter.field), str):
+        return {(id(body), adapter.field)}
+    history = adapter.messages(body)
     if not isinstance(history, list):
         return set()
-    return {
-        id(entry)
-        for entry in history
-        if isinstance(entry, dict)
-        and (
-            entry.get("role") in ("user", "tool", "function")
-            or string_type(entry).endswith(("_output", "tool_result"))
-        )
-    }
+    history = [entry for entry in history if isinstance(entry, dict)]
+    sources = set()
+    for entry, seen in zip(history, adapter.view(history), strict=True):
+        if seen.get("role") in ("user", "tool", "function") or string_type(seen).endswith(
+            ("_output", "tool_result")
+        ):
+            sources.add(id(entry))
+            # An entry the adapter made around a bare content list is not in the body.
+            if isinstance(seen.get("content"), list):
+                sources.update(map(id, seen["content"]))
+    return sources
 
 
 def noise_spans(text):
@@ -777,7 +784,13 @@ def secret_note(references):
 
 
 def defines_tools(body):
-    return isinstance(body, dict) and bool(body.get("tools") or body.get("functions"))
+    """Whether the request declares tools; an Interactions one may also add them in a step."""
+    if not isinstance(body, dict):
+        return False
+    steps = body["input"] if isinstance(body.get("input"), list) else []
+    return bool(body.get("tools") or body.get("functions")) or any(
+        isinstance(step, dict) and step.get("added_tools") for step in steps
+    )
 
 
 def unseal_block_reason(protocol, path, body):
@@ -788,7 +801,7 @@ def unseal_block_reason(protocol, path, body):
         return "unsupported_endpoint"
     if body.get("functions"):
         return "legacy_functions"
-    if protocol == "responses" and body.get("background"):
+    if protocol in ("responses", "interactions") and body.get("background"):
         # A reply fetched later bypasses the unsealing of this request.
         return "background"
     return ""
@@ -1097,8 +1110,45 @@ def responses_events(events, edit):
     return events
 
 
-EVENTS = {"anthropic": anthropic_events, "chat": chat_events, "responses": responses_events}
-REPLIES = {"anthropic": anthropic_reply, "chat": chat_reply, "responses": responses_reply}
+def interactions_reply(final, edit):
+    for step in final.get("steps") or []:
+        if string_type(step) == "function_call" and not exempt(step.get("name")):
+            step["arguments"] = raw_strings(step.get("arguments"), edit)
+    return final
+
+
+def interactions_events(events, edit):
+    calls = {}
+    for event in events:
+        kind, index = event.get("event_type"), event.get("index")
+        if kind == "step.start":
+            step = event.get("step")
+            if string_type(step) == "function_call" and not exempt(step.get("name")):
+                calls[index] = []
+                if step.get("arguments"):
+                    step["arguments"] = raw_strings(step["arguments"], edit)
+        elif kind == "step.delta" and index in calls:
+            if string_type(event.get("delta")) == "arguments_delta":
+                calls[index].append(event["delta"])
+        elif kind == "interaction.completed":
+            interactions_reply(event.get("interaction") or {}, edit)
+    for deltas in calls.values():
+        edit_whole(deltas, "arguments", edit, True)
+    return events
+
+
+EVENTS = {
+    "anthropic": anthropic_events,
+    "chat": chat_events,
+    "responses": responses_events,
+    "interactions": interactions_events,
+}
+REPLIES = {
+    "anthropic": anthropic_reply,
+    "chat": chat_reply,
+    "responses": responses_reply,
+    "interactions": interactions_reply,
+}
 
 
 def opens_call(protocol, event):
@@ -1112,6 +1162,11 @@ def opens_call(protocol, event):
             isinstance(choice, dict) and (choice.get("delta") or {}).get("tool_calls")
             for choice in event.get("choices") or []
         )
+    if protocol == "interactions":
+        if event.get("event_type") == "step.start":
+            return string_type(event.get("step")) == "function_call"
+        steps = (event.get("interaction") or {}).get("steps") or []
+        return any(string_type(s) == "function_call" for s in steps)
     if kind == "response.output_item.added":
         return string_type(event.get("item")) in ("function_call", "custom_tool_call")
     if kind in ("response.completed", "response.incomplete"):
@@ -1205,10 +1260,12 @@ def with_note(body, protocol, headers, references, kind=None, replaced=False):
     if not text or protocol is None or not isinstance(body, dict):
         return body
     adapter = tool_protocol(protocol)
+    if not adapter.text_reply(body):
+        return body
     messages = adapter.messages(body)
     if not isinstance(messages, list) or not all(isinstance(m, dict) for m in messages):
         return body
-    classified, anchor = classify(body, headers, messages)
+    classified, anchor = classify(adapter.read(body), headers, adapter.view(messages))
     # Every request of the turn carries it alike, a tool round's continuation included.
     if (kind or classified) not in ("user", "continuation") or anchor < 0:
         return body

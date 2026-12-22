@@ -213,7 +213,7 @@ const profiles = {
   tools: {
     title: 'OpenViking 工具',
     description:
-      '让模型在回答时使用 OpenViking 工具。支持 Chat Completions、Responses 和 Anthropic Messages；客户端须回传完整对话。',
+      '让模型在回答时使用 OpenViking 工具。支持 Chat Completions、Responses、Anthropic Messages 和 Gemini Interactions。',
     available: {
       label: '工具',
       description:

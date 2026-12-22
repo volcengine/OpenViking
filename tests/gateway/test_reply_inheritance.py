@@ -5,8 +5,10 @@ import time
 import orjson
 import pytest
 from aiohttp import web
-from test_native_tools import native_response
+from fixtures import interactions as google
+from test_native_tools import native_response, user_item
 
+from openviking_gateway.protocols import SSEDecoder
 from openviking_gateway.records import RecordKind as K
 from openviking_gateway.state_store import get_state
 from openviking_gateway.storage import SCHEMA_VERSION, SQLiteKernelStore, SQLiteManagementStore
@@ -154,6 +156,12 @@ def client_call_reply(protocol):
         ]
         body = {"id": "m1", "content": content, "stop_reason": "tool_use", "usage": {}}
         return body, tool_call_stream(protocol)
+    if protocol == "interactions":
+        return google.CALL_REPLY, [
+            value
+            for frame in SSEDecoder().feed(google.CALL_STREAM)
+            if (value := SSEDecoder.data(frame))
+        ]
     item = {"type": "function_call", "call_id": "c1", "name": "weather", "arguments": arguments}
     body = {"id": "resp_1", "status": "completed", "output": [item], "usage": {}}
     events = [
@@ -166,17 +174,17 @@ def client_call_reply(protocol):
 
 
 @pytest.mark.parametrize("streamed", [False, True])
-@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses", "interactions"])
 async def test_client_tool_call_reply_hands_off_without_capture_in_every_protocol(
     setup_kernel, credential, policy, protocol, streamed
 ):
     """The turn goes on after client tools run, so only the continuation that ends it saves."""
     kernel, store, viking, _ = setup_kernel
     policy.update(recall=False)
-    field = "input" if protocol == "responses" else "messages"
-    messages: list[dict[str, object]] = [{"role": "user", "content": "Weather in Paris?"}]
+    field = "input" if protocol in ("responses", "interactions") else "messages"
+    messages: list[dict[str, object]] = [user_item(protocol, "Weather in Paris?")]
     body: dict[str, object] = {"model": "model", field: messages}
-    if protocol == "responses":
+    if field == "input":
         body["store"] = False
 
     async def prepare_turn():
@@ -198,13 +206,19 @@ async def test_client_tool_call_reply_hands_off_without_capture_in_every_protoco
     assert not viking.writes and not viking.sessions
 
     # Clients reserialize the tool arguments before continuing the same session.
-    if protocol == "responses":
+    tool = ("weather", {"city": "Paris"}, "Sunny")
+    if protocol == "interactions":
+        # As the AI SDK rebuilds steps: no status, and a thought is its signature and one text.
+        thought = {"type": "thought", "signature": "", "summary": [{"type": "text", "text": "x"}]}
+        call = {k: v for k, v in reply["steps"][-1].items() if k != "status"}
+        if streamed:
+            messages.append(thought)
+        result = google.RESULT_REQUEST["input"]
+        output = '[{"type":"text","text":"52°F with rain"}]'
+        tool = ("get_weather", {"location": "Boston, MA"}, output)
+    elif protocol == "responses":
         call = {**reply["output"][0], "arguments": '{"city":"Paris"}'}
-        result: dict[str, object] = {
-            "type": "function_call_output",
-            "call_id": "c1",
-            "output": "Sunny",
-        }
+        result = {"type": "function_call_output", "call_id": "c1", "output": "Sunny"}
     else:
         call, result = tool_handoff(protocol)
     messages.extend((call, result))
@@ -219,8 +233,7 @@ async def test_client_tool_call_reply_hands_off_without_capture_in_every_protoco
     assert [message["role"] for message in batch] == ["user", "assistant", "assistant"]
     assert batch[0]["parts"][0]["text"] == "Weather in Paris?"
     (part,) = [item for item in batch[1]["parts"] if item["type"] == "tool"]
-    assert part["tool_name"] == "weather"
-    assert part["tool_input"] == {"city": "Paris"} and part["tool_output"] == "Sunny"
+    assert (part["tool_name"], part["tool_input"], part["tool_output"]) == tool
     assert batch[2]["parts"][-1]["text"] == "answer-2"
 
 

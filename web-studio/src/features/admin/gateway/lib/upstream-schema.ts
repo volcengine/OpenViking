@@ -40,11 +40,17 @@ export const UPSTREAM_DEFAULTS: UpstreamInput = {
   currency: '',
 }
 
-export const PROTOCOLS: Protocol[] = ['anthropic', 'chat', 'responses']
+export const PROTOCOLS: Protocol[] = [
+  'anthropic',
+  'chat',
+  'responses',
+  'interactions',
+]
 export const KEY_HEADERS: KeyHeader[] = [
   'authorization',
   'api-key',
   'x-api-key',
+  'x-goog-api-key',
 ]
 /** Where the gateway fills in the upstream key when sending. */
 export const KEY_PLACEHOLDER = '{api_key}'
@@ -66,15 +72,15 @@ export const ARK_VENDORS: Vendor[] = ['ark', 'byteplus']
 /**
  * Protocols each provider offers, the only ones the editor lets you pick. The
  * gateway itself accepts any pair; Generic covers unlisted providers and
- * compatible proxies, so it allows all three.
+ * compatible proxies, so it allows every protocol.
  */
 export const VENDOR_PROTOCOLS: Record<Vendor, Protocol[]> = {
   generic: PROTOCOLS,
   anthropic: ['anthropic'],
   openai: ['chat', 'responses'],
-  deepseek: PROTOCOLS,
-  ark: PROTOCOLS,
-  byteplus: PROTOCOLS,
+  deepseek: ['anthropic', 'chat', 'responses'],
+  ark: ['anthropic', 'chat', 'responses'],
+  byteplus: ['anthropic', 'chat', 'responses'],
 }
 
 /**
@@ -137,9 +143,13 @@ export function protocolFor(vendor: Vendor, current: Protocol): Protocol {
 
 /**
  * The base URL the editor fills in for `vendor` and `protocol`; empty for
- * Generic and for a provider id this Studio doesn't know.
+ * Generic and for a provider id this Studio doesn't know, except with
+ * Interactions, which only Google serves.
  */
 export function defaultBaseUrl(vendor: Vendor, protocol: Protocol): string {
+  if (protocol === 'interactions') {
+    return 'https://generativelanguage.googleapis.com'
+  }
   // DeepSeek serves Anthropic Messages under a path of its own.
   if (vendor === 'deepseek' && protocol === 'anthropic') {
     return 'https://api.deepseek.com/anthropic'
@@ -149,6 +159,11 @@ export function defaultBaseUrl(vendor: Vendor, protocol: Protocol): string {
   }
   const known: Partial<Record<string, string>> = DEFAULT_BASE_URLS
   return known[vendor] ?? ''
+}
+
+/** The key header the editor picks for `protocol`, as the gateway defaults it. */
+export function defaultKeyHeader(protocol: Protocol): KeyHeader {
+  return protocol === 'interactions' ? 'x-goog-api-key' : 'authorization'
 }
 
 /** True when the base URL is the default for the upstream's provider and protocol. */
@@ -181,6 +196,7 @@ export const PROTOCOL_PATHS: Record<Protocol, string> = {
   anthropic: '/v1/messages',
   chat: '/v1/chat/completions',
   responses: '/v1/responses',
+  interactions: '/v1/interactions',
 }
 
 /** Header names the gateway refuses to forward from an upstream. */
@@ -299,7 +315,7 @@ function splitBaseUrl(value: string): [base: string, query: string] {
   return [base.replace(/\/+$/, ''), query.length ? '?' + query.join('?') : '']
 }
 
-/** Upstream URL joining: OpenAI paths omit /v1; Anthropic paths retain it. */
+/** Upstream URL joining: OpenAI paths omit /v1; Anthropic and Interactions paths retain it. */
 export function upstreamUrl(
   baseUrl: string,
   protocol: Protocol,
@@ -310,11 +326,8 @@ export function upstreamUrl(
   if (!appendEndpointPath) {
     return base + path.slice(PROTOCOL_PATHS[protocol].length) + query
   }
-  return (
-    base +
-    (protocol === 'anthropic' ? path : path.replace(/^\/v1(?=\/)/, '')) +
-    query
-  )
+  const keepsVersion = protocol === 'anthropic' || protocol === 'interactions'
+  return base + (keepsVersion ? path : path.replace(/^\/v1(?=\/)/, '')) + query
 }
 
 /** A likely URL mistake that the editor can fix without replacing a custom host. */
@@ -323,13 +336,24 @@ export function baseUrlCorrection(
     UpstreamInput,
     'base_url' | 'vendor' | 'protocol' | 'append_endpoint_path'
   >,
-): { reason: 'anthropicVersion' | 'missingPath'; url: string } | undefined {
+):
+  | {
+      reason: 'anthropicVersion' | 'interactionsVersion' | 'missingPath'
+      url: string
+    }
+  | undefined {
   if (!upstream.append_endpoint_path || !isValidBaseUrl(upstream.base_url))
     return undefined
   const [base, query] = splitBaseUrl(upstream.base_url)
   const path = new URL(base).pathname.replace(/\/+$/, '')
   if (upstream.protocol === 'anthropic' && path.endsWith('/v1')) {
     return { reason: 'anthropicVersion', url: base.slice(0, -3) + query }
+  }
+  if (upstream.protocol === 'interactions' && /\/v1(beta)?$/.test(path)) {
+    return {
+      reason: 'interactionsVersion',
+      url: base.replace(/\/v1(beta)?$/, '') + query,
+    }
   }
   if (
     upstream.protocol !== 'anthropic' &&
@@ -404,9 +428,14 @@ export function validateUpstream(
               : 'validation.baseUrl',
           }),
   )
-  if (baseUrlCorrection(input)?.reason === 'anthropicVersion') {
+  const correction = baseUrlCorrection(input)?.reason
+  if (correction === 'anthropicVersion') {
     collect(errors, 'base_url', {
       key: 'validation.anthropicBaseUrl',
+    })
+  } else if (correction === 'interactionsVersion') {
+    collect(errors, 'base_url', {
+      key: 'validation.interactionsBaseUrl',
     })
   }
   const apiKey = input.api_key.trim()

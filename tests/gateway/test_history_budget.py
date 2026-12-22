@@ -80,6 +80,27 @@ def test_history_tokens_count_raw_history_results_only(protocol):
     assert history_tokens([]) == 0
 
 
+def test_history_tokens_count_function_result_steps():
+    messages = [
+        step
+        for name, identifier, text in (
+            (NAME, "h-1", "a" * 400),
+            ("openviking_find", "f-1", "b" * 4000),
+            (NAME, "h-2", USED_UP + ": earlier results " + "r" * 400),
+        )
+        for step in (
+            {"type": "function_call", "id": identifier, "name": name, "arguments": {}},
+            {
+                "type": "function_result",
+                "call_id": identifier,
+                "name": name,
+                "result": [{"type": "text", "text": text}],
+            },
+        )
+    ]
+    assert history_tokens(messages) == 100
+
+
 async def test_budget_counts_the_window_replayed_and_this_request(setup_kernel, credential, policy):
     kernel, store, viking, _ = setup_kernel
     prepared = await history_request(kernel, credential, policy, context_window=100_000)

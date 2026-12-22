@@ -45,6 +45,7 @@ export const CLIENT_STEPS: Record<ClientId, string[]> = {
   pi: ['config', 'key'],
   dsh: ['config', 'key', 'start'],
   ark: ['endpoints', 'python'],
+  gemini: ['endpoints', 'python', 'aiSdk'],
 }
 
 /** Caveats per client under `connect.clients.<client>.notes`. */
@@ -57,6 +58,7 @@ const CLIENT_NOTES: Record<ClientId, string[]> = {
   pi: ['extension'],
   dsh: ['webUi', 'oneProtocol', 'plugin'],
   ark: ['routing'],
+  gemini: ['interactionsOnly', 'relayed'],
 }
 
 /** Placeholders a snippet may contain, with their explanation key. */

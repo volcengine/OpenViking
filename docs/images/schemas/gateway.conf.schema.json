@@ -491,7 +491,8 @@
           "enum": [
             "authorization",
             "api-key",
-            "x-api-key"
+            "x-api-key",
+            "x-goog-api-key"
           ],
           "title": "Key Header",
           "type": "string"
@@ -523,7 +524,8 @@
           "enum": [
             "anthropic",
             "chat",
-            "responses"
+            "responses",
+            "interactions"
           ],
           "title": "Protocol",
           "type": "string"

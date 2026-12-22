@@ -164,16 +164,19 @@ def edit_text(content, edit, first=False):
     return parts if changed else content
 
 
-def edit_replies(messages, edit, rebuild, first=False):
+def edit_replies(
+    messages, edit, rebuild, first=False, where=lambda m: m.get("role") == "assistant"
+):
     """``messages`` with ``edit`` applied to assistant text, or ``messages`` itself if unchanged.
 
-    ``edit_text`` says which text ``edit`` gets. ``rebuild(message, content, previous)``
+    ``where(message)`` says which items hold it, and ``edit_text`` which text ``edit`` gets.
+    ``rebuild(message, content, previous)``
     returns an edited message with its new content, None to drop it, or ``message`` to keep
     the edit out; ``previous`` is the item before it, ``{}`` for the first.
     """
     result, changed = [], False
     for previous, message in itertools.pairwise([{}, *messages]):
-        if isinstance(message, dict) and message.get("role") == "assistant":
+        if isinstance(message, dict) and where(message):
             content = edit_text(message.get("content"), edit, first)
             if content is not message.get("content"):
                 rebuilt = rebuild(message, content, previous)
@@ -185,13 +188,13 @@ def edit_replies(messages, edit, rebuild, first=False):
     return result if changed else messages
 
 
-def strip_notices(messages):
+def strip_notices(messages, **where):
     """Remove tool notices from echoed assistant text, dropping emptied text parts and messages."""
 
     def rebuild(message, content, previous):
         return {**message, "content": content} if content != [] else None
 
-    return edit_replies(messages, lambda text: TOOL_NOTICE.sub("", text), rebuild)
+    return edit_replies(messages, lambda text: TOOL_NOTICE.sub("", text), rebuild, **where)
 
 
 @dataclass(frozen=True)
@@ -203,6 +206,8 @@ class ToolRound:
     usage: dict
     # The upstream stopped to have tools run, so the round's calls are complete.
     tool_stop: bool
+    # The id later requests can continue the round by; empty when the provider did not keep it.
+    id: str = ""
 
 
 class ToolProtocol(ABC):
@@ -228,6 +233,8 @@ class ToolProtocol(ABC):
     signed_thinking = False
     # Usage counts cached and written prompt tokens apart from the input total.
     usage_excludes_cache = False
+    # The gateway may replace part of a history: compaction and agent windows.
+    cuts_history = True
 
     def __init__(self, body: dict):
         self.body = body
@@ -237,16 +244,51 @@ class ToolProtocol(ABC):
         self.started = False
         # Text the reply starts with, shown before any upstream content.
         self.lead = ""
+        # The stored reply the client's request names, as the client knows it.
+        self.parent = ""
 
     @classmethod
     def messages(cls, body: dict) -> list:
         """The body's history; may be malformed, which the caller checks."""
         return body.get(cls.field, [])
 
+    @classmethod
+    def view(cls, messages: list) -> list:
+        """The history as role/content messages, for shared code to read; never sent.
+
+        Item for item, and each content is the item's own object.
+        """
+        return messages
+
+    @classmethod
+    def read(cls, body: dict) -> dict:
+        """The body with its system prompt and history where shared code reads them; never sent."""
+        return body
+
     @staticmethod
     def enhanced_supported(body: dict) -> bool:
-        """Whether the body carries the whole history, which recall and replay need."""
+        """Whether the gateway can follow the history: it is in the body or in a stored chain."""
         return True
+
+    @staticmethod
+    def text_reply(body: dict) -> bool:
+        """Whether the body asks for a text reply, so gateway text may join its prompt."""
+        return True
+
+    @staticmethod
+    def stored(body: dict) -> bool:
+        """Whether the provider keeps the reply, so a later request can continue it by id."""
+        return False
+
+    @staticmethod
+    def parent_id(body: dict) -> str:
+        """The id of the stored reply the body continues, or an empty string."""
+        return ""
+
+    @classmethod
+    def chained(cls, body: dict, tail: str, pending: list[dict]) -> dict:
+        """``body`` continuing the reply ``tail``, with the tool results still owed to it first."""
+        return body
 
     @staticmethod
     def is_reply(message: dict) -> bool:
@@ -297,6 +339,14 @@ class ToolProtocol(ABC):
     @staticmethod
     def history_chain(messages: list[dict], after: Sequence[str] = ()) -> list[str]:
         return prefix_chain(messages, after)
+
+    @classmethod
+    def places(cls, messages: list[dict]) -> Sequence[int]:
+        """Each item's place in the history.
+
+        Items that clients may resend as one share a place, and its anchor.
+        """
+        return range(len(messages))
 
     @staticmethod
     def join_replayed_history(messages: list[dict]) -> list[dict]:
@@ -477,6 +527,10 @@ class ToolProtocol(ABC):
     @abstractmethod
     def results(self, receipts: list[dict]) -> list[dict]:
         """Encode executor receipts as native tool-result messages."""
+
+    def continuation(self, body: dict, round: ToolRound, results: list[dict]) -> dict:
+        """The next upstream request after ``round``, sent with ``body``, and its tool results."""
+        return {**body, self.field: [*body[self.field], *round.output, *results]}
 
     @abstractmethod
     def final(self, usage: dict) -> dict:

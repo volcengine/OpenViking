@@ -35,30 +35,50 @@ Management tests call `/gateway/admin/*` directly with OpenViking identities and
 
 ## Hidden tool protocol contracts
 
-`test_native_tools.py` exercises native Responses and Anthropic wire messages through the
+`test_native_tools.py` exercises native Responses, Anthropic and Gemini Interactions wire messages through the
 HTTP gateway, including fragmented streams, mixed client tools, budgets, cancellation,
 restart/edit/archive replay and preserved thinking/signature blocks. The existing Chat
 contracts remain in `test_app.py` and `test_tools.py`.
 
-`HiddenToolLoop` owns execution, budgets, durable receipts and usage. The three adapters in
+`HiddenToolLoop` owns execution, budgets, durable receipts and usage. The four adapters in
 `tool_protocols` own native request/history rules, assemble native output and project
 client-visible events. `ToolProtocol` declares the full adapter contract; `end()` returns
 a `ToolRound` so the loop does not inspect partial protocol state. Relayed replies go
 through the same assemblers via `ResponseCapture`, so completion follows one rule on every
 path: a reply ending in client tool calls hands the turn off (finished, not complete), and
 only the request whose reply ends the user's turn writes it to OpenViking, once the reply
-is sent. All event producers return native JSON (or the Chat `[DONE]` marker); only `encode()` returns bytes. No storage
+is sent. A stored Responses or Interactions request writes what the client sent at once, because a client
+that continues by id never resends it. All event producers return native JSON (or the Chat `[DONE]` marker); only `encode()` returns bytes. No storage
 port or record kind is protocol-specific. A hidden record's required `visible_count` makes an entire
-Responses output array one replayable span. Responses requires full input history and
-`store: false`; native reasoning items remain intact. Anthropic joins gateway and client
+Responses output array, or run of Interactions reply steps, one replayable span, and native reasoning items remain intact. Anthropic joins gateway and client
 results in the user message immediately following the original tool call.
 
 Protocol changes reviewers should account for:
 
-- The former `tools_chat_only` skip reason is now `tools_require_full_history`, because
-  Responses tools require full history with `store: false` and no `item_reference`.
-- Responses tool requests add `reasoning.encrypted_content` to `include`, preserving the
-  client's other entries. Opaque reasoning is retained in native records and continuations.
+- Responses requests are enhanced with full history in `input`, or with a
+  `previous_response_id` whose record holds a session. `conversation`, `background`, a parent
+  with `store: false`, and stored bodies with `item_reference` items are only relayed.
+- `tools_require_full_history` means a `store: false` Responses body with
+  `item_reference` items: it is enhanced, but gets no gateway tools.
+- A stored reply's record (`responses` in the management store) is written before the client
+  receives the reply's end. It pins later requests to the upstream and holds the session, the
+  recall so far, the last hidden round's id, tool results the provider still lacks, and a
+  reply that hands off, until the request that continues it writes it to OpenViking.
+- Hidden rounds of a stored request continue by `previous_response_id` and send only the tool
+  results; the client sees the first round's id. With `store: false`, or when the provider
+  did not keep the round, the next one resends the body.
+- A request that continues a stored reply is never compacted and never starts a new window.
+- Responses tool requests with `store: false` add `reasoning.encrypted_content` to `include`,
+  preserving the client's other entries. Opaque reasoning is retained in native records and
+  continuations.
+- Interactions follows the same rules with `previous_interaction_id`. `agent`, `background`,
+  requests for a non-text reply, and `store: false` with a parent are only relayed.
+  `tools_builtin_only` means the body declares only Google's built-in tools.
+- Shared readers see Interactions steps as role/content messages through the adapter's
+  `view()` and `read()`; `cuts_history` is false, so its history is never compacted and
+  window tools are never offered.
+- For every protocol, a body the client sent without its history field goes upstream without
+  it, unless the gateway added something.
 - When Anthropic tools are blocked, thinking is removed only if this request matches a
   stored hidden round; actual removal reports `hidden_tool_history_unavailable`.
   Ordinary client tool-result continuations keep their thinking and signatures.
@@ -68,7 +88,9 @@ Protocol changes reviewers should account for:
 
 Signatures in these tests are synthetic. A successful compatible-provider run does not
 establish native Claude signature binding or native OpenAI reasoning-encryption support.
-Those remain live acceptance items, and should be reported separately from protocol tests.
+Interactions fixtures come from Google's documentation, and no test or run has reached
+Google's service. Those remain live acceptance items, and should be reported separately from
+protocol tests.
 
 ## Live acceptance check
 

@@ -26,6 +26,11 @@ USAGE_FIELDS = {
     "prompt_cache_hit_tokens",
     "prompt_cache_miss_tokens",
     "reasoning_tokens",
+    "total_input_tokens",
+    "total_output_tokens",
+    "total_cached_tokens",
+    "total_thought_tokens",
+    "total_tool_use_tokens",
 }
 DETAIL_FIELDS = {
     "cache_creation",
@@ -121,7 +126,7 @@ class UpstreamBilling:
         provider_status = envelope.get("status")
         if isinstance(provider_status, str):
             call["provider_status"] = provider_status
-            complete = complete and provider_status == "completed"
+            complete = complete and provider_status in {"completed", "requires_action"}
         incomplete = envelope.get("incomplete_details")
         if isinstance(incomplete, dict) and isinstance(incomplete.get("reason"), str):
             call["incomplete_reason"] = incomplete["reason"]

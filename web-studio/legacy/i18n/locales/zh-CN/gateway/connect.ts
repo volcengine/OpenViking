@@ -5,9 +5,10 @@ const connect = {
   address: {
     title: '网关地址',
     description:
-      '客户端把模型请求发到这里，而不是直接发给服务商。Anthropic 客户端直接使用这个地址，OpenAI 兼容客户端要在末尾加上 `/v1`。',
-    anthropic: 'Claude Code 和 Anthropic SDK',
+      '客户端把模型请求发到这里，而不是直接发给服务商。Anthropic 和 Google GenAI SDK 直接使用这个地址，OpenAI 兼容客户端要在末尾加上 `/v1`，通过 Vercel AI SDK 使用 Gemini 时要加上 `/v1beta`。',
+    anthropic: 'Claude Code、Anthropic 和 Google GenAI SDK',
     openai: 'OpenAI 兼容的客户端和 SDK',
+    aiSdk: 'Vercel AI SDK（Gemini）',
     loopback: {
       title: '只有网关所在的机器能使用这个地址',
       embedded:
@@ -57,6 +58,7 @@ const connect = {
     key: '终端',
     settings: '客户端设置',
     python: 'Python',
+    aiSdk: 'TypeScript',
     curl: '终端',
     connection: '连接',
     headers: '请求头',
@@ -84,8 +86,7 @@ const connect = {
     },
     codex: {
       name: 'Codex CLI',
-      intro:
-        'OpenAI 推出的命令行编程 Agent。它的每个请求都带完整历史，正好满足网关对 Responses 的要求。',
+      intro: 'OpenAI 推出的命令行编程 Agent。它的每个请求都带完整历史。',
       steps: {
         config:
           '在 `~/.codex/config.toml` 中把网关添加为服务商。开头两行顶层设置必须写在所有 `[section]` 之前。',
@@ -117,7 +118,7 @@ const connect = {
         streaming:
           '流式调用时，用 `stream_options.include_usage` 请求返回用量。否则流式回复不带 Token 数，请求日志无法显示用量，网关也无法判断长对话是否快要撑满上下文窗口。',
         otherApis:
-          '另外两种 API 的 SDK 用法相同：Anthropic SDK 使用不带 `/v1` 的地址；Responses API 的每个请求都要带完整历史并设置 `store: false`。上游使用的 API 必须和 SDK 一致。',
+          '另外两种 API 的 SDK 用法相同：Anthropic SDK 使用不带 `/v1` 的地址；Responses API 可以每次带完整历史，也可以用 `previous_response_id` 接续已存储的回复。上游使用的 API 必须和 SDK 一致。',
         models:
           '客户端获取模型列表时，网关返回密钥所绑定上游上配置的模型和别名。',
       },
@@ -208,6 +209,25 @@ const connect = {
       notes: {
         routing:
           '路径只决定客户端使用哪种 API。请求仍然发往密钥绑定的、使用这种 API 并提供该模型的上游，通常是服务商选为“火山方舟”或“BytePlus 方舟（海外站）”的上游。',
+      },
+    },
+    gemini: {
+      name: 'Gemini SDK',
+      intro:
+        'Google GenAI SDK 和 Vercel AI SDK 通过 Gemini Interactions API 接入，对话可以读写 OpenViking 上下文。',
+      steps: {
+        endpoints:
+          '把 Google 的地址换成所用 SDK 对应的网关地址，把 Gemini API Key 换成网关密钥。Google 的 SDK 会自己加上 API 版本，Vercel AI SDK 的地址里需要带上 `/v1beta`。',
+        python: '使用 Google GenAI Python SDK：',
+        aiSdk: '使用 Vercel AI SDK：',
+      },
+      identity:
+        '和其他聊天客户端一样，为每段对话发送 `X-OpenViking-Session` 请求头。带 `previous_interaction_id` 的请求始终属于它所接续的那条回复所在的对话。',
+      notes: {
+        interactionsOnly:
+          '请调用 `client.interactions` 或 `google.interactions(…)`。不支持 `generateContent` 等其他 Gemini API 功能。',
+        relayed:
+          'Agent 请求、后台请求，以及声明要输出图片、音频或视频的请求会直接转发，不补充 OpenViking 上下文。',
       },
     },
   },

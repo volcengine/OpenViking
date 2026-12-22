@@ -1030,7 +1030,7 @@ describe('UpstreamEditor', () => {
         'true',
       ),
     )
-    for (const protocol of ['chat', 'responses']) {
+    for (const protocol of ['chat', 'responses', 'interactions']) {
       expect(protocolRadio(protocol).getAttribute('aria-disabled')).toBe('true')
     }
     expect(protocolRadio('anthropic').hasAttribute('aria-disabled')).toBe(false)
@@ -1039,7 +1039,7 @@ describe('UpstreamEditor', () => {
     expect(protocolRadio('chat').getAttribute('tabindex')).toBe('-1')
     expect(
       screen.getAllByText('upstreams.form.protocol.unsupported'),
-    ).toHaveLength(2)
+    ).toHaveLength(3)
     expect(baseUrlInput().value).toBe('https://api.anthropic.com')
   })
 
@@ -1058,7 +1058,7 @@ describe('UpstreamEditor', () => {
       expect(baseUrlInput().value).toBe('https://api.deepseek.com/anthropic'),
     )
     expect(protocolRadio('anthropic').getAttribute('aria-checked')).toBe('true')
-    expect(screen.queryByText('upstreams.form.protocol.unsupported')).toBeNull()
+    expect(protocolRadio('anthropic').hasAttribute('aria-disabled')).toBe(false)
 
     await chooseVendor('openai')
     await waitFor(() =>
@@ -1131,6 +1131,27 @@ describe('UpstreamEditor', () => {
 
     await chooseVendor('generic')
     await waitFor(() => expect(baseUrlInput().value).toBe(''))
+  })
+
+  it("fills in Google's base URL and key header for Interactions", async () => {
+    renderAt('/admin/gateway/upstreams/new')
+    await screen.findByText('upstreams.editor.newTitle')
+    const keyHeader = () =>
+      screen.getByRole('combobox', {
+        name: 'upstreams.form.keyHeader.label',
+      }).textContent
+
+    fireEvent.click(screen.getByText('enums.protocol.interactions'))
+    await waitFor(() =>
+      expect(baseUrlInput().value).toBe(
+        'https://generativelanguage.googleapis.com',
+      ),
+    )
+    expect(keyHeader()).toContain('upstreams.form.keyHeader.xGoogApiKey')
+
+    fireEvent.click(screen.getByText('enums.protocol.chat'))
+    await waitFor(() => expect(baseUrlInput().value).toBe(''))
+    expect(keyHeader()).toContain('upstreams.form.keyHeader.authorization')
   })
 
   it('flags a base URL cleared by a provider switch only once visited', async () => {

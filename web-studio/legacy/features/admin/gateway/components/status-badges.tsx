@@ -157,6 +157,8 @@ const PROTOCOL_TINTS: Record<string, string> = {
   chat: 'border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300',
   responses:
     'border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300',
+  interactions:
+    'border-teal-500/25 bg-teal-500/10 text-teal-700 dark:text-teal-300',
 }
 
 /** Tint classes per protocol, for chips that should match `ProtocolBadge`. */
@@ -164,7 +166,7 @@ export function protocolTint(protocol: string): string {
   return PROTOCOL_TINTS[protocol] ?? TONES.neutral
 }
 
-/** Protocol name in its tint: Anthropic Messages, Chat Completions, Responses. */
+/** Protocol name in its tint, such as Anthropic Messages or Chat Completions. */
 export function ProtocolBadge({
   protocol,
   className,

@@ -7,6 +7,7 @@ import time
 
 import pytest
 from conftest import replay_records
+from test_native_tools import user_item
 
 from openviking_gateway import protocols
 from openviking_gateway.blocks import RECALL_PROVENANCE_NOTE, database_line, gateway_note
@@ -30,7 +31,7 @@ from openviking_gateway.protocols import (
     text_content,
 )
 from openviking_gateway.storage import SQLiteKernelStore
-from openviking_gateway.tool_protocols import ResponseCapture
+from openviking_gateway.tool_protocols import ResponseCapture, tool_protocol
 
 
 async def prepare(kernel, body, credential, policy, protocol="chat", session="session", **kwargs):
@@ -51,16 +52,16 @@ def context_blocks(message):
     )
 
 
-@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses", "interactions"])
 async def test_replay_survives_restart_and_preserves_signed_prefix(
     setup_kernel, credential, policy, protocol
 ):
     kernel, store, viking, key = setup_kernel
-    field = "input" if protocol == "responses" else "messages"
+    field = "input" if protocol in ("responses", "interactions") else "messages"
     first = {
         "model": "test",
         "store": False,
-        field: [{"role": "user", "content": "How do I deploy?"}],
+        field: [user_item(protocol, "How do I deploy?")],
         "unknown_provider_option": {"opaque": "preserve"},
         "tools": [],
         "system": "fixed",
@@ -73,24 +74,34 @@ async def test_replay_survives_restart_and_preserves_signed_prefix(
     await store2.initialize()
     kernel.store = store2
     second = copy.deepcopy(first)
-    second[field] += [
+    reply = [
         {
             "role": "assistant",
             "content": [
                 {"type": "thinking", "thinking": "private", "signature": "bound"},
                 {"type": "text", "text": "Use blue."},
             ],
-        },
-        {"role": "user", "content": "What next?"},
+        }
     ]
+    if protocol == "interactions":
+        reply = [
+            {"type": "thought", "signature": "bound", "summary": []},
+            {"type": "model_output", "content": [{"type": "text", "text": "Use blue."}]},
+        ]
+    second[field] += [*reply, user_item(protocol, "What next?")]
     two = await prepare(kernel, second, credential, policy, protocol)
     assert normalize(two.body[field][0]) == normalize(one.body[field][0])
-    assert two.body[field][1] == second[field][1]
+    assert two.body[field][1:-1] == reply
     assert two.body["system"] == first["system"]
     assert two.body["unknown_provider_option"] == first["unknown_provider_option"]
     assert viking.recalls[1][2] == [viking.entries[0]["uri"]]
     # A simulator validates the exact normalized prefix that signed thinking saw.
     assert prefix_chain(two.body[field])[0] == prefix_chain(one.body[field])[0]
+    if protocol == "interactions":
+        # Recalled text is a trailing part of the user's own step.
+        step = one.body[field][0]
+        assert step["type"] == "user_input" and step["content"][0] == first[field][0]["content"][0]
+        assert [part["type"] for part in step["content"]] == ["text", "text"]
 
 
 async def test_empty_decision_and_concurrent_first_writer(setup_kernel, credential, policy):
@@ -140,15 +151,15 @@ NOTE = (
 LEAD = "Relevant memory from OpenViking. " + RECALL_PROVENANCE_NOTE
 
 
-@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses", "interactions"])
 async def test_first_injection_opens_with_gateway_note(setup_kernel, credential, policy, protocol):
     kernel, store, viking, _ = setup_kernel
     policy["gateway_tools"] = True
-    field = "input" if protocol == "responses" else "messages"
+    field = "input" if protocol in ("responses", "interactions") else "messages"
     body = {
         "model": "test",
         "store": False,
-        field: [{"role": "user", "content": "How do I deploy?"}],
+        field: [user_item(protocol, "How do I deploy?")],
     }
     one = await prepare(kernel, body, credential, policy, protocol)
     note, recalled = context_blocks(one.body[field][0])
@@ -164,8 +175,10 @@ async def test_first_injection_opens_with_gateway_note(setup_kernel, credential,
     assert decision["reason"] == "recalled" and one.metrics["recall_count"] == 1
     viking.entries.append({"uri": "viking://user/alice/memories/next.md", "text": "Then verify."})
     body[field] += [
-        {"role": "assistant", "content": "Use blue."},
-        {"role": "user", "content": "What next?"},
+        {"type": "model_output", "content": [{"type": "text", "text": "Use blue."}]}
+        if protocol == "interactions"
+        else {"role": "assistant", "content": "Use blue."},
+        user_item(protocol, "What next?"),
     ]
     two = await prepare(kernel, body, credential, policy, protocol)
     assert two.body[field][0] == one.body[field][0]
@@ -269,7 +282,7 @@ async def test_profile_is_frozen_separately_from_recall(setup_kernel, credential
     kernel, store, viking, _ = setup_kernel
     viking.profile = "Alice maintains the gateway."
     policy.update(recall=False, capture=False)
-    field = "input" if protocol == "responses" else "messages"
+    field = "input" if protocol in ("responses", "interactions") else "messages"
     body = {"store": False, field: [{"role": "user", "content": "Hello there"}]}
     one = await prepare(kernel, body, credential, policy, protocol)
     [opening] = context_blocks(one.body[field][0])
@@ -1036,6 +1049,9 @@ def test_client_openviking_tools(tools, detected):
     assert client_openviking_tools({"additional_tools": tools}, OV_NAMES) == detected
     item = {"type": "additional_tools", "tools": tools}
     assert client_openviking_tools({"input": [item]}, OV_NAMES) == detected
+    body = {"input": [{"type": "system_input", "added_tools": tools}]}
+    body = tool_protocol("interactions").read(body)
+    assert client_openviking_tools(body, OV_NAMES) == detected
 
 
 def test_client_openviking_tools_outside_tool_list():

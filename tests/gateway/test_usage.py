@@ -119,6 +119,19 @@ from openviking_gateway.tool_protocols.common import add_usage
             False,
             (810, 800, 0),
         ),
+        # Interactions: the total holds the cached tokens, tool-use tokens stay out of it.
+        (
+            {
+                "total_input_tokens": 950,
+                "total_cached_tokens": 800,
+                "total_output_tokens": 90,
+                "total_tool_use_tokens": 40,
+                "total_thought_tokens": 245,
+                "total_tokens": 1325,
+            },
+            False,
+            (950, 800, 0),
+        ),
         # No cache field at all.
         ({"input_tokens": 100, "cache_read_input_tokens": None}, True, (100, 0, 0)),
         ({"prompt_tokens": 950, "prompt_tokens_details": {}}, False, (950, 0, 0)),

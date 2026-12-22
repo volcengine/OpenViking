@@ -295,6 +295,7 @@ async def test_management_delete_user_and_account(management_store):
     for user in ("one", "two"):
         await management_store.save("account", "keys", user, {"user_id": user})
         await management_store.save("account", "users", user, {"user_id": user})
+        await management_store.save("account", "responses", user, {"user_id": user}, ttl=60)
         await management_store.log("account", {"message": user}, user_id=user)
     await management_store.save("account", "policies", "default", {"name": "keep"})
     await management_store.save("other", "keys", "separate", {"user_id": "one"})
@@ -302,6 +303,8 @@ async def test_management_delete_user_and_account(management_store):
     await management_store.delete_user("account", "one")
     assert await management_store.credential("one") is None
     assert [row["id"] for row in await management_store.list("account", "users")] == ["two"]
+    assert await management_store.get("account", "responses", "one") is None
+    assert await management_store.get("account", "responses", "two")
     assert [row["message"] for row in await management_store.logs("account")] == ["two"]
     assert await management_store.get("account", "policies", "default")
     await management_store.delete_account("account")
