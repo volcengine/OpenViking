@@ -113,6 +113,8 @@ pub struct LocalFileSystem {
     base_path: PathBuf,
     /// Grep directories with a parallel walk (for NAS-backed mounts).
     parallel_grep: bool,
+    /// Read ignore files during ordinary grep directory traversal.
+    grep_respect_ignore_files: bool,
     /// Read listing metadata in parallel for NAS-backed mounts.
     parallel_stat: bool,
 }
@@ -151,6 +153,7 @@ impl LocalFileSystem {
         Ok(Self {
             base_path: canonical,
             parallel_grep: false,
+            grep_respect_ignore_files: true,
             parallel_stat: false,
         })
     }
@@ -163,6 +166,12 @@ impl LocalFileSystem {
     /// with the shared grep concurrency window.
     pub fn with_parallel_grep(mut self, enabled: bool) -> Self {
         self.parallel_grep = enabled;
+        self
+    }
+
+    /// Control ignore-file discovery independently of hidden-file filtering.
+    pub fn with_grep_respect_ignore_files(mut self, enabled: bool) -> Self {
+        self.grep_respect_ignore_files = enabled;
         self
     }
 
@@ -542,6 +551,7 @@ impl LocalFileSystem {
         pattern: &str,
         options: GrepOptions<'_>,
         parallel: bool,
+        respect_ignore_files: bool,
     ) -> Result<GrepResult> {
         let options = if options.files_with_matches {
             GrepOptions {
@@ -659,16 +669,17 @@ impl LocalFileSystem {
         // ignores the storage directory (e.g. `data/`). Inheriting parent ignore rules would
         // cause grep to return empty results unexpectedly.
         let mut builder = WalkBuilder::new(&local_root);
+        let read_ignore_files = respect_ignore_files && !callback_mode;
         builder
             // In ignore crate, hidden(true) means "ignore hidden" (enabled by default).
             // Callback scans retain the pre-callback encryption coverage of hidden,
             // ignored, binary, and symlinked content.
             .hidden(!callback_mode)
             .parents(false)
-            .ignore(!callback_mode)
-            .git_ignore(!callback_mode)
-            .git_global(!callback_mode)
-            .git_exclude(!callback_mode)
+            .ignore(read_ignore_files)
+            .git_ignore(read_ignore_files)
+            .git_global(read_ignore_files)
+            .git_exclude(read_ignore_files)
             .follow_links(callback_mode);
         if needs_pruning || callback_mode {
             let in_scope = in_scope.clone();
@@ -1581,6 +1592,7 @@ impl FileSystem for LocalFileSystem {
 
         // Directory walking and file reads are blocking I/O.
         let parallel_grep = self.parallel_grep;
+        let respect_ignore_files = self.grep_respect_ignore_files;
         Self::run_blocking_fs(move || {
             let options = GrepOptions {
                 recursive,
@@ -1600,6 +1612,7 @@ impl FileSystem for LocalFileSystem {
                 &pattern_owned,
                 options,
                 parallel_grep,
+                respect_ignore_files,
             )
         })
         .await
@@ -2063,6 +2076,97 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_localfs_grep_ignore_switch_preserves_other_filters() {
+        let dir = TempDir::new().unwrap();
+        for (name, content) in [
+            (".ignore", "ignored.txt\n"),
+            (".gitignore", "gitignored.txt\n"),
+            (".git/info/exclude", "gitexcluded.txt\n"),
+            ("sub/.gitignore", "child.txt\n"),
+            ("a.txt", "hit\n"),
+            ("ignored.txt", "hit\n"),
+            ("gitignored.txt", "hit\n"),
+            ("gitexcluded.txt", "hit\n"),
+            ("sub/child.txt", "hit\n"),
+            ("sub/visible.txt", "hit\n"),
+            (".hidden/secret.txt", "hit\n"),
+            ("omit/skip.txt", "hit\n"),
+            ("deep/nested/too_deep.txt", "hit\n"),
+        ] {
+            write_file(dir.path(), name, content);
+        }
+
+        for parallel in [false, true] {
+            for respect_ignore_files in [false, true] {
+                let fs = LocalFileSystem::new(dir.path().to_str().unwrap())
+                    .unwrap()
+                    .with_parallel_grep(parallel)
+                    .with_grep_respect_ignore_files(respect_ignore_files);
+                let result = fs
+                    .grep(
+                        "/",
+                        "hit",
+                        GrepOptions {
+                            recursive: true,
+                            level_limit: Some(2),
+                            exclude_path: Some("/omit"),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+                let mut files: Vec<_> = result.matches.into_iter().map(|m| m.file).collect();
+                files.sort();
+                let expected = if respect_ignore_files {
+                    vec!["a.txt", "sub/visible.txt"]
+                } else {
+                    vec![
+                        "a.txt",
+                        "gitexcluded.txt",
+                        "gitignored.txt",
+                        "ignored.txt",
+                        "sub/child.txt",
+                        "sub/visible.txt",
+                    ]
+                };
+                assert_eq!(
+                    files, expected,
+                    "parallel={parallel} respect={respect_ignore_files}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn test_localfs_grep_ignore_switch_without_rule_files() {
+        let dir = TempDir::new().unwrap();
+        for name in ["a.txt", "one/b.txt", "one/two/c.txt", "three/d.txt"] {
+            write_file(dir.path(), name, "hit\n");
+        }
+        for parallel in [false, true] {
+            for respect_ignore_files in [false, true] {
+                eprintln!("IGNORE_PROBE_CASE parallel={parallel} respect={respect_ignore_files}");
+                let fs = LocalFileSystem::new(dir.path().to_str().unwrap())
+                    .unwrap()
+                    .with_parallel_grep(parallel)
+                    .with_grep_respect_ignore_files(respect_ignore_files);
+                let result = fs
+                    .grep(
+                        "/",
+                        "hit",
+                        GrepOptions {
+                            recursive: true,
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(result.count, 4);
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn test_localfs_replace_overwrites_existing_file() {
         let (_dir, fs) = localfs();
 
@@ -2452,8 +2556,8 @@ mod tests {
             content_callbacks: &[callback],
             ..Default::default()
         };
-        let result = LocalFileSystem::grep_via_libs(dir.path(), "/", "hit", options, false)
-            .unwrap();
+        let result =
+            LocalFileSystem::grep_via_libs(dir.path(), "/", "hit", options, false, true).unwrap();
         assert_eq!(result.count, 1);
     }
 
@@ -2871,6 +2975,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_localfs_mount_grep_ignore_config_and_validation() {
+        let dir = TempDir::new().unwrap();
+        write_file(dir.path(), ".gitignore", "a.txt\n");
+        write_file(dir.path(), "a.txt", "hit\n");
+        for respect in [None, Some(true), Some(false)] {
+            let mut params = HashMap::from([
+                (
+                    "local_dir".to_string(),
+                    ConfigValue::String(dir.path().to_string_lossy().into_owned()),
+                ),
+                ("parallel_grep".to_string(), ConfigValue::Bool(true)),
+            ]);
+            if let Some(value) = respect {
+                params.insert(
+                    "grep_respect_ignore_files".to_string(),
+                    ConfigValue::Bool(value),
+                );
+            }
+            let config = PluginConfig::single_backend("localfs", "/local", params);
+            let fs = MountableFS::new();
+            fs.register_plugin(LocalFSPlugin::new()).await;
+            fs.mount(config).await.unwrap();
+            let out = fs
+                .grep(
+                    "/local",
+                    "hit",
+                    GrepOptions {
+                        recursive: true,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(out.count, usize::from(respect == Some(false)));
+        }
+
+        let invalid = PluginConfig::single_backend(
+            "localfs",
+            "/local",
+            HashMap::from([
+                (
+                    "local_dir".to_string(),
+                    ConfigValue::String(dir.path().to_string_lossy().into_owned()),
+                ),
+                (
+                    "grep_respect_ignore_files".to_string(),
+                    ConfigValue::String("false".to_string()),
+                ),
+            ]),
+        );
+        assert!(LocalFSPlugin::new().validate(&invalid).await.is_err());
+    }
+
+    #[tokio::test]
     async fn test_localfs_glob_paginates_with_local_cursor_tokens() {
         let (dir, fs) = localfs();
         write_file(dir.path(), "a.md", "");
@@ -3068,6 +3226,12 @@ impl LocalFSPlugin {
                     "false",
                     "Read directory entry metadata in parallel for NAS-backed mounts",
                 ),
+                ConfigParameter::optional(
+                    "grep_respect_ignore_files",
+                    "bool",
+                    "true",
+                    "Read .ignore and Git ignore rules during ordinary grep. Disable for managed NAS data to avoid per-directory metadata probes",
+                ),
             ],
         }
     }
@@ -3110,6 +3274,7 @@ CONFIGURATION:
     local_dir = "/mnt/nas/openviking"
     parallel_grep = true
     parallel_stat = true
+    grep_respect_ignore_files = false
 
   Multiple local mounts:
   [plugins.localfs_home]
@@ -3173,8 +3338,12 @@ VERSION: 1.0.0
             )));
         }
 
-        // Validate parallel options when present.
-        for name in ["parallel_grep", "parallel_stat"] {
+        // Validate boolean options when present.
+        for name in [
+            "parallel_grep",
+            "parallel_stat",
+            "grep_respect_ignore_files",
+        ] {
             if let Some(value) = config.params.get(name) {
                 if !matches!(value, ConfigValue::Bool(_)) {
                     return Err(Error::config(format!("invalid {name}: expected bool")));
@@ -3213,6 +3382,13 @@ VERSION: 1.0.0
 
         let fs = LocalFileSystem::new(local_dir)?
             .with_parallel_grep(parallel_grep)
+            .with_grep_respect_ignore_files(
+                config
+                    .params
+                    .get("grep_respect_ignore_files")
+                    .and_then(ConfigValue::as_bool)
+                    .unwrap_or(true),
+            )
             .with_parallel_stat(parallel_stat);
         Ok(Box::new(fs))
     }

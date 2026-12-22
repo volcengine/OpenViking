@@ -546,8 +546,12 @@ def _generate_plugin_config(
     primary_plugin_config: Dict[str, Any] = {}
 
     if backend in ("local", "local_to_nas"):
+        respect_ignore_files = getattr(agfs_config, "grep_respect_ignore_files", None)
         primary_plugin_config = {
             "local_dir": str(vikingfs_path),
+            "grep_respect_ignore_files": (
+                True if respect_ignore_files is None else respect_ignore_files
+            ),
         }
         if backend == "local_to_nas":
             # NAS-backed mount: enable parallel metadata reads and directory grep.
