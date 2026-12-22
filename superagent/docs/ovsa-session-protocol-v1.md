@@ -3,7 +3,7 @@
 > RFC #9663 工作稿。文中 `task-*`、`dsh-rfc9663-*.md` 为团队内部工作项/审计稿，不随本文件入库；行号以文中基线 commit 为准（PR head 已含 a/b/c 修复与上游合并，部分行号可能位移）。
 
 - 定位：Step 1 的协议契约（**一页 schema**，先于 S1）；daemon 只依赖本页，DSH 原生字段/方法/事件不出现在 daemon。基线 `feat/ovsa-dsh-v2 @ 890df184e`（`#9663` 继续 reference；当前 PR head `659f79276`，docs 分支 `docs/ovsa-session-protocol-v1`）；审计细节见 `dsh-rfc9663-boundary.md` §2，不重复。**第三轮修订**：tool/* 转正（rc.3 抓包）、事件丢失口径（§2.4）、删除 v4 兼容窗口（§1.1）、错误码映射表（§5.1）。
-- 引用约定：`daemon/src/...`、`cli/src/...`、`daemon/test/...` 相对 `[WT]/superagent/packages`；`fixture:N` = `daemon/test/fixtures/dsh-0.3.0-rc.1-turn.json:行`（rc.1 抓包）；`tool-fixture:N` = `daemon/test/fixtures/dsh-0.3.0-rc.3-tool-turn.json:行`（rc.3 带工具回合抓包；报告 `dsh-tool-capture-report.md`）。DSH 源码缩写（本机 `dsh@0.3.0-rc.3` 安装包内文件，**不是仓库文件**）：`srv`=`dsh-sdk-jsonrpc-server/src/server.ts`、`idx`=`dsh-sdk-jsonrpc-server/src/index.ts`、`sess`=`dsh-session/src/types.ts`、`known`=`dsh-session/src/known-event-types.ts`、`sess-impl`=`dsh-session/src/session.ts`、`sess-idx`=`dsh-session/src/index.ts`、`sdk`=`dsh-sdk-protocol/src/types.ts`、`agent`=`dsh-agent/src/runtime-types.ts`、`persist`=`dsh-session-data-persisted/src/index.ts`、`perr`=`dsh-session-persistence/src/errors.ts`、`llm`=`dsh-llm/src/types.ts`。**未取证** = 仅在源码/测试桩推断，未在真实 DSH 观测。
+- 引用约定：`daemon/src/...`、`cli/src/...`、`daemon/test/...` 相对 `[WT]/superagent/packages`；`fixture:N` = `daemon/test/fixtures/dsh-0.3.0-rc.1-turn.json:行`（rc.1 抓包）；`tool-fixture:N` = `daemon/test/fixtures/dsh-0.3.0-rc.3-tool-turn.json:行`（rc.3 带工具回合抓包，`events` 数组 27 条；报告 `dsh-tool-capture-report.md`）。DSH 源码缩写（本机 `dsh@0.3.0-rc.3` 安装包内文件，**不是仓库文件**）：`srv`=`dsh-sdk-jsonrpc-server/src/server.ts`、`idx`=`dsh-sdk-jsonrpc-server/src/index.ts`、`sess`=`dsh-session/src/types.ts`、`known`=`dsh-session/src/known-event-types.ts`、`sess-impl`=`dsh-session/src/session.ts`、`sess-idx`=`dsh-session/src/index.ts`、`sdk`=`dsh-sdk-protocol/src/types.ts`、`agent`=`dsh-agent/src/runtime-types.ts`、`persist`=`dsh-session-data-persisted/src/index.ts`、`perr`=`dsh-session-persistence/src/errors.ts`、`llm`=`dsh-llm/src/types.ts`。**未取证** = 仅在源码/测试桩推断，未在真实 DSH 观测。
 
 ## 0. 协议身份与分层
 
@@ -15,7 +15,7 @@
 | 所有权 | bridge 拥有**全部** daemon-visible 方法：`DSH_METHOD_OWNER` 不再有 `stock`（20/20 `bridge`）；`DSH_STOCK_METHODS` 退役为内部 `DSH_UPSTREAM_METHODS` 绑定表 | `dsh-contract.mjs:123-144`（6 个 `stock` 在 `:138-143`）、`:172-175` |
 | 状态/错误归类 | 只在 bridge+daemon 边界：bridge 把 stock 错误归一为 `data.code`；daemon 先查 `data.code`，文本仅兼容回退；turn 终态由 daemon 归约 | 现 `isDshSessionLost` 仅正则（`dsh-contract.mjs:303,323-325`）且匹配不了 `unknown SDK session:`（`srv:480`） |
 | 上线形态 | `hello` 宣告 `methods`（全部 19 个非 hello 方法）与 `capabilities`；事件/`rawEvents` **默认关**（`hello` 请求 `{capabilities:{events:true}}` 才订阅）；**fail-fast**：`hello.version>=5` 且 `protocol` 匹配，无 v4/legacy 路径 | 现 `hello.methods` 仅 13 个 bridge handler（`protocol.mjs:272-276`）；bridge/plugin 随包（`dsh-contract.mjs:75-76,189-204`） |
-| 事件连续性 | 每绑定会话 OVSA 连续 `seq`（1,2,3,…）+ `sourceSeq`（仅诊断）；确知发不出时 `ovsa/session/gap`；daemon 连续性校验失败 → turn 级 `eventsLost` 错误，不静默缺块 | 见 §2.4；DSH `event.seq` = log 长度（`sess-impl:116`），`session/event` post-commit fire-and-forget（`sess-idx:63-75`） |
+| 事件连续性 | 每绑定 root 会话 OVSA 连续 `seq`（1,2,3,…，translate 白名单事件无论是否写出都占号）+ `sourceSeq`（仅诊断）；确知发不出且连接可用时 `ovsa/session/gap {fromSeq,toSeq,reason}`（闭集 `translate_failed`/`serialize_failed`/`oversized`）；写失败/溢出→断连不发 gap；daemon lease 级连续性校验失败 → turn 级 `eventsLost` 错误，不静默缺块 | 见 §2.4；`dsh-event-loss-policy.md`；DSH `event.seq` = log 长度（`sess-impl:116`），`session/event` post-commit fire-and-forget（`sess-idx:63-75`） |
 
 ## 1. 版本、hello 与能力
 
@@ -82,9 +82,9 @@
 | 13 | `session/title`（fixture:1106） | rc.1 | drop | — | 标题；当前无消费者（可未来 `ovsa/session/title`，本版 drop） |
 | 14 | `assistant/message`（fixture:1134，抓包 2 条） | rc.1 | **translate** | `assistant/message` | `{text, reasoning, usage?}`：text/reasoning=对应 block 以 `\n` 拼接（`dsh-turn.mjs:29-35`）；usage 仅拷贝出现字段 `{inputTokens?,cacheReadTokens?,cacheWriteTokens?,outputTokens?,reasoningTokens?}`，**缺失 cache 保持缺失不补 0**；`inputTokens`=未缓存输入（`llm:177-196`；daemon `addInputUsage` 再加 cache，`dsh-turn.mjs:22-27`、`runtime/usage.mjs:9-15`） |
 | 15 | `turn/end`（fixture:1290，抓包 2 条） | rc.1 | **translate** | `turn/end` | `{reason:{kind, error?:{message?,code?,status?}}}`：`completed`/`max-tokens` 原样；`aborted`→`cancelled`；`error`→`error`+`{message,code,status}`（`llm:48-66`）；`blocked`/`interrupted`/其它未知→`error`+`{message:'dsh turn ended: <kind>'}`；`forked` 原样（daemon 只累加、不算终态，`dsh-turn.mjs:99-102,119-138`；DSH 枚举 `sess:201-231`） |
-| 16 | `tool/call`（tool-fixture:seq20） | rc.3 | **translate** | `tool/call` | `{id, name, input}`：`id=data.callId`；`name` 保留全名（抓包 `mcp__personal_agent__task_report`；`mcp__*` 由 daemon 拆 server/name，`dsh-turn.mjs:59-64`）；`input=JSON.parse(data.arguments)`，失败回退原串（抓包 `arguments:'{}'`→`input:{}`）；DSH data `{turn,step,callId,name,arguments}`（`sess:361`） |
-| 17 | `tool/result`（tool-fixture:seq21） | rc.3 | **translate** | `tool/result` | `{id, failed, output}`：`id=message.toolCallId`；`failed = message.isError===true \|\| Boolean(data.error)`（抓包成功回合 `isError:false` 且 `data.error` 缺省 → `false`）；`output`=message.content 中 text block 以 `\n` 拼接（`dsh-turn.mjs:66-74`）；DSH `data` 为 `{turn,step,message:{role,source,toolCallId,content,isError,id}}`；**event 顶层** `sourceEventSeqs`/`surfaceOp` 与 `data` 同级、不进 payload（`sess:375-388`；顶层字段定义 `sess:470-478,498-518`） |
-| 18 | `workspace-root/change` | rc.3（rc.1 未出现） | drop | — | rc.3 抓包出现、rc.1 无；已知 DSH 0.3.0 类型（`known:86`）；工作区根变化内部事件，无消费者；不占 OVSA seq |
+| 16 | `tool/call`（tool-fixture:1131，`events[20]` L1130-1141，seq20） | rc.3 | **translate** | `tool/call` | `{id, name, input}`：`id=data.callId`；`name` 保留全名（抓包 `mcp__personal_agent__task_report`；`mcp__*` 由 daemon 拆 server/name，`dsh-turn.mjs:59-64`）；`input=JSON.parse(data.arguments)`，失败回退原串（抓包 `arguments:'{}'`→`input:{}`）；DSH data `{turn,step,callId,name,arguments}`（`sess:361`） |
+| 17 | `tool/result`（tool-fixture:1143，`events[21]` L1142-1170，seq21） | rc.3 | **translate** | `tool/result` | `{id, failed, output}`：`id=message.toolCallId`；`failed = message.isError===true \|\| Boolean(data.error)`（抓包成功回合 `isError:false` 且 `data.error` 缺省 → `false`）；`output`=message.content 中 text block 以 `\n` 拼接（`dsh-turn.mjs:66-74`）；DSH `data` 为 `{turn,step,message:{role,source,toolCallId,content,isError,id}}`；**event 顶层** `sourceEventSeqs`/`surfaceOp` 与 `data` 同级、不进 payload（`sess:375-388`；顶层字段定义 `sess:470-478,498-518`） |
+| 18 | `workspace-root/change`（tool-fixture:78，`events[3]` L76-82，seq3） | rc.3（rc.1 未出现） | drop | — | rc.3 抓包出现、rc.1 无；已知 DSH 0.3.0 类型（`known:86`）；工作区根变化内部事件，无消费者；不占 OVSA seq |
 
 **计数（按抓包，不混算）**：
 - **rc.1**（`fixture`，27 条 / 15 类）：**translate 3**（`user/message`、`assistant/message`、`turn/end`）/ **drop 12** / **keep 0**。
@@ -105,18 +105,37 @@
 
 ### 2.4 事件丢失与连续性（发送端保证 + daemon 失败优先）
 
-裁决：**不允许静默缺块**——要么发送端保证不丢，要么丢时显式标记；daemon 遇到无法解释的跳号/重复或 `gap` 标记时，当前 turn 必须以明确错误结束（**不新增 `data.code`**；这是 turn 级错误，错误文案如 `dsh event stream gap: seq X..Y`），不得把缺块 turn 当成功归约。细则以 `dsh-event-loss-policy.md` 为准（若与本小节有出入，以该报告为准并回写本节）。
+裁决：**不允许静默缺块**——要么发送端保证不丢，要么丢时显式标记；daemon 遇无法解释的跳号/重复或 `gap` 必须以明确错误结束当前 turn（**不新增 `data.code`**；turn 级错误）。细则来源 `dsh-event-loss-policy.md`，以下为协议条款（如与该报告冲突，以报告为准并回写本节）。
 
-- **发送端（bridge/插件）保证**：
-  1. bridge 是 stdout 唯一写者、按序写、不静默丢：stdout 写失败/背压溢出 → 断连（daemon 视为 connection lost，不续归约；**此时不发 gap**，因为连接已不可用）。
-  2. 插件为每个**通过 translate 白名单、本应进入 OVSA 流的事件**分配 `seq = ++counter`（无论是否成功写出）；`ovsa/session/status` 不占号；`turn/start` 等 drop 类型不占号。
-  3. 插件/bridge 确知某个本应发出的事件无法写出且连接仍可用（如事件超长/序列化失败/映射失败）时，发 `ovsa/session/gap {sessionId, fromSeq, toSeq, reason}` 覆盖该 `seq`（单事件即 `fromSeq: seq, toSeq: seq`；连续多个则覆盖区间）并继续；`reason` 为稳定短串（如 `serialize_failed`、`oversized`、`translate_failed`；最终取值见 `dsh-event-loss-policy.md`）。
-  4. `seq` 与 `sourceSeq` 两个字段同发（§2.1）；诊断/回放只信 `sourceSeq`，归约/连续性只信 `seq`。
-- **接收端（daemon）行为**：
-  1. 每会话/租约首事件建立 baseline（不要求从 1 开始；重连/resume 后重新建立），之后要求 `seq` 恰好 `prev+1`；`gap` 通知覆盖的区间视为已解释（不要求对应 `event` 出现）。
-  2. 未解释的跳号/重复，或收到 `ovsa/session/gap` → 当前活动 turn 标 `eventsLost`，终态必须是明确错误（error message 含区间，如 `dsh event stream gap: seq X..Y`；`wait`/turn 结果走失败路径，不静默交出缺块文本/usage）。
-  3. `eventsLost` 与 turn 级错误的结算（无活动 turn 时、跨 turn、resume、router/worker 差异、baseline 之前丢首事件）按 `dsh-event-loss-policy.md`。
-- **不可观测的情形**：DSH 侧 `session/event` 是 post-commit fire-and-forget（`sess-idx:63-75`），观察者失败被吞；DSH 侧未发布/未回调的事件对插件不可见，插件无从发 `gap`——因此 daemon 仍必须做 `seq` 连续性校验（不依赖 `gap` 一定到达）。
+**seq 分配（硬规则，`dsh-event-loss-policy.md` §3.1）**
+- 作用域：一条已绑定 root 会话 × 一次 bind 在其 bridge 进程内的生命周期；`seq` 从 1 起，同一绑定跨 turn 连续（不按 turn 重置）；release/abandon/新 bind 或新 DSH 进程重置为 1。子会话/未绑定会话不占号。
+- 时机：插件在 `session/event` 处理中，当 `capabilities.events` 已订阅、会话为已绑定未封存 root、且 `event.type` 属 translate 白名单（`user/message`、`assistant/message`、`tool/call`、`tool/result`、`turn/end`；`error` reserved）时，**在映射/序列化/写出之前**执行 `seq = ++counter[sessionId]`；分配与写出结果无关。
+- 不占号：drop 类型（§2.2/§2.3）、DSH 未发布 seq（seed/marker/repair/fork seed）、subagent/未绑定会话、`ovsa/session/status`、`ovsa/session/gap` 本身。
+- 订阅位：`capabilities.events` 为 false 时插件不发 event/status/gap、不分配 seq；daemon 未订阅不做连续性校验（旧行为）。
+- 失败不逃逸：插件监听器必须自行捕获映射异常；已占号后发 gap，不得让异常冒到 DSH 的 contained observer（否则事件与 gap 一起消失，daemon 只能靠跳号兜底）。映射与 notify 同步完成、按序立即写，不排异步回调。
+- `sourceSeq` 只用于 trace/日志与抓包对账，**不得**用于缺失判定或 baseline。
+
+**`ovsa/session/gap`（`dsh-event-loss-policy.md` §3.3）**
+- `{sessionId, fromSeq, toSeq, reason}`；`fromSeq`/`toSeq` 为**闭区间**端点（1-based，`fromSeq<=toSeq`；单事件 `fromSeq=toSeq=seq`），指已占号但确定不会以 event 交付的连续 seq 区间。
+- `reason` 闭集：`translate_failed`（映射抛错/无效 payload）| `serialize_failed`（`JSON.stringify` 失败）| `oversized`（整帧超过 `DSH_FRAME_LIMIT_BYTES`，不得写出超限帧）；未知 reason 按区间丢失处理、不报协议错。`write_failed`/`backpressure_overflow`/连接断开**不是** gap reason（走断连）。
+- gap 不占号、不推进分配；须在任何 `seq > toSeq` 的 event/gap 之前写出；连续失败可合并为区间、不得重叠已交付 seq；gap 自身写不出 → 断连。
+
+**发送端保证（插件 + bridge）**
+1. bridge 是唯一 stdout 写者（响应/event/status/gap/代理响应经同一有序写路径；`session/wait` 响应在其前所有事件/gap 之后、`turn/end` 事件在 wait 响应之前）；stock 输出进 tap 转发，不直写。
+2. 不静默丢：确知单事件无法交付且连接可写 → gap 后继续；传输级失败（`output.write` 抛错/写回调 error/stdout error/close/有界待写缓冲溢出）→ **断连**（终止 DSH 进程或关闭 stdout 使进程非 0 退出 → daemon `DshConnectionLostError`），**不发 gap**；待写缓冲有界（如 `2×DSH_FRAME_LIMIT_BYTES`），超限即断连，不无限缓冲/丢帧；不得在 `session/event` 同步监听器里阻塞等待 stdout drain（DSH post-commit，`sess-idx:63-75`），超出即断连。
+3. 写 event 前检查整帧字节长度；超限走 `oversized` gap。
+
+**daemon 接收端（lease 级 tracker，创建即挂；`dsh-event-loss-policy.md` §3.5）**
+- 状态：`expectedSeq`、`lost:[{fromSeq,toSeq,reason}]`、当前 turn `eventsLost`；跟踪器属于 lease/流，在 lease 创建时建立（覆盖 open/resume 前与无 turn listener 阶段），不在每 turn 临时建 baseline。
+- **baseline（strict，已定）**：每个新 lease/新绑定流 `expectedSeq=1`（首项必须 event seq=1 或 gap 从 1 开始）；首项 event `S>1` 且无 gap 覆盖 `1..S-1` → 记丢失 `[1,S-1]`；首项 gap `{F>1}` → 丢失 `[1,F-1]+[F,T]`；首项 gap `{F=1}` → 已解释 `[1,T]`、`expected=T+1`。理由：插件 counter 按 bind 从 0 起、首个应发事件恒为 1，tracker 在 lease 创建时先于 bind/open 挂上（open/resume 不发布 translate 事件）；宽容版（首项即 baseline）会让首事件+gap 双丢不可由 seq 检出。
+- 连续性（按到达序，先更新 tracker 再送 reducer）：event `{seq:S}`——未 baseline 按上建立；`S==expected` 正常；`S>expected` 缺 `[expected,S-1]` 记 lost、`expected=S+1`；`S<expected` 重复/乱序 → 记异常、不改变 `expected`、**不再送 reducer**（避免重复文本/工具效果）。gap `{F,T}`——`F>expected` 先记未解释 `[expected,F-1]` 再记 `[F,T]`；`F<=expected<=T` 记 `[expected,T]`；`T<expected` 迟到/重叠 gap 记异常；均 `expected=T+1`（不倒退）；gap 不送 reducer。
+- 无活动 turn 的跳号/重复/gap：记 `lease.pendingLost`，该 lease **下一个 turn** 启动即继承并按错误失败（报后清）；不得丢弃或只记日志。
+- 重置：新 lease（open/resume、router 重连、worker 新 lease）重建 baseline（插件 counter 从 1 起）；同 lease 跨 turn/steer 多 DSH turn 不重置；connection lost 后 lease 重建按新 lease。`status` 不参与连续性、丢失容忍。
+- **turn 终态（失败优先）**：`eventsLost` 非空 → 终态 `kind:'error'`，覆盖 `completed`/`max-tokens`；错误措辞：缺失区间 `dsh event stream gap: seq <ranges>`（升序合并闭区间，多段 `, ` 分隔，如 `seq 3..4, 9..9`；可附 `eventsLost` 数组）；重复/乱序 `dsh event stream out of order: seq S (expected E)`；`truncated=false`、`failure=null`（不是模型失败，不触发 fallback/自动重试）。无 lost 且无 `turn/end` → 保留 `dsh turn ended: missing terminal event`（error）。取消/停止控制流保持 `cancelled`/`stopped`（非成功）并落日志/元数据（`eventsLost`）；不强制改 error。
+- router：活动 turn 内 lost 标 `eventsLost`、继续等 `session/wait`（plain gap 不杀连接、不因单事件丢失 `host.fatal`，避免影响共享 DSH 进程上的 worker）；`wait` failed/unconfirmed 维持现有 `host.fatal`（unconfirmed 且 `eventsLost` 时文案用 gap）；idle 时 `turn.handle.ended({error: gap})`；连接保持；下一 turn 继续 `expected`。
+- worker：活动 turn 内 lost 标 `eventsLost`、仍等 `waitForDshTurn` 收束；结束时 `finish(gapError, {eventsLost:true})` 走现有非 connectionLost 失败分支（清 ledger + `close(entry)` 封存 lease，下一轮新会话；`unconfirmed` 且 `eventsLost` 文案优先 gap）；**`transient=false`、TaskManager 不自动重试**（gap 可能发生在 DSH 已执行工具/副作用之后，自动重跑有重复副作用风险）。
+- 不可观测：DSH `session/event` post-commit fire-and-forget、contained observer 吞错（`sess-idx:63-75`）→ 插件不可见的事件无从发 gap；故 daemon 必须做连续性校验、不依赖 gap 必达；gap 自身丢失由后续跳号或 missing-terminal/unconfirmed 兜底。
+- `turn/start` drop 不影响边界：daemon 以自己发送 `prompt`/`steer` 开 turn、以非 `forked` 的 `turn/end` 收束；`turnId` 仅诊断（可 `null`；steer 竞争可使同一 daemon turn 跨 DSH turnId，不能按 turnId 变化判错）。
 
 ## 3. 服务端请求与通知（server→client / 出站）
 
@@ -213,7 +232,7 @@
 
 ## 6. 未取证 / 待实现清单
 
-1. **已取证（rc.3 抓包）**：`tool/call`（seq20）、`tool/result`（seq21）真实 wire 载荷见 `daemon/test/fixtures/dsh-0.3.0-rc.3-tool-turn.json` 与 `dsh-tool-capture-report.md`（`tool-fixture`）；reducer 映射见 §2.2 #16/#17。**真实失败 tool 分支未抓到**：`isError:true`/`data.error` 非空（`dsh-turn.mjs:71`）只有类型定义（`sess:375-388`）与合成 payload 测试，未在真实 DSH 观测。
+1. **已取证（rc.3 抓包）**：`tool/call`（seq20）、`tool/result`（seq21）真实 wire 载荷见 `daemon/test/fixtures/dsh-0.3.0-rc.3-tool-turn.json` 与 `dsh-tool-capture-report.md`（`tool-fixture`）；reducer 映射见 §2.2 #16/#17。**真实失败 tool 分支未抓到**：`isError:true`/`data.error` 非空（`dsh-turn.mjs:71`）只有类型定义（`sess:375-388`）与合成 payload 测试（`dsh-tool-capture.test.mjs:190`；`data.error` 真实形状未知），未在真实 DSH 观测；`arguments` 非 JSON 回退（`dsh-tool-capture.test.mjs:168`）、非 MCP 名、多 text block/非 text/空 content 亦仅合成测试（`dsh-tool-capture-report.md` §10）。
 2. `error` 事件来源：DSH 0.3.0 无此类型；`dsh-turn.mjs:106-109` 分支来源未取证（无需实现，保留兜底）。
 3. `resume` repair 是否产生可观察事件：源码推断否（`sess-impl:49-54`；`persist:82-86` closers），未真实抓包；若发出，插件按统一映射转发、daemon 当前无 turn 会丢弃。
 4. `approval/request` 真实触发/往返与 bridge 直接拒绝的 live 行为（`srv:182-198`；现仅 fake/client 覆盖）。
@@ -222,7 +241,7 @@
 7. rc.1 vs rc.3 差异：事件类差异已由两次抓包给出（15 vs 17 类：rc.1 有 `model/selection`；rc.3 有 `workspace-root/change`、`tool/call`、`tool/result`）；**stock 方法集双版本 diff 仍未抓**（`DSH_TESTED` 仅 rc.1/rc.3）。
 8. `rawEvents`/私有文件 tap 未实现；`capabilities.events` 订阅参数未实现（S1）。
 9. v4 旧 host：协议无 legacy 后门；fail-fast 后仅需在 daemon 启动时换掉升级前仍存活的旧 host 进程（不再有兼容项）；该启动替换路径的 live 验证待做。
-10. 事件丢失边界项（`dsh-event-loss-policy.md`）：baseline 之前丢首事件、重连/resume 后重新建基线、跨 turn 的 `eventsLost` 归属、无活动 turn 时收到 gap 的记账；`reason` 取值表；实现时按该报告对齐本页 §2.4。
+10. 事件丢失实现项（口径已按 `dsh-event-loss-policy.md` 写进 §2.4）：lease 级 tracker（创建即挂）尚未实现；resume 后首事件 seq=1/`sourceSeq` 起跳与 repair 不发布事件未真实抓包；真实 DSH 下 contained observer 吞错、stdout 写失败/EPIPE 表现未实测；strict baseline（`expected=1`）与取消/停止保持 `cancelled`/`stopped`（非成功）已由 lead 定；实现时 tracker 放 lease 级（创建即挂），不依赖 worker 每轮 `_run` 才挂 listener。
 
 ## 7. 与 `dsh-rfc9663-boundary.md` 的差异 / 第三轮状态
 
@@ -234,8 +253,8 @@
 | 差异 4：hello 订阅位 | **已确认 / 已关闭** | `{capabilities:{events:true}}` 放 hello、默认关；响应 `capabilities.events` 为已启用清单（未订阅 `[]`）；`rawEvents` 默认 false（§1.1/§1.2） |
 | 差异 5：错误细分 | **已确认 / 已关闭** | `SESSION_EXISTS`=已打开/已绑定；`SESSION_BUSY`=sealed/放弃 attempt；subagent resume 选 `INVALID_PARAMS`（§5） |
 | 差异 6：approval/subagent 默认 | **已确认 / 已关闭** | 两者默认 drop；`approval/request` 仅 bridge 直接回 rejected + 本地日志；不定义 `ovsa/session/approval`；`subagent.*` 不预留 v1（§3） |
-| 新口子：事件丢失口径 | **已确认（第三轮裁决）** | 不允许静默缺块：连续 OVSA `seq` + `sourceSeq` + `ovsa/session/gap` + daemon `eventsLost`/turn 级错误；细则以 `dsh-event-loss-policy.md` 为准（§2.4） |
-| 未定项 | 无阻塞项 | `RPC_TIMEOUT`/`SETTINGS_UNREADABLE` 改名取值、别名表随改名 PR 定（§5.1）；真实失败 tool 分支等 §6 未取证项不阻塞 schema |
+| 新口子：事件丢失口径 | **已确认（第三轮裁决；细则已按 `dsh-event-loss-policy.md` 落 §2.4，含 lead 裁决：strict baseline `expected=1`、无活动 turn lost→pending 给下一 turn、取消/停止保持 cancelled/stopped）** | 不允许静默缺块：连续 OVSA `seq`（白名单事件无论是否写出都占号）+ `sourceSeq` + `ovsa/session/gap {fromSeq,toSeq,reason}`（闭集 3 个 reason）+ daemon lease 级连续性与 `eventsLost`/turn 级错误；写失败/溢出断连不发 gap；gap 丢→后续跳号/缺 terminal 兜底 |
+| 未定项 | 不阻塞 schema 定稿 | 仅 ① `RPC_TIMEOUT`/`SETTINGS_UNREADABLE` 改名取值与别名表随改名 PR 定（§5.1）；② 真实失败 tool 分支等 §6 未取证项不阻塞 schema。baseline strict、取消/停止语义已由 lead 定（见 §2.4）。 |
 
 ## 8. 背景与下一步
 
