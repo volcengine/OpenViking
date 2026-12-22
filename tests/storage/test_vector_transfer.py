@@ -17,9 +17,7 @@ from openviking.storage.expr import And, Contains, Eq, In, Or, PathScope, Range,
 from openviking.storage.vectordb import engine as vectordb_engine
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
-from openviking.storage.vectordb_adapters.vikingdb_private_adapter import (
-    VikingDBPrivateCollectionAdapter,
-)
+from openviking.storage.vectordb_adapters.vikingdb_adapter import VikingDBCollectionAdapter
 from openviking.storage.viking_vector_index_backend import (
     VectorTransferRollbackError,
     VikingVectorIndexBackend,
@@ -445,6 +443,23 @@ async def test_strict_delete_removes_existing_subset_when_attempted_ids_include_
     assert adapter_call.await_args_list[1].args == ("delete",)
     assert adapter_call.await_args_list[1].kwargs == {"ids": ["written"]}
 
+    backend._adapter._DATA_BATCH_SIZE = 2
+    adapter_call.side_effect = [
+        [
+            {"id": "a", "uri": "u/a", "account_id": "acct"},
+            {"id": "b", "uri": "u/b", "account_id": "other"},
+        ],
+        [{"id": "c", "uri": "u/c", "account_id": "acct"}],
+    ]
+    assert await backend.get_strict(["a", "b", "c"], output_fields=["uri"]) == [
+        {"id": "a", "uri": "u/a"},
+        {"id": "c", "uri": "u/c"},
+    ]
+    assert [c.kwargs["output_fields"] for c in adapter_call.await_args_list[2:]] == [
+        ["uri", "account_id"],
+        ["uri", "account_id"],
+    ]
+
 
 @pytest.mark.asyncio
 async def test_transfer_scan_fails_closed_on_repeated_record_page():
@@ -527,7 +542,8 @@ async def test_transfer_scan_emits_supported_aggregate_request(
     ]
     backend = _RealAclMemoryTransferBackend(records)
     backend.backend_mode = mode
-    adapter = VikingDBPrivateCollectionAdapter(
+    adapter = VikingDBCollectionAdapter(
+        mode="vikingdb",
         host="unused.invalid",
         headers=None,
         project_name="test",
@@ -587,7 +603,8 @@ async def test_private_adapter_reads_file_and_manifest_vectors(monkeypatch):
     target = "viking://resources/target"
     source_path = "/resources/source/a.md"
     backend = _MemoryTransferBackend([])
-    adapter = VikingDBPrivateCollectionAdapter(
+    adapter = VikingDBCollectionAdapter(
+        mode="vikingdb",
         host="unused.invalid",
         headers=None,
         project_name="test",

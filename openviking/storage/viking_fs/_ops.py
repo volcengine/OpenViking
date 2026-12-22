@@ -2628,7 +2628,9 @@ class _OpsMixin:
         if isinstance(content, str):
             sanitizer = getattr(self, "_privacy_sanitizer", None)
             if sanitizer is not None and ctx is not None:
-                content = await sanitizer.sanitize_for_write(content, ctx=ctx, uri=uri)
+                content = await sanitizer.sanitize_for_write(
+                    content, ctx=ctx, uri=uri, lease_ref=lease_ref
+                )
             content = content.encode("utf-8")
 
         path = self._uri_to_path(uri, ctx=ctx)

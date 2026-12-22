@@ -1,4 +1,4 @@
-use crate::cli::{Cli, Commands, CompileCommands, ObserverCommands, SnapshotCmd};
+use crate::cli::{Cli, Commands, CompileCommands, ObserverCommands, SnapshotCmd, TaskCommands};
 use crate::handlers;
 use clap::{CommandFactory, Parser};
 
@@ -1053,4 +1053,38 @@ fn compile_creation_requires_a_name() {
         );
         assert!(error.to_string().contains("--compile-name"));
     }
+}
+
+#[test]
+fn task_emit_uses_generic_task_type_and_args() {
+    let cli = Cli::try_parse_from([
+        "ov",
+        "task",
+        "emit",
+        "--task-type",
+        "directory_expire",
+        "--args",
+        "older_than:1d,scope:all",
+    ])
+    .expect("task emit should parse");
+    let Commands::Task { action } = &cli.command else {
+        panic!("expected task command");
+    };
+    let TaskCommands::Emit { task_type, args } = action else {
+        panic!("expected task emit command");
+    };
+    assert_eq!(task_type, "directory_expire");
+    assert_eq!(args.as_deref(), Some("older_than:1d,scope:all"));
+    assert!(!cli.command.supports_sudo());
+    assert!(
+        Cli::try_parse_from([
+            "ov",
+            "task",
+            "emit",
+            "directory_expire",
+            "--older_than",
+            "1d"
+        ])
+        .is_err()
+    );
 }

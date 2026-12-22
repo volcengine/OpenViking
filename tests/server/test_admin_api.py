@@ -2321,9 +2321,7 @@ async def test_user_settings_preserve_policy_inheritance_backup_and_sparse_updat
         "resource_uri": "viking://resources/default",
         "skill_uri": "viking://user/bob/skills",
     }
-    assert (await read_user_config(fs, user_ctx)).add_targets.model_dump(
-        exclude_none=True
-    ) == {}
+    assert (await read_user_config(fs, user_ctx)).add_targets.model_dump(exclude_none=True) == {}
     assert cleared.json()["result"]["memory_policy"] == settings["memory_policy"]
 
     lightweight_admin_app.state.config.user_config_defaults = UserConfig(
@@ -2732,9 +2730,7 @@ async def test_delete_account_retries_cleanup_after_provider_failure(
     assert resp.status_code == 202
     failed = await _wait_for_task(admin_client, resp.json()["result"]["task_id"])
     assert failed["status"] == "failed" and "provider unavailable" in failed["error"]
-    denied = await admin_client.get(
-        "/api/v1/fs/ls?uri=viking://", headers={"X-API-Key": user_key}
-    )
+    denied = await admin_client.get("/api/v1/fs/ls?uri=viking://", headers={"X-API-Key": user_key})
     assert denied.status_code == 401
     assert await admin_app.state.api_key_manager.get_deletion(acct) is not None
     conflict = await admin_client.post(
@@ -2773,6 +2769,24 @@ async def test_create_duplicate_account_fails(admin_client: httpx.AsyncClient):
 
 
 # ---- User CRUD ----
+
+
+async def test_provisioning_with_automatic_privacy(admin_app, admin_client: httpx.AsyncClient):
+    """Provisioning writes of a new user sanitize under the workspace lease they already hold."""
+    admin_app.state.config.user_config_defaults = UserConfig(privacy={"mode": "auto"})
+    acct = _uid()
+    created = await admin_client.post(
+        "/api/v1/admin/accounts",
+        json={"account_id": acct, "admin_user_id": "alice"},
+        headers=root_headers(),
+    )
+    assert created.status_code == 200, created.text
+    registered = await admin_client.post(
+        f"/api/v1/admin/accounts/{acct}/users",
+        json={"user_id": "bob", "role": "user"},
+        headers=root_headers(),
+    )
+    assert registered.status_code == 200, registered.text
 
 
 @pytest.mark.parametrize("caller", ["root", "admin"])
@@ -3004,19 +3018,20 @@ async def test_global_identity_is_created_and_managed_by_root_only(
         headers=root_headers(),
     )
     assert root_role_change.status_code == 400
-    assert (await manager.get_user_membership(acct, "agent"))["role"] == Role.GLOBAL
+    assert (await manager.get_user_memberships(acct, ["agent"]))["agent"]["role"] == Role.GLOBAL
 
     await lightweight_admin_client.post(
         f"/api/v1/admin/accounts/{acct}/groups",
         json={"group_id": "engineering"},
         headers=root_headers(),
     )
-    add_member = await lightweight_admin_client.put(
-        f"/api/v1/admin/accounts/{acct}/groups/engineering/members",
-        json={"user_ids": ["agent"]},
-        headers={"X-API-Key": alice_key},
-    )
-    assert add_member.status_code == 403
+    for user_ids in (["agent"], ["alice", "agent"]):
+        add_member = await lightweight_admin_client.put(
+            f"/api/v1/admin/accounts/{acct}/groups/engineering/members",
+            json={"user_ids": user_ids},
+            headers={"X-API-Key": alice_key},
+        )
+        assert add_member.status_code == 403
 
     rotated = await lightweight_admin_client.post(
         f"/api/v1/admin/accounts/{acct}/users/agent/key",
