@@ -40,7 +40,7 @@ Understanding API 在两个公开文档理解榜单上的得分：
 - **OmniDocBench v1.6 Full**：**98.58**（第二名 PaddleOCR-VL-1.8 为 97.43）
 - **PureDocBench**：**80.45**（第二名 79.69）
 
-复测脚本已开源，见 [`benchmark/document_understanding/`](https://github.com/volcengine/OpenViking/tree/main/benchmark/document_understanding)。
+复测脚本已开源，见 [`benchmark/document_understanding/`](../../../benchmark/document_understanding/)。
 
 ## 三种解析路径对比
 
@@ -52,7 +52,7 @@ OpenViking 有三种方式处理非文本类文件，按需选择即可：
 | **Understanding API** | 表格中全部格式（含 3D/CAD） | 在 `ov.conf` 中开启 `parser_api` | 需要高质量多模态解析 |
 | **第三方 bridge** | PDF、Office、图片（不含 3D/CAD） | 写一个小服务，适配 `POST /api/v3/files`、`POST /api/v3/responses`、`GET /api/v3/responses/{id}` 三个端点 | 已有 LlamaParse / Azure AI Document Intelligence / Amazon Textract 订阅，想复用 |
 
-Bridge 示例见 [`examples/llamaparse-understanding-bridge/`](https://github.com/volcengine/OpenViking/blob/main/examples/llamaparse-understanding-bridge/README.md) —— 100 行左右 Python，把 OpenViking 的请求转成 LlamaParse v2 就能跑通。
+Bridge 示例见 [`examples/llamaparse-understanding-bridge/`](../../../examples/llamaparse-understanding-bridge/README.md) —— 100 行左右 Python，把 OpenViking 的请求转成 LlamaParse v2 就能跑通。
 
 ## 5 分钟接入
 

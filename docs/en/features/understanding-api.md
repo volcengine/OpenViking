@@ -40,7 +40,7 @@ Benchmark scores on two public document-understanding datasets:
 - **OmniDocBench v1.6 Full**: **98.58** (PaddleOCR-VL-1.8 in second place at 97.43)
 - **PureDocBench**: **80.45** (second place at 79.69)
 
-Reproducible scripts are in [`benchmark/document_understanding/`](https://github.com/volcengine/OpenViking/tree/main/benchmark/document_understanding).
+Reproducible scripts are in [`benchmark/document_understanding/`](../../../benchmark/document_understanding/).
 
 ## Three parsing paths
 
@@ -52,7 +52,7 @@ OpenViking supports three paths for non-text content. Pick whichever fits:
 | **Understanding API** | Everything above (including 3D/CAD) | Enable `parser_api` in `ov.conf` | High-quality multimodal parsing |
 | **Custom bridge** | PDF, Office, images (not 3D/CAD) | Build a small service implementing three endpoints: `POST /api/v3/files`, `POST /api/v3/responses`, `GET /api/v3/responses/{id}` | You already have a LlamaParse / Azure AI Document Intelligence / Amazon Textract subscription and want to reuse it |
 
-A working example is [`examples/llamaparse-understanding-bridge/`](https://github.com/volcengine/OpenViking/blob/main/examples/llamaparse-understanding-bridge/README.md) — about 100 lines of Python that translate OpenViking requests into LlamaParse v2 calls.
+A working example is [`examples/llamaparse-understanding-bridge/`](../../../examples/llamaparse-understanding-bridge/README.md) — about 100 lines of Python that translate OpenViking requests into LlamaParse v2 calls.
 
 ## 5-minute setup
 

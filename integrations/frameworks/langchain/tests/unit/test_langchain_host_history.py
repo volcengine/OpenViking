@@ -1,7 +1,6 @@
 """Native host history and capture remain independent of OV archive summaries."""
 
 import asyncio
-import sys
 import threading
 from copy import deepcopy
 from types import SimpleNamespace
@@ -411,14 +410,7 @@ async def test_parallel_state_updates_merge_captured_message_ids(asynchronous):
         ],
         middleware=[
             OpenVikingContextMiddleware(
-                client=InMemoryOpenVikingClient(),
-                capture_on_after_agent=False,
-                # Python 3.10 async tasks cannot resolve the graph's config context.
-                session_id_resolver=(
-                    (lambda _state, _runtime: "parallel-workers")
-                    if asynchronous and sys.version_info < (3, 11)
-                    else None
-                ),
+                client=InMemoryOpenVikingClient(), capture_on_after_agent=False
             )
         ],
     )
@@ -444,17 +436,7 @@ async def test_captured_message_ids_accumulate_across_turns_without_parallel_upd
 
     agent = create_agent(
         FakeListChatModel(responses=["first", "second", "third"]),
-        middleware=[
-            OpenVikingContextMiddleware(
-                client=NoContextClient(),
-                # Python 3.10 async tasks cannot resolve the graph's config context.
-                session_id_resolver=(
-                    (lambda _state, _runtime: "sequential-turns")
-                    if asynchronous and sys.version_info < (3, 11)
-                    else None
-                ),
-            )
-        ],
+        middleware=[OpenVikingContextMiddleware(client=NoContextClient())],
         checkpointer=InMemorySaver(),
     )
     config = {"configurable": {"thread_id": "sequential-turns"}}
