@@ -141,8 +141,7 @@ async def test_account_cache_payload_ttl(backend):
     payloads = [key for key in keys if ":g:" in key]
     assert len(payloads) == 1
     payload = payloads[0]
-    expected_ttl = 60 if backend.database == "postgres" else 90
-    assert (expected_ttl - 5) * 1000 < backend.inspection.pttl(payload) <= expected_ttl * 1000
+    assert 55_000 < backend.inspection.pttl(payload) <= 60_000
     if backend.database == "postgres":
         assert payload.startswith("ov:redis-postgres:account-cache:")
     backend.inspection.delete(payload)

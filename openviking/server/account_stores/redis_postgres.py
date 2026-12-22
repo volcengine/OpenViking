@@ -11,4 +11,3 @@ class RedisPostgresAccountStore(RedisSQLAccountStore):
     _database_label = "PostgreSQL"
     _store_type = PostgresAccountStore
     _key_prefix = "ov:redis-postgres:account-cache"
-    _default_ttl_seconds = 60

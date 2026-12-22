@@ -165,7 +165,7 @@ class RedisSQLAccountStore(AccountStore):
     _database_label: str
     _store_type: type[SQLAccountStore]
     _key_prefix: str
-    _default_ttl_seconds: int | None = None
+    _default_ttl_seconds = 60
 
     def __init__(
         self,
@@ -209,22 +209,11 @@ class RedisSQLAccountStore(AccountStore):
             )
         assert isinstance(cache_spec, dict)  # Checked by cache_instance_from_params.
         ttl = cache_spec.get("ttl_seconds", self._default_ttl_seconds)
-        if ttl is None:
-            ttl = cache_runtime.default_ttl_seconds
-            if (
-                isinstance(ttl, bool)
-                or not isinstance(ttl, (int, float))
-                or ttl <= 0
-                or (isinstance(ttl, float) and not ttl.is_integer())
-            ):
-                raise InvalidArgumentError(
-                    "CacheRuntime default_ttl_seconds must be a positive integer"
-                )
 
         self._authority = authority
         self._service_name = normalized_service_name
         self._cache_runtime = cache_runtime
-        self._ttl_seconds = int(ttl)
+        self._ttl_seconds = ttl
         self._redis_runtime = get_shared_redis_runtime()
         self._redis_lease = False
         self._closing = False
