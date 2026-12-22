@@ -59,3 +59,11 @@ export type {
   ManagedView as ConsoleManagedConversation,
   HostView as ConsoleHostConversation,
 } from './managed-view.js';
+
+export type {
+  VikingBotProtocolAdapterOptions,
+  VikingBotProtocolStreamInput,
+} from './chat/protocol-common.js';
+export { readVikingBotOpenAIResponsesEvents } from './chat/openai-responses.js';
+export { readVikingBotAnthropicMessagesEvents } from './chat/anthropic-messages.js';
+export { readVikingBotOpenAIChatCompletionsEvents } from './chat/openai-chat-completions.js';
