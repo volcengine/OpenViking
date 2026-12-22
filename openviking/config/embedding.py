@@ -38,6 +38,7 @@ class EmbeddingResourceStatus:
 
 @dataclass(eq=False)
 class _EmbeddingResource:
+    revision: tuple[object, object]
     fingerprint: str
     settings: VectorRuntimeSettings
     embedder: EmbedderBase
@@ -180,45 +181,58 @@ class AccountEmbeddingProvider:
     async def _resource_for(self, account_id: str) -> _EmbeddingResource:
         if not account_id:
             raise ValueError("account_id is required")
+        cached = self._current_resource(account_id)
+        if cached is not None:
+            return cached
         async with self._account_locks.acquire(account_id):
-            with self._lock:
-                if self._closed:
-                    raise RuntimeError("Account embedding provider is closed")
-
-            settings = await self._resolver.resolve(account_id)
-            fingerprint = hashlib.sha256(settings.embedding.model_dump_json().encode()).hexdigest()
-            with self._lock:
-                if self._closed:
-                    raise RuntimeError("Account embedding provider is closed")
-                cached = self._cache.get(account_id)
-                if cached is not None and cached.fingerprint == fingerprint:
+            while True:
+                cached = self._current_resource(account_id)
+                if cached is not None:
                     return cached
+                revision, settings = await self._resolver.resolve_versioned(account_id)
+                fingerprint = hashlib.sha256(
+                    settings.embedding.model_dump_json().encode()
+                ).hexdigest()
+                with self._resolver.account_revision(account_id) as current, self._lock:
+                    if self._closed:
+                        raise RuntimeError("Account embedding provider is closed")
+                    if revision != current:
+                        continue
+                    previous = self._cache.get(account_id)
+                    if previous is not None and previous.fingerprint == fingerprint:
+                        previous.revision = revision
+                        return previous
+                    tracker = self._usage.setdefault(account_id, TokenUsageTracker())
 
-            config = settings.embedding
-            embedder = config.get_embedder()
-            with self._lock:
-                tracker = self._usage.setdefault(account_id, TokenUsageTracker())
-            _bind_account_state(
-                embedder,
-                AsyncSemaphore(config.max_concurrent),
-                tracker,
-                account_id,
-            )
-            resource = _EmbeddingResource(
-                fingerprint=fingerprint,
-                settings=settings,
-                embedder=embedder,
-                breaker=CircuitBreaker(**config.circuit_breaker.model_dump()),
-            )
-            with self._lock:
-                if self._closed:
+                config = settings.embedding
+                embedder = config.get_embedder()
+                _bind_account_state(
+                    embedder, AsyncSemaphore(config.max_concurrent), tracker, account_id
+                )
+                resource = _EmbeddingResource(
+                    revision,
+                    fingerprint,
+                    settings,
+                    embedder,
+                    CircuitBreaker(**config.circuit_breaker.model_dump()),
+                )
+                with self._resolver.account_revision(account_id) as current, self._lock:
+                    publish = not self._closed and current == revision
+                    if publish:
+                        self._cache[account_id] = resource
+                if not publish:
                     resource.retire()
-                    raise RuntimeError("Account embedding provider is closed")
-                previous = self._cache.get(account_id)
-                self._cache[account_id] = resource
-            if previous is not None:
-                self._retire(previous)
-            return resource
+                    continue
+                if previous is not None:
+                    self._retire(previous)
+                return resource
+
+    def _current_resource(self, account_id: str) -> _EmbeddingResource | None:
+        with self._resolver.account_revision(account_id) as current, self._lock:
+            if self._closed:
+                raise RuntimeError("Account embedding provider is closed")
+            cached = self._cache.get(account_id)
+            return cached if cached is not None and cached.revision == current else None
 
     async def _borrow(self, account_id: str) -> _EmbeddingResource:
         while True:
