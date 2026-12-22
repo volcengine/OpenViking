@@ -142,6 +142,10 @@ export class PersonalAgentDaemon {
     // stopped after the engine and the workers have released their leases.
     this.dshClient = null;
     this.dshStart = null;
+    // Whether this client's settings migration completed and was verified. A
+    // client that started but failed migration must re-run it on the next
+    // ensure, not be trusted because it is already running.
+    this.dshMigrated = false;
     this.dshRestarts = 0;
     this.workerExecutor = null;
   }
@@ -236,7 +240,8 @@ export class PersonalAgentDaemon {
   // resolves it: a persisted runtime wins, otherwise the manifest's runtime or
   // model selector. Used to start the DSH client only for an instance that
   // actually runs DSH now; another runtime must not launch a DSH process, and
-  // a later switch into DSH starts it on the first lease instead.
+  // a later switch into DSH starts it on the first lease (workers do the same
+  // on their first DSH turn through `ensureClient`).
   bootRuntime() {
     if (this.store?.hasCognitionRuntime?.()) return this.store.getCognitionState().runtime;
     const initial = String(this.config.initialModel || '').trim();
@@ -290,21 +295,27 @@ export class PersonalAgentDaemon {
   async ensureDshClient() {
     if (this.shuttingDown) throw new Error('daemon is stopping');
     this.dshClient ??= this.createDshClient();
-    if (this.dshClient.running) {
+    if (this.dshClient.running && this.dshMigrated) {
       // A previous endpoint start may have failed after the client came up;
       // retry it here instead of leaving `ovsa dsh model` permanently blind.
       if (!this.dshSettingsApi || this.dshSettingsApi.closed) await this.ensureSettingsEndpoint();
       return this.dshClient;
     }
     this.dshStart ??= (async () => {
-      await this.dshClient.start();
-      const migration = await migrateDshSettings({
-        client: this.dshClient, config: this.config,
-        logger: this.logger.child({ component: 'dsh-settings' }),
-      });
-      this.logger.info('dsh_settings_migrate', {
-        status: migration.status, wrote: migration.wrote, missing: migration.missing,
-      });
+      if (!this.dshClient.running) await this.dshClient.start();
+      if (!this.dshMigrated) {
+        const migration = await migrateDshSettings({
+          client: this.dshClient, config: this.config,
+          logger: this.logger.child({ component: 'dsh-settings' }),
+        });
+        this.logger.info('dsh_settings_migrate', {
+          status: migration.status, wrote: migration.wrote, missing: migration.missing,
+        });
+        // Only a verified migration (or no migration to do) marks the client
+        // ready for work; a failure keeps the pending record for the next
+        // ensure, including one in this same process.
+        this.dshMigrated = true;
+      }
       // `ovsa dsh model` reaches this daemon over a loopback endpoint, so the
       // CLI writes through the same DSH connection the sessions use (D7: only
       // an absent daemon falls back to a one-off DSH).
@@ -479,7 +490,7 @@ export class PersonalAgentDaemon {
       // The instance's one DSH connection. It is built here so the engine and
       // the workers can be handed it, started before `agentRuntime.start()` in
       // an instance that boots on DSH (that first start opens the router
-      // session), and otherwise on the first DSH lease.
+      // session), and otherwise on the first DSH lease or worker turn.
       this.dshClient = this.createDshClient();
       // One session book for the router and every worker task: the router's
       // lease, each task's lease and the durable session ledger behind them
