@@ -211,6 +211,10 @@ const resources = {
       'refreshToken.placeholder': 'r-...',
       'refreshToken.hint':
         'Scheduled sync requires a refresh token and the same issuing Feishu app configured on the server.',
+      maxDownloadGb: 'Max Download Size (GB)',
+      'maxDownloadGb.placeholder': 'Leave empty for the server default (1 GB)',
+      'maxDownloadGb.hint':
+        'Cumulative download limit for one Feishu folder or file import. Leave empty to use the server default (1 GB).',
       configuration: {
         credentials:
           'Get the App ID and App Secret from the Feishu Open Platform.',

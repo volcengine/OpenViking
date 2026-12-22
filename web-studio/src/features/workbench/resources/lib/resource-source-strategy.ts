@@ -7,6 +7,7 @@ import type { WebResourceOptionsValue } from '#/features/workbench/resources/com
 import type { ResourceImportCommonBody } from '#/features/workbench/resources/lib/resource-import-types'
 import {
   parseDelimitedValues,
+  parseGigabytesToBytes,
   parseOptionalNumber,
 } from '#/features/workbench/resources/lib/resource-option-values'
 import type { RemoteResourceKind } from '#/features/workbench/resources/lib/resource-source'
@@ -43,6 +44,7 @@ export type RemoteSourceOptionState = {
   feishu: {
     accessToken: string
     authMode: FeishuAuthMode
+    maxDownloadGb: string
     refreshToken: string
   }
   git: {
@@ -63,17 +65,23 @@ const DEFAULT_STRATEGY: RemoteSourceStrategy = {
 }
 
 const FEISHU_STRATEGY: RemoteSourceStrategy = {
-  build: (state) =>
-    state.feishu.authMode === 'user'
-      ? {
-          args: {
+  build: (state) => {
+    const maxDownloadBytes = parseGigabytesToBytes(state.feishu.maxDownloadGb)
+    const args = {
+      ...(state.feishu.authMode === 'user'
+        ? {
             feishu_access_token: state.feishu.accessToken.trim(),
             ...(state.watchEnabled
               ? { feishu_refresh_token: state.feishu.refreshToken.trim() }
               : {}),
-          },
-        }
-      : {},
+          }
+        : {}),
+      ...(maxDownloadBytes !== undefined
+        ? { feishu_max_download_bytes: maxDownloadBytes }
+        : {}),
+    }
+    return Object.keys(args).length > 0 ? { args } : {}
+  },
   capabilities: DEFAULT_CAPABILITIES,
 }
 

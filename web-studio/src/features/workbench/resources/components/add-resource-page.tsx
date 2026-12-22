@@ -60,6 +60,7 @@ const DEFAULT_WEB_OPTIONS: WebResourceOptionsValue = {
 const DEFAULT_FEISHU_OPTIONS: FeishuResourceOptionsValue = {
   accessToken: '',
   authMode: 'app',
+  maxDownloadGb: '',
   refreshToken: '',
 }
 

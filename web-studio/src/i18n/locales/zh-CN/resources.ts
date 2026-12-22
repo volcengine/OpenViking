@@ -196,6 +196,10 @@ const resources = {
       'refreshToken.placeholder': 'r-...',
       'refreshToken.hint':
         '定时同步需要刷新令牌；服务端还需配置签发该令牌的同一个飞书应用。',
+      maxDownloadGb: '最大下载大小（GB）',
+      'maxDownloadGb.placeholder': '留空使用服务端默认值（1 GB）',
+      'maxDownloadGb.hint':
+        '飞书文件夹或文件单次导入的累计下载上限，留空使用服务端默认值（1 GB）。',
       configuration: {
         credentials: '在飞书开放平台获取应用的 App ID 和 App Secret。',
         server:
