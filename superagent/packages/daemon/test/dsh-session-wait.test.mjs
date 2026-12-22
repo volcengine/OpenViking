@@ -14,8 +14,8 @@ import { DshSessionClient } from '../src/dsh-client.mjs';
 import { waitForDshTurn } from '../src/dsh-turn.mjs';
 import {
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_VERSION,
-  DSH_ERROR_CODES, DSH_METHOD_OWNER, DSH_METHODS, DSH_PROTOCOL, DSH_STOCK_METHODS,
-  DSH_UPSTREAM_METHODS, FORWARDED_NATIVE_METHODS, bridgeHelloSupports,
+  DSH_ERROR_CODES, DSH_METHOD_OWNER, DSH_METHODS, DSH_OVSA_EVENT_TYPES, DSH_PROTOCOL,
+  DSH_STOCK_METHODS, DSH_UPSTREAM_METHODS, FORWARDED_NATIVE_METHODS, bridgeHelloSupports,
 } from '../src/dsh-contract.mjs';
 
 const createUserMessage = ({ content, source } = {}) => ({ id: 'message-1', role: 'user', content, source });
@@ -127,7 +127,7 @@ test('session/wait is bridge-owned while exactly the five native methods stay fo
   assert.deepEqual(Object.keys(DSH_METHOD_OWNER).sort(), Object.values(DSH_METHODS).sort());
 });
 
-test('wire hello answers protocol and capabilities even when events are requested', async (t) => {
+test('wire hello answers protocol and capabilities and admits the five event types when subscribed', async (t) => {
   const h = harness(t);
   h.input.write(request(DSH_METHODS.hello, { capabilities: { events: true, rawEvents: true } }, 'hello-1'));
   await until(() => h.frames().length === 1, 'hello response');
@@ -135,7 +135,7 @@ test('wire hello answers protocol and capabilities even when events are requeste
   assert.equal(hello.id, 'hello-1');
   assert.equal(hello.result.version, 5);
   assert.deepEqual(hello.result.protocol, DSH_PROTOCOL);
-  assert.deepEqual(hello.result.capabilities, { events: [], rawEvents: false });
+  assert.deepEqual(hello.result.capabilities, { events: [...DSH_OVSA_EVENT_TYPES], rawEvents: false });
   assert.ok(hello.result.methods.includes(DSH_METHODS.wait));
   assert.equal(h.forwardedLines().length, 0, 'hello is never forwarded');
 });

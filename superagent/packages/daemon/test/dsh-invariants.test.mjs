@@ -530,7 +530,10 @@ describe('lease state machine (LS)', () => {
 // ---------------------------------------------------------------------------
 async function sessionsPlugin() {
   const provided = {};
-  const modules = { createMcpToolDefinition: () => ({}), skillFilesystem: { apply() {} } };
+  const modules = {
+    createMcpToolDefinition: () => ({}), skillFilesystem: { apply() {} },
+    events: { isSubscribed: () => false, notify: () => ({ ok: false, reason: 'not_subscribed' }) },
+  };
   const ctx = {
     get: (name) => (name === DSH_MODULES_SERVICE ? modules : undefined),
     provide: (name, service) => { provided[name] = service; },

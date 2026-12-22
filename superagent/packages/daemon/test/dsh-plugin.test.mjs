@@ -17,10 +17,27 @@ import { apply, normalizeBindSpec } from '../src/dsh-plugin/index.mjs';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 
-function modulesStub() {
+function eventsStub({ subscribed = false } = {}) {
+  let on = subscribed;
+  const published = [];
+  return {
+    published,
+    subscribe() { on = true; return on; },
+    setSubscribed(value) { on = value === true; return on; },
+    isSubscribed() { return on; },
+    notify(method, params) {
+      if (!on) return { ok: false, reason: 'not_subscribed' };
+      published.push({ method, params });
+      return { ok: true };
+    },
+  };
+}
+
+function modulesStub(events = eventsStub()) {
   return {
     createMcpToolDefinition: (ctx, options) => ({ ...options, owner: ctx }),
     skillFilesystem: { name: 'skill-filesystem', inject: ['skills'], apply() {} },
+    events,
   };
 }
 
@@ -51,6 +68,7 @@ function makeAgent({ id, origin = 'root', parentSession = null }) {
 async function harness(t, {
   tools = [{ name: 'task_report', description: 'report', inputSchema: { type: 'object' } }],
   service = null,
+  events = null,
 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-dsh-plugin-'));
   const api = await startActionApi({
@@ -58,8 +76,8 @@ async function harness(t, {
     logger,
     service: service ?? { tools: () => tools },
   });
-  const { loader: _unused, ...rest } = {};
-  const services = new Map([['ovsaDshModules', modulesStub()]]);
+  const eventsHub = events ?? eventsStub();
+  const services = new Map([['ovsaDshModules', modulesStub(eventsHub)]]);
   services.set('agents', { get: id => live.get(id) });
   const workingDirectories = new Map();
   services.set('workingDirectory', {
@@ -103,7 +121,7 @@ async function harness(t, {
     cwd: '/workspace', skillDirs: [path.join(dir, 'skills')],
     socketPath: localSocketPath(dir), authority: `${role}-authority`, ...overrides,
   });
-  return { ctx, sessions, dispatch, live, recorded, selections, drained, workingDirectories, spec, dir };
+  return { ctx, sessions, dispatch, live, recorded, selections, drained, workingDirectories, spec, dir, events: eventsHub };
 }
 
 test('bind validates the spec, refuses duplicates, and must precede the session', async t => {
@@ -410,4 +428,69 @@ test('an abandon from an older attempt never removes the newer bind', async t =>
     { sessionId: 's1', abandoned: false, stale: true });
   assert.equal(h.sessions.get('s1').attempt, 'attempt-new');
   assert.deepEqual(await h.sessions.abandon('s1', 'attempt-new'), { sessionId: 's1', abandoned: true });
+});
+
+test('the plugin refuses a modules service without the event notify hub', async () => {
+  const services = new Map([['ovsaDshModules', {
+    createMcpToolDefinition: () => ({}),
+    skillFilesystem: { apply() {} },
+  }]]);
+  await assert.rejects(
+    () => apply({ get: name => services.get(name) }),
+    /event notify service/,
+  );
+});
+
+test('a bound root session emits OVSA events with contiguous seq; drops and status consume none', async t => {
+  const h = await harness(t, { events: eventsStub({ subscribed: true }) });
+  h.sessions.bind({ sessionId: 'worker', spec: h.spec('worker') });
+  const session = makeAgent({ id: 'worker' }).agent.session;
+  h.live.set('worker', h.live.get('worker') ?? makeAgent({ id: 'worker' }).agent);
+  // turn/start resets the budget but is dropped from the wire and takes no seq.
+  await h.dispatch('session/event', session, { type: 'turn/start', seq: 0, data: { turn: 1 } });
+  await h.dispatch('session/event', session, { type: 'user/message', seq: 1, data: { id: 'u1' } });
+  await h.dispatch('session/event', session, {
+    type: 'assistant/message', seq: 2,
+    data: { message: { content: [{ type: 'text', text: 'hi' }] }, usage: { inputTokens: 2, outputTokens: 3, totalTokens: 5 } },
+  });
+  await h.dispatch('session/event', session, { type: 'turn/end', seq: 3, data: { turn: 1, reason: { kind: 'completed' } } });
+  const published = h.events.published;
+  assert.deepEqual(published.map(entry => [entry.method, entry.params.seq, entry.params.sourceSeq, entry.params.type]), [
+    ['ovsa/session/event', 1, 1, 'user/message'],
+    ['ovsa/session/event', 2, 2, 'assistant/message'],
+    ['ovsa/session/event', 3, 3, 'turn/end'],
+  ]);
+  assert.deepEqual(published[1].params, {
+    sessionId: 'worker', seq: 2, sourceSeq: 2, turnId: null, type: 'assistant/message',
+    payload: { text: 'hi', reasoning: '', usage: { inputTokens: 2, outputTokens: 3 } },
+  });
+  // agent/status becomes seq-less OVSA status for the bound root only.
+  await h.dispatch('agent/status', { agent: { session }, status: 'running' });
+  assert.deepEqual(published.at(-1), {
+    method: 'ovsa/session/status', params: { sessionId: 'worker', status: 'running' },
+  });
+  await h.dispatch('agent/status', { agent: { session: { id: 'ghost', header: { origin: 'root' } } }, status: 'idle' });
+  await h.dispatch('agent/status', { agent: { session: { id: 'worker', header: { origin: 'subagent' } } }, status: 'idle' });
+  await h.dispatch('session/event', { id: 'ghost', header: { origin: 'root' } }, { type: 'user/message', seq: 4, data: { id: 'u2' } });
+  await h.dispatch('session/event', { id: 'worker', header: { origin: 'subagent' } }, { type: 'user/message', seq: 5, data: { id: 'u3' } });
+  assert.equal(published.length, 4, 'unbound and subagent notifications were not emitted');
+  // Unsubscribed: no allocation and no write; the counter resumes where it was.
+  h.events.setSubscribed(false);
+  await h.dispatch('session/event', session, { type: 'user/message', seq: 6, data: { id: 'u4' } });
+  assert.equal(published.length, 4);
+  h.events.setSubscribed(true);
+  await h.dispatch('session/event', session, { type: 'user/message', seq: 7, data: { id: 'u5' } });
+  assert.equal(published.at(-1).params.seq, 4);
+  // Sealing suppresses late events; a later fresh bind restarts seq at 1.
+  await h.sessions.release('worker');
+  await h.dispatch('session/event', session, { type: 'user/message', seq: 8, data: { id: 'u6' } });
+  assert.equal(published.length, 5);
+  h.sessions.bind({ sessionId: 'worker2', spec: h.spec('worker') });
+  await h.sessions.abandon('worker2');
+  h.sessions.bind({ sessionId: 'worker2', spec: h.spec('worker') });
+  const fresh = makeAgent({ id: 'worker2' }).agent.session;
+  await h.dispatch('session/event', fresh, { type: 'user/message', seq: 9, data: { id: 'u7' } });
+  assert.deepEqual(published.at(-1).params, {
+    sessionId: 'worker2', seq: 1, sourceSeq: 9, turnId: null, type: 'user/message', payload: { id: 'u7' },
+  });
 });

@@ -12,6 +12,7 @@ import {
 } from '../dsh-contract.mjs';
 import { routerShellRefusal } from '../dsh-profile.mjs';
 import { ROUTER_WORK_TOOL_BUDGET, RouterToolBudget } from '../router-tool-budget.mjs';
+import { createOvsEventStream } from './events.mjs';
 
 export const name = DSH_SESSIONS_ROW_ID;
 // `agentPresets` for the role correction; the bridge's service for the DSH
@@ -28,6 +29,12 @@ export async function apply(ctx) {
   const modules = ctx.get(DSH_MODULES_SERVICE);
   if (typeof modules?.createMcpToolDefinition !== 'function' || typeof modules?.skillFilesystem?.apply !== 'function') {
     throw new Error('OVSA sessions plugin requires the bridge\'s DSH module service');
+  }
+  // The bridge supplies the event hub; without its notify the plugin would
+  // have to swallow events silently, so a missing hub fails activation.
+  const bridgeEvents = modules.events;
+  if (typeof bridgeEvents?.isSubscribed !== 'function' || typeof bridgeEvents?.notify !== 'function') {
+    throw new Error('OVSA sessions plugin requires the bridge\'s event notify service');
   }
   const { createMcpToolDefinition, skillFilesystem } = modules;
 
@@ -52,6 +59,16 @@ export async function apply(ctx) {
   function wasAbandoned(sessionId, attempt) {
     return Boolean(attempt) && (abandoned.get(sessionId)?.includes(attempt) ?? false);
   }
+
+  // OVSA event wire: only a bound, unsealed root session is eligible; `seq`
+  // resets with a new bind and never counts a drop type, status or gap.
+  const eventStream = createOvsEventStream({
+    events: bridgeEvents,
+    isEligible: (sessionId) => {
+      const rec = binds.get(sessionId);
+      return Boolean(rec) && !rec.closed && !rec.releasing;
+    },
+  });
 
   function bind(params) {
     const sessionId = typeof params?.sessionId === 'string' ? params.sessionId.trim() : '';
@@ -81,6 +98,7 @@ export async function apply(ctx) {
       budget: spec.role === 'router' ? new RouterToolBudget(ROUTER_WORK_TOOL_BUDGET) : null,
       agent: null, authority: spec.authority, attempt,
       endpoint: { socketPath: spec.socketPath, authority: spec.authority, client: 'ovsa' } });
+    eventStream.reset(sessionId);
     return { sessionId, role: spec.role };
   }
 
@@ -104,6 +122,7 @@ export async function apply(ctx) {
     if (!rec) throw new Error(`OVSA session ${sessionId} is not bound`);
     if (rec.releasing) return rec.releasing;
     rec.closed = true;
+    eventStream.reset(sessionId);
     rec.releasing = (async () => {
       rec.abort.abort(new Error('OVSA session released'));
       try {
@@ -137,6 +156,7 @@ export async function apply(ctx) {
       return { sessionId: id, abandoned: false, sealed: true };
     }
     rec.closed = true;
+    eventStream.reset(id);
     rec.abort.abort(new Error('OVSA session abandoned'));
     binds.delete(id);
     rememberAbandoned(id, fence);
@@ -231,8 +251,16 @@ export async function apply(ctx) {
   });
 
   // A router's work budget is per turn; steering more input never replenishes it.
+  // The same event feed drives OVSA translation: turn/start resets the budget,
+  // is dropped from the wire and takes no sequence number.
   ctx.on(DSH_NOTIFICATIONS.sessionEventPlugin, (session, event) => {
-    if (event?.type === 'turn/start') binds.get(session.id)?.budget?.reset();
+    if (event?.type === 'turn/start') binds.get(session?.id)?.budget?.reset();
+    eventStream.onSessionEvent(session, event);
+  });
+  // `agent/status` carries `{agent, status}`; only bound root sessions become
+  // `ovsa/session/status`, which has no seq and does not consume one.
+  ctx.on(DSH_NOTIFICATIONS.agentStatus, (payload) => {
+    eventStream.onAgentStatus(payload);
   });
 
   ctx.provide(DSH_SESSION_SERVICE, { bind, abandon, setAuthority, release,

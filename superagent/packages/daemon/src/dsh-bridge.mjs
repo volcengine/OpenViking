@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { DSH_BRIDGE_ID, DSH_MODULES_SERVICE } from './dsh-contract.mjs';
-import { importableModuleUrl, wireDshBridge } from './dsh-bridge/protocol.mjs';
+import { createBridgeEvents, importableModuleUrl, wireDshBridge } from './dsh-bridge/protocol.mjs';
 
 const { realpathSync } = fs;
 
@@ -63,15 +63,18 @@ export const inject = dependencies.stock.inject;
 export const Config = dependencies.stock.Config;
 
 export function apply(ctx, config) {
-  // Hand the factories over before wiring the transport: the plugin row injects
-  // this service and must not resolve DSH packages itself.
+  // Hand the factories and the event hub over before wiring the transport: the
+  // plugin row injects this service and must not resolve DSH packages itself.
+  // `wireDshBridge` connects the hub's notify to the one ordered stdout writer.
+  const events = createBridgeEvents();
   ctx.provide(DSH_BRIDGE_SERVICE, Object.freeze({
     createMcpToolDefinition: dependencies.createMcpToolDefinition,
     skillFilesystem: dependencies.skillFilesystem,
+    events,
   }));
-  wireDshBridge({ ctx, ...dependencies, config });
+  wireDshBridge({ ctx, ...dependencies, config, events, exit: code => process.exit(code) });
 }
 
 export {
-  DshBridgeFramer, MAX_FRAME_BYTES, createBridgeHandlers, wireDshBridge,
+  DshBridgeFramer, MAX_FRAME_BYTES, createBridgeEvents, createBridgeHandlers, wireDshBridge,
 } from './dsh-bridge/protocol.mjs';

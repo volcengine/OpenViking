@@ -10,8 +10,8 @@ import { PassThrough, Writable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import {
   DSH_BRIDGE_ID, DSH_BRIDGE_VERSION, DSH_ERROR_CODES, DSH_FRAME_LIMIT_BYTES, DSH_METHODS,
-  DSH_NOT_READY_CODE, DSH_PROTOCOL, DSH_SESSION_SERVICE, DSH_SETTINGS_METHOD_PREFIX, DSH_SETTINGS_NS,
-  FORWARDED_NATIVE_METHODS,
+  DSH_NOT_READY_CODE, DSH_OVSA_EVENT_TYPES, DSH_OVSA_GAP_REASONS, DSH_OVSA_NOTIFICATIONS, DSH_PROTOCOL,
+  DSH_SESSION_SERVICE, DSH_SETTINGS_METHOD_PREFIX, DSH_SETTINGS_NS, FORWARDED_NATIVE_METHODS,
 } from '../dsh-contract.mjs';
 
 export const BRIDGE_ID = DSH_BRIDGE_ID;
@@ -29,6 +29,9 @@ const LF_BYTES = Buffer.from('\n');
 
 // their newline so one bad peer cannot grow this process without bound.
 export const MAX_FRAME_BYTES = DSH_FRAME_LIMIT_BYTES;
+// Outbound frames are buffered by the stream when a peer reads slowly; beyond
+// this bound the bridge disconnects instead of growing without limit.
+export const MAX_PENDING_OUTPUT_BYTES = 2 * MAX_FRAME_BYTES;
 
 // A resolved filesystem path as the file: URL `import()` accepts (Windows drive letters).
 export const importableModuleUrl = resolved => pathToFileURL(resolved).href;
@@ -39,6 +42,35 @@ export class DshBridgeError extends Error {
     this.code = code;
     if (data !== undefined) this.data = data;
   }
+}
+
+// The hello subscription latch shared by the bridge and the sessions plugin.
+// The bridge owns the writer; the plugin receives this hub through the modules
+// service it is injected with. `notify` returns a delivery verdict instead of
+// throwing: a serialization/oversize miss becomes a gap from the plugin, a
+// transport failure disconnects and never becomes a gap.
+export function createBridgeEvents() {
+  let subscribed = false;
+  let publish = null;
+  return {
+    /** Latch the hello subscription (`capabilities.events: true`). */
+    subscribe() {
+      subscribed = true;
+      return subscribed;
+    },
+    isSubscribed() {
+      return subscribed;
+    },
+    notify(method, params) {
+      if (!subscribed) return { ok: false, reason: 'not_subscribed' };
+      if (typeof publish !== 'function') throw new Error('bridge events are not connected to the wire writer');
+      return publish(method, params);
+    },
+    // Internal wiring point for `wireDshBridge`.
+    _connect(fn) {
+      publish = fn;
+    },
+  };
 }
 
 const invalid = message => new DshBridgeError(-32602, message);
@@ -177,7 +209,7 @@ async function credentialPresence(credentials, ref) {
 
 // advertised list cannot drift from what the bridge answers.
 export function createBridgeHandlers({
-  ctx = {}, agents, createUserMessage, proxy = null,
+  ctx = {}, agents, createUserMessage, proxy = null, events = null,
   modelsTimeoutMs = MODELS_ROUTE_TIMEOUT_MS,
   modelInfoTimeoutMs = MODEL_INFO_TIMEOUT_MS,
 }) {
@@ -310,15 +342,19 @@ export function createBridgeHandlers({
     },
   };
 
-  handlers[DSH_METHODS.hello] = () => ({
-    bridge: BRIDGE_ID,
-    version: BRIDGE_VERSION,
-    protocol: DSH_PROTOCOL,
-    methods: Object.keys(handlers).filter(name => name !== DSH_METHODS.hello),
-    // Event subscription is S1: the probe advertises no OVSA events and keeps
-    // rawEvents off even when a caller asks for them.
-    capabilities: { events: [], rawEvents: false },
-  });
+  handlers[DSH_METHODS.hello] = (params) => {
+    // S1: `capabilities.events: true` latches the subscription; the advertised
+    // list is the five whitelisted OVSA event types. `rawEvents` stays off.
+    if (params?.capabilities?.events === true) events?.subscribe?.();
+    const subscribed = events?.isSubscribed?.() === true;
+    return {
+      bridge: BRIDGE_ID,
+      version: BRIDGE_VERSION,
+      protocol: DSH_PROTOCOL,
+      methods: Object.keys(handlers).filter(name => name !== DSH_METHODS.hello),
+      capabilities: { events: subscribed ? [...DSH_OVSA_EVENT_TYPES] : [], rawEvents: false },
+    };
+  };
   return handlers;
 }
 
@@ -399,7 +435,12 @@ function requestParams(params) {
 }
 
 // here, everything else is forwarded byte-for-byte. The bridge's method names
-export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, input = process.stdin, output = process.stdout }) {
+export function wireDshBridge({
+  ctx, stock, createUserMessage, config = {}, input = process.stdin, output = process.stdout,
+  events = null, eventFrameLimitBytes = MAX_FRAME_BYTES,
+  maxPendingOutputBytes = MAX_PENDING_OUTPUT_BYTES, exit = null,
+}) {
+  const eventsHub = events ?? createBridgeEvents();
   const forwarded = new PassThrough();
   const pending = new Set();
   // A stock-proxied call (session/wait) travels under an internal id the daemon
@@ -410,9 +451,59 @@ export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, inpu
   let proxySeq = 0;
   let finished = false;
   let stockPending = EMPTY;
+  let disconnected = null;
+  let exitProcess = typeof exit === 'function' ? exit : null;
+
+  const outputQueuedBytes = () => (Number.isFinite(output?.writableLength) ? output.writableLength : 0);
+  const disconnectedResult = () => ({ ok: false, reason: 'disconnected' });
+
+  // Stop writing and make the daemon see a dead connection. This is the plain
+  // write-failure / overflow / close path: there is no gap for it.
+  function disconnect(reason, error = null, quiet = false) {
+    if (disconnected) return;
+    disconnected = reason;
+    if (quiet) {
+      // A normal stream close during shutdown: stop writing and settle the
+      // pending proxy calls, but never turn a graceful exit into a failure.
+      try { failProxyPending(proxyGone(`output ${reason}`)); } catch {}
+      try { finishInput(); } catch {}
+      return;
+    }
+    console.error(`[${BRIDGE_ID}] disconnecting: ${reason}${error ? ` (${error.message ?? error})` : ''}`);
+    try { failProxyPending(proxyGone(`output ${reason}`)); } catch {}
+    try { finishInput(); } catch {}
+    try { output?.destroy?.(); } catch {}
+    try { input?.destroy?.(); } catch {}
+    if (exitProcess) {
+      try { exitProcess(1); } catch {}
+    }
+  }
+
+  // One ordered stdout path for responses, forwarded stock frames and OVSA
+  // notifications. `writeRaw` is the bounded writer: a backlog over the bound
+  // disconnects instead of growing without limit.
+  function writeRaw(data) {
+    if (disconnected) return disconnectedResult();
+    if (output?.destroyed || output?.writableEnded) {
+      disconnect('output closed', null, true);
+      return disconnectedResult();
+    }
+    const bytes = Buffer.isBuffer(data) ? data.length : Buffer.byteLength(String(data), 'utf8');
+    if (outputQueuedBytes() + bytes > maxPendingOutputBytes) {
+      disconnect('backpressure overflow');
+      return disconnectedResult();
+    }
+    try {
+      output.write(data);
+      return { ok: true };
+    } catch (error) {
+      disconnect('write failed', error);
+      return disconnectedResult();
+    }
+  }
 
   // stdout carries the protocol only: an unserializable response is still answered
-  // as a JSON-RPC frame, and a write failure goes to stderr.
+  // as a JSON-RPC frame, and a write failure goes to stderr and disconnects.
   const writeFrame = (frame) => {
     let text = null;
     try { text = `${JSON.stringify(frame)}\n`; } catch {}
@@ -422,21 +513,44 @@ export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, inpu
       } catch {}
     }
     if (text === null) return void console.error(`[${BRIDGE_ID}] response could not be serialized`);
-    try { output.write(text); } catch (error) { console.error(`[${BRIDGE_ID}] response write failed`, error); }
+    if (!writeRaw(text).ok && !disconnected) console.error(`[${BRIDGE_ID}] response write failed`);
   };
   const respond = (id, { result, error }) => writeFrame({ jsonrpc: '2.0', id,
     ...(error ? { error } : { result: result === undefined ? null : result }) });
   const writeOutput = (chunk) => {
-    try { output.write(chunk); } catch (error) { console.error(`[${BRIDGE_ID}] output write failed`, error); }
+    if (!writeRaw(chunk).ok && !disconnected) console.error(`[${BRIDGE_ID}] output write failed`);
   };
   const forward = (line) => {
     if (forwarded.writableEnded || forwarded.destroyed) return;
     try { forwarded.write(Buffer.concat([line, LF_BYTES])); } catch (error) { console.error(`[${BRIDGE_ID}] forward failed`, error); }
   };
 
+  // OVSA notification writer: owns serialization and the outbound frame bound
+  // so the plugin can turn a miss into a gap. A gap that itself cannot be
+  // written disconnects (the stream must not silently miss its explanation).
+  function publishNotification(method, params) {
+    if (disconnected) return disconnectedResult();
+    if (!eventsHub.isSubscribed()) return { ok: false, reason: 'not_subscribed' };
+    let text;
+    try { text = JSON.stringify({ jsonrpc: '2.0', method, params }); }
+    catch {
+      if (method === DSH_OVSA_NOTIFICATIONS.gap) { disconnect('gap serialization failed'); return disconnectedResult(); }
+      return { ok: false, reason: DSH_OVSA_GAP_REASONS.serializeFailed };
+    }
+    if (Buffer.byteLength(text, 'utf8') > eventFrameLimitBytes) {
+      if (method === DSH_OVSA_NOTIFICATIONS.gap) { disconnect('gap is oversized'); return disconnectedResult(); }
+      return { ok: false, reason: DSH_OVSA_GAP_REASONS.oversized };
+    }
+    return writeRaw(`${text}\n`).ok ? { ok: true } : disconnectedResult();
+  }
+  if (typeof eventsHub._connect === 'function') eventsHub._connect(publishNotification);
+
   // Stock no longer writes the real stdout: this tap correlates the responses
   // to bridge-proxied internal ids and forwards every other frame byte-for-byte
   // (notifications, responses to still-forwarded native methods, server calls).
+  // Once a client subscribes, stock notifications are replaced by OVSA
+  // `ovsa/session/event|status|gap` and filtered here; server requests such as
+  // `approval/request` (with an id) still pass through unchanged.
   const deliverStockLine = (line) => {
     let frame = null;
     try { frame = JSON.parse(line.toString('utf8')); } catch {}
@@ -460,6 +574,10 @@ export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, inpu
         }
       }
       return; // an internal proxy response never leaks to the daemon
+    }
+    if (eventsHub.isSubscribed() && frame && typeof frame === 'object' && !Array.isArray(frame)
+      && typeof frame.method === 'string' && !Object.hasOwn(frame, 'id')) {
+      return; // subscribed: stock notifications are replaced by OVSA notifications
     }
     writeOutput(Buffer.concat([line, LF_BYTES]));
   };
@@ -511,7 +629,7 @@ export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, inpu
     }
   });
 
-  const handlers = createBridgeHandlers({ ctx, agents: ctx.agents, createUserMessage, proxy });
+  const handlers = createBridgeHandlers({ ctx, agents: ctx.agents, createUserMessage, proxy, events: eventsHub });
   // Derived, never hand-listed: the advertised methods and the routed methods
   const HANDLED = new Set(Object.keys(handlers));
   const FORWARDED = new Set(FORWARDED_NATIVE_METHODS);
@@ -580,11 +698,8 @@ export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, inpu
     failProxyPending(proxyGone('output failed'));
   });
   if (typeof output?.once === 'function') {
-    output.once('close', () => failProxyPending(proxyGone('output closed')));
-    output.once('error', (error) => {
-      console.error(`[${BRIDGE_ID}] output failed`, error);
-      failProxyPending(proxyGone('output failed'));
-    });
+    output.once('close', () => disconnect('output closed', null, true));
+    output.once('error', (error) => disconnect('write failed', error));
   }
   // A stdin that ended before the bridge was wired will never emit 'end'; the
   // stock server must still see EOF or it waits for input forever.

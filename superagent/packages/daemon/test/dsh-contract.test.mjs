@@ -13,6 +13,7 @@ import {
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_PATH,
   DSH_BRIDGE_ROW_ID, DSH_BRIDGE_VERSION, DSH_DISABLED_HOST_ROWS, DSH_FRAME_LIMIT_BYTES,
   DSH_ERROR_CODES, DSH_METHODS, DSH_METHOD_OWNER, DSH_MINIMUM, DSH_MODULES_SERVICE, DSH_NODE_MINIMUM,
+  DSH_OVSA_EVENT_TYPES, DSH_OVSA_GAP_REASONS, DSH_OVSA_NOTIFICATIONS,
   DSH_PROTOCOL, FORWARDED_NATIVE_METHODS,
   DSH_NOT_READY_CODE, DSH_NOTIFICATIONS, DSH_OVERLAY_FILENAME, DSH_PRESET_IDS,
   DSH_SESSION_ABANDON_METHOD, DSH_SESSION_ROLES, DSH_SESSION_SERVICE, DSH_SESSIONS_PATH,
@@ -100,6 +101,7 @@ const DSH_WIRE_FILES = Object.freeze([
   'packages/daemon/src/dsh-worker.mjs',
   'packages/daemon/src/dsh-bridge.mjs',
   'packages/daemon/src/dsh-bridge/protocol.mjs',
+  'packages/daemon/src/dsh-plugin/events.mjs',
   'packages/daemon/src/dsh-plugin/index.mjs',
   'packages/daemon/src/runtime/drivers/dsh.mjs',
   // The setup probe speaks the same handshake from the CLI package.
@@ -112,6 +114,9 @@ const DSH_WIRE_FILES = Object.freeze([
 ]);
 const DSH_WIRE_LITERALS = Object.freeze([
   ...Object.values(DSH_METHODS),
+  ...Object.values(DSH_OVSA_NOTIFICATIONS),
+  ...Object.values(DSH_OVSA_GAP_REASONS),
+  DSH_NOTIFICATIONS.agentStatus,
   DSH_BRIDGE_ROW_ID,
   DSH_SESSIONS_ROW_ID,
   DSH_SESSION_SERVICE,
@@ -297,6 +302,16 @@ test('the retry code and the notification names are contract values', () => {
   assert.equal(NOT_READY_CODE, DSH_NOT_READY_CODE);
   assert.equal(DSH_NOTIFICATIONS.sessionEvent, 'session.event');
   assert.equal(DSH_NOTIFICATIONS.sessionStatus, 'session.status');
+  assert.equal(DSH_NOTIFICATIONS.agentStatus, 'agent/status');
+  assert.deepEqual(DSH_OVSA_EVENT_TYPES, [
+    'user/message', 'assistant/message', 'tool/call', 'tool/result', 'turn/end',
+  ]);
+  assert.deepEqual(DSH_OVSA_NOTIFICATIONS, {
+    event: 'ovsa/session/event', status: 'ovsa/session/status', gap: 'ovsa/session/gap',
+  });
+  assert.deepEqual(DSH_OVSA_GAP_REASONS, {
+    translateFailed: 'translate_failed', serializeFailed: 'serialize_failed', oversized: 'oversized',
+  });
 });
 
 test('no DSH wire file repeats a contract literal', () => {
@@ -340,9 +355,13 @@ test('the DSH-process modules import only their layer, Node built-ins and the co
   // deliberate change, not a silent slide back into daemon internals.
   const L3_DEBT = new Set(['../dsh-profile.mjs', '../actions/mcp.mjs', '../router-tool-budget.mjs']);
   const plugin = sourceText('packages/daemon/src/dsh-plugin/index.mjs');
-  const pluginAllowed = new Set(['node:path', '../dsh-contract.mjs', ...L3_DEBT]);
+  const pluginAllowed = new Set(['node:path', '../dsh-contract.mjs', './events.mjs', ...L3_DEBT]);
   for (const specifier of importSpecifiers(plugin)) {
     assert.ok(pluginAllowed.has(specifier), `dsh-plugin/index.mjs imports ${specifier}`);
+  }
+  const events = sourceText('packages/daemon/src/dsh-plugin/events.mjs');
+  for (const specifier of importSpecifiers(events)) {
+    assert.equal(specifier, '../dsh-contract.mjs', `dsh-plugin/events.mjs imports ${specifier}`);
   }
 });
 

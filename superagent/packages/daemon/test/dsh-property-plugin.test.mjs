@@ -18,10 +18,16 @@ import { checkProperty, makeRng } from './fixtures/dsh-property-gen.mjs';
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 
+const eventsStub = {
+  isSubscribed: () => false,
+  notify: () => ({ ok: false, reason: 'not_subscribed' }),
+};
+
 function modulesStub() {
   return {
     createMcpToolDefinition: (ctx, options) => ({ ...options, owner: ctx }),
     skillFilesystem: { name: 'skill-filesystem', inject: ['skills'], apply() {} },
+    events: eventsStub,
   };
 }
 

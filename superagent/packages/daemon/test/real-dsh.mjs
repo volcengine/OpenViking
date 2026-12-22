@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   DSH_BRIDGE_PATH, assertDshNodeVersion, assertSupportedDshVersion, dshCommand, sanitizeDshEnv, writeDshPatch,
 } from '../src/dsh-runtime.mjs';
+import { writeDshOverlay } from '../src/dsh-profile.mjs';
 import { dshInvocation } from '../../../managed-dsh.cjs';
 import { DshBridgeFramer } from '../src/dsh-bridge/protocol.mjs';
 // The detach policy belongs to the platform adapter, exactly as in the product
@@ -236,6 +237,7 @@ export function cleanupLiveDshRoot(root) {
  */
 export async function startLiveDsh({
   root, env, policy = '', bin = process.env.DSH_BIN || 'dsh', provider = null,
+  overlay = false,
   startupMs = DEFAULT_STARTUP_MS,
 } = {}) {
   if (!root) throw new Error('startLiveDsh requires a prepared root');
@@ -244,9 +246,12 @@ export async function startLiveDsh({
   // through `superagent/settings/mutate`.
   const dataDir = root.dataDir ?? root;
   const workspace = root.workspace ?? path.join(dataDir, 'workspace');
-  const patchPath = writeDshPatch({
-    dataDir, policy, bridgePath: DSH_BRIDGE_PATH, mcp: null,
-  });
+  // The product launch writes the full overlay (bridge row + sessions plugin
+  // row); the older fixture patch only inserts the bridge row. A live case
+  // that exercises the sessions plugin passes `overlay: true`.
+  const patchPath = overlay
+    ? writeDshOverlay({ dataDir })
+    : writeDshPatch({ dataDir, policy, bridgePath: DSH_BRIDGE_PATH, mcp: null });
   if (provider !== null) {
     // Reproduce the overlay the design forbids: a run patch that already names
     // llm-pi-ai, which makes the settings service refuse to write it.
