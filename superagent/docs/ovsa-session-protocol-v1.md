@@ -183,7 +183,7 @@
 
 ## 5. 错误码（`data.code` 优先；文本正则仅兼容回退）
 
-错误帧：`{code:<JSON-RPC 数值>, message, data:{code:<OVSA data.code>, ...}}`（`bridgeErrorFrame`，`protocol.mjs:61-79`）；`data.code` 由 bridge 翻译层产出。daemon 先查 `data.code`（`dshErrorCode`，`dsh-contract.mjs:306-310`），`isDshSessionLost` 等文本正则只留作旧 bridge/legacy 回退。
+错误帧：`{code:<JSON-RPC 数值>, message, data:{code:<OVSA data.code>, ...}}`（`bridgeErrorFrame`，`protocol.mjs:61-79`）；`data.code` 由 bridge 翻译层产出。daemon 先查 `data.code`（`dshErrorCode`，`dsh-contract.mjs:306-310`）；`isDshSessionLost` 等文本正则仅作防御性兜底（非协议路径；新 daemon 对旧 v4 bridge 已在 hello fail-fast，不构成 v4 兼容窗口）。
 
 > **S1 期间 `data.code` 保持现值（`DSH_*`）**；下表是 **OVSA 目标名**，改名另起一笔（§5.1 映射表）。新码（`SESSION_*`、`NOT_INITIALIZED`、`PROTOCOL_UNSUPPORTED`、`INVALID_PARAMS`）直接按目标名上线。
 
