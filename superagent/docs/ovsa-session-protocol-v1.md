@@ -2,7 +2,7 @@
 
 > RFC #9663 工作稿。文中 `task-*`、`dsh-rfc9663-*.md` 为团队内部工作项/审计稿，不随本文件入库；行号以文中基线 commit 为准（PR head 已含 a/b/c 修复与上游合并，部分行号可能位移）。
 
-- 定位：Step 1 的协议契约（**一页 schema**，先于 S1）；daemon 只依赖本页，DSH 原生字段/方法/事件不出现在 daemon。基线 `feat/ovsa-dsh-v2 @ 890df184e`（`#9663` 继续 reference；当前 PR head `659f79276`，docs 分支 `docs/ovsa-session-protocol-v1`）；审计细节见 `dsh-rfc9663-boundary.md` §2，不重复。**第三轮修订**：tool/* 转正（rc.3 抓包）、事件丢失口径（§2.4）、删除 v4 兼容窗口（§1.1）、错误码映射表（§5.1）。
+- 定位：Step 1 的协议契约（**一页 schema**，先于 S1）；daemon 只依赖本页，DSH 原生字段/方法/事件不出现在 daemon。基线 `feat/ovsa-dsh-v2 @ 890df184e`（`#9663` 继续 reference；当前 PR head `8a7788a1e`，docs 分支 `docs/ovsa-session-protocol-v1`）；审计细节见 `dsh-rfc9663-boundary.md` §2，不重复。**第三轮修订**：tool/* 转正（rc.3 抓包）、事件丢失口径（§2.4）、删除 v4 兼容窗口（§1.1）、错误码映射表（§5.1）。
 - 引用约定：`daemon/src/...`、`cli/src/...`、`daemon/test/...` 相对 `[WT]/superagent/packages`；`fixture:N` = `daemon/test/fixtures/dsh-0.3.0-rc.1-turn.json:行`（rc.1 抓包）；`tool-fixture:N` = `daemon/test/fixtures/dsh-0.3.0-rc.3-tool-turn.json:行`（rc.3 带工具回合抓包，`events` 数组 27 条；报告 `dsh-tool-capture-report.md`）。DSH 源码缩写（本机 `dsh@0.3.0-rc.3` 安装包内文件，**不是仓库文件**）：`srv`=`dsh-sdk-jsonrpc-server/src/server.ts`、`idx`=`dsh-sdk-jsonrpc-server/src/index.ts`、`sess`=`dsh-session/src/types.ts`、`known`=`dsh-session/src/known-event-types.ts`、`sess-impl`=`dsh-session/src/session.ts`、`sess-idx`=`dsh-session/src/index.ts`、`sdk`=`dsh-sdk-protocol/src/types.ts`、`agent`=`dsh-agent/src/runtime-types.ts`、`persist`=`dsh-session-data-persisted/src/index.ts`、`perr`=`dsh-session-persistence/src/errors.ts`、`llm`=`dsh-llm/src/types.ts`。**未取证** = 仅在源码/测试桩推断，未在真实 DSH 观测。
 
 ## 0. 协议身份与分层
@@ -84,7 +84,7 @@
 | 15 | `turn/end`（fixture:1290，抓包 2 条） | rc.1 | **translate** | `turn/end` | `{reason:{kind, error?:{message?,code?,status?}}}`：`completed`/`max-tokens` 原样；`aborted`→`cancelled`；`error`→`error`+`{message,code,status}`（`llm:48-66`）；`blocked`/`interrupted`/其它未知→`error`+`{message:'dsh turn ended: <kind>'}`；`forked` 原样（daemon 只累加、不算终态，`dsh-turn.mjs:99-102,119-138`；DSH 枚举 `sess:201-231`） |
 | 16 | `tool/call`（tool-fixture:1131，`events[20]` L1130-1141，seq20） | rc.3 | **translate** | `tool/call` | `{id, name, input}`：`id=data.callId`；`name` 保留全名（抓包 `mcp__personal_agent__task_report`；`mcp__*` 由 daemon 拆 server/name，`dsh-turn.mjs:59-64`）；`input=JSON.parse(data.arguments)`，失败回退原串（抓包 `arguments:'{}'`→`input:{}`）；DSH data `{turn,step,callId,name,arguments}`（`sess:361`） |
 | 17 | `tool/result`（tool-fixture:1143，`events[21]` L1142-1170，seq21） | rc.3 | **translate** | `tool/result` | `{id, failed, output}`：`id=message.toolCallId`；`failed = message.isError===true \|\| Boolean(data.error)`（抓包成功回合 `isError:false` 且 `data.error` 缺省 → `false`）；`output`=message.content 中 text block 以 `\n` 拼接（`dsh-turn.mjs:66-74`）；DSH `data` 为 `{turn,step,message:{role,source,toolCallId,content,isError,id}}`；**event 顶层** `sourceEventSeqs`/`surfaceOp` 与 `data` 同级、不进 payload（`sess:375-388`；顶层字段定义 `sess:470-478,498-518`） |
-| 18 | `workspace-root/change`（tool-fixture:78，`events[3]` L76-82，seq3） | rc.3（rc.1 未出现） | drop | — | rc.3 抓包出现、rc.1 无；已知 DSH 0.3.0 类型（`known:86`）；工作区根变化内部事件，无消费者；不占 OVSA seq |
+| 18 | `workspace-root/change`（tool-fixture:78，`events[3]` L77-84，seq3） | rc.3（rc.1 未出现） | drop | — | rc.3 抓包出现、rc.1 无；已知 DSH 0.3.0 类型（`known:86`）；工作区根变化内部事件，无消费者；不占 OVSA seq |
 
 **计数（按抓包，不混算）**：
 - **rc.1**（`fixture`，27 条 / 15 类）：**translate 3**（`user/message`、`assistant/message`、`turn/end`）/ **drop 12** / **keep 0**。
