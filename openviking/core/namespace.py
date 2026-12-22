@@ -68,7 +68,7 @@ _USER_RELATIVE_ROOT_SEGMENTS = frozenset({"peers", "privacy", "sessions"})
 _CONTENT_SEGMENT_BY_KIND = {"resource": "resources", "skill": "skills"}
 
 # Account-level directories provisioned by DirectoryInitializer.
-BUCKET_ROOT_URIS = ("viking://buckets", "viking://buckets/temp")
+BUCKET_ROOT_URIS = ("viking://buckets", "viking://buckets/temp", "viking://buckets/user")
 
 # ---------------------------------------------------------------------------
 # Buckets subpath registry
@@ -110,12 +110,10 @@ def _resolve_buckets_subpath_resources(parts: list[str]) -> ResolvedNamespace:
     )
 
 
-def _resolve_buckets_subpath_users(parts: list[str]) -> ResolvedNamespace:
-    """viking://buckets/users/{user_id}/... — per-user private storage.
-
-    Placeholder for future impl.
-    """
+def _resolve_buckets_subpath_user(parts: list[str]) -> ResolvedNamespace:
+    """viking://buckets/user/{user_id}/... — per-user private storage."""
     if len(parts) < 3:
+        # viking://buckets/user itself: container, no owner yet.
         return ResolvedNamespace(
             uri=f"viking://{'/'.join(parts)}", scope="buckets", is_container=True
         )
@@ -144,8 +142,8 @@ def _resolve_buckets_subpath_public_ttl(parts: list[str]) -> ResolvedNamespace:
 
 _BUCKETS_SUBPATH_RESOLVERS = {
     "temp": _resolve_buckets_subpath_temp,
+    "user": _resolve_buckets_subpath_user,
     "resources": _resolve_buckets_subpath_resources,
-    "users": _resolve_buckets_subpath_users,
     "public_ttl": _resolve_buckets_subpath_public_ttl,
 }
 
@@ -164,9 +162,13 @@ def _access_buckets_subpath_resources(parts: list[str], ctx: RequestContext) -> 
     return False
 
 
-def _access_buckets_subpath_users(parts: list[str], ctx: RequestContext) -> bool:
-    """Not yet implemented — placeholder closed until business logic lands."""
-    return False
+def _access_buckets_subpath_user(parts: list[str], ctx: RequestContext) -> bool:
+    """Access control for buckets/user: owner-only below user bucket."""
+    if len(parts) <= 2:
+        # viking://buckets  or  viking://buckets/user  — visible container
+        return True
+    # viking://buckets/user/{user_id}/...
+    return parts[2] == ctx.user.user_id
 
 
 def _access_buckets_subpath_public_ttl(parts: list[str], ctx: RequestContext) -> bool:
@@ -176,8 +178,8 @@ def _access_buckets_subpath_public_ttl(parts: list[str], ctx: RequestContext) ->
 
 _BUCKETS_SUBPATH_ACCESSORS = {
     "temp": _access_buckets_subpath_temp,
+    "user": _access_buckets_subpath_user,
     "resources": _access_buckets_subpath_resources,
-    "users": _access_buckets_subpath_users,
     "public_ttl": _access_buckets_subpath_public_ttl,
 }
 

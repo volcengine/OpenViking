@@ -1,0 +1,156 @@
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
+"""Tests for persisting session images into the per-user memory bucket."""
+
+import base64
+import hashlib
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from openviking.message import ImagePart, Message, TextPart
+from openviking.server.identity import RequestContext, Role
+from openviking.session.memory.image_bucket import (
+    contains_memory_bucket_image_uri,
+    is_memory_bucket_image_uri,
+    persist_message_images,
+)
+from openviking_cli.session.user_id import UserIdentifier
+from tests.utils.watch_fixtures import local_viking_fs
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"tiny-image"
+JPEG_BYTES = b"\xff\xd8\xff\xe0" + b"jpeg-image"
+
+
+def _ctx(user_id: str = "alice") -> RequestContext:
+    return RequestContext(user=UserIdentifier("account-a", user_id), role=Role.USER)
+
+
+def _data_uri(data: bytes, mime: str = "image/png") -> str:
+    return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+
+
+def test_memory_bucket_uri_helpers():
+    uri = "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
+
+    assert is_memory_bucket_image_uri(uri)
+    assert is_memory_bucket_image_uri(uri, user_id="alice")
+    assert not is_memory_bucket_image_uri(uri, user_id="bob")
+    assert not is_memory_bucket_image_uri("viking://buckets/user/alice/memory")
+    assert not is_memory_bucket_image_uri("viking://buckets/temp/alice/2026/12/21/a.png")
+    assert contains_memory_bucket_image_uri(f"See [Image]({uri}).")
+    assert not contains_memory_bucket_image_uri("viking://user/alice/resources/image.png")
+
+
+@pytest.mark.asyncio
+async def test_persist_message_images_stores_data_uri_under_calendar_path(tmp_path):
+    vfs = local_viking_fs(tmp_path / "agfs")
+    ctx = _ctx()
+    data_uri = _data_uri(PNG_BYTES)
+    original_image = ImagePart(url=data_uri, detail="high")
+    message = Message(
+        id="m1",
+        role="user",
+        parts=[TextPart("Remember this"), original_image],
+        created_at="2026-12-20T23:30:00-02:00",
+    )
+
+    stored = await persist_message_images([message], viking_fs=vfs, ctx=ctx)
+
+    digest = hashlib.sha256(PNG_BYTES).hexdigest()[:16]
+    expected_uri = (
+        f"viking://buckets/user/alice/memory/2026/12/21/{digest}.png"
+    )
+    assert stored == 1
+    assert isinstance(message.parts[1], ImagePart)
+    assert message.parts[1] is not original_image
+    assert message.parts[1].url == expected_uri
+    assert message.parts[1].detail == "high"
+    assert original_image.url == data_uri
+    assert await vfs.read_file_bytes(expected_uri, ctx=ctx) == PNG_BYTES
+
+
+@pytest.mark.asyncio
+async def test_persist_message_images_copies_viking_resource_image(tmp_path):
+    vfs = local_viking_fs(tmp_path / "agfs")
+    ctx = _ctx()
+    source_uri = "viking://user/alice/resources/images/photo.jpg"
+    await vfs.write_file_bytes(source_uri, JPEG_BYTES, ctx=ctx)
+    message = Message(
+        id="m1",
+        role="user",
+        parts=[ImagePart(url=source_uri)],
+        created_at="2026-12-21T08:00:00Z",
+    )
+
+    stored = await persist_message_images([message], viking_fs=vfs, ctx=ctx)
+
+    digest = hashlib.sha256(JPEG_BYTES).hexdigest()[:16]
+    expected_uri = f"viking://buckets/user/alice/memory/2026/12/21/{digest}.jpg"
+    assert stored == 1
+    assert message.parts[0].url == expected_uri
+    assert await vfs.read_file_bytes(expected_uri, ctx=ctx) == JPEG_BYTES
+    assert await vfs.read_file_bytes(source_uri, ctx=ctx) == JPEG_BYTES
+
+
+@pytest.mark.asyncio
+async def test_persist_message_images_keeps_existing_bucket_uri_and_skips_unknown_scheme(
+    tmp_path,
+):
+    vfs = local_viking_fs(tmp_path / "agfs")
+    ctx = _ctx()
+    existing_uri = "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
+    message = Message(
+        id="m1",
+        role="user",
+        parts=[
+            ImagePart(url=existing_uri),
+            ImagePart(url="ftp://example.com/photo.png"),
+        ],
+        created_at="2026-12-21T08:00:00Z",
+    )
+
+    stored = await persist_message_images([message], viking_fs=vfs, ctx=ctx)
+
+    assert stored == 0
+    assert message.parts[0].url == existing_uri
+    assert message.parts[1].url == "ftp://example.com/photo.png"
+
+
+@pytest.mark.asyncio
+async def test_persist_message_images_keeps_original_url_when_write_fails(tmp_path, monkeypatch):
+    vfs = local_viking_fs(tmp_path / "agfs")
+    ctx = _ctx()
+    monkeypatch.setattr(
+        vfs,
+        "write_file_bytes",
+        AsyncMock(side_effect=OSError("disk full")),
+    )
+    data_uri = _data_uri(PNG_BYTES)
+    message = Message(
+        id="m1",
+        role="user",
+        parts=[ImagePart(url=data_uri)],
+        created_at="2026-12-21T08:00:00Z",
+    )
+    warnings = []
+    logger = SimpleNamespace(warning=lambda *args, **kwargs: warnings.append((args, kwargs)))
+
+    stored = await persist_message_images(
+        [message], viking_fs=vfs, ctx=ctx, logger=logger
+    )
+
+    assert stored == 0
+    assert message.parts[0].url == data_uri
+    assert len(warnings) == 1
+    assert data_uri not in str(warnings[0])
+
+
+@pytest.mark.asyncio
+async def test_persist_message_images_noop_without_viking_fs():
+    data_uri = _data_uri(PNG_BYTES)
+    message = Message(id="m1", role="user", parts=[ImagePart(url=data_uri)])
+
+    assert await persist_message_images([message], viking_fs=None, ctx=_ctx()) == 0
+    assert message.parts[0].url == data_uri

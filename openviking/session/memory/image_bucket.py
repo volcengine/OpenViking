@@ -1,0 +1,229 @@
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
+"""Persist session image parts in the per-user memory bucket."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import logging
+import re
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Any, List, Optional
+
+from openviking.core.namespace import uri_parts
+from openviking.message import Message
+from openviking.message.part import ImagePart
+from openviking.observability.log_safety import short_hash
+from openviking.parse.network import (
+    ParserNetworkContext,
+    ParserNetworkOperation,
+    create_parser_httpx_client,
+)
+from openviking.utils.image_search import is_data_image_uri, is_http_url, is_viking_uri
+from openviking.utils.media_limits import MAX_MEDIA_FILE_BYTES
+from openviking.utils.multimodal import detect_image_format
+from openviking.utils.network_guard import (
+    build_httpx_request_validation_hooks,
+    ensure_public_remote_target,
+)
+from openviking.utils.time_utils import parse_iso_datetime
+
+if TYPE_CHECKING:
+    from openviking.server.identity import RequestContext
+    from openviking.storage.viking_fs import VikingFS
+
+MEMORY_BUCKET_SUBDIR = "memory"
+_HTTP_TIMEOUT_SECONDS = 30.0
+_IMAGE_EXT_BY_MIME = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/gif": "gif",
+    "image/webp": "webp",
+}
+_MEMORY_BUCKET_IMAGE_URI_RE = re.compile(
+    r"viking://buckets/user/[a-zA-Z0-9_.@-]+/memory/"
+    r"[^\s<>\]\)\"'，。；：！？、,;:!?（）【】《》]+"
+)
+
+
+def memory_bucket_root(ctx: "RequestContext") -> str:
+    """Return the per-user memory bucket root."""
+    return f"viking://buckets/user/{ctx.user.user_id}/{MEMORY_BUCKET_SUBDIR}"
+
+
+def is_memory_bucket_image_uri(uri: str, *, user_id: Optional[str] = None) -> bool:
+    """Return whether uri points below ``viking://buckets/user/{uid}/memory``."""
+    try:
+        parts = uri_parts(uri)
+    except ValueError:
+        return False
+    if len(parts) < 5 or parts[:2] != ["buckets", "user"]:
+        return False
+    if parts[3] != MEMORY_BUCKET_SUBDIR:
+        return False
+    return user_id is None or parts[2] == user_id
+
+
+def contains_memory_bucket_image_uri(content: str) -> bool:
+    """Return whether text contains a memory bucket image URI."""
+    return bool(_MEMORY_BUCKET_IMAGE_URI_RE.search(content or ""))
+
+
+def memory_bucket_image_uri(
+    ctx: "RequestContext",
+    *,
+    created_at: Any,
+    data: bytes,
+    logger: Any = None,
+) -> str:
+    """Build the content-addressed calendar path for one stored image."""
+    year, month, day = _bucket_date_parts(created_at)
+    mime_type = detect_image_format(data, logger or logging.getLogger(__name__))
+    ext = _IMAGE_EXT_BY_MIME.get(mime_type, "png")
+    digest = hashlib.sha256(data).hexdigest()[:16]
+    return f"{memory_bucket_root(ctx)}/{year}/{month}/{day}/{digest}.{ext}"
+
+
+def _bucket_date_parts(created_at: Any) -> tuple[str, str, str]:
+    dt: Optional[datetime] = None
+    if isinstance(created_at, datetime):
+        dt = created_at
+    elif created_at:
+        try:
+            dt = parse_iso_datetime(str(created_at))
+        except (TypeError, ValueError):
+            dt = None
+    if dt is None:
+        dt = datetime.now(timezone.utc)
+    elif dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+    return f"{dt.year:04d}", f"{dt.month:02d}", f"{dt.day:02d}"
+
+
+def _decode_data_image_uri(url: str) -> bytes:
+    header, _, payload = url.partition(",")
+    if not payload or ";base64" not in header.lower():
+        raise ValueError("Unsupported image data URI")
+    if len(payload) > (MAX_MEDIA_FILE_BYTES * 4 // 3) + 4:
+        raise ValueError("Image exceeds the media file size limit")
+    try:
+        data = base64.b64decode(payload)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("Invalid base64 image data URI") from exc
+    if len(data) > MAX_MEDIA_FILE_BYTES:
+        raise ValueError("Image exceeds the media file size limit")
+    return data
+
+
+async def _download_http_image(url: str) -> bytes:
+    ensure_public_remote_target(url)
+    client = create_parser_httpx_client(
+        ParserNetworkContext(ParserNetworkOperation.HTTP_RESOURCE, url),
+        timeout=_HTTP_TIMEOUT_SECONDS,
+        follow_redirects=True,
+        event_hooks=build_httpx_request_validation_hooks(ensure_public_remote_target),
+        trust_env=False,
+    )
+    async with client:
+        async with client.stream("GET", url) as response:
+            response.raise_for_status()
+            content_length = response.headers.get("content-length")
+            if content_length:
+                try:
+                    declared = int(content_length)
+                except ValueError:
+                    declared = 0
+                if declared > MAX_MEDIA_FILE_BYTES:
+                    raise ValueError("Image exceeds the media file size limit")
+            chunks: List[bytes] = []
+            total = 0
+            async for chunk in response.aiter_bytes():
+                total += len(chunk)
+                if total > MAX_MEDIA_FILE_BYTES:
+                    raise ValueError("Image exceeds the media file size limit")
+                chunks.append(chunk)
+            return b"".join(chunks)
+
+
+async def _store_image_part(
+    part: ImagePart,
+    *,
+    message: Message,
+    viking_fs: "VikingFS",
+    ctx: "RequestContext",
+    logger: Any,
+) -> Optional[str]:
+    url = (part.url or "").strip()
+    if not url:
+        return None
+    if is_viking_uri(url):
+        if is_memory_bucket_image_uri(url, user_id=ctx.user.user_id):
+            return url
+        data = await viking_fs.read_file_bytes(url, ctx=ctx, max_bytes=MAX_MEDIA_FILE_BYTES)
+    elif is_data_image_uri(url):
+        data = _decode_data_image_uri(url)
+    elif is_http_url(url):
+        data = await _download_http_image(url)
+    else:
+        return None
+    if not data:
+        raise ValueError("Image data is empty")
+    target_uri = memory_bucket_image_uri(
+        ctx, created_at=message.created_at, data=data, logger=logger
+    )
+    await viking_fs.write_file_bytes(target_uri, data, ctx=ctx)
+    return target_uri
+
+
+def _log_persist_failure(logger: Any, message: Message, url: str, exc: Exception) -> None:
+    if logger is None:
+        return
+    scheme = url.split(":", 1)[0] if ":" in url else "unknown"
+    logger.warning(
+        "message image bucket persist failed; keeping original URL message_hash=%s "
+        "source_hash=%s source_scheme=%s error_type=%s",
+        short_hash(str(getattr(message, "id", ""))),
+        short_hash(url),
+        scheme,
+        type(exc).__name__,
+        extra={"degraded": True, "error_type": type(exc).__name__},
+    )
+
+
+async def persist_message_images(
+    messages: List[Message],
+    *,
+    viking_fs: Optional["VikingFS"],
+    ctx: Optional["RequestContext"],
+    logger: Any = None,
+) -> int:
+    """Store message image parts in the user's memory bucket and rewrite their URLs."""
+    if viking_fs is None or ctx is None:
+        return 0
+    stored = 0
+    for message in messages:
+        parts = getattr(message, "parts", None) or []
+        replacement_parts: Optional[List[Any]] = None
+        for index, part in enumerate(parts):
+            if not isinstance(part, ImagePart):
+                continue
+            try:
+                target_uri = await _store_image_part(
+                    part, message=message, viking_fs=viking_fs, ctx=ctx, logger=logger
+                )
+            except Exception as exc:
+                _log_persist_failure(logger, message, part.url or "", exc)
+                continue
+            if not target_uri or target_uri == part.url:
+                continue
+            if replacement_parts is None:
+                replacement_parts = list(parts)
+            replacement_parts[index] = ImagePart(url=target_uri, detail=part.detail)
+            stored += 1
+        if replacement_parts is not None:
+            message.parts = replacement_parts
+    return stored

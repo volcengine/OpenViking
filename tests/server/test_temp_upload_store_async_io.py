@@ -15,7 +15,13 @@ from openviking.server import temp_upload_store
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, Role
 from openviking.service.filesystem.directory_expire.calendar import CalendarCleanup
-from openviking.service.filesystem.directory_expire.scopes import ScopeStats
+from openviking.service.filesystem.directory_expire.memory import MemoryBucketCleanup
+from openviking.service.filesystem.directory_expire.scopes import (
+    AVAILABLE_SCOPES,
+    DirectoryTaskScope,
+    ScopeStats,
+    resolve_scopes,
+)
 from openviking.service.filesystem.directory_expire.temp import TempBucketCleanup
 from openviking.service.filesystem.service import FSService
 from openviking_cli.exceptions import PermissionDeniedError
@@ -204,7 +210,7 @@ async def test_temp_cleanup_deletes_whole_expired_day(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("scope", ["events", "temp"])
+@pytest.mark.parametrize("scope", ["events", "temp", "memory_bucket"])
 @pytest.mark.parametrize(
     ("cutoff", "expired_days", "retained_days", "future_month"),
     [
@@ -243,9 +249,12 @@ async def test_cleanup_only_locks_and_deletes_expired_days(
     if scope == "events":
         root = "viking://user/alice/memories/events"
         cleanup = CalendarCleanup(FSService(viking_fs=vfs), page_size=1)
-    else:
+    elif scope == "temp":
         root = "viking://buckets/temp/alice"
         cleanup = TempBucketCleanup(vfs)
+    else:
+        root = "viking://buckets/user/alice/memory"
+        cleanup = MemoryBucketCleanup(vfs)
 
     old_days = [f"{root}/{day}" for day in expired_days]
     live_days = [f"{root}/{day}" for day in retained_days]
@@ -287,7 +296,7 @@ async def test_cleanup_only_locks_and_deletes_expired_days(
     for period in ("2020", "2020/03", future_month, *(day[:7] for day in expired_days)):
         assert await vfs.exists(f"{root}/{period}", ctx=ctx)
 
-    if scope == "temp":
+    if scope in {"temp", "memory_bucket"}:
         vector_store.delete_uris.assert_not_awaited()
     else:
         deleted = {
@@ -295,6 +304,23 @@ async def test_cleanup_only_locks_and_deletes_expired_days(
             for call in vector_store.delete_uris.await_args_list
         }
         assert deleted == dict.fromkeys(old_days, True)
+
+
+def test_memory_bucket_scope_is_available():
+    assert DirectoryTaskScope.MEMORY_BUCKET.value == "memory_bucket"
+    assert DirectoryTaskScope.MEMORY_BUCKET in AVAILABLE_SCOPES
+    assert DirectoryTaskScope.MEMORY_BUCKET in resolve_scopes("all")
+
+
+@pytest.mark.asyncio
+async def test_memory_bucket_cleanup_ignores_missing_root(tmp_path):
+    vfs = local_viking_fs(tmp_path / "agfs")
+    stats = ScopeStats()
+    cutoff_ms = int(datetime(2026, 12, 21, 12, tzinfo=timezone.utc).timestamp() * 1000)
+
+    await MemoryBucketCleanup(vfs).clean(_ctx(), cutoff_ms, stats)
+
+    assert stats.to_dict() == {"scanned": 0, "deleted": 0, "skipped": 0, "failed": 0}
 
 
 @pytest.mark.asyncio

@@ -70,6 +70,7 @@ from openviking.session.extraction_batch import (
 from openviking.session.memory.constants import (
     AGENT_EVOLUTION_MEMORY_TYPES,
 )
+from openviking.session.memory.image_bucket import persist_message_images
 from openviking.session.memory.memory_updater import MemoryUpdateError
 from openviking.session.memory.utils.language import resolve_output_language_from_conversation
 from openviking.session.memory_policy import MemoryPolicy
@@ -1087,6 +1088,12 @@ class Session:
                 group, self._tool_output_externalization_config
             )
             messages.extend(group)
+        await persist_message_images(
+            messages,
+            viking_fs=self._viking_fs,
+            ctx=self.ctx,
+            logger=logger,
+        )
         await self._append_messages_authoritatively(messages)
         return messages
 

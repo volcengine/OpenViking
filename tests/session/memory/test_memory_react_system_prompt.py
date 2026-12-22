@@ -4,13 +4,17 @@
 Test that provider instruction correctly instructs LLM.
 """
 
+import base64
 from types import SimpleNamespace
 
 import pytest
 
 from openviking.message import ImagePart, Message, TextPart, ToolPart
+from openviking.server.identity import RequestContext, Role
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
 from openviking.session.memory.vision_message_normalizer import IMAGE_DESCRIPTION_PROMPT
+from openviking_cli.session.user_id import UserIdentifier
+from tests.utils.watch_fixtures import local_viking_fs
 
 
 @pytest.fixture(autouse=True)
@@ -397,6 +401,136 @@ class TestSessionConversationToolFiltering:
         assert len(messages) == 1
         assert any(isinstance(part, ImagePart) for part in messages[0].parts)
         assert provider.messages is not messages
+
+
+    async def test_prepare_extraction_messages_uses_bucket_image_bytes_for_vlm(self, tmp_path):
+        class FakeVisionVLM:
+            def __init__(self):
+                self.messages = None
+
+            def is_available(self):
+                return True
+
+            async def get_vision_completion_async(self, **kwargs):
+                self.messages = kwargs.get("messages")
+                return "A tiny bucket image."
+
+        vfs = local_viking_fs(tmp_path / "agfs")
+        ctx = RequestContext(
+            user=UserIdentifier("account-a", "alice"),
+            role=Role.USER,
+        )
+        bucket_uri = (
+            "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
+        )
+        image_bytes = b"\x89PNG\r\n\x1a\n" + b"tiny"
+        await vfs.write_file_bytes(bucket_uri, image_bytes, ctx=ctx)
+        messages = [
+            Message(
+                id="m1",
+                role="user",
+                parts=[
+                    TextPart("Please remember this image."),
+                    ImagePart(url=bucket_uri, detail="auto"),
+                ],
+            )
+        ]
+        fake_vlm = FakeVisionVLM()
+        provider = SessionExtractContextProvider(
+            messages=messages,
+            vlm_config=fake_vlm,
+            output_language_override="en",
+            ctx=ctx,
+            viking_fs=vfs,
+        )
+
+        await provider.prepare_extraction_messages()
+        prompt_message = provider._build_conversation_message()
+
+        assert "Please remember this image." in prompt_message["content"]
+        assert f"[Image]({bucket_uri})" in prompt_message["content"]
+        assert "A tiny bucket image." in prompt_message["content"]
+        image_items = [
+            item
+            for item in fake_vlm.messages[0]["content"]
+            if item.get("type") == "image_url"
+        ]
+        assert len(image_items) == 1
+        assert image_items[0]["image_url"]["url"].startswith("data:image/png;base64,")
+        assert base64.b64encode(image_bytes).decode("ascii") in image_items[0]["image_url"]["url"]
+        assert image_items[0]["image_url"]["detail"] == "auto"
+        instruction = provider.instruction()
+        assert "Image URI Handling" in instruction
+        assert "viking://buckets/user/{user_id}/memory/..." in instruction
+
+    async def test_prepare_extraction_messages_keeps_bucket_link_without_vlm(self, tmp_path):
+        vfs = local_viking_fs(tmp_path / "agfs")
+        ctx = RequestContext(
+            user=UserIdentifier("account-a", "alice"),
+            role=Role.USER,
+        )
+        bucket_uri = (
+            "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
+        )
+        await vfs.write_file_bytes(bucket_uri, b"\x89PNG\r\n\x1a\n" + b"tiny", ctx=ctx)
+        messages = [
+            Message(
+                id="m1",
+                role="user",
+                parts=[ImagePart(url=bucket_uri)],
+            )
+        ]
+        provider = SessionExtractContextProvider(
+            messages=messages,
+            vlm_config=SimpleNamespace(is_available=lambda: False),
+            output_language_override="en",
+            ctx=ctx,
+            viking_fs=vfs,
+        )
+
+        await provider.prepare_extraction_messages()
+        prompt_message = provider._build_conversation_message()
+
+        assert f"[Image]({bucket_uri})" in prompt_message["content"]
+        assert "[Image description]" not in prompt_message["content"]
+        assert "Image URI Handling" in provider.instruction()
+
+    async def test_prepare_extraction_messages_skips_vlm_when_bucket_image_missing(self, tmp_path):
+        class NeverCalledVLM:
+            def is_available(self):
+                return True
+
+            async def get_vision_completion_async(self, **kwargs):
+                raise AssertionError("VLM must not be called without image content")
+
+        vfs = local_viking_fs(tmp_path / "agfs")
+        ctx = RequestContext(
+            user=UserIdentifier("account-a", "alice"),
+            role=Role.USER,
+        )
+        missing_uri = (
+            "viking://buckets/user/alice/memory/2026/12/21/fedcba9876543210.png"
+        )
+        messages = [
+            Message(
+                id="m1",
+                role="user",
+                parts=[ImagePart(url=missing_uri)],
+            )
+        ]
+        provider = SessionExtractContextProvider(
+            messages=messages,
+            vlm_config=NeverCalledVLM(),
+            output_language_override="en",
+            ctx=ctx,
+            viking_fs=vfs,
+        )
+
+        await provider.prepare_extraction_messages()
+        prompt_message = provider._build_conversation_message()
+
+        assert f"[Image]({missing_uri})" in prompt_message["content"]
+        assert "[Image description]" not in prompt_message["content"]
 
 
 def test_session_provider_empty_messages_still_uses_environment_fallback(monkeypatch):

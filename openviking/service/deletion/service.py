@@ -502,6 +502,10 @@ class DeletionService:
                 continue
 
     async def _delete_uploads(self, ctx: RequestContext) -> None:
+        # TODO: Unify user-deletion bucket cleanup in one entry point. Before
+        # cleanup, verify there are no running upload/task operations, then
+        # delete both the temp bucket and the entire
+        # viking://buckets/user/{user_id} tree together.
         viking_fs = self._service.viking_fs
         try:
             await viking_fs.remove_files(
