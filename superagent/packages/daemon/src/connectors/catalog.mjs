@@ -129,6 +129,11 @@ const MANIFESTS = Object.freeze({
   }),
 });
 
+// The built-in connectors by id, in the order their sections are assembled from
+// (conversation-policy.mjs); a tool description speaks of the ones an instance
+// runs (describe.mjs).
+export const CONNECTOR_IDS = Object.freeze(Object.keys(MANIFESTS));
+
 export function getConnectorManifest(id) {
   const manifest = MANIFESTS[id];
   if (!manifest) throw new Error(`unknown connector: ${id}`);

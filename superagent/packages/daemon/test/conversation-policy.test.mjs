@@ -79,6 +79,31 @@ describe('conversation policy assemble', () => {
     assert.match(assembleConversationPolicy({ connectors: ['lark'] }), /never pass `--profile`/);
   });
 
+  it('mentions no IM the instance does not run, in the router policy or the worker policy', () => {
+    // `email` is left out: it also names a kind of non-chat event, which every
+    // policy speaks of. Anything else that names an IM is a leftover, because
+    // the shared sections say what a connector takes and the sections of the
+    // connectors in use say how.
+    const names = /\b(lark|slack|weixin|telegram|onebot|dingtalk)\b|\bQQ\b/g;
+    const sets = [['lark'], ['slack'], ['weixin'], ['telegram'], ['onebot'], ['qq'], ['dingtalk'],
+      ['lark', 'slack'], ['weixin', 'telegram'], ['qq', 'onebot'], ['lark', 'email']];
+    for (const connectors of sets) {
+      // OneBot shows QQ numbers; either name is fine where OneBot runs.
+      const allowed = new Set([...connectors, ...(connectors.includes('onebot') ? ['qq'] : []), ...(connectors.includes('qq') ? ['onebot'] : [])]);
+      for (const [kind, text] of [['router', assembleConversationPolicy({ connectors, soulText: '' })], ['worker', assembleWorkerPolicy({ connectors })]]) {
+        const foreign = [...new Set([...text.matchAll(names)].map((match) => (match[0] === 'QQ' ? 'qq' : match[1].toLowerCase())))].filter((im) => !allowed.has(im));
+        assert.deepEqual(foreign, [], `${connectors.join('+')} ${kind}`);
+      }
+    }
+    // What the shared mechanisms say about bodies no longer repeats one IM's rules.
+    const weixinMechanisms = assembleConversationPolicy({ connectors: ['weixin'], soulText: '' });
+    assert.doesNotMatch(weixinMechanisms, /card_images|Lark cards/);
+    // Lark's own section still carries what a card, a voice message or an image needs.
+    const lark = assembleConversationPolicy({ connectors: ['lark'], soulText: '' });
+    assert.match(lark, /card_images/);
+    assert.match(lark, /audio goes as a voice message/);
+  });
+
   it('keeps QQ owner routing and reply limits in single and mixed sessions', () => {
     for (const connectors of [['qq'], ['qq', 'email'], ['lark', 'slack', 'telegram', 'qq']]) {
       const text = assembleConversationPolicy({ connectors, soulText: role('colleague') });
@@ -284,8 +309,8 @@ describe('conversation policy assemble', () => {
     }
   });
 
-  it('advertises every bundled CLI from the same catalog as the runtime PATH', () => {
-    const config = { connectors: ['weixin'] };
+  it('advertises every bundled CLI from the same catalog as the runtime PATH, and only the ones its connectors serve', () => {
+    const config = { connectors: ['lark', 'slack'] };
     const text = assembleConversationPolicy(config);
     const worker = assembleWorkerPolicy(config);
     for (const prompt of [text, worker]) {
@@ -295,6 +320,17 @@ describe('conversation policy assemble', () => {
     assert.match(worker, /never use a CLI to message people/);
     assert.ok(agentCliCommands().some(({ name }) => name === 'rg'));
     assert.match(text, /messages still go through the Core tools/);
+    // A CLI whose IM this instance does not run is left out, but rg (the shell
+    // rules, no connector) stays, and the catalog still knows every binary.
+    const slackBin = cliCommandCode(agentCliCommands().find(({ name }) => name === 'slack').bin);
+    const larkBin = cliCommandCode(agentCliCommands().find(({ name }) => name === 'lark-cli').bin);
+    const rgBin = cliCommandCode(agentCliCommands().find(({ name }) => name === 'rg').bin);
+    const weixin = assembleConversationPolicy({ connectors: ['weixin'] });
+    assert.ok(weixin.includes(`- rg: ${rgBin}`));
+    assert.ok(!weixin.includes(slackBin), 'no Slack CLI on a Weixin-only instance');
+    assert.ok(!weixin.includes(larkBin), 'no lark-cli on a Weixin-only instance');
+    assert.ok(agentCliCommands({ connectors: ['weixin'] }).some(({ name }) => name === 'lark-cli'), 'the catalog still lists it');
+    assert.ok(!assembleWorkerPolicy({ connectors: ['slack'] }).includes(larkBin));
   });
 
   it('keeps search commands and flags in system capabilities rather than the Soul', () => {
@@ -362,7 +398,7 @@ describe('conversation policy assemble', () => {
       fs.mkdirSync(path.dirname(bin), { recursive: true });
       fs.writeFileSync(bin, '#!/bin/sh\nprintf "%s:%s\\n" "$1" "$LARKSUITE_CLI_PROFILE"\n', { mode: 0o755 });
     }
-    const text = assembleConversationPolicy({ larkCliBin, slackCliBin, meetingNotes: true });
+    const text = assembleConversationPolicy({ connectors: ['lark', 'slack'], larkCliBin, slackCliBin, meetingNotes: true });
     assert.doesNotMatch(text, /\{\{LARK_CLI/);
     assert.match(text, /never pass `--profile`/);
     assert.match(text, /auth, login, config, or profile commands/);

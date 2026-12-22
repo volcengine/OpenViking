@@ -478,12 +478,17 @@ function shellSection(config, { runtime = null, worker = false } = {}) {
 }
 
 function bundledCliSection(config, { worker = false } = {}) {
+  // Only the CLIs that serve an IM this instance runs: a Weixin-only instance
+  // has no use for lark-cli's path, and the line costs every turn. `rg` serves
+  // the shell rules and has no connector.
+  const enabled = connectorsOf(config);
+  const commands = agentCliCommands(config).filter(({ connectors }) => !connectors || connectors.some((id) => enabled.includes(id)));
   return [
     '## Bundled command-line tools',
     '',
     'These CLIs are installed with OpenViking SuperAgent and available in your shell. Use the configured commands below, including when a login shell resets PATH. Follow the connector rules for their use; ' + (worker ? 'never use a CLI to message people. The router delivers your report.' : 'messages still go through the Core tools.'),
     'Use only the identities configured by the daemon; do not log in, configure accounts, or change profiles.',
-    ...agentCliCommands(config).map(({ name, bin }) => `- ${name}: ${cliCommandCode(bin)}`),
+    ...commands.map(({ name, bin }) => `- ${name}: ${cliCommandCode(bin)}`),
   ].join('\n');
 }
 

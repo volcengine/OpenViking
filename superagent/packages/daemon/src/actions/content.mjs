@@ -7,21 +7,30 @@ import { createHash } from 'node:crypto';
 import { preparePrivateDirectory } from '../private-temp.mjs';
 import { readWorkspaceFile } from '../workspace-file.mjs';
 import { LARK_STICKER_KEY, isLarkStickerKey } from '../lark.mjs';
+import { on } from './describe.mjs';
 import { IMAGE_ALIAS, MAX_CARD_IMAGES, MAX_CARD_IMAGE_BYTES, cardImageFormat, checkCardImageTemplate, validateCard } from '../card-images.mjs';
 export { MAX_CARD_BYTES } from '../card-images.mjs';
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
+// Bodies every delivery tool takes. A connector that does not take one refuses
+// it when it is called (its manifest says so), so a description here never names
+// an IM: what a connector takes is its own section's business, and the ones that
+// turn a file into a voice message or a video say so there.
 export const CONTENT_PROPERTIES = {
   markdown: { type: 'string', minLength: 1, description: 'Message text (Markdown where the connector supports it). Mutually exclusive with file_path/file_key/sticker/card/choices.' },
-  file_path: { type: 'string', minLength: 1, description: 'Local file relative to the agent workspace, at most 20 MiB. Images are sent as images; on Lark, audio (.opus/.ogg, or mp3/wav/m4a and similar, converted to Opus) is sent as a voice message, and .mp4/.mov as a video. No URLs, absolute paths, traversal, or symlinks escaping the workspace.' },
-  file_key: { type: 'string', pattern: '^file_[A-Za-z0-9_-]{8,}$', description: 'Lark only: existing IM file key from trusted tool output, sent without uploading.' },
-  sticker: { type: 'string', pattern: LARK_STICKER_KEY.source, description: 'Lark only: the file_key of an existing sticker, exactly as in a "[sticker file_key=...]" placeholder, sent as a sticker message. Stickers cannot be uploaded.' },
-  card: { type: 'object', description: 'Lark only: inline interactive card JSON (Card 1.0 elements or Card 2.0 body.elements), at most 30 KiB. Callback controls arrive as user input, never executed by the daemon. For a single-choice question prefer choices.' },
+  file_path: { type: 'string', minLength: 1, description: [
+    'Local file relative to the agent workspace, at most 20 MiB. Images are sent as images.',
+    on(['lark'], 'On Lark, audio (.opus/.ogg, or mp3/wav/m4a and similar, converted to Opus) is sent as a voice message, and .mp4/.mov as a video.'),
+    'No URLs, absolute paths, traversal, or symlinks escaping the workspace.',
+  ] },
+  file_key: { type: 'string', pattern: '^file_[A-Za-z0-9_-]{8,}$', description: 'Existing IM file key from trusted tool output, sent without uploading, where the connector takes one.' },
+  sticker: { type: 'string', pattern: LARK_STICKER_KEY.source, description: 'The file_key of an existing sticker, exactly as in a "[sticker file_key=...]" placeholder, sent as a sticker message where the connector takes one. Stickers cannot be uploaded.' },
+  card: { type: 'object', description: 'Inline interactive card JSON (Card 1.0 elements or Card 2.0 body.elements), at most 30 KiB, where the connector takes a card. Callback controls arrive as user input, never executed by the daemon. For a single-choice question prefer choices.' },
   card_images: { type: 'object', minProperties: 1, maxProperties: MAX_CARD_IMAGES,
     propertyNames: { pattern: IMAGE_ALIAS }, additionalProperties: { type: 'string', minLength: 1, maxLength: 4096 },
-    description: 'Lark only, only with card: map unique aliases to workspace-relative images (JPEG/PNG/GIF/WebP/BMP/ICO/TIFF, nonempty, at most 10 MiB each). Use each alias in a complete img_key value {{image:alias}}. Up to 32 aliases; identical bytes upload once. Resources belong to the card, not a second body.' },
-  choices: { type: 'object', additionalProperties: false, required: ['prompt', 'options'], description: 'Lark only: a single-choice question card. The selected key later arrives as authenticated card input.', properties: {
+    description: 'Only with card, where the connector takes card images: map unique aliases to workspace-relative images (JPEG/PNG/GIF/WebP/BMP/ICO/TIFF, nonempty, at most 10 MiB each). Use each alias in a complete img_key value {{image:alias}}. Up to 32 aliases; identical bytes upload once. Resources belong to the card, not a second body.' },
+  choices: { type: 'object', additionalProperties: false, required: ['prompt', 'options'], description: 'A single-choice question card, where the connector takes a card. The selected key later arrives as authenticated card input.', properties: {
     prompt: { type: 'string', minLength: 1, maxLength: 2000 },
     options: { type: 'array', minItems: 2, maxItems: 10, items: {
       type: 'object', additionalProperties: false, required: ['key', 'label'], properties: {

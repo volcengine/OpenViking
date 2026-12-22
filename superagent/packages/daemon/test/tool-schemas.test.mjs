@@ -2,8 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
-import { TOOLS, validateInput } from '../src/actions/tools.mjs';
+import { TOOLS, toolDefinition, validateInput } from '../src/actions/tools.mjs';
+import { BUILTIN_CONNECTORS, descriptionText } from '../src/actions/describe.mjs';
+
+const { CONNECTOR_IDS } = createRequire(import.meta.url)('../src/connectors/catalog.mjs');
 
 // Go's regexp limit: agy compiles every advertised pattern with it and refuses
 // the whole toolbox, failing every turn, if one does not compile.
@@ -62,5 +66,98 @@ describe('Core tool schemas', () => {
     const list = tool('openviking_list').inputSchema.properties.uri;
     validateInput(list, 'viking://');
     assert.throws(() => validateInput(list, `viking://${'a'.repeat(2001)}`), /too long/);
+  });
+});
+
+// Every part of a description that speaks of IMs, wherever it sits: an id the
+// catalog does not know would silently drop its text on every instance.
+function connectorParts(description, at, found = []) {
+  if (!Array.isArray(description)) return found;
+  description.forEach((part, index) => {
+    if (typeof part === 'object' && part !== null) found.push({ at: `${at}[${index}]`, ids: part.on });
+  });
+  return found;
+}
+
+function toolParts() {
+  return TOOLS.flatMap((entry) => [
+    ...connectorParts(entry.description, `${entry.name}.description`),
+    ...connectorParts(entry.botOnlyDescription, `${entry.name}.botOnlyDescription`),
+    ...Object.entries(entry.inputSchema.properties ?? {}).flatMap(([key, property]) =>
+      connectorParts(property?.description, `${entry.name}.${key}`)),
+  ]);
+}
+
+// The IMs a rendered tool surface names. `email` is left out: it is also a kind
+// of non-chat event, which the tools speak of on every instance.
+const IM_NAMES = /\b(lark|slack|weixin|telegram|onebot|dingtalk)\b|\bQQ\b/g;
+function namedIms(text) {
+  return [...new Set([...text.matchAll(IM_NAMES)].map((match) => match[1]?.toLowerCase() ?? 'qq'))];
+}
+
+function surface(connectors) {
+  return TOOLS.map((entry) => {
+    const definition = toolDefinition(entry, { connectors });
+    return {
+      name: entry.name,
+      description: definition.description,
+      fields: Object.fromEntries(Object.entries(definition.inputSchema.properties)
+        .map(([key, property]) => [key, property.description])),
+    };
+  });
+}
+
+describe('tool descriptions follow the instance connectors', () => {
+  it('names only connectors the catalog has', () => {
+    assert.deepEqual([...BUILTIN_CONNECTORS].sort(), [...CONNECTOR_IDS].sort());
+    const unknown = toolParts().filter(({ ids }) => !Array.isArray(ids) || ids.some((id) => !CONNECTOR_IDS.includes(id)));
+    assert.deepEqual(unknown, []);
+    assert.ok(toolParts().length > 10, 'the walk reaches the parts');
+  });
+
+  it('speaks of no IM the instance does not run', () => {
+    for (const connector of CONNECTOR_IDS) {
+      // A QQ number is what OneBot shows its people as, so either name is fine there.
+      const allowed = new Set([connector, ...(connector === 'onebot' ? ['qq'] : []), ...(connector === 'qq' ? ['onebot'] : [])]);
+      for (const { name, description, fields } of surface([connector])) {
+        for (const [where, text] of [['', description], ...Object.entries(fields)]) {
+          const foreign = namedIms(String(text)).filter((im) => !allowed.has(im));
+          assert.deepEqual(foreign, [], `${connector} ${name}${where ? `.${where}` : ''}: ${text}`);
+        }
+      }
+    }
+  });
+
+  it('leaves no field without a description, and keeps every text in one piece', () => {
+    for (const connectors of [...CONNECTOR_IDS.map((id) => [id]), CONNECTOR_IDS]) {
+      for (const { name, description, fields } of surface(connectors)) {
+        assert.ok(typeof description === 'string' && description.trim(), `${connectors.join('+')} ${name}`);
+        assert.doesNotMatch(description, /\s{2,}|\s$/, `${connectors.join('+')} ${name}`);
+        const raw = TOOLS.find((entry) => entry.name === name);
+        for (const [field, text] of Object.entries(fields)) {
+          if (!Array.isArray(raw.inputSchema.properties[field]?.description)) continue;
+          // A field whose whole text belongs to an IM carries a stand-in (otherwise),
+          // so a description that is rendered from parts is never left empty.
+          assert.ok(typeof text === 'string' && text.trim(), `${connectors.join('+')} ${name}.${field}`);
+          assert.doesNotMatch(text, /\[object Object\]/, `${connectors.join('+')} ${name}.${field}`);
+        }
+      }
+    }
+  });
+
+  it('tells an instance that runs them all what each one takes', () => {
+    const all = new Map(surface(CONNECTOR_IDS).map(({ name, description, fields }) => [name, { description, fields }]));
+    assert.match(all.get('list_chats').description, /Slack returns one page/);
+    assert.match(all.get('list_chats').description, /DingTalk lists groups visible/);
+    assert.match(all.get('list_chats').description, /OneBot also lists the private chats/);
+    assert.match(all.get('list_chats').description, /On Lark, as: "user"/);
+    for (const [im, pattern] of [['Lark: pass the image_key', /Lark: pass the image_key/], ['slack', /Slack: message_id/],
+      ['weixin', /Weixin: only message_id/], ['telegram', /Telegram: only message_id/], ['onebot', /OneBot: only message_id/]]) {
+      assert.match(all.get('get_message_media').description, pattern, im);
+    }
+    assert.match(all.get('send_message').fields.mention_user_ids, /Lark: open_ids/);
+    assert.match(all.get('send_message').fields.mention_user_ids, /OneBot: QQ numbers/);
+    assert.match(all.get('send_message').fields.file_path, /On Lark, audio/);
+    assert.equal(descriptionText(['a', { on: ['lark'], text: 'b' }, { on: ['slack'], text: 'c' }], ['slack']), 'a c');
   });
 });

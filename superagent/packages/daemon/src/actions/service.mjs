@@ -882,6 +882,10 @@ export class ActionService {
     let workerProfiles = [];
     if (tool.workerChoiceInput) workerProfiles = accepting ? this.configuredProfiles() : this.workerProfiles();
     return toolDefinition(tool, {
+      // What the instance runs, as its conversation policy reads it
+      // (conversation-policy.mjs): a description part about another IM is left
+      // out. Without the setting nothing is known, so every part is shown.
+      connectors: this.config.connectors,
       larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
       taskProgress: Boolean(this.tasks?.progress),
       workerProfiles,
