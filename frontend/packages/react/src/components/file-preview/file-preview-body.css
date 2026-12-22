@@ -143,6 +143,8 @@
 
 .ov-file-preview__levels {
   flex: none;
+  min-width: 0;
+  padding-inline: 10px;
 }
 
 .ov-file-preview__levels .arco-tabs-content {
