@@ -88,7 +88,7 @@ For [rule compilation](rules.md), set `to` to `viking://~/memories/rules` and su
 | `X-Request-Id` | Header | string | No | `null` | Request correlation ID forwarded to Runtime as `X-Tt-Logid` |
 | `compile_name` | Body | string | Conditional | `null` | Saved configuration name (send only `compile_name` and optional `args`) |
 | `from` / `to` / `skill` / `instruction` | Body | array / string | Conditional | `null` | [Rule inputs](rules.md) or deprecated one-off full inputs (cannot be combined with `compile_name`) |
-| `args` | Body | object | No | `null` | Named runs support `is_full_mode` (only the boolean `true` forces a full compile for this run), `session-id` (resume a local conversation), `loop_turn` (maximum rounds in Simple mode: `max(150, loop_turn)`), and `owner_user_id` (GLOBAL only). Scheduling fields and server-owned keys (`mode`, `last_compile_time`, `changes`) are unsupported. |
+| `args` | Body | object | No | `null` | Named runs support `is_full_mode` (only the boolean `true` forces a full compile for this run), `session-id` (resume a local conversation), `loop_turn` (maximum turns per compile worker `max(150, loop_turn)`), and `owner_user_id` (GLOBAL only). Scheduling fields and server-owned keys (`mode`, `last_compile_time`, `changes`) are unsupported. |
 
 **Request**
 

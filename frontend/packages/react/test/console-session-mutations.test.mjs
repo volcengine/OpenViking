@@ -55,7 +55,7 @@ test('shared Console renames provider-backed sessions without a host rename call
     },
     {
       chatOptions: { service },
-      conversation: { messageList: false, composer: false },
+      conversation: { slots: { messageList: false, composer: false } },
       defaultMode: 'conversation',
     },
   );
@@ -83,12 +83,12 @@ test('closing a session dialog with the mouse restores history focus without sho
     defaultMode: 'conversation',
     conversation: {
       messages: [],
-      messageList: false,
-      composer: false,
+      slots: { messageList: false, composer: false },
+
       sessions: {
         items: [{ id: 'first', title: 'First' }],
         onNew() {},
-        onSelect() {},
+        onActiveChange() {},
         onRename() {},
       },
     },
@@ -139,7 +139,7 @@ test('session history can rename a session and delete the active session after c
   };
   const view = await mount(() => ok([]), {
     chatOptions: { service },
-    conversation: { messageList: false, composer: false },
+    conversation: { slots: { messageList: false, composer: false } },
     defaultMode: 'conversation',
   });
   try {

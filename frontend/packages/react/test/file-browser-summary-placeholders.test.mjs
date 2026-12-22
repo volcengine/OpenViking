@@ -94,8 +94,7 @@ test('native directory summary placeholders show level-specific Chinese empty st
   const view = await mount(
     tree(fetch, uri, {
       rootUri: 'viking://',
-      locale: 'zh-CN',
-      dashboardKinds: [],
+      slots: { dashboard: null },
     }),
   );
 
@@ -138,7 +137,7 @@ test('directory summary Markdown can mention the native placeholder suffixes', a
   const view = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(probe(api)),
     ),
   );

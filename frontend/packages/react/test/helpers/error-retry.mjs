@@ -13,7 +13,7 @@ export function fault() {
   return state;
 }
 
-export const retrySlot = (reset) =>
+export const retrySlot = ({ reset }) =>
   h(
     'button',
     {

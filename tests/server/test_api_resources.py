@@ -4,6 +4,7 @@
 """Tests for resource management endpoints."""
 
 import asyncio
+import json
 import zipfile
 from datetime import datetime
 from types import SimpleNamespace
@@ -479,6 +480,15 @@ async def test_add_resource_with_home_alias_resources_parent_initializes_root(
     archive_path = upload_temp_dir / "user_short_docs.zip"
     with zipfile.ZipFile(archive_path, "w") as zf:
         zf.writestr("user_short_docs/readme.md", "# hello\n")
+    (upload_temp_dir / f"{archive_path.name}.ov_upload.meta").write_text(
+        json.dumps(
+            {
+                "account": "default",
+                "user": "default",
+                "original_filename": archive_path.name,
+            }
+        )
+    )
 
     resp = await client.post(
         "/api/v1/resources",
@@ -850,7 +860,7 @@ async def test_shared_temp_upload_failed_consume_is_retryable(
     read_bytes = service.viking_fs.read_file_bytes
 
     async def fail_shared_read(uri, **kwargs):
-        if uri.startswith("viking://upload/"):
+        if uri.startswith("viking://buckets/temp/"):
             raise OSError("shared content temporarily unavailable")
         return await read_bytes(uri, **kwargs)
 

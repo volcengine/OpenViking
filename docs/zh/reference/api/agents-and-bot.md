@@ -88,7 +88,7 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 | `X-Request-Id` | Header | string | 否 | `null` | 请求链路 ID，透传给 Runtime 的 `X-Tt-Logid` |
 | `compile_name` | Body | string | 条件必填 | `null` | 已保存配置名（仅可与可选 `args` 同传） |
 | `from` / `to` / `skill` / `instruction` | Body | array / string | 条件必填 | `null` | [规则编译参数](rules.md)或已弃用的一次性全量输入（不可与 `compile_name` 混用） |
-| `args` | Body | object | 否 | `null` | 按名称运行时支持 `is_full_mode`（仅布尔值 `true` 强制本次全量编译）、`session-id`（续接本地会话）、`loop_turn`（Simple 模式最大轮数 `max(150, loop_turn)`）及仅限 GLOBAL 角色使用的 `owner_user_id`。不支持调度字段与服务端内部键（`mode`、`last_compile_time`、`changes`）。 |
+| `args` | Body | object | 否 | `null` | 按名称运行时支持 `is_full_mode`（仅布尔值 `true` 强制本次全量编译）、`session-id`（续接本地会话）、`loop_turn`（每个编译 worker 的轮数上限 `max(150, loop_turn)`）及仅限 GLOBAL 角色使用的 `owner_user_id`。不支持调度字段与服务端内部键（`mode`、`last_compile_time`、`changes`）。 |
 
 **请求示例**
 

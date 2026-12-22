@@ -114,7 +114,7 @@ Create only the categories you need — directly under a Resource root or inside
 
 - **Entity collections**: Name domain collections naturally (`items/`, `people/`, `companies/`). On commercial VikingDB, declare an entity directory with `as_item=true` to retrieve one entity as a unit via [Retrieval API](../reference/api/retrieval.md).
 - **Time-series material**: Layer daily reports or archives by date inside a category rather than creating one category per date. Server-side path variables work directly in URIs — for example `viking://resources/docs/{calendar:ym}/` resolves to `docs/2026/05/` (common variables: `{calendar:today}`, `{calendar:ym}`, `{calendar:yq}`, `{calendar:yw}`). See [Viking URI](../concepts/viking-uri.md).
-- **Format support**: A directory name does not imply parser support; verify [supported resource formats](../reference/api/resources.md) before importing.
+- **Format support**: A directory name does not imply parser support. PDFs, Office docs, 3D STEP/STP, CAD DWG, audio/video, and other heavy formats are best handled by the [Understanding API](understanding-api.md), which covers 43 multimodal file types and preserves structured detail. Plain text, Markdown, and code stay on the built-in parsers. See [supported resource formats](../reference/api/resources.md) for the full list.
 
 ### Agent filing rules
 

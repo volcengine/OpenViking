@@ -2,39 +2,34 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderMarkup } from './helpers/csr-render.mjs';
-import {
-  ScopeSwitcher,
-  ScopeSelector,
-} from '@openviking/react/components/scope-switcher';
+import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 
-const identity = { key: 'library' };
 const trigger = { label: 'Current library' };
 const data = {
-  selectedId: 'one',
+  onSelectionChange() {},
+  selectedKey: 'one',
   options: [
     { id: 'one', label: 'One' },
     { id: 'two', label: 'Two', disabled: true },
   ],
 };
-const state = { visible: true };
-/** Renders one selectable level, with any group overridden per test. */
-const render = ({ data: d, state: st, actions, slots } = {}) =>
-  renderMarkup(
-    createElement(
-      ScopeSwitcher,
-      null,
-      createElement(ScopeSelector, {
-        kind: 'selectable',
-        identity,
-        trigger,
-        data: { ...data, ...d },
-        state: { ...state, ...st },
-        actions,
-        slots,
-      }),
-    ),
-  );
 
+const render = ({ data: overrides, state, slots } = {}) =>
+  renderMarkup(
+    createElement(ScopeCascade, {
+      levels: [
+        {
+          trigger,
+          ...data,
+          ...overrides,
+          open: true,
+          onOpenChange() {},
+          state,
+          slots,
+        },
+      ],
+    }),
+  );
 test('renders selected and disabled options without API dependencies', () => {
   const html = render();
   assert.match(html, /role="option" aria-selected="true"/);
@@ -54,33 +49,16 @@ test('loading and failure hide stale options and support host recovery content',
   assert.doesNotMatch(html, /role="option"/);
 });
 
-test('search requires a callback and respects total or an active query', () => {
-  assert.doesNotMatch(render({ data: { total: 30 } }), /type="search"/);
+test('the selector derives search visibility from its options and active query', () => {
+  const options = Array.from({ length: 11 }, (_, i) => ({
+    id: String(i),
+    label: 'Space ' + i,
+  }));
   assert.doesNotMatch(
-    render({ data: { total: 10 }, actions: { onSearchKeywordChange() {} } }),
+    render({ data: { options: options.slice(0, 10) } }),
     /type="search"/,
   );
-  assert.match(
-    render({ data: { total: 11 }, actions: { onSearchKeywordChange() {} } }),
-    /type="search"/,
-  );
-  assert.match(
-    render({
-      state: { searchKeyword: 'on' },
-      actions: { onSearchKeywordChange() {} },
-    }),
-    /<mark>On<\/mark>e/,
-  );
-});
-
-test('every keyword hit is highlighted, case-insensitively', () => {
-  const html = render({
-    data: { options: [{ id: 'one', label: 'One and one' }] },
-    state: { searchKeyword: 'ONE' },
-    actions: { onSearchKeywordChange() {} },
-  });
-  assert.equal((html.match(/<mark>/g) ?? []).length, 2);
-  assert.match(html, /<mark>One<\/mark> and <mark>one<\/mark>/);
+  assert.match(render({ data: { options } }), /type="search"/);
 });
 
 test('the component renders the selection it is given, without normalising it', () => {
@@ -93,43 +71,15 @@ test('the component renders the selection it is given, without normalising it', 
   // belongs to whoever owns the selection. The view must not invent one: an
   // empty or unknown id marks nothing, and the trigger keeps the host's label.
   for (const selectedId of ['', 'missing']) {
-    const html = render({ data: { options, selectedId } });
+    const html = render({ data: { options, selectedKey: selectedId } });
     assert.doesNotMatch(html, /aria-selected="true"/);
   }
   // A valid id is rendered as given.
-  assert.match(render({ data: { options, selectedId: 'c' } }), /Gamma/);
+  assert.match(render({ data: { options, selectedKey: 'c' } }), /Gamma/);
   // A disabled match keeps both flags: disabled blocks interaction, it does not
   // clear the selection. The host is expected to normalise it away.
-  const disabled = render({ data: { options, selectedId: 'b' } });
+  const disabled = render({ data: { options, selectedKey: 'b' } });
   assert.match(disabled, /aria-selected="true"[^>]*aria-disabled="true"/);
-});
-
-test('a paged subset still shows search when the full set crosses the threshold', () => {
-  const options = Array.from({ length: 20 }, (_, i) => ({
-    id: String(i),
-    label: `Library ${i}`,
-  }));
-  const html = render({
-    data: { options, selectedId: '0', visibleOptions: options.slice(0, 5) },
-    actions: { onSearchKeywordChange() {} },
-  });
-  assert.match(html, /type="search"/);
-});
-
-test('a selection filtered out of view stays selected', () => {
-  const options = [
-    { id: 'a', label: 'Alpha' },
-    { id: 'b', label: 'Beta' },
-  ];
-  // 'a' is selected but the search only shows 'b'. It is still valid, so the
-  // panel must not mark 'b' as selected or fall back to it.
-  const html = render({
-    data: { options, selectedId: 'a', visibleOptions: [options[1]] },
-    state: { searchKeyword: 'bet' },
-    actions: { onSearchKeywordChange() {} },
-  });
-  assert.match(html, /Beta/);
-  assert.doesNotMatch(html, /aria-selected="true"/);
 });
 
 test('busy disables all options; disabled and fixed levels have no panel', () => {
@@ -140,15 +90,9 @@ test('busy disables all options; disabled and fixed levels have no panel', () =>
   );
   assert.doesNotMatch(render({ state: { disabled: true } }), /role="dialog"/);
   const html = renderMarkup(
-    createElement(
-      ScopeSwitcher,
-      null,
-      createElement(ScopeSelector, {
-        kind: 'fixed',
-        identity: { key: 'library' },
-        trigger: { label: 'Fixed library' },
-      }),
-    ),
+    createElement(ScopeCascade, {
+      levels: [{ trigger: { label: 'Fixed library' } }],
+    }),
   );
   assert.match(html, /Fixed library/);
   assert.doesNotMatch(html, /<button|role="dialog"/);
@@ -157,22 +101,19 @@ test('busy disables all options; disabled and fixed levels have no panel', () =>
 test('a host-owned panel is marked so it shares the default height cap', () => {
   const custom = render({
     slots: {
-      renderPanel: ({ list }) => createElement('section', null, list),
+      panel: ({ list }) => createElement('section', null, list),
     },
   });
   assert.match(custom, /ov-scope-switcher__panel--custom/);
   assert.doesNotMatch(render(), /ov-scope-switcher__panel--custom/);
 });
 
-test('panel and row slots compose with default contents', () => {
+test('custom panel keeps the default option list', () => {
   const html = render({
     slots: {
-      renderPanel: ({ list }) =>
-        createElement('section', null, 'Libraries', list),
-      renderOption: (content) =>
-        createElement('span', null, content, 'Custom suffix'),
+      panel: ({ list }) => createElement('section', null, 'Libraries', list),
     },
   });
   assert.match(html, /<section>Libraries/);
-  assert.match(html, /Custom suffix/);
+  assert.match(html, /role="option"/);
 });

@@ -65,6 +65,7 @@ from openviking.service.filesystem.directory_expire.scopes import (
     resolve_scopes,
 )
 from openviking.service.filesystem.directory_expire.sessions import SessionCleanup
+from openviking.service.filesystem.directory_expire.temp import TempBucketCleanup
 from openviking.service.task.tracker import (
     TaskAlreadyActive,
     TaskRecord,
@@ -2604,18 +2605,25 @@ class FSService:
     async def execute_directory_expire(self, message: DirectoryTaskMessage) -> dict[str, Any]:
         """Run one queue message without mutating its enqueue-time cutoff."""
         viking_fs = self._ensure_initialized()
-        sessions = self._sessions
-        if sessions is None:
-            raise NotInitializedError("SessionService")
+
+        requested_scope = normalize_scope(message.scope)
+        if (
+            DirectoryTaskScope.SESSIONS in resolve_scopes(requested_scope)
+            and self._sessions is None
+        ):
+            raise NotInitializedError(
+                "SessionService",
+                details={"scope": requested_scope.value, "missing": "SessionService"},
+            )
 
         ctx = RequestContext(
             user=UserIdentifier(message.account_id, message.user_id),
             role=Role.USER,
         )
         calendar = CalendarCleanup(self)
-        session_cleanup = SessionCleanup(self, viking_fs, sessions)
+        session_cleanup = SessionCleanup(self, viking_fs, self._sessions)
+        temp_cleanup = TempBucketCleanup(viking_fs)
 
-        requested_scope = normalize_scope(message.scope)
         result: dict[str, Any] = {
             "scope": requested_scope.value,
             "older_than_days": message.older_than_days,
@@ -2628,6 +2636,8 @@ class FSService:
                 await calendar.clean(ctx, message.cutoff_ms, stats)
             elif scope is DirectoryTaskScope.SESSIONS:
                 await session_cleanup.clean(ctx, message.cutoff_ms, stats)
+            elif scope is DirectoryTaskScope.TEMP:
+                await temp_cleanup.clean(ctx, message.cutoff_ms, stats)
             else:  # pragma: no cover - resolve_scopes rejects additions first
                 raise NotInitializedError(f"DirectoryTaskScope:{scope.value}")
             result["scopes"][scope.value] = stats.to_dict()

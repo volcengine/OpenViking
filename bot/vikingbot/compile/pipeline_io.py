@@ -75,10 +75,13 @@ class PipelineResume:
         self.plan = plan
         self.groups = {}
         self.jobs = {}
+        self.decisions: dict[str, dict] = {}
         # Each pair ties a target file to the workspace path of its confirmed draft.
         self.published_drafts: set[tuple[str, str]] = set()
         assignments = {}
         for row in messages:
+            if row.get("kind") == "decision" and row.get("stage"):
+                self.decisions[row["stage"]] = row
             kind, stage = row.get("kind"), row.get("stage")
             task = row["task_id"]
             attempt = (task, row.get("attempt_id"))
@@ -142,6 +145,10 @@ class PipelineResume:
                 )
         return None
 
+    def decision(self, stage):
+        """Return the latest decision a resumed task recorded for a stage, or None."""
+        return self.decisions.get(stage)
+
     def path(self, task, relative):
         """Locate a retained artifact without following symlinks or leaving its task workspace."""
         if not task.startswith("cmp_") or Path(task).name != task:
@@ -195,6 +202,12 @@ class PipelineResume:
             return None
         if row.get("read_all_evidence"):
             runtime.recovery_evidence.update(fields["source_refs"])
+        skipped = row.get("skipped_ranges")
+        if isinstance(skipped, dict):
+            allowed = set(fields["source_refs"])
+            runtime.skipped_ranges.update(
+                {ref: str(reason) for ref, reason in skipped.items() if ref in allowed}
+            )
         return documents
 
 

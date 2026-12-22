@@ -25,7 +25,7 @@ test('file-browser failure and retry copy update with language while keeping the
   const view = await mount(
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       h(FileBrowser, { defaultUri: 'viking://resources/demo.md' }),
     ),
   );
@@ -42,19 +42,18 @@ test('file-browser failure and retry copy update with language while keeping the
   }
 });
 
-test('file-browser preview footer follows language and supports a typed host formatter', async () => {
+test('file-browser preview footer follows language and uses application translations for character counts', async () => {
   await initI18n('zh');
   const fetch = recordingFetch(({ path }) => {
     if (path === '/api/v1/fs/ls') return ok([]);
     if (path === '/api/v1/fs/stat') return ok({ isDir: false });
     return ok('');
   });
-  const element = (labels) =>
+  const element = () =>
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       h(FileBrowser, {
-        labels,
         defaultUri: 'viking://resources/empty.txt',
       }),
     );
@@ -63,12 +62,16 @@ test('file-browser preview footer follows language and supports a typed host for
     assert.match(view.container.textContent, /0 字符数/);
     await act(() => getI18n().changeLanguage('en'));
     assert.match(view.container.textContent, /0 characters/);
-    await view.render(
-      element({ formatCharacterCount: (count) => `Host count=${count}` }),
+    await act(async () =>
+      initI18n('en', {
+        file_browser_format_character_count_other:
+          'Host count={formattedCount}',
+      }),
     );
     assert.match(view.container.textContent, /Host count=0/);
   } finally {
     await view.unmount();
+    initI18n('en');
   }
 });
 
@@ -100,7 +103,7 @@ test('standalone file-browser Hook localizes loaded summaries without refetching
   const element = (summaryLabels) =>
     h(
       HookProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       h(Demo, { summaryLabels }),
     );
   const view = await mount(element());

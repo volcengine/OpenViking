@@ -3,17 +3,14 @@ import { useId, useState, type RefObject } from 'react';
 
 import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
 
-import type { Locale } from '../../shared/locale.js';
 import type { FilePreviewLabels } from './types.js';
 
 export function FilePreviewVersionNote({
-  locale,
   text,
   triggerRef,
   onClose,
   onConfirm,
 }: {
-  locale?: Locale;
   text: Required<FilePreviewLabels>;
   triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
@@ -25,7 +22,7 @@ export function FilePreviewVersionNote({
     <ScopedModal
       open
       title={text.versionNoteTitle}
-      locale={locale}
+
       triggerRef={triggerRef}
       onClose={onClose}
       className="ov-file-preview-version-note"

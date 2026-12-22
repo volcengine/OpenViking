@@ -4,7 +4,7 @@ import {
   type Workflow,
 } from '../../shared/monitoring/workflow.js';
 import { scopeMonitoring } from './monitoring.js';
-import type { ScopeSwitcherOption } from '../../components/scope-switcher/index.js';
+import type { ScopeSelectorOption } from '../../components/scope-selector/types.js';
 import type {
   ScopeCascadeApi,
   ScopeCascadeController,
@@ -154,7 +154,7 @@ export function createScopeController(
       notify(index);
     }
   };
-  const select = (index: ScopeCascadeIndex, candidate: ScopeSwitcherOption) => {
+  const select = (index: ScopeCascadeIndex, candidate: ScopeSelectorOption) => {
     const state = snapshots[index];
     if (!active || !state.enabled || state.loading || state.error) return;
     const option = state.options.find(
@@ -176,7 +176,7 @@ export function createScopeController(
         listeners[index].delete(listener);
       };
     },
-    select: (option: ScopeSwitcherOption) => select(index, option),
+    select: (option: ScopeSelectorOption) => select(index, option),
     refresh: () => {
       void load(index);
     },

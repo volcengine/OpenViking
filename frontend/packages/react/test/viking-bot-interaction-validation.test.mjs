@@ -46,16 +46,20 @@ test('text is required by default, optional text stays empty, and validation nev
 test('invalid schedules and absent targets disable submission; valid schedules can submit', async () => {
   const view = await mount(
     h(VikingBotInteraction, {
+      onSubmit: () => assert.fail('invalid answer submitted'),
       request: {
         kind: 'schedule',
-        initialValue: { mode: 'daily', time: '25:00' },
+        defaultValue: { mode: 'daily', time: '25:00' },
       },
     }),
   );
   const submit = () => view.container.querySelector('button[type=submit]');
   try {
     assert.equal(submit().disabled, true);
-    await input(view.container.querySelector('[name=schedule-time]'), '10:30');
+    await input(
+      view.container.querySelector('[data-field="schedule-time"] input'),
+      '10:30',
+    );
     assert.equal(submit().disabled, false);
     await view.render(
       h(VikingBotInteraction, {
@@ -73,7 +77,7 @@ test('blank targets cannot submit programmatically or advance a sequence', async
     const answers = [];
     const target = {
       kind: 'target',
-      initialUri: '   ',
+      defaultUri: '   ',
       directoryPicker: { rows: [] },
     };
     const view = await mount(
@@ -89,15 +93,29 @@ test('blank targets cannot submit programmatically or advance a sequence', async
         view.container.querySelector('button[type=submit]').disabled,
         true,
       );
-      await act(async () =>
-        view.container
-          .querySelector('form')
-          .dispatchEvent(
-            new window.Event('submit', { bubbles: true, cancelable: true }),
-          ),
-      );
+      const rejectBlank = () =>
+        act(async () => {
+          view.container
+            .querySelector('form')
+            .dispatchEvent(
+              new window.Event('submit', { bubbles: true, cancelable: true }),
+            );
+        });
+      await rejectBlank();
+      const first = toastContent();
+      assert.ok(first);
+      await rejectBlank();
+      // Cross both the old notice's delayed removal and its exit animation.
+      for (const ms of [150, 350])
+        await act(
+          async () => new Promise((resolve) => setTimeout(resolve, ms)),
+        );
       assert.equal(answers.length, 0);
-      assert.ok(toastContent());
+      assert.ok(!first.isConnected);
+      assert.equal(
+        document.querySelectorAll('.arco-message-content').length,
+        1,
+      );
       if (sequence)
         assert.match(
           view.container.querySelector('[data-active-step]').textContent,

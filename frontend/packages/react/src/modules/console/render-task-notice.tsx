@@ -36,7 +36,7 @@ export function renderTaskNotice({
   notice: Omit<TaskNotice, 'type' | 'expires'>;
 } {
   const { taskNotice } = resolveConsoleLocale();
-  const resourceUri = content.showResourceUri === false ? undefined : task.uri;
+  const resourceUri = content.resourceUriDisabled ? undefined : task.uri;
   const actions = content.actions ?? [];
   const type =
     content.type ??
