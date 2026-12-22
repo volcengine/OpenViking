@@ -57,7 +57,7 @@ description: 多租户账号、用户、用户组、冻结文件、运行时配�
 | `account_id` | Body | string | 是 | - | 唯一账号 ID（文件存储后端 `<= 255` UTF-8 字节） |
 | `admin_user_id` | Body | string | 是 | - | 首个 `admin` 用户 ID（`<= 255` 字符） |
 | `seed` | Body | string | 否 | `null` | 确定性 API Key 种子（`sha256(user_id + "\0" + seed)`）；省略时随机生成；`trusted` 模式下不使用 |
-| `user_config` | Body | object | 否 | `null` | 首个管理员初始配置（`description`、`add_targets`、`memory_policy`、`privacy`、`team_compile_status`） |
+| `user_config` | Body | object | 否 | `null` | 首个管理员初始配置（`add_targets`、`memory_policy`、`privacy`、`team_compile_status`） |
 | `settings` | Body | object | 否 | `null` | 账号初始运行时配置（仅 `ROOT`）；创建期 `vectordb` 与 `embedding` 模型身份字段只能在此提交 |
 
 **请求示例**
@@ -222,7 +222,7 @@ curl -X DELETE http://localhost:1933/api/v1/admin/accounts/acme \
 | `user_id` | Body | string | 是 | - | 账号内唯一用户 ID（`<= 255` 字符） |
 | `role` | Body | string | 否 | `"user"` | `"user"` 或 `"admin"`（`ROOT`/`ADMIN`）；`"global"` 仅限 `ROOT`；禁止 `"root"` |
 | `seed` | Body | string | 否 | `null` | 确定性 API Key 种子（`sha256(user_id + "\0" + seed)`）；`trusted` 模式不使用 |
-| `user_config` | Body | object | 否 | `null` | 初始配置（`description`、`add_targets`、`memory_policy`、`privacy`、`team_compile_status`） |
+| `user_config` | Body | object | 否 | `null` | 初始配置（`add_targets`、`memory_policy`、`privacy`、`team_compile_status`） |
 
 **请求示例**
 
@@ -444,12 +444,6 @@ curl -X POST http://localhost:1933/api/v1/admin/accounts/acme/users/bob/key \
 **返回字段**：新签发的 `user_key`。`USER` 自助轮换必须通过个人 API Key 认证（OAuth/OIDC/LDAP/trusted 返回 `403 PERMISSION_DENIED`）。`trusted` 模式下，`ROOT`/`ADMIN` 返回 `412 FAILED_PRECONDITION`，`USER` 返回 `403 PERMISSION_DENIED`。
 **SDK**：Python `admin_regenerate_key` · TypeScript `adminRegenerateKey` · Go `AdminRegenerateKey`、`AdminRegenerateKeyWithOptions`
 
-### 批量读取成员描述
-
-`POST /api/v1/admin/accounts/{account_id}/user-descriptions` · 仅限 `ROOT`
-
-请求体 `{"user_ids":["alice","bob"]}` 接受 1 至 100 个用户 ID。响应中的 `result` 形如 `{"account_id":"team","descriptions":{"alice":"研发"}}`。仅返回该空间当前成员可读取的非空描述，跳过 GLOBAL 和已删除成员。不返回密钥或其他设置。
-
 ### 查询用户配置
 
 `GET /api/v1/admin/accounts/{account_id}/users/{user_id}/settings` · 权限：`ROOT`、`ADMIN`、`USER`（自身）
@@ -499,7 +493,7 @@ curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/users/bob/settings 
 }
 ```
 
-**返回字段**：解析 `viking://~` 后的生效 `add_targets`（用户与服务端默认均未设置时为 `null`）、展开后的 `memory_policy`、生效 `privacy` 及 `team_compile_status`。 已设置时还会返回当前成员的 `description`。
+**返回字段**：解析 `viking://~` 后的生效 `add_targets`（用户与服务端默认均未设置时为 `null`）、展开后的 `memory_policy`、生效 `privacy` 及 `team_compile_status`。
 **SDK**：仅 HTTP API。
 
 ### 更新用户配置
@@ -517,7 +511,6 @@ curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/users/bob/settings 
 | `add_targets` | Body | object \| null | 否 | - | `resource_uri` 须位于 `viking://resources`、`viking://~/resources` 或 `viking://~/peers/{peer_id}/resources` 下；`skill_uri` 须为 `viking://~/skills` 或 `viking://agent/skills`；`null` 清除覆盖 |
 | `memory_policy` | Body | object \| null | 否 | - | 控制 `memory_types`（`experiences` 自动展开为 `cases`、`trajectories`、`experiences`）；`null` 清除覆盖；`{}` 表示显式空策略 |
 | `privacy` | Body | object \| null | 否 | - | `mode`（`off`\|`registered`\|`auto`\|`auto_strict`，默认 `off`）、`restore`（bool，默认 `true`）、`custom_rules`（唯一 `id` + `prefix`/`min_length` 或 Rust `regex`）、`never_mask`（精确字符串列表）；数组整体替换；`null` 清除覆盖 |
-| `description` | Body | string 或 null | 否 | - | 仅 ROOT 和所属空间 ADMIN 可修改。最多 256 个字符，空字符串或 null 清空，省略则保留原值 |
 | `team_compile_status` | Body | string | 否 | `"closed"` | `"open"`、`"closed"` 或 `"suspend"` |
 
 **请求示例**

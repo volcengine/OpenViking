@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Union
 
 from openviking.config.vlm import VLMHandle
-from openviking.core.model_context import vlm_operation
 from openviking.prompts import render_prompt
 from openviking_cli.utils.extractor import ImageInfo, TableInfo
 from openviking_cli.utils.llm import parse_json_from_response
@@ -63,7 +62,6 @@ class VLMProcessor:
             raise RuntimeError("VLMProcessor requires an explicitly resolved VLM")
         return self._vlm
 
-    @vlm_operation("resource_parse")
     async def understand_image(
         self,
         image: Union[Path, bytes],
@@ -160,7 +158,6 @@ class VLMProcessor:
             meta={"source": "raw_data", "rows": table.rows, "cols": table.cols},
         )
 
-    @vlm_operation("resource_parse")
     async def _understand_table_from_image(
         self,
         table: TableInfo,
@@ -202,7 +199,6 @@ class VLMProcessor:
             detail_text="[Table content]",
         )
 
-    @vlm_operation("resource_parse")
     async def understand_page(
         self,
         image: Union[Path, bytes],
@@ -283,7 +279,6 @@ class VLMProcessor:
         batch_results.sort(key=lambda x: x[0])
         return [r for _, results in batch_results for r in results]
 
-    @vlm_operation("resource_parse")
     async def _batch_understand_pages_single_call(
         self,
         images: List[Union[Path, bytes]],
@@ -358,7 +353,6 @@ class VLMProcessor:
                 title, reason, instruction, content_preview, tables, sections, meta
             )
 
-    @vlm_operation("resource_parse")
     async def _batch_analyze_with_vision(
         self,
         title: str,
@@ -455,7 +449,6 @@ class VLMProcessor:
             sections=[{"abstract": s.get("title", ""), "overview": ""} for s in sections],
         )
 
-    @vlm_operation("resource_parse")
     async def _batch_analyze_text_only(
         self,
         title: str,
@@ -629,7 +622,6 @@ Please output in JSON format:
 
         return results
 
-    @vlm_operation("resource_parse")
     async def _filter_image_batch(
         self,
         batch: List[tuple],  # [(image_data: bytes, context: str), ...]
@@ -701,7 +693,6 @@ Please output in JSON format:
             for _ in batch
         ]
 
-    @vlm_operation("resource_parse")
     async def _filter_single_image(
         self,
         image_info: tuple,  # (image_data: bytes, context: str)

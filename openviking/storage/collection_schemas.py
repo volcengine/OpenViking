@@ -799,7 +799,6 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         import time as _time
 
                         _embed_t0 = _time.monotonic()
-                        from openviking.core.model_context import bind_system_task
                         from openviking.observability.reporting.facts import bind_embedding_purpose
                         from openviking.observability.reporting.token_sources import (
                             bind_dashboard_token_source_type,
@@ -810,15 +809,10 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             from openviking.utils.model_aimd import offline_model_scope
 
                             model_scope = offline_model_scope()
-                            # A worker can outlive its creator. Unmarked and old queue
-                            # messages must also clear any inherited task label.
-                            system_scope = bind_system_task(embedding_msg.system_task)
                         else:
                             model_scope = nullcontext()
-                            system_scope = nullcontext()
                         with (
                             model_scope,
-                            system_scope,
                             bind_ingestion_source_type(embedding_msg.source_type),
                             bind_embedding_purpose(purpose),
                             bind_dashboard_token_source_type(embedding_msg.dashboard_source_type),

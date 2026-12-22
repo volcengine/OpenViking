@@ -12,7 +12,6 @@ from threading import Lock
 from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, TypeVar, Union
 
 from openviking.models.model_error import model_error_kind
-from openviking.models.usage_guard import observe_model_usage, usage_field
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.embedding_input import (
     resolve_embedding_max_input_tokens,
@@ -416,37 +415,30 @@ class EmbedderBase(ABC):
                 semaphore = _get_async_embed_semaphore(self.max_concurrent)
             wait_started = time.monotonic()
             await semaphore.acquire()
+            wait_elapsed = time.monotonic() - wait_started
+        telemetry = get_current_telemetry()
+        telemetry.set("embedding.async.max_concurrent", self.max_concurrent)
+        telemetry.set("embedding.async.wait_ms", round(wait_elapsed * 1000, 3))
+
+        started = time.monotonic()
         previous_started_at = self._active_call_started_at
-        telemetry = None
-        started = None
+        self._active_call_started_at = started
         try:
-            with observe_model_usage():
-                if semaphore is not None:
-                    wait_elapsed = time.monotonic() - wait_started
-                telemetry = get_current_telemetry()
-                telemetry.set("embedding.async.max_concurrent", self.max_concurrent)
-                telemetry.set("embedding.async.wait_ms", round(wait_elapsed * 1000, 3))
-            started = time.monotonic()
-            self._active_call_started_at = started
             return await func()
         finally:
+            elapsed = time.monotonic() - started
+            telemetry.set("embedding.async.duration_ms", round(elapsed * 1000, 3))
+            if logger and elapsed >= 3.0:
+                logger.info(
+                    "slow model call operation=%s wait_ms=%.2f duration_ms=%.2f",
+                    operation_name,
+                    wait_elapsed * 1000,
+                    elapsed * 1000,
+                    extra={"operation": operation_name, "duration_ms": elapsed * 1000},
+                )
             self._active_call_started_at = previous_started_at
             if semaphore is not None:
                 semaphore.release()
-            # A failed observer must not leak a permit or mask the provider outcome.
-            if started is not None:
-                with observe_model_usage():
-                    elapsed = time.monotonic() - started
-                    if telemetry is not None:
-                        telemetry.set("embedding.async.duration_ms", round(elapsed * 1000, 3))
-                    if logger and elapsed >= 3.0:
-                        logger.info(
-                            "slow model call operation=%s wait_ms=%.2f duration_ms=%.2f",
-                            operation_name,
-                            wait_elapsed * 1000,
-                            elapsed * 1000,
-                            extra={"operation": operation_name, "duration_ms": elapsed * 1000},
-                        )
 
     @property
     def is_dense(self) -> bool:
@@ -475,47 +467,11 @@ class EmbedderBase(ABC):
             return 0.0
         return max(time.monotonic() - self._active_call_started_at, 0.0)
 
-    def _record_embedding_tokens(
-        self, response, usage, telemetry, *, duration_seconds=0.0, api_base=None
-    ):
-        """Preserve the legacy integer conversion but validate provider input separately."""
-        raw = usage_field(usage, "prompt_tokens")
-        invalid = raw is not None and type(raw) is not int
-        try:
-            prompt = int(raw or 0)
-            total = int(usage_field(usage, "total_tokens") or prompt)
-        except (TypeError, ValueError, OverflowError):
-            # The legacy tracker had no call in this case. A malformed total
-            # cannot invalidate a measured embedding input.
-            from openviking.metrics.datasources.model_usage import record_missing_usage
+    def record_missing_usage(self, response: Any) -> None:
+        """An unmeasured response from a provider with no legacy call counter."""
+        from openviking.observability.provider_usage import missing_usage
 
-            record_missing_usage(
-                "embedding",
-                self.provider,
-                self.model_name,
-                response,
-                api_base,
-                self._resolve_metrics_duration_seconds(duration_seconds),
-                account_id=getattr(self, "_account_id", None),
-                cost_bearer=getattr(self, "cost_bearer", None),
-                known_input=raw if not invalid else None,
-                input_invalid=invalid,
-            )
-            return
-        completion = max(total - prompt, 0)
-        with observe_model_usage():
-            telemetry().add_token_usage_by_source("embedding", prompt, completion)
-        self.update_token_usage(
-            model_name=self.model_name,
-            provider=self.provider,
-            response_model=usage_field(response, "model"),
-            usage_api_base=api_base,
-            prompt_tokens=prompt,
-            usage_missing=raw is None,
-            input_invalid=invalid,
-            completion_tokens=completion,
-            duration_seconds=duration_seconds,
-        )
+        missing_usage(self, response, embedding=True)
 
     def record_call_without_usage(self) -> None:
         """Record a successful provider call whose response omitted token usage."""
@@ -533,10 +489,8 @@ class EmbedderBase(ABC):
         prompt_tokens: int | None,
         completion_tokens: int | None,
         duration_seconds: float = 0.0,
-        response_model: str | None = None,
-        usage_missing: bool = False,
-        input_invalid: bool = False,
-        usage_api_base: str | None = None,
+        *,
+        response: Any = None,
     ) -> None:
         """Update token usage
 
@@ -556,16 +510,14 @@ class EmbedderBase(ABC):
         try:
             from openviking.metrics.datasources import EmbeddingEventDataSource
             from openviking.observability.context import get_root_observability_context
+            from openviking.observability.provider_usage import provider_facts
             from openviking.telemetry import get_ingestion_source_type
 
             root_context = get_root_observability_context()
 
             EmbeddingEventDataSource.record_call(
-                response_model=response_model,
-                **({"usage_missing": True} if usage_missing else {}),
-                **({"input_invalid": True} if input_invalid else {}),
-                api_base=usage_api_base or usage_field(self, "api_base"),
                 provider=str(provider),
+                provider_usage=provider_facts(self, response),
                 model_name=str(model_name),
                 duration_seconds=self._resolve_metrics_duration_seconds(duration_seconds),
                 prompt_tokens=prompt_tokens,

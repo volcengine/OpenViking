@@ -59,11 +59,6 @@ class ObservabilityEventBus:
         with self._lock:
             self._subscribers.pop(key, None)
 
-    def has_subscribers(self) -> bool:
-        """Whether there are consumers at the start of an operation."""
-        with self._lock:
-            return bool(self._subscribers)
-
     def publish(self, event: ObservabilityEvent) -> None:
         """Deliver an event to every subscriber without raising to callers."""
         with self._lock:
@@ -133,36 +128,19 @@ def build_event(event_name: str, payload: dict[str, Any] | None = None) -> Obser
     normalized_payload = dict(payload or {})
     from openviking.observability.reporting.runtime import is_reporting_enabled
 
-    reporting = is_reporting_enabled()
-    if reporting and not normalized_payload.get("event_id"):
+    if is_reporting_enabled() and not normalized_payload.get("event_id"):
         from uuid import uuid4
 
         normalized_payload["event_id"] = "evt_" + uuid4().hex
     from openviking.observability.reporting.facts import event_context
 
-    context_fields = event_context(str(event_name))
-    for key, value in context_fields.items():
+    for key, value in event_context(str(event_name)).items():
         if normalized_payload.get(key) is None:
             normalized_payload[key] = value
     if event_name == "http.request":
         tasks = get_observability_context().extra.get("metric_tasks", {})
         if tasks:
             normalized_payload["metric_tasks"] = list(tasks.values())
-    if reporting and event_name in {
-        "vlm.call",
-        "embedding.call",
-        "vlm.usage_missing",
-        "embedding.usage_missing",
-    }:
-        # Failure of V2-only attribution must never suppress the original event.
-        try:
-            from openviking.observability.reporting.fact_context import execution_context
-
-            normalized_payload.update(
-                execution_context(event_name, normalized_payload, context_fields)
-            )
-        except Exception:
-            normalized_payload["execution_context_failed"] = True
     metadata = _metadata_from_context(normalized_payload)
     return ObservabilityEvent(
         event_name=str(event_name),

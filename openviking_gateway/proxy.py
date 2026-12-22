@@ -20,7 +20,6 @@ from pydantic import ValidationError
 from openviking.core.peer_id import normalize_peer_id
 from openviking.observability.log_safety import short_hash
 
-from . import host_metrics
 from .billing import UpstreamBilling
 from .client import PEER_HEADER
 from .kernel import Budget
@@ -495,8 +494,8 @@ class ProxyRequest:
                     self.request.method,
                     self.target,
                     self.config.upstream_timeout_seconds,
-                    trace_request_ctx=self.record if self.record.host_metrics else None,
-                    data=host_metrics.main_body(self.raw or None, self.record),
+                    data=self.raw or None,
+                    trace_request_ctx=self.record.observation,
                     headers=self.headers,
                     allow_redirects=False,
                 )

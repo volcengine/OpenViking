@@ -1,69 +1,102 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Bounded, content-free request facts for a trusted front proxy."""
+"""Allowlisted facts for the trusted host, derived from the existing request record."""
 
 import base64
 import hmac
 import logging
 import os
+import re
 import time
+from dataclasses import dataclass
 
 import aiohttp
 import orjson
-from aiohttp.payload import BytesPayload
 
-HEADER = "X-OpenViking-Request-Metrics"
 logger = logging.getLogger(__name__)
+HEADER = "X-OpenViking-Request-Metrics"
 
 
-def summary_calls(record):
-    """Use the upstream ledger as it stood at the first confirmed main send."""
-    calls = record.metrics.get("upstream_calls", ())
-    return [call for call in calls[: record.main_call_count] if call.get("kind") == "summary"]
+@dataclass(slots=True)
+class Observation:
+    """Per-attempt measurement state. The HTTP client never holds the request record."""
+
+    account: str | None
+    attempt: str | None
+    main_forwarded: bool | None = False
+    main_send_us: int | None = None
 
 
-def encode(record):
+def from_headers(headers):
+    try:
+        if headers.get(HEADER.lower()) == "1":
+            account = headers.get("x-openviking-metric-account", "")
+            attempt = headers.get("x-openviking-metric-attempt", "")
+            return Observation(
+                account if re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", account) else None,
+                attempt if re.fullmatch(r"[0-9a-f]{32}\.[0-9a-f]{32}", attempt) else None,
+            )
+    except Exception:
+        logger.warning("Gateway observation headers unavailable")
+    return None
+
+
+def forwarding_trace():
+    """A pre-write timestamp alone is never evidence that a request was sent."""
+    trace = aiohttp.TraceConfig()
+
+    async def sending(session, ctx, params):
+        record = ctx.trace_request_ctx
+        if isinstance(record, Observation) and record.main_forwarded is not True:
+            first = record.main_forwarded is False
+            record.main_forwarded = None
+            record.main_send_us = None
+            if first:
+                try:
+                    record.main_send_us = time.time_ns() // 1000
+                except Exception:
+                    logger.warning("Gateway send timestamp unavailable")
+
+    async def answered(session, ctx, params):
+        record = ctx.trace_request_ctx
+        if isinstance(record, Observation):
+            record.main_forwarded = True
+
+    trace.on_request_headers_sent.append(sending)
+    trace.on_request_end.append(answered)
+    return trace
+
+
+def facts(record, state):
     m = record.metrics
-    summaries = summary_calls(record)
-    out = {"forwarded": record.main_forwarded, "summary_attempted": bool(summaries)}
-    if attempt := m.get("metric_attempt"):
-        out["metric_attempt"] = attempt
-    if record.main_forwarded and hasattr(record, "main_send_us"):
-        # The host must verify clock synchronization before using this timestamp.
-        out["main_send_us"] = record.main_send_us
-    if kind := m.get("kind"):
-        out["kind"] = kind
-    if protocol := m.get("protocol"):
-        out["protocol"] = protocol
-    if record.main_forwarded:
-        # Preserve the send fact even if an early error prevented a timing update.
-        if (elapsed := getattr(record, "main_send_ms", None)) is not None:
-            out["added_ms"] = elapsed
-            # Legacy diagnostic only. A round trip cannot establish pure inference time.
-            if all(isinstance(c.get("duration_ms"), (float, int)) for c in summaries):
-                out["summary_ms"] = round(sum(c["duration_ms"] for c in summaries), 2)
-        # Only a completed main-hop response can establish provider attribution.
-        # A summary, a local refusal and a failed connection carry no provider status.
+    calls = m.get("upstream_calls", ())
+    first = next((i for i, c in enumerate(calls) if c.get("kind") != "summary"), len(calls))
+    out = {"forwarded": state.main_forwarded, "summary_attempted": first > 0}
+    if state.attempt:
+        out["metric_attempt"] = state.attempt
+    for name in ("kind", "protocol"):
+        if m.get(name):
+            out[name] = m[name]
+    if state.main_forwarded:
+        if state.main_send_us:
+            out["main_send_us"] = state.main_send_us
         status = m.get("upstream_status")
-        if type(status) is int and 200 <= status <= 599 and status == m.get("status"):
+        if type(status) is int and status == m.get("status"):
             out["upstream_status"] = status
-    if "recall_reason" in m:
-        reason = m["recall_reason"]
-        count = m.get("recall_count", 0)
+    if "recall_reason" in m or (m.get("session") and m.get("kind") == "user"):
+        reason, count = m.get("recall_reason"), m.get("recall_count", 0)
+        outcome = "empty"
         if count > 0:
             outcome = "hit"
         elif reason == "recall_timeout":
             outcome = "timeout"
         elif "recall_failed" in m.get("degradations", ()):
             outcome = "error"
-        elif reason == "disabled":
+        elif reason in (None, "disabled"):
             outcome = "skipped"
-        else:
-            outcome = "empty"
         out.update(recall_count=count, recall_outcome=outcome)
-    elif m.get("session") and m.get("kind") == "user":
-        # Replay or policy skip: preparation finished without a recall.
-        out.update(recall_count=0, recall_outcome="skipped")
+    if m.get("session") and m.get("session_source") in ("header", "reply_match", "new"):
+        out["session_source"] = m["session_source"]
     key = os.getenv("OPENVIKING_GATEWAY_SESSION_HMAC_KEY", "").encode()
     if len(key) >= 32 and m.get("session") and record.account and record.user_id:
         scope = [
@@ -75,78 +108,38 @@ def encode(record):
             m["session"],
         ]
         out["session_key"] = hmac.digest(key, orjson.dumps(scope), "sha256").hex()
-    # Retain the bounded source even when no scoped digest can be issued.
-    # The host can report missing session coverage without receiving a raw ID.
-    if m.get("session") and m.get("session_source") in ("header", "new", "reply_match"):
-        out["session_source"] = m["session_source"]
-    return base64.urlsafe_b64encode(orjson.dumps(out)).decode("ascii")
+    return out
 
 
-def _confirm_send(record):
-    """Accept one completed transport write or a response from the main hop."""
+def observe(record, headers=None):
+    if record.observation is None:
+        return
     try:
-        if record is None or not record.host_metrics or record.main_forwarded is True:
-            return
-        record.main_forwarded = True
-        # A smaller failover model can require compaction after the first send.
-        record.main_call_count = len(record.metrics.get("upstream_calls", ()))
-        if stamp := getattr(record, "pending_send", None):
-            record.main_send_us, record.main_send_ms = stamp
+        data = facts(record, record.observation)
+        if headers is not None:
+            headers[HEADER] = base64.urlsafe_b64encode(orjson.dumps(data)).decode("ascii")
+        elif (
+            data.get("metric_attempt")
+            and record.observation.account
+            and record.metrics.get("resource_id")
+            and record.metrics.get("openviking_account")
+        ):
+            event = dict(
+                data,
+                schema_version="2.0",
+                log_source="ov",
+                event_name="context_gateway_observation",
+                event_id="gw_" + data["metric_attempt"],
+                timestamp=int(record.metrics["received_at"] * 1000),
+                account_id=record.observation.account,
+                resource_id=record.metrics["resource_id"],
+                ov_account_id=record.metrics.get("openviking_account"),
+            )
+            state = record.app.state
+            if report := getattr(state, "report_observation", None):
+                report(event)
+            elif state.config.request_log_sink in ("file", "stdout"):
+                # Standalone collectors must select only this object.
+                record.metrics["dashboard_event"] = event
     except Exception:
-        logger.warning("Gateway send measurement unavailable")
-
-
-class _ObservedBody(BytesPayload):
-    """Preserve aiohttp's byte payload framing and confirm only after a successful write."""
-
-    def __init__(self, data, record):
-        super().__init__(data)
-        self.record = record
-
-    async def write(self, writer):
-        await super().write(writer)
-        _confirm_send(self.record)
-
-    async def write_with_length(self, writer, content_length):
-        await super().write_with_length(writer, content_length)
-        _confirm_send(self.record)
-
-
-def main_body(data, record):
-    if data and record.host_metrics:
-        try:
-            return _ObservedBody(data, record)
-        except Exception:
-            logger.warning("Gateway body measurement unavailable")
-    return data
-
-
-def forwarding_trace():
-    """The aiohttp headers hook runs before serialization, so its timestamp is provisional."""
-    trace = aiohttp.TraceConfig()
-
-    async def sending(session, ctx, params):
-        record = ctx.trace_request_ctx
-        if record is None or not record.host_metrics or record.main_forwarded is True:
-            return
-        # A failover following an ambiguous write can confirm forwarding, but
-        # cannot establish *which* attempt wrote the first byte.
-        first = record.main_forwarded is False
-        record.main_forwarded = None
-        record.pending_send = None
-        if first:
-            try:
-                record.pending_send = (
-                    time.time_ns() // 1000,
-                    round((time.monotonic() - record.started) * 1000, 2),
-                )
-            except Exception:
-                logger.warning("Gateway send timestamp unavailable")
-
-    async def answered(session, ctx, params):
-        # Also covers bodyless requests and early responses such as HTTP 413.
-        _confirm_send(ctx.trace_request_ctx)
-
-    trace.on_request_headers_sent.append(sending)
-    trace.on_request_end.append(answered)
-    return trace
+        logger.warning("Gateway observation unavailable")

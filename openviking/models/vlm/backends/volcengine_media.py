@@ -11,8 +11,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from openviking.metrics.datasources.model_usage import provider_attempt
-from openviking.models.usage_guard import observe_model_usage, usage_field
 from openviking.utils.media_limits import MAX_MEDIA_FILE_BYTES
 from openviking.utils.model_retry import retry_async
 from openviking_cli.utils import get_logger
@@ -286,28 +284,26 @@ async def _attempt(
         if vlm.extra_request_body:
             request["extra_body"] = dict(vlm.extra_request_body)
 
-        with provider_attempt():
-            started = time.monotonic()
-            response = None
-            call_error = None
-            try:
-                response = await client.responses.create(**request)
-                if getattr(response, "status", None) != "completed":
-                    raise RuntimeError("Ark media response did not complete")
-                text = _extract_response_text(response)
-                if not text:
-                    raise RuntimeError("Ark media response contained no output text")
-                return text
-            except BaseException as error:
-                call_error = error
-                raise
-            finally:
-                with observe_model_usage():
-                    duration_seconds = time.monotonic() - started
-                    if response is None:
-                        vlm.record_failed_call(duration_seconds=duration_seconds, error=call_error)
-                    else:
-                        _record_usage(vlm, response, duration_seconds, error=call_error)
+        started = time.monotonic()
+        response = None
+        call_error = None
+        try:
+            response = await client.responses.create(**request)
+            if getattr(response, "status", None) != "completed":
+                raise RuntimeError("Ark media response did not complete")
+            text = _extract_response_text(response)
+            if not text:
+                raise RuntimeError("Ark media response contained no output text")
+            return text
+        except BaseException as error:
+            call_error = error
+            raise
+        finally:
+            duration_seconds = time.monotonic() - started
+            if response is None:
+                vlm.record_failed_call(duration_seconds=duration_seconds, error=call_error)
+            else:
+                _record_usage(vlm, response, duration_seconds, error=call_error)
     finally:
         if file_id:
             await _delete_remote_file(vlm, file_id)
@@ -372,13 +368,13 @@ def _record_usage(
         output_details = getattr(usage, "output_tokens_details", None)
         with bind_vlm_usage_error(error):
             vlm.update_token_usage(
+                response=response,
                 model_name=vlm.model,
                 provider=vlm.provider,
                 prompt_tokens=getattr(usage, "input_tokens", None),
                 completion_tokens=getattr(usage, "output_tokens", None),
                 duration_seconds=duration_seconds,
-                response_model=usage_field(response, "model"),
-                prompt_cached_tokens=getattr(input_details, "cached_tokens", None),
+                prompt_cached_tokens=int(getattr(input_details, "cached_tokens", 0) or 0),
                 completion_reasoning_tokens=int(
                     getattr(output_details, "reasoning_tokens", 0) or 0
                 ),

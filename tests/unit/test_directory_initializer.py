@@ -105,7 +105,6 @@ async def test_new_collection_labels_preset_embeddings(bootstrap_embeddings, ser
     ]
     assert len(preset) == 2
     assert {msg.dashboard_source_type for msg in preset} == {"create_collection"}
-    assert {msg.system_task for msg in preset} == {"create_collection"}
 
 
 @pytest.mark.asyncio

@@ -268,7 +268,6 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 | GET / DELETE | `/api/v1/admin/accounts/{account_id}` | 获取单个账号的无凭据元数据或删除账号 |
 | POST / GET | `/api/v1/admin/accounts/{account_id}/users` | 注册用户或列出用户 |
 | GET / DELETE | `/api/v1/admin/accounts/{account_id}/users/{user_id}` | 获取用户成员信息或移除用户 |
-| POST | `/api/v1/admin/accounts/{account_id}/user-descriptions` | 批量获取成员描述，仅限 ROOT |
 | GET / PATCH | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | 获取或更新用户添加位置、记忆策略与隐私设置 |
 | GET | `/api/v1/user-settings/add-locations` | 读取当前用户添加位置（deprecated） |
 | PATCH / DELETE | `/api/v1/user-settings/add-locations` | 更新或清除当前用户添加位置（deprecated） |

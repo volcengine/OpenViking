@@ -84,7 +84,7 @@ def test_metric_datasource_publishes_to_shared_bus_without_metrics_init():
 
     assert len(seen) == 1
     assert seen[0].event_name == "vlm.call"
-    assert [r["event_name"] for r in exported] == ["vlm_call", "model_execution_usage"]
+    assert len(exported) == 1
     event = exported[0]
     assert (event["account_id"], event["ov_account_id"], event["ov_user_id"]) == (
         "cloud",
@@ -92,7 +92,7 @@ def test_metric_datasource_publishes_to_shared_bus_without_metrics_init():
         "alice",
     )
     assert event["prompt_tokens"] == 3 and event["cost_bearer"] == "customer"
-    assert all("api_key" not in r and "prompt" not in r for r in exported)
+    assert "api_key" not in event and "prompt" not in event
 
 
 @pytest.mark.parametrize(
@@ -138,8 +138,4 @@ def test_dashboard_export_respects_existing_ingestion_sources():
         subscriber(ObservabilityEvent(event_name="vlm.call", payload={"source_type": "document"}))
         subscriber(ObservabilityEvent(event_name="vlm.call", payload={"error_code": "timeout"}))
 
-    for version in ("1.0", "2.0"):
-        assert [r["source_type"] for r in exported if r["schema_version"] == version] == [
-            "document",
-            "repository",
-        ]
+    assert [item["source_type"] for item in exported] == ["document", "repository"]

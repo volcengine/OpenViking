@@ -33,7 +33,6 @@ from openviking.config.generation import (
     get_output_language_override,
 )
 from openviking.core.context import ContextLevel
-from openviking.core.model_context import vlm_operation
 from openviking.core.namespace import canonical_session_uri
 from openviking.core.peer_id import normalize_peer_id, safe_peer_id
 from openviking.message import Message, Part
@@ -90,6 +89,7 @@ from openviking.session.working_memory import (
 )
 from openviking.storage.abstract_overview import render_abstract_overview
 from openviking.telemetry import get_current_telemetry, tracer
+from openviking.telemetry.context import bind_telemetry_stage
 from openviking.utils.model_retry import is_retryable_api_error, retry_async
 from openviking.utils.time_utils import get_current_timestamp
 from openviking.utils.token_estimation import (
@@ -3697,7 +3697,6 @@ class Session:
             )
         return current_overview
 
-    @vlm_operation("session_summary")
     async def _generate_archive_summary_async(
         self,
         messages: List[Message],
@@ -3790,14 +3789,15 @@ class Session:
             if output_budget <= 0:
                 raise ValueError("Working Memory prompt exceeds session_window_context")
             output_budget = _limit_summary_output_tokens(vlm, output_budget)
-            return await vlm.get_completion_async(
-                prompt=prompt,
-                messages=messages,
-                tools=tools,
-                max_tokens=output_budget,
-                **completion_kwargs,
-                **kwargs,
-            )
+            with bind_telemetry_stage("session_summary"):
+                return await vlm.get_completion_async(
+                    prompt=prompt,
+                    messages=messages,
+                    tools=tools,
+                    max_tokens=output_budget,
+                    **completion_kwargs,
+                    **kwargs,
+                )
 
         async def _fit_summary(
             *,
@@ -3888,21 +3888,22 @@ class Session:
             third_user = truncate_text_to_token_budget(
                 third_user, material_budget, marker="", head_ratio=0.5
             )
-            third = str(
-                await vlm.get_completion_async(
-                    messages=[
-                        {"role": "system", "content": third_system},
-                        {"role": "user", "content": third_user},
-                    ],
-                    max_tokens=third_limit,
-                    **(
-                        {"reasoning_effort": reasoning_effort}
-                        if reasoning_effort is not None
-                        else {}
-                    ),
+            with bind_telemetry_stage("session_summary"):
+                third = str(
+                    await vlm.get_completion_async(
+                        messages=[
+                            {"role": "system", "content": third_system},
+                            {"role": "user", "content": third_user},
+                        ],
+                        max_tokens=third_limit,
+                        **(
+                            {"reasoning_effort": reasoning_effort}
+                            if reasoning_effort is not None
+                            else {}
+                        ),
+                    )
+                    or ""
                 )
-                or ""
-            )
             third_tokens = estimate_text_tokens(third)
             if third_tokens > summary_budget_tokens:
                 logger.info(
@@ -4163,7 +4164,6 @@ class Session:
             )
         return overview
 
-    @vlm_operation("session_summary")
     async def _fallback_generate_wm_creation(
         self,
         formatted_messages: str,
@@ -4204,7 +4204,8 @@ class Session:
         }
         if reasoning_effort is not None:
             kwargs["reasoning_effort"] = reasoning_effort
-        return await vlm.get_completion_async(**kwargs)
+        with bind_telemetry_stage("session_summary"):
+            return await vlm.get_completion_async(**kwargs)
 
     async def _write_to_agfs_async(
         self,

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, List, Literal, Optional, Union
 
 from openviking.models.model_error import chat_finish_error, model_error_kind
-from openviking.models.usage_guard import observe_model_usage, usage_field
+from openviking.observability.provider_usage import missing_usage, provider_facts
 from openviking.telemetry import tracer
 from openviking.utils.exceptions import AllCredentialsFailedError
 from openviking.utils.model_retry import (
@@ -256,9 +256,10 @@ class VLMBase(ABC):
         prompt_tokens: Optional[int],
         completion_tokens: Optional[int],
         duration_seconds: float = 0.0,
-        prompt_cached_tokens: int | None = None,
+        prompt_cached_tokens: int = 0,
         completion_reasoning_tokens: int = 0,
-        response_model: str | None = None,
+        *,
+        response: Any = None,
     ) -> None:
         """Update token usage
 
@@ -279,7 +280,7 @@ class VLMBase(ABC):
             duration_seconds=duration_seconds,
             input_tokens=prompt_tokens,
             output_tokens=completion_tokens,
-            cached_input_tokens=prompt_cached_tokens or 0,
+            cached_input_tokens=prompt_cached_tokens,
             reasoning_output_tokens=completion_reasoning_tokens,
             max_tokens=getattr(self, "max_tokens", None),
             error_code=_usage_error_code.get(),
@@ -300,7 +301,7 @@ class VLMBase(ABC):
                 prompt_tokens or 0,
                 completion_tokens or 0,
                 stage=stage,
-                prompt_cached_tokens=max(int(prompt_cached_tokens or 0), 0),
+                prompt_cached_tokens=max(int(prompt_cached_tokens), 0),
                 completion_reasoning_tokens=max(int(completion_reasoning_tokens), 0),
             )
         except Exception as e:
@@ -321,15 +322,12 @@ class VLMBase(ABC):
 
             VLMEventDataSource.record_call(
                 provider=str(provider),
+                provider_usage=provider_facts(self, response),
                 model_name=str(model_name),
                 duration_seconds=float(duration_seconds),
                 prompt_tokens=None if prompt_tokens is None else int(prompt_tokens),
                 completion_tokens=None if completion_tokens is None else int(completion_tokens),
                 error_code=_usage_error_code.get(),
-                failed=_usage_error_code.get() != "OK",
-                response_model=response_model,
-                cached_input_tokens=prompt_cached_tokens,
-                api_base=usage_field(self, "api_base"),
                 account_id=root_context.account_id if root_context is not None else None,
                 source_type=get_ingestion_source_type(),
                 cost_bearer=self.cost_bearer,
@@ -342,10 +340,7 @@ class VLMBase(ABC):
                 extra={"error_type": type(e).__name__, "degraded": True},
             )
 
-    @observe_model_usage()
-    def record_failed_call(
-        self, *, duration_seconds: float, error: Exception, response_model: str | None = None
-    ) -> None:
+    def record_failed_call(self, *, duration_seconds: float, error: Exception) -> None:
         """Record one failed provider request attempt without token usage."""
         from openviking.utils.model_aimd import record_model_request
 
@@ -369,9 +364,6 @@ class VLMBase(ABC):
                 prompt_tokens=None,
                 completion_tokens=None,
                 error_code=extract_metric_error_code(error),
-                failed=isinstance(error, Exception),
-                response_model=response_model,
-                api_base=usage_field(self, "api_base"),
                 cost_bearer=self.cost_bearer,
                 account_id=root_context.account_id if root_context is not None else None,
             )
@@ -407,14 +399,6 @@ class VLMBase(ABC):
         choices = getattr(response, "choices", None)
         finish_reason = getattr(choices[0], "finish_reason", None) if choices else None
         error = chat_finish_error(finish_reason, self.provider)
-        with observe_model_usage():
-            self._record_chat_usage(response, duration_seconds, error)
-        if error:
-            raise error
-
-    def _record_chat_usage(
-        self, response, duration_seconds: float, error: Exception | None
-    ) -> None:
         usage = getattr(response, "usage", None)
         if usage:
             tracer.info(f"response.usage={usage}")
@@ -423,33 +407,21 @@ class VLMBase(ABC):
             with bind_vlm_usage_error(error):
                 self.update_token_usage(
                     model_name=self.model or self._default_usage_model,
+                    response=response,
                     provider=self.provider,
-                    prompt_tokens=getattr(usage, "prompt_tokens", None),
-                    completion_tokens=getattr(usage, "completion_tokens", None),
+                    prompt_tokens=usage.prompt_tokens,
+                    completion_tokens=usage.completion_tokens,
                     duration_seconds=duration_seconds,
-                    response_model=usage_field(response, "model"),
-                    prompt_cached_tokens=getattr(prompt_details, "cached_tokens", None),
+                    prompt_cached_tokens=getattr(prompt_details, "cached_tokens", 0) or 0,
                     completion_reasoning_tokens=getattr(completion_details, "reasoning_tokens", 0)
                     or 0,
                 )
         elif error:
-            self.record_failed_call(
-                duration_seconds=duration_seconds,
-                error=error,
-                response_model=usage_field(response, "model"),
-            )
+            self.record_failed_call(duration_seconds=duration_seconds, error=error)
         else:
-            from openviking.metrics.datasources.model_usage import record_missing_usage
-
-            record_missing_usage(
-                "vlm",
-                self.provider,
-                self.model or self._default_usage_model,
-                response,
-                usage_field(self, "api_base"),
-                duration_seconds,
-                cost_bearer=self.cost_bearer,
-            )
+            missing_usage(self, response)
+        if error:
+            raise error
 
     def _extract_content_from_response(self, response) -> str:
         if isinstance(response, str):

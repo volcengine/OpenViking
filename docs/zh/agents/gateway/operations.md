@@ -148,31 +148,7 @@ config:
 
 开启 `snapshot_interval_seconds: 60` 按周期输出状态行，建议告警：`store_unavailable`、`upstream_timeout`/`unreachable`、`openviking.state != ok`、`rejected_overload`、`records_dropped`、`capture.failed` 及**首次调用缓存命中率**骤降。
 
-### 可信宿主的请求测量
-
-可信宿主可以设置 `X-OpenViking-Request-Metrics: 1`，在同名响应头接收 URL 安全的 Base64 编码 JSON。只有开启 `trusted_host_headers` 后才会返回。宿主应删除客户端传入的同名头，消费后在对外响应中删除该头。网关会过滤服务商返回的同名头。
-
-可信宿主可自建 `X-OpenViking-Metric-Attempt`，由两个 32 位小写十六进制随机串以点分隔，依次标识请求和代理尝试。覆盖外部同名头，校验响应中的 `metric_attempt`，对外移除内部头。
-
-同步响应头和异步补报中的 `forwarded` 均有三种取值。
-
-- `true` 表示主请求的请求体已成功写入本机传输层，或网关已收到上游响应。模型是否执行成功需要另行判断。
-- `false` 表示未进入主请求写入阶段，例如连接失败或仅执行了摘要。
-- `null` 表示已进入写入阶段但无法确认是否发出，例如首次写入失败。按转发状态缺失处理，排除在已转发请求数和延迟统计之外。
-
-`main_send_us` 记录首次主发送开始的 Unix 微秒时间，仅在确认转发后提供。若第一次写入结果未知、后续重试成功，`forwarded` 为 `true`，但省略 `main_send_us` 和 `added_ms`。只有宿主与网关时钟已校准、标识匹配、时间落在请求内时，才能计算入口到主发送的耗时。`added_ms` 只覆盖网关内耗时。`summary_attempted` 表示尝试过摘要，`summary_ms` 包含网络等待。若指标要求扣除纯推理耗时且缺少该值，排除含摘要的样本。召回结果和会话字段缺失时按未知处理。
-
-如需统计跨请求会话，请通过安全的运行环境为同一部署的所有副本提供至少 32 字节的随机 `OPENVIKING_GATEWAY_SESSION_HMAC_KEY`。网关用 HMAC 生成 `session_key`，不传递原始会话 ID。密钥缺失或长度不足时，可信响应头和异步补报都省略 `session_key`。已识别会话时仍可返回 `session_source`（`header`、`new`、`reply_match`），用于识别统计缺口。轮换密钥将改变关联标识。
-
-在可信宿主请求测量且尝试标识有效时，网关请求日志保留 `metric_attempt`、`forwarded`、`summary_attempted` 和可确认的首次主发送时间 `main_send_us`。宿主响应中的 `upstream_status` 仅在主转发取得与最终状态一致的模型服务状态时提供。缺少该字段的 401 需结合网关错误来源判断。调用方应验证尝试标识，并在外部响应中剥离内部测量头。
-
-### 响应头丢失时恢复测量数据
-
-默认关闭。仅在网关只接受可信宿主请求、已启用 `trusted_host_headers` 且宿主能按尝试校验并去重时使用。安装 `openviking[expiry]`，通过密钥管理注入 `OPENVIKING_GATEWAY_METRIC_REDIS_URL`。使用与宿主相同的逻辑 Redis 库，为网关分配独立账号，仅允许必要的连接命令和对 `ov:metrics:gateway:fact:v1:*` 的 `SET`。会话关联还需稳定的 `OPENVIKING_GATEWAY_SESSION_HMAC_KEY`（至少 32 字节）。
-
-宿主应清除外部同名头，传入测量请求头、有效尝试 ID 和 `X-OpenViking-Metric-Recovery`。后者是与租户、请求及本次尝试绑定的 64 位小写十六进制标识。网关无法确认宿主是否收到响应，因而在每个符合条件的请求结束时异步写入一次。键名为上述前缀加标识，值为 JSON，包含 `scope` 和 `metrics`（与响应头相同编码的白名单测量）。不写入请求正文、凭证或原始会话 ID。
-
-记录使用 `SET NX EX 900`，保留 15 分钟。容量规划需考虑峰值每秒请求数乘 900。队列已满、写入重试用尽或进程异常退出均可能导致测量丢失。宿主应校验标识和尝试 ID，保留实际客户端结果，将缺失数据标记为未知。
+**可信前置服务的观测回执**。仅在可信边界内使用 `trusted_host_headers`，由前置服务覆盖所有外部指标头。通过密钥管理向全部副本提供至少 32 字节的稳定 `OPENVIKING_GATEWAY_SESSION_HMAC_KEY`，缺少时省略会话摘要。内嵌网关复用已启用的服务器事件上报器。独立部署时从文件或标准输出只提取 `dashboard_event` 对象，不采集完整管理日志。
 
 ## 升级与迁移 {#upgrades}
 

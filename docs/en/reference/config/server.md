@@ -504,15 +504,6 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
 
 > See [Authentication](../../operate/security/authentication.md) for auth modes and account SQL schemas, and [Self-Hosted Deployment](../../operate/deployment/self-hosted.md) for multi-replica and split-role topologies.
 
-### Per-call model usage {#model-execution-reporting}
-
-When `server.observability.reporting.enabled` is true, per-call usage shares the existing queue and JSONL file.
-Filter by `event_name`. Aggregate only `model_execution_usage` for per-call usage to avoid double counting `vlm_call` and `embedding_call`.
-Successful chat calls without usage emit only the execution event with `usage_status=missing`. Keep the total `null` when all token values are unknown.
-`producer_shard` and `producer_seq` track execution records. The `producer_dropped` and `producer_failed` counters cover the entire writer.
-
-Ark chat and embedding adapters assign an execution ID before each SDK call. Redelivery keeps it and application retries get distinct IDs. SDK-internal retries are opaque. Other paths fall back to the event ID with `execution_id_source=event`. Keep the latest revision per tenant, resource, execution namespace and execution ID before aggregation. The Ark adapter accepts response models with a six- or eight-digit version suffix and omits endpoint IDs and unresolved aliases. Embeddings use `cache_status=not_applicable`. Chat distinguishes known zero, missing and invalid cache counts. Execution events prefer the purpose bound at the call site. The field `purpose_source` distinguishes `call_site`, `inferred`, and `unknown`. Compile-triggered summaries retain their actual purpose, with `compile_subcall` as a fallback. Only trusted system work with a known library and no space qualifies for `library_system`. Missing identity alone leaves the scope unknown.
-
 ## Retrieval, Memory, and Parsers (`retrieval` / `grep` / `memory` / `parsers`)
 
 ```json

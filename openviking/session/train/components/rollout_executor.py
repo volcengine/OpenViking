@@ -11,7 +11,6 @@ from typing import Any
 from uuid import uuid4
 
 from openviking.config.vlm import VLMResolver
-from openviking.core.model_context import vlm_operation
 from openviking.message import Message, TextPart
 from openviking.session.train.context import ExecutionContext
 from openviking.session.train.domain import Case, ExperienceSet, Rollout
@@ -35,7 +34,6 @@ class SingleTurnLLMRolloutExecutor:
     vlm_resolver: VLMResolver | None = None
 
     @tracer("train.rollout_executor.single_turn.execute", ignore_result=True, ignore_args=True)
-    @vlm_operation("rollout")
     async def execute(
         self,
         cases: list[Case],

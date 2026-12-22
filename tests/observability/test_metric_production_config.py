@@ -295,12 +295,10 @@ def test_model_billing_ownership_comes_from_the_call(event_name, monkeypatch):
     call = {"provider": "openai", "model_name": "test"}
     subscriber(ObservabilityEvent(event_name, call))
     subscriber(ObservabilityEvent(event_name, {**call, "cost_bearer": "customer"}))
-    rows = [call.args[0] for call in reporter.report.call_args_list]
-    for version in ("1.0", "2.0"):
-        assert [r["cost_bearer"] for r in rows if r["schema_version"] == version] == [
-            "unknown",
-            "customer",
-        ]
+    assert [call.args[0]["cost_bearer"] for call in reporter.report.call_args_list] == [
+        "unknown",
+        "customer",
+    ]
 
 
 @pytest.mark.asyncio

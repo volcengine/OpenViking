@@ -148,31 +148,7 @@ Select metadata log output via `request_log_sink` (no Prometheus metrics):
 
 Enable `snapshot_interval_seconds: 60` for periodic status summaries. Alert on: `store_unavailable`, `upstream_timeout`/`unreachable`, `openviking.state != ok`, `rejected_overload`, `records_dropped`, `capture.failed`, and drops in **First-call cache hit rate**.
 
-### Request measurements for a trusted host
-
-A trusted host can send `X-OpenViking-Request-Metrics: 1` to receive URL-safe base64 JSON in the response header of the same name. This requires `trusted_host_headers`. Strip the incoming client header, set it at the host, then remove it before relaying the response. The gateway filters this header from upstream responses.
-
-The trusted host can set `X-OpenViking-Metric-Attempt` to two random 32-character lowercase hex strings separated by a dot, identifying the ingress request and proxy attempt. Overwrite client values, match the returned `metric_attempt` and strip both internal headers on egress.
-
-The response header and the recovery record use the same three values for `forwarded`.
-
-- `true` means the gateway completed the primary request body write to the local transport or received an upstream response. Determine model execution success separately.
-- `false` means the primary write never began, for example after a connection failure or a summary alone.
-- `null` means a write began but could not be confirmed, for example after a first-write error. Count this as missing forwarding evidence and exclude it from forwarded requests and latency samples.
-
-`main_send_us` records the start of the first primary send in Unix microseconds and is published only after confirmation. If an ambiguous write is followed by a successful retry, `forwarded` is `true` and the gateway omits both `main_send_us` and `added_ms`. Use the timestamp for ingress latency only with synchronized clocks, a matching attempt and a timestamp within the request. `added_ms` measures gateway preparation only. `summary_attempted` flags summary work and `summary_ms` includes network time. If a metric excludes inference only, omit samples with summary work until pure inference time is known. Treat absent recall and session fields as unknown.
-
-To correlate sessions, supply the same random `OPENVIKING_GATEWAY_SESSION_HMAC_KEY` of at least 32 bytes to all replicas through a secure runtime environment. The gateway returns an HMAC as `session_key` and omits the raw session ID. When the key is absent or too short, both trusted response headers and recovery receipts omit `session_key`. If a session was identified, they can still report `session_source` as `header`, `new`, or `reply_match` to flag gaps in coverage. Rotation changes the correlation key.
-
-For a trusted host requesting metrics with a valid attempt ID, the gateway logs `metric_attempt`, `forwarded`, `summary_attempted` and, when known, `main_send_us`. Host metrics include `upstream_status` only when a primary upstream response matches the final status. A 401 without provider evidence requires separate attribution. Validate the attempt ID and strip internal measurement headers from external responses.
-
-### Recovering measurements after lost response headers
-
-Recovery is off by default. Use it only behind a trusted host with `trusted_host_headers` enabled and a host that validates and deduplicates attempts. Install `openviking[expiry]` and inject `OPENVIKING_GATEWAY_METRIC_REDIS_URL` through a secret manager. Use the same logical Redis database as the host. Limit the gateway account to required connection commands and `SET` on `ov:metrics:gateway:fact:v1:*`. Session correlation requires a stable `OPENVIKING_GATEWAY_SESSION_HMAC_KEY` of at least 32 bytes.
-
-The host strips external copies of the internal headers and supplies the metrics opt-in, a valid attempt ID and `X-OpenViking-Metric-Recovery`. The last header is a 64-character lowercase hex identifier bound to the tenant, request and attempt. The gateway cannot tell whether the host received its response. It queues a write at the end of every eligible request. The key appends the identifier to the prefix above. The JSON value contains `scope` and `metrics`, the allowlisted measurements encoded as in the response header. It excludes request bodies, credentials and raw session IDs.
-
-Entries expire after 15 minutes with `SET NX EX 900`. Budget for peak requests per second times 900 keys. A full queue, exhausted write retries or a process crash can lose measurements. The host should validate both the scope and the attempt ID, preserve the actual client outcome and treat missing measurements as unknown.
+**Trusted host observations**. Use `trusted_host_headers` only behind a host that replaces all external metrics headers. Provision the same stable `OPENVIKING_GATEWAY_SESSION_HMAC_KEY` of at least 32 bytes on all replicas. Without it, the session digest is omitted. Embedded gateways reuse the enabled server event reporter. For standalone deployments, export only the `dashboard_event` object from the file or stdout sink. Never forward entire management logs.
 
 ## Upgrades and migration {#upgrades}
 

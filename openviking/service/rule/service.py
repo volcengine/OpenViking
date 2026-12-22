@@ -16,7 +16,6 @@ from uuid import uuid4
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from openviking.core.model_context import vlm_operation
 from openviking.core.namespace import canonical_rules_root, classify_uri
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.models.vlm.llm import parse_json_from_response
@@ -1699,7 +1698,6 @@ class RuleService:
             )
         return prompt_limit
 
-    @vlm_operation("rule_compile")
     async def _build_compile_plan(
         self,
         *,

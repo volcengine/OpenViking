@@ -20,7 +20,6 @@ from openviking.models.network import (
     create_optional_async_httpx_client,
     create_optional_sync_httpx_client,
 )
-from openviking.models.usage_guard import observe_model_usage
 from openviking.models.vlm.registry import DEFAULT_AZURE_API_VERSION
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
@@ -238,7 +237,30 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
             self.record_call_without_usage()
             return
 
-        self._record_embedding_tokens(response, usage, get_current_telemetry)
+        def _usage_value(key: str, default: int = 0) -> int:
+            if isinstance(usage, dict):
+                return int(usage.get(key, default) or default)
+            return int(getattr(usage, key, default) or default)
+
+        prompt_tokens = _usage_value("prompt_tokens", 0)
+        total_tokens = _usage_value("total_tokens", prompt_tokens)
+        completion_tokens = max(total_tokens - prompt_tokens, 0)
+
+        # Update telemetry
+        get_current_telemetry().add_token_usage_by_source(
+            "embedding",
+            prompt_tokens,
+            completion_tokens,
+        )
+
+        # Update token tracker
+        self.update_token_usage(
+            response=response,
+            model_name=self.model_name,
+            provider=self.provider,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+        )
 
     def _parse_param_string(self, param: Optional[str]) -> Dict[str, str]:
         """Parse parameter string to dictionary for key=value format
@@ -390,8 +412,7 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
                 if self.request_format == "messages"
                 else self.client.embeddings.create(**kwargs)
             )
-            with observe_model_usage():
-                self._update_telemetry_token_usage(response)
+            self._update_telemetry_token_usage(response)
             vector = response.data[0].embedding
 
             # Truncate vector if needed
@@ -424,8 +445,7 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
                 if self.request_format == "messages"
                 else await client.embeddings.create(**kwargs)
             )
-            with observe_model_usage():
-                self._update_telemetry_token_usage(response)
+            self._update_telemetry_token_usage(response)
             return EmbedResult(dense_vector=self._truncate_vector(response.data[0].embedding))
 
         try:

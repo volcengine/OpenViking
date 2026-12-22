@@ -6,12 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from openviking.core import model_context
 from openviking.observability.context import get_observability_context
-from openviking.telemetry import get_current_telemetry_stage
-
-bind_vlm_purpose = model_context.bind_vlm_purpose
-bind_system_task = model_context.bind_system_task
 
 _embedding_purpose = ContextVar("metric_embedding_purpose", default="unknown")
 _memory_type = ContextVar("metric_memory_type", default=None)
@@ -162,41 +157,3 @@ def event_context(name):
     if name == "embedding.call":
         fields["usage_purpose"] = _embedding_purpose.get()
     return fields
-
-
-def execution_context(name: str, payload=None, context_fields=None) -> dict:
-    purpose = (
-        _embedding_purpose.get()
-        if name.startswith("embedding.")
-        else model_context.current_vlm_purpose()
-    )
-    if name.startswith("vlm.") and not purpose:
-        # These existing, narrowly scoped bindings surround the actual model call.
-        # Broader task names such as "compile" cannot identify the sub-operation.
-        purpose = {
-            "memory_extract": "memory_extract",
-            "semantic_execute": "resource_summary",
-        }.get(get_current_telemetry_stage())
-        if not purpose:
-            from .token_sources import get_dashboard_token_source_type
-
-            # Use only the bound source. An empty task type skips a second Task lookup.
-            if get_dashboard_token_source_type(task_type="") == "semantic_search":
-                purpose = "search_query"
-    if purpose in (None, "unknown") and (_memory_batch_context.get() or _memory_task_id.get()):
-        purpose = "memory_extract" if name.startswith("vlm.") else "memory"
-    result = {}
-    if purpose and purpose != "unknown":
-        result["execution_purpose"] = purpose
-    if task := model_context.current_system_task():
-        result["execution_system_task"] = task
-    if name.startswith("embedding.") and payload:
-        owner = payload.get("execution_account_id") or payload.get("account_id")
-        member_space = (
-            context_fields.get("account_id")
-            if context_fields and context_fields.get("user_id")
-            else getattr(get_observability_context().root, "account_id", None)
-        )
-        if owner and owner != member_space:
-            result["execution_skip_member"] = True
-    return result

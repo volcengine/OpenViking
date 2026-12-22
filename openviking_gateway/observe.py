@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import ClientDisconnect
 
-from . import host_metrics, metric_recovery
+from . import host_metrics
 from .client import VikingError
 from .storage import STORE_ERRORS
 from .tool_protocols.common import ToolLoopError
@@ -104,7 +104,6 @@ ERROR_CODE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 REQUEST_ID = re.compile(r"[A-Za-z0-9._:/-]{1,128}")
 # Headers a fronting service sets, recorded only with ``trusted_host_headers``.
 HOST_HEADERS = {
-    "metric_attempt": ("x-openviking-metric-attempt", re.compile(r"[0-9a-f]{32}\.[0-9a-f]{32}")),
     "resource_id": ("x-openviking-resource-id", re.compile(r"[A-Za-z0-9._:-]{1,128}")),
     "request_source": ("x-openviking-request-source", re.compile(r"[a-z0-9_-]{1,32}")),
 }
@@ -223,10 +222,7 @@ class RequestRecord:
         self.app, self.recorded = app, recorded
         # Set right before the first upstream request, a compaction summary included.
         self.attempted = self.streaming = False
-        # False before dispatch, None during an unconfirmed write, True on evidence.
-        self.main_forwarded = self.host_metrics = False
-        self.recovery_scope = None
-        self.main_call_count = None
+        self.observation = None
         self.stats = getattr(getattr(app, "state", None), "stats", None) if recorded else None
         if self.stats:
             self.stats.inflight_requests += 1
@@ -246,13 +242,8 @@ class RequestRecord:
         path = request.url.path.removeprefix(request.scope.get("root_path", ""))
         self.metrics.update(method=request.method, endpoint=endpoint(path))
         if app.state.config.trusted_host_headers:
-            self.host_metrics = request.headers.get("x-openviking-request-metrics") == "1"
-            scope = request.headers.get(metric_recovery.HEADER, "")
-            if self.host_metrics and metric_recovery.SCOPE.fullmatch(scope):
-                self.recovery_scope = scope
+            self.observation = host_metrics.from_headers(request.headers)
             for field, (name, pattern) in HOST_HEADERS.items():
-                if field == "metric_attempt" and not self.host_metrics:
-                    continue
                 if (value := request.headers.get(name)) and pattern.fullmatch(value):
                     self.metrics[field] = value
 
@@ -307,11 +298,7 @@ class RequestRecord:
     def headers(self, error=False):
         """Response headers; ``error`` adds the ones of a status the gateway produced itself."""
         headers = {"X-OpenViking-Request-Id": self.metrics["request_id"]}
-        if self.host_metrics:
-            try:
-                headers[host_metrics.HEADER] = host_metrics.encode(self)
-            except Exception:
-                logger.warning("Request metrics unavailable; continuing without host summary")
+        host_metrics.observe(self, headers)
         if degradations := self.metrics.get("degradations"):
             headers["X-OpenViking-Degraded"] = ",".join(degradations)
         if error:
@@ -351,19 +338,7 @@ class RequestRecord:
             upstream_attempted=self.attempted,
             total_ms=elapsed_ms(self.started),
         )
-        if self.host_metrics and self.metrics.get("metric_attempt"):
-            # Independent of the response stream and the management log sink.
-            try:
-                self.metrics.update(
-                    forwarded=self.main_forwarded,
-                    summary_attempted=bool(host_metrics.summary_calls(self)),
-                )
-                if self.main_forwarded and hasattr(self, "main_send_us"):
-                    self.metrics["main_send_us"] = self.main_send_us
-                if writer := getattr(self.app.state, "metric_recovery", None):
-                    writer.offer(self)
-            except Exception:
-                logger.warning("Gateway recovery unavailable; preserving request finalization")
+        host_metrics.observe(self)
         if stats := self.stats:
             stats.inflight_requests -= 1
             stats.inflight_streams -= self.streaming

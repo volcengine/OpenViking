@@ -57,7 +57,7 @@ Create a new account workspace and its first `admin` user. Initial `settings` ar
 | `account_id` | Body | string | Yes | - | Unique account ID (`<= 255` UTF-8 bytes on file-backed stores) |
 | `admin_user_id` | Body | string | Yes | - | First `admin` user ID (`<= 255` chars) |
 | `seed` | Body | string | No | `null` | Deterministic API key seed (`sha256(user_id + "\0" + seed)`); omit for random key; unused in `trusted` mode |
-| `user_config` | Body | object | No | `null` | Initial settings for the first admin (`description`, `add_targets`, `memory_policy`, `privacy`, `team_compile_status`) |
+| `user_config` | Body | object | No | `null` | Initial settings for the first admin (`add_targets`, `memory_policy`, `privacy`, `team_compile_status`) |
 | `settings` | Body | object | No | `null` | Initial account runtime configuration (`ROOT`-only); create-only `vectordb` and `embedding` model identity fields can only be set here |
 
 **Request**
@@ -222,7 +222,7 @@ Register a new user in an account, initialize its personal directory, and option
 | `user_id` | Body | string | Yes | - | Unique user ID within the account (`<= 255` chars) |
 | `role` | Body | string | No | `"user"` | `"user"` or `"admin"` (`ROOT`/`ADMIN`); `"global"` is `ROOT`-only; `"root"` is rejected |
 | `seed` | Body | string | No | `null` | Deterministic API key seed (`sha256(user_id + "\0" + seed)`); unused in `trusted` mode |
-| `user_config` | Body | object | No | `null` | Initial settings (`description`, `add_targets`, `memory_policy`, `privacy`, `team_compile_status`) |
+| `user_config` | Body | object | No | `null` | Initial settings (`add_targets`, `memory_policy`, `privacy`, `team_compile_status`) |
 
 **Request**
 
@@ -444,12 +444,6 @@ curl -X POST http://localhost:1933/api/v1/admin/accounts/acme/users/bob/key \
 **Response fields**: `user_key` newly issued API key. `USER` self-rotation requires personal API key auth (OAuth/OIDC/LDAP/trusted are rejected with `403 PERMISSION_DENIED`). In `trusted` mode, returns `412 FAILED_PRECONDITION` for `ROOT`/`ADMIN` and `403 PERMISSION_DENIED` for `USER`.
 **SDK**: Python `admin_regenerate_key` · TypeScript `adminRegenerateKey` · Go `AdminRegenerateKey`, `AdminRegenerateKeyWithOptions`
 
-### Read member descriptions in bulk
-
-`POST /api/v1/admin/accounts/{account_id}/user-descriptions` · `ROOT` only
-
-Send 1 to 100 user IDs in a body such as `{"user_ids":["alice","bob"]}`. A sample `result` is `{"account_id":"team","descriptions":{"alice":"Engineering"}}`. Only readable, nonempty descriptions of current members in this account are returned. GLOBAL and deleted members are excluded. The response contains no credentials or other settings.
-
 ### Get User Settings
 
 `GET /api/v1/admin/accounts/{account_id}/users/{user_id}/settings` · Auth: `ROOT`, `ADMIN`, `USER` (self)
@@ -499,7 +493,7 @@ curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/users/bob/settings 
 }
 ```
 
-**Response fields**: Effective `add_targets` (with `viking://~` resolved; `null` when unset in both user and server defaults), expanded `memory_policy`, effective `privacy`, and `team_compile_status`. The response also includes `description` when set.
+**Response fields**: Effective `add_targets` (with `viking://~` resolved; `null` when unset in both user and server defaults), expanded `memory_policy`, effective `privacy`, and `team_compile_status`.
 **SDK**: HTTP API only.
 
 ### Patch User Settings
@@ -517,7 +511,6 @@ Apply a three-state sparse update to a user's settings without restarting. Omitt
 | `add_targets` | Body | object \| null | No | - | `resource_uri` (`viking://resources`, `viking://~/resources`, or `viking://~/peers/{peer_id}/resources` and descendants); `skill_uri` (`viking://~/skills` or `viking://agent/skills`); `null` clears override |
 | `memory_policy` | Body | object \| null | No | - | Controls `memory_types` (`experiences` expands to `cases`, `trajectories`, `experiences`); `null` clears override; `{}` is an explicit policy |
 | `privacy` | Body | object \| null | No | - | `mode` (`off`\|`registered`\|`auto`\|`auto_strict`, default `off`), `restore` (bool, default `true`), `custom_rules` (unique `id` + `prefix`/`min_length` or Rust `regex`), `never_mask` (exact strings); arrays replace wholesale; `null` clears override |
-| `description` | Body | string or null | No | - | Only ROOT and the account ADMIN can edit it. At most 256 characters. An empty string or null clears the description. Omit to preserve it. |
 | `team_compile_status` | Body | string | No | `"closed"` | `"open"`, `"closed"`, or `"suspend"` |
 
 **Request**

@@ -26,9 +26,9 @@ _SUBSCRIBER = "remote_event_reporting"
 _NAMES = {
     "http.request": "http_request",
     "vlm.call": "vlm_call",
-    "embedding.call": "embedding_call",
     "vlm.usage_missing": "vlm_call",
     "embedding.usage_missing": "embedding_call",
+    "embedding.call": "embedding_call",
 }
 _FIELDS = frozenset(
     "task_id source_task_ids task_type mode uri old_uri skill_uri operation change_type registration_source is_dir is_new_file scope output_role visibility_scope owner_user_id context_type level memory_type memory_group template_id peer_id source_type usage_purpose cost_bearer status created_at updated_at model_name provider prompt_tokens completion_tokens error_code role first_contributor_user_id".split()
@@ -189,6 +189,17 @@ def make_subscriber(reporter, config):
             "unknown",
         ):
             payload["cost_bearer"] = "unknown"
+        if name in {"vlm_call", "embedding_call"}:
+            missing = event.event_name.endswith(".usage_missing")
+            try:
+                payload.update(_model_measurement(payload, source.get("provider_usage") or {}))
+            except Exception:
+                # Preserve the legacy event even if its optional dimensions fail.
+                if missing:
+                    return
+            if missing:
+                payload.update(event_name="model_execution_usage", schema_version="2.0")
+                payload.pop("call_count", None)
         if tasks:
             for task in tasks:
                 task_event_id = (
@@ -198,106 +209,10 @@ def make_subscriber(reporter, config):
                     ).hexdigest()
                 )
                 reporter.report({**payload, **task, "event_id": task_event_id})
-        elif name in {"vlm_call", "embedding_call"}:
-            # Queue the original record first. Missing usage has no legacy call.
-            if event.event_name not in {"vlm.usage_missing", "embedding.usage_missing"}:
-                reporter.report(payload)
-            if source.get("execution_context_failed"):
-                raise ValueError("missing execution attribution")
-            usage = payload.copy()
-            if source.get("usage_missing"):
-                usage["prompt_tokens"] = usage["completion_tokens"] = None
-            _execution_usage(usage, source)
-            usage.update(schema_version="2.0", event_name="model_execution_usage")
-            reporter.report(usage)
         else:
             reporter.report(payload)
 
     return subscriber
-
-
-def _execution_usage(payload, source):
-    """One fact per provider invocation, including failures that consumed tokens."""
-    embedding = payload["event_name"] == "embedding_call"
-    inputs = payload.get("prompt_tokens")
-    outputs = payload.get("completion_tokens")
-
-    # Keep each known component independently. Absence of a provider measurement
-    # is distinct from an explicit 0, including on failed calls.
-    def component(value):
-        if value is None:
-            return "missing"
-        return "complete" if type(value) is int and 0 <= value < 2**53 else "invalid"
-
-    input_status = "invalid" if source.get("execution_input_invalid") else component(inputs)
-    output_status = "not_applicable" if embedding else component(outputs)
-    if input_status != "complete":
-        payload["prompt_tokens"] = None
-    if not embedding and output_status != "complete":
-        payload["completion_tokens"] = None
-    valid = input_status == "complete" and (embedding or output_status == "complete")
-    payload.update(
-        execution_namespace="ov",
-        execution_id=source.get("attempt_id") or payload["event_id"],
-        execution_id_source="attempt" if source.get("attempt_id") else "event",
-        usage_revision=1,
-        scene="embedding" if embedding else "knowledge_memory",
-        input_status=input_status,
-        output_status=output_status,
-        usage_status="complete" if valid else "missing",
-        channel=source.get("channel", "unknown"),
-    )
-    if source.get("model_id"):
-        payload["model_id"] = source["model_id"]
-        payload["model_id_source"] = source.get("model_id_source", "unknown")
-    purpose = source.get("execution_purpose")
-    if purpose:
-        payload["usage_purpose"] = purpose
-    payload["purpose_source"] = (
-        "call_site"
-        if purpose
-        else ("unknown" if payload["usage_purpose"] == "unknown" else "inferred")
-    )
-    system_task = source.get("execution_system_task")
-    if system_task:
-        payload["system_task"] = system_task
-    # Account-bound embedding clients can outlive the request context. Use their
-    # owner on every outcome, without attaching another space's member to it.
-    if embedding and (owner := source.get("execution_account_id")):
-        payload["ov_account_id"] = owner
-    if embedding and source.get("execution_skip_member"):
-        payload["ov_user_id"] = None
-    payload["actor_type"] = (
-        "system" if system_task else ("user" if payload.get("ov_user_id") else "unknown")
-    )
-    if not payload.get("account_id") or not payload.get("resource_id"):
-        payload["scope_type"] = "unknown"
-    elif payload.get("ov_account_id"):
-        payload["scope_type"] = "space"
-    elif system_task:
-        payload["scope_type"] = "library_system"
-        payload["ov_user_id"] = None
-    else:
-        payload["scope_type"] = "unknown"
-    payload["model_id_status"] = "reported" if payload.get("model_id") else "missing"
-    code = payload.get("error_code")
-    if source.get("execution_failed"):
-        payload["execution_status"] = "failed"
-    else:
-        payload["execution_status"] = (
-            "success" if code == "OK" else ("failed" if code and code != "unknown" else "unknown")
-        )
-    # Compile-triggered extraction is an OV subcall, never a managed main execution.
-    if not embedding and payload["usage_purpose"] == "compile":
-        payload["usage_purpose"] = "compile_subcall"
-    if embedding:
-        payload["cache_status"] = "not_applicable"
-    else:
-        cached = source.get("cached_input_tokens")
-        if type(cached) is int and input_status == "complete" and 0 <= cached <= inputs:
-            payload.update(cached_input_tokens=cached, cache_status="complete")
-        else:
-            payload["cache_status"] = "missing" if cached is None else "invalid"
 
 
 def _usage_purpose(name, payload):
@@ -359,3 +274,71 @@ async def stop_reporting():
             await asyncio.to_thread(reporter.close)
         except Exception:
             logger.error("Remote reporting shutdown did not finish flushing")
+
+
+def _model_measurement(row, details):
+    """Extend one existing call. Replaying it retains the same execution identity."""
+    import re
+    from datetime import datetime
+
+    from openviking.telemetry.context import get_current_telemetry_stage
+
+    def valid(n):
+        return type(n) is int and 0 <= n < 2**53
+
+    embedding = row["event_name"] == "embedding_call"
+    inputs = details.get("input", row.get("prompt_tokens"))
+    outputs = row.get("completion_tokens")
+    cache = details.get("cached")
+    input_ok = valid(inputs) and inputs == row.get("prompt_tokens")
+    if embedding and not details and row.get("error_code") != "OK" and inputs == 0:
+        input_ok = False  # Ark uses a legacy zero on an unmeasured failed attempt.
+    source = get_dashboard_token_source_type(task_type="")
+    system = source if source in {"workspace_init", "create_collection"} else None
+    purpose = row["usage_purpose"]
+    stage = get_current_telemetry_stage()
+    if embedding and stage == "embed_query":
+        purpose = "search_query"
+    elif not embedding:
+        purpose = {
+            "session_summary": "session_summary",
+            "semantic_execute": "resource_summary",
+            "memory_extract": "memory_extract",
+        }.get(stage, purpose)
+        if purpose == "compile":
+            purpose = "compile_subcall"
+    result = {
+        "execution_namespace": "ov",
+        "execution_id": row["event_id"],
+        "usage_revision": 1,
+        "scene": "embedding" if embedding else "knowledge_memory",
+        "execution_purpose": purpose,
+        "scope_type": "space"
+        if row.get("ov_account_id")
+        else ("library_system" if system else "unknown"),
+        "channel": details.get("channel", "unknown"),
+        "input_status": "complete" if input_ok else "missing",
+        "output_status": "not_applicable"
+        if embedding
+        else ("complete" if valid(outputs) else "missing"),
+        "cache_status": "not_applicable" if embedding else "missing",
+    }
+    if system:
+        result.update(actor_type="system", system_task=system)
+    if not embedding and input_ok and valid(cache) and cache <= inputs:
+        result.update(cache_status="complete", cached_input_tokens=cache)
+    model = details.get("model")
+    if (
+        row.get("provider") == "volcengine"
+        and type(model) is str
+        and not model.lower().startswith("ep-")
+        and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,240}-(?:[0-9]{6}|[0-9]{8})", model)
+    ):
+        version = model.rsplit("-", 1)[1]
+        try:
+            datetime.strptime("20" + version if len(version) == 6 else version, "%Y%m%d")
+        except ValueError:
+            pass
+        else:
+            result.update(model_id=model, model_id_status="reported")
+    return result

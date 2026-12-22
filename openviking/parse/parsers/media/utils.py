@@ -9,7 +9,6 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
-from openviking.core.model_context import vlm_operation
 from openviking.core.path_variables import CalendarVariableProvider
 from openviking.observability.log_safety import safe_log_fields, safe_path_for_log, safe_uri_for_log
 from openviking.parse.parsers.constants import TYPESCRIPT_MPEG_TS_EXTENSION
@@ -256,7 +255,6 @@ def get_media_base_uri(media_type: str) -> str:
     return f"viking://resources/{media_dir}/{date_str}"
 
 
-@vlm_operation("resource_parse")
 async def generate_image_summary(
     image_uri: str,
     original_filename: str,
@@ -435,7 +433,6 @@ async def _write_media_to_path(
         raise _InvalidMediaContentError("Media content is empty")
 
 
-@vlm_operation("resource_parse")
 async def _generate_media_summary(
     media_uri: str,
     original_filename: str,

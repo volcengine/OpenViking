@@ -3,6 +3,7 @@
 """Admin endpoints for OpenViking multi-tenant HTTP Server."""
 
 import asyncio
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from typing import Annotated, Any, Literal, Optional
@@ -42,6 +43,7 @@ from openviking.server.user_config import (
     resolve_add_targets,
     resolve_user_add_targets,
     resolve_user_privacy,
+    user_config_uri,
     write_user_config,
 )
 from openviking.session.memory.account_templates import (
@@ -353,8 +355,7 @@ def _has_initial_user_config(user_config: UserConfig | None) -> bool:
     return bool(
         user_config
         and (
-            user_config.description is not None
-            or user_config.add_targets.resource_uri
+            user_config.add_targets.resource_uri
             or user_config.add_targets.skill_uri
             or user_config.memory_policy
             or user_config.privacy.model_dump(exclude_none=True)
@@ -482,7 +483,6 @@ def _user_settings_result(
     return {
         "account_id": ctx.account_id,
         "user_id": ctx.user.user_id,
-        **({"description": user_config.description} if user_config.description is not None else {}),
         "team_compile_status": user_config.team_compile_status,
         "add_targets": {
             "resource_uri": add_targets.resource_uri,
@@ -1169,9 +1169,13 @@ async def get_user_descriptions(
             return
         async with slots:
             user_ctx = RequestContext(user=UserIdentifier(account_id, user_id), role=Role.USER)
-            config = await read_user_config(fs, user_ctx)
-            if isinstance(config.description, str) and config.description:
-                descriptions[user_id] = config.description
+            try:
+                raw = await fs.read_file(user_config_uri(user_ctx), ctx=user_ctx)
+            except (NotFoundError, FileNotFoundError):
+                return
+            description = json.loads(raw).get("description")
+            if isinstance(description, str) and 0 < len(description) <= 256:
+                descriptions[user_id] = description
 
     results = await asyncio.gather(*(read_one(uid) for uid in user_ids), return_exceptions=True)
     # A malformed settings file should not hide the other members' descriptions.
@@ -1237,8 +1241,6 @@ async def patch_user_settings(
         user=UserIdentifier(account_id, user_id),
         role=Role.USER,
     )
-    if ctx.role == Role.USER and "description" in body.model_fields_set:
-        raise PermissionDeniedError("Only an administrator can change a member description")
     from openviking.server.user_config import patch_user_config
 
     validate_config_input(body)

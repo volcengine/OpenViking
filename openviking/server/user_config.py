@@ -169,8 +169,6 @@ async def patch_user_config(
         if "memory_policy" in changes:
             # Memory policy remains a whole-policy replacement.
             payload["memory_policy"] = changes["memory_policy"]
-        if "description" in changes:
-            payload["description"] = changes["description"]
         if "team_compile_status" in changes:
             payload["team_compile_status"] = changes["team_compile_status"]
         updated = UserConfig.from_stored(payload)

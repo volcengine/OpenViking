@@ -5,7 +5,6 @@
 from collections.abc import Callable
 from typing import Any, Dict, List
 
-from openviking.core.model_context import vlm_operation
 from openviking.message import Message
 from openviking.message.part import ImagePart, TextPart
 from openviking.observability.log_safety import short_hash
@@ -55,7 +54,6 @@ def _original_text_parts(message: Message) -> List[TextPart]:
     ]
 
 
-@vlm_operation("memory_extract")
 async def describe_image_message(
     message: Message,
     *,

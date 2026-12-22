@@ -120,7 +120,10 @@ class FileEventReporter:
 
     def report(self, event: dict) -> bool:
         try:
-            if event.get("event_name") == "model_execution_usage":
+            if (
+                event.get("execution_namespace") == "ov"
+                or event.get("event_name") == "context_gateway_observation"
+            ):
                 # Count attempts before serialization and enqueue. Gaps can flag
                 # loss after reordering; a clean prefix is not proof of coverage.
                 event = dict(

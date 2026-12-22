@@ -24,15 +24,9 @@ They only emit events or expose read APIs. Collectors are the only writers.
 
 from __future__ import annotations
 
-import re
-from contextlib import AbstractContextManager, contextmanager, nullcontext
-from contextvars import ContextVar
-from datetime import date
 from typing import Any, Callable
-from uuid import uuid4
 
 from openviking.metrics.core.base import ReadEnvelope
-from openviking.models.usage_guard import observe_model_usage, usage_field
 
 from .base import DomainStatsMetricDataSource, EventMetricDataSource
 
@@ -145,119 +139,6 @@ class ModelUsageDataSource(DomainStatsMetricDataSource):
         return ReadEnvelope(ok=True, value=result)
 
 
-_attempt = ContextVar("model_attempt", default=None)
-
-
-@contextmanager
-def model_attempt():
-    """Bind one identity across an SDK attempt and its success/failure observation."""
-    attempt_id = None
-    with observe_model_usage():
-        attempt_id = uuid4().hex
-    token = _attempt.set(attempt_id)
-    try:
-        yield
-    finally:
-        _attempt.reset(token)
-
-
-def provider_attempt() -> AbstractContextManager[None]:
-    """Preserve attempt IDs for raw subscribers, even without a file writer."""
-    with observe_model_usage():
-        from openviking.observability.events import get_event_bus
-
-        if get_event_bus().has_subscribers():
-            return model_attempt()
-    return nullcontext()
-
-
-def _dated_release(model: str) -> bool:
-    if model.lower().startswith("ep-") or not re.fullmatch(
-        r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,240}-(?:[0-9]{6}|[0-9]{8})", model
-    ):
-        return False
-    version = model.rsplit("-", 1)[1]
-    try:
-        date(
-            int(version[:-4]) + (2000 if len(version) == 6 else 0),
-            int(version[-4:-2]),
-            int(version[-2:]),
-        )
-    except ValueError:
-        return False
-    return True
-
-
-def _execution_fields(provider, api_base, response_model):
-    """Only emit allowlisted dimensions. Base URLs may contain credentials."""
-    fields = {}
-    if attempt := _attempt.get():
-        fields["attempt_id"] = attempt
-    # Only dated Ark releases are unambiguous here. Alias resolution needs a
-    # time-versioned catalog, never the endpoint's current configuration.
-    if (
-        provider == "volcengine"
-        and isinstance(response_model, str)
-        and _dated_release(response_model)
-    ):
-        fields["model_id"] = response_model
-        fields["model_id_source"] = "provider_response"
-    if provider == "volcengine" and isinstance(api_base, str):
-        path = api_base.split("?", 1)[0].rstrip("/")
-        for suffix, channel in (
-            ("/api/plan/v3", "agent_plan"),
-            ("/api/coding/v3", "coding_plan"),
-            ("/api/v3", "endpoint"),
-        ):
-            if path.endswith(suffix):
-                fields["channel"] = channel
-                break
-    return fields
-
-
-def _provider_dimensions(provider, api_base, response_model):
-    # Do not lose legacy calls if V2 dimension extraction breaks.
-    try:
-        return _execution_fields(provider, api_base, response_model)
-    except Exception:
-        return {"execution_context_failed": True}
-
-
-def record_missing_usage(
-    kind,
-    provider,
-    model,
-    response,
-    api_base,
-    duration_seconds,
-    *,
-    account_id=None,
-    cost_bearer=None,
-    cancelled=False,
-    known_input=None,
-    input_invalid=False,
-):
-    """Missing usage is a coverage fact only. Do not increment legacy call trackers."""
-    from openviking.telemetry import get_ingestion_source_type
-
-    EventMetricDataSource._emit(
-        kind + ".usage_missing",
-        {
-            "model_name": str(model),
-            "provider": str(provider),
-            "duration_seconds": duration_seconds,
-            "source_type": get_ingestion_source_type(),
-            "usage_missing": known_input is None,
-            **({"prompt_tokens": known_input} if known_input is not None else {}),
-            **({"execution_input_invalid": True} if input_invalid else {}),
-            "error_code": "unknown" if cancelled else "OK",
-            "cost_bearer": cost_bearer,
-            **({"execution_account_id": account_id} if account_id else {}),
-            **_provider_dimensions(provider, api_base, usage_field(response, "model")),
-        },
-    )
-
-
 class VLMEventDataSource(EventMetricDataSource):
     """
     Event datasource for per-call VLM usage events.
@@ -278,10 +159,7 @@ class VLMEventDataSource(EventMetricDataSource):
         account_id: str | None = None,
         source_type: str | None = None,
         cost_bearer: str | None = None,
-        response_model: str | None = None,
-        api_base: str | None = None,
-        cached_input_tokens: int | None = None,
-        failed: bool = False,
+        provider_usage: dict | None = None,
     ) -> None:
         """
         Emit one VLM call event with model identity, latency, token usage, error code, and account context.
@@ -292,12 +170,6 @@ class VLMEventDataSource(EventMetricDataSource):
         EventMetricDataSource._emit(
             "vlm.call",
             {
-                **({"execution_failed": True} if failed else {}),
-                **(
-                    {"cached_input_tokens": cached_input_tokens}
-                    if cached_input_tokens is not None
-                    else {}
-                ),
                 "provider": str(provider),
                 "model_name": str(model_name),
                 "duration_seconds": float(duration_seconds),
@@ -307,7 +179,7 @@ class VLMEventDataSource(EventMetricDataSource):
                 "account_id": None if account_id is None else str(account_id),
                 "source_type": source_type,
                 "cost_bearer": cost_bearer,
-                **_provider_dimensions(provider, api_base, response_model),
+                **({"provider_usage": provider_usage} if provider_usage else {}),
             },
         )
 
@@ -332,21 +204,12 @@ class EmbeddingEventDataSource(EventMetricDataSource):
         account_id: str | None = None,
         source_type: str | None = None,
         cost_bearer: str | None = None,
-        response_model: str | None = None,
-        api_base: str | None = None,
-        usage_missing: bool = False,
-        input_invalid: bool = False,
-        failed: bool = False,
-        execution_account_id: str | None = None,
+        provider_usage: dict | None = None,
     ) -> None:
         """Emit one embedding provider call with tokens, latency, and optional account context."""
         EventMetricDataSource._emit(
             "embedding.call",
             {
-                **({"usage_missing": True} if usage_missing else {}),
-                **({"execution_input_invalid": True} if input_invalid else {}),
-                **({"execution_failed": True} if failed else {}),
-                **({"execution_account_id": execution_account_id} if execution_account_id else {}),
                 "provider": str(provider),
                 "model_name": str(model_name),
                 "duration_seconds": float(duration_seconds),
@@ -356,7 +219,7 @@ class EmbeddingEventDataSource(EventMetricDataSource):
                 "account_id": None if account_id is None else str(account_id),
                 "source_type": source_type,
                 "cost_bearer": cost_bearer,
-                **_provider_dimensions(provider, api_base, response_model),
+                **({"provider_usage": provider_usage} if provider_usage else {}),
             },
         )
 

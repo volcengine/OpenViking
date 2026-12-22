@@ -161,7 +161,6 @@ Restart `openviking-server` after modifying observability settings. When using O
 - `dump_body`: attaches truncated HTTP bodies to trace spans (off by default—may capture secrets).
 - `usage_audit`: enabled by default for Studio analytics; set a per-instance local `sqlite_path` on multi-instance deployments.
 - **Optional JSONL event reporting (`server.observability.reporting`):** Off by default. Enable `reporting.enabled: true` and `file_log.path` to emit structured JSONL events (space/membership changes, `cost_bearer`, `source_task_ids`, `first_contributor_user_id`; excludes prompts, content, and keys; default `telemetry.queue_capacity: 1024`; `reporting.telemetry.deployment.account_id` falls back to `OV_METRICS_ACCOUNT_ID`). On POSIX, new directories/files default to `0700`/`0600` (or `0750`/`0640` with a shared collector group and setgid directory). See [Server Configuration](../../reference/config/server.md).
-- For per-call model usage, see [server settings and deduplication](../../reference/config/server.md#model-execution-reporting). It uses the same reporting settings.
 
 ## Prometheus and Grafana Setup
 
