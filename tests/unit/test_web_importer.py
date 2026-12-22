@@ -9,7 +9,7 @@ from openviking.parse.accessors.web_importer import (
     WebImportOptions,
     parse_web_import_options,
 )
-from openviking_cli.exceptions import FailedPreconditionError, InvalidArgumentError
+from openviking_cli.exceptions import FailedPreconditionError, InvalidArgumentError, OpenVikingError
 
 
 class TestParseWebImportOptions:
@@ -224,7 +224,7 @@ class TestWebImporter:
 
         monkeypatch.setattr("openviking.parse.accessors.web_importer.ScrapyWebCrawler", FakeCrawler)
 
-        with pytest.raises(RuntimeError, match="Failed to fetch entry page"):
+        with pytest.raises(OpenVikingError, match="Failed to fetch entry page"):
             await WebImporter().import_to_directory(
                 root_url="https://example.com",
                 options=WebImportOptions(),
@@ -256,7 +256,7 @@ class TestWebImporter:
 
         monkeypatch.setattr("openviking.parse.accessors.web_importer.ScrapyWebCrawler", FakeCrawler)
 
-        with pytest.raises(RuntimeError, match="blocked by SSRF"):
+        with pytest.raises(OpenVikingError, match="blocked by SSRF"):
             await WebImporter().import_to_directory(
                 root_url="https://example.com",
                 options=WebImportOptions(),
