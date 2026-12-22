@@ -627,6 +627,10 @@ export class PersonalAgentDaemon {
           onAgentSession: (runtime, sessionId) => this.agentInformation.track(runtime, 'worker', sessionId),
           onAgentUsage: (runtime, usage) => this.agentInformation.record(runtime, 'worker', usage),
           dshClient: this.dshClient,
+          // A worker-only instance starts the shared client on its first DSH
+          // task turn (the matrix router is on another runtime, so boot above
+          // did not start it); every worker shares that one client.
+          ensureClient: () => this.ensureDshClient(),
           sessionBook: this.dshSessions,
         });
         this.workerExecutor = executor;
