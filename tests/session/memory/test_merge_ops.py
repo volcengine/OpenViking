@@ -406,6 +406,8 @@ class TestApplyStrPatch:
             ("first\nsecond", "\nsecond", "first"),
             ("first\n\nsecond", "first\n", "\nsecond"),
             ("first\nsecond\n", "second\n", "first\n"),
+            ("A\nB\nA", "\nA", "A\nB"),
+            ("keep\r\nlast\r\n", "last\r\n", "keep\r\n"),
             ("keep\r\n  a \r\nb\r\nend", "\r\n  a \r\nb\r\n", "keep\r\nend"),
         ],
     )
@@ -424,12 +426,46 @@ class TestApplyStrPatch:
         with pytest.raises(PatchParseError, match="complete lines"):
             apply_str_patch("hello world", patch)
 
+    def test_delete_does_not_strip_newlines_before_fuzzy_matching(self):
+        patch = StrPatch(blocks=[DeleteBlock(delete="B\n")])
+
+        with pytest.raises(PatchParseError, match="search content not found"):
+            apply_str_patch("A\nB", patch)
+
+    @pytest.mark.parametrize(
+        ("original", "delete"), [("keep\nA\nA\n", "\nA\n"), ("A\nA\nA\n", "A\nA\n")]
+    )
+    def test_wrapped_delete_rejects_overlapping_matches(self, original, delete):
+        patch = StrPatch(blocks=[DeleteBlock(delete=delete)])
+
+        with pytest.raises(PatchParseError, match="unique"):
+            apply_str_patch(original, patch)
+
+    def test_wrapped_delete_allows_exact_batch(self):
+        patch = StrPatch(
+            blocks=[
+                DeleteBlock(delete="first\n"),
+                SearchReplaceBlock(search="last", replace="done"),
+            ]
+        )
+
+        assert apply_str_patch("first\nkeep\nlast", patch) == "keep\ndone"
+
+    @pytest.mark.parametrize("delete_first", [True, False])
+    def test_wrapped_delete_is_not_replayed_as_two_lines_on_fuzzy_fallback(self, delete_first):
+        delete = DeleteBlock(delete="delete this sentence\n")
+        edit = SearchReplaceBlock(search="hello worle", replace="done")
+        patch = StrPatch(blocks=[delete, edit] if delete_first else [edit, delete])
+
+        with pytest.raises(PatchParseError, match="fuzzy"):
+            apply_str_patch("delete this sentence\nB\nhello world", patch)
+
     @pytest.mark.parametrize("delete", ["duplicate", "duplicate\n"])
     def test_duplicate_delete_is_rejected(self, delete):
         patch = StrPatch(blocks=[DeleteBlock(delete=delete)])
 
         with pytest.raises(PatchParseError, match="matched 2 locations"):
-            apply_str_patch("duplicate\nduplicate", patch)
+            apply_str_patch("duplicate\nduplicate\n", patch)
 
     def test_duplicate_search_is_rejected(self):
         """Ambiguous SEARCH content must fail instead of replacing globally."""

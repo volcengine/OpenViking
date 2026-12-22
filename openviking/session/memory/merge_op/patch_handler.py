@@ -24,7 +24,7 @@ from typing import Any, Dict, List
 
 from rapidfuzz.distance import Levenshtein
 
-from openviking.session.memory.merge_op.base import DeleteBlock, SearchReplaceBlock, StrPatch
+from openviking.session.memory.merge_op.base import DeleteBlock, StrPatch
 from openviking.session.memory.utils.line_numbers import (
     add_line_numbers,
     every_line_has_line_numbers,
@@ -226,20 +226,23 @@ def unescape_markers(content: str) -> str:
 # ============================================================================
 
 
-def _search_text(block: DeleteBlock | SearchReplaceBlock) -> str:
-    text = block.search
-    if isinstance(block, DeleteBlock):
-        # The line remover already consumes one adjacent line ending.
-        text = text.strip("\r\n")
-        if not text:
-            raise PatchParseError("DELETE must contain more than line endings")
-    return text
-
-
 def _delete_complete_lines(content: str, delete_content: str) -> str:
     """Delete a unique block of complete lines, including one adjacent line ending."""
     start = content.index(delete_content)
     end = start + len(delete_content)
+
+    # str.count misses matches sharing a newline, e.g. "\nA\n" in "\nA\nA\n".
+    if "\n" in delete_content and content.rfind(delete_content) != start:
+        raise PatchParseError("DELETE content must be unique")
+
+    # Trim only inside the matched span. Searching again without the line
+    # endings could select a different occurrence of the same text.
+    while start < end and content[start] in "\r\n":
+        start += 1
+    while end > start and content[end - 1] in "\r\n":
+        end -= 1
+    if start == end:
+        raise PatchParseError("DELETE must contain more than line endings")
 
     starts_at_line_boundary = start == 0 or content[start - 1] == "\n"
     ends_at_line_boundary = (
@@ -280,7 +283,7 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
     all_applied = True
 
     for block in patch.blocks:
-        search_content = unescape_markers(_search_text(block))
+        search_content = unescape_markers(block.search)
         replace_content = unescape_markers(block.replace)
 
         if search_content == replace_content:
@@ -310,6 +313,14 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
     if all_applied:
         return result_content
 
+    # Batch fallback replays every block, even exact deletes. A copied line
+    # ending would count as an extra line and could delete a neighbor.
+    if len(patch.blocks) > 1 and any(
+        isinstance(block, DeleteBlock) and (block.delete[0] in "\r\n" or block.delete[-1] in "\r\n")
+        for block in patch.blocks
+    ):
+        raise PatchParseError("Remove surrounding line endings from DELETE before fuzzy retry")
+
     # Fall back to line-based approach for complex cases
     fuzzy_threshold = 0.8
     buffer_lines = 40
@@ -321,7 +332,7 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
         matches.append(
             {
                 "startLine": start_line,
-                "searchContent": _search_text(block),
+                "searchContent": block.search,
                 "replaceContent": block.replace,
             }
         )
