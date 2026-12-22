@@ -18,6 +18,7 @@ If you are trying OpenViking for the first time, run the [Quickstart](quickstart
 | Query live external system state | Mount remote MCP tools as searchable Live Context nodes | [Live Context](../features/live-context.md) |
 | Enforce mandatory constraints during tasks | Compile policies into Rules and recall applicable requirements | [Rules (Beta)](../features/rules.md) |
 | Distill sources into readable knowledge | Incrementally compile sources into a wiki, knowledge graph, or report | [Context Compilation](../features/context-compilation.md) |
+| Ingest 3D, CAD, and multimodal sources with detail | Parse STEP, DWG, audio/video, and 38 other formats into Markdown + JSON artifacts via Understanding API | [Multimodal Content Understanding](../features/understanding-api.md) |
 | Isolate teams, share directories, and protect secrets | Account/User/Peer boundaries, directory ACLs, and versioned Privacy masking | [Tenants, Users, and Peer Isolation](../features/tenancy-and-peers.md) · [Access Control](../features/access-control.md) |
 
 ## Context Types
