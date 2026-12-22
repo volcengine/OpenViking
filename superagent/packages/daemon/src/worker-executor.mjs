@@ -20,6 +20,7 @@ import { AGENT_TERMINATED } from './agy-runtime.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
 import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, prepareAgyGeminiDir, traexConfigFile } from './ov-isolation.mjs';
 import { safeError } from './logger.mjs';
+import { isEventStreamLossText } from './notices.mjs';
 import { RUNTIME_CATALOG, RUNTIME_IDS, classifyModelError } from './runtime-catalog.mjs';
 import { turnFailure } from './runtime-input.mjs';
 import { traexModelProvider } from './traex-models.mjs';
@@ -58,8 +59,12 @@ function tail(text, chars = 1_500) {
   return value.length > chars ? value.slice(-chars) : value;
 }
 
-// A failed turn the scheduler should retry on the same runtime.
+// A failed turn the scheduler should retry on the same runtime. An event-stream
+// gap embeds raw seq numbers that can match the transient status regex
+// (429/5xx), so unless the turn really lost its connection, a gap is final:
+// retrying could repeat tool side effects DSH already performed.
 function isTransient(error, failure, connectionLost, stopped) {
+  if (isEventStreamLossText(error) && !connectionLost) return false;
   return Boolean(!stopped && error && (connectionLost || TRANSIENT.test(error) || classifyModelError(failure).retryable));
 }
 
@@ -117,6 +122,13 @@ function projectSessionFile(root, sessionId) {
 
 // Codex keeps a thread as sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl
 // in its home; TraeX the same way, under its home's cli/.
+export function codexSessionFile(env, threadId) {
+  return rolloutFile(path.join(env.CODEX_HOME || path.join(env.HOME || os.homedir(), '.codex'), 'sessions'), threadId);
+}
+
+function traexSessionFile(env, threadId) {
+  return rolloutFile(path.join(env.TRAE_HOME || path.join(env.HOME || os.homedir(), '.trae'), 'cli', 'sessions'), threadId);
+}
 
 function rolloutFile(root, threadId) {
   const suffix = `-${threadId}.jsonl`;
@@ -169,8 +181,8 @@ export function sessionFile(config, env, runtime, taskId, sessionId) {
   switch (runtime) {
     case 'dsh': return null; // SDK persistence is not a Pi JSONL file.
     case 'claude': return projectSessionFile(home('CLAUDE_CONFIG_DIR', '.claude', 'projects'), sessionId);
-    case 'codex': return rolloutFile(home('CODEX_HOME', '.codex', 'sessions'), sessionId);
-    case 'traex': return rolloutFile(home('TRAE_HOME', '.trae', 'cli', 'sessions'), sessionId);
+    case 'codex': return codexSessionFile(env, sessionId);
+    case 'traex': return traexSessionFile(env, sessionId);
     case 'qoder': {
       const qoderHome = config.qoderConfigDir || env[qoderConfigDirEnv(config)] || qoderDefaultConfigDir(config, env);
       return projectSessionFile(path.join(qoderHome, 'projects'), sessionId);
@@ -222,13 +234,6 @@ function readPiEvent(state, event) {
   state.error = ['error', 'aborted', 'length'].includes(message.stopReason)
     ? String(message.errorMessage || `pi turn ${message.stopReason}`) : null;
   addUsage(state, message.usage?.input, message.usage?.cacheRead, message.usage?.output);
-}
-
-function readClaudeEvent(state, event) {
-  if (event.type !== 'result') return;
-  if (typeof event.result === 'string') state.text = event.result.trim();
-  if (event.is_error) state.error = String(event.result || event.subtype || 'claude turn failed');
-  addUsage(state, event.usage?.input_tokens, event.usage?.cache_read_input_tokens, event.usage?.output_tokens);
 }
 
 function readAgyEvent(state, event) {
@@ -343,7 +348,22 @@ const RUNTIMES = {
       ];
       return { command: config.claudeBin, args, env: sanitizeClaudeEnv(process.env, config.profile, agentToolEnv(config, authority), config) };
     },
-    reader: () => cliReader(readClaudeEvent),
+    reader(onUsage) {
+      const usage = onUsage ? createClaudeUsageRecorder(onUsage) : null;
+      const state = { text: '', usage: { outputTokens: 0 }, error: null };
+      return {
+        state,
+        close: usage?.close,
+        line(event) {
+          usage?.line(event);
+          if (event.type !== 'result') return;
+          if (typeof event.result === 'string') state.text = event.result.trim();
+          if (event.is_error) state.error = String(event.result || event.subtype || 'claude turn failed');
+          addInputUsage(state.usage, event.usage?.input_tokens, event.usage?.cache_read_input_tokens, event.usage?.cache_creation_input_tokens);
+          state.usage.outputTokens += Number(event.usage?.output_tokens ?? 0);
+        },
+      };
+    },
   },
   // A Qoder worker is one `qoderclicn --print` turn of the CLI's own session.
   // Session lookup is per working directory, so a following task starts from
@@ -433,14 +453,16 @@ const RUNTIMES = {
 };
 
 export class WorkerExecutor {
-      // settings(): the router's { runtime, model, effort }, which a task without
-      // a model of its own follows on the router's runtime (tasks from before
-      // workers had settings of their own). preferences(task): the owner's and
-      // the requester's preferences for the turn's policy (daemon.mjs), or null.
-      // dshClient: the instance's shared DSH session client (SPEC §5.3); a DSH
-      // worker turn is a lease on it.
-      constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, skills = null, onAgentSession = null, onAgentUsage = null, dshClient = null, sessionBook = null }) {
-        Object.assign(this, { config, logger, settings, spawn, preferences, skills, onAgentSession, onAgentUsage, sessionBook });
+  // settings(): the router's { runtime, model, effort }, followed by a task
+  // without a model of its own; preferences(task): the turn's policy context;
+  // skills: agents[].ovSkillRecall lookups pushed with a turn's brief;
+  // onAgentSession/onAgentUsage: instance usage reporting for a CLI worker;
+  // dshClient: the shared DSH client a DSH turn leases (SPEC §5.3).
+  constructor({
+    config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null,
+    skills = null, onAgentSession = null, onAgentUsage = null, dshClient = null, sessionBook = null,
+  }) {
+    Object.assign(this, { config, logger, settings, spawn, preferences, skills, onAgentSession, onAgentUsage, sessionBook });
     this.dshWorkerLimit = dshWorkerConcurrency(config);
     this.dshPool = dshClient
       ? new DshWorkerPool({ client: dshClient, config, limit: this.dshWorkerLimit, logger, book: sessionBook })
@@ -550,7 +572,6 @@ export class WorkerExecutor {
       const turnPrompt = [prompt, preferences, skills].filter(Boolean).join('\n\n');
       fs.writeFileSync(policyFile, policy, { mode: 0o600 });
       const { model, effort } = this.modelFor(task);
-
       let reportedSession = task.native_session || null;
       const notifySession = (sessionId) => {
         if (!sessionId || sessionId === reportedSession) return;
@@ -572,7 +593,7 @@ export class WorkerExecutor {
         config: this.config, task, prompt: turnPrompt, authority, model, effort, policy, policyFile, scratch, fork: compatibleFork,
       });
       if (stopped) return { text: '', error: 'stopped' };
-      const reader = definition.reader();
+      const reader = definition.reader(this.onAgentUsage && ((usage) => this.onAgentUsage(task.runtime, usage)));
       if (!task.native_session && ['pi', 'claude', 'qoder'].includes(task.runtime) && task.session_id) {
         notifySession(task.session_id);
       }

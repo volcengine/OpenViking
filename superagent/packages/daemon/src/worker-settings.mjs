@@ -12,7 +12,7 @@
 // (its quota or usage limit used up) or that keeps failing moves a working
 // task, to another runtime, through a handover (tasks.mjs).
 
-import { classifyRuntimeFailure } from './notices.mjs';
+import { classifyRuntimeFailure, isEventStreamLossText } from './notices.mjs';
 import { classifyModelError, getRuntimeDefinition, MODEL_ERROR_KINDS } from './runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
 
@@ -52,6 +52,9 @@ const EXHAUSTED = new RegExp([
 export function classifyWorkerFailure(error) {
   const message = String(error ?? '');
   if (!message || message === 'stopped') return { exhausted: false, recoverable: false };
+  // A gap's embedded seq can collide with the quota regex (`\b402\b`): data
+  // loss is never an exhausted account or a passing failure to retry.
+  if (isEventStreamLossText(error)) return { exhausted: false, recoverable: false };
   if (EXHAUSTED.test(message)) return { exhausted: true, recoverable: true };
   const { blocked, recoverable } = classifyRuntimeFailure(message);
   return { exhausted: false, recoverable: !blocked && recoverable };
@@ -71,6 +74,9 @@ const EFFORT_REFUSED = /(?:unsupported|not supported|does not support|invalid)[^
 export function refusedSetting(error, { model = null, effort = null } = {}) {
   const message = String(error ?? '');
   if (!message || message === 'stopped') return null;
+  // A gap names no model/effort; never let its text (which starts with "dsh")
+  // read as a refusal of a model that happens to be named dsh/seq.
+  if (isEventStreamLossText(error)) return null;
   if (effort && EFFORT_REFUSED.test(message)) return 'effort';
   if (model && message.includes(model) && classifyModelError({ message }).kind === MODEL_ERROR_KINDS.UNKNOWN_MODEL) return 'model';
   return null;

@@ -944,6 +944,40 @@ describe('WorkerExecutor over the shared DSH client', () => {
     assert.equal(result.connectionLost, undefined);
   });
 
+  it('keeps high-seq gap losses non-transient across seq/status collisions', async (t) => {
+    const { config, task } = setup(t);
+    // 402 (quota regex), 429/500..599 (HTTP transient regex), 3003/3083
+    // (gateway recoverable regex): the gap text embeds the seq by contract, so
+    // the classifier must exempt the gap prefix before reading those numbers.
+    for (const seq of [402, 429, 500, 599, 3003, 3083]) {
+      const client = fakeClient({
+        prompt: (lease) => {
+          lease.emitGap(seq, seq, 'oversized');
+          lease.emit({ type: 'turn/end', data: { reason: { kind: 'completed' } } });
+        },
+      });
+      const executor = new WorkerExecutor({ config, dshClient: client });
+      try {
+        const result = await executor.start({ task: task(), prompt: 'work', authority: 'tok' }).done;
+        assert.equal(result.error, `dsh event stream gap: seq 2..${seq}`, `seq ${seq}`);
+        assert.equal(result.transient, false, `seq ${seq} must not be retried`);
+        assert.equal(result.failure, undefined, `seq ${seq} is not a model failure`);
+        assert.equal(result.eventsLost, true, `seq ${seq}`);
+        assert.equal(result.connectionLost, undefined, `seq ${seq}`);
+        assert.deepEqual(result.eventsLostRanges, [
+          { kind: 'gap', fromSeq: 2, toSeq: seq - 1, reason: 'unannounced' },
+          { kind: 'gap', fromSeq: seq, toSeq: seq, reason: 'oversized' },
+        ], `seq ${seq}`);
+        assert.equal(client.leases.length, 1, `seq ${seq} opened one lease`);
+        assert.equal(client.leases[0].releases, 1, `seq ${seq}: non-connectionLost failure closes the lease`);
+        assert.equal(executor.dshPool.book.taskSession('t1')?.sessionId ?? null, null,
+          `seq ${seq}: the failed turn clears the ledger row`);
+      } finally {
+        await executor.close();
+      }
+    }
+  });
+
   it('carries a cut-short answer through the executor result unchanged', async (t) => {
     const { config, task } = setup(t);
     const client = fakeClient({

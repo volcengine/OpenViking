@@ -27,7 +27,9 @@ import {
 } from '../src/dsh-event-stream.mjs';
 import { applyDshTurnEvent, dshTurnOutcome, dshTurnState } from '../src/dsh-turn.mjs';
 import { WorkerExecutor } from '../src/worker-executor.mjs';
-import { classifyRuntimeFailure } from '../src/notices.mjs';
+import { classifyRuntimeFailure, isEventStreamLossText } from '../src/notices.mjs';
+import { classifyWorkerFailure, refusedSetting } from '../src/worker-settings.mjs';
+import { classifyModelError } from '../src/runtime-catalog.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
 import { createDshClientFixture } from './dsh-client-fixture.mjs';
 import { ovsaPayload } from './dsh-ovsa-fixture.mjs';
@@ -613,14 +615,81 @@ async function runFakeWorkerGap(t, env) {
 }
 
 test('gap wording is neither recoverable nor a model failure (no fallback/retry)', () => {
-  for (const message of [
+  // Every seq that collides with a number a failure classifier reads as an
+  // HTTP status, quota code or provider code (402 quota, 429/5xx transient,
+  // 3003/3083 gateway). The raw seq is embedded in the gap text by contract,
+  // so classification must key on the gap prefix, never on those digits.
+  const messages = [
     'dsh event stream gap: seq 2..2',
     'dsh event stream out of order: seq 2 (expected 3)',
-  ]) {
+    'dsh event stream gap: seq 2..402',
+    'dsh event stream gap: seq 402..402',
+    'dsh event stream gap: seq 2..429',
+    'dsh event stream gap: seq 429..429',
+    'dsh event stream gap: seq 2..500',
+    'dsh event stream gap: seq 500..500',
+    'dsh event stream gap: seq 498..503',
+    'dsh event stream gap: seq 2..599',
+    'dsh event stream gap: seq 599..599',
+    'dsh event stream gap: seq 2..3003',
+    'dsh event stream gap: seq 3003..3003',
+    'dsh event stream gap: seq 2..3083',
+    'dsh event stream gap: seq 3083..3083',
+    'dsh event stream out of order: seq 402 (expected 403)',
+    'dsh event stream out of order: seq 429 (expected 430)',
+    'dsh event stream out of order: seq 500 (expected 499)',
+    'dsh event stream out of order: seq 599 (expected 598)',
+    'dsh event stream out of order: seq 3003 (expected 3004)',
+    'dsh event stream out of order: seq 3083 (expected 3084)',
+    'dsh event stream gap: seq 2..402; out of order: seq 429 (expected 403)',
+  ];
+  for (const message of messages) {
+    assert.equal(isEventStreamLossText(message), true, message);
+    assert.equal(isEventStreamLossText(new Error(message)), true, `Error object: ${message}`);
     const failure = classifyRuntimeFailure(new Error(message));
-    assert.equal(failure.blocked, false);
+    assert.equal(failure.blocked, false, message);
     assert.equal(failure.recoverable, false, `${message} must not trigger a model fallback`);
+    assert.deepEqual(classifyRuntimeFailure(message), { blocked: false, recoverable: false }, message);
+    assert.deepEqual(classifyWorkerFailure(message), { exhausted: false, recoverable: false }, message);
+    assert.deepEqual(classifyWorkerFailure(new Error(message)), { exhausted: false, recoverable: false }, `Error: ${message}`);
+    const modelError = classifyModelError(new Error(message));
+    assert.equal(modelError.kind, null, message);
+    assert.equal(modelError.retryable, false, message);
+    assert.equal(refusedSetting(message, { model: 'dsh', effort: 'seq' }), null, message);
+    assert.equal(refusedSetting(new Error(message), { model: 'dsh', effort: 'seq' }), null, `Error: ${message}`);
   }
+});
+
+test('the gap-prefix predicate and classification exemptions leave ordinary failures alone', () => {
+  // Not a gap message: the predicate must not match (and the classifier must
+  // keep reading status/quota digits for real provider failures).
+  for (const message of [
+    'HTTP 429 rate limited',
+    'exit 1: 402 Insufficient Balance',
+    'upstream returned 3003',
+    'upstream returned 3083',
+    'rate limited, retry after 429',
+    'a dsh event stream gap: seq 2..402 is quoted inside another error',
+  ]) {
+    assert.equal(isEventStreamLossText(message), false, message);
+  }
+  assert.deepEqual(classifyRuntimeFailure(new Error('HTTP 429 rate limited')),
+    { blocked: false, recoverable: true });
+  assert.deepEqual(classifyRuntimeFailure(new Error('upstream returned 3003')),
+    { blocked: false, recoverable: true });
+  assert.deepEqual(classifyRuntimeFailure(new Error('upstream returned 3083')),
+    { blocked: false, recoverable: true });
+  assert.deepEqual(classifyWorkerFailure('exit 1: 402 Insufficient Balance'),
+    { exhausted: true, recoverable: true });
+  assert.deepEqual(classifyWorkerFailure('HTTP 429 rate limited'),
+    { exhausted: false, recoverable: true });
+  assert.deepEqual(classifyWorkerFailure('upstream returned 3003'),
+    { exhausted: false, recoverable: true });
+  // A normal model refusal is still a model refusal.
+  assert.equal(refusedSetting(
+    "There's an issue with the selected model (claude-opus-9). It may not exist or you may not have access to it.",
+    { model: 'claude-opus-9' },
+  ), 'model');
 });
 
 test('fake-dsh: a declared gap fails the worker turn as a non-transient eventsLost error', async (t) => {
