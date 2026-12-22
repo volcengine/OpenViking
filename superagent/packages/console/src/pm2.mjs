@@ -111,7 +111,7 @@ export function releaseOfProcess(baseDir, processInfo) {
 export function parseJlist(stdout) {
   const line = String(stdout || '').trim().split('\n').reverse().find((text) => text.trim().startsWith('['));
   try {
-    return JSON.parse(line ?? '[]');
+    return JSON.parse(line);
   } catch {
     throw new Error('pm2 jlist returned invalid JSON');
   }
@@ -197,9 +197,9 @@ export async function waitUntilOnline(options, {
   throw lastError;
 }
 
-export async function pm2Processes({ pm2Bin, execFileImpl, pm2Env }) {
+export async function pm2Processes({ pm2Bin, execFileImpl, pm2Env, commandTimeoutMs = 30_000 }) {
   const result = await execFileImpl(pm2Bin, ['jlist'], {
-    timeout: 30_000,
+    timeout: commandTimeoutMs,
     env: pm2Env,
   });
   return parseJlist(result?.stdout);

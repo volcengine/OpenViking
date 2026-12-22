@@ -399,6 +399,56 @@ test('upgradeTarget replaces an app whose PM2 exec path belongs to an old releas
   ]);
 });
 
+test('upgrade reconciles an unacknowledged PM2 delete', async t => {
+  for (const state of ['absent', 'stopping', 'online', 'unreadable']) {
+    await t.test(state, async () => {
+      const fixture = await fixtureRelease();
+      const entry = path.join('packages', 'daemon', 'src', 'main.mjs');
+      const previous = await fixtureAppRelease(fixture, 'previous', entry);
+      const current = path.join(fixture.release, entry);
+      await mkdir(path.dirname(current), { recursive: true });
+      await writeFile(current, '');
+      const app = 'superagent-beta';
+      const pm2 = replacePm2Harness({
+        app, initialEntry: previous.entry,
+        entriesByConfig: new Map([[path.join(fixture.release, 'ecosystem.config.cjs'), current]]),
+      });
+      let deletes = 0;
+      let pending = state === 'stopping';
+      const result = upgradeTarget('beta', {
+        releaseLink: fixture.releaseLink,
+        publishReleaseImpl: useFixtureRelease(fixture),
+        execFileImpl: async (command, args) => {
+          if (args[0] === 'delete') {
+            deletes++;
+            if (state === 'absent' || pending) await pm2.execFileImpl(command, args);
+            throw new Error('delete timed out');
+          }
+          if (deletes && args[0] === 'jlist') {
+            if (state === 'unreadable') return { stdout: '' };
+            if (pending) {
+              pending = false;
+              return { stdout: JSON.stringify([{ name: app, pm2_env: { status: 'stopping' } }]) };
+            }
+          }
+          return pm2.execFileImpl(command, args);
+        },
+        fetchImpl: async () => ({ ok: true }),
+      });
+      if (state === 'online' || state === 'unreadable') {
+        await assert.rejects(result, /delete timed out/);
+        assert.equal(pm2.activeEntry, previous.entry);
+        assert.ok(!pm2.events.some(event => event[1] === 'start'));
+      } else {
+        assert.equal((await result).status, 'ready');
+        assert.equal(pm2.activeEntry, current);
+        assert.equal(pm2.events.filter(event => event[1] === 'start').length, 1);
+      }
+      assert.equal(deletes, 1);
+    });
+  }
+});
+
 test('failed replacement restores the app from the release that owned its old exec path', async () => {
   const fixture = await fixtureRelease();
   const entryRelative = path.join('packages', 'daemon', 'src', 'main.mjs');
