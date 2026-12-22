@@ -32,7 +32,8 @@ import {
   isInside,
   pagePm2Env,
   pm2Processes,
-  releaseOfProcess,
+  pm2StopTimeout,
+  releaseOfRunningProcess,
   requestPm2Env,
   resolveRelease,
   startApp,
@@ -87,7 +88,7 @@ async function removeStaleManagedDaemonApps({ targets, release, pm2Bin, execFile
     if (typeof app !== 'string' || !MANAGED_DAEMON_APP.test(app) || configuredApps.has(app)) continue;
     const execPath = await realpath(processInfo.pm2_env?.pm_exec_path || '').catch(() => null);
     if (!execPath || !isInside(releasesRoot, execPath)) continue;
-    await execFileImpl(pm2Bin, ['delete', app], { timeout: 30_000, env: pm2Env });
+    await execFileImpl(pm2Bin, ['delete', app], { timeout: pm2StopTimeout(processInfo), env: pm2Env });
     removedApps.push(app);
   }
 
@@ -145,23 +146,26 @@ async function upgradeApp(spec, {
   const processes = await pm2Processes({ pm2Bin, execFileImpl, pm2Env });
   const previous = processes.find((processInfo) => processInfo?.name === spec.app) || null;
   const previousWasOnline = previous?.pm2_env?.status === 'online';
+  // pm2 stops the app for up to its own kill_timeout before it SIGKILLs it, so
+  // every wait for delete or stop has to outlast that, not end with it.
+  const stopTimeout = pm2StopTimeout(previous);
   // Already on the release being published and answering: restarting it would
   // only take a working instance down, which is what makes `upgrade` on the
   // installed version a no-op. An instance still behind keeps its restart.
-  if (previousWasOnline && releaseOfProcess(baseDir, previous) === path.basename(release)) {
+  if (previousWasOnline && (await releaseOfRunningProcess(baseDir, previous)) === path.basename(release)) {
     const ready = await waitUntilReady(spec.readyUrl, fetchImpl, { ...(readyOptions ?? {}), attempts: 2, intervalMs: 500 })
       .then(() => true, () => false);
     if (ready) return { skipped: true };
   }
   const previousConfig = previous ? await previousConfigForProcess(previous, release) : null;
   if (previous) {
-    await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: 30_000, env: pm2Env });
+    await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: stopTimeout, env: pm2Env });
   }
 
   try {
     await startApp(spec, { release, configPath, pm2Bin, execFileImpl, fetchImpl, readyOptions, pm2Env });
   } catch (error) {
-    await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: 30_000, env: pm2Env }).catch(() => {});
+    await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: stopTimeout, env: pm2Env }).catch(() => {});
     if (previousConfig) {
       await execFileImpl(pm2Bin, [
         'start',
@@ -173,14 +177,14 @@ async function upgradeApp(spec, {
       if (previousWasOnline) {
         await waitUntilReady(spec.readyUrl, fetchImpl, readyOptions).catch(() => {});
       } else {
-        await execFileImpl(pm2Bin, ['stop', spec.app], { timeout: 30_000, env: pm2Env }).catch(() => {});
+        await execFileImpl(pm2Bin, ['stop', spec.app], { timeout: stopTimeout, env: pm2Env }).catch(() => {});
       }
     }
     throw error;
   }
   // The release it ran before, for the owner's notice (null when pm2 knew it
   // only through `current`).
-  return { skipped: false, from: previous ? releaseOfProcess(baseDir, previous) : null };
+  return { skipped: false, from: previous ? await releaseOfRunningProcess(baseDir, previous) : null };
 }
 
 function describeFailure(error) {

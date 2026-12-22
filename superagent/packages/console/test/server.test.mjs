@@ -1505,6 +1505,89 @@ test('an app already on the published release is left running', async () => {
   assert.equal(result.restartsConsole, false);
   assert.ok(!calls.some(({ args }) => args[0] === 'start'), 'nothing was started again');
 });
+test('an app on the published release is left running when the console reaches it through a link', async () => {
+  const fixture = await fixtureRelease();
+  const base = path.dirname(fixture.releaseLink);
+  // pm2 records the script path as the installation looked when the app was
+  // started: on a host whose home is a link it names the canonical directory,
+  // while the console's own path still carries the link.
+  const linked = path.join(fixture.root, 'home-link');
+  await linkDir(base, linked);
+  const daemonEntry = path.join(fixture.release, 'packages', 'daemon', 'src', 'main.mjs');
+  await mkdir(path.dirname(daemonEntry), { recursive: true });
+  await writeFile(daemonEntry, '');
+  const calls = [];
+  const result = await upgradeTarget('beta', {
+    releaseLink: path.join(linked, 'current'),
+    publishReleaseImpl: async () => ({
+      release: fixture.release, version: '0.4.0', published: false, previousRelease: null,
+    }),
+    pm2Bin: '/fake/pm2',
+    execFileImpl: async (command, args) => {
+      calls.push(args);
+      if (args[0] === 'jlist') {
+        return {
+          stdout: JSON.stringify([{
+            name: 'superagent-beta',
+            pm2_env: { status: 'online', pm_exec_path: daemonEntry },
+          }]),
+        };
+      }
+      return { stdout: '' };
+    },
+    fetchImpl: async () => ({ ok: true }),
+    readyOptions: { attempts: 1, intervalMs: 0 },
+    pm2Env: { HOME: '/safe-home' },
+    selfEntry: path.join(fixture.release, 'packages', 'console', 'src', 'server.mjs'),
+  });
+
+  assert.deepEqual(result.skipped, ['superagent-beta']);
+  assert.deepEqual(result.upgraded, []);
+  assert.ok(!calls.some((args) => args[0] === 'delete'), 'the running app was not deleted');
+});
+
+test('an upgrade waits past the app\'s kill_timeout before it deletes it', async () => {
+  const fixture = await fixtureRelease();
+  const newer = await fixtureAppRelease(fixture, '0.5.0-test', path.join('packages', 'daemon', 'src', 'main.mjs'));
+  const daemonEntry = path.join(fixture.release, 'packages', 'daemon', 'src', 'main.mjs');
+  await mkdir(path.dirname(daemonEntry), { recursive: true });
+  await writeFile(daemonEntry, '');
+  const running = new Map([['superagent-beta', { status: 'online', pm_exec_path: daemonEntry, kill_timeout: 30_000 }]]);
+  const waits = [];
+  const result = await upgradeTarget('beta', {
+    releaseLink: fixture.releaseLink,
+    publishReleaseImpl: async () => {
+      await rm(fixture.releaseLink);
+      await linkDir(newer.release, fixture.releaseLink);
+      return {
+        release: newer.release, commit: 'e', version: '0.5.0', published: true,
+        previousRelease: fixture.release, previousVersion: '0.4.0',
+      };
+    },
+    pm2Bin: '/fake/pm2',
+    execFileImpl: async (_command, args, options) => {
+      waits.push([args[0], options?.timeout]);
+      if (args[0] === 'jlist') {
+        return { stdout: JSON.stringify([...running].map(([name, pm2_env]) => ({ name, pm2_env }))) };
+      }
+      if (args[0] === 'delete') running.delete(args[1]);
+      if (args[0] === 'start') running.set(args[3], { status: 'online', pm_exec_path: newer.entry });
+      return { stdout: '' };
+    },
+    fetchImpl: async () => ({ ok: true }),
+    readyOptions: { attempts: 1, intervalMs: 0 },
+    pm2Env: { HOME: '/safe-home' },
+    selfEntry: path.join(newer.release, 'packages', 'console', 'src', 'server.mjs'),
+  });
+
+  assert.deepEqual(result.upgraded, ['superagent-beta']);
+  // No release.json in the fixture: the release directory names the version.
+  assert.deepEqual(result.previousReleases, { 'superagent-beta': '0.4.0-test' });
+  // The app's own 30s kill_timeout plus a margin: ending the wait when pm2 does
+  // turns its SIGKILL branch, reached at the boundary, into a reported failure.
+  assert.deepEqual(waits.filter(([operation]) => operation === 'delete' || operation === 'stop'), [['delete', 60_000]]);
+});
+
 test('a no-op for the instances still replaces a console left behind', async () => {
   const fixture = await fixtureRelease();
   const daemonEntry = path.join(fixture.release, 'packages', 'daemon', 'src', 'main.mjs');

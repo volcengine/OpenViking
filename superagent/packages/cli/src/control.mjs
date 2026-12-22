@@ -20,6 +20,7 @@ import {
   cleanPm2ControlEnv,
   isInside,
   pm2Processes,
+  pm2StopTimeout,
   resolveRelease,
   startApp,
   verifyPm2App,
@@ -40,14 +41,9 @@ const execFile = promisify(execFileCallback);
 
 // pm2 delete/stop waits up to the app's kill_timeout for a graceful exit
 // (30s for daemons), so the CLI must wait longer than that or it reports a
-// failure while the app is still shutting down cleanly.
-const PM2_DEFAULT_KILL_TIMEOUT_MS = 30_000;
-const PM2_STOP_MARGIN_MS = 30_000;
-export function pm2StopTimeout(processInfo) {
-  const killTimeout = Number(processInfo?.pm2_env?.kill_timeout);
-  const base = Number.isFinite(killTimeout) && killTimeout > 0 ? killTimeout : PM2_DEFAULT_KILL_TIMEOUT_MS;
-  return base + PM2_STOP_MARGIN_MS;
-}
+// failure while the app is still shutting down cleanly. Shared with the console,
+// whose upgrade path waits for the same delete and stop.
+export { pm2StopTimeout };
 const CONSOLE_APP = 'superagent-console';
 // This command's own release (or source checkout); bin/pm2 runs its pinned pm2.
 const RELEASE_ROOT = fileURLToPath(new URL('../../../', import.meta.url));

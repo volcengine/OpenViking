@@ -18,7 +18,7 @@ import { getRuntimeDefinition, RUNTIME_IDS } from '../../../daemon/src/runtime-c
 import { updateManifest } from '../../../daemon/src/deployment-manifest.mjs';
 import * as platform from '../../../daemon/src/platform/index.mjs';
 import { redactSensitive } from '../../../daemon/src/logger.mjs';
-import { cleanPm2ControlEnv, pm2Processes, releaseOfProcess } from '../pm2.mjs';
+import { cleanPm2ControlEnv, pm2Processes, releaseOfRunningProcess } from '../pm2.mjs';
 import { currentRelease, readReleaseMetadata } from '../publisher.mjs';
 import { defaultReleaseLink } from '../targets.mjs';
 
@@ -262,8 +262,7 @@ export function createService({
       const status = info?.pm2_env?.status;
       // pm2 names the script by the path the ecosystem file gave it, which is the
       // real one where the install directory is reached through a link (a linked home).
-      const runs = releaseOfProcess(baseDir, info)
-        ?? releaseOfProcess(await fs.promises.realpath(baseDir).catch(() => baseDir), info);
+      const runs = await releaseOfRunningProcess(baseDir, info);
       const installed = await currentRelease(baseDir).catch(() => null);
       const mine = (jobs?.list() ?? []).filter((job) => job.target === agent.id || job.target === 'all');
       const job = mine.find((item) => item.status === 'running') ?? mine.at(-1) ?? null;
