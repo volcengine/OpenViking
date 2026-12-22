@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 from urllib.parse import urlparse
 
-from openviking.core.model_context import bind_model_source
 from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
+from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.parse.accessors.base import LocalResource, SourceType
 from openviking.parse.accessors.mime_types import IANA_MEDIA_TYPE_TO_EXTENSION
 from openviking.parse.backend import ParserBackend, normalize_parser_backend
@@ -302,7 +302,9 @@ class UnifiedResourceProcessor:
             try:
                 with (
                     get_current_telemetry().measure(f"resource.{stage}"),
-                    bind_model_source("document") if stage == "parse_artifact" else nullcontext(),
+                    bind_dashboard_token_source_type("document")
+                    if stage == "parse_artifact"
+                    else nullcontext(),
                 ):
                     return await operation
             except Exception:

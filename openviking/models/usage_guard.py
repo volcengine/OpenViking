@@ -16,3 +16,11 @@ def observe_model_usage() -> Iterator[None]:
         yield
     except Exception as exc:
         _logger.info("Model usage observation unavailable error_type=%s", type(exc).__name__)
+
+
+def usage_field(obj, name: str):
+    """An optional SDK field may be absent or raise independently of the real usage."""
+    try:
+        return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+    except Exception:
+        return None

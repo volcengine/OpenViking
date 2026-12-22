@@ -131,11 +131,10 @@ def _metadata_from_context(payload: dict[str, Any]) -> dict[str, str | None]:
 def build_event(event_name: str, payload: dict[str, Any] | None = None) -> ObservabilityEvent:
     """Create an enriched event envelope from a raw event name and payload."""
     normalized_payload = dict(payload or {})
-    from openviking.observability.reporting.runtime import is_reporting_enabled, needs_execution_id
+    from openviking.observability.reporting.runtime import is_reporting_enabled
 
-    if (is_reporting_enabled() or needs_execution_id(event_name)) and not normalized_payload.get(
-        "event_id"
-    ):
+    reporting = is_reporting_enabled()
+    if reporting and not normalized_payload.get("event_id"):
         from uuid import uuid4
 
         normalized_payload["event_id"] = "evt_" + uuid4().hex
@@ -149,7 +148,12 @@ def build_event(event_name: str, payload: dict[str, Any] | None = None) -> Obser
         tasks = get_observability_context().extra.get("metric_tasks", {})
         if tasks:
             normalized_payload["metric_tasks"] = list(tasks.values())
-    if needs_execution_id(event_name):
+    if reporting and event_name in {
+        "vlm.call",
+        "embedding.call",
+        "vlm.usage_missing",
+        "embedding.usage_missing",
+    }:
         # Failure of V2-only attribution must never suppress the original event.
         try:
             from openviking.observability.reporting.fact_context import execution_context

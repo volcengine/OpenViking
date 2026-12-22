@@ -763,7 +763,6 @@ class ProxyRequest:
         body = await self.outgoing(body, upstream, prepared)
         if self.sealing:
             body = await self.egress(body, lambda _: SummaryError("summary_seal_failed"))
-        started = host_metrics.summary_started(self.record)
         call = self.begin_call("summary", upstream, body, headers)
         self.record.attempted = True
         value, status = None, None
@@ -813,7 +812,6 @@ class ProxyRequest:
             )
             raise
         finally:
-            host_metrics.summary_finished(self.record, started)
             self.billing.end(
                 call,
                 status=status,

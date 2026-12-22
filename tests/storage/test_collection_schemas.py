@@ -240,7 +240,9 @@ async def test_dashboard_source_is_restored_from_each_embedding_delivery(monkeyp
         unregister_event_subscriber("test-dashboard-token-source")
         unregister_event_subscriber("test-raw-token-source")
 
-    assert [event["source_type"] for event in exported] == [
+    assert [
+        event["source_type"] for event in exported if event["event_name"] == "embedding_call"
+    ] == [
         "create_collection",
         "create_collection",
         "unknown",
@@ -293,10 +295,10 @@ async def test_embedding_delivery_restores_only_internal_workspace_task(monkeypa
     assert "_system_task" not in EmbeddingMsg.from_dict(malformed).to_dict()
     exported = []
     reporter = SimpleNamespace(report=exported.append)
-    monkeypatch.setattr(runtime, "_execution_reporter", reporter)
+    monkeypatch.setattr(runtime, "_reporter", reporter)
     register_event_subscriber(
         "test-workspace-delivery",
-        make_subscriber(reporter, {}, execution=True),
+        make_subscriber(reporter, {}),
     )
     try:
         with bind_system_task("inherited"):
@@ -311,6 +313,7 @@ async def test_embedding_delivery_restores_only_internal_workspace_task(monkeypa
                 assert current_system_task() == "inherited"
     finally:
         unregister_event_subscriber("test-workspace-delivery")
+    exported = [e for e in exported if e["event_name"] == "model_execution_usage"]
     assert [e.get("system_task") for e in exported] == [task, task, None, None, None]
     assert [e["actor_type"] == "system" for e in exported] == [True, True, False, False, False]
 

@@ -50,19 +50,64 @@ async def test_unrequested_trace_does_not_record_a_send():
         ctx = trace.trace_config_ctx(trace_request_ctx=disabled)
         await trace.on_request_headers_sent.send(None, ctx, None)
         assert not disabled.main_forwarded and not hasattr(disabled, "main_send_us")
-        assert "pre_forward_summary_ms" not in disabled.metrics
+        assert disabled.main_call_count is None
 
 
-def test_summary_clock_is_opt_in_and_its_failure_leaves_no_duration(monkeypatch):
-    clock = Mock(side_effect=[12.0, RuntimeError("clock failed")])
-    monkeypatch.setattr(host_metrics, "time", SimpleNamespace(monotonic=clock))
-    disabled = record(enabled=False)
-    host_metrics.summary_finished(disabled, host_metrics.summary_started(disabled))
-    clock.assert_not_called()
-    assert not disabled.summary_attempted
-    enabled = record()
-    host_metrics.summary_finished(enabled, host_metrics.summary_started(enabled))
-    assert enabled.summary_attempted and enabled.summary_seconds is None
+@pytest.mark.parametrize("cancel", [True, False])
+async def test_summary_billing_and_cancellation_are_independent_of_metrics(cancel, monkeypatch):
+    broken = Mock(side_effect=RuntimeError("observation unavailable"))
+    monkeypatch.setattr(host_metrics, "summary_calls", broken)
+    request = Mock(record=record(), sealing=False, outgoing=AsyncMock(return_value={}))
+    response = AsyncMock(status=200)
+    response.read.return_value = b'{"ok":1}'
+    if cancel:
+        response.read.side_effect = asyncio.CancelledError()
+    request.app.state.http.post.return_value = AsyncMock()
+    request.app.state.http.post.return_value.__aenter__.return_value = response
+    with (
+        patch.object(proxy, "check_coding_plan"),
+        patch.object(proxy, "upstream_headers", return_value={}),
+        patch.object(proxy, "tool_protocol"),
+    ):
+        call = proxy.ProxyRequest.summary_call(request, None, {}, {"protocol": "chat"})
+        if cancel:
+            with pytest.raises(asyncio.CancelledError):
+                await call
+        else:
+            assert await call == {"ok": 1}
+    request.billing.end.assert_called_once()
+    assert request.billing.end.call_args.kwargs["error"] == (
+        "client_disconnected" if cancel else ""
+    )
+    broken.assert_not_called()
+    assert HEADER not in request.record.headers()
+
+
+@pytest.mark.parametrize("early", [True, False])
+async def test_summary_during_failover_does_not_change_first_send_metrics(early):
+    r = record(attempt="a" * 32 + "." + "b" * 32)
+    r.recovery_scope = "c" * 64
+    calls = r.metrics["upstream_calls"] = [{"kind": "summary", "duration_ms": 8}] if early else []
+    trace = forwarding_trace()
+    trace.freeze()
+    ctx = trace.trace_config_ctx(trace_request_ctx=r)
+
+    async def send():
+        calls.append({"kind": "model"})
+        await trace.on_request_headers_sent.send(None, ctx, None)
+        await host_metrics.main_body(b"{}", r).write(AsyncMock())
+
+    await send()
+    first = decode(r)
+    assert first["summary_attempted"] is early
+    assert first["summary_ms"] == (8 if early else 0)
+    calls.append({"kind": "summary", "duration_ms": 50})
+    await send()
+    assert decode(r) == first
+    writer = RecoveryWriter(None)
+    writer.offer(r)
+    _, receipt = writer.queue.get_nowait()
+    assert json.loads(base64.urlsafe_b64decode(json.loads(receipt)["metrics"])) == first
 
 
 @pytest.mark.parametrize("bounded", [True, False])
@@ -112,7 +157,7 @@ async def test_forwarding_trace_requires_trust_and_request_opt_in(running_gatewa
             assert "Transfer-Encoding" not in sent
             if not (trusted and enabled):
                 assert isinstance(upstream.await_args.kwargs["data"], bytes)
-                assert not {"pre_forward_summary_ms", "metric_attempt", "forwarded"}.intersection(
+                assert not {"summary_attempted", "metric_attempt", "forwarded"}.intersection(
                     log.await_args.args[1]
                 )
 
@@ -132,14 +177,14 @@ def test_main_attempt_and_session_isolation(monkeypatch):
         recall_reason="recall_timeout",
         recall_count=0,
         added_ms=930,
-        pre_forward_summary_ms=800,
+        upstream_calls=[{"kind": "summary", "duration_ms": 800}],
     )
     monkeypatch.delenv("OPENVIKING_GATEWAY_SESSION_HMAC_KEY", raising=False)
     assert "session_key" not in decode(r)
     monkeypatch.setenv("OPENVIKING_GATEWAY_SESSION_HMAC_KEY", "x" * 32)
     facts = decode(r)
     assert facts["forwarded"] and facts["recall_outcome"] == "timeout"
-    assert facts["added_ms"] - facts["summary_ms"] == 130
+    assert facts["added_ms"] == 930 and facts["summary_ms"] == 800
     assert "private-session" not in str(facts) and "member-secret" not in str(facts)
     r.metrics["session_source"] = "reply_match"
     assert decode(r)["session_key"] == facts["session_key"]
@@ -152,7 +197,7 @@ async def test_main_send_boundaries():
 
     async def run():
         r = record()
-        r.metrics.update(added_ms=0, pre_forward_summary_ms=0)
+        r.metrics.update(added_ms=0)
         async with aiohttp.ClientSession(trace_configs=[forwarding_trace()]) as client:
             with socket.socket() as refused:
                 refused.bind(("127.0.0.1", 0))
@@ -284,7 +329,7 @@ async def test_measurement_failures_preserve_upstream_and_cleanup(running_gatewa
 def test_attempt_scope_and_summary_only():
     attempt = "a" * 32 + "." + "b" * 32
     r = record(attempt=attempt)
-    r.summary_attempted = True
+    r.metrics["upstream_calls"] = [{"kind": "summary"}]
     facts = decode(r)
     assert facts["metric_attempt"] == attempt
     assert facts["summary_attempted"] and not facts["forwarded"]
@@ -311,7 +356,7 @@ def test_recall_outcomes_never_imply_a_session_or_a_hit():
 
 def test_upstream_evidence_excludes_local_and_summary_failures():
     r = record(attempt="a" * 32 + "." + "b" * 32)
-    r.summary_attempted = True
+    r.metrics["upstream_calls"] = [{"kind": "summary"}]
     r.metrics.update(status=401, upstream_status=401)
     assert "upstream_status" not in decode(r)
     r.main_forwarded = True

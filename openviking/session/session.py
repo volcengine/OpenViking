@@ -33,7 +33,7 @@ from openviking.config.generation import (
     get_output_language_override,
 )
 from openviking.core.context import ContextLevel
-from openviking.core.model_context import bind_vlm_purpose
+from openviking.core.model_context import vlm_operation
 from openviking.core.namespace import canonical_session_uri
 from openviking.core.peer_id import normalize_peer_id, safe_peer_id
 from openviking.message import Message, Part
@@ -107,7 +107,7 @@ from openviking_cli.utils import get_logger
 from openviking_cli.utils.config import get_openviking_config
 
 if TYPE_CHECKING:
-    from openviking.config.vlm import VLMHandle, VLMResolver
+    from openviking.config.vlm import VLMResolver
     from openviking.session.compressor_v3 import SessionCompressorV3 as SessionCompressor
     from openviking.storage import VikingDBManager
     from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
@@ -131,11 +131,6 @@ def _load_render_prompt() -> Callable[..., str]:
     from openviking.prompts import render_prompt
 
     return render_prompt
-
-
-async def _complete_session_summary(vlm: "VLMHandle", **kwargs: Any) -> Any:
-    with bind_vlm_purpose("session_summary"):
-        return await vlm.get_completion_async(**kwargs)
 
 
 def _limit_summary_output_tokens(vlm: Any, output_budget: int) -> int:
@@ -3702,6 +3697,7 @@ class Session:
             )
         return current_overview
 
+    @vlm_operation("session_summary")
     async def _generate_archive_summary_async(
         self,
         messages: List[Message],
@@ -3794,8 +3790,7 @@ class Session:
             if output_budget <= 0:
                 raise ValueError("Working Memory prompt exceeds session_window_context")
             output_budget = _limit_summary_output_tokens(vlm, output_budget)
-            return await _complete_session_summary(
-                vlm,
+            return await vlm.get_completion_async(
                 prompt=prompt,
                 messages=messages,
                 tools=tools,
@@ -3894,8 +3889,7 @@ class Session:
                 third_user, material_budget, marker="", head_ratio=0.5
             )
             third = str(
-                await _complete_session_summary(
-                    vlm,
+                await vlm.get_completion_async(
                     messages=[
                         {"role": "system", "content": third_system},
                         {"role": "user", "content": third_user},
@@ -4169,6 +4163,7 @@ class Session:
             )
         return overview
 
+    @vlm_operation("session_summary")
     async def _fallback_generate_wm_creation(
         self,
         formatted_messages: str,
@@ -4209,7 +4204,7 @@ class Session:
         }
         if reasoning_effort is not None:
             kwargs["reasoning_effort"] = reasoning_effort
-        return await _complete_session_summary(vlm, **kwargs)
+        return await vlm.get_completion_async(**kwargs)
 
     async def _write_to_agfs_async(
         self,

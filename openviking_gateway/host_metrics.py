@@ -16,9 +16,16 @@ HEADER = "X-OpenViking-Request-Metrics"
 logger = logging.getLogger(__name__)
 
 
+def summary_calls(record):
+    """Use the upstream ledger as it stood at the first confirmed main send."""
+    calls = record.metrics.get("upstream_calls", ())
+    return [call for call in calls[: record.main_call_count] if call.get("kind") == "summary"]
+
+
 def encode(record):
     m = record.metrics
-    out = {"forwarded": record.main_forwarded, "summary_attempted": record.summary_attempted}
+    summaries = summary_calls(record)
+    out = {"forwarded": record.main_forwarded, "summary_attempted": bool(summaries)}
     if attempt := m.get("metric_attempt"):
         out["metric_attempt"] = attempt
     if record.main_forwarded and hasattr(record, "main_send_us"):
@@ -32,8 +39,9 @@ def encode(record):
         # Preserve the send fact even if an early error prevented a timing update.
         if (elapsed := getattr(record, "main_send_ms", None)) is not None:
             out["added_ms"] = elapsed
-        if "pre_forward_summary_ms" in m:
-            out["summary_ms"] = m["pre_forward_summary_ms"]
+            # Legacy diagnostic only. A round trip cannot establish pure inference time.
+            if all(isinstance(c.get("duration_ms"), (float, int)) for c in summaries):
+                out["summary_ms"] = round(sum(c["duration_ms"] for c in summaries), 2)
         # Only a completed main-hop response can establish provider attribution.
         # A summary, a local refusal and a failed connection carry no provider status.
         status = m.get("upstream_status")
@@ -74,34 +82,16 @@ def encode(record):
     return base64.urlsafe_b64encode(orjson.dumps(out)).decode("ascii")
 
 
-def summary_started(record):
-    if record.host_metrics:
-        record.summary_attempted = True
-        try:
-            return time.monotonic()
-        except Exception:
-            record.summary_seconds = None
-    return None
-
-
-def summary_finished(record, started):
-    if started is not None and record.summary_seconds is not None:
-        try:
-            record.summary_seconds += time.monotonic() - started
-        except Exception:
-            record.summary_seconds = None
-
-
 def _confirm_send(record):
     """Accept one completed transport write or a response from the main hop."""
     try:
         if record is None or not record.host_metrics or record.main_forwarded is True:
             return
         record.main_forwarded = True
+        # A smaller failover model can require compaction after the first send.
+        record.main_call_count = len(record.metrics.get("upstream_calls", ()))
         if stamp := getattr(record, "pending_send", None):
-            record.main_send_us, record.main_send_ms, summary_ms = stamp
-            if summary_ms is not None:
-                record.metrics["pre_forward_summary_ms"] = summary_ms
+            record.main_send_us, record.main_send_ms = stamp
     except Exception:
         logger.warning("Gateway send measurement unavailable")
 
@@ -149,9 +139,6 @@ def forwarding_trace():
                 record.pending_send = (
                     time.time_ns() // 1000,
                     round((time.monotonic() - record.started) * 1000, 2),
-                    round(record.summary_seconds * 1000, 2)
-                    if record.summary_seconds is not None
-                    else None,
                 )
             except Exception:
                 logger.warning("Gateway send timestamp unavailable")

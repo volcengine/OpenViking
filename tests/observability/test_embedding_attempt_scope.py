@@ -46,9 +46,7 @@ async def test_hybrid_attempts_follow_sdk_calls(monkeypatch, tmp_path, use_async
         return await embedder.embed_async(content) if use_async else embedder.embed(content)
 
     path = tmp_path / "exec.jsonl"
-    settings = SimpleNamespace(
-        enabled=False, file_log={}, telemetry={"execution": {"enabled": True, "path": str(path)}}
-    )
+    settings = SimpleNamespace(enabled=True, file_log={"path": str(path)}, telemetry={})
     try:
         await runtime.start_reporting(settings)
         with pytest.raises(RuntimeError, match="mock sparse failure"):
@@ -61,6 +59,7 @@ async def test_hybrid_attempts_follow_sdk_calls(monkeypatch, tmp_path, use_async
 
     assert result.dense_vector == [1.0, 0.0] and result.sparse_vector == {"3": 0.5}
     rows = [json.loads(line) for line in path.read_text().splitlines()]
+    rows = [row for row in rows if row["event_name"] == "model_execution_usage"]
     assert len(attempts) == len(set(attempts)) == 4
     assert [row["execution_id"] for row in rows] == attempts
     assert [row["prompt_tokens"] for row in rows] == [7, None, 7, 7]

@@ -160,9 +160,11 @@ class DirectoryParser(BaseParser):
             #      and lose the org prefix!
             if "_source_meta" not in kwargs:
                 await self._add_git_metadata(source_path, kwargs)
-            from openviking.core.model_context import bind_model_source
+            from openviking.observability.reporting.token_sources import (
+                bind_dashboard_token_source_type,
+            )
 
-            with bind_model_source("repository"):
+            with bind_dashboard_token_source_type("repository"):
                 return await CodeRepositoryParser().parse(str(source_path), instruction, **kwargs)
 
         dir_name = kwargs.get("source_name") or source_path.name

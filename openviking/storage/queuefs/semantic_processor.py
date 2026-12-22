@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping,
 import yaml
 
 from openviking.core.context import ContextLevel
-from openviking.core.model_context import bind_model_source, bind_vlm_purpose
 from openviking.core.namespace import classify_uri, context_type_for_uri
 from openviking.models.model_error import ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.context import (
@@ -23,7 +22,10 @@ from openviking.observability.context import (
     reset_root_observability_context,
 )
 from openviking.observability.log_safety import safe_uri_for_log
-from openviking.observability.model_source import get_model_source
+from openviking.observability.reporting.token_sources import (
+    bind_dashboard_token_source_type,
+    get_dashboard_token_source_type,
+)
 from openviking.parse.image_rewrite import (
     IMAGE_MAPPINGS_FILENAME,
     rewrite_image_uris,
@@ -102,11 +104,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 _REQUIRED_DIRECTORY_REFRESH_TRIGGERS = {"resource_ingest", "reindex"}
-
-
-async def _complete_resource_summary(vlm: "VLMHandle", prompt: str) -> str:
-    with bind_vlm_purpose("resource_summary"):
-        return await vlm.get_completion_async(prompt)
 
 
 def _executor_lock(msg: SemanticMsg, lock: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -491,7 +488,7 @@ class SemanticProcessor(DequeueHandlerBase):
             ctx=self._ctx_from_semantic_msg(msg),
             skip_vectorization=msg.skip_vectorization,
             dashboard_source_type=msg.dashboard_source_type
-            or get_model_source(generation_trigger=msg.generation_trigger)
+            or get_dashboard_token_source_type(generation_trigger=msg.generation_trigger)
             or "",
             required=msg.generation_trigger in _REQUIRED_DIRECTORY_REFRESH_TRIGGERS,
         )
@@ -635,9 +632,9 @@ class SemanticProcessor(DequeueHandlerBase):
             telemetry_ctx = bind_telemetry(collector) if collector is not None else nullcontext()
             with (
                 telemetry_ctx,
-                bind_model_source(
+                bind_dashboard_token_source_type(
                     msg.dashboard_source_type
-                    or get_model_source(generation_trigger=msg.generation_trigger)
+                    or get_dashboard_token_source_type(generation_trigger=msg.generation_trigger)
                 ),
             ):
                 root_attrs = create_root_span_attributes(
@@ -865,7 +862,9 @@ class SemanticProcessor(DequeueHandlerBase):
                                     ctx=current_ctx,
                                     propagate_to_parent=msg.propagate_to_parent,
                                     dashboard_source_type=msg.dashboard_source_type
-                                    or get_model_source(generation_trigger=msg.generation_trigger)
+                                    or get_dashboard_token_source_type(
+                                        generation_trigger=msg.generation_trigger
+                                    )
                                     or "",
                                     required=msg.generation_trigger
                                     in _REQUIRED_DIRECTORY_REFRESH_TRIGGERS,
@@ -1302,7 +1301,7 @@ class SemanticProcessor(DequeueHandlerBase):
                         "Code skeleton unavailable; using LLM fallback target=%s",
                         safe_uri_for_log(file_path),
                     )
-                summary = await _complete_resource_summary(vlm, prompt)
+                summary = await vlm.get_completion_async(prompt)
         return result(summary.strip())
 
     @staticmethod
@@ -1520,7 +1519,7 @@ class SemanticProcessor(DequeueHandlerBase):
             if not vlm.is_available():
                 raise RuntimeError("VLM is unavailable for directory abstract generation")
             with bind_telemetry_stage("semantic_execute"):
-                return await _complete_resource_summary(vlm, prompt)
+                return await vlm.get_completion_async(prompt)
 
         return await generate_directory_semantics(
             dir_uri,

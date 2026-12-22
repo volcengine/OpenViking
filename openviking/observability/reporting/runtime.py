@@ -7,7 +7,6 @@ import hashlib
 import logging
 import os
 import uuid
-from pathlib import Path
 
 from openviking.observability.events import (
     build_event,
@@ -22,14 +21,14 @@ from .token_sources import get_dashboard_token_source_type
 
 logger = logging.getLogger(__name__)
 _reporter = None
-_execution_reporter = None
-_EXECUTION_SUBSCRIBER = "execution_reporting"
 _reporting_subscriber = None
 _SUBSCRIBER = "remote_event_reporting"
 _NAMES = {
     "http.request": "http_request",
     "vlm.call": "vlm_call",
     "embedding.call": "embedding_call",
+    "vlm.usage_missing": "vlm_call",
+    "embedding.usage_missing": "embedding_call",
 }
 _FIELDS = frozenset(
     "task_id source_task_ids task_type mode uri old_uri skill_uri operation change_type registration_source is_dir is_new_file scope output_role visibility_scope owner_user_id context_type level memory_type memory_group template_id peer_id source_type usage_purpose cost_bearer status created_at updated_at model_name provider prompt_tokens completion_tokens error_code role first_contributor_user_id".split()
@@ -37,15 +36,6 @@ _FIELDS = frozenset(
 
 _REGISTRY_EVENTS = {"space_change", "membership_change"}
 _HTTP_TASK_TYPES = {"add_resource", "content_write", "add_skill", "session_commit", "compile"}
-
-
-def needs_execution_id(name):
-    return _execution_reporter is not None and name in {
-        "vlm.call",
-        "embedding.call",
-        "vlm.usage_missing",
-        "embedding.usage_missing",
-    }
 
 
 def is_reporting_enabled():
@@ -94,19 +84,12 @@ def _is_dashboard_http_task(fields):
     )
 
 
-def make_subscriber(reporter, config, *, execution=False):
+def make_subscriber(reporter, config):
     deployment = config.get("telemetry", {}).get("deployment", {})
     collection_version = deployment.get("collection_version")
 
     def subscriber(event):
         name = _NAMES.get(event.event_name, event.event_name)
-        if execution:
-            name = {
-                "vlm.usage_missing": "vlm_call",
-                "embedding.usage_missing": "embedding_call",
-            }.get(name, name)
-            if name not in {"vlm_call", "embedding_call"}:
-                return
         if name not in _REGISTRY_EVENTS and name not in {
             "http_request",
             "vlm_call",
@@ -200,16 +183,6 @@ def make_subscriber(reporter, config, *, execution=False):
                 )
             payload["usage_purpose"] = _usage_purpose(name, payload)
             payload["call_count"] = 1
-        if execution:
-            if source.get("execution_context_failed"):
-                # The event bus isolates and counts subscriber failures. Never
-                # attribute an execution using a potentially unrelated caller.
-                raise ValueError("missing execution attribution")
-            if source.get("usage_missing"):
-                payload["prompt_tokens"] = payload["completion_tokens"] = None
-            _execution_usage(payload, source)
-            payload["schema_version"] = "2.0"
-            payload["event_name"] = "model_execution_usage"
         if name in {"vlm_call", "embedding_call"} and payload.get("cost_bearer") not in (
             "ov",
             "customer",
@@ -225,6 +198,18 @@ def make_subscriber(reporter, config, *, execution=False):
                     ).hexdigest()
                 )
                 reporter.report({**payload, **task, "event_id": task_event_id})
+        elif name in {"vlm_call", "embedding_call"}:
+            # Queue the original record first. Missing usage has no legacy call.
+            if event.event_name not in {"vlm.usage_missing", "embedding.usage_missing"}:
+                reporter.report(payload)
+            if source.get("execution_context_failed"):
+                raise ValueError("missing execution attribution")
+            usage = payload.copy()
+            if source.get("usage_missing"):
+                usage["prompt_tokens"] = usage["completion_tokens"] = None
+            _execution_usage(usage, source)
+            usage.update(schema_version="2.0", event_name="model_execution_usage")
+            reporter.report(usage)
         else:
             reporter.report(payload)
 
@@ -244,7 +229,7 @@ def _execution_usage(payload, source):
             return "missing"
         return "complete" if type(value) is int and 0 <= value < 2**53 else "invalid"
 
-    input_status = component(inputs)
+    input_status = "invalid" if source.get("execution_input_invalid") else component(inputs)
     output_status = "not_applicable" if embedding else component(outputs)
     if input_status != "complete":
         payload["prompt_tokens"] = None
@@ -342,56 +327,8 @@ def _usage_purpose(name, payload):
     return "unknown"
 
 
-async def _start_execution_reporting(settings):
-    """Use a separate bounded writer. Sharing the collector requires explicit opt-in."""
-    global _execution_reporter
-    section = settings.telemetry.get("execution", {})
-    if not isinstance(section, dict) or section.get("enabled") is not True:
-        return
-    path = section.get("path")
-    legacy = settings.file_log.get("path")
-
-    def resolved(value):
-        return Path(os.path.expandvars(value.strip())).expanduser().resolve()
-
-    if not isinstance(path, str) or not path.strip():
-        raise ValueError("execution reporting requires a path")
-    reuse = section.get("reuse_metric_ingest") is True
-    if reuse:
-        if not settings.enabled or not legacy or path != legacy:
-            raise ValueError("reuse requires the active collector path")
-    elif legacy:
-        target, original = resolved(path), resolved(legacy)
-        if target == original or (
-            target.exists() and original.exists() and target.samefile(original)
-        ):
-            raise ValueError("execution reporting requires a separate file")
-    config = {
-        # The process-safe rotating handler coordinates both writers. Keep
-        # rotation, permissions and retention identical, but never share queues.
-        "file_log": dict(settings.file_log) if reuse else {"path": path},
-        "telemetry": {
-            "queue_capacity": section.get("queue_capacity", 1024),
-            "deployment": settings.telemetry.get("deployment", {}),
-        },
-    }
-    reporter = await asyncio.to_thread(FileEventReporter, config)
-    try:
-        register_event_subscriber(
-            _EXECUTION_SUBSCRIBER, make_subscriber(reporter, config, execution=True)
-        )
-    except Exception:
-        await asyncio.to_thread(reporter.close)
-        raise
-    _execution_reporter = reporter
-
-
 async def start_reporting(settings):
     global _reporter, _reporting_subscriber
-    try:
-        await _start_execution_reporting(settings)
-    except Exception:
-        logger.error("Execution reporting disabled: check file isolation and queue settings")
     if not settings.enabled:
         return None
     path = settings.file_log.get("path")
@@ -412,24 +349,13 @@ async def start_reporting(settings):
         return None
 
 
-async def _close_reporter(reporter, label):
-    if reporter is None:
-        return
-    try:
-        await asyncio.to_thread(reporter.close)
-    except Exception:
-        logger.error("%s reporting shutdown did not finish flushing", label)
-
-
 async def stop_reporting():
-    global _reporter, _reporting_subscriber, _execution_reporter
-    if _execution_reporter is not None:
-        unregister_event_subscriber(_EXECUTION_SUBSCRIBER)
+    global _reporter, _reporting_subscriber
     _reporting_subscriber = None
     unregister_event_subscriber(_SUBSCRIBER)
     reporter, _reporter = _reporter, None
-    execution, _execution_reporter = _execution_reporter, None
-    # Both writers begin draining immediately, even if one filesystem is slow.
-    await asyncio.gather(
-        _close_reporter(reporter, "Remote"), _close_reporter(execution, "Execution")
-    )
+    if reporter is not None:
+        try:
+            await asyncio.to_thread(reporter.close)
+        except Exception:
+            logger.error("Remote reporting shutdown did not finish flushing")

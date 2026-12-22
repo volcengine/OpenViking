@@ -506,18 +506,10 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
 
 ### Per-call model usage {#model-execution-reporting}
 
-Configure per-call model usage under `server.observability.reporting.telemetry.execution`.
-Set `enabled` to `true` and provide a separate JSONL file in `path`. This writer is
-off by default and has an independent queue with a default `queue_capacity` of 1024.
-By default, use a dedicated destination outside legacy collector globs.
-To reuse an active file collector, explicitly enable `execution.reuse_metric_ingest`
-and set `execution.path` to the existing file path. The independent writers share
-rotation settings. Filter by event name to avoid counting a call twice.
-Use `producer_shard`, `producer_seq`, `producer_dropped`, and `producer_failed`
-to investigate delivery gaps. Contiguous sequences cannot establish full-day coverage.
-The writer emits only `model_execution_usage`. Successful chat completions without
-usage report `usage_status=missing` and `call_count=1` here. They add no legacy `vlm_call`.
-Sum known usage values and keep the aggregate `null` when all values are unknown.
+When `server.observability.reporting.enabled` is true, per-call usage shares the existing queue and JSONL file.
+Filter by `event_name`. Aggregate only `model_execution_usage` for per-call usage to avoid double counting `vlm_call` and `embedding_call`.
+Successful chat calls without usage emit only the execution event with `usage_status=missing`. Keep the total `null` when all token values are unknown.
+`producer_shard` and `producer_seq` track execution records. The `producer_dropped` and `producer_failed` counters cover the entire writer.
 
 Ark chat and embedding adapters assign an execution ID before each SDK call. Redelivery keeps it and application retries get distinct IDs. SDK-internal retries are opaque. Other paths fall back to the event ID with `execution_id_source=event`. Keep the latest revision per tenant, resource, execution namespace and execution ID before aggregation. The Ark adapter accepts response models with a six- or eight-digit version suffix and omits endpoint IDs and unresolved aliases. Embeddings use `cache_status=not_applicable`. Chat distinguishes known zero, missing and invalid cache counts. Execution events prefer the purpose bound at the call site. The field `purpose_source` distinguishes `call_site`, `inferred`, and `unknown`. Compile-triggered summaries retain their actual purpose, with `compile_subcall` as a fallback. Only trusted system work with a known library and no space qualifies for `library_system`. Missing identity alone leaves the scope unknown.
 

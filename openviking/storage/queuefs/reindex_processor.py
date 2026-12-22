@@ -8,8 +8,8 @@ import asyncio
 import json
 from typing import Any, Dict, Optional
 
-from openviking.core.model_context import bind_model_source
 from openviking.observability.log_safety import short_hash
+from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task.tracker import TaskStatus, get_task_tracker
@@ -141,7 +141,7 @@ class ReindexProcessor(DequeueHandlerBase):
             from openviking.service.search.reindex import ReindexExecutor
 
             executor = ReindexExecutor()
-            with bind_telemetry(telemetry), bind_model_source("reindex"):
+            with bind_telemetry(telemetry), bind_dashboard_token_source_type("reindex"):
                 # Share ownership state so even argument/initialization failures
                 # release the lease once, while handoff clears both references.
                 result = await executor._run(

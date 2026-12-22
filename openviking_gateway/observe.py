@@ -226,8 +226,7 @@ class RequestRecord:
         # False before dispatch, None during an unconfirmed write, True on evidence.
         self.main_forwarded = self.host_metrics = False
         self.recovery_scope = None
-        self.summary_seconds = 0.0
-        self.summary_attempted = False
+        self.main_call_count = None
         self.stats = getattr(getattr(app, "state", None), "stats", None) if recorded else None
         if self.stats:
             self.stats.inflight_requests += 1
@@ -353,14 +352,14 @@ class RequestRecord:
             total_ms=elapsed_ms(self.started),
         )
         if self.host_metrics and self.metrics.get("metric_attempt"):
-            self.metrics.update(
-                forwarded=self.main_forwarded,
-                summary_attempted=self.summary_attempted,
-            )
-            if self.main_forwarded and hasattr(self, "main_send_us"):
-                self.metrics["main_send_us"] = self.main_send_us
             # Independent of the response stream and the management log sink.
             try:
+                self.metrics.update(
+                    forwarded=self.main_forwarded,
+                    summary_attempted=bool(host_metrics.summary_calls(self)),
+                )
+                if self.main_forwarded and hasattr(self, "main_send_us"):
+                    self.metrics["main_send_us"] = self.main_send_us
                 if writer := getattr(self.app.state, "metric_recovery", None):
                     writer.offer(self)
             except Exception:

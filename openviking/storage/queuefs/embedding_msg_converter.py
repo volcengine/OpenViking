@@ -93,7 +93,7 @@ class EmbeddingMsgConverter:
         else:
             message = vectorization_text
 
-        from openviking.observability.model_source import get_model_source
+        from openviking.observability.reporting.token_sources import get_dashboard_token_source_type
 
         source_type = get_ingestion_source_type()
 
@@ -105,7 +105,7 @@ class EmbeddingMsgConverter:
             ),
             action=action,
             source_type=source_type or "",
-            dashboard_source_type=get_model_source() or "",
+            dashboard_source_type=get_dashboard_token_source_type() or "",
             system_task=current_system_task(),
         )
         return embedding_msg

@@ -26,10 +26,12 @@ import yaml
 from openviking.config.vlm import VLMResolver
 from openviking.core.item_search import declare_item
 from openviking.core.mcp_converter import is_mcp_format, mcp_to_skill
-from openviking.core.model_context import bind_model_source
 from openviking.core.namespace import canonical_user_root
 from openviking.core.skill_loader import SkillLoader
-from openviking.observability.model_source import get_model_source
+from openviking.observability.reporting.token_sources import (
+    bind_dashboard_token_source_type,
+    get_dashboard_token_source_type,
+)
 from openviking.privacy.models import UserPrivacyConfigVersion
 from openviking.privacy.reference import parse_privacy_field_reference
 from openviking.privacy.rules import PrivacyMatch, find_privacy_matches
@@ -590,7 +592,7 @@ class SkillProcessor:
                         content, ctx=ctx, uri=skill_uri, settings=settings
                     )
                 ).content
-            with bind_model_source(get_model_source() or "add_skill"):
+            with bind_dashboard_token_source_type(get_dashboard_token_source_type() or "add_skill"):
                 extraction = await extract_skill_privacy_values(
                     skill_name=skill_dict["name"],
                     skill_description=skill_dict.get("description", ""),

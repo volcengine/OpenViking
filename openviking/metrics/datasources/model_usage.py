@@ -32,7 +32,7 @@ from typing import Any, Callable
 from uuid import uuid4
 
 from openviking.metrics.core.base import ReadEnvelope
-from openviking.models.usage_guard import observe_model_usage
+from openviking.models.usage_guard import observe_model_usage, usage_field
 
 from .base import DomainStatsMetricDataSource, EventMetricDataSource
 
@@ -234,6 +234,8 @@ def record_missing_usage(
     account_id=None,
     cost_bearer=None,
     cancelled=False,
+    known_input=None,
+    input_invalid=False,
 ):
     """Missing usage is a coverage fact only. Do not increment legacy call trackers."""
     from openviking.telemetry import get_ingestion_source_type
@@ -245,11 +247,13 @@ def record_missing_usage(
             "provider": str(provider),
             "duration_seconds": duration_seconds,
             "source_type": get_ingestion_source_type(),
-            "usage_missing": True,
+            "usage_missing": known_input is None,
+            **({"prompt_tokens": known_input} if known_input is not None else {}),
+            **({"execution_input_invalid": True} if input_invalid else {}),
             "error_code": "unknown" if cancelled else "OK",
             "cost_bearer": cost_bearer,
             **({"execution_account_id": account_id} if account_id else {}),
-            **_provider_dimensions(provider, api_base, getattr(response, "model", None)),
+            **_provider_dimensions(provider, api_base, usage_field(response, "model")),
         },
     )
 
@@ -331,6 +335,7 @@ class EmbeddingEventDataSource(EventMetricDataSource):
         response_model: str | None = None,
         api_base: str | None = None,
         usage_missing: bool = False,
+        input_invalid: bool = False,
         failed: bool = False,
         execution_account_id: str | None = None,
     ) -> None:
@@ -339,6 +344,7 @@ class EmbeddingEventDataSource(EventMetricDataSource):
             "embedding.call",
             {
                 **({"usage_missing": True} if usage_missing else {}),
+                **({"execution_input_invalid": True} if input_invalid else {}),
                 **({"execution_failed": True} if failed else {}),
                 **({"execution_account_id": execution_account_id} if execution_account_id else {}),
                 "provider": str(provider),

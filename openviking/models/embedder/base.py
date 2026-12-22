@@ -6,14 +6,13 @@ import random
 import time
 import weakref
 from abc import ABC, abstractmethod
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from threading import Lock
 from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, TypeVar, Union
 
-from openviking.core.model_context import bind_embedding_purpose
 from openviking.models.model_error import model_error_kind
-from openviking.models.usage_guard import observe_model_usage
+from openviking.models.usage_guard import observe_model_usage, usage_field
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.embedding_input import (
     resolve_embedding_max_input_tokens,
@@ -168,6 +167,10 @@ def extract_text_from_content(content: "EmbeddingInput") -> str:
 async def embed_compat(
     embedder: "EmbedderBase", content: "EmbeddingInput", *, is_query: bool = False
 ) -> "EmbedResult":
+    from contextlib import nullcontext
+
+    from openviking.observability.reporting.facts import bind_embedding_purpose
+
     with bind_embedding_purpose("search_query") if is_query else nullcontext():
         return await _embed_compat_impl(embedder, content, is_query=is_query)
 
@@ -472,6 +475,48 @@ class EmbedderBase(ABC):
             return 0.0
         return max(time.monotonic() - self._active_call_started_at, 0.0)
 
+    def _record_embedding_tokens(
+        self, response, usage, telemetry, *, duration_seconds=0.0, api_base=None
+    ):
+        """Preserve the legacy integer conversion but validate provider input separately."""
+        raw = usage_field(usage, "prompt_tokens")
+        invalid = raw is not None and type(raw) is not int
+        try:
+            prompt = int(raw or 0)
+            total = int(usage_field(usage, "total_tokens") or prompt)
+        except (TypeError, ValueError, OverflowError):
+            # The legacy tracker had no call in this case. A malformed total
+            # cannot invalidate a measured embedding input.
+            from openviking.metrics.datasources.model_usage import record_missing_usage
+
+            record_missing_usage(
+                "embedding",
+                self.provider,
+                self.model_name,
+                response,
+                api_base,
+                self._resolve_metrics_duration_seconds(duration_seconds),
+                account_id=getattr(self, "_account_id", None),
+                cost_bearer=getattr(self, "cost_bearer", None),
+                known_input=raw if not invalid else None,
+                input_invalid=invalid,
+            )
+            return
+        completion = max(total - prompt, 0)
+        with observe_model_usage():
+            telemetry().add_token_usage_by_source("embedding", prompt, completion)
+        self.update_token_usage(
+            model_name=self.model_name,
+            provider=self.provider,
+            response_model=usage_field(response, "model"),
+            usage_api_base=api_base,
+            prompt_tokens=prompt,
+            usage_missing=raw is None,
+            input_invalid=invalid,
+            completion_tokens=completion,
+            duration_seconds=duration_seconds,
+        )
+
     def record_call_without_usage(self) -> None:
         """Record a successful provider call whose response omitted token usage."""
         self.update_token_usage(
@@ -490,6 +535,7 @@ class EmbedderBase(ABC):
         duration_seconds: float = 0.0,
         response_model: str | None = None,
         usage_missing: bool = False,
+        input_invalid: bool = False,
         usage_api_base: str | None = None,
     ) -> None:
         """Update token usage
@@ -517,7 +563,8 @@ class EmbedderBase(ABC):
             EmbeddingEventDataSource.record_call(
                 response_model=response_model,
                 **({"usage_missing": True} if usage_missing else {}),
-                api_base=usage_api_base or getattr(self, "api_base", None),
+                **({"input_invalid": True} if input_invalid else {}),
+                api_base=usage_api_base or usage_field(self, "api_base"),
                 provider=str(provider),
                 model_name=str(model_name),
                 duration_seconds=self._resolve_metrics_duration_seconds(duration_seconds),

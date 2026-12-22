@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, List, Literal, Optional, Union
 
 from openviking.models.model_error import chat_finish_error, model_error_kind
-from openviking.models.usage_guard import observe_model_usage
+from openviking.models.usage_guard import observe_model_usage, usage_field
 from openviking.telemetry import tracer
 from openviking.utils.exceptions import AllCredentialsFailedError
 from openviking.utils.model_retry import (
@@ -329,7 +329,7 @@ class VLMBase(ABC):
                 failed=_usage_error_code.get() != "OK",
                 response_model=response_model,
                 cached_input_tokens=prompt_cached_tokens,
-                api_base=getattr(self, "api_base", None),
+                api_base=usage_field(self, "api_base"),
                 account_id=root_context.account_id if root_context is not None else None,
                 source_type=get_ingestion_source_type(),
                 cost_bearer=self.cost_bearer,
@@ -371,7 +371,7 @@ class VLMBase(ABC):
                 error_code=extract_metric_error_code(error),
                 failed=isinstance(error, Exception),
                 response_model=response_model,
-                api_base=getattr(self, "api_base", None),
+                api_base=usage_field(self, "api_base"),
                 cost_bearer=self.cost_bearer,
                 account_id=root_context.account_id if root_context is not None else None,
             )
@@ -427,7 +427,7 @@ class VLMBase(ABC):
                     prompt_tokens=getattr(usage, "prompt_tokens", None),
                     completion_tokens=getattr(usage, "completion_tokens", None),
                     duration_seconds=duration_seconds,
-                    response_model=getattr(response, "model", None),
+                    response_model=usage_field(response, "model"),
                     prompt_cached_tokens=getattr(prompt_details, "cached_tokens", None),
                     completion_reasoning_tokens=getattr(completion_details, "reasoning_tokens", 0)
                     or 0,
@@ -436,7 +436,7 @@ class VLMBase(ABC):
             self.record_failed_call(
                 duration_seconds=duration_seconds,
                 error=error,
-                response_model=getattr(response, "model", None),
+                response_model=usage_field(response, "model"),
             )
         else:
             from openviking.metrics.datasources.model_usage import record_missing_usage
@@ -446,7 +446,7 @@ class VLMBase(ABC):
                 self.provider,
                 self.model or self._default_usage_model,
                 response,
-                getattr(self, "api_base", None),
+                usage_field(self, "api_base"),
                 duration_seconds,
                 cost_bearer=self.cost_bearer,
             )

@@ -10,7 +10,6 @@ from typing import Any, Dict, List, Optional
 
 from openviking.core.context import ContextLevel
 from openviking.core.index_metadata import file_size_from_metadata
-from openviking.core.model_context import bind_model_source
 from openviking.core.retrieval_targets import default_target_directories
 from openviking.core.retrieval_types import SearchType
 from openviking.models.embedder.base import (
@@ -20,6 +19,7 @@ from openviking.models.embedder.base import (
 )
 from openviking.models.rerank import RerankClient
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
+from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.retrieve.rerank_scoring import RerankScores, finite_score, rerank_scores
 from openviking.retrieve.retrieval_stats import get_stats_collector
 from openviking.server.identity import RequestContext
@@ -179,7 +179,7 @@ class HierarchicalRetriever:
                 raise InvalidArgumentError("Image search requires a multimodal embedding model.")
             with (
                 telemetry.measure("search.embed_query"),
-                bind_model_source("semantic_search"),
+                bind_dashboard_token_source_type("semantic_search"),
             ):
                 embedding_input = getattr(query, "embedding_input", None) or query.query
                 result: EmbedResult = await embed_compat(

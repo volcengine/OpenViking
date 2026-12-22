@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from openviking.core.model_context import bind_embedding_purpose, current_embedding_purpose
 from openviking.metrics.datasources import model_usage
 from openviking.models.embedder import volcengine_embedders as ark
 from openviking.models.model_error import ModelError
@@ -19,6 +18,7 @@ from openviking.observability.context import (
     reset_root_observability_context,
 )
 from openviking.observability.reporting import fact_context, runtime
+from openviking.observability.reporting.facts import bind_embedding_purpose
 from openviking.telemetry.span_models import RootSpanAttributes
 
 
@@ -28,10 +28,13 @@ def reports(monkeypatch):
     monkeypatch.setattr(events, "_GLOBAL_EVENT_BUS", bus)
     config = {"telemetry": {"deployment": {"account_id": "tenant", "resource_id": "lib"}}}
     old, new = [], []
-    writer = SimpleNamespace(report=new.append)
-    monkeypatch.setattr(runtime, "_execution_reporter", writer)
-    bus.register("old", runtime.make_subscriber(SimpleNamespace(report=old.append), config))
-    bus.register("new", runtime.make_subscriber(writer, config, execution=True))
+
+    def report(row):
+        (new if row["event_name"] == "model_execution_usage" else old).append(row)
+
+    writer = SimpleNamespace(report=report)
+    monkeypatch.setattr(runtime, "_reporter", writer)
+    bus.register("reporting", runtime.make_subscriber(writer, config))
     return old, new
 
 
@@ -87,7 +90,7 @@ def test_embedding_attribution_survives_missing_usage_and_provider_failure(
         assert row["ov_user_id"] == ("member" if space == "bound" else None)
         assert row["channel"] == "endpoint" and row["cost_bearer"] == "customer"
         assert row["usage_purpose"] == "resource"
-    assert current_embedding_purpose() == "unknown"
+    assert "execution_purpose" not in fact_context.execution_context("embedding.call")
 
 
 @pytest.mark.parametrize("async_call", [False, True])
@@ -181,7 +184,7 @@ def test_legacy_embedding_context_alias_and_memory_fallback():
                 fact_context.execution_context("embedding.call")["execution_purpose"]
                 == "search_query"
             )
-    assert current_embedding_purpose() == "unknown"
+    assert "execution_purpose" not in fact_context.execution_context("embedding.call")
 
 
 def test_observer_setup_failure_does_not_block_or_retry_model(monkeypatch, reports):
@@ -228,7 +231,14 @@ def test_execution_failures_never_hide_legacy_usage(monkeypatch, reports, broken
     elif broken == "context":
         monkeypatch.setattr(fact_context, "execution_context", failure)
     else:
-        monkeypatch.setattr(runtime._execution_reporter, "report", failure)
+        report = runtime._reporter.report
+
+        def reject_execution(row):
+            if row["event_name"] == "model_execution_usage":
+                failure()
+            return report(row)
+
+        monkeypatch.setattr(runtime._reporter, "report", reject_execution)
     create = Mock(return_value=_response({"prompt_tokens": 7}))
     embedder = _embedder(monkeypatch, create)
     assert embedder.embed("text").dense_vector == [1.0, 0.0]
@@ -238,32 +248,55 @@ def test_execution_failures_never_hide_legacy_usage(monkeypatch, reports, broken
     assert "execution_context_failed" not in old[0]
 
 
-async def test_slow_execution_close_does_not_delay_legacy_drain(monkeypatch):
-    import threading
+def test_unreadable_model_metadata_preserves_legacy_usage_and_actual_result(monkeypatch, reports):
+    class Response(SimpleNamespace):
+        @property
+        def model(self):
+            raise ValueError("model unavailable")
 
-    legacy_drained = threading.Event()
-    results = []
-    monkeypatch.setattr(events, "_GLOBAL_EVENT_BUS", events.ObservabilityEventBus())
-    monkeypatch.setattr(runtime, "_reporting_subscriber", None)
-    monkeypatch.setattr(runtime, "_reporter", SimpleNamespace(close=legacy_drained.set))
-    monkeypatch.setattr(
-        runtime,
-        "_execution_reporter",
-        SimpleNamespace(close=lambda: results.append(legacy_drained.wait(timeout=2))),
-    )
-    await runtime.stop_reporting()
-    assert results == [True]
+    old, new = reports
+    vlm = VolcEngineVLM({"api_key": "unused", "model": "ep-test"})
+    chat = Response(usage=SimpleNamespace(prompt_tokens=5, completion_tokens=3), choices=[])
+    create = Mock(return_value=chat)
+    monkeypatch.setattr(vlm, "_create_chat_completion", create)
+    assert vlm._run_chat_attempt(None) is chat
+    embed = Mock(return_value=Response(data=_response(None).data, usage={"prompt_tokens": 7}))
+    assert _embedder(monkeypatch, embed).embed("text").dense_vector == [1.0, 0.0]
+    assert create.call_count == embed.call_count == 1
+    assert [(e["prompt_tokens"], e["completion_tokens"]) for e in old] == [(5, 3), (7, 0)]
+    assert [row["prompt_tokens"] for row in new] == [5, 7]
+    assert all(row["model_id_status"] == "missing" for row in new)
 
 
-def test_model_source_legacy_alias_and_unavailable_task_context(monkeypatch):
-    from openviking.core.model_context import bind_model_source
-    from openviking.observability.model_source import get_model_source
-    from openviking.observability.reporting import token_sources
+@pytest.mark.parametrize("provider", ["volcengine", "openai"])
+def test_embedding_input_validated_independently_without_legacy_drift(
+    monkeypatch, reports, provider
+):
+    from openviking.models.embedder import openai_embedders
 
-    monkeypatch.setattr(fact_context, "event_context", Mock(side_effect=RuntimeError()))
-    with bind_model_source("semantic_search"):
-        assert token_sources.get_dashboard_token_source_type() == "semantic_search"
-    with token_sources.bind_dashboard_token_source_type("create_collection"):
-        assert get_model_source() == "create_collection"
-    assert get_model_source() is None
-    assert get_model_source(generation_trigger="skill_ingest") == "add_skill"
+    old, new = reports
+    samples = [{"prompt_tokens": 5, "total_tokens": "bad"}, {"total_tokens": 5}]
+    samples.extend({"prompt_tokens": n} for n in ("bad", True, 3.9, 0))
+    if provider == "volcengine":
+        create = Mock(side_effect=list(map(_response, samples)))
+        embedder = _embedder(monkeypatch, create)
+    else:
+        create = Mock(
+            side_effect=[SimpleNamespace(data=[_response(None).data], usage=u) for u in samples]
+        )
+        client = SimpleNamespace(embeddings=SimpleNamespace(create=create))
+        monkeypatch.setattr(openai_embedders.openai, "OpenAI", lambda **kwargs: client)
+        embedder = openai_embedders.OpenAIDenseEmbedder(api_key="unused", dimension=2)
+    for _ in samples:
+        assert embedder.embed("text").dense_vector == [1.0, 0.0]
+    assert create.call_count == len(samples)
+    assert [row["prompt_tokens"] for row in old] == [0, 1, 3, 0]
+    assert [row["prompt_tokens"] for row in new] == [5, None, None, None, None, 0]
+    assert [row["input_status"] for row in new] == [
+        "complete",
+        "missing",
+        "invalid",
+        "invalid",
+        "invalid",
+        "complete",
+    ]

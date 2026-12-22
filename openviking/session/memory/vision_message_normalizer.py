@@ -5,7 +5,7 @@
 from collections.abc import Callable
 from typing import Any, Dict, List
 
-from openviking.core.model_context import bind_vlm_purpose
+from openviking.core.model_context import vlm_operation
 from openviking.message import Message
 from openviking.message.part import ImagePart, TextPart
 from openviking.observability.log_safety import short_hash
@@ -55,6 +55,7 @@ def _original_text_parts(message: Message) -> List[TextPart]:
     ]
 
 
+@vlm_operation("memory_extract")
 async def describe_image_message(
     message: Message,
     *,
@@ -65,11 +66,10 @@ async def describe_image_message(
         return fallback_image_description(message)
 
     try:
-        with bind_vlm_purpose("memory_extract"):
-            response = await vlm.get_vision_completion_async(
-                messages=build_vision_description_messages(message),
-                thinking=False,
-            )
+        response = await vlm.get_vision_completion_async(
+            messages=build_vision_description_messages(message),
+            thinking=False,
+        )
         description = normalize_vision_response(response)
         return description or fallback_image_description(message)
     except Exception as exc:

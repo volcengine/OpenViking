@@ -9,8 +9,8 @@ Analyzes session context to generate query plans.
 from typing import List, Optional
 
 from openviking.config.vlm import VLMHandle
-from openviking.core.model_context import bind_model_source, bind_vlm_purpose
 from openviking.message import Message
+from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.prompts import render_prompt
 from openviking_cli.retrieve.types import ContextType, QueryPlan, TypedQuery
 from openviking_cli.utils.llm import parse_json_from_response
@@ -87,9 +87,8 @@ class IntentAnalyzer:
             prompt_id=resolve_intent_analysis_prompt_id(query_planner),
         )
 
-        with bind_model_source("semantic_search"):
-            with bind_vlm_purpose("search_query"):
-                response = await query_planner.get_completion_async(prompt)
+        with bind_dashboard_token_source_type("semantic_search"):
+            response = await query_planner.get_completion_async(prompt)
 
         # Parse result
         parsed = parse_json_from_response(response)

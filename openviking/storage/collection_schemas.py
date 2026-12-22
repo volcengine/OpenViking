@@ -799,10 +799,10 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         import time as _time
 
                         _embed_t0 = _time.monotonic()
-                        from openviking.core.model_context import (
-                            bind_embedding_purpose,
-                            bind_model_source,
-                            bind_system_task,
+                        from openviking.core.model_context import bind_system_task
+                        from openviking.observability.reporting.facts import bind_embedding_purpose
+                        from openviking.observability.reporting.token_sources import (
+                            bind_dashboard_token_source_type,
                         )
 
                         purpose = embedding_msg.context_data.get("context_type", "unknown")
@@ -821,7 +821,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             system_scope,
                             bind_ingestion_source_type(embedding_msg.source_type),
                             bind_embedding_purpose(purpose),
-                            bind_model_source(embedding_msg.dashboard_source_type),
+                            bind_dashboard_token_source_type(embedding_msg.dashboard_source_type),
                         ):
                             result = await embed_compat(
                                 embedder,

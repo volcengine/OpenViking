@@ -8,12 +8,12 @@ from typing import Any
 
 from openviking.core import model_context
 from openviking.observability.context import get_observability_context
+from openviking.telemetry import get_current_telemetry_stage
 
-# Keep the existing import path for clients that bind model context directly.
 bind_vlm_purpose = model_context.bind_vlm_purpose
 bind_system_task = model_context.bind_system_task
-bind_embedding_purpose = model_context.bind_embedding_purpose
 
+_embedding_purpose = ContextVar("metric_embedding_purpose", default="unknown")
 _memory_type = ContextVar("metric_memory_type", default=None)
 _memory_task_id = ContextVar("metric_memory_task_id", default=None)
 _memory_source_task_ids = ContextVar("metric_memory_source_task_ids", default=None)
@@ -66,6 +66,17 @@ def bind_memory_batch(ctx, task_ids):
         _memory_batch_context.reset(token)
 
 
+@contextmanager
+def bind_embedding_purpose(purpose):
+    token = _embedding_purpose.set(
+        purpose if purpose in {"memory", "resource", "skill", "search_query"} else "unknown"
+    )
+    try:
+        yield
+    finally:
+        _embedding_purpose.reset(token)
+
+
 def event_context(name):
     """Use the existing Task context, including after queue delivery/restart."""
     if name in {"vlm.usage_missing", "embedding.usage_missing"}:
@@ -104,7 +115,7 @@ def event_context(name):
         if name == "vlm.call":
             batch_fields["usage_purpose"] = "memory_extract"
         elif name == "embedding.call":
-            batch_fields["usage_purpose"] = model_context.current_embedding_purpose()
+            batch_fields["usage_purpose"] = _embedding_purpose.get()
         return batch_fields
     if name == "file_mutation" and memory_task_id:
         # Shared memory batch workers outlive their first queue request. Use
@@ -149,16 +160,29 @@ def event_context(name):
                 "add_skill": "other",
             }.get(context.task_type, "unknown")
     if name == "embedding.call":
-        fields["usage_purpose"] = model_context.current_embedding_purpose()
+        fields["usage_purpose"] = _embedding_purpose.get()
     return fields
 
 
 def execution_context(name: str, payload=None, context_fields=None) -> dict:
     purpose = (
-        model_context.current_embedding_purpose()
+        _embedding_purpose.get()
         if name.startswith("embedding.")
         else model_context.current_vlm_purpose()
     )
+    if name.startswith("vlm.") and not purpose:
+        # These existing, narrowly scoped bindings surround the actual model call.
+        # Broader task names such as "compile" cannot identify the sub-operation.
+        purpose = {
+            "memory_extract": "memory_extract",
+            "semantic_execute": "resource_summary",
+        }.get(get_current_telemetry_stage())
+        if not purpose:
+            from .token_sources import get_dashboard_token_source_type
+
+            # Use only the bound source. An empty task type skips a second Task lookup.
+            if get_dashboard_token_source_type(task_type="") == "semantic_search":
+                purpose = "search_query"
     if purpose in (None, "unknown") and (_memory_batch_context.get() or _memory_task_id.get()):
         purpose = "memory_extract" if name.startswith("vlm.") else "memory"
     result = {}

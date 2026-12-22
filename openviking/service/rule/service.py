@@ -16,7 +16,7 @@ from uuid import uuid4
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from openviking.core.model_context import bind_vlm_purpose
+from openviking.core.model_context import vlm_operation
 from openviking.core.namespace import canonical_rules_root, classify_uri
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.models.vlm.llm import parse_json_from_response
@@ -1699,6 +1699,7 @@ class RuleService:
             )
         return prompt_limit
 
+    @vlm_operation("rule_compile")
     async def _build_compile_plan(
         self,
         *,
@@ -1744,8 +1745,7 @@ class RuleService:
         material = "\n".join((instruction, source_text))
         current_prompt = prompt
         for attempt in range(MAX_COMPILE_REPAIR_ATTEMPTS + 1):
-            with bind_vlm_purpose("rule_compile"):
-                response = await compiler.get_completion_async(prompt=current_prompt, thinking=True)
+            response = await compiler.get_completion_async(prompt=current_prompt, thinking=True)
             try:
                 parsed = parse_json_from_response(response)
                 if parsed is None:

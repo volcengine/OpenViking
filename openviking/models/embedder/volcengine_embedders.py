@@ -24,7 +24,7 @@ from openviking.models.network import (
     create_optional_async_httpx_client,
     create_optional_sync_httpx_client,
 )
-from openviking.models.usage_guard import observe_model_usage
+from openviking.models.usage_guard import observe_model_usage, usage_field
 from openviking.observability.context import get_root_observability_context
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
@@ -45,7 +45,7 @@ def _missing_embedding_usage(embedder, response, duration_seconds, *, cancelled=
         "volcengine",
         embedder.model_name,
         response,
-        getattr(embedder, "api_base", None) or DEFAULT_VOLCENGINE_API_BASE,
+        usage_field(embedder, "api_base") or DEFAULT_VOLCENGINE_API_BASE,
         duration_seconds,
         account_id=getattr(embedder, "_account_id", None),
         cost_bearer=getattr(embedder, "cost_bearer", None),
@@ -61,28 +61,12 @@ def _update_embedding_token_usage(embedder, response, *, duration_seconds: float
         _missing_embedding_usage(embedder, response, duration_seconds)
         return
 
-    def value(name):
-        amount = usage.get(name) if isinstance(usage, dict) else getattr(usage, name, None)
-        return int(amount) if amount not in (None, "") else None
-
-    try:
-        prompt = value("prompt_tokens")
-        total = value("total_tokens")
-    except (TypeError, ValueError, OverflowError):
-        _missing_embedding_usage(embedder, response, duration_seconds)
-        return
-    completion = max((total or 0) - (prompt or 0), 0)
-    with observe_model_usage():
-        get_current_telemetry().add_token_usage_by_source("embedding", prompt or 0, completion)
-    embedder.update_token_usage(
-        model_name=embedder.model_name,
-        provider="volcengine",
-        response_model=getattr(response, "model", None),
-        usage_api_base=getattr(embedder, "api_base", None) or DEFAULT_VOLCENGINE_API_BASE,
-        prompt_tokens=prompt or 0,
-        usage_missing=prompt is None,
-        completion_tokens=completion,
+    embedder._record_embedding_tokens(
+        response,
+        usage,
+        get_current_telemetry,
         duration_seconds=duration_seconds,
+        api_base=usage_field(embedder, "api_base") or DEFAULT_VOLCENGINE_API_BASE,
     )
 
 
@@ -97,7 +81,7 @@ def _record_failed_embedding_call(embedder, *, duration_seconds: float, error: E
             prompt_tokens=0,
             completion_tokens=0,
             usage_missing=True,
-            api_base=getattr(embedder, "api_base", None) or DEFAULT_VOLCENGINE_API_BASE,
+            api_base=usage_field(embedder, "api_base") or DEFAULT_VOLCENGINE_API_BASE,
             error_code=extract_metric_error_code(error),
             failed=True,
             execution_account_id=getattr(embedder, "_account_id", None),

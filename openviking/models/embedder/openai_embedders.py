@@ -238,37 +238,7 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
             self.record_call_without_usage()
             return
 
-        def _usage_value(key: str, default: int = 0) -> int:
-            if isinstance(usage, dict):
-                return int(usage.get(key, default) or default)
-            return int(getattr(usage, key, default) or default)
-
-        prompt_tokens = _usage_value("prompt_tokens", 0)
-        total_tokens = _usage_value("total_tokens", prompt_tokens)
-        completion_tokens = max(total_tokens - prompt_tokens, 0)
-
-        # Update telemetry
-        with observe_model_usage():
-            get_current_telemetry().add_token_usage_by_source(
-                "embedding",
-                prompt_tokens,
-                completion_tokens,
-            )
-
-        # Update token tracker
-        reported = (
-            usage.get("prompt_tokens")
-            if isinstance(usage, dict)
-            else getattr(usage, "prompt_tokens", None)
-        )
-        self.update_token_usage(
-            model_name=self.model_name,
-            response_model=getattr(response, "model", None),
-            provider=self.provider,
-            prompt_tokens=prompt_tokens,
-            usage_missing=reported is None,
-            completion_tokens=completion_tokens,
-        )
+        self._record_embedding_tokens(response, usage, get_current_telemetry)
 
     def _parse_param_string(self, param: Optional[str]) -> Dict[str, str]:
         """Parse parameter string to dictionary for key=value format
