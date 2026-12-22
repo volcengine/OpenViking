@@ -1,7 +1,7 @@
 // First: the modules below read the home as they load.
 import "./testing/temp-home.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -27,10 +27,11 @@ function setup(t, input = {}) {
     OPENVIKING_PENDING_DIR: join(root, "pending"),
   });
   const requests = [];
+  const mounted = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
-    const { pathname } = new URL(url);
-    requests.push({ method: init.method || "GET", path: pathname, body: init.body ? JSON.parse(init.body) : undefined });
+    const { origin, pathname } = new URL(url);
+    requests.push({ origin, method: init.method || "GET", path: pathname, body: init.body ? JSON.parse(init.body) : undefined });
     const result = pathname === "/api/v1/content/read" ? "User likes blue." : pathname.startsWith("/api/v1/fs/ls") ? [] : {};
     return new Response(JSON.stringify({ status: "ok", result }), { status: 200, headers: { "Content-Type": "application/json" } });
   };
@@ -49,13 +50,13 @@ function setup(t, input = {}) {
     ...plugin,
     sessions,
     tools: { register() {}, getAll: () => [{ name: "mcp__openviking__search" }, { name: "mcp__openviking__remember" }] },
-    plugin() {},
+    plugin: (plugin, config) => mounted.push({ plugin, config }),
     provide: (key, val) => { if (key === "openvikingMemory") provided = val; },
     get: key => (key === "openvikingMemory" ? provided : undefined),
     set: (key, val) => { if (key === "openvikingMemory") provided = val; },
     on: (name, handler) => handlers.set(name, handler),
   }, { ...INPUT, ...input });
-  return { handlers, requests, warnings, plugin, sessions, service: provided };
+  return { handlers, requests, warnings, plugin, sessions, mounted, service: provided };
 }
 
 function agentFor(id, header = {}) {
@@ -201,4 +202,23 @@ test("session privacy policy enforces read-only, off, pre-injected stripping, an
   assert.equal(decision.messages.length, 1);
   assert.equal(decision.messages[0].content[0].text, "secret");
   assert.equal(requests.length, 0);
+});
+
+test("a config file appearing after a default-only boot re-resolves and mounts the MCP bridge", async t => {
+  const { handlers, requests, mounted } = setup(t, { endpoint: undefined });
+  assert.deepEqual(
+    mounted.filter(entry => entry.plugin.name === "mcp-client").map(entry => entry.config.env.OPENVIKING_URL),
+    [],
+    "the MCP bridge must not mount against the built-in default before a config source exists",
+  );
+
+  writeFileSync(process.env.OPENVIKING_CLI_CONFIG_FILE, JSON.stringify({ url: "http://127.0.0.1:19464" }));
+  const agent = agentFor("late");
+  await handlers.get("agent/created")({ agent, source: "startup" });
+
+  const bridges = mounted.filter(entry => entry.plugin.name === "mcp-client");
+  assert.equal(bridges.length, 1);
+  assert.equal(bridges[0].config.env.OPENVIKING_URL, "http://127.0.0.1:19464");
+  assert.ok(requests.length > 0);
+  assert.ok(requests.every(request => request.origin === "http://127.0.0.1:19464"));
 });

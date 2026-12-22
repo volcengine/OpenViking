@@ -10,6 +10,7 @@ import {
   isOvMcpTool,
   isOvWriteTool,
 } from "./policy.mjs";
+import { CREDENTIAL_ENV_VARS, loadCredentialFiles } from "./shared/credentials.mjs";
 import { runStage } from "./shared/flow/index.mjs";
 import { mountOpenVikingSkills } from "./skills.mjs";
 import { createUriGuards } from "./uri-guard.mjs";
@@ -23,10 +24,32 @@ const WRITE_EVENTS = new Set(["session/event", "compaction/start", "session/disp
 export function apply(ctx, input = {}) {
   const config = resolveConfig(input);
   const log = message => ctx.logger?.debug?.(`[openviking:dsh] ${message}`);
+  // True while the only thing behind `config` is the built-in default
+  // (http://127.0.0.1:1933, no key): no ovcli.conf/ov.conf on disk, no
+  // connection environment, and nothing in the host patch. Resolutions from
+  // that state are provisional; the MCP bridge below is not mounted on them.
+  // Re-checked on every session event via configFor.
+  const configSourcesPresent = () => {
+    const { cliPath, ovPath } = loadCredentialFiles(process.env);
+    if (cliPath || ovPath) return true;
+    if (input.apiKey || input.endpoint || input.account || input.user || input.peerId
+      || input.authMode || input.auth_mode) return true;
+    return CREDENTIAL_ENV_VARS.some(name => Boolean(process.env[name]?.trim()));
+  };
+  let awaitingConfig = !configSourcesPresent();
+  // Set in the mount section at the end of apply; called once, when a real
+  // config source shows up after a default-only boot.
+  let mountDeferredMcp = null;
   // Rebuilt from the host input for the session's directory, not the config
   // merged for boot's cwd.
   const configs = new Map();
   const configFor = cwd => {
+    if (awaitingConfig && configSourcesPresent()) {
+      awaitingConfig = false;
+      configs.clear();
+      log("config source appeared after boot — re-resolving from it");
+      mountDeferredMcp?.();
+    }
     if (!configs.has(cwd)) configs.set(cwd, resolveConfig(input, process.env, cwd));
     return configs.get(cwd);
   };
@@ -249,7 +272,21 @@ export function apply(ctx, input = {}) {
   // The skills tell the model to call the MCP tools, so `mcpEnabled: false`
   // leaves both out, as on OpenCode and pi.
   if (config.mcpEnabled === false) return;
-  mountOpenVikingMcp(ctx, config);
+  if (awaitingConfig) {
+    // Mounting on the built-in default would bake http://127.0.0.1:1933 into
+    // the proxy child's environment; the supervisor exhausts its reconnect
+    // budget against a port nothing listens on, unregisters the tools, and
+    // stays down for the rest of the process lifetime even after a real
+    // config appears. Defer instead: configFor re-checks on every session
+    // event and mounts here as soon as a config source shows up.
+    log("no OpenViking config source at boot — deferring the MCP bridge until one appears");
+    mountDeferredMcp = () => {
+      log("config source appeared after boot — mounting the MCP bridge");
+      mountOpenVikingMcp(ctx, resolveConfig(input, process.env));
+    };
+  } else {
+    mountOpenVikingMcp(ctx, config);
+  }
   mountOpenVikingSkills(ctx);
 }
 
