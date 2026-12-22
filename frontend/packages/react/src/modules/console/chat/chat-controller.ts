@@ -73,7 +73,7 @@ export function createChatController(
   const current = (controller: AbortController) =>
     active && requests.controller === controller;
   const persistence = createPersistence(service, {
-    persist: options.persist,
+    persistenceDisabled: options.persistenceDisabled,
     monitoring,
     signal: () => signalFor(new AbortController()),
     current: (id) => active && state.sessionId === id,

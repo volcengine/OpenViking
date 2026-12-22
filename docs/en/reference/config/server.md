@@ -353,7 +353,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
     <tr>
       <td class="ov-key"><code>params</code></td>
       <td class="ov-def">—</td>
-      <td>Non-<code>file</code> requires 32-byte base64 <code>encryption_key</code>; <code>sqlite</code> accepts <code>busy_timeout_ms: 5000</code>; <code>http</code> takes <code>base_url</code>, <code>token</code>; SQL takes connection/TLS params plus <code>account</code> / <code>task.table</code> / <code>watch.table</code> / <code>compile.table</code> (HTTP/MySQL/PG watch requires explicit <code>agfs.coordination</code>)</td>
+      <td>Non-<code>file</code> requires 32-byte base64 <code>encryption_key</code>; <code>sqlite</code> accepts <code>busy_timeout_ms: 5000</code>; <code>http</code> takes <code>base_url</code>, <code>token</code>; SQL takes connection/TLS params plus <code>account</code> / <code>task.table</code> / <code>watch.table</code> / <code>compile.table</code>. <code>maxsize</code> defaults to <code>32</code> for PostgreSQL and <code>10</code> for MySQL, per store pool (HTTP/MySQL/PG watch requires explicit <code>agfs.coordination</code>)</td>
     </tr>
     <tr>
       <td class="ov-group"><code>storage.*_store</code></td>
@@ -455,7 +455,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
     <tr>
       <td class="ov-key"><code>temp_upload.default_mode</code></td>
       <td class="ov-def"><code>"local"</code></td>
-      <td>Set <code>"shared"</code> on multi-replica clusters (<code>512 MiB</code> cap, <code>12 h</code> retention)</td>
+      <td>Set <code>"shared"</code> on multi-replica clusters (<code>512 MiB</code> cap, <code>2 d</code> default retention; day-bucket cleanup)</td>
     </tr>
     <tr>
       <td class="ov-key"><code>cors_origins</code> / <code>with_bot</code></td>
@@ -615,7 +615,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
     <tr>
       <td class="ov-key"><code>parser_api</code> / <code>compile_api</code> / <code>bot.compile</code> / <code>rules</code></td>
       <td class="ov-def">Off / defaults</td>
-      <td>External Understanding API, remote Compile Runtime, Bot Compile concurrency (bounded by <code>vlm.max_concurrent</code>), and Compiled Rules</td>
+      <td>External <a href="../../features/understanding-api">Understanding API</a>, remote Compile Runtime, Bot Compile concurrency (bounded by <code>vlm.max_concurrent</code>), and Compiled Rules</td>
     </tr>
   </tbody>
 </table>

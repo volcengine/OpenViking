@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { act, createElement as h } from 'react';
+import { waitForPopup } from './helpers/popup-dom.mjs';
 import { mount, ok, settle } from './helpers/module-dom.mjs';
 
 const { Console, OpenVikingProvider, createOvClient, presentCard } =
@@ -57,7 +58,8 @@ test('removing all suggested sources survives mode switches without reapplying s
       { fetch },
       h(Console, {
         mode,
-        conversation: { messages: [], composer: false, interaction },
+        onModeChange() {},
+        conversation: { messages: [], slots: { composer: false }, interaction },
       }),
     );
   const host = await mount(frame('conversation'));
@@ -94,21 +96,24 @@ test('removing all suggested sources survives mode switches without reapplying s
     await click(
       picker.querySelector('.ov-context-picker__actions button:last-child'),
     );
-    assert.equal(
-      host.container.querySelector('.ov-viking-bot__compile-source-tag'),
-      null,
+    assert.ok(
+      !host.container.querySelector('.ov-viking-bot__compile-source-tag'),
     );
     const readsAfterRemoval = statReads;
     await host.render(frame('command'));
+    await waitForPopup(
+      () => host.container.querySelector('textarea[name="command"]'),
+      'The command editor mounts before returning to the conversation',
+    );
+    assert.ok(host.container.querySelector('[id$="-conversation"]')?.hidden);
     await host.render(frame('conversation'));
     await settle();
     assert.equal(
       host.container.querySelector('[aria-haspopup="dialog"]') === trigger,
       true,
     );
-    assert.equal(
-      host.container.querySelector('.ov-viking-bot__compile-source-tag'),
-      null,
+    assert.ok(
+      !host.container.querySelector('.ov-viking-bot__compile-source-tag'),
     );
     assert.equal(statReads, readsAfterRemoval);
   } finally {

@@ -128,7 +128,7 @@ curl -X POST http://localhost:1933/api/v1/resources \
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
 | `file` | Body | UploadFile | 是 | — | 本地文件（`multipart/form-data`；直接 HTTP 导入本地目录需先打包为 `.zip`） |
-| `upload_mode` | Body | string | 否 | `"local"` | `"local"`（单节点）或 `"shared"`（分布式共享存储，返回 `shared_<upload_id>`，同账号在 `server.temp_upload.ttl_seconds` 默认 12 小时内可重复消费） |
+| `upload_mode` | Body | string | 否 | `"local"` | `"local"`（单节点）或 `"shared"`（分布式共享存储，返回 `shared_<upload_id>`，上传者本人在 `server.temp_upload.ttl_seconds` 默认 2d 内可重复消费；内容位于用户 temp 桶并按日桶清理） |
 | `telemetry` | Body | boolean | 否 | `false` | 是否返回操作遥测数据 |
 
 **请求示例**
@@ -151,7 +151,7 @@ curl -X POST http://localhost:1933/api/v1/resources/temp_upload \
 }
 ```
 
-**返回字段**：`temp_file_id`（`local` 模式返回 `upload_<id>.<ext>`，`shared` 模式返回 `shared_<upload_id>`，传入 `POST /api/v1/resources`）。`api_key` 模式下该接口仅接受 user/admin API Key，ROOT Key 在解析上传正文前即返回 `403`（`dev` 模式默认 ROOT 仍支持普通上传；ROOT 全量恢复须改用 `POST /api/v1/admin/full-restore/upload`，见 [OVPack API](ovpack.md)）。常见错误：`400 INVALID_ARGUMENT`、`401 UNAUTHENTICATED`、`403 PERMISSION_DENIED`、`413`（超过体积上限）。
+**返回字段**：`temp_file_id`（`local` 模式返回 `upload_<id>.<ext>`，`shared` 模式返回 `shared_<YYYYMMDD>-<uuid>`，传入 `POST /api/v1/resources`）。shared 上传位于 `viking://buckets/temp/{user_id}/{YYYY}/{MM}/{DD}/up-{uuid}/`。`api_key` 模式下该接口仅接受 user/admin API Key，ROOT Key 在解析上传正文前即返回 `403`（`dev` 模式默认 ROOT 仍支持普通上传；ROOT 全量恢复须改用 `POST /api/v1/admin/full-restore/upload`，见 [OVPack API](ovpack.md)）。常见错误：`400 INVALID_ARGUMENT`、`401 UNAUTHENTICATED`、`403 PERMISSION_DENIED`、`413`（超过体积上限）。
 
 **SDK**：本地路径由 Python（`ovcli.conf` 中设置 `upload.mode = "shared"`）、TypeScript 与 Go（`Config{UploadMode: "shared"}`）SDK 自动调用。
 

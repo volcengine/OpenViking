@@ -42,11 +42,14 @@ export function subscribeI18n(listener: () => void) {
   };
 }
 
+/** 设置组件库界面语言和可选的翻译覆盖。Set the UI language and optional translations. */
 export function initI18n(
   language: LanguageType = 'zh',
   resource?: Record<string, unknown>,
-) {
-  return i18next.init({
+): void {
+  // All initial resources are bundled or supplied by the host. No backend is registered.
+  void i18next.init({
+    initAsync: false,
     lng: language,
     ns: [namespace],
     defaultNS: namespace,
@@ -60,8 +63,9 @@ export function initI18n(
 }
 
 // 宿主未设置语言时，独立组件默认使用中文。
-void initI18n();
+initI18n();
 
+/** 读取组件库使用的独立翻译实例。Read the library translation instance. */
 export function getI18n(): i18n {
   return i18next;
 }

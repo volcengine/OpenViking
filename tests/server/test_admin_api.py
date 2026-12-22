@@ -2771,6 +2771,24 @@ async def test_create_duplicate_account_fails(admin_client: httpx.AsyncClient):
 # ---- User CRUD ----
 
 
+async def test_provisioning_with_automatic_privacy(admin_app, admin_client: httpx.AsyncClient):
+    """Provisioning writes of a new user sanitize under the workspace lease they already hold."""
+    admin_app.state.config.user_config_defaults = UserConfig(privacy={"mode": "auto"})
+    acct = _uid()
+    created = await admin_client.post(
+        "/api/v1/admin/accounts",
+        json={"account_id": acct, "admin_user_id": "alice"},
+        headers=root_headers(),
+    )
+    assert created.status_code == 200, created.text
+    registered = await admin_client.post(
+        f"/api/v1/admin/accounts/{acct}/users",
+        json={"user_id": "bob", "role": "user"},
+        headers=root_headers(),
+    )
+    assert registered.status_code == 200, registered.text
+
+
 @pytest.mark.parametrize("caller", ["root", "admin"])
 async def test_register_user(admin_client: httpx.AsyncClient, caller):
     """ROOT and account ADMIN can issue a key for a regular account user."""
@@ -3573,14 +3591,20 @@ async def test_remove_user(
         admin_service.privacy_configs.data_policies
     )
     await admin_app.state.api_key_manager.set_frozen_file(acct, "bob", "memories/private.md", True)
-    alice_upload_uri = "viking://upload/1800000000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    bob_upload_uri = "viking://upload/1800000000000-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    alice_upload_uri = "viking://buckets/temp/alice/2026/12/21/up-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    bob_upload_uri = "viking://buckets/temp/bob/2026/12/21/up-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     upload_ctx = RequestContext(user=UserIdentifier(acct, "alice"), role=Role.ROOT)
     for upload_uri, user_id in ((alice_upload_uri, "alice"), (bob_upload_uri, "bob")):
+        owner_ctx = RequestContext(user=UserIdentifier(acct, user_id), role=Role.USER)
+        await admin_service.viking_fs.write_file(
+            f"{upload_uri}/content",
+            "upload",
+            ctx=owner_ctx,
+        )
         await admin_service.viking_fs.write_file(
             f"{upload_uri}/meta",
             json.dumps({"account": acct, "user": user_id}),
-            ctx=upload_ctx,
+            ctx=owner_ctx,
         )
     bob_task = await get_task_tracker().create(
         "session_commit",

@@ -2,12 +2,9 @@ import { test } from 'node:test';
 import { createElement as h } from 'react';
 import { FilePreview } from '@openviking/react/components/file-preview';
 import { CommandConsole } from '@openviking/react/components/command-console';
-import {
-  VikingBot,
-  VikingBotMessageList,
-} from '@openviking/react/components/viking-bot';
-import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import { VikingBot } from '@openviking/react/components/viking-bot';
+import { WikiDashboard } from './helpers/internal-hooks.mjs';
+import { ExperienceDashboard } from './helpers/internal-hooks.mjs';
 import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 import { verifyRetry } from './helpers/error-retry.mjs';
 
@@ -67,10 +64,9 @@ const cases = [
     'CommandConsole outer boundary',
     (f, slots) =>
       h(CommandConsole, {
-        slots,
+        slots: { ...slots, emptyState: h(f.Content) },
         records: [],
         value: '',
-        emptyState: h(f.Content),
       }),
   ],
   [
@@ -88,53 +84,35 @@ const cases = [
   ],
   [
     'VikingBot outer boundary',
-    (f, slots) => h(VikingBot, { slots, messages: [], children: h(f.Content) }),
-  ],
-  ...['header', 'messageList', 'footer', 'composer', 'interactionSlot'].map(
-    (region) => [
-      `VikingBot ${region}`,
-      (f, slots) =>
-        h(VikingBot, {
-          slots,
-          messages: [],
-          composer: h('input', { 'data-healthy-composer': true }),
-          ...(region === 'interactionSlot'
-            ? {
-                interaction: {
-                  request: { kind: 'custom', render: () => null },
-                },
-              }
-            : {}),
-          [region]: h(f.Content),
-        }),
-      region === 'composer' || region === 'interactionSlot'
-        ? '.ov-viking-bot__empty'
-        : '[data-healthy-composer]',
-    ],
-  ),
-  [
-    'VikingBotMessageList standalone boundary',
     (f, slots) =>
-      h(VikingBotMessageList, {
-        slots,
-        messages: Object.assign([], {
-          slice: () => {
-            f.read();
-            return [];
-          },
+      h(VikingBot, {
+        messages: [],
+        // Resolve the slot before the regional boundary mounts.
+        slots: Object.defineProperty({ ...slots }, 'messageList', {
+          get: f.read,
         }),
       }),
   ],
+  ...['header', 'messageList', 'footer', 'composer'].map((region) => [
+    `VikingBot ${region}`,
+    (f, slots) =>
+      h(VikingBot, {
+        slots: {
+          ...slots,
+          composer: h('input', { 'data-healthy-composer': true }),
+          [region]: h(f.Content),
+        },
+        messages: [],
+      }),
+    region === 'composer' ? '.ov-viking-bot__empty' : '[data-healthy-composer]',
+  ]),
   [
     'WikiDashboard',
     (f, slots) =>
       h(WikiDashboard, {
         slots,
         kind: 'directory',
-        data: { files: ['viking://resources/a'] },
-        defineActions: () => [
-          { key: 'action', tooltip: 'Action', icon: h(f.Content) },
-        ],
+        error: Object.defineProperty(new Error(), 'message', { get: f.read }),
       }),
   ],
   [
@@ -158,11 +136,13 @@ const cases = [
     (f, slots) =>
       h(ScopeCascade, {
         slots,
-        loadLibraries: async () => [
-          { id: 'library', label: 'Library', icon: h(f.Content) },
-        ],
-        loadSpaces: async () => [],
-        loadUsers: async () => [],
+        loaders: {
+          loadLibraries: async () => [
+            { id: 'library', label: 'Library', icon: h(f.Content) },
+          ],
+          loadSpaces: async () => [],
+          loadUsers: async () => [],
+        },
       }),
   ],
 ];

@@ -7,7 +7,12 @@
   "include": [
     "arco-theme.tsx",
     "ui-i18n.tsx",
+    "reference-links.tsx",
+    "semantic-warmup.tsx",
+    "search-hooks.ts",
     "rspress.config.ts",
+    "plugins/**/*.ts",
+    "semantic/**/*.ts",
     "docs/**/*.ts",
     "docs/**/*.tsx"
   ]

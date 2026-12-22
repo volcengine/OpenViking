@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="258" height="140" viewBox="0 0 258 140" fill="none">
+  <g
+    opacity=".36"
+    stroke="var(--ov-ui-color-border-2, var(--ov-ui-border-2-default, #e1e4f2))"
+    stroke-dasharray="2 2"
+    style="
+      mask-image: radial-gradient(
+        ellipse at center,
+        currentColor,
+        transparent 72%
+      );
+    "
+  >
+    <path
+      d="M0 28H258M0 56H258M0 84H258M0 112H258M37 0V140M75 0V140M117 0V140M159 0V140M199 0V140M235 0V140"
+    />
+  </g>
+  <g transform="translate(94.5 35)">
+    <path
+      d="M2.45264 25.5287C8.05555 20.4561 14.7756 16.7761 22.0673 14.7874C29.3591 12.7988 37.017 12.5575 44.4194 14.0832M52.0497 16.3723C57.392 18.5309 62.3026 21.6324 66.5474 25.5287"
+      stroke="var(--ov-ui-color-empty-art-muted, var(--ov-ui-empty-art-muted-default, rgb(63 63 81 / 30%)))"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <path
+      d="M10.8457 34.6851C14.5988 31.4686 18.9762 29.0626 23.7033 27.6182C28.4304 26.1738 33.405 25.7222 38.3149 26.2917M46.7082 28.5808C50.8627 29.9029 54.7413 31.9715 58.1537 34.6851"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <path
+      d="M19.2393 43.8414C22.9235 40.7903 27.4463 38.928 32.2108 38.5002M39.8411 39.2632C43.4596 39.9944 46.8566 41.5622 49.7606 43.8414"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <path
+      d="M37.552 56.05C37.552 57.7357 36.1855 59.1021 34.4999 59.1021C32.8142 59.1021 31.4478 57.7357 31.4478 56.05C31.4478 54.3644 32.8142 52.9979 34.4999 52.9979C36.1855 52.9979 37.552 54.3644 37.552 56.05Z"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <path
+      d="M22.0093 64.9334L53.1277 7.6028"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+  </g>
+</svg>

@@ -353,7 +353,7 @@ openviking-server --config /path/to/ov.conf
     <tr>
       <td class="ov-key"><code>params</code></td>
       <td class="ov-def">—</td>
-      <td>非 <code>file</code> 必填 32 字节 base64 <code>encryption_key</code>；<code>sqlite</code> 可选 <code>busy_timeout_ms: 5000</code>；<code>http</code> 另配 <code>base_url</code>、<code>token</code>；SQL 后端放连接/TLS 参数及 <code>account</code> / <code>task.table</code> / <code>watch.table</code> / <code>compile.table</code>（HTTP/MySQL/PG 启用 Watch 调度须显式配 <code>agfs.coordination</code>）</td>
+      <td>非 <code>file</code> 必填 32 字节 base64 <code>encryption_key</code>；<code>sqlite</code> 可选 <code>busy_timeout_ms: 5000</code>；<code>http</code> 另配 <code>base_url</code>、<code>token</code>；SQL 后端放连接/TLS 参数及 <code>account</code> / <code>task.table</code> / <code>watch.table</code> / <code>compile.table</code>。每个 Store 连接池的 <code>maxsize</code> 默认 PostgreSQL 为 <code>32</code>、MySQL 为 <code>10</code>（HTTP/MySQL/PG 启用 Watch 调度须显式配 <code>agfs.coordination</code>）</td>
     </tr>
     <tr>
       <td class="ov-group"><code>storage.*_store</code></td>
@@ -455,7 +455,7 @@ openviking-server --config /path/to/ov.conf
     <tr>
       <td class="ov-key"><code>temp_upload.default_mode</code></td>
       <td class="ov-def"><code>"local"</code></td>
-      <td>多副本须设 <code>"shared"</code>（上限 <code>512 MiB</code>，保留 <code>12 h</code>）</td>
+      <td>多副本须设 <code>"shared"</code>（上限 <code>512 MiB</code>，默认保留 <code>2 d</code>，按日桶清理）</td>
     </tr>
     <tr>
       <td class="ov-key"><code>cors_origins</code> / <code>with_bot</code></td>
@@ -615,7 +615,7 @@ openviking-server --config /path/to/ov.conf
     <tr>
       <td class="ov-key"><code>parser_api</code> / <code>compile_api</code> / <code>bot.compile</code> / <code>rules</code></td>
       <td class="ov-def">未启用 / 默认</td>
-      <td>外部 Understanding API、远程 Compile Runtime、Bot Compile 并发（受 <code>vlm.max_concurrent</code> 约束）与 Compiled Rule</td>
+      <td>外部 <a href="../../features/understanding-api">Understanding API</a>、远程 Compile Runtime、Bot Compile 并发（受 <code>vlm.max_concurrent</code> 约束）与 Compiled Rule</td>
     </tr>
   </tbody>
 </table>

@@ -153,25 +153,22 @@ export const zhCN = {
       openDiffFor: "Open diff for {path}",
     },
   },
-  conversationHistory: {
-    searchPlaceholder: "搜索",
-    loadingText: "加载中...",
-  },
   media: {
     videoError: {
       description: "暂不支持预览",
     },
   },
   messageList: {
-    emptyState: "No messages yet.",
-    loadingMessagesText: "Loading messages...",
+    emptyState: "暂无消息",
+    loadingMessagesText: "正在加载消息...",
     aria: {
-      loadingHistory: "Loading history",
-      loadingMessages: "Loading messages",
+      conversation: "对话消息",
+      loadingHistory: "正在加载历史消息",
+      loadingMessages: "正在加载消息",
       messageNavigation: "消息导航",
       messageNumber: "第 {number} 条消息",
       noMessages: "暂无消息",
-      scrollToBottom: "Scroll to bottom",
+      scrollToBottom: "滚动到底部",
     },
   },
   preview: {
@@ -218,12 +215,10 @@ export const zhCN = {
     recognizing: "正在识别语音...",
     missingConfig: "请先配置语音识别服务地址或 apiKey。",
     errorDisconnected: "语音识别连接失败，请检查网络代理或请求头扩展后重试。",
-    errorConnectionTimeout:
-      "语音识别服务连接超时，请检查网络代理或请求头扩展后重试。",
+    errorConnectionTimeout: "语音识别服务连接超时，请检查网络代理或请求头扩展后重试。",
     errorEmptyResult: "未识别到有效语音内容，请重试。",
     errorPermissionDenied: "麦克风权限被拒绝。",
-    errorSecureContext:
-      "语音识别需要在安全上下文中运行（HTTPS 或 localhost）。",
+    errorSecureContext: "语音识别需要在安全上下文中运行（HTTPS 或 localhost）。",
     errorMicNotSupported: "当前浏览器不支持麦克风采集。",
     errorWebAudio: "当前浏览器不支持 Web Audio API。",
     errorGzip: "当前浏览器不支持 Gzip 压缩流。",

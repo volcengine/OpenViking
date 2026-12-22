@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createRequestErrors } from '../../client/error-events.js';
-import { LocaleProvider, useLocale } from '../locale-context.js';
+import { useLocale } from '../locale-context.js';
 import type { Locale } from '../locale.js';
 import {
   StackedNotification,
@@ -23,18 +23,16 @@ import { RequestErrorFeedback } from './request-error-feedback.js';
 /** One stack per owning view; nested views share it in the same language/modal. */
 export function NotificationScope({
   children,
-  locale: localeProp,
   isolateRequests = false,
   active = true,
   modal,
 }: {
   children: ReactNode;
-  locale?: Locale;
   isolateRequests?: boolean;
   active?: boolean;
   modal?: string;
 }) {
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
   return (
     <ScopeOwner
       modal={modal}
@@ -170,7 +168,7 @@ function ScopeOwner({
   );
   const surface = <div ref={setContainer} className="ov-request-notices" />;
   return (
-    <LocaleProvider locale={locale}>
+    <>
       <NotificationScopeContext.Provider value={value}>
         {children}
         <RequestErrorFeedback errors={errors} />
@@ -180,16 +178,17 @@ function ScopeOwner({
             : createPortal(surface, document.body))}
         {!inherit && stackedNotices.length > 0 && (
           <StackedNotification
-            locale={locale}
             container={container}
             notices={stackedNotices}
             onRemove={handleRemoveNotice}
-            moreLabel={text.moreNotices}
-            collapseLabel={text.collapseNotices}
-            closeLabel={text.closeNotification}
+            labels={{
+              more: text.moreNotices,
+              collapse: text.collapseNotices,
+              close: text.closeNotification,
+            }}
           />
         )}
       </NotificationScopeContext.Provider>
-    </LocaleProvider>
+    </>
   );
 }

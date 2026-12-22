@@ -46,9 +46,11 @@ test('a replacement form works during the old confirmation’s filesystem valida
     let replacement;
     const createRequest = () => ({
       kind: 'custom',
-      render: (context) => {
-        replacement = context;
-        return null;
+      slots: {
+        content: (context) => {
+          replacement = context;
+          return null;
+        },
       },
     });
     await view.rerender({

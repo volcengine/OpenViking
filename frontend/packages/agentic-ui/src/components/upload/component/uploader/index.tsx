@@ -4,30 +4,16 @@
  */
 "use client";
 
+import type { Ref } from "react";
 import { useConfig } from "../../../config-provider";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import {
-  ChangeEvent,
-  forwardRef,
-  useImperativeHandle,
-  useRef,
-  useState,
-} from "react";
+import { ChangeEvent, useImperativeHandle, useRef, useState } from "react";
 import { Popover } from "@arco-design/web-react";
 import SelectFileBtn from "./SelectFileBtn";
-import {
-  UploaderProps,
-  UploaderRef,
-  UploadItem,
-  UploadStatus,
-} from "../../interface";
+import { UploaderProps, UploaderRef, UploadItem, UploadStatus } from "../../interface";
 import { generateUID } from "../../../../utils";
-import {
-  getMediaTypeFromMime,
-  isAcceptFile,
-  isFile,
-} from "../../../../utils/upload";
+import { getMediaTypeFromMime, isAcceptFile, isFile } from "../../../../utils/upload";
 import {
   resolveDisplaySrcFromFile,
   shouldConvertByFile,
@@ -35,7 +21,7 @@ import {
 import { isObject } from "lodash-es";
 import { useT } from "../../../../i18n";
 
-const Uploader = (props: UploaderProps, ref: any) => {
+const Uploader = ({ ref, ...props }: UploaderProps & { ref?: Ref<UploaderRef> }) => {
   const agenticConfig = useConfig();
   const prefixCls = agenticConfig.getPrefixCls("upload");
 
@@ -178,9 +164,7 @@ const Uploader = (props: UploaderProps, ref: any) => {
   }
 
   /** 选择文件后的回调 */
-  async function handleInputChange(
-    e: ChangeEvent<HTMLInputElement, HTMLInputElement>,
-  ) {
+  async function handleInputChange(e: ChangeEvent<HTMLInputElement, HTMLInputElement>) {
     const inputEl = e.target;
     const { files } = inputEl;
     if (!files?.length) {
@@ -329,4 +313,4 @@ const Uploader = (props: UploaderProps, ref: any) => {
   );
 };
 
-export default forwardRef(Uploader);
+export default Uploader;

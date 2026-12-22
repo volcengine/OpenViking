@@ -3,7 +3,6 @@ import { Input, Button } from '@arco-design/web-react';
 import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
 
 import { orderContextRoots } from '../../shared/context-tree-root-order.js';
-import type { Locale } from '../../shared/locale.js';
 import {
   useCallback,
   useEffect,
@@ -13,9 +12,8 @@ import {
   useState,
 } from 'react';
 import type { SenderProps } from '@openviking/agentic-ui/sender';
-import { FileTree } from '../file-tree/index.js';
+import { InternalFileTree } from '../file-tree/file-tree.js';
 import type { FileTreeHandle } from '../file-tree/index.js';
-import { renderFileTypeIcon } from '../../shared/file-type-icon.js';
 import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
 import type { VikingBotLabels } from './model.js';
 import type {
@@ -36,14 +34,12 @@ export type MentionEditor = Parameters<
 /** The same host-owned tree serves the toolbar and Sender's mention extension. */
 export function ReferencePicker({
   config,
-  locale,
   query: externalQuery,
   editor,
   onSelect,
   labels: overrides,
 }: {
   config: VikingBotReferences;
-  locale: Locale;
   query?: string;
   editor?: MentionEditor;
   onSelect: (_reference: VikingBotReference) => void;
@@ -62,7 +58,7 @@ export function ReferencePicker({
     onExpand,
     onLoadMore,
     onRetry,
-    isLoading,
+    loading,
     error,
   } = config;
   const loadMore = useReferenceAction(onLoadMore);
@@ -105,6 +101,13 @@ export function ReferencePicker({
   useEffect(() => {
     queryChange.current?.(query);
   }, [query, remoteSearch]);
+  const treeLabels = useMemo(
+    () => ({
+      expand: labels.expandReference,
+      collapse: labels.collapseReference,
+    }),
+    [labels.expandReference, labels.collapseReference],
+  );
   return (
     <div
       ref={setSurface}
@@ -138,11 +141,10 @@ export function ReferencePicker({
           ) : null}
         </div>
       ) : (
-        <FileTree
+        <InternalFileTree
           id={id}
           ref={tree}
           className="ov-viking-bot__reference-results"
-          locale={locale}
           aria-label={labels.reference}
           rows={rows}
           rowTrailingPosition="row-end"
@@ -151,14 +153,10 @@ export function ReferencePicker({
             loadMore: loadMore && ((row) => loadMore(row.parentId)),
             retry: retry && ((row) => retry(row.parentId)),
           }}
-          search={false}
-          refresh={false}
-          isReady={!isLoading}
-          selectedId={activeId}
-          onSelect={onSelect}
+          treeLoading={loading}
+          selectedKey={activeId}
+          onRowSelect={onSelect}
           onToggleExpand={onExpand && ((row) => onExpand(row.uri))}
-          renderRowIcon={(row) => renderFileTypeIcon(row.name)}
-          renderRowTooltip={() => null}
           getRowAttributes={(row) => ({
             title: '',
             className:
@@ -166,18 +164,18 @@ export function ReferencePicker({
                 ? 'ov-viking-bot__reference-active'
                 : undefined,
           })}
-          loadingFallback={<p role="status">{labels.loading}</p>}
-          emptyFallback={
-            <IllustratedEmpty
-              size="compact"
-              illustration="search"
-              title={labels.emptyReferences}
-            />
-          }
-          labels={{
-            expand: labels.expandReference,
-            collapse: labels.collapseReference,
+          slots={{
+            rowTooltip: null,
+            loadingFallback: <p role="status">{labels.loading}</p>,
+            emptyFallback: (
+              <IllustratedEmpty
+                size="compact"
+                illustration="search"
+                title={labels.emptyReferences}
+              />
+            ),
           }}
+          labels={treeLabels}
         />
       )}
     </div>

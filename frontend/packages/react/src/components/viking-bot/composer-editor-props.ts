@@ -1,9 +1,9 @@
 import type { SenderProps } from '@openviking/agentic-ui/sender';
 import { composerMention } from './composer-references.js';
-import type { VikingBotComposerProps } from './types.js';
+import type { ComposerViewProps } from './types.js';
 
 export function composerEditorProps(
-  references: VikingBotComposerProps['references'],
+  references: ComposerViewProps['references'],
   locked: boolean,
   placeholder: string,
   disabled: boolean | undefined,

@@ -662,6 +662,9 @@ class CollectionAdapter(ABC):
                 output_fields=output_fields,
             )
 
+        return self._query_records(result)
+
+    def _query_records(self, result) -> list[Dict[str, Any]]:
         records: list[Dict[str, Any]] = []
         for item in result.data:
             record = dict(item.fields) if item.fields else {}
