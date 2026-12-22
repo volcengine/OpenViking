@@ -1659,7 +1659,7 @@ def http_runner(pipeline, replies=(), requests=None):
             requests.append((request.url.path, json.loads(request.content), request.headers))
         if request.url.path == "/agent/v1/runs":
             return httpx.Response(202, json={"run_id": "run-1"})
-        return httpx.Response(200, json=replies.pop(0))
+        return httpx.Response(200, json=replies.pop(0) if replies else {"status": "running"})
 
     runner = HttpAgentRunner(pipeline, "http://runtime", poll_seconds=0)
     runner._transport = httpx.MockTransport(handle)
@@ -1731,6 +1731,21 @@ async def test_http_agent_runner_reports_a_failed_run_and_an_unavailable_runtime
     with pytest.raises(AgentRunnerError) as raised:
         await pipeline.run_agent(output_job(pipeline))
     assert raised.value.code == "unavailable"
+
+
+async def test_http_agent_runner_gives_up_on_a_run_that_never_ends(pipeline):
+    requests = []
+    pipeline.runner = http_runner(pipeline, [], requests)
+    pipeline.runner.timeout_seconds = 0
+
+    with pytest.raises(AgentRunnerError) as raised:
+        await pipeline.run_agent(output_job(pipeline))
+
+    assert raised.value.code == "timeout"
+    assert [path for path, _, _ in requests][-2:] == [
+        "/agent/v1/runs/status",
+        "/agent/v1/runs/cancel",
+    ]
 
 
 def test_the_http_agent_runner_requires_its_url():
