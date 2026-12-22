@@ -29,7 +29,7 @@ Run these checks once before executing cases, and report any missing prerequisit
      - **Internal enterprise bot (WebSocket long-connection)**: self-hosted Channel SDK (`S10`–`S14`), direct-chat User OAuth (`S22`), and internal group runtime (`S15`–`S21`).
      - **Personal/external test-tenant bot (managed console webhook)**: console lifecycle, credential swap, and policy linkage (`S01`–`S09`) in an external test group.
 5. **Human-session sender and optional secondary accounts**:
-   - Confirm the human-session sender (e.g. a recent `cv-cat/LarkAgentX` build with structured `--mention` and 100 MB chunked upload) is valid and authorized by the account holder.
+   - Confirm the human-session sender is valid and authorized by the account holder. When a SuperAgent instance runs this suite directly, do not send personal-account messages through raw shell/CLI bypass scripts; route them through a configured personal-account `externalConnectors` channel (see experimental draft PR [#9236](https://github.com/volcengine/OpenViking/pull/9236) for the `LarkAgentX` connector pattern, extended as needed with target allowlisting, structured `--mention`, and 100 MB chunked upload), or have a human tester send the stimuli.
    - Confirm whether secondary accounts are available (a second human Feishu user B for multi-user isolation `S23`–`S24`, and a restricted IAM sub-account for permission boundary `S09`). If absent, mark those cases `blocked` upfront rather than retrying.
 6. **Fresh fixtures**:
    - Generate fresh code words so the target cannot answer from memory of an earlier round:

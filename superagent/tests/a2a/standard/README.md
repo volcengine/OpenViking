@@ -22,8 +22,10 @@ Enterprise Feishu/Lark tenants typically disallow `im:message.send_as_user` on s
 
 | Path | Mechanism | Purpose |
 |---|---|---|
-| Write (stimuli) | Authorized human-session sender (e.g. a recent `cv-cat/LarkAgentX` build with structured `--mention` and 100 MB chunked upload, or a human tester) | Sends real user messages, structured `@Bot` mentions, quotes, thread replies, and large files |
+| Write (stimuli) | Authorized human-session sender (a personal-account `externalConnectors` adapter—see experimental draft PR [#9236](https://github.com/volcengine/OpenViking/pull/9236)—or a human tester) | Sends real user messages, structured `@Bot` mentions, quotes, thread replies, and large files |
 | Read (evidence) | `lark-cli --as bot` + [`../scripts/transcript.mjs`](../scripts/transcript.mjs) | Pulls read-only group/thread timelines with millisecond timestamps, `msg_type`, `thread_id`, and `updated` flags |
+
+When a SuperAgent instance runs this suite itself, avoid driving `cv-cat/LarkAgentX` directly from shell scripts—that bypasses SuperAgent's unified delivery layer, target allowlist, and send auditing. Instead, mount a personal-account connector through `externalConnectors` following the pattern in experimental draft PR [#9236](https://github.com/volcengine/OpenViking/pull/9236). Because `#9236` is an experimental draft limited to plain-text replies, full standard-mode coverage (proactive sends, structured `@` mentions, and 100 MB chunked uploads) requires extending that connector with target allowlisting, structured mentions, and attachment support—or pairing with a human tester for the write path.
 
 ## What is here
 
