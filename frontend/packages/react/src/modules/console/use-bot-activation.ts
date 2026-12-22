@@ -155,12 +155,23 @@ export function useBotActivation({
   const isEligible = activation?.isEligible;
   const getStatus = activation?.getStatus;
   const start = activation?.start;
-  const initialState = activation?.initialState;
+  const initialStatus = activation?.initialState?.status;
+  const initialError =
+    activation?.initialState?.status === 'error'
+      ? activation.initialState.error
+      : undefined;
   const lifecycle = useMemo(() => {
     // A host can change identity behind stable request callbacks, or pass a new
-    // activation wrapper object when render-only fields (`media`, `startDisabled`,
-    // `onBeforeStart`) change; only recreate the state machine when lifecycle inputs change.
+    // activation wrapper / equal inline initialState when render-only fields
+    // (`media`, `startDisabled`, `onBeforeStart`) change; only recreate the
+    // state machine when lifecycle inputs meaningfully change.
     void scopeKey;
+    const initialState: ConsoleBotActivation['initialState'] =
+      initialStatus === 'error'
+        ? { status: 'error', error: initialError }
+        : initialStatus
+          ? { status: initialStatus }
+          : undefined;
     const lifecycleActivation = hasActivation
       ? ({
           isEligible,
@@ -179,7 +190,8 @@ export function useBotActivation({
     isEligible,
     getStatus,
     start,
-    initialState,
+    initialStatus,
+    initialError,
     enabled,
     scopeKey,
     signal,

@@ -51,21 +51,32 @@ initI18n('zh');
 
 ### AgentConnect
 
-| 参数              | 说明                                                           | 类型                                            | 默认值                                                  |
-| ----------------- | -------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------- |
-| apiKey            | 写入接入说明的 API Key，界面脱敏显示，复制时使用原值           | `string`                                        | 必填                                                    |
-| baseUrl           | OpenViking 服务地址，替换接入说明里的默认地址                  | `string`                                        | `https://api.vikingdb.cn-beijing.volces.com/openviking` |
-| enterprise        | 企业版数据库标识，为支持官方安装器的 Agent 使用团队接入文案    | `boolean`                                       | `false`                                                 |
-| agreementUrl      | 用户协议链接，提供后页脚显示协议链接，省略时只显示数据访问提示 | `string`                                        | -                                                       |
-| showOverseasTag   | 是否为适用条目显示「境外」标签                                 | `boolean`                                       | `false`                                                 |
-| activeKey         | 受控的当前页签，省略时由组件维护                               | `'mainstream' \| 'custom'`                      | `'mainstream'`                                          |
-| selectedKey       | 受控的选中条目 ID，当前页签不含该条目时显示该页签的默认项      | `string`                                        | `mainstream` 选中 `codex`，`custom` 选中 `mcp`          |
-| onActiveChange    | 选择页签时触发，点击、方向键、Home、End 都会触发               | `(tabId: 'mainstream' \| 'custom') => void`     | -                                                       |
-| onSelectionChange | 选择 Agent                                                     | `(key: string, item: AgentConnectItem) => void` | -                                                       |
-| onCopy            | 复制成功后通知宿主，不传正文或凭证                             | `() => void`                                    | -                                                       |
-| className、style  | 根元素外观与布局，支持无障碍、焦点与键盘属性                   | HTML 属性                                       | -                                                       |
+| 参数              | 说明                                                           | 类型                                                      | 默认值                                                  |
+| ----------------- | -------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------- |
+| apiKey            | 写入接入说明的 API Key，界面脱敏显示，复制时使用原值           | `string`                                                  | 必填                                                    |
+| baseUrl           | OpenViking 服务地址，替换接入说明里的默认地址                  | `string`                                                  | `https://api.vikingdb.cn-beijing.volces.com/openviking` |
+| enterprise        | 企业版数据库标识，为支持官方安装器的 Agent 使用团队接入文案    | `boolean`                                                 | `false`                                                 |
+| agreementUrl      | 用户协议链接，提供后页脚显示协议链接，省略时只显示数据访问提示 | `string`                                                  | -                                                       |
+| showOverseasTag   | 是否为适用条目显示「境外」标签                                 | `boolean`                                                 | `false`                                                 |
+| activeKey         | 受控的当前页签，省略时由组件维护                               | `'mainstream' \| 'custom'`                                | `'mainstream'`                                          |
+| selectedKey       | 受控的选中条目 ID，当前页签不含该条目时显示该页签的默认项      | `string`                                                  | `mainstream` 选中 `codex`，`custom` 选中 `mcp`          |
+| onActiveChange    | 选择页签时触发，点击、方向键、Home、End 都会触发               | `(tabId: 'mainstream' \| 'custom') => void`               | -                                                       |
+| onSelectionChange | 选择 Agent                                                     | `(key: string, item: AgentConnectItem) => void`           | -                                                       |
+| onCopy            | 复制成功后通知宿主，不传正文或凭证                             | `() => void`                                              | -                                                       |
+| slots             | 具名插槽，通过 `slots.layout` 扩展顶栏页签布局                 | `{ layout?: ComponentType<AgentConnectLayoutSlotProps> }` | -                                                       |
+| className、style  | 根元素外观与布局，支持无障碍、焦点与键盘属性                   | HTML 属性                                                 | -                                                       |
 
 :::details 相关类型与文案
+
+### AgentConnectLayoutSlotProps
+
+| 参数           | 说明                   | 类型                                                  | 默认值 |
+| -------------- | ---------------------- | ----------------------------------------------------- | ------ |
+| title          | 当前面板标题           | `string`                                              | 必填   |
+| tabs           | 页签选项列表           | `readonly { id: AgentConnectTabId; label: string }[]` | 必填   |
+| activeKey      | 当前页签 ID            | `'mainstream' \| 'custom'`                            | 必填   |
+| onActiveChange | 切换页签回调           | `(tabId: 'mainstream' \| 'custom') => void`           | 必填   |
+| children       | 内置导航与详情渲染内容 | `ReactNode`                                           | 必填   |
 
 ### AgentConnectItem
 

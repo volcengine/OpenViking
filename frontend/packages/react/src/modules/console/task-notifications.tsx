@@ -10,7 +10,10 @@ import { useLocale } from '../../shared/locale-context.js';
 import { getI18nRevision } from '../../i18n/instance.js';
 import { resolveConsoleLocale } from './labels.js';
 import { TaskNotificationStackView } from './task-notification-stack-view.js';
-import type { ConsoleTaskNoticeContent } from './types.js';
+import type {
+  ConsoleTaskNoticeContent,
+  ConsoleTaskNoticeOptions,
+} from './types.js';
 import { defaultNotice } from './default-task-notice.js';
 import { renderTaskNotice } from './render-task-notice.js';
 import {
@@ -37,7 +40,14 @@ export function ConsoleTaskNotifications({
   // `open` records which open callback the notice is bound to: when it changes the notice must
   // replay too, otherwise the card's link keeps pointing at the old host implementation.
   const versions = useRef(
-    new Map<string, { version: string; open?: OpenUri }>(),
+    new Map<
+      string,
+      {
+        version: string;
+        open?: OpenUri;
+        getContent?: ConsoleTaskNoticeOptions['getContent'];
+      }
+    >(),
   );
   // 展开明细的任务 key；明细默认收起，避免一条通知占满屏。
   // Task keys whose detail is expanded; detail starts collapsed so one notice stays compact.
@@ -126,7 +136,8 @@ export function ConsoleTaskNotifications({
         const open = target ? onOpenMemoryUri : undefined;
         const defaults = defaultNotice(task, locale);
         const input = { locale, task, defaults };
-        const override = options.current?.getContent?.(input);
+        const currentGetContent = options.current?.getContent;
+        const override = currentGetContent?.(input);
         if (override === null) {
           if (versions.current.delete(key)) {
             api.remove(key);
@@ -142,10 +153,18 @@ export function ConsoleTaskNotifications({
           target,
         });
         const previous = versions.current.get(key);
-        if (previous?.version === version && previous.open === open) {
+        if (
+          previous?.version === version &&
+          previous.open === open &&
+          previous.getContent === currentGetContent
+        ) {
           continue;
         }
-        versions.current.set(key, { version, open });
+        versions.current.set(key, {
+          version,
+          open,
+          getContent: currentGetContent,
+        });
         const dismiss = () => hidden.current.add(key);
         if (memoryCompleted) {
           api.success(

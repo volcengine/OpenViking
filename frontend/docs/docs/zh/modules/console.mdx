@@ -170,20 +170,20 @@ Console 依次通过 `isEligible` 检查资格、`getStatus` 查询运行状态�
 
 ### Console
 
-| 参数             | 说明                                                                                                         | 类型                           | 默认值                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------ | ----------------------------- |
-| modes            | 启用的模式及工具栏顺序；只传一项即可单独接入对话或 TUI，空数组不显示面板                                     | `readonly ConsoleMode[]`       | `['conversation', 'command']` |
-| mode             | 当前模式，传入后由宿主控制；`'conversation'` 为对话，`'command'` 为命令                                      | `ConsoleMode`                  | -                             |
-| defaultMode      | 非受控初始模式。不能与 mode 同传                                                                             | `ConsoleMode`                  | `conversation`                |
-| onModeChange     | 传 mode 时必填，收到选择后更新 mode。只有一个面板时直接传 modes                                              | `(mode: ConsoleMode) => void`  | -                             |
-| conversation     | 传 messages 或 onSend 时由宿主收发。托管时可覆盖展示和插槽，消息、发送、流式状态、会话标识和取消由服务管理。 | `ConsoleProps['conversation']` | -                             |
-| chatOptions      | 对话配置；自定义 service 同时实现对话和会话契约                                                              | `ConsoleChatOptions`           | 原生服务                      |
-| commandOptions   | [命令历史、自定义命令、文件导入与管理员命令配置](#consolecommandoptions)                                     | `ConsoleCommandOptions`        | 管理员命令默认关闭            |
-| tasks            | 后台任务查询适配、宿主追踪任务与通知文案定制（`{ service?, tracked?, notices? }`）                           | `ConsoleTaskOptions`           | 原生任务查询接口              |
-| scopeKey         | 终端与默认对话的身份键。单独的对话键优先。                                                                   | `string`                       | -                             |
-| onOpenUri        | 对话、命令、会话和任务通知共用的资源导航                                                                     | `(uri: string) => void`        | -                             |
-| slots            | 在面板中插入宿主内容，类型见下方 `ConsoleSlots`                                                              | `ConsoleSlots`                 | -                             |
-| className、style | 根元素外观与布局，支持无障碍、焦点与键盘属性                                                                 | HTML 属性                      | -                             |
+| 参数             | 说明                                                                                                                                                                     | 类型                           | 默认值                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ | ----------------------------- |
+| modes            | 启用的模式及工具栏顺序；只传一项即可单独接入对话或 TUI，空数组不显示面板                                                                                                 | `readonly ConsoleMode[]`       | `['conversation', 'command']` |
+| mode             | 当前模式，传入后由宿主控制；`'conversation'` 为对话，`'command'` 为命令                                                                                                  | `ConsoleMode`                  | -                             |
+| defaultMode      | 非受控初始模式。不能与 mode 同传                                                                                                                                         | `ConsoleMode`                  | `conversation`                |
+| onModeChange     | 传 mode 时必填，收到选择后更新 mode。只有一个面板时直接传 modes                                                                                                          | `(mode: ConsoleMode) => void`  | -                             |
+| conversation     | 传 messages 或 onSend 时由宿主收发。托管时可覆盖展示和插槽（含 `conversation.slots.composerActions` 扩展输入框操作区），消息、发送、流式状态、会话标识和取消由服务管理。 | `ConsoleProps['conversation']` | -                             |
+| chatOptions      | 对话配置；自定义 service 同时实现对话和会话契约                                                                                                                          | `ConsoleChatOptions`           | 原生服务                      |
+| commandOptions   | [命令历史、自定义命令、文件导入与管理员命令配置](#consolecommandoptions)                                                                                                 | `ConsoleCommandOptions`        | 管理员命令默认关闭            |
+| tasks            | 后台任务查询适配、宿主追踪任务与通知文案定制（`{ service?, tracked?, notices? }`）                                                                                       | `ConsoleTaskOptions`           | 原生任务查询接口              |
+| scopeKey         | 终端与默认对话的身份键。单独的对话键优先。                                                                                                                               | `string`                       | -                             |
+| onOpenUri        | 对话、命令、会话和任务通知共用的资源导航                                                                                                                                 | `(uri: string) => void`        | -                             |
+| slots            | 在面板中插入宿主内容，类型见下方 `ConsoleSlots`                                                                                                                          | `ConsoleSlots`                 | -                             |
+| className、style | 根元素外观与布局，支持无障碍、焦点与键盘属性                                                                                                                             | HTML 属性                      | -                             |
 
 ### 作用域与任务归属
 

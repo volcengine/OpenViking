@@ -153,3 +153,52 @@ test('ConsoleActivationPanel renders activation media and custom action slot', a
     await view.unmount();
   }
 });
+
+test('inline equal initialState and media updates do not abort an in-flight bot start', async () => {
+  const pendingStart = deferred();
+  let startSignal;
+  let started = false;
+  let readyCalls = 0;
+  const isEligible = async () => true;
+  const getStatus = async () => (started ? 'ready' : 'not-started');
+  const startBot = async (signal) => {
+    startSignal = signal;
+    await pendingStart.promise;
+    started = true;
+  };
+  const renderPanel = (mediaLabel) =>
+    panel({
+      scopeKey: 'stable-scope',
+      activation: {
+        initialState: { status: 'not-started' },
+        isEligible,
+        getStatus,
+        start: startBot,
+        media: h('div', { 'data-slot': 'media' }, mediaLabel),
+      },
+      onReady: () => {
+        readyCalls++;
+      },
+    });
+  const view = await mount(renderPanel('Media V1'));
+  try {
+    const button = view.container.querySelector('section button:enabled');
+    assert.ok(button);
+    await act(async () => button.click());
+    assert.ok(startSignal);
+    assert.equal(startSignal.aborted, false);
+
+    // Rerender with a fresh inline equal initialState and updated media while start is in flight.
+    await view.render(renderPanel('Media V2'));
+    assert.equal(startSignal.aborted, false);
+    assert.equal(
+      view.container.querySelector('[data-slot="media"]')?.textContent,
+      'Media V2',
+    );
+
+    await act(async () => pendingStart.resolve());
+    assert.equal(readyCalls, 1);
+  } finally {
+    await view.unmount();
+  }
+});
