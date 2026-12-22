@@ -1947,11 +1947,10 @@ class FeishuAccessor(DataAccessor):
 
     def _call_api(self, method, request, feishu_access_token: Optional[str] = None):
         from lark_oapi.core.exception import NoAuthorizationException, ObtainAccessTokenException
+        from lark_oapi.core.model import RequestOption
 
         option = self._user_request_option(feishu_access_token)
         if option is None and self._require_session().tenant_access_token:
-            from lark_oapi.core.model import RequestOption
-
             option = (
                 RequestOption.builder()
                 .tenant_access_token(self._require_session().tenant_access_token)
@@ -1960,8 +1959,12 @@ class FeishuAccessor(DataAccessor):
         try:
             if option is not None:
                 return call_feishu(lambda: method(request, option), request)
-            with self._require_session().tenant_token_cache_scope():
-                return call_feishu(lambda: method(request), request, **self._adaptive_identity())
+            with self._require_session().tenant_token_cache_scope() as token:
+                # Keep SDK authentication outside the guarded business HTTP call.
+                option = RequestOption.builder().tenant_access_token(token).build()
+                return call_feishu(
+                    lambda: method(request, option), request, **self._adaptive_identity()
+                )
         except (NoAuthorizationException, ObtainAccessTokenException) as exc:
             _raise_from_lark_response(
                 exc,
@@ -2069,7 +2072,8 @@ class FeishuAccessor(DataAccessor):
                 option.tenant_access_token = self._require_session().tenant_access_token
                 verify(client._config, request, option)
             else:
-                with self._require_session().tenant_token_cache_scope():
+                with self._require_session().tenant_token_cache_scope() as token:
+                    option.tenant_access_token = token
                     verify(client._config, request, option)
         except (NoAuthorizationException, ObtainAccessTokenException) as exc:
             _raise_from_lark_response(

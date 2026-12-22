@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 import asyncio
+import json
 import time
 from types import SimpleNamespace
 
@@ -226,6 +227,131 @@ def test_sdk_transport_retries_only_the_failed_request(monkeypatch):
     with module.feishu_execution_scope():
         assert accessor._call_api(invoke, req, "user-token").success()
     assert calls == [req, req]
+
+
+@pytest.mark.parametrize("path", ["get", "post", "raw"])
+def test_sdk_keeps_prepared_token_when_cache_expires_at_admission(monkeypatch, path):
+    from lark_oapi.api.docx.v1 import ListDocumentBlockRequest
+    from lark_oapi.api.drive.v1 import CreateExportTaskRequest, ExportTask
+    from lark_oapi.core.http import Transport
+    from lark_oapi.core.model import RawResponse
+
+    from openviking.parse.accessors import feishu_retry as module
+    from openviking.parse.accessors.feishu_accessor import FeishuAccessor
+    from openviking.parse.accessors.feishu_token import FeishuTenantTokenCache
+    from openviking.utils.adaptive_rate_limit import AdaptiveRateLimiter
+    from openviking_cli.utils.config.parser_config import FeishuConfig
+
+    module._registry.clear()
+    accessor = FeishuAccessor()._new_operation(
+        "https://example.feishu.cn/docx/doc",
+        config=FeishuConfig(
+            app_id="prepared-token-app",
+            app_secret="test-secret",
+            max_qps={"drive.v1.export_task.create": 4},
+        ),
+    )
+    cache = FeishuTenantTokenCache()
+    accessor._require_session()._tenant_token_cache = cache
+    client = accessor._get_client()
+    req = ListDocumentBlockRequest.builder().document_id("doc").build()
+    method = client.docx.v1.document_block.list
+    if path == "post":
+        req = (
+            CreateExportTaskRequest.builder()
+            .request_body(
+                ExportTask.builder().file_extension("pptx").token("slides").type("slides").build()
+            )
+            .build()
+        )
+        method = client.drive.v1.export_task.create
+
+    auth_calls, business_tokens = [], []
+
+    def execute(_config, request, option=None):
+        raw = RawResponse()
+        raw.status_code, raw.headers = 200, {}
+        if "/auth/" in request.uri:
+            auth_calls.append(1)
+            payload = {"code": 0, "tenant_access_token": f"token-{len(auth_calls)}", "expire": 7200}
+        else:
+            business_tokens.append(option.tenant_access_token)
+            payload = {"code": 0, "data": {"items": [], "ticket": "created"}}
+        raw.content = json.dumps(payload).encode()
+        return raw
+
+    original = AdaptiveRateLimiter.acquire
+
+    def acquire(limiter, *args, **kwargs):
+        ticket = original(limiter, *args, **kwargs)
+        # Model the cache TTL expiring during the admission wait.
+        cache.set("self_tenant_token:prepared-token-app", "expired-token", 0)
+        return ticket
+
+    monkeypatch.setattr(Transport, "execute", execute)
+    monkeypatch.setattr(AdaptiveRateLimiter, "acquire", acquire)
+    try:
+        with module.feishu_execution_scope(), module.feishu_identity_scope("prepared-token-app"):
+            result = (
+                accessor._call_raw_api(client, req)
+                if path == "raw"
+                else accessor._call_api(method, req)
+            )
+        assert result.success()
+        assert auth_calls == [1]
+        assert business_tokens == ["token-1"]
+    finally:
+        module._registry.clear()
+
+
+@pytest.mark.parametrize("interruption", ["cancelled", "limited"])
+def test_sdk_checks_cancellation_and_cooldown_after_authentication(monkeypatch, interruption):
+    from lark_oapi.api.docx.v1 import ListDocumentBlockRequest
+    from lark_oapi.core.http import Transport
+    from lark_oapi.core.model import RawResponse
+
+    from openviking.parse.accessors import feishu_retry as module
+    from openviking.parse.accessors.feishu_accessor import FeishuAccessor
+    from openviking.parse.accessors.feishu_token import FeishuTenantTokenCache
+    from openviking_cli.exceptions import ResourceExhaustedError
+    from openviking_cli.utils.config.parser_config import FeishuConfig
+
+    module._registry.clear()
+    monkeypatch.setattr(module, "FEISHU_RETRY_SECONDS", 0.05)
+    accessor = FeishuAccessor()._new_operation(
+        "https://example.feishu.cn/docx/doc",
+        config=FeishuConfig(app_id="auth-interruption-app", app_secret="test-secret"),
+    )
+    accessor._require_session()._tenant_token_cache = FeishuTenantTokenCache()
+    client = accessor._get_client()
+    req = ListDocumentBlockRequest.builder().document_id("doc").build()
+
+    def authenticate(_config, request, option=None):
+        assert "/auth/" in request.uri, "business HTTP must not start after interruption"
+        if interruption == "cancelled":
+            module._execution.get().cancelled.set()
+        else:
+            limiter.feedback(ticket, limited=True, retry_after=120)
+        raw = RawResponse()
+        raw.status_code, raw.headers = 200, {}
+        raw.content = b'{"code":0,"tenant_access_token":"prepared-token","expire":7200}'
+        return raw
+
+    monkeypatch.setattr(Transport, "execute", authenticate)
+    try:
+        with module.feishu_execution_scope(), module.feishu_identity_scope("auth-interruption-app"):
+            with module._borrow(req, "https://open.feishu.cn", "auth-interruption-app") as limiter:
+                ticket = limiter.acquire(time.monotonic() + 1)
+                error = (
+                    asyncio.CancelledError
+                    if interruption == "cancelled"
+                    else ResourceExhaustedError
+                )
+                with pytest.raises(error):
+                    accessor._call_api(client.docx.v1.document_block.list, req)
+                assert not limiter._waiters
+    finally:
+        module._registry.clear()
 
 
 async def test_export_stream_retries_without_recreating_export(monkeypatch):

@@ -979,7 +979,9 @@ async def test_http_add_runs_feishu_recovery_only_inside_existing_queue(
         SimpleNamespace(retrieve_token=lambda _: SimpleNamespace(value="assertion")), "runtime"
     )
     monkeypatch.setattr(feishu_auth, "_provider_factory", lambda _: binding)
-    monkeypatch.setattr(FeishuApiSession, "tenant_token_cache_scope", lambda _: nullcontext())
+    monkeypatch.setattr(
+        FeishuApiSession, "tenant_token_cache_scope", lambda _: nullcontext("prepared-token")
+    )
     calls = []
 
     async def fetch(self, url, feishu_access_token=None, **_kwargs):
@@ -994,6 +996,8 @@ async def test_http_add_runs_feishu_recovery_only_inside_existing_queue(
             calls.append(time.monotonic())
             if request_token:
                 assert option.user_access_token == request_token
+            else:
+                assert option.tenant_access_token == "prepared-token"
             code = 99991400 if len(calls) == 1 else 0
             return SimpleNamespace(
                 code=code,

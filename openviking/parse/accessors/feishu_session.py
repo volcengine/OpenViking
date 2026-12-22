@@ -125,10 +125,9 @@ class FeishuApiSession:
             lark.Client.builder()
             .domain(self.context.config.domain)
             .timeout(self.context.config.request_timeout)
+            .enable_set_token(True)
         )
-        if use_user_token or self.tenant_access_token:
-            builder = builder.enable_set_token(True)
-        else:
+        if not (use_user_token or self.tenant_access_token):
             credentials = self.application_credentials()
             builder = builder.app_id(credentials.app_id).cache(self._tenant_token_cache)
             if credentials.oauth_base_url:
@@ -145,14 +144,14 @@ class FeishuApiSession:
         return client
 
     @contextmanager
-    def tenant_token_cache_scope(self) -> Generator[None, None, None]:
-        """Bind Account credentials while lark-oapi obtains a tenant token."""
+    def tenant_token_cache_scope(self) -> Generator[str, None, None]:
+        """Prepare a token before admission and bind its Account namespace."""
         credentials = self.application_credentials()
-        get_feishu_tenant_token(credentials, self._tenant_token_cache)
+        token = get_feishu_tenant_token(credentials, self._tenant_token_cache)
         with self._tenant_token_cache.sdk_scope(
             app_id=credentials.app_id,
             app_secret=credentials.app_secret,
             domain=credentials.domain,
             auth_identity=credentials.cache_identity,
         ):
-            yield
+            yield token

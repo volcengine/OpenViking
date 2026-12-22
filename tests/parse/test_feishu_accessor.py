@@ -306,13 +306,13 @@ def _install_fake_lark_modules(monkeypatch):
 def _use_fake_client(monkeypatch, accessor: FeishuAccessor, client):
     monkeypatch.setattr(accessor, "_get_client", lambda **_kwargs: client)
     accessor._session = SimpleNamespace(
-        tenant_token_cache_scope=lambda: nullcontext(),
+        tenant_token_cache_scope=lambda: nullcontext("test-tenant-token"),
         tenant_access_token=None,
     )
     monkeypatch.setattr(
         FeishuApiSession,
         "tenant_token_cache_scope",
-        lambda _self: nullcontext(),
+        lambda _self: nullcontext("test-tenant-token"),
     )
     monkeypatch.setattr(
         accessor,
@@ -384,7 +384,7 @@ def test_tenant_clients_install_account_scoped_sdk_cache(monkeypatch):
     client = accessor._get_client(use_user_token=False)
 
     assert isinstance(client.cache, ICache)
-    assert client.enable_set_token is False
+    assert client.enable_set_token is True
 
 
 def test_shared_accessor_keeps_concurrent_operation_contexts_isolated(monkeypatch):
@@ -668,7 +668,10 @@ def test_resolve_image_refs_falls_back_to_token_only(
             for call in request_media.call_args_list
         )
     else:
-        assert all(len(call.args) == 1 for call in request_media.call_args_list)
+        assert all(
+            call.args[1].tenant_access_token == "test-tenant-token"
+            for call in request_media.call_args_list
+        )
 
 
 def test_resolve_image_refs_bounds_permission_context_attempts(monkeypatch):
@@ -1237,7 +1240,7 @@ def test_mindnote_preflight_uses_tenant_token_without_user_token(monkeypatch):
     node_request = request.call_args.args[0]
     assert node_request.uri == "/open-apis/mindnote/v1/mindnotes/mindnote_token/nodes"
     assert node_request.token_types == {"tenant"}
-    assert len(request.call_args.args) == 1
+    assert request.call_args.args[1].tenant_access_token == "test-tenant-token"
 
 
 def test_access_mindnote_preserves_user_token_for_media(monkeypatch):
