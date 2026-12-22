@@ -51,7 +51,7 @@
 }}
 // ovsa/session/gap（丢事件标记；§2.4）
 {"jsonrpc":"2.0","method":"ovsa/session/gap","params":{
-  "sessionId":"<bound root session id>","fromSeq":7,"toSeq":9,"reason":"<短原因串>"
+  "sessionId":"<bound root session id>","fromSeq":7,"toSeq":9,"reason":"<translate_failed|serialize_failed|oversized>"
 }}
 // ovsa/session/status（仅 subscribe 后；不占事件 seq）
 {"jsonrpc":"2.0","method":"ovsa/session/status","params":{"sessionId":"<bound root session id>","status":"idle"|"running"}}
