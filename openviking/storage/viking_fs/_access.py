@@ -456,29 +456,40 @@ class _AccessMixin:
         await self._ensure_file_changes_allowed(uris, real_ctx)
         for uri in uris:
             self._safe_uri_parts(uri)
-            if uri == "viking://" and real_ctx.role == Role.USER:
-                raise PermissionDeniedError(
-                    "Writing the account root requires an administrator",
-                    resource=uri,
-                )
+            # Structural guards apply to every role — ROOT cannot delete
+            # viking:// itself or write the bare viking://user container
+            # any more than a USER can; those are shape errors, not
+            # privilege boundaries.
             if is_hidden_by_actor_peer_view(uri, real_ctx) or may_include_hidden_actor_peers(
                 uri, real_ctx
             ):
                 raise PermissionDeniedError(f"Access denied for {uri}", resource=uri)
             if action is AclAction.MANAGE:
                 self._ensure_supported_delete_namespace(uri)
-                canonical_parts = self._safe_uri_parts(uri)
-                if real_ctx.role != Role.ROOT and is_protected_container_root(canonical_parts):
-                    raise PermissionDeniedError(
-                        "Deleting a namespace root requires root access; use a concrete content "
-                        "path instead.",
-                        resource=uri,
-                    )
             self._ensure_supported_write_namespace(uri)
-            # viking://temp is a multi-user shared container — also protected
-            # against non-ROOT writes at the write guard.  (is_protected_container_root
-            # covers it for rm, we keep this sibling check for writes.)
-            if real_ctx.role != Role.ROOT and uri.rstrip("/") == "viking://temp":
+
+            # Role-privilege guards below — ROOT skips all of them.  ROOT
+            # is expected to perform destructive container-level ops for
+            # initialisation, recovery, and user-drain workflows; only
+            # structural nonsense is denied.
+            if real_ctx.role == Role.ROOT:
+                continue
+            if uri == "viking://" and real_ctx.role == Role.USER:
+                raise PermissionDeniedError(
+                    "Writing the account root requires an administrator",
+                    resource=uri,
+                )
+            if action is AclAction.MANAGE and is_protected_container_root(
+                self._safe_uri_parts(uri)
+            ):
+                raise PermissionDeniedError(
+                    "Deleting a namespace root requires root access; use a concrete content "
+                    "path instead.",
+                    resource=uri,
+                )
+            # viking://temp is a shared container — non-ROOT callers cannot, to be deprecated
+            # mutate or erase it (WRITE for upload/overwrite, MANAGE for rm).
+            if uri.rstrip("/") == "viking://temp":
                 raise PermissionDeniedError(
                     "Temp root is read-only for non-root users",
                     resource=uri,
