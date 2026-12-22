@@ -49,17 +49,40 @@ NODE_KINDS = {
             "struct_specifier": "class", "enum_specifier": "enum"},
 }
 NODE_KINDS["tsx"] = NODE_KINDS["typescript"]
-CPP_HEADER_CONSTRUCTS = re.compile(
+CPP_HEADER_CANDIDATES = re.compile(
     r"::|\b(?:class|namespace|template|typename|virtual|public|private|protected|friend|operator)\b")
 C_LIKE_COMMENTS_AND_LITERALS = re.compile(
     r"/\*.*?\*/|//[^\n]*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'", re.DOTALL)
+CPP_HEADER_AST_EVIDENCE = {
+    "class_specifier", "namespace_definition", "template_declaration", "access_specifier",
+    "qualified_identifier", "operator_name", "destructor_name", "lambda_expression",
+}
 
 
-def uses_cpp_header_constructs(data):
-    # Ignore prose in comments and ordinary literals; false positives only select the C++ grammar.
+def might_contain_cpp_constructs(data):
+    # This only avoids a second parse for obviously C-like headers; it never selects C++ alone.
     text = data.decode("utf-8-sig", errors="replace")
     code = C_LIKE_COMMENTS_AND_LITERALS.sub(" ", text)
-    return bool(CPP_HEADER_CONSTRUCTS.search(code))
+    return bool(CPP_HEADER_CANDIDATES.search(code))
+
+
+def has_cpp_header_ast_evidence(data):
+    try:
+        ts = importlib.import_module("tree_sitter")
+        grammar = importlib.import_module("tree_sitter_cpp")
+        parser = ts.Parser(ts.Language(grammar.language()))
+        root = parser.parse(data).root_node
+    except (ImportError, AttributeError, ValueError):
+        return False
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node.type == "ERROR" or node.is_missing:
+            continue
+        if node.type in CPP_HEADER_AST_EVIDENCE and not node.has_error:
+            return True
+        stack.extend(node.named_children)
+    return False
 
 
 def python_outline(data):
@@ -166,8 +189,9 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=())
                 file_sha256 = digest(raw)
             else:
                 file_sha256 = digest_file(path)
-            detected_cpp_header = (path.suffix.lower() == ".h" and language == "c"
-                                   and uses_cpp_header_constructs(raw))
+            detected_cpp_header = (engine != "native" and path.suffix.lower() == ".h"
+                                   and language == "c" and might_contain_cpp_constructs(raw)
+                                   and has_cpp_header_ast_evidence(raw))
             if detected_cpp_header:
                 language = "cpp"
             snapshot_files.append((rel, file_sha256))
