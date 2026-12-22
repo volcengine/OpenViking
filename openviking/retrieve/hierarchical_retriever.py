@@ -612,8 +612,10 @@ class HierarchicalRetriever:
 
         # Graph-aware scoring: boost results with more graph connections
         if self.graph_alpha > 0 and self.viking_fs is not None and results:
-            # Lazy load: only for top candidates to avoid I/O on every item
-            graph_candidate_count = max(len(results) * 2, self.MAX_RELATIONS)
+            # Lazy load: only for top candidates to avoid I/O on every item.
+            # 上限取 min：原来用 max 让 MAX_RELATIONS 永远不生效（只要结果 >= 3 就已超过 5），
+            # 现在改成 min 以真正限制加载量，避免大规模检索时图数据 I/O 膨胀。
+            graph_candidate_count = min(len(results) * 2, self.MAX_RELATIONS)
             graph_candidates = results[:graph_candidate_count]
 
             uri_to_graph = await load_graph_data_for_uris(

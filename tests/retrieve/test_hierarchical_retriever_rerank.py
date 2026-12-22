@@ -684,12 +684,67 @@ async def test_graph_lazy_loading():
         ctx=_ctx(),
     )
 
-    # We loaded graph data for top candidates (max(len*2, 5) = max(20,5) = 20, capped by 10 avail)
-    # The mock FS only has data for file-a
-    assert vfs.relations_calls is not None
-    # Verify at least the top result was loaded
-    assert "viking://resources/file-a" in vfs.relations_calls
-    # Verify file-a has its relations
-    file_a = next(r for r in result if "file-a" in r.uri)
-    assert len(file_a.relations) == 1
+    # Lazy load cap is min(len*2, MAX_RELATIONS) = min(20, 5) = 5,
+    # so only the top 5 candidates should be queried.
+    assert vfs.relations_calls == [
+        "viking://resources/file-a",
+        "viking://resources/file-b",
+        "viking://resources/file-c",
+        "viking://resources/file-d",
+        "viking://resources/file-e",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_graph_lazy_loading_cap_respects_max_relations():
+    """Lazy load cap must be min(len*2, MAX_RELATIONS), not max.
+
+    旧实现 max(len*2, MAX_RELATIONS) 让 MAX_RELATIONS 下限恒不生效：
+    只要结果数 >= 3 就必然超过 5，懒加载形同虚设。这里用 30 个候选
+    确认实际加载量被 MAX_RELATIONS 真正封顶。
+    """
+    vfs = DummyVikingFS(
+        relations_map={
+            f"viking://resources/file-{i}": [
+                {"uri": f"viking://resources/rel-{i}", "reason": "related"}
+            ]
+            for i in range(30)
+        }
+    )
+
+    retriever = HierarchicalRetriever(
+        storage=DummyStorage(),
+        embedder=None,
+        rerank_config=None,
+        retrieval_config=RetrievalConfig(graph_alpha=0.5),
+        viking_fs=vfs,
+    )
+
+    candidates = [
+        {
+            "uri": f"viking://resources/file-{i}",
+            "abstract": f"item {i}",
+            "_score": 1.0 - i * 0.01,
+            "level": 2,
+            "context_type": "resource",
+        }
+        for i in range(30)
+    ]
+
+    result = await retriever._convert_to_matched_contexts(
+        candidates,
+        ctx=_ctx(),
+    )
+
+    assert len(result) == 30
+    assert len(vfs.relations_calls) == HierarchicalRetriever.MAX_RELATIONS
+    assert vfs.relations_calls == [
+        f"viking://resources/file-{i}" for i in range(HierarchicalRetriever.MAX_RELATIONS)
+    ]
+    # 只有被加载的候选才带关系；其余保持空列表，说明懒加载确实生效。
+    by_uri = {r.uri: r for r in result}
+    for i in range(HierarchicalRetriever.MAX_RELATIONS):
+        assert len(by_uri[f"viking://resources/file-{i}"].relations) == 1
+    for i in range(HierarchicalRetriever.MAX_RELATIONS, 30):
+        assert by_uri[f"viking://resources/file-{i}"].relations == []
 
