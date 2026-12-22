@@ -268,6 +268,7 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 | GET / DELETE | `/api/v1/admin/accounts/{account_id}` | Get credential-free account metadata or delete an account |
 | POST / GET | `/api/v1/admin/accounts/{account_id}/users` | Register a user or list users |
 | GET / DELETE | `/api/v1/admin/accounts/{account_id}/users/{user_id}` | Get user membership metadata or remove a user |
+| POST | `/api/v1/admin/accounts/{account_id}/user-descriptions` | Read member descriptions in bulk (ROOT only) |
 | GET / PATCH | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | Get or update user add locations, memory policy, and privacy |
 | GET | `/api/v1/user-settings/add-locations` | Get current-user add locations (deprecated) |
 | PATCH / DELETE | `/api/v1/user-settings/add-locations` | Update or clear current-user add locations (deprecated) |
