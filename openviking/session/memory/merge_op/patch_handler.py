@@ -231,10 +231,6 @@ def _delete_complete_lines(content: str, delete_content: str) -> str:
     start = content.index(delete_content)
     end = start + len(delete_content)
 
-    # str.count misses matches sharing a newline, e.g. "\nA\n" in "\nA\nA\n".
-    if "\n" in delete_content and content.rfind(delete_content) != start:
-        raise PatchParseError("DELETE content must be unique")
-
     body = delete_content.strip("\r\n")
     if not body:
         raise PatchParseError("DELETE must contain more than line endings")

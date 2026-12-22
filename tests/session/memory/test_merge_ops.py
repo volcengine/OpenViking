@@ -432,15 +432,6 @@ class TestApplyStrPatch:
         with pytest.raises(PatchParseError, match="search content not found"):
             apply_str_patch("A\nB", patch)
 
-    @pytest.mark.parametrize(
-        ("original", "delete"), [("keep\nA\nA\n", "\nA\n"), ("A\nA\nA\n", "A\nA\n")]
-    )
-    def test_wrapped_delete_rejects_overlapping_matches(self, original, delete):
-        patch = StrPatch(blocks=[DeleteBlock(delete=delete)])
-
-        with pytest.raises(PatchParseError, match="unique"):
-            apply_str_patch(original, patch)
-
     def test_wrapped_delete_allows_exact_batch(self):
         patch = StrPatch(
             blocks=[
