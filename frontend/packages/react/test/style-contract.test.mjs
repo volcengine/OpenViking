@@ -123,3 +123,32 @@ test('aggregate stylesheets include every public component and module stylesheet
     );
   }
 });
+
+test('FilePreview level tabs and VikingBot history menu buttons keep borderless reset and alignment styles', () => {
+  const preview = css.get('components/file-preview/style.css') ?? '';
+  assert.match(
+    preview,
+    /\.ov-file-preview__levels\s*\{[^}]*padding-inline:\s*8px/,
+    'file-preview console stylesheet must align level tabs with header padding',
+  );
+  const rules = [
+    /\.ov-viking-bot__history-action:not\(\.arco-btn\)\s*\{([^}]*)\}/,
+    /\.ov-viking-bot__history-action-item\s*\{([^}]*)\}/,
+  ];
+  for (const name of [
+    'components/viking-bot/style.css',
+    'modules/console/style.css',
+  ]) {
+    const style = css.get(name) ?? '';
+    for (const pattern of rules) {
+      const match = pattern.exec(style);
+      assert.ok(match, `${name} missing rule ${pattern}`);
+      assert.match(match[1], /\bborder:\s*0\b/, `${name} missing border: 0`);
+      assert.match(
+        match[1],
+        /\bbackground:\s*(?:none|transparent|0\s+0)\b/,
+        `${name} missing transparent background reset`,
+      );
+    }
+  }
+});
