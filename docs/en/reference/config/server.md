@@ -219,6 +219,8 @@ All four blocks validate independently; omitting `query_planner` falls back to `
 
 **Ordered Credential Failover Example (`credentials`):**
 
+When a model rejects a request for content safety, the remaining credentials are tried for that request only; the active credential does not change.
+
 ```json
 {
   "vlm": {

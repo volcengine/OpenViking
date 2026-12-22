@@ -219,6 +219,8 @@ openviking-server --config /path/to/ov.conf
 
 **主备凭据故障转移示例（`credentials`）：**
 
+模型因内容安全拒绝请求时，会依次尝试其余凭据，仅对当次请求生效，不改变当前使用的凭据。
+
 ```json
 {
   "vlm": {

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, List, Literal, Optional, Union
 
-from openviking.models.model_error import chat_finish_error, model_error_kind
+from openviking.models.model_error import ModelErrorKind, chat_finish_error, model_error_kind
 from openviking.observability.provider_usage import failure_facts, missing_usage, provider_facts
 from openviking.telemetry import tracer
 from openviking.utils.exceptions import AllCredentialsFailedError
@@ -877,6 +877,10 @@ class MultiCredentialVLM(VLMBase):
     automatically advances to the next credential in the list. After failback thresholds
     are met, it attempts to move back to a higher-priority credential.
 
+    A content-safety rejection is one model's verdict, so the remaining credentials
+    are tried for that request only: the active credential does not change, and the
+    first rejection is raised if none of them accepts the request.
+
     Credentials are tried in order (index 0 is highest priority).
     """
 
@@ -944,9 +948,11 @@ class MultiCredentialVLM(VLMBase):
             The result from the VLM method
 
         Raises:
-            AllCredentialsFailedError if all credentials fail
+            The first content-safety rejection if any credential rejected the
+            request, otherwise AllCredentialsFailedError if all credentials fail
         """
         aggregated_errors = []
+        rejection: Optional[Exception] = None
 
         # Start from the current (possibly failed-back) active credential, then
         # cycle through the whole ring once. This means an unavailable active
@@ -965,17 +971,20 @@ class MultiCredentialVLM(VLMBase):
             try:
                 method = getattr(vlm_instance, method_name)
                 result = method(*args, **kwargs)
-                self._switcher.commit_success(idx)
+                if rejection is None:
+                    self._switcher.commit_success(idx)
                 return result
             except Exception as exc:
                 _annotate_vlm_error(exc, vlm_instance)
                 kind = model_error_kind(exc)
 
-                if self._switcher.is_fail_fast(kind):
-                    # Request-level failure (400 / input too large / content
-                    # safety): re-raise the original exception so callers can
-                    # react to its type; trying other credentials is useless.
-                    raise
+                if kind is ModelErrorKind.CONTENT_SAFETY:
+                    rejection = rejection or exc
+                elif self._switcher.is_fail_fast(kind):
+                    # Request-level failure (400 / input too large): re-raise
+                    # the original exception so callers can react to its type;
+                    # trying other credentials is useless.
+                    raise rejection or exc
                 aggregated_errors.append((credential_id, kind, exc, idx))
 
                 self._logger.info(
@@ -987,7 +996,7 @@ class MultiCredentialVLM(VLMBase):
                     extra={"error_code": kind.value},
                 )
 
-        raise AllCredentialsFailedError(aggregated_errors)
+        raise rejection or AllCredentialsFailedError(aggregated_errors)
 
     async def _get_completion_with_failover_async(self, method_name: str, *args, **kwargs):
         """Execute an async VLM method with multi-credential failover support.
@@ -1001,9 +1010,11 @@ class MultiCredentialVLM(VLMBase):
             The result from the async VLM method
 
         Raises:
-            AllCredentialsFailedError if all credentials fail
+            The first content-safety rejection if any credential rejected the
+            request, otherwise AllCredentialsFailedError if all credentials fail
         """
         aggregated_errors = []
+        rejection: Optional[Exception] = None
 
         # See the sync variant for the ring-traversal rationale.
         start = self._switcher.maybe_failback()
@@ -1017,16 +1028,19 @@ class MultiCredentialVLM(VLMBase):
             try:
                 method = getattr(vlm_instance, method_name)
                 result = await method(*args, **kwargs)
-                self._switcher.commit_success(idx)
+                if rejection is None:
+                    self._switcher.commit_success(idx)
                 return result
             except Exception as exc:
                 _annotate_vlm_error(exc, vlm_instance)
                 kind = model_error_kind(exc)
 
-                if self._switcher.is_fail_fast(kind):
+                if kind is ModelErrorKind.CONTENT_SAFETY:
+                    rejection = rejection or exc
+                elif self._switcher.is_fail_fast(kind):
                     # Request-level failure: re-raise the original exception;
                     # trying other credentials is useless.
-                    raise
+                    raise rejection or exc
                 aggregated_errors.append((credential_id, kind, exc, idx))
 
                 self._logger.info(
@@ -1038,7 +1052,7 @@ class MultiCredentialVLM(VLMBase):
                     extra={"error_code": kind.value},
                 )
 
-        raise AllCredentialsFailedError(aggregated_errors)
+        raise rejection or AllCredentialsFailedError(aggregated_errors)
 
     async def stream_with_failover(
         self,
@@ -1051,6 +1065,7 @@ class MultiCredentialVLM(VLMBase):
         already delivered output, so subsequent errors fail the request.
         """
         aggregated_errors = []
+        rejection: Optional[Exception] = None
         start = self._switcher.maybe_failback()
         n = self._switcher.n
 
@@ -1064,7 +1079,8 @@ class MultiCredentialVLM(VLMBase):
                 async for item in stream_factory(vlm_instance):
                     emitted = True
                     yield item
-                self._switcher.commit_success(idx)
+                if rejection is None:
+                    self._switcher.commit_success(idx)
                 return
             except Exception as exc:
                 _annotate_vlm_error(exc, vlm_instance)
@@ -1072,8 +1088,10 @@ class MultiCredentialVLM(VLMBase):
                     raise
 
                 kind = model_error_kind(exc)
-                if self._switcher.is_fail_fast(kind):
-                    raise
+                if kind is ModelErrorKind.CONTENT_SAFETY:
+                    rejection = rejection or exc
+                elif self._switcher.is_fail_fast(kind):
+                    raise rejection or exc
                 aggregated_errors.append((credential_id, kind, exc, idx))
                 self._logger.info(
                     "vlm credential attempt failed credential_index=%d attempt=%d/%d error_code=%s",
@@ -1084,7 +1102,7 @@ class MultiCredentialVLM(VLMBase):
                     extra={"error_code": kind.value},
                 )
 
-        raise AllCredentialsFailedError(aggregated_errors)
+        raise rejection or AllCredentialsFailedError(aggregated_errors)
 
     def get_completion(
         self,
@@ -1193,6 +1211,7 @@ class MultiCredentialVLM(VLMBase):
         size_bytes = media_path.stat().st_size if media_path.exists() else 0
         start = self._switcher.maybe_failback()
         errors = []
+        rejection: Optional[Exception] = None
         attempted = False
         active_credential_failed = False
 
@@ -1217,7 +1236,7 @@ class MultiCredentialVLM(VLMBase):
                 )
                 # Capability routing alone must not change the credential used
                 # by text and vision calls.
-                if idx == start or active_credential_failed:
+                if rejection is None and (idx == start or active_credential_failed):
                     self._switcher.commit_success(idx)
                 return result
             except Exception as error:
@@ -1225,8 +1244,10 @@ class MultiCredentialVLM(VLMBase):
                 kind = model_error_kind(error)
                 if idx == start:
                     active_credential_failed = True
-                if self._switcher.is_fail_fast(kind):
-                    raise
+                if kind is ModelErrorKind.CONTENT_SAFETY:
+                    rejection = rejection or error
+                elif self._switcher.is_fail_fast(kind):
+                    raise rejection or error
                 errors.append((credential_id, kind, error, idx))
                 self._logger.info(
                     "media credential attempt failed credential_index=%d error_code=%s",
@@ -1236,7 +1257,7 @@ class MultiCredentialVLM(VLMBase):
                 )
 
         if attempted:
-            raise AllCredentialsFailedError(errors)
+            raise rejection or AllCredentialsFailedError(errors)
         raise UnsupportedMediaInputError(
             f"No configured VLM supports {media_type} input {filename!r}"
         )
