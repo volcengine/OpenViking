@@ -5,13 +5,13 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
-from typing import TYPE_CHECKING, AsyncIterator, Any
+from functools import partial
+from typing import TYPE_CHECKING, AsyncIterator
 
 from openviking.server.error_mapping import is_not_found_error
 from openviking.service.filesystem.directory_expire.scopes import (
     ScopeStats,
     async_iter_expired_calendar_days,
-    prune_empty_ancestors,
     record_cleanup_failure,
 )
 from openviking.service.task.tracker import get_task_tracker
@@ -65,15 +65,15 @@ class TempBucketCleanup:
             ctx,
             cutoff_date,
             _iter_child_dirs,
+            prune_directory=partial(self._viking_fs.remove_empty_directory, no_vector=True),
             stats=stats,
         ):
-            await self._delete_day_safely(day_uri, root_uri, ctx, stats)
+            await self._delete_day_safely(day_uri, ctx, stats)
 
     async def _delete_day_safely(
-        self, day_uri: str, root_uri: str, ctx: "RequestContext", stats: ScopeStats
+        self, day_uri: str, ctx: "RequestContext", stats: ScopeStats
     ) -> None:
         guard = PathLockGuard(self._viking_fs.async_agfs)
-        deleted = False
         try:
             await guard.acquire(
                 lambda: self._viking_fs.pathlock_tree(day_uri, ctx=ctx)
@@ -98,25 +98,12 @@ class TempBucketCleanup:
                 )
             else:
                 stats.deleted += 1
-                deleted = True
         except Exception as exc:
             record_cleanup_failure(
                 stats, day_uri, exc, scope_label=_SCOPE_LABEL, kind="lock"
             )
         finally:
             await guard.close()
-
-        if deleted:
-            # Best-effort pruning of empty parent month/year directories.
-            await prune_empty_ancestors(
-                day_uri,
-                root_uri,
-                ctx,
-                list_child_dirs=self._child_dirs,
-                remove_directory=lambda u, c: self._viking_fs.remove_files(
-                    u, recursive=True, ctx=c, auto_pathlock=False
-                ),
-            )
 
     async def _child_dirs(
         self, uri: str, ctx: "RequestContext"

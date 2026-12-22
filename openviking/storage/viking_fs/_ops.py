@@ -51,6 +51,7 @@ from openviking.storage.abstract_overview import (
 from openviking.storage.acl import AclAction, AclLevel, is_acl_uri
 from openviking.storage.expr import And, Eq, In, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
+from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.read_result import ReadMeta, ReadResult
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
 from openviking.storage.viking_fs._base import (
@@ -482,6 +483,30 @@ class _OpsMixin:
                 _invalidate_read_cache(self, uri, ctx)
             if lease_ref is None and lease is not None:
                 await self._async_agfs.pathlock_release(lease)
+
+    async def remove_empty_directory(
+        self, uri: str, ctx: RequestContext, *, no_vector: bool = False
+    ) -> None:
+        """Remove only an empty directory, letting the backend check for children."""
+        await self._ensure_access(uri, ctx, action=AclAction.MANAGE)
+        path = self._uri_to_path(uri, ctx=ctx)
+        guard = PathLockGuard(self._async_agfs)
+        try:
+            await guard.acquire(lambda: self.pathlock_tree(uri, ctx=ctx))
+            stat = await self._async_agfs.stat(path, refresh=True)
+            if not stat.get("isDir", False):
+                return
+            await self._async_agfs.rm(
+                path, recursive=False, fs_ctx=self._pathlock_fs_ctx(ctx, guard.lease)
+            )
+            target_uri = self._path_to_uri(path, ctx=ctx)
+            _invalidate_read_cache(self, uri, ctx)
+            self._invalidate_strategy_caches(target_uri, ctx)
+            emit_file_change(target_uri, ctx, "deleted", is_dir=True)
+            if not no_vector and (vector_store := self._get_vector_store()) is not None:
+                await vector_store.delete_uris(ctx, [target_uri], recursive=False)
+        finally:
+            await guard.close()
 
     async def remove_files(
         self,

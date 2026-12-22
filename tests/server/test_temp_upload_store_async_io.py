@@ -14,8 +14,10 @@ import pytest
 from openviking.server import temp_upload_store
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, Role
+from openviking.service.filesystem.directory_expire.calendar import CalendarCleanup
 from openviking.service.filesystem.directory_expire.scopes import ScopeStats
 from openviking.service.filesystem.directory_expire.temp import TempBucketCleanup
+from openviking.service.filesystem.service import FSService
 from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.utils.watch_fixtures import local_viking_fs
@@ -199,6 +201,89 @@ async def test_temp_cleanup_deletes_whole_expired_day(monkeypatch: pytest.Monkey
     assert stats.deleted == 1
     assert not await vfs.exists(old, ctx=ctx)
     assert await vfs.exists(live, ctx=ctx)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["events", "temp"])
+async def test_cleanup_prunes_only_empty_years_and_months(
+    scope: str, monkeypatch: pytest.MonkeyPatch, watch_vfs, watch_tracker
+):
+    vfs = watch_vfs
+    ctx = _ctx()
+    if scope == "events":
+        root = "viking://user/alice/memories/events"
+        cleanup = CalendarCleanup(FSService(viking_fs=vfs), vfs, page_size=1)
+    else:
+        root = "viking://buckets/temp/alice"
+        cleanup = TempBucketCleanup(vfs)
+
+    old_days = [f"{root}/2026/11/{day:02}" for day in range(1, 11)]
+    old_days += [f"{root}/2025/12/01", f"{root}/2026/12/01"]
+    keep_files = [f"{root}/2026/12/keep.txt", f"{root}/2026/keep.txt"]
+    for uri in [*(f"{day}/entry.txt" for day in old_days), *keep_files]:
+        await vfs.write_file(uri, "keep", ctx=ctx)
+    await vfs.mkdir(f"{root}/2024/12", ctx=ctx)
+    vector_store = SimpleNamespace(delete_uris=AsyncMock(return_value=0))
+    monkeypatch.setattr(vfs, "vector_store", vector_store)
+    ls = AsyncMock(wraps=vfs.ls)
+    monkeypatch.setattr(vfs, "ls", ls)
+    stats = ScopeStats()
+    cutoff_ms = int(datetime(2026, 12, 2, tzinfo=timezone.utc).timestamp() * 1000)
+
+    await cleanup.clean(ctx, cutoff_ms, stats)
+
+    assert stats.failed == 0, stats.errors
+    assert stats.deleted == len(old_days)
+    for uri in keep_files:
+        assert await vfs.read_file_bytes(uri, ctx=ctx) == b"keep"
+    pruned = [f"{root}/{bucket}" for bucket in ("2024/12", "2024", "2025/12", "2025", "2026/11")]
+    for uri in [*old_days, *pruned]:
+        assert not await vfs.exists(uri, ctx=ctx)
+    assert await vfs.exists(root, ctx=ctx)
+    if scope == "temp":
+        assert sum(call.args[0] == f"{root}/2026/11" for call in ls.await_args_list) == 1
+        vector_store.delete_uris.assert_not_awaited()
+    else:
+        deleted = {
+            call.args[1][0]: call.kwargs["recursive"]
+            for call in vector_store.delete_uris.await_args_list
+        }
+        assert deleted == {**dict.fromkeys(old_days, True), **dict.fromkeys(pruned, False)}
+
+
+@pytest.mark.asyncio
+async def test_temp_parent_prune_preserves_locked_new_day(monkeypatch, tmp_path):
+    vfs = local_viking_fs(tmp_path / "agfs")
+    ctx = _ctx()
+    month = "viking://buckets/temp/alice/2026/12"
+    old_day, new_day = f"{month}/01", f"{month}/02"
+    await vfs.write_file(f"{old_day}/content", "expired", ctx=ctx)
+    remove_empty_directory = vfs.remove_empty_directory
+    prune_attempted = False
+
+    async def prune_directory(uri, ctx, *, no_vector):
+        nonlocal prune_attempted
+        if uri != month:
+            return await remove_empty_directory(uri, ctx, no_vector=no_vector)
+        prune_attempted = True
+        await vfs.write_file(f"{new_day}/content", "new", ctx=ctx)
+        await vfs.write_file(f"{new_day}/.ovpack-tasks/task-1", "alice", ctx=ctx)
+        lease = await vfs.pathlock_tree(new_day, ctx=ctx)
+        try:
+            await remove_empty_directory(uri, ctx, no_vector=no_vector)
+        finally:
+            await vfs.async_agfs.pathlock_release(lease)
+
+    monkeypatch.setattr(vfs, "remove_empty_directory", prune_directory)
+    stats = ScopeStats()
+    cutoff_ms = int(datetime(2026, 12, 2, tzinfo=timezone.utc).timestamp() * 1000)
+    await TempBucketCleanup(vfs).clean(ctx, cutoff_ms, stats)
+
+    assert prune_attempted
+    assert stats.deleted == 1
+    assert stats.failed == 0
+    assert await vfs.read_file_bytes(f"{new_day}/content", ctx=ctx) == b"new"
+    assert await vfs.read_file_bytes(f"{new_day}/.ovpack-tasks/task-1", ctx=ctx) == b"alice"
 
 
 @pytest.mark.asyncio

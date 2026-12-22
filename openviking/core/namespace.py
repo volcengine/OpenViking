@@ -11,7 +11,6 @@ from openviking.server.identity import RequestContext, Role
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.uri import VikingURI
 
-
 # ---------------------------------------------------------------------------
 # Multi-user shared container roots — unified protection declaration
 # ---------------------------------------------------------------------------
@@ -67,6 +66,9 @@ _CONTENT_TYPES_BY_SCOPE = {
 _PEER_CONTENT_SEGMENTS = frozenset({"memories", "resources"})
 _USER_RELATIVE_ROOT_SEGMENTS = frozenset({"peers", "privacy", "sessions"})
 _CONTENT_SEGMENT_BY_KIND = {"resource": "resources", "skill": "skills"}
+
+# Account-level directories provisioned by DirectoryInitializer.
+BUCKET_ROOT_URIS = ("viking://buckets", "viking://buckets/temp")
 
 # ---------------------------------------------------------------------------
 # Buckets subpath registry

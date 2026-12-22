@@ -10,8 +10,6 @@ from datetime import date
 from enum import Enum
 from typing import Any, AsyncIterator, Awaitable, Callable, Optional
 
-from openviking.server.error_mapping import is_not_found_error
-
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
 from openviking.service.task.domain import sanitize_error
@@ -34,13 +32,7 @@ _OLDER_THAN_RE = re.compile(r"^[1-9]\d*d$")
 
 logger = get_logger(__name__)
 
-# Type alias for the pluggable child-directory enumerator accepted by
-# :func:`async_iter_expired_calendar_days`.  ``CalendarCleanup`` supplies a
-# paged async generator, ``TempBucketCleanup`` supplies a list-returning
-# coroutine (wrapped via ``iter`` inside the helper).
-IterChildDirs = Callable[
-    [str, RequestContext], AsyncIterator[tuple[str, str]]
-]
+IterChildDirs = Callable[[str, RequestContext], AsyncIterator[tuple[str, str]]]
 
 
 class DirectoryTaskScope(str, Enum):
@@ -102,38 +94,42 @@ async def async_iter_expired_calendar_days(
     cutoff_date: date,
     iter_child_dirs: IterChildDirs,
     *,
+    prune_directory: Callable[[str, RequestContext], Awaitable[None]],
     stats: Optional[ScopeStats] = None,
 ) -> AsyncIterator[tuple[str, date]]:
     """Yield ``(day_uri, day_date)`` for every ``YYYY/MM/DD`` bucket strictly
     earlier than ``cutoff_date``.
 
-    The caller supplies ``iter_child_dirs`` so the same walker can work on
-    top of either a paged async generator (calendar events) or a simple
-    full-list coroutine (temp bucket).  When ``stats`` is supplied the
-    generator updates ``scanned``/``skipped`` counts as it evaluates each
-    day; errors during traversal are not surfaced here — the caller
-    typically has its own try/except around the per-day action.
+    After visiting each eligible month or year, try to remove it if empty.
+    Snapshot the date entries at each level before deleting anything from
+    that level, so offset pagination cannot skip entries as a page shrinks.
     """
-
-    async for year_name, year_uri in iter_child_dirs(root_uri, ctx):
-        if not YEAR_RE.fullmatch(year_name):
-            continue
+    years = [
+        (name, uri) async for name, uri in iter_child_dirs(root_uri, ctx) if YEAR_RE.fullmatch(name)
+    ]
+    for year_name, year_uri in years:
         year = int(year_name)
         if year < 1 or year > cutoff_date.year:
             continue
 
-        async for month_name, month_uri in iter_child_dirs(year_uri, ctx):
-            if not MONTH_RE.fullmatch(month_name):
-                continue
+        months = [
+            (name, uri)
+            async for name, uri in iter_child_dirs(year_uri, ctx)
+            if MONTH_RE.fullmatch(name)
+        ]
+        for month_name, month_uri in months:
             month = int(month_name)
             if not 1 <= month <= 12:
                 continue
             if year == cutoff_date.year and month > cutoff_date.month:
                 continue
 
-            async for day_name, day_uri in iter_child_dirs(month_uri, ctx):
-                if not DAY_RE.fullmatch(day_name):
-                    continue
+            days = [
+                (name, uri)
+                async for name, uri in iter_child_dirs(month_uri, ctx)
+                if DAY_RE.fullmatch(name)
+            ]
+            for day_name, day_uri in days:
                 try:
                     day = date(year, month, int(day_name))
                 except ValueError:
@@ -148,6 +144,20 @@ async def async_iter_expired_calendar_days(
                         stats.skipped += 1
                     continue
                 yield day_uri, day
+            await _prune_empty_directory(month_uri, ctx, prune_directory)
+        await _prune_empty_directory(year_uri, ctx, prune_directory)
+
+
+async def _prune_empty_directory(
+    uri: str,
+    ctx: RequestContext,
+    prune_directory: Callable[[str, RequestContext], Awaitable[None]],
+) -> None:
+    try:
+        await prune_directory(uri, ctx)
+    except Exception:
+        # Non-empty, missing, and busy directories can be retried on a later scan.
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -229,57 +239,3 @@ def parse_older_than_days(value: str) -> int:
 
 def compute_cutoff_ms(now_ms: int, older_than_days: int) -> int:
     return now_ms - older_than_days * DAY_MS
-
-
-# ---------------------------------------------------------------------------
-# Ancestor pruning — remove empty parent chains after day-bucket expiry
-# ---------------------------------------------------------------------------
-
-
-async def prune_empty_ancestors(
-    day_uri: str,
-    root_uri: str,
-    ctx: RequestContext,
-    *,
-    list_child_dirs: Callable[[str, RequestContext], Awaitable[list[tuple[str, str]]]],
-    remove_directory: Callable[[str, RequestContext], Any],
-) -> None:
-    """Remove ``day_uri``'s ancestor directories up to (but not including)
-    ``root_uri`` when they become empty after the day-bucket is deleted.
-
-    Walks upward from the month bucket: if the parent has no remaining child
-    directories, deletes it and continues toward the root.  Stops as soon as
-    a parent still has children or the root is reached.  Any error during
-    the ls/rm is swallowed — pruning is best-effort and must never block
-    the actual day-expiry work that already happened.
-    """
-    from openviking_cli.utils.uri import VikingURI
-
-    current = VikingURI(day_uri).parent
-    if current is None:
-        return
-    root = root_uri.rstrip("/")
-    while True:
-        current_uri = current.uri.rstrip("/")
-        if current_uri == root:
-            return
-        try:
-            children = await list_child_dirs(current_uri, ctx)
-        except Exception as exc:
-            if is_not_found_error(exc):
-                parent = current.parent
-                if parent is None:
-                    return
-                current = parent
-                continue
-            return
-        if children:
-            return
-        try:
-            await remove_directory(current_uri, ctx)
-        except Exception:
-            return
-        parent = current.parent
-        if parent is None:
-            return
-        current = parent

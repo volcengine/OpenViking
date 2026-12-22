@@ -11,12 +11,13 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
-    is_accessible as namespace_is_accessible,
+    BUCKET_ROOT_URIS,
+    is_hidden_by_actor_peer_view,
     is_protected_container_root,
+    may_include_hidden_actor_peers,
 )
 from openviking.core.namespace import (
-    is_hidden_by_actor_peer_view,
-    may_include_hidden_actor_peers,
+    is_accessible as namespace_is_accessible,
 )
 from openviking.core.namespace_policy import (
     is_system_compile_global_uri,
@@ -104,11 +105,18 @@ class _AccessMixin:
     async def _ensure_file_changes_allowed(
         self, uris: Sequence[str], ctx: Optional[RequestContext], *, recursive: bool = False
     ) -> None:
+        real_ctx = self._ctx_or_default(ctx)
+        if real_ctx.role != Role.ROOT:
+            for uri in uris:
+                canonical_uri = "viking://" + "/".join(self._safe_uri_parts(uri))
+                if canonical_uri in BUCKET_ROOT_URIS:
+                    raise PermissionDeniedError(
+                        "Writing a bucket container root requires root access",
+                        resource=uri,
+                    )
         service = getattr(self, "_data_policy_service", None)
         if service is not None:
-            await service.ensure_file_changes_allowed(
-                uris, self._ctx_or_default(ctx), recursive=recursive
-            )
+            await service.ensure_file_changes_allowed(uris, real_ctx, recursive=recursive)
 
     @staticmethod
     def _default_ctx() -> RequestContext:

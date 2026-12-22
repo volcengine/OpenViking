@@ -10,10 +10,8 @@ from typing import TYPE_CHECKING, AsyncIterator
 from openviking.core.namespace import canonical_user_root
 from openviking.server.error_mapping import is_not_found_error
 from openviking.service.filesystem.directory_expire.scopes import (
-    IterChildDirs,
     ScopeStats,
     async_iter_expired_calendar_days,
-    prune_empty_ancestors,
     record_cleanup_failure,
 )
 from openviking.storage.viking_fs import LS_ALL_NODES
@@ -21,6 +19,7 @@ from openviking.storage.viking_fs import LS_ALL_NODES
 if TYPE_CHECKING:
     from openviking.server.identity import RequestContext
     from openviking.service.filesystem.service import FSService
+    from openviking.storage.viking_fs import VikingFS
 
 
 PAGE_SIZE = 256
@@ -30,10 +29,13 @@ _SCOPE_LABEL = "Calendar"
 class CalendarCleanup:
     """Delete expired ``YYYY/MM/DD`` directories under event-memory roots."""
 
-    def __init__(self, fs: "FSService", *, page_size: int = PAGE_SIZE) -> None:
+    def __init__(
+        self, fs: "FSService", viking_fs: "VikingFS", *, page_size: int = PAGE_SIZE
+    ) -> None:
         if page_size <= 0:
             raise ValueError("page_size must be positive")
         self._fs = fs
+        self._viking_fs = viking_fs
         self._page_size = page_size
 
     async def collect_roots(self, ctx: "RequestContext") -> list[str]:
@@ -83,6 +85,7 @@ class CalendarCleanup:
             ctx,
             cutoff_date,
             self._iter_child_dirs_paged,
+            prune_directory=self._viking_fs.remove_empty_directory,
             stats=stats,
         ):
             try:
@@ -96,19 +99,6 @@ class CalendarCleanup:
                 )
             else:
                 stats.deleted += 1
-                await prune_empty_ancestors(
-                    day_uri,
-                    root_uri,
-                    ctx,
-                    list_child_dirs=self._list_child_dirs,
-                    remove_directory=lambda u, c: self._fs.rm(u, ctx=c, recursive=True),
-                )
-
-    async def _list_child_dirs(
-        self, uri: str, ctx: "RequestContext"
-    ) -> list[tuple[str, str]]:
-        """Collect paged child-dir generator into a list for pruning helpers."""
-        return [item async for item in self._iter_child_dirs_paged(uri, ctx)]
 
     async def _iter_child_dirs_paged(
         self, uri: str, ctx: "RequestContext"
