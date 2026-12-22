@@ -276,3 +276,16 @@ test('the daemon re-verifies a failed migration while the same client is running
   assert.equal(daemon.dshClient.running, true);
   assert.equal(daemon.dshMigrated, true);
 });
+
+test('a corrupt pending record names its actual file and how to clear it', async t => {
+  const { client, config } = fixture(t);
+  const file = path.join(config.dataDir, 'dsh', 'settings-migration.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, '{not json', { mode: 0o600 });
+  await assert.rejects(
+    migrateDshSettings({ client, config }),
+    error => error instanceof DshSettingsError
+      && error.message.includes(file)
+      && /remove or repair the file and restart/.test(error.message),
+  );
+});
