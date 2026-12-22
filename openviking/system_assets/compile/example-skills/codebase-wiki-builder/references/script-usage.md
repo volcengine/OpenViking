@@ -226,6 +226,9 @@ Go 的 auto 与 tree-sitter 模式使用 Python 包 tree-sitter 和 tree-sitter-
 native 模式只支持 Python，Go 明确记 native-adapter-unavailable。
 脚本不会自动安装 grammar；缺失时仍保留文件路径、总行数与候选，并记录 gaps/unparsed，
 无法提供声明起止行号，需要 Agent 直接读源码。不得将 partial 说成完整提取。
+`.h` 默认按 C 处理；检测到 `class`、`namespace`、`template`、`::` 等 C++ 构造时改用 `tree_sitter_cpp`，
+并在 `files.jsonl` 标记 `language_detection=cpp-constructs`。该启发式不是完整的头文件语言识别，
+未检出 C++ 构造的 `.h` 仍需 Agent 结合实现与源码判断；缺少 C++ grammar 时会记录 unparsed/gap。
 Python AST 与 Tree-sitter 均不做完整类型检查或调用目标求解。
 部分已知源码后缀（如 Vue、Shell、Ruby）被识别为 unsupported，明确报告部分覆盖；
 未知后缀保留在路径清单，需要 Agent 检查，不能据此宣称支持所有语言。

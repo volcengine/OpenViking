@@ -103,8 +103,10 @@ PR 的关联 Commit、评论的父 PR 等只能按已知系统关系填 `parent_
 本脚本只有当前骨架：
 
 - 有 complete diff、某侧 revision 等于骨架、源码非 dirty，且模块成员带有效行范围时，按该侧行范围相交。
-- `git_head` 非空时必须明确得到 `working_tree_dirty=false`；Git status 失败导致 dirty 未知时禁止精确行匹配。
-  非 Git 快照的 `git_head=null` 且 dirty 不适用，可按显式 revision 与完整 diff 进行行匹配。
+- `git_state=clean` 且 `working_tree_dirty=false` 时才允许 Git 快照的精确行匹配；`git_state=unknown`
+  （包括没有 git、HEAD 探测失败或 status 失败）一律降为文件级并记录 warning。
+  只有明确探测为非 Git 的 `git_state=not-git` 才可按 dirty 不适用处理，并结合显式 revision 与完整 diff 行匹配。
+  缺少 `git_state` 的旧事实包仅保留已知 clean Git HEAD 的精确匹配，其他情况重新生成 facts 后再判断。
 - 可比较侧存在时不再用另一陈旧侧的文件级命中扩大关联。
 - 不同版本、缺 revision、partial diff、dirty、Git 状态未知或模块成员无行范围时降为文件级。
 - 不做历史 checkout 或多版本重命名链推导；找不到路径/符号时交给子 Agent 候选归类。

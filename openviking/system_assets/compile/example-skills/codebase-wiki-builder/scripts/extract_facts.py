@@ -9,6 +9,7 @@ import importlib
 import importlib.metadata
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -48,6 +49,17 @@ NODE_KINDS = {
             "struct_specifier": "class", "enum_specifier": "enum"},
 }
 NODE_KINDS["tsx"] = NODE_KINDS["typescript"]
+CPP_HEADER_CONSTRUCTS = re.compile(
+    r"::|\b(?:class|namespace|template|typename|virtual|public|private|protected|friend|operator)\b")
+C_LIKE_COMMENTS_AND_LITERALS = re.compile(
+    r"/\*.*?\*/|//[^\n]*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'", re.DOTALL)
+
+
+def uses_cpp_header_constructs(data):
+    # Ignore prose in comments and ordinary literals; false positives only select the C++ grammar.
+    text = data.decode("utf-8-sig", errors="replace")
+    code = C_LIKE_COMMENTS_AND_LITERALS.sub(" ", text)
+    return bool(CPP_HEADER_CONSTRUCTS.search(code))
 
 
 def python_outline(data):
@@ -154,24 +166,39 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=())
                 file_sha256 = digest(raw)
             else:
                 file_sha256 = digest_file(path)
+            detected_cpp_header = (path.suffix.lower() == ".h" and language == "c"
+                                   and uses_cpp_header_constructs(raw))
+            if detected_cpp_header:
+                language = "cpp"
             snapshot_files.append((rel, file_sha256))
             if is_readme:
                 readmes.append(dict(path=rel, sha256=file_sha256, start_line=1,
                                     end_line=len(raw.splitlines()), content=raw.decode("utf-8", errors="replace")))
             if language:
-                files.append(dict(path=rel, language=language, sha256=file_sha256,
-                                  line_count=len(raw.splitlines())))
+                record = dict(path=rel, language=language, sha256=file_sha256,
+                              line_count=len(raw.splitlines()))
+                if detected_cpp_header:
+                    record["language_detection"] = "cpp-constructs"
+                files.append(record)
     files.sort(key=lambda r: r["path"])
     snapshot_files.sort()
     snapshot = digest(dict(files=snapshot_files, paths=paths))
-    detected_revision, dirty = None, None
+    detected_revision, dirty, git_state = None, None, "unknown"
     if shutil.which("git"):
-        git = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True)
+        git_env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
+        git = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
+                             capture_output=True, text=True, env=git_env)
         if git.returncode == 0:
             detected_revision = git.stdout.strip()
             status = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"],
-                                    capture_output=True, text=True, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
-            dirty = bool(status.stdout) if status.returncode == 0 else None
+                                    capture_output=True, text=True, env=git_env)
+            if status.returncode == 0:
+                dirty = bool(status.stdout)
+                git_state = "dirty" if dirty else "clean"
+        elif ("not a git repository" in git.stderr.lower()
+               and "or any of the parent directories" in git.stderr.lower()):
+            git_state = "not-git"
+        # Other failures (unsafe.directory, invalid GIT_DIR, unborn HEAD) remain unknown.
     if revision and detected_revision and revision != detected_revision:
         raise ValueError("--revision must equal checkout HEAD; historical sources require a separate checkout")
     revision = revision or detected_revision or "snapshot:" + snapshot
@@ -226,12 +253,13 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=())
                            start_line=r["start_line"], end_line=r["end_line"],
                            line_count=r["end_line"]) for r in readmes]
     warnings = ["Declarations only; no type checking, resolved calls or runtime flow is claimed."]
-    if detected_revision and dirty is None:
-        warnings.append("git-status-unavailable: working tree state is unknown; "
-                        "line-level history matching is disabled for this Git HEAD")
+    if git_state == "unknown":
+        warnings.append("git-state-unavailable: repository or working tree state is unknown; "
+                        "line-level history matching is disabled for this snapshot")
     meta = dict(schema_version="repository-outline-v1", repo_id=repo_id, repo=str(repo),
-                revision=revision, git_head=detected_revision, working_tree_dirty=dirty,
-                source_sha256=snapshot, status="partial" if gaps else "complete",
+                revision=revision, git_head=detected_revision, git_state=git_state,
+                working_tree_dirty=dirty, source_sha256=snapshot,
+                status="partial" if gaps else "complete",
                 analysis_mode="docs-only" if not files else "outline",
                 counts=dict(files=len(files), symbols=len(symbols), readmes=len(readmes), gaps=len(gaps)),
                 engines=sorted({f["extractor"] for f in files}), versions=versions,

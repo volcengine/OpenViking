@@ -135,8 +135,14 @@ def associate(facts, module_file, event_file, output, *, batch_size=10, decision
                 members = by_path.get(path, [])
                 revision = changed.get(rev_key, event.get(rev_key))
                 spans = changed_spans(changed, side)
-                working_tree_comparable = meta.get("working_tree_dirty") is not True and (
-                    not meta.get("git_head") or meta.get("working_tree_dirty") is False)
+                git_state = meta.get("git_state")
+                if git_state is None:
+                    # Compatibility with older facts: only a known clean Git HEAD stays exact.
+                    working_tree_comparable = (
+                        bool(meta.get("git_head")) and meta.get("working_tree_dirty") is False)
+                else:
+                    working_tree_comparable = git_state == "not-git" or (
+                        git_state == "clean" and meta.get("working_tree_dirty") is False)
                 exact = (revision == meta["revision"] and working_tree_comparable
                          and spans and changed.get("diff_status") == "complete")
                 sides.append((side, path, members, revision, spans, bool(exact)))
