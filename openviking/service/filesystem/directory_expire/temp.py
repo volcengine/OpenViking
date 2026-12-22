@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
-from functools import partial
 from typing import TYPE_CHECKING, AsyncIterator
 
 from openviking.server.error_mapping import is_not_found_error
@@ -65,7 +64,6 @@ class TempBucketCleanup:
             ctx,
             cutoff_date,
             _iter_child_dirs,
-            prune_directory=partial(self._viking_fs.remove_empty_directory, no_vector=True),
             stats=stats,
         ):
             await self._delete_day_safely(day_uri, ctx, stats)

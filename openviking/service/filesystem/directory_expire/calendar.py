@@ -19,7 +19,6 @@ from openviking.storage.viking_fs import LS_ALL_NODES
 if TYPE_CHECKING:
     from openviking.server.identity import RequestContext
     from openviking.service.filesystem.service import FSService
-    from openviking.storage.viking_fs import VikingFS
 
 
 PAGE_SIZE = 256
@@ -29,13 +28,10 @@ _SCOPE_LABEL = "Calendar"
 class CalendarCleanup:
     """Delete expired ``YYYY/MM/DD`` directories under event-memory roots."""
 
-    def __init__(
-        self, fs: "FSService", viking_fs: "VikingFS", *, page_size: int = PAGE_SIZE
-    ) -> None:
+    def __init__(self, fs: "FSService", *, page_size: int = PAGE_SIZE) -> None:
         if page_size <= 0:
             raise ValueError("page_size must be positive")
         self._fs = fs
-        self._viking_fs = viking_fs
         self._page_size = page_size
 
     async def collect_roots(self, ctx: "RequestContext") -> list[str]:
@@ -85,7 +81,6 @@ class CalendarCleanup:
             ctx,
             cutoff_date,
             self._iter_child_dirs_paged,
-            prune_directory=self._viking_fs.remove_empty_directory,
             stats=stats,
         ):
             try:

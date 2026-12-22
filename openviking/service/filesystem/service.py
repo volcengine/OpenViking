@@ -2620,7 +2620,7 @@ class FSService:
             user=UserIdentifier(message.account_id, message.user_id),
             role=Role.USER,
         )
-        calendar = CalendarCleanup(self, viking_fs)
+        calendar = CalendarCleanup(self)
         session_cleanup = SessionCleanup(self, viking_fs, self._sessions)
         temp_cleanup = TempBucketCleanup(viking_fs)
 

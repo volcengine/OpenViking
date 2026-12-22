@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
-from typing import Any, AsyncIterator, Awaitable, Callable, Optional
+from typing import Any, AsyncIterator, Callable, Optional
 
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
@@ -94,30 +94,24 @@ async def async_iter_expired_calendar_days(
     cutoff_date: date,
     iter_child_dirs: IterChildDirs,
     *,
-    prune_directory: Callable[[str, RequestContext], Awaitable[None]],
     stats: Optional[ScopeStats] = None,
 ) -> AsyncIterator[tuple[str, date]]:
     """Yield ``(day_uri, day_date)`` for every ``YYYY/MM/DD`` bucket strictly
     earlier than ``cutoff_date``.
 
-    After visiting each eligible month or year, try to remove it if empty.
-    Snapshot the date entries at each level before deleting anything from
-    that level, so offset pagination cannot skip entries as a page shrinks.
+    Snapshot each month's day entries before yielding them so that deleting
+    days cannot cause offset pagination to skip other days.
     """
-    years = [
-        (name, uri) async for name, uri in iter_child_dirs(root_uri, ctx) if YEAR_RE.fullmatch(name)
-    ]
-    for year_name, year_uri in years:
+    async for year_name, year_uri in iter_child_dirs(root_uri, ctx):
+        if not YEAR_RE.fullmatch(year_name):
+            continue
         year = int(year_name)
         if year < 1 or year > cutoff_date.year:
             continue
 
-        months = [
-            (name, uri)
-            async for name, uri in iter_child_dirs(year_uri, ctx)
-            if MONTH_RE.fullmatch(name)
-        ]
-        for month_name, month_uri in months:
+        async for month_name, month_uri in iter_child_dirs(year_uri, ctx):
+            if not MONTH_RE.fullmatch(month_name):
+                continue
             month = int(month_name)
             if not 1 <= month <= 12:
                 continue
@@ -144,20 +138,6 @@ async def async_iter_expired_calendar_days(
                         stats.skipped += 1
                     continue
                 yield day_uri, day
-            await _prune_empty_directory(month_uri, ctx, prune_directory)
-        await _prune_empty_directory(year_uri, ctx, prune_directory)
-
-
-async def _prune_empty_directory(
-    uri: str,
-    ctx: RequestContext,
-    prune_directory: Callable[[str, RequestContext], Awaitable[None]],
-) -> None:
-    try:
-        await prune_directory(uri, ctx)
-    except Exception:
-        # Non-empty, missing, and busy directories can be retried on a later scan.
-        pass
 
 
 # ---------------------------------------------------------------------------
