@@ -158,9 +158,10 @@ async def ingest_resource_request(
         if server_config is None:
             raise RuntimeError("Server configuration is unavailable for temporary upload")
         store = TempUploadStore.build(server_config)
-        # Shared uploads already live in durable storage, so workers can consume
-        # the reference directly instead of staging a second API-side copy.
-        shared_source_ref = await store.resolve_shared_reference(request.temp_file_id, ctx)
+        # Parsed-result ZIPs skip parser selection and can stay in shared storage.
+        # Other uploads use the same local preparation and routing.
+        if (request.args or {}).get("parse_mode") == ParseMode.NONE:
+            shared_source_ref = await store.resolve_shared_reference(request.temp_file_id, ctx)
         if shared_source_ref is not None:
             path = shared_source_ref.original_filename or request.temp_file_id
             original_filename = shared_source_ref.original_filename or None
@@ -254,7 +255,14 @@ async def ingest_temp_upload(
     raise (PermissionDenied / InvalidArgument) before anything is resolved — the caller
     surfaces that.
     """
-    shared_source_ref = await store.resolve_shared_reference(temp_file_id, ctx)
+    ingest_args = dict(args or {})
+    if parse_mode != ParseMode.DEFAULT:
+        ingest_args.setdefault(
+            "parse_mode", parse_mode.value if isinstance(parse_mode, ParseMode) else parse_mode
+        )
+    shared_source_ref = None
+    if ingest_args.get("parse_mode") == ParseMode.NONE:
+        shared_source_ref = await store.resolve_shared_reference(temp_file_id, ctx)
     resolved = None
     if shared_source_ref is not None:
         source_path = shared_source_ref.original_filename or temp_file_id
@@ -265,12 +273,6 @@ async def ingest_temp_upload(
         source_name = resolved.original_filename
     try:
         try:
-            ingest_args = dict(args or {})
-            if parse_mode != ParseMode.DEFAULT and parse_mode != ParseMode.DEFAULT.value:
-                ingest_args.setdefault(
-                    "parse_mode",
-                    str(parse_mode.value if isinstance(parse_mode, ParseMode) else parse_mode),
-                )
             result = await get_service().resources.add_resource(
                 path=source_path,
                 ctx=ctx,
