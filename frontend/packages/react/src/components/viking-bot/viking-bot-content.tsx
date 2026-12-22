@@ -2,7 +2,7 @@ import { UnavailableReason } from './unavailable-reason.js';
 import { VikingBotRegion } from './viking-bot-region.js';
 import { useI18nRevision } from '../../shared/locale-context.js';
 import { useRef } from 'react';
-import { ViewActivity, useViewActive } from '../../shared/view-activity.js';
+import { useViewActive } from '../../shared/view-activity.js';
 import { resolveVikingBotLabels } from './labels.js';
 import { renderHeaderContent } from './header-content.js';
 import { useBotAnalytics } from './use-bot-analytics.js';
@@ -11,7 +11,7 @@ import { QuickInputScope, useQuickInput } from './use-quick-input.js';
 import type { VikingBotQuickInput } from './capabilities.js';
 import type { VikingBotComposerRef } from './types.js';
 import type { ConversationViewProps } from './types.js';
-import { ConversationComposer } from './lazy-composer.js';
+import { VikingBotComposerSlot } from './viking-bot-composer-slot.js';
 import { ConversationInteraction } from './interaction/interaction-boundary.js';
 import { VikingBotMessageList } from './viking-bot-message-list.js';
 import { withSessionDebugContext } from './message-debug.js';
@@ -26,10 +26,14 @@ import { withSessionDebugContext } from './message-debug.js';
  * are used when they are omitted.
  */
 export function VikingBotContent(
-  props: ConversationViewProps & { revision: number },
+  props: ConversationViewProps & {
+    revision: number;
+    composerActions?: import('react').ReactNode;
+  },
 ) {
   const {
     revision,
+    composerActions,
     slots,
     messages,
     className,
@@ -163,40 +167,32 @@ export function VikingBotContent(
               {interaction ? (
                 <ConversationInteraction key={revision} {...interaction} />
               ) : null}
-              <div
-                className="ov-viking-bot__composer-slot"
-                hidden={Boolean(interaction)}
-              >
-                <ViewActivity active={!interaction}>
-                  {composer ??
-                    // 未提供草稿或发送操作时只展示消息。
-                    (draft !== undefined ? (
-                      <ConversationComposer
-                        ref={inputRef}
-                        value={draft}
-                        attachments={attachments}
-                        accept={accept}
-                        disabled={
-                          !isAvailable || !active || Boolean(interaction)
-                        }
-                        disabledReason={disabledReason}
-                        sending={sending}
-                        canSendWhileStreaming={canSendWhileStreaming}
-                        submitting={submitting}
-                        references={references}
-                        quickInputs={quickInputs}
-                        onQuickInputSelect={selectQuickInput}
-                        onChange={onDraftChange && updateDraft}
-                        onAddFiles={onAddFiles}
-                        onRemoveAttachment={onRemoveAttachment}
-                        onOpenUri={onOpenUri}
-                        onSend={analytics.send}
-                        onCancel={onCancel}
-                        labels={overrides}
-                      />
-                    ) : null)}
-                </ViewActivity>
-              </div>
+              <VikingBotComposerSlot
+                active={active}
+                interaction={interaction}
+                composer={composer}
+                draft={draft}
+                inputRef={inputRef}
+                disabledReason={disabledReason}
+                sending={sending}
+                canSendWhileStreaming={canSendWhileStreaming}
+                submitting={submitting}
+                isAvailable={isAvailable}
+                attachments={attachments}
+                accept={accept}
+                references={references}
+                composerActions={composerActions}
+                quickInputs={quickInputs}
+                selectQuickInput={selectQuickInput}
+                updateDraft={updateDraft}
+                onDraftChange={onDraftChange}
+                onAddFiles={onAddFiles}
+                onRemoveAttachment={onRemoveAttachment}
+                onOpenUri={onOpenUri}
+                onSend={analytics.send}
+                onCancel={onCancel}
+                labels={overrides}
+              />
             </div>
           </VikingBotRegion>
         </div>

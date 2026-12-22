@@ -179,7 +179,14 @@ export function ConsoleTaskNotifications({
     };
     update();
     return tracker.subscribe(update);
-  }, [tracker, locale, copyRevision, api, onOpenMemoryUri]);
+  }, [
+    tracker,
+    locale,
+    copyRevision,
+    api,
+    onOpenMemoryUri,
+    notices?.getContent,
+  ]);
   return (
     <TaskNotificationStackView
       taskNotices={taskNotices}

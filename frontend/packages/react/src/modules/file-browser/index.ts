@@ -17,6 +17,7 @@ export type {
   FileBrowserPreviewActionContext,
 } from './types.js';
 
+export type { FileBrowserWikiConflicts } from './wiki-dashboard/host.js';
 export type { FileBrowserDashboard } from './dashboard-model.js';
 
 export type {
@@ -25,7 +26,11 @@ export type {
   FileBrowserAclOptions,
 } from './acl-types.js';
 
-export type { FileBrowserFooterMetaSlotProps } from './preview-types.js';
+export type {
+  FileBrowserFooterMetaSlotProps,
+  FileBrowserCompileConfigurationSlotProps,
+} from './preview-types.js';
+export type { FileBrowserCompileSourcePickerSlotProps } from './preview-workflow-types.js';
 
 export type { ErrorFallbackSlotProps } from '../../shared/error-boundary/types.js';
 export type {

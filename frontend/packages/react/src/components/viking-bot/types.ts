@@ -175,9 +175,11 @@ export interface ConversationSlots {
   messageList?: ReactNode;
   /** 替换输入区，用于宿主自带输入组件。Replaces the composer. */
   composer?: ReactNode;
+  /** 发送按钮旁的额外控件，仅在使用默认输入区时渲染。Extra controls beside the send button. */
+  composerActions?: ReactNode;
 }
 
-export type VikingBotSlots = ConversationSlots;
+export type VikingBotSlots = Omit<ConversationSlots, 'composerActions'>;
 /** 显示已有消息。提供 onSend 后自动管理本地输入。Use the React key to isolate independent chats. */
 export type VikingBotProps = RootAttributes & {
   ref?: RefObject<VikingBotComposerRef | null>;

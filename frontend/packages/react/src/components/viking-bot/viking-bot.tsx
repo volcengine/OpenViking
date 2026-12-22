@@ -20,7 +20,11 @@ function VikingBotView({
       message={useRenderErrors().bot}
       resetKeys={[props.listKey]}
     >
-      <VikingBotContent {...content} revision={revision} />
+      <VikingBotContent
+        {...content}
+        revision={revision}
+        composerActions={draftOwner ? slots?.composerActions : undefined}
+      />
       {failure && (
         <ErrorNotification
           title={getBuiltInLabels().requestFailed}

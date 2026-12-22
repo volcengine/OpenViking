@@ -13,12 +13,14 @@ import type {
   CanEditCompileSkill,
   CompileConfig,
   PreviewWorkflowProps,
+  RenderCompileSourcePicker,
 } from './preview-workflow-types.js';
 
 export type CompileField = 'from' | 'skill' | 'update_schedule' | 'instruction';
 type Props = PreviewWorkflowProps & {
   canWrite: boolean;
   canEditCompileSkill?: CanEditCompileSkill;
+  renderCompileSourcePicker?: RenderCompileSourcePicker;
   loadingText: string;
   retryText: string;
 };
@@ -35,12 +37,9 @@ export function PreviewCompileDetails(props: Props & { compileName?: string }) {
   const [saved, setSaved] = useState<CompileConfig>();
   const [editing, setEditing] = useState<CompileField>();
   const config = saved ?? query.data;
+  const compileName = config?.compile_name || props.compileName;
   const skillReadOnly =
-    config &&
-    props.canEditCompileSkill?.(
-      config.skill,
-      config.compile_name || props.compileName,
-    ) === false;
+    config && props.canEditCompileSkill?.(config.skill, compileName) === false;
   const canEditField =
     props.canWrite && !(editing === 'skill' && skillReadOnly);
   if (editing && !canEditField) {
@@ -150,6 +149,7 @@ export function PreviewCompileDetails(props: Props & { compileName?: string }) {
             <PreviewCompileEdit
               {...props}
               initial={config}
+              compileName={compileName}
               field={editing}
               onCancel={() => setEditing(undefined)}
               onSaved={(next) => {

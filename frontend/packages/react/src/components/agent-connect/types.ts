@@ -1,3 +1,4 @@
+import type { ComponentType, ReactNode } from 'react';
 import type { RootAttributes } from '../../shared/root-attributes.js';
 
 export type AgentConnectTabId = 'mainstream' | 'custom';
@@ -6,6 +7,15 @@ export type AgentConnectTabId = 'mainstream' | 'custom';
 export interface AgentConnectItem {
   id: string;
   name: string;
+}
+
+/** 自定义接入布局插槽参数。Slot props for customising the AgentConnect header and tab layout. */
+export interface AgentConnectLayoutSlotProps {
+  title: string;
+  tabs: readonly { id: AgentConnectTabId; label: string }[];
+  activeKey: AgentConnectTabId;
+  onActiveChange: (tabId: AgentConnectTabId) => void;
+  children: ReactNode;
 }
 
 /** 从官方文档站加载接入目录。Loads the catalog from the official docs. */
@@ -28,6 +38,8 @@ export interface AgentConnectProps extends RootAttributes {
   agreementUrl?: string;
   /** 是否对适用条目显示「境外」标签，默认 false。Whether to show the overseas tag on eligible agents; defaults to false. */
   showOverseasTag?: boolean;
+  /** 具名插槽，支持宿主扩展顶栏页签。Named slots for extending the header layout. */
+  slots?: { layout?: ComponentType<AgentConnectLayoutSlotProps> };
   /** 复制成功后通知宿主，不传递正文或凭证。Reports success without exposing the copied content. */
   onCopy?: () => void;
 }

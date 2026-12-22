@@ -22,6 +22,7 @@ import type { AgentConnectProps } from '../../components/agent-connect/index.js'
 import type { FileBrowserActionBarLabels } from '../../components/file-browser-action-bar/types.js';
 import type { ExperienceDataSource } from '../experience-dashboard/experience-data-source.js';
 import type { FileBrowserDashboard } from './dashboard-model.js';
+import type { FileBrowserWikiConflicts } from './wiki-dashboard/host.js';
 import type { FilePreviewLabels } from '../../components/file-preview/index.js';
 import type {
   FileTreeEntryRow,
@@ -330,5 +331,6 @@ export type FileBrowserProps = FileBrowserBaseProps &
 
 export interface FileBrowserDashboardSlotProps {
   dashboard: FileBrowserDashboard;
+  createWikiView?: (input: FileBrowserWikiConflicts) => ReactNode;
   children: ReactNode;
 }

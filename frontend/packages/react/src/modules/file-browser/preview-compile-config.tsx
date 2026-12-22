@@ -11,13 +11,15 @@ import { tabDomId } from '../../components/file-preview/use-file-preview-ids.js'
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import { normalizeResourceUri } from '../../shared/resource-uri.js';
 import { resolveDashboardUri } from './dashboard-resource.js';
-import { readCompileCatalog } from './dashboard-data.js';
+import { readCompileCatalog, type CompileTarget } from './dashboard-data.js';
 import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import { PreviewQueryState } from './preview-query-state.js';
+import type { FileBrowserPreviewSlots } from './preview-types.js';
 import { PreviewCompileDetails } from './preview-compile-details.js';
 import type {
   CanEditCompileSkill,
   PreviewWorkflowProps,
+  RenderCompileSourcePicker,
 } from './preview-workflow-types.js';
 export type { CompileField } from './preview-compile-details.js';
 
@@ -25,6 +27,11 @@ export function PreviewCompileConfig(
   props: PreviewWorkflowProps & {
     canWrite: boolean;
     canEditCompileSkill?: CanEditCompileSkill;
+    renderCompileSourcePicker?: RenderCompileSourcePicker;
+    renderCompileConfiguration?: FileBrowserPreviewSlots['compileConfiguration'];
+    onEditingChange: (_editing: boolean) => void;
+    onBusyChange: (_busy: boolean) => void;
+    isEditingOrSaving: boolean;
     loadingText: string;
     retryText: string;
   },
@@ -50,9 +57,29 @@ export function PreviewCompileConfig(
   );
   const [selected, setSelected] = useState<string>();
   const tabsId = useId();
-  const choices = query.data ?? [];
+  const choices: CompileTarget[] = query.data ?? [];
   const choice =
     choices.find((item) => item.compile_name === selected) ?? choices[0];
+  const details = choice && (
+    <PreviewCompileDetails
+      key={choice.compile_name ?? choice.to}
+      {...props}
+      compileName={choice.compile_name}
+    />
+  );
+  const editor =
+    choice?.compile_name && props.renderCompileConfiguration ? (
+      <props.renderCompileConfiguration
+        {...{
+          children: details,
+          compileName: choice.compile_name,
+          skillUri: choice.skill,
+          canWrite: props.canWrite,
+          onEditingChange: props.onEditingChange,
+          onBusyChange: props.onBusyChange,
+        }}
+      />
+    ) : undefined;
   return (
     <>
       <PreviewQueryState
@@ -112,7 +139,11 @@ export function PreviewCompileConfig(
           onChange={setSelected}
         >
           {choices.map((item) => (
-            <Tabs.TabPane key={item.compile_name} title={item.compile_name} />
+            <Tabs.TabPane
+              key={item.compile_name}
+              title={item.compile_name}
+              disabled={props.isEditingOrSaving && item !== choice}
+            />
           ))}
         </Tabs>
       ) : null}
@@ -128,11 +159,7 @@ export function PreviewCompileConfig(
               : undefined
           }
         >
-          <PreviewCompileDetails
-            key={choice.compile_name ?? choice.to}
-            {...props}
-            compileName={choice.compile_name}
-          />
+          {editor ?? details}
         </div>
       ) : null}
     </>

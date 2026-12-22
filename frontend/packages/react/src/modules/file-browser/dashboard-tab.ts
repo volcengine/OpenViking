@@ -7,7 +7,7 @@ import { dashboardKey, type FileBrowserDashboard } from './dashboard-model.js';
 import { EmbeddedExperienceDashboard } from '../experience-dashboard/experience-dashboard.js';
 import type { ExperienceDataSource } from '../experience-dashboard/experience-data-source.js';
 import type { FileBrowserDashboardLabels } from './types.js';
-import { WikiDashboardView } from './wiki-dashboard-pane.js';
+import { WikiDashboardView, createWikiView } from './wiki-dashboard-pane.js';
 import type { useWikiDashboard } from './use-wiki-dashboard.js';
 
 export function createDashboardTab(
@@ -79,7 +79,13 @@ export function createDashboardTab(
     kind: 'content',
     hideWhileEditing: true,
     content: renderDashboard
-      ? createElement(renderDashboard, { dashboard, children: content })
+      ? createElement(renderDashboard, {
+          dashboard,
+          children: content,
+          createWikiView: experience
+            ? undefined
+            : (input) => createWikiView(uri, input),
+        })
       : content,
   };
 }

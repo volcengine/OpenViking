@@ -95,6 +95,8 @@ export function FileBrowserPreviewPaneContent({
     },
     canWrite,
     canEditCompileSkill,
+    renderCompileSourcePicker: previewSlots?.compileSourcePicker,
+    renderCompileConfiguration: previewSlots?.compileConfiguration,
     allowSystemEdit:
       tab?.kind === 'file' &&
       Boolean(tab.editing) &&

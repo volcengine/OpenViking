@@ -15,6 +15,7 @@ import { isBinaryFile } from './fs-file-kind.js';
 import { scopeKeyOf } from '../../shared/request/fs-scope.js';
 import type { FileBrowserDashboard } from './dashboard-model.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
+import type { FileBrowserPreviewSlots } from './preview-types.js';
 import type { CanEditCompileSkill } from './preview-workflow-types.js';
 
 export function useFileBrowserPreviewActions({
@@ -25,6 +26,8 @@ export function useFileBrowserPreviewActions({
   dashboard,
   canWrite,
   canEditCompileSkill,
+  renderCompileSourcePicker,
+  renderCompileConfiguration,
   allowSystemEdit,
   canManage,
   locale,
@@ -41,6 +44,8 @@ export function useFileBrowserPreviewActions({
   dashboard?: FileBrowserDashboard;
   canWrite: boolean;
   canEditCompileSkill?: CanEditCompileSkill;
+  renderCompileSourcePicker?: FileBrowserPreviewSlots['compileSourcePicker'];
+  renderCompileConfiguration?: FileBrowserPreviewSlots['compileConfiguration'];
   allowSystemEdit?: boolean;
   canManage: boolean;
   locale: Locale;
@@ -152,6 +157,8 @@ export function useFileBrowserPreviewActions({
             uri={opened?.uri ?? uri}
             canWrite={canWrite}
             canEditCompileSkill={canEditCompileSkill}
+            renderCompileSourcePicker={renderCompileSourcePicker}
+            renderCompileConfiguration={renderCompileConfiguration}
             versioned={
               policy.versionedFile || (!isFile && dashboard?.kind === 'wiki')
             }

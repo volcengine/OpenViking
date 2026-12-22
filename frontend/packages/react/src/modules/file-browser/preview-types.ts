@@ -2,6 +2,7 @@ import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import type { ReadDashboardHint } from './dashboard-resource.js';
 import type { DirectorySummaryLabels } from './file-browser-labels.js';
 import type { ReactNode } from 'react';
+import type { RenderCompileSourcePicker } from './preview-workflow-types.js';
 import type { FilePreviewAnnotationLocator } from '../../components/file-preview/file-preview-edit-context.js';
 import type {
   FilePreviewActions,
@@ -28,6 +29,10 @@ export interface FileBrowserPreviewActionContext extends FilePreviewActions {
 }
 
 export interface FileBrowserPreviewSlots {
+  /** Replace source editing for selected configurations. Return children for the default picker. */
+  compileSourcePicker?: RenderCompileSourcePicker;
+  /** Reuse a host's editor for the selected named compilation. Unhandled configurations use the default editor. */
+  compileConfiguration?: import('react').ComponentType<FileBrowserCompileConfigurationSlotProps>;
   /** Replaces the read-only directory body under viking://system. */
   systemDirectoryBody?: ReactNode;
   /** Adds host metadata beside the built-in character count and update time. */
@@ -85,4 +90,13 @@ export interface FileBrowserFooterMetaSlotProps {
   kind: 'directory' | 'file';
   uri: string;
   expiresAt?: string | null;
+}
+
+export interface FileBrowserCompileConfigurationSlotProps {
+  compileName: string;
+  skillUri?: string;
+  canWrite: boolean;
+  children: ReactNode;
+  onEditingChange: (_editing: boolean) => void;
+  onBusyChange: (_busy: boolean) => void;
 }

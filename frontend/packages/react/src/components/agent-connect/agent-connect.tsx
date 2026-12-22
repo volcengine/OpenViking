@@ -5,10 +5,8 @@ import { useId, useState } from 'react';
 
 import { AgentConnectDetailView } from './agent-connect-detail.js';
 import { AgentConnectIcon } from './agent-connect-icon.js';
-import {
-  decorateAgentConnectItem,
-  getNextAgentConnectTab,
-} from './agent-connect-design.js';
+import { decorateAgentConnectItem } from './agent-connect-design.js';
+import { AgentConnectTabs } from './agent-connect-tabs.js';
 import { AgentConnectLoadState } from './agent-connect-load-state.js';
 import type { AgentConnectCatalogState } from './catalog.js';
 import { useAgentConnectScroll } from './use-agent-connect-scroll.js';
@@ -37,6 +35,7 @@ export function AgentConnectView({
   activeKey: controlledTabId,
   selectedKey: controlledSelectedId,
   onActiveChange,
+  slots,
   onSelectionChange,
   onCopy,
   className,
@@ -58,18 +57,18 @@ export function AgentConnectView({
     className: ['ov-agent-connect', className].filter(Boolean).join(' '),
   };
 
-  if (!catalog || !selected) {
-    return (
-      <div {...rootProps}>
-        <AgentConnectLoadState
-          loading={state.status === 'loading'}
-          onRetry={onRetry}
-        />
-      </div>
-    );
+  const loadState = (
+    <AgentConnectLoadState
+      loading={state.status === 'loading'}
+      onRetry={onRetry}
+      embedded={Boolean(slots?.layout)}
+    />
+  );
+  if ((!catalog || !selected) && !slots?.layout) {
+    return <div {...rootProps}>{loadState}</div>;
   }
   const title = i18next.t('connection_agent', '连接 Agent');
-  const tabs = [
+  const agentTabs = [
     {
       id: 'mainstream',
       label: i18next.t('access_to_mainstream_agents', '接入主流 Agent'),
@@ -79,9 +78,11 @@ export function AgentConnectView({
       label: i18next.t('developing_your_own_agent', '开发自己的 Agent'),
     },
   ] as const;
-  const items = catalog[activeKey];
-  const tabIndex = tabs.findIndex((tab) => tab.id === activeKey);
-  const activeIndex = Math.max(0, tabIndex);
+  const items = catalog?.[activeKey];
+  const activeIndex = Math.max(
+    0,
+    agentTabs.findIndex((tab) => tab.id === activeKey),
+  );
   function selectTab(tabId: AgentConnectTabId) {
     if (tabId !== activeKey) {
       track('agent_connect_tab_change');
@@ -96,94 +97,83 @@ export function AgentConnectView({
     onSelectionChange?.(item.id, { id: item.id, name: item.name });
   }
 
+  const content =
+    catalog && items && selected ? (
+      <div
+        className={`ov-agent-connect__layout${activeKey === 'custom' ? ' ov-agent-connect__layout--custom' : ''}`}
+      >
+        <ul ref={listRef} className="ov-agent-connect__list">
+          {items.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                className="ov-agent-connect__item"
+                aria-pressed={item.id === selected.id}
+                onClick={() => handleSelectItem(item)}
+              >
+                <AgentConnectIcon
+                  asset={item.icon}
+                  className="ov-agent-connect__item-icon"
+                />
+                <span className="ov-agent-connect__item-name">{item.name}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <AgentConnectDetailView
+          key={`${activeKey}:${selected.id}`}
+          selected={decorateAgentConnectItem(selected, showOverseasTag)}
+          guideId={guideId}
+          onGuideChange={selectGuide}
+          installerTemplates={catalog.installerTemplates}
+          installerCommand={catalog.installerCommand}
+          apiKey={apiKey}
+          baseUrl={baseUrl}
+          isEnterprise={enterprise}
+          agreementUrl={agreementUrl}
+          onCopy={onCopy}
+        />
+      </div>
+    ) : (
+      loadState
+    );
+
   return (
     <div {...rootProps}>
       <div className="ov-agent-connect__canvas">
-        <header className="ov-agent-connect__header">
-          <h2 className="ov-agent-connect__title">{title}</h2>
-          <div
-            className="ov-agent-connect__tabs"
-            role="tablist"
-            aria-label={title}
+        {slots?.layout ? (
+          <slots.layout
+            title={title}
+            tabs={agentTabs}
+            activeKey={activeKey}
+            onActiveChange={selectTab}
           >
-            {tabs.map((tab, index) => (
-              <button
-                key={tab.id}
-                id={`${id}-tab-${index}`}
-                className="ov-agent-connect__tab"
-                type="button"
-                role="tab"
-                aria-selected={index === activeIndex}
-                aria-controls={`${id}-panel`}
-                tabIndex={index === activeIndex ? 0 : -1}
-                onClick={() => selectTab(tab.id)}
-                onKeyDown={(event) => {
-                  const next = getNextAgentConnectTab(
-                    event.key,
-                    index,
-                    tabs.length,
-                  );
-                  if (next === undefined) {
-                    return;
-                  }
-                  const nextTab = tabs[next];
-                  if (!nextTab) {
-                    return;
-                  }
-                  event.preventDefault();
-                  const buttons =
-                    event.currentTarget.parentElement?.querySelectorAll(
-                      'button',
-                    );
-                  buttons?.[next]?.focus();
-                  selectTab(nextTab.id);
+            {content}
+          </slots.layout>
+        ) : (
+          <>
+            <header className="ov-agent-connect__header">
+              <h2 className="ov-agent-connect__title">{title}</h2>
+              <AgentConnectTabs
+                id={id}
+                label={title}
+                tabs={agentTabs}
+                activeIndex={activeIndex}
+                onSelect={(index) => {
+                  const tab = agentTabs[index];
+                  if (tab) selectTab(tab.id);
                 }}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </header>
-        <div
-          id={`${id}-panel`}
-          className={`ov-agent-connect__layout${activeKey === 'custom' ? ' ov-agent-connect__layout--custom' : ''}`}
-          role="tabpanel"
-          aria-labelledby={`${id}-tab-${activeIndex}`}
-        >
-          <ul ref={listRef} className="ov-agent-connect__list">
-            {items.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  className="ov-agent-connect__item"
-                  aria-pressed={item.id === selected.id}
-                  onClick={() => handleSelectItem(item)}
-                >
-                  <AgentConnectIcon
-                    asset={item.icon}
-                    className="ov-agent-connect__item-icon"
-                  />
-                  <span className="ov-agent-connect__item-name">
-                    {item.name}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          <AgentConnectDetailView
-            key={`${activeKey}:${selected.id}`}
-            selected={decorateAgentConnectItem(selected, showOverseasTag)}
-            guideId={guideId}
-            onGuideChange={selectGuide}
-            installerTemplates={catalog.installerTemplates}
-            installerCommand={catalog.installerCommand}
-            apiKey={apiKey}
-            baseUrl={baseUrl}
-            isEnterprise={enterprise}
-            agreementUrl={agreementUrl}
-            onCopy={onCopy}
-          />
-        </div>
+              />
+            </header>
+            <div
+              id={`${id}-panel`}
+              role="tabpanel"
+              aria-labelledby={`${id}-tab-${activeIndex}`}
+            >
+              {content}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
