@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import re
 import threading
 import time
 from types import SimpleNamespace
@@ -1160,6 +1161,84 @@ async def test_grep_allowed_uris_filters_before_node_limit(monkeypatch):
         {"line": 1, "uri": "viking://resources/tagged.md", "content": "match", "size": 5}
     ]
     assert result["files_scanned"] == 1
+
+
+class _PythonGrepPattern:
+    def __init__(self, pattern, case_insensitive):
+        self._regex = re.compile(pattern, re.IGNORECASE if case_insensitive else 0)
+
+    def matching_lines(self, lines, limit):
+        found = []
+        for index, line in enumerate(lines):
+            if self._regex.search(line):
+                found.append(index)
+                if len(found) >= limit:
+                    break
+        return found
+
+
+@pytest.mark.asyncio
+async def test_grep_content_transform_uses_native_scanner_and_hides_memory_metadata(
+    monkeypatch, fs
+):
+    content = (
+        'first\nneedle in visible body\ntail\n\n<!-- MEMORY_FIELDS {"secret":"needle-secret"} -->'
+    ).encode()
+    uri = "viking://user/alice/memories/note.md"
+    native_grep = AsyncMock(
+        name="native_grep",
+        return_value={
+            "matches": [
+                {
+                    "file": "note.md",
+                    "line": 2,
+                    "content": "needle in visible body",
+                    "size": len(content),
+                },
+                {
+                    "file": "note.md",
+                    "line": 5,
+                    "content": '<!-- MEMORY_FIELDS {"secret":"needle-secret"} -->',
+                    "size": len(content),
+                },
+            ],
+            "files_scanned": 1,
+        },
+    )
+    fallback_grep = AsyncMock(
+        name="fallback_grep",
+        return_value={"matches": [], "count": 0, "match_count": 0, "files_scanned": 0},
+    )
+    monkeypatch.setattr(fs._async_agfs, "grep", native_grep)
+    monkeypatch.setattr(fs, "_grep_encrypted", fallback_grep)
+    monkeypatch.setattr(fs, "_read_bytes", AsyncMock(return_value=content))
+
+    async def compile_pattern(pattern, case_insensitive):
+        return _PythonGrepPattern(pattern, case_insensitive)
+
+    monkeypatch.setattr(grep_module, "_compile_grep_pattern", compile_pattern)
+    ctx = RequestContext(user=UserIdentifier("alice", "user"), role=Role.ROOT)
+
+    result = await FSService(viking_fs=fs).grep(
+        "viking://user/alice/memories",
+        "needle",
+        ctx=ctx,
+        before_context=1,
+        after_context=1,
+    )
+
+    native_grep.assert_awaited_once()
+    fallback_grep.assert_not_awaited()
+    assert result["matches"] == [
+        {
+            "line": 2,
+            "uri": uri,
+            "content": "needle in visible body",
+            "size": len(content),
+            "before_context": [{"line": 1, "content": "first"}],
+            "after_context": [{"line": 3, "content": "tail"}],
+        }
+    ]
 
 
 @pytest.mark.asyncio
