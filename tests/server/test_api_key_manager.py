@@ -1113,6 +1113,55 @@ async def test_explicit_fresh_list_bypasses_watcher_interval(manager_service):
         await writer.close()
 
 
+async def test_watched_writer_reconciles_account_created_before_first_signature(
+    manager_service, monkeypatch
+):
+    writer = build_api_key_manager(root_key=ROOT_KEY, viking_fs=manager_service.viking_fs)
+    reader = build_api_key_manager(
+        root_key=ROOT_KEY,
+        viking_fs=manager_service.viking_fs,
+        account_store_watch_enabled=True,
+        account_store_watch_interval_seconds=0.01,
+    )
+    signature_started = asyncio.Event()
+    allow_signature = asyncio.Event()
+    compute_signature = reader._store._compute_store_signature
+
+    async def delayed_first_signature():
+        if not signature_started.is_set():
+            signature_started.set()
+            await allow_signature.wait()
+        return await compute_signature()
+
+    monkeypatch.setattr(reader._store, "_compute_store_signature", delayed_first_signature)
+    account = _uid()
+    try:
+        await writer.load()
+        await reader.load()
+        await asyncio.wait_for(signature_started.wait(), timeout=2)
+        key = await writer.create_account(account, "alice")
+        allow_signature.set()
+
+        deadline = asyncio.get_running_loop().time() + 1
+        while True:
+            try:
+                identity = await reader.resolve_identity(key)
+                break
+            except UnauthenticatedError as exc:
+                if asyncio.get_running_loop().time() >= deadline:
+                    raise AssertionError(
+                        "watched writable store did not reconcile an account created "
+                        "before its first signature"
+                    ) from exc
+                await asyncio.sleep(0.01)
+
+        assert (identity.account_id, identity.user_id) == (account, "alice")
+    finally:
+        allow_signature.set()
+        await reader.close()
+        await writer.close()
+
+
 async def test_watched_reader_observes_registration_and_deletion(manager_service, monkeypatch):
     writer = build_api_key_manager(root_key=ROOT_KEY, viking_fs=manager_service.viking_fs)
     reader = build_api_key_manager(
