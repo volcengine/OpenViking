@@ -17,7 +17,7 @@ from openviking.telemetry import get_ingestion_source_type
 
 from .config import load_configuration
 from .file_reporter import FileEventReporter
-from .token_sources import get_dashboard_token_source_type
+from .token_sources import get_dashboard_token_source_type, get_understanding_usage_purpose
 
 logger = logging.getLogger(__name__)
 _reporter = None
@@ -67,7 +67,6 @@ def report_understanding_usage(response_id: str, response: dict) -> None:
                     "total_tokens": tokens,
                     "timestamp": updated_at * 1000,
                     "provider": "understanding_api",
-                    "usage_purpose": "resource_parse",
                 },
             )
         )
@@ -147,6 +146,8 @@ def make_subscriber(reporter, config):
             payload["duration_ms"] = float(source["duration_seconds"]) * 1000
         # Keep the original event id on retransmission. Task terminal ids are deterministic.
         payload["event_id"] = source.get("event_id") or "evt_" + uuid.uuid4().hex
+        if name in {"understanding_call", "understanding_parse_usage"}:
+            payload["usage_purpose"] = get_understanding_usage_purpose(payload)
         if name == "understanding_parse_usage":
             if not event.account_id or not event.user_id:
                 return
@@ -179,7 +180,8 @@ def make_subscriber(reporter, config):
                     or get_dashboard_token_source_type(source.get("task_type"))
                     or "unknown"
                 )
-            payload["usage_purpose"] = _usage_purpose(name, payload)
+            if name != "understanding_call":
+                payload["usage_purpose"] = _usage_purpose(name, payload)
             payload["call_count"] = 1
         if name in {"vlm_call", "embedding_call"} and payload.get("cost_bearer") not in (
             "ov",

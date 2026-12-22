@@ -15,6 +15,9 @@ _memory_source_task_ids = ContextVar("metric_memory_source_task_ids", default=No
 _memory_batch_context: ContextVar[dict[str, Any] | None] = ContextVar(
     "metric_memory_batch_context", default=None
 )
+_understanding_context: ContextVar[dict[str, str] | None] = ContextVar(
+    "metric_understanding_context", default=None
+)
 
 
 def get_memory_type():
@@ -62,6 +65,57 @@ def bind_memory_batch(ctx, task_ids):
 
 
 @contextmanager
+def bind_understanding_context(ctx, *, source_type):
+    """Keep the authenticated caller and source available before a Task exists."""
+    fields = {"source_type": source_type}
+    account_id = getattr(ctx, "account_id", None)
+    user_id = getattr(getattr(ctx, "user", None), "user_id", None)
+    if account_id:
+        fields["account_id"] = account_id
+    if user_id:
+        fields["user_id"] = user_id
+    token = _understanding_context.set(fields)
+    try:
+        yield
+    finally:
+        _understanding_context.reset(token)
+
+
+def _understanding_fields(fields):
+    from .token_sources import get_understanding_usage_purpose, get_understanding_usage_source
+
+    explicit = _understanding_context.get()
+    use_ambient_context = True
+    if explicit is not None:
+        owner_keys = ("account_id", "user_id")
+        task_owner_mismatch = any(
+            key in fields and key in explicit and fields[key] != explicit[key] for key in owner_keys
+        )
+        root = get_observability_context().root
+        root_owner_mismatch = root is not None and any(
+            key in explicit and getattr(root, key) != explicit[key] for key in owner_keys
+        )
+        if task_owner_mismatch:
+            # A Task or inherited queue root for another owner cannot attribute
+            # the current authenticated resource operation.
+            fields = {}
+        use_ambient_context = not (task_owner_mismatch or root_owner_mismatch)
+        fields.update({key: explicit[key] for key in owner_keys if key in explicit})
+        if not use_ambient_context or fields.get("task_type") in (None, "", "unknown", "other"):
+            fields["source_type"] = get_understanding_usage_source(
+                fields,
+                fallback_source=explicit["source_type"],
+                use_ambient_context=use_ambient_context,
+            )
+        if root_owner_mismatch:
+            fields.setdefault("request_id", "")
+    fields["usage_purpose"] = get_understanding_usage_purpose(
+        fields, use_ambient_context=use_ambient_context
+    )
+    return fields
+
+
+@contextmanager
 def bind_embedding_purpose(purpose):
     token = _embedding_purpose.set(
         purpose if purpose in {"memory", "resource", "skill", "search_query"} else "unknown"
@@ -92,6 +146,8 @@ def event_context(name):
         "skill_mutation",
         "vlm.call",
         "embedding.call",
+        "understanding_call",
+        "understanding_parse_usage",
     }:
         batch_fields = dict(memory_batch)
         sources = _memory_source_task_ids.get()
@@ -109,6 +165,8 @@ def event_context(name):
             batch_fields["usage_purpose"] = "memory_extract"
         elif name == "embedding.call":
             batch_fields["usage_purpose"] = _embedding_purpose.get()
+        elif name in {"understanding_call", "understanding_parse_usage"}:
+            return _understanding_fields(batch_fields)
         return batch_fields
     if name == "file_mutation" and memory_task_id:
         # Shared memory batch workers outlive their first queue request. Use
@@ -154,4 +212,6 @@ def event_context(name):
             }.get(context.task_type, "unknown")
     if name == "embedding.call":
         fields["usage_purpose"] = _embedding_purpose.get()
+    elif name in {"understanding_call", "understanding_parse_usage"}:
+        return _understanding_fields(fields)
     return fields

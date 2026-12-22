@@ -104,7 +104,9 @@ def test_metric_datasource_publishes_to_shared_bus_without_metrics_init():
         ("vlm.call", None, "admin_reindex", "OK", "reindex", "unknown"),
         ("embedding.call", None, None, "OK", "unknown", "unknown"),
         ("vlm.call", None, None, "timeout", "unknown", "unknown"),
-        ("understanding_call", "document", None, "OK", "document", "unknown"),
+        ("understanding_call", "document", None, "OK", "document", "resource_parse"),
+        ("understanding_call", None, "session_commit", "OK", "session_commit", "memory_extract"),
+        ("understanding_call", None, None, "OK", "unknown", "other"),
     ],
 )
 def test_dashboard_export_enriches_its_copy_only(
