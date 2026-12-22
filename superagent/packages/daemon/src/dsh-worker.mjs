@@ -112,10 +112,12 @@ export class DshWorkerPool {
     this.logger?.warn?.('dsh_worker_connection_lost', { error: error?.message ?? String(error) });
   }
 
-  // Bring the shared client up before a turn leases it. Concurrent turns share
-  // one start; nothing is spawned when the client is already running.
+  // Bring the shared client up before a turn leases it, and let the daemon
+  // re-check a migration it has not accepted yet (a client can be running
+  // while its settings migration still refuses). Concurrent turns share one
+  // check; the daemon's ensure is a no-op once the client is ready.
   async _ensureStarted() {
-    if (this.client.running || !this.ensureClient) return;
+    if (!this.ensureClient) return;
     this.ensuring ??= Promise.resolve().then(() => this.ensureClient()).finally(() => { this.ensuring = null; });
     await this.ensuring;
   }
@@ -177,7 +179,10 @@ export class DshWorkerPool {
       }
       // A stopped client is a process that is gone (or being restarted): the
       // same passing failure as a lost connection, not the task's verdict.
-      if (!this.client.running && this.ensureClient) {
+      // Caller-supplied ensureClient runs on every turn, not only while the
+      // client is stopped: a client can be running while its settings
+      // migration still refuses, and the daemon must check it before work.
+      if (this.ensureClient) {
         try {
           await this._ensureStarted();
         } catch (error) {

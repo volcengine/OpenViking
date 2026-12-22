@@ -137,4 +137,88 @@ describe('a worker-only instance starts its shared DSH client', () => {
       await env.stop();
     }
   });
+
+  it('a second same-process DSH worker turn also refuses an unverified migration', { concurrency: false }, async (t) => {
+    const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-review-bin-'));
+    t.after(() => fs.rmSync(binDir, { recursive: true, force: true }));
+    const fakeDsh = installNodeCommand(binDir, 'dsh', { file: FAKE_DSH });
+    const savedHide = process.env.FAKE_DSH_HIDE_ROUTE_MODELS;
+    process.env.FAKE_DSH_HIDE_ROUTE_MODELS = '1';
+    let env;
+    try {
+      env = await startMockEnv({
+        config: { scheduler: 'workers', dshBin: fakeDsh, dshHomeMode: 'isolated', dshSkillRoots: [] },
+        prepare: (dir) => {
+          const legacy = path.join(dir, 'data', 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
+          fs.mkdirSync(path.dirname(legacy), { recursive: true, mode: 0o700 });
+          fs.writeFileSync(legacy, `${JSON.stringify([{ id: 'llm-pi-ai', config: { providers: {
+            gateway: { api: 'openai-completions', baseURL: 'http://127.0.0.1:9', models: [{ id: 'test-model', name: 'gateway' }] },
+          } } }])}\n`, { mode: 0o600 });
+        },
+      });
+    } finally {
+      if (savedHide === undefined) delete process.env.FAKE_DSH_HIDE_ROUTE_MODELS;
+      else process.env.FAKE_DSH_HIDE_ROUTE_MODELS = savedHide;
+    }
+    try {
+      env.daemon.workerSettings.setRuntime('dsh');
+      const pendingPath = path.join(env.daemon.config.dataDir, 'dsh', 'settings-migration.json');
+      const createTask = (eventId, messageId, content) => {
+        const inbound = env.daemon.store.ingest(chatEvent({
+          eventId, messageId, content, senderId: 'ou_mockOwner12345',
+        })).inbound;
+        const row = {
+          ...inbound,
+          event_id: inbound.eventId,
+          connector_instance: inbound.connectorInstance,
+          scope_key: inbound.scopeKey,
+          chat_id: inbound.chatId,
+          thread_id: inbound.threadId,
+          message_id: inbound.messageId,
+          chat_type: inbound.chatType,
+          sender_id: inbound.senderId,
+        };
+        return env.daemon.tasks.create({ rows: [row], title: content, runtime: 'dsh' });
+      };
+      const waitEnded = (id) => env.waitFor(() => ['done', 'failed', 'blocked', 'dropped', 'stopped']
+        .includes(env.daemon.tasks.get(id)?.status), 20_000);
+      const lastReport = (id) => env.daemon.tasks.db
+        .prepare('SELECT * FROM task_reports WHERE task_id = ? ORDER BY id DESC LIMIT 1').get(id);
+
+      createTask('evt-review-migrate-1', 'om-review-migrate-1', 'first dsh task');
+      await waitEnded('t1');
+      const first = env.daemon.tasks.get('t1');
+      assert.equal(first.status, 'failed');
+      assert.match(lastReport('t1')?.summary ?? '', /were written to profile sdk-preset/);
+      assert.equal(env.daemon.dshClient.running, true);
+      assert.equal(env.daemon.dshMigrated, false);
+      assert.equal(fs.existsSync(pendingPath), true, 'the failed verification left its pending record');
+
+      // The client is already running: the second turn must still let the
+      // daemon re-check the pending migration instead of skipping it and
+      // running on the unverified routes.
+      createTask('evt-review-migrate-2', 'om-review-migrate-2', 'second dsh task');
+      await waitEnded('t2');
+      const second = env.daemon.tasks.get('t2');
+      assert.equal(second.status, 'failed', 'the second turn also refuses the unverified migration');
+      assert.match(lastReport('t2')?.summary ?? '', /were written to profile sdk-preset/);
+      assert.equal(env.daemon.dshMigrated, false);
+      assert.equal(fs.existsSync(pendingPath), true);
+      assert.equal(second.draft, '');
+
+      // Once the catalogue serves the route, a restarted client's next turn
+      // verifies the pending routes, clears the record and runs.
+      delete env.daemon.dshClient.launch.env.FAKE_DSH_HIDE_ROUTE_MODELS;
+      await env.daemon.dshClient.stop();
+      createTask('evt-review-migrate-3', 'om-review-migrate-3', 'third dsh task');
+      await waitEnded('t3');
+      const third = env.daemon.tasks.get('t3');
+      assert.equal(third.status, 'done', `third task: ${third.summary}`);
+      assert.match(third.draft, /echo: /);
+      assert.equal(env.daemon.dshMigrated, true);
+      assert.equal(fs.existsSync(pendingPath), false);
+    } finally {
+      await env.stop();
+    }
+  });
 });
