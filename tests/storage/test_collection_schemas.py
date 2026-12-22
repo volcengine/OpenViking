@@ -6,7 +6,7 @@ import hashlib
 import json
 import logging
 import threading
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager
 from functools import partial
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -88,11 +88,9 @@ class TextEmbeddingHandler(ProductionTextEmbeddingHandler):
         settings = VectorRuntimeSettings(
             embedding, VectorDBBackendConfig(dimension=2), "test", False
         )
-        revision = (object(), object())
         manager = SimpleNamespace(
             add_update_consumer=lambda **kwargs: None,
-            resolve_account=AsyncMock(return_value=(revision, settings)),
-            account_revision=lambda _: nullcontext(revision),
+            resolve_account=AsyncMock(return_value=settings),
         )
         # Factory is injected on this test's effective model only.
         object.__setattr__(embedding, "get_embedder", config.embedding.get_embedder)

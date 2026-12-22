@@ -28,8 +28,7 @@ import asyncio
 import threading
 import time
 from concurrent.futures import Future as ConcurrentFuture
-from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Awaitable, Callable, Generic, Iterable, Optional, TypeVar
 
@@ -60,8 +59,6 @@ class AccountConfigView(Generic[C, A]):
 
     _account: A
     _cluster: C
-    # Candidate/restore views are not live publications.
-    revision: tuple[object, object] | None = field(default=None, compare=False, repr=False)
 
     @property
     def account(self) -> A:
@@ -169,7 +166,6 @@ class _AccountEntry(Generic[A]):
 
     config: A
     last_access: float
-    revision: object = field(default_factory=object)
 
 
 @dataclass(frozen=True)
@@ -236,7 +232,6 @@ class RuntimeConfigManager(Generic[C, A]):
         # requests mutating the same scope can't interleave read-merge-write.
         self._scope_locks = KeyedAsyncLockPool[tuple]()
         self._publication_lock = threading.RLock()
-        self._cluster_revision = object()
         self._notification_tails: dict[ConfigScope, ConcurrentFuture[None]] = {}
         self._refresh_task_lock = threading.Lock()
         self._refresh_task: Optional[asyncio.Task] = None
@@ -317,15 +312,6 @@ class RuntimeConfigManager(Generic[C, A]):
                 )
                 self._persisted_settings[scope] = persisted_settings
 
-    @contextmanager
-    def account_revision(self, account_id: str):
-        """Guard a short synchronous cache lookup or swap against config publication."""
-        with self._publication_lock:
-            entry = self._accounts.get(account_id)
-            if entry is not None:
-                entry.last_access = time.monotonic()
-            yield (entry.revision, self._cluster_revision) if entry is not None else None
-
     async def get_account(self, account_id: str, field: str) -> Any:
         """Load an Account field, retaining deprecated whole-section fallback."""
         return await self.resolve_account(account_id, lambda view: view.get(field))
@@ -348,9 +334,7 @@ class RuntimeConfigManager(Generic[C, A]):
             with self._publication_lock:
                 entry = self._accounts.get(account_id)
                 if entry is not None:
-                    view = AccountConfigView(
-                        entry.config, self._get_config(), (entry.revision, self._cluster_revision)
-                    )
+                    view = AccountConfigView(entry.config, self._get_config())
                     break
         result = resolver(view)
         import inspect
@@ -693,7 +677,6 @@ class RuntimeConfigManager(Generic[C, A]):
                 raise ValueError("cluster publication requires a candidate")
             old = self._get_config()
             self._set_config(candidate)
-            self._cluster_revision = object()
             self._persisted_settings[scope] = persisted_settings
             return ConfigChangeEvent(
                 scope=scope,
@@ -733,7 +716,9 @@ class RuntimeConfigManager(Generic[C, A]):
             reason=reason,
         )
 
-    def _chain_notification(self, event: ConfigChangeEvent) -> Optional[_PendingNotification]:
+    def _chain_notification(
+        self, event: ConfigChangeEvent
+    ) -> Optional[_PendingNotification]:
         """Link an event to the preceding notification for the same scope."""
         is_evict = event.reason is ConfigChangeReason.EVICT
         if not event.changed_sections and not is_evict:
@@ -893,7 +878,10 @@ class RuntimeConfigManager(Generic[C, A]):
         async with self._lock_for(scope):
             with self._publication_lock:
                 entry = self._accounts.get(account_id)
-                if entry is None or time.monotonic() - entry.last_access <= ACCOUNT_IDLE_TTL_SECS:
+                if (
+                    entry is None
+                    or time.monotonic() - entry.last_access <= ACCOUNT_IDLE_TTL_SECS
+                ):
                     return
                 self._accounts.pop(account_id)
                 self._persisted_settings.pop(scope, None)

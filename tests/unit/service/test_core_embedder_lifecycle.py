@@ -3,7 +3,6 @@
 """Service lifecycle coverage for model clients."""
 
 import asyncio
-from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -14,14 +13,6 @@ from openviking.config.vector import VectorRuntimeSettings
 from openviking.service.core import OpenVikingService
 from openviking_cli.utils.config.embedding_config import EmbeddingConfig
 from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
-
-
-def fixed_resolver(settings):
-    revision = (object(), object())
-    return SimpleNamespace(
-        resolve_versioned=AsyncMock(return_value=(revision, settings)),
-        account_revision=lambda _: nullcontext(revision),
-    )
 
 
 @pytest.mark.asyncio
@@ -54,7 +45,7 @@ async def test_account_embedding_status_exposes_configured_models(monkeypatch) -
         dedicated_vectordb=False,
     )
     provider = AccountEmbeddingProvider(
-        fixed_resolver(settings),
+        SimpleNamespace(resolve=AsyncMock(return_value=settings)),
         SimpleNamespace(add_update_consumer=lambda **_: None),
     )
 
@@ -117,7 +108,7 @@ async def test_service_waits_for_account_embedder_before_closing_storage(monkeyp
         dedicated_vectordb=False,
     )
     provider = AccountEmbeddingProvider(
-        fixed_resolver(settings),
+        SimpleNamespace(resolve=AsyncMock(return_value=settings)),
         SimpleNamespace(add_update_consumer=lambda **_: None),
     )
     service = OpenVikingService.__new__(OpenVikingService)

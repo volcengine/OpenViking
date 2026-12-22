@@ -194,15 +194,6 @@ class AccountVectorConfigResolver:
             raise ValueError("account_id is required for vector configuration")
         return await self._manager.resolve_account(account_id, vector_settings_from_view)
 
-    def account_revision(self, account_id: str):
-        return self._manager.account_revision(account_id)
-
-    async def resolve_versioned(self, account_id: str):
-        """Return effective settings and the revision of the very same snapshot."""
-        return await self._manager.resolve_account(
-            account_id, lambda view: (view.revision, vector_settings_from_view(view))
-        )
-
     async def resolve_restore(
         self, account_id: str, settings: dict, *, creating: bool = False
     ) -> VectorRuntimeSettings:

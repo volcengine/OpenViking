@@ -201,7 +201,7 @@ async def test_embedding_cache_follows_cluster_publication_during_refresh(
     from openviking_cli.utils.config import get_openviking_config
 
     manager, provider, clients = account_embedding_provider
-    resolve = provider._resolver.resolve_versioned
+    resolve = provider._resolver.resolve
     captured, resume = asyncio.Event(), asyncio.Event()
 
     async def paused(account_id):
@@ -211,7 +211,7 @@ async def test_embedding_cache_follows_cluster_publication_during_refresh(
         return result
 
     calls = AsyncMock(side_effect=paused)
-    monkeypatch.setattr(provider._resolver, "resolve_versioned", calls)
+    monkeypatch.setattr(provider._resolver, "resolve", calls)
     pending = asyncio.create_task(provider.supports_multimodal("acc"))
     try:
         await asyncio.wait_for(captured.wait(), 2)
@@ -258,6 +258,33 @@ async def test_cluster_update_during_embedder_creation_retires_unpublished_clien
         monkeypatch.setattr(EmbeddingConfig, "get_embedder", update_during_create)
         assert not await provider.supports_multimodal("acc")
     assert [client.closed for client in clients] == [True, False]
+
+
+@pytest.mark.asyncio
+async def test_embedding_borrow_rechecks_binding_after_cluster_storage_change(
+    account_embedding_provider, monkeypatch
+):
+    from openviking_cli.utils.config import get_openviking_config
+
+    manager, provider, clients = account_embedding_provider
+    lookup = provider._resource_for
+    old = await lookup("acc")
+
+    async def lookup_then_invalidate(account_id):
+        resource = await lookup(account_id)
+        if resource is old:
+            cluster = get_openviking_config()
+            storage = cluster.storage.model_copy(update={"workspace": "changed-workspace"})
+            await manager.replace_base_config(cluster.model_copy(update={"storage": storage}))
+        return resource
+
+    monkeypatch.setattr(provider, "_resource_for", lookup_then_invalidate)
+    borrowed = await provider._borrow("acc")
+    try:
+        assert borrowed is not old
+        assert [client.closed for client in clients] == [True, False]
+    finally:
+        borrowed.release()
 
 
 @pytest.mark.asyncio
