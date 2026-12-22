@@ -34,7 +34,7 @@ test('same-session history reload invalidates failed answer retries without bloc
           message.parts[0].text.includes('request_user_input_response'),
       ),
     );
-    await act(async () => view.props.sessions.onSelect('session'));
+    await act(async () => view.props.sessions.onActiveChange('session'));
     await settle();
     assert.equal(view.props.interaction, undefined);
     assert.equal(view.container.querySelector('form'), null);

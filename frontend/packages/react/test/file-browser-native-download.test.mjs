@@ -12,18 +12,13 @@ import {
   button,
 } from './helpers/preview-native-dom.mjs';
 
-test('file download and directory export use their native endpoints', async () => {
+test('file download uses its native endpoint', async () => {
   const uri = `${rootUri}/doc.md`;
-  const directory = `${rootUri}/folder.with.dots`;
   const fetch = fixture(uri, false, (call) => {
     if (call.path.endsWith('/fs/ls'))
-      return ok(
-        call.uri === rootUri ? [{ uri }, { uri: directory, isDir: true }] : [],
-      );
+      return ok(call.uri === rootUri ? [{ uri }] : []);
     if (call.path.endsWith('/content/download'))
       return Promise.resolve(new Response('original bytes'));
-    if (call.path.endsWith('/pack/export'))
-      return Promise.resolve(new Response(new Uint8Array([80, 75, 3, 4])));
   });
   const originalCreate = URL.createObjectURL;
   const originalRevoke = URL.revokeObjectURL;
@@ -41,17 +36,8 @@ test('file download and directory export use their native endpoints', async () =
   const view = await mount(tree(fetch, uri));
   try {
     await openAction('Download');
-    await view.render(tree(fetch, directory));
-    await openAction('Export .ovpack');
     assert.equal(await blobs[0].text(), 'original bytes');
-    assert.deepEqual(
-      [...new Uint8Array(await blobs[1].arrayBuffer())],
-      [80, 75, 3, 4],
-    );
-    assert.deepEqual(names, ['doc.md', 'folder.with.dots.ovpack']);
-    const pack = fetch.calls.find((call) => call.path.endsWith('/pack/export'));
-    assert.equal(pack.init.method, 'POST');
-    assert.deepEqual(pack.body, { uri: directory });
+    assert.deepEqual(names, ['doc.md']);
   } finally {
     await view.unmount();
     URL.createObjectURL = originalCreate;

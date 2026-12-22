@@ -8,16 +8,16 @@ const { presentCard } = await import(
 const recommended = 'viking://resources/team_wiki';
 const typed = 'viking://resources/my-own-place';
 
-const target = (initialValue) => ({
+const target = (defaultValue) => ({
   id: 'target',
   cardType: 'compile_target',
   title: 'Target',
-  request: { kind: 'text', question: 'Target', initialValue },
+  request: { kind: 'text', question: 'Target', defaultValue },
 });
 
 const present = (card, kept) =>
   presentCard(card, 'zh-CN', {}, [recommended], [], [], { kept }).request
-    .initialValue;
+    .defaultValue;
 
 test('the recommended directory fills an empty target card', () => {
   assert.equal(present(target(undefined)), recommended);
@@ -44,11 +44,11 @@ test('returning to Skill preserves a custom choice outside the recommendations',
     request: {
       kind: 'choice',
       options: [{ label: 'Recommended', value: recommended }],
-      initialValue: typed,
+      defaultValue: typed,
     },
   };
   const request = (kept) =>
     presentCard(card, 'en-US', { client: {} }, [], [], [], { kept }).request;
-  assert.equal(request(false).initialValue, recommended);
-  assert.equal(request(true).initialValue, typed);
+  assert.equal(request(false).defaultValue, recommended);
+  assert.equal(request(true).defaultValue, typed);
 });

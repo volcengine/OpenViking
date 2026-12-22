@@ -179,7 +179,7 @@ test('Wiki conflict indexes are disabled with Wiki dashboards and retry after a 
     },
     [{ to: target }],
   );
-  const view = await mount(tree(fetch, null, { dashboardKinds: [] }));
+  const view = await mount(tree(fetch, null, { slots: { dashboard: null } }));
   try {
     assert.equal(
       fetch.calls.some((call) => call.query.recursive === 'false'),

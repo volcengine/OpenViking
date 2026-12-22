@@ -1,5 +1,4 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import type { Locale } from '../../../shared/locale.js';
 import type { ConsoleBotActivation } from '../types.js';
 import { useBotActivation } from '../use-bot-activation.js';
 import {
@@ -10,51 +9,64 @@ import {
 export type ConsoleActivationErrorPhase =
   'collection-error' | 'load-error' | 'start-error';
 
-export interface ConsoleActivationPanelProps {
-  activation?: ConsoleBotActivation;
-  enabled?: boolean;
-  scopeKey?: string;
-  signal?: AbortSignal;
-  locale?: Locale;
-  actionDisabled?: boolean;
-  onBeforeStart?: () => boolean | void;
-  onReady?: () => void;
-  onError?: (error: unknown, phase: ConsoleActivationErrorPhase) => void;
+export interface ConsoleActivationPanelSlots {
+  /** 自定义操作区。Custom activation actions. */
   actions?: ReactNode;
-  media?: ReactNode;
-  intro?: ReactNode;
-  title?: string;
-  description?: string;
 }
 
+export interface ConsoleActivationPanelProps {
+  /** 更换账号或服务时更新，隔离激活状态。Change when the account or service changes. */
+  scopeKey?: string;
+  /** 提供 isEligible、getStatus、start，及可选 startDisabled、onBeforeStart、media。省略视为就绪。Omit for an already available service. */
+  activation?: ConsoleBotActivation;
+  /** 不发起激活检查。Skip activation checks. */
+  activationDisabled?: boolean;
+  /** 宿主用于取消请求的信号。Host cancellation signal. */
+  signal?: AbortSignal;
+  /** 自定义操作区插槽。Custom action slot. */
+  slots?: ConsoleActivationPanelSlots;
+  /** 当前作用域可用时通知宿主。Called when this scope becomes ready. */
+  onReady?: () => void;
+  /** 接收错误及其发生阶段。Receives the error and failing phase. */
+  onError?: (error: unknown, phase: ConsoleActivationErrorPhase) => void;
+}
+
+/**
+ * 独立使用时传入稳定的 activation。省略时按已就绪处理，宿主负责资格与启动。
+ * Use a stable activation service. Omitting it implies readiness.
+ *
+ * @example
+ * ```tsx
+ * import { useMemo } from 'react'
+ * import { ConsoleActivationPanel } from '@openviking/react/modules/console'
+ * import '@openviking/react/modules/console/activation-card/style.css'
+ *
+ * function Demo() {
+ *   const activation = useMemo(() => {
+ *     let ready = false
+ *     return { async isEligible() { return true }, async getStatus() { return ready ? 'ready' as const : 'not-started' as const }, async start() { ready = true } }
+ *   }, [])
+ *   return <ConsoleActivationPanel activation={activation} onReady={() => console.log('ready')} />
+ * }
+ * ```
+ */
 export function ConsoleActivationPanel({
   activation,
-  enabled = true,
+  activationDisabled = false,
   scopeKey,
   signal,
-  locale,
-  actionDisabled,
-  onBeforeStart,
+  slots,
   onReady,
   onError,
-  actions,
-  media,
-  intro,
-  title,
-  description,
 }: ConsoleActivationPanelProps) {
   const { state, start, retry } = useBotActivation({
     activation,
-    enabled,
+    enabled: !activationDisabled,
     scopeKey,
     signal,
   });
-  const readyScopeRef = useRef<string | symbol | undefined>(undefined);
-  const reportedErrorRef = useRef<unknown>(undefined);
-  const onReadyRef = useRef(onReady);
-  const onErrorRef = useRef(onError);
-  onReadyRef.current = onReady;
-  onErrorRef.current = onError;
+  const readyScopeRef = useRef<{ key?: string } | undefined>(undefined);
+  const reportedFailure = useRef<typeof state | undefined>(undefined);
 
   const isFailed =
     state.status === 'collection-error' ||
@@ -62,24 +74,22 @@ export function ConsoleActivationPanel({
     state.status === 'start-error';
 
   useEffect(() => {
-    const scopeMarker = scopeKey ?? Symbol.for('default-scope');
     if (state.status !== 'ready') {
-      if (readyScopeRef.current === scopeMarker) {
-        readyScopeRef.current = undefined;
-      }
+      readyScopeRef.current = undefined;
       return;
     }
-    if (readyScopeRef.current === scopeMarker) return;
-    readyScopeRef.current = scopeMarker;
-    onReadyRef.current?.();
-  }, [scopeKey, state.status]);
+    if (readyScopeRef.current && readyScopeRef.current.key === scopeKey) return;
+    readyScopeRef.current = { key: scopeKey };
+    onReady?.();
+  }, [scopeKey, state.status, onReady]);
 
   useEffect(() => {
-    if (!isFailed) return;
-    if (reportedErrorRef.current === state.error) return;
-    reportedErrorRef.current = state.error;
-    onErrorRef.current?.(state.error, state.status);
-  }, [isFailed, state]);
+    // A retry can reject with the same value, including undefined. Deduplicate
+    // effect replays of one failure, never distinct attempts or scopes.
+    if (!isFailed || reportedFailure.current === state) return;
+    reportedFailure.current = state;
+    onError?.(state.error, state.status);
+  }, [isFailed, state, onError]);
 
   const cardStatus =
     state.status === 'checking' || state.status === 'cancelled'
@@ -95,27 +105,22 @@ export function ConsoleActivationPanel({
       <ConsoleActivationStatus
         status={state.status}
         identity={state}
-        active={enabled}
-        locale={locale}
+        active={!activationDisabled}
       />
       {state.status !== 'ready' && state.status !== 'disabled' ? (
         <ConsoleActivationCard
           status={cardStatus}
-          locale={locale}
-          media={media}
-          intro={intro}
-          title={title}
-          description={description}
-          actions={actions}
+          media={activation?.media}
+          actions={slots?.actions}
           actionDisabled={
-            actionDisabled &&
+            activation?.startDisabled &&
             (state.status === 'not-started' || state.status === 'start-error')
           }
           onAction={() => {
             if (
               (state.status === 'not-started' ||
                 state.status === 'start-error') &&
-              onBeforeStart?.() === false
+              activation?.onBeforeStart?.() === false
             ) {
               return;
             }

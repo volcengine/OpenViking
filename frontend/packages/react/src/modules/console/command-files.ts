@@ -6,7 +6,16 @@ import {
 import { OV_PATHS } from '../../client/paths.js';
 import type { OvRequestSpec } from '../../client/types.js';
 import { ConsoleCommandError } from './command-messages.js';
-import type { ConsoleCommandFiles, ConsoleCommandOptions } from './types.js';
+import type { ConsoleCommandOptions } from './types.js';
+
+export interface ConsoleCommandFiles {
+  pickFile: (options: {
+    name: string;
+    accept?: string;
+    signal?: AbortSignal;
+  }) => Promise<File | undefined>;
+  download: (blob: Blob, filename: string) => void | Promise<void>;
+}
 
 export interface CommandExecution {
   request: <T = Record<string, unknown>>(spec: OvRequestSpec) => Promise<T>;

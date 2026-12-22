@@ -1,17 +1,12 @@
-import type { TaskSnapshot } from '../../shared/task-tracking/types.js';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityTimeline } from '@openviking/agentic-ui/activity-timeline';
 import type {
   ActivityItemRenderContext,
   McpToolCallActivityItem,
 } from '@openviking/agentic-ui/activity-timeline';
-import { groupActivityParts } from './ark-adapter.js';
+import { groupActivityParts, toolViewKey } from './ark-adapter.js';
 import { ToolActivity } from './tool-activity.js';
-import type {
-  VikingBotLabels,
-  VikingBotMessagePart,
-  VikingBotToolResultLink,
-} from './model.js';
+import type { VikingBotLabels, VikingBotMessagePart } from './model.js';
 
 const timestamp = (value?: number | string) =>
   value === undefined
@@ -31,24 +26,15 @@ export function MessageActivity({
   onOpenUri?: (uri: string) => void;
 }) {
   const { groups, order } = groupActivityParts(parts);
-  const resultLinks = useMemo(() => {
-    const links = new Map<string, readonly VikingBotToolResultLink[]>();
-    for (const part of parts) {
-      if (
-        (part.type === 'tool' || part.type === 'tool_result') &&
-        part.results !== undefined
-      )
-        links.set(part.id, part.results);
-    }
-    return links;
-  }, [parts]);
-  const taskSnapshots = useMemo(() => {
-    const snapshots = new Map<string, readonly TaskSnapshot[]>();
-    for (const part of parts) {
-      if ((part.type === 'tool' || part.type === 'tool_result') && part.tasks)
-        snapshots.set(part.id, part.tasks);
-    }
-    return snapshots;
+  const tools = useMemo(() => {
+    const map = new Map<
+      string,
+      Extract<VikingBotMessagePart, { type: 'tool' }>
+    >();
+    parts.forEach((part, index) => {
+      if (part.type === 'tool') map.set(toolViewKey(part.id, index), part);
+    });
+    return map;
   }, [parts]);
   const items = order.flatMap((id) => groups.get(id)?.items ?? []);
   const running = items.some(
@@ -85,12 +71,12 @@ export function MessageActivity({
           }
           labels={labels}
           onOpenUri={onOpenUri}
-          results={resultLinks.get(context.item.id)}
-          tasks={taskSnapshots.get(context.item.id)}
+          results={tools.get(context.item.id)?.results}
+          tasks={tools.get(context.item.id)?.tasks}
         />
       ),
     }),
-    [labels, onOpenUri, resultLinks, taskSnapshots],
+    [labels, onOpenUri, tools],
   );
   return (
     <ActivityTimeline

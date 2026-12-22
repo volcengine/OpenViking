@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ContextPickerEntry } from '../../../components/context-picker/index.js';
-import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
+import type { VikingBotInteractionControlSlotProps } from '../../../components/viking-bot/interaction/field-types.js';
 import { useI18nRevision } from '../../../shared/locale-context.js';
 import { nameFromUri } from '../../../shared/directory-tree/rows.js';
 import { CompilePicker, type PickerScope } from './picker.js';
@@ -16,7 +16,7 @@ import type { ConsoleHitlOptions } from './types.js';
 
 export type CompilePickerScope = PickerScope & {
   onOpenUri?: (_uri: string) => void;
-  renderSourceTag?: ConsoleHitlOptions['renderSourceTag'];
+  renderSourceTag?: NonNullable<ConsoleHitlOptions['slots']>['sourceTag'];
 };
 
 export function entries(
@@ -43,7 +43,7 @@ export function SourceField({
   suggested,
   question,
 }: {
-  field: VikingBotInteractionFieldContext<string>;
+  field: VikingBotInteractionControlSlotProps<string>;
   scope: CompilePickerScope;
   suggested: readonly string[];
   question: string;
