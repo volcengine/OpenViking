@@ -455,7 +455,7 @@ openviking-server --config /path/to/ov.conf
     <tr>
       <td class="ov-key"><code>temp_upload.default_mode</code></td>
       <td class="ov-def"><code>"local"</code></td>
-      <td>多副本须设 <code>"shared"</code>（上限 <code>512 MiB</code>，保留 <code>12 h</code>）</td>
+      <td>多副本须设 <code>"shared"</code>（上限 <code>512 MiB</code>，默认保留 <code>2 d</code>，按日桶清理）</td>
     </tr>
     <tr>
       <td class="ov-key"><code>cors_origins</code> / <code>with_bot</code></td>

@@ -37,13 +37,18 @@ class NamespacePolicy:
     supports_reindex: bool
 
 
+# Namespaces that have no VikingDB index and therefore no semantic capabilities
+# (search, tags, reindex, abstract/overview). grep/glob still work because the
+# filesystem service layer dispatches FILE_ONLY to force_fs fallback.
+_FILE_ONLY_FLAT_SCOPES = frozenset({"system", "buckets", "upload", "temp", "queue"})
+
 _INDEXED_NAMESPACE_POLICY = NamespacePolicy(
     processing_mode=NamespaceProcessingMode.INDEXED,
     supports_acl=True,
     supports_tags=True,
     supports_reindex=True,
 )
-_SYSTEM_NAMESPACE_POLICY = NamespacePolicy(
+_FILE_ONLY_NAMESPACE_POLICY = NamespacePolicy(
     processing_mode=NamespaceProcessingMode.FILE_ONLY,
     supports_acl=False,
     supports_tags=False,
@@ -93,7 +98,24 @@ def is_system_context_quotas_uri(uri: str) -> bool:
 
 
 def namespace_policy_for_uri(uri: str) -> NamespacePolicy:
-    """Return processing and capability policy for uri's namespace."""
-    if is_system_uri(uri):
-        return _SYSTEM_NAMESPACE_POLICY
+    """Return processing and capability policy for uri's namespace.
+
+    FILE_ONLY scopes have no VikingDB index — semantic search, tags, reindex,
+    abstract, and overview are all rejected. grep/glob still work because the
+    filesystem service layer dispatches them to force_fs fallback (AGFS).
+    """
+    parts = uri_parts(uri)
+    if parts and parts[0] in _FILE_ONLY_FLAT_SCOPES:
+        return _FILE_ONLY_NAMESPACE_POLICY
     return _INDEXED_NAMESPACE_POLICY
+
+
+def is_file_only_namespace(uri: str) -> bool:
+    """Return whether uri's namespace is FILE_ONLY (no VikingDB index).
+
+    This is the single authoritative check for capabilities that depend on
+    indexed content: semantic search, reindex, tags, abstract/overview.
+    Filesystem-level operations (ls, stat, read_file_bytes, and grep/glob
+    with force_fs fallback) are NOT restricted by this flag.
+    """
+    return namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY
