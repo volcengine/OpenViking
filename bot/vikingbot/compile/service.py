@@ -832,6 +832,11 @@ class BotCompileService:
                 skill=skill_text,
                 usage=agent_usage,
                 exec_enabled=self._compile_capabilities().exec_enabled,
+                agent_runner_url=(
+                    self.config.compile.agent_runner_url
+                    if self.config.compile.agent_runner == "http"
+                    else None
+                ),
             )
             preserve_workspace = True
             preserve_workspace, drafts_preserved = await self._run_pipeline(task_id, pipeline)

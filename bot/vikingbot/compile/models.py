@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from vikingbot.channels.openapi_models import OpenVikingConnection
+from vikingbot.compile import citations
 from vikingbot.config.schema import SessionKey
 
 DEFAULT_COMPILE_INSTRUCTION = (
@@ -195,12 +197,40 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+@dataclass
+class AgentJob:
+    """One agent run for a compile worker, stated in terms any agent runtime can honour."""
+
+    stage: str
+    worker: str | None  # the worker the run is attributed to; a decision step has none
+    attempt_id: str | None  # the attempt a worker run belongs to; a decision step has none
+    messages: list[dict]  # the conversation so far, including earlier replies and corrections
+    files: dict[str, str]  # read-only inputs the messages refer to, by the path the agent sees
+    output: str | None  # directory the agent may write to; None when only a reply is expected
+    max_iterations: int
+    cite: dict[int, citations.Source] | None = None  # sources the output may cite as [[sN]] markers
+    reads: tuple[str, ...] = ()  # URIs the agent may read on demand (the Skill and the target)
+
+
+@dataclass
+class AgentReply:
+    """What a runner reports for one job."""
+
+    text: str | None  # the final reply; None when the turn budget ran out
+    usage: dict[str, int]
+    iterations: int = 0
+    tool_calls: int = 0
+    target_revisions: dict[str, str] = field(default_factory=dict)
+
+
 __all__ = [
     "CompileAccepted",
     "CompileErrorInfo",
     "CompileFailure",
     "CompileLimits",
     "CompileRequest",
+    "AgentJob",
+    "AgentReply",
     "CompileResult",
     "CompileSessionRequest",
     "CompileTask",

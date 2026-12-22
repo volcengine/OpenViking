@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from pydantic import ValidationError
 from vikingbot.agent.tools.base import ToolContext
@@ -21,6 +22,8 @@ from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.loop import CompileLoop
 from vikingbot.compile.models import (
     COMPILE_DRAFT_ROOT,
+    AgentJob,
+    AgentReply,
     CompileFailure,
     CompileLimits,
     CompileRequest,
@@ -53,11 +56,11 @@ from vikingbot.compile.renderer import (
     validate_resource_markdown,
 )
 from vikingbot.compile.results import Document, Group, RouteDecision, RouteResponse
-from vikingbot.compile.runner import AgentJob, AgentReply
+from vikingbot.compile.runner import AgentJob, AgentReply, AgentRunnerError, HttpAgentRunner
 from vikingbot.compile.service import BotCompileService
 from vikingbot.compile.skill_resources import EvidenceReader
 from vikingbot.compile.sources import split_source
-from vikingbot.config.schema import Config, SessionKey
+from vikingbot.config.schema import CompileConfig, Config, SessionKey
 from vikingbot.openviking_mount.ov_server import VikingClient
 from vikingbot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 from vikingbot.sandbox.backends.direct import DirectBackend
@@ -1643,3 +1646,96 @@ async def test_custom_paths_relink_and_worker_rollback(pipeline):
             await w.execute(ctx, path="drop.md", content=unanchored)
     await w.execute(ctx, path="drop.md", content=unanchored)
     assert any("Dropped unanchored conflict records" in msg for msg in pipeline.warnings)
+
+
+COMPLETED = {"status": "completed", "text": "Done.", "usage": {}}
+
+
+def http_runner(pipeline, replies=(), requests=None):
+    """Return a runner whose runtime answers each create with a run id and each status from replies."""
+
+    def handle(request):
+        if requests is not None:
+            requests.append((request.url.path, json.loads(request.content), request.headers))
+        if request.url.path == "/agent/v1/runs":
+            return httpx.Response(202, json={"run_id": "run-1"})
+        return httpx.Response(200, json=replies.pop(0))
+
+    runner = HttpAgentRunner(pipeline, "http://runtime", poll_seconds=0)
+    runner._transport = httpx.MockTransport(handle)
+    return runner
+
+
+def output_job(pipeline):
+    """Return a worker job whose one page may cite a single assigned source."""
+    return AgentJob(
+        stage="map",
+        worker="map-0",
+        attempt_id="a1",
+        messages=[{"role": "user", "content": "Write the page."}],
+        files={"assignment.json": "{}"},
+        output=f"{COMPILE_DRAFT_ROOT}/a1/output",
+        max_iterations=3,
+        cite={1: citations.Source(1, "viking://resources/source/a.md", "A")},
+        reads=(pipeline.request.skill, pipeline.target),
+    )
+
+
+async def test_http_agent_runner_sends_the_job_and_stores_what_the_runtime_returns(pipeline):
+    requests, output = [], f"{COMPILE_DRAFT_ROOT}/a1/output"
+    page = "# Topic\n\nA fact [[s1]].\n"
+    pipeline.connection = {"api_key": "key", "account_id": "acct", "user_id": "user"}
+    pipeline.runner = http_runner(
+        pipeline,
+        [
+            {"status": "running"},
+            {**COMPLETED, "files": {"topic.md": page}, "usage": {"prompt_tokens": 12}},
+        ],
+        requests,
+    )
+
+    reply = await pipeline.run_agent(output_job(pipeline))
+
+    assert reply.text == "Done." and pipeline.usage["prompt_tokens"] == 12
+    assert await pipeline.files.sandbox.read_file(f"{output}/topic.md") == page
+    path, body, headers = requests[0]
+    assert path == "/agent/v1/runs" and headers["X-API-Key"] == "key"
+    assert headers["Idempotency-Key"] == f"{pipeline.session_key.chat_id}:map:map-0:a1:1"
+    assert body["files"] == {"assignment.json": "{}"} and body["written"] == {}
+    assert body["cite"] == {"1": {"uri": "viking://resources/source/a.md", "label": "A"}}
+    assert body["output"] == output and body["max_iterations"] == 3
+    assert body["reads"] == [pipeline.request.skill, pipeline.target]
+    paths = [path for path, _, _ in requests]
+    assert paths == ["/agent/v1/runs", "/agent/v1/runs/status", "/agent/v1/runs/status"]
+
+
+async def test_http_agent_runner_refuses_what_publication_would_refuse(pipeline):
+    output = f"{COMPILE_DRAFT_ROOT}/a1/output"
+    pipeline.runner = http_runner(pipeline, [{**COMPLETED, "files": {"topic.md": "# T\n[[s9]]\n"}}])
+
+    with pytest.raises(ValueError, match="Unknown source markers"):
+        await pipeline.run_agent(output_job(pipeline))
+    assert not await pipeline.files.sandbox.list_files(output, max_entries=None)
+
+
+async def test_http_agent_runner_reports_a_failed_run_and_an_unavailable_runtime(pipeline):
+    error = {"code": "retries_exhausted", "message": "gave up"}
+    pipeline.runner = http_runner(pipeline, [{"status": "failed", "error": error}])
+    with pytest.raises(AgentRunnerError) as raised:
+        await pipeline.run_agent(output_job(pipeline))
+    assert raised.value.code == "retries_exhausted"
+
+    pipeline.limits = pipeline.limits.model_copy(update={"model_retries": 0})
+    pipeline.runner = http_runner(pipeline)
+    pipeline.runner._transport = httpx.MockTransport(lambda r: httpx.Response(503, text="busy"))
+    with pytest.raises(AgentRunnerError) as raised:
+        await pipeline.run_agent(output_job(pipeline))
+    assert raised.value.code == "unavailable"
+
+
+def test_the_http_agent_runner_requires_its_url():
+    with pytest.raises(ValidationError, match="agent_runner_url"):
+        CompileConfig(agent_runner="http")
+    assert CompileConfig(
+        agent_runner="http", agent_runner_url="http://runtime:8080"
+    ).agent_runner_url
