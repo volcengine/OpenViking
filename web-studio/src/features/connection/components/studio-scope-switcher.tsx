@@ -326,6 +326,7 @@ export function StudioScopeSwitcher({
     <>
       {messageHolder}
       <ScopeSwitcher
+        nowrap
         locale={studioI18n.language.startsWith('zh') ? 'zh-CN' : 'en-US'}
         style={
           {

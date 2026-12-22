@@ -113,6 +113,20 @@
   min-width: 0;
   max-width: 100%;
 }
+/**
+ * 不换行变体：各层级允许收缩，由触发器里的标签省略收窄，避免整层掉到第二行并
+ * 溢出固定高度的顶栏。默认仍允许换行。
+ *
+ * Single-row variant: levels shrink and truncate their labels instead of moving
+ * the whole level onto a second row and overflowing a fixed-height header. The
+ * default still wraps.
+ */
+.ov-scope-switcher--nowrap {
+  flex-wrap: nowrap;
+}
+.ov-scope-switcher--nowrap .ov-scope-switcher__level {
+  flex-shrink: 1;
+}
 .ov-scope-switcher__level + .ov-scope-switcher__level::before {
   content: '/';
   margin-right: 4px;

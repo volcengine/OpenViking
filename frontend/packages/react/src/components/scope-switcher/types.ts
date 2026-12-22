@@ -407,6 +407,14 @@ export interface ScopeSwitcherLabels {
 export interface ScopeSwitcherProps extends HTMLAttributes<HTMLDivElement> {
   /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
+  /**
+   * 把各层级保持在一行：宽度不足时各层级收缩并省略标签，而不是换行。默认在空间
+   * 不足时换行。
+   *
+   * Keep all levels on one row: when space is tight, levels shrink and labels
+   * truncate instead of wrapping. Levels wrap when space is tight by default.
+   */
+  nowrap?: boolean;
 }
 
 /**
