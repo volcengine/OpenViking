@@ -4,9 +4,18 @@
 // One-time model-route migration from the 0.2.x profile (`sdk`) to the native
 // one (`sdk-preset`). The legacy document is only read (it stays the rollback
 // source); the new profile is written through DSH's settings service.
+//
+// The settings service has no dry run: `mutate` writes the profile document,
+// and only the catalogue (`llm/models`) says whether an adapter serves the
+// routes. A record under the instance's data directory marks routes written
+// but not yet verified, so a failure (or a crash before verification) is
+// checked again on the next start instead of the written routes being trusted
+// as `current`.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { writeFileAtomic } from './atomic-write.mjs';
 import { dshProfilePatchPath, DSH_LEGACY_PROFILE, DSH_PROFILE } from './dsh-runtime.mjs';
 import { DSH_HOME_SHARED } from './dsh-config.mjs';
 import {
@@ -15,11 +24,49 @@ import {
 
 // R6's command; the daemon only names it in a hint or an error.
 export const DSH_SETTINGS_MIGRATE_COMMAND = 'ovsa dsh model migrate';
+const MIGRATION_PENDING_FILE = 'settings-migration.json';
 
 export class DshSettingsError extends DshSettingsFailure {
   constructor(message, { cause } = {}) {
     super(message, { code: 'DSH_SETTINGS_UNREADABLE', cause });
   }
+}
+
+function migrationPendingPath({ dataDir } = {}) {
+  if (typeof dataDir !== 'string' || !dataDir) throw new Error('a data directory is required');
+  return path.join(dataDir, 'dsh', MIGRATION_PENDING_FILE);
+}
+
+function readMigrationPending(config) {
+  const file = migrationPendingPath(config);
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw new DshSettingsError(`could not read ${file}: ${error.message}`, { cause: error });
+  }
+  let value;
+  try { value = JSON.parse(text); } catch (error) {
+    throw new DshSettingsError(
+      `${file} is not valid JSON (${error.message}); run \`${DSH_SETTINGS_MIGRATE_COMMAND}\` and restart`,
+      { cause: error });
+  }
+  const routes = Array.isArray(value?.routes)
+    ? [...new Set(value.routes.filter(route => typeof route === 'string' && route))] : [];
+  if (value?.version !== 1 || value?.profile !== DSH_PROFILE || routes.length === 0) {
+    throw new DshSettingsError(`${file} is not a pending migration record; run \`${DSH_SETTINGS_MIGRATE_COMMAND}\` and restart`);
+  }
+  return { file, routes };
+}
+
+function writeMigrationPending(config, routes) {
+  const file = migrationPendingPath(config);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  writeFileAtomic(file, `${JSON.stringify({ version: 1, profile: DSH_PROFILE, routes, recordedAt: Date.now() }, null, 2)}\n`);
+  return file;
+}
+
+function clearMigrationPending(config) {
+  fs.rmSync(migrationPendingPath(config), { force: true });
 }
 
 export function readDshRoutes({ dataDir, dshHomeMode = 'isolated', homeDir, profile = DSH_LEGACY_PROFILE } = {}) {
@@ -49,12 +96,35 @@ export async function migrateDshSettings({ client, config, logger = null }) {
     return report('shared', { hint });
   }
   const legacy = readDshRoutes({ dataDir: config.dataDir, dshHomeMode: mode, homeDir: config.homeDir });
-  if (legacy.routes.length === 0) {
+  const pending = readMigrationPending(config);
+  if (legacy.routes.length === 0 && !pending) {
     return report('absent', { legacyPath: legacy.path });
   }
   const current = await describeRoutes(client);
   const present = new Set(Object.keys(current.value?.providers ?? {}));
   const missing = legacy.routes.filter(route => !present.has(route));
+
+  if (pending) {
+    // A previous start wrote these routes and never accepted them (or died
+    // before checking). Re-check what is still there rather than trusting the
+    // profile because it holds some route.
+    const written = pending.routes.filter(route => present.has(route));
+    if (written.length > 0) {
+      await verifyRoutes(client, written);
+      clearMigrationPending(config);
+      logger?.info?.('dsh_settings_migrate_verified', { routes: written });
+      return report('verified', {
+        routes: legacy.routes.length > 0 ? legacy.routes : written, missing, verified: written,
+      });
+    }
+    // None of the routes the pending record wrote is in the profile: the
+    // write never landed, or the routes were removed by hand. Drop the record
+    // and carry on with a normal migration (or report the profile as current).
+    clearMigrationPending(config);
+    logger?.info?.('dsh_settings_migrate_pending_cleared', { routes: pending.routes });
+    if (legacy.routes.length === 0) return report('absent', { legacyPath: legacy.path });
+  }
+
   if (present.size > 0) {
     // a previous run migrated it): never merge behind the user's back.
     logger?.info?.('dsh_settings_migrate_current', { routes: [...present], missing });
@@ -64,8 +134,12 @@ export async function migrateDshSettings({ client, config, logger = null }) {
   const ops = legacy.routes.map(route => ({
     op: 'set', path: ['providers', route], value: legacy.providers[route],
   }));
+  // Written before the mutate: a crash between the write and its verification
+  // leaves the record behind, and the next start checks the routes again.
+  writeMigrationPending(config, legacy.routes);
   await mutateWithRetry(client, ops, current.revision);
   await verifyRoutes(client, legacy.routes);
+  clearMigrationPending(config);
   logger?.info?.('dsh_settings_migrated', { routes: legacy.routes });
   return { status: 'migrated', routes: legacy.routes, wrote: legacy.routes, missing: [], legacyPath: legacy.path };
 }

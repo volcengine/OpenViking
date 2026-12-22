@@ -25,7 +25,7 @@ ovsa dsh model --instance <实例>
 
 模型设置写在 `<dataDir>/dsh/home/profiles/sdk-preset/cordis.patch.yml`（DSH 按 profile 存文档，现在用的 profile 是 `sdk-preset`），密钥在 `<DSH_HOME>/.credentials.yaml`，按 home 共享、与 profile 无关，都不写进 manifest。manifest 里的 model 写成 `dsh:<route>/<model>`。
 
-从 0.2.x 升级的实例：旧的 `<DSH_HOME>/profiles/sdk/cordis.patch.yml` 不删不改，留作回滚；daemon 启动握手后、接受第一个会话前，如果 `sdk-preset` 里还没有任何路由，就通过 DSH 自己的 settings 服务把旧路由写过去，再用 `describe` 和 `llm/models` 校验，失败则拒绝启动并提示修复。新 profile 已有路由时跳过，重复启动不会重复写。`dshHomeMode=shared`（用户自己的 `~/.dsh`）不自动迁移，只在启动日志和 `ovsa dsh model` 里提示执行一次 `ovsa dsh model migrate`。
+从 0.2.x 升级的实例：旧的 `<DSH_HOME>/profiles/sdk/cordis.patch.yml` 不删不改，留作回滚；daemon 启动握手后、接受第一个会话前，如果 `sdk-preset` 里还没有任何路由，就通过 DSH 自己的 settings 服务把旧路由写过去，再用 `describe` 和 `llm/models` 校验。写入前先在 `<dataDir>/dsh/settings-migration.json` 记一条待校验记录；校验失败则拒绝启动并提示修复，下一次启动会继续校验这些路由（不再把写进去但未通过校验的路由当作 current），校验通过后才清掉记录；新 profile 已有路由且没有待校验记录时跳过，重复启动不会重复写。`dshHomeMode=shared`（用户自己的 `~/.dsh`）不自动迁移，只在启动日志和 `ovsa dsh model` 里提示执行一次 `ovsa dsh model migrate`。
 
 默认模型是内置的 `deepseek-official/deepseek-flash`，需要 `DEEPSEEK_API_KEY`（进程环境、`~/.ov-superagent/secrets.env` 或 `ovsa dsh model key set`）。`OV_SUPERAGENT_DSH_EFFORT` 设置新实例的初始 effort，默认 `high`；`OV_SUPERAGENT_DSH_START_TIMEOUT_MS` 放宽启动超时（默认 30 秒）。两者都只从进程环境读取。
 

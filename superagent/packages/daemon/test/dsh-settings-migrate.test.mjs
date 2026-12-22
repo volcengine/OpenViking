@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { DshConnectionLostError } from '../src/dsh-client.mjs';
+import { PersonalAgentDaemon } from '../src/daemon.mjs';
+import { createLogger } from '../src/logger.mjs';
 import { dshProfilePatchPath, DSH_LEGACY_PROFILE } from '../src/dsh-runtime.mjs';
 import {
   DSH_SETTINGS_MIGRATE_COMMAND, DshSettingsError, migrateDshSettings, parseDshPatch, readDshRoutes,
@@ -179,4 +181,98 @@ test('a lost connection during migration is reported as connection loss', async 
   };
   await assert.rejects(migrateDshSettings({ client: fakeClient, config }), error => error === lost);
   await client.stop();
+});
+
+test('a failed verification is re-checked on restart instead of trusted as current', async t => {
+  const { client, config } = fixture(t, { env: { FAKE_DSH_HIDE_ROUTE_MODELS: '1' } });
+  await client.start();
+  await assert.rejects(
+    migrateDshSettings({ client, config }),
+    error => error instanceof DshSettingsError && error.message.includes(DSH_SETTINGS_MIGRATE_COMMAND),
+  );
+
+  // The route was written before verification failed. Restarting while the
+  // catalogue still refuses it must verify and refuse again, not report the
+  // unverified routes as current.
+  await client.stop();
+  await client.start();
+  await assert.rejects(
+    migrateDshSettings({ client, config }),
+    error => error instanceof DshSettingsError && error.message.includes(DSH_SETTINGS_MIGRATE_COMMAND),
+  );
+
+  // The route is served now: the pending migration verifies and clears.
+  delete client.launch.env.FAKE_DSH_HIDE_ROUTE_MODELS;
+  await client.stop();
+  await client.start();
+  const recovered = await migrateDshSettings({ client, config });
+  assert.equal(recovered.status, 'verified');
+  assert.deepEqual(recovered.verified, ['gateway']);
+  assert.deepEqual(recovered.wrote, []);
+
+  // Verified once: a later start trusts the profile and verifies nothing more.
+  client.launch.env.FAKE_DSH_HIDE_ROUTE_MODELS = '1';
+  await client.stop();
+  await client.start();
+  const later = await migrateDshSettings({ client, config });
+  assert.equal(later.status, 'current');
+  await client.stop();
+});
+
+test('a route fixed after a failed verification is accepted on restart without rewriting it', async t => {
+  const { client, config, mutates } = fixture(t, { env: { FAKE_DSH_HIDE_ROUTE_MODELS: '1' } });
+  await client.start();
+  await assert.rejects(migrateDshSettings({ client, config }), DshSettingsError);
+  assert.equal(mutates().length, 1);
+  delete client.launch.env.FAKE_DSH_HIDE_ROUTE_MODELS;
+  await client.stop();
+  await client.start();
+  const recovered = await migrateDshSettings({ client, config });
+  assert.equal(recovered.status, 'verified');
+  assert.equal(mutates().length, 1, 'the restart verifies the written route without writing it again');
+  await client.stop();
+});
+
+test('a pending record whose write never landed migrates again instead of refusing', async t => {
+  const { client, config, mutates } = fixture(t);
+  // The first attempt loses the answer before any route lands.
+  const lost = new DshConnectionLostError('test');
+  const failing = {
+    request: async (method) => {
+      if (method === 'superagent/settings/describe') return { descriptor: { revision: 0, value: { providers: {} } } };
+      throw lost;
+    },
+  };
+  await assert.rejects(migrateDshSettings({ client: failing, config }), error => error === lost);
+  await client.start();
+  const result = await migrateDshSettings({ client, config });
+  assert.equal(result.status, 'migrated');
+  assert.deepEqual(result.wrote, ['gateway']);
+  assert.equal(mutates().length, 1);
+  await client.stop();
+});
+
+test('the daemon re-verifies a failed migration while the same client is running', async t => {
+  const base = fixture(t, { env: { FAKE_DSH_HIDE_ROUTE_MODELS: '1' } });
+  const daemon = new PersonalAgentDaemon(
+    { ...base.config, connectors: [], workspace: base.workspace },
+    createLogger('error', { test: 'dsh-review-migrate-daemon' }),
+  );
+  daemon.createDshClient = () => base.client;
+  t.after(async () => {
+    await daemon.dshSettingsApi?.close().catch(() => {});
+    await base.client.stop().catch(() => {});
+  });
+  await assert.rejects(daemon.ensureDshClient(), DshSettingsError);
+  assert.equal(base.client.running, true, 'the client came up before verification refused it');
+  // The client is already running: a second ensure must not trust it as ready
+  // and skip the failed migration; it verifies the routes again.
+  await assert.rejects(daemon.ensureDshClient(), DshSettingsError);
+  // Once the catalogue serves the route, a restarted client's ensure verifies
+  // the pending routes and clears the record.
+  delete base.client.launch.env.FAKE_DSH_HIDE_ROUTE_MODELS;
+  await base.client.stop();
+  await daemon.ensureDshClient();
+  assert.equal(daemon.dshClient.running, true);
+  assert.equal(daemon.dshMigrated, true);
 });
