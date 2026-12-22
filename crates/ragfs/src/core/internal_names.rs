@@ -9,6 +9,9 @@ pub const PATH_LOCK_FILE: &str = ".path.ovlock";
 /// Prefix for exact (sidecar) lock files: `.exact.ovlock.<safe_name>.<sha1-prefix>`.
 pub const EXACT_LOCK_FILE_PREFIX: &str = ".exact.ovlock.";
 
+/// Per-user marker recording the last day the temp-bucket TTL scan was triggered.
+pub const TEMP_TTL_SCAN_MARKER_FILE: &str = ".scan.ovttl";
+
 /// Returns `true` when `name` is a runtime path-lock file (`.path.ovlock` or `.exact.ovlock.*`).
 pub fn is_hidden_runtime_lock_name(name: &str) -> bool {
     // Reserve the whole prefix, including names not produced by the lock resolver.
@@ -18,7 +21,9 @@ pub fn is_hidden_runtime_lock_name(name: &str) -> bool {
 /// Returns `true` for runtime locks and metadata left by V1 multi-write storage.
 pub fn is_hidden_internal_name(name: &str) -> bool {
     // V1 metadata can remain during and after migration; never expose it as user data.
-    is_hidden_runtime_lock_name(name) || matches!(name, ".redirect.json" | ".sync_log.json")
+    is_hidden_runtime_lock_name(name)
+        || name == TEMP_TTL_SCAN_MARKER_FILE
+        || matches!(name, ".redirect.json" | ".sync_log.json")
 }
 
 /// Returns `true` when a logical path belongs to V2 multi-write internals.
@@ -78,5 +83,6 @@ mod tests {
         ] {
             assert!(!is_hidden_internal_name(name));
         }
+        assert!(is_hidden_internal_name(TEMP_TTL_SCAN_MARKER_FILE));
     }
 }
