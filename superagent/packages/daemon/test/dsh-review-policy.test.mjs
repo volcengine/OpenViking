@@ -12,20 +12,22 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { DshSessionBook } from '../src/dsh-session-book.mjs';
+import { MessageInbox } from '../src/inbox.mjs';
 import { Store } from '../src/store.mjs';
+import { TaskManager } from '../src/tasks.mjs';
 import { WorkerExecutor } from '../src/worker-executor.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
 import { createReviewDshClient } from './fixtures/dsh-review-client.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 
-function setup(t) {
+function setup(t, extraConfig = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-review-policy-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const config = {
     dataDir: path.join(dir, 'data'), workspace: path.join(dir, 'workspace'), sendTimeoutMs: 30_000,
     actionSocketPath: localSocketPath(path.join(dir, 'data')), actionMcpPath: '/core/actions/mcp.mjs',
-    agentName: 'Vika', profile: 'test-profile', dshSkillRoots: [],
+    agentName: 'Vika', profile: 'test-profile', dshSkillRoots: [], ...extraConfig,
   };
   const store = new Store(path.join(config.dataDir, 'state.sqlite3'), quietLogger);
   t.after(() => store.close());
@@ -66,5 +68,63 @@ describe('a changed fixed Worker policy on a DSH task', () => {
     assert.equal(opened.opens, 1);
     assert.equal(second.nativeSession, opened.sessionId);
     assert.equal(book.taskSession('t1')?.sessionId, opened.sessionId);
+  });
+
+  it('lets a task whose policy changed finish on a new session instead of failing after its retries', async (t) => {
+    const config = {
+      workerProfiles: [{ id: 'dev', description: 'Implementation', instructions: 'v1 instructions' }],
+    };
+    const { config: cfg, store, client, book, executor } = setup(t, config);
+    const inbox = new MessageInbox({
+      db: store.db,
+      runtime: { snapshot: () => ({ work: { turnInProgress: true } }) },
+    });
+    const tasks = new TaskManager({
+      db: store.db, config: cfg, executor, inbox, sessionBook: book,
+      lineFor: (row) => String(row.content ?? ''), recordActivity: () => {},
+      slots: 2, reservedSlots: 0,
+    });
+    t.after(() => { tasks.shutdown(); inbox.stop(); });
+    const waitFor = async (predicate, timeoutMs = 4_000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (predicate()) return;
+        await new Promise((resolve) => { setTimeout(resolve, 10); });
+      }
+      throw new Error('timed out waiting for the task');
+    };
+    let seq = 0;
+    const row = (content) => ({
+      seq: ++seq, event_id: `e${seq}`, connector_instance: 'lark', source: 'lark',
+      scope_key: 'lark:oc_a:', chat_id: 'oc_a', thread_id: null, message_id: `om_${seq}`,
+      chat_type: 'p2p', sender_id: 'ou_owner', content,
+    });
+
+    const task = tasks.create({ rows: [row('do the work')], title: 'Work', runtime: 'dsh', workerProfile: 'dev' });
+    await waitFor(() => tasks.get(task.id)?.status === 'done');
+    const firstSession = book.taskSession(task.id)?.sessionId;
+    assert.ok(firstSession);
+    assert.equal(tasks.get(task.id).native_session, firstSession);
+    const workdir = tasks.get(task.id).workdir;
+    const policy = path.join(cfg.dataDir, 'workers', task.id, 'worker-policy.md');
+    assert.match(fs.readFileSync(policy, 'utf8'), /v1 instructions/);
+
+    // The fixed Worker policy changes; a new request reopens the task on its
+    // recorded session. The first turn refuses to resume it, then the retry
+    // must find no ledger session and open a new one.
+    cfg.workerProfiles[0].instructions = 'v2 instructions';
+    tasks.route(task.id, [row('more work')], 'owner');
+    await waitFor(() => ['done', 'failed', 'blocked', 'dropped', 'stopped'].includes(tasks.get(task.id)?.status));
+    const finished = tasks.get(task.id);
+    assert.equal(finished.workdir, workdir);
+    assert.equal(finished.status, 'done', `task failed: ${finished.summary}`);
+    const secondSession = book.taskSession(task.id)?.sessionId;
+    assert.ok(secondSession && secondSession !== firstSession, 'a new session replaced the refused one');
+    assert.equal(finished.native_session, secondSession);
+    assert.equal(client.leases.length, 2);
+    assert.equal(client.leases[0].releases, 1, 'the refused session lease was released');
+    assert.equal(client.leases[1].opens, 1);
+    assert.equal(client.leases[1].resumes.length, 0);
+    assert.match(fs.readFileSync(policy, 'utf8'), /v2 instructions/);
   });
 });
