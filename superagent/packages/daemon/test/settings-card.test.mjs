@@ -468,7 +468,7 @@ describe('the models a task\'s worker may be asked onto', () => {
       const path = require('node:path');
       const mcpPath = path.join(process.env.HOME || '', '.gemini', 'config', 'mcp_config.json');
       const mcp = fs.existsSync(mcpPath) ? JSON.parse(fs.readFileSync(mcpPath, 'utf8')) : null;
-      fs.writeFileSync(${JSON.stringify(agyProbeFile)}, JSON.stringify({ home: process.env.HOME, mcp }));
+      fs.appendFileSync(${JSON.stringify(agyProbeFile)}, JSON.stringify({ home: process.env.HOME, mcp }) + '\\n');
       process.stdout.write('gemini-4-neon-high\\tGemini Neon (High)\\nclaude-opus-5-5-high\\tClaude Opus 5.5 (High)\\n');
     `, { mode: 0o755 });
 
@@ -490,9 +490,12 @@ describe('the models a task\'s worker may be asked onto', () => {
     `, { mode: 0o755 });
 
     const snapshot = await settingsModels(snapshotFor(), ['agy', 'qoder'], { agyBin, qoderBin });
-    const probed = JSON.parse(fs.readFileSync(agyProbeFile, 'utf8'));
-    assert.notEqual(probed.home, os.homedir(), 'agy models runs in an isolated HOME');
-    assert.deepEqual(probed.mcp, { mcpServers: {} }, 'agy models starts no MCP servers');
+    // `agy models` is probed under a HOME of its own first, and only a probe that
+    // lists nothing falls back to the real environment, so the first record is
+    // the isolated run whatever the runner's own HOME happens to be.
+    const probes = fs.readFileSync(agyProbeFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    assert.notEqual(probes[0].home, os.homedir(), 'agy models runs in an isolated HOME');
+    assert.deepEqual(probes[0].mcp, { mcpServers: {} }, 'agy models starts no MCP servers');
 
     assert.deepEqual(snapshot.catalogs.agy, [
       { id: 'gemini-4-neon-high', displayName: 'Gemini Neon (High)', efforts: [] },
