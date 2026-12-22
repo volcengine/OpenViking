@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
 import { TOOLS, toolDefinition, validateInput } from '../src/actions/tools.mjs';
-import { BUILTIN_CONNECTORS, descriptionText } from '../src/actions/describe.mjs';
+import { BUILTIN_CONNECTORS, caps, connectorNames, descriptionText } from '../src/actions/describe.mjs';
 
 const { CONNECTOR_IDS } = createRequire(import.meta.url)('../src/connectors/catalog.mjs');
 
@@ -159,5 +159,43 @@ describe('tool descriptions follow the instance connectors', () => {
     assert.match(all.get('send_message').fields.mention_user_ids, /OneBot: QQ numbers/);
     assert.match(all.get('send_message').fields.file_path, /On Lark, audio/);
     assert.equal(descriptionText(['a', { on: ['lark'], text: 'b' }, { on: ['slack'], text: 'c' }], ['slack']), 'a c');
+  });
+
+  it('says which paging a field has here, and that it is no use when none of them pages', () => {
+    const field = (connectors, tool, name) => surface(connectors).find((entry) => entry.name === tool).fields[name];
+    // Every connector that pages keeps its own wording; one that does not is not
+    // told how to follow a cursor it will never get.
+    assert.match(field(['lark'], 'list_chat_messages', 'cursor'), /^Lark: opaque next_cursor from the preceding page/);
+    assert.match(field(['slack'], 'list_chat_messages', 'cursor'), /^Slack: opaque next_cursor/);
+    assert.match(field(['onebot'], 'list_chat_messages', 'cursor'), /^OneBot: opaque next_cursor/);
+    assert.match(field(['lark', 'slack'], 'list_chat_messages', 'cursor'), /^Lark or Slack: opaque next_cursor/);
+    assert.doesNotMatch(field(['lark', 'slack'], 'list_chat_messages', 'cursor'), /OneBot/);
+    assert.match(field(['slack', 'onebot'], 'list_chat_members', 'cursor'), /^Slack or OneBot: opaque next_cursor/);
+    assert.match(field(['lark', 'slack'], 'list_thread_messages', 'cursor'), /^Lark or Slack: opaque next_cursor/);
+    // Feishu's chat list takes no cursor: the field says so instead of explaining it.
+    for (const [connectors, tool] of [[['lark'], 'list_chats'], [['dingtalk'], 'list_chats'], [['onebot'], 'list_chats'],
+      [['lark'], 'list_chat_members'], [['dingtalk'], 'list_chat_messages']]) {
+      const text = field(connectors, tool, 'cursor');
+      assert.match(text, /^Not used here:/, `${connectors.join('+')} ${tool}`);
+      assert.doesNotMatch(text, /next_cursor/, `${connectors.join('+')} ${tool}`);
+    }
+    assert.equal(connectorNames(['lark']), 'Lark');
+    assert.equal(connectorNames(['lark', 'slack']), 'Lark or Slack');
+    assert.equal(connectorNames(['lark', 'slack', 'onebot']), 'Lark, Slack or OneBot');
+    assert.equal(descriptionText([caps(['slack'], (im) => `${im} pages.`, 'no page')], []), 'no page');
+  });
+
+  it('names thread= only where the connector takes it', () => {
+    const threadId = (connectors) => surface(connectors).find((entry) => entry.name === 'list_thread_messages').fields.thread_id;
+    // The general rule is the id of a thread or a message in it, nothing else.
+    assert.match(threadId(['onebot']), /^The thread to read: the message_id= of any message inside it\.$/);
+    assert.match(threadId(['lark']), /also the thread= value of the line \(omt_\.\.\.\)/);
+    const slack = threadId(['slack']);
+    assert.match(slack, /also a thread_id \(sl:<team>:<channel>:<ts>\) from a query result/);
+    assert.match(slack, /thread= is a bare timestamp, which this field does not take/);
+    // What a Lark-only instance reads never tells Slack's rule, and the other way round.
+    assert.doesNotMatch(threadId(['lark']), /bare timestamp|thread_id/);
+    assert.doesNotMatch(slack, /omt_/);
+    assert.doesNotMatch(slack, /its thread= value/);
   });
 });

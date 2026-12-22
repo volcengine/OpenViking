@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { CONTENT_PROPERTIES } from './content.mjs';
-import { BUILTIN_CONNECTORS, descriptionText, on } from './describe.mjs';
+import { BUILTIN_CONNECTORS, caps, descriptionText, on } from './describe.mjs';
 
 // One tool surface for every runtime. The MCP adapter relays these definitions
 // and calls to the Core; it neither validates nor executes.
@@ -40,8 +40,27 @@ const SOURCE = {
   type: 'string', pattern: '^[a-z][a-z0-9-]{0,63}$',
   description: 'Connector of the target, as in the source= metadata tag. Optional when the target id appeared in daemon-authenticated metadata or only one connector supports this tool.',
 };
+// Which connectors page at all is part of what a model needs: a field that
+// describes how to follow a cursor on a connector that returns every row at
+// once invites a call it cannot use. Each cursor therefore names the connectors
+// here that page, and says to leave it out when none of them does.
 const NEXT_CURSOR = 'opaque next_cursor from the preceding page; repeat the same query with it until has_more is false';
-const CURSOR = { type: 'string', minLength: 1, maxLength: 2048, pattern: '^[!-~]+$', description: `Cursor for the next page: ${NEXT_CURSOR}.` };
+const CHAT_CURSOR = { type: 'string', minLength: 1, maxLength: 2048, pattern: '^[!-~]+$', description: [
+  caps(['slack'], (im) => `${im} only: ${NEXT_CURSOR}.`,
+    'Not used here: the connectors of this instance list every chat at once, so leave cursor out.'),
+] };
+const MEMBER_CURSOR = { ...CHAT_CURSOR, description: [
+  caps(['slack', 'onebot'], (im) => `${im}: ${NEXT_CURSOR}.`,
+    'Not used here: this instance\'s member list comes in one page, possibly partial, so leave cursor out.'),
+] };
+const MESSAGE_CURSOR = { ...CHAT_CURSOR, description: [
+  caps(['lark', 'slack', 'onebot'], (im) => `${im}: ${NEXT_CURSOR}, with the same identity.`,
+    'Not used here: this instance reads the newest page of a chat only, so leave cursor out.'),
+] };
+const THREAD_CURSOR = { ...CHAT_CURSOR, description: [
+  caps(['lark', 'slack'], (im) => `${im}: ${NEXT_CURSOR}, with the same identity.`,
+    'Not used here: this instance reads one page of a thread, so leave cursor out.'),
+] };
 // The eight-character open_id prefix used as a display name cannot be searched.
 export const LARK_SENDER_ID = /^ou_[A-Za-z0-9_-]{9,}$/;
 const MESSAGE_RANGE = {
@@ -51,8 +70,6 @@ const MESSAGE_RANGE = {
 // What Lark's search takes besides a keyword (service.mjs query()): chat history
 // leaves thread replies out, so a chat and time range alone read everything said.
 const LARK_SEARCH_FILTERS = 'On Lark the keyword is optional: filter by sender_id alone, or by chat_id and start/end alone to read every message in that chat and range, thread replies included.';
-const THREAD_CURSOR = { ...CURSOR,
-  description: `Cursor for the next page: ${NEXT_CURSOR}, with the same identity.` };
 // An input reference is the event= value copied exactly as the tag shows it; the
 // Core decodes it and resolves it to one accepted inbound event.
 const REF = '^[^\\s\\[\\]\\x00-\\x1f\\x7f]+$';
@@ -450,7 +467,7 @@ export const TOOLS = [
       source: SOURCE,
       query: { type: 'string', maxLength: 200, description: 'Optional case-insensitive substring of the chat name.' },
       limit: LIMIT(500, 100),
-      cursor: CURSOR,
+      cursor: CHAT_CURSOR,
       as: IDENTITY,
     }),
     annotations: READ,
@@ -470,7 +487,7 @@ export const TOOLS = [
       source: SOURCE,
       chat_id: { type: 'string', pattern: ID, description: 'Full chat id from daemon-authenticated chat= metadata or a trusted tool result.' },
       limit: LIMIT(200, 100),
-      cursor: CURSOR,
+      cursor: MEMBER_CURSOR,
     }, ['chat_id']),
     annotations: READ,
   },
@@ -491,7 +508,7 @@ export const TOOLS = [
       chat_id: { type: 'string', pattern: ID, description: 'Full chat id from metadata or list_chats.' },
       limit: LIMIT(50, 20), as: IDENTITY,
       ...MESSAGE_RANGE,
-      cursor: THREAD_CURSOR,
+      cursor: MESSAGE_CURSOR,
     }, ['chat_id']),
     annotations: READ,
   },
@@ -542,9 +559,9 @@ export const TOOLS = [
     inputSchema: schema({
       source: SOURCE,
       thread_id: { type: 'string', pattern: ID, description: [
-        'The thread to read: its thread= value, or the message_id= of any message inside it.',
-        on(['lark'], 'On Lark that is the line\'s thread= value (omt_...).'),
-        on(['slack'], 'On Slack it is a thread_id (sl:<team>:<channel>:<ts>) from a query result, or a message_id= from the thread: Slack\'s thread= is a bare timestamp, which this field does not take.'),
+        'The thread to read: the message_id= of any message inside it.',
+        on(['lark'], 'On Lark, also the thread= value of the line (omt_...).'),
+        on(['slack'], 'On Slack, also a thread_id (sl:<team>:<channel>:<ts>) from a query result; Slack\'s thread= is a bare timestamp, which this field does not take.'),
       ] },
       limit: LIMIT(50, 50), as: IDENTITY,
       cursor: THREAD_CURSOR,
