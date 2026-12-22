@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set
 
 from openviking.core.peer_id import safe_peer_id
+from openviking.message.part import ToolPart
 from openviking.server.identity import RequestContext
 from openviking.session.memory.dataclass import (
     MemoryOperationSkip,
@@ -134,7 +135,12 @@ class MemoryIsolationHandler:
 
     @staticmethod
     def _is_peer_owner_message(msg: Any) -> bool:
-        return getattr(msg, "role", None) == "user"
+        if getattr(msg, "role", None) != "user":
+            return False
+        parts = getattr(msg, "parts", None)
+        if parts and all(isinstance(part, ToolPart) for part in parts):
+            return False
+        return True
 
     def get_read_scope(self) -> RoleScope:
         user_ids = set()
