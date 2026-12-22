@@ -11,6 +11,7 @@ import { useI18nRevision, useLocale } from '../../../shared/locale-context.js';
 import { localizeBotError } from './errors.js';
 import { presentVikingBotMessage } from './viking-bot-message.js';
 import type { UseVikingBotChatOptions, VikingBotChatResult } from './types.js';
+import { useStableValue } from './use-stable-value.js';
 
 /** Headless chat with instance-owned requests; output feeds VikingBot directly. */
 export function useVikingBotChat(
@@ -31,14 +32,8 @@ export function useVikingBotChat(
   const locale = useLocale(options.locale);
   const copyRevision = useI18nRevision();
   const { track, tasks, source, tracker } = useTaskTracking(options);
-  const {
-    service = native,
-    sessionId,
-    enabled,
-    initialMessages,
-    persist,
-    scopeKey,
-  } = options;
+  const { service = native, sessionId, enabled, persist, scopeKey } = options;
+  const initialMessages = useStableValue(options.initialMessages);
   const recoveryKey = options.autoMemoryCommit?.recoveryKey;
   const controller = useMemo(() => {
     void native;
