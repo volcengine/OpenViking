@@ -6,10 +6,10 @@ description: HTTP API reference for creating, listing, getting and deleting pers
 
 Manage the current user's views. Each view has a name, an optional description and a list of mounts.
 
-- **Availability**: Account storage must use SQLite. With other backends, managing or selecting a view returns `400 INVALID_ARGUMENT`.
-- **Authentication**: Authenticated users can manage and use only the views they create. The examples use the personal API key for `user_1` in the `effect_team` account.
+- **Storage backend**: Account storage must use SQLite. With other backends, managing or selecting a view returns `400 INVALID_ARGUMENT`.
+- **Availability**: Users can manage and use only the views they create.
 - **View selection**: Send `X-OpenViking-View: experiment` with requests to read, write or search. An invalid name, an unknown view or a repeated header returns `400 INVALID_ARGUMENT`. View management requests do not need this header.
-- **Conventions**: Responses follow the standard JSON envelope in [HTTP API & SDK Conventions](overview.md). See [Views](../../features/views.md) for mount examples and supported operations, and the [CLI Reference](../cli/ov.md#ov-view) for commands.
+- **Conventions**: Responses follow the standard JSON envelope in [HTTP API & SDK Conventions](overview.md). See [Views](../../features/views.md) for mount rules, examples and supported operations, and the [CLI Reference](../cli/ov.md#ov-view) for commands.
 
 ## View Management
 
@@ -30,13 +30,8 @@ Create a view or replace a view with the same name. The server validates all mou
 | `view.Mounts[].From` | Body | string | Yes | - | Source directory URI |
 | `view.Mounts[].To` | Body | string | No | Same as `From` | Directory URI in the view |
 | `view.Mounts[].Account` | Body | string | No | Current account | Account containing the source directory |
-| `view.Mounts[].Access` | Body | string | No | `"inherit"` | Access limit. `"inherit"` follows source permissions, `"ro"` allows reads only and `"rw"` requires write access at creation |
+| `view.Mounts[].Access` | Body | string | No | `"inherit"`; `"ro"` for a source owned by another user or account | Access limit. `"inherit"` follows source permissions, `"ro"` allows reads only and `"rw"` requires write access at creation |
 | `source_keys` | Body | array | No | `[]` | API keys, one per source user. Keys never appear in the response |
-
-**Mount rules**
-
-- Neither `From` nor `To` can be `viking://`. You can mount the same source directory more than once. Each `To` must be unique and cannot contain another mount. Omit optional mount fields to use their defaults. Mount fields reject explicit `null` values.
-- For a private directory belonging to another user in the same account, include that user's API key in `source_keys`. For another account, supply the source account administrator's API key. Only `viking://resources` and its subdirectories are available across accounts, and both accounts must use compatible embedding models. Both types of mounts are read only.
 
 This example assumes `viking://resources/exp-docs` exists in `effect_team`.
 
@@ -78,7 +73,7 @@ curl -X POST http://localhost:1933/api/v1/views \
 
 | Error code | Description |
 |---|---|
-| `400 INVALID_ARGUMENT` | Invalid name, fields or mount configuration, or incompatible embedding models across accounts |
+| `400 INVALID_ARGUMENT` | Invalid name, fields or mount configuration, an explicit `"inherit"` for a source owned by another user or account, or incompatible embedding models across accounts |
 | `400 INVALID_URI` | Invalid URI format in `From` or `To` |
 | `403 PERMISSION_DENIED` | Missing or invalid API key for a source user, a directory outside the allowed scope for another account, or insufficient write access |
 

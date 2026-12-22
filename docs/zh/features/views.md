@@ -17,9 +17,9 @@ description: 使用视图，Agent 上下文既可收窄至个人空间的部分�
 
 ## 前置条件
 
-- 服务端账号存储使用 SQLite（[服务端配置](../reference/config/server.md)中的 `storage.meta_store.provider` 为 `sqlite`）。其他的存储后端会拒绝视图管理与访问（未选视图的普通请求不受影响）。
+- 服务端账号存储使用 SQLite（[服务端配置](../reference/config/server.md)中的 `storage.meta_store.provider` 为 `sqlite`）。其他的存储后端目前暂时拒绝视图的管理与访问（待支持）。
 - 按[快速开始](../getting-started/quickstart.md)完成 CLI 连接。
-- 若要引用他人目录（挂载至视图），还需拿到来源用户的 API Key。
+- 若希望引用他人目录（挂载至视图），还需拿到来源用户的 API Key。
 
 ## 实操
 
@@ -58,7 +58,7 @@ Mounts:
 | `Mounts[].From` | 是 | 来源目录 |
 | `Mounts[].To` | 否 | 视图中的路径（别名），默认与 `From` 相同 |
 | `Mounts[].Account` | 否 | 来源账号，默认当前账号 |
-| `Mounts[].Access` | 否 | `inherit`（默认，沿用来源的权限）、`ro`（只读）或 `rw`（可读写） |
+| `Mounts[].Access` | 否 | `inherit`（沿用来源的权限）、`ro`（只读）或 `rw`（可读写），默认值见下方可挂载范围 |
 
 视图定义规则：
 
@@ -72,9 +72,11 @@ Mounts:
 
 | `From` 的范围 | 可用的 `Access` | 创建视图时的要求 |
 | --- | --- | --- |
-| 本人的目录，以及本账号的 `viking://resources` 及其子目录 | `inherit`、`ro`、`rw` | 设为 `rw` 时，本人须对来源目录有写权限 |
-| 本账号其他用户的私有目录，例如 `viking://user/<user_id>/...` | `inherit`、`ro`（均只能读） | 提供该用户的 API Key |
-| 其他账号的 `viking://resources` 及其子目录 | `inherit`、`ro`（均只能读） | 提供源账号管理员的 API Key，且两个账号的 Embedding 模型须兼容 |
+| 本人的目录，以及本账号的 `viking://resources` 及其子目录 | `inherit`（默认）、`ro`、`rw` | 设为 `rw` 时，本人须对来源目录有写权限 |
+| 本账号其他用户的私有目录，例如 `viking://user/<user_id>/...` | 仅 `ro`（默认） | 提供该用户的 API Key |
+| 其他账号的 `viking://resources` 及其子目录 | 仅 `ro`（默认） | 提供源账号管理员的 API Key，且两个账号的 Embedding 模型须兼容 |
+
+后两类来源只能读。显式写 `inherit` 会返回 `400 INVALID_ARGUMENT`，写 `rw` 会返回 `403 PERMISSION_DENIED`。
 
 ### 创建视图并管理
 
@@ -90,7 +92,7 @@ ov view get coding-view
 
 修改 YAML 后，重新执行 `ov view create`，并带上所有需要的 API Key。同名视图会被整体替换，校验失败时保留原有定义。来源用户更换 API Key 后，访问相应目录会返回 `403`，用新的 API Key 重新创建视图即可恢复。
 
-`ov view delete coding-view` 只删除视图定义，源目录和文件都会保留。
+`ov view delete <view-name>` 只删除视图，不会删除挂载所对应的源数据。
 
 ### 使用视图
 
@@ -130,7 +132,7 @@ curl -X POST http://localhost:1933/api/v1/search/find \
 | 列目录、读文件、查看摘要、`write` 和 MCP `edit` | 可以使用视图中的新路径。写入还要求挂载允许写入，且本人对源目录有写权限 |
 | [检索](../reference/api/retrieval.md) | `find` 和列表模式的 `search` 可跨目录检索。上下文检索（`mode="context"`）只检索本人按原路径挂载且未设为 `ro` 的目录。视图下不支持按标签筛选 |
 | `grep` 和 `glob` | 选中视图时指定一个起点，可以是多个挂载共同的上级目录。`ov grep` 必须用 `-u` 指定非根路径。HTTP API、Python SDK 和 MCP 的 `grep` 及各入口的 `glob` 都可以从 `viking://` 开始 |
-| 一次性导入资源（`watch_interval=0`）、`mkdir`、`cp`、`mv`、`rm`、批量写入和[目录级 OVPack](../reference/api/ovpack.md) | 涉及的目录都要由本人按原路径挂载，且未设为 `ro`。导出和下载目录包需要读权限，其余操作的目标需要写权限，`rm` 还需要 `manage` 权限 |
+| 一次性导入资源（`watch_interval=0`）、`mkdir`、`cp`、`mv`、`rm`、批量写入和[目录级 OVPack](../reference/api/ovpack.md) | 涉及的目录都要由本人按原路径挂载，且未设为 `ro`。导出和下载目录包需要读权限，其余操作的目标需要写权限，`rm` 还需要 `manage` 权限。对改名挂载的路径执行这些操作会返回 `403 PERMISSION_DENIED` |
 
 查看[任务](../reference/api/system-and-ops.md)进度、列出或取消任务时，服务端按当前视图检查任务涉及的路径。例如，导入时如果只指定了父目录，切换视图后也要按原路径挂载这个父目录，且不能设为 `ro`。
 

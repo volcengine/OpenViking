@@ -30,7 +30,7 @@ description: 创建、列出、获取和删除个人视图的 HTTP API 参考。
 | `view.Mounts[].From` | Body | string | 是 | - | 源目录 URI |
 | `view.Mounts[].To` | Body | string | 否 | 同 `From` | 视图中的目录 URI |
 | `view.Mounts[].Account` | Body | string | 否 | 当前账号 | 源目录所在的账号 |
-| `view.Mounts[].Access` | Body | string | 否 | `"inherit"` | 读写上限。`"inherit"` 沿用源目录权限，`"ro"` 只读，`"rw"` 要求创建时有写权限 |
+| `view.Mounts[].Access` | Body | string | 否 | `"inherit"`，他人或其他账号的来源为 `"ro"` | 读写上限。`"inherit"` 沿用源目录权限，`"ro"` 只读，`"rw"` 要求创建时有写权限 |
 | `source_keys` | Body | array | 否 | `[]` | API Key 列表，每个来源用户提供一个。响应中不返回密钥 |
 
 下例假设 `effect_team` 中已有 `viking://resources/exp-docs` 目录。
@@ -73,7 +73,7 @@ curl -X POST http://localhost:1933/api/v1/views \
 
 | 错误码 | 说明 |
 |---|---|
-| `400 INVALID_ARGUMENT` | 名称、字段或挂载规则不合法，或跨账号的 Embedding 模型不兼容 |
+| `400 INVALID_ARGUMENT` | 名称、字段或挂载规则不合法，他人或其他账号的来源显式使用 `"inherit"`，或跨账号的 Embedding 模型不兼容 |
 | `400 INVALID_URI` | `From` 或 `To` 的 URI 格式错误 |
 | `403 PERMISSION_DENIED` | 来源用户的 API Key 缺失或无效、跨账号挂载范围不符，或请求的写权限不可用 |
 
