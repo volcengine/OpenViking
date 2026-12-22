@@ -1,7 +1,7 @@
 // First: the modules below read the home as they load.
 import "./testing/temp-home.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -41,6 +41,7 @@ function setup(t, input = {}) {
   });
   const handlers = new Map();
   const warnings = [];
+  const pluginCalls = [];
   const plugin = effectCtx();
   const sessions = new Map();
   let provided = null;
@@ -49,13 +50,13 @@ function setup(t, input = {}) {
     ...plugin,
     sessions,
     tools: { register() {}, getAll: () => [{ name: "mcp__openviking__search" }, { name: "mcp__openviking__remember" }] },
-    plugin() {},
+    plugin(...args) { pluginCalls.push(args); },
     provide: (key, val) => { if (key === "openvikingMemory") provided = val; },
     get: key => (key === "openvikingMemory" ? provided : undefined),
     set: (key, val) => { if (key === "openvikingMemory") provided = val; },
     on: (name, handler) => handlers.set(name, handler),
   }, { ...INPUT, ...input });
-  return { handlers, requests, warnings, plugin, sessions, service: provided };
+  return { handlers, requests, warnings, pluginCalls, plugin, sessions, service: provided };
 }
 
 function agentFor(id, header = {}) {
@@ -163,6 +164,24 @@ test("mcpEnabled false mounts neither the MCP tools nor the skills", () => {
   };
   assert.equal(mounted({}), 2);
   assert.equal(mounted({ mcpEnabled: false }), 0);
+});
+
+test("defers the MCP bridge until a config source appears and mounts it from the next session event", async t => {
+  const { handlers, pluginCalls } = setup(t, { endpoint: undefined, apiKey: undefined });
+  assert.equal(pluginCalls.length, 1);
+  writeFileSync(
+    process.env.OPENVIKING_CLI_CONFIG_FILE,
+    JSON.stringify({ url: "http://127.0.0.1:1934" })
+  );
+
+  const agent = agentFor("late-config");
+  await handlers.get("agent/created")({ agent, source: "startup" });
+
+  assert.equal(pluginCalls.length, 2);
+  const mcpConfig = pluginCalls[1][1];
+  assert.equal(mcpConfig.serverName, "openviking");
+  assert.match(mcpConfig.args[0], /mcp-proxy\.mjs$/);
+  assert.equal(mcpConfig.env.OPENVIKING_URL, "http://127.0.0.1:1934");
 });
 
 test("session privacy policy enforces read-only, off, pre-injected stripping, and parent inheritance", async t => {

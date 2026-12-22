@@ -2,6 +2,7 @@ import { resolveConfig } from "./config.mjs";
 import { promptText } from "./decode.mjs";
 import host from "./host.mjs";
 import { fillHistorySession, mountOpenVikingMcp } from "./mcp.mjs";
+import { loadCredentialFiles } from "./shared/credentials.mjs";
 import {
   collectDeniedOvTools,
   createSessionPolicyStore,
@@ -23,10 +24,33 @@ const WRITE_EVENTS = new Set(["session/event", "compaction/start", "session/disp
 export function apply(ctx, input = {}) {
   const config = resolveConfig(input);
   const log = message => ctx.logger?.debug?.(`[openviking:dsh] ${message}`);
+  // No config file, URL env or host endpoint at boot means the resolved
+  // connection is only the built-in fallback. Mounting the MCP bridge on that
+  // fallback would exhaust its reconnect budget before ovcli.conf appears, so
+  // defer it until configFor sees a real source on a later session event.
+  const configSourcesPresent = () => {
+    const { cliPath, ovPath } = loadCredentialFiles(process.env);
+    return Boolean(
+      cliPath ||
+        ovPath ||
+        input.apiKey ||
+        input.endpoint ||
+        process.env.OPENVIKING_URL ||
+        process.env.OPENVIKING_BASE_URL
+    );
+  };
+  let awaitingConfig = !configSourcesPresent();
+  let mountDeferredMcp = null;
   // Rebuilt from the host input for the session's directory, not the config
   // merged for boot's cwd.
   const configs = new Map();
   const configFor = cwd => {
+    if (awaitingConfig && configSourcesPresent()) {
+      awaitingConfig = false;
+      configs.clear();
+      log("config source appeared after boot — re-resolving from it");
+      mountDeferredMcp?.();
+    }
     if (!configs.has(cwd)) configs.set(cwd, resolveConfig(input, process.env, cwd));
     return configs.get(cwd);
   };
@@ -249,7 +273,17 @@ export function apply(ctx, input = {}) {
   // The skills tell the model to call the MCP tools, so `mcpEnabled: false`
   // leaves both out, as on OpenCode and pi.
   if (config.mcpEnabled === false) return;
-  mountOpenVikingMcp(ctx, config);
+  if (awaitingConfig) {
+    log("no OpenViking config source at boot — deferring the MCP bridge until one appears");
+    mountDeferredMcp = () => {
+      const resolved = resolveConfig(input, process.env);
+      if (resolved.mcpEnabled === false) return;
+      log("config source appeared after boot — mounting the MCP bridge");
+      mountOpenVikingMcp(ctx, resolved);
+    };
+  } else {
+    mountOpenVikingMcp(ctx, config);
+  }
   mountOpenVikingSkills(ctx);
 }
 
