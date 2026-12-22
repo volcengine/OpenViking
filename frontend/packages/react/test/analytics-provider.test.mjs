@@ -15,7 +15,7 @@ const row = {
 };
 const view = (
   analytics,
-  children = h(FileTree, { rows: [row], onSelect() {} }),
+  children = h(FileTree, { rows: [row], onRowSelect() {} }),
 ) => h(OpenVikingProvider, { analytics }, children);
 const click = async (container) =>
   act(async () => container.querySelector('[role="treeitem"]').click());
@@ -90,7 +90,7 @@ test('nearest Provider inherits, replaces, or disables without double delivery',
 
 test('filtering, sync exceptions, and async receiver rejections preserve interactions', async () => {
   let selected = 0;
-  const content = h(FileTree, { rows: [row], onSelect: () => selected++ });
+  const content = h(FileTree, { rows: [row], onRowSelect: () => selected++ });
   const received = [];
   const mounted = await mount(
     view({ events: [], onEvent: (event) => received.push(event) }, content),

@@ -55,9 +55,9 @@ export function inheritClientConfiguration(
   return decorated;
 }
 
-function serviceURL(baseURL = '') {
+function serviceURL(baseUrl = '') {
   return new URL(
-    baseURL.replace(/\/+$/, '') || '/',
+    baseUrl.replace(/\/+$/, '') || '/',
     globalThis.location?.href ?? 'http://localhost/',
   ).href.replace(/\/$/, '');
 }
@@ -68,7 +68,7 @@ export async function resolveQueryRequest(
   scheduler: RequestScheduler,
 ) {
   const configuration = configurations.get(client);
-  const defaults = configuration?.options ?? { baseURL: client.baseURL };
+  const defaults = configuration?.options ?? { baseUrl: client.baseUrl };
   const options = { ...defaults };
   for (const [key, value] of Object.entries(local ?? {}) as [
     keyof OvRequestOptions,
@@ -78,7 +78,7 @@ export async function resolveQueryRequest(
   const identity = await resolveIdentityLayer(options);
   Object.assign(options, identity);
   const scope: QueryScope = {
-    service: serviceURL(options.baseURL),
+    service: serviceURL(options.baseUrl),
     credentials: options.credentials ?? 'include',
     identity: scheduler.identity(JSON.stringify(toHeaders(identity))),
     transport: scheduler.identity(
@@ -94,7 +94,7 @@ export async function resolveQueryRequest(
           configuration.concurrency,
         )
       : client,
-    options: { ...local, ...identity, baseURL: options.baseURL },
+    options: { ...local, ...identity, baseUrl: options.baseUrl },
     signal: options.signal,
   };
 }
@@ -138,7 +138,7 @@ export function createManagedClient(
     return result;
   };
   const client: OvClient = {
-    baseURL: options.baseURL ?? '',
+    baseUrl: options.baseUrl ?? '',
     request: (spec) => execute(spec, (raw, request) => raw.request(request)),
     requestEnvelope: (spec) =>
       execute(spec, (raw, request) => raw.requestEnvelope(request)),

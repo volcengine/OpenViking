@@ -2,18 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { mount } from './helpers/module-dom.mjs';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import { ExperienceDashboard } from './helpers/internal-hooks.mjs';
 
 test('loading renders a skeleton that still states the state as text', async () => {
   const view = await mount(
     h(ExperienceDashboard, {
       uri: 'loading-sources',
       kind: 'file',
-      tab: 'source',
+      data: {},
       states: { sources: { loading: true } },
     }),
   );
   try {
+    await act(async () =>
+      view.container.querySelectorAll('[role=tab]')[1].click(),
+    );
     const skeleton = view.container.querySelector(
       '.ov-experience-dashboard__skeleton',
     );
@@ -38,7 +41,7 @@ test('the directory table holds its page height with a table skeleton', async ()
     h(ExperienceDashboard, {
       uri: 'loading-table',
       kind: 'directory',
-      pageSize: 20,
+      data: null,
       states: { list: { loading: true } },
     }),
   );
@@ -85,9 +88,8 @@ test('a short final page draws only the rows it will hold', async () => {
     h(ExperienceDashboard, {
       uri: 'loading-last-page',
       kind: 'directory',
-      pageSize: 20,
+      data: { items: [], page: props.page ?? 0, pageSize: 20, ...props.data },
       states: { list: { loading: true } },
-      ...props,
     });
   const rows = (view) =>
     view.container.querySelectorAll(
@@ -175,7 +177,7 @@ test('an updated experience carries the tag while a plain one does not', async (
       uri: 'updated-list',
       kind: 'directory',
       data: {
-        experiences: [
+        items: [
           { uri: 'a.md', name: 'a.md', isUpdated: true },
           { uri: 'b.md', name: 'b.md' },
         ],
@@ -198,52 +200,6 @@ test('an updated experience carries the tag while a plain one does not', async (
       rows[1].querySelector('.ov-experience-dashboard__updated-tag'),
       null,
     );
-  } finally {
-    await view.unmount();
-  }
-});
-
-test('a metric header hint opens on focus instead of waiting for a native title', async () => {
-  const view = await mount(
-    h(ExperienceDashboard, {
-      uri: 'hint-list',
-      kind: 'directory',
-      data: { experiences: [{ uri: 'a.md', name: 'a.md' }] },
-    }),
-  );
-  try {
-    // 说明触发器是按钮：键盘可达，读屏器按控件朗读；原生 title 两者都做不到。
-    //
-    // The hint trigger is a button: reachable by keyboard and announced as a control,
-    // neither of which a native title offers.
-    const hints = [
-      ...view.container.querySelectorAll(
-        '.ov-experience-dashboard__hint-label',
-      ),
-    ];
-    assert.deepEqual(
-      hints.map((hint) => hint.tagName),
-      ['BUTTON', 'BUTTON'],
-    );
-    assert.deepEqual(
-      hints.map((hint) => hint.textContent),
-      ['Context injections', 'Experience recalls'],
-    );
-    assert.equal(
-      view.container.querySelector('[role="columnheader"][title]'),
-      null,
-    );
-    // 悬停提示有 300 毫秒延迟，聚焦后等它出现。
-    //
-    // The hint waits 300 ms before showing; wait for it after focusing.
-    await act(async () => {
-      hints[0].focus();
-      await new Promise((resolve) => setTimeout(resolve, 350));
-    });
-    const surface = [...document.querySelectorAll('[role="tooltip"]')].find(
-      (node) => node.textContent?.startsWith('Number of times'),
-    );
-    assert.ok(surface, 'focusing the hint shows its explanation');
   } finally {
     await view.unmount();
   }

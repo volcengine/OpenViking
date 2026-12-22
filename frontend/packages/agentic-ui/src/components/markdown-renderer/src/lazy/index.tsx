@@ -2,8 +2,7 @@
  * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
  * SPDX-License-Identifier: MIT
  */
-import { forwardRef } from "react";
-
+import type { Ref } from "react";
 import type { MDRendererController, MDRendererProps } from "../types";
 import { MDRenderer as MDRendererLight } from "../ui/md-box";
 import { LightCodeBlockHighlighter } from "../slots/light-code-block-highlighter";
@@ -20,10 +19,7 @@ export type MDRendererLazyProps = MDRendererProps &
 
 export type MDRendererLazyController = MDRendererController;
 
-export type {
-  MDRendererController,
-  MDRendererProps,
-} from "../types";
+export type { MDRendererController, MDRendererProps } from "../types";
 export * from "../types";
 export * from "../plugins";
 export { createTextSlotsFromMatches } from "../text-slots";
@@ -37,18 +33,17 @@ export type {
 
 // 懒加载组件的身份依赖 loader 引用；重新创建会使已加载的插槽退回 fallback。
 const loadMathJaxTex = () => import("../slots/mathjax-tex");
-const loadPrismHighlighter = () =>
-  import("../slots/prism-code-block-highlighter");
+const loadPrismHighlighter = () => import("../slots/prism-code-block-highlighter");
 const loadMermaid = () => import("../slots/mermaid-diagram");
 const loadImageLightbox = () => import("../slots/image-lightbox");
 
-export const MDRendererLazy = forwardRef<
-  MDRendererLazyController,
-  MDRendererLazyProps
->(function MDRendererLazyRender(
-  { slots, retryTimes = 5, retryInterval = 100, ...rest },
+export const MDRendererLazy = function MDRendererLazyRender({
   ref,
-) {
+  slots,
+  retryTimes = 5,
+  retryInterval = 100,
+  ...rest
+}: MDRendererLazyProps & { ref?: Ref<MDRendererLazyController> }) {
   const LazyMathJaxTex = useLazyComponent(loadMathJaxTex, LightTex, {
     retryTimes,
     retryInterval,
@@ -79,6 +74,6 @@ export const MDRendererLazy = forwardRef<
   };
 
   return <MDRendererLight ref={ref} slots={mergedSlots} {...rest} />;
-});
+};
 
 export { MDRendererLight };

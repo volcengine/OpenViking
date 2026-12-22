@@ -24,7 +24,7 @@ for (const complete of [true, false]) {
     };
     const controller = createChatController(
       service,
-      { persist: false },
+      { persistenceDisabled: true },
       undefined,
       { current: reporter },
     );

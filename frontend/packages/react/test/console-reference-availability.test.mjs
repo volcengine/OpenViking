@@ -23,14 +23,14 @@ test('Console only replaces references while the idle bot is available', async (
   const replaceRef = createRef();
   const service = { listSessions: async () => [] };
   let view;
-  function Host({ isAvailable }) {
+  function Host({ unavailable }) {
     const [selected, onChange] = useState([initial]);
     view = useConversation(
       {
-        conversation: { isAvailable },
+        conversation: { unavailable },
         chatOptions: {
           service,
-          referenceSelection: { selected, onChange, replaceRef },
+          referenceSelection: { value: selected, onChange, replaceRef },
         },
       },
       () => {},
@@ -39,14 +39,14 @@ test('Console only replaces references while the idle bot is available', async (
   }
   const root = createRoot(document.createElement('div'));
   try {
-    await act(() => root.render(createElement(Host, { isAvailable: false })));
-    assert.equal(view.isSending, false);
+    await act(() => root.render(createElement(Host, { unavailable: true })));
+    assert.equal(view.sending, false);
     await act(() => replaceRef.current(replacement));
-    assert.deepEqual(view.references.selected, [initial]);
+    assert.deepEqual(view.references.value, [initial]);
 
-    await act(() => root.render(createElement(Host, { isAvailable: true })));
+    await act(() => root.render(createElement(Host, { unavailable: false })));
     await act(() => replaceRef.current(replacement));
-    assert.deepEqual(view.references.selected, [replacement]);
+    assert.deepEqual(view.references.value, [replacement]);
   } finally {
     await act(() => root.unmount());
   }

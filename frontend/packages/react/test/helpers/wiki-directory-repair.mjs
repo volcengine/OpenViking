@@ -18,7 +18,7 @@ export const file = `${directory}/approvals.md`;
 export async function mountDirectory(
   fileAccess,
   openDashboard = true,
-  previewSlots,
+  browserProps,
 ) {
   let content = `${documentBody}\n<!-- CONFLICTS_CONTENT\n${JSON.stringify(pending)}\n-->`;
   const browserRef = createRef();
@@ -52,10 +52,10 @@ export async function mountDirectory(
     const [uri, setUri] = useState(target);
     return tree(fetch, uri, {
       acl: true,
-      previewSlots,
+      ...browserProps,
       ref: browserRef,
-      defaultExpandedUri: target,
-      onUriChange: setUri,
+      defaultExpansion: target,
+      onNavigate: ({ uri }) => setUri(uri),
     });
   }
   const view = await mount(h(Browser));

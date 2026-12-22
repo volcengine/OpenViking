@@ -1,0 +1,214 @@
+---
+description: Configure OpenVikingProvider, call native APIs with createOvClient, consume SSE streams, and handle OvClientError.
+---
+
+# Request client
+
+The OpenViking request client is exported from `@openviking/react/client`. It provides `OpenVikingProvider` to configure data-connected blocks and `createOvClient` for direct API calls outside React components.
+
+## Configure OpenVikingProvider
+
+Configure the Provider once at the application root. Pass values instead of assembling HTTP headers by hand:
+
+```tsx
+import { OpenVikingProvider } from '@openviking/react/client';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
+import '@openviking/react/modules/file-browser/style.css';
+
+export function ClientExample({
+  accountId,
+  userId,
+  libraryId,
+  endpoint,
+  apiKey,
+}: {
+  accountId?: string;
+  userId?: string;
+  libraryId?: string;
+  endpoint?: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider
+      baseUrl={endpoint ?? '/openviking'}
+      apiKey={apiKey}
+      accountId={accountId}
+      userId={userId}
+      resourceId={libraryId}
+    >
+      <div style={{ height: 480 }}>
+        <FileBrowser />
+      </div>
+    </OpenVikingProvider>
+  );
+}
+```
+
+- Mounting the Provider sends no request and reads no credentials from browser storage.
+- Naming convention: `OpenVikingProvider`, `createOvClient`, and per-call request options all use **`baseUrl`**.
+- Cross-origin and cookies: `credentials` defaults to `'include'`. Cross-origin servers must return an explicit `Access-Control-Allow-Origin` and `Access-Control-Allow-Credentials: true`; when authenticating with `apiKey` alone and no cookies are required, set `credentials="omit"` or `"same-origin"`.
+
+## Configuration fields
+
+Each identity field is a plain value. The client builds `X-API-Key`, `X-OpenViking-Account`, `X-OpenViking-User`, and `V-Resource-Id` automatically.
+
+| Field         | Header                 | Description                                                                                                 |
+| ------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `baseUrl`     | -                      | Service address with optional gateway prefix, excluding `/api/v1`. Empty string targets the same origin.    |
+| `apiKey`      | `X-API-Key`            | API key credential; omit when authenticating via browser cookies.                                           |
+| `accountId`   | `X-OpenViking-Account` | OpenViking account ID, corresponding to the data space.                                                     |
+| `userId`      | `X-OpenViking-User`    | User ID within the account.                                                                                 |
+| `resourceId`  | `V-Resource-Id`        | Current library ID required by data-plane endpoints.                                                        |
+| `signal`      | -                      | `AbortSignal` to cancel requests.                                                                           |
+| `credentials` | -                      | `RequestCredentials` passed to `fetch`. Defaults to `'include'`; override with `'same-origin'` or `'omit'`. |
+| `fetch`       | -                      | Custom `fetch` implementation for gateways, tracing, or offline tests. Set on the Provider or client.       |
+
+The four identity fields (`apiKey`, `accountId`, `userId`, `resourceId`) also accept `() => string | Promise<string>`. The callback is evaluated per request to support rotated tokens. Omitted or empty strings send no header.
+
+## Layering overrides
+
+A block or individual request can override `baseUrl`, identity fields, or `signal`. Resolution is field by field: request override > nearest Provider > default. Nested Providers inherit omitted fields:
+
+```ts
+await client.request({
+  method: 'GET',
+  path: OV_PATHS.fsLs,
+  query: { uri },
+  options: { resourceId: otherLibraryId },
+});
+```
+
+`baseUrl: ''` explicitly targets same origin, unlike omitting the field. Passing an empty string for an identity field clears the inherited value.
+
+## Calling createOvClient directly
+
+Use `createOvClient` outside the React tree for initialization scripts, custom loaders, or background polling:
+
+```ts
+import { createOvClient, OV_PATHS } from '@openviking/react/client';
+
+export async function listDirectory(
+  uri: string,
+  identity: {
+    apiKey: string;
+    accountId?: string;
+    userId?: string;
+    resourceId?: string;
+  },
+) {
+  const client = createOvClient({
+    baseUrl: 'https://ov.example.com',
+    ...identity,
+  });
+
+  return client.request<{ uri: string; isDir?: boolean }[]>({
+    method: 'GET',
+    path: OV_PATHS.fsLs,
+    query: { uri, output: 'agent' },
+  });
+}
+```
+
+- `request` unwraps and returns `result` from the native JSON envelope.
+- Use `requestEnvelope` for paginated listings to get `{ result, hasMore }` (`hasMore` is `true` only when `has_more: true`):
+
+```ts
+const { result, hasMore } = await client.requestEnvelope<{ uri: string }[]>({
+  method: 'GET',
+  path: OV_PATHS.fsLs,
+  query: { uri, node_limit: 200, offset: 0 },
+});
+```
+
+## Binary responses
+
+Pass `responseType: 'blob'` to bypass envelope parsing and receive raw bytes for image previews and file downloads:
+
+```ts
+const blob = await client.request<Blob>({
+  method: 'GET',
+  path: OV_PATHS.contentDownload,
+  query: { uri },
+  responseType: 'blob',
+});
+```
+
+Error responses are still parsed as JSON envelopes and preserve `OvClientError.code`. `requestEnvelope` does not accept `responseType: 'blob'`.
+
+## SSE event streams
+
+`stream` opens an SSE connection and yields events to a `for await` loop:
+
+```ts
+const stream = await client.stream({
+  method: 'POST',
+  path: OV_PATHS.botChatStream,
+  body: { message, session_id },
+});
+
+for await (const event of stream) {
+  // event.data is raw text; the event type lives inside the JSON payload
+}
+
+stream.abort();
+```
+
+- Sends `accept: text/event-stream` by default; comment heartbeats (`: keepalive`) do not emit events.
+- HTTP errors, non-stream `content-type`, and error envelopes throw `OvClientError` before `stream` resolves.
+- Calling `stream.abort()` or aborting via `signal` ends iteration cleanly without throwing `AbortError`. A stream can be iterated once.
+
+## API path constants
+
+`OV_PATHS` (`as const` object) centralizes native endpoint paths. Parameterized routes use `OV_PATH_BUILDERS` with automatic URL encoding:
+
+```ts
+import {
+  createOvClient,
+  OV_PATHS,
+  OV_PATH_BUILDERS,
+} from '@openviking/react/client';
+
+export async function appendMessage(
+  client: ReturnType<typeof createOvClient>,
+  sessionId: string,
+  content: string,
+) {
+  await client.request({
+    method: 'POST',
+    path: OV_PATH_BUILDERS.sessionMessages(sessionId),
+    body: { role: 'user', content },
+  });
+}
+```
+
+## Error handling
+
+`OvClientError` is the unified error type for `request`, `requestEnvelope`, and `stream`. Narrow unknown errors with `isOvClientError(err)`. It exposes `code`, `statusCode`, `details`, `requestId`, and `responseBody`.
+
+When the server does not return an error code, `code` is one of:
+
+- `HTTP_<status>`: HTTP status failure.
+- `UNKNOWN`: a `status: 'error'` envelope without an error code.
+- `NETWORK_ERROR`: transport or network failure.
+- `UNEXPECTED_CONTENT_TYPE`: `stream` received a non-SSE response.
+- `INVALID_REQUEST`: `requestEnvelope` was called with `responseType: 'blob'`.
+
+Cancellation via `signal` rejects with the original `AbortError` rather than `OvClientError`.
+
+### Request failure notices and copying error details
+
+Block requests issued through `OpenVikingProvider` automatically surface failures in a stacked notification with the backend error message and a “Copy error details” action (copying the operation title, full message, error code, HTTP status, and request ID). Pass `OpenVikingProvider.onRequestError` to route failures to your own notification host instead.
+
+## Replacing the transport (custom fetch)
+
+Pass `fetch` to `OpenVikingProvider` or `createOvClient` to integrate custom gateway signing, tracing, or offline test fixtures:
+
+```tsx
+const customFetch: typeof fetch = async (input, init) => {
+  return fetch(input, init);
+};
+
+<OpenVikingProvider baseUrl="https://ov.example.com" fetch={customFetch}>
+  <FileBrowser />
+</OpenVikingProvider>;
+```

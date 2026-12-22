@@ -34,8 +34,8 @@ export default function ScopeCascadeCrash() {
           : 'When a host-provided library icon fails to render, the cascade shows the fallback.'
       }
     >
-      <div style={{ minHeight: 200 }}>
-        <ScopeCascade locale={zh ? 'zh-CN' : 'en-US'} {...api} />
+      <div className="ov-demo-scope">
+        <ScopeCascade loaders={api} />
       </div>
     </RenderFailureDemo>
   );

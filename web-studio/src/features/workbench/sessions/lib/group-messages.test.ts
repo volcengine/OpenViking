@@ -110,3 +110,25 @@ describe('server message presentation', () => {
     ])
   })
 })
+
+it('keeps reused tool IDs separate between iterations', () => {
+  const [turn] = groupMessages([
+    msg('turn', 'assistant', [
+      { type: 'iteration', iteration: 1 },
+      tool(),
+      tool('first'),
+      tool(),
+      { type: 'iteration', iteration: 2 },
+      tool(),
+      tool('second'),
+    ]),
+  ])
+  expect(
+    turn.parts.flatMap((part) =>
+      part.type === 'tool' ? [[part.tool_status, part.tool_output]] : [],
+    ),
+  ).toEqual([
+    ['completed', 'first'],
+    ['completed', 'second'],
+  ])
+})

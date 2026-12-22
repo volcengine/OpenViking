@@ -6,7 +6,7 @@ import { useLocale } from '../../shared/locale-context.js';
 import { LazyContent } from '../../shared/lazy-content.js';
 
 import { resolveVikingBotLabels } from './labels.js';
-import { toRenderItems } from './ark-adapter.js';
+
 import type { VikingBotMessageListProps } from './types.js';
 
 /** 重型视图按需加载，减少控制台首屏下载与解析开销。 */
@@ -48,11 +48,10 @@ export function VikingBotMessageListLoading({ label }: { label: string }) {
 
 /** 消息列表。The message list. */
 function VikingBotMessageListContent(props: VikingBotMessageListProps) {
-  const locale = useLocale(props.locale);
+  const locale = useLocale();
   const labels = resolveVikingBotLabels(props.labels);
-  const items = toRenderItems(props.messages, props.streaming);
 
-  if (items.length === 0) {
+  if (!props.streaming && props.messages.length === 0) {
     return (
       <div className="ov-viking-bot__empty">
         <IllustratedEmpty illustration="conversation" title={labels.empty} />
@@ -77,7 +76,6 @@ export function VikingBotMessageList(props: VikingBotMessageListProps) {
       monitoringRegion="message-list"
       fallback={slots?.errorFallback}
       message={useRenderErrors().list}
-      locale={props.locale}
       resetKeys={[props.listKey]}
     >
       <VikingBotMessageListContent {...contentProps} />

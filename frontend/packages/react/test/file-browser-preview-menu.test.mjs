@@ -48,8 +48,8 @@ test('menu keyboard navigation skips disabled commands and Escape restores the t
   const fetch = fixture(() => ok({ uri }));
   const view = await mount(
     tree(fetch, {
-      previewSlots: {
-        actionItems: (context) => [
+      previewActions: {
+        items: (context) => [
           ...context.defaultActions,
           [
             {

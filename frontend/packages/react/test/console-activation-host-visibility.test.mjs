@@ -7,7 +7,7 @@ const unexpected = async () =>
   assert.fail('Unexpected network or start request');
 const propsFor = (activation) => ({
   defaultMode: 'conversation',
-  conversation: { messages: [], composer: false },
+  conversation: { messages: [], slots: { composer: false } },
   chatOptions: { activation },
 });
 const mutate = (update) =>

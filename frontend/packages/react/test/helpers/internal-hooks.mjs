@@ -22,6 +22,15 @@ export const useFileBrowser = browser.useFileBrowser;
 export const useConsole = consoleModule.useConsole;
 const provider = await import(pathToFileURL(join(output, 'provider.js')));
 export const OpenVikingProvider = provider.OpenVikingProvider;
+export const { initI18n, getI18n } = await import(
+  pathToFileURL(join(output, 'ui-i18n.js'))
+);
+export const { WikiDashboard } = await import(
+  pathToFileURL(join(output, 'wiki-view.js'))
+);
+export const { VikingBotSessionActions } = await import(
+  pathToFileURL(join(output, 'session-actions.js'))
+);
 const wiki = await import(pathToFileURL(join(output, 'wiki-pane.js')));
 export const WikiDashboardPane = wiki.WikiDashboardPane;
 const conflicts = await import(
@@ -29,6 +38,12 @@ const conflicts = await import(
 );
 export const parseWikiFileConflicts = conflicts.parseWikiFileConflicts;
 export const locateWikiConflict = conflicts.locateWikiConflict;
+export const { ExperienceDashboard } = await import(
+  pathToFileURL(join(output, 'experience-view.js'))
+);
+export const { ExperienceDashboardContent } = await import(
+  pathToFileURL(join(output, 'experience-content.js'))
+);
 const experience = await import(
   pathToFileURL(join(output, 'experience-pane.js'))
 );
@@ -36,3 +51,10 @@ export const ExperienceDashboardPane = experience.ExperienceDashboardPane;
 
 const entries = await import(pathToFileURL(join(output, 'browser-entries.js')));
 export const FileBrowserActionBar = entries.FileBrowserActionBar;
+
+export const { groupByActivity } = await import(
+  pathToFileURL(join(output, 'bot-message-groups.js'))
+);
+export const { ContextPicker } = await import(
+  pathToFileURL(join(output, 'private-picker.js'))
+);
