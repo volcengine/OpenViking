@@ -1135,6 +1135,28 @@ async def test_partial_delivery_retains_baseline_after_restart(setup, registered
     assert "recovery_sources" not in next_plan
 
 
+@pytest.mark.parametrize("previous_skill", [SKILL, "viking://agent/skills/compiler"])
+async def test_skill_changes_preserve_source_baseline(setup, previous_skill):
+    skill = "viking://agent/skills/compiler"
+    record = new_record({**PARAMS, "skill": skill})
+    record["progress"] = {
+        "source_commit": "a" * 40,
+        "processed_roots": [SOURCE],
+        "skill_snapshot": {"uri": previous_skill, "snapshot_id": "b" * 40},
+    }
+    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
+    task = make_task(setup, compile_name=name, record=record)
+    setup.files.run = AsyncMock(return_value=[{"change_type": "modified"}])
+
+    outcome = await setup.lifecycle.on_start(task)
+    assert outcome.result["completion_status"] == "noop"
+    plan = await setup.lifecycle.runtime_changes(
+        task.meta["request"], "acme", task.task_id, "alice"
+    )
+    assert plan["base"] == record["progress"]["source_commit"]
+    assert plan["skill_snapshot"]["uri"] == skill
+
+
 async def test_changes_new_roots_and_updated_configuration_do_not_rewrite_frozen_inputs(setup):
     record = new_record(PARAMS)
     record["progress"] = {

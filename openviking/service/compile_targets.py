@@ -1465,27 +1465,12 @@ class CompileLifecycle:
             if not meta["start_snapshot"]:
                 raise FailedPreconditionError("Compile start snapshot is unavailable")
             await self._save_run(task, run)
-        previous = progress.get("skill_snapshot") or {}
         # is_full_mode forces only this run to be full. Success advances the baseline as usual.
         incremental = bool(
             compile_name
             and progress.get("source_commit")
             and request["compile"].get("is_full_mode") is not True
-            and previous.get("uri") == request["skill"]
         )
-        if incremental and not classify_uri(request["skill"]).is_system:
-            base, head = previous.get("snapshot_id"), meta["skill_snapshot_id"]
-            incremental = bool(
-                base
-                and head
-                and not await self._fs._async_agfs.run(
-                    "git_diff_paths",
-                    account=ctx.account_id,
-                    base=base,
-                    head=head,
-                    paths=[self._fs._uri_to_tree_path(request["skill"], ctx=ctx)],
-                )
-            )
         meta["mode"] = "incremental" if incremental else "full"
         meta["base_snapshot"] = progress.get("source_commit") if incremental else None
         processed = set(progress.get("processed_roots") or [])
