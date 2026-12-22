@@ -1466,11 +1466,11 @@ class CompileLifecycle:
                 raise FailedPreconditionError("Compile start snapshot is unavailable")
             await self._save_run(task, run)
         previous = progress.get("skill_snapshot") or {}
+        # is_full_mode forces only this run to be full. Success advances the baseline as usual.
         incremental = bool(
             compile_name
             and progress.get("source_commit")
-            and (request.get("instruction") or "") == (progress.get("instruction") or "")
-            and (request.get("args") or {}).get("model_name", "") == progress.get("model_name")
+            and request["compile"].get("is_full_mode") is not True
             and previous.get("uri") == request["skill"]
         )
         if incremental and not classify_uri(request["skill"]).is_system:

@@ -27,6 +27,12 @@ ov compile create --compile-name research-summary \
 ov compile --compile-name research-summary
 ```
 
+在 `--args` 中设置 `is_full_mode` 为 `true`，可强制本次执行全量编译。
+
+```bash
+ov compile --compile-name research-summary --args '{"is_full_mode":true}'
+```
+
 命令会立即返回一个 `cmp_...` 任务 ID，之后用 `ov task status <id>` 查看进度、用 `ov task cancel <id>` 取消。完整的字段说明、任务生命周期和 HTTP 接口见 [Agent Runtime API](../api/23-agent-runtime.md)。
 
 ## 复用持久编译配置

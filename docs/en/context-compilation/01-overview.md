@@ -27,6 +27,12 @@ ov compile create --compile-name research-summary \
 ov compile --compile-name research-summary
 ```
 
+Set `is_full_mode` to `true` in `--args` to force a full compile for this run only.
+
+```bash
+ov compile --compile-name research-summary --args '{"is_full_mode":true}'
+```
+
 The command returns a `cmp_...` task ID immediately. Use `ov task status <id>` to check progress and `ov task cancel <id>` to stop it. The full field reference, task lifecycle, and HTTP API are in the [Agent Runtime API](../api/23-agent-runtime.md).
 
 ## Reuse a saved compilation
