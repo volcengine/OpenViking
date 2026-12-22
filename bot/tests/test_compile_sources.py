@@ -27,6 +27,7 @@ from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.loop import CompileLoop, record_system_prompts
 from vikingbot.compile.models import CompileFailure, CompileLimits, SanitizedCompileRequest
 from vikingbot.compile.pipeline import Pipeline
+from vikingbot.compile.runner import EmbeddedAgentRunner
 from vikingbot.compile.service import BotCompileService, _CompileProvider
 from vikingbot.compile.skill_resources import EvidenceReader
 from vikingbot.compile.sources import pack_source_shards, read_source, split_source
@@ -231,13 +232,22 @@ async def test_compile_image_abstract_reaches_chat_completion_wire(
         ) as sdk,
     ):
         monkeypatch.setattr(vlm, "get_async_client", lambda: sdk)
+
+        class ImageRunner(EmbeddedAgentRunner):
+            """Give the decision step the evidence reader a worker gets for its image inputs."""
+
+            async def tools(self, job):
+                registry, reader = await super().tools(job)
+                registry.register(EvidenceReader(pipeline.files, image_assignment(image)))
+                return registry, reader
+
+        pipeline.runner = ImageRunner(pipeline)
         response = pipeline.ask(
             "compile",
             "Inspect the image abstract.",
             image_assignment(image),
             ImageAnswer,
             worker="image-reader",
-            reader=EvidenceReader(pipeline.files, image_assignment(image)),
         )
         assert (await response).answer == URI
         assert queue.window.limit == (2 if status == 429 else 4)
