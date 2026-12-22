@@ -100,14 +100,16 @@ work 中也只建立所运行阶段的目录；releases 不造空 facts/modules/
 `analysis_mode`、`counts`、`engines`、`versions`、`scope`、`warnings`。
 
 - `analysis_mode` 为 outline/docs-only，`status` 为 complete/partial。
-- `engines` 为实际使用的 python-ast/tree-sitter/unparsed；Go 使用 tree-sitter，不再输出 go-parser。
+- `engines` 为实际使用的 python-ast/tree-sitter/unparsed/header-unresolved；Go 使用 tree-sitter，不再输出 go-parser。
 - complete 表示已登记源码的抽取未记 gap，不代表调用图或业务语义完整。
 - `skeleton.jsonl` 记录声明路径、闭区间行号、行数、符号与原始来源；resolution 固定 syntax。
 - `git_head` 是实际探测到的 Git HEAD，非 Git 或探测失败时为 null；`git_state` 为 clean/dirty/not-git/unknown，
   `working_tree_dirty` 为 true/false/null。unknown（包括 HEAD 或 status 探测失败）写入 warnings 并禁止行级匹配；
   只有 clean 或明确的 not-git 才满足工作树可比条件。
-- `source_sha256` 汇总所有未排除文件的内容哈希与完整路径清单；`files.jsonl` 则只记录已识别源码的哈希/总行数/前端。
-  `.h` 若因 C++ 构造改用 C++ grammar，会记录 `language_detection=cpp-constructs`。
+- `source_sha256` 汇总所有未排除文件的内容哈希与完整路径清单；`files.jsonl` 记录已登记源码及保守降级 `.h` 的哈希/总行数/前端。
+  `.h` 未显式指定语言时为 `header-unknown` / `language_detection=unspecified`，提取器为 `header-unresolved`，
+  只保留文件级候选并记录 `header-language-unspecified` gap；`--header-language c|cpp` 时记录 `explicit`。
+- `scope.header_language` 保存本次显式指定的 `.h` 语言，未指定时为 null。
 - `directory-paths.jsonl` 保留文件及目录路径。
 - `module-candidates.jsonl` 含文件与声明候选，无识别源码时含 README 候选。
 - 默认过滤和不可解析范围分别写 excluded/gaps；未知后缀在 `files.jsonl` 中没有逐文件记录，但仍保留路径并纳入 `source_sha256`。

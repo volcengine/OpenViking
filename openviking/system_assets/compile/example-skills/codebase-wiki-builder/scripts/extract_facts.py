@@ -9,7 +9,6 @@ import importlib
 import importlib.metadata
 import json
 import os
-import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -21,7 +20,7 @@ from outline_common import digest, digest_file, empty_output, write_json, write_
 EXTENSIONS = {
     ".py": "python", ".pyi": "python", ".go": "go", ".js": "javascript", ".jsx": "javascript",
     ".mjs": "javascript", ".cjs": "javascript", ".ts": "typescript", ".tsx": "tsx",
-    ".java": "java", ".rs": "rust", ".c": "c", ".h": "c", ".cc": "cpp",
+    ".java": "java", ".rs": "rust", ".c": "c", ".cc": "cpp",
     ".cpp": "cpp", ".cxx": "cpp", ".hpp": "cpp",
     ".rb": "unsupported", ".php": "unsupported", ".swift": "unsupported",
     ".kt": "unsupported", ".kts": "unsupported", ".cs": "unsupported",
@@ -49,40 +48,6 @@ NODE_KINDS = {
             "struct_specifier": "class", "enum_specifier": "enum"},
 }
 NODE_KINDS["tsx"] = NODE_KINDS["typescript"]
-CPP_HEADER_CANDIDATES = re.compile(
-    r"::|\b(?:class|namespace|template|typename|virtual|public|private|protected|friend|operator)\b")
-C_LIKE_COMMENTS_AND_LITERALS = re.compile(
-    r"/\*.*?\*/|//[^\n]*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'", re.DOTALL)
-CPP_HEADER_AST_EVIDENCE = {
-    "class_specifier", "namespace_definition", "template_declaration", "access_specifier",
-    "qualified_identifier", "operator_name", "destructor_name", "lambda_expression",
-}
-
-
-def might_contain_cpp_constructs(data):
-    # This only avoids a second parse for obviously C-like headers; it never selects C++ alone.
-    text = data.decode("utf-8-sig", errors="replace")
-    code = C_LIKE_COMMENTS_AND_LITERALS.sub(" ", text)
-    return bool(CPP_HEADER_CANDIDATES.search(code))
-
-
-def has_cpp_header_ast_evidence(data):
-    try:
-        ts = importlib.import_module("tree_sitter")
-        grammar = importlib.import_module("tree_sitter_cpp")
-        parser = ts.Parser(ts.Language(grammar.language()))
-        root = parser.parse(data).root_node
-    except (ImportError, AttributeError, ValueError):
-        return False
-    stack = [root]
-    while stack:
-        node = stack.pop()
-        if node.type == "ERROR" or node.is_missing:
-            continue
-        if node.type in CPP_HEADER_AST_EVIDENCE and not node.has_error:
-            return True
-        stack.extend(node.named_children)
-    return False
 
 
 def python_outline(data):
@@ -159,7 +124,9 @@ def tree_sitter_outline(data, language):
     return result, tree.root_node.has_error, versions
 
 
-def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=()):
+def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=(), header_language=None):
+    if header_language not in {None, "c", "cpp"}:
+        raise ValueError("header_language must be c, cpp, or None")
     repo = Path(repo).resolve()
     if not repo.is_dir():
         raise ValueError("Repository directory does not exist")
@@ -182,18 +149,16 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=())
                 skipped.append(dict(path=rel, reason="symlink-or-excluded-file"))
                 continue
             paths.append(dict(path=rel, kind="file"))
-            language = EXTENSIONS.get(path.suffix.lower())
+            is_header = path.suffix.lower() == ".h"
+            language = header_language if is_header and header_language else EXTENSIONS.get(path.suffix.lower())
+            if is_header and language is None:
+                language = "header-unknown"
             is_readme = name.lower() == "readme" or name.lower().startswith("readme.")
             if is_readme or language:
                 raw = path.read_bytes()
                 file_sha256 = digest(raw)
             else:
                 file_sha256 = digest_file(path)
-            detected_cpp_header = (engine != "native" and path.suffix.lower() == ".h"
-                                   and language == "c" and might_contain_cpp_constructs(raw)
-                                   and has_cpp_header_ast_evidence(raw))
-            if detected_cpp_header:
-                language = "cpp"
             snapshot_files.append((rel, file_sha256))
             if is_readme:
                 readmes.append(dict(path=rel, sha256=file_sha256, start_line=1,
@@ -201,8 +166,8 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=())
             if language:
                 record = dict(path=rel, language=language, sha256=file_sha256,
                               line_count=len(raw.splitlines()))
-                if detected_cpp_header:
-                    record["language_detection"] = "cpp-constructs"
+                if is_header:
+                    record["language_detection"] = "explicit" if header_language else "unspecified"
                 files.append(record)
     files.sort(key=lambda r: r["path"])
     snapshot_files.sort()
@@ -233,7 +198,11 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=())
         if digest(data) != file["sha256"]:
             raise ValueError("Source changed during extraction: " + path)
         rows, mode, problem = None, None, ""
-        if engine != "tree-sitter":
+        if lang == "header-unknown":
+            rows, mode = [], "header-unresolved"
+            gaps.append(dict(path=path, reason="header-language-unspecified"))
+            file["partial"] = True
+        elif engine != "tree-sitter":
             if lang == "python":
                 try:
                     rows, mode = python_outline(data), "python-ast"
@@ -287,7 +256,8 @@ def extract(repo, repo_id, output, *, engine="auto", revision=None, excludes=())
                 analysis_mode="docs-only" if not files else "outline",
                 counts=dict(files=len(files), symbols=len(symbols), readmes=len(readmes), gaps=len(gaps)),
                 engines=sorted({f["extractor"] for f in files}), versions=versions,
-                scope=dict(exclude=list(excludes), default_excluded_directories=sorted(SKIP)),
+                scope=dict(exclude=list(excludes), default_excluded_directories=sorted(SKIP),
+                           header_language=header_language),
                 warnings=warnings)
     with tempfile.TemporaryDirectory(prefix=".outline-", dir=output.parent) as stage_name:
         stage = Path(stage_name)
@@ -318,10 +288,13 @@ def main():
     parser.add_argument("--revision")
     parser.add_argument("--engine", choices=("auto", "native", "tree-sitter"), default="auto")
     parser.add_argument("--exclude", action="append", default=[])
+    parser.add_argument("--header-language", choices=("c", "cpp"),
+                        help="explicit language for .h files; default keeps them file-level and unresolved")
     args = parser.parse_args()
     try:
         meta = extract(args.repo, args.repo_id, args.out, engine=args.engine,
-                       revision=args.revision, excludes=args.exclude)
+                       revision=args.revision, excludes=args.exclude,
+                       header_language=args.header_language)
         print(json.dumps(meta, ensure_ascii=False))
     except (OSError, ValueError, TypeError) as exc:
         parser.exit(2, f"extract_facts: {exc}\n")

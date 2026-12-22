@@ -47,7 +47,7 @@ extract_facts.py 与 link_history.py 的接口和 schema 保持不变。
 | repo_id | 全部 | 可核验稳定仓库身份；未知时不与其他数据合并 |
 | repo、revision | 读取源码时 | repo 为可读本地快照或记录远端映射；只有本地 repo 才运行抽取脚本 |
 | work、output | 全部 | 新建且互不包含、均在输入之外；Compile 的 to 只接收正文 |
-| engine、exclude | 执行抽取时 | 沿用已有参数；不因解析器不支持而排除语言或测试 |
+| engine、exclude、header_language | 执行抽取时 | 沿用已有参数；不因解析器不支持而排除语言或测试；`.h` 仅在明确知道语言时传 c/cpp，未知时保留文件级降级 |
 | 窗口/时区/知识截点/身份映射 | pulls、releases 按需 | 记录真实来源；凭据只在运行时注入 |
 
 Agent 在 `work/run-manifest.json` 记录每个 input URI、角色、instruction 原文、

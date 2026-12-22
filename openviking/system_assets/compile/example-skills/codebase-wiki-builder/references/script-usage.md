@@ -24,6 +24,7 @@ python3 scripts/extract_facts.py --repo "<repo>" --repo-id "<repo-id>" --out "<w
 | `--engine tree-sitter` | 强制 Tree-sitter，需安装目标 grammar |
 | `--revision "<revision>"` | Git 仓库必须是完整 HEAD；缺省自动探测，非 Git 生成 snapshot ID |
 | `--exclude "<glob>"` | 可重复，匹配仓库相对路径，例如确认不属业务源码的 `vendor`；默认不排除测试 |
+| `--header-language c\|cpp` | 显式指定 `.h` 的解析语言；缺省不猜测 C/C++，仅保留头文件路径、哈希、行数和文件级候选 |
 
 脚本打印 meta JSON 并落盘，成功返回不代表完全覆盖；必须查看 `status`、`gaps`、`engines`。
 原生解析失败但 Tree-sitter 可输出部分声明时，会保留错误节点 gap。
@@ -226,12 +227,14 @@ Go 的 auto 与 tree-sitter 模式使用 Python 包 tree-sitter 和 tree-sitter-
 native 模式只支持 Python，Go 明确记 native-adapter-unavailable。
 脚本不会自动安装 grammar；缺失时仍保留文件路径、总行数与候选，并记录 gaps/unparsed，
 无法提供声明起止行号，需要 Agent 直接读源码。不得将 partial 说成完整提取。
-`.h` 默认按 C 处理。`class`、`namespace`、`template`、`::` 等词只用于决定是否做 C++ 探测解析，
-不能单独切换语言；只有语法树出现 `class_specifier`、`namespace_definition`、`template_declaration`、
-`access_specifier`、`qualified_identifier` 等明确且无错误的 C++ 节点时才改用 `tree_sitter_cpp`，
-并在 `files.jsonl` 标记 `language_detection=cpp-constructs`。普通 C 标识符与单个关键词不会触发切换，
-也不通过比较 C/C++ 的错误数量选择语言。该启发式不是完整的头文件语言识别，未检出强证据的 `.h`
-仍需 Agent 结合实现与源码判断；缺少 C++ grammar 时保持默认 C 路径，若 C grammar 也缺失则记录 unparsed/gap。
+`.h` 同时可能是 C 或 C++，脚本不根据关键词、AST 节点或错误数量自动猜测。未传 `--header-language` 时，
+`files.jsonl` 记为 `language=header-unknown`、`language_detection=unspecified`，提取器为 `header-unresolved`，
+并在 `gaps.jsonl` 记录 `header-language-unspecified`；不输出该文件的函数、类或方法 symbol。
+文件本身和 `file:<path>` 候选仍保留，Agent 必须结合 `.c`/`.cpp` 实现及源码正文判断模块归属。
+若已知语言，传 `--header-language c` 或 `--header-language cpp` 后按对应 grammar 提取，
+并记录 `language_detection=explicit`；该参数只作用于 `.h`，不影响 `.c`、`.cpp`、`.hpp` 等扩展名。
+缺少所选 grammar 时按既有 unparsed/gap 规则降级。需要精确混合语言或编译语义时，应由调用方提供
+`compile_commands.json` 等真实编译上下文，而不是继续扩充文本启发式。
 Python AST 与 Tree-sitter 均不做完整类型检查或调用目标求解。
 部分已知源码后缀（如 Vue、Shell、Ruby）被识别为 unsupported，明确报告部分覆盖；
 未知后缀保留在路径清单，需要 Agent 检查，不能据此宣称支持所有语言。
