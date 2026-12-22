@@ -213,6 +213,7 @@ class DirectoryInitializer:
             (*account_children, *user_children),
             lease_ref=lease_ref,
         )
+        await self._initialize_bucket_roots(ctx, lease_ref=lease_ref)
         memory_count = await self._initialize_user_contents(user_root, lease_ref=lease_ref)
         user_count = sum(target.scope == "user" for target in created)
         return len(created) - user_count, user_count + memory_count
@@ -227,7 +228,23 @@ class DirectoryInitializer:
         if self._system_asset_synchronizer is not None:
             await self._system_asset_synchronizer.sync(ctx)
         roots, children = self._account_directory_targets(ctx)
-        return len(await self._initialize_directory_trees(roots, children))
+        created = len(await self._initialize_directory_trees(roots, children))
+        await self._initialize_bucket_roots(ctx)
+        return created
+
+    async def _initialize_bucket_roots(
+        self, ctx: RequestContext, *, lease_ref: Any = None
+    ) -> None:
+        """Ensure the account-level buckets container exists without L0/L1 vectors."""
+        viking_fs = self._get_viking_fs()
+        for uri in ("viking://buckets", "viking://buckets/temp"):
+            try:
+                existing = await viking_fs.stat_raw(uri, ctx=ctx)
+            except (FileNotFoundError, NotFoundError):
+                await viking_fs.mkdir(uri, exist_ok=True, ctx=ctx, lease_ref=lease_ref)
+            else:
+                if not existing.get("isDir", False):
+                    raise InvalidArgumentError(f"Expected a bucket directory at {uri}")
 
     async def initialize_user_directories(
         self, ctx: RequestContext, *, lease_ref: Any = None
