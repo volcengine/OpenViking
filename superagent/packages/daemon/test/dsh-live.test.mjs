@@ -18,7 +18,7 @@ import {
 } from './real-dsh.mjs';
 import { startFakeProvider } from './fake-provider.mjs';
 
-// End-to-end coverage of bridge v2 against a real `dsh` child process.
+// End-to-end coverage of the bridge against a real `dsh` child process.
 //
 // These tests are the only place where the wire contract (method names, reply
 // shapes, NOT_READY timing, and the files DSH writes) is checked against the
@@ -92,7 +92,7 @@ test('the reusable fake provider answers OpenAI completions over SSE', async (t)
   assert.deepEqual((await listing.json()).data.map((model) => model.id), ['fake-model']);
 });
 
-describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => {
+describe('live dsh bridge without a provider key', { skip: liveSkip }, () => {
   /** @type {ReturnType<typeof prepareLiveDshRoot>} */
   let root;
   /** @type {Awaited<ReturnType<typeof startLiveDsh>>} */
@@ -129,14 +129,14 @@ describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => 
     assert.doesNotMatch(stderr, /did not activate|unmatched|not matched/i, `dsh stderr: ${stderr}`);
   });
 
-  test('initialize succeeds and the bridge advertises version 2 with every v2 method', async () => {
+  test('initialize succeeds and the bridge advertises the current version with every method', async () => {
     const hello = await dsh.hello();
     assert.equal(hello.bridge, DSH_BRIDGE_ID);
     assert.equal(hello.version, DSH_BRIDGE_VERSION);
     assert.ok(Array.isArray(hello.methods));
     assert.equal(new Set(hello.methods).size, hello.methods.length, 'method names are unique');
     assert.deepEqual([...hello.methods].sort(), [...DSH_BRIDGE_CLI_METHODS].sort());
-    assert.equal(hello.methods.length, 9);
+    assert.equal(hello.methods.length, DSH_BRIDGE_CLI_METHODS.length);
     assert.ok(bridgeHelloSupports(hello, DSH_BRIDGE_CLI_METHODS));
     for (const name of ['superagent/settings/describe', 'superagent/settings/mutate', 'superagent/credentials/set', 'superagent/credentials/unset']) {
       assert.ok(hello.methods.includes(name), `hello must advertise ${name}`);
@@ -485,7 +485,7 @@ describe('live dsh settings states that need a hand-edited patch', { skip: liveS
   });
 });
 
-describe('live dsh bridge v2 with DEEPSEEK_API_KEY', { skip: liveSkip }, () => {
+describe('live dsh bridge with DEEPSEEK_API_KEY', { skip: liveSkip }, () => {
   let root;
   let dsh;
 

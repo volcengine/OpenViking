@@ -115,7 +115,7 @@ export function agentToolServer(config, authority) {
 // The budget belongs to the tool surface, not to a runtime: `service.tools()`
 // stamps it on every tool it publishes (`timeoutMs`), so a host that can enforce
 // a per-tool deadline relays that field instead of keeping a number of its own
-// (dsh-host/plugin.mjs). A runtime whose CLI takes one number for the whole
+// (dsh-plugin/index.mjs). A runtime whose CLI takes one number for the whole
 // server converts this one (runtime/drivers/app-server.mjs, pi.mjs,
 // opencode.mjs), so every runtime is asking the same source.
 //

@@ -216,6 +216,24 @@ describe('TaskManager', () => {
     assert.equal(tasks.get('t2').status, 'failed');
   });
 
+  it('marks a cut-short answer, so the router does not relay it as complete', async (t) => {
+    const { tasks, executor, relayed, activities, db } = setup(t);
+    tasks.create({ rows: [row()], title: 'Long answer', runtime: 'dsh' });
+    tasks.create({ rows: [row()], title: 'Reported before the cut', runtime: 'dsh' });
+    executor.turns[0].finish({ text: '前半段', truncated: true });
+    tasks.report('t2', { state: 'done', summary: 'done', draft: '完整答案' });
+    executor.turns[1].finish({ text: '收尾被截断', truncated: true });
+    await settle();
+    assert.match(relayed[0].item.text, /state=done .* unstructured=1\n(?:[^\n]*\n)*truncated: the worker's last turn hit the model output limit[^\n]*\n(?:[^\n]*\n)*draft:\n\| 前半段/);
+    assert.equal(db.prepare('SELECT truncated FROM task_reports WHERE task_id = ? AND state = ?').get('t1', 'done').truncated, 1);
+    assert.deepEqual(activities.filter((entry) => entry.kind === 'task.turn_completed').map((entry) => entry.metadata.truncated),
+      [true, true], 'both cut-short turns are in the activity log');
+    // A final report filed before the CLI hit its limit stands complete: the
+    // cut only affects the closing words after it.
+    assert.doesNotMatch(relayed[1].item.text, /truncated:/);
+    assert.equal(db.prepare('SELECT truncated FROM task_reports WHERE task_id = ? AND structured = 1').get('t2').truncated, 0);
+  });
+
   it('delivers the complete execution summary and this report\'s handoff files to the Router', async (t) => {
     const { tasks, executor, relayed, db } = setup(t);
     tasks.create({ rows: [row()], title: 'Publish comments', requester: 'Alice', runtime: 'pi' });
@@ -976,6 +994,57 @@ describe('TaskManager', () => {
     executor.turns[1].finish({ text: 'b' });
     await settle();
     assert.deepEqual([tasks.get('t1').native_session, tasks.get('t1').last_session], [null, 'conv-1']);
+  });
+
+  it('projects a dsh task session from the ledger, not from the turn result', async (t) => {
+    const book = {
+      taskSession: (id) => (id === 't1' ? { sessionId: 'ledger-session' } : null),
+    };
+    const { tasks, executor } = setup(t, { sessionBook: book });
+    tasks.create({ rows: [row()], title: 'A', runtime: 'dsh' });
+    executor.turns[0].finish({ text: 'a', nativeSession: 'turn-result' });
+    await settle();
+    assert.deepEqual([tasks.get('t1').native_session, tasks.get('t1').last_session],
+      ['ledger-session', 'turn-result'],
+      'the ledger names the session to resume; the turn result only records what ran');
+  });
+
+  it('treats an empty dsh ledger row as no session, even after a successful turn', async (t) => {
+    const book = {
+      taskSession: (id) => (id === 't1' ? { sessionId: null } : null),
+    };
+    const { tasks, executor } = setup(t, { sessionBook: book });
+    tasks.create({ rows: [row()], title: 'A', runtime: 'dsh' });
+    executor.turns[0].finish({ text: 'a', nativeSession: 'turn-result' });
+    await settle();
+    assert.equal(tasks.get('t1').native_session, null,
+      'an existing row with no session is authoritative over the turn result');
+  });
+
+  it('retires the dsh ledger row when the task moves to another runtime', (t) => {
+    const forgotten = [];
+    const { tasks } = setup(t, {
+      sessionBook: { taskSession: () => null, forgetTask: (id) => forgotten.push(id) },
+    });
+    tasks.create({ rows: [row()], title: 'A', runtime: 'dsh' });
+    tasks.handOver(tasks.get('t1'), 'pi', { reason: 'test' });
+    assert.deepEqual(forgotten, ['t1'], 'a retired dsh session cannot be resumed if the task comes back');
+    assert.equal(tasks.get('t1').runtime, 'pi');
+    assert.equal(tasks.get('t1').native_session, null);
+  });
+
+  it('records the ledger session in a handover while the projection is still empty', (t) => {
+    const { tasks, db } = setup(t, {
+      sessionBook: {
+        taskSession: (id) => (id === 't1' ? { sessionId: 'ledger-session' } : null),
+        forgetTask: () => {},
+      },
+    });
+    tasks.create({ rows: [row()], title: 'A', runtime: 'dsh' });
+    assert.equal(tasks.get('t1').native_session, null);
+    tasks.handOver(tasks.get('t1'), 'pi', { reason: 'test' });
+    assert.equal(db.prepare('SELECT from_session FROM task_handovers WHERE task_id = ?').get('t1').from_session,
+      'ledger-session', 'the crash window does not lose the session the handover points to');
   });
 
   it('starts a task that follows an agy task from its brief: agy cannot fork a conversation', async (t) => {

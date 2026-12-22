@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { importableModuleUrl } from '../src/dsh-bridge/specifier.mjs';
+import { importableModuleUrl } from '../src/dsh-bridge/protocol.mjs';
 
 test('a resolved filesystem path becomes the file URL import() accepts', () => {
   // The shape of a drive-letter path is what broke the bridge on Windows:

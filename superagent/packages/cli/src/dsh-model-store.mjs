@@ -21,8 +21,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { t } from './i18n.mjs';
 import { CONTROL_PATCH_FILE, DshControlError, withDshControl } from '../../daemon/src/dsh-control.mjs';
+import { DshSettingsClient } from '../../daemon/src/dsh-settings-api.mjs';
 import { addModelOps, credentialRefsOf, plainObject, text } from './dsh-model-plan.mjs';
 import { dshHomePath, dshHostHome } from '../../daemon/src/dsh-config.mjs';
+import { DSH_ERROR_CODES, DSH_SETTINGS_NS } from '../../daemon/src/dsh-contract.mjs';
+import { dshProfilePatchPath } from '../../daemon/src/dsh-runtime.mjs';
 
 // The credential document of one instance. It sits in DSH's home beside the
 // settings document, and DSH's own credentials service is the only writer.
@@ -73,9 +76,46 @@ export function dshBin(env, deployment, agent) {
   return 'dsh';
 }
 
-// Every command except `import --dry-run` edits one instance through one
-// short-lived DSH process; this is the only place that knows how to start it.
-export function withControl({ agent, deployment, env }, run) {
+// Every command except `import --dry-run` edits one instance's settings; this is
+// the only place that knows how to reach them.
+//
+// Two transports, one interface. The instance's daemon holds the DSH process
+// that owns the settings document, so a call through it is the write the running
+// agent reads without a restart: no second DSH boot on the same home, and no
+// restart hint that would be wrong. When no daemon answers (it is stopped, or the
+// command runs on a machine where it never started), the command starts a
+// short-lived DSH itself, exactly as it always did, and `notice` lets the caller
+// say that the instance picks the change up on its next start (SPEC §10 D7).
+//
+// The fallback is for "no daemon", never for "the daemon refused": a reachable
+// daemon that answers with an error has the last word, because writing behind
+// its back would leave the running process and the document disagreeing.
+export async function withSettings({
+  dataDir, bin = 'dsh', env = process.env, spawnImpl, dshHomeMode = 'isolated', homeDir, notice = null,
+}, run) {
+  const daemon = await DshSettingsClient.connect({ dataDir });
+  if (daemon) {
+    try {
+      return await run(daemon, { live: true });
+    } finally {
+      daemon.close();
+    }
+  }
+  notice?.();
+  const options = { dataDir, bin, env, dshHomeMode, homeDir };
+  if (spawnImpl) options.spawnImpl = spawnImpl;
+  return withDshControl(options, (client) => run(client, { live: false }));
+}
+
+// A settings session that is always this command's own short-lived DSH process.
+//
+// `repair` is the one caller: it decides whether a hand-edited document is what
+// DSH cannot read, from the answer of a process that read the file just now. The
+// daemon's process read the document when it started and never re-reads it, so
+// its answer would describe the bytes from before the repair -- the probe after
+// the rewrite would always say the repair failed. The same holds for a document
+// a command is about to rewrite behind DSH's back.
+export function withOwnControl({ agent, deployment, env }, run) {
   return withDshControl({
     dataDir: agent.dataDir,
     dshHomeMode: agent.dshHomeMode,
@@ -85,10 +125,35 @@ export function withControl({ agent, deployment, env }, run) {
   }, run);
 }
 
+// What the caller prints when the change went to a short-lived process: it is on
+// disk, and the running instance has not read it.
+export function nextStartNotice(id = null) {
+  return id
+    ? t(
+      `没有正在运行的 daemon 应答，这次由临时 DSH 进程写入：${id} 下次启动才会用上它。\n`,
+      `No running daemon answered, so a short-lived DSH wrote this: ${id} picks it up on its next start.\n`)
+    : t(
+      '没有正在运行的 daemon 应答，这次由临时 DSH 进程写入：实例下次启动才会用上它。\n',
+      'No running daemon answered, so a short-lived DSH wrote this: the instance picks it up on its next start.\n');
+}
+
+// Every command except `import --dry-run` edits one instance through one settings
+// session; this is the instance-shaped entry point of `withSettings`.
+export function withControl({ agent, deployment, env, notice = null }, run) {
+  return withSettings({
+    dataDir: agent.dataDir,
+    dshHomeMode: agent.dshHomeMode,
+    homeDir: dshHostHome(env),
+    bin: dshBin(env, deployment, agent),
+    env,
+    notice,
+  }, run);
+}
+
 export async function describeProviders(client) {
   const { descriptor } = await client.describeSettings();
   if (!descriptor) {
-    // v2.1 answers `descriptor: null` (not an error) when the settings
+    // The settings service answers `descriptor: null` (not an error) when the settings
     // document cannot be read, which is the state `repair` exists for.
     throw new Error(t(
       'DeepSeek Harness 读不到可写的 llm-pi-ai 配置项：文档可能被手工写坏，或 model 插件被禁用。\n先运行 ovsa dsh model repair 尝试修复。',
@@ -103,9 +168,9 @@ export async function describeProviders(client) {
 }
 
 export function isConcurrentWrite(error) {
-  // Bridge v2.1 names the taxonomy in `data.code`; the message match is the
-  // fallback for a v2 bridge, where the numeric code is all that survives.
-  if (error?.data?.code === 'SETTINGS_CONFLICT') return true;
+  // A current bridge names the taxonomy in `data.code`; the message match is
+  // the fallback for an older frame where only the numeric code survived.
+  if (error?.data?.code === DSH_ERROR_CODES.settingsConflict) return true;
   // `no longer configurable` is deliberately absent: the bridge classifies that
   // text as SETTINGS_NOT_CONFIGURABLE, a state retrying cannot fix. Matching it
   // here would spend the one retry on it before the real instruction was shown.
@@ -116,19 +181,19 @@ export function isConcurrentWrite(error) {
 // that actually fixes it. Anything else is passed through unchanged.
 export function settingsFailure(error, { dataDir, dshHomeMode = 'isolated', homeDir } = {}) {
   const message = String(error?.message ?? error);
-  // v2.1 answers with `data.code`; classify on it when it is there and fall
-  // back to the message for an older bridge, which forwards only the numeric
-  // JSON-RPC code. The message is always what the user sees.
+  // A current bridge answers with `data.code`; classify on it when it is there
+  // and fall back to the message for an older frame, which forwards only the
+  // numeric JSON-RPC code. The message is always what the user sees.
   const code = error?.data?.code;
-  const overridden = code === 'SETTINGS_OVERRIDDEN'
+  const overridden = code === DSH_ERROR_CODES.settingsOverridden
     || /overridden by a home patch or command-line overlay/i.test(message);
-  const notConfigurable = code === 'SETTINGS_NOT_CONFIGURABLE'
-    // The text fallback mirrors the bridge's own classification for a v2 frame,
-    // which carries no `data.code`: these messages mean the entry cannot be
+  const notConfigurable = code === DSH_ERROR_CODES.settingsNotConfigurable
+    // The text fallback mirrors the bridge's own classification for an older
+    // frame that carries no `data.code`: these messages mean the entry cannot be
     // written at all, never that another writer won a race. `no longer available`
     // is deliberately absent -- that one is the concurrency class.
     || /No configurable plugin entry|no longer configurable|is not configurable|is no longer active|no volatile fields/i.test(message);
-  const invalid = code === 'SETTINGS_INVALID';
+  const invalid = code === DSH_ERROR_CODES.settingsInvalid;
   if (overridden) {
     // DSH composes bundle patches, then the profile document it writes routes
     // into, then the home patch (<DSH_HOME>/cordis.patch.yml), then launch-time
@@ -137,7 +202,7 @@ export function settingsFailure(error, { dataDir, dshHomeMode = 'isolated', home
     // pointing at the profile document would tell the operator to delete exactly
     // the entry the routes live in.
     const dshHome = dshHomePath({ dataDir, mode: dshHomeMode, homeDir });
-    const routeDocument = path.join(dshHome, 'profiles', 'sdk', 'cordis.patch.yml');
+    const routeDocument = dshProfilePatchPath({ dataDir, dshHomeMode, homeDir });
     const homePatch = path.join(dshHome, 'cordis.patch.yml');
     const overlay = path.join(dataDir, 'dsh', 'run', CONTROL_PATCH_FILE);
     return new Error(t(
@@ -236,10 +301,13 @@ export function modelSpecFromDraft(draft) {
 export async function writeModelDraft({ dataDir, draft, bin = 'dsh', env = process.env, spawnImpl, dshHomeMode = 'isolated', homeDir = dshHostHome(env) }) {
   const spec = modelSpecFromDraft(draft);
   const notes = [];
-  const options = { dataDir, bin, env, dshHomeMode, homeDir };
-  if (spawnImpl) options.spawnImpl = spawnImpl;
   let profile = null;
-  await withDshControl(options, async (client) => {
+  let live = false;
+  await withSettings({
+    dataDir, bin, env, spawnImpl, dshHomeMode, homeDir,
+    notice: () => notes.push(nextStartNotice()),
+  }, async (client, session) => {
+    live = session.live;
     profile = await writeRouteWithCredential({
       client,
       dataDir,
@@ -251,7 +319,7 @@ export async function writeModelDraft({ dataDir, draft, bin = 'dsh', env = proce
       build: (state) => addModelOps(state.providers, spec, { notes }),
     });
   });
-  return { profile, keyRef: text(profile?.apiKeyEnv), notes };
+  return { profile, keyRef: text(profile?.apiKeyEnv), live, notes };
 }
 
 /**
@@ -329,10 +397,13 @@ function routeStillNames(providers, ref) {
 export async function writeModelEdit({ dataDir, draft, previous, bin = 'dsh', env = process.env, spawnImpl, dshHomeMode = 'isolated', homeDir = dshHostHome(env) }) {
   const spec = modelSpecFromDraft(draft);
   const notes = [];
-  const options = { dataDir, bin, env, dshHomeMode, homeDir };
-  if (spawnImpl) options.spawnImpl = spawnImpl;
   let profile = null;
-  await withDshControl(options, async (client) => {
+  let live = false;
+  await withSettings({
+    dataDir, bin, env, spawnImpl, dshHomeMode, homeDir,
+    notice: () => notes.push(nextStartNotice()),
+  }, async (client, session) => {
+    live = session.live;
     // The rename is one extra step inside the same `set`: `addModelOps` merges
     // the new id into the route's model list, and the old id is filtered out of
     // that list before the op is sent, so the document ends up with the new id
@@ -368,7 +439,7 @@ export async function writeModelEdit({ dataDir, draft, previous, bin = 'dsh', en
       },
     });
   });
-  return { profile, keyRef: text(profile?.apiKeyEnv), notes };
+  return { profile, keyRef: text(profile?.apiKeyEnv), live, notes };
 }
 
 // What the rewrite is about to throw away, so the one destructive step in this
@@ -400,7 +471,7 @@ function jsonRouteCount(textValue) {
   try { parsed = JSON.parse(textValue); } catch { return null; }
   const rows = Array.isArray(parsed) ? parsed : [parsed];
   if (rows.length === 0 || rows.some((row) => !plainObject(row) || typeof row.id !== 'string')) return null;
-  const entry = rows.find((row) => row.id === 'llm-pi-ai');
+  const entry = rows.find((row) => row.id === DSH_SETTINGS_NS);
   if (!entry) return 0;
   return providerKeys(entry.config?.providers)?.length ?? 0;
 }
@@ -468,7 +539,10 @@ export function discardedNoteFor(contents) {
 // every other path goes through DSH's own settings service, so a second writer
 // never races it.
 export function settingsDocumentPath(agent, homeDir) {
-  return path.join(dshHomePath({ dataDir: agent.dataDir, mode: agent.dshHomeMode, homeDir }), 'profiles', 'sdk', 'cordis.patch.yml');
+  // The active profile's document, resolved by the one function that knows where
+  // a profile's settings live (dsh-runtime.mjs), so a profile rename moves this
+  // command with it.
+  return dshProfilePatchPath({ dataDir: agent.dataDir, dshHomeMode: agent.dshHomeMode, homeDir });
 }
 
 // The bytes of the document, or null when it does not exist yet. A permission
@@ -502,7 +576,7 @@ export function backupFile(file, contents) {
 // JSON is a YAML subset, so the recovery document needs no YAML dependency:
 // a bare entry row restores the address without claiming any provider, and the
 // settings service fills it on the next tracked write.
-const MINIMAL_SETTINGS_DOCUMENT = '[{"id":"llm-pi-ai"}]\n';
+const MINIMAL_SETTINGS_DOCUMENT = `[{"id":"${DSH_SETTINGS_NS}"}]\n`;
 
 // The rewrite is one atomic replace: a temporary file in the same directory,
 // fsynced so a crash cannot expose a short document, then renamed over the old
@@ -554,7 +628,7 @@ export function unreadableDocumentAnswer(error) {
   // No numeric code means no error frame: the process failed, the service never
   // answered.
   if (!Number.isSafeInteger(error.code)) return null;
-  if (error.data?.code !== 'SETTINGS_INVALID') return null;
+  if (error.data?.code !== DSH_ERROR_CODES.settingsInvalid) return null;
   return text(error.message).replace(/^superagent\/settings\/describe:\s*/, '');
 }
 
@@ -607,7 +681,7 @@ export function documentParseHint(error, document) {
   if (!diagnosis.includes(document)) return '';
   return t(
     `\n这份文档看起来就是 dsh 起不来的原因。先把它挪开或改好再重试：\n`
-    + `  cp ${document} ${document}.bak-manual && printf '[{"id":"llm-pi-ai"}]\\n' > ${document}`,
+    + `  cp ${document} ${document}.bak-manual && printf '[{"id":"${DSH_SETTINGS_NS}"}]\\n' > ${document}`,
     `\nThis document looks like what keeps dsh from starting. Move it aside or fix it by hand, then retry:\n`
-    + `  cp ${document} ${document}.bak-manual && printf '[{"id":"llm-pi-ai"}]\\n' > ${document}`);
+    + `  cp ${document} ${document}.bak-manual && printf '[{"id":"${DSH_SETTINGS_NS}"}]\\n' > ${document}`);
 }

@@ -122,7 +122,7 @@ describe('ovsa dsh model through the real CLI entry point', { skip }, () => {
     const spawns = fixture.logEntries().filter((entry) => entry.event === 'spawn');
     assert.equal(spawns.length, 1, `exactly one control subprocess: ${JSON.stringify(spawns)}`);
     const spawn = spawns[0];
-    assert.deepEqual(spawn.argv.slice(0, 2), ['--profile', 'sdk']);
+    assert.deepEqual(spawn.argv.slice(0, 2), ['--profile', 'sdk-preset']);
     assert.equal(spawn.argv[2], '--patch');
     assert.equal(spawn.controlPatch, fixture.controlPatch('qa'));
     assert.ok(fs.existsSync(spawn.controlPatch), 'the control patch must exist while the subprocess runs');

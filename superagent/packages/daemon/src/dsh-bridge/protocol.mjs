@@ -1,107 +1,404 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+// The bridge's wire layer: LF framing, the method handlers, the error taxonomy
+// and the stdin/stdout router. Everything here runs inside the DSH process, so it
+// imports only Node built-ins and the contract.
+
 import { PassThrough } from 'node:stream';
-import { DshBridgeFramer, MAX_FRAME_BYTES } from './framer.mjs';
-import { BRIDGE_ID, bridgeErrorFrame, createBridgeHandlers } from './handlers.mjs';
+import { pathToFileURL } from 'node:url';
+import {
+  DSH_BRIDGE_ID, DSH_BRIDGE_VERSION, DSH_ERROR_CODES, DSH_FRAME_LIMIT_BYTES, DSH_METHODS,
+  DSH_NOT_READY_CODE, DSH_SESSION_SERVICE, DSH_SETTINGS_METHOD_PREFIX, DSH_SETTINGS_NS,
+} from '../dsh-contract.mjs';
 
-export { DshBridgeError, NOT_READY_CODE, createBridgeHandlers } from './handlers.mjs';
-export { DshBridgeFramer, MAX_FRAME_BYTES } from './framer.mjs';
-
+export const BRIDGE_ID = DSH_BRIDGE_ID;
+export const BRIDGE_VERSION = DSH_BRIDGE_VERSION;
+export const NOT_READY_CODE = DSH_NOT_READY_CODE;
+// One provider query may hit the network, so one hung route must not hold the list.
+const MODELS_ROUTE_TIMEOUT_MS = 10_000;
+const MODEL_INFO_TIMEOUT_MS = 10_000;
+const CREDENTIAL_REF = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const LF = 0x0a;
+const CR = 0x0d;
+const EMPTY = Buffer.alloc(0);
+const OVERSIZED_PREFIX_CHARS = 512;
 const LF_BYTES = Buffer.from('\n');
 
+// their newline so one bad peer cannot grow this process without bound.
+export const MAX_FRAME_BYTES = DSH_FRAME_LIMIT_BYTES;
+
+// A resolved filesystem path as the file: URL `import()` accepts (Windows drive letters).
+export const importableModuleUrl = resolved => pathToFileURL(resolved).href;
+
+export class DshBridgeError extends Error {
+  constructor(code, message, data = undefined) {
+    super(message);
+    this.code = code;
+    if (data !== undefined) this.data = data;
+  }
+}
+
+const invalid = message => new DshBridgeError(-32602, message);
+const notReady = service => new DshBridgeError(NOT_READY_CODE, `${service} is not ready`, {
+  code: DSH_ERROR_CODES.notReady, service,
+});
+
+// DSH reports settings failures as plain `Error`s whose only signal is the message,
+// surface so callers route on `data.code` (design §4.2.1).
+const SETTINGS_MESSAGE_CODES = Object.freeze([
+  [/overridden by a home patch/i, DSH_ERROR_CODES.settingsOverridden],
+  [/no configurable plugin entry|no longer configurable|is not configurable|is no longer available|is no longer active|no volatile fields/i, DSH_ERROR_CODES.settingsNotConfigurable],
+  [/changed since it was read|changed during reload/i, DSH_ERROR_CODES.settingsConflict],
+]);
+
+function settingsErrorCode(error, message) {
+  for (const [pattern, code] of SETTINGS_MESSAGE_CODES) if (pattern.test(message)) return code;
+  return typeof error?.code === 'string' && error.code ? error.code : DSH_ERROR_CODES.settingsInvalid;
+}
+
+// Project a thrown value onto a JSON-RPC error object. Numeric codes pass
+export function bridgeErrorFrame(error, method = '') {
+  const message = error instanceof Error ? error.message : String(error);
+  if (Number.isSafeInteger(error?.code)) {
+    return { code: error.code, message, ...(error?.data === undefined ? {} : { data: error.data }) };
+  }
+  const stringCode = typeof error?.code === 'string' && error.code ? error.code : undefined;
+  const mapped = method.startsWith(DSH_SETTINGS_METHOD_PREFIX) ? settingsErrorCode(error, message) : stringCode;
+  const detail = error?.data;
+  const data = detail !== null && typeof detail === 'object' && !Array.isArray(detail) ? { ...detail } : {};
+  if (mapped !== undefined) data.code = mapped;
+  if (mapped === DSH_ERROR_CODES.settingsConflict) {
+    if (Number.isSafeInteger(error?.expected)) data.expected = error.expected;
+    if (Number.isSafeInteger(error?.actual)) data.actual = error.actual;
+  }
+  if (detail !== undefined && (detail === null || typeof detail !== 'object' || Array.isArray(detail))) {
+    data.detail = detail;
+  }
+  return { code: -32603, message, ...(Object.keys(data).length === 0 ? {} : { data }) };
+}
+
+const requireService = (ctx, name) => {
+  const service = ctx?.get?.(name);
+  if (!service) throw notReady(name);
+  return service;
+};
+const text = value => (typeof value === 'string' ? value.trim() : '');
+
+const sessionAgent = (agents, sessionId) => {
+  const id = typeof sessionId === 'string' ? sessionId.trim() : '';
+  if (!id) throw invalid('sessionId must be a non-empty string');
+  const agent = agents.get(id);
+  if (!agent) throw invalid(`session is not loaded: ${id}`);
+  return agent;
+};
+
+function route(params) {
+  const provider = text(params?.provider);
+  const model = text(params?.model);
+  if (!provider || !model) throw invalid('provider and model must be non-empty strings');
+  return { provider, model };
+}
+
+function settingsNamespace(params) {
+  const ns = text(params?.ns) || DSH_SETTINGS_NS;
+  if (ns !== DSH_SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
+  return ns;
+}
+
+function rootSessionAgent(agents, sessionId) {
+  const agent = sessionAgent(agents, sessionId);
+  if (agent?.session?.header?.origin === 'subagent') throw invalid(`session is a subagent, not a root session: ${sessionId}`);
+  return agent;
+}
+
+const errorPayload = error => ({
+  code: error?.code === undefined ? 'BRIDGE_ERROR' : String(error.code),
+  message: error instanceof Error ? error.message : String(error),
+});
+
+// Race a provider lookup against a local bound: the underlying call accepts no
+function withTimeout(promise, ms, label) {
+  const guarded = Promise.resolve(promise);
+  guarded.catch(() => {});
+  let timer;
+  const expired = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error(`${label} timed out after ${ms}ms`), { code: 'BRIDGE_TIMEOUT' })), ms);
+    timer.unref?.();
+  });
+  return Promise.race([guarded, expired]).finally(() => clearTimeout(timer));
+}
+
+function credentialRefs(settings) {
+  const refs = new Map();
+  if (!settings) return refs;
+  try {
+    const descriptor = settings.describe({ redactSecrets: true }).find(row => row.ns === DSH_SETTINGS_NS);
+    const providers = descriptor?.value?.providers;
+    if (!providers || typeof providers !== 'object') return refs;
+    for (const [routeId, profile] of Object.entries(providers)) {
+      if (typeof profile?.apiKeyEnv === 'string' && profile.apiKeyEnv) refs.set(routeId, profile.apiKeyEnv);
+    }
+  } catch {
+    // Credential enrichment is advisory; a settings failure must not blank the list.
+  }
+  return refs;
+}
+
+async function credentialPresence(credentials, ref) {
+  if (!credentials) return { present: null, known: false };
+  try {
+    return { present: (await credentials.describe(ref))?.configured === true, known: true };
+  } catch {
+    return { present: null, known: false };
+  }
+}
+
+// advertised list cannot drift from what the bridge answers.
+export function createBridgeHandlers({
+  ctx = {}, agents, createUserMessage,
+  modelsTimeoutMs = MODELS_ROUTE_TIMEOUT_MS,
+  modelInfoTimeoutMs = MODEL_INFO_TIMEOUT_MS,
+}) {
+  const sessions = () => requireService(ctx, DSH_SESSION_SERVICE);
+  const rawId = (params) => {
+    if (typeof params?.sessionId !== 'string') throw invalid('sessionId must be a non-empty string');
+    return params.sessionId;
+  };
+  const trimId = (params) => {
+    const id = text(params?.sessionId);
+    if (!id) throw invalid('sessionId must be a non-empty string');
+    return id;
+  };
+  const handlers = {
+    // The sessions plugin owns the bind table; the bridge only carries the request.
+    [DSH_METHODS.bind]: params => sessions().bind({ ...params, sessionId: rawId(params) }),
+    [DSH_METHODS.abandon]: params => sessions().abandon(trimId(params), params?.attempt),
+    [DSH_METHODS.authority]: params => sessions().setAuthority({ ...params, sessionId: rawId(params) }),
+    [DSH_METHODS.release]: params => sessions().release(trimId(params)),
+    [DSH_METHODS.steer](params) {
+      const agent = sessionAgent(agents, params.sessionId);
+      if (!Array.isArray(params.contentBlocks) || params.contentBlocks.length === 0) {
+        throw invalid('session/steer requires a non-empty contentBlocks array');
+      }
+      if (params.contentBlocks.some(block => block?.type !== 'text' || typeof block.text !== 'string')) {
+        throw invalid('session/steer accepts text content blocks only');
+      }
+      const message = createUserMessage({ content: params.contentBlocks, source: { kind: 'user' } });
+      agent.steer(message);
+      return { messageId: message.id };
+    },
+    [DSH_METHODS.cancel](params) {
+      const agent = sessionAgent(agents, params.sessionId);
+      if (params.keepInbox !== undefined && typeof params.keepInbox !== 'boolean') {
+        throw invalid('session/cancel keepInbox must be a boolean');
+      }
+      const cancelled = agent.status === 'running';
+      agent.cancel({ kind: 'user' }, { keepInbox: params.keepInbox ?? false });
+      return { cancelled };
+    },
+    async [DSH_METHODS.models]() {
+      const llm = requireService(ctx, 'llm');
+      const settings = ctx?.get?.('settings') ?? null;
+      const credentials = ctx?.get?.('credentials') ?? null;
+      const refs = credentialRefs(settings);
+      return {
+        providers: await Promise.all(llm.listProviders().map(async (route_) => {
+          const entry = { provider: route_.id, name: route_.name ?? route_.id, models: [], error: null, credential: null };
+          const ref = refs.get(route_.id);
+          if (ref) entry.credential = { ref, ...(await credentialPresence(credentials, ref)) };
+          try {
+            const models = await withTimeout(llm.listModels(route_.id), modelsTimeoutMs, `listModels(${route_.id})`);
+            entry.models = models.map(model => ({
+              id: model.id, name: model.name,
+              inputModalities: model.inputModalities === undefined ? null : [...model.inputModalities],
+            }));
+          } catch (error) {
+            entry.error = errorPayload(error);
+          }
+          return entry;
+        })),
+      };
+    },
+    async [DSH_METHODS.modelInfo](params) {
+      const { provider, model } = route(params);
+      return withTimeout(requireService(ctx, 'llm').resolveModelInfo(provider, model), modelInfoTimeoutMs,
+        `resolveModelInfo(${provider}/${model})`);
+    },
+    async [DSH_METHODS.modelSelect](params) {
+      const agent = rootSessionAgent(agents, params.sessionId);
+      const { provider, model } = route(params);
+      const effort = params.reasoningEffort;
+      if (effort !== undefined && (typeof effort !== 'string' || effort.length === 0)) {
+        throw invalid('reasoningEffort must be a non-empty string');
+      }
+      if (typeof agent?.model?.select !== 'function') throw new DshBridgeError(-32603, 'session does not expose model selection');
+      const llm = requireService(ctx, 'llm');
+      // resolveCallConfig materializes adapter defaults; record only the request.
+      const selection = { provider, model, ...(effort === undefined ? {} : { reasoningEffort: effort }) };
+      await llm.resolveCallConfig(selection);
+      agent.model.select(selection);
+      return { provider, model, reasoningEffort: effort ?? null };
+    },
+    [DSH_METHODS.settingsDescribe](params) {
+      const ns = settingsNamespace(params);
+      const descriptor = requireService(ctx, 'settings').describe({ redactSecrets: true }).find(row => row.ns === ns);
+      return { ns, descriptor: descriptor ?? null };
+    },
+    async [DSH_METHODS.settingsMutate](params) {
+      const ns = settingsNamespace(params);
+      if (!Array.isArray(params.ops) || params.ops.length === 0) throw invalid('ops must be a non-empty array');
+      await requireService(ctx, 'settings').mutate(ns, params.ops, params.expectedRevision);
+      return { ok: true };
+    },
+    async [DSH_METHODS.credentialsSet](params) {
+      const ref = text(params.ref);
+      if (!CREDENTIAL_REF.test(ref)) throw invalid('ref must be a POSIX shell identifier');
+      if (typeof params.value !== 'string' || params.value.length === 0) {
+        throw invalid('value must be a non-empty string; use unset to remove one');
+      }
+      // Never echo the value: this error surface reaches logs and chat.
+      await requireService(ctx, 'credentials').set(ref, params.value);
+      return { ok: true };
+    },
+    async [DSH_METHODS.credentialsUnset](params) {
+      const ref = text(params.ref);
+      if (!CREDENTIAL_REF.test(ref)) throw invalid('ref must be a POSIX shell identifier');
+      await requireService(ctx, 'credentials').unset(ref);
+      return { ok: true };
+    },
+  };
+
+  handlers[DSH_METHODS.hello] = () => ({
+    bridge: BRIDGE_ID,
+    version: BRIDGE_VERSION,
+    methods: Object.keys(handlers).filter(name => name !== DSH_METHODS.hello),
+  });
+  return handlers;
+}
+
+// LF-only frame reader over raw bytes: lines decode as UTF-8 (a multi-byte
+// character split across chunks is never decoded piecewise), a trailing CR is the
+// CRLF terminator, U+2028/U+2029 stay content, and an over-long line is dropped
+// with `onOversized(prefix)`. `readline` is unusable: it also splits on
+// U+2028/U+2029, which JSON strings may contain unescaped.
+export class DshBridgeFramer {
+  constructor({ onFrame, onOversized = () => {}, maxFrameBytes = MAX_FRAME_BYTES } = {}) {
+    this.onFrame = onFrame;
+    this.onOversized = onOversized;
+    this.maxFrameBytes = maxFrameBytes;
+    this.pending = EMPTY;
+    this.pendingBytes = 0;
+    this.skipping = false;
+    this.closed = false;
+  }
+
+  push(chunk) {
+    let rest = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk ?? ''), 'utf8');
+    while (rest.length > 0 && !this.closed) {
+      if (this.skipping) {
+        const newline = rest.indexOf(LF);
+        if (newline < 0) return;
+        this.skipping = false;
+        rest = rest.subarray(newline + 1);
+        continue;
+      }
+      const newline = rest.indexOf(LF);
+      const segment = newline < 0 ? rest : rest.subarray(0, newline);
+      rest = newline < 0 ? EMPTY : rest.subarray(newline + 1);
+      if (this.pendingBytes + segment.length > this.maxFrameBytes) {
+        const prefix = Buffer.concat([this.pending, segment.subarray(0, OVERSIZED_PREFIX_CHARS)])
+          .subarray(0, OVERSIZED_PREFIX_CHARS).toString('utf8');
+        this.pending = EMPTY;
+        this.pendingBytes = 0;
+        this.skipping = newline < 0;
+        this.onOversized(prefix);
+        continue;
+      }
+      if (newline < 0) {
+        this.pending = this.pending.length === 0 ? Buffer.from(segment) : Buffer.concat([this.pending, segment]);
+        this.pendingBytes += segment.length;
+        continue;
+      }
+      const line = this.pending.length === 0 ? segment : Buffer.concat([this.pending, segment]);
+      this.pending = EMPTY;
+      this.pendingBytes = 0;
+      this.deliver(line);
+    }
+  }
+
+  end() {
+    if (this.closed) return;
+    this.closed = true;
+    const tail = this.pending;
+    const skipping = this.skipping;
+    this.pending = EMPTY;
+    this.pendingBytes = 0;
+    this.skipping = false;
+    if (!skipping && tail.length > 0) this.deliver(tail);
+  }
+
+  deliver(line) {
+    const end = line.length > 0 && line[line.length - 1] === CR ? line.length - 1 : line.length;
+    const text = line.toString('utf8', 0, end);
+    if (!text.trim()) return;
+    this.onFrame({ text, line: line.subarray(0, end) });
+  }
+}
+
 // JSON-RPC params are an object when present. Anything else is the caller's
-// malformed request, not an internal failure, so it is answered with -32602.
 function requestParams(params) {
   if (params === undefined) return {};
-  if (!params || typeof params !== 'object' || Array.isArray(params)) {
-    const error = new Error('params must be an object');
-    error.code = -32602;
-    throw error;
-  }
+  if (!params || typeof params !== 'object' || Array.isArray(params)) throw Object.assign(new Error('params must be an object'), { code: -32602 });
   return params;
 }
 
-/**
- * Replace the stock SDK transport's stdin with the bridge, then hand the
- * pass-through stream to the stock server. Requests whose method the handlers
- * own are answered here; everything else is forwarded byte-for-byte.
- *
- * A v2 bridge additionally exposes the model catalogue and selection, the
- * `llm-pi-ai` settings document, and credential writes under the `superagent/`
- * namespace. Those method names deliberately do not shadow DSH's own SDK
- * methods, so a future upstream implementation cannot be intercepted by
- * accident.
- */
+// here, everything else is forwarded byte-for-byte. The bridge's method names
 export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, input = process.stdin, output = process.stdout }) {
   const handlers = createBridgeHandlers({ ctx, agents: ctx.agents, createUserMessage });
   // Derived, never hand-listed: the advertised methods and the routed methods
-  // are one set by construction.
   const HANDLED = new Set(Object.keys(handlers));
   const forwarded = new PassThrough();
   const pending = new Set();
 
-  // stdout carries the protocol only. A response that cannot be serialized is
-  // still answered as a JSON-RPC frame, and a write failure is logged to stderr.
-  const writeFrame = frame => {
+  // stdout carries the protocol only: an unserializable response is still answered
+  // as a JSON-RPC frame, and a write failure goes to stderr.
+  const writeFrame = (frame) => {
     let text = null;
     try { text = `${JSON.stringify(frame)}\n`; } catch {}
     if (text === null) {
       try {
-        text = `${JSON.stringify({ jsonrpc: '2.0', id: frame.id, error: {
-          code: -32603, message: 'the response could not be serialized',
-        } })}\n`;
+        text = `${JSON.stringify({ jsonrpc: '2.0', id: frame.id, error: { code: -32603, message: 'the response could not be serialized' } })}\n`;
       } catch {}
     }
-    if (text === null) {
-      console.error(`[${BRIDGE_ID}] response could not be serialized`);
-      return;
-    }
-    try {
-      output.write(text);
-    } catch (error) {
-      console.error(`[${BRIDGE_ID}] response write failed`, error);
-    }
+    if (text === null) return void console.error(`[${BRIDGE_ID}] response could not be serialized`);
+    try { output.write(text); } catch (error) { console.error(`[${BRIDGE_ID}] response write failed`, error); }
   };
-  const respond = (id, { result, error }) => {
-    if (error) writeFrame({ jsonrpc: '2.0', id, error });
-    else writeFrame({ jsonrpc: '2.0', id, result: result === undefined ? null : result });
-  };
-  const forward = line => {
+  const respond = (id, { result, error }) => writeFrame({ jsonrpc: '2.0', id,
+    ...(error ? { error } : { result: result === undefined ? null : result }) });
+  const forward = (line) => {
     if (forwarded.writableEnded || forwarded.destroyed) return;
-    try {
-      forwarded.write(Buffer.concat([line, LF_BYTES]));
-    } catch (error) {
-      console.error(`[${BRIDGE_ID}] forward failed`, error);
-    }
+    try { forwarded.write(Buffer.concat([line, LF_BYTES])); } catch (error) { console.error(`[${BRIDGE_ID}] forward failed`, error); }
   };
 
   const framer = new DshBridgeFramer({
     onFrame({ text, line }) {
       let frame;
       try { frame = JSON.parse(text); } catch {
-        // Preserve the stock transport's treatment of malformed input.
-        forward(line);
-        return;
+        return forward(line);
       }
       if (!frame || typeof frame !== 'object' || Array.isArray(frame)
         || typeof frame.method !== 'string' || !HANDLED.has(frame.method)
         || (typeof frame.id !== 'string' && typeof frame.id !== 'number')) {
-        // Not ours, or not a request: the stock transport decides. It ignores
-        // frames without a usable id, so nothing here is answered twice.
-        forward(line);
-        return;
+        return forward(line);
       }
       const task = (async () => {
         try {
-          const result = await handlers[frame.method](requestParams(frame.params));
-          respond(frame.id, { result });
+          respond(frame.id, { result: await handlers[frame.method](requestParams(frame.params)) });
         } catch (error) {
           respond(frame.id, { error: bridgeErrorFrame(error, frame.method) });
         }
       })().catch(error => {
-        // A failed serialization is a transport failure, not a reason to write
-        // non-protocol logging to stdout.
         console.error(`[${BRIDGE_ID}] response failed`, error);
       }).finally(() => pending.delete(task));
       pending.add(task);
@@ -121,7 +418,7 @@ export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, inpu
   input.on('data', chunk => framer.push(chunk));
   input.once('end', finishInput);
   input.once('close', finishInput);
-  input.once('error', error => {
+  input.once('error', (error) => {
     console.error(`[${BRIDGE_ID}] input failed`, error);
     finishInput();
   });

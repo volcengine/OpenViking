@@ -301,6 +301,9 @@ const COLUMNS = [
   // How the worker that filed a report ran, when that was not what was asked
   // (workerLine); the router is told with the report.
   ['task_reports', 'worker', "TEXT NOT NULL DEFAULT ''"],
+  // The worker's turn hit the model's output limit and left no final report:
+  // the last words relayed as the answer are cut short, and the router is told.
+  ['task_reports', 'truncated', 'INTEGER NOT NULL DEFAULT 0'],
   // Interim updates of a round (extensions/task-progress.mjs): when the last
   // one reached the router and the last one went out, how many went out, and
   // the last one's text, so the router knows what it already said.
@@ -390,11 +393,17 @@ export class TaskManager {
     // A daemon note for the router on a report, by the round's origin (the
     // onboarding guide on reports that answer the owner's direct chat).
     reportNote = () => '',
+    // The DSH session book: the authoritative session for a dsh task. The
+    // task row's native_session stays a projection read by cards and handover.
+    sessionBook = null,
   }) {
     if (!db) throw new TypeError('db is required');
     if (!executor) throw new TypeError('executor is required');
     if (!inbox || inbox.db !== db) throw new TypeError('inbox must share the task database');
-    Object.assign(this, { db, config, executor, inbox, lineFor, logger, recordActivity, slots, reservedSlots, now, runtimes, progress, reportNote });
+    Object.assign(this, {
+      db, config, executor, inbox, lineFor, logger, recordActivity, slots, reservedSlots, now, runtimes,
+      progress, reportNote, sessionBook,
+    });
     this.db.exec(SCHEMA);
     for (const [table, column, type] of COLUMNS) {
       if (this.db.prepare(`PRAGMA table_info(${table})`).all().some((row) => row.name === column)) continue;
@@ -489,6 +498,17 @@ export class TaskManager {
 
   dormantDays() {
     return Number.isFinite(this.config.taskDormantDays) ? this.config.taskDormantDays : DORMANT_DAYS;
+  }
+
+  // The session a task can resume: the DSH ledger row when it exists (even an
+  // empty one, after a failed turn), otherwise the row's projection.
+  sessionOf(task) {
+    if (!task) return null;
+    if (task.runtime === 'dsh' && this.sessionBook) {
+      const record = this.sessionBook.taskSession(task.id);
+      if (record) return record.sessionId ?? null;
+    }
+    return task.native_session ?? null;
   }
 
   isDormant(task) {
@@ -932,17 +952,18 @@ export class TaskManager {
     const workdir = dir?.removed_at_ms != null || !isDirectory(task.workdir) ? 'removed' : dir?.pruned_at_ms != null ? 'pruned' : 'kept';
     fs.mkdirSync(task.workdir, { recursive: true });
     this.db.prepare('DELETE FROM task_workdirs WHERE path = ?').run(task.workdir);
-    const state = !task.native_session ? (workdir === 'removed' ? 'deleted' : 'none')
+    const resumableSession = this.sessionOf(task);
+    const state = !resumableSession ? (workdir === 'removed' ? 'deleted' : 'none')
       : this.executor.sessionState?.(task, { maxBytes: ROUND_SESSION_MAX_BYTES }) ?? 'kept';
     const target = state === 'kept' ? task.runtime : this.runtimes?.forNewWork?.(task.asked_runtime) ?? task.runtime;
     const moving = Boolean(target && task.runtime && target !== task.runtime && this.executor.supports?.(target) !== false);
     const session = moving ? 'switched' : state;
     this.insertRound(task.id, number, origin, requester, { firstTurn: task.turns + 1, reopenedFrom: task.status, workdir, session });
     this.db.prepare(`UPDATE tasks SET round = ?, status = 'queued', ended_at_ms = NULL, updated_at_ms = ?,
-      native_session = ? WHERE id = ?`).run(number, this.now(), session === 'kept' ? task.native_session : null, task.id);
+      native_session = ? WHERE id = ?`).run(number, this.now(), session === 'kept' ? resumableSession : null, task.id);
     if (moving) {
       // The session it leaves is the one it ended with.
-      this.handOver({ ...this.get(task.id), native_session: task.native_session }, target, { reason: 'round' });
+      this.handOver({ ...this.get(task.id), native_session: resumableSession }, target, { reason: 'round' });
     } else if (this.runtimes && session !== 'kept') {
       // A fresh session on the same runtime: the model and effort set for it
       // now, under what task_create asked for this task.
@@ -1035,7 +1056,10 @@ export class TaskManager {
     // What task_create asked for stays with the task, applied where it can be.
     const settings = this.settingsFor(to, task);
     if (task.turns > 0) {
-      const session = task.last_session ?? task.native_session ?? null;
+      // The ledger is authoritative for a dsh task; the projection can still be
+      // empty after a crash between its publish and settleInputs.
+      const ledgerSession = from === 'dsh' ? this.sessionBook?.taskSession?.(task.id)?.sessionId ?? null : null;
+      const session = ledgerSession ?? task.last_session ?? task.native_session ?? null;
       let transcript = null;
       try { transcript = session ? this.executor.transcriptFile?.(from, task.id, session) ?? null : null; } catch { transcript = null; }
       this.db.prepare(`INSERT INTO task_handovers(task_id, round, turn, from_runtime, from_model, from_session, transcript, to_runtime,
@@ -1044,6 +1068,9 @@ export class TaskManager {
         task.id, task.round ?? 1, task.turns, from, task.model ?? this.runtimes?.modelFor?.(from)?.model ?? null, session, transcript, to, settings.model, reason,
         clip(detail, 600), this.now());
     }
+    // A dsh session retired by the move must not be resumed if the task comes
+    // back to dsh later; the handover row above keeps it for the brief.
+    if (from === 'dsh') this.sessionBook?.forgetTask?.(task.id);
     this.db.prepare('UPDATE tasks SET runtime = ?, model = ?, effort = ?, native_session = NULL, last_session = NULL, updated_at_ms = ? WHERE id = ?')
       .run(to, settings.model, settings.effort, this.now(), task.id);
     this.recordActivity('task.runtime_switched', {
@@ -1256,9 +1283,18 @@ export class TaskManager {
       this.db.prepare('DELETE FROM task_input_claims WHERE task_id = ?').run(task.id);
       // Only a successful turn is a checkpoint we can resume. After an
       // interrupted/failed turn, reconstruct from our ledger in a new session.
-      const session = result.error ? null : result.nativeSession ?? (['codex', 'agy'].includes(task.runtime) ? null : task.session_id);
+      const ledgerRecord = task.runtime === 'dsh' && this.sessionBook
+        ? this.sessionBook.taskSession(task.id)
+        : null;
+      const ledgerSession = ledgerRecord?.sessionId ?? null;
+      const session = result.error ? null
+        : (task.runtime === 'dsh' && this.sessionBook
+          ? (ledgerRecord ? ledgerSession : result.nativeSession ?? null)
+          : result.nativeSession ?? (['codex', 'agy'].includes(task.runtime) ? null : task.session_id));
       // The session this turn ran in, failed or not: a handover points to it.
-      const ran = result.nativeSession ?? (['codex', 'traex', 'agy'].includes(task.runtime) ? task.native_session : task.session_id);
+      const ran = result.nativeSession
+        ?? (task.runtime === 'dsh' ? ledgerSession ?? task.native_session : null)
+        ?? (['codex', 'traex', 'agy'].includes(task.runtime) ? task.native_session : task.session_id);
       this.db.prepare('UPDATE tasks SET native_session = ?, last_session = COALESCE(?, last_session) WHERE id = ?')
         .run(session, ran ?? null, task.id);
       // A completed turn on the runtime a task moved to: the new session has
@@ -1389,7 +1425,10 @@ export class TaskManager {
     const round = (task.round ?? 1) > 1 ? this.roundOf(task) : null;
     // The first turn of a round that reopened the task.
     const opening = Boolean(round) && task.turns + 1 === round.first_turn;
-    const recovery = task.turns > 0 && !task.native_session;
+    // For a DSH task the ledger, not the task row's projection, says whether a
+    // session can be resumed; a crash between the two writes must not tell the
+    // worker its session is gone when the book will resume it.
+    const recovery = task.turns > 0 && !this.sessionOf(task);
     const lost = opening && recovery && ['deleted', 'large'].includes(round.session_state);
     // A task that moved to another runtime starts there from the handover,
     // until a turn on that runtime completes.
@@ -1597,6 +1636,7 @@ export class TaskManager {
     task = this.refreshProfile(task);
     const token = randomUUID();
     const fork = this.forkSource(task);
+    const resumableSession = this.sessionOf(task);
     const inputs = this.undelivered(task.id);
     const brief = this.brief(task, inputs);
     // A round that may take an interim update: the worker learns how to file one.
@@ -1605,7 +1645,7 @@ export class TaskManager {
     const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
     this.transaction(() => {
       this.db.prepare(`UPDATE tasks SET status = 'running', turns = turns + 1, recovering = 0, updated_at_ms = ?, ended_at_ms = NULL,
-        session_id = ? WHERE id = ?`).run(this.now(), task.turns > 0 && !task.native_session ? randomUUID() : task.session_id, task.id);
+        session_id = ? WHERE id = ?`).run(this.now(), task.turns > 0 && !resumableSession ? randomUUID() : task.session_id, task.id);
       this.claimInputs(this.get(task.id), inputs);
     });
     this.tokens.set(token, task.id);
@@ -1661,8 +1701,11 @@ export class TaskManager {
     this.recordActivity('task.turn_completed', {
       summary: `${taskId} ${result.error ? `failed${final ? ' after its report' : ''}: ${result.error}` : 'turn ended'}`,
       status: result.error ? 'failed' : 'completed',
-      metadata: { ...(result.usage ?? {}), task: taskId, round: task.round ?? 1,
-        runtime: task.runtime, durationMs: this.now() - slot.startedAt },
+      metadata: {
+        ...(result.usage ?? {}), task: taskId, round: task.round ?? 1,
+        runtime: task.runtime, durationMs: this.now() - slot.startedAt,
+        ...(result.truncated && !result.error ? { truncated: true } : {}),
+      },
     });
     // A runtime whose quota or usage limit ran out is out for every task for a
     // while (worker-settings.mjs), whether or not this turn reported first; a
@@ -1698,11 +1741,14 @@ export class TaskManager {
     let report = final;
     if (!report) {
       // No final report: the worker's last words are its answer, marked as
-      // such; a failed turn reports the failure.
+      // such; a failed turn reports the failure. A cut-short turn carries the
+      // mark, so the router says the answer ends early instead of relaying it
+      // as complete.
       const state = result.error ? 'failed' : 'done';
-      const id = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, worker)
-        VALUES (?, ?, ?, ?, '', 0, ?, ?, ?)`).run(taskId, state, clip(result.error ?? structured?.summary ?? '', 4_000),
-        clip(result.error ? '' : result.text, 20_000), this.now(), task.round ?? 1, this.workerLine(task)).lastInsertRowid;
+      const truncated = !result.error && result.truncated ? 1 : 0;
+      const id = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, worker, truncated)
+        VALUES (?, ?, ?, ?, '', 0, ?, ?, ?, ?)`).run(taskId, state, clip(result.error ?? structured?.summary ?? '', 4_000),
+        clip(result.error ? '' : result.text, 20_000), this.now(), task.round ?? 1, this.workerLine(task), truncated).lastInsertRowid;
       report = this.db.prepare('SELECT * FROM task_reports WHERE id = ?').get(id);
       if (!result.error && result.text) this.db.prepare('UPDATE tasks SET draft = ? WHERE id = ?').run(clip(result.text, 20_000), taskId);
     }
@@ -1780,6 +1826,8 @@ export class TaskManager {
       ...(this.reportsToOwner(task) ? ['report_to: owner'] : []),
       // The worker did not run as task_create asked: the requester should know.
       ...(report.worker ? [`worker: ran ${oneLine(report.worker)}. Say so when you relay this.`] : []),
+      // Its answer is not all of it: the model stopped at its output limit.
+      ...(report.truncated ? ['truncated: the worker\'s last turn hit the model output limit, so its answer is cut short. Say so when you relay this.'] : []),
       ...(working ? [`The requester kept adding to ${task.id} while its worker wrote this, and the worker is on their latest input now: relay this as the result so far with task_ids=["${task.id}"], and say the rest follows in a later [task report].`] : []),
       ...(again ? [`You were shown this report before and have not answered for ${task.id}: relay it now with task_ids=["${task.id}"], or, if a reply you already sent covers it, call stay_silent on its origin event= with task_ids=["${task.id}"].`] : []),
       // This is execution context, not a compact task-list preview. Keep the

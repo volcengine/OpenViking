@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { normalizeDshBindSpec } from './dsh-contract.mjs';
 
 export const DSH_HOME_ISOLATED = 'isolated';
 export const DSH_HOME_SHARED = 'shared';
@@ -52,8 +53,6 @@ export function defaultDshSkillRoots(mode = DSH_HOME_ISOLATED) {
   return dshSkillRootChoices(normalized).filter(id => normalized === DSH_HOME_SHARED || !id.startsWith('host-'));
 }
 
-// The nearest .git ancestor is DSH's project root. A .git file is accepted too
-// (worktrees and submodules); without either, the workspace itself is the root.
 export function dshProjectRoot(workspace) {
   const resolved = path.resolve(workspace);
   let current = resolved;
@@ -82,4 +81,14 @@ export function dshSkillDirectories({
     'data-agents': path.join(dshAgentsHomePath({ dataDir, mode, homeDir }), 'skills'),
   };
   return choices.filter(id => enabled.has(id)).map(id => directories[id]);
+}
+
+// The bind spec a DSH session is created with (SPEC §5.2): the role and owner
+export function dshBindSpec({ config = {}, role, owner, workspace, policy, authority }) {
+  const skillDirs = dshSkillDirectories({
+    workspace, dataDir: config.dataDir, mode: config.dshHomeMode, selected: config.dshSkillRoots, homeDir: dshHostHome(),
+  });
+  return normalizeDshBindSpec({
+    role, owner, policy, cwd: workspace, skillDirs, socketPath: config.actionSocketPath, authority,
+  });
 }
