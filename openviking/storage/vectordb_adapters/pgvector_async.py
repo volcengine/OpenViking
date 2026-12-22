@@ -5,14 +5,27 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 from psycopg_pool import AsyncConnectionPool
 
+from openviking.storage.errors import CollectionNotFoundError
 from openviking.storage.sql_runtime import get_shared_sql_runtime
 from openviking_cli.exceptions import FailedPreconditionError
 
 from .opengauss.retrieval import _validate_search_parameters
-from .opengauss.sql import _UNSTORED_FIELDS
+from .opengauss.sql import _META_TABLE, _UNSTORED_FIELDS, _quote_identifier
+from .pgvector_adapter import PgvectorCollection
+
+
+class _DenseQueryCollection(PgvectorCollection):
+    """SQL builders whose catalog is loaded through the async query lease."""
+
+    def _load_index_meta(self):
+        pass
+
+    def _reconcile_index_metadata(self):
+        pass
 
 
 class AsyncDenseReader:
@@ -34,6 +47,8 @@ class AsyncDenseReader:
         )
         self.pool = None
         self._init_lock = None
+        self._collection = None
+        self._collection_lock = None
 
     def supports(self, kwargs):
         return (
@@ -70,29 +85,92 @@ class AsyncDenseReader:
         return self.pool
 
     async def query(self, **kwargs):
+        return await self.runtime.run(lambda: self._search(kwargs))
+
+    async def _get_collection(self, conn):
         handle = self.adapter._collection
-        if handle is None:
-            # First access can read the sync catalog. Keep it off the event loop.
-            from openviking.service.task.tracker_concurrency import run_to_completion
+        if handle is not None:
+            if handle.dense_collection is None:
+                raise RuntimeError("Collection is closed")
+            return handle.dense_collection
+        if self._collection_lock is None:
+            self._collection_lock = asyncio.Lock()
+        async with self._collection_lock:
+            if self._collection is not None:
+                return self._collection
+            name = self.adapter.collection_name
+            async with conn.transaction(), conn.cursor() as cur:
+                await cur.execute(
+                    f'SELECT meta_json FROM "{_META_TABLE}" WHERE table_name = %s', (name,)
+                )
+                row = await cur.fetchone()
+                if row is None:
+                    raise CollectionNotFoundError(f"Collection {name} does not exist")
+                meta = json.loads(row[0])
+                await cur.execute("SELECT to_regclass(%s)", (_quote_identifier(name),))
+                if (await cur.fetchone())[0] is None:
+                    raise RuntimeError("pgvector collection metadata exists but table is missing")
+            if meta["_distance"] != self.adapter._distance_metric:
+                raise ValueError("pgvector collection distance differs from configured distance")
+            if self.adapter._dimension and meta["_dim"] != self.adapter._dimension:
+                raise ValueError("pgvector collection dimension differs from configured dimension")
+            if meta.get("_backend") != "pgvector":
+                raise ValueError("Collection metadata belongs to a different backend")
+            # This handle is private to the reader: it cannot publish partially
+            # loaded state to synchronous writes or acquire their loading lock.
+            collection = _DenseQueryCollection(
+                None, name, meta, meta["_dim"], self.adapter._distance_metric
+            )
+            self.adapter._configure_retrieval(collection)
+            collection._search_implementation = self.adapter._config.search_implementation
+            collection._filtered_knn_schema = self.adapter._filtered_knn_schema
+            collection._filtered_knn_options = self.adapter._config.filtered_knn_options
+            from psycopg.errors import UndefinedTable
 
-            handle = await run_to_completion(lambda: asyncio.to_thread(self.adapter.get_collection))
-        collection = handle.dense_collection
-        if collection is None:
-            raise RuntimeError("Collection is closed")
-        return await self.runtime.run(lambda: self._search(collection, kwargs))
+            try:
+                async with conn.transaction(), conn.cursor() as cur:
+                    await cur.execute(
+                        "SELECT index_name, meta_json FROM "
+                        + _quote_identifier(collection._index_catalog_table())
+                    )
+                    rows = await cur.fetchall()
+            except UndefinedTable:
+                rows = []
+            for index, value in rows:
+                collection._indexes[index] = collection._normalized_index_meta(
+                    index, json.loads(value)
+                )
+            index = collection._indexes.get(self.adapter._index_name)
+            if not index:
+                raise FailedPreconditionError(
+                    f"pgvector configured index {self.adapter._index_name!r} is missing"
+                )
+            if index["_pg_index_type"] != self.adapter._index_type:
+                raise ValueError("pgvector index_type differs from the persisted index")
+            if index["_distance"] != self.adapter._distance_metric:
+                raise ValueError("pgvector index distance differs from configured distance")
+            if (
+                self.adapter._index_type == "hnsw"
+                and index["build_params"] != self.adapter._build_params
+            ):
+                raise ValueError("pgvector build parameters differ; rebuild the index first")
+            index["search_params"] = dict(self.adapter._search_params)
+            self._collection = collection
+            return collection
 
-    async def _search(self, collection, kwargs):
+    async def _search(self, kwargs):
         index = self.adapter._index_name
         limit, offset = kwargs.get("limit", 10), kwargs.get("offset", 0)
         fields = kwargs.get("output_fields")
         filters = self.adapter._compile_filter(kwargs.get("filter"))
         _validate_search_parameters(limit, offset, fields)
-        collection._validate_ranked_filters(filters)
-        if limit == 0:
-            return []
-        meta = collection._indexes.get(index)
         pool = await self._get_pool()
         async with pool.connection() as conn:
+            collection = await self._get_collection(conn)
+            collection._validate_ranked_filters(filters)
+            if limit == 0:
+                return []
+            meta = collection._indexes.get(index)
             if meta and meta["_pg_index_type"] != "flat":
                 async with conn.transaction(), conn.cursor() as cur:
                     await cur.execute(*collection._physical_index_query(meta["_pg_index_name"]))
@@ -128,6 +206,8 @@ class AsyncDenseReader:
                     await pool.close()
                 finally:
                     self._init_lock = None
+                    self._collection = None
+                    self._collection_lock = None
                     await self.runtime.release()
 
         await self.runtime.run(on_loop)

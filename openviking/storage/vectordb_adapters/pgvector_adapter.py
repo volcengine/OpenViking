@@ -647,8 +647,6 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         self._connect()
 
     def make_async_reader(self):
-        if not self._config.async_read_pool_size:
-            return None
         from .pgvector_async import AsyncDenseReader
 
         return AsyncDenseReader(self, self._async_connection_kwargs)

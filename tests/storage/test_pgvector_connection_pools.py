@@ -175,15 +175,15 @@ def test_read_decorator_restores_scope_after_error(router):
 @pytest.mark.parametrize(
     "minimum,maximum,reserved,expected",
     [
-        (None, 32, 0, [(32, 32)]),
-        (None, 64, 0, [(32, 64)]),
-        (None, 10, 2, [(8, 8), (2, 2)]),
-        (None, 1, 0, [(1, 1)]),
-        (1, 10, 0, [(1, 10)]),
-        (1, 10, 2, [(1, 8), (1, 2)]),
-        (10, 10, 2, [(8, 8), (2, 2)]),
-        (5, 10, 2, [(4, 8), (1, 2)]),
-        (1, 10, 9, [(1, 1), (1, 9)]),
+        (None, 32, 0, [(16, 16)]),
+        (None, 64, 0, [(32, 32)]),
+        (None, 10, 2, [(4, 4), (2, 2)]),
+        (None, 2, 0, [(1, 1)]),
+        (1, 10, 0, [(1, 5)]),
+        (1, 10, 2, [(1, 4), (1, 2)]),
+        (10, 10, 2, [(4, 4), (2, 2)]),
+        (5, 10, 2, [(4, 4), (1, 2)]),
+        (1, 10, 8, [(1, 1), (1, 8)]),
     ],
 )
 def test_pool_budget_and_catalog_use_write_pool(monkeypatch, minimum, maximum, reserved, expected):

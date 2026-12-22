@@ -4,11 +4,13 @@ import asyncio
 import os
 import threading
 import uuid
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from openviking.storage.expr import Eq, Or
 from openviking.storage.vectordb_adapters.factory import create_collection_adapter
+from openviking.storage.vectordb_adapters.pgvector_adapter import PgvectorCollectionAdapter
 from openviking.storage.viking_vector_index_backend import _AsyncVectorAdapter
 from openviking_cli.utils.config.vectordb_config import PgvectorConfig, VectorDBBackendConfig
 
@@ -21,6 +23,58 @@ def test_async_size_reserves_existing_budget():
             connection_pool_write_size=2,
             async_read_pool_size=2,
         )
+
+
+@pytest.mark.parametrize(
+    "maximum,write_size,expected", [(32, 0, 16), (32, 4, 14), (4, 1, 1), (2, 0, 1)]
+)
+def test_default_dense_pool_is_always_enabled(maximum, write_size, expected):
+    config = PgvectorConfig(connection_pool_max_size=maximum, connection_pool_write_size=write_size)
+    assert config.async_read_pool_size == expected
+    assert config.async_read_pool_size + write_size < maximum
+    assert (
+        PgvectorConfig.model_validate(config.model_dump(exclude_unset=True)).async_read_pool_size
+        == expected
+    )
+
+
+def test_single_connection_budget_cannot_disable_async_dense_reads():
+    with pytest.raises(ValueError, match="unreserved"):
+        PgvectorConfig(connection_pool_max_size=1)
+
+
+async def test_default_dense_dispatch_cannot_fall_back_to_thread(monkeypatch):
+    pytest.importorskip("psycopg_pool")
+    adapter = PgvectorCollectionAdapter.__new__(PgvectorCollectionAdapter)
+    adapter._config = PgvectorConfig()
+    adapter._async_connection_kwargs = {"dsn": "unused"}
+    facade = _AsyncVectorAdapter(adapter)
+    reader = facade._async_reader
+    reader.query = AsyncMock(return_value=[{"id": "a"}])
+    monkeypatch.setattr(asyncio, "to_thread", Mock(side_effect=AssertionError("thread fallback")))
+    q = {"query_vector": [1, 0, 0]}
+    assert await facade.call("query", **q) == [{"id": "a"}]
+    reader.query.assert_awaited_once_with(**q)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {},
+        {"query_vector": [1, 0, 0], "sparse_query_vector": {"a": 1}},
+        {"query_vector": [1, 0, 0], "advance": {"type": "time_decay"}},
+    ],
+)
+async def test_non_dense_queries_keep_sync_dispatch(kwargs):
+    pytest.importorskip("psycopg_pool")
+    adapter = PgvectorCollectionAdapter.__new__(PgvectorCollectionAdapter)
+    adapter._config = PgvectorConfig()
+    adapter._async_connection_kwargs = {"dsn": "unused"}
+    adapter.query = Mock(return_value=[{"id": "sync"}])
+    facade = _AsyncVectorAdapter(adapter)
+    facade._async_reader.query = AsyncMock(side_effect=AssertionError("async dense path"))
+    assert await facade.call("query", **kwargs) == [{"id": "sync"}]
+    adapter.query.assert_called_once_with(**kwargs)
 
 
 @pytest.fixture
@@ -118,6 +172,62 @@ async def test_dense_parity_and_one_checkout(db, monkeypatch):
     finally:
         await facade.call("close")
     assert p.closed
+
+
+@pytest.mark.parametrize(
+    "db", [("flat", "native"), ("hnsw", "native"), ("hnsw", "enhanced")], indirect=True
+)
+async def test_cold_dense_queries_load_metadata_without_sync_sql(db, monkeypatch):
+    q = {
+        "query_vector": [1, 0, 0],
+        "filter": Eq("account_id", "one"),
+        "output_fields": ["account_id", "content"],
+    }
+    expected = db.query(**q)
+    config = db._config.model_dump(exclude_unset=True)
+    config.pop("async_read_pool_size")
+    cold = type(db)(db.collection_name, PgvectorConfig.model_validate(config))
+    cold._dimension = 3
+    facade = _AsyncVectorAdapter(cold)
+    reader = facade._async_reader
+    # Runtime startup bookkeeping may wait for its loop thread. The database
+    # path itself, including the first catalog load, must never offload SQL.
+    await reader.runtime.acquire()
+    try:
+        with monkeypatch.context() as patch:
+            fail = Mock(side_effect=AssertionError("sync SQL or thread fallback"))
+            patch.setattr(cold, "get_collection", fail)
+            patch.setattr(cold, "query", fail)
+            patch.setattr(cold._conn, "cursor", fail)
+            patch.setattr(asyncio, "to_thread", fail)
+            results = await asyncio.gather(*(facade.call("query", **q) for _ in range(8)))
+            assert results == [expected] * 8
+            assert await facade.call("query", query_vector=[1, 0, 0], limit=0) == []
+            assert reader.pool.get_stats()["requests_num"] == 9
+            assert cold._collection is None
+    finally:
+        await facade.call("close")
+        await reader.runtime.release()
+
+
+@pytest.mark.parametrize("db", [("flat", "native")], indirect=True)
+async def test_cold_metadata_failure_does_not_cache_or_fall_back(db, monkeypatch):
+    cold = type(db)(db.collection_name, db._config)
+    cold._dimension = 4
+    facade = _AsyncVectorAdapter(cold)
+    try:
+        monkeypatch.setattr(
+            cold, "get_collection", Mock(side_effect=AssertionError("sync fallback"))
+        )
+        with pytest.raises(ValueError, match="dimension differs"):
+            await facade.call("query", query_vector=[1, 0, 0])
+        assert facade._async_reader._collection is None
+        cold._dimension = 3
+        assert await facade.call("query", query_vector=[1, 0, 0]) == db.query(
+            query_vector=[1, 0, 0]
+        )
+    finally:
+        await facade.call("close")
 
 
 @pytest.mark.parametrize("db", [("flat", "native")], indirect=True)

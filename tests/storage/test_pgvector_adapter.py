@@ -551,7 +551,9 @@ def test_reserved_write_pool_survives_read_saturation(adapter):
     held = []
     try:
         for _ in range(
-            adapter._config.connection_pool_max_size - adapter._config.connection_pool_write_size
+            adapter._config.connection_pool_max_size
+            - adapter._config.async_read_pool_size
+            - adapter._config.connection_pool_write_size
         ):
             held.append(read._pool.getconn())
         read._timeout = 0.05
