@@ -105,11 +105,22 @@ For remote connections, set the url to the remote server address (for example, t
 
 ### Step 1: Install uv (if not already installed)
 
+Install the tested `uv` release (`0.13.16`). Download the versioned installer, verify its checksum and review the script before running it:
+
 ```bash
 # macOS/Linux
-curl -LsSf https://astral.sh/uv/install.sh | sh
+curl -fsSL https://astral.sh/uv/0.13.16/install.sh -o /tmp/uv-0.13.16-install.sh
 
-# Verify installation
+# Verify the downloaded installer (on macOS, use: shasum -a 256 /tmp/uv-0.13.16-install.sh)
+echo "dfc0f16c69c46a5c94a153d6f77c36705a272dbb98b0ec6ce5dcfc0d6bf3742a  /tmp/uv-0.13.16-install.sh" | sha256sum -c -
+
+# Review the installer before running it
+less /tmp/uv-0.13.16-install.sh
+
+# Run the inspected installer
+sh /tmp/uv-0.13.16-install.sh
+
+# Verify installation (expected: uv 0.13.16)
 uv --version
 ```
 
@@ -129,8 +140,8 @@ uv venv --python 3.12 ov-venv
 # Activate the virtual environment
 source ~/.openviking/ov-venv/bin/activate
 
-# Install or upgrade to latest openviking
-uv pip install --upgrade openviking --force-reinstall
+# Install or upgrade to the tested OpenViking release
+uv pip install --upgrade --force-reinstall "openviking==0.5.9"
 
 # Verify installation
 which openviking-server
