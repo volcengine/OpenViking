@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from openviking.core import namespace_constants as _namespace_constants
-from openviking.core.namespace import is_buckets_uri, uri_parts
+from openviking.core.namespace import uri_parts
 
 SYSTEM_ROOT_URI = _namespace_constants.SYSTEM_ROOT_URI
 SYSTEM_COMPILE_ROOT = _namespace_constants.SYSTEM_COMPILE_ROOT
@@ -37,13 +37,18 @@ class NamespacePolicy:
     supports_reindex: bool
 
 
+# Namespaces that have no VikingDB index and therefore no semantic capabilities
+# (search, tags, reindex, abstract/overview). grep/glob still work because the
+# filesystem service layer dispatches FILE_ONLY to force_fs fallback.
+_FILE_ONLY_FLAT_SCOPES = frozenset({"buckets", "upload", "temp", "queue"})
+
 _INDEXED_NAMESPACE_POLICY = NamespacePolicy(
     processing_mode=NamespaceProcessingMode.INDEXED,
     supports_acl=True,
     supports_tags=True,
     supports_reindex=True,
 )
-_SYSTEM_NAMESPACE_POLICY = NamespacePolicy(
+_FILE_ONLY_NAMESPACE_POLICY = NamespacePolicy(
     processing_mode=NamespaceProcessingMode.FILE_ONLY,
     supports_acl=False,
     supports_tags=False,
@@ -94,9 +99,11 @@ def is_system_context_quotas_uri(uri: str) -> bool:
 
 def namespace_policy_for_uri(uri: str) -> NamespacePolicy:
     """Return processing and capability policy for uri's namespace."""
-    scope = uri_parts(uri)[:1]
-    if is_system_uri(uri) or is_buckets_uri(uri) or scope in (["upload"], ["temp"], ["queue"]):
-        return _SYSTEM_NAMESPACE_POLICY
+    parts = uri_parts(uri)
+    if not parts:
+        return _INDEXED_NAMESPACE_POLICY  # viking:// root, no namespace
+    if is_system_uri(uri) or parts[0] in _FILE_ONLY_FLAT_SCOPES:
+        return _FILE_ONLY_NAMESPACE_POLICY
     return _INDEXED_NAMESPACE_POLICY
 
 
