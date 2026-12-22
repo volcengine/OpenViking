@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from openviking.core.peer_id import normalize_peer_id
 
-ProtocolName = Literal["anthropic", "chat", "responses"]
+ProtocolName = Literal["anthropic", "chat", "responses", "interactions"]
 KEY_PLACEHOLDER = "{api_key}"
 # Largest integer JSON readers, Studio included, hold exactly.
 JSON_INT_MAX = 2**53
@@ -117,7 +117,8 @@ class Upstream(BaseModel):
     base_url: str
     append_endpoint_path: bool = True
     api_key: str = ""
-    key_header: Literal["authorization", "api-key", "x-api-key"] = "authorization"
+    # Defaults to x-goog-api-key for an Interactions upstream.
+    key_header: Literal["authorization", "api-key", "x-api-key", "x-goog-api-key"] = "authorization"
     auth_mode: Literal["managed", "passthrough"] = "managed"
     headers: dict[str, str] = Field(default_factory=dict)
     models: list[str] = Field(default_factory=list)
@@ -136,6 +137,13 @@ class Upstream(BaseModel):
     context_windows: dict[str, int] = Field(default_factory=dict)
     prices: dict[str, ModelPrice] = Field(default_factory=dict)
     currency: str = Field(default="", max_length=16)
+
+    @model_validator(mode="before")
+    @classmethod
+    def default_key_header(cls, value):
+        if isinstance(value, dict) and value.get("protocol") == "interactions":
+            return {"key_header": "x-goog-api-key", **value}
+        return value
 
     @field_validator("prices")
     @classmethod
@@ -178,6 +186,15 @@ class Upstream(BaseModel):
         ):
             raise ValueError(
                 "Anthropic base_url must not end in /v1; the gateway appends /v1/messages"
+            )
+        if (
+            self.append_endpoint_path
+            and self.protocol == "interactions"
+            and urlsplit(self.base_url).path.endswith(("/v1", "/v1beta"))
+        ):
+            raise ValueError(
+                "Interactions base_url must not end in /v1 or /v1beta; the gateway appends the "
+                "version the client used"
             )
         return self
 

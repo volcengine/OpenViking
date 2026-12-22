@@ -516,6 +516,25 @@ async def test_anthropic_model_listing_headers(running_gateway, operation, versi
         assert result["models"] == ["claude"] and result["truncated"]
 
 
+@pytest.mark.parametrize("operation", ["models", "test"])
+async def test_interactions_model_listing(running_gateway, operation):
+    app, client, admin, _, _, _ = running_gateway
+
+    async def handler(request):
+        if request.path != "/v1/models":
+            return None
+        assert request.query.get("pageSize") == ("1000" if operation == "models" else None)
+        listed = {"models": [{"name": "models/gemini-helium"}], "nextPageToken": "next"}
+        return web.json_response(listed)
+
+    app.state.test_backend["handler"] = handler
+    path = P + f"/upstreams/interactions/{operation}"
+    result = (await client.post(path, headers=admin, json={})).json()
+    assert result["ok"] and result["reason"] == "passed"
+    if operation == "models":
+        assert result["models"] == ["gemini-helium"] and result["truncated"]
+
+
 async def test_fetch_models_response_size_limit(running_gateway):
     from openviking_gateway.management import UPSTREAM_MODELS_RESPONSE_LIMIT
 
@@ -592,6 +611,8 @@ async def test_fetch_models_requires_write_access_and_existing_upstream(running_
         ("chat", "/api/v3/chat/completions", "messages", "max_tokens"),
         ("responses", "/v1/responses", "input", "max_output_tokens"),
         ("anthropic", "/v1/messages", "messages", "max_tokens"),
+        # A thinking model could spend a small output limit before it writes text.
+        ("interactions", "/v1/interactions", "input", None),
     ],
 )
 async def test_upstream_test_generates_with_protocol_and_alias(
@@ -619,18 +640,26 @@ async def test_upstream_test_generates_with_protocol_and_alias(
     payload = json.loads(raw)
     assert sent_path == path
     assert payload["model"] == "model"
-    assert input_field in payload and payload[limit_field] == 64
+    assert input_field in payload
+    if limit_field:
+        assert payload[limit_field] == 64
+    else:
+        assert payload["store"] is False and "generation_config" not in payload
     assert payload["stream"] is False
     assert "reasoning" not in payload and "reasoning_effort" not in payload
-    assert headers["Authorization"] == "Bearer model-secret"
+    if protocol == "interactions":
+        assert headers["x-goog-api-key"] == "model-secret"
+    else:
+        assert headers["Authorization"] == "Bearer model-secret"
     assert payload["tools"]
     if protocol == "chat":
         assert payload["tools"][0]["function"]["name"] == "openviking_find"
         assert "parameters" in payload["tools"][0]["function"]
-    elif protocol == "responses":
+    elif input_field == "input":
         assert payload["tools"][0]["name"] == "openviking_find"
         assert "parameters" in payload["tools"][0]
-        assert "reasoning.encrypted_content" in payload["include"]
+        include = ["reasoning.encrypted_content"] if protocol == "responses" else None
+        assert payload.get("include") == include
     else:
         assert payload["tools"][0]["name"] == "openviking_find"
         assert "input_schema" in payload["tools"][0]
@@ -1221,7 +1250,7 @@ async def test_costs_fall_back_to_default_upstreams_only_without_stored_ones(run
     }
     await app.state.management.log("tenant", row(), user_id="alice")
     assert (await client.get(P + "/overview", headers=admin)).json()["cost"] is None
-    for identifier in ("chat", "anthropic", "responses"):
+    for identifier in ("chat", "anthropic", "responses", "interactions"):
         await app.state.management.delete("tenant", "upstreams", identifier)
     [visible] = (await client.get(P + "/logs", headers=admin)).json()
     assert visible["estimated_cost"]["totals"] == [{"currency": "USD", "amount": 0.0028}]

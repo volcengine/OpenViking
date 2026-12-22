@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Native protocol adapters: what the gateway knows about each wire protocol."""
 
+from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -9,9 +10,15 @@ from ..records import RecordKind as K
 from .anthropic import AnthropicProtocol
 from .chat import ChatProtocol
 from .common import ToolProtocol
+from .interactions import InteractionsProtocol
 from .responses import ResponsesProtocol
 
-PROTOCOLS = {"chat": ChatProtocol, "responses": ResponsesProtocol, "anthropic": AnthropicProtocol}
+PROTOCOLS = {
+    "chat": ChatProtocol,
+    "responses": ResponsesProtocol,
+    "anthropic": AnthropicProtocol,
+    "interactions": InteractionsProtocol,
+}
 
 
 def tool_protocol(protocol: str) -> type[ToolProtocol]:
@@ -107,12 +114,14 @@ def replay_hidden(
 ) -> list[dict]:
     """Expand each matching visible span into its immutable native transcript."""
     result, offsets = [], []
+    places = tool_protocol(protocol).places(messages)
     for index, (message, anchor) in enumerate(zip(messages, chain, strict=True)):
         offsets.append(len(result))
         result.append(message)
         record = records.get((K.HIDDEN, anchor))
         if record:
             count = record["visible_count"]
-            if 0 < count <= index + 1:
-                result[offsets[index + 1 - count] :] = record["messages"]
+            if 0 < count <= places[index] + 1:
+                start = bisect_left(places, places[index] + 1 - count)
+                result[offsets[start] :] = record["messages"]
     return tool_protocol(protocol).join_replayed_history(result)

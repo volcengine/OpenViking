@@ -197,6 +197,7 @@ const common = {
     priceValue:
       '请为“{{name}}”填写有限且不小于 0 的输入和输出单价；缓存价格可留空',
     anthropicBaseUrl: '去掉末尾的 /v1 才能保存',
+    interactionsBaseUrl: '去掉末尾的 /v1 或 /v1beta 才能保存',
     required: '必填',
     number: '请输入数字',
     integer: '请输入整数',

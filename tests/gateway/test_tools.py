@@ -391,7 +391,7 @@ def test_capture_drops_tool_notices_from_assistant_text():
     ]
 
 
-@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses", "interactions"])
 def test_omitted_hidden_history_drops_tool_notices(protocol):
     notice = '\n\n> OpenViking search: "blue" — done\n\n'
     messages = [
@@ -412,6 +412,17 @@ def test_omitted_hidden_history_drops_tool_notices(protocol):
         },
         {"type": "function_call", "call_id": "c-1", "name": "shell", "arguments": "{}"},
     ]
+    if protocol == "interactions":
+        text = [{"type": "text", "text": "Looking."}, {"type": "text", "text": notice}]
+        steps = [
+            {"type": "user_input", "content": text},
+            {"type": "model_output", "content": text},
+            {"type": "model_output", "content": text[1:]},
+            messages[4],
+        ]
+        cleaned = tool_protocol(protocol).omit_hidden_history(steps)
+        assert cleaned == [steps[0], {"type": "model_output", "content": text[:1]}, steps[3]]
+        return
     cleaned = tool_protocol(protocol).omit_hidden_history(messages)
     # Only assistant text changes; a part or item left empty is dropped.
     assert cleaned == [

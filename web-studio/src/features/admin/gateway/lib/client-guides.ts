@@ -10,6 +10,7 @@ export type ClientId =
   | 'pi'
   | 'dsh'
   | 'ark'
+  | 'gemini'
 
 export const CLIENT_IDS: ClientId[] = [
   'claude-code',
@@ -20,6 +21,7 @@ export const CLIENT_IDS: ClientId[] = [
   'pi',
   'dsh',
   'ark',
+  'gemini',
 ]
 
 /**
@@ -35,6 +37,7 @@ export const CLIENT_PROTOCOLS: Record<ClientId, Protocol[]> = {
   pi: ['chat', 'anthropic', 'responses'],
   dsh: ['chat', 'anthropic', 'responses'],
   ark: ['chat', 'responses', 'anthropic'],
+  gemini: ['interactions'],
 }
 
 /**
@@ -105,6 +108,7 @@ export type SnippetLanguage =
   | 'json'
   | 'yaml'
   | 'python'
+  | 'typescript'
   | 'text'
 
 /** One copyable block. `id` names its caption under `connect.snippets.*`. */
@@ -143,7 +147,7 @@ function json(value: unknown): string {
 }
 
 /** `api` value pi and DSH (which builds on pi's model layer) use per protocol. */
-const PI_APIS: Record<Protocol, string> = {
+const PI_APIS: Partial<Record<Protocol, string>> = {
   chat: 'openai-completions',
   responses: 'openai-responses',
   anthropic: 'anthropic-messages',
@@ -155,7 +159,7 @@ function piBaseUrl(base: string, protocol: Protocol): string {
 }
 
 /** AI SDK package OpenCode loads per protocol; every one takes `/v1`. */
-const OPENCODE_PACKAGES: Record<Protocol, string> = {
+const OPENCODE_PACKAGES: Partial<Record<Protocol, string>> = {
   chat: '@ai-sdk/openai-compatible',
   responses: '@ai-sdk/openai',
   anthropic: '@ai-sdk/anthropic',
@@ -330,6 +334,53 @@ const builders: Record<
       ].join('\n'),
     },
   ],
+  // Google's SDKs append the API version; the Vercel AI SDK's base URL holds it.
+  gemini: (base, key, model) => [
+    {
+      id: 'endpoints',
+      language: 'text',
+      code: [
+        `Google GenAI SDKs: ${base}`,
+        `Vercel AI SDK: ${base}/v1beta`,
+        `API key: ${key}`,
+      ].join('\n'),
+    },
+    {
+      id: 'python',
+      language: 'python',
+      code: [
+        'from google import genai',
+        '',
+        'client = genai.Client(',
+        `    api_key=${JSON.stringify(key)},`,
+        `    http_options={"base_url": ${JSON.stringify(base)}},`,
+        ')',
+        'interaction = client.interactions.create(',
+        `    model=${JSON.stringify(model)},`,
+        '    input="Hello",',
+        `    extra_headers={"X-OpenViking-Session": ${JSON.stringify(SESSION_PLACEHOLDER)}},`,
+        ')',
+      ].join('\n'),
+    },
+    {
+      id: 'aiSdk',
+      language: 'typescript',
+      code: [
+        "import { createGoogle } from '@ai-sdk/google'",
+        "import { generateText } from 'ai'",
+        '',
+        'const google = createGoogle({',
+        `  baseURL: ${JSON.stringify(`${base}/v1beta`)},`,
+        `  apiKey: ${JSON.stringify(key)},`,
+        '})',
+        'const { text } = await generateText({',
+        `  model: google.interactions(${JSON.stringify(model)}),`,
+        "  prompt: 'Hello',",
+        `  headers: { 'X-OpenViking-Session': ${JSON.stringify(SESSION_PLACEHOLDER)} },`,
+        '})',
+      ].join('\n'),
+    },
+  ],
 }
 
 /**
@@ -398,6 +449,7 @@ export const DOCS_SECTIONS = {
     page: 'clients',
     id: 'volcano-engine-ark-and-byteplus-modelark-sdks',
   },
+  gemini: { page: 'clients', id: 'gemini-sdks' },
   conversations: { page: 'clients', id: 'how-conversations-are-recognized' },
   providerKey: { page: 'clients', id: 'bring-your-own-provider-key' },
   contextHeader: { page: 'clients', id: 'override-profile-settings' },
@@ -479,6 +531,7 @@ export const CLIENT_DOCS: Record<ClientId, DocsSection> = {
   pi: 'pi',
   dsh: 'dsh',
   ark: 'ark',
+  gemini: 'gemini',
 }
 
 /** A gateway docs section, in the UI language. */

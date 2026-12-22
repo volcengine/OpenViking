@@ -150,9 +150,12 @@ it('lists models and alias names once', () => {
 })
 
 describe('protocols per provider', () => {
-  it('offers every protocol for Generic, DeepSeek and both Arks, and at least one everywhere', () => {
-    for (const vendor of ['generic', 'deepseek', 'ark', 'byteplus'] as const) {
-      expect(VENDOR_PROTOCOLS[vendor], vendor).toEqual(PROTOCOLS)
+  it('offers every protocol for Generic, all but Interactions for DeepSeek and both Arks, and at least one everywhere', () => {
+    expect(VENDOR_PROTOCOLS.generic).toEqual(PROTOCOLS)
+    for (const vendor of ['deepseek', 'ark', 'byteplus'] as const) {
+      expect(VENDOR_PROTOCOLS[vendor], vendor).toEqual(
+        PROTOCOLS.filter((protocol) => protocol !== 'interactions'),
+      )
     }
     for (const vendor of VENDORS) {
       expect(VENDOR_PROTOCOLS[vendor].length, vendor).toBeGreaterThan(0)
@@ -173,6 +176,7 @@ describe('protocols per provider', () => {
   it.each([
     ['openai', 'responses', 'responses'],
     ['openai', 'anthropic', 'chat'],
+    ['openai', 'interactions', 'chat'],
     ['anthropic', 'chat', 'anthropic'],
     ['anthropic', 'responses', 'anthropic'],
     ['deepseek', 'responses', 'responses'],
@@ -193,6 +197,7 @@ describe('protocols per provider', () => {
 describe('default base URLs', () => {
   it.each([
     ['generic', 'chat', ''],
+    ['generic', 'interactions', 'https://generativelanguage.googleapis.com'],
     ['anthropic', 'anthropic', 'https://api.anthropic.com'],
     ['openai', 'responses', 'https://api.openai.com/v1'],
     ['deepseek', 'chat', 'https://api.deepseek.com'],
@@ -255,9 +260,13 @@ describe('base URLs', () => {
     expect(isValidBaseUrl(url)).toBe(valid)
   })
 
-  // The browser never sends a client query and never routes other paths.
+  // The browser never sends a client query or version and never routes other
+  // paths.
   it.each(
-    urlVectors.filter((vector) => !('query' in vector || 'error' in vector)),
+    urlVectors.filter(
+      (vector) =>
+        !('query' in vector || 'version' in vector || 'error' in vector),
+    ),
   )(
     'joins the shared URL vector: $name',
     ({ base_url, protocol, path, expected, ...vector }) => {
@@ -280,6 +289,7 @@ describe('base URLs', () => {
     ['anthropic', '/v1/messages'],
     ['chat', '/v1/chat/completions'],
     ['responses', '/v1/responses'],
+    ['interactions', '/v1/interactions'],
   ] as const)('can use the exact URL for %s', (protocol, path) => {
     expect(
       upstreamUrl(
@@ -463,6 +473,24 @@ describe('URL corrections and changed secrets', () => {
     expect(baseUrlCorrection(exact)).toBeUndefined()
     expect(validateUpstream(exact)).toEqual({})
   })
+  it.each(['v1', 'v1beta/'])(
+    'rejects Interactions bases with /%s and suggests removing it',
+    (version) => {
+      const draft = input({
+        protocol: 'interactions',
+        base_url: `https://proxy.example/gemini/${version}?tenant=a`,
+      })
+      expect(baseUrlCorrection(draft)).toEqual({
+        reason: 'interactionsVersion',
+        url: 'https://proxy.example/gemini?tenant=a',
+      })
+      expect(validateUpstream(draft).base_url?.key).toBe(
+        'validation.interactionsBaseUrl',
+      )
+      const exact = { ...draft, append_endpoint_path: false }
+      expect(validateUpstream(exact)).toEqual({})
+    },
+  )
   it('recognizes address changes but ignores trailing slashes', () => {
     expect(baseUrlChanged({ base_url: stored.base_url + '/' }, stored)).toBe(
       false,

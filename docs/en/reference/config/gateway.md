@@ -144,7 +144,7 @@ Example standalone `gateway.conf` routing OpenViking keys before any account is 
     <tr>
       <td class="ov-key"><code>response_ttl_seconds</code></td>
       <td class="ov-def"><code>2592000</code> (30 d)</td>
-      <td>Retention for the records that let requests continue a stored Responses reply by ID (<code>&gt;= 60</code>)</td>
+      <td>Retention for the records that let requests continue a stored Responses or Interactions reply by ID (<code>&gt;= 60</code>). Google keeps interactions for 55 days on its paid tier; use <code>4752000</code> to match</td>
     </tr>
     <tr>
       <td class="ov-key"><code>openviking_auto_commit</code></td>
@@ -331,7 +331,7 @@ The gateway distinguishes housekeeping requests and client-inserted wrapper text
 
 | List | Entries | Effect on Match |
 | --- | --- | --- |
-| `auxiliary_patterns` | Case-insensitive regexes | Matched against Messages `system`, Responses `instructions`, latest user message, and text appended after the last tool result; marks the request as **Housekeeping** (Chat Completions `messages` / Responses `input` system messages are not checked) |
+| `auxiliary_patterns` | Case-insensitive regexes | Matched against Messages `system`, Responses `instructions`, Interactions `system_instruction`, latest user message, and text appended after the last tool result; marks the request as **Housekeeping** (Chat Completions `messages` / Responses `input` system messages and Interactions `system_input` steps are not checked) |
 | `noise_patterns` | Case-sensitive regexes | Ignored during classification, recall, and saving while still sent unchanged to the model; a user message emptied by noise stripping continues the current turn |
 | `noise_tags` | Tag names | Case-insensitive `<tag ...>...</tag>` blocks handled like `noise_patterns` |
 | `plugin_tags` | Tag names | Complete `<tag>...</tag>` block outside code marks a client-side OpenViking memory plugin; the gateway switches to pass-through forwarding for that conversation |
@@ -559,7 +559,7 @@ When `openviking_auto_commit: true`, the gateway passes these thresholds as the 
       <td class="ov-key"><code>gateway_tools</code></td>
       <td>OpenViking tools</td>
       <td class="ov-def"><code>true</code></td>
-      <td>Offer OpenViking tools on Chat Completions, Responses, and Anthropic Messages</td>
+      <td>Offer OpenViking tools on Chat Completions, Responses, Anthropic Messages, and Gemini Interactions</td>
     </tr>
     <tr>
       <td class="ov-key"><code>disabled_tools</code></td>
@@ -633,13 +633,13 @@ In Studio: **Upstreams** → select an upstream. See [Studio Management](../../a
       <td class="ov-key"><code>protocol</code></td>
       <td>Protocol</td>
       <td class="ov-def">Required</td>
-      <td><code>anthropic</code>, <code>chat</code>, <code>responses</code></td>
+      <td><code>anthropic</code>, <code>chat</code>, <code>responses</code>, <code>interactions</code></td>
     </tr>
     <tr>
       <td class="ov-key"><code>base_url</code></td>
       <td>Base URL</td>
       <td class="ov-def">Required</td>
-      <td>Provider HTTP(S) endpoint base</td>
+      <td>Provider HTTP(S) endpoint base; for <code>interactions</code>, without the API version (<code>https://generativelanguage.googleapis.com</code>)</td>
     </tr>
     <tr>
       <td class="ov-key"><code>append_endpoint_path</code></td>
@@ -666,8 +666,8 @@ In Studio: **Upstreams** → select an upstream. See [Studio Management](../../a
     <tr>
       <td class="ov-key"><code>key_header</code></td>
       <td>Send the key as</td>
-      <td class="ov-def"><code>"authorization"</code></td>
-      <td><code>"authorization"</code>, <code>"api-key"</code>, <code>"x-api-key"</code> (ignored when <code>base_url</code> has <code>{api_key}</code>)</td>
+      <td class="ov-def"><code>"authorization"</code>; for <code>interactions</code>, <code>"x-goog-api-key"</code></td>
+      <td><code>"authorization"</code>, <code>"api-key"</code>, <code>"x-api-key"</code>, <code>"x-goog-api-key"</code> (ignored when <code>base_url</code> has <code>{api_key}</code>)</td>
     </tr>
     <tr>
       <td class="ov-key"><code>api_key</code></td>

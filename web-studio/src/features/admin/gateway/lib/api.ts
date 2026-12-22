@@ -11,7 +11,7 @@ import { getOvResult, isOvClientError } from '#/shared/api/ov-client/index'
 export type GatewayConnection = AdminConnection & { managementKey?: string }
 
 /** Wire protocol an upstream speaks; the gateway never converts between them. */
-export type Protocol = 'anthropic' | 'chat' | 'responses'
+export type Protocol = 'anthropic' | 'chat' | 'responses' | 'interactions'
 export type Vendor =
   | 'generic'
   | 'anthropic'
@@ -21,7 +21,11 @@ export type Vendor =
   | 'byteplus'
 export type AuthMode = 'managed' | 'passthrough'
 /** Header the upstream key is sent in. */
-export type KeyHeader = 'authorization' | 'api-key' | 'x-api-key'
+export type KeyHeader =
+  | 'authorization'
+  | 'api-key'
+  | 'x-api-key'
+  | 'x-goog-api-key'
 /** Peers whose memories recall may return: every peer, or the request's peer only. */
 export type RecallPeerScope = 'all' | 'actor'
 

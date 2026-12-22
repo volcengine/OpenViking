@@ -1,16 +1,16 @@
 ---
-description: 将 Claude Code、Codex、聊天应用与 SDK 接入 OpenViking 网关，配置内置 OpenViking 工具与长对话压缩。
+description: 将 Claude Code、Codex、Gemini SDK、聊天应用与其他 SDK 接入 OpenViking 网关，配置内置 OpenViking 工具与长对话压缩。
 ---
 
 # 接入客户端与内置工具
 
 接入任意客户端只需三项：**网关地址**（`<server>/gateway`）、**网关密钥**（`ovgw_…`，开启 `openviking_keys: true` 时也可用 OpenViking API Key）以及绑定匹配协议的**已启用上游**。
 
-通用前提：不接受直连订阅令牌（Codex 可经 CLIProxyAPI 代理）。OpenAI **Responses** 客户端可发完整历史，也可接续已存储的回复，见 [Responses API](#responses-history)。
+通用前提：不接受直连订阅令牌（Codex 可经 CLIProxyAPI 代理）。OpenAI **Responses** 客户端可发完整历史，也可接续已存储的回复，见 [Responses API](#responses-history)。Google 的 API 见 [Gemini Interactions API](#gemini-interactions)。
 
 ## 客户端设置一览 {#client-settings}
 
-可在 Studio **接入**页直接复制对应配置。Anthropic 客户端不加 `/v1`，OpenAI 兼容加 `/v1`，方舟加 `/api/v3` 或 `/api/compatible`。
+可在 Studio **接入**页直接复制对应配置。Anthropic 客户端与 Google GenAI SDK 不加 `/v1`，OpenAI 兼容加 `/v1`，方舟加 `/api/v3` 或 `/api/compatible`。
 
 | 客户端 | 协议 | Base URL | 对话识别 |
 | --- | --- | --- | --- |
@@ -18,9 +18,10 @@ description: 将 Claude Code、Codex、聊天应用与 SDK 接入 OpenViking 网
 | [Codex CLI](#codex-cli) | Responses | `https://ov.example.com/gateway/v1` | Codex 会话头 |
 | [聊天客户端 / SDK](#chat-clients-and-sdks) | 对应协议 | `…/gateway/v1`（Anthropic 不加 `/v1`） | 建议传 `X-OpenViking-Session` |
 | [Open WebUI](#open-webui) | Chat Completions | `https://ov.example.com/gateway/v1` | `X-OpenViking-Session` |
-| [OpenCode / pi / DSH](#opencode-pi-dsh) | 三种均可 | `…/gateway/v1`（Anthropic 用 `…/gateway`） | 会话头或历史匹配 |
+| [OpenCode / pi / DSH](#opencode-pi-dsh) | Chat / Responses / Anthropic | `…/gateway/v1`（Anthropic 用 `…/gateway`） | 会话头或历史匹配 |
 | [OpenClaw / Hermes](#openclaw-and-hermes) | Chat / Anthropic | `…/gateway/v1`（Anthropic 用 `…/gateway`） | 历史匹配 / `session_affinity_header` |
-| [方舟 / ModelArk SDK](#ark-sdks) | 三种均可 | `…/gateway/api/v3` 或 `…/gateway/api/compatible` | 客户端请求头 |
+| [方舟 / ModelArk SDK](#ark-sdks) | Chat / Responses / Anthropic | `…/gateway/api/v3` 或 `…/gateway/api/compatible` | 客户端请求头 |
+| [Gemini SDK](#gemini-sdks) | Gemini Interactions | `https://ov.example.com/gateway`（Vercel AI SDK 用 `…/gateway/v1beta`） | 建议传 `X-OpenViking-Session` |
 
 ## 常用请求头 {#common-headers}
 
@@ -120,6 +121,26 @@ from volcenginesdkarkruntime import Ark
 client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway-key>")
 ```
 
+### Gemini SDK {#gemini-sdks}
+
+在 SDK 填 Gemini API Key 的位置填网关密钥，并调用 Interactions API。Google GenAI SDK 会自行在 Base URL 后加上 API 版本：
+
+```python
+from google import genai
+
+client = genai.Client(
+    api_key="<gateway-key>",
+    http_options={"base_url": "https://ov.example.com/gateway"},
+)
+interaction = client.interactions.create(
+    model="<model>",
+    input="发布日期最后定在哪天？",
+    extra_headers={"X-OpenViking-Session": "chat-42"},
+)
+```
+
+Vercel AI SDK 的 Base URL 需要包含版本：`createGoogle({ baseURL: "https://ov.example.com/gateway/v1beta", apiKey: "<gateway-key>" })`，并用 `google.interactions("<model>")` 选择模型。
+
 ## Responses API：完整历史或 `previous_response_id` {#responses-history}
 
 Responses 客户端可以每轮在 `input` 中回传整段对话，也可以让服务商存储回复，只发新增输入并带上 `previous_response_id`。网关补充哪些内容取决于请求形态：
@@ -145,10 +166,33 @@ Responses 客户端可以每轮在 `input` 中回传整段对话，也可以让�
 - **记录**：网关为每条回复保留一份记录，时长为 `response_ttl_seconds`（默认 30 天），不应短于服务商自身的保留期。经网关成功执行 `DELETE /v1/responses/{id}` 会同时删除该记录。
 - **按 ID 查询**：`GET /v1/responses/{id}` 返回服务商存储的内容。若执行过 OpenViking 工具，返回的是这条回复的第一步，而非最终回答。
 
+## Gemini Interactions API {#gemini-interactions}
+
+> 按 Google 文档实现，尚未在 Google 的服务上验证。
+
+网关提供 `POST /v1/interactions` 与 `POST /v1beta/interactions`，以及两个版本下针对 `/{id}` 的 `GET`、`DELETE` 和 `POST …/cancel`，并以客户端所用的版本请求 Google。不支持 `generateContent`、Files API、Live API 等其他 Gemini API 功能。
+
+客户端通过 `x-goog-api-key` 或 `Authorization: Bearer` 携带网关密钥。也可以用 `?key=`，但网关前面的反向代理可能会把它写进访问日志。
+
+网关补充哪些内容取决于请求形态：
+
+| 请求 | OpenViking 上下文 |
+| --- | --- |
+| `input` 含整段对话，`store` 取任意值 | 召回、OpenViking 工具与保存 |
+| `previous_interaction_id` 指向已知回复，且 `store` 不为 `false` | 对新用户消息召回、OpenViking 工具与保存 |
+| 带 `agent`、`background: true`，要求文本以外的回复（图片、音频、视频或转写设置），或其他 `previous_interaction_id` | 无，日志记为**直接转发** |
+
+[已知回复](#responses-history)的含义，以及已存储回复的路由、记录与按 ID 查询，均与 Responses 相同，只是路径由 `/responses/{id}` 换成 `/interactions/{id}`。请按 Google 保留交互的时长设置 [`response_ttl_seconds`](../../reference/config/gateway.md#gateway-fields)。
+
+- **图片、语音与音乐模型**：网关只能从请求体判断是否要求非文本回复。只带 `model` 和 `input` 调用这类模型时，请求看起来与文本请求相同，OpenViking 上下文会被加进提示词。请为这类模型单独签发密钥，并使用关闭了召回、用户画像、`soul.md`、保存和 OpenViking 工具的上下文配置。
+- **长对话**：不提供压缩和 [Agent 自管窗口](#agent-managed-context-windows)，即使 `input` 中包含整段对话。
+- **续接被截断的回复**：带 `continuation_token` 的请求不做新的召回；若它接续的是已存储的回复，续写的文本不会保存。使用 `store: false` 时请传 `X-OpenViking-Session`，重发的提示词才会带上原有的 OpenViking 上下文。`store: false` 时，若截断前或续接时执行了 OpenViking 工具，回复无法续接，客户端会收到 `tool_upstream_incomplete` 错误。
+- **后台回复**：流式回复在流结束时才写入记录。客户端若提前断开，就无法经网关按 ID 查询这条回复。
+
 ## 验证接入与对话识别机制 {#conversation-recognition}
 
 连发两条消息，在 Studio **请求日志**核对两条均为 `200`、同一**对话**且**保存**为**正常**。对话识别按优先级取首个存在的请求头：
-`X-OpenViking-Session` → `thread-id` → `x-claude-code-session-id` → `x-opencode-session-id` → `x-deepseek-harness-session-id` → `Ark-Agent-Session-Id` → `x-session-id` → `session-id` → `session_id`（nginx 需 `underscores_in_headers on`），均无则按最近助手回复反查。用 `previous_response_id` 接续[已知回复](#responses-history)的请求始终归入该回复所在的对话，不受请求头影响。
+`X-OpenViking-Session` → `thread-id` → `x-claude-code-session-id` → `x-opencode-session-id` → `x-deepseek-harness-session-id` → `Ark-Agent-Session-Id` → `x-session-id` → `session-id` → `session_id`（nginx 需 `underscores_in_headers on`），均无则按最近助手回复反查。用 `previous_response_id` 或 `previous_interaction_id` 接续[已知回复](#responses-history)的请求始终归入该回复所在的对话，不受请求头影响。
 
 ## 内置 OpenViking 工具 {#openviking-tools}
 
@@ -164,21 +208,22 @@ Responses 客户端可以每轮在 `input` 中回传整段对话，也可以让�
 
 ### 客户端要求与不提供工具的原因 {#client-requirements}
 
-客户端须每轮回传完整历史；Responses 也可[接续已知回复](#responses-history)。工具开关在首个可用请求锁定，跳过原因见日志 `tool_skip_reason`：
+客户端须每轮回传完整历史；Responses 与 Gemini Interactions 也可[接续已知回复](#responses-history)。工具开关在首个可用请求锁定，跳过原因见日志 `tool_skip_reason`：
 
 | `tool_skip_reason` | 原因 |
 | --- | --- |
 | `tools_require_full_history` | `store: false` 的 Responses 请求用 `item_reference` 引用较早条目；请改为发送条目原文 |
 | `upstream_tools_disabled` | 上游关闭了**允许 OpenViking 工具** |
 | `tools_multiple_choices` / `tools_structured_output` | `n > 1` 或要求结构化输出 |
-| `tools_non_function` / `tools_forced_choice` | 非 function 工具或 `tool_choice` 非 `auto`/`none` |
+| `tools_non_function` / `tools_forced_choice` | 非 function 工具或 `tool_choice` 非 `auto`/`none`（Gemini Interactions 还接受 `validated`） |
+| `tools_builtin_only` | Gemini Interactions 请求只声明了 Google 的内置工具，例如 Google 搜索 |
 | `deepseek_reasoning_history_required` | DeepSeek 思考模式缺推理历史（在上游开启**补全推理内容回传**） |
 | `tool_name_collision` | 客户端已有 OpenViking 工具 |
 | `tools_unavailable` / `tools_not_selected_at_session_start` | 工具拉取失败或配置未选任何工具 |
 
 ### 导入文件与技能 {#import-files-and-skills}
 
-开启 `add_resource` / `add_skill` 后支持三种导入：**URL 直接导入**；**客户端 shell 上传**（返回 `<public_url>/gateway/uploads` 一次性链接，或设 `mcp_file_links: direct`）；**消息附件内嵌 `base64`/`text`**（不抓附件外链，受 `max_body_bytes` 限制）。
+开启 `add_resource` / `add_skill` 后支持三种导入：**URL 直接导入**；**客户端 shell 上传**（返回 `<public_url>/gateway/uploads` 一次性链接，或设 `mcp_file_links: direct`）；**消息附件内嵌 `base64`/`text`**（不抓附件外链，受 `max_body_bytes` 限制，Gemini Interactions 不支持）。
 
 ### 工具上限与失败处理 {#tool-limits}
 

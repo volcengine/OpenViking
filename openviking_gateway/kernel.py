@@ -129,6 +129,12 @@ class Prepared:
         return (self.parent or {}).get("anchor", "")
 
     @property
+    def cuttable(self):
+        """Whether the gateway may replace part of the history: its protocol allows it and
+        no provider holds it."""
+        return not self.parent and tool_protocol(self.protocol).cuts_history
+
+    @property
     def captures(self):
         """Whether the request's turn goes to OpenViking."""
         return (
@@ -326,16 +332,17 @@ class MemoryKernel:
         holds only what follows it.
         """
         adapter = tool_protocol(protocol)
-        sent = adapter.messages(body)
-        if not isinstance(sent, list) or not all(isinstance(m, dict) for m in sent):
+        given = adapter.messages(body)
+        if not isinstance(given, list) or not all(isinstance(m, dict) for m in given):
             raise ValueError("invalid message list")
         # The lead is the gateway's, not the model's: the client resends it, but nothing
         # matches, captures or forwards it, as replies were recorded without it.
-        sent = adapter.strip_lead(sent)
+        sent = adapter.strip_lead(given)
         scope = digest(credential["account"] + "\0" + credential["user_id"] + "\0" + protocol)
         # Anchors, capture and recall read the history as the gateway relayed it;
         # the upstream still gets exactly what the client sent.
         messages, thinking = await self.sent_history(scope, sent, protocol)
+        messages = adapter.view(messages)
         sid, anonymous, chain, body_chain, ancestors, source = await self.identity(
             scope, messages, protocol, headers, parent
         )
@@ -347,13 +354,14 @@ class MemoryKernel:
         records, observations, capture = await self.store.load(
             scope, sid, list(dict.fromkeys(["", *chain, *body_chain])), ancestors
         )
-        plugin = plugin_present(body, headers)
+        seen = adapter.read(body)
+        plugin = plugin_present(seen, headers)
         root = await self.session_root(
             records, scope, sid, body, upstream, policy, credential, counting
         )
         upstream = next((u for u in upstreams if u["id"] == root["upstream_id"]), upstream)
         policy = Policy.model_validate(root["policy"])
-        kind, anchor = classify(body, headers, messages)
+        kind, anchor = classify(seen, headers, messages)
         # A count measures the client's prompt without changing the session. Registering
         # its tools, or treating its empty tool list as a side request, would make later
         # identical counts depend on what happened to be counted before.
@@ -469,16 +477,22 @@ class MemoryKernel:
                 summarize
                 and policy.compaction
                 and not disabled
-                # The gateway cannot cut a history the provider holds.
-                and not parent
+                and prepared.cuttable
                 and prepared.context_tokens >= policy.compaction_threshold * prepared.context_window
             ):
                 with (budget or Budget(0)).paused():
                     await self.compact(prepared, credential, policy, summarize)
         # Recall and window signals come after any new cut, so they describe the
         # context the model actually gets.
+        # A request that resumes a cut-off reply repeats its prompt: nothing new to recall for.
+        resumed = bool(body.get("continuation_token"))
         if not disabled:
-            if kind == "user" and anchor >= 0 and (K.INJECTION, chain[anchor]) not in records:
+            if (
+                kind == "user"
+                and not resumed
+                and anchor >= 0
+                and (K.INJECTION, chain[anchor]) not in records
+            ):
                 await self.recall(prepared, credential, policy)
             await remind(self.store, prepared, policy)
         if (
@@ -486,14 +500,20 @@ class MemoryKernel:
             and kind == "user"
             and anchor >= 0
             and policy.show_recall
+            and not resumed
             and not reply_block_reason(body)
         ):
             # A retry of the turn shows the same notice: it is part of the immutable decision.
             decision = prepared.records.get((K.INJECTION, chain[anchor]), {})
             prepared.reply_lead = decision.get("notice", "")
         self.assemble(prepared)
-        if isinstance(body.get("input"), str) and result.get("input") == sent:
-            result["input"] = body["input"]
+        original = body.get(adapter.field)
+        if original is not given and result[adapter.field] == given:
+            # Nothing was added: the client's own form goes out, also when it sent none.
+            if original is None:
+                del result[adapter.field]
+            else:
+                result[adapter.field] = original
         return prepared
 
     async def session_root(
@@ -534,6 +554,7 @@ class MemoryKernel:
     ):
         """The root with the session's gateway tools and why there are none."""
         policy = root["policy"]
+        adapter = tool_protocol(protocol)
         # A branch where the model called a gateway tool keeps the tools, so its
         # history still replays.
         used = called_gateway(records, body_chain, parent)
@@ -547,8 +568,12 @@ class MemoryKernel:
                 return {**root, "tools": [], "tool_skip_reason": ""}
             if tool_block_reason(body, protocol, upstream):
                 return {**root, "tools": [], "tool_skip_reason": ""}
+            # Window tools cut the history.
+            selection = policy if adapter.cuts_history else {**policy, "agent_windows": False}
             try:
-                tools = select_tools(await self.viking.tools(credential["openviking_key"]), policy)
+                tools = select_tools(
+                    await self.viking.tools(credential["openviking_key"]), selection
+                )
             except VikingError:
                 # Nothing is stored, so the conversation's next request loads again.
                 return {**root, "tools": [], "tool_skip_reason": "tools_unavailable"}
@@ -573,7 +598,7 @@ class MemoryKernel:
         # A token count may cover only part of the client's tools, so it never decides.
         if tools and closed is None and owner and not counting and not used:
             names = [t["function"]["name"].removeprefix(PREFIX) for t in tools]
-            if client_openviking_tools(body, names):
+            if client_openviking_tools(adapter.read(body), names):
                 closed = await self.store.replay.put(
                     scope, sid, K.TOOLS_CLOSED, "", {"reason": "tool_name_collision"}
                 )

@@ -167,6 +167,15 @@ describe('clientSnippets', () => {
       'https://ov.example.com/gateway/api/compatible',
     )
   })
+
+  it('gives the Vercel AI SDK the API version Google SDKs add themselves', () => {
+    expect(code('gemini', 'python')).toContain(
+      '"base_url": "https://ov.example.com/gateway"}',
+    )
+    expect(code('gemini', 'aiSdk')).toContain(
+      'baseURL: "https://ov.example.com/gateway/v1beta"',
+    )
+  })
 })
 
 it('quotes shell values only when needed', () => {

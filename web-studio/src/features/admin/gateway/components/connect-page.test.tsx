@@ -195,12 +195,15 @@ describe('ConnectPage', () => {
   })
   afterEach(cleanup)
 
-  it('shows the address for both client families and links keys and docs', async () => {
+  it('shows the address for each client family and links keys and docs', async () => {
     renderPage()
     expect(
       await screen.findByText('https://gw.example.com/gateway'),
     ).toBeTruthy()
     expect(screen.getByText('https://gw.example.com/gateway/v1')).toBeTruthy()
+    expect(
+      screen.getByText('https://gw.example.com/gateway/v1beta'),
+    ).toBeTruthy()
     expect(screen.queryByText(/public_url/)).toBeNull()
     expect(linkTo('Manage keys')).toBe('/admin/gateway/keys')
     expect(linkTo('Full guide')).toBe(gatewayDocsUrl('claudeCode', 'en'))

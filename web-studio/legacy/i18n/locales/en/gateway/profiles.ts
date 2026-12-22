@@ -222,7 +222,7 @@ const profiles = {
   tools: {
     title: 'OpenViking tools',
     description:
-      'Let the model use OpenViking tools while it answers. Supports Chat Completions, Responses and Anthropic Messages with full conversation history.',
+      'Let the model use OpenViking tools while it answers. Supports Chat Completions, Responses, Anthropic Messages and Gemini Interactions.',
     available: {
       label: 'Tools',
       description:

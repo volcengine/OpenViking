@@ -3,6 +3,7 @@ const enums = {
     anthropic: 'Anthropic Messages',
     chat: 'Chat Completions',
     responses: 'Responses',
+    interactions: 'Gemini Interactions',
   },
   vendor: {
     generic: 'Generic',
@@ -71,6 +72,8 @@ const enums = {
     tools_multiple_choices: 'The request asked for several choices (n > 1)',
     tools_structured_output: 'The request asked for structured output',
     tools_non_function: 'The client sent tools that are not functions',
+    tools_builtin_only:
+      "The request declares only the provider's built-in tools, such as Google Search",
     tools_forced_choice: 'The client required a specific tool',
     deepseek_reasoning_history_required:
       'DeepSeek thinking is on and earlier reasoning cannot be sent back',

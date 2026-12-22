@@ -5,6 +5,7 @@ import json
 import pytest
 
 from openviking_gateway.billing import UpstreamBilling, reported_usage
+from openviking_gateway.costs import call_cost
 from openviking_gateway.observe import RequestRecord
 from openviking_gateway.proxy import ProxyRequest
 
@@ -36,6 +37,29 @@ def test_ledger_preserves_missing_counters_and_redacts_payloads():
     assert call["usage"]["output_tokens_details"]["reasoning_tokens"] == 2
     assert "private" not in json.dumps(metrics)
     assert call["duration_ms"] >= 0
+
+
+def test_interactions_tool_use_and_thoughts_are_priced():
+    upstream = {
+        "base_url": "https://generativelanguage.googleapis.com",
+        "protocol": "interactions",
+        "prices": {"model": {"input": 2, "output": 8, "cache_read": 0.5}},
+    }
+    ledger = UpstreamBilling({})
+    call = ledger.begin("model", upstream, {"model": "model"}, authenticated=True)
+    usage = {
+        "total_tokens": 1400,
+        "total_input_tokens": 1000,
+        "total_cached_tokens": 200,
+        "total_output_tokens": 60,
+        "total_tool_use_tokens": 300,
+        "total_thought_tokens": 40,
+    }
+    envelope = {"id": "int_1", "status": "completed"}
+    ledger.end(call, status=200, envelope=envelope, usage=usage, complete=True)
+    # Tool-use tokens cost as input, thoughts as output.
+    cost = call_cost(call, upstream, "model")
+    assert cost["amount"] == pytest.approx((1100 * 2 + 200 * 0.5 + 100 * 8) / 1_000_000)
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -169,7 +193,7 @@ async def test_hidden_tool_rounds_each_keep_their_reported_usage(running_gateway
     ] == [1, 2]
 
 
-@pytest.mark.parametrize("protocol", ["chat", "responses", "anthropic"])
+@pytest.mark.parametrize("protocol", ["chat", "responses", "anthropic", "interactions"])
 @pytest.mark.parametrize("stream", [False, True])
 async def test_original_usage_across_protocols(running_gateway, protocol, stream):
     from test_native_tools import native_response, request_body, wire_response
@@ -184,7 +208,12 @@ async def test_original_usage_across_protocols(running_gateway, protocol, stream
         "output_tokens_details": {"reasoning_tokens": 8},
         "cached_creation_tokens": 3,
     }
-    if protocol == "anthropic":
+    if protocol == "interactions":
+        # A tool handoff is a complete reply.
+        value = native_response(protocol, 1, mixed=True)
+        value.update(model="model-snapshot", service_tier="priority")
+        value["usage"]["total_tool_use_tokens"] = 7
+    elif protocol == "anthropic":
         value["usage"].update(
             service_tier="priority",
             cache_read_input_tokens=17,
@@ -213,6 +242,7 @@ async def test_original_usage_across_protocols(running_gateway, protocol, stream
         "chat": "/v1/chat/completions",
         "responses": "/v1/responses",
         "anthropic": "/v1/messages",
+        "interactions": "/v1/interactions",
     }[protocol]
     reply = await client.post(
         path,
@@ -223,6 +253,10 @@ async def test_original_usage_across_protocols(running_gateway, protocol, stream
     [row] = (await client.get("/admin/logs", headers=admin)).json()
     [call] = row["upstream_calls"]
     assert call["usage"] == reported_usage(value["usage"])
+    if protocol == "interactions":
+        assert call["complete"] and row["output_tokens"] == 20
+        lists = {"input_tokens_by_modality"}
+        assert call["usage"] == {k: v for k, v in value["usage"].items() if k not in lists}
     assert call["response_id"] == value["id"]
     assert call["model"] == "model-snapshot"
     assert call["service_tier"] == "priority"

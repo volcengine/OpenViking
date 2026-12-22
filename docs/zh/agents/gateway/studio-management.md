@@ -38,20 +38,20 @@ description: 在 Studio 中管理 OpenViking 网关：权限解锁、上游与�
 
 ## 上游 {#upstreams}
 
-单上游固定一种协议（Anthropic Messages / Chat Completions / Responses），客户端用到几种协议就建几个上游。
+单上游固定一种协议（Anthropic Messages / Chat Completions / Responses / Gemini Interactions），客户端用到几种协议就建几个上游。
 
 ### 添加与配置上游 {#add-an-upstream}
 
 | 预设 | 默认 Base URL | 特殊行为 |
 | --- | --- | --- |
-| **通用** | 手填 | 可选鉴权头（Bearer / `api-key` / `x-api-key`） |
+| **通用** | 手填（Gemini Interactions 为 `https://generativelanguage.googleapis.com`） | 可选鉴权头（Bearer / `api-key` / `x-api-key` / `x-goog-api-key`），Gemini Interactions 默认用 `x-goog-api-key` |
 | **Anthropic** | `https://api.anthropic.com` | 同时发 `x-api-key` 与 Bearer |
 | **OpenAI** | `https://api.openai.com/v1` | 标准 Bearer |
 | **DeepSeek** | `https://api.deepseek.com`（Anthropic `…/anthropic`） | 默认开**补全推理内容回传** |
 | **火山 / BytePlus 方舟** | `…/api/v3`（Anthropic `…/api/compatible`） | 按对话发固定 `prompt_cache_key` |
 
 关键规则：
-- **路径拼接**：Chat 拼 `/chat/completions`、Responses 拼 `/responses`（不自动补 `/v1`）、Anthropic 拼 `/v1/messages`（拒绝以 `/v1` 结尾）。已是完整地址（如旧 Azure 部署 URL）则关闭**拼接协议接口路径**。
+- **路径拼接**：Chat 拼 `/chat/completions`、Responses 拼 `/responses`（不自动补 `/v1`）、Anthropic 拼 `/v1/messages`（拒绝以 `/v1` 结尾）、Gemini Interactions 按客户端所用版本拼 `/v1/interactions` 或 `/v1beta/interactions`（拒绝以 `/v1` 或 `/v1beta` 结尾）。已是完整地址（如旧 Azure 部署 URL）则关闭**拼接协议接口路径**。
 - **凭据与安全**：API Key 与额外请求头只写不读；**改 Base URL 会清空已存密钥与请求头**。需放进 URL 的密钥写 `{api_key}` 占位符，切勿明文写入 URL。
 - **Coding Plan / 订阅密钥**：须勾选标识并手动勾选**允许通过网关使用这个套餐**（否则返 `403 coding_plan_disabled`）；始终拒绝 Claude 订阅令牌（`sk-ant-oat…`）。
 
@@ -63,7 +63,7 @@ description: 在 Studio 中管理 OpenViking 网关：权限解锁、上游与�
 ### 路由、故障转移与 X-OpenViking-Upstream-URL {#routing}
 
 - **排序**：按列表从上到下（API `priority` 越大越优先）匹配首个已启用、已绑定、协议与模型一致的上游（空模型列表会承接其下方同协议全部模型）。
-- **故障转移（`failover`，默认关）**：仅在**发往客户端任何字节之前**，遇连接失败/断连、`402`/`429`/`5xx` 或欠费类 `403` 时切往下一个存有密钥的上游（**绝不**在超时、其他 `4xx`、流式已开始、工具续写或[接续已存储的 Responses 回复](connect-clients.md#responses-history)时转移；下轮仍优先原上游）。
+- **故障转移（`failover`，默认关）**：仅在**发往客户端任何字节之前**，遇连接失败/断连、`402`/`429`/`5xx` 或欠费类 `403` 时切往下一个存有密钥的上游（**绝不**在超时、其他 `4xx`、流式已开始、工具续写或[接续已存储的回复](connect-clients.md#responses-history)时转移；下轮仍优先原上游）。
 - **按请求指定**：传 `X-OpenViking-Upstream-URL` 精确匹配已绑定上游 Base URL（未绑定返 `403 upstream_url_not_allowed`）。停用或缺失密钥的上游会报错拦截，请修复或关闭。
 
 ### 测试、从 OpenViking 导入与自定义上游 {#import-and-custom-upstreams}

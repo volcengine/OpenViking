@@ -12,7 +12,7 @@ OpenViking 网关是一个模型 API 代理（Beta）：把客户端的 Base URL
 
 - **适用**：任意可改 Base URL 与 API Key 的客户端（聊天应用、SDK、低代码、Claude Code / Codex 等），以及需在 Studio 集中管上游和策略的团队。
 - **不适用**：直连订阅登录的客户端（Codex 可经 [CLIProxyAPI](connect-clients.md#codex-cli) 代理 ChatGPT 订阅），以及由厂商云端发起模型调用的客户端（如 Cursor、TRAE）。
-- **协议**：原生透传 **Anthropic Messages**、**OpenAI Chat Completions**、**OpenAI Responses**（支持[完整历史或 `previous_response_id`](connect-clients.md#responses-history)），不做协议转换。
+- **协议**：原生透传 **Anthropic Messages**、**OpenAI Chat Completions**、**OpenAI Responses**（支持[完整历史或 `previous_response_id`](connect-clients.md#responses-history)）、**Gemini Interactions**（见[支持范围](connect-clients.md#gemini-interactions)），不做协议转换。
 
 ## 关键术语 {#key-terms}
 
@@ -111,7 +111,7 @@ curl -s "$GATEWAY_URL/v1/chat/completions" \
 
 | 存储（SQLite 或 Redis） | 保存内容 | 安全要求 |
 | --- | --- | --- |
-| `management` | 上游、配置、密钥哈希、请求日志、已存储 Responses 回复的记录 | 含上游与 OpenViking Key，以及等待下一请求的回复正文与工具结果，须启用[加密](operations.md#encryption) |
+| `management` | 上游、配置、密钥哈希、请求日志、已存储 Responses 与 Interactions 回复的记录 | 含上游与 OpenViking Key，以及等待下一请求的回复正文与工具结果，须启用[加密](operations.md#encryption) |
 | `kernel` | 回放记忆原文、工具轮次、压缩摘要、保存游标与空闲提交定时 | 含记忆原文，须启用加密（Redis 另开 TLS + ACL） |
 
 ### 请求日志、服务商可见范围与访问控制 {#access-and-logs}
@@ -122,7 +122,7 @@ curl -s "$GATEWAY_URL/v1/chat/completions" \
 
 ### 保留期限、删除与备份 {#retention-and-backups}
 
-- **默认保留**：对话状态与 OpenViking 密钥记录 `session_ttl_seconds`（1 天，活跃自动续期）；请求日志 30 天（`log_retention_days`）；已存储 Responses 回复的记录 30 天（`response_ttl_seconds`）。
+- **默认保留**：对话状态与 OpenViking 密钥记录 `session_ttl_seconds`（1 天，活跃自动续期）；请求日志 30 天（`log_retention_days`）；已存储 Responses 与 Interactions 回复的记录 30 天（`response_ttl_seconds`）。
 - **清理**：吊销密钥不删数据；删除网关数据用 Studio **密钥 → 删除用户网关数据** 或 `DELETE /gateway/admin/users/{user_id}/data`（不影响 OpenViking 记忆）。
 - **备份**：`storage_path`（或 Redis AOF）须与 **加密根密钥** 一并备份；丢 `kernel` 仅一次缓存未命中，丢根密钥两库均不可读。
 

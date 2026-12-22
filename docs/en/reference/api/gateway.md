@@ -4,7 +4,7 @@ description: HTTP API reference for managing gateway upstreams, context profiles
 
 # OpenViking Gateway Management API
 
-HTTP contract for configuring gateway upstreams, context profiles (`policies`), gateway keys, permissions, usage overview, and request logs. Endpoints live under `/gateway/admin/` on the embedded OpenViking Server port (`1933`) or standalone gateway port (`1935`), and return direct JSON payloads (not the `{status, result}` envelope). Model clients instead call `/gateway/v1/*`, `/gateway/api/v3/*`, or `/gateway/api/compatible/v1/*` (see [Connect Clients](../../agents/gateway/connect-clients.md)).
+HTTP contract for configuring gateway upstreams, context profiles (`policies`), gateway keys, permissions, usage overview, and request logs. Endpoints live under `/gateway/admin/` on the embedded OpenViking Server port (`1933`) or standalone gateway port (`1935`), and return direct JSON payloads (not the `{status, result}` envelope). Model clients instead call `/gateway/v1/*`, `/gateway/v1beta/interactions`, `/gateway/api/v3/*`, or `/gateway/api/compatible/v1/*` (see [Connect Clients](../../agents/gateway/connect-clients.md)).
 
 ## Endpoint Overview
 
@@ -212,7 +212,7 @@ curl "http://127.0.0.1:1933/gateway/admin/logs?limit=50" \
 ]
 ```
 
-**Response fields**: Metadata groups cover identity/routing (`request_id`, `endpoint`, `kind`, `model`, `stream`, `upstream_id`, `credential_id`, `session`, `protocol`, `peer`, `session_source`, and `chain`: `hit` or `miss`, whether the gateway has a record of the reply named in `previous_response_id`), status/failover/errors (`status`, `499` on client abort, `error_reason`, `error_origin`, `error_class`, `upstream_error_code`, `stream_error`, `client_disconnected`, `failover[]`, `degradation`, `degradations`, `revocation_reason`, `bookkeeping_failed`), memory/tools/compaction (`recall_reason`, `recall_count`, `recall_ms`, `replay_hits`, `capture_status`, `capture_reason`, `capture_messages`, `openviking_session`, `tool_skip_reason`, `tool_stop_reason`, `compaction_failed`, `context_tokens`, `context_window`), and usage/timings (`input_tokens` incl. cached/cache-write, `output_tokens`, `first_upstream_*` / `hidden_upstream_*`, `upstream_calls[]`, `read_ms` / `auth_ms` / `route_ms` / `prepare_ms` / `added_ms` / `upstream_ttfb_ms` / `first_chunk_ms` / `total_ms` / `compaction_ms`). `estimated_cost` is computed on read (omitted when no prices exist; `null` if unpriceable). Separately, when `snapshot_interval_seconds > 0`, gateway processes emit periodic `{"event": "snapshot", "schema": 1}` log lines with interval counters and no tenant IDs.
+**Response fields**: Metadata groups cover identity/routing (`request_id`, `endpoint`, `kind`, `model`, `stream`, `upstream_id`, `credential_id`, `session`, `protocol`, `peer`, `session_source`, and `chain`: `hit` or `miss`, whether the gateway has a record of the reply named in `previous_response_id` or `previous_interaction_id`), status/failover/errors (`status`, `499` on client abort, `error_reason`, `error_origin`, `error_class`, `upstream_error_code`, `stream_error`, `client_disconnected`, `failover[]`, `degradation`, `degradations`, `revocation_reason`, `bookkeeping_failed`), memory/tools/compaction (`recall_reason`, `recall_count`, `recall_ms`, `replay_hits`, `capture_status`, `capture_reason`, `capture_messages`, `openviking_session`, `tool_skip_reason`, `tool_stop_reason`, `compaction_failed`, `context_tokens`, `context_window`), and usage/timings (`input_tokens` incl. cached/cache-write, `output_tokens`, `first_upstream_*` / `hidden_upstream_*`, `upstream_calls[]`, `read_ms` / `auth_ms` / `route_ms` / `prepare_ms` / `added_ms` / `upstream_ttfb_ms` / `first_chunk_ms` / `total_ms` / `compaction_ms`). `estimated_cost` is computed on read (omitted when no prices exist; `null` if unpriceable). Separately, when `snapshot_interval_seconds > 0`, gateway processes emit periodic `{"event": "snapshot", "schema": 1}` log lines with interval counters and no tenant IDs.
 **SDK**: HTTP only.
 
 ### Get Client Guides
@@ -397,8 +397,8 @@ Creates or replaces an upstream under `{identifier}` (unknown fields fail with `
 | `identifier` | Path | string | Yes | `—` | Caller-chosen upstream ID |
 | `account_id` | Query | string | No | Caller account / `"default"` | Target account (root or management key) |
 | `name` | Body | string | Yes | `—` | Display name |
-| `protocol` | Body | string | Yes | `—` | `"chat"`, `"anthropic"`, or `"responses"` |
-| `base_url` | Body | string | Yes | `—` | HTTP(S) provider URL (Anthropic with `append_endpoint_path=true` must not end in `/v1`) |
+| `protocol` | Body | string | Yes | `—` | `"chat"`, `"anthropic"`, `"responses"`, or `"interactions"` |
+| `base_url` | Body | string | Yes | `—` | HTTP(S) provider URL (with `append_endpoint_path=true`, Anthropic must not end in `/v1`, nor Interactions in `/v1` or `/v1beta`) |
 | `api_key` | Body | string | No | `""` | Provider API key (write-only) |
 | `headers` | Body | object | No | `{}` | Extra request headers (write-only) |
 | `models` / `aliases` | Body | array / object | No | `[]` / `{}` | Model list and alias map |
@@ -513,7 +513,7 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/openai/test" \
 
 `POST /gateway/admin/upstreams/{identifier}/models` · Auth: `Write access (Management Key when configured)`
 
-Sends one non-paginated model-list `GET` (`/models` for Chat/Responses; `/v1/models?limit=1000` with default `anthropic-version: 2023-06-01` for Anthropic; max 1 MiB body, timeout `min(upstream_timeout_seconds, 60s)`) without modifying the saved upstream.
+Sends one non-paginated model-list `GET` (`/models` for Chat/Responses; `/v1/models?limit=1000` with default `anthropic-version: 2023-06-01` for Anthropic; `/v1/models?pageSize=1000` for Interactions; max 1 MiB body, timeout `min(upstream_timeout_seconds, 60s)`) without modifying the saved upstream.
 
 **Parameters**
 
@@ -943,7 +943,7 @@ Resets gateway capture state for one conversation so the next completed turn wri
 | `identifier` | Path | string | Yes | `—` | Gateway key identifier (`id`) |
 | `account_id` | Query | string | No | Caller account | Target account (root only) |
 | `session` | Body | string | Yes | `—` | Session ID from `X-OpenViking-Session` or request logs (1–128 chars) |
-| `protocol` | Body | string | Yes | `—` | Conversation protocol: `"chat"`, `"anthropic"`, or `"responses"` |
+| `protocol` | Body | string | Yes | `—` | Conversation protocol: `"chat"`, `"anthropic"`, `"responses"`, or `"interactions"` |
 
 **Request**
 
@@ -1047,7 +1047,7 @@ Match on stable top-level `reason`, not English `detail`. Unclassified errors us
 
 ### Model Route Errors
 
-Gateway-generated errors on `/gateway/v1/*`, `/gateway/api/v3/*`, and `/gateway/api/compatible/v1/*` return `{"reason": "...", "detail": "...", "request_id": "..."}` (provider errors relay unchanged; WebSocket on Responses returns empty `426`, logged as `websocket_unsupported`).
+Gateway-generated errors on `/gateway/v1/*`, `/gateway/v1beta/interactions`, `/gateway/api/v3/*`, and `/gateway/api/compatible/v1/*` return `{"reason": "...", "detail": "...", "request_id": "..."}` (provider errors relay unchanged; WebSocket on Responses returns empty `426`, logged as `websocket_unsupported`).
 
 | Origin | HTTP & `reason` |
 |---|---|

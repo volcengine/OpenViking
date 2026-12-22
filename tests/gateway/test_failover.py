@@ -6,6 +6,7 @@ import socket
 
 import pytest
 from aiohttp import web
+from fixtures import interactions as google
 from test_app import completion, tool_call
 from test_compaction import summary_response
 
@@ -421,6 +422,50 @@ async def test_responses_mapping_stays_on_winner_and_resource_requests_do_not_re
     assert resource_calls == ["Bearer b-secret"]
     rows = await app.state.management.logs("other")
     assert len([row for row in rows if row.get("failover")]) == 1
+
+
+async def test_interactions_by_id_routes(running_gateway):
+    app, client, _, _, _, _ = running_gateway
+    for upstream in app.state.config.default_upstreams.values():
+        upstream.protocol = "interactions"
+        upstream.base_url = upstream.base_url.removesuffix("/v1")
+        upstream.failover = True
+    calls = backend(app, {"a": (429, ERROR)}, path="/v1beta/interactions")
+    body = {"model": "model", "input": "Tell me a joke."}
+    response = await client.post("/v1beta/interactions", headers=AUTH, json=body)
+    assert response.status_code == 200, response.text
+    assert [name for name, _, _ in calls] == ["a", "b"]
+    seen = []
+
+    async def handle(request):
+        if "/interactions/" not in request.path:
+            return None
+        seen.append((request.method, str(request.rel_url), request.headers["Authorization"]))
+        if "stream" in request.query:
+            # A resumed stream can start in the middle of a step.
+            return web.Response(body=resumed, content_type="text/event-stream")
+        return web.json_response(google.TEXT_REPLY)
+
+    app.state.test_backend["handler"] = handle
+    resumed = b"\n\n".join(google.TEXT_STREAM.split(b"\n\n")[6:])
+    item = "/interactions/" + google.TEXT_REPLY["id"]
+    for method, path in [
+        ("GET", "/v1" + item),
+        ("GET", "/v1beta" + item + "?stream=true&last_event_id=e1"),
+        ("POST", "/v1beta" + item + "/cancel"),
+        ("DELETE", "/v1beta" + item),
+    ]:
+        response = await client.request(method, path, headers=AUTH)
+        assert response.status_code == 200, response.text
+        assert seen[-1] == (method, path, "Bearer b-secret")
+        if "stream" in path:
+            assert response.content == resumed
+    rows = await app.state.management.logs("other")
+    assert {row["endpoint"] for row in rows} == {"interactions", "interactions_item"}
+    assert not any(row.get("degradations") or row.get("stream_error") for row in rows)
+    response = await client.get("/v1" + item, headers=AUTH)
+    assert response.status_code == 404 and response.json()["reason"] == "response_unknown"
+    assert len(seen) == 4
 
 
 async def test_other_endpoints_are_forwarded_once(running_gateway):

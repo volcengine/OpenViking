@@ -31,6 +31,8 @@ def call_cost(call, upstream, row_model):
         excludes_cache=upstream.get("protocol") == "anthropic" and bool(usage.get("input_tokens")),
     )
     uncached = tokens["input_tokens"] - tokens["cached_tokens"] - tokens["cache_write_tokens"]
+    # Interactions bills tool-use prompts at the input rate and counts them apart.
+    uncached += usage.get("total_tool_use_tokens", 0)
     read = price.get("cache_read")
     write = price.get("cache_write")
     amount = (
@@ -101,7 +103,7 @@ def cost_summary(rows, index, today_start=None):
         )
         if (
             200 <= (row.get("status") or 0) < 300
-            and row.get("endpoint") in {"messages", "chat", "responses"}
+            and row.get("endpoint") in {"messages", "chat", "responses", "interactions"}
             and main.get("auth_mode") == "api_key"
         ):
             eligible += 1

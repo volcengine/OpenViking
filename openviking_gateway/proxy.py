@@ -61,6 +61,7 @@ PATH_PROTOCOL = {
     "/v1/messages/count_tokens": "anthropic",
     "/v1/chat/completions": "chat",
     "/v1/responses": "responses",
+    "/v1/interactions": "interactions",
 }
 PREFIX_HEADER = "X-OpenViking-Session-Prefix"
 # Well inside what OpenViking accepts as a session id; the gateway adds "-<uuid hex>".
@@ -71,7 +72,10 @@ PRIMARY_PATH = {
     "anthropic": "/v1/messages",
     "chat": "/v1/chat/completions",
     "responses": "/v1/responses",
+    "interactions": "/v1/interactions",
 }
+# Calls on one stored reply; its id is the next path segment.
+ITEM_PREFIX = {"/v1/responses/": "responses", "/v1/interactions/": "interactions"}
 
 
 async def open_upstream(http, method, url, wait, total=None, **kwargs):
@@ -109,16 +113,18 @@ def tool_failure(error):
 
 
 def announced_id(events):
-    """The reply ID a Responses stream announces first; its capture reads one only at the end."""
-    return next(
-        (e["response"].get("id") or "" for e in events if isinstance(e.get("response"), dict)), ""
-    )
+    """The reply ID a stored reply's stream announces first; its capture reads one only at the end."""
+    replies = (e.get("response") or e.get("interaction") for e in events)
+    return next((reply.get("id") or "" for reply in replies if isinstance(reply, dict)), "")
 
 
 def provider_error(event):
     """The part of a stream event that reports the provider's own error, or None."""
     if event.get("type") == "response.failed":
         return event.get("response") or event
+    interaction = event.get("interaction")
+    if isinstance(interaction, dict) and interaction.get("status") == "failed":
+        return interaction
     if event.get("type") == "error" or isinstance(event.get("error"), dict):
         return event
     return None
@@ -186,8 +192,11 @@ def query_names(pairs):
     return {unquote_plus(pair.partition("=")[0]) for pair in pairs}
 
 
-def upstream_url(upstream, path, query=""):
-    """The upstream address for a client path; ``{api_key}`` stays unfilled."""
+def upstream_url(upstream, path, query="", version="/v1"):
+    """The upstream address for a client path; ``{api_key}`` stays unfilled.
+
+    ``version`` is the path prefix the client used, which an Interactions upstream gets too.
+    """
     base, _, stored = upstream["base_url"].partition("?")
     base = base.rstrip("/")
     if not upstream.get("append_endpoint_path", True):
@@ -198,6 +207,8 @@ def upstream_url(upstream, path, query=""):
                 f"This upstream is an exact endpoint for {primary} only",
             )
         path = path[len(primary) :]
+    elif upstream["protocol"] == "interactions":
+        path = version + path.removeprefix("/v1")
     elif upstream["protocol"] != "anthropic":
         path = path.removeprefix("/v1")
     pairs = [pair for pair in stored.split("&") if pair]
@@ -312,6 +323,9 @@ def fill_key(url, key):
 
 def upstream_headers(upstream, incoming):
     headers = filtered_headers(incoming, request=True)
+    if upstream["protocol"] == "interactions":
+        # Google's clients send the gateway key here.
+        headers = {k: v for k, v in headers.items() if k.lower() != "x-goog-api-key"}
     headers.update(upstream.get("headers", {}))
     key = upstream_key(upstream, incoming)
     name = upstream.get("key_header", "authorization")
@@ -438,7 +452,13 @@ class ProxyRequest:
             if self.path.startswith(prefix):
                 self.path = "/v1/" + self.path.removeprefix(prefix)
                 break
+        self.version = "/v1"
+        if self.path.startswith("/v1beta/"):
+            # Google serves Interactions under two versions; the upstream gets the client's.
+            self.version, self.path = "/v1beta", "/v1/" + self.path.removeprefix("/v1beta/")
         self.protocol = PATH_PROTOCOL.get(self.path)
+        # The protocol of a call on one stored reply.
+        self.item = next((p for k, p in ITEM_PREFIX.items() if self.path.startswith(k)), None)
         self.prepared = None
         self.peer = None
         self.record = record or RequestRecord(app, request)
@@ -469,8 +489,7 @@ class ProxyRequest:
         # Only a model call may fail over; every other path is forwarded once.
         self.call_kind = (
             "model"
-            if self.request.method == "POST"
-            and self.path in {"/v1/responses", "/v1/messages", "/v1/chat/completions"}
+            if self.request.method == "POST" and self.path in PRIMARY_PATH.values()
             else "passthrough"
         )
         kept = {}
@@ -557,10 +576,11 @@ class ProxyRequest:
         ):
             return await self.tool_response()
         # Elsewhere a sealed request's client tool calls are unsealed on the way through.
+        # On Interactions an agent or an earlier turn may hold tools the request does not show.
         relay = None
         if (
             self.sealing
-            and defines_tools(self.body)
+            and (self.protocol == "interactions" or defines_tools(self.body))
             and self.protocol
             and self.response.status < 300
             and not self.path.endswith("count_tokens")
@@ -578,9 +598,12 @@ class ProxyRequest:
             except (ValueError, RecursionError):
                 pass
         self.model = routing.get("model", "") if isinstance(routing, dict) else ""
+        if self.protocol == "interactions" and isinstance(routing, dict):
+            # An agent request names no model; keys and upstreams list the agent instead.
+            self.model = self.model or routing.get("agent") or ""
         binding = await resolve_binding(self.management, self.config, self.credential)
         # Calls on a stored response are pinned to its upstream and carry no model.
-        if binding.models and self.raw and not self.path.startswith("/v1/responses/"):
+        if binding.models and self.raw and not self.item:
             if self.request.headers.get("content-encoding", "identity").lower() != "identity":
                 raise GatewayError(
                     "compressed_body_unsupported", "Compressed request bodies are not supported"
@@ -608,14 +631,13 @@ class ProxyRequest:
             self.upstreams = [u for u in self.upstreams if u["base_url"] == url.rstrip("/")]
             if not self.upstreams:
                 raise GatewayError("upstream_url_not_allowed", "Upstream URL is not allowed")
-        # A stored response is pinned below; an exact responses endpoint may hold it.
-        stored_response = self.path.startswith("/v1/responses/")
+        # A stored response is pinned below; its protocol's exact endpoint may hold it.
         candidates = sorted(
             [
                 u
                 for u in self.upstreams
                 if matches(u, self.protocol, self.model)
-                or (stored_response and matches(u, "responses", self.model))
+                or (self.item and matches(u, self.item, self.model))
             ],
             key=lambda u: (-u["priority"], u["id"]),
         )
@@ -638,7 +660,7 @@ class ProxyRequest:
             if pinned:
                 # A chain lives on the upstream that holds it: no other candidate, so no failover.
                 candidates, self.upstream = [pinned], pinned
-        if self.path.startswith("/v1/responses/"):
+        if self.item:
             mapping = await self.management.get(
                 self.credential["account"], "responses", self.record_key(self.path.split("/")[3])
             )
@@ -763,13 +785,17 @@ class ProxyRequest:
     def url(self, upstream):
         key = upstream_key(upstream, self.request.headers)
         filled = {**upstream, "base_url": fill_key(upstream["base_url"], key)}
-        return upstream_url(filled, self.path, self.request.url.query)
+        query = self.request.url.query
+        if "interactions" in (self.protocol, self.item):
+            # The client's own key; see request_credential.
+            query = "&".join(p for p in query.split("&") if query_names([p]) != {"key"})
+        return upstream_url(filled, self.path, query, self.version)
 
     async def outgoing(self, body, upstream, prepared):
         """Vendor fields and the model alias, for the client request and its summary."""
         body = await apply_vendor(body, upstream, prepared, self.store)
         mapped = upstream.get("aliases", {}).get(self.model)
-        return {**body, "model": mapped} if mapped else body
+        return {**body, "model": mapped} if mapped and "model" in body else body
 
     async def egress(self, body, error=seal_failure):
         """The last sweep before a body goes to a model upstream."""
@@ -902,7 +928,7 @@ class ProxyRequest:
         if (
             self.settled
             or not self.capture.response_id
-            or self.path != "/v1/responses"
+            or self.path != PRIMARY_PATH.get(self.protocol)
             or not self.body
             or not tool_protocol(self.protocol).stored(self.body)
         ):
@@ -972,11 +998,7 @@ class ProxyRequest:
                     await self.completed()
                 except Exception:
                     self.bookkeeping_failed("completed")
-            if (
-                self.response.status < 300
-                and self.request.method == "DELETE"
-                and self.path.startswith("/v1/responses/")
-            ):
+            if self.response.status < 300 and self.request.method == "DELETE" and self.item:
                 try:
                     async with async_timeout.timeout(BOOKKEEPING_SECONDS):
                         await self.management.delete(

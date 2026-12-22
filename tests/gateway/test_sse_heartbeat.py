@@ -10,9 +10,17 @@ import async_timeout
 import orjson
 import pytest
 from aiohttp import web
+from fixtures import interactions as google
 from starlette.requests import ClientDisconnect
 from test_app import enable_tools
-from test_native_tools import PATHS, native_events, native_response, request_body, wire_response
+from test_native_tools import (
+    PATHS,
+    native_events,
+    native_response,
+    request_body,
+    stream_bytes,
+    wire_response,
+)
 
 from openviking_gateway import proxy
 from openviking_gateway.protocols import SSEDecoder, heartbeat
@@ -246,13 +254,13 @@ async def test_hidden_tools_heartbeat_and_total_deadline(
         assert captures[-1].usage["output_tokens"] == 40
 
 
-@pytest.mark.parametrize("protocol", ["responses", "anthropic"])
+@pytest.mark.parametrize("protocol", ["responses", "anthropic", "interactions"])
 async def test_gateway_passthrough_preserves_events_and_capture(
     running_gateway, monkeypatch, protocol
 ):
     monkeypatch.setattr(proxy, "HEARTBEAT_SECONDS", 0.005)
     app, client, _, key, _, _ = running_gateway
-    expected = native_events(protocol, native_response(protocol, 1))
+    first, rest = stream_bytes(protocol, native_response(protocol, 1)).split(b"\n\n", 1)
     captures = []
     original_finish = proxy.ProxyRequest.finish
 
@@ -267,9 +275,9 @@ async def test_gateway_passthrough_preserves_events_and_capture(
             return None
         response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
         await response.prepare(request)
-        await response.write(sse(expected[0]))
+        await response.write(first + b"\n\n")
         await asyncio.sleep(0.03)
-        await response.write(b"".join(sse(event) for event in expected[1:]))
+        await response.write(rest)
         return response
 
     app.state.test_backend["handler"] = backend
@@ -279,11 +287,9 @@ async def test_gateway_passthrough_preserves_events_and_capture(
         json=request_body(protocol, True),
     )
     assert KEEP_ALIVE in response.content
-    actual = [
-        value for frame in SSEDecoder().feed(response.content) if (value := SSEDecoder.data(frame))
-    ]
-    assert actual == expected
-    assert captures[-1].complete and captures[-1].usage["output_tokens"] == 20
+    assert response.content.replace(KEEP_ALIVE, b"") == first + b"\n\n" + rest
+    assert captures[-1].complete and "answer-1" in str(captures[-1].message)
+    assert captures[-1].usage["output_tokens"] == 20
 
 
 def hidden_tool_proxy(monkeypatch, tasks):
@@ -367,7 +373,7 @@ def first_event(protocol):
     if protocol == "chat":
         return sse({"id": "chatcmpl-1", "choices": [{"delta": {"content": "hel"}, "index": 0}]})
     event = native_events(protocol, native_response(protocol, 1))[0]
-    return b"event: " + event["type"].encode() + b"\n" + sse(event)
+    return b"event: " + (event.get("type") or event["event_type"]).encode() + b"\n" + sse(event)
 
 
 def failing_passthrough(protocol, data, error):
@@ -385,7 +391,7 @@ def failing_passthrough(protocol, data, error):
     return request, response
 
 
-@pytest.mark.parametrize("protocol", ["anthropic", "responses"])
+@pytest.mark.parametrize("protocol", ["anthropic", "responses", "interactions"])
 async def test_passthrough_stream_failure_emits_protocol_error(protocol):
     first = first_event(protocol)
     request, response = failing_passthrough(protocol, [first], aiohttp.ServerTimeoutError())
@@ -402,6 +408,12 @@ async def test_passthrough_stream_failure_emits_protocol_error(protocol):
         assert event == {
             "type": "error",
             "error": {"type": "upstream_timeout", "message": message},
+        }
+    elif protocol == "interactions":
+        assert frame.startswith(b"event: error\n")
+        assert event == {
+            "event_type": "error",
+            "error": {"code": "upstream_timeout", "message": message},
         }
     else:
         assert frame.startswith(b"event: response.failed\n")
@@ -456,6 +468,15 @@ async def test_failure_after_terminal_event_adds_nothing():
             },
             "server_error",
         ),
+        ("interactions", SSEDecoder.data(google.ERROR_EVENT), "gateway_timeout"),
+        (
+            "interactions",
+            {
+                "event_type": "interaction.completed",
+                "interaction": {"id": "int_1", "status": "failed"},
+            },
+            None,
+        ),
     ],
 )
 async def test_upstream_error_event_is_relayed_and_recorded(protocol, event, code):
@@ -472,6 +493,6 @@ async def test_upstream_error_event_is_relayed_and_recorded(protocol, event, cod
     assert [chunk async for chunk in outgoing.body_iterator] == data
     metrics = request.record.metrics
     assert metrics["stream_error"] == "upstream_event"
-    assert metrics["upstream_error_code"] == code
+    assert metrics.get("upstream_error_code") == code
     assert metrics["error_reason"] == "upstream_error" and metrics["error_origin"] == "upstream"
     assert "secret text" not in orjson.dumps(metrics).decode()

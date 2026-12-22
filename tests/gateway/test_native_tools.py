@@ -9,16 +9,57 @@ import httpx
 import orjson
 import pytest
 from aiohttp import web
+from fixtures import interactions as google
 from test_app import enable_tools
 
 from openviking_gateway.protocols import SSEDecoder, heartbeat
+from openviking_gateway.sealing import Walker
 from openviking_gateway.storage import digest
 from openviking_gateway.tool_loop import RETURNED, HiddenToolLoop
-from openviking_gateway.tool_protocols import ResponseCapture
+from openviking_gateway.tool_protocols import ResponseCapture, tool_protocol
 from openviking_gateway.tool_protocols.common import ToolLoopError, ToolRound, sse
+from openviking_gateway.tool_protocols.interactions import InteractionsProtocol
 from openviking_gateway.tool_protocols.responses import ResponsesProtocol, response_error_code
 
-PATHS = {"responses": "/v1/responses", "anthropic": "/v1/messages"}
+PATHS = {
+    "responses": "/v1/responses",
+    "anthropic": "/v1/messages",
+    "interactions": "/v1/interactions",
+}
+OUTPUT = {"responses": "output", "anthropic": "content", "interactions": "steps"}
+# How each stored protocol names a parent, and its replies' ids in these tests.
+CHAIN = {
+    "responses": ("previous_response_id", "resp_"),
+    "interactions": ("previous_interaction_id", "int_"),
+}
+
+
+def user_item(protocol, text):
+    if protocol == "interactions":
+        return {"type": "user_input", "content": [{"type": "text", "text": text}]}
+    return {"role": "user", "content": text}
+
+
+def result_item(protocol, identifier, text):
+    """The client's own tool result, as an item of the history."""
+    if protocol == "interactions":
+        result = [{"type": "text", "text": text}]
+        return {"type": "function_result", "call_id": identifier, "name": "shell", "result": result}
+    if protocol == "responses":
+        return {"type": "function_call_output", "call_id": identifier, "output": text}
+    block = {"type": "tool_result", "tool_use_id": identifier, "content": text}
+    return {"role": "user", "content": [block]}
+
+
+def merged_outputs(steps):
+    """Reply steps as the AI SDK resends them: adjacent model_output steps become one."""
+    merged = []
+    for step in steps:
+        if merged and step["type"] == merged[-1]["type"] == "model_output":
+            merged[-1] = {**step, "content": [*merged[-1]["content"], *step["content"]]}
+        else:
+            merged.append(step)
+    return merged
 
 
 @pytest.mark.parametrize(
@@ -115,6 +156,165 @@ def test_responses_stream_still_rejects_incomplete_or_gapped_sparse_output(index
         protocol.end()
 
 
+def test_interactions_stream_assembles_documented_events():
+    def read(stream, streaming=True):
+        adapter = InteractionsProtocol({"stream": streaming})
+        adapter.begin()
+        for frame in SSEDecoder().feed(stream):
+            if value := SSEDecoder.data(frame):
+                adapter.accumulate(value)
+        return adapter
+
+    text = read(google.TEXT_STREAM).end()
+    assert text.output == [
+        {"type": "thought", "signature": "..."},
+        {
+            "type": "model_output",
+            "content": [
+                {"type": "text", "text": "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,"},
+            ],
+        },
+    ]
+    assert (text.calls, text.tool_stop, text.id) == ([], False, "v1_...")
+    assert text.usage["total_thought_tokens"] == 245
+
+    called = read(google.CALL_STREAM).end()
+    summary = "The user wants weather data for Boston. I'll call the get_weather tool."
+    assert called.output == [
+        {"type": "thought", "summary": [{"type": "text", "text": summary}]},
+        {
+            "type": "function_call",
+            "id": "fc_1",
+            "name": "get_weather",
+            "arguments": {"location": "Boston, MA"},
+        },
+    ]
+    assert called.calls == [
+        {
+            "id": "fc_1",
+            "type": "function",
+            "function": {"name": "get_weather", "arguments": '{"location":"Boston, MA"}'},
+        }
+    ]
+    assert (called.tool_stop, called.id) == (True, "int_1")
+
+    # One step's events, as in a stream resumed there; deltas of a step never started are ignored.
+    split = read(b"\n\n".join(google.SPLIT_ARGUMENTS.split(b"\n\n")[1:]))
+    assert not split.steps
+    split = read(google.SPLIT_ARGUMENTS).steps[1]
+    assert split["signature"] == "..."
+    assert split["arguments"] == {
+        "content": "Soft rain taps the pane,\nCool drops wake the quiet earth.\n",
+        "path": "rain.txt",
+    }
+
+    # The search result is resent as streamed: the page shows no deltas with its results.
+    tools = read(google.MULTI_TOOL_STREAM).end()
+    assert tools.output == [
+        {
+            "type": "google_search_call",
+            "id": "mkutnkgn",
+            "signature": "...",
+            "arguments": {"queries": ["largest mountain in Europe"]},
+        },
+        {
+            "type": "google_search_result",
+            "call_id": "mkutnkgn",
+            "signature": "...",
+            "is_error": False,
+        },
+        {"type": "thought", "signature": "..."},
+        {
+            "type": "function_call",
+            "id": "ktr5aysg",
+            "name": "get_weather",
+            "arguments": {"location": "Mount Elbrus, Russia"},
+        },
+    ]
+
+    thinking = read(google.THINKING_STREAM)
+    thought, answer = thinking.end().output
+    assert thought == {
+        "type": "thought",
+        "signature": "EpoGCpcGAXLI2nx/...",
+        "summary": [
+            {"type": "text", "text": "**Evaluating the clues**\n\nI'm considering..."},
+        ],
+    }
+    assert answer["content"] == [
+        {
+            "type": "text",
+            "text": "Based on the clues provided, here is the answer to your question...",
+        }
+    ]
+    walker = Walker(set())
+    walker.structure([thought], ("input",))
+    assert not walker.slots
+    # Each summary delta is an item of its own.
+    item = {"type": "text", "text": "More."}
+    delta = {"type": "thought_summary", "content": item}
+    thinking.accumulate({"event_type": "step.delta", "index": 0, "delta": delta})
+    # The OpenAPI file leaves the content optional.
+    empty = {"type": "thought_summary"}
+    thinking.accumulate({"event_type": "step.delta", "index": 0, "delta": empty})
+    assert thinking.steps[0]["summary"] == [*thought["summary"][:1], item]
+
+
+async def test_interactions_input_forms(setup_kernel, credential, policy):
+    def roles(value):
+        return [m.get("role") for m in InteractionsProtocol.view(steps(value))]
+
+    def steps(value):
+        return InteractionsProtocol.messages({"input": value})
+
+    part = {"type": "text", "text": "Hi"}
+    for value in ("Hi", part, [part]):
+        assert steps(value) == [{"type": "user_input", "content": [part]}]
+        assert roles(value) == ["user"]
+    result = google.RESULT_REQUEST["input"]
+    assert steps(result) == [result] and roles(result) == ["tool"]
+    history = [*google.STATELESS_RESULT_REQUEST["input"], *google.SYSTEM_INPUT]
+    assert steps(history) is history
+    assert roles(history) == ["user", None, None, "tool", "system", "user"]
+    replies = [InteractionsProtocol.is_reply(m) for m in history]
+    assert replies == [False, True, True, False, False, False]
+    assert replies == [InteractionsProtocol.is_reply(m) for m in InteractionsProtocol.view(history)]
+
+    for step in (history[0], history[-1]):
+        extended = dict(step)
+        InteractionsProtocol.append_context(extended, "context")
+        assert extended["content"][-1] == {"type": "text", "text": "context"}
+        assert len(extended["content"]) == 2
+
+    # A client that merges adjacent outputs resends the same reply; what goes out stays split.
+    lead = "> OpenViking recall: 1 item — a\n\n"
+    texts = [{"type": "text", "text": text} for text in (lead, "One", "Two")]
+    split = [{"type": "model_output", "content": [text]} for text in texts]
+    merged = [{"type": "model_output", "content": texts}]
+    split = InteractionsProtocol.strip_lead(split)
+    merged = InteractionsProtocol.strip_lead(merged)
+    assert [step["content"] for step in split] == [texts[1:2], texts[2:]]
+    assert [step["content"] for step in merged] == [texts[1:]]
+    chain = InteractionsProtocol.history_chain
+    assert chain(split) == chain(merged) * 2
+
+    kernel, _, _, _ = setup_kernel
+    policy.update(recall=False)
+    for value in ("Hi there", part, [part], [*history[:1], *split, *history[-1:]]):
+        body = {"model": "model", "input": value}
+        prepared = await kernel.prepare(body, "interactions", {}, credential, {"id": "u"}, policy)
+        assert prepared.kind == "user" and prepared.body == body
+
+
+@pytest.mark.parametrize("reply", [google.TEXT_REPLY, google.CALL_REPLY, google.RESULT_REPLY])
+def test_interactions_reply_ignores_echoed_input_steps(reply):
+    capture = ResponseCapture("interactions")
+    capture.nonstream(reply)
+    assert capture.output == reply["steps"][1:]
+    assert capture.handoff == (reply is google.CALL_REPLY)
+    assert capture.complete != capture.handoff
+
+
 def native_response(protocol, number, *, owned=False, mixed=False, custom=False):
     if protocol == "chat":
         calls = []
@@ -172,6 +372,37 @@ def native_response(protocol, number, *, owned=False, mixed=False, custom=False)
             "stop_reason": "tool_use" if owned or mixed else "end_turn",
             "stop_sequence": None,
             "usage": {"input_tokens": 110000, "output_tokens": 20, "cache_read_input_tokens": 1000},
+        }
+    if protocol == "interactions":
+        steps = [
+            {
+                "type": "thought",
+                "signature": f"opaque-signature-{number}",
+                "summary": [{"type": "text", "text": f"reason-{number}"}],
+            },
+            {"type": "model_output", "content": [{"type": "text", "text": f"answer-{number}"}]},
+        ]
+        for present, identifier, name, arguments in (
+            (owned, f"gateway-{number}", "openviking_search", {"query": "blue"}),
+            (mixed, "client-1", "shell", {"command": "pwd"}),
+        ):
+            if present:
+                call = {"type": "function_call", "id": identifier, "name": name}
+                steps.append({**call, "arguments": arguments})
+        return {
+            "id": f"int_{number}",
+            "object": "interaction",
+            "model": "model",
+            "status": "requires_action" if owned or mixed else "completed",
+            "steps": steps,
+            "usage": {
+                "total_input_tokens": 110000,
+                "input_tokens_by_modality": [{"modality": "text", "tokens": 110000}],
+                "total_cached_tokens": 1000,
+                "total_output_tokens": 15,
+                "total_thought_tokens": 5,
+                "total_tokens": 110020,
+            },
         }
     output = [
         {
@@ -269,6 +500,48 @@ def native_events(protocol, value):
             },
             {"type": "message_stop"},
         ]
+    if protocol == "interactions":
+        opened = {k: value[k] for k in ("id", "object", "model") if k in value}
+        opened["status"] = "in_progress"
+        status = {"interaction_id": value["id"], "status": "in_progress"}
+        events = [
+            {"event_type": "interaction.created", "interaction": opened},
+            {"event_type": "interaction.status_update", **status, "event_id": "e1"},
+        ]
+        for index, step in enumerate(value["steps"]):
+            initial = {
+                k: v for k, v in step.items() if k not in ("content", "summary", "signature")
+            }
+            if step["type"] == "function_call":
+                initial["arguments"] = {}
+                raw = orjson.dumps(step["arguments"]).decode()
+                deltas = [
+                    {"type": "arguments_delta", "arguments": fragment}
+                    for fragment in (raw[:4], raw[4:])
+                ]
+            elif step["type"] == "thought":
+                deltas = [
+                    *({"type": "thought_summary", "content": item} for item in step["summary"]),
+                    {"type": "thought_signature", "signature": step["signature"]},
+                ]
+            else:
+                text = step["content"][0]["text"]
+                deltas = [{"type": "text", "text": fragment} for fragment in (text[:3], text[3:])]
+            events += [
+                {"event_type": "step.start", "index": index, "step": initial},
+                *({"event_type": "step.delta", "index": index, "delta": d} for d in deltas),
+                {"event_type": "step.stop", "index": index},
+            ]
+        ended = {k: v for k, v in value.items() if k != "steps"}
+        return [
+            *events,
+            {
+                "event_type": "interaction.status_update",
+                "interaction_id": value["id"],
+                "status": value["status"],
+            },
+            {"event_type": "interaction.completed", "interaction": ended, "event_id": "e2"},
+        ]
     events = [
         {"type": event, "response": {**value, "status": "in_progress", "output": []}}
         for event in ("response.created", "response.in_progress")
@@ -338,14 +611,21 @@ def native_events(protocol, value):
     return [*events, {"type": "response.completed", "response": value}]
 
 
+def stream_bytes(protocol, value):
+    """``native_events`` as named events on the wire."""
+    data = b"".join(
+        b"event: " + (e.get("type") or e["event_type"]).encode() + b"\n" + sse(e)
+        for e in native_events(protocol, value)
+    )
+    return data + b"event: done\ndata: [DONE]\n\n" * (protocol == "interactions")
+
+
 async def wire_response(request, protocol, value, streaming):
     if not streaming:
         return web.json_response(value)
     response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
     await response.prepare(request)
-    data = b"".join(
-        b"event: " + e["type"].encode() + b"\n" + sse(e) for e in native_events(protocol, value)
-    )
+    data = stream_bytes(protocol, value)
     # Deliberately split names, JSON and signature deltas at byte boundaries.
     for offset in range(0, len(data), 19):
         await response.write(data[offset : offset + 19])
@@ -375,6 +655,15 @@ def request_body(protocol, streaming):
                 {"name": "shell", "description": "Run shell", "input_schema": {"type": "object"}}
             ],
         }
+    if protocol == "interactions":
+        return {
+            "model": "model",
+            "input": [user_item(protocol, "Find blue")],
+            "store": False,
+            "generation_config": {"max_output_tokens": 2048},
+            "stream": streaming,
+            "tools": [{"type": "function", "name": "shell", "parameters": {"type": "object"}}],
+        }
     return {
         "model": "model",
         "input": messages,
@@ -385,10 +674,35 @@ def request_body(protocol, streaming):
     }
 
 
+def visible_interaction(events):
+    """The reply a client assembles from one well-formed Interactions stream."""
+    # Google's stream closes with one ``done`` event, whose data is no JSON.
+    assert events.pop() is None and None not in events
+    kinds = [e["event_type"] for e in events]
+    assert kinds[0] == "interaction.created" and kinds[-1] == "interaction.completed"
+    assert kinds.count("interaction.created") == kinds.count("interaction.completed") == 1
+    assert {e["status"] for e in events if "status" in e} <= {"in_progress"}
+    assert not any("event_id" in e for e in events)
+    value = copy.deepcopy(events[-1]["interaction"])
+    ids = {e["interaction_id"] for e in events if "interaction_id" in e}
+    ids |= {e["interaction"].get("id") for e in events if "interaction" in e}
+    assert ids == {value["id"]} and "steps" not in value
+    starts = [e["index"] for e in events if e["event_type"] == "step.start"]
+    assert starts == list(range(len(starts)))
+    assert sorted(e["index"] for e in events if e["event_type"] == "step.stop") == starts
+    adapter = InteractionsProtocol({"stream": True})
+    adapter.begin()
+    for event in events:
+        adapter.accumulate(event)
+    return {**value, "steps": adapter.model_steps()}
+
+
 def visible_response(protocol, response, streaming):
     if not streaming:
         return response.json()
     events = [SSEDecoder.data(f) for f in SSEDecoder().feed(response.content)]
+    if protocol == "interactions":
+        return visible_interaction(events)
     assert all(e is not None for e in events)
     assert b"[DONE]" not in response.content
     if protocol == "responses":
@@ -441,13 +755,16 @@ def expected_output(protocol, upstream, show):
     """Visible items of every round, a notice after each round of gateway calls."""
     output = []
     for value in upstream:
-        items = value["output"] if protocol == "responses" else value["content"]
+        items = value[OUTPUT[protocol]]
         calls = [i for i in items if i["type"] in {"function_call", "custom_tool_call", "tool_use"}]
         output += [i for i in items if i not in calls]
         if show and any(c.get("call_id", c.get("id")).startswith("gateway-") for c in calls):
-            output.append(
-                {"notice": True} if protocol == "responses" else {"type": "text", "text": NOTICE}
-            )
+            text = {"type": "text", "text": NOTICE}
+            notice = {
+                "responses": {"notice": True},
+                "interactions": {"type": "model_output", "content": [text]},
+            }
+            output.append(notice.get(protocol, text))
         output += [c for c in calls if not c.get("call_id", c.get("id")).startswith("gateway-")]
     return output
 
@@ -456,6 +773,15 @@ def check_notice_events(protocol, response, notices):
     """Each notice streams its head before the call runs, like a model's own text."""
     events = [SSEDecoder.data(f) for f in SSEDecoder().feed(response.content)]
     head, tail = '\n\n> OpenViking search: "blue"', " — done"
+    if protocol == "interactions":
+        texts = [e for e in events if e and e.get("delta", {}).get("text") == head]
+        assert len(texts) == notices
+        for delta in texts:
+            sequence = [e for e in events if e and e.get("index") == delta["index"]]
+            assert sequence[0]["step"] == {"type": "model_output"}
+            assert [e["delta"]["text"] for e in sequence[1:-1]] == [head, tail, "\n\n"]
+            assert sequence[-1]["event_type"] == "step.stop"
+        return
     if protocol == "anthropic":
         starts = [e["index"] for e in events if e["type"] == "content_block_start"]
         assert sorted(e["index"] for e in events if e["type"] == "content_block_stop") == starts
@@ -498,7 +824,14 @@ def check_notice_events(protocol, response, notices):
 
 
 @pytest.mark.parametrize(
-    ("protocol", "stored"), [("responses", False), ("responses", True), ("anthropic", False)]
+    ("protocol", "stored"),
+    [
+        ("responses", False),
+        ("responses", True),
+        ("anthropic", False),
+        ("interactions", False),
+        ("interactions", True),
+    ],
 )
 @pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.parametrize("mixed", [False, True])
@@ -529,8 +862,13 @@ async def test_native_hidden_rounds_exact_replay(
         value = native_response(
             protocol, number, owned=number <= (1 if mixed else 2), mixed=mixed and number == 1
         )
-        if protocol == "responses":
+        if protocol != "anthropic":
             value["tools"] = payload["tools"]
+        if protocol == "interactions" and not stored:
+            # What the AI SDK's source says Google sends for a reply it does not keep.
+            value.update(id="")
+            if not streaming:
+                del value["id"]
         upstream.append(value)
         return await wire_response(request, protocol, value, streaming)
 
@@ -554,59 +892,72 @@ async def test_native_hidden_rounds_exact_replay(
     visible = visible_response(protocol, response, streaming)
     rounds = 1 if mixed else 3
     assert len(requests) == rounds and len(calls) == (1 if mixed else 2)
-    shown = visible["output"] if protocol == "responses" else visible["content"]
+    shown = visible[OUTPUT[protocol]]
     if protocol == "responses":
         notices = [i for i in shown if i["type"] == "message" and i["content"][0]["text"] == NOTICE]
         assert all(i["id"].startswith("msg_ovgw-") and i["status"] == "completed" for i in notices)
         shown = [{"notice": True} if i in notices else i for i in shown]
     if stored:
         # The id is the first round's, which the provider and the gateway resolve.
-        assert visible["id"] == "resp_1"
+        assert visible["id"] == CHAIN[protocol][1] + "1"
+    elif protocol == "interactions":
+        assert visible.get("id") == ("" if streaming else None)
     # Without notices the reply is exactly the model's visible output.
     assert shown == expected_output(protocol, upstream, show)
     if streaming and show:
         check_notice_events(protocol, response, 1 if mixed else 2)
-    assert visible["usage"]["input_tokens"] == rounds * 110000
-    assert visible["usage"]["output_tokens"] == rounds * 20
-    field = "input" if protocol == "responses" else "messages"
-    output = (
-        visible["output"]
-        if protocol == "responses"
-        else [{"role": "assistant", "content": visible["content"]}]
-    )
-    body[field].extend(output)
-    if mixed:
-        body[field].append(
-            {"type": "function_call_output", "call_id": "client-1", "output": "cwd"}
-            if protocol == "responses"
-            else {
-                "role": "user",
-                "content": [{"type": "tool_result", "tool_use_id": "client-1", "content": "cwd"}],
-            }
-        )
+    if protocol == "interactions":
+        assert visible["usage"] == {
+            "total_input_tokens": rounds * 110000,
+            "input_tokens_by_modality": [{"modality": "text", "tokens": 110000}],
+            "total_cached_tokens": rounds * 1000,
+            "total_output_tokens": rounds * 15,
+            "total_thought_tokens": rounds * 5,
+            "total_tokens": rounds * 110020,
+        }
     else:
-        body[field].append({"role": "user", "content": "Continue"})
+        assert visible["usage"]["input_tokens"] == rounds * 110000
+        assert visible["usage"]["output_tokens"] == rounds * 20
+    field = "messages" if protocol == "anthropic" else "input"
+    output = (
+        [{"role": "assistant", "content": visible["content"]}]
+        if protocol == "anthropic"
+        else visible[OUTPUT[protocol]]
+    )
+    history = body[field]
+    following = (
+        result_item(protocol, "client-1", "cwd") if mixed else user_item(protocol, "Continue")
+    )
+    if protocol == "interactions":
+        # The AI SDK's form first; the reply as it was sent then gives the same request.
+        body[field] = [*history, *merged_outputs(output), following]
+        response = await client.post(PATHS[protocol], headers=headers, json=body)
+        assert response.status_code == 200, response.text
+    body[field] = [*history, *output, following]
     response = await client.post(PATHS[protocol], headers=headers, json=body)
     assert response.status_code == 200, response.text
     replay = requests[-1]
+    assert protocol != "interactions" or replay == requests[-2]
     assert requests[0]["tools"] == replay["tools"]
-    limit = "max_output_tokens" if protocol == "responses" else "max_tokens"
+    limit = {"responses": "max_output_tokens", "interactions": "generation_config"}.get(
+        protocol, "max_tokens"
+    )
     assert all(r[limit] == original[limit] for r in requests)
-    if protocol == "responses":
-        assert all(
-            r.get("include") == (None if stored else ["reasoning.encrypted_content"])
-            for r in requests
-        )
-        expected = [*requests[0][field], *upstream[0]["output"]]
+    if protocol != "anthropic":
+        include = None if stored or protocol == "interactions" else ["reasoning.encrypted_content"]
+        assert all(r.get("include") == include for r in requests)
+        expected = [*requests[0][field], *upstream[0][OUTPUT[protocol]]]
         assert replay[field][: len(expected)] == expected
         assert replay[field][len(expected)]["call_id"] == "gateway-1"
-        assert replay[field][len(expected)]["type"] == "function_call_output"
+        assert replay[field][len(expected)]["type"] == (
+            "function_result" if protocol == "interactions" else "function_call_output"
+        )
         if stored and not mixed:
             # The provider holds each round, so the next one sends only the tool result.
             result = replay[field][len(expected)]
-            following = {**requests[0], "previous_response_id": "resp_1", "input": [result]}
-            assert requests[1] == following
-            assert requests[2]["previous_response_id"] == "resp_2"
+            parent, prefix = CHAIN[protocol]
+            assert requests[1] == {**requests[0], parent: prefix + "1", "input": [result]}
+            assert requests[2][parent] == prefix + "2"
             assert [i["call_id"] for i in requests[2][field]] == ["gateway-2"]
         elif not mixed:
             assert requests[1][field] == replay[field][: len(requests[1][field])]
@@ -725,9 +1076,11 @@ async def test_subagent_resending_tool_history_replays_it_but_cannot_call(
     [
         (failure, protocol)
         for failure in ("truncated", "error", "incomplete_call", "continuation")
-        for protocol in ("responses", "anthropic")
+        for protocol in ("responses", "anthropic", "interactions")
     ]
-    + [("early_error", protocol) for protocol in ("chat", "responses", "anthropic")],
+    + [
+        ("early_error", protocol) for protocol in ("chat", "responses", "anthropic", "interactions")
+    ],
 )
 async def test_native_stream_failure_uses_protocol_terminal(running_gateway, protocol, failure):
     app, client, admin, key, _, _ = running_gateway
@@ -767,6 +1120,8 @@ async def test_native_stream_failure_uses_protocol_terminal(running_gateway, pro
             elif failure == "incomplete_call" and protocol == "responses":
                 events[-1]["type"] = "response.incomplete"
                 events[-1]["response"]["status"] = "incomplete"
+            elif failure == "incomplete_call" and protocol == "interactions":
+                events[-1]["interaction"]["status"] = "incomplete"
             elif failure == "incomplete_call":
                 events[-2]["delta"]["stop_reason"] = "max_tokens"
         return web.Response(body=b"".join(sse(e) for e in events), content_type="text/event-stream")
@@ -785,12 +1140,18 @@ async def test_native_stream_failure_uses_protocol_terminal(running_gateway, pro
             assert event is not None
             events.append(event)
     assert len(calls) == (1 if failure == "continuation" else 0)
-    assert not any(e.get("type") in ("response.completed", "message_stop") for e in events)
+    ends = ("response.completed", "message_stop", "interaction.completed")
+    assert not any((e.get("type") or e.get("event_type")) in ends for e in events)
     if protocol == "chat":
         assert response.content.endswith(b"data: [DONE]\n\n")
     else:
         assert b"[DONE]" not in response.content
-    if failure in {"error", "early_error"} and protocol != "responses":
+    if protocol == "interactions":
+        code, message = "gateway_tool_error", events[-1]["error"]["message"]
+        if failure in {"error", "early_error"}:
+            code, message = "upstream_rate_limit", "upstream failure"
+        assert events[-1] == {"event_type": "error", "error": {"code": code, "message": message}}
+    elif failure in {"error", "early_error"} and protocol != "responses":
         assert events[-1] == {
             "type": "error",
             "error": {
@@ -1129,27 +1490,34 @@ async def test_count_does_not_start_the_session(setup_kernel, credential, policy
 
 
 @pytest.mark.parametrize(
-    "extra",
+    ("protocol", "extra"),
     [
-        {"store": True, "input": [{"type": "item_reference", "id": "msg_1"}]},
-        {"store": True, "previous_response_id": "old"},
-        {"previous_response_id": "old"},
-        {"background": True},
-        {"conversation": "c"},
+        ("responses", {"store": True, "input": [{"type": "item_reference", "id": "msg_1"}]}),
+        ("responses", {"store": True, "previous_response_id": "old"}),
+        ("responses", {"previous_response_id": "old"}),
+        ("responses", {"background": True}),
+        ("responses", {"conversation": "c"}),
+        ("interactions", {"agent": "deep-research-preview-04-2026"}),
+        ("interactions", {"background": True}),
+        ("interactions", {"store": True, "previous_interaction_id": "old"}),
+        ("interactions", {"previous_interaction_id": "old"}),
+        ("interactions", {"response_modalities": ["audio"]}),
+        # Unreadable as a text request: Google's own error reaches the client.
+        ("interactions", {"response_modalities": 1, "response_mime_type": None}),
     ],
 )
-async def test_hosted_responses_history_remains_passthrough(running_gateway, extra):
+async def test_hosted_responses_history_remains_passthrough(running_gateway, protocol, extra):
     _, client, admin, key, seen, _ = running_gateway
     await enable_tools(client, admin)
-    body = {**request_body("responses", False), **extra}
+    body = {**request_body(protocol, False), **extra}
     response = await client.post(
-        "/v1/responses", headers={"Authorization": "Bearer " + key["key"]}, json=body
+        PATHS[protocol], headers={"Authorization": "Bearer " + key["key"]}, json=body
     )
     assert response.status_code == 200
     assert orjson.loads(seen[-1][1]) == body
 
 
-def chain_backend(app, replies, streaming):
+def chain_backend(app, replies, streaming, protocol="responses"):
     """Answer each model request with ``native_response`` given the next of ``replies``.
 
     Returns the model requests and the recall requests; a memory is recalled until excluded.
@@ -1166,32 +1534,40 @@ def chain_backend(app, replies, streaming):
             if recalls[-1]["exclude_uris"]:
                 result = {"entries": [], "rendered": ""}
                 return web.json_response({"status": "ok", "result": result})
-        if request.path != "/v1/responses":
+        if request.path != PATHS[protocol]:
             return None
         requests.append(await request.json())
-        value = native_response("responses", len(requests), **replies[len(requests) - 1])
+        value = native_response(protocol, len(requests), **replies[len(requests) - 1])
         # Providers echo the id they were sent.
-        value["previous_response_id"] = requests[-1].get("previous_response_id")
-        return await wire_response(request, "responses", value, streaming)
+        parent = CHAIN[protocol][0]
+        value[parent] = requests[-1].get(parent)
+        return await wire_response(request, protocol, value, streaming)
 
     app.state.test_backend["handler"] = backend
     return requests, recalls
 
 
+@pytest.mark.parametrize("protocol", ["responses", "interactions"])
 @pytest.mark.parametrize("streaming", [False, True])
-async def test_chain_continues_from_the_tail(running_gateway, streaming):
+async def test_chain_continues_from_the_tail(running_gateway, protocol, streaming):
     app, client, admin, key, _, writes = running_gateway
     await enable_tools(client, admin, recall=True)
-    requests, recalls = chain_backend(app, [{"owned": True}, {}, {}], streaming)
+    requests, recalls = chain_backend(app, [{"owned": True}, {}, {}], streaming, protocol)
     headers = {"Authorization": "Bearer " + key["key"]}
-    body = request_body("responses", streaming)
+    body = request_body(protocol, streaming)
     body.pop("store")
-    records, ending = [], b'"response.completed"' if streaming else b'"completed"'
+    parent, prefix = CHAIN[protocol]
+    records, ending = [], b'"completed"'
+    if streaming:
+        ending = {
+            "responses": b'"response.completed"',
+            "interactions": b'"interaction.completed"',
+        }[protocol]
 
     async def watched(scope, receive, send):
         async def check(message):
             if ending in message.get("body", b""):
-                name = digest(key["id"] + "resp_1")
+                name = digest(key["id"] + prefix + "1")
                 records.append(await app.state.management.get("tenant", "responses", name))
             await send(message)
 
@@ -1199,22 +1575,18 @@ async def test_chain_continues_from_the_tail(running_gateway, streaming):
 
     transport = httpx.ASGITransport(app=watched, root_path="/gateway")
     async with httpx.AsyncClient(transport=transport, base_url=client.base_url) as watching:
-        response = await watching.post("/v1/responses", headers=headers, json=body)
+        response = await watching.post(PATHS[protocol], headers=headers, json=body)
     # Every event shows the first round's id, and the record is there when the reply ends.
-    assert visible_response("responses", response, streaming)["id"] == "resp_1"
-    assert [record["tail"] for record in records] == ["resp_2"]
+    assert visible_response(protocol, response, streaming)["id"] == prefix + "1"
+    assert [record["tail"] for record in records] == [prefix + "2"]
 
-    message = {"role": "user", "content": "And where is it?"}
-    following = {**body, "previous_response_id": "resp_1", "input": [message]}
-    response = await client.post("/v1/responses", headers=headers, json=following)
-    value = visible_response("responses", response, streaming)
-    assert (value["id"], value["previous_response_id"]) == ("resp_3", "resp_1")
+    message = user_item(protocol, "And where is it?")
+    following = {**body, parent: prefix + "1", "input": [message]}
+    response = await client.post(PATHS[protocol], headers=headers, json=following)
+    value = visible_response(protocol, response, streaming)
+    assert (value["id"], value[parent]) == (prefix + "3", prefix + "1")
     # The provider holds the opening block and the hidden round; only the message is new.
-    assert requests[2] == {
-        **following,
-        "previous_response_id": "resp_2",
-        "tools": requests[0]["tools"],
-    }
+    assert requests[2] == {**following, parent: prefix + "2", "tools": requests[0]["tools"]}
     assert "gateway-session-start" in str(requests[0]["input"])
     assert "viking://user/alice/memories/x/.abstract.md" in recalls[1]["exclude_uris"]
 
@@ -1225,39 +1597,106 @@ async def test_chain_continues_from_the_tail(running_gateway, streaming):
     assert [saved.count(text) for text in texts] == [1] * 5
 
 
+@pytest.mark.parametrize("protocol", ["responses", "interactions"])
 @pytest.mark.parametrize("streaming", [False, True])
-async def test_chain_merges_the_held_gateway_output(running_gateway, streaming):
+async def test_chain_merges_the_held_gateway_output(running_gateway, protocol, streaming):
     app, client, admin, key, _, writes = running_gateway
     await enable_tools(client, admin)
     replies = [{"owned": True, "mixed": True}, {"owned": True}, {}]
-    requests, _ = chain_backend(app, replies, streaming)
+    requests, _ = chain_backend(app, replies, streaming, protocol)
     headers = {"Authorization": "Bearer " + key["key"]}
-    body = request_body("responses", streaming)
+    body = request_body(protocol, streaming)
     body.pop("store")
+    parent, prefix = CHAIN[protocol]
     alice = {**headers, "X-OpenViking-Actor-Peer": "alice"}
-    response = await client.post("/v1/responses", headers=alice, json=body)
-    value = visible_response("responses", response, streaming)
-    assert [i["call_id"] for i in value["output"] if "call_id" in i] == ["client-1"]
+    response = await client.post(PATHS[protocol], headers=alice, json=body)
+    items = visible_response(protocol, response, streaming)[OUTPUT[protocol]]
+    calls = [i for i in items if i["type"] == "function_call"]
+    assert [i.get("call_id", i["id"]) for i in calls] == ["client-1"]
 
-    output = {"type": "function_call_output", "call_id": "client-1", "output": "/work/project"}
+    output = result_item(protocol, "client-1", "/work/project")
     # Another person repeats the first message beside the output.
-    repeated = {"role": "user", "content": "Find blue"}
-    following = {**body, "previous_response_id": "resp_1", "input": [repeated, output]}
+    repeated = user_item(protocol, "Find blue")
+    following = {**body, parent: prefix + "1", "input": [repeated, output]}
     bob = {**headers, "X-OpenViking-Actor-Peer": "bob"}
-    response = await client.post("/v1/responses", headers=bob, json=following)
-    assert visible_response("responses", response, streaming)["id"] == "resp_2"
+    response = await client.post(PATHS[protocol], headers=bob, json=following)
+    assert visible_response(protocol, response, streaming)["id"] == prefix + "2"
     # The provider gets the result of the gateway call it still waits for, before the client's.
-    held = {"type": "function_call_output", "call_id": "gateway-1", "output": "blue"}
-    assert requests[1]["previous_response_id"] == "resp_1"
+    held = result_item(protocol, "gateway-1", "blue")
+    if protocol == "interactions":
+        held["name"] = "openviking_search"
+    assert requests[1][parent] == prefix + "1"
     assert requests[1]["input"] == [held, repeated, output]
 
     messages = [m for w in writes for m in w["messages"]]
     assert [m["role"] for m in messages][:2] == ["user", "assistant"]
     (part,) = [p for m in messages for p in m["parts"] if p["type"] == "tool"]
-    assert (part["tool_id"], part["tool_output"]) == ("client-1", "/work/project")
+    assert part["tool_id"] == "client-1" and "/work/project" in part["tool_output"]
     assert [m["peer_id"] for m in messages if m["role"] == "user"] == ["alice", "bob"]
     texts = ("answer-1", "answer-2", "answer-3")
     assert [str(messages).count(text) for text in texts] == [1] * 3
+
+
+async def test_interactions_continuation_token_is_one_shot(running_gateway):
+    app, client, admin, key, _, _ = running_gateway
+    await enable_tools(client, admin, recall=True, show_recall=True)
+    requests, recalls = [], []
+
+    async def backend(request):
+        if request.path == "/mcp":
+            return web.json_response(
+                {"id": 1, "result": {"content": [{"type": "text", "text": "blue"}]}}
+            )
+        if request.path == "/api/v1/search/search":
+            recalls.append(await request.json())
+        if request.path != "/v1/interactions":
+            return None
+        requests.append(await request.json())
+        number = len(requests)
+        value = native_response("interactions", number, owned=number % 2 == 1)
+        if number % 2 == 0:
+            token = {"continuation_token": f"token-{number}"}
+            value.update(status=google.CONTINUATION_REPLY["status"], **token)
+        return web.json_response(value)
+
+    app.state.test_backend["handler"] = backend
+    headers = {"Authorization": "Bearer " + key["key"]}
+    body = {k: v for k, v in request_body("interactions", False).items() if k != "store"}
+    first = (await client.post("/v1/interactions", headers=headers, json=body)).json()
+    assert (first["id"], first["continuation_token"]) == ("int_1", "token-2")
+    assert len(recalls) == 1
+
+    following = {**google.CONTINUATION_REQUEST, "model": "model", "tools": body["tools"]}
+    following["continuation_token"] = first["continuation_token"]
+    second = (await client.post("/v1/interactions", headers=headers, json=following)).json()
+    # The token belongs to the tail; the upstream gets no input the client did not send.
+    assert requests[2] == {
+        **following,
+        "previous_interaction_id": "int_2",
+        "tools": requests[0]["tools"],
+    }
+    assert requests[3]["previous_interaction_id"] == "int_3"
+    assert "continuation_token" not in requests[3]
+    assert [i["call_id"] for i in requests[3]["input"]] == ["gateway-3"]
+    assert (second["id"], second["continuation_token"]) == ("int_3", "token-4")
+    assert second["status"] == "requires_continuation"
+    record = await app.state.management.get("tenant", "responses", digest(key["id"] + "int_3"))
+    assert record["tail"] == "int_4"
+
+    # Resent with its prompt, a cut-off reply gets no recall. A hidden round would lack what
+    # the token stands for, so the client gets an error instead.
+    unstored = {**body, "store": False}
+    resumed = {**unstored, "continuation_token": "token-0"}
+    fresh = {**headers, "X-OpenViking-Session": "unstored"}
+    response = await client.post("/v1/interactions", headers=fresh, json=resumed)
+    assert response.status_code == 502 and response.json()["reason"] == "tool_upstream_incomplete"
+    assert requests[4]["input"] == resumed["input"] and len(recalls) == 1
+    assert len(requests) == 5
+    # So would the request that sends a token from after a hidden round.
+    requests.append(None)
+    response = await client.post("/v1/interactions", headers=fresh, json=unstored)
+    assert response.status_code == 502 and response.json()["reason"] == "tool_upstream_incomplete"
+    assert len(requests) == 8
 
 
 async def test_round_the_provider_did_not_keep_is_resent(running_gateway):
@@ -1502,7 +1941,7 @@ async def test_native_replay_survives_restart_edits_and_archive_boundary(
         kernel.store = store
 
 
-@pytest.mark.parametrize("protocol", ["chat", "responses", "anthropic"])
+@pytest.mark.parametrize("protocol", ["chat", "responses", "anthropic", "interactions"])
 def test_hidden_chain_continues_from_the_chain_before(protocol):
     """A reply's anchors continue the request's chain: hashing only the reply gives the same."""
     from openviking_gateway.tool_protocols import hidden_chain
@@ -1515,8 +1954,15 @@ def test_hidden_chain_continues_from_the_chain_before(protocol):
         {"role": "user", "content": "<context>docs</context><user_query> why? </user_query>"},
         {"type": "function_call", "call_id": "c-1", "name": "f", "arguments": "{}"},
     ]
+    if protocol == "interactions":
+        steps = [*google.SYSTEM_INPUT, *google.STATELESS_STEPS, *google.RESULT_REPLY["steps"]]
+        # Raw reply steps continue the chain of the viewed history before them.
+        messages = [*tool_protocol(protocol).view(steps[:3]), *steps[3:]]
+        assert hidden_chain(steps, protocol) == hidden_chain(messages, protocol)
     chain = hidden_chain(messages, protocol)
-    assert chain[0] == chain[2] == "" and all(chain[3:])
+    # A thought is a step of its own, so it has an anchor; a thinking-only message has none.
+    assert chain[0] == "" and all(chain[3:])
+    assert bool(chain[2]) == (protocol == "interactions")
     for index in range(len(messages) + 1):
         head = hidden_chain(messages[:index], protocol)
         assert [*head, *hidden_chain(messages[index:], protocol, head)] == chain

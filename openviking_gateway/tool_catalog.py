@@ -62,7 +62,10 @@ def reply_block_reason(body):
         or body.get("output_config", {}).get("format")
         or {}
     )
-    if output_format.get("type", "text") != "text":
+    # Interactions also takes a list of formats, and asks for JSON by MIME type.
+    if not isinstance(output_format, dict) or output_format.get("type", "text") != "text":
+        return "tools_structured_output"
+    if "json" in f"{output_format.get('mime_type')} {body.get('response_mime_type')}":
         return "tools_structured_output"
     return ""
 

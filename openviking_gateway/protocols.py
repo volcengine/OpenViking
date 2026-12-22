@@ -341,9 +341,9 @@ def client_openviking_tools(body: dict, names) -> bool:
             prefix = (labels[0] + "__") if labels else ""
             pending.extend((prefix, child) for child in definition["tools"])
             continue
-        # Hosted MCP servers (Responses mcp, Anthropic mcp_servers and mcp_toolset) list
-        # no tools, so their name is all there is.
-        server = string_type(definition) in {"mcp", "mcp_toolset", "url"}
+        # Hosted MCP servers (Responses mcp, Anthropic mcp_servers and mcp_toolset,
+        # Interactions mcp_server) list no tools, so their name is all there is.
+        server = string_type(definition) in {"mcp", "mcp_toolset", "url", "mcp_server"}
         named_tool = isinstance(definition.get("name"), str) and not server
         # A tool must be one of OpenViking's, so a connector's authenticate tool is not.
         if any(
@@ -500,7 +500,12 @@ def replays_reasoning(upstream: dict) -> bool:
 
 
 # Fields relays put cache counts in, at the top of usage or in its token details.
-CACHE_READ = ("cache_read_input_tokens", "cached_tokens", "prompt_cache_hit_tokens")
+CACHE_READ = (
+    "cache_read_input_tokens",
+    "cached_tokens",
+    "prompt_cache_hit_tokens",
+    "total_cached_tokens",
+)
 CACHE_WRITE = ("cache_creation_input_tokens", "cache_write_tokens", "cached_creation_tokens")
 
 
@@ -508,7 +513,8 @@ def usage_of(value: dict, excludes_cache: bool = False) -> dict:
     """Token counts from any protocol's usage, including compatible endpoints that mix forms.
 
     ``input_tokens`` always includes cached and written tokens: Anthropic counts them apart
-    (``excludes_cache``), Chat and Responses totals already hold them.
+    (``excludes_cache``), Chat, Responses and Interactions totals already hold them.
+    Interactions counts thoughts apart from output; they are billed as output.
     """
     usage = value.get("usage") or {}
     scopes = [
@@ -525,13 +531,15 @@ def usage_of(value: dict, excludes_cache: bool = False) -> dict:
     own, other = (
         ("input_tokens", "prompt_tokens") if excludes_cache else ("prompt_tokens", "input_tokens")
     )
-    input_tokens = usage.get(own) or usage.get(other) or 0
+    input_tokens = usage.get(own) or usage.get(other) or usage.get("total_input_tokens") or 0
     # A total below its own cache counted the cache apart, as older relays do too.
     if excludes_cache or input_tokens < cached + written:
         input_tokens += cached + written
     return {
         "input_tokens": input_tokens,
-        "output_tokens": usage.get("completion_tokens") or usage.get("output_tokens") or 0,
+        "output_tokens": usage.get("completion_tokens")
+        or usage.get("output_tokens")
+        or (usage.get("total_output_tokens") or 0) + (usage.get("total_thought_tokens") or 0),
         "cached_tokens": cached,
         "cache_write_tokens": written,
     }

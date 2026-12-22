@@ -38,20 +38,20 @@ Before the first request, **Overview** shows a 4-step checklist and one-click **
 
 ## Upstreams {#upstreams}
 
-Each upstream speaks one API (Anthropic Messages, Chat Completions, or Responses). Create one upstream per protocol your clients use.
+Each upstream speaks one API (Anthropic Messages, Chat Completions, Responses, or Gemini Interactions). Create one upstream per protocol your clients use.
 
 ### Add and configure an upstream {#add-an-upstream}
 
 | Preset | Default Base URL | Special behavior |
 | --- | --- | --- |
-| **Generic** | Manual | Choose key header (`Bearer`, `api-key`, `x-api-key`) |
+| **Generic** | Manual (Gemini Interactions: `https://generativelanguage.googleapis.com`) | Choose key header (`Bearer`, `api-key`, `x-api-key`, `x-goog-api-key`); Gemini Interactions defaults to `x-goog-api-key` |
 | **Anthropic** | `https://api.anthropic.com` | Sends both `x-api-key` and `Bearer` |
 | **OpenAI** | `https://api.openai.com/v1` | Standard `Bearer` |
 | **DeepSeek** | `https://api.deepseek.com` (Anthropic: `…/anthropic`) | **Restore reasoning** on by default |
 | **Volcengine / BytePlus Ark** | `…/api/v3` (Anthropic: `…/api/compatible`) | Fixed `prompt_cache_key` per conversation |
 
 Key rules:
-- **Path joining**: Chat appends `/chat/completions`, Responses `/responses` (never auto-adds `/v1`), Anthropic `/v1/messages` (rejects trailing `/v1`). Disable **Append protocol endpoint path** for full URLs (e.g., legacy Azure deployments).
+- **Path joining**: Chat appends `/chat/completions`, Responses `/responses` (never auto-adds `/v1`), Anthropic `/v1/messages` (rejects trailing `/v1`), Gemini Interactions `/v1/interactions` or `/v1beta/interactions` as the client called it (rejects trailing `/v1` or `/v1beta`). Disable **Append protocol endpoint path** for full URLs (e.g., legacy Azure deployments).
 - **Credentials**: keys and extra headers are write-only; **editing Base URL clears stored keys and headers**. Put `{api_key}` in URLs instead of raw keys.
 - **Coding Plan / subscriptions**: mark subscription keys and explicitly check **Allow this plan through the gateway** (else `403 coding_plan_disabled`). Claude subscription tokens (`sk-ant-oat…`) are always rejected.
 
@@ -63,7 +63,7 @@ Key rules:
 ### Routing, failover, and X-OpenViking-Upstream-URL {#routing}
 
 - **Ordering**: top-down (`priority` descending) picks the first enabled, bound upstream matching protocol and model (an empty model list shadows lower same-protocol upstreams).
-- **Failover (`failover`, off by default)**: switches to the next stored-key upstream **only before any response bytes reach the client** on connection errors, `402`/`429`/`5xx`, or overdue `403` (**never** on timeouts, other `4xx`, mid-stream, tool-loop follow-ups, or requests that [continue a stored Responses reply](connect-clients.md#responses-history); subsequent turns still try the original upstream first).
+- **Failover (`failover`, off by default)**: switches to the next stored-key upstream **only before any response bytes reach the client** on connection errors, `402`/`429`/`5xx`, or overdue `403` (**never** on timeouts, other `4xx`, mid-stream, tool-loop follow-ups, or requests that [continue a stored reply](connect-clients.md#responses-history); subsequent turns still try the original upstream first).
 - **Per-request routing**: pass `X-OpenViking-Upstream-URL` with an exact bound Base URL (`403 upstream_url_not_allowed` otherwise). Blocked/key-missing upstreams fail requests directly without failover.
 
 ### Test, import from OpenViking, and custom upstreams {#import-and-custom-upstreams}

@@ -21,7 +21,7 @@ from .capture_store import Document
 from .client import VikingError, peer_argument
 from .compaction import active_cut
 from .config import MOUNT_PATH
-from .protocols import string_type
+from .protocols import string_type, text_content
 from .records import RecordKind as K
 from .state_store import get_state
 from .storage import digest
@@ -160,8 +160,9 @@ USED_UP = "The session history budget for this context window is used up"
 def history_tokens(messages):
     """Tokens of the raw session_history results in hidden tool rounds, in any wire protocol.
 
-    Calls are Chat tool_calls, Anthropic tool_use blocks or Responses function_call items;
-    results are Chat tool messages, tool_result blocks or function_call_output items.
+    Calls are Chat tool_calls, Anthropic tool_use blocks, or Responses and Interactions
+    function_call items; results are Chat tool messages, tool_result blocks,
+    function_call_output items or function_result steps.
     """
     calls, results = set(), []
     for message in messages:
@@ -171,18 +172,21 @@ def history_tokens(messages):
             if not isinstance(item, dict):
                 continue
             function = item["function"] if isinstance(item.get("function"), dict) else item
-            if function.get("name") == "openviking_session_history":
-                calls.add(item.get("call_id", item.get("id")))
-            elif "tool_call_id" in item or item.get("type") in {
+            # Results first: a function_result step repeats its call's name.
+            if "tool_call_id" in item or item.get("type") in {
                 "tool_result",
                 "function_call_output",
+                "function_result",
             }:
                 identifier = item.get("tool_call_id", item.get("tool_use_id", item.get("call_id")))
-                results.append((identifier, item.get("content", item.get("output"))))
+                value = item.get("content", item.get("output", item.get("result")))
+                results.append((identifier, text_content({"content": value})))
+            elif function.get("name") == "openviking_session_history":
+                calls.add(item.get("call_id", item.get("id")))
     return sum(
         token_estimate(text)
         for identifier, text in results
-        if identifier in calls and text and not str(text).startswith(USED_UP)
+        if identifier in calls and not text.startswith(USED_UP)
     )
 
 
@@ -379,8 +383,8 @@ class ToolExecutor:
                 ("the next compaction", self.policy.get("compaction", True)),
                 (NEW_CONTEXT + " starts a new window", NEW_CONTEXT in self.allowed),
             )
-            # Neither happens to a history the provider holds.
-            if offered and not self.request.parent
+            # Neither happens to a history the gateway cannot cut.
+            if offered and self.request.cuttable
         ]
         more = " More lookups are possible after " + " or after ".join(later) + "." if later else ""
         return (

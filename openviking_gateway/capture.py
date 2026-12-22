@@ -34,6 +34,7 @@ from .protocols import (
     text_content,
     unwrap_client,
 )
+from .tool_protocols import tool_protocol
 
 logger = logging.getLogger(__name__)
 MAX_PREVIOUS = 5
@@ -118,7 +119,9 @@ def segment(request, value, messages, chain, start, stop):
         peers = dict.fromkeys(chain, request.peer)
     else:
         peers = peer_anchors(value.get("peers"), messages[:stop], chain[:stop])
-    return with_peers(capture_messages(messages[start:stop], chain[start:stop]), peers)
+    # Replies are native items; the request's own messages are already viewed.
+    view = tool_protocol(request.protocol).view
+    return with_peers(capture_messages(view(messages[start:stop]), chain[start:stop]), peers)
 
 
 class CapturePipeline:

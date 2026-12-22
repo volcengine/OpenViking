@@ -670,7 +670,7 @@ async def delete_user_data(management, store, account, user_id):
     """Revoke keys and erase gateway state; OpenViking memory is unaffected."""
     # Scopes are blocked first, so state a response records meanwhile is refused. Keys go
     # after: an OpenViking key's record, recreated by its next request, lifts the block again.
-    for protocol in ("chat", "responses", "anthropic"):
+    for protocol in ("chat", "responses", "anthropic", "interactions"):
         await store.expire(0, digest(account + "\0" + user_id + "\0" + protocol))
     await management.delete_user(account, user_id)
 

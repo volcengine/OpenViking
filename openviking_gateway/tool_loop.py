@@ -329,7 +329,7 @@ class HiddenToolLoop:
         if self.hidden and anchor:
             value = {
                 "messages": self.transcript,
-                "visible_count": len(visible),
+                "visible_count": self.adapter.places(visible)[-1] + 1,
                 "upstream_id": self.prepared.root["upstream_id"],
             }
             await self.store.replay.put(

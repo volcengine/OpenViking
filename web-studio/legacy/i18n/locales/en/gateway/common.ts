@@ -213,6 +213,7 @@ const common = {
     priceValue:
       'Enter finite, non-negative input and output prices for “{{name}}”; cache prices are optional',
     anthropicBaseUrl: 'Remove the trailing /v1 to save',
+    interactionsBaseUrl: 'Remove the trailing /v1 or /v1beta to save',
     required: 'Required',
     number: 'Enter a number',
     integer: 'Enter a whole number',
