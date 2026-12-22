@@ -88,7 +88,20 @@ POST /api/v1/compile
 }
 ```
 
-执行 Compile 时传入 `compile_name`，会复用该配置中已保存的 `from`、`to`、`skill` 和 `instruction`。可通过 `args` 为本次执行设置 `session-id` 和 `loop_turn`。`owner_user_id` 用于选择配置归属用户，但仅 GLOBAL 调用者可用。
+执行 Compile 时传入 `compile_name`，会复用该配置中已保存的 `from`、`to`、`skill` 和 `instruction`。可通过 `args` 为本次执行设置 `session-id`、`loop_turn` 和 `is_full_mode`。`owner_user_id` 用于选择配置归属用户，但仅 GLOBAL 调用者可用。
+
+`args.is_full_mode` 仅用于按名称运行。传入非布尔值（包括 `null`）或在创建配置、更新配置、一次性编译时传入该字段，均返回 `400 INVALID_ARGUMENT`。传入 `false` 与省略该字段等效。
+
+**强制本次全量编译**
+
+```json
+{
+  "compile_name": "research-summary",
+  "args": {
+    "is_full_mode": true
+  }
+}
+```
 
 直接提交 `from`、`to` 和 Skill URI 的写法已弃用。受理时，`Deprecation` 和 `Link` 响应头提供弃用日期和迁移指南。请先将这些输入连同 `compile_name` 提交到 `POST /api/v1/compile/create`，之后通过 `POST /api/v1/compile` 按名称执行。
 
@@ -140,6 +153,8 @@ ov compile runs list research-summary --limit 5
 ov compile runs get research-summary "$task_id"
 ov compile runs outputs research-summary "$task_id" --limit 20
 ```
+
+按名称运行时，传入 `--args '{"is_full_mode":true}'` 可强制本次全量编译。不可同时传入 `--from`、`--to`、`--skill` 或 `--instruction`。
 
 响应超时时，使用相同身份、参数和键重试，避免重复创建任务。`task_id` 取自提交结果或运行历史。列表和产物查询可用 `--cursor` 传入上一页的 `next_cursor`。`ov compile list` 默认只列出自己的配置，可用 `--compile-name <name>` 按名称筛选。管理员可用 `--scope account` 查看整个账号的配置。
 
@@ -218,7 +233,7 @@ Compile 保留最近 15 天内、或该 compile-name 最近 15 次完整成功�
 
 省略顶层 `update_schedule` 或传 null 时保留已有计划。开启自动更新需要本次提供或已保存的计划；关闭自动更新会保留计划并清除下次触发时间。更新时不要在 `args` 中传调度参数。
 
-更新配置不会启动 Compile 或重置调用时间。除 `to` 外的输入变化会保留上次成功的增量基线；修改 `to` 会清空基线，下一次运行需要全量编译。指令或 `model_name` 变化时，下一次运行需要全量编译；修改 Skill 内容或切换 Skill 后仍沿用增量基线。增量运行中新加入的来源目录会完整处理。
+更新配置不会启动 Compile 或重置调用时间。修改 `instruction`、`args.model_name`、编辑或切换 Skill 都会保留上次成功的增量基线。增量运行中新加入的来源目录会完整处理。修改输出目录 `to` 会清空基线，下次执行全量编译。如需按新配置重新处理全部来源，按名称运行时传入 `args.is_full_mode=true`。
 
 配置列表返回 `updated_by`，初始值为配置归属用户的 ID。更新时可在请求体顶层传入字符串 `updated_by`，最多 255 个 Unicode 字符；省略时记录当前认证用户的 ID。
 

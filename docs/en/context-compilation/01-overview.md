@@ -33,6 +33,12 @@ The command returns a `cmp_...` task ID immediately. Use `ov task status <id>` t
 
 Creation requires a caller-selected `compile_name`, converts spaces to underscores, returns the normalized name, prepares and tags the output directory, and does not execute Compile. Each execution returns a new `cmp_...` task ID. The first run is full; later successful runs advance a shared manual/scheduled baseline. Use `/api/v1/compile/create` with scheduling controls in `args` for recurring execution. Saved configurations are independent even when they share an output directory. Ordinary file moves and deletes never update saved configuration.
 
+If the output lacks citations, update the saved `--instruction` with explicit citation rules. Set `is_full_mode` to `true` in `--args` to force a full compile for this run only.
+
+```bash
+ov compile --compile-name research-summary --args '{"is_full_mode":true}'
+```
+
 ## Use Web Studio
 
 Studio separates saved configuration creation from one-off full execution. Saved configurations are keyed by `compile_name` and rerun with that name. Studio provides a Compile list at `/compile`, a form at `/compile/new`, and task details at `/compile/tasks/<task_id>`. Select and preview a Skill, browse source directories, submit multiple sources, inspect or cancel a task, and open its output directory. The Filesystem terminal also supports `compile` and `task`; it can hand parameters to the form.

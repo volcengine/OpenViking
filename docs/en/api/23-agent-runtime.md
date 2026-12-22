@@ -89,7 +89,20 @@ This endpoint accepts exactly one of these request shapes:
 }
 ```
 
-Passing `compile_name` when executing Compile reuses the configuration's saved `from`, `to`, `skill`, and `instruction`. Optional `args` can set `session-id` and `loop_turn` for that run. `owner_user_id` selects the configuration owner but is accepted only for GLOBAL callers.
+Passing `compile_name` when executing Compile reuses the configuration's saved `from`, `to`, `skill`, and `instruction`. Optional `args` can set `session-id`, `loop_turn`, and `is_full_mode` for that run. `owner_user_id` selects the configuration owner but is accepted only for GLOBAL callers.
+
+Use `args.is_full_mode` only when running a saved configuration by name. The API returns `400 INVALID_ARGUMENT` for non-boolean values (including `null`) or if you supply this field when creating or updating a configuration or submitting a one-off compile. Passing `false` is equivalent to omitting the field.
+
+**Force a full compile for this run only**
+
+```json
+{
+  "compile_name": "research-summary",
+  "args": {
+    "is_full_mode": true
+  }
+}
+```
 
 Submitting `from`, `to`, and a Skill URI directly is deprecated. Accepted requests include the deprecation date and migration guide in the `Deprecation` and `Link` response headers. Send the inputs and a `compile_name` to `POST /api/v1/compile/create` once, then use `compile_name` to start each run via `POST /api/v1/compile`.
 
@@ -141,6 +154,8 @@ ov compile runs list research-summary --limit 5
 ov compile runs get research-summary "$task_id"
 ov compile runs outputs research-summary "$task_id" --limit 20
 ```
+
+Pass `--args '{"is_full_mode":true}'` to force a full compile for this run only. Omit `--from`, `--to`, `--skill`, and `--instruction` when running by name.
 
 After a timeout, retry with the same identity, arguments and key to avoid duplicate tasks. Use the `task_id` returned by the submission or run history. For lists and run outputs, pass the previous page's `next_cursor` to `--cursor`. `ov compile list` shows your own configurations by default. Use `--compile-name <name>` to filter by name. Administrators can use `--scope account` to list all configurations in the account.
 
@@ -219,7 +234,7 @@ Only the configuration owner or the executor saved on the configuration can upda
 
 Omit top-level `update_schedule` or pass null to keep the saved plan. Enabling automatic updates requires a supplied or saved plan. Disabling automatic updates preserves the plan and clears the next trigger time. Do not put scheduling controls in update `args`.
 
-Updating configuration does not start Compile or reset invocation times. Changes to inputs other than `to` keep the last successful incremental baseline; changing `to` clears the baseline, so the next run is a full run. Changing the instruction or `model_name` requires a full run. Editing a Skill's contents or switching to another Skill keeps the incremental baseline. During an incremental run, newly added source directories are processed in full.
+Updating a configuration does not start Compile or reset invocation times. Changing `instruction` or `args.model_name`, editing a Skill, or switching Skills preserves the last successful incremental baseline. An incremental run processes newly added source directories in full. Changing the output directory `to` clears the baseline, so the next run is a full compile. To reprocess all sources with the updated configuration, pass `args.is_full_mode=true` when running by name.
 
 Configuration list entries include `updated_by`. It starts as the configuration owner's user ID. On update, the caller can supply a top-level `updated_by` string of at most 255 Unicode characters. If omitted, the server records the authenticated user's ID.
 

@@ -33,6 +33,12 @@ ov compile --compile-name research-summary
 
 创建必须提供 `compile_name`，空格会转换为下划线并返回规范化后的名称，准备并标记输出目录，但不执行 Compile。每次执行返回新的 `cmp_...` 任务 ID；首次为完整编译，后续成功执行推进手动和定时共享的基线。定时计划通过 `/api/v1/compile/create` 的 `args` 配置。相同输出目录的多个配置独立存在。普通文件移动或删除不修改持久配置。
 
+如果产物缺少引用，可先更新配置中的 `--instruction`，明确引用要求。在 `--args` 中设置 `is_full_mode` 为 `true`，可强制本次执行全量编译。
+
+```bash
+ov compile --compile-name research-summary --args '{"is_full_mode":true}'
+```
+
 ## 使用 Web Studio
 
 Studio 分开提供保存配置与一次性全量执行；配置按 `compile_name` 展示和重跑。Studio 提供 `/compile` 列表、`/compile/new` 新建表单和 `/compile/tasks/<task_id>` 任务详情页。可以选择并预览 Skill、浏览来源目录、提交多个来源、查看或取消任务，以及打开产物目录。文件系统终端也支持 `compile` 和 `task`，并可将参数带入表单。
