@@ -316,6 +316,7 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 | GET | `/api/v1/system/status` | 系统状态 |
 | POST | `/api/v1/system/wait` | 等待后台处理完成 |
 | POST | `/api/v1/system/consistency` | 文件系统与向量索引一致性检查 |
+| POST | `/api/v1/tasks/emit` | 提交任务（当前支持 `directory_expire`） |
 | GET | `/api/v1/tasks/{task_id}` | 获取后台任务 |
 | POST | `/api/v1/tasks/{task_id}/cancel` | 取消后台任务 |
 | GET | `/api/v1/tasks` | 列出后台任务 |

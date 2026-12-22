@@ -123,6 +123,7 @@ export const sections: DocSection[] = [
       g('Agents and frameworks', 'Agent 与框架', [
         p('agents/openclaw'),
         p('agents/hermes'),
+        p('agents/qwenpaw'),
         p('agents/pi'),
         p('agents/langchain-langgraph'),
         p('agents/community-plugins')

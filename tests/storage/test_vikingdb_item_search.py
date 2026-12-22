@@ -7,13 +7,7 @@ import pytest
 
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
-from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
-    VolcengineApiKeyCollection,
-)
-from openviking.storage.vectordb_adapters.vikingdb_private_adapter import (
-    VikingDBPrivateCollectionAdapter,
-)
-from openviking.storage.vectordb_adapters.volcengine_adapter import VolcengineCollectionAdapter
+from openviking.storage.vectordb_adapters.vikingdb_adapter import VikingDBCollectionAdapter
 
 
 @pytest.mark.parametrize(
@@ -37,8 +31,9 @@ def test_item_queries_use_platform_grouping(api_key, keywords):
         }
     }
     if api_key:
-        collection = VolcengineApiKeyCollection("test-key", host="unused.invalid", meta_data=meta)
-        collection.data_client = client
+        collection = VikingDBCollection.from_api_key(
+            "test-key", host="unused.invalid", meta_data=meta
+        )
     else:
         meta.update(
             ShardBy="account_id",
@@ -54,7 +49,7 @@ def test_item_queries_use_platform_grouping(api_key, keywords):
             ],
         )
         collection = VikingDBCollection("https://unused.invalid", meta_data=meta)
-        collection.client = client
+    collection.data_client = client
     predicate = {
         "op": "and",
         "conds": [
@@ -92,7 +87,8 @@ def test_item_queries_use_platform_grouping(api_key, keywords):
 
 
 def test_validate_item_support_checks_schema_without_network_io():
-    private_adapter = VikingDBPrivateCollectionAdapter(
+    private_adapter = VikingDBCollectionAdapter(
+        mode="vikingdb",
         host="https://unused.invalid",
         headers=None,
         project_name="p",
@@ -103,18 +99,15 @@ def test_validate_item_support_checks_schema_without_network_io():
         "https://unused.invalid",
         meta_data={"CollectionName": "c", "Fields": [{"FieldName": "uri", "FieldType": "path"}]},
     )
-    private_coll.client = Mock()
+    private_coll.console_client = private_coll.data_client = Mock()
     private_adapter._collection = Collection(private_coll)
     private_adapter._collection_meta = private_coll.meta_data
     with pytest.raises(NotImplementedError):
         private_adapter.validate_item_support()
-    private_coll.client.do_req.assert_not_called()
+    private_coll.data_client.do_req.assert_not_called()
 
-    api_key_adapter = VolcengineCollectionAdapter(
-        ak=None,
-        sk=None,
-        region=None,
-        session_token=None,
+    api_key_adapter = VikingDBCollectionAdapter(
+        mode="volcengine",
         api_key="test-key",
         host="unused.invalid",
         project_name="p",
@@ -122,3 +115,41 @@ def test_validate_item_support_checks_schema_without_network_io():
         index_name="default",
     )
     api_key_adapter.validate_item_support()
+
+    item_schema = {
+        "CollectionName": "c",
+        "ShardBy": "account_id",
+        "Fields": [
+            {"FieldName": "uri", "FieldType": "path"},
+            {
+                "FieldName": "item_uuids",
+                "FieldType": "list<string>",
+                "MountPathField": "uri",
+                "InheritanceMode": "union",
+            },
+            {"FieldName": "item_attrs", "FieldType": "list<string>"},
+        ],
+    }
+    aksk_adapter = VikingDBCollectionAdapter(
+        mode="volcengine",
+        ak="ak",
+        sk="sk",
+        region="cn-beijing",
+        project_name="p",
+        collection_name="c",
+        index_name="default",
+    )
+    aksk_coll = VikingDBCollection.from_volcengine("ak", "sk", "cn-beijing", meta_data=item_schema)
+    aksk_coll.console_client = Mock()
+    aksk_coll.console_client.console_request.return_value = Mock(
+        status_code=200, json=lambda: {"Result": {}}
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(
+            "openviking.storage.vectordb_adapters.vikingdb_adapter.get_or_create_volcengine_collection",
+            lambda **_: Collection(aksk_coll),
+        )
+        aksk_adapter._collection = aksk_adapter._create_backend_collection(item_schema)
+    aksk_adapter.validate_item_support()
+    assert aksk_adapter.drop_collection() is True
+    assert aksk_adapter._collection_meta == {}

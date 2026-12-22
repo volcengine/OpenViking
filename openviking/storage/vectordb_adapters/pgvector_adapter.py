@@ -616,14 +616,14 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
 
     def _connect(self):
         if PGVECTOR_SPLIT_CONNECTION_FIELDS & self._config.model_fields_set:
-            connection_kwargs = dict(
-                host=self._config.host,
-                port=self._config.port,
-                user=self._config.user,
-                password=self._config.password,
-                dbname=self._config.db_name,
-                sslmode=self._config.sslmode,
-            )
+            connection_kwargs = {
+                "host": self._config.host,
+                "port": self._config.port,
+                "user": self._config.user,
+                "password": self._config.password,
+                "dbname": self._config.db_name,
+                "sslmode": self._config.sslmode,
+            }
         else:
             dsn = os.environ.get(self._config.dsn_env)
             if not dsn:
@@ -648,6 +648,9 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
                 options="-c client_encoding=UTF8 -c search_path=public",
                 **connection_kwargs,
             )
+            # minconn also caps retained idle connections. Keep healthy connections
+            # even when a smaller startup minimum is explicitly configured.
+            pool.minconn = pool.maxconn
             pools.append(pool)
             return pool
 

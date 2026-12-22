@@ -148,6 +148,21 @@ OpenViking -> RAGFS / MountableFS
 
 ---
 
+## VikingFS 正文缓存
+
+`storage.agfs.content_cache` 是面向 `VikingFS.read_file` 完整文本正文的可选进程内 LRU+TTL 缓存。每次读取仍先执行 URI 解析和 ACL/namespace 校验，再查询缓存，因此不会缓存鉴权或账号结果；`with_meta=True` 与 `max_bytes` 读取始终绕过缓存。写入、删除、复制、移动、快照恢复、账号清理以及底层 AGFS 直写都会使受影响条目失效。
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `enabled` | `false` | 为每个 `VikingFS` 实例启用文本正文缓存 |
+| `ttl_seconds` | `600` | 缓存项存活时间（秒，有限正浮点数） |
+| `max_entries` | `4096` | 每个实例最多缓存的条目数 |
+| `max_entry_bytes` | `262144` | 单条正文可缓存的最大 UTF-8 字节数 |
+
+> **仅限单进程 / 单写者：** 该缓存只存在于当前 Python 进程内，不会跨进程或跨副本同步。仅建议在单进程、单写者且没有绕开 OpenViking 的外部直写时开启；多副本部署或要求写入后立即全局一致时应保持关闭。
+
+---
+
 ## PostgreSQL QueueFS
 
 PostgreSQL QueueFS 将队列、消息和消费者租约持久化到 PostgreSQL，支持连接同一可写主库且共享 `service_name` 的多实例竞争消费。

@@ -75,6 +75,7 @@ from openviking.storage.viking_fs._base import (
 )
 from openviking.storage.viking_fs._grep import _GrepMixin
 from openviking.storage.viking_fs._ops import _OpsMixin
+from openviking.storage.viking_fs._read_cache import ReadContentCache
 from openviking.storage.viking_fs._semantic import _SemanticMixin
 from openviking.storage.viking_fs._snapshot import _SnapshotMixin
 from openviking.storage.viking_fs._sync import SyncDiff, _SyncMixin
@@ -137,6 +138,7 @@ class VikingFS(
         vlm_resolver: Optional["VLMResolver"] = None,
         embedding_provider: Optional[Any] = None,
         vector_config_resolver: Optional[Any] = None,
+        content_cache_config: Optional[Any] = None,
     ):
         self.agfs = agfs
         self._async_agfs = AsyncAGFSClient(agfs)
@@ -151,6 +153,19 @@ class VikingFS(
         self._vlm_resolver = vlm_resolver
         self._embedding_provider = embedding_provider
         self._vector_config_resolver = vector_config_resolver
+        if content_cache_config is None:
+            self._read_cache = ReadContentCache()
+        else:
+            self._read_cache = ReadContentCache(
+                enabled=bool(content_cache_config.enabled),
+                ttl_seconds=content_cache_config.ttl_seconds,
+                max_entries=content_cache_config.max_entries,
+                max_entry_bytes=content_cache_config.max_entry_bytes,
+            )
+        if self._read_cache.enabled:
+            # Cover trusted direct-write paths that share this AGFS client, such
+            # as system asset sync, account rollback, and compile-state persistence.
+            self._async_agfs.add_mutation_observer(self._read_cache.observe_mutation)
         self._count_cache: Dict[str, tuple] = {}  # cache_key → (count, timestamp)
         self._count_cache_max_size = 1024
         self._fulltext_available: Dict[tuple[str, str, str, str], tuple[bool, Optional[float]]] = {}

@@ -2356,7 +2356,7 @@
           "type": "string"
         },
         "max_connections": {
-          "default": 16,
+          "default": 32,
           "minimum": 1,
           "title": "Max Connections",
           "type": "integer"
@@ -3139,14 +3139,14 @@
           "type": "integer"
         },
         "connection_pool_max_size": {
-          "default": 8,
+          "default": 32,
           "maximum": 128,
           "minimum": 1,
           "title": "Connection Pool Max Size",
           "type": "integer"
         },
         "connection_pool_min_size": {
-          "default": 1,
+          "default": 32,
           "maximum": 64,
           "minimum": 1,
           "title": "Connection Pool Min Size",
@@ -3453,13 +3453,13 @@
           "type": "integer"
         },
         "connection_pool_max_size": {
-          "default": 10,
+          "default": 32,
           "minimum": 1,
           "title": "Connection Pool Max Size",
           "type": "integer"
         },
         "connection_pool_min_size": {
-          "default": 1,
+          "default": 32,
           "minimum": 1,
           "title": "Connection Pool Min Size",
           "type": "integer"

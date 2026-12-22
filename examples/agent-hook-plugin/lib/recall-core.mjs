@@ -30,6 +30,17 @@ const CODING_QUOTA_WEIGHTS = {
   skills: 2,
 };
 
+// A legacy-peer recall is only after what the old peer itself holds; the shared
+// roots already came back with the primary actor recall, so asking for them
+// again is exactly the double injection this split exists to avoid.
+const SHARED_CONTEXT_ROOTS = [
+  "viking://~/memories",
+  "viking://~/resources",
+  "viking://~/skills",
+  "viking://resources",
+  "viking://agent/skills",
+];
+
 let userSpaceCache = "";
 
 /**
@@ -147,7 +158,7 @@ export function buildContextSearchBody(cfg = {}, options = {}) {
     if (resolvedDedupTurns > 0) body.dedup_turns = resolvedDedupTurns;
   }
 
-  const excludeUris = Array.isArray(options.excludeUris) ? options.excludeUris.slice(0, 200) : [];
+  const excludeUris = legacyExcludeUris(options);
   if (excludeUris.length) body.exclude_uris = excludeUris;
 
   if (rewriteMode === "server") body.rewrite = true;
@@ -460,6 +471,56 @@ function looksLikeUnknownField(res) {
   return text.includes("extra") || text.includes("mode") || text.includes("unexpected");
 }
 
+function normalizeExcludeUris(values) {
+  return Array.isArray(values)
+    ? values.map((uri) => String(uri || "").trim()).filter(Boolean)
+    : [];
+}
+
+/** Caller excludes first, then — only for a legacy-peer recall — the shared
+ * roots and URIs the primary recall already injected, capped at the server's 200. */
+function legacyExcludeUris(options = {}) {
+  const caller = normalizeExcludeUris(options.excludeUris);
+  const seen = normalizeExcludeUris(options.seenUris instanceof Set ? [...options.seenUris] : options.seenUris);
+  const merged = options.legacyOnly ? [...caller, ...SHARED_CONTEXT_ROOTS, ...seen] : caller;
+  return [...new Set(merged)].slice(0, 200);
+}
+
+function isUnderUri(uri, root) {
+  const item = String(uri).replace(/\/+$/, "");
+  const base = String(root).replace(/\/+$/, "");
+  return item === base || item.startsWith(`${base}/`);
+}
+
+const LEGACY_PEER_RE = /^viking:\/\/(?:~|user\/[^/]+)\/peers\/([^/]+?)(?:\/|$)/;
+
+function isUnderLegacyPeer(uri, legacyPeerId) {
+  const peer = LEGACY_PEER_RE.exec(String(uri))?.[1];
+  return peer === legacyPeerId;
+}
+
+function escapeXmlAttr(value) {
+  return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+/** One `<memory>` fragment, attribute- and body-escaped exactly the way the
+ * server's context assembler renders it, for entries re-rendered client-side. */
+function renderRecallEntry(entry) {
+  const head = `<memory uri="${escapeXmlAttr(entry.uri)}" type="${escapeXmlAttr(entry.category)}"`
+    + ` score="${Number(entry.score || 0).toFixed(2)}" detail="${escapeXmlAttr(entry.detail)}"`;
+  if (entry.detail === "uri" || !entry.text) return `${head} />`;
+  const body = String(entry.text).replace(/<(\/?)memory(?=[\s/>])/gi, "<\\$1memory");
+  return `${head}>\n${body}\n</memory>`;
+}
+
+/** URIs a legacy recall may keep: inside the old peer's own subtree, not
+ * already injected by the primary recall, not excluded by the caller. */
+function filterLegacyEntry(uri, legacyPeerId, seenUris, excludeUris) {
+  if (!isUnderLegacyPeer(uri, legacyPeerId)) return false;
+  if (seenUris.has(uri)) return false;
+  return !excludeUris.some((root) => isUnderUri(uri, root));
+}
+
 // Recalled text is the user's own history. Without a provenance boundary a model
 // may cite an internal decision as external evidence or industry practice.
 export const RECALL_CONTEXT_TEMPLATE = [
@@ -468,6 +529,14 @@ export const RECALL_CONTEXT_TEMPLATE = [
   "{context}",
   "</openviking-context>",
 ].join("\n");
+
+const [CONTEXT_WRAP_PREFIX, CONTEXT_WRAP_SUFFIX] = RECALL_CONTEXT_TEMPLATE.split("{context}");
+
+function unwrapContextBody(block) {
+  const text = String(block || "");
+  if (!text.startsWith(CONTEXT_WRAP_PREFIX) || !text.endsWith(CONTEXT_WRAP_SUFFIX)) return "";
+  return text.slice(CONTEXT_WRAP_PREFIX.length, text.length - CONTEXT_WRAP_SUFFIX.length).trim();
+}
 
 function wrapContext(body) {
   // Retrieved text cannot introduce a second capture delimiter inside ours.
@@ -478,6 +547,15 @@ function wrapContext(body) {
   return RECALL_CONTEXT_TEMPLATE.replace("{context}", () => text);
 }
 
+async function fetchServerAssembledRecall(fetchJSON, cfg, query, options = {}) {
+  const actorPeerId = options.actorPeerId ?? cfg.peerId ?? "";
+  const log = options.log || (() => {});
+
+  const result = await recallViaContextFace(fetchJSON, cfg, query, { ...options, actorPeerId }, log);
+  if (result !== null) return result;
+  return recallViaEndpoint(fetchJSON, cfg, query, { ...options, actorPeerId }, log);
+}
+
 /**
  * Server-assembled context: the context face when the deployment has it, else
  * the deprecated /recall preset. Returns the injection block, "" when there was
@@ -485,12 +563,9 @@ function wrapContext(body) {
  * A validation error is returned as { error }.
  */
 export async function buildServerAssembledBlock(fetchJSON, cfg, query, options = {}) {
-  const actorPeerId = options.actorPeerId ?? cfg.peerId ?? "";
-  const log = options.log || (() => {});
-
-  const block = await recallViaContextFace(fetchJSON, cfg, query, { ...options, actorPeerId }, log);
-  if (block !== null) return block;
-  return recallViaEndpoint(fetchJSON, cfg, query, { ...options, actorPeerId }, log);
+  const result = await fetchServerAssembledRecall(fetchJSON, cfg, query, options);
+  if (result === null || result.error) return result;
+  return result.block;
 }
 
 /**
@@ -566,15 +641,33 @@ function wantsLocalCompression(cfg, options) {
 
 // Context, legacy recall, and raw retrieval share the same result policy.
 // The host callback only runs its model; it never chooses a fallback or digest.
+// A legacy-only recall is filtered on structured entries before any of that:
+// entries that survive unchanged keep the server's own rendering, trimmed ones
+// are re-rendered forward (never cut out of the XML), and a digest naming a
+// dropped URI cannot outlive the trim.
 async function finalizeRecall(result, cfg, query, options, log, shortContext) {
-  const selected = selectRecallContent(result);
-  if (String(result.stats?.rewrite || "").toLowerCase() === "no_relevant") return "";
-  const entries = (result.entries || []).map(normalizeContextEntry).filter((entry) => entry.uri);
-  const rendered = String(result.rendered || "").trim();
-  if (String(result.digest || "").trim() || !wantsLocalCompression(cfg, options)) return selected;
+  if (String(result.stats?.rewrite || "").toLowerCase() === "no_relevant") return { text: "", entries: [] };
+  const allEntries = (result.entries || []).map(normalizeContextEntry).filter((entry) => entry.uri);
+  let entries = allEntries;
+  let rendered = String(result.rendered || "").trim();
+  let digest = String(result.digest || "").trim();
+  if (options.legacyOnly) {
+    const seenUris = options.seenUris instanceof Set ? options.seenUris : new Set(options.seenUris || []);
+    const excludeUris = normalizeExcludeUris(options.excludeUris);
+    entries = allEntries.filter((entry) => (
+      filterLegacyEntry(entry.uri, options.legacyPeerId, seenUris, excludeUris)
+    ));
+    if (!entries.length) return { text: "", entries };
+    if (entries.length !== allEntries.length) {
+      rendered = entries.map(renderRecallEntry).join("\n");
+      digest = "";
+    }
+  }
+  const selected = digest || rendered;
+  if (digest || !wantsLocalCompression(cfg, options)) return { text: selected, entries };
   const fallback = shortContext ?? (entries.length ? formatFallback(entries, cfg).rendered : rendered);
   const input = rendered || entries.map((entry) => `${entry.uri}\n${entry.text}`).join("\n");
-  if (!input) return "";
+  if (!input) return { text: "", entries };
   try {
     const compression = await compressRecallContext({
       query, rendered: input, shortContext: shortContext ?? (rendered || fallback),
@@ -582,19 +675,19 @@ async function finalizeRecall(result, cfg, query, options, log, shortContext) {
       cachePath: options.digestCachePath || stateFile("recall-digest.json", cfg), now: Date.now(),
     });
     log("recall_local_compression", { status: compression.status });
-    if (compression.status === "ok") return compression.context;
-    if (compression.status === "empty") return "";
+    if (compression.status === "ok") return { text: compression.context, entries };
+    if (compression.status === "empty") return { text: "", entries };
   } catch (err) {
     log("recall_local_compression_failed", { error: String(err?.message || err) });
   }
-  return fallback;
+  return { text: fallback, entries };
 }
 
 async function recallViaContextFace(fetchJSON, cfg, query, options, log) {
   const assembled = await fetchAssembledContext(fetchJSON, cfg, query, { ...options, log });
   if (assembled === null || assembled.error) return assembled;
-  const text = await finalizeRecall(assembled, cfg, query, options, log);
-  return text ? wrapContext(text) : "";
+  const { text, entries } = await finalizeRecall(assembled, cfg, query, options, log);
+  return { block: text ? wrapContext(text) : "", entries };
 }
 
 async function recallViaEndpoint(fetchJSON, cfg, query, options, log) {
@@ -611,8 +704,8 @@ async function recallViaEndpoint(fetchJSON, cfg, query, options, log) {
     log("recall_endpoint_fallback", { status: res.status || 0 });
     return null;
   }
-  const text = await finalizeRecall(res.result || {}, cfg, query, options, log);
-  return text ? wrapContext(text) : "";
+  const { text, entries } = await finalizeRecall(res.result || {}, cfg, query, options, log);
+  return { block: text ? wrapContext(text) : "", entries };
 }
 
 export async function postRecall(fetchJSON, body, opts = {}) {
@@ -668,26 +761,101 @@ export async function postRecall(fetchJSON, body, opts = {}) {
  * dropped everything" (`filtered_out`) when the block is empty, and a
  * `server_assembled` block from a `ranked` one when it is not.
  */
+function toDetailedRecall(recall) {
+  const { entries: _entries, ...detailed } = recall;
+  return detailed;
+}
+
 export async function buildRecallBlockDetailed(fetchJSON, cfg, query, options = {}) {
   const primary = await recallForPeer(fetchJSON, cfg, query, options);
-  if (primary.stage === "request_rejected") return primary;
+  if (primary.stage === "request_rejected") return toDetailedRecall(primary);
 
   const legacyPeerId = String(options.legacyPeerId || "").trim();
   const actorPeerId = options.actorPeerId ?? cfg.peerId ?? "";
-  if (cfg.recallPeerScope !== "actor" || !legacyPeerId || legacyPeerId === actorPeerId) return primary;
+  if (cfg.recallPeerScope !== "actor" || !legacyPeerId || legacyPeerId === actorPeerId) {
+    return toDetailedRecall(primary);
+  }
 
   const log = options.log || (() => {});
-  const legacy = await recallForPeer(fetchJSON, cfg, query, { ...options, actorPeerId: legacyPeerId });
-  if (legacy.error) return { ...(primary.block ? primary : legacy), error: legacy.error };
-  if (!legacy.block) return primary;
+  // Both recalls share one budget: the legacy pass only gets what the primary
+  // did not spend, and below a fragment's worth it is skipped outright.
+  const budget = Math.max(64, Math.floor(Number(cfg.recallMaxTokens || DEFAULT_CONTEXT_MAX_TOKENS)));
+  const remainingMaxTokens = budget - primary.budgetUsed;
+  if (remainingMaxTokens < 64) return toDetailedRecall(primary);
+  if (!await hasLegacyPeer(fetchJSON, legacyPeerId, log)) return toDetailedRecall(primary);
+
+  const legacyCfg = { ...cfg, recallMaxTokens: remainingMaxTokens, recallMaxTokensConfigured: true };
+  const legacy = await recallForPeer(fetchJSON, legacyCfg, query, {
+    ...options,
+    actorPeerId: legacyPeerId,
+    sessionId: "",
+    legacyOnly: true,
+    legacyPeerId,
+    seenUris: new Set((primary.entries || []).map((entry) => entry.uri).filter(Boolean)),
+  });
+  if (legacy.error) return { ...toDetailedRecall(primary.block ? primary : legacy), error: legacy.error };
+  if (!legacy.block) return toDetailedRecall(primary);
   log("recall_legacy_peer_hit", { legacyPeerId });
+  if (!primary.block) return toDetailedRecall(legacy);
+
+  const parts = [unwrapContextBody(primary.block), unwrapContextBody(legacy.block)].filter(Boolean);
+  if (parts.length < 2) {
+    // wrapContext output is the only input here, so an unwrap failure means a
+    // broken invariant; degrading to the primary block loses nothing new.
+    return toDetailedRecall(primary);
+  }
+  const block = wrapContext(parts.join("\n"));
   return {
-    block: primary.block ? `${primary.block}\n${legacy.block}` : legacy.block,
+    block,
     contentCount: primary.contentCount + legacy.contentCount,
     hintCount: primary.hintCount + legacy.hintCount,
-    budgetUsed: primary.budgetUsed + legacy.budgetUsed,
-    stage: primary.block ? primary.stage : legacy.stage,
+    budgetUsed: estimateTokens(block),
+    stage: primary.stage,
   };
+}
+
+const LEGACY_PEER_CACHE_TTL_MS = 10 * 60 * 1000;
+const LEGACY_PEER_CACHE_MAX = 64;
+const legacyPeerStatCache = new WeakMap();
+
+// One cheap stat tells a migrated workspace (no old peer directory at all) from
+// one that still has memories filed under it. A missing stat route on an older
+// server answers as if the peer existed: the recall itself then costs no more
+// than it did before this probe. Anything else — forbidden, server error,
+// unreachable — means we cannot tell, so recall skips the legacy peer for this
+// prompt rather than either leaking wider or failing the primary injection.
+async function hasLegacyPeer(fetchJSON, legacyPeerId, log) {
+  const now = Date.now();
+  let cache = legacyPeerStatCache.get(fetchJSON);
+  const hit = cache?.get(legacyPeerId);
+  if (hit && hit.expiresAt > now) return hit.exists;
+
+  let res;
+  try {
+    res = await fetchJSON(
+      `/api/v1/fs/stat?uri=${encodeURIComponent(`viking://~/peers/${legacyPeerId}`)}`,
+      undefined,
+      { actorPeerId: legacyPeerId },
+    );
+  } catch {
+    res = null;
+  }
+  const status = res?.status || 0;
+  if (res?.ok || status === 404) {
+    const exists = Boolean(res?.ok && res.result?.isDir !== false);
+    if (!cache) {
+      cache = new Map();
+      legacyPeerStatCache.set(fetchJSON, cache);
+    }
+    if (!cache.has(legacyPeerId) && cache.size >= LEGACY_PEER_CACHE_MAX) {
+      cache.delete(cache.keys().next().value);
+    }
+    cache.set(legacyPeerId, { exists, expiresAt: Date.now() + LEGACY_PEER_CACHE_TTL_MS });
+    return exists;
+  }
+  if (status === 405 || status === 501) return true;
+  log("recall_legacy_peer_probe_skipped", { legacyPeerId, status });
+  return false;
 }
 
 /** The block alone, with request errors reported to stderr. */
@@ -708,22 +876,23 @@ async function recallForPeer(fetchJSON, cfg, query, options = {}) {
   if (!trimmed) return emptyRecall("no_results");
 
   // When Context is unavailable, fall back to /recall and then raw find.
-  const serverBlock = await buildServerAssembledBlock(fetchJSON, cfg, trimmed, {
+  const serverBlock = await fetchServerAssembledRecall(fetchJSON, cfg, trimmed, {
     ...options,
     actorPeerId,
     log,
   });
   if (serverBlock?.error) return { ...emptyRecall("request_rejected"), error: serverBlock.error };
   if (serverBlock !== null) {
-    if (!serverBlock) return emptyRecall("no_results");
+    if (!serverBlock.block) return emptyRecall("no_results");
     // The server rendered one budgeted unit, so nothing here degraded to a
     // URI-only hint and the block's own estimate is what it cost.
     return {
-      block: serverBlock,
+      block: serverBlock.block,
       contentCount: 1,
       hintCount: 0,
-      budgetUsed: estimateTokens(serverBlock),
+      budgetUsed: estimateTokens(serverBlock.block),
       stage: "server_assembled",
+      entries: serverBlock.entries || [],
     };
   }
 
@@ -734,7 +903,16 @@ async function recallForPeer(fetchJSON, cfg, query, options = {}) {
 
   const profile = buildQueryProfile(trimmed);
   const scoreThreshold = Number.isFinite(Number(cfg.scoreThreshold)) ? Number(cfg.scoreThreshold) : 0.35;
-  const filtered = raw.filter((it) => clampScore(it.score) >= scoreThreshold);
+  const seenUris = options.seenUris instanceof Set ? options.seenUris : new Set(options.seenUris || []);
+  const excludeUris = normalizeExcludeUris(options.excludeUris);
+  // Excludes and the legacy whitelist run before dedupe and the limit slice, or
+  // entries that can never be injected would still spend the recall width.
+  const filtered = raw.filter((it) => clampScore(it.score) >= scoreThreshold).filter((item) => {
+    const uri = String(item.uri || "");
+    if (options.legacyOnly && !isUnderLegacyPeer(uri, options.legacyPeerId)) return false;
+    if (seenUris.has(uri)) return false;
+    return !excludeUris.some((root) => isUnderUri(uri, root));
+  });
   filtered.sort((a, b) => rankItem(b, profile) - rankItem(a, profile));
   const picked = dedupeItems(filtered).slice(0, recallLimit);
   log("recall_picked", {
@@ -752,10 +930,11 @@ async function recallForPeer(fetchJSON, cfg, query, options = {}) {
     ...item, text: await resolveItemContent(fetchJSON, item, contentCfg, actorPeerId),
   })));
   const fallback = formatFallback(entries, cfg, log);
-  let text = await finalizeRecall({
+  const finalized = await finalizeRecall({
     rendered: local ? entries.map((item) => `${item.uri}\n${item.text}`).join("\n").slice(0, inputLimit) : fallback.rendered,
     entries,
   }, cfg, trimmed, options, log, fallback.rendered);
+  let text = finalized.text;
   if (estimateTokens(wrapContext(text)) > Math.max(200, Number(cfg.recallTokenBudget || 2000))) {
     text = fallback.rendered;
   }
@@ -765,5 +944,6 @@ async function recallForPeer(fetchJSON, cfg, query, options = {}) {
     block: wrapContext(text), contentCount: unchanged ? fallback.contentCount : 1,
     hintCount: unchanged ? fallback.hintCount : 0,
     budgetUsed: estimateTokens(wrapContext(text)), stage: "ranked",
+    entries,
   };
 }

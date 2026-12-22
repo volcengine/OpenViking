@@ -368,3 +368,20 @@ def test_unrelated_structured_400_stays_invalid_request():
     with pytest.raises(ModelError) as raised:
         call()
     assert raised.value.kind is ModelErrorKind.INVALID_REQUEST
+
+
+async def test_exhausted_model_recovery_does_not_retry_entire_step():
+    from openviking.utils.model_aimd import ModelRecoveryExhausted
+
+    calls = 0
+
+    async def extract():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ModelRecoveryExhausted(RuntimeError("provider rate limit"))
+        return "unexpected replay"
+
+    with pytest.raises(ModelRecoveryExhausted):
+        await retry_async(extract, max_retries=3, base_delay=0, max_delay=0)
+    assert calls == 1

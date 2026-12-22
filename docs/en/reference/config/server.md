@@ -292,10 +292,15 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td>Local data root directory</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="7"><code>storage.agfs</code></td>
+      <td class="ov-group" rowspan="8"><code>storage.agfs</code></td>
       <td class="ov-key"><code>backend</code></td>
       <td class="ov-def"><code>"local"</code></td>
       <td><code>"local"</code>, <code>"local_to_nas"</code> (parallel NAS grep), <code>"s3"</code>, <code>"memory"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>content_cache</code></td>
+      <td class="ov-def"><code>enabled: false</code></td>
+      <td>Optional per-<code>VikingFS</code> text-body LRU+TTL cache (<code>ttl_seconds: 600</code>, <code>max_entries: 4096</code>, <code>max_entry_bytes: 262144</code>); single-process / single-writer only, never caches ACL/account checks, and <code>with_meta</code> / <code>max_bytes</code> bypass it</td>
     </tr>
     <tr>
       <td class="ov-key"><code>s3.*</code></td>
@@ -357,7 +362,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
     <tr>
       <td class="ov-key"><code>params</code></td>
       <td class="ov-def">—</td>
-      <td>Non-<code>file</code> requires 32-byte base64 <code>encryption_key</code>; <code>sqlite</code> accepts <code>busy_timeout_ms: 5000</code>; <code>http</code> takes <code>base_url</code>, <code>token</code>; SQL takes connection/TLS params plus <code>account</code> / <code>task.table</code> / <code>watch.table</code> / <code>compile.table</code> (HTTP/MySQL/PG watch requires explicit <code>agfs.coordination</code>)</td>
+      <td>Non-<code>file</code> requires 32-byte base64 <code>encryption_key</code>; <code>sqlite</code> accepts <code>busy_timeout_ms: 5000</code>; <code>http</code> takes <code>base_url</code>, <code>token</code>; SQL takes connection/TLS params plus <code>account</code> / <code>task.table</code> / <code>watch.table</code> / <code>compile.table</code>. <code>maxsize</code> defaults to <code>32</code> for PostgreSQL and <code>10</code> for MySQL, per store pool (HTTP/MySQL/PG watch requires explicit <code>agfs.coordination</code>)</td>
     </tr>
     <tr>
       <td class="ov-group"><code>storage.*_store</code></td>
