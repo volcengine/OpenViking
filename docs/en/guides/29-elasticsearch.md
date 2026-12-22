@@ -10,6 +10,10 @@ it. It is written against Elasticsearch **9.0**; 8.x servers use the same
 - Elasticsearch **8.0 or newer**; 5.x/7.x are refused at connect time. 7.x can
   only filter *after* the graph walk, which makes narrow ACL or path filters
   return short pages, so it is not offered as a vector store.
+- Which `index_type` values exist depends on the server: `hnsw` from 8.0,
+  `flat` from 8.13 and `bbq_hnsw` from 8.18. The version is checked before the
+  collection is created, so a mapping the cluster cannot take fails immediately
+  instead of halfway through.
 - Dense embeddings that fit `dense_vector`: at most **4096** dimensions.
 - Dense-only: the 8.11+ `sparse_vector` type is not wired up, so
   `sparse_weight` must be `0`.
@@ -51,8 +55,8 @@ needed, and no Elasticsearch client version has to match the server.
 | `verify_certs` | `true` | Set `false` only for a self-signed test cluster |
 | `ca_certs` | - | CA bundle path for TLS |
 | `request_timeout` | `30` | Seconds |
-| `index_type` | `hnsw` | `hnsw` indexes vectors for kNN; `flat` keeps them unindexed and scores every candidate exactly |
-| `m`, `ef_construction` | `16`, `100` | HNSW build parameters |
+| `index_type` | `hnsw` | Written verbatim as the `dense_vector` field's `index_options.type`: `hnsw`, `flat` or `bbq_hnsw` |
+| `m`, `ef_construction` | `16`, `100` | HNSW build parameters; the flat index types do not use them |
 | `num_candidates` | unset | Per-shard candidate list for kNN; unset uses Elasticsearch's `1.5 * k`. Raise it when filters are narrow and recall matters |
 | `number_of_shards` / `number_of_replicas` | `1` / `0` | Index settings |
 | `refresh` | `wait_for` | `wait_for` makes writes visible before they return; `false` is faster for bulk import but reads lag by `index.refresh_interval` |
@@ -65,9 +69,9 @@ index name: lowercase, no `/ \ * ? " < > | , # :` and no leading `_`, `-` or
 
 ## What you get
 
-- Approximate kNN search with `cosine`, `l2` and `ip` through the top-level
-  `knn` search. Its `filter` is applied **inside** the graph walk, so an ACL or
-  path filter that matches a small subset still returns a full page.
+- Vector search over `cosine`, `l2` and `ip` through the top-level `knn`
+  search. Its `filter` is applied **inside** the graph walk, so an ACL or path
+  filter that matches a small subset still returns a full page.
 - The usual OpenViking filters: account/ACL predicates, path scope with relative
   depth, tag lists, ranges on timestamps, `must_not`, `contains` on keyword
   fields.
@@ -80,26 +84,51 @@ search, and drops the first `offset` hits locally. A page beyond
 `max_result_window` (10,000 by default, which is also Elasticsearch's kNN cap)
 fails instead of silently truncating.
 
+## Index types
+
+`index_type` is Elasticsearch's own `index_options.type`. It is part of the
+mapping, so it is fixed for the lifetime of a collection. Three types are
+supported:
+
+| `index_type` | Shape | Memory | Minimum server |
+|---|---|---|---|
+| `hnsw` | float HNSW graph, the default | 1x | 8.0 |
+| `flat` | no graph, exact brute-force kNN | 1x | 8.13 |
+| `bbq_hnsw` | HNSW over binary-quantized vectors | 1/32 | 8.18 |
+
+`hnsw` gives the best recall and uses the most memory. `flat` answers exactly
+(recall 1.0) at a cost that grows with the collection. `bbq_hnsw` compresses each
+dimension to one bit, cutting memory to roughly 1/32 for a small hit in recall,
+which is what you want when many vectors do not fit in RAM.
+
+`bbq_hnsw` has one hard limit: at least 64 dimensions. That is rejected at
+configuration time, before an index has to be created.
+
+Quantization is not free: Elasticsearch already oversamples quantized fields 3x
+at query time and re-scores with the raw float vectors, so `num_candidates` stays
+the recall knob; keep raising it when filters are narrow.
+
 ## Scores
 
 `_score` is Elasticsearch's kNN score, not the raw similarity: `(1 + cosine)/2`
-for `cosine`, `(1 + dot)/2` for `ip`, and `1 / (1 + l2²)` for `l2`. Ordering is
-the same as scoring with the similarity function directly, but absolute values
-live on a 0-1 scale, so do not copy thresholds calibrated on another backend.
+for `cosine`, `(1 + dot)/2` for `ip`, and `1 / (1 + l2²)` for `l2`. All three
+index types use that scale, `flat` included. Ordering is the same as scoring with
+the similarity function directly, but absolute values live on a 0-1 scale, so do
+not copy thresholds calibrated on another backend.
 
 ## Trade-offs
 
-**Flat mode is a scan.** `"index_type": "flat"` maps the field with
-`index: false` and scores every matching document through `script_score`. That
-is exact and filter-friendly, but its cost grows with collection size. Use it
-for small collections or when exactness matters more than latency.
+**Flat scans.** `index_type: flat` builds no graph, so kNN scores every candidate
+exactly: recall is 1.0 and cost grows with collection size. Use it for small
+collections, when exactness matters more than latency, or when a filter leaves
+only a few thousand vectors, which is often faster than HNSW.
 
-**Quantization is pinned.** 9.0 indexes `float` vectors as `int8_hnsw` by
-default for memory reasons. This backend writes an explicit
-`index_options: {type: hnsw}` so recall matches a plain float HNSW graph, at
-about 4x the RAM of the 9.0 default. Changing that is a mapping change: create
-the collection with the desired options and re-import, and keep
-`rescore_vector` in mind if you choose a quantized type.
+**Quantization is a choice.** 9.0 indexes `float` vectors as `int8_hnsw` by
+default for memory reasons. This backend writes an explicit `hnsw` so recall
+matches a plain float HNSW graph, at about 4x the RAM of the 9.0 default. Pick
+`bbq_hnsw` instead when memory is the constraint: about 1/32 of the memory, with
+the recall loss bought back through `num_candidates`. Changing the type is a
+mapping change: create the collection with the type you want and re-import.
 
 **No sparse vectors.** Hybrid dense+sparse retrieval needs another backend;
 `sparse_weight > 0` is rejected at configuration time.
@@ -148,5 +177,6 @@ curl -s "$ES/_cat/indices/context*?v"
 curl -s "$ES/context/_mapping?pretty" | head -40
 ```
 
-The mapping should show an indexed `dense_vector` field with the configured
-dimensions and similarity, plus a `content` text field.
+The mapping should show a `dense_vector` field with the configured dimensions,
+similarity and `index_options.type` (equal to your `index_type`), plus a
+`content` text field.

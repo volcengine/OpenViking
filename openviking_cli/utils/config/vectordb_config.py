@@ -467,6 +467,15 @@ class ElasticsearchConfig(BaseModel):
     created together with the collection mapping: Elasticsearch cannot add or
     drop a per-index ANN structure later, so ``index_type`` and the build
     parameters are fixed for the lifetime of a collection.
+
+    ``index_type`` is written verbatim as ``index_options.type``:
+
+    * ``hnsw`` (8.0+) - float HNSW graph, the backend's default;
+    * ``flat`` (8.13+) - brute-force exact kNN, no graph;
+    * ``bbq_hnsw`` (8.18+) - HNSW over binary-quantized vectors, about 32x
+      less memory at some cost in recall.
+
+    ``bbq_hnsw`` needs at least 64 dimensions.
     """
 
     hosts: list[str] = Field(
@@ -482,16 +491,25 @@ class ElasticsearchConfig(BaseModel):
     verify_certs: bool = Field(default=True, description="Verify the server TLS certificate")
     ca_certs: Optional[str] = Field(default=None, description="Path to a CA bundle for TLS")
     request_timeout: float = Field(default=30.0, gt=0, allow_inf_nan=False)
-    index_type: Literal["hnsw", "flat"] = Field(
+    index_type: Literal["hnsw", "flat", "bbq_hnsw"] = Field(
         default="hnsw",
         description=(
-            "'hnsw' builds an approximate graph index; 'flat' keeps vectors unindexed "
-            "and scores every candidate exactly"
+            "Elasticsearch index_options.type. 'hnsw' builds a float HNSW graph; 'flat' "
+            "scans exactly without a graph (8.13+); 'bbq_hnsw' builds an HNSW graph over "
+            "binary-quantized vectors, about 32x less memory (8.18+, needs 64+ dimensions)"
         ),
     )
-    m: StrictInt = Field(default=16, ge=4, le=64, description="HNSW links per node")
+    m: StrictInt = Field(
+        default=16,
+        ge=4,
+        le=64,
+        description="HNSW links per node; ignored by the flat index types",
+    )
     ef_construction: StrictInt = Field(
-        default=100, ge=4, le=1000, description="HNSW construction candidate list size"
+        default=100,
+        ge=4,
+        le=1000,
+        description="HNSW construction candidate list size; ignored by the flat index types",
     )
     num_candidates: Optional[StrictInt] = Field(
         default=None,
@@ -722,6 +740,12 @@ class VectorDBBackendConfig(BaseModel):
                 raise ValueError(
                     "the elasticsearch backend is dense-only; set sparse_weight=0 "
                     "or use a backend with sparse support"
+                )
+            index_type = self.elasticsearch.index_type
+            if index_type.startswith("bbq_") and self.dimension < 64:
+                raise ValueError(
+                    f"elasticsearch index_type {index_type!r} needs at least 64 dimensions, "
+                    f"got {self.dimension}"
                 )
         elif self.backend == "opengauss":
             if not self.opengauss:

@@ -12,8 +12,9 @@ Design notes
   created.
 * Indexed dense search uses the top-level ``knn`` search, whose ``filter`` is
   applied inside the graph walk, so a narrow ACL or path scope still returns
-  ``limit`` rows. ``index_type: flat`` keeps vectors out of the HNSW graph and
-  scores every candidate exactly through ``script_score``.
+  ``limit`` rows. ``index_type`` selects Elasticsearch's
+  ``index_options.type``: ``hnsw`` (float graph), ``bbq_hnsw`` (binary
+  quantized graph) or ``flat`` (no graph, exact scan).
 * Collection and index metadata live in a companion ``<collection>__ov_meta``
   index, because Elasticsearch has no table catalog to hold them.
 """
@@ -45,7 +46,12 @@ from openviking_cli.exceptions import (
 from openviking_cli.utils import get_logger
 
 from .client import ElasticsearchClient, ElasticsearchError
-from .mapping import URI_DEPTH_FIELD, es_similarity, field_properties
+from .mapping import (
+    URI_DEPTH_FIELD,
+    es_similarity,
+    field_properties,
+    validate_index_type,
+)
 from .query import MATCH_ALL, build_query, path_depth
 
 logger = get_logger(__name__)
@@ -57,12 +63,6 @@ _KEYWORD_MAX_CANDIDATES = 100_000
 # The ``knn`` search collects at most this many nearest neighbours per shard
 # (``num_candidates``) and returns at most this many hits (``k``).
 _KNN_MAX_CANDIDATES = 10_000
-
-_SIMILARITY_SCRIPT = {
-    "cosine": "cosineSimilarity(params.q, '{field}')",
-    "ip": "dotProduct(params.q, '{field}')",
-    "l2": "1 / (1 + l2norm(params.q, '{field}'))",
-}
 
 
 class _ElasticsearchIndex(IIndex):
@@ -143,7 +143,6 @@ class ElasticsearchCollection(ICollection):
         self._refresh = refresh
         self._max_result_window = int(max_result_window)
         self._num_candidates = num_candidates
-        self._index_type = str(meta.get("_index_type") or "hnsw")
         self._lock = threading.RLock()
         self._bulk_scope = 0
         self._field_types = {
@@ -282,6 +281,8 @@ class ElasticsearchCollection(ICollection):
                 f"Elasticsearch logical index type {index_type!r} differs from the "
                 f"mapping ({mapped_type!r}); the ANN structure cannot change in place"
             )
+        if self._dim:
+            validate_index_type(index_type, self._dim)
         distance = (vector.get("Distance") or self._distance).lower()
         if distance != self._distance:
             raise ValueError(
@@ -593,8 +594,8 @@ class ElasticsearchCollection(ICollection):
                 f"got {len(values)}"
             )
         if self._distance == "cosine" and _vector_norm(values) == 0.0:
-            # cosineSimilarity rejects a zero-magnitude query vector with a
-            # query failure rather than returning no hits.
+            # A zero-magnitude cosine query vector fails the knn search rather
+            # than returning no hits.
             raise ValueError("Elasticsearch cosine search requires a non-zero query vector")
         return values
 
@@ -626,43 +627,23 @@ class ElasticsearchCollection(ICollection):
             return SearchResult(data=[])
         vector = self._validate_vector(dense_vector)
         del return_detail_info
-        if self._index_type == "hnsw":
-            return SearchResult(
-                data=self._search_knn(
-                    vector,
-                    limit=limit,
-                    offset=offset,
-                    filters=filters,
-                    output_fields=output_fields,
-                )
+        return SearchResult(
+            data=self._search_knn(
+                vector,
+                limit=limit,
+                offset=offset,
+                filters=filters,
+                output_fields=output_fields,
             )
-        query = {
-            "script_score": {
-                "query": {
-                    "bool": {
-                        "filter": [
-                            self._filter_query(filters),
-                            {"exists": {"field": self._vector_field}},
-                        ]
-                    }
-                },
-                "script": {
-                    "source": _SIMILARITY_SCRIPT[self._distance].format(field=self._vector_field),
-                    "params": {"q": vector},
-                },
-            }
-        }
-        body = self._query_body(
-            query=query, limit=limit, offset=offset, output_fields=output_fields
         )
-        return SearchResult(data=self._search(body))
 
     def _knn_candidates(self, k: int) -> int:
         """Per-shard candidate list for the ``knn`` search.
 
         Elasticsearch defaults to ``1.5 * k``; a larger list trades latency for
         recall, which narrow pre-filters appreciate. ``num_candidates`` must be
-        at least ``k`` and at most 10,000.
+        at least ``k`` and at most 10,000. Flat index types answer exactly and
+        ignore the list, but the parameter is accepted for them too.
         """
         wanted = self._num_candidates if self._num_candidates else math.ceil(k * 1.5)
         return min(_KNN_MAX_CANDIDATES, max(k, int(wanted)))
@@ -681,6 +662,7 @@ class ElasticsearchCollection(ICollection):
         ``k`` has to cover the page, so it is ``offset + limit``; the rows before
         ``offset`` are dropped from the returned page. Elasticsearch caps ``k``
         and ``num_candidates`` at 10,000, which is the default result window too.
+        A flat index runs the same query and answers it exactly.
         """
         self._validate_pagination(limit, offset)
         page = offset + limit

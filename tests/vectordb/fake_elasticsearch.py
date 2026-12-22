@@ -22,6 +22,17 @@ def _segments(path: str) -> list[str]:
     return [part for part in path.strip("/").split("/") if part]
 
 
+# Mirrors Elasticsearch's own acceptance rules for ``index_options.type``, so a
+# mapping this backend writes has to be one a real cluster would take.
+_INDEX_TYPE_MIN_VERSION = {
+    "hnsw": (8, 0),
+    "flat": (8, 13),
+    "bbq_hnsw": (8, 18),
+}
+_GRAPH_INDEX_TYPES = {"hnsw", "bbq_hnsw"}
+_BBQ_MIN_DIMS = 64
+
+
 class FakeElasticsearch:
     def __init__(self, *, version: str = "9.0.0"):
         self.version = version
@@ -55,6 +66,9 @@ class FakeElasticsearch:
             if method == "PUT":
                 if index is not None:
                     return self._error(400, "resource_already_exists_exception")
+                rejection = self._validate_mapping(body.get("mappings") or {})
+                if rejection:
+                    return self._error(400, rejection)
                 self.indices[parts[0]] = {"mapping": body.get("mappings") or {}, "docs": {}}
                 return self._json({"acknowledged": True})
             if method == "DELETE":
@@ -108,6 +122,44 @@ class FakeElasticsearch:
             return self._json({"result": "deleted" if existed else "not_found"})
 
         return self._error(400, f"fake_elasticsearch_unsupported:{method}:{request.url.path}")
+
+    # ------------------------------------------------------------------
+    # Mapping validation
+    # ------------------------------------------------------------------
+
+    def _validate_mapping(self, mappings: dict[str, Any]) -> str | None:
+        """Return the reason a real cluster would reject this mapping, if any."""
+        for name, mapping in (mappings.get("properties") or {}).items():
+            if not isinstance(mapping, dict) or mapping.get("type") != "dense_vector":
+                continue
+            reason = self._validate_dense_vector(mapping)
+            if reason:
+                return f"mapper_parsing_exception: field [{name}] {reason}"
+        return None
+
+    def _validate_dense_vector(self, mapping: dict[str, Any]) -> str | None:
+        dims = int(mapping.get("dims") or 0)
+        if mapping.get("index", True) is False:
+            if "similarity" in mapping:
+                return "requires field [index] to be configured in order to use [similarity]"
+            if "index_options" in mapping:
+                return "requires field [index] to be configured in order to use [index_options]"
+            return None
+        # An indexed float field defaults to hnsw when index_options is omitted.
+        options = mapping.get("index_options") or {"type": "hnsw"}
+        index_type = options.get("type")
+        minimum = _INDEX_TYPE_MIN_VERSION.get(str(index_type))
+        if minimum is None:
+            return f"unknown index type [{index_type}]"
+        if _version_tuple(self.version) < minimum:
+            return f"unknown index type [{index_type}]"
+        if index_type not in _GRAPH_INDEX_TYPES:
+            for key in ("m", "ef_construction"):
+                if key in options:
+                    return f"unknown parameter [{key}] in [index_options] for [{index_type}]"
+        if str(index_type).startswith("bbq_") and dims < _BBQ_MIN_DIMS:
+            return f"[{index_type}] does not support dimensions fewer than {_BBQ_MIN_DIMS}; provided={dims}"
+        return None
 
     # ------------------------------------------------------------------
     # Endpoint implementations
@@ -246,6 +298,11 @@ class FakeElasticsearch:
     @staticmethod
     def _error(status: int, reason: str) -> httpx.Response:
         return httpx.Response(status, json={"error": {"type": reason, "reason": reason}})
+
+
+def _version_tuple(version: str) -> tuple[int, int]:
+    parts = version.split(".")
+    return int(parts[0]), int(parts[1]) if len(parts) > 1 else 0
 
 
 def _values(doc: dict[str, Any], field: str) -> list[Any]:

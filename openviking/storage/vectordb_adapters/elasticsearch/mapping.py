@@ -16,6 +16,23 @@ from typing import Any
 # and cosine/dot_product similarities require float vectors.
 MAX_VECTOR_DIMENSION = 4096
 
+# Every ``index_options.type`` this backend writes, with the server version that
+# first accepts it. An older cluster rejects the mapping outright, so the adapter
+# checks the connected version before creating the index.
+INDEX_TYPE_MIN_VERSION: dict[str, tuple[int, int]] = {
+    "hnsw": (8, 0),
+    "flat": (8, 13),
+    "bbq_hnsw": (8, 18),
+}
+
+# Only the HNSW index types build a graph, so only they take ``m`` and
+# ``ef_construction``; Elasticsearch rejects those keys on a flat index.
+GRAPH_INDEX_TYPES = frozenset({"hnsw", "bbq_hnsw"})
+QUANTIZED_INDEX_TYPES = frozenset({"bbq_hnsw"})
+
+# bbq quantizes each dimension to one bit and rejects smaller vectors.
+BBQ_MIN_DIMENSION = 64
+
 # A path depth is derived so depth-bounded PathScope filters become a plain
 # numeric range instead of a per-document script.
 URI_DEPTH_FIELD = "_ov_uri_depth"
@@ -56,6 +73,23 @@ def _field_mapping(field: dict[str, Any]) -> dict[str, Any] | None:
             "format": "strict_date_optional_time||epoch_millis",
         }
     return None
+
+
+def validate_index_type(index_type: str, dim: int) -> str:
+    """Reject an index type the collection mapping cannot carry.
+
+    The bbq dimension limit is Elasticsearch's own, so failing here turns a
+    rejected ``PUT <index>`` into a message that names the limit.
+    """
+    if index_type not in INDEX_TYPE_MIN_VERSION:
+        supported = ", ".join(INDEX_TYPE_MIN_VERSION)
+        raise ValueError(f"Unsupported Elasticsearch index_type {index_type!r}; use {supported}")
+    if index_type.startswith("bbq_") and dim < BBQ_MIN_DIMENSION:
+        raise ValueError(
+            f"Elasticsearch index_type {index_type!r} needs at least {BBQ_MIN_DIMENSION} "
+            f"vector dimensions, got {dim}"
+        )
+    return index_type
 
 
 def vector_dimension(fields: list[dict[str, Any]]) -> int:
@@ -106,6 +140,7 @@ def build_mapping(
             f"Elasticsearch dense_vector dimension must be between 1 and "
             f"{MAX_VECTOR_DIMENSION}, got {dim}"
         )
+    validate_index_type(index_type, dim)
 
     properties: dict[str, Any] = {}
     for field in fields:
@@ -117,18 +152,14 @@ def build_mapping(
             vector: dict[str, Any] = {
                 "type": "dense_vector",
                 "dims": dim,
-                "index": index_type == "hnsw",
+                "index": True,
+                "similarity": es_similarity(distance),
             }
-            if index_type == "hnsw":
-                # Elasticsearch rejects ``similarity`` (and ``index_options``) on a
-                # field with ``index: false``; the script_score path defines the
-                # metric itself, so the flat mapping leaves both out.
-                vector["similarity"] = es_similarity(distance)
-                vector["index_options"] = {
-                    "type": "hnsw",
-                    "m": int(m),
-                    "ef_construction": int(ef_construction),
-                }
+            index_options: dict[str, Any] = {"type": index_type}
+            if index_type in GRAPH_INDEX_TYPES:
+                index_options["m"] = int(m)
+                index_options["ef_construction"] = int(ef_construction)
+            vector["index_options"] = index_options
             properties[str(name)] = vector
             continue
         if field_type == "sparse_vector":

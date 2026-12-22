@@ -5,8 +5,9 @@
 Elasticsearch stores dense vectors in ``dense_vector`` fields. Indexed search
 uses the top-level ``knn`` search, whose ``filter`` is applied during the graph
 walk, so narrow ACL or path filters still return ``limit`` rows.
-``index_type: flat`` keeps vectors out of the graph and scores every candidate
-exactly through ``script_score`` at the cost of a full scan.
+``index_type`` selects the Elasticsearch ``index_options.type``: ``hnsw`` and
+``bbq_hnsw`` build a graph over float or binary-quantized vectors, ``flat``
+answers exactly by scanning without one.
 
 What this backend does not do, on purpose:
   * sparse vectors (the 8.11+ ``sparse_vector`` type is not wired up;
@@ -32,7 +33,15 @@ from openviking_cli.utils.config.vectordb_config import (
 
 from .elasticsearch.client import ElasticsearchClient
 from .elasticsearch.collection import ElasticsearchCollection
-from .elasticsearch.mapping import MAX_VECTOR_DIMENSION, build_mapping, vector_dimension
+from .elasticsearch.mapping import (
+    GRAPH_INDEX_TYPES,
+    INDEX_TYPE_MIN_VERSION,
+    MAX_VECTOR_DIMENSION,
+    QUANTIZED_INDEX_TYPES,
+    build_mapping,
+    validate_index_type,
+    vector_dimension,
+)
 from .elasticsearch.query import path_depth
 
 logger = get_logger(__name__)
@@ -132,12 +141,14 @@ class ElasticsearchCollectionAdapter(CollectionAdapter):
 
     def probe_capabilities(self) -> Dict[str, Any]:
         version = self._client.server_version or self._client.check_version()
+        index_type = self._config.index_type
         return {
             "backend": "elasticsearch",
             "server_version": ".".join(map(str, version)),
-            "index_type": self._config.index_type,
+            "index_type": index_type,
             "distance_metric": self._distance_metric,
-            "filtered_knn": self._config.index_type == "hnsw",
+            "filtered_knn": True,
+            "quantized": index_type in QUANTIZED_INDEX_TYPES,
             "sparse_vectors": False,
             "server_side_grep": False,
             "catalog_items": False,
@@ -209,13 +220,26 @@ class ElasticsearchCollectionAdapter(CollectionAdapter):
                 "Elasticsearch collection index_type differs from the configured index_type; "
                 "the ANN mapping cannot be changed in place, create a new collection"
             )
-        if self._config.index_type == "hnsw" and (
+        if self._config.index_type in GRAPH_INDEX_TYPES and (
             meta.get("_m") != self._config.m
             or meta.get("_ef_construction") != self._config.ef_construction
         ):
             raise ValueError(
                 "Elasticsearch HNSW build parameters differ from the collection mapping; "
                 "create a new collection to change them"
+            )
+
+    def _require_index_type_supported(self, index_type: str) -> None:
+        """Fail before the PUT when the connected cluster predates the index type."""
+        minimum = INDEX_TYPE_MIN_VERSION.get(index_type)
+        if minimum is None:
+            return
+        version = self._client.server_version or self._client.check_version()
+        if version < minimum:
+            raise ValueError(
+                f"Elasticsearch index_type {index_type!r} requires server "
+                f"{minimum[0]}.{minimum[1]} or newer; the connected cluster reports "
+                f"{version[0]}.{version[1]}"
             )
 
     def _create_backend_collection(self, meta: Dict[str, Any]) -> Collection:
@@ -226,6 +250,8 @@ class ElasticsearchCollectionAdapter(CollectionAdapter):
                 f"Elasticsearch dense_vector dimension must be between 1 and "
                 f"{MAX_VECTOR_DIMENSION}, got {dim}"
             )
+        validate_index_type(self._config.index_type, dim)
+        self._require_index_type_supported(self._config.index_type)
         if self._sparse_weight > 0:
             raise NotImplementedError(
                 "this Elasticsearch backend is dense-only; set sparse_weight=0"
@@ -375,7 +401,7 @@ class ElasticsearchCollectionAdapter(CollectionAdapter):
             "ScalarIndex": list(scalar_index_fields),
             "build_params": (
                 {"m": self._config.m, "ef_construction": self._config.ef_construction}
-                if self._config.index_type == "hnsw"
+                if self._config.index_type in GRAPH_INDEX_TYPES
                 else {}
             ),
         }

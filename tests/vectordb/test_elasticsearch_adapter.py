@@ -41,13 +41,14 @@ def make_adapter(
     fake: FakeElasticsearch,
     *,
     name: str = "ctx_test",
+    dim: int = DIM,
     elasticsearch: ElasticsearchConfig | None = None,
     **config_kwargs,
 ) -> ElasticsearchCollectionAdapter:
     config = VectorDBBackendConfig(
         backend="elasticsearch",
         name=name,
-        dimension=DIM,
+        dimension=dim,
         elasticsearch=elasticsearch or ElasticsearchConfig(hosts=["http://es:9200"]),
         **config_kwargs,
     )
@@ -62,11 +63,23 @@ def make_adapter(
     )
 
 
-def created_adapter(fake: FakeElasticsearch, **kwargs) -> ElasticsearchCollectionAdapter:
-    adapter = make_adapter(fake, **kwargs)
+def schema_with_dim(dim: int = DIM) -> dict:
+    return {
+        **SCHEMA,
+        "Fields": [
+            {**field, "Dim": dim} if field["FieldName"] == "vector" else field
+            for field in SCHEMA["Fields"]
+        ],
+    }
+
+
+def created_adapter(
+    fake: FakeElasticsearch, *, dim: int = DIM, schema: dict | None = None, **kwargs
+) -> ElasticsearchCollectionAdapter:
+    adapter = make_adapter(fake, dim=dim, **kwargs)
     assert adapter.create_collection(
         adapter.collection_name,
-        SCHEMA,
+        schema if schema is not None else schema_with_dim(dim),
         distance=adapter._distance_metric,
         sparse_weight=0.0,
         index_name="default",
@@ -74,7 +87,10 @@ def created_adapter(fake: FakeElasticsearch, **kwargs) -> ElasticsearchCollectio
     return adapter
 
 
-def records():
+def records(dim: int = DIM):
+    def vector(*head: float) -> list[float]:
+        return [*head, *([0.0] * (dim - len(head)))]
+
     return [
         {
             "id": "r1",
@@ -85,7 +101,7 @@ def records():
             "abstract": "alpha document",
             "search_tags": ["docs", "alpha"],
             "content": "the quick brown fox jumps",
-            "vector": [1.0, 0.0, 0.0, 0.0],
+            "vector": vector(1.0),
         },
         {
             "id": "r2",
@@ -96,7 +112,7 @@ def records():
             "abstract": "beta document",
             "search_tags": ["docs"],
             "content": "a lazy dog sleeps",
-            "vector": [0.0, 1.0, 0.0, 0.0],
+            "vector": vector(0.0, 1.0),
         },
         {
             "id": "r3",
@@ -106,7 +122,7 @@ def records():
             "abstract": "gamma note",
             "search_tags": [],
             "content": "brown bear",
-            "vector": [0.7, 0.7, 0.0, 0.0],
+            "vector": vector(0.7, 0.7),
         },
     ]
 
@@ -423,17 +439,113 @@ def test_num_candidates_is_configurable():
     assert fake.searches[-1]["knn"]["num_candidates"] == 64
 
 
-def test_flat_index_stays_on_script_score_without_a_similarity():
+def test_flat_index_type_creates_a_searchable_flat_field():
     fake = FakeElasticsearch(version="9.0.0")
     adapter = created_adapter(
         fake, elasticsearch=ElasticsearchConfig(hosts=["http://es:9200"], index_type="flat")
     )
     adapter.upsert(records())
     vector = fake.indices["ctx_test"]["mapping"]["properties"]["vector"]
-    # Elasticsearch rejects similarity/index_options when index is false.
-    assert vector["index"] is False
-    assert "similarity" not in vector
+    assert vector["index"] is True
+    assert vector["similarity"] == "cosine"
+    assert vector["index_options"] == {"type": "flat"}
+    index_meta = adapter.get_collection().get_index_meta_data("default")
+    assert index_meta["VectorIndex"]["IndexType"] == "flat"
+    assert index_meta["build_params"] == {}
+
     hits = adapter.query(query_vector=[1.0, 0.0, 0.0, 0.0], limit=3)
     assert [hit["id"] for hit in hits] == ["r1", "r3", "r2"]
-    assert "script_score" in fake.searches[-1]["query"]
-    assert "knn" not in fake.searches[-1]
+    # A flat index still answers the knn search; it just does so exactly.
+    assert "knn" in fake.searches[-1]
+    assert "query" not in fake.searches[-1]
+    assert hits[0]["_score"] == pytest.approx(1.0)
+    assert hits[1]["_score"] == pytest.approx(0.8536, abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("index_type", "server", "dim"),
+    [
+        ("hnsw", "8.0.0", DIM),
+        ("flat", "8.13.0", DIM),
+        ("bbq_hnsw", "8.18.0", 64),
+        ("bbq_hnsw", "9.0.0", 64),
+    ],
+)
+def test_every_index_type_round_trips_on_a_supporting_server(index_type, server, dim):
+    fake = FakeElasticsearch(version=server)
+    adapter = created_adapter(
+        fake,
+        dim=dim,
+        elasticsearch=ElasticsearchConfig(hosts=["http://es:9200"], index_type=index_type),
+    )
+    mapping = fake.indices["ctx_test"]["mapping"]["properties"]["vector"]
+    assert mapping["index_options"]["type"] == index_type
+    index_meta = adapter.get_collection().get_index_meta_data("default")
+    assert index_meta["VectorIndex"]["IndexType"] == index_type
+    expected_build = {"m": 16, "ef_construction": 100} if index_type in {"hnsw", "bbq_hnsw"} else {}
+    assert index_meta["build_params"] == expected_build
+
+    adapter.upsert(records(dim))
+    hits = adapter.query(query_vector=[1.0, *([0.0] * (dim - 1))], limit=2)
+    assert [hit["id"] for hit in hits] == ["r1", "r3"]
+
+
+@pytest.mark.parametrize(
+    ("index_type", "server", "needed", "dim"),
+    [
+        ("flat", "8.12.2", "8.13", DIM),
+        ("bbq_hnsw", "8.17.1", "8.18", 64),
+    ],
+)
+def test_index_type_of_a_newer_server_is_refused_before_create(index_type, server, needed, dim):
+    fake = FakeElasticsearch(version=server)
+    adapter = make_adapter(
+        fake,
+        dim=dim,
+        elasticsearch=ElasticsearchConfig(hosts=["http://es:9200"], index_type=index_type),
+    )
+    with pytest.raises(ValueError, match=rf"{index_type!r} requires server {needed}"):
+        adapter.create_collection(
+            adapter.collection_name,
+            schema_with_dim(dim),
+            distance="cosine",
+            sparse_weight=0.0,
+            index_name="default",
+        )
+    assert "ctx_test" not in fake.indices
+
+
+def test_bbq_dimension_is_checked_before_the_index_is_created():
+    fake = FakeElasticsearch(version="9.0.0")
+    adapter = make_adapter(
+        fake,
+        dim=64,
+        elasticsearch=ElasticsearchConfig(hosts=["http://es:9200"], index_type="bbq_hnsw"),
+    )
+    with pytest.raises(ValueError, match="at least 64"):
+        adapter.create_collection(
+            adapter.collection_name,
+            schema_with_dim(32),
+            distance="cosine",
+            sparse_weight=0.0,
+            index_name="default",
+        )
+    assert "ctx_test" not in fake.indices
+
+
+def test_probe_capabilities_describe_the_index_type():
+    fake = FakeElasticsearch(version="9.0.0")
+    quantized = make_adapter(
+        fake,
+        dim=64,
+        elasticsearch=ElasticsearchConfig(hosts=["http://es:9200"], index_type="bbq_hnsw"),
+    ).probe_capabilities()
+    assert quantized["index_type"] == "bbq_hnsw"
+    assert quantized["filtered_knn"] is True
+    assert quantized["quantized"] is True
+
+    plain = make_adapter(
+        fake, elasticsearch=ElasticsearchConfig(hosts=["http://es:9200"], index_type="hnsw")
+    ).probe_capabilities()
+    assert plain["filtered_knn"] is True
+    assert plain["quantized"] is False

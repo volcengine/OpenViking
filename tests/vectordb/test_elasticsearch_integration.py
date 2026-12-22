@@ -5,6 +5,9 @@
 Set ``OPENVIKING_ELASTICSEARCH_HOSTS`` (comma separated) to run these; optional
 ``OPENVIKING_ELASTICSEARCH_USERNAME`` / ``OPENVIKING_ELASTICSEARCH_PASSWORD``
 and ``OPENVIKING_ELASTICSEARCH_API_KEY`` supply credentials.
+
+The index-type cases skip themselves on a cluster that predates the type, so the
+same file works against 8.0 through 9.x.
 """
 
 import os
@@ -13,6 +16,7 @@ import uuid
 import pytest
 
 from openviking.storage.expr import Eq, PathScope
+from openviking.storage.vectordb_adapters.elasticsearch.mapping import INDEX_TYPE_MIN_VERSION
 from openviking.storage.vectordb_adapters.elasticsearch_adapter import (
     ElasticsearchCollectionAdapter,
 )
@@ -21,6 +25,8 @@ from openviking_cli.utils.config.vectordb_config import ElasticsearchConfig
 pytestmark = pytest.mark.integration
 
 DIM = 4
+# bbq quantizes to single bits and needs at least 64 dimensions.
+BBQ_DIM = 64
 SCHEMA = {
     "CollectionName": "context",
     "Description": "integration",
@@ -38,6 +44,8 @@ SCHEMA = {
     "ScalarIndex": ["uri", "context_type", "level", "updated_at", "search_tags"],
     "FullText": [{"Field": "content", "Tokenizer": "standard"}],
 }
+
+INDEX_TYPES = list(INDEX_TYPE_MIN_VERSION)
 
 
 def _config() -> ElasticsearchConfig:
@@ -64,51 +72,71 @@ def _adapter(index_type: str = "hnsw") -> ElasticsearchCollectionAdapter:
     )
 
 
-@pytest.mark.parametrize("index_type", ["hnsw", "flat"])
+def _schema(dim: int = DIM) -> dict:
+    return {
+        **SCHEMA,
+        "Fields": [
+            {**field, "Dim": dim} if field["FieldName"] == "vector" else field
+            for field in SCHEMA["Fields"]
+        ],
+    }
+
+
+def _records(dim: int = DIM) -> list[dict]:
+    def vector(*head: float) -> list[float]:
+        return [*head, *([0.0] * (dim - len(head)))]
+
+    return [
+        {
+            "id": "r1",
+            "uri": "viking://resources/a/one.md",
+            "context_type": "resource",
+            "level": 2,
+            "updated_at": "2026-01-01T00:00:00Z",
+            "abstract": "alpha",
+            "search_tags": ["docs"],
+            "content": "the quick brown fox",
+            "vector": vector(1.0),
+        },
+        {
+            "id": "r2",
+            "uri": "viking://resources/a/deep/two.md",
+            "context_type": "resource",
+            "level": 2,
+            "updated_at": "2026-02-01T00:00:00Z",
+            "abstract": "beta",
+            "search_tags": [],
+            "content": "a lazy dog",
+            "vector": vector(0.0, 1.0),
+        },
+    ]
+
+
+@pytest.mark.parametrize("index_type", INDEX_TYPES)
 def test_collection_round_trip(index_type):
     adapter = _adapter(index_type)
+    version = adapter._client.server_version
+    minimum = INDEX_TYPE_MIN_VERSION.get(index_type)
+    if minimum and version and version < minimum:
+        pytest.skip(f"cluster {version[0]}.{version[1]} predates index_type {index_type}")
+    dim = BBQ_DIM if index_type.startswith("bbq_") else DIM
     name = adapter.collection_name
     try:
         assert adapter.create_collection(
             name,
-            SCHEMA,
+            _schema(dim),
             distance="cosine",
             sparse_weight=0.0,
             index_name="default",
         )
-        adapter.upsert(
-            [
-                {
-                    "id": "r1",
-                    "uri": "viking://resources/a/one.md",
-                    "context_type": "resource",
-                    "level": 2,
-                    "updated_at": "2026-01-01T00:00:00Z",
-                    "abstract": "alpha",
-                    "search_tags": ["docs"],
-                    "content": "the quick brown fox",
-                    "vector": [1.0, 0.0, 0.0, 0.0],
-                },
-                {
-                    "id": "r2",
-                    "uri": "viking://resources/a/deep/two.md",
-                    "context_type": "resource",
-                    "level": 2,
-                    "updated_at": "2026-02-01T00:00:00Z",
-                    "abstract": "beta",
-                    "search_tags": [],
-                    "content": "a lazy dog",
-                    "vector": [0.0, 1.0, 0.0, 0.0],
-                },
-            ]
-        )
+        adapter.upsert(_records(dim))
         assert adapter.count() == 2
 
-        hits = adapter.query(query_vector=[1.0, 0.0, 0.0, 0.0], limit=2)
+        hits = adapter.query(query_vector=[1.0, *([0.0] * (dim - 1))], limit=2)
         assert [hit["id"] for hit in hits] == ["r1", "r2"]
 
         scoped = adapter.query(
-            query_vector=[1.0, 0.0, 0.0, 0.0],
+            query_vector=[1.0, *([0.0] * (dim - 1))],
             filter=PathScope("uri", "viking://resources", 2),
             limit=10,
         )

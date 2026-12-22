@@ -5,6 +5,7 @@ OpenViking 可以把 context collection 放在 Elasticsearch 里。这篇说明�
 ## 环境要求
 
 - Elasticsearch **8.0 及以上**，连接时拒绝 5.x/7.x。7.x 只能在图检索之后做过滤，账号或路径范围很窄时会返回不满一页，因此不作为向量库支持。
+- 可用的 `index_type` 跟服务端版本走：`hnsw` 8.0 起，`flat` 8.13 起，`bbq_hnsw` 8.18 起。建 collection 前先查版本，不够直接报错并说明要哪个版本，不会建到一半。
 - 稠密向量要能放进 `dense_vector`：最多 **4096** 维。
 - 只支持稠密向量：8.11+ 的 `sparse_vector` 类型没有接，`sparse_weight` 必须为 `0`。
 - 可访问的 HTTP 地址，basic auth 或 API key 二选一。
@@ -44,8 +45,8 @@ OpenViking 可以把 context collection 放在 Elasticsearch 里。这篇说明�
 | `verify_certs` | `true` | 只有自签测试集群才设 `false` |
 | `ca_certs` | - | TLS 用的 CA 证书路径 |
 | `request_timeout` | `30` | 秒 |
-| `index_type` | `hnsw` | `hnsw` 建图做 kNN；`flat` 不建索引，逐条精确打分 |
-| `m`、`ef_construction` | `16`、`100` | HNSW 建图参数 |
+| `index_type` | `hnsw` | 直接写成 `dense_vector` 的 `index_options.type`，可选 `hnsw`、`flat`、`bbq_hnsw`，见下面的「索引类型」 |
+| `m`、`ef_construction` | `16`、`100` | HNSW 建图参数，`flat` 系列用不上 |
 | `num_candidates` | 不设 | 每个分片的 kNN 候选数，不设时用 Elasticsearch 的 `1.5 * k`。过滤很窄又在意召回时调大 |
 | `number_of_shards` / `number_of_replicas` | `1` / `0` | 索引设置 |
 | `refresh` | `wait_for` | `wait_for` 写完即可读；`false` 适合批量导入，读会滞后到下一次 refresh |
@@ -55,22 +56,38 @@ collection 就是 Elasticsearch 索引，所以名字必须是合法索引名：
 
 ## 能做什么
 
-- 通过顶层 `knn` 检索做 `cosine`、`l2`、`ip` 近似检索。`knn` 的 `filter` 在图遍历过程中生效，所以账号或路径过滤命中很少时也能返回完整一页。
+- 向量检索：`cosine`、`l2`、`ip` 三种度量，统一走顶层 `knn`。`knn` 的 `filter` 在遍历过程中生效，所以账号或路径过滤命中很少时也能返回完整一页。
 - OpenViking 的常规过滤：账号/ACL 条件、带相对深度的 PathScope、标签列表、时间范围、`must_not`、keyword 字段的 `contains`。
 - 标量排序、计数、分组计数、fetch、部分更新、删除。
 - 对存下来的 `content` 字段做 BM25 关键词检索，`search_type: keywords` 也走它。
 
 每次向量检索都显式带 `k = offset + limit` 和 `num_candidates`，返回后在本地丢掉前 `offset` 条。超过 `max_result_window`（默认 10000，也是 Elasticsearch 的 kNN 上限）的分页会报错，不会静默截断。
 
+## 索引类型
+
+`index_type` 就是 Elasticsearch 的 `index_options.type`，建索引时写进 mapping，之后改不了。目前支持三个：
+
+| `index_type` | 形态 | 内存 | 最低版本 |
+|---|---|---|---|
+| `hnsw` | float HNSW 图，默认值 | 1x | 8.0 |
+| `flat` | 不建图，暴力精确检索 | 1x | 8.13 |
+| `bbq_hnsw` | HNSW + 二值量化 | 1/32 | 8.18 |
+
+默认 `hnsw`：召回最好，内存最大。`flat` 走精确检索，召回是 1.0，代价随数据量线性增长。`bbq_hnsw` 把每个维度压到 1 bit，内存降到大约 1/32，召回会低一点，是数据量大又想省内存时的选择。
+
+`bbq_hnsw` 还有个硬限制：向量维度至少 64。配置阶段就拦住，不会等到建索引才失败。
+
+量化不是白拿的：Elasticsearch 对量化字段默认在查询时多取 3 倍候选、再用原始 float 向量重排，所以 `num_candidates` 仍是主要的召回旋钮，过滤很窄时继续往上加。
+
 ## 分数
 
-`_score` 是 Elasticsearch 的 kNN 分数，不是原始相似度：`cosine` 是 `(1 + cosine)/2`，`ip` 是 `(1 + dot)/2`，`l2` 是 `1 / (1 + l2²)`。排序和直接用相似度打分一致，但绝对值落在 0-1 区间，别直接套用从其他后端标定出来的阈值。
+`_score` 是 Elasticsearch 的 kNN 分数，不是原始相似度：`cosine` 是 `(1 + cosine)/2`，`ip` 是 `(1 + dot)/2`，`l2` 是 `1 / (1 + l2²)`。三个索引类型都一样，`flat` 也是这个口径。排序和直接用相似度打分一致，但绝对值落在 0-1 区间，别直接套用从其他后端标定出来的阈值。
 
 ## 取舍
 
-**flat 是全量扫描。** `"index_type": "flat"` 把字段映射成 `index: false`，用 `script_score` 给每条命中的文档精确打分。结果精确、过滤友好，但代价随数据量线性增长。适合小集合，或者精确性比延迟重要时。
+**flat 是精确扫描。** `index_type: flat` 不建图，kNN 会扫过全部候选并精确打分，召回是 1.0，代价随数据量线性增长。几万条以内、或者精确性比延迟重要时用它；过滤后只剩几千条的场景也常常比 HNSW 快。
 
-**量化类型是固定的。** 9.0 默认把 `float` 向量建成 `int8_hnsw` 以省内存。这个后端显式写 `index_options: {type: hnsw}`，召回和普通 float HNSW 一致，代价是内存约为 9.0 默认值的 4 倍。要换量化类型属于改 mapping：新建 collection 重新导入；选量化类型时记得配合 `rescore_vector` 找回召回。
+**量化类型要自己选。** 9.0 默认把 `float` 向量建成 `int8_hnsw` 以省内存；这个后端默认显式写 `hnsw`，召回和普通 float HNSW 一致，代价是内存约为 9.0 默认值的 4 倍。想省内存就选 `bbq_hnsw`：内存降到大约 1/32，召回损失用 `num_candidates` 找回来。换类型属于改 mapping：新建 collection 重新导入。
 
 **没有稀疏向量。** 稠密加稀疏的混合检索得换后端，`sparse_weight > 0` 在配置阶段就会被拒。
 
@@ -82,7 +99,7 @@ collection 就是 Elasticsearch 索引，所以名字必须是合法索引名：
 
 **写入近实时。** 默认 `refresh: wait_for`，每次写等到下一次 refresh，可见延迟有上界，但单次写入最多花掉一个 `index.refresh_interval`。批量导入用 `refresh: false`，adapter 会在批量范围结束时 refresh 一次。
 
-**改 ANN 参数要新建 collection。** 相似度指标和 HNSW 参数写在 mapping 里，改 `index_type`、`m`、`ef_construction`、`distance_metric` 会直接报错，不会悄悄混用不同的向量空间；新建 collection 再重建。
+**改 ANN 参数要新建 collection。** `index_type`、`m`、`ef_construction`、`distance_metric` 都写在 mapping 里，改这些配置会被识别为和已有 collection 不一致并直接报错，不会悄悄混用不同的向量空间；新建 collection 再重建。
 
 **超时表现为 429。** Elasticsearch 9.0 把部分服务端超时从 5xx 改成 429。adapter 统一报成 `ElasticsearchError`，按可重试处理。
 
@@ -99,4 +116,4 @@ curl -s "$ES/_cat/indices/context*?v"
 curl -s "$ES/context/_mapping?pretty" | head -40
 ```
 
-mapping 里应该能看到带配置维度和相似度的 `dense_vector` 字段（`index: true`），以及 `content` text 字段。
+mapping 里应该能看到 `dense_vector` 字段带着配置的维度、相似度和 `index_options.type`（等于你选的 `index_type`），以及 `content` text 字段。

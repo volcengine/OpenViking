@@ -150,7 +150,7 @@ def test_mapping_maps_every_schema_field_and_skips_sparse():
     assert "sparse_vector" not in properties
 
 
-def test_flat_mapping_keeps_similarity_but_skips_ann_options():
+def test_flat_mapping_writes_the_flat_index_type_and_skips_graph_options():
     body = build_mapping(
         fields=[{"FieldName": "vector", "FieldType": "vector", "Dim": 4}],
         distance="ip",
@@ -161,11 +161,90 @@ def test_flat_mapping_keeps_similarity_but_skips_ann_options():
         number_of_replicas=0,
     )
     vector = body["mappings"]["properties"]["vector"]
-    assert vector["index"] is False
-    # Elasticsearch rejects similarity/index_options on an unindexed field; the
-    # script_score path defines the metric itself.
-    assert "similarity" not in vector
-    assert "index_options" not in vector
+    assert vector["index"] is True
+    assert vector["similarity"] == "dot_product"
+    # Elasticsearch rejects m/ef_construction on a flat index.
+    assert vector["index_options"] == {"type": "flat"}
+
+
+@pytest.mark.parametrize("index_type", ["hnsw", "bbq_hnsw"])
+def test_graph_index_types_carry_the_build_parameters(index_type):
+    body = build_mapping(
+        fields=[{"FieldName": "vector", "FieldType": "vector", "Dim": 128}],
+        distance="cosine",
+        index_type=index_type,
+        m=24,
+        ef_construction=200,
+        number_of_shards=1,
+        number_of_replicas=0,
+    )
+    vector = body["mappings"]["properties"]["vector"]
+    assert vector["index"] is True
+    assert vector["similarity"] == "cosine"
+    assert vector["index_options"] == {
+        "type": index_type,
+        "m": 24,
+        "ef_construction": 200,
+    }
+
+
+def _mapping(*, index_type: str, dim: int) -> dict:
+    return build_mapping(
+        fields=[{"FieldName": "vector", "FieldType": "vector", "Dim": dim}],
+        distance="cosine",
+        index_type=index_type,
+        m=16,
+        ef_construction=100,
+        number_of_shards=1,
+        number_of_replicas=0,
+    )
+
+
+@pytest.mark.parametrize("index_type", ["bbq_hnsw"])
+def test_bbq_quantization_needs_sixty_four_dimensions(index_type):
+    for dim, ok in ((63, False), (64, True)):
+        if ok:
+            vector = _mapping(index_type=index_type, dim=dim)["mappings"]["properties"]["vector"]
+            assert vector["index_options"]["type"] == index_type
+        else:
+            with pytest.raises(ValueError, match="at least 64"):
+                _mapping(index_type=index_type, dim=dim)
+
+
+def test_unknown_index_type_is_rejected():
+    with pytest.raises(ValueError, match="Unsupported Elasticsearch index_type"):
+        build_mapping(
+            fields=[{"FieldName": "vector", "FieldType": "vector", "Dim": 4}],
+            distance="cosine",
+            index_type="int8_hnsw",
+            m=16,
+            ef_construction=100,
+            number_of_shards=1,
+            number_of_replicas=0,
+        )
+
+
+def test_index_type_values_are_the_supported_ones():
+    for value in ["hnsw", "flat", "bbq_hnsw"]:
+        assert ElasticsearchConfig(index_type=value).index_type == value
+    for unsupported in ["int8_hnsw", "none", "ivf_flat"]:
+        with pytest.raises(ValidationError, match="index_type"):
+            ElasticsearchConfig(index_type=unsupported)
+
+
+def test_bbq_dimension_rule_applies_to_the_backend_config():
+    with pytest.raises(ValidationError, match="at least 64 dimensions"):
+        VectorDBBackendConfig(
+            backend="elasticsearch",
+            dimension=32,
+            elasticsearch=ElasticsearchConfig(index_type="bbq_hnsw"),
+        )
+    config = VectorDBBackendConfig(
+        backend="elasticsearch",
+        dimension=1024,
+        elasticsearch=ElasticsearchConfig(index_type="bbq_hnsw"),
+    )
+    assert config.elasticsearch.index_type == "bbq_hnsw"
 
 
 def test_mapping_rejects_impossible_dimensions():
