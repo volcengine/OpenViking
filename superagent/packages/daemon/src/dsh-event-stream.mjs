@@ -17,27 +17,14 @@
 //     hands the accumulated losses to the turn's outcome and clears them;
 //   - status is not part of the event stream and never touches the tracker.
 //
-// The wire names live here so the daemon side does not depend on the bridge
-// package; `dsh-contract.mjs` remains the wire-side contract and may re-export
-// the same values after the two branches merge.
+// The wire names have one definition in `dsh-contract.mjs`; re-export them
+// from this module so the daemon-side tests can keep importing the continuity
+// tracker and its event taxonomy from one place.
+import {
+  DSH_OVSA_EVENT_TYPES, DSH_OVSA_GAP_REASONS, DSH_OVSA_NOTIFICATIONS,
+} from './dsh-contract.mjs';
 
-export const DSH_OVSA_NOTIFICATIONS = Object.freeze({
-  event: 'ovsa/session/event',
-  status: 'ovsa/session/status',
-  gap: 'ovsa/session/gap',
-});
-
-// The types a subscribed bridge advertises in `hello.capabilities.events` and
-// the only types that take an OVSA `seq`.
-export const DSH_OVSA_EVENT_TYPES = Object.freeze([
-  'user/message', 'assistant/message', 'tool/call', 'tool/result', 'turn/end',
-]);
-
-// The closed set of gap reasons the wire layer may send. An unknown reason is
-// still treated as lost data, never as a protocol error.
-export const DSH_OVSA_GAP_REASONS = Object.freeze([
-  'translate_failed', 'serialize_failed', 'oversized',
-]);
+export { DSH_OVSA_EVENT_TYPES, DSH_OVSA_GAP_REASONS, DSH_OVSA_NOTIFICATIONS };
 
 /**
  * The materialised cost of one OVSA stream gap: either a range the sender

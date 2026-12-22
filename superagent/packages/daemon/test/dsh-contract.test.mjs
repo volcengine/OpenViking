@@ -34,9 +34,7 @@ import { DSH_SETTINGS_NS as SETTINGS_NAMESPACE, dshSettingsRequest } from '../sr
 import { DshSettingsClient } from '../src/dsh-settings-api.mjs';
 import { MAX_FRAME_BYTES, DshBridgeFramer, NOT_READY_CODE, createBridgeHandlers } from '../src/dsh-bridge/protocol.mjs';
 import { applyDshTurnEvent, dshTurnState, dshTurnTerminal, dshTurnOutcome } from '../src/dsh-turn.mjs';
-import {
-  DSH_OVSA_EVENT_TYPES, DSH_OVSA_NOTIFICATIONS, DshEventStream,
-} from '../src/dsh-event-stream.mjs';
+import { DshEventStream } from '../src/dsh-event-stream.mjs';
 import { ovsaPayload } from './dsh-ovsa-fixture.mjs';
 import { DshLeaseTransport, createDshDriver } from '../src/runtime/drivers/dsh.mjs';
 import { MODEL_ERROR_KINDS, classifyModelError } from '../src/runtime-catalog.mjs';
