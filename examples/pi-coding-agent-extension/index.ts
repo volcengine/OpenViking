@@ -324,6 +324,10 @@ export default async function (pi: ExtensionAPI) {
     // server does not have.
     if (toolNames.length) {
       parts.push(`OpenViking tools (use these for viking:// URIs): ${toolNames.join(", ")}.`);
+      parts.push(
+        "OpenViking holds this user's own saved history (past sessions, decisions, lessons, troubleshooting). " +
+          'Injected context is only a hint: before answering a question that may depend on what the user said or hit before, call openviking_search with the user\'s message verbatim (mode="context").',
+      );
     }
     const additions = parts.join("\n\n");
     if (!additions) return;
