@@ -77,6 +77,8 @@ conditions, exceptions and version differences. Choose Markdown file organizatio
 Skip Shuffle and Reduce when outputs are independent. Use both when cross-source
 consolidation or integration with existing target content is required.
 The changes field, when present, fixes full or incremental execution; do not change its mode.
+Deleted sources in deleted_sources are deletion notices, not source bodies or evidence for new
+facts; plan work that revises affected target pages.
 """
     + PLANNING_RULES
 )
@@ -114,6 +116,7 @@ class Pipeline:
         self.usage = usage
         self.sources: dict[str, Source] = {}
         self.evidence, self.status = {}, {}
+        self.deleted_sources: list[str] = []
         # A merge replaces the Map manifest. Keep explicit omissions scoped to their ranges.
         self.skipped_ranges: dict[str, str] = {}
         self.recovery_evidence: set[str] = set()
@@ -444,7 +447,10 @@ class Pipeline:
             system += (
                 "\nSelected inputs may omit unchanged sources. Absence is not deletion. "
                 "Preserve unrelated target content and existing facts from unchanged sources. "
-                "Read existing target files before updating them.\n"
+                "Read existing target files before updating them. An input marked "
+                "change_type=deleted is a deletion notice, not the deleted source body or "
+                "evidence for new facts; revise only target content derived from that source "
+                "and preserve other content and manual edits.\n"
             )
         labels = {"stage": stage, "worker": worker, "attempt_id": uuid.uuid4().hex}
         await self.loop.record(
@@ -547,25 +553,28 @@ class Pipeline:
             document.manifest = manifest
         return documents, digest(hashes)
 
-    async def plan_pages(self, uris) -> PagePlan | None:
+    async def plan_pages(self, uris, *, deleted=()) -> PagePlan | None:
         """Return the page plan of this compile: one page per topic, each source document on it.
 
-        A resumed task reuses the plan it recorded when its sources still match. The plan is
-        made from each document's L0 or L1, or from the head of its first file when it has
-        neither, and from the pages the target already holds.
+        Deleted source URIs are described as deletion notices so the page holding their subject
+        is planned and revised. A resumed task reuses the plan it recorded when its sources
+        still match. The plan is made from each document's L0 or L1, or from the head of its
+        first file when it has neither, and from the pages the target already holds.
         """
         self.page_plan = None
-        if not uris or classify_uri(self.target).context_type != "resource":
+        if (not uris and not deleted) or classify_uri(self.target).context_type != "resource":
             return None
         profile = CompileProfile.from_skill(self.skill)
         if profile is None or not profile.map:
             return None
         self.profile = profile
         described = await describe_documents(
-            self.client, uris, concurrency=self.limits.io_concurrency
+            self.client, uris, deleted=deleted, concurrency=self.limits.io_concurrency
         )
         self.titles = {document: details["title"] for document, details in described.items()}
-        fingerprint = plan_digest([document_id(uri) for uri in dict.fromkeys(uris)], described)
+        fingerprint = plan_digest(
+            [document_id(uri) for uri in dict.fromkeys([*uris, *deleted])], described
+        )
         if self.resume:
             recorded = self.resume.decision("page_plan")
             if recorded and recorded.get("inputs_hash") == fingerprint:
@@ -678,7 +687,7 @@ class Pipeline:
             self.failures.append(f"Sources without a planned page: {unplanned}")
         return shards
 
-    async def run(self, batches) -> RenderedBundle:
+    async def run(self, batches, *, notices=None) -> RenderedBundle:
         """Prepare inputs, validate a plan, execute selected stages, and retain honest diagnostics."""
         try:
             self.resume = await PipelineResume.from_session(
@@ -703,7 +712,7 @@ class Pipeline:
                 await self.client.list_resources(self.target, node_limit=1)
             )
             # Live source bodies can change without appearing in a snapshot diff.
-            shards = await self.seed(batches)
+            shards = await self.seed(batches, notices=notices)
             sources = [source for shard in shards for source in shard]
             if self.page_plan is not None:
                 shards = self.plan_shards(shards)
@@ -739,6 +748,8 @@ class Pipeline:
                     "target_has_content": self.target_has_content,
                     "changes": self.changes,
                 }
+                if self.deleted_sources:
+                    context["deleted_sources"] = self.deleted_sources
                 proposal = await self.ask(
                     "plan",
                     _PLANNER + self.output_instructions,
@@ -793,7 +804,10 @@ class Pipeline:
                     self.artifacts = inputs
                     result = await finalize_op.run(self, inputs)
                     self.noop = (
-                        not inputs and not self.failures and has_directory_plan(self.changes)
+                        not inputs
+                        and not self.failures
+                        and has_directory_plan(self.changes)
+                        and not self.evidence
                     )
                     return result
                 data[node.name] = outputs
@@ -863,6 +877,8 @@ class Pipeline:
         ranges: Counter[str] = Counter()
         for source in sources:
             evidence = self.evidence[source.source_id]
+            if evidence.get("change_type") == "deleted":
+                continue
             uri = evidence["uri"]
             chars[uri] += evidence["end_char"] - evidence["start_char"]
             ranges[uri] += 1
@@ -956,6 +972,7 @@ class Pipeline:
         deleted = sorted(
             {notice["uri"] for notice in notices or [] if notice.get("change_type") == "deleted"}
         )
+        self.deleted_sources = deleted
         notice_shard, notice_chars = None, 0
         for uri in deleted:
             text = (

@@ -223,7 +223,11 @@ def assigned_sources(runtime, inputs, drafts) -> dict[str, citations.Source]:
     its document's title, with the file's position when the document has several files.
     """
     # Map supplies source metadata. Reduce inherits the links in its read-only drafts.
-    uris = [item["payload"]["uri"] for item in inputs if "id" in item]
+    uris = [
+        item["payload"]["uri"]
+        for item in inputs
+        if "id" in item and item["payload"].get("change_type") != "deleted"
+    ]
     if not uris:
         uris = [uri for draft in drafts for uri in _SOURCE_LINK.findall(draft)]
     uris = list(dict.fromkeys(uris))
@@ -252,6 +256,12 @@ async def _write_bundle(runtime, root, inputs, sources) -> str | None:
             raise ValueError("Assigned source is missing")
         uri = source["uri"]
         header = f"## Source {number} of {len(inputs)}: {uri}"
+        if source.get("change_type") == "deleted":
+            sections.append(
+                f"{header}\nDeletion notice, not source text or evidence for new facts.\n"
+                f"{source.get('text', '')}"
+            )
+            continue
         if sources and uri in sources:
             header += f"\nCite it as {citations.marker(sources[uri].number)}."
         if source.get("image"):

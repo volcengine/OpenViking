@@ -1149,6 +1149,41 @@ async def test_compile_cache_survives_until_last_conversation_task_exits(convers
     assert key not in sessions._cache
 
 
+async def test_incremental_deletion_only_delivers_a_deletion_notice(pipeline, monkeypatch):
+    await configure_pipeline(pipeline, monkeypatch)
+    root = pipeline.request.from_[0]
+    deleted = f"{root}/a.md"
+    pipeline.request = incremental_request(pipeline.request, diff_dirs=[root], full_dirs=[])
+    pipeline.changes = pipeline.request.changes
+    pipeline.client.diff_paths = AsyncMock(
+        return_value={
+            "changes": [{"uri": deleted, "change_type": "deleted"}],
+            "has_more": False,
+            "next_offset": None,
+        }
+    )
+    seen = []
+    original_worker = compile_pipeline.write_drafts
+
+    async def worker(runtime, system, data, **labels):
+        seen.append(data)
+        return await original_worker(runtime, system, data, **labels)
+
+    monkeypatch.setattr(compile_pipeline, "write_drafts", worker)
+    task = SimpleNamespace(status="running", meta={}, result=None)
+    service = compile_service_for_test(pipeline, task)
+    await service._run_pipeline("test", pipeline)
+
+    assert task.status == "completed" and task.result.completion_status is None
+    assert not pipeline.noop
+    [assignment] = seen
+    [item] = assignment["inputs"]
+    assert item["payload"]["uri"] == deleted
+    assert item["payload"]["change_type"] == "deleted"
+    stored = await pipeline.files.get(f"sources/{item['id']}")
+    assert "Source deletion notice" in stored["text"]
+
+
 async def test_complex_resume_across_map_and_reduce_failures(
     pipeline, conversation_service, monkeypatch
 ):

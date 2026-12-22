@@ -51,6 +51,36 @@ async def test_documents_are_described_from_l0_then_l1_then_the_file_head():
         await describe_documents(client, [f"{R}/missing.md"], concurrency=1)
 
 
+async def test_deleted_documents_are_described_as_notices_without_reading_sources():
+    live = {f"{R}/a/one.md": "# A\n"}
+    client = SimpleNamespace(
+        read_raw=AsyncMock(side_effect=lambda uri, limit=-1: live[uri]),
+        stat=AsyncMock(return_value={"size": 4}),
+    )
+    described = await describe_documents(
+        client,
+        [f"{R}/a/one.md"],
+        deleted=[f"{R}/a/two.md", f"{R}/gone/old.md"],
+        concurrency=1,
+    )
+    assert described[f"{R}/a"]["deleted_files"] == [f"{R}/a/two.md"]
+    assert described[f"{R}/gone"] == {
+        "abstract": "",
+        "overview": "",
+        "head": "",
+        "title": "old",
+        "files": 0,
+        "size": 0,
+        "deleted_files": [f"{R}/gone/old.md"],
+    }
+    assert all(call.args[0] != f"{R}/gone/old.md" for call in client.read_raw.await_args_list)
+    seen = []
+    ask = asked(seen, [page("entity/old.md", "d1")])
+    plan = await plan_pages(ask, {f"{R}/gone": described[f"{R}/gone"]})
+    assert [p.documents for p in plan.pages] == [[f"{R}/gone"]]
+    assert seen[0]["documents"]["d1"]["deleted_files"] == [f"{R}/gone/old.md"]
+
+
 async def test_plan_assigns_every_document_and_joins_pages_of_one_path():
     seen = []
     # Sorted by ID: d0, d2, only/d1, d3. The folder that holds one document names it.

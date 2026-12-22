@@ -50,9 +50,11 @@ reusable idea, method for a procedure that is a subject of its own, comparison o
 the page compares or answers a question across sources. The file path is <type>/<name>.md with
 spaces replaced by hyphens. A page listed in existing_pages that the documents extend keeps its
 path and title, and a subject that is already listed joins that page even when this is the first
-document of it in this batch. Return one JSON object: {"pages": [{"path": "...", "title":
-"...", "type": "...", "documents": ["<document number>"]}]}, where a document is named by its
-number in documents, such as "d17".
+document of it in this batch. A document with deleted_files is a deletion notice for those
+sources, not source text: assign it to the existing page whose subject it belongs to so that
+page is revised to remove or update content derived from the deleted sources. Return one JSON
+object: {"pages": [{"path": "...", "title": "...", "type": "...", "documents":
+["<document number>"]}]}, where a document is named by its number in documents, such as "d17".
 """
 
 _SPLIT = """You planned the Wiki pages below. Some pages hold too many documents to be read and
@@ -145,18 +147,26 @@ async def describe_documents(
     client,
     uris: list[str],
     *,
+    deleted: Iterable[str] = (),
     head_chars: int = HEAD_CHARS,
     concurrency: int,
 ) -> dict[str, dict[str, Any]]:
     """Return a description of every document, from its L0 or L1 when it has one.
 
     The description keeps the abstract or overview of the document's directory. A directory
-    without either uses its first text file or, for images alone, a filename.
+    without either uses its first text file or, for images alone, a filename. Deleted source
+    URIs are described from their paths alone, as deletion notices for the document they
+    belonged to, without reading the missing files.
     """
     files: dict[str, list[str]] = {}
     for uri in dict.fromkeys(uris):
         files.setdefault(document_id(uri), []).append(uri)
     for members in files.values():
+        members.sort()
+    deleted_files: dict[str, list[str]] = {}
+    for uri in dict.fromkeys(deleted):
+        deleted_files.setdefault(document_id(uri), []).append(uri)
+    for members in deleted_files.values():
         members.sort()
 
     async def chars_of(uri: str) -> int:
@@ -167,6 +177,19 @@ async def describe_documents(
             return 0
 
     async def describe(document: str) -> tuple[str, dict[str, Any]]:
+        if document not in files:
+            members = deleted_files[document]
+            names = [uri.rsplit("/", 1)[-1].removesuffix(".md") for uri in members]
+            title = names[0] if len(names) == 1 else document.rsplit("/", 1)[-1]
+            return document, {
+                "abstract": "",
+                "overview": "",
+                "head": "",
+                "title": title,
+                "files": 0,
+                "size": 0,
+                "deleted_files": members,
+            }
         members = files[document]
         abstract, overview = "", ""
         for name in (".abstract.md", ".overview.md"):
@@ -200,12 +223,17 @@ async def describe_documents(
             "files": len(members),
             "size": sum(await asyncio.gather(*(chars_of(member) for member in members))),
         }
+        if document in deleted_files:
+            description["deleted_files"] = deleted_files[document]
         return document, description
 
     described: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
     for document, description in await bounded_jobs(
-        sorted(files), describe, concurrency=concurrency, failures=errors
+        sorted(files.keys() | deleted_files.keys()),
+        describe,
+        concurrency=concurrency,
+        failures=errors,
     ):
         described[document] = description
     if errors:
