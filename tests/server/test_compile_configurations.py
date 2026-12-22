@@ -970,7 +970,6 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert state["execution_context"]["owner_user_id"] == ctx.user.user_id
     assert "conflict_num" not in state
     assert state["progress"]["source_commit"] == run["meta"]["start_snapshot"]
-    assert state["progress"]["model_name"] == ""
     assert runtime.calls[-1]["args"]["changes"]["execution"]["mode"] == "full"
     assert "compile" not in runtime.calls[-1]
     assert "compile_name" not in runtime.calls[-1]
@@ -1002,6 +1001,8 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert state["task_first_create_time"] == created_at
     assert state["last_run_time"] == noop.created_at
     assert state["last_triggered_slot"] is None
+    assert state["args"] == noop_run["params"]["args"] == update.args
+    assert state["instruction"] == noop_run["params"]["instruction"] == update.instruction
 
     forced = await execute(
         {"compile_name": compile_name, "args": {"is_full_mode": True}}, "compile-forced-full"
@@ -1019,8 +1020,7 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert runtime.calls[-1]["args"]["changes"]["base"] == plan["head"]
 
     state_before_full = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
-    assert state_before_full["args"] == update.args
-    assert state_before_full["progress"]["model_name"] == "model-a"
+    assert set(state_before_full["progress"]) == {"source_commit", "processed_roots"}
     runs_before_full = await store.list_runs(ctx.account_id, ctx.user.user_id, compile_name)
     full = await execute({**INPUTS, "to": inputs["to"]}, "compile-full-execution")
     assert full.status == "completed", full.error
