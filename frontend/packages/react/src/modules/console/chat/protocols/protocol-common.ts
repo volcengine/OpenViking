@@ -1,6 +1,6 @@
-import type { OvStreamEvent } from '../../../client/types.js';
-import type { VikingBotToolPart } from '../../../components/viking-bot/model.js';
-import type { VikingBotChatEvent } from './types.js';
+import type { OvStreamEvent } from '../../../../client/types.js';
+import type { VikingBotToolPart } from '../../../../components/viking-bot/model.js';
+import type { VikingBotChatEvent } from '../types.js';
 
 export type VikingBotProtocolStreamInput =
   Response | ReadableStream<Uint8Array> | AsyncIterable<OvStreamEvent>;
@@ -110,4 +110,27 @@ export function toToolEvent(
       ...(input && { input }),
     },
   };
+}
+
+export async function* stopEventsOnAbort(
+  events: AsyncGenerator<VikingBotChatEvent>,
+  signal?: AbortSignal,
+): AsyncGenerator<VikingBotChatEvent> {
+  let finished = false;
+  try {
+    for (;;) {
+      if (signal?.aborted) return;
+      const next = await events.next();
+      if (next.done) {
+        finished = true;
+        return;
+      }
+      if (signal?.aborted) return;
+      yield next.value;
+    }
+  } finally {
+    if (!finished) {
+      await events.return?.(undefined).catch(() => {});
+    }
+  }
 }

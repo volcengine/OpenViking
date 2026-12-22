@@ -63,7 +63,7 @@ export type {
 export type {
   VikingBotProtocolAdapterOptions,
   VikingBotProtocolStreamInput,
-} from './chat/protocol-common.js';
-export { readVikingBotOpenAIResponsesEvents } from './chat/openai-responses.js';
-export { readVikingBotAnthropicMessagesEvents } from './chat/anthropic-messages.js';
-export { readVikingBotOpenAIChatCompletionsEvents } from './chat/openai-chat-completions.js';
+} from './chat/protocols/protocol-common.js';
+export { readVikingBotOpenAIResponsesEvents } from './chat/protocols/openai-responses.js';
+export { readVikingBotAnthropicMessagesEvents } from './chat/protocols/anthropic-messages.js';
+export { readVikingBotOpenAIChatCompletionsEvents } from './chat/protocols/openai-chat-completions.js';

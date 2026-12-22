@@ -4,6 +4,7 @@ import {
   extractErrorMessage,
   parseEventJson,
   parseToolInput,
+  stopEventsOnAbort,
   stringifyValue,
   toToolEvent,
   type StreamToolState,
@@ -11,7 +12,7 @@ import {
   type VikingBotProtocolStreamInput,
 } from './protocol-common.js';
 import { readProtocolSseFrames } from './sse-frames.js';
-import type { VikingBotChatEvent } from './types.js';
+import type { VikingBotChatEvent } from '../types.js';
 
 type AnthropicBlock =
   | { kind: 'text' }
@@ -58,15 +59,15 @@ function* settleAnthropicTools(
   }
 }
 
-export async function* readVikingBotAnthropicMessagesEvents(
+async function* readAnthropicEventsUnchecked(
   source: VikingBotProtocolStreamInput,
-  options?: VikingBotProtocolAdapterOptions,
+  signal?: AbortSignal,
 ): AsyncGenerator<VikingBotChatEvent> {
   const blocks = new Map<number, AnthropicBlock>();
   let messageId = 'anthropic';
   let terminal = false;
 
-  for await (const frame of readProtocolSseFrames(source, options?.signal)) {
+  for await (const frame of readProtocolSseFrames(source, signal)) {
     if (!frame.data) continue;
     if (frame.data === '[DONE]') {
       if (!terminal) {
@@ -123,11 +124,14 @@ export async function* readVikingBotAnthropicMessagesEvents(
       } else if (TOOL_RESULT_BLOCK_TYPES.has(blockType)) {
         const toolUseId = asNonEmptyString(block.tool_use_id);
         if (!toolUseId) continue;
+        const isError =
+          Boolean(block.is_error) ||
+          asRecord(block.content)?.type === 'web_search_tool_result_error';
         yield {
           type: 'tool-result',
           id: toolUseId,
           output: extractAnthropicResultOutput(block.content),
-          isError: Boolean(block.is_error),
+          isError,
         };
       }
     } else if (type === 'content_block_delta') {
@@ -185,4 +189,14 @@ export async function* readVikingBotAnthropicMessagesEvents(
       throw new Error(extractErrorMessage(event, 'Anthropic stream failed'));
     }
   }
+}
+
+export function readVikingBotAnthropicMessagesEvents(
+  source: VikingBotProtocolStreamInput,
+  options?: VikingBotProtocolAdapterOptions,
+): AsyncGenerator<VikingBotChatEvent> {
+  return stopEventsOnAbort(
+    readAnthropicEventsUnchecked(source, options?.signal),
+    options?.signal,
+  );
 }

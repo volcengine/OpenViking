@@ -1,9 +1,15 @@
 import './helpers/arco-node.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readVikingBotOpenAIChatCompletionsEvents as readChat } from '@openviking/react/modules/console';
+import {
+  readVikingBotAnthropicMessagesEvents as readAnthropic,
+  readVikingBotOpenAIChatCompletionsEvents as readChat,
+} from '@openviking/react/modules/console';
 import {
   accumulateParts,
+  an,
+  anStart,
+  anStop,
   cc,
   ccTool,
   collectEvents,
@@ -105,5 +111,90 @@ test('chat-completions: reasoning segments, tools, same-chunk finish and usage',
       readChat(sseResponse([{ error: { message: 'upstream fail' } }])),
     ),
     /upstream fail/,
+  );
+});
+
+test('chat-completions: abort between same-frame reasoning and content stops immediately', async () => {
+  const ac = new AbortController();
+  const iter = readChat(
+    sseStream([
+      cc({ reasoning_content: 'think-1', content: 'hidden-answer' }),
+      cc({ content: 'next-frame' }, 'stop'),
+    ]),
+    { signal: ac.signal },
+  );
+  const first = await iter.next();
+  assert.equal(first.done, false);
+  assert.equal(first.value?.type, 'reasoning');
+  ac.abort();
+  const second = await iter.next();
+  assert.deepEqual(second, { value: undefined, done: true });
+});
+
+test('async iterable abort while paused at yield avoids extra next() and duplicate return()', async () => {
+  let nextCount = 0;
+  let returnCount = 0;
+  const frames = [
+    { data: JSON.stringify(cc({ content: 'first' })) },
+    { data: JSON.stringify(cc({ content: 'second' }, 'stop')) },
+  ];
+  const source = {
+    [Symbol.asyncIterator]() {
+      return {
+        async next() {
+          nextCount += 1;
+          const value = frames[nextCount - 1];
+          return value
+            ? { value, done: false }
+            : { value: undefined, done: true };
+        },
+        async return() {
+          returnCount += 1;
+          return { value: undefined, done: true };
+        },
+      };
+    },
+  };
+  const ac = new AbortController();
+  const iter = readChat(source, { signal: ac.signal });
+  const first = await iter.next();
+  assert.equal(first.done, false);
+  assert.equal(first.value?.type, 'text');
+  assert.equal(nextCount, 1);
+  ac.abort();
+  const second = await iter.next();
+  assert.deepEqual(second, { value: undefined, done: true });
+  assert.equal(nextCount, 1);
+  assert.equal(returnCount, 1);
+});
+
+test('anthropic: web_search_tool_result_error without is_error marks tool error', async () => {
+  const frames = [
+    anStart(0, 'server_tool_use', {
+      id: 'srvtoolu_limit',
+      name: 'web_search',
+      input: { query: 'ov' },
+    }),
+    anStop(0),
+    anStart(1, 'web_search_tool_result', {
+      tool_use_id: 'srvtoolu_limit',
+      content: {
+        type: 'web_search_tool_result_error',
+        error_code: 'max_uses_exceeded',
+      },
+    }),
+    an('message_stop', {}),
+  ];
+  const ev = await collectEvents(readAnthropic(sseStream(frames)));
+  const result = ev.find(
+    (e) => e.type === 'tool-result' && e.id === 'srvtoolu_limit',
+  );
+  assert.equal(result?.isError, true);
+  assert.match(result?.output ?? '', /max_uses_exceeded/);
+  const parts = await accumulateParts(ev);
+  assert.ok(parts);
+  assert.equal(
+    parts.find((p) => p.type === 'tool' && p.id === 'srvtoolu_limit')?.status,
+    'error',
   );
 });

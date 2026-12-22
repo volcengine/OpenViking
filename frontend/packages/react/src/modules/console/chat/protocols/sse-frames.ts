@@ -1,6 +1,6 @@
-import { isAbortError, parseJson } from '../../../client/response.js';
-import { decodeEventStream } from '../../../client/sse.js';
-import type { OvStreamEvent } from '../../../client/types.js';
+import { isAbortError, parseJson } from '../../../../client/response.js';
+import { decodeEventStream } from '../../../../client/sse.js';
+import type { OvStreamEvent } from '../../../../client/types.js';
 import {
   extractErrorMessage,
   type VikingBotProtocolStreamInput,
@@ -41,15 +41,23 @@ async function readErrorBody(
   signal?: AbortSignal,
 ): Promise<string | null> {
   if (!response.body) return '';
+  if (signal?.aborted) return null;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let text = '';
   let finished = false;
+  let cancelled = false;
+  const cancelOnce = () => {
+    if (cancelled || finished) return Promise.resolve();
+    cancelled = true;
+    return reader.cancel().catch(() => {});
+  };
   guard.onAbortCleanup(() => {
-    void reader.cancel().catch(() => {});
+    void cancelOnce();
   });
   try {
     for (;;) {
+      if (signal?.aborted) return null;
       const next = await guard.race(reader.read());
       if (next === 'aborted' || signal?.aborted) return null;
       if (next.done) {
@@ -63,9 +71,7 @@ async function readErrorBody(
     if (signal?.aborted || isAbortError(error)) return null;
     throw error;
   } finally {
-    if (!finished) {
-      await reader.cancel().catch(() => {});
-    }
+    await cancelOnce();
     reader.releaseLock();
   }
 }
@@ -74,15 +80,26 @@ async function* readDecodedStream(
   stream: ReadableStream<Uint8Array>,
   signal?: AbortSignal,
 ): AsyncGenerator<OvStreamEvent> {
+  if (signal?.aborted) return;
   const reader = decodeEventStream(stream).getReader();
   const guard = createAbortRace(signal);
-  guard.onAbortCleanup(() => {
+  let finished = false;
+  let closed = false;
+  const closeOnce = () => {
+    if (closed || finished) return;
+    closed = true;
     void reader.cancel().catch(() => {});
-  });
+  };
+  guard.onAbortCleanup(closeOnce);
   try {
     for (;;) {
+      if (signal?.aborted) return;
       const next = await guard.race(reader.read());
-      if (next === 'aborted' || signal?.aborted || next.done) return;
+      if (next === 'aborted' || signal?.aborted) return;
+      if (next.done) {
+        finished = true;
+        return;
+      }
       yield next.value;
     }
   } catch (error) {
@@ -90,7 +107,7 @@ async function* readDecodedStream(
     throw error;
   } finally {
     guard.detach();
-    void reader.cancel().catch(() => {});
+    closeOnce();
   }
 }
 
@@ -98,14 +115,20 @@ async function* readAsyncEvents(
   source: AsyncIterable<OvStreamEvent>,
   signal?: AbortSignal,
 ): AsyncGenerator<OvStreamEvent> {
+  if (signal?.aborted) return;
   const iterator = source[Symbol.asyncIterator]();
   const guard = createAbortRace(signal);
   let finished = false;
-  guard.onAbortCleanup(() => {
+  let closed = false;
+  const closeOnce = () => {
+    if (closed || finished) return;
+    closed = true;
     void iterator.return?.().catch(() => {});
-  });
+  };
+  guard.onAbortCleanup(closeOnce);
   try {
     for (;;) {
+      if (signal?.aborted) return;
       const next = await guard.race(iterator.next());
       if (next === 'aborted' || signal?.aborted) return;
       if (next.done) {
@@ -119,9 +142,7 @@ async function* readAsyncEvents(
     throw error;
   } finally {
     guard.detach();
-    if (!finished) {
-      void iterator.return?.().catch(() => {});
-    }
+    closeOnce();
   }
 }
 

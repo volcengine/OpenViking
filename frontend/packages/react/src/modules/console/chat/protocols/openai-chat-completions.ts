@@ -5,13 +5,14 @@ import {
   finalizeToolInput,
   parseEventJson,
   parseToolInput,
+  stopEventsOnAbort,
   toToolEvent,
   type StreamToolState,
   type VikingBotProtocolAdapterOptions,
   type VikingBotProtocolStreamInput,
 } from './protocol-common.js';
 import { readProtocolSseFrames } from './sse-frames.js';
-import type { VikingBotChatEvent } from './types.js';
+import type { VikingBotChatEvent } from '../types.js';
 
 function extractDeltaText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -34,9 +35,9 @@ function* settlePendingTools(
   }
 }
 
-export async function* readVikingBotOpenAIChatCompletionsEvents(
+async function* readChatCompletionsEventsUnchecked(
   source: VikingBotProtocolStreamInput,
-  options?: VikingBotProtocolAdapterOptions,
+  signal?: AbortSignal,
 ): AsyncGenerator<VikingBotChatEvent> {
   const tools = new Map<string, StreamToolState>();
   let sawFinishReason = false;
@@ -49,7 +50,7 @@ export async function* readVikingBotOpenAIChatCompletionsEvents(
     reasoningSeq += 1;
   };
 
-  for await (const frame of readProtocolSseFrames(source, options?.signal)) {
+  for await (const frame of readProtocolSseFrames(source, signal)) {
     if (!frame.data) continue;
     if (frame.data === '[DONE]') {
       yield* settlePendingTools(tools);
@@ -159,9 +160,19 @@ export async function* readVikingBotOpenAIChatCompletionsEvents(
     }
   }
 
-  if (options?.signal?.aborted) return;
+  if (signal?.aborted) return;
   if (sawFinishReason) {
     yield* settlePendingTools(tools);
     yield { type: 'complete' };
   }
+}
+
+export function readVikingBotOpenAIChatCompletionsEvents(
+  source: VikingBotProtocolStreamInput,
+  options?: VikingBotProtocolAdapterOptions,
+): AsyncGenerator<VikingBotChatEvent> {
+  return stopEventsOnAbort(
+    readChatCompletionsEventsUnchecked(source, options?.signal),
+    options?.signal,
+  );
 }

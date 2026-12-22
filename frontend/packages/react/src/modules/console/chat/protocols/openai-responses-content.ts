@@ -1,4 +1,4 @@
-import type { VikingBotChatEvent } from './types.js';
+import type { VikingBotChatEvent } from '../types.js';
 import { asNonEmptyString, asRecord } from './protocol-common.js';
 
 export const REASONING_DELTAS = new Set([

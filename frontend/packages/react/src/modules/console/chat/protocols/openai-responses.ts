@@ -3,6 +3,7 @@ import {
   asRecord,
   extractErrorMessage,
   parseEventJson,
+  stopEventsOnAbort,
   stringifyValue,
   toToolEvent,
   type VikingBotProtocolAdapterOptions,
@@ -18,7 +19,7 @@ import {
   ResponsesToolRegistry,
 } from './openai-responses-items.js';
 import { readProtocolSseFrames } from './sse-frames.js';
-import type { VikingBotChatEvent } from './types.js';
+import type { VikingBotChatEvent } from '../types.js';
 
 const RESPONSES_ARGS_DELTA = new Set([
   'response.function_call_arguments.delta',
@@ -34,15 +35,15 @@ const RESPONSES_ARGS_DONE = new Set([
   'response.code_interpreter_call_code.done',
 ]);
 
-export async function* readVikingBotOpenAIResponsesEvents(
+async function* readResponsesEventsUnchecked(
   source: VikingBotProtocolStreamInput,
-  options?: VikingBotProtocolAdapterOptions,
+  signal?: AbortSignal,
 ): AsyncGenerator<VikingBotChatEvent> {
   const content = new ResponsesContentTracker();
   const tools = new ResponsesToolRegistry();
   let terminal = false;
 
-  for await (const frame of readProtocolSseFrames(source, options?.signal)) {
+  for await (const frame of readProtocolSseFrames(source, signal)) {
     if (!frame.data) continue;
     if (frame.data === '[DONE]') {
       if (!terminal) {
@@ -167,4 +168,14 @@ export async function* readVikingBotOpenAIResponsesEvents(
       );
     }
   }
+}
+
+export function readVikingBotOpenAIResponsesEvents(
+  source: VikingBotProtocolStreamInput,
+  options?: VikingBotProtocolAdapterOptions,
+): AsyncGenerator<VikingBotChatEvent> {
+  return stopEventsOnAbort(
+    readResponsesEventsUnchecked(source, options?.signal),
+    options?.signal,
+  );
 }
