@@ -235,14 +235,14 @@ def _delete_complete_lines(content: str, delete_content: str) -> str:
     if "\n" in delete_content and content.rfind(delete_content) != start:
         raise PatchParseError("DELETE content must be unique")
 
-    # Trim only inside the matched span. Searching again without the line
-    # endings could select a different occurrence of the same text.
-    while start < end and content[start] in "\r\n":
-        start += 1
-    while end > start and content[end - 1] in "\r\n":
-        end -= 1
-    if start == end:
+    body = delete_content.strip("\r\n")
+    if not body:
         raise PatchParseError("DELETE must contain more than line endings")
+
+    # The same body may occur elsewhere, so stay within the original match.
+    if body != delete_content:
+        start = content.index(body, start, end)
+        end = start + len(body)
 
     starts_at_line_boundary = start == 0 or content[start - 1] == "\n"
     ends_at_line_boundary = (
