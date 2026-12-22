@@ -381,6 +381,7 @@ class TestApplyStrPatch:
         ("original", "search", "expected"),
         [
             ("hello world", "hello world", "updated"),
+            ("title\n\nbody", "title\n", "updated\nbody"),
             ("hello world", "hello worle", "updated"),
             ("hello world\nhello world", "hello worle", "hello world\nupdated"),
             ("标题：‘天气’晴朗🌞", "标题：'天气'晴朗🌞", "updated"),
@@ -401,6 +402,11 @@ class TestApplyStrPatch:
             ("line 1\nline 2", "line 1", "line 2"),
             ("line 1", "line 1", ""),
             ("line 1\r\nline 2\r\nline 3", "line 2", "line 1\r\nline 3"),
+            ("first\nsecond", "first\n", "second"),
+            ("first\nsecond", "\nsecond", "first"),
+            ("first\n\nsecond", "first\n", "\nsecond"),
+            ("first\nsecond\n", "second\n", "first\n"),
+            ("keep\r\n  a \r\nb\r\nend", "\r\n  a \r\nb\r\n", "keep\r\nend"),
         ],
     )
     def test_delete_complete_lines(self, original, delete, expected):
@@ -408,14 +414,19 @@ class TestApplyStrPatch:
 
         assert apply_str_patch(original, patch) == expected
 
+    def test_delete_rejects_only_line_endings(self):
+        with pytest.raises(PatchParseError, match="more than line endings"):
+            apply_str_patch("\n", StrPatch(blocks=[DeleteBlock(delete="\n")]))
+
     def test_delete_rejects_partial_line(self):
         patch = StrPatch(blocks=[DeleteBlock(delete="world")])
 
         with pytest.raises(PatchParseError, match="complete lines"):
             apply_str_patch("hello world", patch)
 
-    def test_duplicate_delete_is_rejected(self):
-        patch = StrPatch(blocks=[DeleteBlock(delete="duplicate")])
+    @pytest.mark.parametrize("delete", ["duplicate", "duplicate\n"])
+    def test_duplicate_delete_is_rejected(self, delete):
+        patch = StrPatch(blocks=[DeleteBlock(delete=delete)])
 
         with pytest.raises(PatchParseError, match="matched 2 locations"):
             apply_str_patch("duplicate\nduplicate", patch)
