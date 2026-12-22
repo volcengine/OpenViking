@@ -144,7 +144,7 @@ Example standalone `gateway.conf` routing OpenViking keys before any account is 
     <tr>
       <td class="ov-key"><code>response_ttl_seconds</code></td>
       <td class="ov-def"><code>2592000</code> (30 d)</td>
-      <td>Retention for mapping Responses IDs to upstreams (<code>&gt;= 60</code>)</td>
+      <td>Retention for the records that let requests continue a stored Responses reply by ID (<code>&gt;= 60</code>)</td>
     </tr>
     <tr>
       <td class="ov-key"><code>openviking_auto_commit</code></td>
@@ -559,7 +559,7 @@ When `openviking_auto_commit: true`, the gateway passes these thresholds as the 
       <td class="ov-key"><code>gateway_tools</code></td>
       <td>OpenViking tools</td>
       <td class="ov-def"><code>true</code></td>
-      <td>Offer OpenViking tools on Chat Completions, full-history Responses, and Anthropic Messages</td>
+      <td>Offer OpenViking tools on Chat Completions, Responses, and Anthropic Messages</td>
     </tr>
     <tr>
       <td class="ov-key"><code>disabled_tools</code></td>

@@ -212,7 +212,7 @@ curl "http://127.0.0.1:1933/gateway/admin/logs?limit=50" \
 ]
 ```
 
-**Response fields**: Metadata groups cover identity/routing (`request_id`, `endpoint`, `kind`, `model`, `stream`, `upstream_id`, `credential_id`, `session`, `protocol`, `peer`, `session_source`), status/failover/errors (`status`, `499` on client abort, `error_reason`, `error_origin`, `error_class`, `upstream_error_code`, `stream_error`, `client_disconnected`, `failover[]`, `degradation`, `degradations`, `revocation_reason`, `bookkeeping_failed`), memory/tools/compaction (`recall_reason`, `recall_count`, `recall_ms`, `replay_hits`, `capture_status`, `capture_reason`, `capture_messages`, `openviking_session`, `tool_skip_reason`, `tool_stop_reason`, `compaction_failed`, `context_tokens`, `context_window`), and usage/timings (`input_tokens` incl. cached/cache-write, `output_tokens`, `first_upstream_*` / `hidden_upstream_*`, `upstream_calls[]`, `read_ms` / `auth_ms` / `route_ms` / `prepare_ms` / `added_ms` / `upstream_ttfb_ms` / `first_chunk_ms` / `total_ms` / `compaction_ms`). `estimated_cost` is computed on read (omitted when no prices exist; `null` if unpriceable). Separately, when `snapshot_interval_seconds > 0`, gateway processes emit periodic `{"event": "snapshot", "schema": 1}` log lines with interval counters and no tenant IDs.
+**Response fields**: Metadata groups cover identity/routing (`request_id`, `endpoint`, `kind`, `model`, `stream`, `upstream_id`, `credential_id`, `session`, `protocol`, `peer`, `session_source`, and `chain`: `hit` or `miss`, whether the gateway has a record of the reply named in `previous_response_id`), status/failover/errors (`status`, `499` on client abort, `error_reason`, `error_origin`, `error_class`, `upstream_error_code`, `stream_error`, `client_disconnected`, `failover[]`, `degradation`, `degradations`, `revocation_reason`, `bookkeeping_failed`), memory/tools/compaction (`recall_reason`, `recall_count`, `recall_ms`, `replay_hits`, `capture_status`, `capture_reason`, `capture_messages`, `openviking_session`, `tool_skip_reason`, `tool_stop_reason`, `compaction_failed`, `context_tokens`, `context_window`), and usage/timings (`input_tokens` incl. cached/cache-write, `output_tokens`, `first_upstream_*` / `hidden_upstream_*`, `upstream_calls[]`, `read_ms` / `auth_ms` / `route_ms` / `prepare_ms` / `added_ms` / `upstream_ttfb_ms` / `first_chunk_ms` / `total_ms` / `compaction_ms`). `estimated_cost` is computed on read (omitted when no prices exist; `null` if unpriceable). Separately, when `snapshot_interval_seconds > 0`, gateway processes emit periodic `{"event": "snapshot", "schema": 1}` log lines with interval counters and no tenant IDs.
 **SDK**: HTTP only.
 
 ### Get Client Guides
@@ -934,7 +934,7 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/keys/3f9c01?account_id=team"
 
 `POST /gateway/admin/keys/{identifier}/capture/reset` · Auth: `OpenViking API Key`
 
-Resets gateway capture state for one conversation so the next completed turn writes the full history to a new OpenViking session.
+Resets gateway capture state for one conversation so the next completed turn writes the history the client resends to a new OpenViking session (see [Responses history](../../agents/gateway/connect-clients.md#responses-history)).
 
 **Parameters**
 

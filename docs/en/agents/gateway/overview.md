@@ -12,7 +12,7 @@ OpenViking Gateway is a model API proxy (Beta). Point any client's base URL at t
 
 - **Good fit**: clients with configurable base URL and API key (chat apps, SDKs, low-code tools, Claude Code, Codex), and teams managing providers and memory policies centrally in Studio.
 - **Not a fit**: direct subscription logins (Codex can proxy a ChatGPT subscription via [CLIProxyAPI](connect-clients.md#codex-cli)) and vendor-hosted callers like Cursor or TRAE.
-- **Protocols**: native pass-through for **Anthropic Messages**, **OpenAI Chat Completions**, and **OpenAI Responses** (full history required) — never converts protocols.
+- **Protocols**: native pass-through for **Anthropic Messages**, **OpenAI Chat Completions**, and **OpenAI Responses** ([full history or `previous_response_id`](connect-clients.md#responses-history)) — never converts protocols.
 
 ## Key terms {#key-terms}
 
@@ -48,7 +48,7 @@ The gateway stores injected memory and tool blocks and replays them byte-for-byt
 
 ### Saving and committing conversations {#saving-conversations}
 
-- **Saving**: writes finished turns immediately to `gateway-…` sessions (stripping gateway blocks and noise; sub-agent/housekeeping/count calls skipped). Failed turns backfill on the next finished turn; only [Resync conversation](studio-management.md#saving-status) starts a new session.
+- **Saving**: writes finished turns immediately to `gateway-…` sessions (stripping gateway blocks and noise; sub-agent/housekeeping/count calls skipped). Failed turns backfill on the next finished turn when the client [resends full history](connect-clients.md#responses-history); only [Resync conversation](studio-management.md#saving-status) starts a new session.
 - **Committing**: defaults to **gateway-managed commit** at **100,000 tokens** (keeping 10 recent messages) or **1,800 s idle**; set `openviking_auto_commit: true` to delegate to OpenViking ([Save conversations](studio-management.md#save-conversations)).
 
 ### Behaviors to expect {#behaviors-to-expect}
@@ -111,7 +111,7 @@ Every gateway key calls OpenViking as its bound user; `tenancy: key` isolates ea
 
 | Store (SQLite or Redis) | Contents | Security requirement |
 | --- | --- | --- |
-| `management` | Upstreams, profiles, key hashes, request logs, Responses routing | Holds provider & OpenViking keys — enable [encryption](operations.md#encryption) |
+| `management` | Upstreams, profiles, key hashes, request logs, records of stored Responses replies | Holds provider & OpenViking keys, and reply text and tool results waiting for the next request — enable [encryption](operations.md#encryption) |
 | `kernel` | Verbatim replayed memory, tool rounds, summaries, cursors, idle deadlines | Holds recalled memory text — enable encryption (+ Redis TLS & ACLs) |
 
 ### Request logs, providers, and access control {#access-and-logs}
@@ -122,7 +122,7 @@ Every gateway key calls OpenViking as its bound user; `tenancy: key` isolates ea
 
 ### Retention, deletion, and backups {#retention-and-backups}
 
-- **Default retention**: conversation state & OpenViking key records `session_ttl_seconds` (1 day, auto-renewed while active); logs 30 days (`log_retention_days`); Responses routing 30 days (`response_ttl_seconds`).
+- **Default retention**: conversation state & OpenViking key records `session_ttl_seconds` (1 day, auto-renewed while active); logs 30 days (`log_retention_days`); records of stored Responses replies 30 days (`response_ttl_seconds`).
 - **Deletion**: revoking a key keeps data; delete gateway data via Studio **Keys → Delete user's gateway data** or `DELETE /gateway/admin/users/{user_id}/data` (OpenViking data untouched).
 - **Backups**: back up `storage_path` (or Redis AOF) **with** the encryption root key (losing `kernel` causes one cache miss; losing the root key makes both stores unreadable).
 

@@ -379,7 +379,8 @@ class ToolExecutor:
                 ("the next compaction", self.policy.get("compaction", True)),
                 (NEW_CONTEXT + " starts a new window", NEW_CONTEXT in self.allowed),
             )
-            if offered
+            # Neither happens to a history the provider holds.
+            if offered and not self.request.parent
         ]
         more = " More lookups are possible after " + " or after ".join(later) + "." if later else ""
         return (

@@ -1,14 +1,18 @@
 """Native wire contracts: hidden calls, exact replay and one visible stream."""
 
+import asyncio
+import contextlib
 import copy
 from types import SimpleNamespace
 
+import httpx
 import orjson
 import pytest
 from aiohttp import web
 from test_app import enable_tools
 
 from openviking_gateway.protocols import SSEDecoder, heartbeat
+from openviking_gateway.storage import digest
 from openviking_gateway.tool_loop import RETURNED, HiddenToolLoop
 from openviking_gateway.tool_protocols import ResponseCapture
 from openviking_gateway.tool_protocols.common import ToolLoopError, ToolRound, sse
@@ -493,11 +497,15 @@ def check_notice_events(protocol, response, notices):
         assert sequence[5]["text"] == NOTICE
 
 
-@pytest.mark.parametrize("protocol", ["responses", "anthropic"])
+@pytest.mark.parametrize(
+    ("protocol", "stored"), [("responses", False), ("responses", True), ("anthropic", False)]
+)
 @pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.parametrize("mixed", [False, True])
 @pytest.mark.parametrize("show", [True, False])
-async def test_native_hidden_rounds_exact_replay(running_gateway, protocol, streaming, mixed, show):
+async def test_native_hidden_rounds_exact_replay(
+    running_gateway, protocol, stored, streaming, mixed, show
+):
     app, client, admin, key, _, writes = running_gateway
     await enable_tools(client, admin, show_tool_calls=show)
     requests, calls, upstream = [], [], []
@@ -528,13 +536,18 @@ async def test_native_hidden_rounds_exact_replay(running_gateway, protocol, stre
 
     app.state.test_backend["handler"] = backend
     body = request_body(protocol, streaming)
+    if stored:
+        body.pop("store")
     original = copy.deepcopy(body)
     # Anonymous clients must also reuse the hidden transcript after a tool handoff.
     headers = {"Authorization": "Bearer " + key["key"]}
     response = await client.post(PATHS[protocol], headers=headers, json=body)
     assert response.status_code == 200, response.text
     assert "openviking_search" not in response.text and "gateway-" not in response.text
-    if mixed:
+    if mixed and stored:
+        # A client that continues by id never resends its message, so it is written at once.
+        assert [m["role"] for w in writes for m in w["messages"]] == ["user"]
+    elif mixed:
         assert not writes
     else:
         assert len(writes) == 1 and "answer-3" in str(writes[0]["messages"])
@@ -544,8 +557,11 @@ async def test_native_hidden_rounds_exact_replay(running_gateway, protocol, stre
     shown = visible["output"] if protocol == "responses" else visible["content"]
     if protocol == "responses":
         notices = [i for i in shown if i["type"] == "message" and i["content"][0]["text"] == NOTICE]
-        assert all(i["id"].startswith("msg_") and i["status"] == "completed" for i in notices)
+        assert all(i["id"].startswith("msg_ovgw-") and i["status"] == "completed" for i in notices)
         shown = [{"notice": True} if i in notices else i for i in shown]
+    if stored:
+        # The id is the first round's, which the provider and the gateway resolve.
+        assert visible["id"] == "resp_1"
     # Without notices the reply is exactly the model's visible output.
     assert shown == expected_output(protocol, upstream, show)
     if streaming and show:
@@ -577,12 +593,22 @@ async def test_native_hidden_rounds_exact_replay(running_gateway, protocol, stre
     limit = "max_output_tokens" if protocol == "responses" else "max_tokens"
     assert all(r[limit] == original[limit] for r in requests)
     if protocol == "responses":
-        assert all("reasoning.encrypted_content" in r["include"] for r in requests)
+        assert all(
+            r.get("include") == (None if stored else ["reasoning.encrypted_content"])
+            for r in requests
+        )
         expected = [*requests[0][field], *upstream[0]["output"]]
         assert replay[field][: len(expected)] == expected
         assert replay[field][len(expected)]["call_id"] == "gateway-1"
         assert replay[field][len(expected)]["type"] == "function_call_output"
-        if not mixed:
+        if stored and not mixed:
+            # The provider holds each round, so the next one sends only the tool result.
+            result = replay[field][len(expected)]
+            following = {**requests[0], "previous_response_id": "resp_1", "input": [result]}
+            assert requests[1] == following
+            assert requests[2]["previous_response_id"] == "resp_2"
+            assert [i["call_id"] for i in requests[2][field]] == ["gateway-2"]
+        elif not mixed:
             assert requests[1][field] == replay[field][: len(requests[1][field])]
             assert requests[2][field] == replay[field][: len(requests[2][field])]
     else:
@@ -1104,7 +1130,13 @@ async def test_count_does_not_start_the_session(setup_kernel, credential, policy
 
 @pytest.mark.parametrize(
     "extra",
-    [{"store": True}, {"previous_response_id": "old"}, {"background": True}, {"conversation": "c"}],
+    [
+        {"store": True, "input": [{"type": "item_reference", "id": "msg_1"}]},
+        {"store": True, "previous_response_id": "old"},
+        {"previous_response_id": "old"},
+        {"background": True},
+        {"conversation": "c"},
+    ],
 )
 async def test_hosted_responses_history_remains_passthrough(running_gateway, extra):
     _, client, admin, key, seen, _ = running_gateway
@@ -1115,6 +1147,180 @@ async def test_hosted_responses_history_remains_passthrough(running_gateway, ext
     )
     assert response.status_code == 200
     assert orjson.loads(seen[-1][1]) == body
+
+
+def chain_backend(app, replies, streaming):
+    """Answer each model request with ``native_response`` given the next of ``replies``.
+
+    Returns the model requests and the recall requests; a memory is recalled until excluded.
+    """
+    requests, recalls = [], []
+
+    async def backend(request):
+        if request.path == "/mcp":
+            return web.json_response(
+                {"id": 1, "result": {"content": [{"type": "text", "text": "blue"}]}}
+            )
+        if request.path == "/api/v1/search/search":
+            recalls.append(await request.json())
+            if recalls[-1]["exclude_uris"]:
+                result = {"entries": [], "rendered": ""}
+                return web.json_response({"status": "ok", "result": result})
+        if request.path != "/v1/responses":
+            return None
+        requests.append(await request.json())
+        value = native_response("responses", len(requests), **replies[len(requests) - 1])
+        # Providers echo the id they were sent.
+        value["previous_response_id"] = requests[-1].get("previous_response_id")
+        return await wire_response(request, "responses", value, streaming)
+
+    app.state.test_backend["handler"] = backend
+    return requests, recalls
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_chain_continues_from_the_tail(running_gateway, streaming):
+    app, client, admin, key, _, writes = running_gateway
+    await enable_tools(client, admin, recall=True)
+    requests, recalls = chain_backend(app, [{"owned": True}, {}, {}], streaming)
+    headers = {"Authorization": "Bearer " + key["key"]}
+    body = request_body("responses", streaming)
+    body.pop("store")
+    records, ending = [], b'"response.completed"' if streaming else b'"completed"'
+
+    async def watched(scope, receive, send):
+        async def check(message):
+            if ending in message.get("body", b""):
+                name = digest(key["id"] + "resp_1")
+                records.append(await app.state.management.get("tenant", "responses", name))
+            await send(message)
+
+        await app(scope, receive, check)
+
+    transport = httpx.ASGITransport(app=watched, root_path="/gateway")
+    async with httpx.AsyncClient(transport=transport, base_url=client.base_url) as watching:
+        response = await watching.post("/v1/responses", headers=headers, json=body)
+    # Every event shows the first round's id, and the record is there when the reply ends.
+    assert visible_response("responses", response, streaming)["id"] == "resp_1"
+    assert [record["tail"] for record in records] == ["resp_2"]
+
+    message = {"role": "user", "content": "And where is it?"}
+    following = {**body, "previous_response_id": "resp_1", "input": [message]}
+    response = await client.post("/v1/responses", headers=headers, json=following)
+    value = visible_response("responses", response, streaming)
+    assert (value["id"], value["previous_response_id"]) == ("resp_3", "resp_1")
+    # The provider holds the opening block and the hidden round; only the message is new.
+    assert requests[2] == {
+        **following,
+        "previous_response_id": "resp_2",
+        "tools": requests[0]["tools"],
+    }
+    assert "gateway-session-start" in str(requests[0]["input"])
+    assert "viking://user/alice/memories/x/.abstract.md" in recalls[1]["exclude_uris"]
+
+    logs = (await client.get("/admin/logs", headers=admin)).json()
+    assert len(logs) == 2 and len({log["session"] for log in logs}) == 1
+    saved = str([w["messages"] for w in writes])
+    texts = ("Find blue", "answer-1", "answer-2", "And where is it?", "answer-3")
+    assert [saved.count(text) for text in texts] == [1] * 5
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_chain_merges_the_held_gateway_output(running_gateway, streaming):
+    app, client, admin, key, _, writes = running_gateway
+    await enable_tools(client, admin)
+    replies = [{"owned": True, "mixed": True}, {"owned": True}, {}]
+    requests, _ = chain_backend(app, replies, streaming)
+    headers = {"Authorization": "Bearer " + key["key"]}
+    body = request_body("responses", streaming)
+    body.pop("store")
+    alice = {**headers, "X-OpenViking-Actor-Peer": "alice"}
+    response = await client.post("/v1/responses", headers=alice, json=body)
+    value = visible_response("responses", response, streaming)
+    assert [i["call_id"] for i in value["output"] if "call_id" in i] == ["client-1"]
+
+    output = {"type": "function_call_output", "call_id": "client-1", "output": "/work/project"}
+    # Another person repeats the first message beside the output.
+    repeated = {"role": "user", "content": "Find blue"}
+    following = {**body, "previous_response_id": "resp_1", "input": [repeated, output]}
+    bob = {**headers, "X-OpenViking-Actor-Peer": "bob"}
+    response = await client.post("/v1/responses", headers=bob, json=following)
+    assert visible_response("responses", response, streaming)["id"] == "resp_2"
+    # The provider gets the result of the gateway call it still waits for, before the client's.
+    held = {"type": "function_call_output", "call_id": "gateway-1", "output": "blue"}
+    assert requests[1]["previous_response_id"] == "resp_1"
+    assert requests[1]["input"] == [held, repeated, output]
+
+    messages = [m for w in writes for m in w["messages"]]
+    assert [m["role"] for m in messages][:2] == ["user", "assistant"]
+    (part,) = [p for m in messages for p in m["parts"] if p["type"] == "tool"]
+    assert (part["tool_id"], part["tool_output"]) == ("client-1", "/work/project")
+    assert [m["peer_id"] for m in messages if m["role"] == "user"] == ["alice", "bob"]
+    texts = ("answer-1", "answer-2", "answer-3")
+    assert [str(messages).count(text) for text in texts] == [1] * 3
+
+
+async def test_round_the_provider_did_not_keep_is_resent(running_gateway):
+    app, client, admin, key, _, _ = running_gateway
+    await enable_tools(client, admin)
+    requests = []
+
+    async def backend(request):
+        if request.path != "/v1/responses":
+            return None
+        requests.append(await request.json())
+        value = native_response("responses", len(requests), owned=len(requests) == 1)
+        return web.json_response({**value, "store": False})
+
+    app.state.test_backend["handler"] = backend
+    body = request_body("responses", False)
+    body.pop("store")
+    headers = {"Authorization": "Bearer " + key["key"]}
+    response = await client.post("/v1/responses", headers=headers, json=body)
+    assert response.status_code == 200, response.text
+    sent = [*requests[0]["input"], *native_response("responses", 1, owned=True)["output"]]
+    assert "previous_response_id" not in requests[1]
+    assert requests[1]["input"][:-1] == sent
+    assert requests[1]["input"][-1]["call_id"] == "gateway-1"
+
+
+async def test_record_survives_a_client_that_leaves_while_it_is_written(
+    running_gateway, monkeypatch
+):
+    app, client, _, key, _, writes = running_gateway
+    chain_backend(app, [{}], True)
+    body = request_body("responses", True)
+    body.pop("store")
+    save, left = app.state.management.save, []
+
+    async def leaving(account, kind, *args, **kwargs):
+        if kind == "responses" and not left:
+            left.append(True)
+            raise asyncio.CancelledError
+        return await save(account, kind, *args, **kwargs)
+
+    monkeypatch.setattr(app.state.management, "save", leaving)
+    headers = {"Authorization": "Bearer " + key["key"]}
+    # The test transport asserts on a stream that was cut.
+    with contextlib.suppress(AssertionError):
+        await client.post("/v1/responses", headers=headers, json=body)
+    record = await app.state.management.get("tenant", "responses", digest(key["id"] + "resp_1"))
+    # The reply had ended: it is saved as the turn's end, not held for a continuation.
+    assert left and record["session"] and "open" not in record
+    assert "answer-1" in str(writes)
+
+
+async def test_reference_to_a_gateway_notice_is_dropped(running_gateway):
+    _, client, _, key, seen, _ = running_gateway
+    protocol = ResponsesProtocol({})
+    protocol.open_notice()
+    notice = {"type": "item_reference", "id": protocol.visible[0]["id"]}
+    kept = [{"type": "item_reference", "id": "msg_1"}, {"role": "user", "content": "Next"}]
+    body = {"model": "model", "input": [notice, *kept]}
+    headers = {"Authorization": "Bearer " + key["key"]}
+    response = await client.post("/v1/responses", headers=headers, json=body)
+    assert response.status_code == 200, response.text
+    assert orjson.loads(seen[-1][1]) == {**body, "input": kept}
 
 
 @pytest.mark.parametrize("protocol", ["responses", "anthropic"])

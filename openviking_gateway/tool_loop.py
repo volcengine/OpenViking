@@ -89,6 +89,8 @@ class HiddenToolLoop:
         self.rounds, self.token_cost, self.refused = 0, 0, False
         self.returned = False
         self.round = ToolRound([], [], {}, False)
+        # The provider's id of the last round, and tool results it has not received.
+        self.tail, self.pending = "", []
         self.observe_upstream = None
         self.failed_response = None
         self.upstream_failed = False
@@ -291,7 +293,8 @@ class HiddenToolLoop:
         else:
             results = self.adapter.results(results)
             self.transcript.extend(results)
-            self.body[self.adapter.field].extend([*self.round.output, *results])
+            self.body = self.adapter.continuation(self.body, self.round, results)
+            self.pending = results
         self.rounds += 1
         self.hidden = True
         self.prepared.metrics.update(hidden_rounds=self.rounds, hidden_added_tokens=self.token_cost)
@@ -303,7 +306,10 @@ class HiddenToolLoop:
         start, chain = self.adapter.messages(self.prepared.body), self.prepared.capture_chain
         # Only system and developer messages follow the anchor in this request's body.
         index = len(start) - len(chain) + chain.index(anchor)
-        self.body[self.adapter.field] = cut_messages(start, index, value["text"])
+        self.body = {
+            **self.prepared.body,
+            self.adapter.field: cut_messages(start, index, value["text"]),
+        }
         self.transcript, self.window = [], (anchor, value)
         # Later native calls see the cut the way the next request replays it.
         self.prepared.records[K.REPLACEMENT, anchor] = value
@@ -344,6 +350,7 @@ class HiddenToolLoop:
                     )
         elif self.hidden:
             degrade(self.prepared.metrics, "hidden_reply_without_anchor")
+        self.tail = self.round.id
         self.final = self.adapter.final(self.usage)
         # The combined reply reads like any relayed one: calls left for the client
         # hand the turn off, and the continuation that ends it is captured.
@@ -418,6 +425,7 @@ class HiddenToolLoop:
                         self.failed_response = None
                         self.adapter.begin()
                         raise
+                    self.pending = []
         except (ValueError, TypeError, KeyError, IndexError) as error:
             raise ToolLoopError("Invalid model tool response") from error
         except asyncio.TimeoutError as error:

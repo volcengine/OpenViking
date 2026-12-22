@@ -223,7 +223,7 @@ const upstreams = {
       options: {
         anthropic: 'Claude Code 和 Anthropic SDK',
         chat: '大多数聊天客户端和 SDK',
-        responses: 'Codex CLI，只支持携带完整历史的请求',
+        responses: 'Codex CLI 和 OpenAI SDK',
       },
     },
     vendor: {

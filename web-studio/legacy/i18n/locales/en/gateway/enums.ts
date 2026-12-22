@@ -65,7 +65,7 @@ const enums = {
   },
   toolSkipReason: {
     tools_require_full_history:
-      'Responses requests must send the full conversation and set store: false',
+      'The request refers to earlier items by item_reference; send the full conversation instead',
     upstream_tools_disabled:
       'OpenViking tools are turned off for this upstream',
     tools_multiple_choices: 'The request asked for several choices (n > 1)',

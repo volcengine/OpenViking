@@ -63,7 +63,7 @@ description: 在 Studio 中管理 OpenViking 网关：权限解锁、上游与�
 ### 路由、故障转移与 X-OpenViking-Upstream-URL {#routing}
 
 - **排序**：按列表从上到下（API `priority` 越大越优先）匹配首个已启用、已绑定、协议与模型一致的上游（空模型列表会承接其下方同协议全部模型）。
-- **故障转移（`failover`，默认关）**：仅在**发往客户端任何字节之前**，遇连接失败/断连、`402`/`429`/`5xx` 或欠费类 `403` 时切往下一个存有密钥的上游（**绝不**在超时、其他 `4xx`、流式已开始或工具续写时转移；下轮仍优先原上游）。
+- **故障转移（`failover`，默认关）**：仅在**发往客户端任何字节之前**，遇连接失败/断连、`402`/`429`/`5xx` 或欠费类 `403` 时切往下一个存有密钥的上游（**绝不**在超时、其他 `4xx`、流式已开始、工具续写或[接续已存储的 Responses 回复](connect-clients.md#responses-history)时转移；下轮仍优先原上游）。
 - **按请求指定**：传 `X-OpenViking-Upstream-URL` 精确匹配已绑定上游 Base URL（未绑定返 `403 upstream_url_not_allowed`）。停用或缺失密钥的上游会报错拦截，请修复或关闭。
 
 ### 测试、从 OpenViking 导入与自定义上游 {#import-and-custom-upstreams}
@@ -139,7 +139,7 @@ description: 在 Studio 中管理 OpenViking 网关：权限解锁、上游与�
 
 ### 保存状态与重新同步对话 {#saving-status}
 
-**保存**列为**正常**、`已关闭` 或**保存失败**（悬停看原因码，下轮自动补齐）。若需把整段对话重新写入全新的 OpenViking 会话，展开日志行点 **重新同步对话…**（旧会话保留）。
+**保存**列为**正常**、`已关闭` 或**保存失败**（悬停看原因码，下轮自动补齐）。若需把整段对话重新写入全新的 OpenViking 会话，展开日志行点 **重新同步对话…**（旧会话保留）。两者都要求客户端[回传完整历史](connect-clients.md#responses-history)。
 
 ## 下一步 {#next-steps}
 

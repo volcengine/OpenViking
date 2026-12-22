@@ -95,9 +95,11 @@ def reply_chain(request, output: list[dict]) -> list[str]:
     """``hidden_chain`` of the request's history followed by ``output``.
 
     The request's ``capture_chain`` is that history's chain already, so only ``output``
-    is hashed: a reply costs its own size, not the whole history's.
+    is hashed: a reply costs its own size, not the whole history's. ``after`` anchors
+    the history before the request's.
     """
-    return [*request.capture_chain, *hidden_chain(output, request.protocol, request.capture_chain)]
+    before = [request.after, *request.capture_chain]
+    return [*request.capture_chain, *hidden_chain(output, request.protocol, before)]
 
 
 def replay_hidden(

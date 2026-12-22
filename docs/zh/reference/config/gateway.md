@@ -144,7 +144,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
     <tr>
       <td class="ov-key"><code>response_ttl_seconds</code></td>
       <td class="ov-def"><code>2592000</code>（30 天）</td>
-      <td>Responses 响应 ID 与上游映射的保留秒数（<code>&gt;= 60</code>）</td>
+      <td>已存储 Responses 回复的记录保留秒数，请求凭该记录按 ID 接续回复（<code>&gt;= 60</code>）</td>
     </tr>
     <tr>
       <td class="ov-key"><code>openviking_auto_commit</code></td>
@@ -559,7 +559,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
       <td class="ov-key"><code>gateway_tools</code></td>
       <td>OpenViking 工具</td>
       <td class="ov-def"><code>true</code></td>
-      <td>为 Chat Completions、完整历史 Responses 和 Anthropic Messages 提供 OpenViking 工具</td>
+      <td>为 Chat Completions、Responses 和 Anthropic Messages 提供 OpenViking 工具</td>
     </tr>
     <tr>
       <td class="ov-key"><code>disabled_tools</code></td>
