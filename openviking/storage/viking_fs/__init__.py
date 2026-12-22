@@ -138,10 +138,11 @@ class VikingFS(
         vlm_resolver: Optional["VLMResolver"] = None,
         embedding_provider: Optional[Any] = None,
         vector_config_resolver: Optional[Any] = None,
+        async_agfs: Optional[AsyncAGFSClient] = None,
         content_cache_config: Optional[Any] = None,
     ):
         self.agfs = agfs
-        self._async_agfs = AsyncAGFSClient(agfs)
+        self._async_agfs = async_agfs if async_agfs is not None else AsyncAGFSClient(agfs)
         self.query_embedder = query_embedder
         self.rerank_config = rerank_config
         self.vector_store = vector_store

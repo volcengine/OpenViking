@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from threading import Lock
 from typing import Any, BinaryIO, Callable, ClassVar, Dict, List, Tuple, Union
 
-from openviking.service.task.tracker_concurrency import run_to_completion
+from openviking.concurrency import run_to_completion
 from openviking.storage.errors import InvalidPathLockRequestError
 
 from .leader import LeaderCandidate, leader_candidate
@@ -129,7 +129,7 @@ class AsyncAGFSClient:
                 if existing_wrapper is None or (entry[1] is not None and existing_owner is None):
                     continue
                 live.append(entry)
-                if existing_wrapper._client is not self._client or entry[2] is not function:
+                if existing_wrapper._client is not self._client or entry[2] is not function:  # noqa: SLF001
                     continue
                 if (owner is None and entry[1] is None) or (
                     owner is not None and existing_owner is owner
@@ -153,7 +153,7 @@ class AsyncAGFSClient:
             for entry in entries:
                 wrapper = entry[0]()
                 owner = entry[1]() if entry[1] is not None else None
-                if wrapper is None or wrapper._client is not client:
+                if wrapper is None or wrapper._client is not client:  # noqa: SLF001
                     changed = True
                     continue
                 if entry[1] is not None and owner is None:
@@ -440,7 +440,7 @@ class AsyncAGFSClient:
             operation = "cp_tree" if recursive else "cp_file"
             self._notify_mutation(self._client, operation, dst_path)
 
-    async def _copy_file(self, src_path: str, dst_path: str, *, fs_ctx: Dict[str, str]) -> None:
+    async def copy_file(self, src_path: str, dst_path: str, *, fs_ctx: Dict[str, str]) -> None:
         """Copy a prevalidated file under a lease after its parent is prepared."""
         from .helpers import _copy_file
 

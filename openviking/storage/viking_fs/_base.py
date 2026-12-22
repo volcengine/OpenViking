@@ -180,6 +180,7 @@ def init_viking_fs(
     vlm_resolver: Optional["VLMResolver"] = None,
     embedding_provider: Optional[Any] = None,
     vector_config_resolver: Optional[Any] = None,
+    async_agfs: Optional[Any] = None,
     content_cache_config: Optional[Any] = None,
 ):
     """Initialize VikingFS singleton.
@@ -194,6 +195,7 @@ def init_viking_fs(
         vector_store: Vector store instance
         enable_recorder: Whether to enable IO recording
         encryptor: FileEncryptor instance for encryption/decryption
+        async_agfs: Optional shared AsyncAGFSClient instance
     """
     from openviking.storage.viking_fs import VikingFS
 
@@ -212,6 +214,7 @@ def init_viking_fs(
         vlm_resolver=vlm_resolver,
         embedding_provider=embedding_provider,
         vector_config_resolver=vector_config_resolver,
+        async_agfs=async_agfs,
         content_cache_config=content_cache_config,
     )
 

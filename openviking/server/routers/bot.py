@@ -27,7 +27,7 @@ BOT_API_KEY: str = ""
 DEFAULT_BOT_AGENT_ID = "web-playground"
 
 
-def _create_bot_proxy_client() -> httpx.AsyncClient:
+def create_bot_proxy_client() -> httpx.AsyncClient:
     """Create an internal client for loopback bot proxy calls.
 
     These requests target the local vikingbot gateway started alongside the
@@ -187,7 +187,7 @@ async def health_check(request: Request):
     bot_url = get_bot_url()
 
     try:
-        async with _create_bot_proxy_client() as client:
+        async with create_bot_proxy_client() as client:
             # Forward to Vikingbot OpenAPIChannel health endpoint
             headers = {"X-Gateway-Token": BOT_API_KEY} if BOT_API_KEY else None
             response = await client.get(
@@ -232,7 +232,7 @@ async def chat(
         )
 
     try:
-        async with _create_bot_proxy_client() as client:
+        async with create_bot_proxy_client() as client:
             # Build headers for bot gateway
             headers = {"Content-Type": "application/json"}
             if BOT_API_KEY:
@@ -284,7 +284,7 @@ async def feedback(
         )
 
     try:
-        async with _create_bot_proxy_client() as client:
+        async with create_bot_proxy_client() as client:
             headers = {"Content-Type": "application/json"}
             if BOT_API_KEY:
                 headers["X-Gateway-Token"] = BOT_API_KEY
@@ -336,7 +336,7 @@ async def interrupt_session(
         headers["X-Gateway-Token"] = BOT_API_KEY
 
     try:
-        async with _create_bot_proxy_client() as client:
+        async with create_bot_proxy_client() as client:
             response = await client.post(
                 f"{bot_url}/bot/v1/sessions/{quote(session_id, safe='')}/interrupt",
                 headers=headers,
@@ -381,7 +381,7 @@ async def steer_session(
         )
 
     try:
-        async with _create_bot_proxy_client() as client:
+        async with create_bot_proxy_client() as client:
             headers = {"Content-Type": "application/json"}
             if BOT_API_KEY:
                 headers["X-Gateway-Token"] = BOT_API_KEY
@@ -436,7 +436,7 @@ async def chat_stream(
     async def event_stream() -> AsyncGenerator[str, None]:
         """Generate SSE events from bot response stream."""
         try:
-            async with _create_bot_proxy_client() as client:
+            async with create_bot_proxy_client() as client:
                 # Build headers for bot gateway
                 headers = {"Content-Type": "application/json"}
                 if BOT_API_KEY:
