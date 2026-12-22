@@ -216,6 +216,8 @@ curl -X DELETE http://localhost:1933/api/v1/sessions/a1b2c3d4 -H "X-API-Key: you
 **返回字段**：被删除会话的 `session_id`。常见错误：会话不存在时返回 `404 NOT_FOUND`。
 **SDK**：Python `client.delete_session(session_id)` · TypeScript `client.deleteSession(sessionId)` · Go `client.DeleteSession(ctx, sessionID)`
 
+三种 SDK 均返回响应中的 `result`，包含 `session_id`：Python 返回字典，TypeScript 返回 `Promise<JsonObject>`，Go 返回 `(map[string]any, error)`。Python 同步和异步客户端的 `client.session(session_id).delete()` 也返回该字典。现有 Go 调用若只处理错误，需改为 `_, err := client.DeleteSession(...)`。
+
 ## 消息写入
 
 ### 添加单条消息

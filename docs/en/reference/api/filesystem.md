@@ -311,7 +311,9 @@ curl -X POST http://localhost:1933/api/v1/fs/mkdir \
 
 **Response fields**: `uri` (canonical created directory URI). When `as_item=true`, response also includes server-generated `item_uuid` and `item_attrs`. Errors: `400 INVALID_ARGUMENT` (managed tools/skill URI or client-supplied `item_uuid`), `403 PERMISSION_DENIED`, `501 NOT_IMPLEMENTED` (`as_item=true` on local index).
 
-**SDK**: Python `client.mkdir(uri, description=..., acl=..., as_item=..., item_attrs=...)` (returns `None`) · TypeScript `client.mkdir(uri, description, acl)` · Go `client.Mkdir(ctx, uri, description, acl...)`
+**SDK**: Python `client.mkdir(uri, description=..., acl=..., as_item=..., item_attrs=...)` · TypeScript `client.mkdir(uri, description, acl)` · Go `client.Mkdir(ctx, uri, description, acl...)`
+
+All three SDKs return the response `result`: a Python dictionary, TypeScript `Promise<JsonObject>`, or Go `(map[string]any, error)`. Python preserves `item_uuid` and `item_attrs` when `as_item=true`. Existing Go callers that only handle the error must use `_, err := client.Mkdir(...)`.
 
 ### Delete Entry
 
@@ -441,6 +443,8 @@ curl -X POST http://localhost:1933/api/v1/fs/mv \
 **Response fields**: `from` and `to` (canonical source and destination URIs). Errors: `400 INVALID_ARGUMENT` (type conflict, overlapping paths, or managed tools/skill URI), `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT` (busy path lock).
 
 **SDK**: Python `client.mv(from_uri, to_uri)` · TypeScript `client.move(fromUri, toUri)` · Go `client.Move(ctx, fromURI, toURI)`
+
+All three SDKs return the response `result`, including `from` and `to`. Go returns `(map[string]any, error)`; existing callers that only handle the error must use `_, err := client.Move(...)`.
 
 ## WebDAV (Resources)
 

@@ -18,6 +18,7 @@ import {
   OpenVikingError,
   normalizeURI,
   type AddResourceOptions,
+  type JsonObject,
 } from "../src/index.js";
 
 const ok = (result: unknown) =>
@@ -27,6 +28,55 @@ const ok = (result: unknown) =>
   });
 
 describe("OpenVikingClient", () => {
+  it.each([
+    {
+      method: "mkdir",
+      endpoint: "/api/v1/fs/mkdir",
+      httpMethod: "POST",
+      payload: { uri: "viking://resources/docs", description: "Docs" },
+      expected: { uri: "viking://resources/docs" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.mkdir("resources/docs", "Docs"),
+    },
+    {
+      method: "move",
+      endpoint: "/api/v1/fs/mv",
+      httpMethod: "POST",
+      payload: {
+        from_uri: "viking://resources/a",
+        to_uri: "viking://resources/b",
+      },
+      expected: { from: "viking://resources/a", to: "viking://resources/b" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.move("resources/a", "resources/b"),
+    },
+    {
+      method: "deleteSession",
+      endpoint: "/api/v1/sessions/session%2Fid",
+      httpMethod: "DELETE",
+      payload: undefined,
+      expected: { session_id: "session/id" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.deleteSession("session/id"),
+    },
+  ])(
+    "$method returns the server result",
+    async ({ endpoint, httpMethod, payload, expected, call }) => {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok(expected));
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: fetcher,
+      });
+      const result: JsonObject = await call(client);
+      expect(result).toEqual(expected);
+      const [url, init] = fetcher.mock.calls[0]!;
+      expect(new URL(String(url)).pathname).toBe(endpoint);
+      expect(init?.method).toBe(httpMethod);
+      expect(init?.body ? JSON.parse(String(init.body)) : undefined).toEqual(
+        payload,
+      );
+    },
+  );
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
