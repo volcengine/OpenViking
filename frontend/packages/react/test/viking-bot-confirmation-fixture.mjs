@@ -6,9 +6,20 @@ import { act, createElement as h } from 'react';
 
 import { mount, settle } from './helpers/module-dom.mjs';
 
-import { VikingBotConfirmation } from '@openviking/react/components/viking-bot/interaction';
-
-import { VikingBotConfirmation as BundledConfirmation } from '@openviking/react/components/viking-bot';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
+const { confirmationInteraction } = await import(
+  pathToFileURL(
+    join(process.env.OV_UI_TEST_HOOKS, 'confirmation-interaction.js'),
+  )
+);
+export const confirmationI18n = await import(
+  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'ui-i18n.js'))
+);
+function VikingBotConfirmation(props) {
+  return h(VikingBotInteraction, confirmationInteraction(props));
+}
 
 import { notificationContent } from './helpers/feedback-dom.mjs';
 
@@ -36,7 +47,6 @@ const rows = [
 ];
 
 export {
-  BundledConfirmation,
   VikingBotConfirmation,
   act,
   assert,

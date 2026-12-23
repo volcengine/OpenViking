@@ -12,7 +12,7 @@ export function decorateTabs(
   footer: ReactNode,
   titleExtra: ReactNode,
   readOnly?: boolean,
-  previewSlots?: FilePreviewHeaderSlots,
+  previewSlots?: FilePreviewHeaderSlots & { breadcrumbPending?: boolean },
   actions?: FilePreviewActionSource,
   onOpenUri?: (
     uri: string,
@@ -60,12 +60,12 @@ export function decorateTabs(
             ? (target) => openPreviewLink(editableTab, target, onOpenUri)
             : undefined),
       },
+      breadcrumbPending:
+        previewSlots?.breadcrumbPending || tab.breadcrumbPending,
       slots: {
         ...tab.slots,
         hiddenPathMenu:
           previewSlots?.hiddenPathMenu ?? tab.slots?.hiddenPathMenu,
-        breadcrumbPending:
-          previewSlots?.breadcrumbPending || tab.slots?.breadcrumbPending,
         actions:
           previewSlots?.actions === undefined
             ? tab.slots?.actions

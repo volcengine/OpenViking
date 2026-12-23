@@ -55,7 +55,7 @@ export function UserMessageGroup({
               renderFileTypeIcon(reference.name, { size: 14 })
             )}
             <MiddleEllipsisPath
-              value={reference.uri}
+              text={reference.uri}
               className="ov-viking-bot__reference-path"
             />
           </ResourceLink>

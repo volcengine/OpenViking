@@ -24,7 +24,7 @@ function MessageTime({
   debugText: () => string;
   debugSource?: string;
   labels: VikingBotLabels;
-  onCopy?: (text: string) => void;
+  onCopy?: (text: string) => void | Promise<void>;
 }) {
   useI18nRevision();
   const { status, copy } = useCopyFeedback(debugSource ?? message.id);
@@ -39,20 +39,19 @@ function MessageTime({
     <time
       dateTime={message.createdAt}
       onDoubleClick={() =>
-        void copy(async () => {
-          if (!onCopy) return copyToClipboard(debugText());
-          await Promise.resolve(onCopy(debugText()));
-          return true;
-        })
+        void copy(() => copyToClipboard(debugText(), onCopy))
       }
     >
       {time}
     </time>
   );
-  // 平时不渲染浮层：CopyFeedbackPopover 在没有反馈时会显示悬停提示。
-  if (!feedback) return date;
+  // 常驻包裹以保持 Popover 和 <time> 挂载稳定；无反馈时禁用浮层，不响应 hover 提示。
   return (
-    <CopyFeedbackPopover label={labels.debugCopied ?? ''} feedback={feedback}>
+    <CopyFeedbackPopover
+      label={labels.debugCopied ?? ''}
+      feedback={feedback}
+      disabled={!feedback}
+    >
       {date}
     </CopyFeedbackPopover>
   );
@@ -73,7 +72,7 @@ export function MessageFooter({
   debugSource?: string;
   labels: VikingBotLabels;
   locale?: string;
-  onCopy?: (text: string) => void;
+  onCopy?: (text: string) => void | Promise<void>;
 }) {
   const text = messageText(message);
   const date = message.createdAt ? new Date(message.createdAt) : undefined;
@@ -91,7 +90,7 @@ export function MessageFooter({
   const canCopy = Boolean(text && (message.role === 'user' || onCopy));
   if (!time && !canCopy) return null;
   return (
-    <div className="ov-viking-bot__message-footer">
+    <div className="ov-viking-bot__message-footer" aria-live="off">
       {time ? (
         debugText ? (
           <MessageTime

@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactElement, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { FileTreeRow } from '../file-tree/index.js';
 
 /** A host-provided prompt. Selecting it fills the draft; it never sends it. */
@@ -21,7 +21,7 @@ export interface VikingBotReference {
 /** The host owns loading, hierarchy expansion and selected references. */
 export interface VikingBotReferences {
   rows: readonly FileTreeRow[];
-  selected: readonly VikingBotReference[];
+  value: readonly VikingBotReference[];
   onChange: (references: readonly VikingBotReference[]) => void;
   onOpenChange?: (open: boolean) => void;
   onQueryChange?: (query: string) => void;
@@ -30,7 +30,7 @@ export interface VikingBotReferences {
   onLoadMore?: (parentId: string) => unknown;
   /** Return the pending work to deduplicate repeated retries. */
   onRetry?: (parentId?: string) => unknown;
-  isLoading?: boolean;
+  loading?: boolean;
   error?: string;
 }
 
@@ -44,23 +44,41 @@ export interface VikingBotSession {
 }
 
 /** Session persistence and requests belong to the host. */
-export interface VikingBotSessions {
-  items: readonly VikingBotSession[];
+export type VikingBotSessions = SessionActions &
+  (
+    | {
+        /** 有列表时显示历史，空数组也保留入口。An empty list still enables history. */
+        items: readonly VikingBotSession[];
+        /** 回写选择的会话 ID。Write back the selected session ID. */
+        onActiveChange: (id: string) => void;
+      }
+    | {
+        /** 省略后只提供新建等操作。Omit to hide the history control. */
+        items?: undefined;
+        /** 无列表时也可接收托管服务新建的 ID。Optional notification of a new session ID. */
+        onActiveChange?: (id: string) => void;
+      }
+  );
+
+interface SessionActions {
   /** Change this stable key or object reference when the host's account or session service changes. */
   scopeKey?: string | object;
-  currentId?: string;
+  /** 当前会话 ID，切换时同步更新。Current session ID. */
+  activeKey?: string;
   /** Host-provided URI for locating the current session in the file browser. */
   currentUri?: string;
-  isLoading?: boolean;
+  /** 正在读取历史列表。Fetching session history. */
+  loading?: boolean;
+  /** 历史列表加载失败的提示。History loading error. */
   error?: string;
+  /** 是否还有可加载的历史。More history is available. */
   hasMore?: boolean;
+  /** 打开会话列表时触发，可用于首次读取。Called when history opens. */
   onOpenHistory?: () => void;
-  /** Load the next page with no arguments. Return pending work to deduplicate requests. */
-  onLoadMore?: () => void;
-  /** Opt into cancellation for page requests. Takes precedence over onLoadMore. */
-  onLoadMoreWithSignal?: (signal: AbortSignal) => unknown;
-  onSelect: (id: string) => void;
-  onNew: () => void;
+  /** Abort pending pagination when the panel closes or the session changes. */
+  onLoadMore?: (signal: AbortSignal) => unknown;
+  /** 新建会话的意图，宿主负责创建或重置。Start a new conversation. */
+  onNew?: () => void;
   /** Called after the user enters a title. Return false if the change fails. */
   onRename?: (
     id: string,
@@ -71,13 +89,12 @@ export interface VikingBotSessions {
 }
 
 export interface VikingBotInputFeatures {
+  /** 可点击的快捷输入，默认填入草稿。Shortcuts populate the draft by default. */
   quickInputs?: readonly VikingBotQuickInput[];
+  /** 受控资源引用，提交后由宿主清理。The host owns referenced resources. */
+  references?: VikingBotReferences;
   /** Override the default draft filling behavior. */
   onQuickInputSelect?: (input: VikingBotQuickInput) => void;
-  references?: VikingBotReferences;
-  /** Wrap the shortcut button with the host's tooltip for its description. */
-  renderQuickInputTooltip?: (
-    description: string,
-    button: ReactElement<ComponentProps<'button'>>,
-  ) => ReactNode;
 }
+
+export const attachmentLimit = 10;

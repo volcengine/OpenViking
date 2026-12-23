@@ -9,7 +9,7 @@ for (const status of ['ready', 'not-started', 'error']) {
       async () => assert.fail('Controlled empty chat must not request data'),
       {
         defaultMode: 'conversation',
-        conversation: { messages: [], composer: false },
+        conversation: { messages: [], slots: { composer: false } },
         chatOptions: {
           activation: {
             initialState:

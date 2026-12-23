@@ -1,4 +1,4 @@
-import { Tooltip } from '../../../shared/primitives/tooltip/index.js';
+import { Tooltip } from '@arco-design/web-react';
 import { type ReactNode } from 'react';
 import { MiddleEllipsisPath } from '../../middle-ellipsis-path/index.js';
 import { formatVikingUriLabel } from '../../../shared/path-label.js';
@@ -18,9 +18,11 @@ function ConfirmationText({
   const { ref, truncated } = useTruncated<HTMLSpanElement>(text);
   return (
     <Tooltip
-      delay={0}
+      trigger={truncated ? ['hover', 'focus'] : 'hover'}
+      escToClose
+      triggerProps={{ mouseEnterDelay: 0, mouseLeaveDelay: 0 }}
       content={
-        active && truncated ? (
+        !tooltipDisabled && active && truncated ? (
           <span className="ov-viking-bot__confirmation-value-tooltip">
             {fullText}
           </span>
@@ -66,10 +68,9 @@ export function ConfirmationValue({
   if (paths.length === 1) {
     return (
       <MiddleEllipsisPath
-        value={formatVikingUriLabel(value)}
-        tooltipContent={value}
-        isTooltipEnabled={!tooltipDisabled}
-        collapseFromEnd
+        text={formatVikingUriLabel(value)}
+        tooltip={tooltipDisabled ? false : { content: value }}
+        focusable
       />
     );
   }

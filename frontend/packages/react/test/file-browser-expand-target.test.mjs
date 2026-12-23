@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement as h, createRef } from 'react';
+import { waitForPopup } from './helpers/popup-dom.mjs';
+import { act, createElement as h, createRef } from 'react';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { mount, ok, recordingFetch } from './helpers/module-dom.mjs';
@@ -85,7 +86,7 @@ for (const accepts of [false, true]) {
           ref: handle,
           rootUri: ROOT,
           uri: accepts ? ROOT : FILE,
-          dashboardKinds: [],
+          slots: { dashboard: null },
         }),
       ),
     );
@@ -115,7 +116,7 @@ test('a canonical root target refreshes an alias root without inventing a row', 
       h(FileBrowser, {
         ref: handle,
         rootUri: alias,
-        dashboardKinds: [],
+        slots: { dashboard: null },
       }),
     ),
   );
@@ -149,15 +150,32 @@ test('a root child refresh failure retains navigation and the existing retry act
   const view = await mount(render(fetch, handle));
   try {
     failing = true;
-    assert.equal(await command(handle, ROOT), true);
+    let navigation;
+    await act(async () => {
+      navigation = handle.current.openResource(ROOT);
+    });
+    const error = () => row(view, `${ROOT}::error`);
+    const retry = await waitForPopup(
+      () => error()?.querySelector('button'),
+      'Root retry action',
+    );
+    assert.equal(await navigation, true);
     assert.ok(row(view, `${ROOT}/first.png`));
-    assert.ok(row(view, `${ROOT}::error`).querySelector('button'));
-    assert.equal(
-      view.container.querySelector(
+    assert.ok(
+      !view.container.querySelector(
         '[data-file-tree-row-id][aria-selected="true"]',
       ),
-      null,
     );
+    const calls = fetch.calls.length;
+    failing = false;
+    await act(async () => retry.click());
+    assert.ok(
+      fetch.calls
+        .slice(calls)
+        .some((call) => call.uri === ROOT && call.path === '/api/v1/fs/ls'),
+    );
+    assert.ok(!error());
+    assert.ok(row(view, `${ROOT}/first.png`));
   } finally {
     await view.unmount();
   }

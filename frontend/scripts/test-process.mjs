@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { mkdir, readdir, symlink } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { mkdir, readdir, symlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 // Keep the watchdog outside the test event loops: synchronous assertion error
@@ -16,7 +16,7 @@ export function startTests(
       '--max-old-space-size=1024',
       '--max-semi-space-size=16',
       '--test',
-      '--test-concurrency=4',
+      `--test-concurrency=${process.env.OV_UI_TEST_CONCURRENCY ?? '4'}`,
       ...args,
     ],
     { cwd, env, stdio, detached: process.platform !== 'win32' },
@@ -95,17 +95,44 @@ function frontendTestArguments(targets) {
           'scripts/test-process.test.mjs',
           'scripts/react-release*.test.mjs',
           'scripts/release-notes*.test.mjs',
+          'packages/react/test-collection-contract.test.mjs',
           'packages/react/test/*.test.mjs',
         ]),
   ];
 }
 
 export function runFrontendTests(cwd, output, targets) {
+  const packageRoot = join(cwd, 'packages/react');
+  const manifest = JSON.parse(
+    readFileSync(join(packageRoot, 'package.json'), 'utf8'),
+  );
+  const requireFromReact = createRequire(join(packageRoot, 'package.json'));
+  const missing = Object.keys(manifest.dependencies ?? {}).filter((name) => {
+    const packagePath = join(
+      packageRoot,
+      'node_modules',
+      ...name.split('/'),
+      'package.json',
+    );
+    const hoistedPath = join(
+      cwd,
+      'node_modules',
+      ...name.split('/'),
+      'package.json',
+    );
+    return !existsSync(packagePath) && !existsSync(hoistedPath);
+  });
+  if (missing.length > 0) {
+    console.warn(
+      `React test dependencies are not resolvable from packages/react: ${missing.join(', ')}. ` +
+        'Lazy test groups may fail until the repository dependency installation is complete.',
+    );
+  }
   return startTests(frontendTestArguments(targets), {
     cwd,
     env: { ...process.env, NODE_ENV: 'test', OV_UI_TEST_HOOKS: output },
-    // Full-suite runs need room for slower hosted runners; keep the watchdog.
-    timeout: 600_000,
+    // Full-suite runs on hosted runners need room for 500+ test files; keep the watchdog.
+    timeout: Number(process.env.OV_UI_TEST_TIMEOUT_MS) || 1_200_000,
   }).completed;
 }
 

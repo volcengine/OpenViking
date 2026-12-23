@@ -115,7 +115,7 @@ const agents = [
 
       <section class="integration-strip" :aria-label="t('After the quick start', '首次体验之后')">
         <div><p class="eyebrow">{{ t('YOUR NEXT STEP', '体验之后') }}</p><h2>{{ t('Try it on your own work.', '示例跑通了，换成你的任务。') }}</h2><p>{{ t('Check retrieval, cross-session memory, or a compiled output with sources you know.', '用熟悉的资料，验证检索、跨会话记忆或编译结果。') }}</p></div>
-        <div class="agent-links"><a :href="link('features/retrieval')">{{ t('Explore scoped retrieval and context assembly', '了解路径检索、标签过滤与上下文组装') }}<span aria-hidden="true">↗</span></a></div>
+        <div class="agent-links"><a :href="link('features/retrieval')">{{ t('Explore scoped retrieval and context assembly', '了解路径检索、标签过滤与上下文组装') }}<span aria-hidden="true">↗</span></a><a :href="link('features/understanding-api')">{{ t('Parse 3D/CAD and 43 multimodal formats', '解析 3D、CAD 图纸和 43 种多模态文件') }}<span aria-hidden="true">↗</span></a></div>
       </section>
 
       <section class="concept-section" aria-labelledby="concept-title">

@@ -18,6 +18,7 @@ OpenViking 是面向 AI Agent 的开源上下文数据库，将资料、记忆�
 | 接入实时外部系统状态 | 将远程 MCP 工具挂载为可检索的实时上下文节点 | [实时上下文](../features/live-context.md) |
 | 按规范约束检查任务与行动 | 将规范或策略编译为规则（Rule），按任务召回适用条款 | [规则（Beta）](../features/rules.md) |
 | 将原始资料整理成结构化知识 | 按技能将资料增量编译为 Wiki、知识图谱或报告 | [上下文编译](../features/context-compilation.md) |
+| 导入 3D / CAD / 多模态资料并保留细节 | 通过 Understanding API 将 STEP、DWG、音视频等 43 种文件解析为 Markdown + JSON 产物 | [多模态内容理解](../features/understanding-api.md) |
 | 多团队隔离、目录共享与凭据脱敏 | Account / User / Peer 隔离、目录 ACL 与版本化隐私脱敏 | [租户、用户与 Peer 隔离](../features/tenancy-and-peers.md) · [访问控制](../features/access-control.md) |
 
 ## 上下文类型
@@ -41,7 +42,7 @@ OpenViking 是面向 AI Agent 的开源上下文数据库，将资料、记忆�
 | **CLI 与 Web Studio** | 通过终端命令操作上下文见 [CLI 入门](cli.md)（`ov`），可视化浏览文件、检索与监控任务见 [Web Studio](studio.md)。 |
 | **已有 Agent** | 为日常编程工具或 Agent 框架接入共享上下文与记忆。不同插件的捕获、提交和召回能力各有差异，见 [Agent 接入引导](../agents/onboarding.md)与 [Agent 集成概览](../agents/overview.md)。 |
 | **VikingBot** | OpenViking 内置 Agent，用于开箱即用的问答与工具任务，[快速开始](quickstart.md)默认走这条路线。 |
-| **网关（Gateway）** | 为支持 API Key 接入的客户端代理模型请求，无需开发插件即可获得记忆与 OpenViking 工具能力。见[网关概览](../agents/gateway/overview.md)。 |
+| **上下文 API** | 为支持 API Key 接入的客户端代理模型请求，无需开发插件即可获得记忆与 OpenViking 工具能力。见[OpenViking 上下文 API](../agents/gateway/overview.md)。 |
 | **SDK / HTTP** | 在自有应用中精细控制导入、检索、会话与管理流程。见 [API 概览](../reference/api/overview.md)。 |
 
 ## 部署模式

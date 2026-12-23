@@ -1,8 +1,8 @@
 ---
-description: 部署 OpenViking 网关（嵌入 Server、Docker Compose、Helm 或独立部署），配置 Redis 多副本、观测日志与排障速查。
+description: 部署 OpenViking 上下文 API（嵌入 Server、Docker Compose、Helm 或独立部署），配置 Redis 多副本、观测日志与排障速查。
 ---
 
-# OpenViking 网关运维与排障
+# OpenViking 上下文 API 运维与排障
 
 面向运维人员，覆盖部署、反代、管理密钥与加密、Redis 多副本、观测与排障。完整字段见[网关配置参考](../../reference/config/gateway.md)，接口见[网关管理 API](../../reference/api/gateway.md)。
 
@@ -12,8 +12,8 @@ description: 部署 OpenViking 网关（嵌入 Server、Docker Compose、Helm �
 
 | 形态 | 适用场景 | 启动方式 | 默认地址 |
 | --- | --- | --- | --- |
-| **嵌入 Server** | 自建 Server，免额外进程 | `ov.conf` 设 `gateway.enabled: true` | `http://127.0.0.1:1933/gateway` |
-| **独立运行** | 对接已有或云端 OpenViking | `openviking-gateway init` → `openviking-gateway` | `http://127.0.0.1:1935/gateway` |
+| **嵌入 Server** | 自建 Server，免额外进程 | `ov.conf` 设 `gateway.enabled: true` | `http://127.0.0.1:1933/context` |
+| **独立运行** | 对接已有或云端 OpenViking | `openviking-gateway init` → `openviking-gateway` | `http://127.0.0.1:1935/context` |
 
 ## 嵌入部署 {#embedded-deployment}
 
@@ -22,7 +22,7 @@ description: 部署 OpenViking 网关（嵌入 Server、Docker Compose、Helm �
 默认关闭，任选一种开启（数据存 `<storage.workspace>/gateway`）：
 1. **CLI 向导**：`openviking-server init` 开启同端口网关并重启。
 2. **配置文件**：`ov.conf` 加 `{"gateway": {"enabled": true}}` 并重启。
-3. **Studio**：API Key 模式下 `root` 点 **OpenViking 网关 → 开启网关**（需单 worker 且 `ov.conf` 可写）。
+3. **Studio**：API Key 模式下 `root` 点 **上下文 API → 开启网关**（需单 worker 且 `ov.conf` 可写）。
 
 ### Docker Compose {#docker-compose}
 
@@ -30,7 +30,7 @@ description: 部署 OpenViking 网关（嵌入 Server、Docker Compose、Helm �
 
 ### 嵌入 Helm Chart {#embedded-helm}
 
-`deploy/helm/openviking` 保持 `replicaCount: 1` 并启用（加密继承 `config.encryption`，详见 [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-gateway)）：
+`deploy/helm/openviking` 保持 `replicaCount: 1` 并启用（加密继承 `config.encryption`，详见 [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-context-api)）：
 
 ```yaml
 gateway:
@@ -80,7 +80,7 @@ helm upgrade --install gateway ./deploy/helm/openviking-gateway \
 
 ## 路由、反向代理与对外地址 {#reverse-proxy}
 
-将整站转发至 Server（1933）或独立网关（1935），无需路径分流，并配置 **`public_url`**（不含 `/gateway`）：
+将整站转发至 Server（1933）或独立网关（1935），无需路径分流，并配置 **`public_url`**（不含 `/context`）。按路径分流的反代须转发 `/context`，上传和下载链接固定使用该前缀：
 
 ```caddyfile
 ov.example.com {
@@ -90,7 +90,7 @@ ov.example.com {
 }
 ```
 
-反代必须满足 4 条（见[加密与公网访问](../../operate/security/encryption-and-proxy.md)）：**关闭响应缓冲**（流式 15 秒心跳）、**请求体 ≥ 256 MiB**、**读取超时 ≥ 600 秒**、**对 `/gateway/uploads` 和 `/gateway/downloads` 剥离日志查询串**。
+反代必须满足 4 条（见[加密与公网访问](../../operate/security/encryption-and-proxy.md)）：**关闭响应缓冲**（流式 15 秒心跳）、**请求体 ≥ 256 MiB**、**读取超时 ≥ 600 秒**、**对 `/context/uploads` 和 `/context/downloads` 剥离日志查询串**。
 
 ## 密钥、管理密钥与加密 {#keys-and-encryption}
 
@@ -152,7 +152,7 @@ config:
 
 - **顺序**：独立部署先升 OpenViking Server（≥ `0.4.16`）；启用 `prices`/`currency`/`failover` 前先升齐所有网关副本。
 - **切换存储与止损**：SQLite 切 Redis 需重建上游、配置与 `ovgw_` 密钥；紧急止损可移除代理路由或缩容为 0。
-- **旧版迁移**：从旧版 sidecar / 0.5 迁移先备份，执行 `openviking-server init` → **Update gateway** 清理废弃字段并切客户端至 `/gateway` 路径，首次启动保留旧加密密钥完成转换。
+- **旧版迁移**：从旧版 sidecar / 0.5 迁移先备份，执行 `openviking-server init` → **Update Context API** 清理废弃字段并切客户端至 `/context` 路径，首次启动保留旧加密密钥完成转换。
 
 ## 排障速查 {#troubleshooting}
 
@@ -196,7 +196,7 @@ config:
 | --- | --- |
 | 首次缓存命中率下降 | 查 `upstream_changed`、`ark_cache_parameters_changed`、系统提示词含动态时间戳或中转丢弃缓存字段 |
 | 压缩失败（`compaction_failed`） | 在上游配真实**上下文窗口**；`summary_incomplete` 调大摘要上限，`still_over_threshold` 调小摘要上限，失败后冷却 60 秒 |
-| 文件上传/下载失败 | 配可达 `public_url` 并反代 `/gateway/uploads`、`/gateway/downloads`（或改 `mcp_file_links: direct`） |
+| 文件上传/下载失败 | 配可达 `public_url` 并反代 `/context/uploads`、`/context/downloads`（或改 `mcp_file_links: direct`） |
 | 其他降级标记 | `memory_store_failure` 查存储、`unsafe_json` 原样透传、`hidden_tool_loop_failed` 查工具超时与上游日志 |
 
 ### Redis 不可用 {#redis-unavailable}

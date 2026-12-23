@@ -9,7 +9,7 @@ const unexpected = async () =>
   assert.fail('Unexpected network or start request');
 const propsFor = (activation, extra = {}) => ({
   defaultMode: 'conversation',
-  conversation: { messages: [], composer: false },
+  conversation: { messages: [], slots: { composer: false } },
   chatOptions: { activation },
   ...extra,
 });
@@ -130,10 +130,12 @@ test('an initially aborted scope announces cancellation and unmount cancels pend
   scope.abort();
   const host = await mount(
     unexpected,
-    propsFor(
-      { isEligible: unexpected, getStatus: unexpected, start: unexpected },
-      { requestOptions: { signal: scope.signal } },
-    ),
+    propsFor({
+      isEligible: unexpected,
+      getStatus: unexpected,
+      start: unexpected,
+    }),
+    { signal: scope.signal },
   );
   try {
     const status = announcement(host);

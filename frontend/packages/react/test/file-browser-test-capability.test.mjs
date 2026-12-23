@@ -42,7 +42,7 @@ for (const removal of ['loader', 'data source']) {
         h(FileBrowser, {
           rootUri: directory,
           uri,
-          dashboardKinds: ['experience'],
+
           experienceDataSource,
         }),
       );

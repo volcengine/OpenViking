@@ -17,7 +17,7 @@ const reasons = [undefined, null, false, '', new Error('')];
 
 test('legacy text requests keep multiline display and submission; single-line inputs are explicit', async () => {
   const answers = [];
-  const request = { kind: 'text', initialValue: 'line one\nline two' };
+  const request = { kind: 'text', defaultValue: 'line one\nline two' };
   const render = (extra = {}) =>
     h(VikingBotInteraction, {
       request,
@@ -28,10 +28,10 @@ test('legacy text requests keep multiline display and submission; single-line in
   try {
     assert.equal(
       view.container.querySelector('textarea').value,
-      request.initialValue,
+      request.defaultValue,
     );
     await submit(view.container.querySelector('form'));
-    assert.equal(answers.at(-1).value, request.initialValue);
+    assert.equal(answers.at(-1).value, request.defaultValue);
     await setTextarea(
       view.container.querySelector('textarea'),
       'edited\nanswer',
@@ -45,7 +45,7 @@ test('legacy text requests keep multiline display and submission; single-line in
     await view.render(
       render({
         requestKey: 'single',
-        request: { kind: 'text', multiline: false, initialValue: 'single' },
+        request: { kind: 'text', multiline: false, defaultValue: 'single' },
       }),
     );
     assert.equal(view.container.querySelector('textarea'), null);
@@ -61,7 +61,7 @@ test('reasonless form rejections use current locale labels without losing the dr
     const render = (locale) =>
       h(VikingBotInteraction, {
         locale,
-        request: { kind: 'text', initialValue: 'draft' },
+        request: { kind: 'text', defaultValue: 'draft' },
         onSubmit: () => Promise.reject(reason),
       });
     const view = await mount(render('en-US'));
@@ -90,7 +90,7 @@ test('host error content remains unchanged when locale changes', async () => {
     const render = (locale) =>
       h(VikingBotInteraction, {
         locale,
-        request: { kind: 'text', initialValue: 'draft' },
+        request: { kind: 'text', defaultValue: 'draft' },
         onSubmit: () => Promise.reject(reason),
       });
     const view = await mount(render('en-US'));

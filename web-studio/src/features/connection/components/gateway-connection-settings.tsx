@@ -19,7 +19,7 @@ import { Input } from '#/shared/ui/input'
 async function openvikingUnreachable(baseUrl: string, apiKey: string) {
   try {
     const response = await fetch(
-      `${baseUrl.replace(/\/+$/, '')}/gateway/admin/access`,
+      `${baseUrl.replace(/\/+$/, '')}/context/admin/access`,
       { headers: { 'X-API-Key': apiKey } },
     )
     const body: unknown = await response.json()

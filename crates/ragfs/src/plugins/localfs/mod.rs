@@ -32,7 +32,8 @@ use crate::core::types::{
     GrepResult, PluginConfig, WriteFlag,
 };
 
-const SERIAL_METADATA_THRESHOLD: usize = 4;
+const SERIAL_METADATA_THRESHOLD: usize = 64;
+const METADATA_CHUNK_SIZE: usize = 64;
 const METADATA_IO_BUDGET: usize = 64;
 static METADATA_IO: LazyLock<Arc<Semaphore>> =
     LazyLock::new(|| Arc::new(Semaphore::new(METADATA_IO_BUDGET)));
@@ -1354,12 +1355,31 @@ impl FileSystem for LocalFileSystem {
         let entries = match listing {
             DirectoryListing::Ready(files) => files,
             DirectoryListing::Pending(entries) => {
-                let window = entries.len().min(default_grep_concurrency());
-                futures::stream::iter(entries)
-                    .map(|entry| async move {
-                        let entry = entry
-                            .map_err(|e| Error::plugin(format!("failed to read entry: {}", e)))?;
-                        Self::run_metadata_io(move || Self::read_entry_info(entry)).await
+                let mut source = entries.into_iter();
+                let mut chunks: Vec<Vec<_>> = Vec::new();
+                loop {
+                    let chunk: Vec<_> = source.by_ref().take(METADATA_CHUNK_SIZE).collect();
+                    if chunk.is_empty() {
+                        break;
+                    }
+                    chunks.push(chunk);
+                }
+                let window = chunks.len().min(default_grep_concurrency());
+                futures::stream::iter(chunks)
+                    .map(|chunk| async move {
+                        Self::run_metadata_io(move || {
+                            let mut files = Vec::with_capacity(chunk.len());
+                            for entry in chunk {
+                                let entry = entry.map_err(|e| {
+                                    Error::plugin(format!("failed to read entry: {}", e))
+                                })?;
+                                if let Some(info) = Self::read_entry_info(entry)? {
+                                    files.push(info);
+                                }
+                            }
+                            Ok(files)
+                        })
+                        .await
                     })
                     .buffered(window)
                     .try_collect::<Vec<_>>().await?

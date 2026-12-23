@@ -56,24 +56,31 @@ export function ConsoleToolbar({
           aria-label={labels.mode}
         >
           {modes.map((value) => (
-            <button
-              className="ov-console__mode"
-              type="button"
+            <Tooltip
               key={value}
-              aria-label={labels[value]}
-              title={labels[value]}
-              aria-pressed={mode === value}
-              aria-controls={`${panelId}-${value}`}
-              onClick={() => onModeChange(value)}
+              trigger={['hover', 'focus']}
+              content={labels[value]}
+              escToClose
             >
-              <ConsoleIcon name={value} />
-              <span
-                className="ov-console__mode-label"
-                aria-hidden={mode !== value}
+              <button
+                className="ov-console__mode"
+                type="button"
+
+                aria-label={labels[value]}
+
+                aria-pressed={mode === value}
+                aria-controls={`${panelId}-${value}`}
+                onClick={() => onModeChange(value)}
               >
-                <span>{labels[value]}</span>
-              </span>
-            </button>
+                <ConsoleIcon name={value} />
+                <span
+                  className="ov-console__mode-label"
+                  aria-hidden={mode !== value}
+                >
+                  <span>{labels[value]}</span>
+                </span>
+              </button>
+            </Tooltip>
           ))}
         </div>
       ) : null}

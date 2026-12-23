@@ -53,7 +53,7 @@ const props = {
   records: [],
   value: 'host read ',
   commands,
-  onValueChange() {},
+  onChange() {},
 };
 
 const commandText =

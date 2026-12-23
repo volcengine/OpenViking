@@ -10,6 +10,7 @@ from openviking.retrieve.context_assembler.recall_preset import (
     fold_recall_request,
 )
 from openviking_cli.retrieve import ContextType, MatchedContext
+from tests.utils.mock_context import patch_context_search
 
 
 class _FakeFindResult:
@@ -72,7 +73,7 @@ async def test_recall_endpoint_omitted_min_score_keeps_v1_default(
         thresholds.append(kwargs["score_threshold"])
         return _FakeFindResult([])
 
-    monkeypatch.setattr(service.search, "find", fake_find)
+    patch_context_search(monkeypatch, service, find=fake_find)
     response = await client.post(
         "/api/v1/search/recall",
         json={
@@ -121,7 +122,7 @@ async def test_recall_endpoint_assembles_context_and_signals_deprecation(
             return "# Summary\nShip stdio MCP proxy.\n\n# ChatLog:\n" + "x" * 2000
         return "OpenViking is the target project."
 
-    monkeypatch.setattr(service.search, "find", fake_find)
+    patch_context_search(monkeypatch, service, find=fake_find)
     monkeypatch.setattr(service.fs, "read_visible", fake_read)
     response = await client.post(
         "/api/v1/search/recall",
@@ -162,7 +163,7 @@ async def test_recall_excludes_profile_and_duplicate_hits(
         del kwargs
         return "profile" if uri.endswith("profile.md") else "duplicate content"
 
-    monkeypatch.setattr(service.search, "find", fake_find)
+    patch_context_search(monkeypatch, service, find=fake_find)
     monkeypatch.setattr(service.fs, "read_visible", fake_read)
     response = await client.post(
         "/api/v1/search/recall",

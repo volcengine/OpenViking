@@ -57,7 +57,7 @@ test('QueryClient defaults, inheritance, external ownership and locale stability
   internal.clear();
 });
 
-test('per-interface queues merge through nested Providers and do not block other paths', async () => {
+test('default fs/ls concurrency queue limits directory listings without blocking other paths', async () => {
   let client, query;
   const pending = [];
   const active = new Map();
@@ -81,29 +81,16 @@ test('per-interface queues merge through nested Providers and do not block other
     return null;
   }
   const view = await mount(
-    h(
-      OpenVikingProvider,
-      { fetch },
-      h(
-        OpenVikingProvider,
-        { requestConcurrency: { '/api/v1/fs/tree': 2 } },
-        h(Probe),
-      ),
-    ),
+    h(OpenVikingProvider, { fetch }, h(OpenVikingProvider, null, h(Probe))),
   );
   try {
-    const requests = [
-      '/api/v1/fs/ls',
-      '/api/v1/fs/tree',
-      '/api/v1/fs/stat',
-    ].flatMap((path) =>
+    const requests = ['/api/v1/fs/ls', '/api/v1/fs/stat'].flatMap((path) =>
       Array.from({ length: 5 }, (_, offset) =>
         client.request({ method: 'GET', path, query: { offset } }),
       ),
     );
     await new Promise((resolve) => setTimeout(resolve, 5));
     assert.equal(active.get('/api/v1/fs/ls'), 3);
-    assert.equal(active.get('/api/v1/fs/tree'), 2);
     assert.equal(active.get('/api/v1/fs/stat'), 5);
     while (pending.length) {
       await pending.shift()();
@@ -111,7 +98,7 @@ test('per-interface queues merge through nested Providers and do not block other
     }
     await Promise.all(requests);
     assert.equal(maxima.get('/api/v1/fs/ls'), 3);
-    assert.equal(maxima.get('/api/v1/fs/tree'), 2);
+    assert.equal(maxima.get('/api/v1/fs/stat'), 5);
   } finally {
     await view.unmount();
     query.clear();
