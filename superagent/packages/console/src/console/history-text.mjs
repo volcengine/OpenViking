@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { redactSensitive } from '../../../daemon/src/logger.mjs';
 import { clip } from './instance.mjs';
 import { addressedTo } from './quality-facts.mjs';
-import { messageMemoryExcerpts } from '../../console/router-input.js';
+import { messageMemoryExcerpts } from '../../console/router-input-sections.js';
 import { outboxText } from './text.mjs';
 
 export const digest = (data) => createHash('sha256').update(JSON.stringify(data)).digest('hex');

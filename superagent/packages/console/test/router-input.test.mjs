@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inputSections, inputSummary, messageMemoryExcerpts } from '../console/router-input.js';
+import { inputSections, inputSummary, memoryEvidence, messageMemoryExcerpts } from '../console/router-input.js';
 
 test('a handback reason, the returned message, and a batched Worker report are separate model inputs', () => {
   const handback = '[task handback] task=t7 title="Check the run" reason="The sender addressed another person."';
@@ -45,4 +45,22 @@ test('message memory excerpts keep batched messages separate and mark the retain
     { who: 'sender', text: 'partial text…', clipped: true },
   ]);
   assert.deepEqual(messageMemoryExcerpts(input, { messageId: 'om_100' }), []);
+});
+
+test('task history discloses long memory as plain text and identifies partial and reference-only blocks', () => {
+  const h = (tag, props, ...children) => ({ tag, props, children: children.flat().filter(Boolean) });
+  assert.equal(memoryEvidence(h, []), null);
+  const text = 'a'.repeat(6400) + '<strong>sender</strong>';
+  const view = memoryEvidence(h, [
+    { kind: 'preferences', who: 'owner', text: 'owner' },
+    { kind: 'preferences', who: 'sender', text, clipped: true },
+    { kind: 'recall', text: '' },
+  ]);
+  assert.equal(view.tag, 'details');
+  const [summary, owner, sender, recall] = view.children;
+  assert.equal(summary.tag, 'summary');
+  assert.notDeepEqual(owner.children[0], sender.children[0]);
+  assert.equal(sender.children[1].tag, 'p');
+  assert.deepEqual(sender.children[2], h('pre', { class: 'memory-preview' }, text));
+  assert.equal(recall.children[1].tag, 'p');
 });
