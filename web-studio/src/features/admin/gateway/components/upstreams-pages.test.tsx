@@ -873,6 +873,9 @@ describe('UpstreamEditor', () => {
   })
 
   it('asks for the API key and header values again after the address changes', async () => {
+    api.listUpstreams.mockResolvedValue([
+      { ...openai, models_url: 'https://api.openai.com/v1/models' },
+    ])
     renderAt('/admin/gateway/upstreams/u1')
     await screen.findByLabelText('upstreams.form.name.label')
     const save = screen.getByRole('button', { name: 'actions.save' })
@@ -903,6 +906,7 @@ describe('UpstreamEditor', () => {
     await waitFor(() =>
       expect(lastSavedBody()).toMatchObject({
         base_url: 'https://llm.example.com',
+        models_url: null,
         api_key: 'sk-new',
         headers: { 'OpenAI-Organization': 'org-1' },
       }),

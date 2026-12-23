@@ -39,6 +39,7 @@ import { toastGatewayError } from '#/features/admin/gateway/lib/error-toast'
 import { NEW_ID } from '#/features/admin/gateway/lib/search'
 import {
   UPSTREAM_DEFAULTS,
+  baseUrlChanged,
   toUpstreamInput,
   validateUpstream,
 } from '#/features/admin/gateway/lib/upstream-schema'
@@ -129,10 +130,15 @@ export function UpstreamEditor({ upstreamId }: { upstreamId: string }) {
   )
 }
 
-/** Trims text a user may paste with stray spaces before saving. */
-function cleanInput(input: UpstreamInput): UpstreamInput {
+/**
+ * Trims text a user may paste with stray spaces before saving. A new base URL
+ * drops models_url: the form does not show it, and it would send the new key
+ * to the old provider.
+ */
+function cleanInput(input: UpstreamInput, stored?: Upstream): UpstreamInput {
   return {
     ...input,
+    models_url: baseUrlChanged(input, stored) ? null : input.models_url,
     name: input.name.trim(),
     base_url: input.base_url.trim(),
     api_key: input.api_key.trim(),
@@ -204,7 +210,7 @@ function UpstreamEditorForm({ stored, usedBy }: UpstreamEditorFormProps) {
   }
 
   const save = useMutation({
-    mutationFn: () => saveUpstream(connection, id, cleanInput(draft)),
+    mutationFn: () => saveUpstream(connection, id, cleanInput(draft, stored)),
     onSuccess: async (saved) => {
       toast.success(
         t(stored ? 'upstreams.toast.saved' : 'upstreams.toast.created', {

@@ -542,6 +542,32 @@ async def test_models_url_replaces_the_derived_list(
         assert result["models"] == ["listed"]
 
 
+@pytest.mark.parametrize(
+    "base_query, models_query, sent",
+    [
+        ("?key={api_key}", "", ("/v1/models", "Bearer model-secret")),
+        ("", "?key={api_key}", ("/v1/models?key=model-secret", None)),
+    ],
+)
+async def test_models_url_decides_where_its_key_goes(
+    running_gateway, base_query, models_query, sent
+):
+    app, client, admin, _, _, _ = running_gateway
+    upstream = await app.state.management.get("tenant", "upstreams", "chat")
+    base = upstream["base_url"]
+    changes = {"base_url": base + base_query, "models_url": base + "/models" + models_query}
+    await app.state.management.save("tenant", "upstreams", "chat", {**upstream, **changes})
+    requests = []
+
+    async def handler(request):
+        requests.append((request.path_qs, request.headers.get("Authorization")))
+        return web.json_response({"data": []})
+
+    app.state.test_backend["handler"] = handler
+    await client.post(P + "/upstreams/chat/models", headers=admin, json={})
+    assert requests == [sent]
+
+
 async def test_fetch_models_response_size_limit(running_gateway):
     from openviking_gateway.management import UPSTREAM_MODELS_RESPONSE_LIMIT
 

@@ -80,7 +80,8 @@ DETAILS = {
 
 def stored_upstream_request(upstream, url):
     """Use only stored credentials for a management request to an upstream."""
-    headers = upstream_headers(upstream, {})
+    # A models_url may differ from base_url in whether it carries the key itself.
+    headers = upstream_headers({**upstream, "base_url": url}, {})
     target = fill_key(url, upstream_key(upstream, {}))
     if upstream["protocol"] == "anthropic" and not any(
         name.lower() == "anthropic-version" for name in headers

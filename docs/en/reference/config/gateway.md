@@ -651,7 +651,7 @@ In Studio: **Upstreams** → select an upstream. See [Studio Management](../../a
       <td class="ov-key"><code>models_url</code></td>
       <td>—</td>
       <td class="ov-def"><code>null</code></td>
-      <td>Full model-list URL for fetching models and the connection test, sent with the same credentials; when unset, derived from <code>base_url</code>. Not in the Studio form, which keeps the saved value</td>
+      <td>Full model-list URL for fetching models and the connection test, sent with the same credentials; when unset, derived from <code>base_url</code>. Not in the Studio form, which keeps the saved value until <code>base_url</code> changes</td>
     </tr>
   </tbody>
 </table>
