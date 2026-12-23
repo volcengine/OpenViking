@@ -1,6 +1,6 @@
 import pytest
 
-from openviking.models.embedder.base import EmbedResult
+from openviking.models.embedder.base import EmbedResult, embed_compat
 from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever
 from openviking.server.identity import RequestContext, Role
 from openviking_cli.exceptions import InvalidArgumentError
@@ -70,9 +70,10 @@ async def test_image_query_uses_multimodal_input_without_filtering_non_images(mo
         FakeProxy,
     )
     embedder = MultimodalEmbedder()
-    retriever = HierarchicalRetriever(storage=object(), embedder=embedder)
+    retriever = HierarchicalRetriever(storage=object())
     retriever._rerank_client = object()
     query_input = [{"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}}]
+    embedded = await embed_compat(embedder, query_input, is_query=True)
 
     result = await retriever.retrieve(
         TypedQuery(
@@ -84,6 +85,7 @@ async def test_image_query_uses_multimodal_input_without_filtering_non_images(mo
         ),
         ctx=_ctx(),
         limit=2,
+        query_vector=embedded.dense_vector,
     )
 
     assert embedder.seen == query_input
@@ -97,26 +99,10 @@ async def test_image_query_uses_multimodal_input_without_filtering_non_images(mo
 
 
 @pytest.mark.asyncio
-async def test_image_query_requires_multimodal_embedder(monkeypatch):
-    monkeypatch.setattr(
-        "openviking.retrieve.hierarchical_retriever.VikingDBManagerProxy",
-        FakeProxy,
-    )
-    retriever = HierarchicalRetriever(storage=object(), embedder=TextOnlyEmbedder())
-
+async def test_image_query_requires_multimodal_embedder():
+    query_input = [{"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}}]
     with pytest.raises(InvalidArgumentError, match="multimodal embedding"):
-        await retriever.retrieve(
-            TypedQuery(
-                query="",
-                context_type=None,
-                intent="",
-                embedding_input=[
-                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}}
-                ],
-                image_query=True,
-            ),
-            ctx=_ctx(),
-        )
+        await embed_compat(TextOnlyEmbedder(), query_input, is_query=True)
 
 
 class _ProviderEmbedder(MultimodalEmbedder):
@@ -293,12 +279,10 @@ async def test_image_query_capability_follows_account_embedding_config(
 ):
     manager, provider, clients = account_embedding_provider
     embedder = provider.bind("acc")
-    retriever = HierarchicalRetriever(storage=object(), embedder=embedder)
-    retriever._rerank_client = object()
     query = _image_query()
-    result = await retriever.retrieve(query, ctx=_ctx(), limit=1)
+    embedded = await embed_compat(embedder, query.embedding_input, is_query=True)
     assert clients[-1].seen == query.embedding_input
-    assert [hit.uri for hit in result.matched_contexts] == ["viking://resources/photos/cat.png"]
+    assert embedded.dense_vector == [1.0]
 
     await manager.patch_account(
         "acc",
@@ -316,6 +300,6 @@ async def test_image_query_capability_follows_account_embedding_config(
     )
 
     with pytest.raises(InvalidArgumentError, match="multimodal embedding"):
-        await retriever.retrieve(_image_query(), ctx=_ctx(), limit=1)
+        await embed_compat(embedder, query.embedding_input, is_query=True)
     assert clients[0].closed
     assert not clients[-1].seen
