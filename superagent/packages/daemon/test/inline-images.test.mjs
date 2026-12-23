@@ -119,4 +119,86 @@ describe('inlineImageBlocks', () => {
     const fallback = [{ type: 'image', data: fs.readFileSync(file.path).toString('base64'), mimeType: 'image/png' }];
     assert.deepEqual(results.slice(1), [fallback, [], fallback, fallback].map((value) => ({ status: 'fulfilled', value })));
   });
+  it('removes cancelled queued images without reading them or blocking fresh calls', { timeout: 2_000 }, async (t) => {
+    const file = mediaFile(t, 'wide.png', noisePng(2001, 1));
+    const queued = mediaFile(t, 'queued.png', noisePng(2001, 1));
+    const gate = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    let active = 0;
+    const held = { resizer: async () => async () => {
+      if (++active === 2) started.resolve();
+      await gate.promise;
+      return null;
+    } };
+    const workers = [inlineImageBlocks([file], held), inlineImageBlocks([file], held)];
+    t.after(async () => { gate.resolve(); await Promise.allSettled(workers); });
+    await started.promise;
+    const originalRead = fs.readFileSync;
+    let queuedReads = 0;
+    t.mock.method(fs, 'readFileSync', (filename, ...args) => {
+      if (filename === queued.path) queuedReads += 1;
+      return originalRead(filename, ...args);
+    });
+    const controller = new AbortController();
+    const pending = Array.from({ length: 3 }, () => inlineImageBlocks([queued], { signal: controller.signal }));
+    const rejected = pending.map((call) => assert.rejects(call, (error) => error === controller.signal.reason));
+    controller.abort();
+    await Promise.all(rejected); // Must settle while both workers are still held.
+    assert.equal(queuedReads, 0);
+    const fresh = inlineImageBlocks([file], { resizer: async () => null });
+    gate.resolve();
+    await fresh;
+    await Promise.all(workers);
+    assert.equal(queuedReads, 0, 'cancelled queue entries must never read files later');
+  });
+
+  it('rejects active cancellation promptly but keeps its slot until resizing settles', { timeout: 2_000 }, async (t) => {
+    const file = mediaFile(t, 'wide.png', noisePng(2001, 1));
+    const gate = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const controller = new AbortController();
+    let count = 0;
+    const options = { signal: controller.signal, resizer: async () => async () => {
+      if (++count === 2) started.resolve();
+      await gate.promise;
+      return null;
+    } };
+    const calls = [inlineImageBlocks([file, file], options), inlineImageBlocks([file, file], options)];
+    const rejected = calls.map((call) => assert.rejects(call, (error) => error === controller.signal.reason));
+    t.after(async () => { gate.resolve(); await Promise.allSettled(calls); });
+    await started.promise;
+    controller.abort();
+    await Promise.all(rejected);
+    let freshStarted = false;
+    const fresh = inlineImageBlocks([file], { resizer: async () => async () => { freshStarted = true; return null; } });
+    await new Promise(setImmediate);
+    assert.equal(freshStarted, false, 'aborted native workers still own the two slots');
+    gate.resolve();
+    await fresh;
+    assert.equal(count, 2, 'remaining images in the cancelled batches must not start');
+  });
+
+  it('skips pre-aborted batches and does not start decoding after cancellation during loading', { timeout: 2_000 }, async (t) => {
+    const file = mediaFile(t, 'wide.png', noisePng(2001, 1));
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(inlineImageBlocks([file], { signal: controller.signal }), (error) => error === controller.signal.reason);
+    const gate = Promise.withResolvers();
+    const loading = Promise.withResolvers();
+    const active = new AbortController();
+    let decoded = false;
+    const call = inlineImageBlocks([file], { signal: active.signal, resizer: async () => {
+      loading.resolve();
+      await gate.promise;
+      return async () => { decoded = true; return null; };
+    } });
+    t.after(() => gate.resolve());
+    const rejected = assert.rejects(call, (error) => error === active.signal.reason);
+    await loading.promise;
+    active.abort();
+    await rejected;
+    gate.resolve();
+    await new Promise(setImmediate);
+    assert.equal(decoded, false);
+  });
 });

@@ -45,25 +45,38 @@ const INLINE_IMAGE_CONCURRENCY = 2;
 let activeImages = 0;
 const waitingImages = [];
 
-async function withImageSlot(task) {
-  await new Promise((resolve) => {
-    if (activeImages < INLINE_IMAGE_CONCURRENCY) {
+function withImageSlot(task, signal) {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const abort = () => {
+      const index = waitingImages.indexOf(run);
+      if (index !== -1) waitingImages.splice(index, 1);
+      signal.removeEventListener('abort', abort);
+      reject(signal.reason);
+    };
+    const run = () => {
       activeImages += 1;
-      resolve();
-    } else {
-      waitingImages.push(resolve);
-    }
+      const work = (async () => {
+        try {
+          signal?.throwIfAborted();
+          return await task();
+        } finally {
+          signal?.removeEventListener('abort', abort);
+          activeImages -= 1;
+          waitingImages.shift()?.();
+        }
+      })();
+      // Cancellation settles the caller immediately. Keep the slot until an
+      // already-started Photon worker settles; it has no cancellation API.
+      work.then(resolve, reject);
+    };
+    signal?.addEventListener('abort', abort, { once: true });
+    if (activeImages < INLINE_IMAGE_CONCURRENCY) run();
+    else waitingImages.push(run);
   });
-  try {
-    return await task();
-  } finally {
-    const next = waitingImages.shift();
-    if (next) next();
-    else activeImages -= 1;
-  }
 }
 
-async function inlineImage(item, resizer) {
+async function inlineImage(item, resizer, signal) {
   const mimeType = String(item?.mime_type ?? '');
   if (!mimeType.startsWith('image/')) return [];
   if (!Number.isFinite(item.size) || item.size > MAX_INLINE_IMAGE_FILE_BYTES) return [];
@@ -73,24 +86,30 @@ async function inlineImage(item, resizer) {
     if (fitsAsIs(bytes)) return [{ type: 'image', data: bytes.toString('base64'), mimeType }];
 
     const resizeImage = await resizer();
+    signal?.throwIfAborted();
     if (typeof resizeImage === 'function') {
-      try {
-        const resized = await resizeImage(new Uint8Array(bytes), mimeType, { ...INLINE_IMAGE_LIMITS });
-        if (resized?.data && resized.mimeType) return [{ type: 'image', data: resized.data, mimeType: resized.mimeType }];
-      } catch {}
+      let resized;
+      try { resized = await resizeImage(new Uint8Array(bytes), mimeType, { ...INLINE_IMAGE_LIMITS }); } catch {}
+      signal?.throwIfAborted();
+      if (resized?.data && resized.mimeType) return [{ type: 'image', data: resized.data, mimeType: resized.mimeType }];
     }
     if (base64Bytes(bytes.length) <= INLINE_IMAGE_FALLBACK_BYTES) {
       return [{ type: 'image', data: bytes.toString('base64'), mimeType }];
     }
     const name = String(item.name || 'image');
     return [{ type: 'text', text: `[${name} is not shown inline: it could not be reduced to a size the model accepts. The original is at ${item.path}.]` }];
-  });
+  }, signal);
 }
 
 // Content blocks for the images among a tool's media, in order. A `resizer`
 // returning Pi's resizeImage signature can be injected for tests.
-export async function inlineImageBlocks(media = [], { resizer = loadResizer } = {}) {
+export async function inlineImageBlocks(media = [], { resizer = loadResizer, signal } = {}) {
+  signal?.throwIfAborted();
   const blocks = [];
-  for (const item of Array.isArray(media) ? media : []) blocks.push(...await inlineImage(item, resizer));
+  for (const item of Array.isArray(media) ? media : []) {
+    signal?.throwIfAborted();
+    blocks.push(...await inlineImage(item, resizer, signal));
+  }
+  signal?.throwIfAborted();
   return blocks;
 }
