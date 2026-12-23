@@ -62,7 +62,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   let currentInput;
   const service = new ActionService({
     hasTurnInput: (seq) => seq === currentInput,
-    config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile,
+    config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile, connectors: ids,
       larkMessageAccess, serverFence, ...(privacyConsent !== undefined ? { privacyConsent } : {}), ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
       ...(scheduler !== undefined ? { scheduler } : {}), ...(taskWorkerChoice !== undefined ? { taskWorkerChoice } : {}) },
     store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress, onStaleDecision,
@@ -371,7 +371,9 @@ describe('agent tools', () => {
         const { call, service } = setup(t, { connectors, larkMessageAccess: as === 'bot' ? 'bot' : 'owner' });
         const input = { source: 'lark', ...target, limit: 2, as };
         const schema = service.tools().find(item => item.name === tool).inputSchema;
-        assert.match(schema.properties.cursor.description, tool === 'list_chat_messages' ? /Lark, Slack or OneBot/ : /Lark or Slack/);
+        // One wording for every connector: which of them pages is the connector
+        // section's business, and this says what to do with the cursor.
+        assert.match(schema.properties.cursor.description, /next_cursor from the preceding page; repeat the same query with it until has_more is false, with the same identity/);
         const first = await call(tool, input);
         assert.deepEqual(first.data.messages.map(item => item.message_id), ['om_first12345678']);
         assert.equal(first.data.next_cursor, 'opaque+/token=');

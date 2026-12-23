@@ -60,6 +60,19 @@ substitute for this metadata.
 explicit in `conversation-policy.mjs`. Connector files retain channel formats
 and procedures; they cannot enable tools or override shared boundaries.
 
+What a model reads follows the connectors its instance runs
+(`agents[].connectors`). Connector sections appear only for those, the bundled
+CLI list names only the CLIs that serve one (plus `rg`, which serves the shell
+rules), and shared files keep the mechanics that every connector has: how a
+card image is uploaded is Lark's own section's business, not the delivery
+protocol's. Tool descriptions work the same way (`actions/describe.mjs`): a
+part of a description that speaks of an IM is rendered only when the instance
+runs it, so a Lark-only agent is not told how to read a Slack thread or page a
+OneBot group, and one provider's request shape does not spend tokens on the
+other seven. This trims words only. The schema keeps every field, and the Core
+accepts and refuses a call exactly as before, whether a description mentions
+the connector or not.
+
 SOUL is ordinary Markdown. Router loads its full text after its system
 protocols, without filtering sections by runtime, connector, or scheduler.
 System policy defines the applicable inputs and available capabilities for

@@ -8,12 +8,16 @@ import { bundledSlackCli } from './slack/cli.mjs';
 
 // One catalog for every local runtime's PATH and command discovery prompt.
 // Add future bundled CLIs here after wiring their installation and config.
+// `connectors` names the IMs whose work a CLI serves: the prompt lists a CLI
+// only on an instance that runs one of them (conversation-policy.mjs), while
+// PATH keeps every installed binary (process-utils.mjs), so a runtime can still
+// reach one another section names.
 export function agentCliCommands(config = {}) {
   const dws = config.dwsCliBin === undefined ? bundledDwsCli() : config.dwsCliBin;
   return [
-    { name: 'lark-cli', bin: config.larkCliBin || bundledLarkCli(), versionArgs: ['--version'] },
-    { name: 'slack', bin: config.slackCliBin || bundledSlackCli(), versionArgs: ['version', '--skip-update', '--no-color'] },
-    ...(config.connectors?.includes('dingtalk') && dws ? [{ name: 'dws', bin: dws, versionArgs: ['--version'] }] : []),
+    { name: 'lark-cli', bin: config.larkCliBin || bundledLarkCli(), versionArgs: ['--version'], connectors: ['lark'] },
+    { name: 'slack', bin: config.slackCliBin || bundledSlackCli(), versionArgs: ['version', '--skip-update', '--no-color'], connectors: ['slack'] },
+    ...(config.connectors?.includes('dingtalk') && dws ? [{ name: 'dws', bin: dws, versionArgs: ['--version'], connectors: ['dingtalk'] }] : []),
     { name: 'rg', bin: config.ripgrepBin || bundledRipgrep(), versionArgs: ['--version'] },
   ];
 }
