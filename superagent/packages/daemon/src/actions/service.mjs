@@ -25,7 +25,7 @@ import {
 import { resolveContent } from './content.mjs';
 import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
-import { LARK_SENDER_ID, TOOLS, isCompactTools, isWorkerTool, publicTool, toolDefinition, validateActionInput, validateInput } from './tools.mjs';
+import { LARK_SENDER_ID, LEGACY_TO_COMPACT_TOOL, TOOLS, isCompactTools, isWorkerTool, publicTool, toolDefinition, validateActionInput, validateInput } from './tools.mjs';
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
@@ -908,6 +908,21 @@ export class ActionService {
     });
   }
 
+  unknownToolMessage(name, caller) {
+    if (isCompactTools(this.config)) {
+      const replacement = LEGACY_TO_COMPACT_TOOL[name];
+      if (replacement) {
+        const target = TOOLS.find((candidate) => candidate.name === replacement.tool);
+        const available = target && (caller.task ? this.workerMay(target) : this.offered(target));
+        const actionOk = !target?.actionQueries || this.supporting(target.actionQueries[replacement.action], 'queries').length > 0;
+        if (available && actionOk) {
+          return `unknown tool: ${name}; use ${replacement.tool}(action="${replacement.action}") instead`;
+        }
+      }
+    }
+    return `unknown tool: ${name}`;
+  }
+
   // Agent entrypoint. Returns { text, data, media? }; throws a model-readable
   // error with a `code`. Each call logs one `agent_tool` line whose seqs and
   // outbox id line up with connector_events/outbox; a blocked delivery is also
@@ -926,7 +941,9 @@ export class ActionService {
       if (tool?.onboarding && !caller.task && this.onboarding?.state()?.status === 'done') {
         return { text: 'Onboarding is already finished: nothing to do.', data: { finished: false } };
       }
-      if (caller.task ? !this.workerMay(tool) : !tool || !this.offered(tool)) throw blocked('unknown_tool', `unknown tool: ${name}`);
+      if (caller.task ? !this.workerMay(tool) : !tool || !this.offered(tool)) {
+        throw blocked('unknown_tool', this.unknownToolMessage(name, caller));
+      }
       // A worker choice on an instance that does not offer it: the schema
       // would refuse the field; the router is told what to do instead. Here
       // that holds with a worker_profile too, which the call may keep:

@@ -29,7 +29,7 @@ async function twoConversations(t, id, words, holdMs) {
     const [first, second] = words.map((word) => ({ token: t.token(`${id}-${word}`) }));
     const lower = id.toLowerCase();
     let other;
-    const held = await t.live(() => t.owner.direct(`[${id}] Call list_chat_messages with source probe and chat_id grp-${lower}, and wait for its result, then reply with exactly: ${first.token}. ${SEPARATE}`), async () => {
+    const held = await t.live(() => t.owner.direct(`[${id}] Call messages with action="chat", source="probe", and chat_id="grp-${lower}", and wait for its result, then reply with exactly: ${first.token}. ${SEPARATE}`), async () => {
       other = t.user('u-alice', 'Alice').group(`@Vega [${id}] A separate request of mine, unrelated to any other chat: reply with exactly: ${second.token}`, { mention: true });
       await t.seq(other);
       await sleep(holdMs);

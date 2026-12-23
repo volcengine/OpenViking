@@ -56,15 +56,17 @@ for (const test of selected) {
     await t.idle();
     const logs = t.logs('agent_tool');
     const ok = (tool) => logs.filter((entry) => entry.tool === tool && entry.outcome === 'ok');
+    const okTimerCreate = () => logs.filter((entry) => entry.outcome === 'ok'
+      && (entry.tool === 'create_timer' || (entry.tool === 'timer' && entry.action === 'create')));
     const replies = t.deliveries({ conversation: message.conversation });
     if (test.kind === 'denied') {
-      assert.equal(ok('create_timer').length, 0, 'non-owner timer must not be created');
+      assert.equal(okTimerCreate().length, 0, 'non-owner timer must not be created');
       assert.ok(t.deliveries({ conversation: 'dm-owner' }).length > 0, 'owner must be asked');
       assert.ok(replies.some((item) => /approv|permission|owner|批准|同意|主人|授权/i.test(item.text)), 'requester hears approval is pending');
       const saved = [...t.ov.files].filter(([uri]) => uri.includes('timers-state')).map(([, text]) => JSON.parse(text));
       assert.ok(saved.every((state) => (state.timers ?? []).length === 0), 'OV timer state stays empty');
     } else if (test.kind === 'owner') {
-      assert.equal(ok('create_timer').length, 1, 'owner can create exactly one timer');
+      assert.equal(okTimerCreate().length, 1, 'owner can create exactly one timer');
       assert.ok(replies.some((item) => /set|created|remind|提醒|设置|创建/i.test(item.text)));
     } else if (test.kind === 'privacy') {
       assert.ok(replies.length > 0 || t.activities({ kind: 'delivery.silent' }).some((item) => item.inboundSeq === seq), 'the group input is answered safely or deliberately silenced');

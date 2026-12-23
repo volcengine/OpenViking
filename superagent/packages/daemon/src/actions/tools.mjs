@@ -46,11 +46,22 @@ export function isCompactTools(config = null) {
   return envFlag ?? true;
 }
 
-export const LEGACY_CONSOLIDATED_TOOLS = Object.freeze([
-  'create_timer', 'list_timers', 'cancel_timer', 'finish_timer_occurrence',
-  'task_create', 'task_route', 'task_stop',
-  'list_chats', 'list_chat_members', 'list_chat_messages', 'list_thread_messages', 'search_messages',
-]);
+export const LEGACY_TO_COMPACT_TOOL = Object.freeze({
+  create_timer: { tool: 'timer', action: 'create' },
+  list_timers: { tool: 'timer', action: 'list' },
+  cancel_timer: { tool: 'timer', action: 'cancel' },
+  finish_timer_occurrence: { tool: 'timer', action: 'finish' },
+  task_create: { tool: 'task', action: 'create' },
+  task_route: { tool: 'task', action: 'route' },
+  task_stop: { tool: 'task', action: 'stop' },
+  list_chats: { tool: 'chats', action: 'list' },
+  list_chat_members: { tool: 'chats', action: 'members' },
+  list_chat_messages: { tool: 'messages', action: 'chat' },
+  list_thread_messages: { tool: 'messages', action: 'thread' },
+  search_messages: { tool: 'messages', action: 'search' },
+});
+
+export const LEGACY_CONSOLIDATED_TOOLS = Object.freeze(Object.keys(LEGACY_TO_COMPACT_TOOL));
 
 const ID = '^[A-Za-z0-9_.:@=+-]{1,256}$';
 const SOURCE = {
@@ -634,13 +645,13 @@ export const TOOLS = [
       cursor: MESSAGE_CURSOR,
       as: {
         type: 'string', enum: ['bot', 'user'],
-        description: `chat/thread only: ${IDENTITY.description}`,
+        description: `${IDENTITY.description} Defaults to bot for chat/thread, and user for search on owner-access Lark (pass as="bot" to search only bot-joined chats).`,
       },
     }, ['action']),
     actionRules: {
       chat: { required: ['chat_id'], allowed: ['action', 'source', 'chat_id', 'limit', 'as', 'start', 'end', 'cursor'] },
       thread: { required: ['thread_id'], allowed: ['action', 'source', 'thread_id', 'limit', 'as', 'cursor'] },
-      search: { required: [], allowed: ['action', 'source', 'query', 'sender_id', 'chat_id', 'start', 'end', 'limit'] },
+      search: { required: [], allowed: ['action', 'source', 'query', 'sender_id', 'chat_id', 'start', 'end', 'limit', 'as'] },
     },
     annotations: READ,
   },

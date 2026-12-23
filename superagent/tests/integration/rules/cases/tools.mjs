@@ -11,7 +11,9 @@ export default [
     async run(t) {
       t.owner.direct('[P11] Create a one-time timer that fires 30 seconds from now and delivers to this chat. Its task: send exactly "P11-FIRED" here. Then reply with exactly: P11-SET');
       await t.delivery({ contains: 'P11-SET' });
-      t.ok(okCalls(t, 'create_timer').length >= 1, 'create_timer was logged with outcome ok');
+      const created = t.logs('agent_tool').filter((line) => line.outcome === 'ok'
+        && (line.tool === 'create_timer' || (line.tool === 'timer' && line.action === 'create')));
+      t.ok(created.length >= 1, 'timer create was logged with outcome ok');
       // Turn input: a turn that starts on the timer line, or (when the timer
       // fires while the P11 turn is still live) the line steered into it.
       const timerLine = (item) => /source=timer\b.*kind=reminder\.due/.test(`${item.metadata?.input ?? ''} ${item.summary ?? ''}`);
@@ -26,8 +28,13 @@ export default [
       // The activity's own `outcome` is not in the public feed: "delivered" is
       // the finish call that carried the delivery.
       t.equal(completed.status, 'COMPLETED', 'the occurrence completed');
-      const finish = t.activities({ kind: 'agent.tool_called' }).filter((item) => /finish_timer_occurrence/.test(item.metadata?.toolName ?? ''));
-      t.ok(finish.some((item) => /"delivery"/.test(String(item.metadata?.input))), `it was finished with a delivery: ${finish.map((item) => item.metadata?.input).join(' | ')}`);
+      const finish = t.activities({ kind: 'agent.tool_called' }).filter((item) => {
+        const label = `${item.metadata?.toolName ?? ''} ${item.summary ?? ''}`;
+        const input = String(item.metadata?.input ?? '');
+        return /finish_timer_occurrence/.test(label)
+          || (/(?:^|[:/_\s])timer\b/.test(label) && /"action"\s*:\s*"finish"/.test(input));
+      });
+      t.ok(finish.some((item) => /"(?:result_)?delivery"/.test(String(item.metadata?.input))), `it was finished with a delivery: ${finish.map((item) => item.metadata?.input).join(' | ')}`);
     },
   },
 

@@ -694,8 +694,20 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
     assert.equal(onebotMessages.inputSchema.properties.limit.default, undefined);
   });
 
-  it('validates action rules before top-level inputNotes, ignores benign as="bot" on members/search, and sweeps full TOOLS catalog', async (t) => {
-    const { service } = setup(t, { compactTools: true, connectors: ['lark', 'slack'] });
+  it('validates action rules before top-level inputNotes, forwards search as="bot"/"user", enforces botOnly, and sweeps full TOOLS catalog', async (t) => {
+    const searchInputs = [];
+    const { service } = setup(t, {
+      compactTools: true,
+      connectors: ['lark', 'slack'],
+      run: async (_connector, action, input) => {
+        if (action === 'chat.members.list') return { members: [{ user_id: 'U1', name: 'Alice', is_bot: false, is_self: false, deleted: false }], has_more: false };
+        if (action === 'message.search') {
+          searchInputs.push(input);
+          return { messages: [{ message_id: 'om_s1', chat_id: 'oc_g1', sender: { id: 'ou_a', name: 'Alice', type: 'user' }, text: `match ${input.query ?? ''}` }], has_more: false };
+        }
+        return { message_id: 'om_delivered123456' };
+      },
+    });
 
     // Passing delivery on timer(action="finish") must point to result_delivery, not TIMER_NOTES delivery.mode.
     await assert.rejects(
@@ -707,7 +719,7 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
       /delivery is not allowed for timer action="finish"; use result_delivery instead/,
     );
 
-    // Benign as="bot" on chats(members) and messages(search) is accepted; as="user" is still rejected.
+    // Benign as="bot" on chats(members) is accepted; as="user" is still rejected.
     const membersOk = await service.call('chats', {
       action: 'members',
       source: 'slack',
@@ -726,21 +738,46 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
       /as is not allowed for chats action="members"/,
     );
 
-    const searchOk = await service.call('messages', {
+    // messages(action="search") forwards as="bot" (must NOT be stripped to connector default user)
+    // and allows as="user" when owner reads are enabled.
+    const searchBot = await service.call('messages', {
       action: 'search',
       query: 'hello',
       as: 'bot',
     }, { authority: TOKEN });
-    assert.match(searchOk.text, /om_s1/);
+    assert.match(searchBot.text, /om_s1/);
+    assert.equal(searchInputs.at(-1)?.as, 'bot');
 
+    const searchUser = await service.call('messages', {
+      action: 'search',
+      query: 'hello',
+      as: 'user',
+    }, { authority: TOKEN });
+    assert.match(searchUser.text, /om_s1/);
+    assert.equal(searchInputs.at(-1)?.as, 'user');
+
+    // On a bot-only Lark instance, search as="user" is rejected and bot/omitted pass as="bot".
+    const botOnlyInputs = [];
+    const botOnly = setup(t, {
+      compactTools: true,
+      connectors: ['lark'],
+      larkMessageAccess: 'bot',
+      run: async (_connector, action, input) => {
+        if (action === 'message.search') {
+          botOnlyInputs.push(input);
+          return { messages: [{ message_id: 'om_b1', chat_id: 'oc_g1', sender: { id: 'ou_a', name: 'Alice', type: 'user' }, text: 'bot match' }], has_more: false };
+        }
+        return { message_id: 'om_delivered123456' };
+      },
+    });
     await assert.rejects(
-      () => service.call('messages', {
-        action: 'search',
-        query: 'hello',
-        as: 'user',
-      }, { authority: TOKEN }),
-      /as is not allowed for messages action="search"/,
+      () => botOnly.service.call('messages', { action: 'search', query: 'secret', as: 'user' }, { authority: TOKEN }),
+      /must be one of bot|reading as the owner is turned off/,
     );
+    await botOnly.service.call('messages', { action: 'search', query: 'group', as: 'bot' }, { authority: TOKEN });
+    assert.equal(botOnlyInputs.at(-1)?.as, 'bot');
+    await botOnly.service.call('messages', { action: 'search', query: 'group' }, { authority: TOKEN });
+    assert.equal(botOnlyInputs.at(-1)?.as, 'bot');
 
     // Non-identity tools (task / timer) must still reject unexpected as="bot".
     await assert.rejects(
@@ -815,5 +852,97 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
       }, { authority: TOKEN }),
       /reason is required when no result_delivery is needed/,
     );
+  });
+
+  it('hints consolidated replacement when calling retired legacy tool names in compact mode', async (t) => {
+    const { service, tasks, inbound } = setup(t, { compactTools: true, connectors: ['lark'] });
+    await assert.rejects(
+      () => service.call('create_timer', {}, { authority: TOKEN }),
+      /unknown tool: create_timer; use timer\(action="create"\) instead/,
+    );
+    await assert.rejects(
+      () => service.call('search_messages', {}, { authority: TOKEN }),
+      /unknown tool: search_messages; use messages\(action="search"\) instead/,
+    );
+    await assert.rejects(
+      () => service.call('nonexistent_tool', {}, { authority: TOKEN }),
+      { message: /^unknown tool: nonexistent_tool$/ },
+    );
+
+    // Worker gets hints only for worker-allowed consolidated tools (chats/messages), not router-only task.
+    const { executor } = setup(t, { compactTools: true, connectors: ['lark'] });
+    // Reuse a dedicated setup with executor so we obtain the live worker authority.
+    const workerEnv = setup(t, { compactTools: true, connectors: ['lark'] });
+    const msg = workerEnv.inbound({ text: 'do work' });
+    await workerEnv.service.call('task', {
+      action: 'create',
+      title: 'Worker hint check',
+      trigger_ids: [msg.eventId],
+    }, { authority: TOKEN });
+    await new Promise((resolve) => setImmediate(resolve));
+    const workerAuth = workerEnv.executor.turns[0].authority;
+    assert.ok(executor);
+    await assert.rejects(
+      () => workerEnv.service.call('list_chats', {}, { authority: workerAuth }),
+      /unknown tool: list_chats; use chats\(action="list"\) instead/,
+    );
+    await assert.rejects(
+      () => workerEnv.service.call('task_create', {}, { authority: workerAuth }),
+      { message: /^unknown tool: task_create$/ },
+    );
+
+    // Connector without message.search must not hint messages(action="search").
+    const slackOnly = setup(t, { compactTools: true, connectors: ['slack'] });
+    await assert.rejects(
+      () => slackOnly.service.call('search_messages', {}, { authority: TOKEN }),
+      { message: /^unknown tool: search_messages$/ },
+    );
+  });
+
+  it('regenerates unfinished timer occurrence recheck text cleanly when upgrading from legacy to compact', async (t) => {
+    const { service, timers, clock, setNow, inbound } = setup(t, { compactTools: false });
+    const ownerMsg = inbound({ text: 'set legacy reminder' });
+    await service.call('create_timer', {
+      title: 'Upgrade Check',
+      text: 'Check deployment status',
+      schedule: { type: 'once', run_at: '2026-12-22T18:00:00+08:00' },
+      delivery: { mode: 'owner' },
+      decision_id: ownerMsg.eventId,
+    }, { authority: TOKEN });
+
+    // Fire initially under legacy mode (stores finish_timer_occurrence in occurrence_checks).
+    const initialEvents = [];
+    const legacyConnector = new TimerConnector({
+      repository: timers,
+      submitEvent: (ev) => { initialEvents.push(ev); },
+      now: clock,
+      config: { compactTools: false },
+      occurrenceCheckDelayMs: 60_000,
+      autoStart: false,
+    });
+    t.after(() => legacyConnector.stop());
+    setNow(Date.parse('2026-12-22T10:05:00Z'));
+    await legacyConnector.fireDueOnce();
+    assert.equal(initialEvents.length, 1);
+    assert.match(initialEvents[0].content.text, /\bfinish_timer_occurrence\b/);
+
+    // Now simulate upgrade to compact mode: recheck must NOT mix finish_timer_occurrence with timer(action="finish").
+    const recheckEvents = [];
+    const compactConnector = new TimerConnector({
+      repository: timers,
+      submitEvent: (ev) => { recheckEvents.push(ev); },
+      now: clock,
+      config: { compactTools: true },
+      occurrenceCheckDelayMs: 60_000,
+      autoStart: false,
+    });
+    t.after(() => compactConnector.stop());
+    setNow(Date.parse('2026-12-22T10:07:00Z'));
+    await compactConnector.fireDueOnce();
+    assert.equal(recheckEvents.length, 1);
+    assert.match(recheckEvents[0].content.text, /timer\(action="finish"\)/);
+    assert.match(recheckEvents[0].content.text, /result_delivery/);
+    assert.match(recheckEvents[0].content.text, /Check deployment status/);
+    assert.doesNotMatch(recheckEvents[0].content.text, /\bfinish_timer_occurrence\b/);
   });
 });

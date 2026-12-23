@@ -518,9 +518,9 @@ function completionReceiptText(occurrenceId, config = null) {
 // Older pending checks contain the original task followed by the generated
 // delivery and completion hints. Preserve just the task when deferring one.
 export function deferredTaskText(event) {
-  if (event.data.timer.task_text != null) return event.data.timer.task_text;
-  const text = event.content.text;
-  const end = text.lastIndexOf('\n\n' + deliveryText(event.data.timer.delivery) + '\n\n');
+  if (event.data?.timer?.task_text != null) return event.data.timer.task_text;
+  const text = event.content?.text ?? '';
+  const end = text.lastIndexOf('\n\n' + deliveryText(event.data?.timer?.delivery) + '\n\n');
   return end < 0 ? text : text.slice(0, end);
 }
 
@@ -573,6 +573,9 @@ function eventForOccurrenceCheck(check, nowMs, config = null) {
   const attempt = check.attempt + 1;
   const original = check.event;
   const timer = original.data?.timer ?? {};
+  const refreshedBody = original.data?.timer
+    ? [deferredTaskText(original), deliveryText(timer.delivery), completionReceiptText(check.occurrenceId, config)].filter(Boolean).join('\n\n')
+    : original.content?.text;
   return {
     ...original,
     id: `timer-check:${check.occurrenceId}:${attempt}`,
@@ -581,7 +584,7 @@ function eventForOccurrenceCheck(check, nowMs, config = null) {
       ...original.content,
       text: [
         `The previous timer task may not be complete. Check what remains, then use ${isCompactTools(config) ? 'timer(action="finish")' : 'finish_timer_occurrence'} to deliver its final result and finish, or explain why no delivery is needed. Do not finish while awaiting an answer.`,
-        original.content?.text,
+        refreshedBody,
       ].filter(Boolean).join('\n\n'),
     },
     data: {
