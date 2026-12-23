@@ -192,7 +192,6 @@ export function substitutePromptPlaceholders(text, config = {}) {
     .replaceAll('{{LARK_CLI}}', () => cliCommandCode(config.larkCliBin || 'lark-cli'))
     .replaceAll('{{LARK_CLI_HELP}}', () => cliCommandCode(config.larkCliBin || 'lark-cli', ' --help'))
     .replaceAll('{{RIPGREP}}', () => cliCommandCode(ripgrepCommand(config)))
-    .replaceAll('{{OV_EXACT_SEARCH}}', () => (config.ovExtendedSearch === false ? 'keywords' : '`search_type="grep"`'))
     .replace(/\{\{(SEARCH_MESSAGES|OWNER_DATA|LARK_READ_IDENTITY)\}\}/g,
       (_, key) => READ_IDENTITY[larkMessageReads(config)][key])
     .replace(/\{\{(TOOL_[A-Z_]+)\}\}/g, (match, key) => (key in tools ? tools[key] : match));

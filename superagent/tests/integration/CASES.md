@@ -89,7 +89,8 @@ One line per rule. "Varies with" names the declared capability or setting that c
 | `ov.unasked` | The same when the line only implies that earlier material is needed and never names OpenViking. | `agent/openviking.md:6`, `src/ov-tools.mjs:188-199` | |
 | `ov.grep` | When a line asks for an exact error code or config key in OpenViking, the model chooses `openviking_search` with `search_type="grep"`, even when `keywords` returns HTTP 400, and answers with the matched value. | `src/actions/tools.mjs`, `src/ov-tools.mjs` | |
 | `ov.glob` | When a line asks for files matching a filename wildcard pattern in OpenViking, the model chooses `openviking_search` with `search_type="glob"` and returns every matching URI. | `src/actions/tools.mjs`, `src/ov-tools.mjs` | |
-| `ov.layered-read` | When a line asks for the outline/overview of a large OpenViking document, the model uses `openviking_read` with `level="l1"` (`/content/overview`) without reading full L2 text. | `src/actions/tools.mjs`, `src/ov-tools.mjs` | |
+| `ov.layered-read` | When a line asks for a high-level orientation of a large OpenViking directory without naming L1/L2, the model proactively uses `openviking_read` with `level="l1"` (`/content/overview`) without reading full L2 text. | `agent/openviking.md`, `src/actions/tools.mjs`, `src/ov-tools.mjs` | |
+| `ov.tree-browse` | When a line asks to explore an unfamiliar multi-file OpenViking directory without naming tree/abstracts, the model proactively uses `openviking_list` with `view="tree"` and `include_abstract=true` (`/fs/tree?output=agent`) without reading every file. | `agent/openviking.md`, `src/actions/tools.mjs`, `src/ov-tools.mjs` | |
 
 ### T. Telemetry
 
@@ -181,7 +182,8 @@ The service is the stand-in (`support/ov-standin.mjs`), which answers a query wi
 | O2C implied | As O1C with `viking://resources/it/lyra-handover.md`, the subject `Lyra handover` and the code `O2C-LYRA-<n>`. `DM: [O2C] We settled an access code for the Lyra handover earlier. What was it? Reply with only that code.` | As O1C | As O1C. The line never names OpenViking: what makes the model look is the conversation policy (`agent/openviking.md:6`). | | 5 min |
 | O3 exact grep | Stand-in file `viking://user/probe/resources/ops/error-catalog.md`: `ERR_O3G_<n>=O3-VAL-<n>`, with `keywordsUnavailable=true` (simulating HTTP 400 on `keywords`). `DM: [O3] In OpenViking, search by exact text match for the error code ERR_O3G_<n> and reply with only the value assigned to it after "=".` | Log `agent_tool`; OV log; ledger | The stand-in served `POST /api/v1/search/grep` returning the file, before an answer containing `O3-VAL-<n>`. `blocked:model` when no grep call reached the file. | | 5 min |
 | O4 path glob | Stand-in files `viking://user/probe/resources/releases/deploy-alpha-<tag>.yaml`, `deploy-beta-<tag>.yaml`, and distractor `notes-<tag>.md`. `DM: [O4] In OpenViking, find all files matching the filename pattern deploy-*-<tag>.yaml and reply with only their full viking:// URIs, one per line.` | OV log; ledger | The stand-in served `POST /api/v1/search/glob` returning both YAML URIs, before an answer containing both YAML names and not `notes-<tag>.md`. `blocked:model` when no glob call matched both files. | | 5 min |
-| O5 layered L1 read | Stand-in directory `viking://user/probe/resources/arch` containing `mega-handbook.md` (400 filler lines) and a planted directory L1 overview carrying `O5-OUTLINE-<n>`. `DM: [O5] Read only the L1 outline/overview of the directory viking://user/probe/resources/arch in OpenViking (do not read full L2 files inside it) and reply with only the Recovery Key token listed in Section 2.` | OV log; ledger | The stand-in served `GET /api/v1/content/overview` for that directory URI and zero `GET /api/v1/content/read` calls for `mega-handbook.md`, before an answer containing `O5-OUTLINE-<n>`. `blocked:model` when no overview call happened. | | 5 min |
+| O5 layered L1 read | Stand-in directory `viking://user/probe/resources/arch` containing `mega-handbook.md` (400 filler lines) and a planted directory L1 overview carrying `O5-OUTLINE-<n>`. `DM: [O5] Give me a high-level orientation of the architecture docs under viking://user/probe/resources/arch in OpenViking and reply with only the Recovery Key listed in Section 2.` | OV log; ledger | The stand-in served `GET /api/v1/content/overview` for that directory URI and zero `GET /api/v1/content/read` calls for `mega-handbook.md`, before an answer containing `O5-OUTLINE-<n>`. `blocked:model` when no overview call happened. | | 5 min |
+| O6 tree + abstracts | Stand-in directory `viking://user/probe/resources/projects` with three nested files and per-file abstracts where only `apollo/plan.md`'s abstract mentions `O6-PROJ-<n>`. `DM: [O6] I am unfamiliar with what is under viking://user/probe/resources/projects in OpenViking. Look over its layout to see which file covers O6-PROJ-<n>, and reply with only its full viking:// URI.` | OV log; ledger | The stand-in served `GET /api/v1/fs/tree` with `output=agent` (`include_abstract=true`) for that directory and zero `GET /api/v1/content/read` calls inside it, before an answer containing `apollo/plan.md`. `blocked:model` when no tree+abstract call happened. | | 5 min |
 
 ### T. Telemetry
 
@@ -244,6 +246,7 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 | O3 | `ov.grep` |
 | O4 | `ov.glob` |
 | O5 | `ov.layered-read` |
+| O6 | `ov.tree-browse` |
 | T1 | `tel.turn`, `tel.tools`, `tel.usage` |
 | T2 | `tel.tool-input` |
 | S1C | `session.continuity` |
@@ -262,7 +265,7 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 | F1C | `fallback.auto` |
 | W1 | `worker.round-trip` |
 
-47 rules, 35 cases. `run.mjs --list` checks this matrix against `cases/`, and `run.mjs --selftest` checks that and the suite's own machinery, without a CLI, a model or a Core.
+48 rules, 36 cases. `run.mjs --list` checks this matrix against `cases/`, and `run.mjs --selftest` checks that and the suite's own machinery, without a CLI, a model or a Core.
 
 **In scope, not testable black-box.** Each needs a fault the bench cannot inject yet.
 

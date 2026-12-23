@@ -823,7 +823,7 @@ describe('OpenViking tool client', () => {
     const partialRes = await partialGlob.search({ query: '**/*.yaml', search_type: 'glob' });
     assert.deepEqual(partialRes.data.matches, ['viking://user/owner/resources/a.yaml']);
 
-    // Semantic, keywords, find, and skill search still enforce limit <= 50 even with extendedSearch enabled.
+    // Semantic, keywords, find, and skill search still enforce limit <= 50.
     await tools.search({ query: 'outage', search_type: 'semantic', limit: 200 });
     assert.equal(requests(ov, 'POST /api/v1/search/search').at(-1).body.limit, 50);
     await tools.search({ query: 'outage', search_type: 'keywords', limit: 256 });
@@ -1012,13 +1012,6 @@ describe('OpenViking tool client', () => {
     // Default list keeps output=original untouched
     await tools.list({ uri: 'viking://user/owner/resources' });
     assert.equal(requests(ov, 'GET /api/v1/fs/ls').at(-1).query.output, 'original');
-
-    // layeredRead=false blocks layered parameters while preserving default read/list
-    const legacy = client(ov, { layeredRead: false }, { user: 'owner' });
-    await assert.rejects(() => legacy.read({ uri: docUri, level: 'l1' }), { code: 'invalid_input' });
-    await assert.rejects(() => legacy.list({ uri: dirUri, view: 'tree' }), { code: 'invalid_input' });
-    await assert.rejects(() => legacy.list({ uri: dirUri, include_abstract: true }), { code: 'invalid_input' });
-    assert.match((await legacy.read({ uri: docUri })).text, /Core details\./);
   });
 
   it('maps an explicit keyword capability failure and keeps unrelated failures distinct', async () => {
@@ -1029,14 +1022,6 @@ describe('OpenViking tool client', () => {
       (e) => e.code === 'openviking_keywords_unavailable'
         && e.message.includes(' For semantic matches use openviking_find.')
         && e.message.includes('search_type="grep"'));
-    // With extendedSearch disabled, the error omits the grep hint and refuses grep/glob.
-    const legacyOv = client({ url:'http://ov.test' }, { extendedSearch: false, fetch:async () => Response.json(response, { status:400 }) });
-    await assert.rejects(() => legacyOv.search({ query:'x', search_type:'keywords' }),
-      (e) => e.code === 'openviking_keywords_unavailable'
-        && e.message.includes(' For semantic matches use openviking_find.')
-        && !e.message.includes('grep'));
-    await assert.rejects(() => legacyOv.search({ query:'x', search_type:'grep' }), { code: 'invalid_input' });
-    await assert.rejects(() => legacyOv.search({ query:'*.md', search_type:'glob' }), { code: 'invalid_input' });
     await assert.rejects(() => ov.find({ query:'x' }), { code:'openviking_invalid_input' });
     response.error.message = 'Different reason: ' + message;
     await assert.rejects(() => ov.search({ query:'x', search_type:'keywords' }),

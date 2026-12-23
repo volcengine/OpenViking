@@ -49,7 +49,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   owners = { lark: OWNER }, channel = 'lark', profile = undefined,
   larkMessageAccess = 'owner', onNoProgress = null, connectors: given = null, serverFence = false,
   onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, privacyConsent = undefined, listen = false, judge = false, onDelivered = null,
-  taskWorkerChoice = undefined, ovExtendedSearch = undefined, ovLayeredRead = undefined } = {}) {
+  taskWorkerChoice = undefined } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actions-'));
   const workspace = path.join(directory, 'workspace');
   fs.mkdirSync(workspace);
@@ -64,9 +64,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
     hasTurnInput: (seq) => seq === currentInput,
     config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile,
       larkMessageAccess, serverFence, ...(privacyConsent !== undefined ? { privacyConsent } : {}), ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
-      ...(scheduler !== undefined ? { scheduler } : {}), ...(taskWorkerChoice !== undefined ? { taskWorkerChoice } : {}),
-      ...(ovExtendedSearch !== undefined ? { ovExtendedSearch } : {}),
-      ...(ovLayeredRead !== undefined ? { ovLayeredRead } : {}) },
+      ...(scheduler !== undefined ? { scheduler } : {}), ...(taskWorkerChoice !== undefined ? { taskWorkerChoice } : {}) },
     store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress, onStaleDecision,
     onDelivered, listen: listenFile,
     logger: { debug() {}, info: record('info'), warn: record('warn'), error: record('error'), child() { return this; } },
@@ -1295,7 +1293,7 @@ describe('OpenViking tools', () => {
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'], openVikingConfigPath: '/nonexistent/ov.conf' }).service), OV_TOOLS);
   });
 
-  it('gates openviking_search grep/glob behind ovExtendedSearch without adding tools', async (t) => {
+  it('exposes openviking_search grep/glob without adding tools', async (t) => {
     const calls = [];
     const ovTools = fakeOvTools({
       search: async (input) => {
@@ -1310,27 +1308,14 @@ describe('OpenViking tools', () => {
     assert.deepEqual(enabledTool.inputSchema.properties.search_type.enum, ['semantic', 'keywords', 'grep', 'glob']);
     assert.equal(enabledTool.inputSchema.properties.case_insensitive.type, 'boolean');
     assert.match(enabledFind.inputSchema.properties.query.description, /grep/);
+    assert.match(enabledFind.inputSchema.properties.query.description, /glob/);
     await enabled.call('openviking_search', { query: 'ERR_42', search_type: 'grep', case_insensitive: true, limit: 120 });
     await enabled.call('openviking_search', { query: '**/*.yaml', search_type: 'glob' });
     assert.deepEqual(calls.map((item) => item.search_type), ['grep', 'glob']);
-
-    // Turning ovExtendedSearch off immediately restores the original 2-value enum.
-    const disabled = setup(t, { ids: ['weixin'], ovTools, ovExtendedSearch: false });
-    const disabledTool = disabled.service.tools().find((tool) => tool.name === 'openviking_search');
-    const disabledFind = disabled.service.tools().find((tool) => tool.name === 'openviking_find');
-    assert.deepEqual(disabledTool.inputSchema.properties.search_type.enum, ['semantic', 'keywords']);
-    assert.equal(disabledTool.inputSchema.properties.case_insensitive, undefined);
-    assert.doesNotMatch(disabledFind.inputSchema.properties.query.description, /grep/);
-    await assert.rejects(() => disabled.call('openviking_search', { query: 'ERR_42', search_type: 'grep' }),
-      /search_type must be one of semantic, keywords/);
-    await assert.rejects(() => disabled.call('openviking_search', { query: '**/*.yaml', search_type: 'glob' }),
-      /search_type must be one of semantic, keywords/);
-    await assert.rejects(() => disabled.call('openviking_search', { query: 'x', case_insensitive: true }),
-      /unknown field: case_insensitive/);
-    assert.equal((await disabled.call('openviking_search', { query: 'hello' })).text, 'ok:semantic');
+    assert.equal((await enabled.call('openviking_search', { query: 'hello' })).text, 'ok:semantic');
   });
 
-  it('gates openviking_read level and openviking_list tree/abstract behind ovLayeredRead without adding tools', async (t) => {
+  it('exposes openviking_read level and openviking_list tree/abstract without adding tools', async (t) => {
     const reads = [];
     const lists = [];
     const ovTools = fakeOvTools({
@@ -1348,16 +1333,8 @@ describe('OpenViking tools', () => {
     await enabled.call('openviking_list', { uri: 'viking://~/resources', view: 'tree', include_abstract: true });
     assert.equal(reads[0].level, 'l1');
     assert.equal(lists[0].view, 'tree');
-
-    const disabled = setup(t, { ids: ['weixin'], ovTools, ovLayeredRead: false });
-    assert.equal(disabled.service.tools().find((tool) => tool.name === 'openviking_read').inputSchema.properties.level, undefined);
-    assert.equal(disabled.service.tools().find((tool) => tool.name === 'openviking_list').inputSchema.properties.view, undefined);
-    await assert.rejects(() => disabled.call('openviking_read', { uri: 'viking://~/resources/a.md', level: 'l1' }),
-      /unknown field: level/);
-    await assert.rejects(() => disabled.call('openviking_list', { uri: 'viking://~/resources', view: 'tree' }),
-      /unknown field: view/);
-    assert.equal((await disabled.call('openviking_read', { uri: 'viking://~/resources/a.md' })).text, 'read:l2');
-    assert.equal((await disabled.call('openviking_list', { uri: 'viking://~/resources' })).text, 'list:ls');
+    assert.equal((await enabled.call('openviking_read', { uri: 'viking://~/resources/a.md' })).text, 'read:l2');
+    assert.equal((await enabled.call('openviking_list', { uri: 'viking://~/resources' })).text, 'list:ls');
   });
 
   it('validates the tool input before any OpenViking call', async (t) => {

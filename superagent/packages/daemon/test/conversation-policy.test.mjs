@@ -1160,14 +1160,14 @@ describe('five-layer policy and one editable Soul', () => {
     assert.match(worker, /Every question or request you take up starts with a memory lookup/);
   });
 
-  it('switches the exact-lookup prompt wording with ovExtendedSearch', () => {
-    const routerOn = assembleConversationPolicy({ ovExtendedSearch: true });
-    const workerOn = assembleWorkerPolicy({ ovExtendedSearch: true });
-    const routerOff = assembleConversationPolicy({ ovExtendedSearch: false });
-    const workerOff = assembleWorkerPolicy({ ovExtendedSearch: false });
-    assert.ok(routerOn.includes('`openviking_search` with `search_type="grep"` for exact names, numbers and commands'));
-    assert.ok(workerOn.includes('`openviking_search` with `search_type="grep"` for exact names, numbers and commands'));
-    assert.ok(routerOff.includes('`openviking_search` with keywords for exact names, numbers and commands'));
-    assert.ok(workerOff.includes('`openviking_search` with keywords for exact names, numbers and commands'));
+  it('guides router and worker prompts to use grep, glob, tree+abstract, and L1 overview', () => {
+    const router = assembleConversationPolicy();
+    const worker = assembleWorkerPolicy();
+    for (const policy of [router, worker]) {
+      assert.ok(policy.includes('`search_type="grep"`'));
+      assert.ok(policy.includes('`search_type="glob"`'));
+      assert.ok(policy.includes('`view="tree"`, `include_abstract=true`'));
+      assert.ok(policy.includes('`level="l1"`'));
+    }
   });
 });

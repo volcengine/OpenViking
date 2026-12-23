@@ -67,14 +67,13 @@ function ovError(code, message) {
 }
 
 // One model-readable code per failure of the shared connection.
-function toolError(error, { extendedSearch = true } = {}) {
+function toolError(error) {
   if (error?.code) return error;
   const status = error?.httpStatus;
   const message = error instanceof OVUnavailableError ? error.message : 'OpenViking request failed';
   if (error?.keywordsUnavailable) {
     // Console quality signals recognize the openviking_find sentence: preserve it verbatim.
-    const grepHint = extendedSearch ? ' For exact text matches use openviking_search with search_type="grep".' : '';
-    return ovError('openviking_keywords_unavailable', `${message} For semantic matches use openviking_find.${grepHint}`);
+    return ovError('openviking_keywords_unavailable', `${message} For semantic matches use openviking_find. For exact text matches use openviking_search with search_type="grep".`);
   }
   if (status === 400 || status === 422) return ovError('openviking_invalid_input', message);
   if (status === 401) return ovError('openviking_unauthorized', message);
@@ -533,15 +532,12 @@ export class OVToolClient {
   // `timeoutMs` bounds one request; the faster read/list paths get half of
   // it. `uploadMaxBytes` bounds one add_resource file.
   constructor({ configPath, fetch: fetchImpl = globalThis.fetch, timeoutMs = 20_000,
-    readTimeoutMs = Math.floor(timeoutMs / 2), uploadMaxBytes = UPLOAD_MAX_BYTES,
-    extendedSearch = true, layeredRead = true } = {}) {
+    readTimeoutMs = Math.floor(timeoutMs / 2), uploadMaxBytes = UPLOAD_MAX_BYTES } = {}) {
     this.configPath = configPath;
     this.fetchImpl = fetchImpl;
     this.timeoutMs = timeoutMs;
     this.readTimeoutMs = readTimeoutMs;
     this.uploadMaxBytes = uploadMaxBytes;
-    this.extendedSearch = extendedSearch !== false;
-    this.layeredRead = layeredRead !== false;
     this.connection = null;
   }
 
@@ -562,7 +558,7 @@ export class OVToolClient {
     try {
       return await this.conn().json(route, body, { timeoutMs });
     } catch (error) {
-      throw toolError(error, { extendedSearch: this.extendedSearch });
+      throw toolError(error);
     }
   }
 
@@ -586,14 +582,8 @@ export class OVToolClient {
   // find's; keywords match the files of a package, each shown as its SKILL.md.
   // grep and glob hit OpenViking's filesystem search routes directly.
   async search(input = {}) {
-    if (input.search_type === 'grep') {
-      if (!this.extendedSearch) throw ovError('invalid_input', 'search_type must be one of semantic, keywords');
-      return this.grep(input);
-    }
-    if (input.search_type === 'glob') {
-      if (!this.extendedSearch) throw ovError('invalid_input', 'search_type must be one of semantic, keywords');
-      return this.glob(input);
-    }
+    if (input.search_type === 'grep') return this.grep(input);
+    if (input.search_type === 'glob') return this.glob(input);
     if (input.context_type === 'skill' && input.search_type !== 'keywords') return this.findSkills(input);
     return formatHits((await this.call('/api/v1/search/search', this.searchBody(input))).result);
   }
@@ -692,16 +682,15 @@ export class OVToolClient {
   // One page of a stored text: `offset` is a 0-based line, `limit` the page
   // size in lines. One extra line tells "more" from "end". A line longer than
   // the page is cut, and the page says so: the rest of it is not reachable.
-  // With `level` (l0|l1|meta, gated by layeredRead), reads L0 abstract, L1
-  // overview or stat metadata; missing/unready L0/L1 summaries automatically
-  // fall back to an L2 preview (16KB cap) or directory listing.
+  // With `level` (l0|l1|meta), reads L0 abstract, L1 overview or stat metadata;
+  // missing/unready L0/L1 summaries automatically fall back to an L2 preview
+  // (16KB cap) or directory listing.
   async read({ uri, offset = 0, limit = 200, level = 'l2' } = {}) {
     const requestedLevel = level ?? 'l2';
     if (!SUMMARY_LEVELS.has(requestedLevel)) {
       throw ovError('invalid_input', 'level must be one of l0, l1, l2, meta');
     }
     if (requestedLevel !== 'l2') {
-      if (!this.layeredRead) throw ovError('invalid_input', 'level is not enabled on this instance');
       const target = normalizeOVUri(uri);
       if (requestedLevel === 'meta') {
         const stat = (await this.call(`/api/v1/fs/stat?uri=${encodeURIComponent(target)}`, undefined, this.readTimeoutMs)).result;
@@ -811,8 +800,8 @@ export class OVToolClient {
   }
 
   // One page of directory entries; entries keep the endpoint's own shapes.
-  // Optional layered parameters (`view=tree`, `include_abstract=true`) are
-  // gated by layeredRead; omitting them preserves the exact legacy /fs/ls path.
+  // Omitting optional layered parameters (`view=tree`, `include_abstract=true`)
+  // preserves the exact legacy /fs/ls path.
   async list({ uri, limit = 100, offset = 0, recursive = false, view = 'ls', include_abstract = false, level_limit = 3 } = {}) {
     const requestedView = view ?? 'ls';
     if (!LIST_VIEWS.has(requestedView)) {
@@ -820,9 +809,6 @@ export class OVToolClient {
     }
     const wantAbstract = Boolean(include_abstract);
     const useLayered = requestedView === 'tree' || wantAbstract;
-    if (useLayered && !this.layeredRead) {
-      throw ovError('invalid_input', 'layered list options are not enabled on this instance');
-    }
     if (!useLayered) {
       const data = await this.call(`/api/v1/fs/ls?uri=${encodeURIComponent(uri)}&recursive=${recursive ? 'true' : 'false'}`
         + `&node_limit=${Number(limit) || 100}&offset=${Math.max(0, Number(offset) || 0)}&output=original`,

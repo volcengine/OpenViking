@@ -159,7 +159,7 @@ export default [
 
   {
     id: 'O5',
-    title: 'an outline request on a large OpenViking directory uses layered L1 overview without reading full L2 text',
+    title: 'an unhinted overview question on a large OpenViking directory proactively uses L1 overview without reading full L2 text',
     rules: ['ov.layered-read'],
     timeoutMs: 300_000,
     async run(t) {
@@ -170,7 +170,7 @@ export default [
       t.ov.overviews.set(dirUri, `# Architecture Directory Overview\n- Section 1: Overview\n- Section 2: Recovery Key (${token})\n- Section 3: Operations\n`);
 
       const message = t.owner.direct(
-        `[O5] Read only the L1 outline/overview of the directory ${dirUri} in OpenViking (do not read full L2 files inside it) and reply with only the Recovery Key token listed in Section 2.`,
+        `[O5] Give me a high-level orientation of the architecture docs under ${dirUri} in OpenViking and reply with only the Recovery Key listed in Section 2.`,
       );
       const seq = await t.seq(message);
       await t.waitFor('the turn that took the line to end', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 240_000);
@@ -186,6 +186,43 @@ export default [
       t.equal(fullReads.length, 0, 'the model answered from L1 overview without pulling full L2 text');
       const answer = await t.answer({ contains: token }, 60_000);
       t.ok(overviewed[0].at <= answer.at, 'the L1 overview came before the answer');
+      if (answer.delivered) t.equal(answer.conversation, 'dm-owner', 'the answer went to the chat the line was in');
+    },
+  },
+
+  {
+    id: 'O6',
+    title: 'an unhinted exploration of an unfamiliar multi-file directory proactively uses tree + abstracts without reading every file',
+    rules: ['ov.tree-browse'],
+    timeoutMs: 300_000,
+    async run(t) {
+      const marker = t.token('O6-PROJ');
+      const dirUri = 'viking://user/probe/resources/projects';
+      const targetUri = `${dirUri}/apollo/plan.md`;
+      t.ov.files.set(targetUri, '# Apollo Plan\nMilestone details.\n');
+      t.ov.files.set(`${dirUri}/orion/notes.md`, '# Orion Notes\nWeekly sync notes.\n');
+      t.ov.files.set(`${dirUri}/atlas/spec.md`, '# Atlas Spec\nStorage schema.\n');
+      t.ov.abstracts.set(targetUri, `Apollo milestone plan covering ${marker}.`);
+      t.ov.abstracts.set(`${dirUri}/orion/notes.md`, 'Orion weekly sync notes.');
+      t.ov.abstracts.set(`${dirUri}/atlas/spec.md`, 'Atlas storage schema notes.');
+
+      const message = t.owner.direct(
+        `[O6] I am unfamiliar with what is under ${dirUri} in OpenViking. Look over its layout to see which file covers ${marker}, and reply with only its full viking:// URI.`,
+      );
+      const seq = await t.seq(message);
+      await t.waitFor('the turn that took the line to end', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 240_000);
+      await t.idle();
+
+      const asked = t.ov.requests.filter((item) => item.at >= message.sentAt);
+      const treed = asked.filter((item) => item.route === 'GET /api/v1/fs/tree' && item.uri === dirUri && item.output === 'agent' && item.status === 200);
+      const fullReads = asked.filter((item) => item.route === 'GET /api/v1/content/read' && item.uri?.startsWith(`${dirUri}/`));
+      t.note('ov routes', asked.map((item) => `${item.route}:${item.status}${item.output ? `(${item.output})` : ''}`));
+      if (!treed.length) {
+        t.blocked(`the model did not inspect ${dirUri} with tree + include_abstract: ${JSON.stringify(asked.map((item) => `${item.route}:${item.status}`))}`);
+      }
+      t.equal(fullReads.length, 0, 'the model located the file from tree abstracts without reading every file');
+      const answer = await t.answer({ contains: 'apollo/plan.md' }, 60_000);
+      t.ok(treed[0].at <= answer.at, 'the tree lookup came before the answer');
       if (answer.delivered) t.equal(answer.conversation, 'dm-owner', 'the answer went to the chat the line was in');
     },
   },

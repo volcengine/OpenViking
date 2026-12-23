@@ -153,7 +153,7 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
           isDir: false,
           rel_path: key.slice(uri.length + 1),
           ...(wantAbstract && state.abstracts.has(key) ? { abstract: state.abstracts.get(key) } : {}),
-        })), { has_more: false });
+        })), { has_more: false }, { output: wantAbstract ? 'agent' : 'original' });
     }
 
     // Retrieval. Nothing is indexed here, so a query is matched on its own
