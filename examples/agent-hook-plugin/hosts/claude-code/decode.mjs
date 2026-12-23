@@ -90,12 +90,20 @@ export function transcriptTurns(records) {
 
 const textOf = (parts) => parts.filter((part) => part.type === "text").map((part) => part.text);
 
-// last_assistant_message is the text of the turn's final message, which
-// follows its last tool result; the transcript writes each block as a line.
+// The Stop payload contains the final message, potentially preceded by
+// assistant narration in the transcript. Match whole trailing text blocks.
 function holdsAnswer(turns, answer) {
   const start = turns.findLastIndex((turn) => turn.role === "user") + 1;
-  const text = turns.slice(start).flatMap((turn) => textOf(turn.parts)).join("");
-  return text.replace(/\s+/g, "") === answer.replace(/\s+/g, "");
+  const parts = turns.slice(start).flatMap((turn) => textOf(turn.parts));
+  const expected = answer.replace(/\s+/g, "");
+  let offset = expected.length;
+  for (const part of parts.reverse()) {
+    const text = part.replace(/\s+/g, "");
+    offset -= text.length;
+    if (offset < 0 || !expected.startsWith(text, offset)) return false;
+    if (offset === 0) return true;
+  }
+  return false;
 }
 
 /** @param {import("../../lib/flow/host.d.mts").DecodeInput} input */
