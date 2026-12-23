@@ -1263,6 +1263,11 @@ class MCPService:
             current = registry["servers"].get(name)
             if current is None:
                 raise NotFoundError(name, "MCP server")
+            if current != server:
+                raise ConflictError(
+                    f"MCP server '{name}' changed while syncing; retry sync",
+                    resource=name,
+                )
             await self._ensure_server_write(current, ctx, tools_root)
             existing_tools = {
                 document["tool"]["name"]: document
