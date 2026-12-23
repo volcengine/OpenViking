@@ -608,7 +608,15 @@ describe('Lightweight inbox auto-organizer', () => {
         { uri: 'viking://user/owner/resources/inbox/k8s-b', name: 'k8s-b', abstract: 'k8s b' },
         { uri: 'viking://user/owner/resources/inbox/k8s-c', name: 'k8s-c', abstract: 'k8s c' },
       ],
-      listDirectoryForOrganize: async (uri) => (uri.endsWith('/k8s') ? [{ name: 'k8s-a' }] : []),
+      listDirectoryForOrganize: async (uri) => {
+        if (uri.endsWith('/resources')) {
+          return [
+            { name: 'OpenViking', isDir: true },
+            { name: 'not-a-dir.md', isDir: false },
+          ];
+        }
+        return uri.endsWith('/k8s') ? [{ name: 'k8s-a', isDir: true }] : [];
+      },
       listTasks: async () => ({ data: { tasks: [] } }),
       listWatches: async () => ({
         data: {
@@ -618,10 +626,14 @@ describe('Lightweight inbox auto-organizer', () => {
             to_uri: 'viking://user/owner/resources/inbox/k8s-a',
             watch_interval: 1440,
             is_active: true,
-            tags: ['topic=k8s'],
-            ignore_dirs: 'dist',
             instruction: 'keep summary',
-            args: { crawl_depth: 1 },
+            processor_kwargs: {
+              tags: ['topic=k8s'],
+              tag_mode: 'append',
+              ignore_dirs: 'dist',
+              depth: 1,
+              max_pages: 10,
+            },
           }],
         },
       }),
@@ -650,14 +662,31 @@ describe('Lightweight inbox auto-organizer', () => {
     assert.equal(res.moved.find((m) => m.from.endsWith('k8s-a')).to, 'viking://user/owner/resources/k8s/k8s-a-2');
     // k8s-b retried on HTTP 409 lock and succeeded
     assert.equal(calls.filter((c) => c.op === 'mv' && c.from_uri.endsWith('k8s-b')).length, 2);
-    // rebindWatchTarget received preserved config fields
+    // rebindWatchTarget received preserved config fields from processor_kwargs
     const rebindCall = calls.find((c) => c.op === 'rebind');
     assert.deepEqual(rebindCall.payload.tags, ['topic=k8s']);
+    assert.equal(rebindCall.payload.tag_mode, 'append');
     assert.equal(rebindCall.payload.ignore_dirs, 'dist');
     assert.equal(rebindCall.payload.instruction, 'keep summary');
-    assert.deepEqual(rebindCall.payload.args, { crawl_depth: 1 });
+    assert.deepEqual(rebindCall.payload.args, { depth: 1, max_pages: 10 });
     // Because rebindWatchTarget failed, deleteWatch was NEVER called (no watch loss!)
     assert.equal(calls.filter((c) => c.op === 'deleteWatch').length, 0);
+
+    // Existing mixed-case directory (OpenViking/) is preserved instead of creating lowercase openviking/
+    const caseMoves = [];
+    const caseOrganizer = new OVInboxOrganizer({
+      listInboxForOrganize: async () => [
+        { uri: 'viking://user/owner/resources/inbox/openviking-guide', name: 'openviking-guide', abstract: 'OpenViking guide' },
+      ],
+      listDirectoryForOrganize: async (uri) => (uri.endsWith('/resources') ? [{ name: 'OpenViking', isDir: true }, { name: 'README.md', isDir: false }] : []),
+      listTasks: async () => ({ data: { tasks: [] } }),
+      listWatches: async () => ({ data: { tasks: [] } }),
+      mkdir: async () => ({}),
+      mv: async ({ from_uri, to_uri }) => { caseMoves.push({ from_uri, to_uri }); return {}; },
+    });
+    const caseRes = await caseOrganizer.scanAndOrganize();
+    assert.equal(caseRes.moved.length, 1);
+    assert.equal(caseMoves[0].to_uri, 'viking://user/owner/resources/OpenViking/openviking-guide');
   });
 });
 
@@ -794,9 +823,13 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
     assert.ok(dup.data.existing_watch_id);
     assert.ok(dup.text.includes('Existing Watch'));
 
-    // Non k=v tag must be rejected locally before hitting server
+    // Plain-word tags are auto-normalized to topic=<word>, spaces around '=' trimmed, malformed multi-'=' rejected
+    const normTagRes = await client.addResource({ url: 'https://example.com/tags-ok', tags: ['plain-word', 'team = infra'], watch_interval: 0 });
+    assert.ok(normTagRes.data.task_id);
+    const lastReq = ov.state.requests.filter((r) => r.path === '/api/v1/resources').at(-1);
+    assert.deepEqual(lastReq.body.tags, ['topic=plain-word', 'team=infra']);
     await assert.rejects(
-      () => client.addResource({ url: 'https://example.com/tags', tags: ['plain-word'] }),
+      () => client.addResource({ url: 'https://example.com/tags-bad', tags: ['a=b=c'] }),
       (err) => err.code === 'invalid_input',
     );
 

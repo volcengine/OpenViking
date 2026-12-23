@@ -605,21 +605,29 @@ export class OVToolClient {
       throw ovError('openviking_reserved_target', `${reserved}/ is kept by the daemon; store resources elsewhere, such as under ${OV_DEFAULT_PARENT}`);
     }
 
-    // Validate tags (OpenViking requires strict single-'=' k=v format)
+    // Validate & normalize tags (OpenViking requires strict single-'=' k=v format;
+    // normalize harmless plain topic words like "k8s" -> "topic=k8s" and trim spaces
+    // around '=' so weaker models don't trip on formatting retries)
     let normalizedTags;
     if (tags !== undefined) {
       if (!Array.isArray(tags) || tags.length > 20) {
         throw ovError('invalid_input', 'tags must be an array of at most 20 strings');
       }
-      normalizedTags = tags.map((t) => trimmed(t)).filter(Boolean);
-      if (normalizedTags.length !== tags.length || normalizedTags.some((t) => t.length > 64)) {
-        throw ovError('invalid_input', 'Each tag must be a non-empty string of at most 64 characters');
-      }
-      for (const tag of normalizedTags) {
-        const parts = tag.split('=');
-        if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) {
-          throw ovError('invalid_input', `Each tag must use strict "key=value" format (got "${tag}")`);
+      normalizedTags = [];
+      for (const raw of tags) {
+        const t = trimmed(raw);
+        if (!t || t.length > 64) {
+          throw ovError('invalid_input', 'Each tag must be a non-empty string of at most 64 characters');
         }
+        if (!t.includes('=')) {
+          normalizedTags.push(`topic=${t}`);
+          continue;
+        }
+        const parts = t.split('=');
+        if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) {
+          throw ovError('invalid_input', `Each tag must use strict "key=value" format (got "${t}")`);
+        }
+        normalizedTags.push(`${parts[0].trim()}=${parts[1].trim()}`);
       }
     }
     if (tag_mode !== undefined && !['replace', 'append'].includes(tag_mode)) {

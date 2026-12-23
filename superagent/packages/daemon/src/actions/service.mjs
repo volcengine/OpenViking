@@ -873,10 +873,10 @@ export class ActionService {
         WHERE i.task_id = ?
       `).all(taskId, taskId);
       return rows.some((row) => {
-        try { return Boolean(normalizeEvent(JSON.parse(row.event_json)).external); } catch { return false; }
+        try { return Boolean(normalizeEvent(JSON.parse(row.event_json)).external); } catch { return true; }
       });
     } catch {
-      return false;
+      return true;
     }
   }
 

@@ -410,6 +410,24 @@ export class OVInboxOrganizer {
     }
   }
 
+  async _listSubdirMapSafe(uri) {
+    if (typeof this.ovClient.listDirectoryForOrganize !== 'function') return new Map();
+    try {
+      const rows = await this.ovClient.listDirectoryForOrganize(uri);
+      const map = new Map();
+      for (const row of rows ?? []) {
+        if (!Boolean(row?.isDir ?? row?.is_dir)) continue;
+        const name = trimmed(row?.name) || leafName(row?.uri);
+        if (!name || name.startsWith('.')) continue;
+        const norm = sanitizeTopicSegment(name);
+        if (norm && !map.has(norm)) map.set(norm, name);
+      }
+      return map;
+    } catch {
+      return new Map();
+    }
+  }
+
   async _runOnce() {
     let listing;
     try {
@@ -432,10 +450,8 @@ export class OVInboxOrganizer {
     }
 
     const baseResourcesRoot = canonicalUserResourcesPrefix(entries[0].uri);
-    const existingTopLevel = await this._listDirectoryNamesSafe(baseResourcesRoot);
-    const existingTopics = new Set(
-      [...existingTopLevel].map((n) => sanitizeTopicSegment(n)).filter(Boolean),
-    );
+    const existingTopicMap = await this._listSubdirMapSafe(baseResourcesRoot);
+    const existingTopics = new Set(existingTopicMap.keys());
 
     if (entries.length < this.minClusterSize && existingTopics.size === 0) {
       return { skipped: true, reason: 'below_threshold', count: entries.length, moved: [] };
@@ -471,7 +487,8 @@ export class OVInboxOrganizer {
 
     for (const cluster of clusters) {
       const baseResources = canonicalUserResourcesPrefix(cluster.items[0].uri);
-      const categoryUri = `${baseResources}/${cluster.topic}`;
+      const targetDirName = existingTopicMap.get(cluster.topic) ?? cluster.topic;
+      const categoryUri = `${baseResources}/${targetDirName}`;
       try {
         await this.ovClient.mkdir({ uri: categoryUri, description: `Auto-organized inbox topic: ${cluster.topic}` });
       } catch (error) {
@@ -543,10 +560,23 @@ export class OVInboxOrganizer {
         continue;
       }
       // Fallback for older OV servers that do not rewrite Watch targets on fs/mv:
-      // create the new Watch at newUri FIRST (preserving all watch config), and
-      // only delete the old Watch AFTER creation succeeds so no Watch is lost.
+      // create the new Watch at newUri FIRST (preserving all watch config from
+      // processor_kwargs / top-level fields), and only delete the old Watch AFTER
+      // creation succeeds so no Watch is lost.
       if (oldWatch.path && oldWatch.watch_interval > 0) {
         try {
+          const pk = (oldWatch.processor_kwargs && typeof oldWatch.processor_kwargs === 'object')
+            ? oldWatch.processor_kwargs
+            : {};
+          const extraArgs = {};
+          for (const key of ['depth', 'max_pages', 'feishu_recursive', 'feishu_max_depth', 'feishu_max_nodes']) {
+            if (pk[key] !== undefined) extraArgs[key] = pk[key];
+          }
+          const mergedArgs = {
+            ...(oldWatch.args && typeof oldWatch.args === 'object' ? oldWatch.args : {}),
+            ...(pk.args && typeof pk.args === 'object' ? pk.args : {}),
+            ...extraArgs,
+          };
           await this.ovClient.rebindWatchTarget({
             path: oldWatch.path,
             to: newUri,
@@ -554,13 +584,13 @@ export class OVInboxOrganizer {
             is_active: oldWatch.is_active !== false,
             reason: oldWatch.reason || '',
             instruction: oldWatch.instruction,
-            tags: oldWatch.tags,
-            tag_mode: oldWatch.tag_mode,
-            ignore_dirs: oldWatch.ignore_dirs,
-            include: oldWatch.include,
-            exclude: oldWatch.exclude,
-            preserve_structure: oldWatch.preserve_structure,
-            args: oldWatch.args,
+            tags: pk.tags ?? oldWatch.tags,
+            tag_mode: pk.tag_mode ?? oldWatch.tag_mode,
+            ignore_dirs: pk.ignore_dirs ?? oldWatch.ignore_dirs,
+            include: pk.include ?? oldWatch.include,
+            exclude: pk.exclude ?? oldWatch.exclude,
+            preserve_structure: pk.preserve_structure ?? oldWatch.preserve_structure,
+            ...(Object.keys(mergedArgs).length ? { args: mergedArgs } : {}),
           });
           await this.ovClient.deleteWatch({ task_id: oldWatch.task_id });
           recreated += 1;

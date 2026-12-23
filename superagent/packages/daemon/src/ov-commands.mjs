@@ -191,7 +191,7 @@ export async function executeOVResourcesCommand(parsed, { event, connectors, ovT
         ? ` [Watch: ${watch.is_active ? '运行中' : '已暂停'} ${watch.watch_interval || '-'}m]`
         : '';
       const rawAbstract = String(entry.abstract ?? '').trim();
-      const abstractReady = Boolean(rawAbstract) && !/^\[[^\]]*is\s+not\s+ready\]$/i.test(rawAbstract);
+      const abstractReady = Boolean(rawAbstract) && !/\[[^\]]*is\s+not\s+ready\]/i.test(rawAbstract);
       const hasAbstract = abstractReady || dotAbstractParents.has(entry._norm);
       const isInProgress = activeTargetUris.has(entry._norm);
       const readyBadge = isInProgress ? ' [处理中]' : (isDir && !hasAbstract ? ' [L0/L1未就绪]' : '');

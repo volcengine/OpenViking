@@ -699,7 +699,7 @@ export const TOOLS = [
       to: { type: 'string', ...VIKING_URI, description: 'Exact target uri including the leaf name; syncs what an existing target holds. Exclusive with parent.' },
       parent: { type: 'string', ...VIKING_URI, description: 'Directory to store under; the leaf name comes from the source, collisions get a suffix. Exclusive with to.' },
       description: { type: 'string', maxLength: 500, description: 'Optional short reason, kept with the resource.' },
-      tags: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[^=\\s]+=[^=]+$' }, description: 'Optional retrieval tags in strict "key=value" format (e.g. ["topic=k8s", "team=infra"]).' },
+      tags: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 64 }, description: 'Optional retrieval tags in "key=value" format (e.g. ["topic=k8s", "team=infra"]); plain topic words are auto-normalized to "topic=<word>".' },
       tag_mode: { type: 'string', enum: ['replace', 'append'], description: 'How to apply tags: replace (default) or append.' },
       ignore_dirs: { type: 'string', maxLength: 500, description: 'Optional comma-separated directory names to skip (e.g. "node_modules,dist,.git").' },
       include: { type: 'string', maxLength: 500, description: 'Optional include filter pattern for repository/site files.' },
