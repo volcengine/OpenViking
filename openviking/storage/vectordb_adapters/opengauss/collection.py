@@ -393,9 +393,18 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         return _UNSTORED_FIELDS - set(columns)
 
     def _select_output_columns(
-        self, output_fields: Optional[List[str]], *, physical_columns=None
+        self,
+        output_fields: Optional[List[str]],
+        *,
+        physical_columns=None,
+        probe_unstored=True,
     ) -> str:
-        """Build the projection; None and [] both retain the all-fields contract."""
+        """Build the projection; None and [] both retain the all-fields contract.
+
+        ``probe_unstored=False`` skips catalog reads for declared-but-unstored
+        fields, so callers on a hot path project them directly and surface the
+        database's missing-column error instead of substituting NULL.
+        """
         _validate_output_fields(output_fields)
         if not output_fields:
             return "*"
@@ -403,13 +412,16 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         unknown_fields = sorted(set(output_fields) - allowed_fields)
         if unknown_fields:
             raise ValueError(f"Unknown openGauss output fields: {unknown_fields}")
-        if physical_columns is None:
-            physical_columns = (
-                set(self._get_all_columns())
-                if _UNSTORED_FIELDS.intersection(output_fields)
-                else set()
-            )
-        unstored_fields = self._unstored_fields(physical_columns)
+        if probe_unstored:
+            if physical_columns is None:
+                physical_columns = (
+                    set(self._get_all_columns())
+                    if _UNSTORED_FIELDS.intersection(output_fields)
+                    else set()
+                )
+            unstored_fields = self._unstored_fields(physical_columns)
+        else:
+            unstored_fields = frozenset()
         cols = [_quote_identifier("id")]
         for field in output_fields:
             if field == "id":
@@ -422,7 +434,11 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 cols.append(f"NULL AS {quoted}")
             else:
                 cols.append(quoted)
-        if "content" in output_fields and "_ov_content_empty" in physical_columns:
+        if (
+            probe_unstored
+            and "content" in output_fields
+            and "_ov_content_empty" in physical_columns
+        ):
             cols.append('"_ov_content_empty"')
         return ", ".join(cols)
 
