@@ -1946,7 +1946,11 @@ class FeishuAccessor(DataAccessor):
         return RequestOption.builder().user_access_token(feishu_access_token).build()
 
     def _call_api(self, method, request, feishu_access_token: Optional[str] = None):
-        from lark_oapi.core.exception import NoAuthorizationException, ObtainAccessTokenException
+        from lark_oapi.core.exception import (
+            ClientAssertionException,
+            NoAuthorizationException,
+            ObtainAccessTokenException,
+        )
         from lark_oapi.core.model import RequestOption
 
         option = self._user_request_option(feishu_access_token)
@@ -1965,6 +1969,10 @@ class FeishuAccessor(DataAccessor):
                 return call_feishu(
                     lambda: method(request, option), request, **self._adaptive_identity()
                 )
+        except ClientAssertionException:
+            raise OpenVikingError(
+                "Failed to authenticate Feishu application", code="UNAUTHENTICATED"
+            ) from None
         except (NoAuthorizationException, ObtainAccessTokenException) as exc:
             _raise_from_lark_response(
                 exc,

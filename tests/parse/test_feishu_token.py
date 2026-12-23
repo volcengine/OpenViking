@@ -4,6 +4,8 @@
 
 import json
 
+import pytest
+
 from openviking.parse.accessors.feishu_token import resolve_feishu_tenant_token_cache
 
 
@@ -82,3 +84,41 @@ def test_sdk_tenant_token_cache_isolated_by_full_credentials(monkeypatch):
     ]
     assert len(cache.values) == 2
     assert all("secret-" not in key for key in cache.keys)
+
+
+@pytest.mark.parametrize("phase,raw", [("prepare", False), ("prepare", True), ("invoke", False)])
+def test_client_assertion_failures_are_sanitized(monkeypatch, phase, raw):
+    from lark_oapi.api.docx.v1 import ListDocumentBlockRequest
+    from lark_oapi.core.exception import ClientAssertionException
+    from lark_oapi.core.http import Transport
+    from lark_oapi.core.token import TokenManager
+
+    from openviking.parse.accessors.feishu_accessor import FeishuAccessor
+    from openviking.parse.accessors.feishu_token import FeishuTenantTokenCache
+    from openviking.server.error_mapping import mapped_error_result
+    from openviking_cli.exceptions import OpenVikingError
+    from openviking_cli.utils.config.parser_config import FeishuConfig
+
+    accessor = FeishuAccessor()._new_operation(
+        "https://example.feishu.cn/docx/doc",
+        config=FeishuConfig(app_id="test-app", app_secret="test-secret"),
+    )
+    accessor._require_session()._tenant_token_cache = FeishuTenantTokenCache()
+    client = accessor._get_client()
+    req = ListDocumentBlockRequest.builder().document_id("doc").build()
+
+    def fail(*_args, **_kwargs):
+        raise ClientAssertionException(1, "audit-credential-material")
+
+    monkeypatch.setattr(
+        TokenManager, "get_self_tenant_token", fail if phase == "prepare" else lambda _: "token"
+    )
+    monkeypatch.setattr(Transport, "execute", fail)
+    with pytest.raises(OpenVikingError) as error:
+        if raw:
+            accessor._call_raw_api(client, req)
+        else:
+            accessor._call_api(client.docx.v1.document_block.list, req)
+    assert error.value.code == "UNAUTHENTICATED"
+    assert "audit-credential-material" not in str(error.value)
+    assert "audit-credential-material" not in json.dumps(mapped_error_result(error.value))

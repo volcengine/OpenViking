@@ -16,6 +16,7 @@ from lark_oapi.api.drive.v1 import CreateExportTaskRequest, DownloadExportTaskRe
 from lark_oapi.core.http import Transport
 from lark_oapi.core.model import RawResponse
 
+from openviking.parse.accessors import feishu_auth
 from openviking.parse.accessors import feishu_retry as module
 from openviking.parse.accessors.feishu_accessor import FeishuAccessor, FeishuDocument
 from openviking.parse.accessors.feishu_token import FeishuTenantTokenCache
@@ -200,8 +201,19 @@ def test_sdk_transport_retries_only_the_failed_request(backoff):
     "path,interruption",
     [("get", None), ("post", None), ("raw", None), ("get", "cancelled"), ("get", "limited")],
 )
-def test_sdk_prepared_token_and_authentication_interruption(monkeypatch, path, interruption):
+@pytest.mark.parametrize("client_assertion", [False, True])
+def test_sdk_prepared_token_and_authentication_interruption(
+    monkeypatch, path, interruption, client_assertion
+):
     monkeypatch.setattr(module, "FEISHU_RETRY_SECONDS", 0.05)
+    provider = SimpleNamespace(
+        retrieve_token=lambda _: SimpleNamespace(value="assertion", target_info=None)
+    )
+    monkeypatch.setattr(
+        feishu_auth,
+        "_provider_factory",
+        lambda _: feishu_auth.FeishuClientAssertionBinding(provider, "test-runtime"),
+    )
     accessor = FeishuAccessor()._new_operation(
         "https://example.feishu.cn/docx/doc",
         config=FeishuConfig(
@@ -209,10 +221,19 @@ def test_sdk_prepared_token_and_authentication_interruption(monkeypatch, path, i
             app_secret="test-secret",
             max_qps={"drive.v1.export_task.create": 4},
         ),
+        auth_options={"feishu_app_id": "test-app"} if client_assertion else None,
     )
     cache = FeishuTenantTokenCache()
     accessor._require_session()._tenant_token_cache = cache
     client = accessor._get_client()
+    credentials = accessor._require_session().application_credentials()
+    if client_assertion:
+        from lark_oapi.core.client_assertion import resolve_oauth_aud
+
+        aud = resolve_oauth_aud(feishu_auth.feishu_sdk_config(credentials))
+        cache_key = f"self_tenant_token:client_assertion:test-app:{aud}"
+    else:
+        cache_key = "self_tenant_token:test-app"
     req = ListDocumentBlockRequest.builder().document_id("doc").build()
     method = client.docx.v1.document_block.list
     if path == "post":
@@ -229,13 +250,19 @@ def test_sdk_prepared_token_and_authentication_interruption(monkeypatch, path, i
     def execute(_config, request, option=None):
         raw = RawResponse()
         raw.status_code, raw.headers = 200, {}
-        if "/auth/" in request.uri:
+        if "/auth/" in request.uri or "/oauth/" in request.uri:
             auth_calls.append(1)
             if interruption == "cancelled":
                 module._execution.get().cancelled.set()
             elif interruption == "limited":
                 limiter.feedback(ticket, limited=True, retry_after=120)
-            payload = {"code": 0, "tenant_access_token": "prepared-token", "expire": 7200}
+            payload = {
+                "code": 0,
+                "tenant_access_token": "prepared-token",
+                "expire": 7200,
+                "access_token": "prepared-token",
+                "expires_in": 7200,
+            }
         else:
             business_tokens.append(option.tenant_access_token)
             payload = {"code": 0, "data": {"items": [], "ticket": "created"}}
@@ -247,7 +274,7 @@ def test_sdk_prepared_token_and_authentication_interruption(monkeypatch, path, i
     def acquire(limiter, *args, **kwargs):
         ticket = original(limiter, *args, **kwargs)
         # Model the cache TTL expiring during the admission wait.
-        cache.set("self_tenant_token:test-app", "expired-token", 0)
+        cache.set(cache_key, "expired-token", 0)
         return ticket
 
     monkeypatch.setattr(Transport, "execute", execute)
