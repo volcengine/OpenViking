@@ -2903,9 +2903,27 @@ export class ActionService {
     return result;
   }
 
-  // One text file in OpenViking (the soul, notes), written whole or appended to.
+  // One text file in OpenViking (the soul, notes), written whole or appended to,
+  // or a resource move under viking://~/resources/ when move_from is passed.
   async openvikingWrite(input, caller) {
-    const { check } = this.ownerOrTimerDecision(input, caller);
+    const { row, check } = this.ownerOrTimerDecision(input, caller);
+    if (input.move_from) {
+      if (input.content !== undefined) {
+        throw blocked('invalid_input', 'Pass either content (to write) or move_from (to move), not both.');
+      }
+      if (check) {
+        throw blocked('owner_required', 'Moving an OpenViking resource requires an authenticated owner request.');
+      }
+      const event = normalizeEvent(JSON.parse(row.event_json));
+      if (event.external) {
+        throw blocked('external_chat_forbidden', 'Moving OpenViking resources is not allowed in external chats.');
+      }
+      caller.trace.invoked = true;
+      return await this.ovToolClient().moveResource({ from_uri: input.move_from, to_uri: input.uri });
+    }
+    if (!input.content) {
+      throw blocked('invalid_input', 'Pass content (to write) or move_from (to move a resource).');
+    }
     if (check) {
       const uri = timerRecordUri(check.occurrenceId);
       const soul = (this.config.soulUri?.startsWith('viking://') ? normalizeOVUri(this.config.soulUri) : '').replace(/^viking:\/\/user\/[^/]+\//, 'viking://~/');

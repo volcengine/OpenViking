@@ -772,14 +772,15 @@ export const TOOLS = [
     // when the owner asked (decision_id names the owner's input).
     name: 'openviking_write',
     openviking: true,
-    title: 'Write an OpenViking file',
-    description: 'Write one text file in OpenViking, such as your soul named in the Role section. replace writes the whole file; append adds to its end. It carries out an undecided owner request in the current turn (see response_to_id). A due reminder can replace only its own occurrence record. A change to your soul applies after the next /new, restart or runtime switch.',
+    title: 'Write or move an OpenViking file',
+    description: 'Write one text file in OpenViking (such as your soul named in the Role section), or move/reorganize a file or directory under viking://~/resources/ by passing move_from -> uri (omit content; creates missing destination parent directories automatically and preserves tags and Watch bindings). replace writes the whole file; append adds to its end. It carries out an undecided owner request in the current turn (see response_to_id). A due reminder can replace only its own occurrence record. A change to your soul applies after the next /new, restart or runtime switch.',
     inputSchema: schema({
-      uri: { type: 'string', ...VIKING_URI, description: 'The file to write.' },
-      content: { type: 'string', minLength: 1, maxLength: 100_000, description: 'The text to write.' },
-      mode: { type: 'string', enum: ['replace', 'append'], default: 'replace', description: 'replace the whole file, or append to its end.' },
+      uri: { type: 'string', ...VIKING_URI, description: 'Destination URI to write or move into.' },
+      content: { type: 'string', minLength: 1, maxLength: 100_000, description: 'The text to write (required when writing; omit when using move_from).' },
+      move_from: { type: 'string', ...VIKING_URI, description: 'Existing resource URI under viking://~/resources/ to move to uri (omit content; auto-creates parent directory and preserves tags/Watch).' },
+      mode: { type: 'string', enum: ['replace', 'append'], default: 'replace', description: 'replace the whole file, or append to its end (writing only).' },
       ...OWNER_FIELDS,
-    }, ['uri', 'content', 'decision_id']),
+    }, ['uri', 'decision_id']),
     annotations: WRITE,
   },
   {

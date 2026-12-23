@@ -113,6 +113,13 @@ function sanitizeTaskError(raw, maxLen = 400) {
   ).slice(0, maxLen);
 }
 
+function isMovableResourceUri(uri) {
+  const match = /^viking:\/\/(?:~|user\/[^/]+)\/resources\/(.+)$/.exec(uri);
+  if (!match) return false;
+  const rel = match[1].replace(/\/+$/, '');
+  return Boolean(rel) && rel !== 'inbox';
+}
+
 // One model-readable code per failure of the shared connection.
 function toolError(error) {
   if (error?.code) return error;
@@ -900,6 +907,34 @@ export class OVToolClient {
     );
     const entries = Array.isArray(data?.result) ? data.result : [];
     return { text: `Tree under ${target} (${entries.length} entries).`, data: { uri: target, entries, has_more: Boolean(data?.has_more) } };
+  }
+
+  // Move or reorganize one file/directory under viking://~/resources/.
+  // Automatically creates the destination parent directory if missing and
+  // relies on OpenViking fs/mv to preserve tags and Watch bindings.
+  async moveResource({ from_uri, to_uri } = {}) {
+    const from = normalizeOVUri(from_uri);
+    const to = normalizeOVUri(to_uri);
+    if (from === to) throw ovError('invalid_input', 'from_uri and to_uri must differ');
+    const reservedFrom = reservedTarget(from, { replaces: true });
+    const reservedTo = reservedTarget(to, { replaces: true });
+    if (reservedFrom || reservedTo) {
+      throw ovError('openviking_reserved_target', `${reservedFrom || reservedTo}/ is kept by the daemon and cannot be moved`);
+    }
+    if (!isMovableResourceUri(from) || !isMovableResourceUri(to)) {
+      throw ovError('invalid_input', 'Moving resources is restricted to items under viking://~/resources/ (and cannot move the inbox root itself)');
+    }
+    const parentUri = to.slice(0, to.lastIndexOf('/'));
+    if (isMovableResourceUri(parentUri)) {
+      await this.call('/api/v1/fs/mkdir', { uri: parentUri }).catch((err) => {
+        if (err?.code !== 'openviking_conflict' && err?.httpStatus !== 409) throw err;
+      });
+    }
+    const result = (await this.call('/api/v1/fs/mv', { from_uri: from, to_uri: to })).result;
+    return {
+      text: `Moved ${from} -> ${to} (tags and any Watch bindings preserved).`,
+      data: { from_uri: from, to_uri: to, result },
+    };
   }
 
   async addSkill({ data, git_url, file_path, skills, workspace } = {}) {

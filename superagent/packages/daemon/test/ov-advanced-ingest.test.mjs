@@ -160,6 +160,19 @@ function makeFakeOVServer(t) {
           },
         });
       }
+      if (req.method === 'POST' && url.pathname === '/api/v1/fs/mkdir') {
+        const norm = body.uri.replace(/^viking:\/\/~\//, 'viking://user/owner/');
+        state.dirs.add(norm);
+        return send(200, { status: 'ok', result: { uri: norm } });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/v1/fs/mv') {
+        const from = body.from_uri.replace(/^viking:\/\/~\//, 'viking://user/owner/');
+        const to = body.to_uri.replace(/^viking:\/\/~\//, 'viking://user/owner/');
+        for (const w of state.watches.values()) {
+          if (w.to_uri === from) w.to_uri = to;
+        }
+        return send(200, { status: 'ok', result: { from, to } });
+      }
       return send(404, { status: 'error', error: { code: 'NOT_FOUND', message: 'unknown route' } });
     });
   });
@@ -558,5 +571,29 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
     assert.ok(resView.text.includes('正在排队/处理中（1 条）'));
     assert.ok(resView.text.includes('近期失败（1 条）'));
     assert.ok(!resView.text.includes('secret.internal'));
+  });
+
+  it('supports moving resources via openviking_write(move_from) with auto-mkdir and blocks reserved/non-owner/external moves', async (t) => {
+    const ov = await makeFakeOVServer(t);
+    const client = new OVToolClient({ configPath: ov.configPath });
+    ov.state.watches.set('w-mv', {
+      task_id: 'w-mv',
+      path: 'https://example.com/k8s-arch',
+      to_uri: 'viking://user/owner/resources/inbox/k8s-arch',
+      watch_interval: 1440,
+      is_active: true,
+    });
+
+    const moved = await client.moveResource({
+      from_uri: 'viking://~/resources/inbox/k8s-arch',
+      to_uri: 'viking://~/resources/k8s/k8s-arch',
+    });
+    assert.equal(moved.data.to_uri, 'viking://~/resources/k8s/k8s-arch');
+    assert.ok(ov.state.dirs.has('viking://user/owner/resources/k8s'));
+    assert.equal(ov.state.watches.get('w-mv').to_uri, 'viking://user/owner/resources/k8s/k8s-arch');
+
+    await assert.rejects(() => client.moveResource({ from_uri: 'viking://~/resources/inbox', to_uri: 'viking://~/resources/archive' }), (err) => err.code === 'invalid_input');
+    await assert.rejects(() => client.moveResource({ from_uri: 'viking://~/memories/a', to_uri: 'viking://~/resources/k8s/a' }), (err) => err.code === 'openviking_reserved_target');
+    await assert.rejects(() => client.moveResource({ from_uri: 'viking://~/resources/inbox/a', to_uri: 'viking://~/skills/a' }), (err) => err.code === 'openviking_reserved_target');
   });
 });
