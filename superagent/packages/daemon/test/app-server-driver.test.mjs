@@ -65,6 +65,9 @@ function attachDriver({ createDriver = createCodexDriver, driverConfig = config 
 async function openThread(options = {}) {
   const env = attachDriver(options);
   const opened = env.driver.open({ ...PARAMS, ...options.params });
+  // TraeX reads its models' providers first.
+  const [listing] = env.cli.calls('model/list');
+  if (listing) await env.cli.answer(listing, { data: [] });
   await env.cli.answer(env.cli.calls('thread/start')[0], { thread: { id: 'th-1' }, model: 'gpt-default' });
   env.session = await opened;
   return env;
@@ -95,9 +98,11 @@ describe('app-server driver: launch and handshake', () => {
     assert.match(rendered, /mcp_servers\.personal_agent\.command=/);
     assert.match(rendered, /mcp_servers\.personal_agent\.startup_timeout_sec=10/);
     assert.match(rendered, /mcp_servers\.personal_agent\.tool_timeout_sec=10/);
-    for (const flag of ['service_tier="fast"', 'features.fast_mode=true', 'features.plugins=false', 'features.tool_suggest=false', 'features.apps=false']) {
+    for (const flag of ['service_tier="fast"', 'features.fast_mode=true', 'features.tool_suggest=false']) {
       assert.ok(args.includes(flag), flag);
     }
+    // The owner's own plugins and connectors stay: Computer Use is a plugin.
+    for (const flag of ['features.plugins=false', 'features.apps=false']) assert.ok(!args.includes(flag), flag);
     // OpenViking's own plugin and Codex's own memory stay off (ov-isolation.mjs).
     assert.match(rendered, /plugins\.openviking-memory@openviking\.enabled=false/);
     assert.match(rendered, /features\.memories=false/);
@@ -349,7 +354,7 @@ describe('app-server driver: a turn', () => {
     it(`${createDriver.name} answers server requests without consuming its own pending requests or inventing approvals`, async () => {
       const { driver, cli, seen, written } = await openThread({ createDriver });
       const listing = driver.listModels();
-      const pending = cli.calls('model/list')[0];
+      const pending = cli.calls('model/list').at(-1);
       const cases = [
         ['item/commandExecution/requestApproval', { decision: 'decline' }],
         ['item/fileChange/requestApproval', { decision: 'decline' }],

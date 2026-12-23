@@ -94,6 +94,19 @@ export function isInside(parent, child) {
   return relative !== '' && !relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative);
 }
 
+// pm2 delete and stop return only after the app has stopped, and pm2 bounds
+// that wait by the app's kill_timeout: a daemon that is still shutting down when
+// it runs out is SIGKILLed then. A command timeout of the same length ends the
+// wait at the moment pm2 finishes the job, so the caller reports a failure for
+// an instance that exited cleanly.
+const PM2_DEFAULT_KILL_TIMEOUT_MS = 30_000;
+const PM2_STOP_MARGIN_MS = 30_000;
+export function pm2StopTimeout(processInfo) {
+  const killTimeout = Number(processInfo?.pm2_env?.kill_timeout);
+  const base = Number.isFinite(killTimeout) && killTimeout > 0 ? killTimeout : PM2_DEFAULT_KILL_TIMEOUT_MS;
+  return base + PM2_STOP_MARGIN_MS;
+}
+
 // The release an app is actually running from. pm2 keeps the script path it was
 // given; only a path under releases/<version>/ names the code the live process
 // loaded, because a path through `current` resolves to whatever the link names
@@ -104,6 +117,19 @@ export function releaseOfProcess(baseDir, processInfo) {
   const relative = path.relative(path.join(baseDir, 'releases'), path.resolve(execPath));
   if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return null;
   return relative.split(path.sep)[0];
+}
+
+// The same release, when the console knows its installation directory through a
+// link. pm2 records the script path the ecosystem file gave it, which is the real
+// one: on a linked home that names /data00/home/... while the console's own path
+// names the same directory without that prefix. Comparing those two strings found
+// no release at all, and an upgrade retried after a failed delete then deleted
+// and restarted a process that already ran the release being published.
+export async function releaseOfRunningProcess(baseDir, processInfo) {
+  const literal = releaseOfProcess(baseDir, processInfo);
+  if (literal !== null) return literal;
+  const canonicalBase = await realpath(path.resolve(baseDir)).catch(() => null);
+  return canonicalBase ? releaseOfProcess(canonicalBase, processInfo) : null;
 }
 
 // The first pm2 command on a machine spawns its daemon and prints a banner

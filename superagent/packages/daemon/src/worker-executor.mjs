@@ -22,6 +22,7 @@ import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolati
 import { safeError } from './logger.mjs';
 import { RUNTIME_CATALOG, RUNTIME_IDS, classifyModelError } from './runtime-catalog.mjs';
 import { turnFailure } from './runtime-input.mjs';
+import { traexModelProvider } from './traex-models.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
 
 // The hooks that bring new task inputs into a running Claude Code or Codex
@@ -205,23 +206,27 @@ export function forkableSession(config, fork, env = process.env) {
 // A turn of Codex or TraeX: `exec --json`, then `exec resume <thread>`; the
 // first turn of a task that follows one on the same runtime forks its thread.
 // New task inputs reach the run through -c hook overrides (task-input-hook.mjs).
-function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 0 }) {
+function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 0, modelProvider = null }) {
   return {
     async command({ config, task, prompt, authority, model, effort, policy, fork }) {
       const forked = !task.native_session && fork?.runtime === runtime && forkableSession(config, fork) ? fork.sessionId : null;
       const tools = agentToolServer(config, authority);
+      const provider = await modelProvider?.(config, model);
       const args = [
         'exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', '-C', task.workdir,
         ...(shellTimeoutS ? ['--shell-tool-timeout', `${shellTimeoutS}s`] : []),
         ...codexTaskInputHookArgs(),
         '-c', `developer_instructions=${JSON.stringify(policy)}`,
-        '-c', 'features.plugins=false', '-c', 'features.tool_suggest=false', '-c', 'features.apps=false',
+        // The owner's own plugins and connectors load as in the terminal; offers
+        // to install more need a person.
+        '-c', 'features.tool_suggest=false',
         ...codexIsolationArgs(configFile(process.env)),
         '-c', `mcp_servers.personal_agent.command=${JSON.stringify(tools.command)}`,
         '-c', `mcp_servers.personal_agent.args=${JSON.stringify(tools.args)}`,
         '-c', 'mcp_servers.personal_agent.startup_timeout_sec=10',
         '-c', `mcp_servers.personal_agent.tool_timeout_sec=${Math.ceil(toolCallTimeoutMs(config.sendTimeoutMs) / 1_000)}`,
         ...(model ? ['-m', model] : []),
+        ...(provider ? ['-c', `model_provider=${JSON.stringify(provider)}`] : []),
         ...(effort ? ['-c', `model_reasoning_effort=${JSON.stringify(effort)}`] : []),
         // The thread id is the CLI's own; the first turn reports it.
         ...(task.native_session ? ['resume', task.native_session] : forked ? ['fork', forked] : []),
@@ -309,8 +314,9 @@ const RUNTIMES = {
   // TraeX's exec is Codex's: the same flags, events, hooks and thread files,
   // its own binary, config and home. Unlike Codex it waits for a command to
   // end, so one that never ends would hold the task: each is stopped after the
-  // longest a Pi worker's may run (its policy says so).
-  traex: appServerExec({ runtime: 'traex', bin: 'traexBin', configFile: traexConfigFile, sanitizeEnv: sanitizeTraexEnv, shellTimeoutS: PI_SHELL_MAX_S }),
+  // longest a Pi worker's may run (its policy says so). Its model goes with
+  // the provider that serves it (traex-models.mjs).
+  traex: appServerExec({ runtime: 'traex', bin: 'traexBin', configFile: traexConfigFile, sanitizeEnv: sanitizeTraexEnv, shellTimeoutS: PI_SHELL_MAX_S, modelProvider: traexModelProvider }),
   claude: {
     async command({ config, task, prompt, authority, model, effort, policyFile, scratch, fork }) {
       // The first turn of a task that follows a Claude Code task forks that

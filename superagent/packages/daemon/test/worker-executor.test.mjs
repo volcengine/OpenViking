@@ -13,6 +13,7 @@ import { PI_MCP_EXTENSION } from '../src/pi-runtime.mjs';
 import { rolePresetText, assembleWorkerPolicy, workerPreferencesContext } from '../src/conversation-policy.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
 import { installNodeCommand } from './fake-executable.mjs';
+import { fakeTraex } from './helpers/fake-traex.mjs';
 
 // A CLI stand-in: records its argv, cwd and the agent env, then prints the
 // JSON lines the test gives it and exits with the given code.
@@ -434,6 +435,36 @@ describe('WorkerExecutor', () => {
     });
   }
 
+  it('keeps the owner\'s own plugins in a Codex or TraeX worker, and leaves only OpenViking\'s out', async (t) => {
+    const { dir, config, task } = setup(t);
+    for (const [runtime, variable, file] of [['codex', 'CODEX_HOME', 'config.toml'], ['traex', 'TRAE_HOME', 'traecli.toml']]) {
+      const saved = process.env[variable];
+      t.after(() => { if (saved === undefined) delete process.env[variable]; else process.env[variable] = saved; });
+      process.env[variable] = path.join(dir, `${runtime}-home`);
+      fs.mkdirSync(process.env[variable], { recursive: true });
+      fs.writeFileSync(path.join(process.env[variable], file), [
+        '[plugins."computer-use@openai-bundled"]', 'enabled = true',
+        '[plugins."openviking-memory@openviking-plugins-local"]', 'enabled = true',
+        '[mcp_servers.docs]', 'command = "docs-mcp"', '',
+      ].join('\n'));
+      config[`${runtime}Bin`] = fakeCli(dir, runtime, [
+        { type: 'thread.started', thread_id: 'th_plugins' },
+        { type: 'item.completed', item: { type: 'agent_message', text: 'done' } },
+      ]);
+      const executor = new WorkerExecutor({ config, settings: () => ({ runtime, model: 'gpt-6-astra', effort: 'low' }) });
+      await executor.start({ task: task({ runtime, turns: 0 }), prompt: 'open the calculator', authority: 'tok' }).done;
+      const { argv } = calls(dir, runtime).find((call) => call.argv[0] === 'exec');
+      const overrides = argv.filter((_, index) => argv[index - 1] === '-c');
+      // Every switch that can take a plugin, connector or MCP server away.
+      assert.deepEqual(overrides.filter((value) => /^(features|plugins|mcp_servers)\./.test(value) && !value.startsWith('mcp_servers.personal_agent.')), [
+        'features.tool_suggest=false',
+        'plugins.openviking-memory@openviking.enabled=false',
+        'plugins.openviking-memory@openviking-plugins-local.enabled=false',
+        'features.memories=false',
+      ], runtime);
+    }
+  });
+
   it('runs Codex with exec --json, resuming the thread it named on the first turn', async (t) => {
     const { dir, config, task } = setup(t);
     config.soulText = rolePresetText('colleague');
@@ -496,7 +527,9 @@ describe('WorkerExecutor', () => {
     const fork = { taskId: 't3', runtime: 'traex', sessionId: parent };
     await executor.start({ task: task({ runtime: 'traex', turns: 0 }), prompt: 'third', authority: 'tok', fork }).done;
     await executor.start({ task: task({ runtime: 'traex', turns: 0 }), prompt: 'fourth', authority: 'tok', fork: { ...fork, sessionId: 'gone' } }).done;
-    const [one, two, three, four] = calls(dir, 'traex');
+    // This CLI answers no model/list, so its config names the provider.
+    const [one, two, three, four] = calls(dir, 'traex').filter((call) => call.argv[0] === 'exec');
+    assert.ok(!one.argv.some((arg) => arg.startsWith('model_provider=')));
     assert.deepEqual(one.argv.slice(0, 4), ['exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox']);
     assert.equal(one.argv[one.argv.indexOf('-C') + 1], task().workdir);
     assert.match(one.argv.join(' '), /developer_instructions="## Worker/);
@@ -507,6 +540,23 @@ describe('WorkerExecutor', () => {
     assert.deepEqual(two.argv.slice(-3), ['resume', 'th_traex', turnInput('second')]);
     assert.deepEqual(three.argv.slice(-3), ['fork', parent, turnInput('third')]);
     assert.ok(!four.argv.includes('fork'), 'no fork of a thread that is gone');
+  });
+
+  it('runs a TraeX model on the provider model/list names for it', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.traexBin = fakeTraex(dir, [
+      { id: 'my-model', model: 'vendor/my-model-2026', modelProviderId: 'custom.my-model' },
+      { id: 'Doubao-Seed-2.1-Turbo', model: 'Seed-2.1-Turbo', modelProviderId: 'trae' },
+    ]);
+    const executor = new WorkerExecutor({ config });
+    const providerFor = async (fields) => {
+      await executor.start({ task: task({ runtime: 'traex', turns: 0, effort: 'low', ...fields }), prompt: 'p', authority: 'tok' }).done;
+      return calls(dir, 'traex').at(-1).argv.find((arg) => arg.startsWith('model_provider=')) ?? null;
+    };
+    assert.equal(await providerFor({ model: 'my-model' }), 'model_provider="custom.my-model"');
+    assert.equal(await providerFor({ model: 'Seed-2.1-Turbo' }), 'model_provider="trae"');
+    assert.equal(await providerFor({ model: '' }), null, 'TraeX\'s own default keeps its own provider');
+    assert.equal(await providerFor({ model: 'unknown' }), null);
   });
 
   it('runs Claude Code with --print, resuming its session after the first turn', async (t) => {

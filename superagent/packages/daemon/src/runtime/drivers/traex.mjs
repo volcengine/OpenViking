@@ -3,6 +3,7 @@
 
 import { sanitizeTraexEnv } from '../../codex-runtime.mjs';
 import { traexConfigFile } from '../../ov-isolation.mjs';
+import { traexProviderOf } from '../../traex-models.mjs';
 import { createAppServerDriver } from './app-server.mjs';
 
 // `traecli app-server` as an app-server dialect (app-server.mjs). TraeX
@@ -19,6 +20,8 @@ export const traexDialect = Object.freeze({
   // TraeCode installs the same OpenViking plugin, in its own config file.
   configFile: traexConfigFile,
   sanitizeEnv: sanitizeTraexEnv,
+  // A thread keeps the provider it started on, so every turn names its model's.
+  providerOf: traexProviderOf,
   startHint: 'requires a TraeX with app-server support',
 });
 

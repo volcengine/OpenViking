@@ -16,15 +16,11 @@ export const codexDialect = Object.freeze({
     // feature gate for this daemon-owned app-server process.
     '-c', 'service_tier="fast"',
     '-c', 'features.fast_mode=true',
-    // The user's interactive ~/.codex config drags desktop-only machinery into
-    // every turn: plugin marketplaces, <recommended_plugins> prompt injections,
-    // plugin-suggestion tools, and multi-agent framing. None of it serves a
-    // chat-reply agent, and it measurably costs prefill size plus whole model
-    // round-trips (~2x wall time on short replies). Skills (~/.agents) and the
-    // personal_agent MCP server configured at launch are unaffected.
-    '-c', 'features.plugins=false',
+    // The owner's own plugins, MCP servers and app connectors load as they do
+    // in the terminal (Computer Use is a plugin); only OpenViking's stay out
+    // (ov-isolation.mjs). The tools that offer to install more plugins go:
+    // nobody is here to accept.
     '-c', 'features.tool_suggest=false',
-    '-c', 'features.apps=false',
   ]),
   configFile: codexConfigFile,
   sanitizeEnv: sanitizeCodexEnv,
