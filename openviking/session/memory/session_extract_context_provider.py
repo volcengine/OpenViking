@@ -224,17 +224,21 @@ class SessionExtractContextProvider(ExtractContextProvider):
                     return True
         return False
 
+    def _memory_bucket_owner_id(self) -> Optional[str]:
+        return getattr(getattr(self._ctx, "user", None), "user_id", None)
+
     def _conversation_contains_memory_bucket_image_uri(self) -> bool:
+        user_id = self._memory_bucket_owner_id()
         for message in self.messages or []:
             content = getattr(message, "content", None)
-            if content and contains_memory_bucket_image_uri(content):
+            if content and contains_memory_bucket_image_uri(content, user_id=user_id):
                 return True
             for part in getattr(message, "parts", []) or []:
                 text = getattr(part, "text", None)
-                if text and contains_memory_bucket_image_uri(text):
+                if text and contains_memory_bucket_image_uri(text, user_id=user_id):
                     return True
                 url = getattr(part, "url", None)
-                if isinstance(url, str) and is_memory_bucket_image_uri(url):
+                if isinstance(url, str) and is_memory_bucket_image_uri(url, user_id=user_id):
                     return True
         return False
 

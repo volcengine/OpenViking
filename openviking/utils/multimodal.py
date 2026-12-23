@@ -62,12 +62,26 @@ def detect_image_format_or_none(data: bytes) -> str | None:
             return "image/heif"
         if brand in (b"avif", b"avis"):
             return "image/avif"
-    svg_sample = data[:512].lstrip()
+    svg_sample = _svg_probe_sample(data[:512])
     if svg_sample.startswith(b"<svg") or (
         svg_sample.startswith(b"<?xml") and b"<svg" in svg_sample
     ):
         return "image/svg+xml"
     return None
+
+
+def _svg_probe_sample(sample: bytes) -> bytes:
+    """Normalize a leading Unicode BOM so SVG prefix sniffing sees the markup."""
+    if sample.startswith(b"\xef\xbb\xbf"):
+        return sample[len(b"\xef\xbb\xbf") :].lstrip()
+    if sample.startswith((b"\xff\xfe", b"\xfe\xff")):
+        # UTF-16 SVG documents encode "<svg" as interleaved zero bytes; decode
+        # a bounded prefix (ignoring a truncated trailing code unit) to UTF-8.
+        try:
+            return sample.decode("utf-16", errors="ignore").encode("utf-8").lstrip()
+        except UnicodeError:
+            return b""
+    return sample.lstrip()
 
 
 def detect_image_format(data: bytes, logger: Any) -> str:

@@ -41,6 +41,7 @@ def build_vision_description_messages(
     message: Message,
     *,
     image_url_overrides: Optional[Dict[int, str]] = None,
+    user_id: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     content: List[Dict[str, Any]] = [{"type": "text", "text": IMAGE_DESCRIPTION_PROMPT}]
     for index, part in enumerate(getattr(message, "parts", [])):
@@ -50,8 +51,12 @@ def build_vision_description_messages(
             url = part.url
             if image_url_overrides is not None and index in image_url_overrides:
                 url = image_url_overrides[index]
+            elif is_memory_bucket_image_uri(url, user_id=user_id):
+                # Owner bucket images are read into model input via overrides.
+                continue
             elif is_memory_bucket_image_uri(url):
-                # Bucket images must be read into model input before sending to the VLM.
+                # Cross-user bucket URIs are inaccessible and must not be sent
+                # to the VLM or promoted into extraction context.
                 continue
             content.append(_image_url_content(url, part.detail))
     return [{"role": "user", "content": content}]
@@ -66,12 +71,14 @@ def normalize_vision_response(response: Any) -> str:
     return str(content or "").strip()
 
 
-def _normalized_text_parts(message: Message) -> List[TextPart]:
+def _normalized_text_parts(message: Message, *, user_id: Optional[str] = None) -> List[TextPart]:
     parts: List[TextPart] = []
     for part in getattr(message, "parts", []) or []:
         if isinstance(part, TextPart) and part.text:
             parts.append(TextPart(text=part.text))
-        elif isinstance(part, ImagePart) and is_memory_bucket_image_uri(part.url):
+        elif isinstance(part, ImagePart) and is_memory_bucket_image_uri(part.url, user_id=user_id):
+            # Only owner-bound bucket references survive into extraction text;
+            # cross-user URIs are dropped instead of becoming [Image](...) links.
             parts.append(TextPart(text=f"[Image]({part.url})"))
     return parts
 
@@ -112,12 +119,16 @@ def _make_bucket_image_loader(
 async def _resolve_bucket_image_urls(
     message: Message,
     image_loader: Optional[ImageUrlLoader],
+    *,
+    user_id: Optional[str] = None,
 ) -> Optional[Dict[int, str]]:
     if image_loader is None:
         return None
     overrides: Dict[int, str] = {}
     for index, part in enumerate(getattr(message, "parts", []) or []):
-        if not isinstance(part, ImagePart) or not is_memory_bucket_image_uri(part.url):
+        if not isinstance(part, ImagePart) or not is_memory_bucket_image_uri(
+            part.url, user_id=user_id
+        ):
             continue
         loaded_url = await image_loader(part)
         if loaded_url:
@@ -139,12 +150,15 @@ async def describe_image_message(
     vlm: Any,
     logger: Any = None,
     image_loader: Optional[ImageUrlLoader] = None,
+    user_id: Optional[str] = None,
 ) -> str:
     if vlm is None:
         return fallback_image_description(message)
 
-    overrides = await _resolve_bucket_image_urls(message, image_loader)
-    messages = build_vision_description_messages(message, image_url_overrides=overrides)
+    overrides = await _resolve_bucket_image_urls(message, image_loader, user_id=user_id)
+    messages = build_vision_description_messages(
+        message, image_url_overrides=overrides, user_id=user_id
+    )
     if not _messages_have_image(messages):
         return fallback_image_description(message)
 
@@ -175,6 +189,7 @@ async def replace_image_parts_with_descriptions(
     ctx: Any = None,
 ) -> List[Message]:
     image_loader = _make_bucket_image_loader(viking_fs, ctx, logger=logger)
+    user_id = getattr(getattr(ctx, "user", None), "user_id", None)
     prepared_messages: List[Message] = []
     for message in messages:
         if not message_has_image_part(message):
@@ -186,8 +201,9 @@ async def replace_image_parts_with_descriptions(
             vlm=get_vlm(),
             logger=logger,
             image_loader=image_loader,
+            user_id=user_id,
         )
-        parts = _normalized_text_parts(message)
+        parts = _normalized_text_parts(message, user_id=user_id)
         if description:
             parts.append(TextPart(text=f"[Image description]: {description}"))
         if parts:

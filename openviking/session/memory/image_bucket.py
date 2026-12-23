@@ -78,9 +78,19 @@ def is_memory_bucket_image_uri(uri: str, *, user_id: Optional[str] = None) -> bo
     return user_id is None or parts[2] == user_id
 
 
-def contains_memory_bucket_image_uri(content: str) -> bool:
-    """Return whether text contains a memory bucket image URI."""
-    return bool(_MEMORY_BUCKET_IMAGE_URI_RE.search(content or ""))
+def contains_memory_bucket_image_uri(content: str, *, user_id: Optional[str] = None) -> bool:
+    """Return whether text contains a memory bucket image URI.
+
+    When ``user_id`` is given, only URIs owned by that user count; this keeps
+    cross-user bucket references out of extraction context.
+    """
+    text = content or ""
+    if user_id is None:
+        return bool(_MEMORY_BUCKET_IMAGE_URI_RE.search(text))
+    return any(
+        is_memory_bucket_image_uri(match.group(0), user_id=user_id)
+        for match in _MEMORY_BUCKET_IMAGE_URI_RE.finditer(text)
+    )
 
 
 def memory_bucket_image_uri(

@@ -42,7 +42,19 @@ def test_memory_bucket_uri_helpers():
     assert not is_memory_bucket_image_uri("viking://buckets/user/alice/memory")
     assert not is_memory_bucket_image_uri("viking://buckets/temp/alice/2026/12/21/a.png")
     assert contains_memory_bucket_image_uri(f"See [Image]({uri}).")
+    assert contains_memory_bucket_image_uri(f"See [Image]({uri}).", user_id="alice")
+    assert not contains_memory_bucket_image_uri(f"See [Image]({uri}).", user_id="bob")
     assert not contains_memory_bucket_image_uri("viking://user/alice/resources/image.png")
+
+
+def test_contains_memory_bucket_image_uri_binds_each_match_owner():
+    alice_uri = "viking://buckets/user/alice/memory/2026/12/21/aaaaaaaaaaaaaaaa.png"
+    bob_uri = "viking://buckets/user/bob/memory/2026/12/21/bbbbbbbbbbbbbbbb.png"
+    text = f"alice: [Image]({alice_uri}) bob: [Image]({bob_uri})"
+
+    assert contains_memory_bucket_image_uri(text, user_id="alice")
+    assert contains_memory_bucket_image_uri(text, user_id="bob")
+    assert not contains_memory_bucket_image_uri(f"bob only: [Image]({bob_uri})", user_id="alice")
 
 
 @pytest.mark.parametrize(
@@ -62,6 +74,7 @@ def test_memory_bucket_uri_helpers():
         (b"\x00\x00\x00\x18ftypheif" + b"heif-data", "heif"),
         (b"\x00\x00\x00\x18ftypavif" + b"avif-data", "avif"),
         (b"<svg xmlns='http://www.w3.org/2000/svg'></svg>", "svg"),
+        (b"\xef\xbb\xbf<svg xmlns='http://www.w3.org/2000/svg'></svg>", "svg"),
     ],
 )
 def test_memory_bucket_image_uri_uses_detected_extension(data, ext):

@@ -135,6 +135,35 @@ class TestProviderInstruction:
         assert "viking://user/{user_id}/peers/{peer_id}/resources/..." in instruction
         assert "Preserve resource references as markdown links" in instruction
 
+    def test_instruction_includes_image_uri_handling_for_owner_bucket_uri(self):
+        ctx = RequestContext(user=UserIdentifier("account-a", "alice"), role=Role.USER)
+        uri = "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
+        provider = SessionExtractContextProvider(
+            messages=[Message(id="m1", role="user", parts=[ImagePart(url=uri)])],
+            ctx=ctx,
+        )
+
+        assert "Image URI Handling" in provider.instruction()
+
+    def test_instruction_ignores_cross_user_bucket_image_uris(self):
+        ctx = RequestContext(user=UserIdentifier("account-a", "alice"), role=Role.USER)
+        bob_uri = "viking://buckets/user/bob/memory/2026/12/21/0123456789abcdef.png"
+        provider = SessionExtractContextProvider(
+            messages=[
+                Message(
+                    id="m1",
+                    role="user",
+                    parts=[
+                        TextPart(f"look at [Image]({bob_uri})"),
+                        ImagePart(url=bob_uri),
+                    ],
+                )
+            ],
+            ctx=ctx,
+        )
+
+        assert "Image URI Handling" not in provider.instruction()
+
 
 class TestSessionConversationToolFiltering:
     def test_session_conversation_omits_skill_tool_call(self):
