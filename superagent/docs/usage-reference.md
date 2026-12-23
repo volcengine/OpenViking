@@ -523,6 +523,8 @@ Select **分析任务** to identify goals, review each decision and check delive
 
 Expand **偏好与自动召回** to inspect owner preferences, sender preferences and automatic recall recorded for the selected message. A decision review can send this text to Ark along with names, mentions, links and paths in the conversation. It only uses memory recorded before the decision. Missing or incomplete history cannot establish whether the Router received or followed a preference.
 
+Task History masks recognizable passwords and API key values in previews, analysis requests and reopened reports. It recognizes standalone [current Ark keys](https://docs.volcengine.com/docs/ark/quick-start-beginner?lang=zh). Legacy keys look like ordinary UUIDs, so they need a credential label such as `ARK_API_KEY` or `Bearer`. Opening a report leaves the original file unchanged.
+
 Each analysis request budgets up to 192K estimated tokens for the serialized evidence, reserving 64K of an assumed 256K context for instructions, the response schema, output and tokenizer differences. Long conversations split into batches. When a decision still exceeds the budget, the reviewer gets the direct inputs and their recorded memory first. Shortened text carries a `clipped` flag. Check that your Ark endpoint supports the intended context size.
 
 Read the outcome, issues and user feedback first. Follow a citation to compare SuperAgent decisions with messages and Worker actions, grouped by participant or by conversation and thread. Use **决策依据** to check the available inputs. **分析记录** finds saved analyses by goal or message number. Where available, **继续分析** reuses validated steps for ten minutes with the original endpoint and evidence.

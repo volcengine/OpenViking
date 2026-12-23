@@ -77,7 +77,7 @@ function readMessages(reader,{seqs,start,end}) {
     const name = !direct && !ambiguous.has(room) && reader.has('chat_sources') && m.connector_instance==='lark' ?
       reader.get('SELECT name FROM chat_sources WHERE chat_id=?',m.chat_id)?.name : null;
     const peers=linked.get(roomKey(m));
-    groups.set(roomKey(m),{room,connector:m.connector_instance,chat:m.chat_id,chatType:m.chat_type,name:name || null,
+    groups.set(roomKey(m),{room,connector:m.connector_instance,chat:m.chat_id,chatType:m.chat_type,name:maskText(name,Infinity) || null,
       ...(peers && {linkedOnly:true})});
     const sql='SELECT '+columns.join(',')+' FROM connector_events '+
       "WHERE connector_instance=? AND tenant_key IS ? AND chat_id=? AND chat_type=? AND kind='message.created' "+
@@ -339,7 +339,7 @@ export function prepareHistory(reader,options) {
     const known = [...new Set([...refs,...reportRefs])].filter(n=>selected.has(n));
     const quoteIds = quotes.filter(o=>facts.sends.has(o.id)).map(o=>o.id);
     return {id:m.id,type:'message',at:m.at,seq:m.seq,room:m.room,thread:m.thread,actor:m.actor,
-      sender:parseJson(m.event_json,{})?.actor?.name || undefined,text:m.text,filtered:Boolean(m.filter_reason),address:m.address,
+      sender:maskText(parseJson(m.event_json,{})?.actor?.name,Infinity) || undefined,text:m.text,filtered:Boolean(m.filter_reason),address:m.address,
       refs:known,dialogueRefs:refs.filter(n=>selected.has(n)),peers:peers.filter(n=>selected.has(n)),quotes:quoteIds,
       previous:facts.sends.has(previous?.id) ? previous.id : undefined,
       missingQuote:links.get(m.seq).missingQuote,

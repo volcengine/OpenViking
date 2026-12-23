@@ -1746,10 +1746,79 @@ test('transport is non-streaming, fixed destination and opt-out of storage, with
   await assert.rejects(denied('research',{}),{message:'http_403'});
 });
 
-test('task history retains identifying context and uses journal credential redaction', () => {
-  assert.equal(maskText('API_key=secret-example'),'API_key=[REDACTED]');
-  assert.equal(maskText('my@example.org ou_12345789 /Users/me/notes 11.22.33.44 @someone Bearer xxxxxx'),
-    'my@example.org ou_12345789 /Users/me/notes 11.22.33.44 @someone Bearer [REDACTED]');
+test('history masks only password and API key values, retaining adjacent evidence', () => {
+  const context = 'my@example.org ou_12345789 /Users/me/notes 11.22.33.44 @someone\n' +
+    'token=42 cookie=example secret=word Bearer xxxxxx API_KEY_ID=resource password_hint=hint\n'+
+    '如何修改密码？API Key 是什么？apikey_id_1234567890 notpassword=abc';
+  assert.equal(maskText(context),context);
+  assert.equal(maskText('密码：例子，口令=1234。API Key: sample；APIKEY=another'),
+    '密码：[REDACTED]，口令=[REDACTED]。API Key: [REDACTED]；APIKEY=[REDACTED]');
+  const json=JSON.stringify({password:'a "quoted" value',apiKey:'a,b&c',token:'unchanged'});
+  assert.deepEqual(JSON.parse(maskText(json)),{password:'[REDACTED]',apiKey:'[REDACTED]',token:'unchanged'});
+  assert.equal(maskText("export ARK_API_KEY='a b'\nDB_PASSWORD=example"),
+    "export ARK_API_KEY='[REDACTED]'\nDB_PASSWORD=[REDACTED]");
+  assert.equal(maskText('API-Key: Bearer example --password a&b --api-key example'),
+    'API-Key: Bearer [REDACTED] --password [REDACTED] --api-key [REDACTED]');
+  assert.equal(maskText('https://user:example@host/path?api_key=test&topic=123&password=xyz#details'),
+    'https://user:[REDACTED]@host/path?api_key=[REDACTED]&topic=123&password=[REDACTED]#details');
+  assert.equal(maskText('密码是example。password="partial'),'密码是[REDACTED]。password="[REDACTED]');
+});
+
+test('history distinguishes current Ark keys and legacy credentials from IDs', () => {
+  const id='00000000-1111-2222-3333-444444444444';
+  const text='模型 ark-code-latest ep-123-test，任务 '+id+'，请求 Bearer '+id+'\n'+
+    '方舟 Key：'+id+'，原文 ark-'+id+'-demo.key_v2-x，下一句';
+  const result='模型 ark-code-latest ep-123-test，任务 '+id+'，请求 Bearer [REDACTED]\n'+
+    '方舟 Key：[REDACTED]，原文 [REDACTED]，下一句';
+  assert.equal(maskText(text),result);
+  assert.equal(maskText(result),result);
+  assert.equal(maskText('API Key '+id+'，trace='+id),'API Key [REDACTED]，trace='+id);
+  assert.equal(maskText('API key is '+id),'API key is [REDACTED]');
+  assert.equal(maskText('sk-'+'x'.repeat(24)+' ark-'+id+'-last. Next'),'[REDACTED] [REDACTED]. Next');
+});
+
+test('history masks credentials before preview, Ark requests and persistence',async t=>{
+  const {db,line,call,done,packets,historyDir}=await serverFixture(t,simulate);
+  const id='00000000-1111-2222-3333-444444444444';
+  const request='@Alice 密码：password-canary，见 https://example.org/a';
+  const input=line(1,request)+'\n[daemon preferences message_id=msg1: preferences]\n'+
+    '<memory who="sender" type="preferences">\nARK_API_KEY='+id+' 保留偏好\n</memory>\n'+
+    '[daemon recall event=evt1: recall]\n<memory type="facts" uri="viking://~/a">\n'+
+    '记录 ark-'+id+'-suffix.canary_1-2 保留召回\n</memory>';
+  db.prepare('UPDATE connector_events SET content=? WHERE seq=1').run(request);
+  db.prepare('UPDATE activities SET detail_json=? WHERE id=1').run(JSON.stringify({input,inboundSeqs:[1]}));
+  const p=await call('prepare',{days:7,seqs:[1]});
+  assert.equal(p.messages.find(m=>m.seq===1).text,'@Alice 密码：[REDACTED]，见 https://example.org/a');
+  const memory=['ARK_API_KEY=[REDACTED] 保留偏好','记录 [REDACTED] 保留召回'];
+  assert.deepEqual(p.rows.find(e=>e.id==='A1').direct[0].memory.map(m=>m.text),memory);
+  await call('start',{id:p.id,ep,key:'test-key',confirm:true});
+  const job=await done();
+  assert.equal(job.state,'done');
+  const review=packets.find(i=>i.action && i.records.some(r=>r.memory));
+  assert.deepEqual(review.records.find(r=>r.memory).memory.map(m=>m.text),memory);
+  const file=join(historyDir,readdirSync(historyDir)[0],job.saved+'.json');
+  for (const item of [p,packets,readFileSync(file,'utf8')]) {
+    assert.doesNotMatch(JSON.stringify(item),/canary|00000000-1111/);
+  }
+  assert.equal(db.prepare('SELECT content FROM connector_events WHERE seq=1').get().content,request);
+});
+
+test('listing and opening a legacy study masks credentials without changing the file',async t=>{
+  const {call,done,historyDir}=await serverFixture(t,simulate);
+  const p=await call('prepare',{days:7,seqs:[1]});
+  await call('start',{id:p.id,ep,key:'test-key',confirm:true});
+  const {saved}=await done();
+  const file=join(historyDir,readdirSync(historyDir)[0],saved+'.json');
+  const old=JSON.parse(readFileSync(file,'utf8'));
+  old.goals[0].name='@Alice 密码：legacy-example';
+  old.goals[0].rows[0].text='apiKey=old-example';
+  const raw=JSON.stringify(old);
+  writeFileSync(file,raw);
+  const list=await call('list',{days:7});
+  assert.equal(list.items[0].goals[0].name,'@Alice 密码：[REDACTED]');
+  const study=await call('open',{id:saved});
+  assert.equal(study.goals[0].rows[0].text,'apiKey=[REDACTED]');
+  assert.equal(readFileSync(file,'utf8'),raw);
 });
 
 test('task history labels explain blocked actions and keep report and delivery states separate', () => {

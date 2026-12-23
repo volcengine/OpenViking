@@ -222,6 +222,8 @@ flowchart TD
 
 **外发边界。** [方舟接入点 ID 和 API Key](../packages/console/console/quality-settings.js) 保存在当前标签页的会话存储中，刷新后保留。点「清除设置」或退出登录即可移除。密钥在启动任务分析时提交，不写入分析文件。[方舟请求](../packages/console/src/console/history-ark.mjs)包含对话和执行记录，决策审查还会包含所选消息附带的偏好和召回正文。原话中的姓名、提及、链接和路径会保留。启动前核对数据使用权限、发送范围和费用。
 
+任务历程在展示和发送评测请求前，只把可识别的密码和 API Key 值替换成 `[REDACTED]`。例如 `ARK_API_KEY` 的值和单独出现的[新版方舟密钥](https://docs.volcengine.com/docs/ark/quick-start-beginner?lang=zh)会被遮盖。旧版密钥与普通 UUID 外形相同，只在密钥字段或 `Bearer` 等鉴权上下文中识别。打开旧报告时也会过滤显示内容，原文件保持不变。
+
 ### 用同一份数据复现实验
 
 以下命令从 `superagent/` 目录执行。将 `ARCHIVE` 设为已有归档目录。它应包含 `index/superagent.sqlite3` 和 `raw/manifest.json`。清单须有非空的 `source` 以及毫秒时间戳 `window_start_ms`、`cutoff_ms`。开始时间必须早于截止时间。

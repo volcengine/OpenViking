@@ -125,18 +125,20 @@ describe('activity store', { concurrency: false }, () => {
 
   it('preserves redacted evidence without uncapping unrelated metadata', () => {
     const prefix = 'a'.repeat(15000);
+    const id = '00000000-1111-2222-3333-444444444444';
     for (const kind of ['agent.turn_started', 'agent.steered', 'agent.tool_called']) {
       store.recordActivity({ eventKey: kind, kind, metadata: {
-        input: prefix + '\nARK_API_KEY=sk-abcdefghijklmnop\nsender preference', output: prefix,
+        input: prefix + '\nARK_API_KEY=sk-abcdefghijklmnop\n密码：example，ark-' + id + '-key.test_1\nsender preference ' + id,
+        output: prefix,
       } });
       const { metadata } = store.listActivities({ limit: 1 }).activities[0];
-      assert.equal(metadata.input, prefix + '\nARK_API_KEY=[REDACTED]\nsender preference');
+      assert.equal(metadata.input, prefix + '\nARK_API_KEY=[REDACTED]\n密码：[REDACTED]，[REDACTED]\nsender preference ' + id);
       assert.equal(metadata.output, prefix.slice(0, 4000) + '…');
     }
   });
 
   it('preserves long tool results, errors and reasoning in the journal', () => {
-    const text = '结果'.repeat(8000) + ' Bearer fake-token-value';
+    const text = '结果'.repeat(8000) + ' Bearer sk-abcdefghijklmnop.extra';
     for (const [kind, key] of [['agent.tool_completed','output'], ['agent.tool_completed','error'], ['agent.thinking','thinking']]) {
       store.recordActivity({ eventKey: key, kind, metadata: { [key]: text } });
       assert.equal(store.listActivities({ limit: 1 }).activities[0].metadata[key], '结果'.repeat(8000) + ' Bearer [REDACTED]');
