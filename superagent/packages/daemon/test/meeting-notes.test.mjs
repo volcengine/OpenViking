@@ -9,7 +9,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { ActionService } from '../src/actions/service.mjs';
 import { ConnectorProcess } from '../src/connectors/process.mjs';
-import { MeetingNoteArchive, cleanDocMarkdown, meetingReadTarget, noteMarkdown, noteTitle } from '../src/meeting/note-archive.mjs';
+import { MeetingNoteArchive, cleanDocMarkdown, documentImages, meetingReadTarget, noteMarkdown, noteTitle } from '../src/meeting/note-archive.mjs';
 import { MeetingNoteState, MeetingNoteSync } from '../src/meeting/note-sync.mjs';
 import { OVConnection } from '../src/ov-connection.mjs';
 import { OVSessionClient } from '../src/ov-session-context.mjs';
@@ -45,6 +45,8 @@ const SUMMARY = [
   '- [PRD](https://larkoffice.com/docx/docPrd)',
 ].join('\n');
 const TRANSCRIPT = '# 文字记录：飞书接入评审 2026年10月23日\n\n> 会议主题：飞书接入评审\n\nAmy 00:00:05  \n大家好，今天评审接入方案。\n';
+// A one-pixel PNG: enough for the daemon's image type check.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zx3sAAAAASUVORK5CYII=', 'base64');
 
 // A lark-cli that answers what the note sync asks, as scripted per test (and
 // changed by it as it goes): `search` the meetings each scan lists, `notes`
@@ -53,13 +55,13 @@ const TRANSCRIPT = '# 文字记录：飞书接入评审 2026年10月23日\n\n> �
 // `fail` a refusal, as lark-cli prints it on stderr, for the commands that
 // contain a key. A meeting given `began` is listed as Lark lists it: only by a
 // search whose window holds its beginning, and only once it has ended.
-function lark({ note = {}, documents = {}, search = [[MEETING]], notes = { [MEETING]: NOTE }, ended = {}, began = {}, fail = {} } = {}) {
-  const script = { note, documents, search, notes, ended, began, fail };
+function lark({ note = {}, documents = {}, xmlDocuments = {}, images = {}, search = [[MEETING]], notes = { [MEETING]: NOTE }, ended = {}, began = {}, fail = {} } = {}) {
+  const script = { note, documents, xmlDocuments, images, search, notes, ended, began, fail };
   const calls = [];
   let searches = 0;
   const ok = (data) => ({ code: 0, timedOut: false, stdout: JSON.stringify({ ok: true, data }), stderr: '' });
   const registry = {
-    async run(_bin, args) {
+    async run(_bin, args, options = {}) {
       calls.push(args);
       const command = args.slice(2, args.indexOf('--as')).join(' ');
       for (const [pattern, error] of Object.entries(script.fail)) {
@@ -85,8 +87,21 @@ function lark({ note = {}, documents = {}, search = [[MEETING]], notes = { [MEET
       }
       if (command.startsWith('docs +fetch')) {
         const token = args[args.indexOf('--doc') + 1];
-        const content = script.documents[token] ?? { docNote: SUMMARY, docVerb: TRANSCRIPT }[token];
+        const format = args.includes('--doc-format') ? args[args.indexOf('--doc-format') + 1] : 'xml';
+        const content = format === 'xml' && script.xmlDocuments[token] !== undefined
+          ? script.xmlDocuments[token]
+          : script.documents[token] ?? { docNote: SUMMARY, docVerb: TRANSCRIPT }[token];
         return ok({ document: { content, revision_id: token === 'docNote' ? 4 : 3 } });
+      }
+      if (command.startsWith('docs +media-download')) {
+        const token = args[args.indexOf('--token') + 1];
+        const image = script.images[token];
+        if (!image || image.fail) {
+          return { code: 1, timedOut: false, stdout: '', stderr: `[note] progress\n${JSON.stringify({ ok: false, error: { message: image?.fail ?? 'no such image' } })}\n` };
+        }
+        const output = args[args.indexOf('--output') + 1].replace(/^\.\//, '');
+        fs.writeFileSync(path.join(options.cwd ?? '.', `${output}${image.ext ?? '.png'}`), image.data ?? PNG);
+        return ok({ output_path: path.join(options.cwd ?? '.', `${output}${image.ext ?? '.png'}`) });
       }
       if (command.startsWith('vc +search')) {
         const from = Date.parse(args[args.indexOf('--start') + 1]);
@@ -167,6 +182,25 @@ describe('meeting notes in OpenViking', () => {
     assert.match(text, /^# OpenViking SuperAgent后续工作安排同步会议\n\n- Meeting: 734000000000000301\n- Meeting topic: 刘维汉的视频会议\n/);
   });
 
+  it('reads the pictures the IM Markdown export drops, and marks what it cannot keep', () => {
+    const xml = '<title>智能纪要</title><p>方案</p>'
+      + '<img token="imgTok1" alt="架构图"/>'
+      + '<img src="https://example.com/shot.png" alt="外链图"/>'
+      + '<img alt="没有 token 的图"/>'
+      + '<readonly-block><img token="appTok" alt="应用图标"/></readonly-block>';
+    assert.deepEqual(documentImages(xml), [
+      { token: 'imgTok1', href: null, alt: '架构图' },
+      { token: null, href: 'https://example.com/shot.png', alt: '外链图' },
+      { token: null, href: null, alt: '没有 token 的图' },
+    ]);
+    const text = noteMarkdown({ meeting: { id: MEETING }, note: { docToken: 'docNote' },
+      summary: '# 标题\n\n正文', storedAtMs: 0, images: [
+        { alt: '架构图', uri: `${ROOT}/${MEETING}/images/image-001.png` },
+        { alt: '没有 token 的图', reason: 'no file token in the Feishu document' },
+      ] });
+    assert.match(text, /## Images\n\n- !\[架构图\]\(viking:\/\/user\/owner\/resources\/meetings\/734000000000000301\/images\/image-001\.png\)\n- \[image: 没有 token 的图\] \(no file token in the Feishu document\)\n$/);
+  });
+
   it('reads back only what is a stored meeting', () => {
     assert.deepEqual(meetingReadTarget(ROOT, `${ROOT}/${MEETING}`), { target: `${ROOT}/${MEETING}/note.md` });
     assert.deepEqual(meetingReadTarget(ROOT, `${ROOT}/${MEETING}/transcript.md`), { target: `${ROOT}/${MEETING}/transcript.md` });
@@ -202,6 +236,62 @@ describe('meeting notes in OpenViking', () => {
     assert.deepEqual([stored.status, stored.note_id, Number(stored.revision)], ['stored', NOTE, 4]);
     assert.equal(log.named('meeting_note_stored').length, 1);
     assert.ok(!JSON.stringify(log.lines).includes(MEETING) && !JSON.stringify(log.lines).includes('大家好'), 'logs carry no ids or content');
+  });
+
+  it('stores the note pictures as image resources and leaves markers for the ones it cannot fetch', async (t) => {
+    const xml = '<title>智能纪要：飞书接入评审</title><p># 总结</p>'
+      + '<img token="imgTok1" alt="架构图"/>'
+      + '<img token="imgTok1" alt="架构图（重复）"/>'
+      + '<img alt="没有 token 的图"/>'
+      + '<img token="imgTok2" alt="下载失败的图"/>';
+    const { notes, cli, log, ov, row } = await sync(t, { script: {
+      xmlDocuments: { docNote: xml },
+      images: { imgTok1: { data: PNG }, imgTok2: { fail: 'HTTP 403' } },
+    } });
+    notes.start();
+    await notes.running;
+    const note = ov.state.files.get(`${ROOT}/${MEETING}/note.md`);
+    assert.match(note, /## Images\n\n- !\[架构图\]\(viking:\/\/~\/resources\/meetings\/734000000000000301\/images\/image-001\.png\)/);
+    assert.equal((note.match(/- !\[架构图/g) ?? []).length, 1, 'a repeated token is listed once');
+    assert.match(note, /- \[image: 没有 token 的图\] \(no file token in the Feishu document\)/);
+    assert.match(note, /- \[image: 下载失败的图\] \(the Feishu image could not be downloaded\)/);
+    assert.ok(ov.state.files.has(`${ROOT}/${MEETING}/images/image-001.png`), 'the image is beside the note');
+    const downloads = cli.calls.filter((args) => args.includes('+media-download')).map((args) => args[args.indexOf('--token') + 1]);
+    assert.deepEqual(downloads, ['imgTok1', 'imgTok2'], 'only images with a token are fetched');
+    const imports = ov.state.requests.filter(({ route, body }) => route === 'POST /api/v1/resources' && body?.parent?.endsWith('/images'));
+    assert.deepEqual(imports.map(({ body }) => [body.processing_mode, body.parent, body.source_name]), [
+      ['semantic_and_vectors', `viking://~/resources/meetings/${MEETING}/images`, 'image-001.png'],
+    ]);
+    assert.equal(log.named('meeting_note_image_failed').length, 1);
+    assert.equal(log.named('meeting_note_image_failed')[0].stage, 'download');
+    assert.equal(row().status, 'stored');
+    assert.deepEqual([log.named('meeting_note_stored')[0].images, log.named('meeting_note_stored')[0].imagesFailed], [1, 2]);
+  });
+
+  it('leaves a marker when an image cannot be imported into OpenViking', async (t) => {
+    const { notes, log, ov, row } = await sync(t, { script: {
+      xmlDocuments: { docNote: '<img token="imgTok1" alt="架构图"/>' },
+      images: { imgTok1: { data: PNG } },
+    } });
+    ov.state.errors.set('POST /api/v1/resources', 500);
+    notes.start();
+    await notes.running;
+    const note = ov.state.files.get(`${ROOT}/${MEETING}/note.md`);
+    assert.match(note, /- \[image: 架构图\] \(the image could not be stored in OpenViking\)/);
+    assert.equal(row().status, 'stored');
+    assert.equal(log.named('meeting_note_image_failed')[0].stage, 'import');
+  });
+
+  it('does not call a note with pictures and no words empty', async (t) => {
+    const { notes, ov, row } = await sync(t, { script: {
+      documents: { docNote: '' },
+      xmlDocuments: { docNote: '<img token="imgTok1" alt="架构图"/>' },
+      images: { imgTok1: { data: PNG } },
+    } });
+    notes.start();
+    await notes.running;
+    assert.equal(row().status, 'stored');
+    assert.match(ov.state.files.get(`${ROOT}/${MEETING}/note.md`), /## Images\n\n- !\[架构图\]/);
   });
 
   it('a long transcript is also split for recall, beside the whole one', async (t) => {

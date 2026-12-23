@@ -11,6 +11,7 @@ import { OVConnection, readOVConfig } from '../ov-connection.mjs';
 //     note.md               the meeting (topic, time, people) and its note:
 //                           summary, todos, links, related notes
 //     transcript.md         the verbatim transcript: speaker, time, words
+//     images/               the note's pictures, as image resources
 //     chunks/note/          note.md split for recall, when long
 //     chunks/transcript/    transcript.md split for recall, when long
 //
@@ -22,6 +23,9 @@ import { OVConnection, readOVConfig } from '../ov-connection.mjs';
 const MEETING = /^\d{1,32}$/;
 const PARTS = new Set(['note', 'transcript']);
 const MAX_NAMES = 50;
+const IMAGE_TOKEN = /^[A-Za-z0-9_-]{1,512}$/;
+const IMAGE_TAG = /<(?:img|image)\b([^>]*?)\/?>/gi;
+const IMAGE_ATTR = /([A-Za-z_:][A-Za-z0-9_:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
 export function meetingNotesRoot(user) {
   return user ? `viking://user/${user}/resources/meetings` : 'viking://~/resources/meetings';
@@ -46,6 +50,45 @@ export function meetingReadTarget(root, uri) {
   if (rest.length === 1 && PARTS.has(rest[0].replace(/\.md$/, '')) && rest[0].endsWith('.md')) return { target: `${folder}/${rest[0]}` };
   if (rest[0] === 'chunks' && PARTS.has(rest[1])) return { target: `${folder}/${rest[1]}.md`, ...(rest.length > 2 ? { anchor: uri } : {}) };
   return null;
+}
+
+// XML entities in a fetched document's attributes, as the text they stand for.
+function xmlText(value) {
+  return String(value ?? '')
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
+function xmlAttributes(text) {
+  const attributes = {};
+  for (const match of String(text ?? '').matchAll(IMAGE_ATTR)) {
+    attributes[match[1].toLowerCase()] = xmlText(match[2] ?? match[3] ?? '');
+  }
+  return attributes;
+}
+
+// The pictures a fetched document has, in document order, from its XML: an
+// image is a file token held by the document, or a link to a public one. The
+// IM Markdown export drops a token-only image entirely, so this is the only
+// record that it was there. A read-only app block is not the note's own text.
+export function documentImages(xml) {
+  const text = String(xml ?? '').replace(/<readonly-block\b[^>]*>[\s\S]*?<\/readonly-block>/gi, '');
+  const images = [];
+  for (const match of text.matchAll(IMAGE_TAG)) {
+    const attributes = xmlAttributes(match[1]);
+    const token = [attributes.token, attributes.src]
+      .map((value) => String(value ?? '').trim())
+      .find((value) => IMAGE_TOKEN.test(value)) ?? null;
+    const href = [attributes.href, attributes.url, attributes.src]
+      .map((value) => String(value ?? '').trim())
+      .find((value) => /^https?:\/\//i.test(value)) ?? null;
+    const alt = label(attributes.alt || attributes['alt-description'] || attributes['alt-title']
+      || attributes.name || attributes.title || attributes.caption, 200) || null;
+    images.push({ token, href, alt });
+  }
+  return images;
 }
 
 // A document as `docs +fetch --doc-format im-markdown` gives it, as plain
@@ -113,7 +156,7 @@ function meetingLines(meeting, title) {
 
 // note.md: the meeting under the note's title, then the note's own text. `note`: { id, docToken,
 // verbatimToken, revision }; `summary`: the note document as fetched.
-export function noteMarkdown({ meeting, note, summary, transcriptUri, storedAtMs }) {
+export function noteMarkdown({ meeting, note, summary, transcriptUri, storedAtMs, images = [] }) {
   const title = label(noteTitle(summary) ?? meeting.topic) || 'Meeting';
   const lines = [`# ${title}`, '', ...meetingLines(meeting, title)];
   lines.push(`- Feishu note: document ${note.docToken ?? 'none'}${note.revision != null ? `, revision ${note.revision}` : ''}; `
@@ -121,6 +164,15 @@ export function noteMarkdown({ meeting, note, summary, transcriptUri, storedAtMs
   if (transcriptUri) lines.push(`- Transcript: ${transcriptUri}${note.verbatimToken ? ` (Feishu document ${note.verbatimToken})` : ''}`);
   const body = summary ? bodyOf(summary) : '';
   lines.push('', body || '(the note has no summary)');
+  if (images.length) {
+    lines.push('', '## Images', '');
+    images.forEach((image, index) => {
+      const alt = label(image.alt, 200).replace(/[\\[\]]/g, '\\$&') || `image ${index + 1}`;
+      if (image.uri) lines.push(`- ![${alt}](${image.uri})`);
+      else if (image.href) lines.push(`- [image: ${alt}](${image.href}) (${image.reason || 'not downloaded'})`);
+      else lines.push(`- [image: ${alt}] (${image.reason || 'not stored'})`);
+    });
+  }
   return `${lines.join('\n')}\n`;
 }
 
