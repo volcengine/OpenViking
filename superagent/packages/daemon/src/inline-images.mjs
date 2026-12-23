@@ -39,8 +39,9 @@ function loadResizer() {
 }
 
 // A resize creates a Photon WASM worker, whose decoded pixels can far exceed
-// the compressed file size. Share two slots across all tool calls, and acquire
-// one before reading the file so queued requests retain only media metadata.
+// the compressed file size. Share two slots across tool calls in this process;
+// separate MCP adapters have independent budgets. Acquire a slot before reading
+// the file so queued requests retain only media metadata.
 const INLINE_IMAGE_CONCURRENCY = 2;
 let activeImages = 0;
 const waitingImages = [];
