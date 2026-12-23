@@ -393,6 +393,10 @@ export const TOOLS = [
       follows: { ...TASK_ID, description: 'create: task whose result this separate work builds on (not for changing that result: use route).' },
       role: { type: 'string', enum: ['owner', 'context'], description: 'route: "owner" (changes/answers/reopens) or "context" (background while working).' },
       reason: { type: 'string', maxLength: 200, description: 'stop: who asked to stop, briefly.' },
+      // Dropped on every action (ignored, below). It is in the schema because
+      // models name the input they act on here too, and Pi refuses a field the
+      // schema does not have before the Core sees the call.
+      decision_id: { ...DECISION, description: 'stop: optional event= of the input that asks for it.' },
       decision_instance: DECISION_INSTANCE,
     }, ['action']),
     workerChoiceInput: {
@@ -404,14 +408,17 @@ export const TOOLS = [
       create: {
         required: ['trigger_ids', 'title'],
         allowed: ['action', 'trigger_ids', 'title', 'note', 'report_to_owner', 'leads', 'follows', 'decision_instance', 'worker_profile', 'runtime', 'model', 'effort'],
+        ignored: ['decision_id'],
       },
       route: {
         required: ['task_id', 'trigger_ids', 'role'],
         allowed: ['action', 'task_id', 'trigger_ids', 'role', 'decision_instance'],
+        ignored: ['decision_id'],
       },
       stop: {
         required: ['task_id'],
         allowed: ['action', 'task_id', 'reason'],
+        ignored: ['decision_id', 'decision_instance'],
       },
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
@@ -650,7 +657,7 @@ export const TOOLS = [
     }, ['action']),
     actionRules: {
       chat: { required: ['chat_id'], allowed: ['action', 'source', 'chat_id', 'limit', 'as', 'start', 'end', 'cursor'] },
-      thread: { required: ['thread_id'], allowed: ['action', 'source', 'thread_id', 'limit', 'as', 'cursor'] },
+      thread: { required: ['thread_id'], allowed: ['action', 'source', 'thread_id', 'limit', 'as', 'cursor'], ignored: ['chat_id'] },
       search: { required: [], allowed: ['action', 'source', 'query', 'sender_id', 'chat_id', 'start', 'end', 'limit', 'as'] },
     },
     annotations: READ,
@@ -833,6 +840,7 @@ export const TOOLS = [
       finish: {
         required: ['occurrence_id'],
         allowed: ['action', 'occurrence_id', 'result_delivery', 'reason'],
+        ignored: ['decision_id', 'decision_instance', 'response_to_id'],
       },
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -1129,6 +1137,18 @@ export function toolDefinition(tool, {
   }
   if (!changed) return tool;
   return { ...tool, description, inputSchema: { ...tool.inputSchema, properties } };
+}
+
+// One schema lists the fields of every action, and models carry a sibling's
+// over: decision_id onto timer(action="finish"), chat_id onto
+// messages(action="thread"). `ignored` names the ones that change nothing for
+// an action; they are dropped, not refused. A field that would change the
+// result, such as start on a thread, stays refused (validateActionInput).
+export function dropIgnoredInput(tool, input) {
+  const action = input?.action;
+  const ignored = tool?.actionRules && Object.hasOwn(tool.actionRules, action) ? tool.actionRules[action].ignored ?? [] : [];
+  if (!ignored.some((key) => Object.hasOwn(input, key))) return input;
+  return Object.fromEntries(Object.entries(input).filter(([key]) => !ignored.includes(key)));
 }
 
 // Per-action required, allowed, and limit checks for consolidated tools.

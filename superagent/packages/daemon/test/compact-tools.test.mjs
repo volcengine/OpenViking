@@ -269,18 +269,22 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
       reason: 'also reason',
     }, { authority: TOKEN }), (err) => err.code === 'invalid_input' && /not both/.test(err.message));
 
-    // Top-level decision_id rejected on finish.
+    // A field of another action that would change what finish does is refused.
     await assert.rejects(() => service.call('timer', {
       action: 'finish',
       occurrence_id: occurrenceId,
       reason: 'no message needed',
-      decision_id: dueEvents[0].inbound.eventId,
-    }, { authority: TOKEN }), (err) => err.code === 'invalid_input' && /not allowed/.test(err.message));
+      timer_id: dueEvents[0].event.data.timer.id,
+    }, { authority: TOKEN }), (err) => err.code === 'invalid_input' && /timer_id is not allowed/.test(err.message));
 
+    // The decision fields of create/list/cancel say nothing on finish: dropped, not refused.
     const finished = await service.call('timer', {
       action: 'finish',
       occurrence_id: occurrenceId,
       reason: 'Condition not met today',
+      decision_id: dueEvents[0].inbound.eventId,
+      decision_instance: 'timer',
+      response_to_id: dueEvents[0].inbound.eventId,
     }, { authority: TOKEN });
     assert.equal(finished.data.completed, true);
 
@@ -301,6 +305,7 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
     const deliveredFinish = await service.call('timer', {
       action: 'finish',
       occurrence_id: occ2,
+      decision_id: dueEvents[1].inbound.eventId,
       result_delivery: {
         tool: 'notify_owner',
         input: { markdown: 'PR is ready', decision_id: dueEvents[1].inbound.eventId },
@@ -390,13 +395,28 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
     const workerList = await service.call('task_list', {}, { authority: workerAuth });
     assert.match(workerList.text, new RegExp(taskId));
 
+    // decision_id is in the schema (Pi checks calls against it) and dropped on every action.
+    assert.ok(service.tools().find((tool) => tool.name === 'task').inputSchema.properties.decision_id);
+    const req3 = inbound({ messageId: 'om_req3', text: 'and the metrics' });
+    const routedAgain = await service.call('task', {
+      action: 'route',
+      task_id: taskId,
+      trigger_ids: [req3.eventId],
+      role: 'owner',
+      decision_id: req3.eventId,
+    }, { authority: TOKEN });
+    assert.equal(routedAgain.data.task_id, taskId);
+
     // Router stops task.
     const stopped = await service.call('task', {
       action: 'stop',
       task_id: taskId,
       reason: 'owner cancelled',
+      decision_id: req3.eventId,
+      decision_instance: 'lark',
     }, { authority: TOKEN });
     assert.equal(stopped.data.task_id, taskId);
+    assert.equal(stopped.data.status, 'stopped');
   });
 
   it('Group 4 (chats & messages): prunes action.enum by connector capability and enforces botOnly + per-action limits', async (t) => {
@@ -428,6 +448,15 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
     assert.match(chatMsgs.text, /om_h1/);
     const threadMsgs = await larkOnly.service.call('messages', { action: 'thread', thread_id: 'omt_123' }, { authority: TOKEN });
     assert.match(threadMsgs.text, /om_t1/);
+    // The thread names its chat: chat_id is dropped and never reaches the connector. A range would change the result.
+    const threadWithChat = await larkOnly.service.call('messages', { action: 'thread', thread_id: 'omt_123', chat_id: 'oc_g1' }, { authority: TOKEN });
+    assert.match(threadWithChat.text, /om_t1/);
+    assert.deepEqual(larkOnly.connectors.calls.at(-1), { connector: 'lark', action: 'thread.messages', input: { thread_id: 'omt_123' } });
+    await assert.rejects(() => larkOnly.service.call('messages', {
+      action: 'thread',
+      thread_id: 'omt_123',
+      start: '2026-12-22T00:00:00+08:00',
+    }, { authority: TOKEN }), (err) => err.code === 'invalid_input' && /start is not allowed/.test(err.message));
     const searchRes = await larkOnly.service.call('messages', { action: 'search', query: 'hello' }, { authority: TOKEN });
     assert.match(searchRes.text, /om_s1/);
 
@@ -800,6 +829,13 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
     // Full TOOLS catalog sweep (including conditional tools like listen_set, onboarding_*).
     for (const tool of TOOLS) {
       if (tool.compact === 'legacy') continue;
+      // A dropped field is in the schema (a runtime that checks it lets the call through) and never one the action takes.
+      for (const [action, rule] of Object.entries(tool.actionRules ?? {})) {
+        for (const key of rule.ignored ?? []) {
+          assert.ok(Object.hasOwn(tool.inputSchema.properties, key), `${tool.name}(${action}) drops ${key}, which its schema does not have`);
+          assert.ok(!rule.allowed.includes(key), `${tool.name}(${action}) both takes and drops ${key}`);
+        }
+      }
       for (const larkMessageAccess of ['owner', 'bot']) {
         const rendered = JSON.stringify(toolDefinition(tool, {
           compact: true,

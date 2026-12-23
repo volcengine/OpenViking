@@ -25,7 +25,7 @@ import {
 import { resolveContent } from './content.mjs';
 import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
-import { LARK_SENDER_ID, LEGACY_TO_COMPACT_TOOL, TOOLS, isCompactTools, isWorkerTool, publicTool, toolDefinition, validateActionInput, validateInput } from './tools.mjs';
+import { LARK_SENDER_ID, LEGACY_TO_COMPACT_TOOL, TOOLS, dropIgnoredInput, isCompactTools, isWorkerTool, publicTool, toolDefinition, validateActionInput, validateInput } from './tools.mjs';
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
@@ -970,6 +970,7 @@ export class ActionService {
             const { as: _ignored, ...rest } = effectiveInput;
             effectiveInput = rest;
           }
+          effectiveInput = dropIgnoredInput(tool, effectiveInput);
           validateActionInput(tool, effectiveInput);
         }
         const notes = !tool.actionRules || effectiveInput.action === 'create' ? this.inputNotes(tool) : null;
