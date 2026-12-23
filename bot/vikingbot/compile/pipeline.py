@@ -634,6 +634,8 @@ class Pipeline:
                 if is_root_index(rel_path):
                     continue
                 self.existing_target_uris[output_path_key(rel_path)] = uri
+            if len(entries) < 500:
+                break
         return self.existing_target_uris
 
     async def existing_pages(self) -> list[dict[str, str]]:
