@@ -5,6 +5,8 @@
 - Catalog: `https://docs.openviking.net/providers/providers.v1.json`
 - Icons: `https://docs.openviking.net/providers/icons/<file>`
 
+`docs.openviking.net` sends CORS headers to listed origins only. A browser UI on any other origin should fetch the same path from `https://docs.openviking.ai`, which allows all origins. Icons shown with `<img>` work from either host.
+
 ## Fields
 
 Array order is display order, for providers and for plans.
@@ -60,12 +62,12 @@ Unless noted, icons come from [`@lobehub/icons-static-svg`](https://www.npmjs.co
 | `alibaba.svg` | `bailian-color.svg` |
 | `siliconflow.svg` | `siliconcloud-color.svg` |
 | `xiaomi-mimo.svg`, `xiaomi-mimo-dark.svg` | `xiaomimimo.svg` |
+| `openai.svg`, `openai-dark.svg` | `openai.svg` |
 | `anthropic.svg`, `anthropic-dark.svg` | `anthropic.svg` |
 | `gemini.svg` | `gemini-color.svg` |
 | `xai.svg`, `xai-dark.svg` | `xai.svg` |
 | `openrouter.svg`, `openrouter-dark.svg` | `openrouter.svg` |
 | `zai.svg`, `zai-dark.svg` | `zai.svg` |
-| `openai.svg`, `openai-dark.svg` | Not from the package: copied from `docs/images/integrations/logos/` |
 | `byteplus.svg` | Not from the package: [BytePlus ModelArk console icon](https://res.gcloudcache.com/bp-fe/console-ark/ark-new-main/byteplusIcon.svg), a vendor asset not covered by the package licence, with the `viewBox` padded to a square |
 
 Logos are trademarks of their respective owners; their use here identifies the provider and does not imply endorsement.

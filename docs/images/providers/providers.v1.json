@@ -688,7 +688,7 @@
         "zh": "Google Gemini"
       },
       "website": "https://aistudio.google.com",
-      "docs_url": "https://ai.google.dev/gemini-api/docs/openai",
+      "docs_url": "https://aistudio.google.com/docs/openai",
       "api_key_url": "https://aistudio.google.com/api-keys",
       "icon": "gemini.svg",
       "vendor": "generic",

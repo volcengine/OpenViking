@@ -58,6 +58,8 @@ function icon(name, where) {
   if (!fs.existsSync(file)) return fail(where, `icons/${name} does not exist`)
   const svg = fs.readFileSync(file, 'utf8')
   if (!/<svg[^>]*\sviewBox=/.test(svg)) fail(where, `icons/${name} is not an SVG with a viewBox`)
+  // Browsers do not draw an <img> SVG without the namespace.
+  if (!/<svg[^>]*\sxmlns="http:\/\/www\.w3\.org\/2000\/svg"/.test(svg)) fail(where, `icons/${name} has no SVG xmlns`)
   if (/<script|<foreignObject|<!ENTITY|javascript:|\son[a-z]+\s*=/i.test(svg)) fail(where, `icons/${name} contains active content`)
   if (/\b(?:href|src)\s*=\s*["']?(?!["'#])|url\(\s*["']?(?!["'#])|@import/i.test(svg)) {
     fail(where, `icons/${name} references an external resource`)
@@ -101,7 +103,7 @@ function provider(value, where) {
   const required = ['id', 'family', 'region', 'name', 'website', 'docs_url', 'api_key_url', 'icon', 'vendor', 'plans']
   if (!fields(value, where, required, ['icon_dark'])) return
   for (const key of ['id', 'family']) {
-    if (value[key] !== undefined && !KEBAB.test(value[key])) fail(`${where}.${key}`, `${JSON.stringify(value[key])} is not kebab-case`)
+    if (value[key] !== undefined && (typeof value[key] !== 'string' || !KEBAB.test(value[key]))) fail(`${where}.${key}`, `${JSON.stringify(value[key])} is not kebab-case`)
   }
   oneOf(value.region, `${where}.region`, REGIONS)
   oneOf(value.vendor, `${where}.vendor`, VENDORS)
