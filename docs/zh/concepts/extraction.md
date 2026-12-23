@@ -53,7 +53,7 @@ Parser 将原始输入转换为临时目录（本地磁盘或 AGFS）中的结�
 
 1. 若该语言已有官方维护的 `tags.scm` 规则，优先使用 tags query 提取 import、类、方法与函数等符号。
 2. 否则使用 `tree-sitter-language-pack.process()` 提取。
-3. 仅当上述结构化方式均无可用结果时，回退到 `semantic.code_summary`。
+3. 如果两种方式都未能提取可用骨架，默认使用 `semantic.code_summary` 提示词。将 `semantic.code_summary_llm_enabled` 设为 `false` 可跳过这次模型调用。
 
 ## 会话提交与记忆提取
 

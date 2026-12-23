@@ -545,6 +545,7 @@ The database remains the source of truth. All account writers should use the sam
     "session_commit": { "max_concurrent": 4 },
     "external_task": { "max_concurrent": 10 }
   },
+  "semantic": { "code_summary_llm_enabled": true },
   "parsers": {
     "pdf": { "strategy": "auto", "mineru_endpoint": null, "mineru_token": null },
     "code": { "github_domains": ["github.com", "github.example.com"] },
@@ -608,6 +609,12 @@ The database remains the source of truth. All account writers should use the sam
       <td class="ov-key"><code>&lt;queue&gt;.max_concurrent</code></td>
       <td class="ov-def"><code>4</code> (ext <code>10</code>)</td>
       <td><code>add_resource</code>, <code>external_parse</code>, <code>reindex</code>, <code>session_commit</code>, <code>external_task</code> (requires restart)</td>
+    </tr>
+    <tr>
+      <td class="ov-group"><code>semantic</code></td>
+      <td class="ov-key"><code>code_summary_llm_enabled</code></td>
+      <td class="ov-def"><code>true</code></td>
+      <td>Set this boolean to <code>false</code> to return an empty code summary when no skeleton is available. Document summaries are unaffected. Restart the server to apply the change.</td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="5"><code>parsers</code><br>Extensions</td>

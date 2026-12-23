@@ -14,13 +14,12 @@ from openviking.parse.parsers.constants import (
 )
 from openviking.parse.parsers.media.utils import get_media_type
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
+from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 
 
 def _config(vlm_available: bool = True):
     config = MagicMock()
     config.output_language_override = ""
-    config.semantic.max_file_content_chars = 10000
-    config.semantic.max_skeleton_chars = 10000
     config.vlm.is_available.return_value = vlm_available
     config.vlm.get_completion_async = AsyncMock(return_value="LLM summary")
     return config
@@ -35,8 +34,9 @@ class _TestVLMResolver:
         return self._vlm
 
 
-async def _generate(extraction=None, vlm_available=True):
+async def _generate(extraction=None, vlm_available=True, *, name="sample.py", semantic=None):
     config = _config(vlm_available)
+    config.semantic = OpenVikingConfig.model_validate({"semantic": semantic or {}}).semantic
     fs = MagicMock()
     fs.read_file = AsyncMock(return_value="def run():\n    return 1\n")
     patches = [
@@ -62,8 +62,8 @@ async def _generate(extraction=None, vlm_available=True):
             result = await SemanticProcessor(
                 vlm_resolver=_TestVLMResolver(config.vlm)
             )._generate_text_summary(
-                "viking://resources/sample.py",
-                "sample.py",
+                f"viking://resources/{name}",
+                name,
                 asyncio.Semaphore(1),
             )
         else:
@@ -71,8 +71,8 @@ async def _generate(extraction=None, vlm_available=True):
                 result = await SemanticProcessor(
                     vlm_resolver=_TestVLMResolver(config.vlm)
                 )._generate_text_summary(
-                    "viking://resources/sample.py",
-                    "sample.py",
+                    f"viking://resources/{name}",
+                    name,
                     asyncio.Semaphore(1),
                 )
     return result, config
@@ -100,6 +100,28 @@ async def test_missing_skeleton_calls_llm_fallback():
         reason="unsupported",
     )
     result, config = await _generate(extraction)
+    assert result["summary"] == "LLM summary"
+    config.vlm.get_completion_async.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_disabling_code_fallback_keeps_skeletons_and_document_summaries():
+    semantic = {"code_summary_llm_enabled": False}
+    missing = SkeletonExtractionResult(
+        text=None, provider="llm", should_fallback_to_llm=True, reason="unsupported"
+    )
+    result, config = await _generate(missing, semantic=semantic)
+    assert result["summary"] == ""
+    config.vlm.get_completion_async.assert_not_awaited()
+
+    useful = SkeletonExtractionResult(
+        text="def run()", provider="process", should_fallback_to_llm=False, reason="ok"
+    )
+    result, config = await _generate(useful, semantic=semantic)
+    assert result["summary"] == useful.text
+    config.vlm.get_completion_async.assert_not_awaited()
+
+    result, config = await _generate(name="README.md", semantic=semantic)
     assert result["summary"] == "LLM summary"
     config.vlm.get_completion_async.assert_awaited_once()
 

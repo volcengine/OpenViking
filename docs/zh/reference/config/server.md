@@ -545,6 +545,7 @@ openviking-server --config /path/to/ov.conf
     "session_commit": { "max_concurrent": 4 },
     "external_task": { "max_concurrent": 10 }
   },
+  "semantic": { "code_summary_llm_enabled": true },
   "parsers": {
     "pdf": { "strategy": "auto", "mineru_endpoint": null, "mineru_token": null },
     "code": { "github_domains": ["github.com", "github.example.com"] },
@@ -608,6 +609,12 @@ openviking-server --config /path/to/ov.conf
       <td class="ov-key"><code>&lt;queue&gt;.max_concurrent</code></td>
       <td class="ov-def"><code>4</code>（外任务 <code>10</code>）</td>
       <td><code>add_resource</code>、<code>external_parse</code>、<code>reindex</code>、<code>session_commit</code>、<code>external_task</code>（修改须重启）</td>
+    </tr>
+    <tr>
+      <td class="ov-group"><code>semantic</code></td>
+      <td class="ov-key"><code>code_summary_llm_enabled</code></td>
+      <td class="ov-def"><code>true</code></td>
+      <td>此布尔值设为 <code>false</code> 时，未能提取骨架的代码文件返回空摘要。文档摘要不受影响。重启服务后生效。</td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="5"><code>parsers</code><br>外部扩展</td>

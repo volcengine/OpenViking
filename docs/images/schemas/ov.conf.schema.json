@@ -4437,6 +4437,11 @@
           "title": "Abstract Max Chars",
           "type": "integer"
         },
+        "code_summary_llm_enabled": {
+          "default": true,
+          "title": "Code Summary Llm Enabled",
+          "type": "boolean"
+        },
         "freshness_refresh_ratio": {
           "default": 0.1,
           "title": "Freshness Refresh Ratio",

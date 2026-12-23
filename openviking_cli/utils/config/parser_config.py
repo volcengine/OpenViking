@@ -272,7 +272,7 @@ class CodeConfig(CodeHostingConfig):
         if "code_summary_mode" in data:
             data.pop("code_summary_mode", None)
             logger.info(
-                "code.code_summary_mode is deprecated and ignored; code summaries now always use the fixed skeleton route with LLM fallback",
+                "code.code_summary_mode is deprecated and ignored. Use semantic.code_summary_llm_enabled to control fallback when no skeleton is available.",
                 extra={"degraded": True},
             )
 
@@ -726,6 +726,9 @@ class SemanticConfig:
 
     memory_chunk_overlap: int = 200
     """Legacy setting retained for configuration compatibility; unused by memory vectorization."""
+
+    code_summary_llm_enabled: bool = True
+    """Allow a model-generated code summary when skeleton extraction yields no text."""
 
     def __post_init__(self):
         if self.overview_sample_limit <= 0:
