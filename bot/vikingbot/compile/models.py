@@ -224,6 +224,8 @@ class AgentReply:
     iterations: int = 0
     tool_calls: int = 0
     target_revisions: dict[str, str] = field(default_factory=dict)
+    # Text of the files a reply-only run returned, by path; the answer may be in one of them.
+    files: dict[str, str] = field(default_factory=dict)
 
 
 __all__ = [

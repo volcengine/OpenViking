@@ -381,7 +381,7 @@ class Pipeline:
             checked = False
             reply = await self.run_agent(job, on_plain_text=check_reply)
             spent += max(reply.iterations, 1)
-            if not (reply.text or "").strip() and not checked:
+            if not (reply.text or "").strip() and not reply.files and not checked:
                 # An agent that ends its turn without a reply gets one more chance to answer.
                 empty_replies += 1
                 if empty_replies > EMPTY_REPLY_RETRIES:
@@ -394,12 +394,15 @@ class Pipeline:
                     }
                 )
                 continue
+            if result is None and not checked:
+                # A runner that returns a reply no hook checked gets the same correction here.
+                # The answer is the reply itself or a file the agent wrote it to.
+                for candidate in (reply.text, *reply.files.values()):
+                    decision, last_error = check(candidate or "")
+                    if decision is not None:
+                        result = decision
+                        break
             if result is not None or checked:
-                break
-            # A runner that returns a reply no hook checked gets the same correction here.
-            decision, last_error = check(reply.text)
-            if decision is not None:
-                result = decision
                 break
             job.messages = self.loop.context.add_assistant_message(job.messages, reply.text, [])
             job.messages.append(

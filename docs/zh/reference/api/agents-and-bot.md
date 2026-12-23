@@ -849,7 +849,7 @@ curl -X POST "$COMPILE_API_BASE_URL/runtime/v1/tasks/archive" \
 | `messages` | Body | array | 是 | `—` | 到目前为止的对话，含此前的回复与修正要求 |
 | `files` | Body | object | 是 | `—` | 执行前已就位的只读文件：相对路径到内容 |
 | `written` | Body | object | 是 | `{}` | 同一任务此前写出的文件，修正时提供 |
-| `output` | Body | string | 否 | `null` | 允许写入的目录；为 `null` 时只需要最终回复 |
+| `output` | Body | string | 否 | `null` | 允许写入的目录；为 `null` 时结果取自最终回复，agent 也可以把回复写进文件，Runtime 会依次检查回复和返回的文件 |
 | `max_iterations` | Body | integer | 是 | `—` | 轮数上限 |
 | `reads` | Body | array | 是 | `[]` | 可按需读取的 URI：Skill 与目标目录 |
 | `cite` | Body | object | 否 | `null` | 产物可用 `[[sN]]` 标记引用的来源：编号到 `uri` 与 `label` |

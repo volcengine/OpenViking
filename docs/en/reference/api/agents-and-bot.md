@@ -849,7 +849,7 @@ Accepts one model-driven step and returns `202 Accepted` with a `run_id`. Repeat
 | `messages` | Body | array | Yes | `—` | The conversation so far, including earlier replies and corrections |
 | `files` | Body | object | Yes | `—` | Read-only inputs staged before the run: relative path to content |
 | `written` | Body | object | Yes | `{}` | Files written by earlier runs of the same job, supplied on a correction |
-| `output` | Body | string | No | `null` | Directory the agent may write to; `null` when only a reply is expected |
+| `output` | Body | string | No | `null` | Directory the agent may write to; `null` when the result is the final reply. The agent may also write that reply to a file; the Runtime checks the reply and then the returned files |
 | `max_iterations` | Body | integer | Yes | `—` | Turn limit |
 | `reads` | Body | array | Yes | `[]` | URIs the agent may read on demand: the Skill and the target |
 | `cite` | Body | object | No | `null` | Sources the output may cite with `[[sN]]` markers: number to `uri` and `label` |

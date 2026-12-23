@@ -1796,3 +1796,22 @@ async def test_ask_fails_when_the_agent_keeps_replying_nothing(pipeline):
     with pytest.raises(ValueError, match="no validated decision"):
         await pipeline.ask("plan", "Decide.", {}, Decision)
     assert len(calls) == 2
+
+
+async def test_ask_accepts_a_decision_the_agent_wrote_to_a_file(pipeline):
+    class Decision(BaseModel):
+        ok: bool
+
+    pipeline.runner = http_runner(
+        pipeline,
+        [
+            {
+                **COMPLETED,
+                "text": "Plan written to page-plan.json.",
+                "files": {"page-plan.json": '{"ok": true}', "notes.md": "not a decision"},
+            }
+        ],
+    )
+
+    decision = await pipeline.ask("page_plan", "Plan.", {}, Decision)
+    assert decision.ok is True
