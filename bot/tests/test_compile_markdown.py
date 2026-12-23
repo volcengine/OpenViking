@@ -51,7 +51,7 @@ from vikingbot.compile.renderer import (
     normalize_conflict_blocks,
     validate_resource_markdown,
 )
-from vikingbot.compile.results import Document, Group, RouteResponse
+from vikingbot.compile.results import Document, Group, RouteDecision, RouteResponse
 from vikingbot.compile.service import BotCompileService
 from vikingbot.compile.skill_resources import EvidenceReader
 from vikingbot.compile.sources import split_source
@@ -1028,12 +1028,13 @@ async def test_reduce_failure_keeps_map_drafts_out_of_final_outputs(pipeline):
     pipeline.evidence["input"] = {"uri": "viking://resources/source/a.md"}
     pipeline.status["input"] = "prepared"
     pipeline.generate = AsyncMock(side_effect=ValueError("Failed after writing partial Markdown"))
+    await pipeline.files.sandbox.write_file("map/topic.md", "# Draft")
     from vikingbot.compile.ops import reduce
 
     outputs = await reduce.run(
         pipeline,
         parse_plan(MERGE, pipeline.contract)[2],
-        [Group("topic", [Document("topic.md", "map/topic.md", ["input"])])],
+        [Group("all", [Document("topic.md", "map/topic.md", ["input"])])],
     )
     assert outputs == [] and pipeline.status["input"] == "failed"
     assert pipeline.failures
@@ -1055,7 +1056,7 @@ async def test_alias_conflicts_retry_without_blocking_unrelated_publication(
     first = Document(names[0], "first.md")
     alias = Document(names[1], "alias.md")
     merged = Document("merged.md", "merged.md")
-    for doc in [unrelated, first, alias, merged]:
+    for doc in [*docs, unrelated, first, alias, merged]:
         await pipeline.files.sandbox.write_file(doc.workspace_path, "# Facts\n\nPreserved.")
     results = (
         [[first], [alias], [merged]] if collision == "other_worker" else [[first, alias], [merged]]
@@ -1074,22 +1075,6 @@ async def test_alias_conflicts_retry_without_blocking_unrelated_publication(
         pipeline.target + "/" + doc.path for doc in outputs
     }
     assert any(item["uri"].endswith("/unrelated.md") for item in bundle.operations)
-
-
-async def test_global_inventory_merges_same_paths_then_summarizes_once(pipeline):
-    pipeline.contract = contract(True)
-    pipeline.limits = pipeline.limits.model_copy(update={"merge_batch_size": 2})
-    manifest = {"objects": [{"name": "A"}]}
-    first = Document("a.md", "one/output/a.md", manifest=manifest)
-    second = Document("a.md", "two/output/a.md")
-    unique = Document("b.md", "one/output/b.md", manifest=manifest)
-    report = Document("summary.md", "summary/output/summary.md")
-    pipeline.generate = AsyncMock(side_effect=[[first], [report]])
-    node = parse_plan(MERGE, pipeline.contract)[2]
-    outputs = await reduce_op.run(pipeline, node, [Group("all", [first, second, unique])])
-    assert outputs == [unique, first, report]
-    _, summary = [call.args[2] for call in pipeline.generate.await_args_list]
-    assert summary["group_handoff"][0]["manifest"] == manifest
 
 
 async def test_declared_skill_fixes_the_stages_without_a_planner(pipeline, monkeypatch):
@@ -1311,7 +1296,11 @@ async def test_complex_resume_across_map_and_reduce_failures(
         if "session-id" in request.args:
             assert assignment["instruction"] == request.instruction
         items = assignment["assignments"]
-        return LLMResponse(json.dumps({"decisions": [{"document": i["document"]} for i in items]}))
+        decisions = [RouteDecision(document=i["document"]) for i in items]
+        for item, decision in zip(items, decisions, strict=True):
+            if "/output/b" in decision.document:
+                decision.related = [path for path in item["candidates"] if "/output/b" in path]
+        return LLMResponse(RouteResponse(decisions=decisions).model_dump_json())
 
     async def worker(runtime, system, data, *, stage, worker, attempt_id):
         assert f"User instruction:\n{request.instruction}\n" in system
@@ -1340,6 +1329,8 @@ async def test_complex_resume_across_map_and_reduce_failures(
         )
         if (stage, name) == failed_job:
             raise ValueError("interrupted after a partial write")
+        if stage == "map" and name == "b.md":
+            await runtime.files.sandbox.write_file(f"{root}/b~notes.md", f"# B\n\n{citations}\n")
         return root, name, {}
 
     client = pipeline.client

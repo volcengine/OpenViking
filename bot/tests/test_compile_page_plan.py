@@ -213,7 +213,8 @@ async def test_a_large_group_is_merged_in_batches_without_a_source_list():
     runtime = SimpleNamespace(
         contract=SimpleNamespace(reduce=SimpleNamespace(instructions="merge")),
         profile=SimpleNamespace(map=["a"]),
-        limits=CompileLimits(merge_batch_size=4, merge_concurrency=1),
+        limits=CompileLimits(merge_batch_tokens=12, merge_concurrency=1),
+        files=SimpleNamespace(sandbox=SimpleNamespace(read_file=AsyncMock(return_value="x" * 12))),
         evidence={},
         status={},
         failures=["Unrelated worker failed"],
@@ -221,22 +222,20 @@ async def test_a_large_group_is_merged_in_batches_without_a_source_list():
     )
     single = [Document("s.md", "s.md", ["s0"], "")]
     node = SimpleNamespace(name="r", task="reduce")
-    outputs = await reduce_op.run(runtime, node, [Group("g", single, []), Group("h", drafts, [])])
+    drafts[0].manifest = {"objects": []}
+    outputs = await reduce_op.run(runtime, node, [Group("g", single), Group("all", drafts)])
     # One draft is a finished page; six are merged four and two, then once more.
-    assert calls == [("r-h-l0-b0", 4, False), ("r-h-l0-b1", 2, False), ("r-h", 2, False)]
+    assert calls == [("r-all-l0-b0", 4, False), ("r-all-l0-b1", 2, False), ("r-all", 2, False)]
     assert [doc.source_refs for doc in outputs] == [["s0"], ["r0", "r1", "r2", "r3", "r4", "r5"]]
 
     stable_calls = []
 
     async def keep_separate(name, instructions, data, refs, *, stage):
-        assert "-l0-" in name
+        assert "-b" in name
         stable_calls.append(name)
         return [Document(**item) for item in data["documents"]]
 
     runtime.generate = keep_separate
-    outputs = await reduce_op.run(
-        runtime, node, [Group("h", drafts, ["viking://resources/wiki/old.md"])]
-    )
-    assert outputs == drafts
-    assert len(stable_calls) == 2
-    assert runtime.failures == ["Unrelated worker failed"]
+    outputs = await reduce_op.run(runtime, node, [Group("h", drafts)])
+    assert [doc.workspace_path for doc in outputs] == [doc.workspace_path for doc in drafts]
+    assert len(stable_calls) == 6 and "within 3 rounds" in runtime.failures[-1]

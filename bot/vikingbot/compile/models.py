@@ -45,8 +45,10 @@ class CompileLimits(BaseModel):
     shuffle_batch_size: int = Field(default=4, ge=1, strict=True)
     # Per-task Reduce workers, also used for consolidating same-path candidate files.
     merge_concurrency: int = Field(default=10, ge=1)
-    # Drafts one Reduce worker merges at a time. A larger group is merged in batches first.
+    # Maximum source shards placed in one planned Map volume.
     merge_batch_size: int = Field(default=4, ge=1, strict=True)
+    # Estimated tokens of draft and historical Markdown assigned to one Reduce worker.
+    merge_batch_tokens: int = Field(default=40_000, ge=1, strict=True)
     # Seconds one run of a Skill script may take.
     script_timeout: int = Field(default=120, ge=1)
     # Retries of a model request that fails with a transient error, such as a timeout.

@@ -48,6 +48,7 @@ from vikingbot.compile.page_plan import (
     split_oversize_pages,
 )
 from vikingbot.compile.pipeline_agent import (
+    LONG_WRITE_GUIDANCE,
     InvalidDraft,
     WorkerTurnBudget,
     skipped_sources,
@@ -134,6 +135,7 @@ class Pipeline:
         self.skill_runtime: SkillRuntimeContext | None = None
         self.skill_dir: str | None = None
         self.profile: CompileProfile | None = None
+        self.contract: Contract | None = None
         self.timestamp, self.time_unix = None, None
         self.page_plan: PagePlan | None = None
         self.titles: dict[str, str] = {}
@@ -289,8 +291,8 @@ class Pipeline:
                     # A cut reply is not kept, so the worker resumes after its last tool result
                     # and repeats the step that was cut with a smaller reply.
                     notice = (
-                        "Your previous response was cut off by the output limit. Continue with "
-                        "one write_file or edit_file call per response."
+                        "Your previous response was cut off by the output limit. "
+                        + LONG_WRITE_GUIDANCE
                         if registry.get("write_file") is not None
                         else "Your previous response was cut off by the output limit. Return a "
                         "shorter valid JSON object."
@@ -415,6 +417,8 @@ class Pipeline:
             "source_refs": source_refs,
             "inputs": [d["workspace_path"] for d in data.get("documents", [])],
         }
+        if "summary_inventory" in data:
+            fields["dependencies"] = digest([data["summary_inventory"], data["summary_results"]])
         if data.get("historical_files"):
             # Reduce reads the current historical pages, even with identical Map drafts.
             history = {}
@@ -425,10 +429,6 @@ class Pipeline:
                 fields["dependencies"] = "unverified"
             else:
                 fields["dependencies"] = digest(history)
-        if data.get("group_handoff"):
-            fields["dependencies"] = digest(
-                [fields.get("dependencies"), data["group_handoff"], data.get("merged_paths")]
-            )
         if self.resume and fields.get("dependencies") != "unverified":
             restored = await self.resume.drafts(self, stage, instructions, fields)
             if restored is not None:
@@ -444,18 +444,28 @@ class Pipeline:
                 else "\n"
             )
         )
-        if data.get("draft_only"):
+        draft_only = data.get("draft_only") and not self.skill_target
+        if "summary_inventory" in data:
+            guidance += "Work only from the wiki inventory and worker results in the assignment.\n"
+        elif draft_only:
             guidance += (
-                "Work only on the assigned draft Markdown and any group handoff file. "
+                "Work only on the assigned draft Markdown. "
                 "The stage task defines the scope. Global Skill steps such as whole-source "
                 "analysis and published-page verification are handled outside this worker.\n"
             )
-        elif "historical_files" in data:
+        elif "historical_files" in data and not self.skill_target:
             guidance += "Read only the historical files explicitly listed in assignment.json.\n"
         elif self.target_has_content:
             guidance += (
                 f"Read existing target files under {self.target} with openviking_multi_read "
                 "using absolute URIs.\n"
+            )
+        if self.contract and self.contract.summary and stage != "summary":
+            guidance += (
+                "A separate worker writes the whole-wiki report after all pages are prepared. "
+                "Handle only your assigned material. Do not produce a global coverage report "
+                "or verify publication status. Any result.json you write describes this "
+                "assignment only. Finalize it in one write after drafting the requested pages.\n"
             )
         system = (
             "Follow the authoritative Skill and user instruction on the assigned materials.\n"
@@ -466,7 +476,7 @@ class Pipeline:
             f"Skill:\n{self.skill_body}\nUser instruction:\n{self.request.instruction}\n"
             f"Stage task:\n{instructions}\n{self.output_instructions}"
         )
-        if self.changes and not data.get("draft_only"):
+        if self.changes and not draft_only:
             system += (
                 "\nSelected inputs may omit unchanged sources. Absence is not deletion. "
                 "Preserve unrelated target content and existing facts from unchanged sources. "
@@ -530,7 +540,9 @@ class Pipeline:
             outputs=[doc.path for doc in documents],
             output_hash=output_hash,
             manifest_hash=(
-                digest(documents[0].manifest) if documents and documents[0].manifest else None
+                digest(documents[0].manifest)
+                if documents and documents[0].manifest is not None
+                else None
             ),
             target_revisions={d.path: d.target_sha256 for d in documents if d.target_sha256},
             **labels,
@@ -824,10 +836,13 @@ class Pipeline:
             nodes = parse_plan(proposal.plan, self.contract)
             await self.prepare_skill()
             data = {"sources": shards}
+            map_drafts = []
             for node in nodes:
                 inputs = data.pop(node.source)
                 if node.op == "map":
                     outputs = await map_op.run(self, node, inputs)
+                    if self.contract.summary:
+                        map_drafts = outputs
                 elif node.op == "shuffle":
                     shuffle = Shuffle(self)
                     outputs = await shuffle.run(node, inputs)
@@ -837,6 +852,7 @@ class Pipeline:
                                 "group": g.group_id,
                                 "drafts": [d.workspace_path for d in g.documents],
                                 "historical_files": g.target_uris,
+                                "routed": g.routed,
                             }
                             for g in outputs
                         ]
@@ -853,6 +869,7 @@ class Pipeline:
                 else:
                     inputs = await reduce_op.resolve_files(self, inputs)
                     inputs = await reduce_op.apply_history(self, inputs)
+                    inputs = await reduce_op.summarize(self, inputs, map_drafts)
                     if self.failures and not inputs:
                         raise ValueError(self.failures[0] or "No completed Markdown outputs remain")
                     if self.failures:

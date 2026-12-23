@@ -36,6 +36,12 @@ p.finalize(files, into=target)
 
 Shuffle may add against=target when the target has content and relevant existing
 files must be integrated. Similarity requests joint processing, not mandatory merging.
+Use semantic routing to combine drafts about the same business object or topic, even if
+the Skill also requests a wiki-wide report. Use routing mode all only when the drafts
+must form one topic or deliverable. For a separate whole-wiki report or inventory, define
+contract.summary with its instructions. The runtime writes it once from the consolidated
+page inventory and worker results before publication. Keep those report instructions out
+of extract and reduce; require only per-draft and per-topic work in those stages.
 Map and Reduce always use file tools and produce Markdown.
 Define reduce and routing only when used. Stage instructions supplement the Skill.
 Set contract.root_index true only when the Skill requires one root index page, such as
@@ -122,6 +128,7 @@ class Contract(PlanModel):
     extract: Transform
     reduce: Transform | None = None
     routing: Routing | None = None
+    summary: Transform | None = None
     output_format: Literal["wiki", "files"] = "files"
     root_index: bool = Field(
         default=False,

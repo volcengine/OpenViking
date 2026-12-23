@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from copy import copy
 
 from openviking.core.namespace import classify_uri
+from openviking.utils.token_estimation import estimate_text_tokens
 from vikingbot.agent.tools.base import Tool
 from vikingbot.agent.tools.compile import CompileChildTool, CompileImageReadTool
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
@@ -23,6 +24,13 @@ from vikingbot.compile.renderer import (
     validate_resource_markdown,
 )
 from vikingbot.compile.skill_resources import EvidenceReader
+
+LONG_WRITE_GUIDANCE = (
+    "Write only the next one or two Markdown sections per tool call. For a new long page, "
+    "write its first sections with a unique temporary end marker. Then use edit_file to replace "
+    "the marker with the next sections and the marker. Remove it in the last edit. "
+    "Do not regenerate the whole page or omit facts just to fit a single tool call. "
+)
 
 
 class InvalidDraft(ValueError):
@@ -227,9 +235,11 @@ async def worker_tools(
         registry.register(reader)
     multi_read = VikingMultiReadTool(config=runtime.loop.config, client=runtime.client)
     target_reader = CompileImageReadTool(multi_read, {}, target=runtime.target)
-    if data.get("draft_only"):
+    if data.get("draft_only") and not runtime.skill_target:
         return registry, target_reader
-    history = data.get("historical_files")
+    # Skill recall lists SKILL.md only. The worker must also read existing attachments
+    # before replacing them so publication can check their revisions.
+    history = None if runtime.skill_target else data.get("historical_files")
     registry.register(
         CompileReadTool(
             target_reader,
@@ -449,22 +459,27 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     assignment = dict(data)
     assignment["documents"] = []
     readonly_paths = {"assignment.json": f"{root}/assignment.json"}
-    if handoff := assignment.pop("group_handoff", None):
-        path = "inputs/group-handoff.jsonl"
-        await sandbox.write_file(
-            f"{root}/{path}", "\n".join(json.dumps(item, ensure_ascii=False) for item in handoff)
-        )
-        readonly_paths[path] = f"{root}/{path}"
-        assignment["group_handoff_file"] = path
-        assignment["group_handoff_records"] = len(handoff)
+    for key in ("summary_inventory", "summary_results"):
+        if key in assignment:
+            path = f"inputs/{key}.jsonl"
+            await sandbox.write_file(
+                f"{root}/{path}",
+                "\n".join(json.dumps(item, ensure_ascii=False) for item in assignment.pop(key)),
+            )
+            assignment[f"{key}_file"] = path
+            readonly_paths[path] = f"{root}/{path}"
     inputs = data.get("inputs", [])
     documents = data.get("documents", [])
     drafts = [await sandbox.read_file(doc["workspace_path"]) for doc in documents]
+    if stage == "reduce" and sum(map(estimate_text_tokens, drafts)) >= 25_000:
+        system += "\nFor each long output page, write it in sections from the start. "
+        system += LONG_WRITE_GUIDANCE
     markers = uses_markers(runtime)
     numbered = assigned_sources(runtime, inputs, drafts) if markers or inputs else {}
     sources = (
         {source.number: source for source in numbered.values()} if markers and numbered else None
     )
+    bundled_drafts = []
     for index, (document, draft) in enumerate(zip(documents, drafts, strict=True)):
         path = f"inputs/{index}.md"
         if sources is not None:
@@ -478,6 +493,13 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
                 **({"worker_summary": document["worker_summary"]} if "path" not in data else {}),
             }
         )
+        readonly_paths[path] = f"{root}/{path}"
+        if len(documents) > 4:
+            bundled_drafts.append(f"--- Draft {index + 1}: {document['path']} ---\n{draft}")
+    if bundled_drafts:
+        path = "inputs/drafts.md"
+        await sandbox.write_file(f"{root}/{path}", "\n\n".join(bundled_drafts))
+        assignment["draft_bundle"] = path
         readonly_paths[path] = f"{root}/{path}"
     bundle = (
         await _write_bundle(runtime, root, inputs, numbered if markers else None)
@@ -512,6 +534,9 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         "Read assignment.json with read_file, then read the whole shard bundle it names with "
         "one read_file call. View image sources with read_evidence. "
         if bundle
+        else "Read assignment.json and its draft_bundle once with read_file. "
+        "The bundle contains all assigned Markdown drafts. "
+        if bundled_drafts
         else "Read assignment.json with read_file. "
         "Read assigned inputs once. Use offset and limit to continue reading a large file. "
     )

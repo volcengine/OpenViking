@@ -30,6 +30,8 @@ class Document:
     target_sha256: str | None = None
     # The worker's result.json: carried with its drafts for later stages, never published.
     manifest: dict | None = None
+    # This topic has used all its merge rounds. Publication may rename, but cannot remerge it.
+    preserve_separate: bool = False
 
 
 @dataclass
@@ -39,6 +41,8 @@ class Group:
     group_id: str
     documents: list[Document]
     target_uris: list[str] = field(default_factory=list)
+    # Semantic routing completed for all members, so other routed groups can keep separate paths.
+    routed: bool = False
 
 
 class MergeDecision(BaseModel):
