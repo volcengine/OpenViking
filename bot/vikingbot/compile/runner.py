@@ -161,10 +161,9 @@ class HttpAgentRunner:
         state, text, files, usage, error = self._checked(status)
         if state != "completed":
             raise AgentRunnerError(error.get("code") or state, error.get("message", ""))
-        if files and job.output is None:
-            raise AgentRunnerError(
-                "unexpected_files", "A job without an output directory returned files"
-            )
+        if job.output is None:
+            # An agent may deliver a text-only answer as a file instead of its reply.
+            return AgentReply(text=text, usage=usage, files=files)
         tool = StoredPageTool(None, sandbox, self.pipeline.target, sources=job.cite)
         for relative, content in files.items():
             try:
