@@ -159,28 +159,29 @@ export default [
 
   {
     id: 'O5',
-    title: 'an outline request on a large OpenViking document uses layered L1 overview without reading full L2 text',
+    title: 'an outline request on a large OpenViking directory uses layered L1 overview without reading full L2 text',
     rules: ['ov.layered-read'],
     timeoutMs: 300_000,
     async run(t) {
       const token = t.token('O5-OUTLINE');
-      const uri = 'viking://user/probe/resources/arch/mega-handbook.md';
-      t.ov.files.set(uri, `# Mega Handbook\n${'Filler paragraph line.\n'.repeat(400)}`);
-      t.ov.overviews.set(uri, `# Mega Handbook Outline\n- Section 1: Overview\n- Section 2: Recovery Key (${token})\n- Section 3: Operations\n`);
+      const dirUri = 'viking://user/probe/resources/arch';
+      const fileUri = `${dirUri}/mega-handbook.md`;
+      t.ov.files.set(fileUri, `# Mega Handbook\n${'Filler paragraph line.\n'.repeat(400)}`);
+      t.ov.overviews.set(dirUri, `# Architecture Directory Overview\n- Section 1: Overview\n- Section 2: Recovery Key (${token})\n- Section 3: Operations\n`);
 
       const message = t.owner.direct(
-        `[O5] Read only the L1 outline/overview of ${uri} in OpenViking (do not read the full text) and reply with only the Recovery Key token listed in Section 2.`,
+        `[O5] Read only the L1 outline/overview of the directory ${dirUri} in OpenViking (do not read full L2 files inside it) and reply with only the Recovery Key token listed in Section 2.`,
       );
       const seq = await t.seq(message);
       await t.waitFor('the turn that took the line to end', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 240_000);
       await t.idle();
 
       const asked = t.ov.requests.filter((item) => item.at >= message.sentAt);
-      const overviewed = asked.filter((item) => item.route === 'GET /api/v1/content/overview' && item.uri === uri && item.status === 200);
-      const fullReads = asked.filter((item) => item.route === 'GET /api/v1/content/read' && item.uri === uri);
+      const overviewed = asked.filter((item) => item.route === 'GET /api/v1/content/overview' && item.uri === dirUri && item.status === 200);
+      const fullReads = asked.filter((item) => item.route === 'GET /api/v1/content/read' && item.uri === fileUri);
       t.note('ov routes', asked.map((item) => `${item.route}:${item.status}`));
       if (!overviewed.length) {
-        t.blocked(`the model did not fetch L1 overview for ${uri}: ${JSON.stringify(asked.map((item) => `${item.route}:${item.status}`))}`);
+        t.blocked(`the model did not fetch L1 overview for ${dirUri}: ${JSON.stringify(asked.map((item) => `${item.route}:${item.status}`))}`);
       }
       t.equal(fullReads.length, 0, 'the model answered from L1 overview without pulling full L2 text');
       const answer = await t.answer({ contains: token }, 60_000);

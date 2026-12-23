@@ -765,24 +765,73 @@ describe('OpenViking tool client', () => {
     assert.equal(ci.data.matches.length, 1);
     assert.match(ci.text, /deploy-prod\.yaml:2/);
 
-    // Glob over default root excludes /sessions/ and matches nested files.
+    // Glob over default root scans memories/resources/skills (never sessions/peers)
+    // and preserves nested business directories named "sessions".
+    ov.state.files.set('viking://user/owner/resources/sessions/spec.md', '# Business sessions spec\n');
+    for (let i = 0; i < 60; i += 1) {
+      ov.state.files.set(`viking://user/owner/sessions/s${i}/deploy-noise-${i}.yaml`, 'session noise\n');
+    }
     const globbed = await tools.search({ query: '**/deploy-*.yaml', search_type: 'glob' });
-    assert.deepEqual(requests(ov, 'POST /api/v1/search/glob').at(-1).body, {
-      uri: 'viking://~/',
-      pattern: '**/deploy-*.yaml',
-      node_limit: 50,
-    });
+    const defaultGlobBodies = requests(ov, 'POST /api/v1/search/glob').slice(-3).map((r) => r.body);
+    assert.deepEqual(defaultGlobBodies, [
+      { uri: 'viking://~/memories', pattern: '**/deploy-*.yaml', node_limit: 50 },
+      { uri: 'viking://~/resources', pattern: '**/deploy-*.yaml', node_limit: 50 },
+      { uri: 'viking://~/skills', pattern: '**/deploy-*.yaml', node_limit: 50 },
+    ]);
     assert.equal(globbed.data.search_type, 'glob');
+    assert.equal(globbed.data.truncated, false);
     assert.deepEqual(globbed.data.matches.sort(), [
       'viking://user/owner/resources/deploy/deploy-prod.yaml',
       'viking://user/owner/resources/deploy/deploy-stg.yaml',
     ]);
     assert.match(globbed.text, /Found 2 file\(s\) matching "\*\*\/deploy-\*\.yaml"/);
 
+    // Business directory named "sessions" under resources/ is NOT filtered out.
+    const businessSessions = await tools.search({ query: '**/spec.md', search_type: 'glob' });
+    assert.deepEqual(businessSessions.data.matches, ['viking://user/owner/resources/sessions/spec.md']);
+
+    // Pattern prefixed with resources/ without target_uri targets resources subtree directly.
+    const prefixedGlob = await tools.search({ query: 'resources/deploy/*.yaml', search_type: 'glob' });
+    assert.deepEqual(requests(ov, 'POST /api/v1/search/glob').at(-1).body, {
+      uri: 'viking://~/resources',
+      pattern: 'deploy/*.yaml',
+      node_limit: 50,
+    });
+    assert.deepEqual(prefixedGlob.data.matches.sort(), [
+      'viking://user/owner/resources/deploy/deploy-prod.yaml',
+      'viking://user/owner/resources/deploy/deploy-stg.yaml',
+    ]);
+
     // Default glob does not return session JSONL files.
     const noSessions = await tools.search({ query: '**/*.jsonl', search_type: 'glob' });
     assert.deepEqual(noSessions.data.matches, []);
     assert.match(noSessions.text, /No files matched/);
+
+    // Missing subtree (404 on skills) is tolerated when scanning default user root.
+    const partialGlob = client({ url: 'http://ov.test' }, {
+      fetch: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        if (body.uri === 'viking://~/skills') {
+          return Response.json({ status: 'error', error: { code: 'NOT_FOUND', message: 'not found' } }, { status: 404 });
+        }
+        if (body.uri === 'viking://~/resources') {
+          return Response.json({ status: 'ok', result: { matches: ['viking://user/owner/resources/a.yaml'], count: 1 } });
+        }
+        return Response.json({ status: 'ok', result: { matches: [], count: 0 } });
+      },
+    }, { user: 'owner' });
+    const partialRes = await partialGlob.search({ query: '**/*.yaml', search_type: 'glob' });
+    assert.deepEqual(partialRes.data.matches, ['viking://user/owner/resources/a.yaml']);
+
+    // Semantic, keywords, find, and skill search still enforce limit <= 50 even with extendedSearch enabled.
+    await tools.search({ query: 'outage', search_type: 'semantic', limit: 200 });
+    assert.equal(requests(ov, 'POST /api/v1/search/search').at(-1).body.limit, 50);
+    await tools.search({ query: 'outage', search_type: 'keywords', limit: 256 });
+    assert.equal(requests(ov, 'POST /api/v1/search/search').at(-1).body.limit, 50);
+    await tools.find({ query: 'outage', limit: 120 });
+    assert.equal(requests(ov, 'POST /api/v1/search/find').at(-1).body.limit, 50);
+    await tools.search({ query: 'deploy', context_type: 'skill', limit: 150 });
+    assert.equal(requests(ov, 'POST /api/v1/skills/find').at(-1).body.limit, 50);
 
     // Explicit target_uri and empty grep result.
     const none = await tools.search({ query: 'NO_SUCH_CODE', search_type: 'grep', target_uri: 'viking://~/resources/deploy' });
@@ -806,25 +855,45 @@ describe('OpenViking tool client', () => {
     ov.state.grepResult = null;
   });
 
-  it('rejects traversal, malformed, and cross-namespace target_uri for grep and glob', async (t) => {
+  it('rejects traversal, malformed, sessions/peers, fail-open user, and cross-namespace target_uri for grep and glob', async (t) => {
     const ov = await fakeOV(t);
     const tools = client(ov, {}, { user: 'owner' });
+    const apiKeyOnlyTools = client(ov, {}, { user: '', api_key: 'test-key' });
     for (const search_type of ['grep', 'glob']) {
       for (const bad of ['viking://~/resources/../memories', 'viking://~/resources/%2e%2e', 'viking://~/a?b=1', 'viking://~/a#frag', 'http://ov.test', 'viking://']) {
         await assert.rejects(() => tools.search({ query: 'x', search_type, target_uri: bad }),
           (error) => error.code === 'invalid_input');
       }
-      for (const cross of ['viking://user/other/resources', 'viking://agent/skills', 'viking://session/s1', 'viking://account/shared']) {
+      for (const cross of [
+        'viking://user/other/resources',
+        'viking://agent/skills',
+        'viking://session/s1',
+        'viking://account/shared',
+        'viking://~/sessions',
+        'viking://~/sessions/s1',
+        'viking://~/peers',
+        'viking://~/peers/p1',
+        'viking://user/owner/sessions',
+        'viking://user/owner/peers',
+      ]) {
         await assert.rejects(() => tools.search({ query: 'x', search_type, target_uri: cross }),
-          (error) => error.code === 'openviking_forbidden');
+          (error) => error.code === 'openviking_forbidden', `${search_type} must reject ${cross}`);
+      }
+      // Fail-closed when ov.conf has no configured user (api_key-only): reject viking://user/...
+      for (const explicitUserUri of ['viking://user/other/resources', 'viking://user/owner/resources']) {
+        await assert.rejects(() => apiKeyOnlyTools.search({ query: 'x', search_type, target_uri: explicitUserUri }),
+          (error) => error.code === 'openviking_forbidden' && /viking:\/\/~\/\.\.\./.test(error.message),
+          `${search_type} with empty user must reject ${explicitUserUri}`);
       }
       await assert.rejects(() => tools.search({ query: '   ', search_type }), (error) => error.code === 'invalid_input');
     }
-    // Same-user canonical URI and shared resources namespace are allowed.
+    // Same-user canonical URI, shared resources namespace, and api_key-only ~ alias are allowed.
     await tools.search({ query: 'x', search_type: 'grep', target_uri: 'viking://user/owner/resources' });
     await tools.search({ query: '*.md', search_type: 'glob', target_uri: 'viking://resources/it' });
-    assert.equal(requests(ov, 'POST /api/v1/search/grep').at(-1).body.uri, 'viking://user/owner/resources');
+    await apiKeyOnlyTools.search({ query: 'x', search_type: 'grep', target_uri: 'viking://~/resources' });
+    assert.equal(requests(ov, 'POST /api/v1/search/grep').at(-2).body.uri, 'viking://user/owner/resources');
     assert.equal(requests(ov, 'POST /api/v1/search/glob').at(-1).body.uri, 'viking://resources/it');
+    assert.equal(requests(ov, 'POST /api/v1/search/grep').at(-1).body.uri, 'viking://~/resources');
   });
 
   it('supports layered read (l0/l1/meta) with L2 auto-degrade and layered list (tree/include_abstract)', async (t) => {
@@ -836,23 +905,51 @@ describe('OpenViking tool client', () => {
     ov.state.abstracts.set(docUri, 'One-line handbook summary.');
     ov.state.overviews.set(docUri, '# Handbook Outline\n- Chapter 1: Core details\n');
 
-    // L0 abstract & L1 overview
+    // L0 abstract & L1 overview on file URI clarify directory-scoped summary semantics.
     const l0 = await tools.read({ uri: docUri, level: 'l0' });
     assert.equal(l0.data.level, 'l0');
     assert.equal(l0.data.degraded, false);
+    assert.equal(l0.data.directory_scoped, true);
     assert.match(l0.text, /\(L0 abstract\)/);
+    assert.match(l0.text, /directory-scoped/);
     assert.match(l0.text, /One-line handbook summary\./);
 
     const l1 = await tools.read({ uri: docUri, level: 'l1' });
     assert.equal(l1.data.level, 'l1');
     assert.equal(l1.data.degraded, false);
+    assert.equal(l1.data.directory_scoped, true);
     assert.match(l1.text, /\(L1 overview\)/);
     assert.match(l1.text, /Chapter 1: Core details/);
+
+    // Directory L1 overview omits the file-scoped note.
+    ov.state.overviews.set(dirUri, '# Arch Directory Overview\nContains handbook.md.\n');
+    const dirL1 = await tools.read({ uri: dirUri, level: 'l1' });
+    assert.equal(dirL1.data.level, 'l1');
+    assert.equal(dirL1.data.degraded, false);
+    assert.equal(dirL1.data.directory_scoped, undefined);
+    assert.doesNotMatch(dirL1.text, /directory-scoped/);
+    ov.state.overviews.delete(dirUri);
+
+    // Normal prose mentioning a placeholder string must NOT false-positive degrade!
+    const reviewDocUri = 'viking://user/owner/resources/arch/review-notes.md';
+    ov.state.files.set(reviewDocUri, '# Review Notes\nFull body.\n');
+    ov.state.overviews.set(reviewDocUri, '# Review Notes\nWhen OV returns [Directory overview is not ready] or [.abstract.md is not ready], degrade to L2.');
+    const notDegraded = await tools.read({ uri: reviewDocUri, level: 'l1' });
+    assert.equal(notDegraded.data.level, 'l1');
+    assert.equal(notDegraded.data.degraded, false);
+    assert.match(notDegraded.text, /When OV returns \[Directory overview is not ready\]/);
 
     // Metadata (stat)
     const meta = await tools.read({ uri: docUri, level: 'meta' });
     assert.equal(meta.data.level, 'meta');
     assert.match(meta.text, /\(meta\): kind=file/);
+
+    // Nonexistent URI short-circuits on /fs/stat (404) without calling /overview, /read, or /ls.
+    const beforeMissing = ov.state.requests.length;
+    await assert.rejects(() => tools.read({ uri: 'viking://user/owner/resources/does-not-exist.md', level: 'l1' }),
+      { code: 'openviking_not_found' });
+    const missingRoutes = ov.state.requests.slice(beforeMissing).map((r) => r.route);
+    assert.deepEqual(missingRoutes, ['GET /api/v1/fs/stat']);
 
     // Auto-degrade on missing overview (404) -> L2 preview
     const plainUri = 'viking://user/owner/resources/emails/mail-1.md';
@@ -864,25 +961,35 @@ describe('OpenViking tool client', () => {
     assert.match(degraded404.text, /L1 summary unavailable.*fell back to L2 preview/);
     assert.match(degraded404.text, /vectors_only email\./);
 
-    // Auto-degrade on real OV "not ready" placeholder -> L2 preview
-    ov.state.overviews.set(plainUri, `# ${plainUri}\n\n[Directory overview is not ready]`);
-    const degradedPlaceholder = await tools.read({ uri: plainUri, level: 'l1' });
-    assert.equal(degradedPlaceholder.data.degraded, true);
-    assert.equal(degradedPlaceholder.data.level, 'l2');
-    assert.match(degradedPlaceholder.text, /vectors_only email\./);
+    // Auto-degrade on real OV "not ready" placeholders (both formats) -> L2 preview
+    for (const placeholder of [
+      `# ${plainUri}\n\n[Directory overview is not ready]`,
+      '[.overview.md is not ready]',
+      '[.abstract.md is not ready]',
+    ]) {
+      ov.state.overviews.set(plainUri, placeholder);
+      const degradedPlaceholder = await tools.read({ uri: plainUri, level: 'l1' });
+      assert.equal(degradedPlaceholder.data.degraded, true, placeholder);
+      assert.equal(degradedPlaceholder.data.level, 'l2', placeholder);
+      assert.match(degradedPlaceholder.text, /vectors_only email\./);
+    }
 
-    // Auto-degrade on directory with missing overview -> directory listing
+    // Auto-degrade on directory with missing overview -> directory listing (skips /content/read)
     ov.state.listings.set(dirUri, { entries: [{ name: 'handbook.md', isDir: false, size: 55, uri: docUri }], has_more: false });
+    const beforeDir = ov.state.requests.length;
     const degradedDir = await tools.read({ uri: dirUri, level: 'l1' });
     assert.equal(degradedDir.data.degraded, true);
     assert.equal(degradedDir.data.level, 'ls');
     assert.match(degradedDir.text, /handbook\.md/);
+    assert.ok(!ov.state.requests.slice(beforeDir).some((r) => r.route === 'GET /api/v1/content/read'), 'directory fallback skips /content/read');
 
-    // Layered list: ls with include_abstract=true (filters out not-ready placeholders)
+    // Layered list: ls with include_abstract=true (filters both placeholder formats)
     ov.state.listings.set('viking://user/owner/resources', {
       entries: [
         { name: 'arch', isDir: true, uri: dirUri, abstract: 'Architecture documentation tree' },
         { name: 'emails', isDir: true, uri: 'viking://user/owner/resources/emails', abstract: '# viking://user/owner/resources/emails [Directory abstract is not ready]' },
+        { name: 'meetings', isDir: true, uri: 'viking://user/owner/resources/meetings', abstract: '[.abstract.md is not ready]' },
+        { name: 'notes', isDir: true, uri: 'viking://user/owner/resources/notes', abstract: 'Mentions [.abstract.md is not ready] as example' },
       ],
       has_more: false,
     });
@@ -891,6 +998,8 @@ describe('OpenViking tool client', () => {
     assert.equal(requests(ov, 'GET /api/v1/fs/ls').at(-1).query.include_abstract, 'true');
     assert.match(lsAbs.text, /Architecture documentation tree/);
     assert.doesNotMatch(lsAbs.text, /Directory abstract is not ready/);
+    assert.doesNotMatch(lsAbs.text, /\n    \[\.abstract\.md is not ready\]/);
+    assert.match(lsAbs.text, /Mentions \[\.abstract\.md is not ready\] as example/);
 
     // Layered list: tree view
     const treeRes = await tools.list({ uri: 'viking://user/owner/resources', view: 'tree', include_abstract: true, level_limit: 4 });

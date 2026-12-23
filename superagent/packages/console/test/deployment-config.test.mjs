@@ -881,6 +881,17 @@ test('extended OpenViking search (grep/glob) defaults on, supports env or per-ag
     assert.equal(selectDeploymentAgent(deployment, 'alpha').ovExtendedSearch, false);
     assert.equal(selectDeploymentAgent(deployment, 'beta').ovExtendedSearch, true);
   });
+  const envEmpty = validManifest();
+  envEmpty.env.OV_SUPERAGENT_OV_EXTENDED_SEARCH = '  ';
+  withManifest(envEmpty, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').ovExtendedSearch, true);
+  });
+  const envBroken = validManifest();
+  envBroken.env.OV_SUPERAGENT_OV_EXTENDED_SEARCH = 'maybe';
+  withManifest(envBroken, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /deployment manifest env\.OV_SUPERAGENT_OV_EXTENDED_SEARCH must be a boolean/);
+  });
   const broken = validManifest();
   broken.agents[0].ovExtendedSearch = 'no';
   withManifest(broken, (manifestPath) => {
@@ -908,6 +919,17 @@ test('layered OpenViking read/list defaults on, supports env or per-agent rollba
     const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
     assert.equal(selectDeploymentAgent(deployment, 'alpha').ovLayeredRead, false);
     assert.equal(selectDeploymentAgent(deployment, 'beta').ovLayeredRead, true);
+  });
+  const envEmpty = validManifest();
+  envEmpty.env.OV_SUPERAGENT_OV_LAYERED_READ = '';
+  withManifest(envEmpty, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').ovLayeredRead, true);
+  });
+  const envBroken = validManifest();
+  envBroken.env.OV_SUPERAGENT_OV_LAYERED_READ = 'sometimes';
+  withManifest(envBroken, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /deployment manifest env\.OV_SUPERAGENT_OV_LAYERED_READ must be a boolean/);
   });
   const broken = validManifest();
   broken.agents[0].ovLayeredRead = 'no';

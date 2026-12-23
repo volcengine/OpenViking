@@ -543,10 +543,12 @@ function parseAgent(value, index, ignored, daemonEnv = {}) {
     throw new Error(`${label}.ovLayeredRead must be a boolean`);
   }
   const parseEnvBool = (key) => {
-    if (daemonEnv[key] === undefined) return undefined;
-    const raw = daemonEnv[key].toLowerCase();
-    if (['1', 'true', 'yes', 'on'].includes(raw)) return true;
-    if (['0', 'false', 'no', 'off'].includes(raw)) return false;
+    const raw = daemonEnv[key];
+    if (raw === undefined) return undefined;
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === '') return undefined;
+    if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+    if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
     throw new Error(`deployment manifest env.${key} must be a boolean`);
   };
   const envExtendedSearch = parseEnvBool('OV_SUPERAGENT_OV_EXTENDED_SEARCH');

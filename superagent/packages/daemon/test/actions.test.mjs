@@ -1306,8 +1306,10 @@ describe('OpenViking tools', () => {
     const enabled = setup(t, { ids: ['weixin'], ovTools });
     assert.deepEqual(ovNames(enabled.service), OV_TOOLS);
     const enabledTool = enabled.service.tools().find((tool) => tool.name === 'openviking_search');
+    const enabledFind = enabled.service.tools().find((tool) => tool.name === 'openviking_find');
     assert.deepEqual(enabledTool.inputSchema.properties.search_type.enum, ['semantic', 'keywords', 'grep', 'glob']);
     assert.equal(enabledTool.inputSchema.properties.case_insensitive.type, 'boolean');
+    assert.match(enabledFind.inputSchema.properties.query.description, /grep/);
     await enabled.call('openviking_search', { query: 'ERR_42', search_type: 'grep', case_insensitive: true, limit: 120 });
     await enabled.call('openviking_search', { query: '**/*.yaml', search_type: 'glob' });
     assert.deepEqual(calls.map((item) => item.search_type), ['grep', 'glob']);
@@ -1315,8 +1317,10 @@ describe('OpenViking tools', () => {
     // Turning ovExtendedSearch off immediately restores the original 2-value enum.
     const disabled = setup(t, { ids: ['weixin'], ovTools, ovExtendedSearch: false });
     const disabledTool = disabled.service.tools().find((tool) => tool.name === 'openviking_search');
+    const disabledFind = disabled.service.tools().find((tool) => tool.name === 'openviking_find');
     assert.deepEqual(disabledTool.inputSchema.properties.search_type.enum, ['semantic', 'keywords']);
     assert.equal(disabledTool.inputSchema.properties.case_insensitive, undefined);
+    assert.doesNotMatch(disabledFind.inputSchema.properties.query.description, /grep/);
     await assert.rejects(() => disabled.call('openviking_search', { query: 'ERR_42', search_type: 'grep' }),
       /search_type must be one of semantic, keywords/);
     await assert.rejects(() => disabled.call('openviking_search', { query: '**/*.yaml', search_type: 'glob' }),

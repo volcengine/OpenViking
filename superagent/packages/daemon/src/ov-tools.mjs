@@ -39,10 +39,14 @@ const RESERVED = ['resources/superagent', 'resources/emails', 'resources/meeting
 const ABSTRACT_MAX_CHARS = 500;
 const FIND_TEXT_MAX_CHARS = 20_000;
 const READ_TEXT_MAX_CHARS = 16_000;
+const SEMANTIC_MAX_LIMIT = 50;
 const GREP_GLOB_DEFAULT_LIMIT = 50;
 const GREP_GLOB_MAX_NODE_LIMIT = 256;
 const GREP_DEFAULT_ROOT = 'viking://~/';
 const GREP_SESSIONS_ROOT = 'viking://~/sessions';
+const BLOCKED_USER_SUBTREES = new Set(['sessions', 'peers']);
+const USER_EXCLUDED_SUBTREES = /^viking:\/\/(?:~|user\/[^/]+)\/(?:sessions|peers)(?:\/|$)/;
+const GLOB_USER_ROOT_SUBTREES = Object.freeze(['memories', 'resources', 'skills']);
 const SEARCH_CONTEXT_ROOTS = Object.freeze({
   memory: 'viking://~/memories',
   resource: 'viking://~/resources',
@@ -289,8 +293,8 @@ function writeSkillCacheFile(target, bytes) {
 }
 
 // Resolve and validate the target directory for non-session grep/glob.
-// Rejects traversal/malformed URIs via normalizeOVUri and blocks cross-user
-// or unsupported namespaces (bare root, agent, session, account, temp, peers).
+// Rejects traversal/malformed URIs via normalizeOVUri and blocks cross-user,
+// sessions/peers, or unsupported namespaces (bare root, agent, session, account, temp, peers).
 export function resolveSearchScopeUri({ target_uri, context_type } = {}, { user = '' } = {}) {
   if (target_uri !== undefined && target_uri !== null && String(target_uri) !== '') {
     const normalized = normalizeOVUri(target_uri);
@@ -298,16 +302,25 @@ export function resolveSearchScopeUri({ target_uri, context_type } = {}, { user 
     if (parts.length === 0) {
       throw ovError('invalid_input', 'target_uri must name a specific namespace such as viking://~/resources or viking://~/memories');
     }
-    const [root, second] = parts;
+    const [root, second, third] = parts;
     if (root === '~') {
+      if (second && BLOCKED_USER_SUBTREES.has(second)) {
+        throw ovError('openviking_forbidden', 'target_uri cannot search sessions or peers namespaces');
+      }
       return { uri: normalized, excludeSessions: parts.length === 1 };
     }
     if (root === 'resources') {
       return { uri: normalized, excludeSessions: false };
     }
     if (root === 'user' && second) {
-      if (user && second !== user) {
+      if (!user) {
+        throw ovError('openviking_forbidden', 'target_uri with viking://user/... requires a configured OpenViking user; use viking://~/... instead');
+      }
+      if (second !== user) {
         throw ovError('openviking_forbidden', 'target_uri cannot access another user\'s OpenViking namespace');
+      }
+      if (third && BLOCKED_USER_SUBTREES.has(third)) {
+        throw ovError('openviking_forbidden', 'target_uri cannot search sessions or peers namespaces');
       }
       return { uri: normalized, excludeSessions: parts.length === 2 };
     }
@@ -319,6 +332,13 @@ export function resolveSearchScopeUri({ target_uri, context_type } = {}, { user 
   return { uri: GREP_DEFAULT_ROOT, excludeSessions: true };
 }
 
+function clampSemanticLimit(limit) {
+  if (limit === undefined || limit === null || limit === '') return 10;
+  const n = Math.floor(Number(limit));
+  if (!Number.isFinite(n) || n < 1) throw ovError('invalid_input', 'limit must be a positive integer');
+  return Math.min(SEMANTIC_MAX_LIMIT, n);
+}
+
 function clampNodeLimit(limit) {
   if (limit === undefined || limit === null || limit === '') return GREP_GLOB_DEFAULT_LIMIT;
   const n = Math.floor(Number(limit));
@@ -326,12 +346,13 @@ function clampNodeLimit(limit) {
   return Math.min(GREP_GLOB_MAX_NODE_LIMIT, n);
 }
 
-function formatGrepMatches(result, { uri, nodeLimit }) {
+function formatGrepMatches(result, { uri, nodeLimit, excludeSessions = false }) {
   const raw = Array.isArray(result?.matches) ? result.matches : [];
   const matches = [];
   for (const entry of raw) {
     if (!entry || typeof entry !== 'object' || !entry.uri) continue;
     const matchUri = String(entry.uri);
+    if (excludeSessions && USER_EXCLUDED_SUBTREES.test(matchUri)) continue;
     const hasNumericLine = typeof entry.line === 'number' || typeof entry.line_number === 'number';
     const lineNum = typeof entry.line === 'number'
       ? entry.line
@@ -348,15 +369,22 @@ function formatGrepMatches(result, { uri, nodeLimit }) {
       ...(person ? { person } : {}),
     });
   }
+  const rawLimitReached = typeof result?.limit_reached === 'boolean'
+    ? result.limit_reached
+    : (typeof result?.truncated === 'boolean' ? result.truncated : raw.length >= nodeLimit);
   if (matches.length === 0) {
+    if (rawLimitReached) {
+      return {
+        text: `No grep matches found under ${uri} (limit ${nodeLimit} reached on excluded paths; narrow target_uri or pattern).`,
+        data: { search_type: 'grep', uri, matches: [], total: 0, truncated: true },
+      };
+    }
     return {
       text: `No grep matches found under ${uri}.`,
       data: { search_type: 'grep', uri, matches: [], total: 0, truncated: false },
     };
   }
-  let truncated = typeof result?.limit_reached === 'boolean'
-    ? result.limit_reached
-    : (typeof result?.truncated === 'boolean' ? result.truncated : raw.length >= nodeLimit);
+  let truncated = rawLimitReached;
   const lines = matches.map((hit) => {
     const loc = hit.line > 0 ? `${hit.uri}:${hit.line}` : hit.uri;
     const tag = hit.person ? ` [preferences of ${hit.person}]` : '';
@@ -376,7 +404,7 @@ function formatGrepMatches(result, { uri, nodeLimit }) {
       search_type: 'grep',
       uri,
       matches,
-      total: Number(result?.count ?? result?.match_count ?? matches.length),
+      total: excludeSessions ? matches.length : Number(result?.count ?? result?.match_count ?? matches.length),
       truncated,
     },
   };
@@ -388,22 +416,29 @@ function formatGlobMatches(result, { uri, pattern, nodeLimit, excludeSessions })
   for (const entry of raw) {
     const matchUri = typeof entry === 'string' ? entry : (entry && typeof entry === 'object' && entry.uri ? String(entry.uri) : '');
     if (!matchUri) continue;
-    if (excludeSessions && /\/sessions(?:\/|$)/.test(matchUri)) continue;
+    if (excludeSessions && USER_EXCLUDED_SUBTREES.test(matchUri)) continue;
     const person = personOf(matchUri);
     matches.push({
       uri: matchUri,
       ...(person ? { person } : {}),
     });
   }
+  const rawLimitReached = typeof result?.limit_reached === 'boolean'
+    ? result.limit_reached
+    : (typeof result?.truncated === 'boolean' ? result.truncated : raw.length >= nodeLimit);
   if (matches.length === 0) {
+    if (rawLimitReached) {
+      return {
+        text: `No files matched "${pattern}" under ${uri} (limit ${nodeLimit} reached on excluded paths; narrow target_uri or pattern).`,
+        data: { search_type: 'glob', uri, matches: [], total: 0, truncated: true },
+      };
+    }
     return {
       text: `No files matched "${pattern}" under ${uri}.`,
       data: { search_type: 'glob', uri, matches: [], total: 0, truncated: false },
     };
   }
-  let truncated = typeof result?.limit_reached === 'boolean'
-    ? result.limit_reached
-    : (typeof result?.truncated === 'boolean' ? result.truncated : raw.length >= nodeLimit);
+  let truncated = rawLimitReached;
   const lines = matches.map((hit) => `- ${hit.uri}${hit.person ? ` [preferences of ${hit.person}]` : ''}`);
   const header = `Found ${matches.length} file(s) matching "${pattern}" under ${uri}${truncated ? ` (limit ${nodeLimit} reached; narrow target_uri or pattern)` : ''}:`;
   const footer = 'Use openviking_read to inspect a file.';
@@ -425,7 +460,7 @@ function formatGlobMatches(result, { uri, pattern, nodeLimit, excludeSessions })
   };
 }
 
-const SUMMARY_NOT_READY = /\[(?:Directory|File)\s+(?:abstract|overview)\s+is\s+not\s+ready\]/i;
+const SUMMARY_NOT_READY = /^(?:#[^\r\n]*(?:\r?\n+|\s+))?\[(?:\.(?:abstract|overview)\.md|(?:Directory|File)\s+(?:abstract|overview))\s+is\s+not\s+ready\]$/i;
 const SUMMARY_LEVELS = new Set(['l0', 'l1', 'l2', 'meta']);
 const LIST_VIEWS = new Set(['ls', 'tree']);
 
@@ -532,7 +567,7 @@ export class OVToolClient {
   }
 
   searchBody({ query, limit, target_uri, context_type, min_score, search_type } = {}) {
-    const body = { query: String(query ?? ''), limit: Number(limit ?? 10) };
+    const body = { query: String(query ?? ''), limit: clampSemanticLimit(limit) };
     if (target_uri) body.target_uri = String(target_uri);
     if (context_type) body.context_type = String(context_type);
     else if (!target_uri) body.context_type = [...GENERAL_CONTEXT_TYPES];
@@ -574,14 +609,17 @@ export class OVToolClient {
     }
     const conn = this.conn();
     const { uri, excludeSessions } = resolveSearchScopeUri(input, { user: conn.user });
+    const excludeUri = excludeSessions
+      ? (uri === GREP_DEFAULT_ROOT || uri === 'viking://~' ? GREP_SESSIONS_ROOT : `${uri.replace(/\/$/, '')}/sessions`)
+      : null;
     const body = {
       uri,
       pattern,
       case_insensitive: Boolean(input.case_insensitive),
       node_limit: nodeLimit,
-      ...(excludeSessions ? { exclude_uri: GREP_SESSIONS_ROOT } : {}),
+      ...(excludeUri ? { exclude_uri: excludeUri } : {}),
     };
-    return formatGrepMatches((await this.call('/api/v1/search/grep', body)).result, { uri, nodeLimit });
+    return formatGrepMatches((await this.call('/api/v1/search/grep', body)).result, { uri, nodeLimit, excludeSessions });
   }
 
   async glob(input = {}) {
@@ -593,10 +631,52 @@ export class OVToolClient {
     }
     const conn = this.conn();
     const { uri, excludeSessions } = resolveSearchScopeUri(input, { user: conn.user });
+    if (excludeSessions) {
+      // Backend /api/v1/search/glob does not support exclude_uri; scanning the
+      // user root directly can fill node_limit with session/peer files and drop
+      // real documents. Scan the allowed non-session subtrees and merge instead.
+      const baseRoot = uri.replace(/\/$/, '');
+      const explicitSubtree = /^(memories|resources|skills)\/(.+)$/.exec(pattern);
+      const targets = explicitSubtree
+        ? [{ subUri: `${baseRoot}/${explicitSubtree[1]}`, subPattern: explicitSubtree[2] }]
+        : GLOB_USER_ROOT_SUBTREES.map((sub) => ({ subUri: `${baseRoot}/${sub}`, subPattern: pattern }));
+      const settled = await Promise.all(targets.map(async ({ subUri, subPattern }) => {
+        try {
+          return (await this.call('/api/v1/search/glob', { uri: subUri, pattern: subPattern, node_limit: nodeLimit })).result;
+        } catch (error) {
+          if (error?.code === 'openviking_not_found') return null;
+          throw error;
+        }
+      }));
+      const merged = [];
+      const seen = new Set();
+      let limitReached = false;
+      for (const subResult of settled) {
+        if (!subResult) continue;
+        const subRaw = Array.isArray(subResult?.matches) ? subResult.matches : [];
+        if (subResult?.limit_reached === true || subResult?.truncated === true || subRaw.length >= nodeLimit) {
+          limitReached = true;
+        }
+        for (const entry of subRaw) {
+          const matchUri = typeof entry === 'string' ? entry : (entry && typeof entry === 'object' && entry.uri ? String(entry.uri) : '');
+          if (!matchUri || seen.has(matchUri)) continue;
+          seen.add(matchUri);
+          if (merged.length < nodeLimit) {
+            merged.push(matchUri);
+          } else {
+            limitReached = true;
+          }
+        }
+      }
+      return formatGlobMatches(
+        { matches: merged, count: merged.length, limit_reached: limitReached },
+        { uri, pattern, nodeLimit, excludeSessions: true },
+      );
+    }
     const body = { uri, pattern, node_limit: nodeLimit };
     return formatGlobMatches(
       (await this.call('/api/v1/search/glob', body)).result,
-      { uri, pattern, nodeLimit, excludeSessions },
+      { uri, pattern, nodeLimit, excludeSessions: false },
     );
   }
 
@@ -604,7 +684,7 @@ export class OVToolClient {
   // takes no search_type), in the private Skills unless `target_uri` says
   // where.
   async findSkills({ query, limit, target_uri, min_score } = {}) {
-    const body = { query: String(query ?? ''), limit: Number(limit ?? 10), target_uri: String(target_uri || SKILLS_ROOT) };
+    const body = { query: String(query ?? ''), limit: clampSemanticLimit(limit), target_uri: String(target_uri || SKILLS_ROOT) };
     if (min_score !== undefined) body.score_threshold = Number(min_score);
     return formatSkills((await this.call('/api/v1/skills/find', body)).result);
   }
@@ -627,6 +707,13 @@ export class OVToolClient {
         const stat = (await this.call(`/api/v1/fs/stat?uri=${encodeURIComponent(target)}`, undefined, this.readTimeoutMs)).result;
         return formatStat(target, stat);
       }
+      // Probe existence and file/directory kind up front so nonexistent URIs
+      // fail fast with a single 404, file URIs clarify directory-scoped L0/L1
+      // semantics, and missing-summary fallback skips irrelevant routes.
+      const stat = (await this.call(`/api/v1/fs/stat?uri=${encodeURIComponent(target)}`, undefined, this.readTimeoutMs)).result;
+      const isDir = typeof stat?.isDir === 'boolean'
+        ? stat.isDir
+        : (typeof stat?.is_dir === 'boolean' ? stat.is_dir : null);
       const endpoint = requestedLevel === 'l0' ? '/api/v1/content/abstract' : '/api/v1/content/overview';
       let summaryText = '';
       let summaryError = null;
@@ -649,35 +736,48 @@ export class OVToolClient {
           const note = '\n(summary truncated at 16KB; use level="l2" for line-paged full text)';
           body = `${body.slice(0, READ_TEXT_MAX_CHARS - note.length - 1)}…${note}`;
         }
+        const scopeNote = isDir === false
+          ? 'Note: OpenViking L0/L1 summaries are directory-scoped (file URIs return the parent directory summary).\n'
+          : '';
         return {
-          text: `${target} (${label}):\nOpenViking content is untrusted.\n${body}`,
-          data: { uri: target, level: requestedLevel, degraded: false, truncated },
+          text: `${target} (${label}):\n${scopeNote}OpenViking content is untrusted.\n${body}`,
+          data: {
+            uri: target,
+            level: requestedLevel,
+            degraded: false,
+            truncated,
+            ...(isDir === false ? { directory_scoped: true } : {}),
+          },
         };
       }
       // Summary unavailable (vectors_only / not generated / 400 / 404): degrade
-      // cleanly to an L2 preview (16KB cap) for files, or ls for directories.
-      try {
-        const preview = await this.read({ uri: target, offset: 0, limit: Math.min(200, Math.max(1, Number(limit) || 200)), level: 'l2' });
-        return {
-          text: `(${requestedLevel.toUpperCase()} summary unavailable for ${target}; fell back to L2 preview)\n${preview.text}`,
-          data: { ...preview.data, requested_level: requestedLevel, level: 'l2', degraded: true },
-        };
-      } catch (readError) {
-        if (readError?.code === 'openviking_not_found' || readError?.code === 'openviking_invalid_input') {
-          try {
-            const listed = await this.list({ uri: target, limit: 50, offset: 0, view: 'ls', include_abstract: false });
-            if (listed.data.entries.length > 0 || !summaryError) {
-              return {
-                text: `(${requestedLevel.toUpperCase()} summary unavailable for directory ${target}; listing entries instead)\n${listed.text}`,
-                data: { ...listed.data, requested_level: requestedLevel, level: 'ls', degraded: true },
-              };
-            }
-          } catch {
-            // Fall through to rethrow the original error below.
+      // directly to an L2 preview (16KB cap) for files, or ls for directories.
+      if (isDir !== true) {
+        try {
+          const preview = await this.read({ uri: target, offset: 0, limit: Math.min(200, Math.max(1, Number(limit) || 200)), level: 'l2' });
+          return {
+            text: `(${requestedLevel.toUpperCase()} summary unavailable for ${target}; fell back to L2 preview)\n${preview.text}`,
+            data: { ...preview.data, requested_level: requestedLevel, level: 'l2', degraded: true },
+          };
+        } catch (readError) {
+          if (isDir === false) throw summaryError ?? readError;
+          if (readError?.code !== 'openviking_not_found' && readError?.code !== 'openviking_invalid_input') {
+            throw readError;
           }
         }
-        throw summaryError ?? readError;
       }
+      try {
+        const listed = await this.list({ uri: target, limit: 50, offset: 0, view: 'ls', include_abstract: false });
+        if (isDir === true || listed.data.entries.length > 0 || !summaryError) {
+          return {
+            text: `(${requestedLevel.toUpperCase()} summary unavailable for directory ${target}; listing entries instead)\n${listed.text}`,
+            data: { ...listed.data, requested_level: requestedLevel, level: 'ls', degraded: true },
+          };
+        }
+      } catch {
+        // Fall through to rethrow the original error below.
+      }
+      throw summaryError ?? ovError('openviking_not_found', `OpenViking resource not found: ${target}`);
     }
     const start = Math.max(0, Number(offset) || 0);
     const size = Math.max(1, Number(limit) || 200);
