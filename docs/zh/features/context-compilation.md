@@ -74,6 +74,28 @@ compile:
 - 声明了 `map` 就不再调用规划模型。只有一个分片的编译从 Map 直接进入发布。
 - `root_index: true` 时，管线根据页面写出根索引 `index.md`，worker 不写它。
 - `cite_markers: true` 时，worker 使用短标记 `[[sN]]` 引用来源，由管线在进程内解析为链接并生成 `## Sources` 节。
+- 规划只把来源文档分成主题，并给每个主题一个文件名，不判断页面的类型。worker 读完来源后，按内容属于哪一类知识来写页面，每一类写一页，放在该类型的目录下：`<type>/<文件名>.md`。
+- `okf_config` 指向 Skill 内描述业务目录的文件（如 `OKF_CONFIG.yaml`）。规划时，管线把这个文件的内容原样交给规划模型，由它决定每个主题属于哪个业务目录。worker 写页面时，在业务目录前面加上类型的目录，例如 `method/engineering/release/<文件名>.md`。管线不解析这个文件的格式，也不检查归类结果，格式由 Skill 决定。声明后根索引按目录分组。
+
+```yaml
+domain_scopes:
+  engineering:
+    description: 权限准入、技术架构、研发质量保障、发布变更管控
+  model:
+    description: 模型相关的技术文档
+business_domains:
+  engineering:
+    - name: access
+      description: 权限准入
+    - name: release
+      description: 发布变更管控
+  model:
+    - name: training
+      description: 推荐系统模型训练的问题排查
+      exclude: 推理服务的故障归 model/serving
+```
+
+上面是一种写法：一级目录写在 `domain_scopes`，二级目录写在 `business_domains`，每个目录用一句话说明收录范围。
 
 worker 可以在页面旁写一个 `result.json`，管线会把其中 `skipped` 记录到任务告警里，且不会发布它。
 

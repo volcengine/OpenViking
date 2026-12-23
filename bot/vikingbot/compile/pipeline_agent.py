@@ -8,6 +8,8 @@ import re
 from collections.abc import Iterable
 from copy import copy
 
+from loguru import logger
+
 from openviking.core.namespace import classify_uri
 from vikingbot.agent.tools.base import Tool
 from vikingbot.agent.tools.compile import CompileChildTool, CompileImageReadTool
@@ -16,10 +18,12 @@ from vikingbot.agent.tools.registry import ToolRegistry
 from vikingbot.compile import citations
 from vikingbot.compile.loop import CompileReadTool
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT, RESULT_JSON
-from vikingbot.compile.page_plan import document_id
+from vikingbot.compile.page_plan import PAGE_TYPES, document_id
 from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
+    declared_frontmatter,
     normalize_conflict_blocks,
+    repair_conflict_anchors,
     validate_resource_markdown,
 )
 from vikingbot.compile.skill_resources import EvidenceReader
@@ -78,6 +82,8 @@ class StoredPageTool(Tool):
         self.checks = classify_uri(target).context_type == "resource"
         # Sources the page may cite by marker; None when the worker writes without markers.
         self.sources = sources
+        # Consecutive identical rejections of one page; a third drops unanchored conflicts.
+        self._rejections: dict[str, tuple[str, int]] = {}
 
     @property
     def name(self):
@@ -164,9 +170,27 @@ class StoredPageTool(Tool):
                 else self._stored_page(content.decode("utf-8"))
             )
             if not is_result:
+                stored = repair_conflict_anchors(stored)
                 rejection = validate_resource_markdown(path, stored.encode("utf-8"))
+                if rejection and rejection.startswith("CONFLICTS_CONTENT"):
+                    previous_rejection, failures = self._rejections.get(path, ("", 0))
+                    failures = failures + 1 if previous_rejection == rejection else 1
+                    if failures >= 3:
+                        stored = normalize_conflict_blocks(
+                            repair_conflict_anchors(stored, drop_unmatched=True)
+                        )
+                        rejection = validate_resource_markdown(path, stored.encode("utf-8"))
+                        logger.warning(
+                            "Dropped unanchored conflict records from {}: {}",
+                            path,
+                            rejection or "page is valid",
+                        )
+                        failures = 0
+                    if rejection:
+                        self._rejections[path] = (rejection, failures)
                 if rejection:
                     raise ValueError(rejection)
+                self._rejections.pop(path, None)
         except ValueError:
             if previous is None:
                 await self.sandbox.remove_tree(path)
@@ -379,15 +403,47 @@ async def output_problems(runtime, output_root, sources, *, merging: bool) -> li
                 else ". Cite each or list it under skipped in result.json."
             )
         )
+    page_plan = getattr(runtime, "page_plan", None)
+    planned = [page.path for page in page_plan.pages] if page_plan is not None else []
+    for shard in getattr(runtime, "shard_pages", None) or ():
+        planned += [page["path"] for page in shard if isinstance(page, dict) and page.get("path")]
+    if planned and not merging:
+        # A worker puts each page under the directory of the type it declares in the page.
+        subjects = {subject.casefold(): subject for subject in planned}
+        misplaced = {}
+        for path, text in texts.items():
+            kind, _, rest = path.partition("/")
+            declared = str((declared_frontmatter(path, text.encode("utf-8")) or {}).get("type", ""))
+            declared = declared.strip("\"'").casefold()
+            if kind.casefold() in PAGE_TYPES and rest.casefold() in subjects:
+                if declared == kind.casefold():
+                    continue
+            elif declared not in PAGE_TYPES and kind.casefold() not in PAGE_TYPES:
+                continue
+            subject = subjects.get(rest.casefold())
+            if subject is None:
+                # The page was written without a type directory or without the subject's own.
+                named = [
+                    candidate
+                    for key, candidate in subjects.items()
+                    if key.rpartition("/")[2] == path.casefold().rpartition("/")[2]
+                ]
+                subject = named[0] if len(named) == 1 else None
+            kind = declared if declared in PAGE_TYPES else kind.casefold()
+            if subject is not None and kind in PAGE_TYPES:
+                misplaced[path] = f"{kind}/{subject}"
+        if misplaced:
+            problems.append(
+                "These pages are not under the directory of their type: "
+                + ", ".join(sorted(misplaced))
+                + ". Write them at "
+                + ", ".join(sorted(set(misplaced.values())))
+            )
     if not runtime.target_has_content:
         known_paths = set(texts)
-        page_plan = getattr(runtime, "page_plan", None)
-        if page_plan is not None:
-            known_paths.update(page.path for page in page_plan.pages)
-        for shard in getattr(runtime, "shard_pages", None) or ():
-            for page in shard:
-                if isinstance(page, dict) and page.get("path"):
-                    known_paths.add(page["path"])
+        # A worker writes each of a subject's pages under a type directory of its own choice.
+        for path in planned:
+            known_paths.update(f"{kind}/{path}" for kind in PAGE_TYPES)
         if getattr(runtime, "writes_root_index", False) or (
             getattr(runtime, "profile", None) and runtime.profile.root_index
         ):
@@ -424,6 +480,7 @@ async def resolve_output_citations(
             resolved = citations.resolve(raw, sources)
         except ValueError as exc:
             raise InvalidDraft(f"Failed to resolve citations on {page}: {exc}") from exc
+        resolved = normalize_conflict_blocks(repair_conflict_anchors(resolved))
         if resolved != raw:
             await runtime.files.sandbox.write_file(page, resolved)
         # Replacing markers can invalidate a conflict record's exact match in the body.

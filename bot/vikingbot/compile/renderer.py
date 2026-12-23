@@ -7,6 +7,7 @@ import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from typing import Any
 
 import yaml
@@ -18,6 +19,9 @@ from vikingbot.compile.models import COMPILE_STAGING_ROOT
 
 _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 _CONFLICT_BLOCK = re.compile(r"<!--\s*CONFLICTS_CONTENT\b(.*?)-->", re.DOTALL)
+_CONFLICT_BLOCK_PARTS = re.compile(r"(<!--\s*CONFLICTS_CONTENT\b)(.*?)(-->)", re.DOTALL)
+_CITATION_TOKEN = re.compile(r"\[\[s\d+\]\]|\[\d+\]\(viking://[^)\r\n]+\)")
+_ANCHOR_MARKS = frozenset("*_`~")
 _EMPTY_CONFLICTS = re.compile(
     r"<!--[ \t]*CONFLICTS_CONTENT\b[ \t]*\r?\n[ \t]*(?:\[\s*\]|\{\s*\})[ \t]*\r?\n[ \t]*-->",
     re.DOTALL,
@@ -117,6 +121,149 @@ def normalize_conflict_blocks(content: str) -> str:
     return _EMPTY_CONFLICTS.sub("<!-- CONFLICTS_CONTENT\n-->", content)
 
 
+def _normalize_anchor(text: str) -> tuple[str, list[int]]:
+    """Return comparable text and the source index of each kept character.
+
+    Citations and Markdown emphasis differ between a model's sentence and the body that
+    carries it; whitespace and punctuation spacing are normalized for comparison only.
+    """
+    skipped = [(match.start(), match.end()) for match in _CITATION_TOKEN.finditer(text)]
+    characters: list[str] = []
+    positions: list[int] = []
+    index = cursor = 0
+    while index < len(text):
+        if cursor < len(skipped) and index == skipped[cursor][0]:
+            index = skipped[cursor][1]
+            cursor += 1
+            continue
+        character = text[index]
+        if character in _ANCHOR_MARKS:
+            index += 1
+            continue
+        if character.isspace():
+            if characters and characters[-1] != " ":
+                characters.append(" ")
+                positions.append(index)
+            index += 1
+            continue
+        characters.append(character)
+        positions.append(index)
+        index += 1
+    kept_chars, kept_positions = [], []
+    for position, character in enumerate(characters):
+        if (
+            character == " "
+            and position + 1 < len(characters)
+            and characters[position + 1] in ".,;:!?，。；：！？）)]"
+        ):
+            continue
+        kept_chars.append(character)
+        kept_positions.append(positions[position])
+    start, end = 0, len(kept_chars)
+    while start < end and kept_chars[start] == " ":
+        start += 1
+    while end > start and kept_chars[end - 1] == " ":
+        end -= 1
+    return "".join(kept_chars[start:end]), kept_positions[start:end]
+
+
+def _conflict_anchor(body: str, match_text: str) -> str | None:
+    """Return the exact body text a conflict sentence names, or None when it cannot be found."""
+    if match_text in body:
+        return match_text
+    wanted, _ = _normalize_anchor(match_text)
+    if not wanted:
+        return None
+    normalized, positions = _normalize_anchor(body)
+    found = normalized.find(wanted)
+    if found >= 0:
+        return body[positions[found] : positions[found + len(wanted) - 1] + 1]
+    best_ratio, best_line = 0.0, ""
+    for line in body.splitlines():
+        candidate = line.strip()
+        if not candidate:
+            continue
+        ratio = SequenceMatcher(None, wanted, _normalize_anchor(candidate)[0]).ratio()
+        if ratio > best_ratio:
+            best_ratio, best_line = ratio, candidate
+    return best_line if best_ratio >= 0.75 else None
+
+
+def _closest_body_line(body: str, match_text: str) -> str:
+    """Return the body line closest to a conflict sentence for a validation hint."""
+    wanted, _ = _normalize_anchor(match_text)
+    best_ratio, best_line = 0.0, ""
+    for line in body.splitlines():
+        candidate = line.strip()
+        if not candidate:
+            continue
+        ratio = SequenceMatcher(None, wanted, _normalize_anchor(candidate)[0]).ratio()
+        if ratio > best_ratio:
+            best_ratio, best_line = ratio, candidate
+    return best_line
+
+
+def repair_conflict_anchors(text: str, *, drop_unmatched: bool = False) -> str:
+    """Point each unfixed conflict's match_text at the exact sentence of the body.
+
+    A model copies a body sentence into match_text imperfectly: emphasis, citations or
+    whitespace may differ, and a merge may reword the sentence. This locates the sentence
+    the record means and writes its exact body text, so validation and later manual
+    resolution share one anchor. Records that cannot be located stay for validation to
+    report, or are dropped when ``drop_unmatched`` is set.
+    """
+    blocks = list(_CONFLICT_BLOCK_PARTS.finditer(text))
+    if not blocks:
+        return text
+    body = _CONFLICT_BLOCK.sub("", text)
+    pieces, last, changed_any = [], 0, False
+    for match in blocks:
+        payload = match.group(2)
+        stripped = payload.strip()
+        if not stripped:
+            continue
+        try:
+            records = json.loads("[" + stripped + "]")
+        except ValueError:
+            continue
+        if not isinstance(records, list):
+            continue
+        changed, kept = False, []
+        for record in records:
+            if (
+                isinstance(record, dict)
+                and record.get("state") == "unfixed"
+                and isinstance(record.get("match_text"), str)
+                and record["match_text"]
+            ):
+                anchor = _conflict_anchor(body, record["match_text"])
+                if anchor is None:
+                    if drop_unmatched:
+                        changed = True
+                        continue
+                elif anchor != record["match_text"]:
+                    record = {**record, "match_text": anchor}
+                    changed = True
+            kept.append(record)
+        if not changed:
+            continue
+        if not kept:
+            new_payload = "\n"
+        else:
+            lead = payload[: len(payload) - len(payload.lstrip())]
+            trail = payload[len(payload.rstrip()) :]
+            new_payload = (
+                lead + ",\n".join(json.dumps(item, ensure_ascii=False) for item in kept) + trail
+            )
+        pieces += [text[last : match.start(2)], new_payload]
+        last = match.end(2)
+        changed_any = True
+    if not changed_any:
+        return text
+    pieces.append(text[last:])
+    return "".join(pieces)
+
+
 def validate_resource_markdown(path: str, content: bytes) -> str | None:
     """Return why storage refuses a resource page, or None when it stores the page as written."""
     try:
@@ -136,9 +283,11 @@ def validate_resource_markdown(path: str, content: bytes) -> str | None:
                 continue
             for record in json.loads("[" + payload + "]"):
                 if record.get("state") == "unfixed" and record["match_text"] not in body:
+                    closest = _closest_body_line(body, record["match_text"])
+                    hint = f"; closest body text: {closest[:200]}" if closest else ""
                     return (
                         f"CONFLICTS_CONTENT record {number}: match_text is not a sentence of "
-                        "the page body"
+                        f"the page body{hint}"
                     )
     except (UnicodeDecodeError, InvalidArgumentError) as exc:
         return str(exc) or type(exc).__name__
@@ -198,12 +347,13 @@ def _one_line(value: Any) -> str:
     return " ".join(str(value).split())
 
 
-def render_root_index(pages: dict[str, tuple[str, str, str]]) -> str:
+def render_root_index(pages: dict[str, tuple[str, str, str]], *, by_directory: bool = False) -> str:
     """Return the Markdown of a Wiki's root index from its pages.
 
     pages maps the output-relative path of every active page to its declared
-    (type, title, description). Each page appears once, under its type, with its
-    exact title and description, so the index depends on the pages alone.
+    (group, title, description). Each page appears once under its group, with its
+    exact title and description, so the index depends on the pages alone. The group
+    is the page's type, or its directory when the Skill declares a directory rule.
     """
     count_pages = len(pages)
     pages_word = "page" if count_pages == 1 else "pages"
@@ -213,7 +363,8 @@ def render_root_index(pages: dict[str, tuple[str, str, str]]) -> str:
     label, count = first_words.most_common(1)[0]
     subject = label if label and count >= 0.4 * count_pages else "Knowledge"
     title = f"{subject} Wiki"
-    scope = f"every page of this Wiki ({count_pages} {pages_word}), grouped by page type"
+    grouping = "directory" if by_directory else "page type"
+    scope = f"every page of this Wiki ({count_pages} {pages_word}), grouped by {grouping}"
     lines = [
         "---",
         "type: index",
@@ -225,18 +376,18 @@ def render_root_index(pages: dict[str, tuple[str, str, str]]) -> str:
         f"This index lists {scope}.",
         "",
     ]
-    for page_type in sorted(
+    for group in sorted(
         {declared or "page" for declared, _, _ in pages.values()}, key=str.casefold
     ):
         members = sorted(
             (
                 (path, page_title, description)
                 for path, (declared, page_title, description) in pages.items()
-                if (declared or "page") == page_type
+                if (declared or "page") == group
             ),
             key=lambda member: (_one_line(member[1]).casefold(), member[0]),
         )
-        lines += [f"## {page_type.capitalize()}", ""]
+        lines += [f"## {group if by_directory else group.capitalize()}", ""]
         for path, page_title, description in members:
             # Brackets would end the link text early.
             link_text = re.sub(r"([\[\]])", r"\\\1", _one_line(page_title))
@@ -256,6 +407,7 @@ __all__ = [
     "output_path_key",
     "output_title_key",
     "render_root_index",
+    "repair_conflict_anchors",
     "validate_declared_okf_markdown",
     "validate_relative_file_path",
 ]

@@ -46,6 +46,7 @@ from vikingbot.compile.page_plan import (
     plan_pages,
     shard_pages,
     split_oversize_pages,
+    subject_path,
 )
 from vikingbot.compile.pipeline_agent import InvalidDraft, skipped_sources, write_drafts
 from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, PipelineResume, TaskFiles, bounded_jobs
@@ -129,6 +130,7 @@ class Pipeline:
         self.skill_runtime: SkillRuntimeContext | None = None
         self.skill_dir: str | None = None
         self.profile: CompileProfile | None = None
+        self.directory_rule: str | None = None
         self.timestamp, self.time_unix = None, None
         self.page_plan: PagePlan | None = None
         self.titles: dict[str, str] = {}
@@ -563,7 +565,9 @@ class Pipeline:
         Deleted source URIs are described as deletion notices so the page holding their subject
         is planned and revised. A resumed task reuses the plan it recorded when its sources
         still match. The plan is made from each document's L0 or L1, or from the head of its
-        first file when it has neither, and from the pages the target already holds.
+        first file when it has neither, and from the pages the target already holds. With the
+        directory description the Skill declares, every page is planned under one of its
+        directories.
         """
         self.page_plan = None
         if (not uris and not deleted) or classify_uri(self.target).context_type != "resource":
@@ -572,6 +576,7 @@ class Pipeline:
         if profile is None or not profile.map:
             return None
         self.profile = profile
+        self.directory_rule = await self.load_directory_rule(profile.okf_config)
         described = await describe_documents(
             self.client,
             uris,
@@ -585,6 +590,7 @@ class Pipeline:
         fingerprint = plan_digest(
             [document_id(uri, self.request.from_) for uri in dict.fromkeys([*uris, *deleted])],
             described,
+            self.directory_rule,
         )
         if self.resume:
             recorded = self.resume.decision("page_plan")
@@ -594,10 +600,16 @@ class Pipeline:
                     self.page_plan = restored
                     return restored
         existing = await self.existing_pages()
-        plan = await plan_pages(self.ask, described, existing=existing)
+        plan = await plan_pages(
+            self.ask, described, existing=existing, directory_rule=self.directory_rule
+        )
         try:
             plan = await split_oversize_pages(
-                self.ask, plan, described, concurrency=self.limits.source_concurrency
+                self.ask,
+                plan,
+                described,
+                concurrency=self.limits.source_concurrency,
+                directory_rule=self.directory_rule,
             )
         except Exception as exc:  # noqa: BLE001 - a page the split leaves is written as planned
             logger.error(
@@ -615,8 +627,28 @@ class Pipeline:
         )
         return plan
 
+    async def load_directory_rule(self, path: str | None) -> str | None:
+        """Return the text of the Skill's directory description, or None when it declares none.
+
+        The text is handed to the planner as the Skill wrote it; its format is the Skill's.
+        """
+        if not path:
+            return None
+        await self.prepare_skill()
+        try:
+            return await self.files.sandbox.read_file(f"{self.skill_dir}/{path}")
+        except OSError as exc:
+            raise CompileFailure(
+                "SKILL_INVALID",
+                f"Cannot read the directory description {path}: {exc}",
+                stage="pipeline",
+            ) from exc
+
     async def existing_pages(self) -> list[dict[str, str]]:
-        """Return path, title and description of the pages the target holds."""
+        """Return path, title and description of the pages the target holds.
+
+        A path is given without its type directory, the way the planner names a subject.
+        """
         pages = []
         self.existing_target_uris = {}
         pattern = re.compile(r"^(title|description):\s*(.*)$", re.M)
@@ -643,7 +675,7 @@ class Pipeline:
                 fields = dict(pattern.findall(head))
                 pages.append(
                     {
-                        "path": rel_path,
+                        "path": subject_path(rel_path),
                         "title": fields.get("title", "").strip('"'),
                         "description": fields.get("description", "").strip('"'),
                     }

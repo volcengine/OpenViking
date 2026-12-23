@@ -1,8 +1,8 @@
-"""Plan the Wiki pages of a compile before any worker reads source text.
+"""Plan the subjects of a Wiki before any worker reads source text.
 
-A page plan assigns every source document to one page. Workers then write the pages they were
-assigned instead of choosing page names from one shard's view, so pages about one topic keep one
-path across shards.
+A plan assigns every source document to one subject and gives the subject a file name. Workers
+then write the subject's pages under that name instead of choosing names from one shard's view,
+so pages about one subject keep one path across shards.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ _TITLE = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*\r?$", re.M)
 _WS = re.compile(r"\s+")
 _SEPARATOR_LINES = {"---", "..."}
 
-_PLANNER = """You plan the pages of a Wiki from a catalog of source documents.
+_PLANNING = """You plan the pages of a Wiki from a catalog of source documents.
 Work in two steps. First list the subjects the documents are about, then assign every document
 to the one subject it is about. A subject is what a group of documents have in common, named
 by a short noun phrase: a product, a feature area of a product, or a concept. Documents about
@@ -47,36 +47,50 @@ one product or feature area share one page even when their titles describe diffe
 the subject "Editor X". Most documents have such a subject; a document whose subject no other
 document shares joins the page of the closest subject, or gets a page of its own when none is
 close. A page usually gathers several documents. Name a page after its subject, not after one
-document's task. Give each page a type: entity for a product or feature area, concept for a
-reusable idea, method for a procedure that is a subject of its own, comparison or analysis when
-the page compares or answers a question across sources. The file path is <type>/<name>.md with
-spaces replaced by hyphens. A page listed in existing_pages that the documents extend keeps its
+document's task. """
+_PATH_BY_NAME = (
+    "The path is <name>.md, the subject's file name: a short lowercase name with spaces "
+    "replaced by hyphens and no directory."
+)
+_PATH_BY_DIRECTORY = (
+    "The path is <directory>/<name>.md with spaces replaced by hyphens, where <name> is a "
+    "short lowercase file name for the subject. `directory_rule` is the Skill's description of the "
+    "directories of this Wiki: place each page under the directory whose description covers "
+    "its subject."
+)
+_PLANNER_TAIL = """ A page listed in existing_pages that the documents extend keeps its
 path and title, and a subject that is already listed joins that page even when this is the first
 document of it in this batch. A document with deleted_files is a deletion notice for those
 sources, not source text: assign it to the existing page whose subject it belongs to so that
 page is revised to remove or update content derived from the deleted sources. Return one JSON
-object: {"pages": [{"path": "...", "title": "...", "type": "...", "documents":
+object: {"pages": [{"path": "...", "title": "...", "documents":
 ["<document number>"]}]}, where a document is named by its number in documents, such as "d17".
 """
+_PLANNER = _PLANNING + _PATH_BY_NAME + _PLANNER_TAIL
+_TYPE_DIRECTORIES = {kind.casefold() for kind in PAGE_TYPES}
+_DIRECTORY_PLANNER = _PLANNING + _PATH_BY_DIRECTORY + _PLANNER_TAIL
 
 _SPLIT = """You planned the Wiki pages below. Some pages hold too many documents to be read and
 summarized well: the source text of each is longer than the page budget. Split each page that
 is over the budget into smaller pages by feature area, so that each new page holds source text
 within the budget and keeps a name a reader would look up. Keep every document on exactly one
 page. A page that is within the budget stays as it is. Return the pages of this batch again as
-one JSON object: {"pages": [{"path": "...", "title": "...", "type": "...", "documents":
+one JSON object: {"pages": [{"path": "...", "title": "...", "documents":
 ["<document number>"]}]}.
 """
 
 
 class Page(BaseModel):
-    """One planned Wiki page and the documents assigned to it."""
+    """One subject of the Wiki and the documents assigned to it.
+
+    ``path`` is the subject's file name, under a directory only when the Skill describes
+    directories. Workers write the subject's pages under it, each in the directory of its type.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     path: str
     title: str
-    type: str
     documents: list[str] = Field(min_length=1)
 
     @field_validator("path")
@@ -84,13 +98,6 @@ class Page(BaseModel):
     def _path(cls, value: str) -> str:
         path = value.strip("/")
         return validate_relative_file_path(path if path.lower().endswith(".md") else path + ".md")
-
-    @field_validator("type")
-    @classmethod
-    def _type(cls, value: str) -> str:
-        if value not in PAGE_TYPES:
-            raise ValueError(f"page type must be one of {PAGE_TYPES}")
-        return value
 
     @field_validator("documents")
     @classmethod
@@ -101,7 +108,7 @@ class Page(BaseModel):
 
 
 class PagePlan(BaseModel):
-    """Pages of one compile. Every planned document belongs to exactly one page."""
+    """Subjects of one compile. Every planned document belongs to exactly one subject."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -123,6 +130,12 @@ class _Reply(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     pages: list[Page]
+
+
+def subject_path(path: str) -> str:
+    """Return an existing page's path as the planner names it, without its type directory."""
+    directory, _, name = path.partition("/")
+    return name if directory.casefold() in _TYPE_DIRECTORIES and name else path
 
 
 def document_id(uri: str, roots: Iterable[str] = ()) -> str:
@@ -310,14 +323,27 @@ async def plan_pages(
     *,
     existing: list[dict[str, str]] | None = None,
     batch_size: int = PLAN_BATCH,
+    directory_rule: str | None = None,
 ) -> PagePlan:
-    """Return a page plan that assigns every described document to one page.
+    """Return a page plan that assigns every described document to one subject.
 
     Documents are planned in batches. Each batch is shown the pages planned so far, so a topic
     keeps one path across batches; pages of different batches that share a path are one page.
     Each document is named by a short number in the request and the answer, because copying a
-    long ID character for character is error-prone.
+    long ID character for character is error-prone. ``directory_rule`` is the text of the file
+    the Skill declares as its directory description; it is handed to the planner as written.
+    Without it a subject's path is a file name, since workers put each page under a type
+    directory of their own choice.
     """
+
+    def file_names_only(reply: _Reply) -> None:
+        nested = sorted({page.path for page in reply.pages if "/" in page.path})
+        if nested:
+            raise ValueError(f"Each path must be a file name without a directory: {nested[:3]}")
+
+    system = _PLANNER if directory_rule is None else _DIRECTORY_PLANNER
+    validate = file_names_only if directory_rule is None else None
+
     ids = sorted(documents)
     pages: dict[str, dict[str, Any]] = {}
     for start in range(0, len(ids), batch_size):
@@ -343,7 +369,9 @@ async def plan_pages(
                     *({"path": page["path"], "title": page["title"]} for page in planned.values()),
                 ],
             }
-            reply = await ask("page_plan", _PLANNER, data, _Reply)
+            if directory_rule is not None:
+                data["directory_rule"] = directory_rule
+            reply = await ask("page_plan", system, data, _Reply, validate)
             taken: set[str] = set()
             for page in reply.pages:
                 resolved = [resolve_document(name, numbers, left) for name in page.documents]
@@ -352,7 +380,6 @@ async def plan_pages(
                     {
                         "path": page.path,
                         "title": page.title,
-                        "type": page.type,
                         "documents": [],
                     },
                 )
@@ -418,7 +445,6 @@ def shard_pages(
             entry = {
                 "path": part.path,
                 "title": part.title,
-                "type": part.type,
                 "documents": list(part.documents),
                 "part": part_number,
                 "parts": len(parts),
@@ -483,13 +509,15 @@ async def split_oversize_pages(
     *,
     budget: int = PAGE_SOURCE_CHARS,
     concurrency: int = 1,
+    directory_rule: str | None = None,
 ) -> PagePlan:
     """Return the plan with every page over the budget replaced by smaller pages.
 
     The documents of each oversize page are planned again on their own, with their sizes.
     A document the answer leaves out is asked for again with the pages the answer made. A page
     the answer keeps whole, or that is still over the budget, stays as planned: one document
-    alone can exceed the budget.
+    alone can exceed the budget. Under a directory rule, each part stays in the directory of
+    its page.
     """
     sizes = {key: int(details.get("size") or 0) for key, details in documents.items()}
     candidates = {
@@ -526,6 +554,11 @@ async def split_oversize_pages(
                     for key in (resolve_document(name, numbers, left) for name in part.documents)
                     if key is not None and key in left
                 ]
+                if kept and directory_rule is not None:
+                    directory = page.path.rpartition("/")[0]
+                    part = part.model_copy(
+                        update={"path": f"{directory}/{part.path.rpartition('/')[2]}"}
+                    )
                 if kept:
                     parts.append(part.model_copy(update={"documents": kept}))
         # A page the planner keeps whole stays as planned; the worker budget still splits
@@ -548,9 +581,16 @@ async def split_oversize_pages(
     return PagePlan(pages=[part for group in groups for part in group])
 
 
-def plan_digest(ids: list[str], described: dict[str, dict[str, str]]) -> str:
+def plan_digest(
+    ids: list[str],
+    described: dict[str, dict[str, str]],
+    directory_rule: str | None = None,
+) -> str:
     """Return the digest of the inputs a page plan was made from."""
-    return digest({"ids": ids, "documents": described})
+    inputs: dict[str, Any] = {"ids": ids, "documents": described}
+    if directory_rule is not None:
+        inputs["directory_rule"] = directory_rule
+    return digest(inputs)
 
 
 def covers(plan: PagePlan, described: dict[str, dict[str, str]]) -> bool:
@@ -584,7 +624,6 @@ def pages_for(plan: PagePlan, uris: list[str], roots: Iterable[str] = ()) -> lis
                 {
                     "path": page.path,
                     "title": page.title,
-                    "type": page.type,
                     "documents": documents,
                     "all_documents": len(page.documents),
                 }
@@ -617,5 +656,6 @@ __all__ = [
     "oversize_pages",
     "plan_pages",
     "split_oversize_pages",
+    "subject_path",
     "resolve_document",
 ]

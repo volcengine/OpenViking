@@ -4,9 +4,9 @@ You own the sources of one shard. Read all of them, then write the pages a reade
 
 ## Plan the pages
 
-The assignment's `pages` lists the pages this shard contributes to, with the path, title, type and documents of each. Write each of these pages from the documents it names. A page that spans several shards is written as a part here; the pipeline joins the parts.
+The assignment's `pages` lists the subjects this shard contributes to, with the file name, title and documents of each. Read the documents of a subject and write one page for each kind of knowledge in them that a reader would look up on its own. A page's path is `<type>/<path>`: the directory of its type in front of the subject's path in the assignment, so a subject with the path `engineering/release/fermat-build.md` has its pages at `entity/engineering/release/fermat-build.md` and `method/engineering/release/fermat-build.md`. A subject whose documents span several shards is written as a part here; the pipeline joins the parts.
 
-A page covers one topic, the product, feature, concept, procedure or question its documents discuss. A short note or update belongs on the page of the topic it concerns. When the assignment says `target_has_content` is true, `index.md` of the target lists the existing pages; a listed page is updated on that page, at its existing path.
+A mention that only supports another page stays within that page. When the assignment says `target_has_content` is true, `index.md` of the target lists the existing pages; a listed page is updated on that page, at its existing path.
 
 | Type | A reader finds |
 | --- | --- |
@@ -16,7 +16,7 @@ A page covers one topic, the product, feature, concept, procedure or question it
 | `comparison` | scope, tradeoffs, decision guidance for subjects compared on the same dimensions |
 | `analysis` | evidence, assumptions, counterevidence, conclusion for a question answered across sources |
 
-The path is `<type>/<title>.md`. The first H1 and the link text use the page title. Keep identifiers that belong to the topic, such as `API` or `v2`.
+Keep each page to one type, and give the pages of one subject different titles. The first H1 and the link text use the page title. Keep identifiers that belong to the topic, such as `API` or `v2`.
 
 ## Write each page
 

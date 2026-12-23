@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from vikingbot.compile.models import CompileFailure
-from vikingbot.compile.renderer import declared_frontmatter
+from vikingbot.compile.renderer import declared_frontmatter, validate_relative_file_path
 
 PLANNING_RULES = """## Available stages and plan syntax
 The runtime binds p, sources, and target (request.to).
@@ -64,18 +64,25 @@ class CompileProfile(PlanModel):
     stage. A Skill that declares ``map`` fixes the stage sequence: one Map worker per source
     shard, then merging when the compile has several shards and a ``reduce`` procedure.
     ``cite_markers`` enables short ``[[sN]]`` source citations resolved in-process by the
-    pipeline after each worker finishes.
+    pipeline after each worker finishes. ``okf_config`` names the Skill file that describes
+    the directories its pages are written under.
     """
 
     map: list[str] = Field(min_length=1)
     reduce: list[str] = Field(default_factory=list)
     root_index: bool = False
     cite_markers: bool = False
+    okf_config: str | None = None
 
     @field_validator("map", "reduce", mode="before")
     @classmethod
     def _list(cls, value):
         return [value] if isinstance(value, str) else value
+
+    @field_validator("okf_config")
+    @classmethod
+    def _okf_config(cls, value: str | None) -> str | None:
+        return validate_relative_file_path(value) if value else None
 
     @classmethod
     def from_skill(cls, skill_text: str) -> CompileProfile | None:

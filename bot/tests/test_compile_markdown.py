@@ -49,6 +49,7 @@ from vikingbot.compile.plan import (
 from vikingbot.compile.renderer import (
     RenderedBundle,
     normalize_conflict_blocks,
+    repair_conflict_anchors,
     validate_resource_markdown,
 )
 from vikingbot.compile.results import Document, Group, RouteResponse
@@ -1167,6 +1168,21 @@ def test_empty_conflict_list_is_stored_as_an_empty_comment():
     assert validate_resource_markdown("viking://resources/wiki/topic.md", stored.encode()) is None
 
 
+def test_a_conflict_anchor_is_repaired_to_the_exact_body_sentence():
+    page = (
+        "# Topic\n\n"
+        "- **规则**：保留 7 天 [[s1]]。\n\n"
+        "<!-- CONFLICTS_CONTENT\n"
+        '{"state":"unfixed","match_text":"规则：保留 7 天。"}\n-->\n'
+    )
+    uri = "viking://resources/wiki/topic.md"
+    assert validate_resource_markdown(uri, page.encode()) is not None
+    repaired = repair_conflict_anchors(page)
+    assert repaired != page
+    assert "**规则**：保留 7 天 [[s1]]。" in repaired
+    assert validate_resource_markdown(uri, repaired.encode()) is None
+
+
 @pytest.fixture
 async def conversation_service(pipeline, tmp_path, monkeypatch):
     """Use the task service and disk sessions with a local stub for OpenViking I/O."""
@@ -1520,18 +1536,36 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
 
 
 @pytest.mark.asyncio
+async def test_a_page_must_sit_under_the_directory_of_its_type(pipeline):
+    pipeline.page_plan = PagePlan(
+        pages=[Page(path="engineering/release/a.md", title="A", documents=["d1"])]
+    )
+    page = "---\ntype: method\ntitle: A\n---\n\n# A\n"
+    # Written at the subject's path as the assignment gives it, without the type directory.
+    await pipeline.files.sandbox.write_file("out-t1/engineering/release/a.md", page)
+    assert await output_problems(pipeline, "out-t1", [], merging=False) == [
+        "These pages are not under the directory of their type: engineering/release/a.md. "
+        "Write them at method/engineering/release/a.md"
+    ]
+    await pipeline.files.sandbox.write_file("out-t2/method/engineering/release/a.md", page)
+    assert await output_problems(pipeline, "out-t2", [], merging=False) == []
+
+
+@pytest.mark.asyncio
 async def test_worker_rollback_and_planned_links(pipeline):
     await give_skill_a_citation_script(pipeline)
     pipeline.profile = pipeline.profile.model_copy(update={"root_index": True})
     pipeline.page_plan = PagePlan(
         pages=[
-            Page(path="entity/a.md", title="A", type="entity", documents=["d1"]),
-            Page(path="entity/b.md", title="B", type="entity", documents=["d2"]),
+            # A worker puts each page under the type directory of its content.
+            Page(path="a.md", title="A", documents=["d1"]),
+            Page(path="b.md", title="B", documents=["d2"]),
         ]
     )
     sb = pipeline.files.sandbox
     await sb.write_file(
-        "out-l/entity/a.md", "# A\n\n[B](b.md) [I](../index.md) [1](viking://resources/a.md).\n"
+        "out-l/entity/a.md",
+        "---\ntype: entity\n---\n\n# A\n\n[B](b.md) [I](../index.md) [1](viking://resources/a.md).\n",
     )
     src = {1: citations.Source(1, "viking://resources/a.md", "A")}
     assert await output_problems(pipeline, "out-l", [src[1]], merging=False) == []
@@ -1539,7 +1573,9 @@ async def test_worker_rollback_and_planned_links(pipeline):
         citations.Source(1, "viking://resources/a.md", "A"),
         citations.Source(2, "viking://resources/a.md.txt", "B"),
     ]
-    await sb.write_file("out-l/entity/a.md", "# A\n\n[2](viking://resources/a.md.txt)\n")
+    await sb.write_file(
+        "out-l/entity/a.md", "---\ntype: entity\n---\n\n# A\n\n[2](viking://resources/a.md.txt)\n"
+    )
     assert any(
         "[[s1]]" in problem
         for problem in await output_problems(pipeline, "out-l", both, merging=False)

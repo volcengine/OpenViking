@@ -64,6 +64,13 @@ async def test_the_index_lists_the_compiled_pages_and_the_one_already_in_the_tar
     assert "- [Old](<old.md>) — About the old page." in runtime.drafts[INDEX_PATH]
     assert documents[-1].target_sha256 == content_hash(old_index)
 
+    # Under an OKF config pages are grouped by directory instead of by type.
+    runtime.directory_rule = "engineering/release: publishing images"
+    runtime.drafts["engineering/a.md"] = page("A", "About A.", "entity")
+    await finalize.add_root_index(runtime, [Document("engineering/a.md", "engineering/a.md")])
+    assert "## engineering" in runtime.drafts[INDEX_PATH]
+    assert "## Entity" not in runtime.drafts[INDEX_PATH]
+
 
 def test_the_index_groups_pages_by_type_and_names_its_subject():
     pages = {

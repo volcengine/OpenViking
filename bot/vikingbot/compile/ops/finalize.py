@@ -17,6 +17,7 @@ from vikingbot.compile.renderer import (
     normalize_conflict_blocks,
     output_path_key,
     render_root_index,
+    repair_conflict_anchors,
     validate_relative_file_path,
     validate_resource_markdown,
 )
@@ -50,6 +51,17 @@ def _page_entry(target, path, draft):
         return path.rsplit("/", 1)[-1].removesuffix(".md")
 
     return field("type"), field("title"), field("description")
+
+
+def _index_entry(runtime, path, draft):
+    """Return the (group, title, description) of one page in the root index.
+
+    Pages are grouped by type, or by directory when the Skill declares a directory rule.
+    """
+    entry = _page_entry(runtime.target, path, draft)
+    if entry is not None and getattr(runtime, "directory_rule", None) is not None:
+        return (path.rpartition("/")[0] or "page", *entry[1:])
+    return entry
 
 
 async def _target_pages(runtime):
@@ -88,7 +100,7 @@ async def _untouched_pages(runtime, replaced):
             if exc.code != "NOT_FOUND":
                 raise
             return None
-        entry = _page_entry(runtime.target, path, draft)
+        entry = _index_entry(runtime, path, draft)
         return (path, entry) if entry is not None else None
 
     gate = asyncio.Semaphore(runtime.limits.io_concurrency)
@@ -104,13 +116,14 @@ async def _untouched_pages(runtime, replaced):
 async def add_root_index(runtime, documents):
     """Return the documents followed by the root index, written once from every page.
 
-    The index lists each page once with its declared type, title and description. A page
-    that validation rejects is left out, as it is not published.
+    The index lists each page once with its title and description, under its type or,
+    when the Skill declares a directory rule, under its directory. A page that
+    validation rejects is left out, as it is not published.
     """
     pages = {}
     for document in documents:
         draft = await runtime.files.sandbox.read_file_bytes(document.workspace_path)
-        entry = _page_entry(runtime.target, document.path, draft)
+        entry = _index_entry(runtime, document.path, draft)
         if entry is not None:
             pages[document.path] = entry
     pages.update(await _untouched_pages(runtime, pages))
@@ -125,7 +138,10 @@ async def add_root_index(runtime, documents):
             raise
         current = None
     workspace_path = f"{COMPILE_STAGING_ROOT}/{ROOT_INDEX_PATH}"
-    await runtime.files.sandbox.write_file(workspace_path, render_root_index(pages))
+    by_directory = getattr(runtime, "directory_rule", None) is not None
+    await runtime.files.sandbox.write_file(
+        workspace_path, render_root_index(pages, by_directory=by_directory)
+    )
     return [
         *documents,
         Document(
@@ -149,7 +165,11 @@ async def run(runtime, documents):
             raise ValueError(f"Multiple output writers claim {path}")
         seen_paths.add(key)
         content = normalize_conflict_blocks(
-            (await runtime.files.sandbox.read_file_bytes(document.workspace_path)).decode("utf-8")
+            repair_conflict_anchors(
+                (await runtime.files.sandbox.read_file_bytes(document.workspace_path)).decode(
+                    "utf-8"
+                )
+            )
         )
         draft = content.encode("utf-8")
         if not path.lower().endswith(".md") or not content.strip():

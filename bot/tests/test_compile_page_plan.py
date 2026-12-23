@@ -16,6 +16,7 @@ from vikingbot.compile.page_plan import (
     Page,
     PagePlan,
     describe_documents,
+    plan_digest,
     plan_pages,
     shard_pages,
     split_oversize_pages,
@@ -25,18 +26,24 @@ from vikingbot.compile.results import Document, Group
 R = "viking://resources/bench"
 
 
-def page(path, *documents, kind="entity"):
-    return {"path": path, "title": path, "type": kind, "documents": list(documents)}
+def page(path, *documents):
+    return {"path": path, "title": path, "documents": list(documents)}
 
 
 def asked(seen, *replies):
     """Return a planning callable that records each request and answers with the next reply."""
 
-    async def ask(stage, system, data, schema):
+    async def ask(stage, system, data, schema, validate=None):
         seen.append(data)
-        return schema.model_validate({"pages": replies[len(seen) - 1]})
+        reply = schema.model_validate({"pages": replies[len(seen) - 1]})
+        if validate is not None:
+            validate(reply)
+        return reply
 
     return ask
+
+
+DIRECTORY_RULE = "engineering/release: publishing images\nmodel/serving: faults of the serving path"
 
 
 async def test_documents_are_described_from_l0_then_l1_then_the_file_head():
@@ -133,7 +140,7 @@ async def test_deleted_documents_are_described_as_notices_without_reading_source
     }
     assert all(call.args[0] != f"{R}/gone/old.md" for call in client.read_raw.await_args_list)
     seen = []
-    ask = asked(seen, [page("entity/old.md", "d1")])
+    ask = asked(seen, [page("old.md", "d1")])
     plan = await plan_pages(ask, {f"{R}/gone": described[f"{R}/gone"]})
     assert [p.documents for p in plan.pages] == [[f"{R}/gone"]]
     assert seen[0]["documents"]["d1"]["deleted_files"] == [f"{R}/gone/old.md"]
@@ -146,35 +153,58 @@ async def test_plan_assigns_every_document_and_joins_pages_of_one_path():
     # The second batch leaves d4 out once, then names it by its folder.
     ask = asked(
         seen,
-        [page("entity/a.md", "d1"), page("entity/b.md", "d2")],
-        [page("concept/c.md", "d1")],
-        [page("ENTITY/A.md", "d2")],
+        [page("a.md", "d1"), page("b.md", "d2")],
+        [page("c.md", "d1")],
+        [page("A.md", "d2")],
     )
     plan = await plan_pages(ask, docs, batch_size=2)
     assert [(p.path, p.documents) for p in plan.pages] == [
-        ("entity/a.md", [f"{R}/d0", f"{R}/only/d1"]),
-        ("entity/b.md", [f"{R}/d2"]),
-        ("concept/c.md", [f"{R}/d3"]),
+        ("a.md", [f"{R}/d0", f"{R}/only/d1"]),
+        ("b.md", [f"{R}/d2"]),
+        ("c.md", [f"{R}/d3"]),
     ]
     assert [p["path"] for p in seen[2]["existing_pages"]] == [
-        "entity/a.md",
-        "entity/b.md",
-        "concept/c.md",
+        "a.md",
+        "b.md",
+        "c.md",
     ]
     with pytest.raises(ValidationError):
-        PagePlan.model_validate({"pages": [page("a.md", "d1", kind="summary")]})
+        PagePlan.model_validate({"pages": [page("../a.md", "d1")]})
+
+
+async def test_a_directory_rule_is_handed_to_the_planner_as_written():
+    docs = {f"{R}/d1": {}, f"{R}/d2": {}}
+    seen = []
+
+    async def ask(stage, system, data, schema, validate=None):
+        seen.append((system, data))
+        return schema.model_validate(
+            {"pages": [page("engineering/release/a.md", "d1"), page("model/serving/b.md", "d2")]}
+        )
+
+    await plan_pages(ask, docs)
+    assert "directory_rule" not in seen[0][1] and "<name>.md" in seen[0][0]
+    # Without a directory description a subject's path is a file name.
+    with pytest.raises(ValueError, match="without a directory"):
+        await plan_pages(asked([], [page("entity/a.md", "d1")]), docs)
+    plan = await plan_pages(ask, docs, directory_rule=DIRECTORY_RULE)
+    system, data = seen[1]
+    assert data["directory_rule"] == DIRECTORY_RULE
+    assert "<directory>/<name>.md" in system and "<type>/<name>.md" not in system
+    assert [p.path for p in plan.pages] == ["engineering/release/a.md", "model/serving/b.md"]
+    assert plan_digest([], {}, DIRECTORY_RULE) != plan_digest([], {})
 
 
 def test_shards_keep_a_page_whole_and_split_one_over_budget():
     pages = [
-        Page(path="entity/x.md", title="X", type="entity", documents=["a", "b", "c"]),
-        Page(path="concept/y.md", title="Y", type="concept", documents=["d"]),
+        Page(path="x.md", title="X", documents=["a", "b", "c"]),
+        Page(path="y.md", title="Y", documents=["d"]),
     ]
     shards = shard_pages(pages, {"a": 30, "b": 30, "c": 5, "d": 20}, max_chars=40)
     assert [[(p["path"], p["part"]) for p in shard] for shard in shards] == [
-        [("entity/x.md", 1)],
-        [("entity/x.md", 2)],
-        [("concept/y.md", 1)],
+        [("x.md", 1)],
+        [("x.md", 2)],
+        [("y.md", 1)],
     ]
 
 
@@ -190,6 +220,14 @@ async def test_an_oversize_page_is_split_and_a_page_within_budget_is_kept():
         raise AssertionError("a page within the budget is not planned again")
 
     assert await split_oversize_pages(never, split, docs, budget=28_000) == split
+
+    # Under a directory rule a part keeps the directory of the page it splits.
+    scoped = PagePlan.model_validate({"pages": [page("engineering/release/big.md", *docs)]})
+    ask = asked([], [page("model/a.md", "d1", "d2")], [page("engineering/release/b.md", "d3")])
+    split = await split_oversize_pages(
+        ask, scoped, docs, budget=28_000, directory_rule=DIRECTORY_RULE
+    )
+    assert [p.path for p in split.pages] == ["engineering/release/a.md", "engineering/release/b.md"]
 
 
 async def test_page_split_bounds_the_catalog_across_planning_batches():
