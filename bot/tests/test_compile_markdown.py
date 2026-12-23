@@ -34,6 +34,7 @@ from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.pipeline_agent import (
     StoredPageTool,
     output_problems,
+    relink_pages,
     resolve_output_citations,
     worker_tools,
 )
@@ -1558,6 +1559,31 @@ async def test_a_page_must_sit_under_the_directory_of_its_type(pipeline):
         "analysis: engineering/release/a.md. Give each page one of these types and write it "
         "under that type's directory."
     ]
+    # A worker counts the parent directories of a page in a deep directory wrong.
+    pipeline.profile = CompileProfile(map=["references/write-pages.md"], root_index=True)
+    pipeline.page_plan = PagePlan(
+        pages=[
+            Page(path="engineering/release/a.md", title="A", documents=["d1"]),
+            Page(path="engineering/release/b.md", title="B", documents=["d2"]),
+        ]
+    )
+    await pipeline.files.sandbox.write_file(
+        "out-t4/entity/engineering/release/a.md",
+        "---\ntype: entity\n---\n\n# A\n\n[B](../concept/engineering/release/b.md) "
+        "[I](../index.md) [C](b.md#c1) [X](../concept/x.md)\n\n"
+        "<!-- CONFLICTS_CONTENT\n[B](../concept/engineering/release/b.md)\n-->\n",
+    )
+    assert await output_problems(pipeline, "out-t4", [], merging=False) == [
+        "These links point to pages that do not exist: "
+        "entity/engineering/release/a.md -> ../concept/x.md. Remove them or link to a page you wrote."
+    ]
+    await relink_pages(pipeline, "out-t4")
+    assert await pipeline.files.sandbox.read_file("out-t4/entity/engineering/release/a.md") == (
+        "---\ntype: entity\n---\n\n# A\n\n"
+        "[B](../../../concept/engineering/release/b.md) [I](../../../index.md) "
+        "[C](b.md#c1) [X](../concept/x.md)\n\n"
+        "<!-- CONFLICTS_CONTENT\n[B](../concept/engineering/release/b.md)\n-->\n"
+    )
 
 
 @pytest.mark.asyncio

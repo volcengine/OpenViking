@@ -7,6 +7,7 @@ import posixpath
 import re
 from collections.abc import Iterable
 from copy import copy
+from functools import partial
 
 from loguru import logger
 
@@ -271,8 +272,8 @@ async def worker_tools(
     return registry, target_reader
 
 
-_PAGE_LINK = re.compile(r"\]\(<?([a-z0-9_\-./ ]+\.md)(?:#[^)>]*)?>?\)", re.IGNORECASE)
-_CONFLICT_BLOCK = re.compile(r"<!--\s*CONFLICTS_CONTENT\b(.*?)-->", re.DOTALL)
+_PAGE_LINK = re.compile(r"\]\(<?([a-z0-9_\-./ ]+\.md)(#[^)>]*)?>?\)", re.IGNORECASE)
+_CONFLICT_BLOCK = re.compile(r"(<!--\s*CONFLICTS_CONTENT\b.*?-->)", re.DOTALL)
 _SOURCE_LINK = re.compile(r"(?<=\]\()viking://[^)\r\n]+|viking://[^\s)>\]\"']+")
 
 
@@ -365,6 +366,83 @@ def skipped_sources(manifest) -> dict:
     return skipped
 
 
+def planned_pages(runtime) -> list[str]:
+    """Return the paths of the subjects planned for this compile."""
+    page_plan = getattr(runtime, "page_plan", None)
+    planned = [page.path for page in page_plan.pages] if page_plan is not None else []
+    for shard in getattr(runtime, "shard_pages", None) or ():
+        planned += [page["path"] for page in shard if isinstance(page, dict) and page.get("path")]
+    return planned
+
+
+def linkable_pages(runtime, texts, planned) -> set[str]:
+    """Return the pages a worker's links may name.
+
+    A worker writes each of a subject's pages under a type directory of its own choice,
+    so the page of a planned subject counts under every type.
+    """
+    known_paths = set(texts)
+    for path in planned:
+        known_paths.update(f"{kind}/{path}" for kind in PAGE_TYPES)
+    if getattr(runtime, "writes_root_index", False) or (
+        getattr(runtime, "profile", None) and runtime.profile.root_index
+    ):
+        known_paths.add(ROOT_INDEX_PATH)
+    return known_paths
+
+
+def named_page(path, target, known_paths) -> str | None:
+    """Return the page a link names, or None when it names no page of this Wiki.
+
+    The page is the one the link resolves to. A worker that counts the parent directories
+    of its page wrong names the same page by its path from the Wiki root, which counts too.
+    """
+    file = target.split("#", 1)[0]
+    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(path), file))
+    if resolved in known_paths:
+        return resolved
+    while file.startswith(("./", "../")):
+        file = file.split("/", 1)[1]
+    return file if file in known_paths else None
+
+
+async def relink_pages(runtime, output_root: str) -> None:
+    """Point each link at its page's path relative to the page that carries the link."""
+    sandbox = runtime.files.sandbox
+    pages = {}
+    for entry in await sandbox.list_files(output_root, max_entries=None):
+        if entry.path.lower().endswith(".md"):
+            # Keyed by the page's path from the Wiki root, as a link names it.
+            pages[entry.path[len(output_root) + 1 :]] = (
+                entry.path,
+                (await sandbox.read_file_bytes(entry.path)).decode("utf-8"),
+            )
+    known_paths = linkable_pages(runtime, pages, planned_pages(runtime))
+    relinked = []
+    for path, (stored, text) in pages.items():
+        parts = _CONFLICT_BLOCK.split(text)
+        # Only even parts lie outside conflict blocks, which quote sources verbatim.
+        for index in range(0, len(parts), 2):
+            parts[index] = _PAGE_LINK.sub(
+                partial(_relative_link, path=path, known_paths=known_paths), parts[index]
+            )
+        if "".join(parts) != text:
+            await sandbox.write_file(stored, "".join(parts))
+            relinked.append(path)
+    if relinked:
+        logger.info("Links pointed at their pages in: {}", ", ".join(sorted(relinked)))
+
+
+def _relative_link(match, path, known_paths) -> str:
+    page = named_page(path, match.group(1), known_paths)
+    if page is None:
+        return match.group(0)
+    target = posixpath.relpath(page, posixpath.dirname(path)) + (match.group(2) or "")
+    if target == match.group(1) + (match.group(2) or ""):
+        return match.group(0)
+    return f"](<{target}>)" if match.group(0).startswith("](<") else f"]({target})"
+
+
 async def output_problems(runtime, output_root, sources, *, merging: bool) -> list[str]:
     """Check the worker's pages against its source catalog and local link targets.
 
@@ -403,10 +481,7 @@ async def output_problems(runtime, output_root, sources, *, merging: bool) -> li
                 else ". Cite each or list it under skipped in result.json."
             )
         )
-    page_plan = getattr(runtime, "page_plan", None)
-    planned = [page.path for page in page_plan.pages] if page_plan is not None else []
-    for shard in getattr(runtime, "shard_pages", None) or ():
-        planned += [page["path"] for page in shard if isinstance(page, dict) and page.get("path")]
+    planned = planned_pages(runtime)
     if planned and not merging:
         # A worker puts each page under the directory of the type it declares in the page.
         subjects = {subject.casefold(): subject for subject in planned}
@@ -447,21 +522,12 @@ async def output_problems(runtime, output_root, sources, *, merging: bool) -> li
                 + ". Give each page one of these types and write it under that type's directory."
             )
     if not runtime.target_has_content:
-        known_paths = set(texts)
-        # A worker writes each of a subject's pages under a type directory of its own choice.
-        for path in planned:
-            known_paths.update(f"{kind}/{path}" for kind in PAGE_TYPES)
-        if getattr(runtime, "writes_root_index", False) or (
-            getattr(runtime, "profile", None) and runtime.profile.root_index
-        ):
-            known_paths.add(ROOT_INDEX_PATH)
+        known_paths = linkable_pages(runtime, texts, planned)
         missing = set()
         for path, text in texts.items():
-            for target in _PAGE_LINK.findall(_CONFLICT_BLOCK.sub("", text)):
-                resolved = posixpath.normpath(
-                    posixpath.join(posixpath.dirname(path), target.split("#", 1)[0])
-                )
-                if resolved not in known_paths and not target.startswith("#"):
+            for link in _PAGE_LINK.finditer(_CONFLICT_BLOCK.sub("", text)):
+                target = link.group(1)
+                if named_page(path, target, known_paths) is None and not target.startswith("#"):
                     missing.add(f"{path} -> {target}")
         if missing:
             problems.append(
@@ -610,6 +676,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         )
     if final is None:
         raise InvalidDraft(f"{stage}: worker exhausted its turn budget before completion")
+    await relink_pages(runtime, output_root)
     if sources is not None:
         # The pages are complete: resolve markers into links and rebuild Sources in-process.
         await resolve_output_citations(runtime, output_root, sources)
