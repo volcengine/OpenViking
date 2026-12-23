@@ -107,6 +107,7 @@ function clipStructuredValue(value, maxStringChars, depth = 0) {
 
 function clipStructuredArgs(rawArgs, maxTotalChars = 4_000) {
   const parsed = parseMaybeJson(rawArgs);
+  if (maxTotalChars === Infinity) return parsed;
   if (typeof parsed === 'string') return clip(parsed, maxTotalChars);
   for (const limit of [1_200, 480, 180, 80]) {
     const clipped = clipStructuredValue(parsed, limit);
@@ -229,6 +230,10 @@ export function recentTranscript(file, runtime, {
         }
       } else if (entry.role === 'input') {
         if (structured) {
+          if (inputChars === Infinity) {
+            entries.push({ role: 'input', text: unwrapInputLines(entry.text).join('\n') });
+            continue;
+          }
           const cleanLines = unwrapInputLines(entry.text);
           const [first = '', ...rest] = cleanLines;
           const summary = first ? `${clip(first, inputChars)}${rest.length ? ' (…)' : ''}` : clip(entry.text, inputChars);

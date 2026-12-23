@@ -196,7 +196,7 @@ export function decisionEvidence(rows,action) {
         action.decisionActivity && row.activity>=action.decisionActivity) continue;
     if (row.type!=='message') { records.push(row); continue; }
     const visible=read.get(row.seq);
-    if (visible) records.push({...row,text:visible.text,owner:visible.owner,address:visible.address});
+    if (visible) records.push({...row,...(visible.memory && {memory:visible.memory}),text:visible.text,owner:visible.owner,address:visible.address});
     else if (action.seqs.includes(row.seq)) {
       records.push({...row,text:'[未保留当时的消息正文]',address:undefined,refs:[],quotes:[],previous:undefined});
     }
@@ -207,15 +207,15 @@ export function decisionEvidence(rows,action) {
   return {records,read,cutoff};
 }
 
-// Model-facing projection. No original row IDs, names, clock, raw prompts,
-// URLs, database paths, tool arguments, rule flags or earlier model answers.
+// Project references to packet IDs. Do not include raw prompt envelopes,
+// tool arguments, rule flags or earlier model answers.
 export function observation(index,row,base,allowed) {
   const {refs,tasks}=index;
   const ref = id => (!allowed || allowed.has(id)) ? refs.get(id) : undefined;
   const link = seq =>ref('M'+seq);
   const common={id:refs.get(row.id),seconds:Math.floor((row.at-base)/1000),type:row.type};
-  if (row.type==='message') return {...common,actor:row.actor,group:row.room,topic:row.thread,address:row.address,owner:row.owner,
-    text:row.text,repliesTo:row.refs.map(link).filter(Boolean),quoted:row.quotes.map(ref).filter(Boolean),previous:ref(row.previous)};
+  if (row.type==='message') return {...common,actor:row.actor,sender:row.sender,group:row.room,topic:row.thread,address:row.address,owner:row.owner,
+    text:row.text,...(row.memory && {memory:row.memory}),repliesTo:row.refs.map(link).filter(Boolean),quoted:row.quotes.map(ref).filter(Boolean),previous:ref(row.previous)};
   if (row.type==='input') return {...common,inputs:row.seqs.map(link).filter(Boolean),clipped:row.clipped,
     retained:row.retained.map(link).filter(Boolean),excerpts:row.excerpts.filter(m=>link(m.seq)).map(m=>({id:link(m.seq),text:m.text}))};
   return {...common,inputs:row.seqs.map(link).filter(Boolean),state:row.state,task:tasks.get(row.task),round:row.round,

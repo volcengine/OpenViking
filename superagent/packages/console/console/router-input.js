@@ -120,3 +120,16 @@ export function inputSummary(sections) {
     ?? sections.find(({ kind, body }) => (kind === 'input' || kind === 'context') && body)
     ?? sections.find(({ body }) => body))?.body ?? '';
 }
+
+// Keep the evidence next to its message, even for a mixed Router turn.
+export function memoryEvidence(h, blocks) {
+  if (!blocks.length) return null;
+  return h('details', { class:'review-disclosure th-memory' },
+    h('summary', {}, t("偏好与自动召回"), ' · ', blocks.length),
+    blocks.map(item => h('section', { class:'memory-input-excerpt' },
+      h('h4', {}, item.kind === 'recall' ? t("自动召回") : item.who === 'sender'
+        ? t("消息发送者的偏好") : t("实例所有者的偏好")),
+      item.clipped && h('p', { class:'muted' }, t("仅显示留存的部分正文。")),
+      item.text ? h('pre', { class:'memory-preview' }, item.text)
+        : h('p', { class:'muted' }, t("这条轨迹没有保留记忆正文。")))));
+}

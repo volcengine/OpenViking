@@ -123,6 +123,26 @@ describe('activity store', { concurrency: false }, () => {
     assert.equal(JSON.stringify(privacy).includes('uuid-'), false);
   });
 
+  it('preserves redacted evidence without uncapping unrelated metadata', () => {
+    const prefix = 'a'.repeat(15000);
+    for (const kind of ['agent.turn_started', 'agent.steered', 'agent.tool_called']) {
+      store.recordActivity({ eventKey: kind, kind, metadata: {
+        input: prefix + '\nARK_API_KEY=sk-abcdefghijklmnop\nsender preference', output: prefix,
+      } });
+      const { metadata } = store.listActivities({ limit: 1 }).activities[0];
+      assert.equal(metadata.input, prefix + '\nARK_API_KEY=[REDACTED]\nsender preference');
+      assert.equal(metadata.output, prefix.slice(0, 4000) + '…');
+    }
+  });
+
+  it('preserves long tool results, errors and reasoning in the journal', () => {
+    const text = '结果'.repeat(8000) + ' Bearer fake-token-value';
+    for (const [kind, key] of [['agent.tool_completed','output'], ['agent.tool_completed','error'], ['agent.thinking','thinking']]) {
+      store.recordActivity({ eventKey: key, kind, metadata: { [key]: text } });
+      assert.equal(store.listActivities({ limit: 1 }).activities[0].metadata[key], '结果'.repeat(8000) + ' Bearer [REDACTED]');
+    }
+  });
+
   it('groups main chat and thread activity under a stable private source reference', () => {
     const now = 1_700_000_150_000;
     const main = event('source-main', 'main message', {

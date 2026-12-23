@@ -1088,6 +1088,9 @@ test('the memory page: mirrored and archived lines, the archives in OpenViking, 
     const activity = db.prepare("INSERT INTO activities(kind, title, inbound_seq, detail_json, occurred_at_ms) VALUES ('memory.attached', '附上记忆', ?, ?, ?)");
     const input = db.prepare("INSERT INTO activities(kind, title, inbound_seq, detail_json, occurred_at_ms) VALUES ('agent.steered', 'input', ?, ?, ?)");
     input.run(8, JSON.stringify({input:'[daemon preferences msg=om_8: standing preferences for this line]\n<memory who="owner" type="preferences">\nprivate text\n</memory>'}), NOW - 2400);
+    const longText = 'a'.repeat(13000) + 'sender preference';
+    const longInput = '[daemon preferences msg=om_9: standing preferences for this line]\n<memory who="sender" type="preferences">\n' + longText + '\n</memory>';
+    const longId = input.run(9, JSON.stringify({ input: longInput }), NOW - 2300).lastInsertRowid;
     input.run(9, JSON.stringify({input:'discussion about [daemon recall and preferences]'}), NOW - 2300);
     input.run(10, JSON.stringify({input:'[daemon recall event=in10: OpenViking memory that may bear on this line]\n<memory type="facts" uri="viking://~/memory/test.md" />'}), NOW - 2200);
     input.run(11, JSON.stringify({input:'[daemon preferences message_id=om_11: standing preferences for this line]\n<memory who="sender" type="preferences">\nARK_API_KEY=sk-abcdefghijklmnop\npartial line…'}), NOW - 2100);
@@ -1102,12 +1105,16 @@ test('the memory page: mirrored and archived lines, the archives in OpenViking, 
 
     const { body: ov } = await get('/api/instances/alpha/openviking');
     assert.equal(ov.state, 'ok');
-    assert.equal(ov.inputMemory.matched, 3);
+    assert.equal(ov.inputMemory.matched, 4);
     const owner = ov.inputMemory.records.find(({ seq }) => seq === 8);
     assert.equal(owner.preferences, true);
     assert.equal(owner.recall, false);
     assert.deepEqual(owner.preview, { title: null, text: 'private text', who: 'owner' });
     const memory = (id) => get('/api/instances/alpha/openviking/input-memory?activity=' + id);
+    const trace = (await get('/api/instances/alpha/activity?input=' + longId)).body;
+    assert.equal(trace.activities.find(row => row.id === longId).detail.input, longInput);
+    assert.deepEqual((await memory(longId)).body.excerpts,
+      [{ kind: 'preferences', who: 'sender', uri: null, text: longText, clipped: false }]);
     assert.deepEqual((await memory(owner.id)).body.excerpts,
       [{ kind: 'preferences', who: 'owner', uri: null, text: 'private text', clipped: false }]);
     const recall = ov.inputMemory.records.find(({ seq }) => seq === 10);

@@ -6,7 +6,7 @@
 import { parseJson, InstanceUnavailable } from './instance.mjs';
 import { fields, taskFacts } from './quality-facts.mjs';
 import { messageText } from './text.mjs';
-import { ordered, cleanText, omit } from './history-text.mjs';
+import { ordered, maskText, omit } from './history-text.mjs';
 import { executionFacts, routerInputs } from './history-execution.mjs';
 import { prepareDialogue } from './history-dialogue.mjs';
 import { BOT_SENDERS } from '../../../daemon/src/runtime-input.mjs';
@@ -25,18 +25,6 @@ function index(map,k,value) {
   if (k) map.set(k,map.has(k) ? null : value);
 }
 
-function aliases(rows) {
-  const known = new Set();
-  for (const m of rows) {
-    const mentions = parseJson(m.mentions_json);
-    if (Array.isArray(mentions)) for (const entry of mentions) {
-      const n = entry?.name;
-      if (typeof n === 'string' && n.length >= 2 && n.length < 50) known.add(n);
-    }
-  }
-  return [...known].sort((a,b) => b.length-a.length);
-}
-
 function linkedInputs(reader,seed,start,end) {
   if (seed.chat_type!=='group' || !taskFacts(reader).rounds) return [];
   // Match both task and round. An earlier/later round or a similarly named
@@ -53,10 +41,9 @@ function linkedInputs(reader,seed,start,end) {
 
 // Long requests often put the actual questions after the reference document.
 // Sanitize before taking excerpts. Router reads still use their own snapshots.
-function reviewText(message,names,limit) {
-  const row={...message,mentions_json:'[]'};
-  if (!limit) return cleanText(messageText(row,4000),names,1000);
-  const text=cleanText(messageText(row,64000),names,64000);
+function reviewText(row,limit) {
+  if (!limit) return maskText(messageText(row,4000),1000);
+  const text=maskText(messageText(row,Infinity),Infinity);
   const head=Math.floor(limit/3);
   return text.length<=limit ? text : text.slice(0,head)+' …[中间内容已省略]… '+text.slice(head-limit);
 }
@@ -87,7 +74,7 @@ function readMessages(reader,{seqs,start,end}) {
     linked.get(key)?.add(peer.seq);
   }
   const columns = ['seq','connector_instance','tenant_key','chat_id','chat_type','thread_id','scope_key','sender_id','sender_type','message_type',
-    'content','mentions_json','message_id','parent_id','conv_key','event_id','received_at_ms AS at','create_time_ms','filter_reason',
+    'content','event_json','mentions_json','message_id','parent_id','conv_key','event_id','received_at_ms AS at','create_time_ms','filter_reason',
     'root_id','thread_root_id'].filter(c=>cols.has(c) || c.endsWith(' AS at'));
   const rows = [], ambiguous=new Set();
   for (const m of rooms.values()) {
@@ -110,7 +97,7 @@ function readMessages(reader,{seqs,start,end}) {
     for (const row of reader.statement(sql).iterate(m.connector_instance,m.tenant_key,m.chat_id,m.chat_type,...match,start,end)) rows.push(row);
   }
   rows.sort((a,b)=>a.at-b.at || a.seq-b.seq);
-  const names = aliases(rows), actors = new Map(), threads = new Map();
+  const actors = new Map(), threads = new Map();
   const bySeq = new Map(), byEvent = new Map(), byMsg = new Map(), byScope = new Map();
   for (const m of rows) {
     if (!m.scope_key || !m.event_id || !m.at) continue;
@@ -121,7 +108,7 @@ function readMessages(reader,{seqs,start,end}) {
     m.actor = BOT_SENDERS.has(m.sender_type) ? 'bot' : m.sender_type === 'user' && m.sender_id ?
       'u'+idFor(actors,key(m.connector_instance,m.tenant_key,m.sender_id)) : 'unknown';
     m.id = 'M'+m.seq;
-    m.text = reviewText(m,names,seqs.includes(m.seq)?3000:0);
+    m.text = reviewText(m,seqs.includes(m.seq)?3000:0);
     if (!m.text || m.text===omit) continue;
     bySeq.set(m.seq,m);
     index(byEvent,m.event_id,m);
@@ -132,7 +119,7 @@ function readMessages(reader,{seqs,start,end}) {
   if (seqs.some(seq=>!bySeq.has(seq))) throw new InstanceUnavailable('history_scope');
   const findMessage = (room,id) => id && byMsg.get(key(room,id));
   const group = (connector,chat) => groups.get(key(connector,tenants.get(connector),chat));
-  return {bySeq,byEvent,byScope,findMessage,group,ambiguous,groups:[...groups.values()],names,skipped:rows.length-bySeq.size};
+  return {bySeq,byEvent,byScope,findMessage,group,ambiguous,groups:[...groups.values()],skipped:rows.length-bySeq.size};
 }
 
 function readRelations(reader,source,{start,end}) {
@@ -312,14 +299,14 @@ export function prepareHistory(reader,options) {
   const source = readMessages(reader,options);
   Object.assign(source,readRelations(reader,source,options));
   source.batches=routerInputs(reader,source,options);
-  const {bySeq,links,names,groups} = source;
+  const {bySeq,links,groups} = source;
   const {initial,context}=prepareDialogue(source,seqs);
   // The instruction can be at the end of an earlier document too. Bound
   // the total text repeated in every part, without changing Router snapshots.
   const contextChars=Math.min(3000,Math.floor(8000/Math.max(1,context.length)));
   for (const seq of context) {
     const m=bySeq.get(seq);
-    if (m.text.endsWith('…')) m.text=reviewText(m,names,contextChars);
+    if (m.text.endsWith('…')) m.text=reviewText(m,contextChars);
   }
   const earlierAt=earlierContextAt(reader,source,[...seqs,...context],options);
   const selected = new Set(initial);
@@ -368,7 +355,7 @@ export function prepareHistory(reader,options) {
     const known = [...new Set([...refs,...reportRefs])].filter(n=>selected.has(n));
     const quoteIds = quotes.filter(o=>facts.sends.has(o.id)).map(o=>o.id);
     return {id:m.id,type:'message',at:m.at,seq:m.seq,room:m.room,thread:m.thread,actor:m.actor,
-      text:m.text,filtered:Boolean(m.filter_reason),address:m.address,
+      sender:parseJson(m.event_json,{})?.actor?.name || undefined,text:m.text,filtered:Boolean(m.filter_reason),address:m.address,
       refs:known,dialogueRefs:refs.filter(n=>selected.has(n)),peers:peers.filter(n=>selected.has(n)),quotes:quoteIds,
       previous:facts.sends.has(previous?.id) ? previous.id : undefined,
       missingQuote:links.get(m.seq).missingQuote,

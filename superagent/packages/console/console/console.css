@@ -5984,6 +5984,9 @@ dialog.qa-dialog { width:min(980px,calc(100% - 32px)); max-height:calc(100dvh - 
 .th-sheet { padding:0; border:0; border-radius:0; box-shadow:none; background:var(--panel); min-width:0; }
 .th-main,.th-head,.th-lead,.th-work,.th-process,.th-track,.th-review,.th-reader,.th-evidence,.th-result > * { min-width:0; overflow-wrap:anywhere; }
 .th-head { padding:20px 24px 14px; }
+.th-memory[open] { max-height: min(48vh, 560px); overflow: auto; }
+.th-memory > summary { cursor: pointer; font-weight: 600; }
+.th-memory .memory-preview { font-family: inherit; font-size: 13px; }
 .th-summary,.th-tools { justify-content:space-between; }
 .th-lead { flex:1 1 300px; gap:7px; }
 .th-lead h2 { font-size:clamp(16px,1.75cqw,20px); line-height:1.5; font-weight:630; letter-spacing:-.015em; text-wrap:pretty; }

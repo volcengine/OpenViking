@@ -5,7 +5,7 @@ import { parseJson } from './instance.mjs';
 import { fields, toolName } from './quality-facts.mjs';
 import { routerCalls } from './history-actions.mjs';
 import { reportInputs, reportReceipts } from './history-reports.mjs';
-import { cleanText, retainedInput, visibleReply } from './history-text.mjs';
+import { maskText, retainedInput, visibleReply } from './history-text.mjs';
 
 const label = v => typeof v==='string' && /^[\w.-]{1,72}$/.test(v) ? v : 'unknown';
 const roundKey = (task,round) => task+'/'+round;
@@ -13,7 +13,7 @@ const unique = items => [...new Set(items)];
 
 // Read batches once, before the Worker joins. A second contributor can be
 // present in the Router input even if the Router never forwarded their message.
-export function routerInputs(reader,source,{start,end}) {
+export function routerInputs(reader,source,{start,end,seqs:seeds}) {
   const cols=fields(reader,'activities');
   const batches=[];
   if (!['id','kind','inbound_seq','occurred_at_ms','detail_json'].every(c=>cols.has(c))) return batches;
@@ -27,7 +27,7 @@ export function routerInputs(reader,source,{start,end}) {
     const reports=reportInputs(d);
     if (!seqs.length && !reports.length && !d.input?.startsWith?.('[task handback]')) continue;
     const returned=(task,seq)=>source.inputs.get(seq)?.some(i=>i.task===task && i.handed_back_at_ms && i.handed_back_at_ms<=a.at);
-    const batch=retainedInput(d.input,seqs,source,a.at,{returned});
+    const batch=retainedInput(d.input,seqs,source,a.at,{returned,seeds});
     const messages=batch?.messages??[];
     for (const m of messages) {
       if (!seqs.includes(m.seq)) seqs.push(m.seq);
@@ -42,7 +42,7 @@ export function routerInputs(reader,source,{start,end}) {
 }
 
 export function executionFacts(reader,source,selected,{start,end}) {
-  const {bySeq,links,replies,capabilities,inputs,round,names} = source;
+  const {bySeq,links,replies,capabilities,inputs,round} = source;
   const events = new Map(), sends = new Set(), rounds = new Map(), missing = new Map();
   const has = (table,...cols) => cols.every(c=>fields(reader,table).has(c));
   function add(e,seqs) {
@@ -63,7 +63,7 @@ export function executionFacts(reader,source,selected,{start,end}) {
     if (!allowed) return;
     const {text,card,body,file,title} = visibleReply(o.payload);
     const content = o.type==='send' && o.state==='SENT' ?
-      {text:cleanText(text,names,card ? 2600 : 1000),card,body,file,title:title && cleanText(title,names,100)} : {};
+      {text:maskText(text,Infinity),card,body,file,title:title && maskText(title,100)} : {};
     const event={id:o.id,type:o.type,outbox:o.outbox,at:o.at,state:label(o.state),target:o.target,
       ...(o.system && {role:'daemon'}),...task,...content};
     // A quoted reply may supply context for several later messages. Do not
@@ -155,7 +155,7 @@ export function executionFacts(reader,source,selected,{start,end}) {
       const affected = activeOwners(info,p.at,p.state==='dropped');
       if (!affected.length) continue;
       const text = scoped && p.summary && !/<memory\b|\[daemon |\[chat=|-----BEGIN/i.test(p.summary) ?
-        cleanText(p.summary,names,640) : undefined;
+        maskText(p.summary,Infinity) : undefined;
       const o = source.sends.get(p.outbox);
       if (o && o.at>=p.at && (o.target && scoped || affected.some(s=>bySeq.get(s).room===o.room))) {
         delivery(o,affected,{...meta,report:p.id});
@@ -203,7 +203,7 @@ export function executionFacts(reader,source,selected,{start,end}) {
             if (i.task!==r.task || i.round!==r.round || !(Math.abs(a.at-i.handed_back_at_ms)<=1000)) continue;
             const returned = events.get('H'+i.id);
             if (returned) Object.assign(returned,{activity:a.id,
-              text:r.scoped ? cleanText(a.summary?.replace(/^t\d+ handed back \d+:\s*/,''),names,350) : undefined});
+              text:r.scoped ? maskText(a.summary?.replace(/^t\d+ handed back \d+:\s*/,''),350) : undefined});
           }
         } else {
           const type = {'task.turn_started':'work','task.turn_completed':'workEnd','task.runtime_switched':'runtime',
@@ -212,7 +212,7 @@ export function executionFacts(reader,source,selected,{start,end}) {
           // Use the title actually recorded for this turn, never the task's
           // current title. A running Worker may predate the new input.
           const title=type==='work' && r.scoped && a.summary?.startsWith(r.task+' ') ?
-            cleanText(a.summary.slice(r.task.length+1),names,160) : undefined;
+            maskText(a.summary.slice(r.task.length+1),160) : undefined;
           const owners=activeOwners(r,a.at,type==='workEnd');
           if (title) for (const i of r.entries) {
             const input=events.get('I'+i.id);

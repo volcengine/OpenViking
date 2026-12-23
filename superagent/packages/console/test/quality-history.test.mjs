@@ -269,7 +269,7 @@ test('cross-group reading is explicit, tenant collisions cannot grant outbox acc
   const {db,plan}=fixture(t);
   assert.deepEqual(plan([8]).messages.map(m=>m.seq),[8]);
   assert.throws(()=>plan([8,1]),{code:'history_scope'});
-  assert.throws(()=>plan([10]),{code:'history_scope'});
+  assert.equal(plan([10]).messages.find(m=>m.seq===10).text,'password: [REDACTED]');
   assert.throws(()=>plan([1],{start:200}),{code:'history_scope'});
   assert.equal(plan([1]).messages.some(m=>m.seq===9),false);
   assert.equal(plan([1,9]).groups.length,2);
@@ -1260,7 +1260,8 @@ test('a second author found in a Worker round is judged by the model, not by the
   assert.ok(goal.checks.some(r=>r.id==='I1'));
   const before=requests.find(r=>r.action);
   assert.doesNotMatch(JSON.stringify(before),/Add an external link|The draft was sent|Publish the guide|"Write a guide"|"replies"|handover|expected/);
-  assert.doesNotMatch(JSON.stringify(requests),/tenant|chat_id|msg1|evt1|private_message|tool_secret|hidden_draft|hidden_memory|hidden_payload|example\.test/);
+  assert.doesNotMatch(JSON.stringify(requests),/tenant|chat_id|msg1|evt1|private_message|tool_secret|hidden_draft|hidden_memory|hidden_payload/);
+  assert.match(JSON.stringify(requests),/example\.test/);
   const views=requests.filter(p=>p.action);
   for (const payload of views) {
     assert.ok(payload.records.every(r=>r.seconds<=0));
@@ -1527,7 +1528,7 @@ test('the selected document retains the final questions without expanding the hi
   const selected=p.messages.find(m=>m.seq===1);
   assert.match(selected.text,/^Review my plan.*中间内容已省略.*verify the migration/);
   assert.ok(selected.text.length<=3020);
-  assert.doesNotMatch(selected.text,/example\.test/);
+  assert.match(selected.text,/example\.test/);
   assert.doesNotMatch(p.messages.find(m=>m.seq===2).text,/verify the migration/);
   let actions=0;
   await studyHistory(p,{infer:async(prompt,input)=>{
@@ -1544,7 +1545,9 @@ test('the selected document retains the final questions without expanding the hi
   }});
   assert.ok(actions>0);
   db.prepare('UPDATE connector_events SET content=? WHERE seq=1').run(long+' password: private_canary');
-  assert.throws(()=>plan(),/history_scope/);
+  const retained=plan().messages.find(m=>m.seq===1).text;
+  assert.match(retained,/verify the migration/);
+  assert.doesNotMatch(retained,/private_canary/);
 });
 
 test('a recorded context excerpt never authorises the rest of the original message',async t=>{
@@ -1745,9 +1748,10 @@ test('transport is non-streaming, fixed destination and opt-out of storage, with
   await assert.rejects(denied('research',{}),{message:'http_403'});
 });
 
-test('task history strips private fragments before sending input or saving model text', () => {
-  assert.equal(maskText('API_key=secret-example'),'[敏感片段已省略]');
-  assert.doesNotMatch(maskText('my@example.org ou_12345789 /Users/me/notes 11.22.33.44 @someone Bearer xxxxxx'),/example|12345|Users|\.44|someone|xxxx/);
+test('task history retains identifying context and uses journal credential redaction', () => {
+  assert.equal(maskText('API_key=secret-example'),'API_key=[REDACTED]');
+  assert.equal(maskText('my@example.org ou_12345789 /Users/me/notes 11.22.33.44 @someone Bearer xxxxxx'),
+    'my@example.org ou_12345789 /Users/me/notes 11.22.33.44 @someone Bearer [REDACTED]');
 });
 
 test('task history labels explain blocked actions and keep report and delivery states separate', () => {
@@ -2063,4 +2067,36 @@ test('stopping an analysis prevents follow-up calls and committing partial resul
   assert.equal((await done()).state,'stopped');
   assert.equal(packets.length,1);
   assert.deepEqual((await call('list',{days:7})).items,[]);
+});
+
+test('task history keeps scoped preference and recall text through the decision cutoff', async t => {
+  const {db,plan,line,activity}=fixture(t);
+  db.exec(`ALTER TABLE connector_events ADD COLUMN event_json TEXT;
+    UPDATE connector_events SET event_json='{"actor":{"name":"Alice"}}' WHERE seq=1;`);
+  const owner='主人偏好'.repeat(1500);
+  const sender='只回答 DSH 和 dspk。@Alice https://example.org/a';
+  const memory=(id,text)=>'[daemon preferences message_id=msg'+id+': standing preferences for this line]\n'+
+    '<memory who="owner" type="preferences">\n'+owner+'\n</memory>\n'+
+    '<memory who="sender" type="preferences">\n'+text+'\n</memory>\n'+
+    '[daemon recall event=evt'+id+': OpenViking memory that may bear on this line]\n'+
+    '<memory type="facts" uri="viking://~/a">\nrecalled document\n</memory>';
+  const input=line(1,'Original request')+'\n'+memory(1,sender)+'\n'+line(8,'private')+'\n'+memory(8,'private peer');
+  db.prepare('UPDATE activities SET detail_json=? WHERE id=1').run(JSON.stringify({input,inboundSeqs:[1,8]}));
+  activity(800,'agent.steered',1,799,{input:line(1,'Later')+'\n'+memory(1,'future preference'),inboundSeqs:[1]});
+  const p=plan();
+  const first=localTimeline(p).rows.find(e=>e.id==='A1');
+  assert.deepEqual(first.direct[0].memory.map(m=>m.text),[owner,sender,'recalled document']);
+  assert.doesNotMatch(JSON.stringify(p),/private peer/);
+  let checked=false;
+  await studyHistory(p,{infer:async(_,i)=>{
+    if (i.action && !checked) {
+      const m=i.records.find(r=>r.memory);
+      assert.equal(m.sender,'Alice');
+      assert.deepEqual(m.memory.map(b=>b.text),[owner,sender,'recalled document']);
+      assert.doesNotMatch(JSON.stringify(i),/future preference|private peer/);
+      checked=true;
+    }
+    return {tokens:1,raw:simulate(i)};
+  }});
+  assert.ok(checked);
 });

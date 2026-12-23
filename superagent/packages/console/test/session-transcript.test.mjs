@@ -183,6 +183,10 @@ test('recentTranscript structured mode unwraps <USER_REQUEST>, tallies all tool 
   assert.equal(typeof lastCall.args, 'object');
   assert.ok(lastCall.args.Content.length <= 1_205);
   assert.ok(lastCall.args.Content.endsWith('…'));
+
+  const full = recentTranscript(file, 'agy', { structured: true, inputChars: Infinity, toolArgChars: Infinity });
+  assert.match(full[0].text, /Requested by 吴律/);
+  assert.equal(full[1].calls.at(-1).args.Content, 'x'.repeat(5_000));
 });
 
 test('path shortening, command cleanup, tool classification, and legacy plain-text fallback work accurately', () => {

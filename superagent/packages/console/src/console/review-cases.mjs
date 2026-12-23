@@ -3,7 +3,7 @@
 
 import { decisionTime, routingReceipt, toolSucceeded } from './decision-time.mjs';
 import { namesFromTurns } from './chats.mjs';
-import { ACTIVITY_METADATA_TEXT_LIMIT } from '../../../daemon/src/activity.mjs';
+import { ACTIVITY_METADATA_TEXT_LIMIT, isRouterInput } from '../../../daemon/src/activity.mjs';
 import { redactSensitive } from '../../../daemon/src/logger.mjs';
 import { marks, parseJson, withDatabase } from './instance.mjs';
 import { inputMemoryMarkers, messageText, outboxText } from './text.mjs';
@@ -11,7 +11,6 @@ import { batchMembers } from './router-batch.mjs';
 import { readTaskSession } from './tasks.mjs';
 
 const CONTEXT_PAGE = 60;
-const PROMPT_EVENTS = new Set(['agent.turn_started', 'agent.steered']);
 const CONTEXT_TOOLS = new Set([
   'message_check', 'list_chat_messages', 'list_thread_messages', 'search_messages', 'get_message_media',
   'task_list', 'openviking_find', 'openviking_search', 'openviking_read', 'read_openviking_session_context',
@@ -31,7 +30,7 @@ function field(value, limit = 6000) {
 function activityField(value) {
   // The daemon appends an ellipsis to clipped metadata. Check before redaction changes its length.
   const clipped = typeof value === 'string' && value.length === ACTIVITY_METADATA_TEXT_LIMIT + 1 && value.endsWith('…');
-  const result = field(value);
+  const result = field(value, Infinity);
   if (clipped) result.clipped = true;
   return result;
 }
@@ -55,7 +54,7 @@ function outbound(row) {
     source: 'outbox', id: row.id, inboundSeq: row.inbound_seq, action: row.action, status: row.status,
     messageId: row.remote_message_id, at: row.sent_at_ms ?? row.updated_at_ms,
     knownAt: row.sent_at_ms ?? row.updated_at_ms, attempts: row.attempt_count,
-    content: field(outboxText(parseJson(row.payload_json, {})), 12000), error: field(row.last_error, 800),
+    content: field(outboxText(parseJson(row.payload_json, {})), Infinity), error: field(row.last_error, 800),
   };
 }
 
@@ -66,8 +65,9 @@ function activity(row) {
     at: row.occurred_at_ms, status: row.status, summary: field(row.summary, 1200),
     tool: normalizedTool(detail.toolName), toolId: detail.toolId ?? null,
     inboundSeqs: Array.isArray(detail.inboundSeqs) ? detail.inboundSeqs : [],
-    ...(PROMPT_EVENTS.has(row.kind) ? { memoryMarkers: inputMemoryMarkers(detail.input) } : {}),
-    input: activityField(detail.input), output: activityField(detail.output), runtime: detail.runtime ?? null,
+    ...(isRouterInput(row.kind) ? { memoryMarkers: inputMemoryMarkers(detail.input) } : {}),
+    input: activityField(detail.input),
+    output: activityField(detail.output), runtime: detail.runtime ?? null,
     task: detail.task ?? null, round: detail.round ?? null,
   };
 }
@@ -100,7 +100,7 @@ function tasksAt(reader, seq) {
     routingNote: field(r.note), memoryLeads: field(r.leads),
     inputs: reader.all(`SELECT id, seq, role, text, created_at_ms, delivered_at_ms, ${seenAt}, ${handedBackAt}
       FROM task_inputs WHERE task_id=? AND round=? ORDER BY id LIMIT 101`, r.id, r.round).map((input) => ({
-      source: 'task_inputs', id: input.id, seq: input.seq, role: input.role, content: field(input.text),
+      source: 'task_inputs', id: input.id, seq: input.seq, role: input.role, content: field(input.text, Infinity),
       at: input.created_at_ms, seenAt: input.seen_at_ms,
       deliveredAt: input.delivered_at_ms, handedBackAt: input.handed_back_at_ms,
     })),
@@ -109,7 +109,7 @@ function tasksAt(reader, seq) {
       FROM task_reports r LEFT JOIN task_report_deliveries d ON d.report_id=r.id
       LEFT JOIN outbox o ON o.id=d.outbox_id WHERE r.task_id=? AND r.round=? ORDER BY r.id LIMIT 101`, r.id, r.round).map((report) => ({
       source: 'task_reports', id: report.id, state: report.state, at: report.created_at_ms,
-      summary: field(report.summary), draft: field(report.draft), question: field(report.question),
+      summary: field(report.summary), draft: field(report.draft, Infinity), question: field(report.question),
       relayedAt: report.relayed_at_ms, settledAt: report.settled_at_ms, settledBy: report.settled_by,
       outboxId: report.outbox_id, deliveryStatus: report.deliveryStatus, messageId: report.remote_message_id,
     })),
@@ -195,7 +195,7 @@ function readFromDatabase(reader, options) {
   const anchor = seq == null ? null : reader.get('SELECT * FROM connector_events WHERE seq=?', seq);
   if (!anchor) return null;
   const scope = topicScope(anchor);
-  const anchorMessage = message(anchor);
+  const anchorMessage = message(anchor, Infinity);
   if (scope.source === 'lark' && anchor.message_type === 'reaction' && anchor.filter_reason === 'unsupported_message_type') {
     anchorMessage.reactionTargetSeq = anchor.parent_id ? reader.get(`
       SELECT seq FROM connector_events WHERE connector_instance=? AND message_id=? AND seq<?
@@ -234,7 +234,7 @@ function readFromDatabase(reader, options) {
   const evidence = [...directById.values()].sort(EVENT_ORDER);
   const before = (event) => event.at < cutoff || Boolean(useToolTime && event.at === cutoff && event.id < action.id);
   const observed = evidence.filter((event) => before(event) &&
-    ((PROMPT_EVENTS.has(event.kind) && event.input?.text)
+    ((isRouterInput(event.kind) && event.input?.text)
       || (connectedTurn && event.turnId === connectedTurn && CONTEXT_TOOLS.has(event.tool) &&
         ['agent.tool','agent.tool_completed'].includes(event.kind) && event.output?.text)));
   const attached = evidence.filter((event) => event.kind === 'memory.attached' && before(event));
@@ -260,7 +260,7 @@ function readFromDatabase(reader, options) {
       reader.all('SELECT round,origin_seq AS seq,outcome FROM task_rounds WHERE task_id=? ORDER BY round', options.task) : [],
     localContext: readLocalContext(reader, anchor, scope, cutoff, options.phase ?? 'before', options.offset ?? 0),
     coverage: {
-      runtimeInputExcerpt: observed.some((event) => PROMPT_EVENTS.has(event.kind)),
+      runtimeInputExcerpt: observed.some((event) => isRouterInput(event.kind)),
       exactAction: Boolean(action), turnId: Boolean(connectedTurn), fullModelContext: false,
       localTimeline: 'connector_observed',
       truncatedEvidence: direct.length >= 301 || turnRows.length >= 301 || sideEffects.length >= 101 ||
