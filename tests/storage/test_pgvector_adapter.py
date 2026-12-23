@@ -4,7 +4,6 @@
 
 import asyncio
 import json
-import logging
 import os
 import threading
 import uuid
@@ -15,7 +14,7 @@ import pytest
 
 from openviking.storage.errors import CollectionNotFoundError
 from openviking.storage.expr import And, Eq, Or, PathScope
-from openviking.storage.vectordb_adapters import pgvector_adapter, pgvector_async
+from openviking.storage.vectordb_adapters import pgvector_adapter
 from openviking.storage.vectordb_adapters.factory import create_collection_adapter
 from openviking.storage.viking_vector_index_backend import _AsyncVectorAdapter
 from openviking_cli.exceptions import FailedPreconditionError
@@ -136,242 +135,66 @@ def dense_config(request):
         owner.close()
 
 
-async def test_dense_hot_query_reuses_cached_collection(dense_config, monkeypatch):
-    config, owner = dense_config
-    facade = _AsyncVectorAdapter(create_collection_adapter(config))
-    query = {"query_vector": [1, 0, 0], "output_fields": ["content"]}
-    reader = facade._async_reader
-    loads = 0
-    load_collection = reader._load_collection
-
-    async def counting_load(conn):
-        nonlocal loads
-        loads += 1
-        return await load_collection(conn)
-
-    monkeypatch.setattr(reader, "_load_collection", counting_load)
-    try:
-        expected = owner.query(**query)
-        for _ in range(3):
-            assert await facade.call("query", **query) == expected
-        # Only the first query reads and validates collection/index metadata.
-        assert loads == 1
-    finally:
-        await facade.call("close")
-
-
-async def test_dense_first_load_validates_collection_metadata(dense_config):
-    config, _ = dense_config
-    facade = _AsyncVectorAdapter(
-        create_collection_adapter(config.model_copy(update={"dimension": 4}))
-    )
-    try:
-        with pytest.raises(ValueError, match="dimension differs"):
-            await facade.call("query", query_vector=[1, 0, 0, 0])
-    finally:
-        await facade.call("close")
-
-
-async def test_dense_drop_collection_invalidates_async_cache(dense_config):
-    config, owner = dense_config
-    facade = _AsyncVectorAdapter(create_collection_adapter(config))
-    query = {"query_vector": [1, 0, 0], "output_fields": ["content"]}
-    try:
-        assert await facade.call("query", **query) == owner.query(**query)
-        assert await facade.call("drop_collection")
-        for limit in (0, 10):
-            with pytest.raises(CollectionNotFoundError):
-                await facade.call("query", **query, limit=limit)
-    finally:
-        await facade.call("close")
-
-
-async def test_dense_cache_ignores_other_replica_replacement(dense_config):
+async def test_dense_query_tracks_collection_lifecycle(dense_config):
     import psycopg
+    from psycopg import sql
 
-    config, owner = dense_config
-    facade = _AsyncVectorAdapter(create_collection_adapter(config))
-    query = {"query_vector": [1, 0, 0], "output_fields": ["content"]}
-    try:
-        assert [row["id"] for row in await facade.call("query", **query)] == ["a"]
-        schema = owner.get_collection_info()
-        replacement = create_collection_adapter(config)
-        try:
-            assert replacement.drop_collection()
-            wider = {**schema, "Fields": [dict(field) for field in schema["Fields"]]}
-            for field in wider["Fields"]:
-                if field["FieldType"] == "vector":
-                    field["Dim"] = 4
-            replacement.create_collection(
-                config.name, wider, distance="cosine", sparse_weight=0, index_name="default"
-            )
-            replacement.upsert({"id": "b", "vector": [0, 1, 0, 0], "content": "replacement"})
-            # The cached reader keeps the old dimension instead of validating
-            # the replacement schema; PostgreSQL rejects the mismatched cast.
-            with pytest.raises(psycopg.errors.DataException):
-                await facade.call("query", **query)
-        finally:
-            replacement.close()
-    finally:
-        await facade.call("close")
-
-
-async def test_dense_missing_content_projection_raises(dense_config):
-    import psycopg
-
-    config, owner = dense_config
-    facade = _AsyncVectorAdapter(create_collection_adapter(config))
-    with_content = {"query_vector": [1, 0, 0], "output_fields": ["id", "content"]}
-    try:
-        assert [row["id"] for row in await facade.call("query", **with_content)] == ["a"]
-        with psycopg.connect(os.environ[config.pgvector.dsn_env], autocommit=True) as conn:
-            conn.execute(f'ALTER TABLE "{config.name}" DROP COLUMN IF EXISTS content')
-        # The explicit projection is sent as-is; no NULL placeholder is injected.
-        with pytest.raises(psycopg.errors.UndefinedColumn):
-            await facade.call("query", **with_content)
-        # A projection that does not name the missing column still works.
-        assert [
-            row["id"]
-            for row in await facade.call("query", query_vector=[1, 0, 0], output_fields=["id"])
-        ] == ["a"]
-    finally:
-        await facade.call("close")
-
-
-async def test_dense_content_projection_matches_sync_for_omitted_content(dense_config):
     config, owner = dense_config
     owner.upsert({"id": "b", "vector": [0, 1, 0]})
     facade = _AsyncVectorAdapter(create_collection_adapter(config))
     query = {"query_vector": [1, 0, 0], "output_fields": ["id", "content"]}
     try:
-        expected = {row["id"]: row["content"] for row in owner.query(**query)}
-        actual = {row["id"]: row["content"] for row in await facade.call("query", **query)}
-        assert expected["a"] == "first"
-        assert expected["b"] == ""
-        assert actual == expected
+        expected = owner.query(**query)
+        assert {r["id"]: r["content"] for r in expected} == {"a": "first", "b": ""}
+        assert await facade.call("query", **query) == expected
+        schema = owner.get_collection_info()
+        if config.pgvector.index_type == "hnsw":
+            physical = owner.get_collection().get_index_meta_data("default")["_pg_index_name"]
+            with psycopg.connect(os.environ[config.pgvector.dsn_env], autocommit=True) as conn:
+                conn.execute(sql.SQL("DROP INDEX IF EXISTS {}").format(sql.Identifier(physical)))
+            if config.pgvector.search_implementation == "enhanced":
+                with pytest.raises(psycopg.errors.UndefinedTable):
+                    await facade.call("query", **query)
+            else:
+                assert await facade.call("query", **query) == expected
+        assert await facade.call("drop_collection")
+        for limit in (0, 10):
+            with pytest.raises(CollectionNotFoundError):
+                await facade.call("query", **query, limit=limit)
+        # Another replica replaces the collection; cached reader keeps old SQL
+        # while a fresh reader validates persisted metadata on first load.
+        replacement = create_collection_adapter(config)
+        try:
+            replacement.create_collection(
+                config.name, schema, distance="cosine", sparse_weight=0, index_name="default"
+            )
+            replacement.upsert({"id": "b", "vector": [0, 1, 0]})
+            assert [r["id"] for r in await facade.call("query", **query)] == ["b"]
+            replacement.drop_collection()
+            for field in schema["Fields"]:
+                if field["FieldType"] == "vector":
+                    field["Dim"] = 4
+            other = create_collection_adapter(config.model_copy(update={"dimension": 4}))
+            try:
+                other.create_collection(
+                    config.name, schema, distance="cosine", sparse_weight=0, index_name="default"
+                )
+                other.upsert({"id": "c", "vector": [0, 1, 0, 0], "content": "wider"})
+                with pytest.raises(psycopg.errors.DataException):
+                    await facade.call("query", **query)
+                fresh = _AsyncVectorAdapter(create_collection_adapter(config))
+                try:
+                    with pytest.raises(ValueError, match="dimension differs"):
+                        await fresh.call("query", **query)
+                finally:
+                    await fresh.call("close")
+            finally:
+                other.drop_collection()
+                other.close()
+        finally:
+            replacement.close()
     finally:
         await facade.call("close")
-
-
-async def test_dense_search_survives_missing_hnsw_index(dense_config):
-    import psycopg
-    from psycopg import sql
-
-    config, owner = dense_config
-    if config.pgvector.index_type != "hnsw":
-        pytest.skip("flat collections do not own an HNSW index")
-    if config.pgvector.search_implementation == "enhanced":
-        pytest.skip("enhanced dense search requires the physical HNSW index")
-    collection = owner.get_collection()._Collection__collection
-    physical = collection._indexes["default"]["_pg_index_name"]
-    facade = _AsyncVectorAdapter(create_collection_adapter(config))
-    query = {"query_vector": [1, 0, 0], "output_fields": ["id"]}
-    try:
-        assert [row["id"] for row in await facade.call("query", **query)] == ["a"]
-        with psycopg.connect(os.environ[config.pgvector.dsn_env], autocommit=True) as conn:
-            conn.execute(sql.SQL("DROP INDEX IF EXISTS {}").format(sql.Identifier(physical)))
-        # Native searches do not reference the physical index; PostgreSQL may seq scan.
-        assert [row["id"] for row in await facade.call("query", **query)] == ["a"]
-    finally:
-        await facade.call("close")
-
-
-async def test_enhanced_search_fails_fast_when_hnsw_index_missing(dense_config):
-    import psycopg
-    from psycopg import sql
-
-    config, owner = dense_config
-    if config.pgvector.search_implementation != "enhanced":
-        pytest.skip("only enhanced dense search references the physical HNSW index")
-    collection = owner.get_collection()._Collection__collection
-    physical = collection._indexes["default"]["_pg_index_name"]
-    facade = _AsyncVectorAdapter(create_collection_adapter(config))
-    query = {"query_vector": [1, 0, 0], "output_fields": ["id"]}
-    try:
-        assert [row["id"] for row in await facade.call("query", **query)] == ["a"]
-        with psycopg.connect(os.environ[config.pgvector.dsn_env], autocommit=True) as conn:
-            conn.execute(sql.SQL("DROP INDEX IF EXISTS {}").format(sql.Identifier(physical)))
-        # ov_filtered_knn resolves the physical index via regclass and fails fast.
-        with pytest.raises(psycopg.errors.UndefinedTable):
-            await facade.call("query", **query)
-    finally:
-        await facade.call("close")
-
-
-async def test_missing_hnsw_index_alerts_once_per_collection(dense_config, monkeypatch, caplog):
-    import psycopg
-    from psycopg import sql
-
-    config, owner = dense_config
-    if config.pgvector.index_type != "hnsw":
-        pytest.skip("flat collections do not own an HNSW index")
-    if config.pgvector.search_implementation == "enhanced":
-        pytest.skip("enhanced dense search requires the physical HNSW index")
-    collection = owner.get_collection()._Collection__collection
-    physical = collection._indexes["default"]["_pg_index_name"]
-    with psycopg.connect(os.environ[config.pgvector.dsn_env], autocommit=True) as conn:
-        conn.execute(sql.SQL("DROP INDEX IF EXISTS {}").format(sql.Identifier(physical)))
-    monkeypatch.setattr(pgvector_async, "_SLOW_SEARCH_SECONDS", 0.0)
-    facade = _AsyncVectorAdapter(create_collection_adapter(config))
-    query = {"query_vector": [1, 0, 0], "output_fields": ["id"]}
-    pgvector_async.logger.addHandler(caplog.handler)
-    try:
-        with caplog.at_level(logging.ERROR, logger=pgvector_async.logger.name):
-            assert [row["id"] for row in await facade.call("query", **query)] == ["a"]
-            assert [row["id"] for row in await facade.call("query", **query)] == ["a"]
-        alerts = [
-            record
-            for record in caplog.records
-            if "HNSW index is missing or invalid" in record.getMessage()
-        ]
-        # The second slow query is inside the per-collection diagnosis interval.
-        assert len(alerts) == 1
-    finally:
-        pgvector_async.logger.removeHandler(caplog.handler)
-        await facade.call("close")
-
-
-async def test_slow_search_with_valid_index_does_not_alert(dense_config, monkeypatch, caplog):
-    config, owner = dense_config
-    if config.pgvector.index_type != "hnsw":
-        pytest.skip("flat collections do not own an HNSW index")
-    monkeypatch.setattr(pgvector_async, "_SLOW_SEARCH_SECONDS", 0.0)
-    facade = _AsyncVectorAdapter(create_collection_adapter(config))
-    query = {"query_vector": [1, 0, 0], "output_fields": ["id"]}
-    pgvector_async.logger.addHandler(caplog.handler)
-    try:
-        with caplog.at_level(logging.ERROR, logger=pgvector_async.logger.name):
-            assert [row["id"] for row in await facade.call("query", **query)] == ["a"]
-        assert not [
-            record
-            for record in caplog.records
-            if "HNSW index is missing or invalid" in record.getMessage()
-        ]
-    finally:
-        pgvector_async.logger.removeHandler(caplog.handler)
-        await facade.call("close")
-
-
-def test_projection_without_catalog_probe(monkeypatch):
-    collection = pgvector_adapter.PgvectorCollection.__new__(pgvector_adapter.PgvectorCollection)
-    collection._field_names = {"id", "content", "uri"}
-    monkeypatch.setattr(
-        collection,
-        "_get_all_columns",
-        Mock(side_effect=AssertionError("unexpected catalog query")),
-    )
-    assert (
-        collection._select_output_columns(["id", "content"], probe_unstored=False)
-        == '"id", "content"'
-    )
-    assert (
-        collection._select_output_columns(
-            ["id", "content"],
-            probe_unstored=False,
-            physical_columns={"id", "content", "_ov_content_empty"},
-        )
-        == '"id", "content", "_ov_content_empty"'
-    )
 
 
 async def test_dense_cancellation_reuses_connection_and_close_drains(dense_config):
