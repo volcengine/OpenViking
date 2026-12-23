@@ -184,10 +184,25 @@ class AsyncOperations:
             write_min = max(1, split_min * reserved // maximum)
             return pool(write_min, reserved), pool(split_min - write_min, maximum - reserved)
 
+        def make_async_read_pool():
+            return AsyncConnectionPool(
+                conninfo,
+                kwargs={**kwargs, "autocommit": True},
+                min_size=0,
+                max_size=config.async_read_pool_size,
+                open=False,
+                timeout=10,
+            )
+
         self._make_pools = make_pools
+        self._make_async_read_pool = make_async_read_pool
         self.write, self.read = make_pools()
+        self.async_read: AsyncConnectionPool | None = None
+        self._async_read_lock = None
+        self._async_read_loop = None
         self._lease: ContextVar[_Lease | None] = ContextVar("pgvector_transaction", default=None)
         self._reading = ContextVar("pgvector_read", default=False)
+        self._autocommit_read = ContextVar("pgvector_autocommit_read", default=False)
         self._initialize = initialize
         self._lock = asyncio.Lock()
         self._opened = False
@@ -199,10 +214,45 @@ class AsyncOperations:
     def pools(self):
         return (self.write,) if self.read is self.write else (self.write, self.read)
 
+    async def async_read_pool(self):
+        """Return the shared autocommit pool used by dense queries and stateless reads."""
+        if not self._opened:
+            await self.open()
+        loop = asyncio.get_running_loop()
+        if self.async_read is not None and self._async_read_loop is loop:
+            if self._closed:
+                raise RuntimeError("pgvector adapter is closed")
+            return self.async_read
+        if self._async_read_loop is not loop:
+            self._async_read_loop = loop
+            self._async_read_lock = asyncio.Lock()
+        async with self._async_read_lock:
+            if self._closed:
+                raise RuntimeError("pgvector adapter is closed")
+            if self.async_read is None:
+                pool = self._make_async_read_pool()
+                try:
+                    await pool.open()
+                except BaseException:
+                    try:
+                        await pool.close()
+                    except BaseException:
+                        pass
+                    raise
+                if self._closed:
+                    await pool.close()
+                    raise RuntimeError("pgvector adapter is closed")
+                self.async_read = pool
+            return self.async_read
+
     async def open(self):
         # After a failed cold start the last lease may release the runtime.
         # A retry can therefore run on a newly created event loop.
         loop = asyncio.get_running_loop()
+        if self._opened and self._loop is loop:
+            if self._closed:
+                raise RuntimeError("pgvector adapter is closed")
+            return
         if self._loop is not loop:
             self._loop = loop
             self._lock = asyncio.Lock()
@@ -213,6 +263,7 @@ class AsyncOperations:
                 return
             if self._retry:
                 self.write, self.read = self._make_pools()
+                self.async_read = None
             await self.runtime.acquire()
             try:
                 for pool in self.pools:
@@ -233,22 +284,24 @@ class AsyncOperations:
             # lease from the synchronous caller into a separate operation.
             token = self._lease.set(None)
             role = self._reading.set(False)
+            autocommit = self._autocommit_read.set(False)
             try:
                 await self.open()
                 return await greenlet_spawn(func, *args, **kwargs)
             finally:
+                self._autocommit_read.reset(autocommit)
                 self._reading.reset(role)
                 self._lease.reset(token)
 
         return await self.runtime.run(invoke)
 
     async def run_read(self, operation, *, fallback=None, ready=None):
-        """Run a top-level native async read without leaving a transaction open.
+        """Run a top-level native async read on the shared autocommit read pool.
 
         A nested caller holding a lease reads through that same connection and
         keeps the outer transaction's visibility and ownership intact. An
-        independent read borrows a read-pool connection in autocommit mode and
-        restores its transactional mode before returning it to the pool.
+        independent read uses the dedicated read-only pool, whose connections
+        are always autocommit; no per-request transaction mode switch is needed.
         """
 
         async def invoke():
@@ -269,32 +322,14 @@ class AsyncOperations:
                     await lease.connection.rollback()
                     raise
 
-            connection = await self.read.getconn()
-            was_autocommit = True
+            pool = self.async_read
+            if pool is None or self._async_read_loop is not asyncio.get_running_loop():
+                pool = await self.async_read_pool()
+            connection = await pool.getconn()
             try:
-                was_autocommit = connection.autocommit
-                if not was_autocommit:
-                    await connection.set_autocommit(True)
                 return await operation(connection)
             finally:
-                # Never put an autocommit connection back into a transactional
-                # pool. If restoring the mode fails (for example because a
-                # cancelled query left the connection active), discard it so
-                # the pool replaces it with a clean connection.
-                if not was_autocommit:
-                    try:
-                        if connection.autocommit:
-                            await connection.set_autocommit(False)
-                    except BaseException as error:
-                        try:
-                            await connection.close()
-                        except BaseException:
-                            pass
-                        logger.warning(
-                            "pgvector read connection cleanup discarded connection error_type=%s",
-                            type(error).__name__,
-                        )
-                await self.read.putconn(connection)
+                await pool.putconn(connection)
 
         return await self.runtime.run(invoke)
 
@@ -306,10 +341,25 @@ class AsyncOperations:
         finally:
             self._reading.reset(token)
 
+    @contextmanager
+    def autocommit_read_operation(self):
+        reading = self._reading.set(True)
+        autocommit = self._autocommit_read.set(True)
+        try:
+            yield
+        finally:
+            self._autocommit_read.reset(autocommit)
+            self._reading.reset(reading)
+
     def cursor(self):
         lease = self._lease.get()
         if lease is None:
-            pool = self.read if self._reading.get() else self.write
+            if self._autocommit_read.get():
+                pool = self.async_read
+                if pool is None:
+                    pool = _wait(self.runtime, self.async_read_pool())
+            else:
+                pool = self.read if self._reading.get() else self.write
             lease = _Lease(pool, _wait(self.runtime, pool.getconn()))
             self._lease.set(lease)
         lease.cursors += 1
@@ -326,7 +376,8 @@ class AsyncOperations:
 
             async def put():
                 try:
-                    await lease.connection.rollback()
+                    if not lease.connection.autocommit:
+                        await lease.connection.rollback()
                 except BaseException:
                     await lease.connection.close()
                     raise
@@ -336,17 +387,22 @@ class AsyncOperations:
             _wait(self.runtime, put())
 
     def rollback(self):
-        if (lease := self._lease.get()) is not None:
+        lease = self._lease.get()
+        if lease is not None and not lease.connection.autocommit:
             _wait(self.runtime, lease.connection.rollback())
 
     def commit(self):
-        if (lease := self._lease.get()) is not None:
+        lease = self._lease.get()
+        if lease is not None and not lease.connection.autocommit:
             _wait(self.runtime, lease.connection.commit())
 
     async def _dispose(self):
         try:
+            pools = list(self.pools)
+            if self.async_read is not None:
+                pools.append(self.async_read)
             failures = await asyncio.gather(
-                *(pool.close() for pool in self.pools), return_exceptions=True
+                *(pool.close() for pool in pools), return_exceptions=True
             )
             for failure in failures:
                 if isinstance(failure, BaseException):

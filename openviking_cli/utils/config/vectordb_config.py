@@ -448,8 +448,8 @@ class PgvectorConfig(BaseModel):
         default=64,
         ge=0,
         description=(
-            "Maximum async dense-read connections per adapter, independent of the general-purpose pool budget. "
-            "Zero selects the default of 64."
+            "Maximum async read-only connections per adapter, independent of the general-purpose pool budget. "
+            "Shared by dense queries and stateless reads such as point get. Zero selects the default of 64."
         ),
     )
     connection_pool_write_size: int = Field(

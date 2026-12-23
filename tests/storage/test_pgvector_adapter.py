@@ -319,6 +319,7 @@ async def test_service_writes_and_reads_share_async_runtime(dense_config, monkey
     facade = _AsyncVectorAdapter(adapter)
     ops = adapter._conn
     assert all(pool.closed for pool in ops.pools)
+    assert ops.async_read is None
     cursor = ops.cursor
 
     def require_owner_loop():
@@ -333,11 +334,13 @@ async def test_service_writes_and_reads_share_async_runtime(dense_config, monkey
         )
         assert results == [[key] for key in ids]
         assert {r["id"] for r in await facade.call("get", ids)} == set(ids)
+        assert ops.async_read is not None
         assert await facade.call("delete", ids=ids) == len(ids)
         assert await facade.call("get", ids) == []
     finally:
         await facade.call("close")
     assert all(pool.closed for pool in ops.pools)
+    assert ops.async_read is not None and ops.async_read.closed
 
 
 async def test_dense_cancellation_reuses_connection_and_close_drains(dense_config):
@@ -391,20 +394,28 @@ async def test_dense_cancellation_reuses_connection_and_close_drains(dense_confi
         await facade.call("close")
 
 
-async def test_native_get_skips_greenlet_bridge_and_restores_read_connection(
-    adapter, monkeypatch
-):
+async def test_native_get_skips_greenlet_bridge_and_uses_async_read_pool(adapter, monkeypatch):
     seed(adapter)
     facade = _AsyncVectorAdapter(adapter)
     ops = adapter._conn
     assert (await facade.call("get", ["a"]))[0]["content"] == "complete content"
+    async_read = ops.async_read
+    assert async_read is not None
+    assert async_read.kwargs.get("autocommit") is True
+    assert async_read.min_size == 0
+    assert async_read.max_size == adapter._config.async_read_pool_size
 
     async def forbidden(*args, **kwargs):
         raise AssertionError("native get entered the synchronous bridge")
 
+    async def forbidden_async(*args, **kwargs):
+        raise AssertionError("native get used the transactional read pool")
+
     monkeypatch.setattr(adapter, "_sync_get", forbidden)
     monkeypatch.setattr(pgvector_operations, "greenlet_spawn", forbidden)
+    monkeypatch.setattr(pgvector_operations.AsyncConnection, "set_autocommit", forbidden)
     monkeypatch.setattr(ops, "cursor", forbidden)
+    monkeypatch.setattr(ops.read, "getconn", forbidden_async)
     monkeypatch.setattr(facade, "run", forbidden)
 
     native_get = adapter._native_get
@@ -416,8 +427,8 @@ async def test_native_get_skips_greenlet_bridge_and_restores_read_connection(
 
     monkeypatch.setattr(adapter, "_native_get", spy)
 
-    original_getconn = ops.read.getconn
-    original_putconn = ops.read.putconn
+    original_getconn = async_read.getconn
+    original_putconn = async_read.putconn
     checked_out = []
     returned = []
 
@@ -430,8 +441,8 @@ async def test_native_get_skips_greenlet_bridge_and_restores_read_connection(
         returned.append((connection, connection.autocommit))
         return await original_putconn(connection, *args, **kwargs)
 
-    monkeypatch.setattr(ops.read, "getconn", getconn)
-    monkeypatch.setattr(ops.read, "putconn", putconn)
+    monkeypatch.setattr(async_read, "getconn", getconn)
+    monkeypatch.setattr(async_read, "putconn", putconn)
 
     records = await facade.call("get", ["a"])
     assert [record["id"] for record in records] == ["a"]
@@ -441,7 +452,95 @@ async def test_native_get_skips_greenlet_bridge_and_restores_read_connection(
     assert on_runtime is True
     assert autocommit is True
     assert checked_out == [connection]
-    assert returned == [(connection, False)]
+    assert returned == [(connection, True)]
+
+
+async def test_dense_and_native_get_share_async_read_pool(dense_config, monkeypatch):
+    _, owner = dense_config
+    facade = _AsyncVectorAdapter(owner)
+    ops = owner._conn
+    query = {"query_vector": [1, 0, 0], "output_fields": ["content"]}
+    assert await facade.call("query", **query)
+    pool = ops.async_read
+    assert pool is not None
+    assert facade._async_reader.runtime is ops.runtime
+
+    checked = []
+    original_getconn = pool.getconn
+
+    async def getconn(*args, **kwargs):
+        connection = await original_getconn(*args, **kwargs)
+        checked.append(connection)
+        return connection
+
+    monkeypatch.setattr(pool, "getconn", getconn)
+    assert await facade.call("query", **query)
+    assert [record["id"] for record in await facade.call("get", ["a"])] == ["a"]
+    assert len(checked) == 2
+    assert all(connection.autocommit for connection in checked)
+
+
+async def test_stateless_collection_reads_use_async_autocommit_pool(adapter, monkeypatch):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    ops = adapter._conn
+    assert adapter.get(["a"])[0]["content"] == "complete content"
+    pool = ops.async_read
+    assert pool is not None
+    assert pool.kwargs.get("autocommit") is True
+
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("stateless read used the transactional pool")
+
+    monkeypatch.setattr(ops.read, "getconn", forbidden)
+    monkeypatch.setattr(pgvector_operations.AsyncConnection, "set_autocommit", forbidden)
+
+    checked = []
+    returned = []
+    original_getconn = pool.getconn
+    original_putconn = pool.putconn
+
+    async def getconn(*args, **kwargs):
+        connection = await original_getconn(*args, **kwargs)
+        checked.append(connection)
+        return connection
+
+    async def putconn(connection, *args, **kwargs):
+        returned.append((connection, connection.autocommit))
+        return await original_putconn(connection, *args, **kwargs)
+
+    monkeypatch.setattr(pool, "getconn", getconn)
+    monkeypatch.setattr(pool, "putconn", putconn)
+
+    assert adapter.get(["a"])[0]["id"] == "a"
+    assert adapter.count() == 3
+    assert len(raw.search_by_scalar("default", "updated_at", limit=2).data) == 2
+    assert len(raw.search_by_random("default", limit=2).data) == 2
+    assert raw.aggregate_data("default", op="count").agg == {"_total": 3}
+    assert len(checked) >= 5
+    assert all(connection.autocommit for connection in checked)
+    assert len(returned) == len(checked)
+    assert all(autocommit for _, autocommit in returned)
+
+
+def test_vector_search_keeps_transactional_read_pool(adapter, monkeypatch):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    ops = adapter._conn
+    assert adapter.get(["a"])[0]["id"] == "a"
+    pool = ops.async_read
+    assert pool is not None
+    calls = []
+    original_getconn = pool.getconn
+
+    async def getconn(*args, **kwargs):
+        calls.append(1)
+        return await original_getconn(*args, **kwargs)
+
+    monkeypatch.setattr(pool, "getconn", getconn)
+    result = raw.search_by_vector("default", dense_vector=[1, 0, 0], limit=1)
+    assert [item.id for item in result.data] == ["a"]
+    assert calls == []
 
 
 async def test_native_get_cold_collection_falls_back_and_then_runs_native(
@@ -604,6 +703,7 @@ async def test_native_get_cancellation_reuses_connection_and_close_drains(write_
             "connection_pool_min_size": 2,
             "connection_pool_max_size": 2,
             "connection_pool_write_size": write_size,
+            "async_read_pool_size": 1,
         },
     )
     owner = create_collection_adapter(config)

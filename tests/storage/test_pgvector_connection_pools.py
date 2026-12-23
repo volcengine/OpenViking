@@ -13,6 +13,7 @@ from openviking.storage.vectordb_adapters import pgvector_adapter
 from openviking.storage.vectordb_adapters.opengauss.connection import (
     _PooledConnectionProxy,
     _ReadWriteConnectionProxy,
+    autocommit_read_operation,
     read_operation,
 )
 from openviking_cli.utils.config.vectordb_config import PgvectorConfig
@@ -208,6 +209,39 @@ def test_close_wakes_waiters_in_both_pools_even_on_failure(router, read_fails):
                 future.result(timeout=2)
     read.closeall.assert_called_once()
     write.closeall.assert_called_once()
+
+
+def test_autocommit_read_decorator_falls_back_to_transactional_scope(router):
+    conn, read, write = router
+
+    class Reader:
+        _conn = conn
+
+        @autocommit_read_operation
+        def run(self):
+            cursor = self._conn.cursor()
+            self._conn.commit()
+            cursor.close()
+
+    Reader().run()
+    read.connection.cursor.assert_called_once()
+    write.connection.cursor.assert_not_called()
+
+
+def test_async_read_pool_is_lazy_and_uses_configured_budget():
+    config = PgvectorConfig(
+        host="localhost",
+        connection_pool_max_size=8,
+        connection_pool_write_size=2,
+        async_read_pool_size=3,
+    )
+    adapter = pgvector_adapter.PgvectorCollectionAdapter("test", config, defer_open=True)
+    ops = adapter._conn
+    assert ops.async_read is None
+    pool = ops._make_async_read_pool()
+    assert (pool.min_size, pool.max_size) == (0, 3)
+    assert pool.kwargs["autocommit"] is True
+    assert pool.closed
 
 
 def test_read_decorator_restores_scope_after_error(router):

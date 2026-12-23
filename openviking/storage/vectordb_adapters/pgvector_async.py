@@ -4,10 +4,7 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
-
-from psycopg_pool import AsyncConnectionPool
 
 from openviking.storage.errors import CollectionNotFoundError
 from openviking.storage.sql_runtime import SQLRuntime
@@ -22,7 +19,7 @@ from .opengauss.sql import (
 )
 from .pgvector_adapter import PgvectorCollection
 
-# Isolate retrieval CPU from auth, audit and task-tracking callbacks.
+# Shared SQL runtime for pgvector pools; keeps database work off caller loops.
 _dense_runtime = SQLRuntime()
 
 
@@ -37,19 +34,9 @@ class _DenseQueryCollection(PgvectorCollection):
 
 
 class AsyncDenseReader:
-    def __init__(self, adapter, connection_kwargs):
+    def __init__(self, adapter, connection_kwargs=None):
         self.adapter = adapter
-        self.runtime = _dense_runtime
-        self.kwargs = connection_kwargs.copy()
-        self.conninfo = self.kwargs.pop("dsn", "")
-        self.kwargs.update(
-            autocommit=True,
-            connect_timeout=10,
-            options="-c client_encoding=UTF8 -c search_path=public",
-        )
-        self.size = adapter._config.async_read_pool_size
-        self.pool = None
-        self._init_lock = None
+        self.runtime = adapter._conn.runtime
         self._collection = None
         self._catalog_snapshot = None
 
@@ -59,33 +46,6 @@ class AsyncDenseReader:
             and not kwargs.get("sparse_query_vector")
             and kwargs.get("advance") is None
         )
-
-    async def _get_pool(self):
-        # Initialization, all checkouts and shutdown run on the same runtime loop.
-        if self.pool is None:
-            if self._init_lock is None:
-                self._init_lock = asyncio.Lock()
-            async with self._init_lock:
-                if self.pool is None:
-                    pool = AsyncConnectionPool(
-                        self.conninfo,
-                        kwargs=self.kwargs,
-                        open=False,
-                        min_size=0,
-                        max_size=self.size,
-                        timeout=10,
-                    )
-                    await self.runtime.acquire()
-                    try:
-                        await pool.open()
-                    except BaseException:
-                        try:
-                            await pool.close()
-                        finally:
-                            await self.runtime.release()
-                        raise
-                    self.pool = pool
-        return self.pool
 
     async def query(self, **kwargs):
         return await self.runtime.run(lambda: self._search(kwargs))
@@ -153,7 +113,7 @@ class AsyncDenseReader:
         fields = kwargs.get("output_fields")
         filters = self.adapter._compile_filter(kwargs.get("filter"))
         _validate_search_parameters(limit, offset, fields)
-        pool = await self._get_pool()
+        pool = await self.adapter._conn.async_read_pool()
         async with pool.connection() as conn:
             collection = await self._get_collection(conn)
             collection._validate_ranked_filters(filters)
@@ -188,15 +148,6 @@ class AsyncDenseReader:
         return self.adapter._query_records(collection._dense_result(index, metric, columns, rows))
 
     async def close(self):
-        async def on_loop():
-            if self.pool is not None:
-                pool, self.pool = self.pool, None
-                try:
-                    await pool.close()
-                finally:
-                    self._init_lock = None
-                    self._collection = None
-                    self._catalog_snapshot = None
-                    await self.runtime.release()
-
-        await self.runtime.run(on_loop)
+        # The adapter owns the shared async read pool and closes it.
+        self._collection = None
+        self._catalog_snapshot = None
