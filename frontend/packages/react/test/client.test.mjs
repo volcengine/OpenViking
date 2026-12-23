@@ -6,7 +6,7 @@ import { createOvClient, OV_PATHS } from '@openviking/react/client';
 test('joins the gateway prefix and applies per-request URL overrides', async () => {
   const urls = [];
   const client = createOvClient({
-    baseURL: 'https://ov.test/gateway/openviking',
+    baseUrl: 'https://ov.test/gateway/openviking',
     fetch: async (url) => {
       urls.push(url);
       return Response.json({ status: 'ok', result: [] });
@@ -25,11 +25,11 @@ test('joins the gateway prefix and applies per-request URL overrides', async () 
       offset: null,
     },
   });
-  for (const baseURL of ['https://other.test', '']) {
+  for (const baseUrl of ['https://other.test', '']) {
     await client.request({
       method: 'GET',
       path: OV_PATHS.fsLs,
-      options: { baseURL },
+      options: { baseUrl },
     });
   }
 
@@ -44,7 +44,7 @@ test('inherits, overrides, and clears identity per request with fresh credential
   const requests = [];
   let evaluations = 0;
   const client = createOvClient({
-    baseURL: 'https://ov.test',
+    baseUrl: 'https://ov.test',
     apiKey: () => `token-${++evaluations}`,
     accountId: 'acc_1',
     userId: 'user_1',

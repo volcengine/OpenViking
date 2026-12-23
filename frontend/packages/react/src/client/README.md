@@ -12,19 +12,40 @@ Configure the Provider once at the application root. You pass values, never head
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 
-<OpenVikingProvider
-  baseURL="https://ov.example.com/gateway/openviking"
-  accountId={accountId}
-  userId={userId}
-  resourceId={libraryId}
->
-  <FileBrowser />
-</OpenVikingProvider>;
+import '@openviking/react/modules/file-browser/style.css';
+
+export function ClientExample({
+  accountId,
+  userId,
+  libraryId,
+  endpoint,
+  apiKey,
+}: {
+  accountId: string;
+  userId: string;
+  libraryId: string;
+  endpoint?: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider
+      baseUrl={endpoint ?? '/openviking'}
+      apiKey={apiKey}
+      accountId={accountId}
+      userId={userId}
+      resourceId={libraryId}
+    >
+      <div style={{ height: 480 }}>
+        <FileBrowser />
+      </div>
+    </OpenVikingProvider>
+  );
+}
 ```
 
 The open-source edition also passes `apiKey`; the commercial edition authenticates with the browser cookie and omits it. `credentials` defaults to `include`, including for cross-origin requests, and server CORS and browser cookie policies still apply.
 
-Mounting the Provider sends no request and reads no credential stored in the browser. Its `locale` sets the interface language of the subtree, see [Internationalization](../../../../docs/docs/en/guide/i18n.mdx).
+Mounting the Provider sends no request and reads no credential stored in the browser. Set the UI language at the application entry. See [Internationalization](../../../../docs/docs/en/guide/i18n.mdx).
 
 ## Configuration fields
 
@@ -32,7 +53,7 @@ Every field is a value. The Client assembles the headers, so you never write `X-
 
 | Field         | Header                 | Description                                                                                                                        |
 | ------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `baseURL`     | -                      | Service address with an optional gateway prefix, excluding `/api/v1`. Empty means same origin.                                     |
+| `baseUrl`     | -                      | Service address with an optional gateway prefix, excluding `/api/v1`. Empty means same origin.                                     |
 | `apiKey`      | `X-API-Key`            | Credential of the open-source edition.                                                                                             |
 | `accountId`   | `X-OpenViking-Account` | OpenViking account ID, which corresponds to the data space.                                                                        |
 | `userId`      | `X-OpenViking-User`    | User ID within the account.                                                                                                        |
@@ -45,7 +66,7 @@ The four identity fields also accept a function that returns a string or a Promi
 
 ## Layering
 
-A block or a single request can override individual fields (`baseURL`, the identity fields and `signal`). Resolution is field by field: the request's own value, then the nearest Provider's, then the default. A nested Provider inherits the fields it omits. You state only what changes:
+A block or a single request can override individual fields (`baseUrl`, the identity fields and `signal`). Resolution is field by field: the request's own value, then the nearest Provider's, then the default. A nested Provider inherits the fields it omits. You state only what changes:
 
 ```ts
 await client.request({
@@ -56,7 +77,7 @@ await client.request({
 });
 ```
 
-`baseURL: ''` means "same origin" explicitly, which differs from omitting the field. An empty string in an identity field clears the value inherited from the layer above.
+`baseUrl: ''` means "same origin" explicitly, which differs from omitting the field. An empty string in an identity field clears the value inherited from the layer above.
 
 ## Calling it directly
 
@@ -65,22 +86,34 @@ await client.request({
 ```ts
 import { createOvClient, OV_PATHS } from '@openviking/react/client';
 
-const client = createOvClient({
-  baseURL: 'https://ov.example.com/gateway/openviking',
-  apiKey,
-  accountId,
-  userId,
-  resourceId,
-});
+export async function list(
+  uri: string,
+  identity: {
+    apiKey: string;
+    accountId: string;
+    userId: string;
+    resourceId: string;
+  },
+) {
+  const { apiKey, accountId, userId, resourceId } = identity;
+  const client = createOvClient({
+    baseUrl: 'https://ov.example.com/gateway/openviking',
+    apiKey,
+    accountId,
+    userId,
+    resourceId,
+  });
 
-const rows = await client.request<{ uri: string; isDir?: boolean }[]>({
-  method: 'GET',
-  path: OV_PATHS.fsLs,
-  query: { uri, output: 'agent' },
-});
+  const rows = await client.request<{ uri: string; isDir?: boolean }[]>({
+    method: 'GET',
+    path: OV_PATHS.fsLs,
+    query: { uri, output: 'agent' },
+  });
+  return rows;
+}
 ```
 
-`request` returns the native response's `result`. `client.baseURL` is the address the client was created with, which suits a cache or subscription key.
+`request` returns the native response's `result`. `client.baseUrl` is the address the client was created with, which suits a cache or subscription key.
 
 A listing puts `has_more` outside `result`. `requestEnvelope` returns both as `{ result, hasMore }`, and `hasMore` is `true` only when the response sets `has_more: true`:
 
@@ -138,14 +171,25 @@ stream.abort();
 `OV_PATHS` keeps the native endpoint paths in one place, so a rename is one edit. Endpoints with a path parameter go through `OV_PATH_BUILDERS`, which URL-encodes the value:
 
 ```ts
-import { OV_PATHS, OV_PATH_BUILDERS } from '@openviking/react/client';
+import {
+  createOvClient,
+  OV_PATHS,
+  OV_PATH_BUILDERS,
+} from '@openviking/react/client';
 
-await client.request({ method: 'GET', path: OV_PATHS.fsLs, query: { uri } });
-await client.request({
-  method: 'POST',
-  path: OV_PATH_BUILDERS.sessionMessages(sessionId),
-  body: { role: 'user', content },
-});
+export async function requestExample(
+  client: ReturnType<typeof createOvClient>,
+  uri: string,
+  sessionId: string,
+  content: string,
+) {
+  await client.request({ method: 'GET', path: OV_PATHS.fsLs, query: { uri } });
+  await client.request({
+    method: 'POST',
+    path: OV_PATH_BUILDERS.sessionMessages(sessionId),
+    body: { role: 'user', content },
+  });
+}
 ```
 
 `OV_PATHS` is an `as const` object, not an `enum`, so consumers that enable `isolatedModules` or `verbatimModuleSyntax` can still compile against it.
@@ -179,7 +223,7 @@ const fixedFetch: typeof fetch = async () =>
 </OpenVikingProvider>;
 ```
 
-`createOvClient` returns an `OvClient` with `request`, `requestEnvelope`, `stream` and `baseURL`, the interface blocks depend on. Blocks always use the client created by their nearest Provider, and the Provider takes no client of your own, so `fetch` is how you change the transport for them. Whatever the transport, the Client owns three things and blocks do not repeat them: joining the service address with the path, turning identity fields into headers, and turning a response into a result or an `OvClientError`.
+`createOvClient` returns an `OvClient` with `request`, `requestEnvelope`, `stream` and `baseUrl`, the interface blocks depend on. Blocks always use the client created by their nearest Provider, and the Provider takes no client of your own, so `fetch` is how you change the transport for them. Whatever the transport, the Client owns three things and blocks do not repeat them: joining the service address with the path, turning identity fields into headers, and turning a response into a result or an `OvClientError`.
 
 ## Browser runtime
 

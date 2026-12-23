@@ -16,6 +16,7 @@ from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
+    is_protected_container_root,
     may_include_hidden_actor_peers,
     uri_leaf_name,
     uri_parts,
@@ -494,7 +495,7 @@ class _OpsMixin:
 
         Unlike :meth:`rm`, this never touches the vector store. Use it for URIs
         that carry no vector-index records — e.g. raw temporary uploads under
-        ``viking://upload`` — so cleanup avoids pointless ``delete_by_filter``
+        ``viking://buckets/temp`` — so cleanup avoids pointless ``delete_by_filter``
         round-trips. Despite the plural name it deletes a single URI (a file or,
         with ``recursive=True``, a directory subtree). URI safety and account
         isolation are still enforced by ``_uri_to_path``; this method performs no
@@ -821,12 +822,7 @@ class _OpsMixin:
                 "Copy source may include hidden peer data",
                 resource=canonical_uri,
             )
-        if real_ctx.role != Role.ROOT and uri_parts(canonical_uri) in (
-            [],
-            ["user"],
-            ["resources"],
-            ["temp"],
-        ):
+        if real_ctx.role != Role.ROOT and is_protected_container_root(uri_parts(canonical_uri)):
             raise PermissionDeniedError(
                 "Copying a namespace container root requires root access",
                 resource=canonical_uri,

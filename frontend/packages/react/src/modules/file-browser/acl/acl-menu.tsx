@@ -53,16 +53,16 @@ export function AclMenu({
             </Menu.Item>
           ))}
           {onRemove ? (
-            <>
-              <Divider className="ov-preview-menu-divider" />
-              <Menu.Item
-                key="remove"
-                className="ov-file-browser-acl__remove"
-                onClick={onRemove}
-              >
-                {text.remove}
-              </Menu.Item>
-            </>
+            <Divider key="divider" className="ov-preview-menu-divider" />
+          ) : null}
+          {onRemove ? (
+            <Menu.Item
+              key="remove"
+              className="ov-file-browser-acl__remove"
+              onClick={onRemove}
+            >
+              {text.remove}
+            </Menu.Item>
           ) : null}
         </Menu>
       }

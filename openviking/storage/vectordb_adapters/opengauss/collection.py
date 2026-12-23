@@ -312,7 +312,11 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
 
     def _get_all_columns(self) -> List[str]:
         """Return all non-system column names of the collection table."""
-        _, rows = self._query_rows(
+        _, rows = self._query_rows(*self._all_columns_query())
+        return [row[0] for row in rows]
+
+    def _all_columns_query(self):
+        return (
             """
             SELECT column_name
             FROM information_schema.columns
@@ -322,7 +326,6 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             """,
             (self._name,),
         )
-        return [row[0] for row in rows] if rows else []
 
     def _get_column_types(self) -> Dict[str, str]:
         """Return column name to data type mapping."""
@@ -389,7 +392,9 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             columns = self._get_all_columns()
         return _UNSTORED_FIELDS - set(columns)
 
-    def _select_output_columns(self, output_fields: Optional[List[str]]) -> str:
+    def _select_output_columns(
+        self, output_fields: Optional[List[str]], *, physical_columns=None
+    ) -> str:
         """Build the projection; None and [] both retain the all-fields contract."""
         _validate_output_fields(output_fields)
         if not output_fields:
@@ -398,9 +403,12 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         unknown_fields = sorted(set(output_fields) - allowed_fields)
         if unknown_fields:
             raise ValueError(f"Unknown openGauss output fields: {unknown_fields}")
-        physical_columns = (
-            set(self._get_all_columns()) if _UNSTORED_FIELDS.intersection(output_fields) else set()
-        )
+        if physical_columns is None:
+            physical_columns = (
+                set(self._get_all_columns())
+                if _UNSTORED_FIELDS.intersection(output_fields)
+                else set()
+            )
         unstored_fields = self._unstored_fields(physical_columns)
         cols = [_quote_identifier("id")]
         for field in output_fields:

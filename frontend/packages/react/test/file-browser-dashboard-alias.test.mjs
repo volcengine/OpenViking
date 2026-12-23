@@ -28,8 +28,9 @@ function Probe({ currentUri, rootUri = root }) {
     currentUri,
     controlled: true,
     onUriChange() {},
-    renderDashboard: (dashboard) => {
+    renderDashboard: ({ dashboard, children }) => {
       displayed = dashboard;
+      return children;
     },
   });
   return h(

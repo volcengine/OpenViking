@@ -6,7 +6,7 @@ import { COPY_FEEDBACK_MS } from '../../shared/path-copy-button/use-copy-feedbac
 /** 提交阶段切断过期结果；每个复制按钮拥有独立的反馈和请求状态。 */
 export function useAgentConnectCopy(
   text: string,
-  onCopy?: (text: string) => void,
+  onCopy?: () => void,
   target: 'instructions' | 'code_block' = 'code_block',
 ) {
   const track = useTrack();
@@ -45,7 +45,7 @@ export function useAgentConnectCopy(
     track(`agent_connect_${target}_copy_success`);
     if (!mounted.current) return;
     showFeedback('copied');
-    onCopy?.(text);
+    onCopy?.();
   }
 
   return { status, setRoot, copy };

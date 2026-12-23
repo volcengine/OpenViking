@@ -1,7 +1,7 @@
 import { Button, Checkbox } from '@arco-design/web-react';
 import { useState } from 'react';
 
-import { useLang } from '@rspress/core/runtime';
+import { getI18n } from '@openviking/react/i18n';
 import { FilePreview } from '@openviking/react/components/file-preview';
 import '@openviking/react/components/file-preview/style.css';
 
@@ -34,7 +34,7 @@ const messages = {
 };
 
 export default function FilePreviewErrorFallback() {
-  const locale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
+  const locale = getI18n().language?.startsWith('zh') ? 'zh-CN' : 'en-US';
   const text = messages[locale];
   const [failed, setFailed] = useState(false);
   const [custom, setCustom] = useState(true);
@@ -47,12 +47,11 @@ export default function FilePreviewErrorFallback() {
       <Checkbox checked={custom} onChange={setCustom}>
         {text.custom}
       </Checkbox>
-      <div style={{ height: 220, marginTop: 16 }}>
+      <div style={{ height: 800, marginTop: 16 }}>
         <FilePreview
-          locale={locale}
           slots={{
             errorFallback: custom
-              ? (reset) => (
+              ? ({ reset }) => (
                   <section
                     role="alert"
                     style={{

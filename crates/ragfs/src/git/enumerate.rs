@@ -7,12 +7,12 @@
 //!
 //! | Skip if account-relative path matches | Reason |
 //! |---|---|
-//! | First path segment ∈ {`_system`, `tasks`, `temp`, `queue`, `upload`} | Internal scopes + runtime locks |
+//! | First path segment ∈ {`_system`, `tasks`, `temp`, `queue`, `upload`, `buckets`} | Internal scopes + runtime locks |
 //! | Any segment equals `.path.ovlock` OR starts with `.path.ovlock` | Runtime lock |
 //! | File extension is `.faiss` or `.index`, OR path contains an `embedding_cache/` segment | Vector index — derived data |
 //! | File name ends with `.abstract.md` or `.overview.md` | L0/L1 summaries — derived data |
 
-use crate::core::internal_names::{is_hidden_runtime_lock_name, PATH_LOCK_FILE};
+use crate::core::internal_names::{PATH_LOCK_FILE, is_hidden_runtime_lock_name};
 
 use std::sync::Arc;
 
@@ -22,9 +22,10 @@ use crate::git::error::GitError;
 
 /// First-segment internal scope names that are pruned.
 ///
-/// Combines `INTERNAL_SCOPES` (system/tasks/temp/queue/upload) and
+/// Combines `INTERNAL_SCOPES` (system/tasks/temp/queue/upload/buckets) and
 /// `VikingFS._INTERNAL_NAMES` from the design.
-const INTERNAL_FIRST_SEGMENTS: &[&str] = &["_system", "tasks", "temp", "queue", "upload"];
+const INTERNAL_FIRST_SEGMENTS: &[&str] =
+    &["_system", "tasks", "temp", "queue", "upload", "buckets"];
 
 /// Returns true if this account-relative path must be excluded from commits.
 ///
@@ -279,6 +280,10 @@ mod tests {
                 ("/local/acct/temp/upload.bin", false),
                 ("/local/acct/queue/x", false),
                 ("/local/acct/upload/y", false),
+                (
+                    "/local/acct/buckets/temp/alice/2026/12/21/up-1/content",
+                    false,
+                ),
                 ("/local/acct/resources/x.faiss", false),
                 ("/local/acct/resources/x.index", false),
                 ("/local/acct/resources/embedding_cache/v.bin", false),

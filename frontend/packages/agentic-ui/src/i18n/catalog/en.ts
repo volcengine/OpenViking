@@ -145,10 +145,6 @@ export const en: Messages = {
       openDiffFor: "Open diff for {path}",
     },
   },
-  conversationHistory: {
-    searchPlaceholder: "Search",
-    loadingText: "Loading...",
-  },
   media: {
     videoError: {
       description: "Preview unavailable",
@@ -158,6 +154,7 @@ export const en: Messages = {
     emptyState: "No messages yet.",
     loadingMessagesText: "Loading messages...",
     aria: {
+      conversation: "Conversation messages",
       loadingHistory: "Loading history",
       loadingMessages: "Loading messages",
       messageNavigation: "Message navigation",
@@ -208,8 +205,7 @@ export const en: Messages = {
     retryLabel: "Retry",
     connecting: "Connecting to speech recognition...",
     recognizing: "Recognizing speech...",
-    missingConfig:
-      "Please configure the speech recognition endpoint or apiKey first.",
+    missingConfig: "Please configure the speech recognition endpoint or apiKey first.",
     errorDisconnected:
       "Speech recognition failed to connect. Check network proxies or request-header extensions and retry.",
     errorConnectionTimeout:

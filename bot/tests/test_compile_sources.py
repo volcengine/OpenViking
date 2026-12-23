@@ -23,13 +23,13 @@ from vikingbot.agent.tools.base import MultimodalToolResult, ToolContext
 from vikingbot.agent.tools.compile import CompileImageReadTool
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.bus.queue import MessageBus
-from vikingbot.compile import simple
 from vikingbot.compile.hashing import content_hash
+from vikingbot.compile.loop import CompileLoop, record_system_prompts
 from vikingbot.compile.models import CompileFailure, CompileLimits, SanitizedCompileRequest
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.service import BotCompileService, _CompileProvider
 from vikingbot.compile.skill_resources import EvidenceReader
-from vikingbot.compile.sources import pack_source_batches, read_source, split_source
+from vikingbot.compile.sources import pack_source_shards, read_source, split_source
 from vikingbot.config import loader
 from vikingbot.config.schema import Config, SessionKey
 from vikingbot.integrations.langfuse import LangfuseClient
@@ -38,12 +38,12 @@ from vikingbot.sandbox.backends.direct import DirectBackend
 from vikingbot.session.manager import SessionManager
 
 from openviking.models.model_error import ModelError, ModelErrorKind
+from openviking.utils import model_aimd
 from openviking.utils.image_input import (
     MAX_COMPILE_IMAGE_DOWNLOAD_BYTES,
     MAX_IMAGE_INPUT_DOWNLOAD_BYTES,
 )
 from openviking.utils.media_limits import DEFAULT_IMAGE_PREVIEW_MAX_DIMENSION
-from openviking_cli.exceptions import NotFoundError
 
 URI = "viking://resources/cedar/diagram.png"
 TEXT = "viking://resources/cedar/notes.md"
@@ -72,10 +72,11 @@ async def runtime(request, tmp_path):
     manager = SimpleNamespace(
         get_sandbox=AsyncMock(return_value=sandbox), to_workspace_id=lambda key: "compile-image"
     )
-    loop = simple.CompileLoop(
+    queue = model_aimd.OfflineModelQueue(4)
+    loop = CompileLoop(
         conversation_key=key,
         bus=MessageBus(),
-        provider=_CompileProvider(provider, asyncio.Semaphore(1)),
+        provider=_CompileProvider(provider, queue),
         workspace=tmp_path,
         model="vision-test",
         config=config,
@@ -112,6 +113,7 @@ async def runtime(request, tmp_path):
     try:
         yield pipeline, png
     finally:
+        queue.close()
         await sandbox.stop()
 
 
@@ -120,11 +122,11 @@ async def seed(runtime):
 
     async def inputs():
         materials = [(uri, await read_source(pipeline.client, uri)) for uri in (TEXT, URI)]
-        for batch in pack_source_batches(materials, pipeline.limits):
+        for batch in pack_source_shards(materials, pipeline.limits):
             yield batch
 
-    sources = await pipeline.seed(inputs())
-    return sources[-1]
+    shards = await pipeline.seed(inputs())
+    return shards[-1][-1]
 
 
 class ImageAnswer(BaseModel):
@@ -144,7 +146,8 @@ def image_assignment(source):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "backend,status", [("volcengine", 200), ("openai", 200), ("openai", 400), ("openai", 413)]
+    "backend,status",
+    [("volcengine", 200), ("openai", 200), ("openai", 400), ("openai", 413), ("openai", 429)],
 )
 async def test_compile_image_reaches_chat_completion_wire(
     runtime, tmp_path, monkeypatch, backend, status
@@ -188,12 +191,20 @@ async def test_compile_image_reaches_chat_completion_wire(
         {"role": "assistant", "content": json.dumps(answer)},
     ]
     requests = []
+    queue = pipeline.loop.provider._queue
+    monkeypatch.setattr(model_aimd, "MODEL_RATE_LIMIT_COOLDOWN_SECONDS", 0)
+    limited = False
 
     def handle(request):
+        nonlocal limited
+        assert queue.active == 1
+        if status == 429 and not limited:
+            limited = True
+            return httpx.Response(429, json={"error": {"message": "rate limited"}})
         body = json.loads(request.content)
         assert str(request.url) == f"{api_base}/chat/completions" and body["model"] == model
         requests.append(body)
-        if len(requests) == 2 and status != 200:
+        if len(requests) == 2 and status not in (200, 429):
             message = "Image too large" if status == 413 else "Model does not support image inputs"
             return httpx.Response(status, json={"error": {"message": message}})
         reply = replies[len(requests) - 1]
@@ -233,8 +244,9 @@ async def test_compile_image_reaches_chat_completion_wire(
             worker="image-reader",
             reader=EvidenceReader(pipeline.files, image_assignment(image)),
         )
-        if status == 200:
+        if status in (200, 429):
             assert (await response).answer == URI
+            assert queue.window.limit == (2 if status == 429 else 4)
         else:
             with pytest.raises(ModelError, match="Image too large|does not support image") as error:
                 await response
@@ -269,7 +281,7 @@ async def test_compile_records_distinct_system_prompts_across_workers(runtime, t
 
     async def capture(worker, content):
         with pipeline.loop.capture_system_prompts(pipeline.session_key, worker=worker):
-            await simple.record_system_prompts([{"role": "system", "content": content}])
+            await record_system_prompts([{"role": "system", "content": content}])
 
     await asyncio.gather(capture("a", "compile"), capture("b", "compile"))
     await capture("b", "summarize")
@@ -308,8 +320,9 @@ async def test_pipeline_inventory_combines_full_files_and_every_diff_page(runtim
     )
     service = BotCompileService.__new__(BotCompileService)
     request = pipeline.request.model_copy(update={"changes": changes})
-    files = await service._list_pipeline_source_files(pipeline.client, request)
+    files, notices = await service._list_pipeline_source_files(pipeline.client, request)
     assert files == sorted([*uris, *full_files])
+    assert notices == [{"uri": f"{root}/deleted.md", "change_type": "deleted"}]
     assert pipeline.client.diff_paths.await_args_list == [
         call([root], base="base", head="head", offset=offset) for offset in (0, 100)
     ]
@@ -410,12 +423,12 @@ async def test_memory_image_assignments_are_bounded_references(
     runtime, monkeypatch, budget, expected
 ):
     pipeline, png = runtime
-    limits = CompileLimits(source_batch_chars=200 if budget == "chars" else 40_000)
+    limits = CompileLimits(shard_chars=200 if budget == "chars" else 40_000)
     if budget == "bytes":
         monkeypatch.setattr(VikingMultiReadTool, "_MAX_INLINE_MEDIA_BYTES", len(png) * 2)
     uris = [URI.replace("diagram", str(i)) for i in range(5)]
     materials = [(uri, await read_source(pipeline.client, uri)) for uri in uris]
-    batches = pack_source_batches(materials, limits)
+    batches = pack_source_shards(materials, limits)
     assert [len(batch) for batch in batches] == expected
     read = VikingMultiReadTool()
     read._get_client, read._release_client = AsyncMock(return_value=pipeline.client), AsyncMock()
@@ -425,11 +438,24 @@ async def test_memory_image_assignments_are_bounded_references(
         assert references == [
             {"uri": p.uri, "sha256": content_hash(png), "media_kind": "image"} for p in batch
         ]
-        assert 0 < sum(p.input_chars for p in batch) <= limits.source_batch_chars
+        assert 0 < sum(p.input_chars for p in batch) <= limits.shard_chars
         native = await reader.execute(ToolContext(), uris=[p.uri for p in batch])
         assert isinstance(native, MultimodalToolResult)
         assert _inline_media_bytes([{"content": native.content}]) == len(batch) * len(png)
         assert len(batch) * len(png) <= VikingMultiReadTool._MAX_INLINE_MEDIA_BYTES
+
+
+def test_small_sources_share_a_shard_within_the_character_budget():
+    """One shard is one worker's input, so small files share it and keep reading order."""
+    limits = CompileLimits(shard_chars=100)
+    materials = [(TEXT.replace("notes", f"note{index}"), "x" * 40) for index in range(5)]
+    shards = pack_source_shards(materials, limits)
+    assert [[part.uri.rsplit("/", 1)[1] for part in shard] for shard in shards] == [
+        ["note0.md", "note1.md"],
+        ["note2.md", "note3.md"],
+        ["note4.md"],
+    ]
+    assert all(sum(part.input_chars for part in shard) <= 100 for shard in shards)
 
 
 @pytest.mark.asyncio
@@ -541,42 +567,6 @@ async def test_compile_resizes_when_full_resolution_encoding_exceeds_budget(
     assert len(data) <= budget
     with Image.open(BytesIO(data)) as preview:
         assert preview.size == (900, 500)
-
-
-async def test_simple_compile_multi_read_preserves_images_and_per_uri_errors(runtime):
-    pipeline, png = runtime
-    client = pipeline.client
-    target = pipeline.target + "/findings.md"
-    client.read_raw.side_effect = NotFoundError("missing")
-    client.write = AsyncMock(return_value={"uri": target, "content_updated": True})
-
-    async def run_agent(*, tool_registry, **kwargs):
-        reader = tool_registry.get("openviking_multi_read")
-        context = ToolContext()
-        missing = "viking://resources/cedar/missing.md"
-        client.read_content.side_effect = FileNotFoundError(missing)
-        result = await reader.execute(context, uris=[URI, missing])
-        assert isinstance(result, MultimodalToolResult)
-        assert URI in result.text and missing in result.text.errors
-        assert _inline_media_bytes([{"content": result.content}]) == len(png)
-        assert (await reader.execute(context, uris=[missing])).startswith("Error:")
-        writer = tool_registry.get("openviking_write")
-        await writer.execute(context, path="findings.md", content=f"[Source]({URI})")
-        return "Done.", None, [], {}, 1
-
-    pipeline.loop._run_agent_loop = run_agent
-    result = await simple.run(
-        pipeline.loop,
-        client,
-        pipeline.request,
-        pipeline.request.from_,
-        pipeline.skill,
-        pipeline.session_key,
-        {},
-        AsyncMock(),
-        {},
-    )
-    assert result.created == [target]
 
 
 @pytest.mark.asyncio

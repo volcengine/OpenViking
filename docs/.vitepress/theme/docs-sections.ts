@@ -81,6 +81,9 @@ export const sections: DocSection[] = [
         p('features/team-experiences'),
         p('features/memory-consolidation')
       ]),
+      g('Multimodal Content Understanding', '多模态内容理解', [
+        p('features/understanding-api')
+      ]),
       g('Tenancy, access, and privacy', '多租户、权限与隐私', [
         p('features/tenancy-and-peers'),
         p('features/access-control'),

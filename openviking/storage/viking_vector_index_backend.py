@@ -244,18 +244,40 @@ class _AsyncVectorAdapter:
         self._closing = False
         self._closed = False
 
+        make_reader = getattr(type(adapter), "make_async_reader", None)
+        self._async_reader = make_reader(adapter) if make_reader is not None else None
+
     async def call(self, method_name: str, /, *args: Any, **kwargs: Any) -> Any:
         if method_name == "close":
-            return await run_to_completion(lambda: asyncio.to_thread(self._close))
+
+            async def close():
+                try:
+                    await asyncio.to_thread(self._close)
+                finally:
+                    if self._async_reader is not None:
+                        await self._async_reader.close()
+
+            return await run_to_completion(close)
+        if (
+            method_name == "query"
+            and self._async_reader is not None
+            and self._async_reader.supports(kwargs)
+        ):
+            return await self._admit(lambda: self._async_reader.query(**kwargs))
         return await self.run(getattr(self._adapter, method_name), *args, **kwargs)
 
     async def run(self, func: Any, /, *args: Any, **kwargs: Any) -> Any:
+        return await self._admit(
+            lambda: run_to_completion(lambda: asyncio.to_thread(func, *args, **kwargs))
+        )
+
+    async def _admit(self, operation):
         with self._condition:
             if self._closing:
                 raise RuntimeError("Vector adapter is closing")
             self._active += 1
         try:
-            return await run_to_completion(lambda: asyncio.to_thread(func, *args, **kwargs))
+            return await operation()
         finally:
             with self._condition:
                 self._active -= 1

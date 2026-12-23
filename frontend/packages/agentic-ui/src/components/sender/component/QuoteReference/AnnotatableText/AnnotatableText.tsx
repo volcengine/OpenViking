@@ -4,13 +4,13 @@
  */
 "use client";
 
+import type { Ref } from "react";
 import { useConfig } from "../../../../config-provider";
 import { Button, Input, Trigger } from "@arco-design/web-react";
 import classNames from "clsx";
 import { ArrowUp, Trash2 } from "lucide-react";
 import {
   type ComponentRef,
-  forwardRef,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -18,10 +18,7 @@ import {
 } from "react";
 
 import type { QuoteReferenceItem } from "../interface";
-import type {
-  AnnotatableTextInstance,
-  AnnotatableTextProps,
-} from "./interface";
+import type { AnnotatableTextInstance, AnnotatableTextProps } from "./interface";
 
 import { useTextAnnotation } from "./useTextAnnotation";
 import { useT } from "../../../../../i18n";
@@ -43,10 +40,10 @@ const EMPTY_ITEMS: QuoteReferenceItem[] = [];
  * 因此气泡走 overlay 绝对定位于片段末尾上方，不占文字流、不改原布局，
  * 且可作用于任意已渲染 DOM（纯文本或富文本）。
  */
-export const AnnotatableText = forwardRef<
-  AnnotatableTextInstance,
-  AnnotatableTextProps
->((props, ref) => {
+export const AnnotatableText = ({
+  ref,
+  ...props
+}: AnnotatableTextProps & { ref?: Ref<AnnotatableTextInstance> }) => {
   const agenticConfig = useConfig();
   const prefixCls = agenticConfig.getPrefixCls("sender");
 
@@ -223,9 +220,7 @@ export const AnnotatableText = forwardRef<
     clearNativeSelection();
   }
 
-  function renderToolbarContent(
-    current: Extract<Composer, { mode: "toolbar" }>,
-  ) {
+  function renderToolbarContent(current: Extract<Composer, { mode: "toolbar" }>) {
     const defaultActions = (
       <button
         type="button"
@@ -261,9 +256,7 @@ export const AnnotatableText = forwardRef<
 
   function renderCreateContent(current: Extract<Composer, { mode: "create" }>) {
     const defaultContent = (
-      <div
-        className={`${prefixCls}-quote-reference-annotatable-text--create-box`}
-      >
+      <div className={`${prefixCls}-quote-reference-annotatable-text--create-box`}>
         <Input
           ref={createInputRef}
           className={`${prefixCls}-quote-reference-annotatable-text--create-input`}
@@ -302,9 +295,7 @@ export const AnnotatableText = forwardRef<
   function renderEditContent(current: Extract<Composer, { mode: "edit" }>) {
     const editIndex = current.index;
     const defaultContent = (
-      <div
-        className={`${prefixCls}-quote-reference-annotatable-text--edit-box`}
-      >
+      <div className={`${prefixCls}-quote-reference-annotatable-text--edit-box`}>
         <Input.TextArea
           ref={editInputRef}
           className={`${prefixCls}-quote-reference-annotatable-text--edit-area`}
@@ -313,9 +304,7 @@ export const AnnotatableText = forwardRef<
           onChange={setDraftComment}
           placeholder={t("commentPlaceholder")}
         />
-        <div
-          className={`${prefixCls}-quote-reference-annotatable-text--edit-footer`}
-        >
+        <div className={`${prefixCls}-quote-reference-annotatable-text--edit-footer`}>
           <button
             type="button"
             className={`${prefixCls}-quote-reference-annotatable-text--icon-btn`}
@@ -387,9 +376,7 @@ export const AnnotatableText = forwardRef<
       {/* 内容层：纯文本走内置排版；富文本(children)不套内置排版，避免干扰其自身布局 */}
       <div
         className={
-          children
-            ? undefined
-            : `${prefixCls}-quote-reference-annotatable-text--text`
+          children ? undefined : `${prefixCls}-quote-reference-annotatable-text--text`
         }
         onMouseUp={handleMouseUp}
       >
@@ -481,7 +468,7 @@ export const AnnotatableText = forwardRef<
       ) : null}
     </div>
   );
-});
+};
 
 AnnotatableText.displayName = "AnnotatableText";
 

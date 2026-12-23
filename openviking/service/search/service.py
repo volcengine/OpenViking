@@ -10,7 +10,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 from openviking.core.item_search import validate_item_search_options
-from openviking.core.namespace_policy import is_system_uri
+from openviking.core.namespace_policy import is_file_only_namespace
 from openviking.core.retrieval_types import SearchType
 from openviking.core.search_args import validate_search_args
 from openviking.models.rerank import RerankClient
@@ -36,9 +36,10 @@ logger = get_logger(__name__)
 
 
 def _reject_system_targets(target_uri: Union[str, List[str]]) -> None:
+    """Reject semantic search on namespaces that have no VikingDB index."""
     targets = [target_uri] if isinstance(target_uri, str) else target_uri
     for uri in targets:
-        if uri and is_system_uri(uri):
+        if uri and is_file_only_namespace(uri):
             raise InvalidArgumentError(f"search is not supported for namespace: {uri}")
 
 

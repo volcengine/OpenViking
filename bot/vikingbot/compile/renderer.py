@@ -11,10 +11,17 @@ from typing import Any
 
 import yaml
 
+from openviking.storage.manual_conflicts import conflict_tags_from_content
 from openviking.utils.path_safety import sanitize_relative_viking_path
+from openviking_cli.exceptions import InvalidArgumentError
 from vikingbot.compile.models import COMPILE_STAGING_ROOT
 
 _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+_CONFLICT_BLOCK = re.compile(r"<!--\s*CONFLICTS_CONTENT\b(.*?)-->", re.DOTALL)
+_EMPTY_CONFLICTS = re.compile(
+    r"<!--[ \t]*CONFLICTS_CONTENT\b[ \t]*\r?\n[ \t]*(?:\[\s*\]|\{\s*\})[ \t]*\r?\n[ \t]*-->",
+    re.DOTALL,
+)
 _FRONTMATTER_START_RE = re.compile(rb"\A---[ \t]*\r?\n")
 _FRONTMATTER_END_RE = re.compile(rb"\r?\n---[ \t]*(?:\r?\n|\Z)")
 _OKF_TYPE_DECLARATION_RE = re.compile(rb"""(?m)^[ \t]*(?:type|["']type["'])[ \t]*:""")
@@ -101,6 +108,43 @@ def validate_declared_okf_markdown(path: str, content: bytes) -> str | None:
     return frontmatter["type"].strip()
 
 
+def normalize_conflict_blocks(content: str) -> str:
+    """Return the page with every empty conflict list written as an empty CONFLICTS_CONTENT comment.
+
+    Storage accepts only comma-separated JSON objects inside the comment, so a page that
+    states "no records" as ``[]`` or ``{}`` is rewritten to the empty form.
+    """
+    return _EMPTY_CONFLICTS.sub("<!-- CONFLICTS_CONTENT\n-->", content)
+
+
+def validate_resource_markdown(path: str, content: bytes) -> str | None:
+    """Return why storage refuses a resource page, or None when it stores the page as written."""
+    try:
+        validate_declared_okf_markdown(path, content)
+    except ValueError as exc:
+        return str(exc)
+    try:
+        text = normalize_conflict_blocks(content.decode("utf-8"))
+        for match in _CONFLICT_BLOCK.finditer(text):
+            if match.group(1).strip().startswith("["):
+                return "CONFLICTS_CONTENT holds comma-separated JSON objects with no outer array"
+        conflict_tags_from_content(text)
+        body = _CONFLICT_BLOCK.sub("", text)
+        for number, match in enumerate(_CONFLICT_BLOCK.finditer(text), 1):
+            payload = match.group(1).strip()
+            if not payload:
+                continue
+            for record in json.loads("[" + payload + "]"):
+                if record.get("state") == "unfixed" and record["match_text"] not in body:
+                    return (
+                        f"CONFLICTS_CONTENT record {number}: match_text is not a sentence of "
+                        "the page body"
+                    )
+    except (UnicodeDecodeError, InvalidArgumentError) as exc:
+        return str(exc) or type(exc).__name__
+    return None
+
+
 def validate_relative_file_path(path: str) -> str:
     """Validate an output-relative path, rejecting metadata and internal staging directories."""
     relative = sanitize_relative_viking_path(path).strip("/")
@@ -121,6 +165,11 @@ def validate_relative_file_path(path: str) -> str:
 def output_path_key(path: str) -> str:
     """Identify case and Unicode aliases before writing to portable storage."""
     return unicodedata.normalize("NFC", validate_relative_file_path(path)).casefold()
+
+
+def output_title_key(title: str) -> str:
+    """Identify titles that Shuffle groups together regardless of case or punctuation."""
+    return " ".join(character for character in title.casefold() if character.isalnum())
 
 
 def is_root_index(path: str) -> bool:
@@ -205,6 +254,7 @@ __all__ = [
     "declared_frontmatter",
     "is_root_index",
     "output_path_key",
+    "output_title_key",
     "render_root_index",
     "validate_declared_okf_markdown",
     "validate_relative_file_path",

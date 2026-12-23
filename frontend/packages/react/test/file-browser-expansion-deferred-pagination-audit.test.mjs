@@ -62,15 +62,15 @@ for (const [foldWhilePending, holdSibling] of [
         OpenVikingProvider,
         {
           fetch,
-          baseURL: 'https://ov.test',
+          baseUrl: 'https://ov.test',
           queryClient: new QueryClient({
             defaultOptions: { queries: { retry: false } },
           }),
         },
         h(FileBrowser, {
           rootUri: root,
-          dashboardKinds: [],
-          defaultExpansionSnapshot: {
+          slots: { dashboard: null },
+          defaultExpansion: {
             expandedUris: [parent, child, ...(holdSibling ? [sibling] : [])],
             collapsedUris: [folded],
           },

@@ -98,10 +98,6 @@
   font: inherit;
 }
 
-.ov-viking-bot__composer--compact {
-  padding: 6px 8px 8px;
-}
-
 .ov-viking-bot__composer-hint {
   margin: 0;
   color: var(--ov-viking-bot-text-muted);

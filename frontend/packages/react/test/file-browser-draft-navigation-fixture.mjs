@@ -44,7 +44,7 @@ async function setup(nextRows = () => [nextRow]) {
     tree(fetch, undefined, {
       ref,
       defaultUri: current,
-      onUriChange: (uri) => uriChanges.push(uri),
+      onNavigate: ({ uri: uri }) => uriChanges.push(uri),
     }),
   );
   await click(view.container.querySelector('button[aria-label="Edit"]'));
