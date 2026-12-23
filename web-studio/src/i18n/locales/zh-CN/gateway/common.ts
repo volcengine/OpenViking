@@ -217,8 +217,6 @@ const common = {
     headerValue: '请填写“{{name}}”的取值',
     aliasTarget: '请填写“{{name}}”对应的上游模型',
     contextWindow: '“{{name}}”的上下文窗口至少为 {{min}} Token',
-    protocolUnsupported:
-      '$t(enums.vendor.{{vendor}}) 不提供 $t(enums.protocol.{{protocol}}) 接口。请换一种协议，或者把服务商改成“$t(enums.vendor.generic)”。',
   },
   units: {
     bytes: '字节',

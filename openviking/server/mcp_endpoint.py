@@ -1586,11 +1586,12 @@ async def remember(messages: list[StoreMessage]) -> str:
     ctx = _get_ctx()
     session_id = f"mcp-store-{uuid.uuid4().hex[:12]}"
     session = await service.sessions.open(session_id, ctx, auto_create=True)
-    added = 0
-    for msg in messages:
-        if msg.content:
-            await session.add_message_async(msg.role, [TextPart(text=msg.content)])
-            added += 1
+    specs = [
+        {"role": msg.role, "parts": [TextPart(text=msg.content)]} for msg in messages if msg.content
+    ]
+    if specs:
+        await session.add_messages_async(specs)
+    added = len(specs)
     result = await service.sessions.commit_async(session_id, ctx)
     task_id = result.get("task_id")
     if not task_id:

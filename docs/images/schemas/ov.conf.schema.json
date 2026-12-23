@@ -3447,7 +3447,7 @@
       "properties": {
         "async_read_pool_size": {
           "default": 64,
-          "description": "Maximum async dense-read connections per adapter, independent of synchronous connections. Zero selects the default of 64.",
+          "description": "Maximum async read-only connections per adapter, independent of the general-purpose pool budget. Shared by dense queries and stateless reads such as point get. Zero selects the default of 64.",
           "minimum": 0,
           "title": "Async Read Pool Size",
           "type": "integer"
@@ -3461,7 +3461,7 @@
         },
         "connection_pool_max_size": {
           "default": 64,
-          "description": "Maximum synchronous connections per adapter, including reserved writes.",
+          "description": "Maximum general-purpose async connections per adapter, including reserved writes.",
           "minimum": 1,
           "title": "Connection Pool Max Size",
           "type": "integer"
@@ -3474,7 +3474,7 @@
         },
         "connection_pool_write_size": {
           "default": 0,
-          "description": "Connections reserved for writes from the synchronous pool maximum. Zero keeps one shared pool; positive values enable separate read/write pools.",
+          "description": "Connections reserved for writes from the general-purpose pool maximum. Zero keeps one shared pool; positive values enable separate read/write pools.",
           "minimum": 0,
           "title": "Connection Pool Write Size",
           "type": "integer"
@@ -4775,6 +4775,18 @@
           },
           "title": "Models",
           "type": "array"
+        },
+        "models_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Models Url"
         },
         "name": {
           "title": "Name",

@@ -270,7 +270,7 @@ async def assemble_context(
         detail=pins,
     )
 
-    rendered = render_context(plan.entries) if params.render else ""
+    rendered = render_context(plan.entries)
 
     digest = ""
     rewrite_status = "off"
@@ -302,7 +302,7 @@ async def assemble_context(
         else:
             digest, rewrite_status, rewrite_usage = await rewrite_context(
                 query=params.query,
-                rendered=rendered or render_context(plan.entries),
+                rendered=rendered,
                 max_bullets=params.rewrite_max_bullets,
                 valid_uris=[entry.uri for entry in plan.entries],
                 planner=planner,

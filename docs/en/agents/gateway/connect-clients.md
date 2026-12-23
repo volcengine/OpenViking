@@ -74,7 +74,7 @@ wire_api = "responses"
 env_key = "OPENVIKING_GATEWAY_KEY"
 ```
 
-Codex tries WebSocket (HTTP 426) and falls back to HTTP automatically. For ChatGPT subscriptions, add [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) as a *Generic* **Responses** upstream.
+Codex tries WebSocket (HTTP 426) and falls back to HTTP automatically. For ChatGPT subscriptions, add [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) as a *Custom* **Responses** upstream.
 
 ### Chat clients and SDKs {#chat-clients-and-sdks}
 

@@ -135,6 +135,7 @@ function cleanInput(input: UpstreamInput): UpstreamInput {
     ...input,
     name: input.name.trim(),
     base_url: input.base_url.trim(),
+    models_url: input.models_url?.trim() || null,
     api_key: input.api_key.trim(),
   }
 }
@@ -173,23 +174,17 @@ function UpstreamEditorForm({ stored, usedBy }: UpstreamEditorFormProps) {
     )
   }, [])
 
-  /** Sets a field without visiting it, for values the form fills in itself. */
-  const fill = React.useCallback(
-    <TField extends UpstreamField>(
-      field: TField,
-      value: UpstreamInput[TField],
-    ) => {
-      setDraft((current) => ({ ...current, [field]: value }))
-    },
-    [],
-  )
+  /** Sets fields without visiting them, for values the form fills in itself. */
+  const fill = React.useCallback((values: Partial<UpstreamInput>) => {
+    setDraft((current) => ({ ...current, ...values }))
+  }, [])
 
   const change = React.useCallback(
     <TField extends UpstreamField>(
       field: TField,
       value: UpstreamInput[TField],
     ) => {
-      fill(field, value)
+      fill({ [field]: value })
       visit(field)
     },
     [fill, visit],
@@ -197,10 +192,7 @@ function UpstreamEditorForm({ stored, usedBy }: UpstreamEditorFormProps) {
 
   const errorFor = (field: UpstreamField) => {
     const issue = errors[field]
-    // The editor never picks a protocol the provider lacks, so that error
-    // comes from a stored upstream and shows before any field is visited.
-    const shown = visited.has(field) || field === 'protocol'
-    return issue && shown ? t(issue.key, issue.values) : undefined
+    return issue && visited.has(field) ? t(issue.key, issue.values) : undefined
   }
 
   const save = useMutation({
