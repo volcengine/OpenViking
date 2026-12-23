@@ -444,6 +444,14 @@ _SEARCH_LEVEL_DESCRIPTION = (
     "In mode='list', filter indexed representation levels: "
     "0=abstract, 1=overview, 2=detail/content; ignored in mode='context'."
 )
+_SEARCH_MODE_DESCRIPTION = (
+    "'list' returns ranked hits with tags (optional read_content). "
+    "'context' returns assembled text without tags (optional detail)."
+)
+_SEARCH_AS_ITEM_DESCRIPTION = (
+    "Commercial VikingDB, mode='list' only. Return Item roots with max (default) or sum aggregation. "
+    "Ignores session context. Omit read_content and events_time_decay_protection."
+)
 _EVENTS_TIME_DECAY_DESCRIPTION = (
     "Apply updated_at-based recency decay after an unpenalized protection window; "
     "use '0' or a non-negative integer plus m, h, or d (for example, 2d), and "
@@ -461,9 +469,7 @@ _PURPOSE_DESCRIPTION = (
     "'chat' or 'coding' instead of limit; ignored when quotas is given."
 )
 _DETAIL_DESCRIPTION = (
-    "In mode='context', pin every category to abstract, overview, or full detail instead "
-    "of its default ('auto'); entries still drop to a lower tier when the token budget "
-    "runs short."
+    "Omit in mode='list'. In mode='context', set the detail level within the token budget."
 )
 _QUERY_EXPANSION_DESCRIPTION = (
     "In mode='context' with session_id, 'auto' may expand the query using session "
@@ -482,9 +488,9 @@ _SEARCH_ARGS_DESCRIPTION = (
     '{"bm25_k1": >0, "bm25_b": 0..1, "post_process_input_limit": limit..2000000}.'
 )
 _DETAIL_BY_CATEGORY_DESCRIPTION = (
-    "In mode='context', request abstract, overview, or full detail per category "
-    "(events, entities, preferences, experiences, resources, skills, or memories); "
-    "do not combine with a non-auto detail value."
+    "Omit in mode='list'. In mode='context', set abstract, overview, or full per category "
+    "(events, entities, preferences, experiences, resources, skills, or memories). "
+    "Do not combine with a non-auto detail value."
 )
 _DEDUP_TURNS_DESCRIPTION = (
     "In mode='context' with session_id, suppress URIs served with content within "
@@ -632,7 +638,10 @@ _MCP_CONTEXT_ONLY_ALIASES = {
 async def search(
     query: str,
     search_type: SearchType = "semantic",
-    target_uri: str = "",
+    target_uri: Annotated[
+        str,
+        Field(description="Only in mode='list'. Limit hits to this URI."),
+    ] = "",
     session_id: Optional[str] = None,
     limit: int = 10,
     min_score: Optional[float] = None,
@@ -648,7 +657,10 @@ async def search(
         Optional[List[str]],
         Field(description=_TAG_FILTER_DESCRIPTION),
     ] = None,
-    mode: Literal["list", "context"] = "list",
+    mode: Annotated[
+        Literal["list", "context"],
+        Field(description=_SEARCH_MODE_DESCRIPTION),
+    ] = "list",
     query_expansion: Annotated[
         Literal["off", "auto"],
         Field(description=_QUERY_EXPANSION_DESCRIPTION),
@@ -701,7 +713,10 @@ async def search(
         int,
         Field(ge=1, le=20, description=_REWRITE_MAX_BULLETS_DESCRIPTION),
     ] = 6,
-    read_content: bool = False,
+    read_content: Annotated[
+        bool,
+        Field(description="Only in mode='list'. Include stored content with ranked hits."),
+    ] = False,
     events_time_decay_protection: Annotated[
         Optional[str],
         Field(description=_EVENTS_TIME_DECAY_DESCRIPTION),
@@ -710,22 +725,16 @@ async def search(
         Optional[Dict[str, Any]],
         Field(description=_SEARCH_ARGS_DESCRIPTION),
     ] = None,
-    search_as_item: bool = False,
+    search_as_item: Annotated[bool, Field(description=_SEARCH_AS_ITEM_DESCRIPTION)] = False,
     filter: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Retrieval with optional session context and intent analysis.
+    """Search memories, resources, and skills.
 
-    ``mode="list"`` returns ranked memories, resources, and skills with URI,
-    abstract, and score. ``mode="context"`` returns an injection-ready,
-    token-budgeted context block. List results include matched tags; assembled
-    context does not expose tag metadata.
-    ``target_uri`` is only supported in list mode. ``read_content`` only expands
-    stored content; use ``read`` explicitly to execute a Live Context node.
-    On commercial VikingDB, list mode with ``search_as_item=true`` returns Item roots with max scores.
-    Item mode supports sum aggregation and skips session context and content reads.
+    - mode="list" (default) returns ranked results. Omit detail and detail_by_category.
+    - mode="context" returns assembled context. Omit read_content and target_uri.
 
-    When the user asks to use Live Context, search with ``mode="list"``,
-    ``tags=["node_type=live_context"]``, and ``level=[2]``.
+    For Live Context, use mode="list", tags=["node_type=live_context"], and level=[2].
+    Call read(uri=...) to execute the node. read_content does not execute it.
     """
     try:
         validate_event_time_decay_request(events_time_decay_protection)
