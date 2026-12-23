@@ -133,6 +133,20 @@ async function previousConfigForProcess(processInfo, release) {
   return previousConfig;
 }
 
+// PM2 can finish deleting the app after its CLI has timed out. Wait briefly
+// for an in-flight stop, but never replace an app whose absence is unconfirmed.
+async function confirmDeleted(app, options) {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const processes = await pm2Processes({ ...options, commandTimeoutMs: Math.max(1, deadline - Date.now()) });
+    const matches = processes.filter((info) => info?.name === app);
+    if (!matches.length) return true;
+    if (matches.length !== 1 || matches[0].pm2_env?.status !== 'stopping') return false;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return false;
+}
+
 async function upgradeApp(spec, {
   baseDir,
   release,
@@ -159,7 +173,12 @@ async function upgradeApp(spec, {
   }
   const previousConfig = previous ? await previousConfigForProcess(previous, release) : null;
   if (previous) {
-    await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: stopTimeout, env: pm2Env });
+    try {
+      await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: 30_000, env: pm2Env });
+    } catch (error) {
+      const deleted = await confirmDeleted(spec.app, { pm2Bin, execFileImpl, pm2Env }).catch(() => false);
+      if (!deleted) throw error;
+    }
   }
 
   try {
