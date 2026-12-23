@@ -92,6 +92,7 @@ function frontendTestArguments(targets) {
       ? targets
       : [
           'scripts/package.test.mjs',
+          'scripts/monitoring-docs.test.mjs',
           'scripts/test-process.test.mjs',
           'scripts/react-release*.test.mjs',
           'scripts/release-notes*.test.mjs',
