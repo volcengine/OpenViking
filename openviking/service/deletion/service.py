@@ -10,7 +10,11 @@ import time
 from typing import Any, Optional
 from uuid import uuid4
 
-from openviking.core.namespace import canonical_user_root
+from openviking.core.namespace import (
+    BUCKET_TEMP_ROOT,
+    BUCKET_USER_ROOT,
+    canonical_user_root,
+)
 from openviking.pyagfs.exceptions import AGFSNotSupportedError
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
@@ -18,6 +22,8 @@ from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TA
 from openviking.service.task.tracker import TaskStatus, get_task_tracker
 from openviking.service.task.tracker_concurrency import OwnerLoopDispatcher, run_to_completion
 from openviking.service.task.work_index import bind_task_context, extract_task_metadata
+from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
+from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessResult
 from openviking_cli.exceptions import NotFoundError
@@ -27,7 +33,7 @@ from openviking_cli.utils.logger import get_logger
 logger = get_logger(__name__)
 
 _CANCEL_WAIT_SECONDS = 10 * 60
-_BUCKET_TEMP_ROOT = "viking://buckets/temp"
+_CLEANUP_LOCK_TIMEOUT_SECONDS = 5.0
 _ACTIVE_TASK_STATUSES = (
     TaskStatus.PENDING,
     TaskStatus.RUNNING,
@@ -85,10 +91,10 @@ class DeletionService:
 
     async def initialize(self) -> None:
         """Bind the queue consumer and reconcile persisted deletion fences."""
-        self._service.viking_fs.set_deletion_guard(self._is_deleting)
         creation_guard = (
             self._creation_blocked if self._require_registered_identity else self._is_deleting
         )
+        self._service.viking_fs.set_deletion_guard(creation_guard)
         get_task_tracker().set_deletion_guard(creation_guard)
         compile_service = getattr(self._service, "compile", None)
         lifecycle = getattr(compile_service, "lifecycle", None)
@@ -305,12 +311,76 @@ class DeletionService:
                 )
             )
 
-    async def _delete_user_files(self, ctx: RequestContext, task_id: str) -> None:
+    async def _delete_user_storage(self, ctx: RequestContext, task_id: str) -> None:
+        """Delete every user-owned storage tree under one short-wait lock."""
+        viking_fs = self._service.viking_fs
+        user_id = ctx.user.user_id
+        active = await get_task_tracker().list_tasks(
+            account_id=ctx.account_id,
+            user_id=user_id,
+            statuses=tuple(status.value for status in _ACTIVE_TASK_STATUSES),
+            limit=None,
+        )
+        if active:
+            raise RuntimeError(
+                f"Cannot delete user storage while {len(active)} active tasks are running"
+            )
         configs = self._service.privacy_configs
         assert configs is not None
         policies = configs.data_policies
-        async with policies.authorize_user_deletion(ctx.account_id, ctx.user.user_id, task_id):
-            await self._service.viking_fs.rm(canonical_user_root(ctx), recursive=True, ctx=ctx)
+        bucket_uris = (
+            f"{BUCKET_TEMP_ROOT}/{user_id}",
+            f"{BUCKET_USER_ROOT}/{user_id}",
+        )
+        user_root = canonical_user_root(ctx)
+        async with policies.authorize_user_deletion(ctx.account_id, user_id, task_id):
+            guard = PathLockGuard(viking_fs.async_agfs)
+            try:
+                requests = [
+                    {"path": viking_fs._uri_to_path(uri, ctx=ctx), "kind": "tree"}
+                    for uri in (*bucket_uris, user_root)
+                ]
+                try:
+                    await guard.acquire(
+                        lambda: viking_fs.async_agfs.pathlock_acquire_batch(
+                            requests,
+                            timeout_secs=_CLEANUP_LOCK_TIMEOUT_SECONDS,
+                            fs_ctx={"account_id": ctx.account_id},
+                        )
+                    )
+                except LockAcquisitionError as exc:
+                    raise ResourceBusyError(
+                        f"User storage is being processed: {user_id}",
+                        uri=bucket_uris[1],
+                    ) from exc
+                for uri in bucket_uris:
+                    try:
+                        await viking_fs.remove_files(
+                            uri,
+                            recursive=True,
+                            ctx=ctx,
+                            lease_ref=guard.lease,
+                            auto_pathlock=False,
+                        )
+                    except Exception as exc:
+                        if not is_not_found_error(exc):
+                            raise
+                try:
+                    await viking_fs.rm(
+                        user_root,
+                        recursive=True,
+                        ctx=ctx,
+                        lease_ref=guard.lease,
+                        auto_pathlock=False,
+                    )
+                except Exception as exc:
+                    if not is_not_found_error(exc):
+                        raise
+                for uri in (*bucket_uris, user_root):
+                    if await viking_fs.exists(uri, ctx=ctx, bypass_cache=True):
+                        raise RuntimeError(f"User storage still exists after deletion: {uri}")
+            finally:
+                await guard.close()
 
     async def _process(self, message: dict[str, Any]) -> Optional[str]:
         task_id = message["task_id"]
@@ -359,13 +429,6 @@ class DeletionService:
             if watches is not None:
                 await run_to_completion(lambda: watches.delete_tasks(account_id, user_id))
             await run_to_completion(lambda: self._cancel_tasks(account_id, user_id))
-            await run_to_completion(
-                lambda: tracker.delete_tasks(
-                    account_id,
-                    user_id,
-                    allow_active_types={"user_delete"} if user_id is None else (),
-                )
-            )
 
             vectors = self._service.viking_fs.vector_store
             if vectors is not None:
@@ -397,8 +460,7 @@ class DeletionService:
                 await run_to_completion(lambda: self._delete_account_files(account_id))
                 await run_to_completion(lambda: self._delete_account_snapshots(account_id))
             else:
-                await run_to_completion(lambda: self._delete_uploads(ctx))
-                await run_to_completion(lambda: self._delete_user_files(ctx, task_id))
+                await run_to_completion(lambda: self._delete_user_storage(ctx, task_id))
 
             compile_service = getattr(self._service, "compile", None)
             lifecycle = getattr(compile_service, "lifecycle", None)
@@ -409,6 +471,13 @@ class DeletionService:
             compile_cleanup = getattr(self._service, "compile_config_cleanup", None)
             if compile_cleanup is not None:
                 await run_to_completion(lambda: compile_cleanup(account_id, user_id))
+            await run_to_completion(
+                lambda: tracker.delete_tasks(
+                    account_id,
+                    user_id,
+                    allow_active_types={"user_delete"} if user_id is None else (),
+                )
+            )
             deleted = await run_to_completion(
                 lambda: self._manager.finish_deletion(account_id, user_id, task_id)
             )
@@ -500,23 +569,6 @@ class DeletionService:
             except KeyError:
                 # A Task created concurrently with this deletion withdraws itself.
                 continue
-
-    async def _delete_uploads(self, ctx: RequestContext) -> None:
-        # TODO: Unify user-deletion bucket cleanup in one entry point. Before
-        # cleanup, verify there are no running upload/task operations, then
-        # delete both the temp bucket and the entire
-        # viking://buckets/user/{user_id} tree together.
-        viking_fs = self._service.viking_fs
-        try:
-            await viking_fs.remove_files(
-                f"{_BUCKET_TEMP_ROOT}/{ctx.user.user_id}",
-                recursive=True,
-                ctx=ctx,
-                auto_pathlock=False,
-            )
-        except Exception as exc:
-            if not is_not_found_error(exc):
-                raise
 
 
 class _DeletionProcessor(DequeueHandlerBase):

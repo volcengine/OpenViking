@@ -1088,12 +1088,6 @@ class Session:
                 group, self._tool_output_externalization_config
             )
             messages.extend(group)
-        await persist_message_images(
-            messages,
-            viking_fs=self._viking_fs,
-            ctx=self.ctx,
-            logger=logger,
-        )
         await self._append_messages_authoritatively(messages)
         return messages
 
@@ -2653,6 +2647,12 @@ class Session:
                         else ""
                     )
                     extraction_messages = await self._tool_outputs.hydrate_for_extraction(messages)
+                    await persist_message_images(
+                        extraction_messages,
+                        viking_fs=self._viking_fs,
+                        ctx=self.ctx,
+                        logger=logger,
+                    )
                     usage_events_extracted = len(
                         await self._run_usage_reporting(
                             task_id=task_id,

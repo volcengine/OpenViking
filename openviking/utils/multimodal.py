@@ -29,15 +29,10 @@ IMAGE_MIME_BY_EXTENSION = {
 }
 
 
-def detect_image_format(data: bytes, logger: Any) -> str:
-    """Detect image MIME type from magic bytes, logging PNG fallbacks through the caller."""
+def detect_image_format_or_none(data: bytes) -> str | None:
+    """Return the image MIME type detected from magic bytes, or None when unknown."""
     if len(data) < 8:
-        logger.info(
-            "image input too small; using png format total=%d degraded=true",
-            len(data),
-            extra={"total": len(data), "degraded": True},
-        )
-        return "image/png"
+        return None
 
     if data[:8] == b"\x89PNG\r\n\x1a\n":
         return "image/png"
@@ -72,8 +67,24 @@ def detect_image_format(data: bytes, logger: Any) -> str:
         svg_sample.startswith(b"<?xml") and b"<svg" in svg_sample
     ):
         return "image/svg+xml"
+    return None
 
-    logger.info("image format unknown; using png format degraded=true", extra={"degraded": True})
+
+def detect_image_format(data: bytes, logger: Any) -> str:
+    """Detect image MIME type from magic bytes, logging PNG fallbacks through the caller."""
+    detected = detect_image_format_or_none(data)
+    if detected is not None:
+        return detected
+    if len(data) < 8:
+        logger.info(
+            "image input too small; using png format total=%d degraded=true",
+            len(data),
+            extra={"total": len(data), "degraded": True},
+        )
+    else:
+        logger.info(
+            "image format unknown; using png format degraded=true", extra={"degraded": True}
+        )
     return "image/png"
 
 

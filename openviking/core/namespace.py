@@ -58,6 +58,7 @@ def is_protected_container_root(parts: list[str]) -> bool:
             return True
     return False
 
+
 _CONTENT_TYPES_BY_SCOPE = {
     "user": {"memories": "memory", "resources": "resource", "skills": "skill"},
     "agent": {"skills": "skill"},
@@ -67,8 +68,11 @@ _PEER_CONTENT_SEGMENTS = frozenset({"memories", "resources"})
 _USER_RELATIVE_ROOT_SEGMENTS = frozenset({"peers", "privacy", "sessions"})
 _CONTENT_SEGMENT_BY_KIND = {"resource": "resources", "skill": "skills"}
 
+BUCKET_TEMP_ROOT = "viking://buckets/temp"
+BUCKET_USER_ROOT = "viking://buckets/user"
+
 # Account-level directories provisioned by DirectoryInitializer.
-BUCKET_ROOT_URIS = ("viking://buckets", "viking://buckets/temp", "viking://buckets/user")
+BUCKET_ROOT_URIS = ("viking://buckets", BUCKET_TEMP_ROOT, BUCKET_USER_ROOT)
 
 # ---------------------------------------------------------------------------
 # Buckets subpath registry

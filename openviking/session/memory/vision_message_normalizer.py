@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Normalize image messages into extraction-friendly text messages."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any, Dict, List, Optional
 
@@ -9,8 +10,8 @@ from openviking.message import Message
 from openviking.message.part import ImagePart, TextPart
 from openviking.observability.log_safety import short_hash
 from openviking.session.memory.image_bucket import is_memory_bucket_image_uri
+from openviking.utils.image_input import MAX_IMAGE_INPUT_DOWNLOAD_BYTES
 from openviking.utils.image_search import image_bytes_to_model_data_uri
-from openviking.utils.media_limits import MAX_MEDIA_FILE_BYTES
 
 IMAGE_DESCRIPTION_PROMPT = (
     "Describe this image for later memory extraction. Focus on durable, user-relevant "
@@ -88,12 +89,12 @@ def _make_bucket_image_loader(
             data = await viking_fs.read_file_bytes(
                 part.url,
                 ctx=ctx,
-                max_bytes=MAX_MEDIA_FILE_BYTES,
+                max_bytes=MAX_IMAGE_INPUT_DOWNLOAD_BYTES,
             )
             if not data:
                 return None
             file_name = str(part.url).rstrip("/").rsplit("/", 1)[-1]
-            return image_bytes_to_model_data_uri(data, file_name)
+            return await asyncio.to_thread(image_bytes_to_model_data_uri, data, file_name)
         except Exception as exc:
             if logger is not None:
                 logger.info(

@@ -4,15 +4,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
-import logging
 import re
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, List, Optional
 
-from openviking.core.namespace import uri_parts
+from openviking.core.namespace import BUCKET_USER_ROOT, uri_parts
 from openviking.message import Message
 from openviking.message.part import ImagePart
 from openviking.observability.log_safety import short_hash
@@ -21,9 +21,9 @@ from openviking.parse.network import (
     ParserNetworkOperation,
     create_parser_httpx_client,
 )
+from openviking.utils.image_input import MAX_IMAGE_INPUT_DOWNLOAD_BYTES
 from openviking.utils.image_search import is_data_image_uri, is_http_url, is_viking_uri
-from openviking.utils.media_limits import MAX_MEDIA_FILE_BYTES
-from openviking.utils.multimodal import detect_image_format
+from openviking.utils.multimodal import detect_image_format_or_none
 from openviking.utils.network_guard import (
     build_httpx_request_validation_hooks,
     ensure_public_remote_target,
@@ -55,14 +55,14 @@ _IMAGE_EXT_BY_MIME = {
     "image/svg+xml": "svg",
 }
 _MEMORY_BUCKET_IMAGE_URI_RE = re.compile(
-    r"viking://buckets/user/[a-zA-Z0-9_.@-]+/memory/"
+    rf"{re.escape(BUCKET_USER_ROOT)}/[a-zA-Z0-9_.@-]+/memory/"
     r"[^\s<>\]\)\"'，。；：！？、,;:!?（）【】《》]+"
 )
 
 
 def memory_bucket_root(ctx: "RequestContext") -> str:
     """Return the per-user memory bucket root."""
-    return f"viking://buckets/user/{ctx.user.user_id}/{MEMORY_BUCKET_SUBDIR}"
+    return f"{BUCKET_USER_ROOT}/{ctx.user.user_id}/{MEMORY_BUCKET_SUBDIR}"
 
 
 def is_memory_bucket_image_uri(uri: str, *, user_id: Optional[str] = None) -> bool:
@@ -88,12 +88,13 @@ def memory_bucket_image_uri(
     *,
     created_at: Any,
     data: bytes,
-    logger: Any = None,
 ) -> str:
     """Build the content-addressed calendar path for one stored image."""
     year, month, day = _bucket_date_parts(created_at)
-    mime_type = detect_image_format(data, logger or logging.getLogger(__name__))
-    ext = _IMAGE_EXT_BY_MIME.get(mime_type, "png")
+    mime_type = detect_image_format_or_none(data)
+    ext = _IMAGE_EXT_BY_MIME.get(mime_type) if mime_type else None
+    if ext is None:
+        raise ValueError("Unsupported or invalid image data")
     digest = hashlib.sha256(data).hexdigest()[:16]
     return f"{memory_bucket_root(ctx)}/{year}/{month}/{day}/{digest}.{ext}"
 
@@ -120,19 +121,19 @@ def _decode_data_image_uri(url: str) -> bytes:
     header, _, payload = url.partition(",")
     if not payload or ";base64" not in header.lower():
         raise ValueError("Unsupported image data URI")
-    if len(payload) > (MAX_MEDIA_FILE_BYTES * 4 // 3) + 4:
-        raise ValueError("Image exceeds the media file size limit")
+    if len(payload) > (MAX_IMAGE_INPUT_DOWNLOAD_BYTES * 4 // 3) + 4:
+        raise ValueError("Image exceeds the image size limit")
     try:
         data = base64.b64decode(payload)
     except (binascii.Error, ValueError) as exc:
         raise ValueError("Invalid base64 image data URI") from exc
-    if len(data) > MAX_MEDIA_FILE_BYTES:
-        raise ValueError("Image exceeds the media file size limit")
+    if len(data) > MAX_IMAGE_INPUT_DOWNLOAD_BYTES:
+        raise ValueError("Image exceeds the image size limit")
     return data
 
 
 async def _download_http_image(url: str) -> bytes:
-    ensure_public_remote_target(url)
+    await asyncio.to_thread(ensure_public_remote_target, url)
     client = create_parser_httpx_client(
         ParserNetworkContext(ParserNetworkOperation.HTTP_RESOURCE, url),
         timeout=_HTTP_TIMEOUT_SECONDS,
@@ -143,20 +144,24 @@ async def _download_http_image(url: str) -> bytes:
     async with client:
         async with client.stream("GET", url) as response:
             response.raise_for_status()
+            content_type = response.headers.get("content-type", "")
+            media_type = content_type.split(";", 1)[0].strip().lower()
+            if not media_type.startswith("image/"):
+                raise ValueError("HTTP response is not an image")
             content_length = response.headers.get("content-length")
             if content_length:
                 try:
                     declared = int(content_length)
                 except ValueError:
                     declared = 0
-                if declared > MAX_MEDIA_FILE_BYTES:
-                    raise ValueError("Image exceeds the media file size limit")
+                if declared > MAX_IMAGE_INPUT_DOWNLOAD_BYTES:
+                    raise ValueError("Image exceeds the image size limit")
             chunks: List[bytes] = []
             total = 0
             async for chunk in response.aiter_bytes():
                 total += len(chunk)
-                if total > MAX_MEDIA_FILE_BYTES:
-                    raise ValueError("Image exceeds the media file size limit")
+                if total > MAX_IMAGE_INPUT_DOWNLOAD_BYTES:
+                    raise ValueError("Image exceeds the image size limit")
                 chunks.append(chunk)
             return b"".join(chunks)
 
@@ -167,7 +172,6 @@ async def _store_image_part(
     message: Message,
     viking_fs: "VikingFS",
     ctx: "RequestContext",
-    logger: Any,
 ) -> Optional[str]:
     url = (part.url or "").strip()
     if not url:
@@ -175,17 +179,19 @@ async def _store_image_part(
     if is_viking_uri(url):
         if is_memory_bucket_image_uri(url, user_id=ctx.user.user_id):
             return url
-        data = await viking_fs.read_file_bytes(url, ctx=ctx, max_bytes=MAX_MEDIA_FILE_BYTES)
+        data = await viking_fs.read_file_bytes(
+            url, ctx=ctx, max_bytes=MAX_IMAGE_INPUT_DOWNLOAD_BYTES
+        )
     elif is_data_image_uri(url):
-        data = _decode_data_image_uri(url)
+        data = await asyncio.to_thread(_decode_data_image_uri, url)
     elif is_http_url(url):
         data = await _download_http_image(url)
     else:
         return None
     if not data:
         raise ValueError("Image data is empty")
-    target_uri = memory_bucket_image_uri(
-        ctx, created_at=message.created_at, data=data, logger=logger
+    target_uri = await asyncio.to_thread(
+        memory_bucket_image_uri, ctx, created_at=message.created_at, data=data
     )
     await viking_fs.write_file_bytes(target_uri, data, ctx=ctx)
     return target_uri
@@ -225,7 +231,7 @@ async def persist_message_images(
                 continue
             try:
                 target_uri = await _store_image_part(
-                    part, message=message, viking_fs=viking_fs, ctx=ctx, logger=logger
+                    part, message=message, viking_fs=viking_fs, ctx=ctx
                 )
             except Exception as exc:
                 _log_persist_failure(logger, message, part.url or "", exc)

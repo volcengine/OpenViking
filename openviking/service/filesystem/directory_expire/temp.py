@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from openviking.core.namespace import BUCKET_TEMP_ROOT
 from openviking.server.error_mapping import is_not_found_error
 from openviking.service.filesystem.directory_expire.bucket import BucketCalendarCleanup
 from openviking.service.task.tracker import get_task_tracker
@@ -21,14 +22,12 @@ class TempBucketCleanup(BucketCalendarCleanup):
     _scope_label = "Temp bucket"
 
     def _root_uri(self, ctx: "RequestContext") -> str:
-        return f"viking://buckets/temp/{ctx.user.user_id}"
+        return f"{BUCKET_TEMP_ROOT}/{ctx.user.user_id}"
 
     async def _should_skip_day(self, day_uri: str, ctx: "RequestContext") -> bool:
         return await self._day_has_active_pack_task(day_uri, ctx)
 
-    async def _day_has_active_pack_task(
-        self, day_uri: str, ctx: "RequestContext"
-    ) -> bool:
+    async def _day_has_active_pack_task(self, day_uri: str, ctx: "RequestContext") -> bool:
         try:
             refs = await self._viking_fs.ls(
                 f"{day_uri}/.ovpack-tasks",

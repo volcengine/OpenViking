@@ -159,27 +159,39 @@ def test_model_image_input_downsamples_large_non_universal_format():
         assert max(img.size) <= 64
 
 
-def test_model_image_input_converts_svg_to_png(monkeypatch):
-    png_buf = io.BytesIO()
-    Image.new("RGB", (8, 8), color=(0, 255, 0)).save(png_buf, format="PNG")
-    converted_png = png_buf.getvalue()
-    import openviking.parse.parsers.media.utils as media_utils
+def test_model_image_input_enforces_decode_pixel_budget(monkeypatch):
+    import openviking.utils.image_input as image_input
 
-    monkeypatch.setattr(media_utils, "_convert_svg_to_png", lambda data: converted_png)
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), color=(255, 0, 0)).save(buf, format="PNG")
+    monkeypatch.setattr(image_input, "MAX_IMAGE_INPUT_DECODE_PIXELS", 1)
+
+    with pytest.raises(ValueError, match="pixel decode budget"):
+        image_bytes_to_model_data_uri(buf.getvalue(), "sample.png")
+
+
+def test_model_image_input_composites_transparent_large_image_on_white():
+    buf = io.BytesIO()
+    Image.new("RGBA", (80, 80), color=(0, 0, 0, 0)).save(buf, format="PNG")
 
     data_uri = image_bytes_to_model_data_uri(
-        b"<svg xmlns='http://www.w3.org/2000/svg'></svg>", "sample.svg"
+        buf.getvalue(),
+        "transparent.png",
+        config=ImageConfig(
+            preview_max_dimension=32,
+            max_file_size_mb=100.0,
+            large_image_threshold_dimension=10,
+        ),
     )
 
     mime, model_bytes = _decode_data_uri(data_uri)
-    assert mime == "image/png"
-    assert model_bytes == converted_png
+    assert mime == "image/jpeg"
+    with Image.open(io.BytesIO(model_bytes)) as img:
+        assert max(img.size) <= 32
+        assert all(channel >= 250 for channel in img.getpixel((16, 16)))
 
 
-def test_model_image_input_keeps_svg_when_conversion_unavailable(monkeypatch):
-    import openviking.parse.parsers.media.utils as media_utils
-
-    monkeypatch.setattr(media_utils, "_convert_svg_to_png", lambda data: None)
+def test_model_image_input_keeps_svg_unchanged():
     svg = b"<svg xmlns='http://www.w3.org/2000/svg'></svg>"
 
     data_uri = image_bytes_to_model_data_uri(svg, "sample.svg")
@@ -187,6 +199,34 @@ def test_model_image_input_keeps_svg_when_conversion_unavailable(monkeypatch):
     mime, model_bytes = _decode_data_uri(data_uri)
     assert mime == "image/svg+xml"
     assert model_bytes == svg
+
+
+def test_model_image_input_preserves_high_bit_depth_image_bytes():
+    buf = io.BytesIO()
+    Image.new("I;16", (8, 8), color=32768).save(buf, format="TIFF")
+    data = buf.getvalue()
+
+    data_uri = image_bytes_to_model_data_uri(data, "sample.tiff")
+
+    mime, model_bytes = _decode_data_uri(data_uri)
+    assert mime == "image/tiff"
+    assert model_bytes == data
+
+
+def test_model_image_input_rejects_large_high_bit_depth_image():
+    buf = io.BytesIO()
+    Image.new("I;16", (80, 80), color=32768).save(buf, format="TIFF")
+
+    with pytest.raises(ValueError, match="Animated or high-bit-depth"):
+        image_bytes_to_model_data_uri(
+            buf.getvalue(),
+            "large.tiff",
+            config=ImageConfig(
+                preview_max_dimension=32,
+                max_file_size_mb=100.0,
+                large_image_threshold_dimension=10,
+            ),
+        )
 
 
 def test_model_image_input_keeps_undecodable_heic_bytes():

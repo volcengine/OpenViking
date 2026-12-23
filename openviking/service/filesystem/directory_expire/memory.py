@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from openviking.core.namespace import BUCKET_USER_ROOT
 from openviking.service.filesystem.directory_expire.bucket import BucketCalendarCleanup
 
 if TYPE_CHECKING:
@@ -18,4 +19,4 @@ class MemoryBucketCleanup(BucketCalendarCleanup):
     _scope_label = "Memory bucket"
 
     def _root_uri(self, ctx: "RequestContext") -> str:
-        return f"viking://buckets/user/{ctx.user.user_id}/memory"
+        return f"{BUCKET_USER_ROOT}/{ctx.user.user_id}/memory"

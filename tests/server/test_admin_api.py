@@ -54,7 +54,7 @@ from openviking.session.memory.memory_isolation_handler import MemoryIsolationHa
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry, get_default_registry
 from openviking.session.memory.patch_merge_context_provider import PatchMergeContextProvider
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
-from openviking_cli.exceptions import OpenVikingError
+from openviking_cli.exceptions import FailedPreconditionError, OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import get_openviking_config
 
@@ -3593,6 +3593,11 @@ async def test_remove_user(
     await admin_app.state.api_key_manager.set_frozen_file(acct, "bob", "memories/private.md", True)
     alice_upload_uri = "viking://buckets/temp/alice/2026/12/21/up-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     bob_upload_uri = "viking://buckets/temp/bob/2026/12/21/up-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    alice_memory_uri = "viking://buckets/user/alice/memory/2026/12/23/fedcba9876543210.png"
+    bob_memory_uri = "viking://buckets/user/bob/memory/2026/12/23/0123456789abcdef.png"
+    alice_ctx = RequestContext(user=UserIdentifier(acct, "alice"), role=Role.USER)
+    await admin_service.viking_fs.write_file_bytes(alice_memory_uri, b"alice image", ctx=alice_ctx)
+    await admin_service.viking_fs.write_file_bytes(bob_memory_uri, b"bob image", ctx=bob_ctx)
     upload_ctx = RequestContext(user=UserIdentifier(acct, "alice"), role=Role.ROOT)
     for upload_uri, user_id in ((alice_upload_uri, "alice"), (bob_upload_uri, "bob")):
         owner_ctx = RequestContext(user=UserIdentifier(acct, user_id), role=Role.USER)
@@ -3641,8 +3646,15 @@ async def test_remove_user(
     assert deletion_task["status"] == "completed"
     assert not await admin_service.viking_fs.exists(private_uri, ctx=bob_ctx)
     assert not await admin_service.viking_fs.exists(bob_upload_uri, ctx=upload_ctx)
+    assert not await admin_service.viking_fs.exists("viking://buckets/user/bob", ctx=upload_ctx)
     assert await admin_service.viking_fs.exists(alice_upload_uri, ctx=upload_ctx)
+    assert await admin_service.viking_fs.exists(alice_memory_uri, ctx=upload_ctx)
     assert not await admin_app.state.api_key_manager.has_user(acct, "bob")
+    # Deleted identities cannot keep writing after the deletion fence is removed.
+    with pytest.raises(FailedPreconditionError, match="deletion"):
+        await admin_service.viking_fs.write_file(
+            "viking://user/bob/memories/after-delete.md", "late", ctx=bob_ctx
+        )
     delete_gateway_data.assert_awaited_once_with(gateway, acct, "bob")
     assert (
         await get_task_tracker().get(
@@ -3661,6 +3673,210 @@ async def test_remove_user(
         headers=root_headers(),
     )
     assert missing.status_code == 404
+
+
+async def test_remove_user_blocks_storage_cleanup_while_tasks_are_active(
+    admin_client: httpx.AsyncClient,
+    admin_service: OpenVikingService,
+    admin_app: FastAPI,
+    monkeypatch,
+):
+    """Active upload tasks fail the cleanup before any storage is removed; retry succeeds."""
+    acct = _uid()
+    created = await admin_client.post(
+        "/api/v1/admin/accounts",
+        json={"account_id": acct, "admin_user_id": "alice"},
+        headers=root_headers(),
+    )
+    admin_headers = {"X-API-Key": created.json()["result"]["user_key"]}
+    resp = await admin_client.post(
+        f"/api/v1/admin/accounts/{acct}/users",
+        json={"user_id": "bob", "role": "user"},
+        headers=root_headers(),
+    )
+    assert resp.status_code == 200, resp.text
+    bob_ctx = RequestContext(user=UserIdentifier(acct, "bob"), role=Role.USER)
+    alice_ctx = RequestContext(user=UserIdentifier(acct, "alice"), role=Role.USER)
+    bob_uris = (
+        "viking://buckets/temp/bob/2026/12/23/up-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/content",
+        "viking://buckets/user/bob/memory/2026/12/23/0123456789abcdef.png",
+        "viking://user/bob/memories/private.md",
+    )
+    alice_uri = "viking://buckets/user/alice/memory/2026/12/23/fedcba9876543210.png"
+    for uri in bob_uris:
+        await admin_service.viking_fs.write_file_bytes(uri, b"bob", ctx=bob_ctx)
+    await admin_service.viking_fs.write_file_bytes(alice_uri, b"alice", ctx=alice_ctx)
+    active_task = await get_task_tracker().create(
+        "pack_import",
+        resource_id="bob-upload",
+        account_id=acct,
+        user_id="bob",
+    )
+    # Exercise the storage guard directly instead of waiting on task cancellation.
+    monkeypatch.setattr(admin_app.state.deletion_service, "_cancel_tasks", AsyncMock())
+
+    resp = await admin_client.delete(
+        f"/api/v1/admin/accounts/{acct}/users/bob", headers=admin_headers
+    )
+    assert resp.status_code == 202
+    task_id = resp.json()["result"]["task_id"]
+    failed = await _wait_for_task(admin_client, task_id)
+    assert failed["status"] == "failed"
+    assert "active tasks" in failed["error"]
+    assert (await admin_app.state.api_key_manager.get_deletion(acct, "bob"))["task_id"] == task_id
+    for uri in bob_uris:
+        assert await admin_service.viking_fs.exists(uri, ctx=bob_ctx)
+    assert await admin_service.viking_fs.exists(alice_uri, ctx=alice_ctx)
+
+    await get_task_tracker().complete(active_task.task_id, {}, account_id=acct, user_id="bob")
+    retried = await admin_client.delete(
+        f"/api/v1/admin/accounts/{acct}/users/bob", headers=admin_headers
+    )
+    assert retried.status_code == 202
+    retry_task_id = retried.json()["result"]["task_id"]
+    assert retry_task_id != task_id
+    completed = await _wait_for_task(admin_client, retry_task_id)
+    assert completed["status"] == "completed", completed
+    assert completed["result"] == {"deleted": True}
+    for uri in bob_uris:
+        assert not await admin_service.viking_fs.exists(uri, ctx=bob_ctx)
+    assert await admin_service.viking_fs.exists(alice_uri, ctx=alice_ctx)
+
+
+async def test_remove_user_retries_after_storage_lock_conflict(
+    admin_client: httpx.AsyncClient,
+    admin_service: OpenVikingService,
+    admin_app: FastAPI,
+    monkeypatch,
+):
+    """A held bucket lock fails after a short wait; the admin can retry DELETE later."""
+    from openviking.service.deletion import service as deletion_module
+
+    monkeypatch.setattr(deletion_module, "_CLEANUP_LOCK_TIMEOUT_SECONDS", 0.05)
+    acct = _uid()
+    created = await admin_client.post(
+        "/api/v1/admin/accounts",
+        json={"account_id": acct, "admin_user_id": "alice"},
+        headers=root_headers(),
+    )
+    admin_headers = {"X-API-Key": created.json()["result"]["user_key"]}
+    resp = await admin_client.post(
+        f"/api/v1/admin/accounts/{acct}/users",
+        json={"user_id": "bob", "role": "user"},
+        headers=root_headers(),
+    )
+    assert resp.status_code == 200, resp.text
+    bob_ctx = RequestContext(user=UserIdentifier(acct, "bob"), role=Role.USER)
+    memory_uri = "viking://buckets/user/bob/memory/2026/12/23/0123456789abcdef.png"
+    await admin_service.viking_fs.write_file_bytes(memory_uri, b"bob", ctx=bob_ctx)
+    lock_ctx = RequestContext(user=UserIdentifier(acct, "alice"), role=Role.ROOT)
+    lease = await admin_service.viking_fs.pathlock_tree(
+        "viking://buckets/user/bob/memory", ctx=lock_ctx
+    )
+    try:
+        resp = await admin_client.delete(
+            f"/api/v1/admin/accounts/{acct}/users/bob", headers=admin_headers
+        )
+        assert resp.status_code == 202
+        failed = await _wait_for_task(admin_client, resp.json()["result"]["task_id"])
+        assert failed["status"] == "failed"
+        assert "being processed" in failed["error"]
+        assert await admin_service.viking_fs.exists(memory_uri, ctx=bob_ctx)
+        assert await admin_app.state.api_key_manager.get_deletion(acct, "bob") is not None
+    finally:
+        await admin_service.viking_fs.async_agfs.pathlock_release(lease)
+    retried = await admin_client.delete(
+        f"/api/v1/admin/accounts/{acct}/users/bob", headers=admin_headers
+    )
+    assert retried.status_code == 202
+    completed = await _wait_for_task(admin_client, retried.json()["result"]["task_id"])
+    assert completed["status"] == "completed", completed
+    assert not await admin_service.viking_fs.exists(memory_uri, ctx=bob_ctx)
+
+
+async def test_remove_user_stale_cleanup_keeps_recreated_identity_data(
+    admin_client: httpx.AsyncClient,
+    admin_service: OpenVikingService,
+    admin_app: FastAPI,
+):
+    """Late cleanup messages must not delete a user recreated with the same ID."""
+    from openviking.storage.queuefs.queue_manager import QueueManager
+
+    acct = _uid()
+    created = await admin_client.post(
+        "/api/v1/admin/accounts",
+        json={"account_id": acct, "admin_user_id": "alice"},
+        headers=root_headers(),
+    )
+    admin_headers = {"X-API-Key": created.json()["result"]["user_key"]}
+    resp = await admin_client.post(
+        f"/api/v1/admin/accounts/{acct}/users",
+        json={"user_id": "bob", "role": "user"},
+        headers=root_headers(),
+    )
+    assert resp.status_code == 200, resp.text
+    bob_ctx = RequestContext(user=UserIdentifier(acct, "bob"), role=Role.USER)
+    old_memory_uri = "viking://buckets/user/bob/memory/2026/12/23/0123456789abcdef.png"
+    await admin_service.viking_fs.write_file_bytes(old_memory_uri, b"old", ctx=bob_ctx)
+    resp = await admin_client.delete(
+        f"/api/v1/admin/accounts/{acct}/users/bob", headers=admin_headers
+    )
+    assert resp.status_code == 202
+    old_task_id = resp.json()["result"]["task_id"]
+    assert (await _wait_for_task(admin_client, old_task_id))["status"] == "completed"
+
+    replacement = await admin_client.post(
+        f"/api/v1/admin/accounts/{acct}/users",
+        json={"user_id": "bob", "role": "user"},
+        headers=root_headers(),
+    )
+    assert replacement.status_code == 200, replacement.text
+    new_key = replacement.json()["result"]["user_key"]
+    uris = (
+        old_memory_uri,
+        "viking://buckets/temp/bob/2026/12/23/up-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/content",
+        "viking://user/bob/memories/private.md",
+    )
+    for uri in uris:
+        await admin_service.viking_fs.write_file_bytes(uri, b"new", ctx=bob_ctx)
+
+    # A late delivery of the original completed cleanup task is a no-op.
+    assert (
+        await admin_app.state.deletion_service._process(
+            {
+                "task_id": old_task_id,
+                "account_id": acct,
+                "user_id": "alice",
+                "target": {"account_id": acct, "user_id": "bob"},
+            }
+        )
+        is None
+    )
+    # A fresh cleanup task whose fence is gone reports stale and preserves data.
+    queue = admin_service._queue_manager.get_queue(QueueManager.DATA_CLEANUP)
+    late_task_id = str(uuid.uuid4())
+    await get_task_tracker().create(
+        "user_delete",
+        task_id=late_task_id,
+        resource_id=f"{acct}/bob",
+        account_id=SYSTEM_TASK_ACCOUNT_ID,
+        user_id=SYSTEM_TASK_USER_ID,
+    )
+    with bind_task_context(late_task_id, SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID):
+        await queue.enqueue(
+            {
+                "task_id": late_task_id,
+                "account_id": SYSTEM_TASK_ACCOUNT_ID,
+                "user_id": SYSTEM_TASK_USER_ID,
+                "target": {"account_id": acct, "user_id": "bob"},
+            }
+        )
+    skipped = await _wait_for_task(admin_client, late_task_id)
+    assert skipped["status"] == "completed"
+    assert skipped["result"] == {"deleted": False, "stale": True}
+    for uri in uris:
+        assert await admin_service.viking_fs.exists(uri, ctx=bob_ctx)
+    assert (await admin_app.state.api_key_manager.resolve_identity(new_key)).user_id == "bob"
 
 
 # ---- Role management ----

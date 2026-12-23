@@ -306,14 +306,14 @@ async def generate_image_summary(
 
         # Call VLM
         async with llm_sem or asyncio.Semaphore(1):
+            model_image = await asyncio.to_thread(
+                prepare_image_bytes_for_model,
+                image_bytes,
+                config=getattr(config, "image", None),
+            )
             response = await vlm.get_vision_completion_async(
                 prompt=prompt,
-                images=[
-                    prepare_image_bytes_for_model(
-                        image_bytes,
-                        config=getattr(config, "image", None),
-                    )
-                ],
+                images=[model_image],
             )
 
         logger.debug("Image summary received length=%d", len(response))

@@ -7,6 +7,7 @@ import hashlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from openviking.message import ImagePart, Message, TextPart
@@ -71,6 +72,15 @@ def test_memory_bucket_image_uri_uses_detected_extension(data, ext):
     )
 
     assert uri.endswith(f"/{hashlib.sha256(data).hexdigest()[:16]}.{ext}")
+
+
+def test_memory_bucket_image_uri_rejects_unknown_bytes():
+    with pytest.raises(ValueError, match="Unsupported or invalid image data"):
+        memory_bucket_image_uri(
+            _ctx(),
+            created_at="2026-12-21T08:00:00Z",
+            data=b"not-an-image",
+        )
 
 
 @pytest.mark.asyncio
@@ -184,3 +194,68 @@ async def test_persist_message_images_noop_without_viking_fs():
 
     assert await persist_message_images([message], viking_fs=None, ctx=_ctx()) == 0
     assert message.parts[0].url == data_uri
+
+
+@pytest.mark.asyncio
+async def test_persist_message_images_keeps_invalid_image_data_uri(tmp_path):
+    vfs = local_viking_fs(tmp_path / "agfs")
+    data_uri = _data_uri(b"not-an-image")
+    message = Message(id="m1", role="user", parts=[ImagePart(url=data_uri)])
+
+    stored = await persist_message_images([message], viking_fs=vfs, ctx=_ctx())
+
+    assert stored == 0
+    assert message.parts[0].url == data_uri
+
+
+@pytest.mark.asyncio
+async def test_persist_message_images_rejects_image_over_size_limit(tmp_path, monkeypatch):
+    import openviking.session.memory.image_bucket as image_bucket
+
+    monkeypatch.setattr(image_bucket, "MAX_IMAGE_INPUT_DOWNLOAD_BYTES", 16)
+    vfs = local_viking_fs(tmp_path / "agfs")
+    data_uri = _data_uri(PNG_BYTES)
+    message = Message(id="m1", role="user", parts=[ImagePart(url=data_uri)])
+
+    stored = await persist_message_images([message], viking_fs=vfs, ctx=_ctx())
+
+    assert stored == 0
+    assert message.parts[0].url == data_uri
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("content_type", "body", "expected_ext"),
+    [
+        ("text/html", b"<html></html>", None),
+        ("image/png", b"not-an-image", None),
+        ("image/png", PNG_BYTES, "png"),
+    ],
+)
+async def test_persist_message_images_validates_http_image_response(
+    tmp_path, monkeypatch, content_type, body, expected_ext
+):
+    import openviking.session.memory.image_bucket as image_bucket
+
+    monkeypatch.setattr(image_bucket, "ensure_public_remote_target", lambda url: None)
+
+    async def handler(request):
+        return httpx.Response(200, headers={"content-type": content_type}, content=body)
+
+    def make_client(context, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return httpx.AsyncClient(**kwargs)
+
+    monkeypatch.setattr(image_bucket, "create_parser_httpx_client", make_client)
+    vfs = local_viking_fs(tmp_path / "agfs")
+    url = "https://example.com/photo"
+    message = Message(id="m1", role="user", parts=[ImagePart(url=url)])
+
+    stored = await persist_message_images([message], viking_fs=vfs, ctx=_ctx())
+
+    if expected_ext is None:
+        assert stored == 0
+        assert message.parts[0].url == url
+    else:
+        assert stored == 1
+        assert message.parts[0].url.endswith(f".{expected_ext}")

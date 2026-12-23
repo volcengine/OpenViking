@@ -13,7 +13,14 @@ from typing import Any, Dict, List
 
 from PIL import Image, UnidentifiedImageError
 
-from openviking.utils.image_input import encode_image_jpeg
+from openviking.utils.image_input import (
+    check_image_decode_budget,
+    encode_image_jpeg,
+    encode_image_png,
+    flatten_image_for_jpeg,
+    image_conversion_slot,
+    is_animated_or_high_bit_depth,
+)
 from openviking.utils.media_limits import is_large_image_by_size
 from openviking.utils.multimodal import IMAGE_MIME_BY_EXTENSION
 from openviking_cli.utils.config.parser_config import ImageConfig
@@ -37,30 +44,40 @@ def image_bytes_to_data_uri(data: bytes | bytearray | memoryview, file_name: str
 _UNIVERSAL_IMAGE_FORMATS = {"PNG", "JPEG", "GIF", "WEBP"}
 
 
-def _encode_image_png(image: Image.Image) -> bytes:
-    if image.mode in {"RGB", "RGBA", "L", "LA", "P", "1"}:
-        prepared = image
-    elif "A" in image.mode or "transparency" in image.info:
-        prepared = image.convert("RGBA")
-    else:
-        prepared = image.convert("RGB")
-    with io.BytesIO() as output:
-        prepared.save(output, format="PNG")
-        return output.getvalue()
-
-
-def _convert_svg_for_model(content: bytes) -> bytes | None:
-    sample = content[:512].lstrip()
-    if not (
-        sample.startswith(b"<svg")
-        or (sample.startswith(b"<?xml") and b"<svg" in sample)
-    ):
-        return None
+def _prepare_decodable_image(
+    content: bytes,
+    image_config: ImageConfig,
+) -> tuple[bytes, str | None] | None:
     try:
-        from openviking.parse.parsers.media.utils import _convert_svg_to_png
-
-        return _convert_svg_to_png(content)
-    except Exception:
+        with Image.open(io.BytesIO(content)) as img:
+            check_image_decode_budget(img)
+            width, height = img.size
+            is_large = is_large_image_by_size(
+                file_size_bytes=len(content),
+                width=width,
+                height=height,
+                config=image_config,
+            )
+            if not is_large and (img.format or "").upper() in _UNIVERSAL_IMAGE_FORMATS:
+                return content, None
+            if is_animated_or_high_bit_depth(img):
+                if is_large:
+                    raise ValueError(
+                        "Animated or high-bit-depth image exceeds the "
+                        f"{image_config.preview_max_dimension} pixel long-edge limit"
+                    )
+                return content, None
+            with image_conversion_slot():
+                if is_large:
+                    return (
+                        encode_image_jpeg(
+                            flatten_image_for_jpeg(img),
+                            image_config.preview_max_dimension,
+                        ),
+                        "image/jpeg",
+                    )
+                return encode_image_png(img), "image/png"
+    except (UnidentifiedImageError, OSError):
         return None
 
 
@@ -76,45 +93,8 @@ def _prepare_image_bytes_for_model(
     """
     content = bytes(data)
     image_config = config or ImageConfig()
-    try:
-        with Image.open(io.BytesIO(content)) as img:
-            width, height = img.size
-            is_large = is_large_image_by_size(
-                file_size_bytes=len(content),
-                width=width,
-                height=height,
-                config=image_config,
-            )
-            if not is_large and (img.format or "").upper() in _UNIVERSAL_IMAGE_FORMATS:
-                return content, None
-            if is_large:
-                return (
-                    encode_image_jpeg(img.convert("RGB"), image_config.preview_max_dimension),
-                    "image/jpeg",
-                )
-            return _encode_image_png(img), "image/png"
-    except (UnidentifiedImageError, OSError, ValueError):
-        pass
-
-    converted_svg = _convert_svg_for_model(content)
-    if converted_svg is None:
-        return content, None
-    try:
-        with Image.open(io.BytesIO(converted_svg)) as img:
-            width, height = img.size
-            if is_large_image_by_size(
-                file_size_bytes=len(converted_svg),
-                width=width,
-                height=height,
-                config=image_config,
-            ):
-                return (
-                    encode_image_jpeg(img.convert("RGB"), image_config.preview_max_dimension),
-                    "image/jpeg",
-                )
-            return converted_svg, "image/png"
-    except (UnidentifiedImageError, OSError, ValueError):
-        return content, None
+    prepared = _prepare_decodable_image(content, image_config)
+    return prepared if prepared is not None else (content, None)
 
 
 def prepare_image_bytes_for_model(
