@@ -35,6 +35,7 @@ from openviking.storage.live_context_mount_store import (
     LiveContextMountStore,
 )
 from openviking.storage.ovpack.acl import BackupAclSnapshot, normalize_acl_mode, prepare_acl_restore
+from openviking.storage.ovpack.backup_files import read_backup_files, validate_backup_path
 from openviking.storage.ovpack.format import (
     OVPACK_BACKUP_NAME,
     OVPACK_BACKUP_TYPE,
@@ -114,6 +115,7 @@ from openviking.storage.ovpack.vectors import (
 from openviking.utils.embedding_utils import vectorize_directory_meta, vectorize_file
 from openviking_cli.exceptions import (
     ConflictError,
+    FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
     NotInitializedError,
@@ -548,6 +550,7 @@ class _PartArchiveBuilder:
         scopes: list[str] | None = None,
         part_meta: dict[str, Any] | None = None,
         mount_records: dict[str, LiveContextMountRecord] | None = None,
+        backup_files: dict[str, bytes] | None = None,
     ) -> None:
         self.archive_path = str(archive_path)
         self.base_name = base_name
@@ -581,6 +584,17 @@ class _PartArchiveBuilder:
         self._zf.writestr(base_name + "/", "")
         self._zf.writestr(f"{base_name}/{OVPACK_FILES_DIR}/", "")
         self._closed = False
+        if backup_files is not None:
+            self.manifest["backup_files"] = []
+            for path, data in sorted(backup_files.items()):
+                validate_backup_path(path)
+                self._zf.writestr(
+                    internal_zip_path(base_name, f"{OVPACK_INTERNAL_DIR}/{path}"), data
+                )
+                self.manifest["backup_files"].append(
+                    {"path": path, "size": len(data), "sha256": sha256_hex(data)}
+                )
+                self.payload_bytes += len(data)
 
     def record_vector_levels(self, uri: str, raw_records: list[dict[str, Any]]) -> None:
         levels = {
@@ -862,6 +876,7 @@ async def _write_single_archive(
     max_single_file_bytes: Optional[int] = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
     mount_records: dict[str, LiveContextMountRecord] | None = None,
     include_acl: bool = False,
+    backup_files: dict[str, bytes] | None = None,
 ) -> str:
     acl_snapshot = None
     if include_acl and package_type == OVPACK_BACKUP_TYPE:
@@ -884,11 +899,14 @@ async def _write_single_archive(
             package_type=package_type,
             scopes=scopes,
             mount_records=mount_records,
+            backup_files=backup_files,
         )
         acl_enabled = bool(acl_snapshot and acl_snapshot.enabled)
         try:
             include_root = root_uri != "viking://" and not is_session_uri(root_uri)
-            actual_bytes = 0
+            actual_bytes = builder.payload_bytes
+            if max_single_file_bytes is not None and actual_bytes > max_single_file_bytes:
+                _raise_single_file_limit_exceeded(actual_bytes, max_single_file_bytes)
             windows = _iter_prefetch_windows(entries)
             window: list[dict[str, Any]] | None = await anext(windows, [])
             while window is not None:
@@ -1055,6 +1073,7 @@ async def backup_ovpack(
     max_single_file_bytes: Optional[int] = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
     mount_store: LiveContextMountStore | None = None,
     include_acl: bool = False,
+    backup_files: dict[str, bytes] | None = None,
 ) -> str:
     """Export account content as a single restore-only backup package.
 
@@ -1087,6 +1106,7 @@ async def backup_ovpack(
         max_single_file_bytes=max_single_file_bytes,
         mount_records=mount_records,
         include_acl=include_acl,
+        backup_files=backup_files,
     )
     logger.debug("Backed up OpenViking account content to %s", type(to).__name__)
     return to
@@ -1169,6 +1189,7 @@ async def _write_bundle_archive(
     output_dir: str | None = None,
     mount_records: dict[str, LiveContextMountRecord] | None = None,
     include_acl: bool = False,
+    backup_files: dict[str, bytes] | None = None,
 ) -> dict[str, Any]:
     with _bundle_output_directory(output_dir) as staging:
         return await _write_bundle_parts(
@@ -1187,6 +1208,7 @@ async def _write_bundle_archive(
             output_dir=staging,
             mount_records=mount_records,
             include_acl=include_acl,
+            backup_files=backup_files,
         )
 
 
@@ -1207,12 +1229,15 @@ async def _write_bundle_parts(
     output_dir: str | None = None,
     mount_records: dict[str, LiveContextMountRecord] | None = None,
     include_acl: bool = False,
+    backup_files: dict[str, bytes] | None = None,
 ) -> dict[str, Any]:
     acl_snapshot = None
     if include_acl and package_type == OVPACK_BACKUP_TYPE:
         vector_store = getattr(viking_fs, "vector_store", None) or vector_store
         acl_snapshot = await BackupAclSnapshot.create(vector_store, ctx)
     part_limit = normalize_max_part_size(max_part_size) or OVPACK_DEFAULT_PART_SIZE_BYTES
+    if backup_files is not None and sum(map(len, backup_files.values())) > part_limit:
+        raise InvalidArgumentError("OVPack backup files exceed the first part size limit")
     if output_dir is None and on_part_ready is None:
         raise ValueError("Either output_dir or on_part_ready must be provided")
     if include_vectors:
@@ -1243,6 +1268,7 @@ async def _write_bundle_parts(
             package_type=package_type,
             part_meta={"bundle_id": bundle_id, "index": index},
             mount_records=mount_records,
+            backup_files=backup_files if index == 1 else None,
         )
         return temp_dir, builder, part_path
 
@@ -1362,8 +1388,11 @@ async def _write_bundle_parts(
                         continue
                     if (
                         current_builder.file_count > 0
-                        and current_builder.payload_bytes + len(data) > part_limit
-                    ):
+                        or (
+                            "backup_files" in current_builder.manifest
+                            and current_builder.payload_bytes > 0
+                        )
+                    ) and current_builder.payload_bytes + len(data) > part_limit:
                         await seal_part(
                             part_index, current_temp_dir, current_builder, current_part_path
                         )
@@ -1486,6 +1515,7 @@ async def backup_ovpack_bundle(
     output_dir: str | None = None,
     mount_store: LiveContextMountStore | None = None,
     include_acl: bool = False,
+    backup_files: dict[str, bytes] | None = None,
 ) -> dict[str, Any]:
     """Back up the current account as a multi-part OVPack v3 bundle.
 
@@ -1509,6 +1539,7 @@ async def backup_ovpack_bundle(
         output_dir=output_dir,
         mount_records=mount_records,
         include_acl=include_acl,
+        backup_files=backup_files,
     )
 
 
@@ -1797,6 +1828,7 @@ async def restore_ovpack(
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
     acl_mode: Optional[str] = None,
     mount_store: LiveContextMountStore | None = None,
+    backup_metadata=None,
 ) -> str:
     """Restore a single backup .ovpack package to the current account."""
     if not os.path.exists(file_path):
@@ -1822,6 +1854,13 @@ async def restore_ovpack(
         backup_scopes = backup_scopes_from_manifest(manifest, manifest_entries)
         members = validated_import_members(infolist, base_name, root_uri)
         index_summary = validate_manifest_content(zf, manifest, infolist, base_name)
+        backup_files = read_backup_files(zf, base_name, manifest)
+        if backup_files is not None:
+            if backup_metadata is None:
+                raise FailedPreconditionError(
+                    "OVPack backup files require a metadata restore provider"
+                )
+            backup_metadata.prepare(backup_files, backup_scopes)
         if viking_fs is None:
             raise NotInitializedError("VikingFS")
 
@@ -1840,12 +1879,14 @@ async def restore_ovpack(
             scope_uri = f"viking://{scope}"
             if await _root_exists(viking_fs, scope_uri, ctx):
                 existing_roots.append(scope_uri)
-        if existing_roots:
+        if conflict_action != "overwrite" and (
+            existing_roots or (backup_metadata is not None and await backup_metadata.exists())
+        ):
             if conflict_action == "skip":
                 logger.debug("Skipped backup restore because target scopes exist")
                 return root_uri
             if conflict_action == "fail":
-                resource = existing_roots[0]
+                resource = existing_roots[0] if existing_roots else root_uri
                 raise ConflictError(
                     f"Resource already exists at {resource}. "
                     "Use on_conflict='overwrite' to replace it.",
@@ -1877,6 +1918,10 @@ async def restore_ovpack(
             restored_entries = await _write_restore_members(
                 zf, viking_fs, root_uri, members, manifest_entries, ctx, changes=changes
             )
+            if backup_metadata is not None:
+                if changes is not None:
+                    await changes.finish()
+                await backup_metadata.restore(backup_scopes, on_write=on_write)
             if mount_store is not None and backup_scopes:
                 if changes is not None:
                     await changes.finish()
@@ -2208,6 +2253,7 @@ async def restore_ovpack_bundle(
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
     acl_mode: Optional[str] = None,
     mount_store: LiveContextMountStore | None = None,
+    backup_metadata=None,
 ) -> str:
     """Restore a multi-part backup OVPack v3 bundle to the current account."""
     if os.path.isdir(manifest_path):
@@ -2244,6 +2290,7 @@ async def restore_ovpack_bundle(
             on_write=on_write,
             acl_mode=acl_mode,
             mount_store=mount_store,
+            backup_metadata=backup_metadata,
         )
 
 
@@ -2272,12 +2319,24 @@ async def restore_prepared_ovpack_bundle(
     on_write=None,
     acl_mode=None,
     mount_store=None,
+    backup_metadata=None,
 ) -> str:
     """Apply an internally prepared bundle while its source context remains open."""
     root_uri = "viking://"
     base_name = bundle_manifest["root"]["name"]
     backup_scopes = _validate_restore_bundle(viking_fs, bundle_manifest)
     paths, total_dense_count, archives, incoming = prepared
+    for part_index, part_manifest, _, _ in archives:
+        with zipfile.ZipFile(paths[part_index], "r") as zf:
+            backup_files = read_backup_files(zf, base_name, part_manifest)
+        if backup_files is not None:
+            if part_index != 1:
+                raise InvalidArgumentError("OVPack backup files must be in the first part")
+            if backup_metadata is None:
+                raise FailedPreconditionError(
+                    "OVPack backup files require a metadata restore provider"
+                )
+            backup_metadata.prepare(backup_files, backup_scopes)
     conflict_action = normalize_on_conflict(on_conflict)
     vector_action_mode = normalize_vector_mode(vector_mode)
     acl_action = normalize_acl_mode(acl_mode)
@@ -2295,11 +2354,13 @@ async def restore_prepared_ovpack_bundle(
         scope_uri = f"viking://{scope}"
         if await _root_exists(viking_fs, scope_uri, ctx):
             existing_roots.append(scope_uri)
-    if existing_roots:
+    if conflict_action != "overwrite" and (
+        existing_roots or (backup_metadata is not None and await backup_metadata.exists())
+    ):
         if conflict_action == "skip":
             return root_uri
         if conflict_action == "fail":
-            resource = existing_roots[0]
+            resource = existing_roots[0] if existing_roots else root_uri
             raise ConflictError(
                 f"Resource already exists at {resource}. "
                 "Use on_conflict='overwrite' to replace it.",
@@ -2334,7 +2395,7 @@ async def restore_prepared_ovpack_bundle(
                 restored_entries = await _write_restore_members(
                     zf, viking_fs, root_uri, members, manifest_entries, ctx, changes=changes
                 )
-                if vector_action == "restore":
+                if vector_action == "restore" and backup_metadata is None:
                     await restore_vector_snapshot_from_zip(
                         zf,
                         base_name,
@@ -2344,9 +2405,13 @@ async def restore_prepared_ovpack_bundle(
                         manifest_entries,
                         ctx,
                     )
-                else:
+                elif vector_action != "restore":
                     index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
                     pending_vectorization.append((restored_entries, index_map))
+        if backup_metadata is not None:
+            if changes is not None:
+                await changes.finish()
+            await backup_metadata.restore(backup_scopes, on_write=on_write)
         if mount_store is not None and backup_scopes:
             if changes is not None:
                 await changes.finish()
@@ -2360,6 +2425,12 @@ async def restore_prepared_ovpack_bundle(
                 await mount_store.restore_snapshot(records, backup_scopes, ctx)
         if pending_vectorization and changes is not None:
             await changes.finish()
+        if vector_action == "restore" and backup_metadata is not None:
+            for part_index, part_manifest, manifest_entries, _ in archives:
+                with zipfile.ZipFile(paths[part_index], "r") as zf:
+                    await restore_vector_snapshot_from_zip(
+                        zf, base_name, vector_store, root_uri, part_manifest, manifest_entries, ctx
+                    )
         for restored_entries, index_map in pending_vectorization:
             await _apply_restore_recompute(viking_fs, root_uri, restored_entries, index_map, ctx)
     logger.debug("Successfully restored OVPack backup bundle")

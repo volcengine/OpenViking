@@ -21,6 +21,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult, Implementation, Tool
 
+from openviking.core.identifiers import validate_user_id
 from openviking.core.namespace import canonical_user_root
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
@@ -185,6 +186,93 @@ class MCPService:
         if user_id is not None:
             return f"/local/{account_id}/_system/mcps/{user_id}.json"
         return f"/local/{account_id}/_system/mcps.json"
+
+    async def snapshot_registry_files(
+        self, account_id: str, user_ids: list[str] | None = None
+    ) -> dict[str, bytes]:
+        """Read existing registry files verbatim under the account lock."""
+        files = {}
+        async with self._lock(account_id):
+            if user_ids is None:
+                user_ids = await self._list_registry_owners(account_id)
+            for owner in [None, *user_ids]:
+                name = "mcps.json" if owner is None else f"mcps/{owner}.json"
+                try:
+                    files[name] = _decode_read_result(
+                        await self._agfs().read(self._registry_path(account_id, owner))
+                    )
+                except (AGFSNotFoundError, FileNotFoundError):
+                    continue
+        return files
+
+    async def _list_registry_owners(self, account_id: str) -> list[str]:
+        try:
+            entries = await self._agfs().ls(f"/local/{account_id}/_system/mcps")
+        except (AGFSNotFoundError, FileNotFoundError):
+            return []
+        return [
+            entry["name"][:-5]
+            for entry in entries
+            if not entry.get("isDir")
+            and entry["name"].endswith(".json")
+            and not validate_user_id(entry["name"][:-5])
+        ]
+
+    @classmethod
+    def validate_registry_file(cls, path: str, raw: bytes) -> None:
+        """Check the stored fields used by MCP calls and catalog sync before replay."""
+        try:
+            document = json.loads(raw.decode("utf-8"))
+            if (
+                not isinstance(document, dict)
+                or document.get("version") != _REGISTRY_VERSION
+                or not isinstance(document.get("servers"), dict)
+            ):
+                raise ValueError("expected a versioned registry with a servers object")
+            for name, server in document["servers"].items():
+                if not isinstance(server, dict) or server.get("name") != name:
+                    raise ValueError(f"{name}.name must match the registry key")
+                if not isinstance(server.get("url"), str):
+                    raise ValueError(f"{name}.url must be a string")
+                headers = server.get("headers", {})
+                if not isinstance(headers, dict):
+                    raise ValueError(f"{name}.headers must be an object")
+                try:
+                    cls._validate_server_name(name)
+                    cls._validate_url(server["url"])
+                    cls._validate_headers(headers)
+                except (ValueError, InvalidArgumentError) as exc:
+                    raise ValueError(f"{name}: {exc}") from exc
+                params = server.get("query_params", {})
+                if not isinstance(params, dict) or not all(
+                    isinstance(v, str) for v in params.values()
+                ):
+                    raise ValueError(f"{name}.query_params must map names to strings")
+        except ValueError as exc:
+            raise InvalidArgumentError(f"Invalid MCP registry {path}: {exc}") from exc
+
+    async def restore_registry_files(self, account_id: str, files: dict[str, bytes]) -> None:
+        """Replace the account's complete registry file set."""
+        async with self._lock(account_id):
+            for owner in await self._list_registry_owners(account_id):
+                if f"mcps/{owner}.json" not in files:
+                    await self._agfs().rm(self._registry_path(account_id, owner))
+            if "mcps.json" not in files:
+                path = self._registry_path(account_id)
+                try:
+                    await self._agfs().stat(path)
+                except (AGFSNotFoundError, FileNotFoundError):
+                    pass
+                else:
+                    await self._agfs().rm(path)
+            for name, data in files.items():
+                owner = None if name == "mcps.json" else name[5:-5]
+                path = self._registry_path(account_id, owner)
+                try:
+                    await self._agfs().ensure_parent_dirs(path)
+                    await self._agfs().write(path, data)
+                except Exception as exc:
+                    raise RuntimeError(f"Failed restoring MCP registry {path}: {exc}") from exc
 
     @staticmethod
     def _empty_document() -> dict[str, Any]:
@@ -494,7 +582,7 @@ class MCPService:
         } | {
             "url": urlsplit(server["url"])._replace(query="").geturl(),
             "root_uri": tools_root,
-            "header_names": sorted(server["headers"]),
+            "header_names": sorted(server.get("headers", {})),
             "tool_count": tool_count,
         }
 
@@ -502,7 +590,7 @@ class MCPService:
         self, server: dict[str, Any], ctx: RequestContext
     ) -> dict[str, str]:
         """Resolve current Privacy values only after checking the caller's resource access."""
-        headers = self._validate_headers(server["headers"])
+        headers = self._validate_headers(server.get("headers", {}))
         for header, template in headers.items():
             headers[header] = await self._resolve_credential_value(template, ctx)
         return self._validate_headers(headers)

@@ -17,7 +17,7 @@ description: 使用 OVPack v3 导出、导入和跨服务迁移上下文子树�
 | 命令 | 调用权限 | 打包范围 |
 | --- | --- | --- |
 | `ov export` / `ov import` | `USER` 或 `ADMIN`（源读 + 目标父目录写） | 单个目录根：`viking://resources/...`、`viking://user/...` 或 `viking://agent/...` |
-| `ov backup` / `ov restore` | 仅 `ROOT` 或单管理员账号的 `ADMIN` | 组合打包：`resources`、全部 `user/{id}`（含 sessions）与 `agent` |
+| `ov backup` / `ov restore` | 仅单用户账号的 `ROOT` 或 `ADMIN` | `resources`、全部 `user/{id}`（含 sessions）、`agent`、MCP 注册表与实时上下文挂载记录 |
 
 范围边界：
 - **不包含**：运行态文件（`temp`/`queue`/`upload`/锁/watch 控制文件）、账号与 API Key 注册表、路径 ACL（恢复沿用目标 ACL）、快照 Git 历史。
@@ -82,17 +82,23 @@ ov backup ./backups/acme --max-part-size 256MB --max-download-mbps 20
 ov restore ./backups/acme --on-conflict overwrite
 ```
 
-恢复到 API Key 认证服务：Root Key 不可直接调租户 pack 接口。新账号先由 Root 创建账号及临时管理员，用其 Admin Key 确认目标仅有空 scope 目录后执行 `ov restore --on-conflict overwrite`；恢复完成后再按原 `user_id` 注册其余成员（签发新 Key，不复用源密钥）。
+普通 `backup` 默认保存 MCP 注册表原文件，以及当前账号全部实时上下文挂载记录（包括孤立记录）。注册表位于 `_ovpack/mcps.json`、`_ovpack/mcps/{user_id}.json`，挂载记录位于 `_ovpack/live_context_nodes.jsonl`，manifest 的 `backup_files` 清单保存文件路径、大小和 SHA-256。分片时这些内部文件只放在第一片，计入分片大小预算；超出第一片预算则报错。`--full` 的格式与行为不变。
+
+`restore` 保留 `user_id`、`created_at`、`input_revision`、参数及 Privacy 引用，不连接远端 MCP，不按目标工具重建挂载记录。tool 文件和已持久化的 Privacy 凭据随业务文件恢复；外部凭据服务与远端 MCP 服务本身不在备份范围内。源端已有的工具缺失、节点缺失或 `REVIEW` 状态不会被自动修复。
+
+恢复到 API Key 认证服务：Root Key 不可直接调租户 pack 接口。先创建单用户目标账号，管理员的 `user_id` 必须与源端一致，再用其 Admin Key 执行 `ov restore --on-conflict overwrite`；账号与 API Key 不自动恢复。
+
+备份与恢复期间须暂停所有写入，包括 MCP 注册、挂载与 Privacy 修改。恢复先完成业务文件，再替换注册表文件集合，最后在 SQLite 事务内替换挂载记录。空 JSONL 会清除目标旧记录；旧普通包未声明 `backup_files` 时沿用文件恢复行为，不清空注册表与挂载记录。文件、注册表与数据库之间没有全局事务，失败后保持停写，用同一归档 `overwrite` 重试。
 
 ## 冲突策略与校验
 
 | `--on-conflict` | `ov import` | `ov restore` |
 | --- | --- | --- |
-| `fail`（默认） | 目标已存在报 `409 CONFLICT` | scope 根存在即拒绝 |
-| `overwrite` | 替换已有目录并重建索引 | 替换同路径，并**删除声明 scope 内包中不存在的目标独有路径** |
-| `skip` | 跳过整个 root（不逐文件合并） | scope 存在即跳过 |
+| `fail`（默认） | 目标已存在报 `409 CONFLICT` | scope 根、非空注册表或挂载记录存在即拒绝 |
+| `overwrite` | 替换已有目录并重建索引 | 替换文件及附属数据，并**删除声明 scope 内包中不存在的目标独有路径** |
+| `skip` | 跳过整个 root（不逐文件合并） | 有冲突即整次跳过 |
 
-- **写前整包校验**：修改目标前自动验证单根、路径安全、manifest v3、逐文件 SHA-256 及向量兼容性。
+- **写前整包校验**：修改目标前自动验证单根、路径安全、manifest v3、逐文件 SHA-256、内部备份文件、注册表结构与 owner、JSONL 记录及向量兼容性；重复节点 URI 直接报错。
 - **无自动回滚**：覆盖重要数据前务必先备份；写入中途失败或取消可用同一包以 `--on-conflict overwrite` 重跑补齐。任务完成前标记 `target_may_be_partial: true`，待后台索引彻底完成才算结束。
 - **标量保留**：`type`、`context_type`、`level`、`name`、`description`、`tags`、`abstract` 保留；运行态 ID/时间戳/归属字段在目标端重建。
 

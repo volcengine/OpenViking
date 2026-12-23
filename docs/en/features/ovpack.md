@@ -17,7 +17,7 @@ Requires API-key auth (`server.auth_mode: "api_key"` with `root_api_key`).
 | Command | Caller | Scope |
 | --- | --- | --- |
 | `ov export` / `ov import` | `USER` or `ADMIN` (read source + write target parent) | One package root: `viking://resources/...`, `viking://user/...`, or `viking://agent/...` |
-| `ov backup` / `ov restore` | `ROOT` or `ADMIN` of a single-admin account only | Combined `resources`, all `user/{id}` (incl. sessions), and `agent` |
+| `ov backup` / `ov restore` | `ROOT` or `ADMIN` of a single-user account only | `resources`, all `user/{id}` (incl. sessions), `agent`, MCP registries, and live context mount records |
 
 Boundaries:
 - **Excluded**: runtime internals (`temp`, `queue`, `upload`, locks, watch controls), account/API-key registries, path ACLs (restore keeps target ACLs), and Git snapshot history.
@@ -82,17 +82,23 @@ ov backup ./backups/acme --max-part-size 256MB --max-download-mbps 20
 ov restore ./backups/acme --on-conflict overwrite
 ```
 
-Restoring to an API-key server: Root keys cannot call tenant pack endpoints directly. Create a fresh target account + operator admin via Root, confirm only initial empty scope directories exist, and run `ov restore --on-conflict overwrite` with the admin key; afterward register remaining users with the same `user_id` values (new API keys are issued).
+Ordinary `backup` includes verbatim MCP registry files and all mount records in the current account, including orphaned records. Registries are stored at `_ovpack/mcps.json` and `_ovpack/mcps/{user_id}.json`; mounts are stored at `_ovpack/live_context_nodes.jsonl`. The manifest's `backup_files` list records paths, sizes, and SHA-256 hashes. Bundles store these files only in the first part and count their bytes against its size budget; exceeding that budget fails. The `--full` format and behavior are unchanged.
+
+`restore` preserves `user_id`, `created_at`, `input_revision`, arguments, and Privacy references without contacting MCP servers or rebuilding records against target tools. Tool files and persisted Privacy credentials travel with business files. External credential services and remote MCP servers are not backed up. Existing missing tools, missing nodes, or `REVIEW` states are not automatically repaired.
+
+Restoring to an API-key server: Root keys cannot call tenant pack endpoints directly. Create a single-user target account with the same admin `user_id` as the source, then run `ov restore --on-conflict overwrite` with its admin key. Accounts and API keys are not recreated.
+
+Quiesce all writes, including MCP registration, mounting, and Privacy updates. Restore completes business files first, replaces the registry file set, then replaces mount records in a SQLite transaction. An empty JSONL clears old records. Legacy ordinary backups without `backup_files` retain file-only behavior and do not clear registries or mounts. Files, registries, and SQLite do not share a global transaction; keep writes paused and retry the same archive with `overwrite` after a failure.
 
 ## Conflict Policies and Verification
 
 | `--on-conflict` | `ov import` | `ov restore` |
 | --- | --- | --- |
-| `fail` (default) | Returns `409 CONFLICT` if target root exists | Rejects if scope root exists |
-| `overwrite` | Replaces existing root and rebuilds index | Replaces matching paths and **deletes target-only paths inside declared scopes** |
-| `skip` | Skips entire root (no per-file merge) | Skips restore if scope exists |
+| `fail` (default) | Returns `409 CONFLICT` if target root exists | Rejects existing scope roots, nonempty registries, or mount records |
+| `overwrite` | Replaces existing root and rebuilds index | Replaces files and metadata and **deletes target-only paths inside declared scopes** |
+| `skip` | Skips entire root (no per-file merge) | Skips the entire restore on conflict |
 
-- **Pre-write verification**: single and multi-part imports verify manifest v3, path safety, per-file SHA-256 hashes, and vector compatibility before modifying the target.
+- **Pre-write verification**: verify manifest v3, path safety, per-file SHA-256 hashes, internal backup files, registry structure and owners, JSONL records, and vector compatibility before modifying the target. Duplicate node URIs fail validation.
 - **No automatic rollback**: back up important data before overwriting. Interrupted `overwrite` runs can be resumed by re-running with `--on-conflict overwrite`; tasks retain `target_may_be_partial: true` until background indexing finishes.
 - **Portable scalars**: `type`, `context_type`, `level`, `name`, `description`, `tags`, and `abstract` are preserved; runtime IDs, timestamps, and ownership regenerate on the target.
 

@@ -14,6 +14,7 @@ from typing import Any, AsyncContextManager, Awaitable, Callable, Optional
 
 from openviking.server.identity import RequestContext, Role
 from openviking.service.mcp.service import MCPService
+from openviking.service.pack.backup_metadata import BackupMetadata
 from openviking.service.pack.live_context_import import LiveContextImport
 from openviking.storage.live_context_mount_store import LiveContextMountStore
 from openviking.storage.ovpack.format import (
@@ -270,6 +271,9 @@ class PackService:
     ) -> str:
         """Back up the current account as a single restore-only .ovpack file."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
+        backup_files = None
+        if not include_live_context:
+            backup_files = await (await self._backup_metadata(maintenance_ctx)).snapshot()
         return await self._mount_operation(
             local_backup_ovpack,
             self._ensure_initialized(),
@@ -281,6 +285,7 @@ class PackService:
             include_vectors=bool(include_vectors),
             max_single_file_bytes=self.max_single_file_bytes,
             include_acl=include_acl,
+            backup_files=backup_files,
         )
 
     async def backup_ovpack_bundle(
@@ -296,6 +301,9 @@ class PackService:
     ) -> dict[str, Any]:
         """Back up the current account as a multi-part OVPack v3 bundle."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
+        backup_files = None
+        if not include_live_context:
+            backup_files = await (await self._backup_metadata(maintenance_ctx)).snapshot()
         return await self._mount_operation(
             local_backup_ovpack_bundle,
             self._ensure_initialized(),
@@ -308,6 +316,7 @@ class PackService:
             on_part_ready=on_part_ready,
             output_dir=output_dir,
             include_acl=include_acl,
+            backup_files=backup_files,
         )
 
     async def import_ovpack(
@@ -366,6 +375,15 @@ class PackService:
     def _import_files(self, viking_fs: VikingFS, ctx: RequestContext) -> ImportFiles:
         return ImportFiles([LiveContextImport(self._mcp_service, viking_fs, ctx)])
 
+    async def _backup_metadata(self, ctx: RequestContext) -> BackupMetadata:
+        user_ids = [ctx.user.user_id]
+        if self._account_manager is not None:
+            page = await self._account_manager.list_users_page(ctx.account_id, expose_key=False)
+            user_ids = [user["user_id"] for user in page["users"]]
+        return BackupMetadata(
+            self._mcp_service, self._mount_store, self._ensure_initialized(), ctx, user_ids
+        )
+
     async def restore_ovpack(
         self,
         file_path: str,
@@ -384,6 +402,9 @@ class PackService:
             self._ensure_initialized(),
             file_path,
             use_mounts=restore_live_context,
+            backup_metadata=None
+            if restore_live_context
+            else await self._backup_metadata(maintenance_ctx),
             ctx=maintenance_ctx,
             on_conflict=on_conflict,
             vector_mode=vector_mode,
@@ -413,6 +434,9 @@ class PackService:
             self._ensure_initialized(),
             manifest_path,
             use_mounts=restore_live_context,
+            backup_metadata=None
+            if restore_live_context
+            else await self._backup_metadata(maintenance_ctx),
             ctx=maintenance_ctx,
             resolve_part=resolve_part,
             expected_part_count=expected_part_count,
