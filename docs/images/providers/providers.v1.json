@@ -793,8 +793,8 @@
       "family": "moonshot",
       "region": "intl",
       "name": {
-        "en": "Kimi API Platform",
-        "zh": "Kimi 开放平台"
+        "en": "Kimi API Platform (International)",
+        "zh": "Kimi 开放平台（国际站）"
       },
       "website": "https://platform.kimi.ai",
       "docs_url": "https://platform.kimi.ai/docs/api/overview",
@@ -930,8 +930,8 @@
       "family": "minimax",
       "region": "intl",
       "name": {
-        "en": "MiniMax",
-        "zh": "MiniMax 开放平台"
+        "en": "MiniMax (International)",
+        "zh": "MiniMax 开放平台（国际站）"
       },
       "website": "https://platform.minimax.io",
       "docs_url": "https://platform.minimax.io/docs/api-reference/api-overview",

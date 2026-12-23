@@ -81,6 +81,8 @@ type UpstreamSettings = {
   base_url: string
   /** Append the selected protocol's endpoint path to base_url. */
   append_endpoint_path: boolean
+  /** Full address of the model list; null derives it from base_url. */
+  models_url?: string | null
   auth_mode: AuthMode
   key_header: KeyHeader
   models: string[]
@@ -117,7 +119,8 @@ export type Upstream = UpstreamSettings & {
 /**
  * Body of `PUT upstreams/{id}`. A blank `api_key` keeps the stored key; a
  * header with a blank value keeps its stored value; omitted headers are retained.
- * Changing base_url clears retained API-key and header secrets.
+ * Changing base_url or setting a new models_url clears retained API-key and
+ * header secrets.
  */
 export type UpstreamInput = Omit<UpstreamSettings, 'priority'> & {
   /** Omit to preserve the stored routing position; new upstreams default to 0. */
