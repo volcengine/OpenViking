@@ -625,7 +625,7 @@ The database remains the source of truth. All account writers should use the sam
       <td class="ov-def"><code>max_depth: 10</code></td>
       <td><code>max_concurrent: 4</code> (shared event-loop cap), <code>max_files</code> (Understanding routing)</td>
     </tr>
-    <tr>
+    <tr id="feishu">
       <td class="ov-key"><code>feishu</code> / <code>anydoc</code></td>
       <td class="ov-def"><code>open.feishu.cn</code> / <code>true</code></td>
       <td>Feishu/Lark import &amp; Office/EPUB parsing (other built-ins: <code>image</code>, <code>audio</code>, <code>video</code>, <code>markdown</code>, <code>html</code>, <code>text</code>, <code>webfeed</code>)</td>

@@ -178,18 +178,17 @@ it('quotes shell values only when needed', () => {
 
 it('links the docs in the UI language', () => {
   expect(gatewayDocsUrl('claudeCode', 'en')).toBe(
-    'https://docs.openviking.ai/en/gateway/03-connect-clients#claude-code',
+    'https://docs.openviking.ai/en/agents/gateway/connect-clients#claude-code',
   )
   // Headings carry the same explicit id in every language.
   expect(gatewayDocsUrl('cacheHitRate', 'zh-CN')).toBe(
-    'https://docs.openviking.ai/zh/gateway/12-troubleshooting#the-first-call-cache-hit-rate-dropped',
+    'https://docs.openviking.ai/zh/agents/gateway/operations#cache-compaction-and-degraded',
   )
   expect(gatewayDocsUrl('cacheHitRate')).toBe(
-    'https://docs.openviking.ai/en/gateway/12-troubleshooting#the-first-call-cache-hit-rate-dropped',
+    'https://docs.openviking.ai/en/agents/gateway/operations#cache-compaction-and-degraded',
   )
-  // The entry and deployment pages keep their guides/ paths.
   expect(gatewayDocsUrl('enableGateway', 'zh')).toBe(
-    'https://docs.openviking.ai/zh/guides/22-gateway-operations#enable-it-in-the-server',
+    'https://docs.openviking.ai/zh/agents/gateway/operations#enable-it-in-the-server',
   )
 })
 

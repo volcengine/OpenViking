@@ -59,7 +59,7 @@ it('offers administrator guidance for unconfigured execution', async () => {
     page
       .getByRole('link', { name: 'capability.adminGuide' })
       .getAttribute('href'),
-  ).toContain('/en/api/23-agent-runtime')
+  ).toContain('/en/reference/api/agents-and-bot')
   expect(page.queryByText('capability.keyRequired')).toBeNull()
 })
 it('opens connection settings when the identity needs an API key', async () => {
