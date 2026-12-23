@@ -83,6 +83,20 @@ print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': 
     assert not Path(env["OPENVIKING_CLI_CONFIG_FILE"]).exists()
 
 
+@pytest.mark.parametrize(("budget", "expected"), [(None, None), (63, "64"), (900, "900"), (32001, "32000")])
+def test_dynamic_recall_budget_is_independent_of_profile(external_provider, budget, expected):
+    home, provider, bridge = wired(external_provider)
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("    profile_token_budget: 1500\n    recall_scope: peer\n")
+        if budget is not None:
+            config.write(f"    recall_max_tokens: {budget}\n")
+
+    env = bridge.child_env(provider)
+    assert env.get("OPENVIKING_RECALL_MAX_TOKENS") == expected
+    assert env["OPENVIKING_PROFILE_TOKEN_BUDGET"] == "1500"
+    assert env["OPENVIKING_RECALL_PEER_SCOPE"] == "actor"
+
+
 @pytest.mark.parametrize("installed", ["no node", None, "2.9.0"])
 def test_missing_runtime_warns_once_and_leaves_mcp_tools(external_provider, monkeypatch, caplog, installed):
     home, provider, bridge = wired(external_provider)
