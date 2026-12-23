@@ -64,6 +64,12 @@ function fixture(t, options = {}) {
         if (options.failPersist) f.lark.imageCache.put = () => { throw new Error('disk full'); };
         return ok({ image_key: key });
       }
+      if (args[3] === 'messages' && args[4] === 'patch') {
+        assert.equal(args[args.indexOf('--as') + 1], 'bot');
+        assert.equal(args[args.indexOf('--message-id') + 1], 'om_delivered12345');
+        f.cards.push(JSON.parse(JSON.parse(args[args.indexOf('--data') + 1]).content));
+        return ok({});
+      }
       if (args[3] === '+messages-mget') return ok({ message_id: 'om_delivered12345', chat_id: CHAT, thread_id: 'omt_cardtest1234' });
       assert.ok(['+messages-send', '+messages-reply'].includes(args[3]));
       const sent = JSON.parse(args[args.indexOf('--content') + 1]);
@@ -295,4 +301,58 @@ test('replacement only touches exact img_key nodes and leaves caller templates i
   assert.equal(replaced.elements[0].img_key, 'img_real_key');
   assert.equal(template.elements[0].img_key, '{{image:a}}');
   assert.equal(replaced.value.alias, 'a');
+});
+
+const sharedCard = (...aliases) => ({ schema: '2.0', config: { update_multi: true },
+  body: aliases.length ? card(...aliases) : { elements: [{ tag: 'markdown', content: 'Select a shop' }] } });
+const replacement = { message_id: 'om_delivered12345', card: sharedCard('a'), card_images: { a: 'a.png' } };
+
+test('update_card patches in place with an uploaded image, deduplicates and preserves callback registration', async t => {
+  const f = fixture(t);
+  await f.send({ card: sharedCard() });
+  const edit = () => f.send(replacement, 'update_card');
+  await edit();
+  await edit();
+  assert.equal(f.uploadAttempts, 1);
+  assert.equal(f.cards.length, 2);
+  assert.equal(f.cards[1].body.elements[0].img_key, f.uploads[0]);
+  assert.equal(f.store.db.prepare('SELECT count(*) AS n FROM lark_cards').get().n, 1);
+  await f.send({ message_id: replacement.message_id, card: sharedCard() }, 'update_card');
+  assert.deepEqual(f.cards[2], sharedCard());
+});
+
+test('update_card refuses unknown, stale, wrong chat/thread, choices and invalid cards before upload', async t => {
+  const f = fixture(t);
+  const edit = () => f.send(replacement, 'update_card');
+  await assert.rejects(edit(), /ordinary bot card/);
+  await f.send({ card: sharedCard() });
+  await assert.rejects(f.send({ ...replacement, card: card('a') }, 'update_card'), /update_multi/);
+  const db = f.store.db;
+  const original = JSON.parse(db.prepare('SELECT scope_json FROM lark_cards').get().scope_json);
+  for (const change of [{ id: 'oc_different' }, { thread_id: 'omt_other' }]) {
+    db.prepare('UPDATE lark_cards SET scope_json=?').run(JSON.stringify({ ...original, conversation: { ...original.conversation, ...change } }));
+    await assert.rejects(edit(), /ordinary bot card/);
+  }
+  db.prepare("UPDATE lark_cards SET scope_json=?, question_json='{}'").run(JSON.stringify(original));
+  await assert.rejects(edit(), /ordinary bot card/);
+  db.prepare('UPDATE lark_cards SET question_json=NULL').run();
+  f.store.ingest(chatEvent({ messageId: 'om_newer12345678', chatId: CHAT, chatType: 'group' }));
+  await assert.rejects(edit(), /newer authenticated input/);
+  assert.equal(f.uploadAttempts, 0);
+});
+
+test('a later selection finishes last even when the first card image upload is slow', async t => {
+  const started = Promise.withResolvers(), gate = Promise.withResolvers();
+  const f = fixture(t, { onUpload: started.resolve, uploadGate: gate.promise });
+  await f.send({ card: sharedCard() });
+  const first = f.send(replacement, 'update_card');
+  await started.promise;
+  const next = 'om_later12345678';
+  f.store.ingest(chatEvent({ messageId: next, chatId: CHAT, chatType: 'group' }));
+  const second = f.send({ message_id: replacement.message_id, decision_id: 'message:' + next, card: sharedCard() }, 'update_card');
+  await new Promise(resolve => setImmediate(resolve));
+  gate.resolve();
+  await Promise.all([first, second]);
+  assert.equal(f.cards.length, 3);
+  assert.deepEqual(f.cards.at(-1), sharedCard());
 });

@@ -59,6 +59,7 @@ function settleWithin(promise, ms) {
 const HANDLERS = {
   send_message: 'sendMessage',
   notify_owner: 'notifyOwner',
+  update_card: 'updateCard',
   reply_message: 'replyMessage',
   react_to_message: 'reactToMessage',
   retract_message: 'retractMessage',
@@ -103,7 +104,7 @@ const HANDLERS = {
 
 // What answers for a task's report (workers scheduler): a final delivery or a
 // silence that names the task (task_ids) or is made on its origin.
-const SETTLING = new Set(['send_message', 'notify_owner', 'reply_message', 'stay_silent']);
+const SETTLING = new Set(['send_message', 'notify_owner', 'reply_message', 'update_card', 'stay_silent']);
 
 // At most `count` names of a list, and how many there are in all.
 function someOf(names, count = 20) {
@@ -1450,7 +1451,7 @@ export class ActionService {
   // a person writes. Reactions and notices to the owner cannot loop there.
   assertNoBotLoop(fence, action, scope, caller) {
     const fuse = this.config.botReplyFuse ?? BOT_REPLY_FUSE;
-    if (!fuse || !BOT_SENDERS.has(fence.sender_type) || !['message.send', 'message.reply'].includes(action)
+    if (!fuse || !BOT_SENDERS.has(fence.sender_type) || !['message.send', 'message.reply', 'card.update'].includes(action)
       || !fence.conv_key || scope.convKey !== fence.conv_key) return;
     const { person, answered } = this.store.botMessagesAnswered(fence.scope_key, fence.seq);
     if (answered < fuse) return;
@@ -1724,7 +1725,7 @@ export class ActionService {
     // The agent answered in this conversation: the listen gate's grace after a
     // release ends, and the chat must be quiet again before the next one. A
     // reaction, a retract or an interim message is not that answer.
-    if (caller.authority && scope.convKey && final && (action === 'message.send' || action === 'message.reply')) {
+    if (caller.authority && scope.convKey && final && (action === 'message.send' || action === 'message.reply' || action === 'card.update')) {
       this.onDelivered?.({ convKey: scope.convKey });
     }
     this.liveness?.touch();
@@ -1829,6 +1830,47 @@ export class ActionService {
       return this.deliveryResult(result, `notification to the owner on ${connector}`, warning);
     } finally {
       content.cleanup();
+    }
+  }
+
+  async updateCard(input, caller) {
+    const id = input.message_id;
+    const connector = this.route(caller, 'card.update', 'actions', input.source, { messageId: id });
+    const fence = this.fence(input, caller);
+    this.authorize(fence);
+    this.authorizeTimerDelivery(fence, { connector, action: 'card.update', chatId: fence.chat_id });
+    const row = this.store.db.prepare('SELECT scope_json FROM lark_cards WHERE message_id=? AND profile=? AND question_json IS NULL')
+      .get(id, this.config.profile);
+    const scope = row && JSON.parse(row.scope_json);
+    if (!scope || scope.fastCard || this.manifest(connector)?.name !== 'lark' || scope.instance !== connector
+      || fence.connector_instance !== connector || scope.conversation.id !== fence.chat_id
+      || (scope.conversation.thread_id ?? null) !== (fence.thread_id ?? null)) {
+      throw blocked('invalid_target', 'Use an ordinary bot card from this chat and thread.');
+    }
+    if (input.card?.config?.update_multi !== true) throw blocked('invalid_content', 'Set config.update_multi=true.');
+    const response = this.attribution(caller, input.response_to_id, fence);
+    // Serialize edits so slower uploads cannot overwrite a later selection.
+    this.cardEdits ??= new Map();
+    const previous = this.cardEdits.get(id);
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    this.cardEdits.set(id, pending);
+    try {
+      if (previous) await previous;
+      const content = await this.content(input, connector, 'card.update', { chatId: fence.chat_id, fence, caller });
+      try {
+        const result = await this.deliver({
+          caller, connector, action: 'card.update', input: { message_id: id, content: content.payload },
+          key: this.key(input.idempotency_key, 'card.update', connector, deliveryRef(fence), deliveryRef(response), id, content.canonical),
+          scope: { chatId: fence.chat_id, threadId: fence.thread_id, convKey: fence.conv_key },
+          summary: content.summary, fence, inboundSeq: response.seq,
+        });
+        if (!result.dry_run && caller.covers.some(row => row.seq === fence.seq)) await this.clearTemporaryReaction(fence.conv_key);
+        return this.deliveryResult(result, 'card update');
+      } finally { content.cleanup(); }
+    } finally {
+      release();
+      if (this.cardEdits.get(id) === pending) this.cardEdits.delete(id);
     }
   }
 

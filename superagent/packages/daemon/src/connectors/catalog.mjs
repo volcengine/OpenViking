@@ -91,6 +91,8 @@ const MANIFESTS = Object.freeze({
     actions: {
       'message.send': { content: LARK_CONTENT, mentions: true, idempotent: true, card_images: true,
         conversations: { [DOC_COMMENT_CONVERSATION]: null } },
+      'card.update': { content: ['card'], card_images: true, idempotent: true,
+        conversations: { [DOC_COMMENT_CONVERSATION]: null } },
       'message.reply': { content: LARK_CONTENT, mentions: true, thread: true, idempotent: true, card_images: true,
         conversations: { [DOC_COMMENT_CONVERSATION]: LARK_DOC_COMMENT } },
       'message.react': {},

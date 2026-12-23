@@ -1624,7 +1624,7 @@ export class Store {
     return Boolean(this.db.prepare(`
       SELECT 1 FROM outbox o JOIN connector_events e ON e.seq = o.inbound_seq
       WHERE o.chat_id = ? AND o.updated_at_ms >= ? AND o.connector = ? AND o.caller = 'agent'
-        AND o.action IN ('message.send', 'message.reply') AND o.status IN ('SENT', 'UNCERTAIN')
+        AND o.action IN ('message.send', 'message.reply', 'card.update') AND o.status IN ('SENT', 'UNCERTAIN')
         AND e.sender_id = ?
       LIMIT 1
     `).get(chatId, sinceMs, connector, senderId));
@@ -1714,7 +1714,7 @@ export class Store {
     const answered = number(this.db.prepare(`
       SELECT COUNT(DISTINCT e.seq) AS count FROM outbox o JOIN connector_events e ON e.seq = o.inbound_seq
       WHERE e.scope_key = ? AND e.seq > ? AND e.seq <> ? AND e.sender_type IN ('bot', 'app')
-        AND o.conv_key = e.conv_key AND o.caller = 'agent' AND o.action IN ('message.send', 'message.reply')
+        AND o.conv_key = e.conv_key AND o.caller = 'agent' AND o.action IN ('message.send', 'message.reply', 'card.update')
         AND o.status IN ('PENDING', 'SENT', 'UNCERTAIN')
     `).get(scopeKey, person, seq).count);
     return { person, answered };
