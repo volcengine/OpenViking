@@ -410,34 +410,41 @@ async def output_problems(runtime, output_root, sources, *, merging: bool) -> li
     if planned and not merging:
         # A worker puts each page under the directory of the type it declares in the page.
         subjects = {subject.casefold(): subject for subject in planned}
-        misplaced = {}
+        misplaced, untyped = {}, []
         for path, text in texts.items():
-            kind, _, rest = path.partition("/")
             declared = str((declared_frontmatter(path, text.encode("utf-8")) or {}).get("type", ""))
             declared = declared.strip("\"'").casefold()
-            if kind.casefold() in PAGE_TYPES and rest.casefold() in subjects:
-                if declared == kind.casefold():
-                    continue
-            elif declared not in PAGE_TYPES and kind.casefold() not in PAGE_TYPES:
+            if declared not in PAGE_TYPES:
+                untyped.append(path)
                 continue
+            kind, _, rest = path.partition("/")
             subject = subjects.get(rest.casefold())
             if subject is None:
-                # The page was written without a type directory or without the subject's own.
+                # Written without the type directory, or without the subject's own directory.
                 named = [
                     candidate
                     for key, candidate in subjects.items()
                     if key.rpartition("/")[2] == path.casefold().rpartition("/")[2]
                 ]
                 subject = named[0] if len(named) == 1 else None
-            kind = declared if declared in PAGE_TYPES else kind.casefold()
-            if subject is not None and kind in PAGE_TYPES:
-                misplaced[path] = f"{kind}/{subject}"
+            if subject is not None:
+                if kind.casefold() != declared or subject != rest:
+                    misplaced[path] = f"{declared}/{subject}"
+            elif kind.casefold() != declared:
+                misplaced[path] = f"{declared}/{path}"
         if misplaced:
             problems.append(
                 "These pages are not under the directory of their type: "
                 + ", ".join(sorted(misplaced))
                 + ". Write them at "
                 + ", ".join(sorted(set(misplaced.values())))
+            )
+        if untyped:
+            problems.append(
+                "These pages declare a type other than entity, concept, method, comparison and "
+                "analysis: "
+                + ", ".join(sorted(untyped))
+                + ". Give each page one of these types and write it under that type's directory."
             )
     if not runtime.target_has_content:
         known_paths = set(texts)

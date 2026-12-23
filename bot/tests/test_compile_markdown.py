@@ -1549,6 +1549,15 @@ async def test_a_page_must_sit_under_the_directory_of_its_type(pipeline):
     ]
     await pipeline.files.sandbox.write_file("out-t2/method/engineering/release/a.md", page)
     assert await output_problems(pipeline, "out-t2", [], merging=False) == []
+    # A page whose declared type is not one of the Wiki's types has no directory to live in.
+    await pipeline.files.sandbox.write_file(
+        "out-t3/engineering/release/a.md", "---\ntype: feature\n---\n\n# A\n"
+    )
+    assert await output_problems(pipeline, "out-t3", [], merging=False) == [
+        "These pages declare a type other than entity, concept, method, comparison and "
+        "analysis: engineering/release/a.md. Give each page one of these types and write it "
+        "under that type's directory."
+    ]
 
 
 @pytest.mark.asyncio
