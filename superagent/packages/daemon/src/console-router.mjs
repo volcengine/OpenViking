@@ -42,6 +42,14 @@ async function readRequest(request) {
   try { return parseUniqueJson(Buffer.concat(chunks).toString('utf8')); } catch { return null; }
 }
 
+function decodeRouteParam(raw) {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    throw Object.assign(new Error('Invalid percent-encoded path parameter'), { code: 'invalid_input' });
+  }
+}
+
 export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null, ovTools = null }) {
   const token = randomBytes(32);
   const generation = randomUUID();
@@ -79,38 +87,40 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     // OpenViking Watch & Background Task management routes
     if (pathname === CONSOLE_OV_WATCHES || CONSOLE_OV_WATCH_ITEM.test(pathname) || CONSOLE_OV_WATCH_TRIGGER.test(pathname)
       || pathname === CONSOLE_OV_TASKS || CONSOLE_OV_TASK_CANCEL.test(pathname)) {
-      if (!ovTools) return { status: 409, body: { error: 'openviking_disabled' } };
+      const ov = typeof ovTools === 'function' ? ovTools() : ovTools;
+      if (!ov) return { status: 409, body: { error: 'openviking_disabled' } };
       try {
         if (pathname === CONSOLE_OV_WATCHES) {
           if (request.method !== 'GET') return { status: 405, body: { error: 'method_not_allowed' } };
           const activeOnly = url?.searchParams?.get('active_only') === 'true';
-          const res = await ovTools.listWatches({ active_only: activeOnly });
+          const res = await ov.listWatches({ active_only: activeOnly });
           return { status: 200, body: { ok: true, ...res.data } };
         }
         const triggerId = CONSOLE_OV_WATCH_TRIGGER.exec(pathname)?.[1];
         if (triggerId) {
           if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
-          const res = await ovTools.triggerWatch({ task_id: decodeURIComponent(triggerId) });
-          record?.(`watch trigger ${triggerId}`, true);
+          const decoded = decodeRouteParam(triggerId);
+          const res = await ov.triggerWatch({ task_id: decoded });
+          record?.(`ov watch trigger ${decoded}`, true);
           return { status: 200, body: { ok: true, watch: res.data } };
         }
         const watchId = CONSOLE_OV_WATCH_ITEM.exec(pathname)?.[1];
         if (watchId) {
-          const decoded = decodeURIComponent(watchId);
+          const decoded = decodeRouteParam(watchId);
           if (request.method === 'PATCH') {
             const body = await readRequest(request);
             if (!body || typeof body !== 'object' || Array.isArray(body)) return { status: 400, body: { error: 'invalid_body' } };
-            const res = await ovTools.updateWatch({
+            const res = await ov.updateWatch({
               task_id: decoded,
               ...(body.watch_interval !== undefined ? { watch_interval: body.watch_interval } : {}),
               ...(body.is_active !== undefined ? { is_active: body.is_active } : {}),
             });
-            record?.(`watch update ${decoded}`, true);
+            record?.(`ov watch update ${decoded}`, true);
             return { status: 200, body: { ok: true, watch: res.data } };
           }
           if (request.method === 'DELETE') {
-            const res = await ovTools.deleteWatch({ task_id: decoded });
-            record?.(`watch delete ${decoded}`, true);
+            const res = await ov.deleteWatch({ task_id: decoded });
+            record?.(`ov watch delete ${decoded}`, true);
             return { status: 200, body: { ok: true, ...res.data } };
           }
           return { status: 405, body: { error: 'method_not_allowed' } };
@@ -120,21 +130,24 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
           const statusFilter = url?.searchParams?.get('status') || undefined;
           const taskType = url?.searchParams?.get('task_type') || undefined;
           const limit = Number(url?.searchParams?.get('limit') || 20);
-          const res = await ovTools.listTasks({ status: statusFilter, task_type: taskType, limit });
+          const res = await ov.listTasks({ status: statusFilter, task_type: taskType, limit });
           return { status: 200, body: { ok: true, ...res.data } };
         }
         const cancelId = CONSOLE_OV_TASK_CANCEL.exec(pathname)?.[1];
         if (cancelId) {
           if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
-          const decoded = decodeURIComponent(cancelId);
-          const res = await ovTools.cancelTask({ task_id: decoded });
-          record?.(`ov-tasks cancel ${decoded}`, true);
+          const decoded = decodeRouteParam(cancelId);
+          const res = await ov.cancelTask({ task_id: decoded });
+          record?.(`ov tasks cancel ${decoded}`, true);
           return { status: 200, body: { ok: true, ...res.data } };
         }
       } catch (error) {
         logger?.warn?.('console_ov_control_failed', { pathname, error: safeError(error) });
-        const status = error?.code === 'invalid_input' ? 400 : error?.code === 'openviking_not_found' ? 404 : 502;
-        return { status, body: { ok: false, error: error?.code || 'openviking_failed', message: safeError(error) } };
+        const status = error?.code === 'invalid_input' || error instanceof URIError ? 400
+          : error?.code === 'openviking_not_found' ? 404
+          : error?.code === 'openviking_conflict' ? 409
+          : 502;
+        return { status, body: { ok: false, error: error instanceof URIError ? 'invalid_input' : (error?.code || 'openviking_failed'), message: safeError(error) } };
       }
     }
     const stopTaskId = CONSOLE_TASK_STOP.exec(pathname)?.[1] ?? null;

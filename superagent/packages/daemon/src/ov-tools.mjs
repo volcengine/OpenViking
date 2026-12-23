@@ -60,27 +60,39 @@ const SKILL_NAME = /^[A-Za-z0-9_-]+$/;
 const trimmed = (value) => (typeof value === 'string' ? value.trim() : '');
 
 // A refusal the model can act on; `code` is what logs and activities record.
-function ovError(code, message) {
-  return Object.assign(new Error(message), { code });
+function ovError(code, message, extra = null) {
+  return Object.assign(new Error(message), { code }, extra || {});
+}
+
+function sanitizeTaskError(raw, maxLen = 400) {
+  const value = trimmed(raw);
+  if (!value) return null;
+  return redactSensitive(
+    value
+      .replace(/https?:\/\/[^\s"'<>]+/gi, '[URL]')
+      .replace(/\/(?:home|data\d*|Users|tmp|var|etc)\/[^\s"'<>]+/g, '[PATH]'),
+  ).slice(0, maxLen);
 }
 
 // One model-readable code per failure of the shared connection.
 function toolError(error) {
   if (error?.code) return error;
   const status = error?.httpStatus;
+  const extra = status != null ? { httpStatus: status } : null;
   const message = error instanceof OVUnavailableError ? error.message : 'OpenViking request failed';
   if (error?.keywordsUnavailable) {
     // Console quality signals recognize this suffix: no argument error.
-    return ovError('openviking_keywords_unavailable', `${message} For semantic matches use openviking_find.`);
+    return ovError('openviking_keywords_unavailable', `${message} For semantic matches use openviking_find.`, extra);
   }
-  if (status === 400 || status === 422) return ovError('openviking_invalid_input', message);
-  if (status === 401) return ovError('openviking_unauthorized', message);
-  if (status === 403) return ovError('openviking_forbidden', message);
-  if (status === 404) return ovError('openviking_not_found', message);
+  if (status === 400 || status === 422) return ovError('openviking_invalid_input', message, extra);
+  if (status === 401) return ovError('openviking_unauthorized', message, extra);
+  if (status === 403) return ovError('openviking_forbidden', message, extra);
+  if (status === 404) return ovError('openviking_not_found', message, extra);
+  if (status === 409) return ovError('openviking_conflict', message, extra);
   if (error?.timedOut || status == null || status === 408 || status === 429 || status >= 500) {
-    return ovError('openviking_unavailable', message);
+    return ovError('openviking_unavailable', message, extra);
   }
-  return ovError('openviking_failed', message);
+  return ovError('openviking_failed', message, extra);
 }
 
 // A viking:// uri the way the server reads it: repeated slashes collapse, so
@@ -328,7 +340,7 @@ export class OVToolClient {
   // it. `uploadMaxBytes` bounds one add_resource file.
   constructor({ configPath, fetch: fetchImpl = globalThis.fetch, timeoutMs = 20_000,
     readTimeoutMs = Math.floor(timeoutMs / 2), uploadMaxBytes = UPLOAD_MAX_BYTES,
-    defaultDailyWatch = true, autoOrganizeInbox = true, logger = null } = {}) {
+    defaultDailyWatch = true, autoOrganizeInbox = true, watchHealthStatePath = null, logger = null } = {}) {
     this.configPath = configPath;
     this.fetchImpl = fetchImpl;
     this.timeoutMs = timeoutMs;
@@ -336,10 +348,45 @@ export class OVToolClient {
     this.uploadMaxBytes = uploadMaxBytes;
     this.defaultDailyWatch = defaultDailyWatch;
     this.autoOrganizeInbox = autoOrganizeInbox;
+    this.watchHealthStatePath = trimmed(watchHealthStatePath) || null;
     this.logger = logger;
     this.connection = null;
     this._watchFailureStreaks = new Map();
+    this._loadWatchHealthState();
     this.inboxOrganizer = autoOrganizeInbox ? new OVInboxOrganizer(this, { logger }) : null;
+  }
+
+  _loadWatchHealthState() {
+    if (!this.watchHealthStatePath) return;
+    try {
+      if (!fs.existsSync(this.watchHealthStatePath)) return;
+      const raw = JSON.parse(fs.readFileSync(this.watchHealthStatePath, 'utf8'));
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        for (const [id, entry] of Object.entries(raw)) {
+          if (entry && typeof entry === 'object' && Number.isFinite(Number(entry.count))) {
+            this._watchFailureStreaks.set(id, {
+              count: Math.max(0, Math.floor(Number(entry.count))),
+              lastExecTime: String(entry.lastExecTime ?? ''),
+            });
+          }
+        }
+      }
+    } catch {
+      // Ignore corrupt or unreadable state file; start fresh.
+    }
+  }
+
+  _saveWatchHealthState() {
+    if (!this.watchHealthStatePath) return;
+    try {
+      fs.mkdirSync(path.dirname(this.watchHealthStatePath), { recursive: true });
+      const payload = Object.fromEntries(this._watchFailureStreaks.entries());
+      const tmp = `${this.watchHealthStatePath}.tmp.${process.pid}`;
+      fs.writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+      fs.renameSync(tmp, this.watchHealthStatePath);
+    } catch (error) {
+      this.logger?.warn?.('ov_watch_health_state_save_failed', { error: String(error?.message ?? error) });
+    }
   }
 
   // The instance's connection, built once. A missing or broken config is an
@@ -558,7 +605,7 @@ export class OVToolClient {
       throw ovError('openviking_reserved_target', `${reserved}/ is kept by the daemon; store resources elsewhere, such as under ${OV_DEFAULT_PARENT}`);
     }
 
-    // Validate tags
+    // Validate tags (OpenViking requires strict single-'=' k=v format)
     let normalizedTags;
     if (tags !== undefined) {
       if (!Array.isArray(tags) || tags.length > 20) {
@@ -567,6 +614,12 @@ export class OVToolClient {
       normalizedTags = tags.map((t) => trimmed(t)).filter(Boolean);
       if (normalizedTags.length !== tags.length || normalizedTags.some((t) => t.length > 64)) {
         throw ovError('invalid_input', 'Each tag must be a non-empty string of at most 64 characters');
+      }
+      for (const tag of normalizedTags) {
+        const parts = tag.split('=');
+        if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) {
+          throw ovError('invalid_input', `Each tag must use strict "key=value" format (got "${tag}")`);
+        }
       }
     }
     if (tag_mode !== undefined && !['replace', 'append'].includes(tag_mode)) {
@@ -587,33 +640,26 @@ export class OVToolClient {
       }
       args.max_pages = crawl_max_pages;
     }
-    if (feishu_recursive !== undefined) {
-      if (typeof feishu_recursive !== 'boolean') {
-        throw ovError('invalid_input', 'feishu_recursive must be a boolean');
-      }
-      if (feishu_recursive) {
-        args.feishu_recursive = true;
-        args.feishu_max_depth = feishu_max_depth ?? 5;
-        args.feishu_max_nodes = feishu_max_nodes ?? 100;
-      }
+    if (feishu_recursive !== undefined && typeof feishu_recursive !== 'boolean') {
+      throw ovError('invalid_input', 'feishu_recursive must be a boolean');
     }
-    if (feishu_max_depth !== undefined) {
-      if (!Number.isInteger(feishu_max_depth) || feishu_max_depth < 1 || feishu_max_depth > OV_MAX_FEISHU_DEPTH) {
-        throw ovError('invalid_input', `feishu_max_depth must be an integer between 1 and ${OV_MAX_FEISHU_DEPTH}`);
-      }
-      args.feishu_max_depth = feishu_max_depth;
+    if (feishu_max_depth !== undefined && (!Number.isInteger(feishu_max_depth) || feishu_max_depth < 1 || feishu_max_depth > OV_MAX_FEISHU_DEPTH)) {
+      throw ovError('invalid_input', `feishu_max_depth must be an integer between 1 and ${OV_MAX_FEISHU_DEPTH}`);
     }
-    if (feishu_max_nodes !== undefined) {
-      if (!Number.isInteger(feishu_max_nodes) || feishu_max_nodes < 1 || feishu_max_nodes > OV_MAX_FEISHU_NODES) {
-        throw ovError('invalid_input', `feishu_max_nodes must be an integer between 1 and ${OV_MAX_FEISHU_NODES}`);
-      }
-      args.feishu_max_nodes = feishu_max_nodes;
+    if (feishu_max_nodes !== undefined && (!Number.isInteger(feishu_max_nodes) || feishu_max_nodes < 1 || feishu_max_nodes > OV_MAX_FEISHU_NODES)) {
+      throw ovError('invalid_input', `feishu_max_nodes must be an integer between 1 and ${OV_MAX_FEISHU_NODES}`);
+    }
+    if (feishu_recursive === true) {
+      args.feishu_recursive = true;
+      args.feishu_max_depth = feishu_max_depth ?? 5;
+      args.feishu_max_nodes = feishu_max_nodes ?? 100;
     }
 
     // Validate watch_interval & apply default daily Watch for dynamic remote URLs
     let effectiveWatchInterval = 0;
+    const explicitWatchRequested = watch_interval !== undefined && watch_interval !== null && Number(watch_interval) > 0;
     if (file_path) {
-      if (watch_interval !== undefined && watch_interval !== null && Number(watch_interval) > 0) {
+      if (explicitWatchRequested) {
         throw ovError('invalid_input', 'watch_interval cannot be enabled for static file uploads');
       }
       effectiveWatchInterval = 0;
@@ -656,16 +702,32 @@ export class OVToolClient {
     }
 
     // Best-effort watch quota & duplicate check when enabling Watch
+    let existingWatch = null;
+    let watchLimitDegraded = false;
     if (effectiveWatchInterval > 0) {
       try {
         const existing = await this.listWatches({ active_only: false });
         const watches = existing?.data?.tasks ?? [];
         const normTarget = (v) => String(v ?? '').trim().replace(/\/+$/, '').replace(/^viking:\/\/user\/[^/]+\//, 'viking://~/');
-        const duplicate = watches.find((w) => w.path === source.path && (to ? normTarget(w.to_uri) === normTarget(to) : true));
+        const explicitParent = parent ? normTarget(parent) : null;
+        const duplicate = watches.find((w) => {
+          if (w.path !== source.path) return false;
+          if (to) return normTarget(w.to_uri) === normTarget(to);
+          if (explicitParent) {
+            const watchTarget = normTarget(w.to_uri);
+            return watchTarget === explicitParent || watchTarget.startsWith(`${explicitParent}/`);
+          }
+          return true;
+        });
         if (duplicate) {
+          existingWatch = duplicate;
           effectiveWatchInterval = 0;
         } else if (watches.length >= OV_MAX_WATCHES_PER_INSTANCE) {
-          throw ovError('openviking_limit_exceeded', `Watch limit reached (${OV_MAX_WATCHES_PER_INSTANCE}); delete an unused Watch before adding another`);
+          if (explicitWatchRequested) {
+            throw ovError('openviking_limit_exceeded', `Watch limit reached (${OV_MAX_WATCHES_PER_INSTANCE}); delete an unused Watch before adding another`);
+          }
+          watchLimitDegraded = true;
+          effectiveWatchInterval = 0;
         }
       } catch (error) {
         if (error?.code === 'openviking_limit_exceeded') throw error;
@@ -698,7 +760,11 @@ export class OVToolClient {
     }
     const watchNote = effectiveWatchInterval > 0
       ? ` Watch enabled (every ${effectiveWatchInterval} min).`
-      : '';
+      : existingWatch
+        ? ` Existing Watch (${existingWatch.task_id}${existingWatch.to_uri ? ` -> ${existingWatch.to_uri}` : ''}) already monitors this source; skipped creating a duplicate Watch.`
+        : watchLimitDegraded
+          ? ` Watch limit (${OV_MAX_WATCHES_PER_INSTANCE}) reached; ingested without auto-enabling Watch.`
+          : '';
     return {
       text: `Resource accepted${rootUri ? `: ${rootUri}` : ''} (processing in the background${taskId ? `, task_id=${taskId}` : ''}).${watchNote} `
         + 'Check progress with openviking_task_status, or inspect later with openviking_list and openviking_read.',
@@ -708,6 +774,8 @@ export class OVToolClient {
         target: where,
         watch_interval: effectiveWatchInterval,
         watch_enabled: effectiveWatchInterval > 0,
+        ...(existingWatch ? { existing_watch_id: existingWatch.task_id ?? null } : {}),
+        ...(watchLimitDegraded ? { watch_limit_degraded: true } : {}),
         in_inbox: inInbox,
       },
     };
@@ -725,27 +793,76 @@ export class OVToolClient {
     )).result;
     const status = String(task?.status ?? 'unknown');
     const taskType = String(task?.task_type ?? 'task');
-    const rawError = trimmed(task?.error);
-    const safeErr = rawError
-      ? redactSensitive(rawError.replace(/https?:\/\/[^\s"'<>]+/gi, '[URL]').replace(/\/(?:home|data\d*|Users|tmp|var|etc)\/[^\s"'<>]+/g, '[PATH]')).slice(0, 400)
-      : null;
+    const safeErr = sanitizeTaskError(task?.error, 400);
     const rootUri = trimmed(task?.result?.root_uri) || null;
+    let executionEvents = null;
+    if (include_events) {
+      const rawHistory = task?.execution_events;
+      if (rawHistory && typeof rawHistory === 'object' && Array.isArray(rawHistory.items)) {
+        executionEvents = {
+          items: rawHistory.items.map((item) => ({
+            seq: item?.seq ?? null,
+            recorded_at: item?.recorded_at ?? null,
+            kind: item?.kind ?? null,
+            status: item?.status ?? null,
+            stage: item?.stage ?? null,
+            operation: item?.operation ?? null,
+            error: sanitizeTaskError(item?.error, 300),
+          })),
+          dropped_count: Number(rawHistory.dropped_count ?? 0),
+          started_mid_task: Boolean(rawHistory.started_mid_task),
+        };
+      } else if (Array.isArray(task?.events)) {
+        executionEvents = {
+          items: task.events.map((item) => ({
+            seq: item?.seq ?? null,
+            recorded_at: item?.recorded_at ?? null,
+            kind: item?.kind ?? null,
+            status: item?.status ?? null,
+            stage: item?.stage ?? null,
+            operation: item?.operation ?? null,
+            error: sanitizeTaskError(item?.error, 300),
+          })),
+          dropped_count: 0,
+          started_mid_task: false,
+        };
+      }
+    }
+    const stage = trimmed(task?.stage) || null;
+    const processingSeconds = typeof task?.processing_seconds === 'number' ? task.processing_seconds : null;
     const parts = [`Task ${id} (${taskType}): ${status}`];
+    if (stage) parts.push(`stage=${stage}`);
     if (rootUri) parts.push(`target=${rootUri}`);
+    if (processingSeconds !== null) parts.push(`elapsed=${processingSeconds.toFixed(1)}s`);
     if (safeErr) parts.push(`error=${safeErr}`);
+    let text = parts.join(' | ');
+    if (include_events && executionEvents?.items?.length) {
+      const recent = executionEvents.items.slice(-5).map((ev) => {
+        const segs = [
+          ev.seq != null ? `#${ev.seq}` : null,
+          ev.kind || ev.status || 'event',
+          ev.stage ? `(${ev.stage})` : null,
+          ev.error ? `error=${ev.error}` : null,
+        ].filter(Boolean);
+        return `  - ${segs.join(' ')}`;
+      });
+      text += `\nRecent events (${executionEvents.items.length}${executionEvents.dropped_count ? `, ${executionEvents.dropped_count} dropped` : ''}):\n${recent.join('\n')}`;
+    }
     return {
-      text: parts.join(' | '),
+      text,
       data: {
         task_id: id,
         task_type: taskType,
         status,
+        stage,
+        processing_seconds: processingSeconds,
         resource_id: task?.resource_id ?? null,
         root_uri: rootUri,
         error: safeErr,
         created_at: task?.created_at ?? null,
         updated_at: task?.updated_at ?? null,
         finished_at: task?.finished_at ?? null,
-        ...(include_events && Array.isArray(task?.events) ? { events: task.events } : {}),
+        ...(include_events && executionEvents ? { execution_events: executionEvents } : {}),
       },
     };
   }
@@ -816,6 +933,14 @@ export class OVToolClient {
     } catch (error) {
       throw toolError(error);
     }
+    if (is_active === true) {
+      const updatedId = updated?.task_id ?? id;
+      if (updatedId && this._watchFailureStreaks.has(updatedId)) {
+        const prev = this._watchFailureStreaks.get(updatedId);
+        this._watchFailureStreaks.set(updatedId, { count: 0, lastExecTime: prev?.lastExecTime ?? '' });
+        this._saveWatchHealthState();
+      }
+    }
     return {
       text: `Watch ${updated?.task_id ?? id} updated (active=${updated?.is_active}, interval=${updated?.watch_interval}m).`,
       data: updated,
@@ -846,7 +971,9 @@ export class OVToolClient {
     } catch (error) {
       throw toolError(error);
     }
-    this._watchFailureStreaks.delete(result?.task_id ?? id);
+    if (this._watchFailureStreaks.delete(result?.task_id ?? id)) {
+      this._saveWatchHealthState();
+    }
     return { text: `Watch ${result?.task_id ?? id} deleted (stored knowledge preserved).`, data: result };
   }
 
@@ -855,17 +982,24 @@ export class OVToolClient {
   async checkWatchHealth({ maxConsecutiveFailures = OV_WATCH_MAX_CONSECUTIVE_FAILURES } = {}) {
     const { data } = await this.listWatches({ active_only: false });
     const autoPaused = [];
+    const seenIds = new Set();
+    let changed = false;
     for (const watch of data.tasks) {
       const id = watch?.task_id;
       if (!id) continue;
+      seenIds.add(id);
       const status = String(watch.last_status ?? '').toLowerCase();
       const execTime = String(watch.last_execution_time ?? '');
       const prev = this._watchFailureStreaks.get(id) ?? { count: 0, lastExecTime: '' };
       if (status === 'completed') {
-        this._watchFailureStreaks.set(id, { count: 0, lastExecTime: execTime });
+        if (prev.count !== 0 || prev.lastExecTime !== execTime) {
+          this._watchFailureStreaks.set(id, { count: 0, lastExecTime: execTime });
+          changed = true;
+        }
       } else if (status === 'failed' && execTime && execTime !== prev.lastExecTime) {
         const count = prev.count + 1;
         this._watchFailureStreaks.set(id, { count, lastExecTime: execTime });
+        changed = true;
         if (count >= maxConsecutiveFailures && watch.is_active) {
           try {
             await this.updateWatch({ task_id: id, is_active: false });
@@ -876,26 +1010,69 @@ export class OVToolClient {
         }
       }
     }
+    for (const id of [...this._watchFailureStreaks.keys()]) {
+      if (!seenIds.has(id)) {
+        this._watchFailureStreaks.delete(id);
+        changed = true;
+      }
+    }
+    if (changed) this._saveWatchHealthState();
     return { checked: data.tasks.length, autoPaused };
   }
 
   // Fallback helper for OVInboxOrganizer when an older OV server does not
-  // automatically rewrite watch target URIs during fs/mv.
-  async rebindWatchTarget({ path: sourcePath, to, watch_interval, is_active = true, reason = '' } = {}) {
-    return (await this.call('/api/v1/resources', {
+  // automatically rewrite watch target URIs during fs/mv. Preserves all
+  // original watch configuration fields.
+  async rebindWatchTarget({
+    path: sourcePath,
+    to,
+    watch_interval,
+    is_active = true,
+    reason = '',
+    instruction,
+    tags,
+    tag_mode,
+    ignore_dirs,
+    include,
+    exclude,
+    preserve_structure,
+    args,
+  } = {}) {
+    const body = {
       path: sourcePath,
       to: normalizeOVUri(to),
       watch_interval,
-      is_active,
-      reason,
+      reason: String(reason ?? ''),
       wait: false,
       create_parent: true,
-    })).result;
+      ...(trimmed(instruction) ? { instruction: trimmed(instruction) } : {}),
+      ...(Array.isArray(tags) && tags.length ? { tags } : {}),
+      ...(trimmed(tag_mode) ? { tag_mode: trimmed(tag_mode) } : {}),
+      ...(trimmed(ignore_dirs) ? { ignore_dirs: trimmed(ignore_dirs) } : {}),
+      ...(trimmed(include) ? { include: trimmed(include) } : {}),
+      ...(trimmed(exclude) ? { exclude: trimmed(exclude) } : {}),
+      ...(typeof preserve_structure === 'boolean' ? { preserve_structure } : {}),
+      ...(args && typeof args === 'object' && Object.keys(args).length ? { args } : {}),
+    };
+    const result = (await this.call('/api/v1/resources', body)).result;
+    if (is_active === false) {
+      await this.updateWatch({ to_uri: to, is_active: false }).catch(() => {});
+    }
+    return result;
   }
 
   async listInboxForOrganize() {
     const data = await this.call(
       `/api/v1/fs/ls?uri=${encodeURIComponent(OV_DEFAULT_PARENT)}&recursive=false&output=agent&include_abstract=true&include_overview=true&include_tags=true&node_limit=200`,
+      undefined, this.readTimeoutMs,
+    );
+    return Array.isArray(data?.result) ? data.result : [];
+  }
+
+  async listDirectoryForOrganize(uri) {
+    const target = normalizeOVUri(uri);
+    const data = await this.call(
+      `/api/v1/fs/ls?uri=${encodeURIComponent(target)}&recursive=false&output=agent&node_limit=500`,
       undefined, this.readTimeoutMs,
     );
     return Array.isArray(data?.result) ? data.result : [];

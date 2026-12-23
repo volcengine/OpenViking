@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { createHash, randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { conversationKeyFor, eventIdentity, normalizeEvent } from '../event.mjs';
 import { editCard, registerCard } from '../card-messages.mjs';
 import {
@@ -847,14 +848,36 @@ export class ActionService {
   tools({ authority = null } = {}) {
     const budget = toolCallTimeoutMs(this.config.sendTimeoutMs);
     const publish = (tool) => ({ ...publicTool(this.definition(tool)), timeoutMs: tool.timeoutMs ?? budget });
-    if (this.workerTask(authority)) {
-      return TOOLS.filter((tool) => this.workerMay(tool)).map(publish);
+    const taskId = this.workerTask(authority);
+    if (taskId) {
+      const externalWorker = this.isExternalTask(taskId);
+      return TOOLS.filter((tool) => this.workerMay(tool) && !(externalWorker && tool.name === 'openviking_task_status')).map(publish);
     }
     return TOOLS.filter((tool) => this.offered(tool)).map(publish);
   }
 
   workerTask(authority) {
     return this.tasks?.workerFor(authority) ?? null;
+  }
+
+  isExternalTask(taskId) {
+    if (!taskId || !this.store?.db) return false;
+    try {
+      const rows = this.store.db.prepare(`
+        SELECT e.event_json FROM tasks t
+        JOIN connector_events e ON e.seq = t.origin_seq
+        WHERE t.id = ?
+        UNION
+        SELECT e.event_json FROM task_inputs i
+        JOIN connector_events e ON e.seq = i.seq
+        WHERE i.task_id = ?
+      `).all(taskId, taskId);
+      return rows.some((row) => {
+        try { return Boolean(normalizeEvent(JSON.parse(row.event_json)).external); } catch { return false; }
+      });
+    } catch {
+      return false;
+    }
   }
 
   workerMay(tool) {
@@ -2730,7 +2753,10 @@ export class ActionService {
   // their own. The tools are not deliveries: no decision, no outbox.
   ovToolClient() {
     this.ovTools ??= new OVToolClient({
-      configPath: this.config.openVikingConfigPath, timeoutMs: this.config.openVikingToolTimeoutMs ?? 20_000,
+      configPath: this.config.openVikingConfigPath,
+      timeoutMs: this.config.openVikingToolTimeoutMs ?? 20_000,
+      watchHealthStatePath: this.config.dataDir ? path.join(this.config.dataDir, 'ov-watch-health.json') : null,
+      logger: this.logger,
     });
     return this.ovTools;
   }
@@ -2805,14 +2831,20 @@ export class ActionService {
 
   async openvikingTaskStatus(input, caller) {
     // External chats must not inspect internal OpenViking background tasks.
-    const recent = this.store?.db
-      ? this.store.db.prepare('SELECT seq, event_json FROM connector_events ORDER BY seq DESC LIMIT 20').all()
-        .filter((row) => this.hasTurnInput(row.seq))
-      : [];
-    if (recent.length > 0 && recent.every((row) => {
-      try { return Boolean(normalizeEvent(JSON.parse(row.event_json)).external); } catch { return false; }
-    })) {
-      throw blocked('external_chat_forbidden', 'Checking internal OpenViking background tasks is not allowed in external chats.');
+    if (caller.task) {
+      if (this.isExternalTask(caller.task)) {
+        throw blocked('external_chat_forbidden', 'Checking internal OpenViking background tasks is not allowed in external chats.');
+      }
+    } else {
+      const recent = this.store?.db
+        ? this.store.db.prepare('SELECT seq, event_json FROM connector_events ORDER BY seq DESC LIMIT 50').all()
+          .filter((row) => this.hasTurnInput(row.seq))
+        : [];
+      if (recent.some((row) => {
+        try { return Boolean(normalizeEvent(JSON.parse(row.event_json)).external); } catch { return false; }
+      })) {
+        throw blocked('external_chat_forbidden', 'Checking internal OpenViking background tasks is not allowed in external chats.');
+      }
     }
     caller.trace.invoked = true;
     const result = await this.ovToolClient().taskStatus(input);

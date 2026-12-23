@@ -39,7 +39,11 @@ function requests(ov, route) {
 // through the abort signal the client passes, the way a real fetch would.
 function hangingFetch() {
   return (input, init) => new Promise((resolve, reject) => {
-    init?.signal?.addEventListener('abort', () => reject(init.signal.reason));
+    const hold = setTimeout(() => {}, 60_000);
+    init?.signal?.addEventListener('abort', () => {
+      clearTimeout(hold);
+      reject(init.signal.reason);
+    });
   });
 }
 
