@@ -101,7 +101,7 @@ test('client failure notices follow the shared language without restarting reque
     },
   };
   function Host({ scopeKey }) {
-    chat = useVikingBotChat({ service, scopeKey });
+    chat = useVikingBotChat({ service, scopeKey, initialMessages: [] });
     return null;
   }
   const root = createRoot(document.createElement('div'));

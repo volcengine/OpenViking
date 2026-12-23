@@ -12,6 +12,8 @@ import { localizeBotError } from './errors.js';
 import { presentVikingBotMessage } from './viking-bot-message.js';
 import type { UseVikingBotChatOptions, VikingBotChatResult } from './types.js';
 
+const emptyInitialMessages = Object.freeze([]);
+
 /** Headless chat with instance-owned requests; output feeds VikingBot directly. */
 export function useVikingBotChat(
   options: UseVikingBotChatOptions = {},
@@ -35,13 +37,14 @@ export function useVikingBotChat(
     service = native,
     sessionId,
     enabled,
-    initialMessages,
+    initialMessages: seed,
     persistenceDisabled,
     scopeKey,
   } = options;
+  // An explicit empty history skips loading, unlike an omitted history.
+  const initialMessages = seed?.length === 0 ? emptyInitialMessages : seed;
   const recoveryKey = options.autoMemoryCommit?.recoveryKey;
   const controller = useMemo(() => {
-    void native;
     return createChatController(
       service,
       {
