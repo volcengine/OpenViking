@@ -1,7 +1,13 @@
 ---
 name: ov-memory-doctor
 description: >
-  Diagnose and fix the OpenViking context integration on this machine: the install (plugin enablement, hooks, MCP server, skills), the client configuration (ovcli.conf / ov.conf / OPENVIKING_* env) and the connection to the OpenViking server (reachability, 401/403, /mcp). Use whenever OpenViking "isn't working": no <openviking-context> block, empty recall, captures not landing, missing or failing OpenViking MCP tools, 401/403, an offline statusline, right after installing or updating the integration or switching servers/keys, or when the user asks for its status. Triggers: "memory not working", "context not injected", "check OpenViking", "plugin status", "记忆没生效", "上下文没注入", "插件状态", "连不上 OpenViking", "recall 为空", "401".
+  Diagnose and fix OpenViking context integration: install (plugin, hooks, MCP,
+  skills), config (ovcli.conf / ov.conf / OPENVIKING_* env), connectivity
+  (reachability, 401/403, /mcp). Use when OpenViking isn't working: missing
+  context, empty recall, captures not landing, missing/failing MCP tools,
+  401/403, offline statusline, after install/update or switching servers/keys,
+  or for status. Triggers: "memory not working", "context not injected", "plugin
+  status", "记忆没生效", "插件状态", "连不上 OpenViking".
 allowed-tools: Bash(node *ov-memory-doctor.mjs*)
 ---
 

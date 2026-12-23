@@ -1,17 +1,13 @@
 ---
 name: openviking-skills
 description: >
-  Find, use, create, install, share, update, and migrate agent skills stored in
-  OpenViking (viking://~/skills and viking://agent/skills). Use it when a
-  search result, or the session's <available-skills> list where the harness
-  injects one, names a skill that fits the task; when a task looks like one a
-  stored skill would cover; when the user asks to write, save, install, or share a skill from
-  text, a Git repository, or a local folder; when a skill should work in every
-  harness and on every machine; or when the user wants to move local skills
-  (~/.claude/skills, ~/.agents/skills, ~/.cursor/skills) into OpenViking —
-  "upload my skills", "save this as a skill", "迁移本地 skill", "把 skill 存到
-  OpenViking", "新建一个 skill". Covers the add_skill tool, running a skill's
-  helper files, and which local skills must stay local.
+  Create, use, install, share, update, and migrate skills in OpenViking
+  (viking://~/skills and viking://agent/skills). Use when a search result or
+  <available-skills> entry names a fitting skill, a task matches a stored skill,
+  or the user asks to write, save, install, share, or move local skills
+  (~/.claude, ~/.agents, ~/.cursor skills) here ("upload my skills", "save this
+  as a skill", "迁移本地 skill", "把 skill 存到 OpenViking", "新建一个 skill"). Covers
+  add_skill, helper files, and which skills stay local.
 ---
 
 # OpenViking Skills
