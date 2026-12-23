@@ -112,6 +112,9 @@ describe('read-only /ov memory slash command (compile/snapshot removed)', () => 
         return { status: 404, error: { code: 'NOT_FOUND', message: 'missing' } };
       }
       if (req.path === '/api/v1/fs/tree') {
+        assert.equal(req.search.get('level_limit'), '16');
+        assert.equal(req.search.get('include_abstract'), 'false');
+        assert.equal(req.search.get('output'), 'original');
         const uri = req.search.get('uri') || '';
         if (uri.endsWith('/entities')) {
           return {
@@ -122,7 +125,7 @@ describe('read-only /ov memory slash command (compile/snapshot removed)', () => 
           };
         }
         if (uri.endsWith('/events')) {
-          return { result: [{ uri: 'viking://~/memories/events/e1.md', isDir: false }] };
+          return { result: [{ uri: 'viking://~/memories/events/2026/12/23/e1.md', isDir: false }] };
         }
         if (uri.endsWith('/preferences')) {
           return { result: [{ uri: 'viking://~/memories/preferences/owner/style.md', isDir: false }] };
@@ -132,7 +135,7 @@ describe('read-only /ov memory slash command (compile/snapshot removed)', () => 
       if (req.path === '/api/v1/snapshot/log') {
         return {
           result: [
-            { oid: 'aaaa1111222233334444', message: 'Pre-compile backup', committed_at: '2026-12-23T08:00:00Z' },
+            { oid: 'aaaa1111222233334444', message: 'Pre-compile backup', committer: { time_seconds: 1798012800 } },
           ],
         };
       }
@@ -152,8 +155,10 @@ describe('read-only /ov memory slash command (compile/snapshot removed)', () => 
       assert.equal(res.data.snapshots.length, 1);
       assert.match(res.text, /profile\.md（单文件，已存在）/);
       assert.match(res.text, /项目\/atlas\.md/);
+      assert.match(res.text, /2026\/12\/23\/e1\.md/);
       assert.match(res.text, /owner\/style\.md/);
       assert.match(res.text, /aaaa111122/);
+      assert.match(res.text, /2026-12-23 08:00:00Z/);
       assert.doesNotMatch(res.text, /\.abstract\.md/);
       assert.equal(ov.requests.some((r) => r.method !== 'GET'), false);
     } finally {
@@ -194,10 +199,13 @@ describe('memory scope & URI security boundaries', () => {
     assert.throws(() => assertMemoryUri('viking://~/memories/../SOUL.md'), /Not a plain viking/);
     assert.throws(() => resolveCompileTargets({ target: 'viking://~/skills/foo' }), /必须位于当前实例的记忆目录/);
 
-    // P3#8: tighten viking://user/<other>/... whitelist to ~ or configured ov.conf user
+    // P3#8 + P1#5: tighten viking://user/<other>/... and block bare viking://~/resources on snapshot
     assert.throws(() => assertMemoryUri('viking://user/other/memories/events', 'target', { allowedUser: 'owner' }), /必须位于当前实例的记忆目录/);
     assert.equal(assertMemoryUri('viking://user/owner/memories/events', 'target', { allowedUser: 'owner' }).uri, 'viking://user/owner/memories/events');
     assert.throws(() => assertSnapshotUri('viking://user/other/memories', 'target', { allowedUser: 'owner' }), /必须位于当前实例的记忆目录/);
+    assert.throws(() => assertSnapshotUri('viking://~/resources', 'target', { allowedUser: 'owner' }), /非保留的私有资源子目录/);
+    assert.throws(() => assertSnapshotUri('viking://~/resources/superagent', 'target', { allowedUser: 'owner' }), /非保留的私有资源子目录/);
+    assert.equal(assertSnapshotUri('viking://~/resources/wiki', 'target', { allowedUser: 'owner' }).uri, 'viking://~/resources/wiki');
     assert.throws(() => assertDocumentTargetUri('viking://user/other/resources/wiki', 'target', { allowedUser: 'owner' }), /私有资源目录/);
 
     // Document compile target must stay in private non-reserved resources:
@@ -384,8 +392,8 @@ describe('OVCompileSnapshotClient guardrails', () => {
               code: 'RESTORE_WRITEBACK_PARTIAL',
               message: 'partial writeback',
               details: {
-                commit_oid: '4444444444dddddddddddddddddddddddddddddd',
-                failed_writes: ['viking://~/memories/events/old.md'],
+                new_commit_oid: '4444444444dddddddddddddddddddddddddddddd',
+                failed_writes: [['viking://~/memories/events/old.md', 'raw internal agfs io error']],
                 failed_deletes: [],
                 task_id: 'reindex_partial_1',
               },
@@ -395,7 +403,7 @@ describe('OVCompileSnapshotClient guardrails', () => {
         return {
           result: {
             result: 'applied',
-            commit_oid: '3333333333cccccccccccccccccccccccccccccc',
+            new_commit_oid: '3333333333cccccccccccccccccccccccccccccc',
             written_paths: ['viking://~/memories/events/old.md'],
             deleted_paths: ['viking://~/memories/events/merged.md'],
             task_id: 'reindex_42',
@@ -441,11 +449,13 @@ describe('OVCompileSnapshotClient guardrails', () => {
 
       const applied = await client.snapshotRestore({ snapshotId: '1111111111', confirm: true });
       assert.equal(applied.data.restored, true);
+      assert.equal(applied.data.commit_oid, '3333333333cccccccccccccccccccccccccccccc');
       assert.equal(applied.data.reindex_status, 'completed');
       assert.equal(reindexPolls, 2);
+      assert.match(applied.text, /3333333333/);
       assert.match(applied.text, /文件与向量检索索引均已恢复完成/);
 
-      // P2#7: RESTORE_WRITEBACK_PARTIAL surfaces commit_oid in both text and data
+      // P2#7 + P1#8: RESTORE_WRITEBACK_PARTIAL surfaces new_commit_oid and strips raw error from [path, err] tuples
       mode = 'partial';
       const partial = await client.snapshotRestore({ snapshotId: '1111111111', confirm: true });
       assert.equal(partial.data.partial, true);
@@ -455,6 +465,7 @@ describe('OVCompileSnapshotClient guardrails', () => {
       assert.equal(partial.data.task_id, 'reindex_partial_1');
       assert.match(partial.text, /RESTORE_WRITEBACK_PARTIAL/);
       assert.match(partial.text, /4444444444/);
+      assert.doesNotMatch(partial.text, /raw internal agfs io error/);
     } finally {
       await ov.close();
       fs.rmSync(dir, { recursive: true, force: true });
@@ -627,13 +638,18 @@ describe('openviking_memory_admin MCP tool gating & tolerance', () => {
       env.record(ownerDoc);
       env.record(otherP2p);
 
-      // Harmless cross-action redundant fields (limit, message, confirm) are silently ignored on compile:
+      // Harmless cross-action redundant fields (limit, message, confirm, empty from/skill/target/path/snapshot_id) are silently ignored on compile:
       const ok = await env.call('openviking_memory_admin', {
         action: 'compile',
         decision_id: 'message:om_owner_p2p',
         limit: 10,
         message: 'redundant note',
         confirm: false,
+        from: [],
+        skill: '',
+        target: '',
+        path: '',
+        snapshot_id: '',
       });
       assert.equal(ok.text, 'compiled ok');
       assert.equal(calls.length, 1);

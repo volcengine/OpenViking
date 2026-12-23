@@ -1010,16 +1010,14 @@ export const TOOLS = [
       },
       from: {
         type: 'array',
-        minItems: 1,
         maxItems: 16,
         items: { type: 'string', ...VIKING_URI },
         description: 'For document compile: source non-reserved resource URIs.',
       },
       skill: {
         type: 'string',
-        minLength: 1,
         maxLength: 2009,
-        description: 'For document compile: Skill URI or identifier.',
+        description: 'For document compile: full Skill URI (viking://.../skills/<name>).',
       },
       scope: {
         type: 'string',
@@ -1029,7 +1027,8 @@ export const TOOLS = [
       },
       target: {
         type: 'string',
-        ...VIKING_URI,
+        pattern: '^(?:viking://[^\\s%\\\\]+)?$',
+        maxLength: 2009,
         description: 'Target directory URI (viking://~/memories or viking://~/resources/<dir>).',
       },
       instruction: {
@@ -1051,22 +1050,23 @@ export const TOOLS = [
       },
       snapshot_id: {
         type: 'string',
-        pattern: '^[A-Za-z0-9._/-]{1,128}$',
+        pattern: '^[A-Za-z0-9._/-]{0,128}$',
         description: 'Target snapshot OID/ref for snapshot_restore.',
       },
       from_snapshot: {
         type: 'string',
-        pattern: '^[A-Za-z0-9._/-]{1,128}$',
+        pattern: '^[A-Za-z0-9._/-]{0,128}$',
         description: 'Base snapshot OID/ref for snapshot_diff.',
       },
       to_snapshot: {
         type: 'string',
-        pattern: '^[A-Za-z0-9._/-]{1,128}$',
+        pattern: '^[A-Za-z0-9._/-]{0,128}$',
         description: 'Target snapshot OID/ref for snapshot_diff (default: latest).',
       },
       path: {
         type: 'string',
-        ...VIKING_URI,
+        pattern: '^(?:viking://[^\\s%\\\\]+)?$',
+        maxLength: 2009,
         description: 'Optional file URI for single-file snapshot_diff.',
       },
       confirm: {
@@ -1076,7 +1076,7 @@ export const TOOLS = [
       },
       task_id: {
         type: 'string',
-        pattern: '^[A-Za-z0-9:._-]{1,128}$',
+        pattern: '^[A-Za-z0-9:._-]{0,128}$',
         description: 'Task ID for task_status.',
       },
       ...OWNER_FIELDS,

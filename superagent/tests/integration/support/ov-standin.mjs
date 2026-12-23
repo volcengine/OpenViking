@@ -219,7 +219,11 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
     }
     if (route === 'GET /api/v1/snapshot/log') {
       const limit = Math.max(1, Math.min(500, Number(url.searchParams.get('limit') ?? 20)));
-      return reply(200, state.snapshots.slice(0, limit).map(({ oid, message, committed_at }) => ({ oid, message, committed_at })));
+      return reply(200, state.snapshots.slice(0, limit).map(({ oid, message, committed_at }) => ({
+        oid,
+        message,
+        committer: { time_seconds: Math.floor(Date.parse(committed_at) / 1000) },
+      })));
     }
     if (route === 'GET /api/v1/snapshot/diff-paths') {
       const fromSnap = url.searchParams.get('from') ? snapshotByRef(url.searchParams.get('from')) : null;
@@ -279,7 +283,7 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
       state.snapshots.unshift({ oid, message: String(body?.message ?? 'restore'), committed_at: new Date().toISOString(), files: new Map(state.files) });
       const task_id = `reindex_${state.tasks.size + 1}`;
       state.tasks.set(task_id, { task_id, task_type: 'snapshot_restore_reindex', status: 'completed', stage: 'done', result: { written: written_paths.length, deleted: deleted_paths.length } });
-      return reply(200, { result: 'applied', commit_oid: oid, written_paths, deleted_paths, task_id });
+      return reply(200, { result: 'applied', new_commit_oid: oid, written_paths, deleted_paths, task_id });
     }
 
     // Memory & document compile + background tasks.

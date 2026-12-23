@@ -208,10 +208,13 @@ function changesState(tool, result, input = null) {
   if (tool?.name === 'task_create' || (tool?.name === 'task' && input?.action === 'create')) return Boolean(result?.data?.task_id);
   if (tool?.name === 'finish_timer_occurrence' || (tool?.name === 'timer' && input?.action === 'finish')) return result?.data?.completed === true;
   if (tool?.name === 'timer') return input?.action === 'create' || input?.action === 'cancel';
+  if (tool?.name === 'openviking_memory_admin') {
+    return Boolean(result?.data?.stored || result?.data?.compiled || result?.data?.restored
+      || result?.data?.partial || result?.data?.pending
+      || (result?.data?.commit_oid && !result?.data?.noop));
+  }
   if (tool?.openviking) return Boolean(result?.data?.task_id || result?.data?.root_uri
-    || result?.data?.stored || result?.data?.removed || result?.data?.downloaded
-    || result?.data?.compiled || result?.data?.restored || result?.data?.partial
-    || (result?.data?.commit_oid && !result?.data?.noop));
+    || result?.data?.stored || result?.data?.removed || result?.data?.downloaded);
   return Boolean(tool?.action) || STATE_TOOLS.has(tool?.name);
 }
 
@@ -2995,49 +2998,54 @@ export class ActionService {
     if (decisionEvent.chatType !== 'p2p' || decisionEvent.senderType !== 'user' || !this.isOwnerEvent(decisionEvent)) {
       throw blocked('p2p_required', `Memory compile and snapshot operations require an authenticated owner p2p decision_id. ${NO_ACTION}`);
     }
+    const nonEmpty = (value) => {
+      const s = typeof value === 'string' ? value.trim() : '';
+      return s || undefined;
+    };
     const client = this.ovCompileSnapshotClient();
     caller.trace.invoked = true;
     switch (input.action) {
       case 'compile': {
-        const mode = input.mode ?? (Array.isArray(input.from) && input.from.length > 0 ? 'document' : 'memory');
+        const fromList = Array.isArray(input.from) ? input.from.map((v) => String(v ?? '').trim()).filter(Boolean) : [];
+        const mode = input.mode ?? (fromList.length > 0 ? 'document' : 'memory');
         if (mode === 'document') {
           return await client.compileDocument({
-            from: input.from ?? [],
-            target: input.target ?? '',
-            skill: input.skill ?? '',
-            instruction: input.instruction ?? '',
+            from: fromList,
+            target: nonEmpty(input.target) ?? '',
+            skill: nonEmpty(input.skill) ?? '',
+            instruction: nonEmpty(input.instruction) ?? '',
           });
         }
         return await client.compileMemory({
           scope: input.scope ?? 'default',
-          target: input.target ?? null,
-          instruction: input.instruction ?? '',
+          target: nonEmpty(input.target) ?? null,
+          instruction: nonEmpty(input.instruction) ?? '',
         });
       }
       case 'snapshot_commit':
         return await client.snapshotCommit({
-          target: input.target ?? undefined,
-          message: input.message ?? '',
+          target: nonEmpty(input.target),
+          message: nonEmpty(input.message) ?? '',
         });
       case 'snapshot_log':
         return await client.snapshotLog({
-          target: input.target ?? undefined,
+          target: nonEmpty(input.target),
           limit: input.limit ?? 10,
         });
       case 'snapshot_diff':
         return await client.snapshotDiff({
-          fromSnapshot: input.from_snapshot ?? null,
-          toSnapshot: input.to_snapshot ?? null,
-          path: input.path ?? null,
-          target: input.target ?? undefined,
+          fromSnapshot: nonEmpty(input.from_snapshot) ?? null,
+          toSnapshot: nonEmpty(input.to_snapshot) ?? null,
+          path: nonEmpty(input.path) ?? null,
+          target: nonEmpty(input.target),
         });
       case 'snapshot_restore': {
-        const snapshotId = String(input.snapshot_id ?? '').trim();
+        const snapshotId = nonEmpty(input.snapshot_id) ?? '';
         if (!snapshotId) {
           throw blocked('invalid_input', 'snapshot_id is required when action is snapshot_restore');
         }
         const allowedUser = typeof client.allowedUser === 'function' ? client.allowedUser() : null;
-        const { uri: targetUri } = assertSnapshotUri(input.target || MEMORIES_ROOT, 'target', { allowedUser });
+        const { uri: targetUri } = assertSnapshotUri(nonEmpty(input.target) || MEMORIES_ROOT, 'target', { allowedUser });
         const conversationKey = row.conversation_key || `${event.source}:${event.chatId}`;
         const previewKey = `${conversationKey}\0${targetUri}\0${snapshotId}`;
         if (!this.restorePreviews) this.restorePreviews = new Map();

@@ -144,17 +144,20 @@ export function assertDocumentSourceUri(uri, label = 'from', { allowedUser = nul
   throw adminError('invalid_input', `${label} 必须位于当前实例的非保留资源目录（viking://~/resources/<目录>）或共享资源目录（viking://resources/<目录>）下。`);
 }
 
-// Validate snapshot target URI: allows private memories or private non-reserved resources.
+// Validate snapshot target URI: allows private memories or private non-reserved
+// resource subdirectories (never bare `viking://~/resources` which would sweep in
+// reserved superagent/emails/meetings subtrees on restore).
 export function assertSnapshotUri(uri, label = 'target', { allowedUser = null } = {}) {
   const normalized = normalizeOVUri(uri).replace(/\/+$/, '');
   const own = ownNamespaceSubpath(normalized, allowedUser);
   if (own !== null && (own === 'memories' || own.startsWith('memories/'))) {
     return { uri: normalized, kind: 'memory' };
   }
-  if (own !== null && (own === 'resources' || own.startsWith('resources/')) && !reservedTarget(normalized)) {
+  if (own !== null && own.startsWith('resources/') && own.length > 'resources/'.length
+    && !reservedTarget(normalized, { replaces: true })) {
     return { uri: normalized, kind: 'resource' };
   }
-  throw adminError('invalid_input', `${label} 必须位于当前实例的记忆目录（viking://~/memories）或私有资源目录（viking://~/resources）下。`);
+  throw adminError('invalid_input', `${label} 必须位于当前实例的记忆目录（viking://~/memories）或非保留的私有资源子目录（viking://~/resources/<目录>）下。`);
 }
 
 function isPreferencesSubpath(subpath) {
@@ -170,9 +173,11 @@ function isRealMemoryFile(entry) {
 }
 
 function formatCommitLine(entry) {
-  const oid = trimmed(entry?.oid ?? entry?.commit_oid ?? '');
+  const oid = trimmed(entry?.oid ?? entry?.commit_oid ?? entry?.new_commit_oid ?? '');
   const message = trimmed(entry?.message ?? '').split(/\r?\n/, 1)[0] || '(无备注)';
-  const rawTime = entry?.committed_at ?? entry?.timestamp ?? entry?.time ?? entry?.committer?.time ?? entry?.author?.time ?? '';
+  const rawTime = entry?.committer?.time_seconds ?? entry?.author?.time_seconds
+    ?? entry?.committed_at ?? entry?.timestamp ?? entry?.time
+    ?? entry?.committer?.time ?? entry?.author?.time ?? '';
   const timeText = typeof rawTime === 'number' && Number.isFinite(rawTime)
     ? new Date(rawTime > 1e12 ? rawTime : rawTime * 1000).toISOString().slice(0, 19).replace('T', ' ') + 'Z'
     : trimmed(String(rawTime));
@@ -185,6 +190,9 @@ function extractRestorePaths(items) {
   for (const item of items) {
     if (typeof item === 'string') {
       const value = trimmed(item);
+      if (value) out.push(value);
+    } else if (Array.isArray(item)) {
+      const value = trimmed(item[0]);
       if (value) out.push(value);
     } else if (item && typeof item === 'object') {
       const value = trimmed(item.path ?? item.uri ?? item.rel_path ?? '');
@@ -301,8 +309,10 @@ export class OVCompileSnapshotClient {
     fetch = globalThis.fetch,
     timeoutMs = 30_000,
     pollIntervalMs = 1_000,
-    compileTimeoutMs = 240_000,
-    restoreTimeoutMs = 120_000,
+    // Keep default inline wait under the 35s MCP server call timeout used by
+    // pi / Codex / OpenCode runtimes; slower tasks return pending + pre_oid + task_id.
+    compileTimeoutMs = 25_000,
+    restoreTimeoutMs = 25_000,
     sleep = delay,
     clock = () => Date.now(),
   } = {}) {
@@ -424,9 +434,11 @@ export class OVCompileSnapshotClient {
       .filter(Boolean)
       .sort();
     try {
-      const response = await this.conn().json(`/api/v1/fs/tree?uri=${encoded}`, undefined, {
-        timeoutMs: this.timeoutMs,
-      });
+      const response = await this.conn().json(
+        `/api/v1/fs/tree?uri=${encoded}&level_limit=16&include_abstract=false&output=original`,
+        undefined,
+        { timeoutMs: this.timeoutMs },
+      );
       const entries = Array.isArray(response?.result) ? response.result : [];
       return extract(entries);
     } catch (error) {
@@ -713,10 +725,19 @@ export class OVCompileSnapshotClient {
         }
         taskIds.push(taskId);
 
-        const polled = await this.pollTask(taskId, {
-          timeoutMs: Math.max(0, totalDeadline - this.clock()),
-          label: `compile:${dir}`,
-        });
+        let polled;
+        try {
+          polled = await this.pollTask(taskId, {
+            timeoutMs: Math.max(0, totalDeadline - this.clock()),
+            label: `compile:${dir}`,
+          });
+        } catch (error) {
+          throw adminError(
+            error?.code ?? 'compile_failed',
+            `记忆整理在 ${dir} 轮询进度失败：${error.message}\n整理前基线快照：${shortOid(preOid)}（${preOid}），如需回滚请直接让我回滚到该快照。`,
+            { pre_oid: preOid, task_id: taskId },
+          );
+        }
         if (polled.timedOut) {
           this.pendingTask = { operation: 'compile', taskId, startedAt: this.clock() };
           const remainingDirs = nonEmptyDirs.slice(i + 1);
@@ -782,12 +803,16 @@ export class OVCompileSnapshotClient {
         postWarning = `后置快照创建失败（${error.message}），但整理前快照 ${shortOid(preOid)} 仍可用于回滚。`;
       }
 
+      const totalErrors = perDir.reduce((sum, item) => sum + (item.errors?.length ?? 0), 0);
       const lines = [
         `记忆整理已完成（目录：${nonEmptyDirs.join('、')}${includesPreferences ? '' : '；已排除 preferences/'}）。`,
-        `变更汇总：新增 ${totalAdds}，更新 ${totalUpdates}，删除 ${totalDeletes}。`,
+        `变更汇总：新增 ${totalAdds}，更新 ${totalUpdates}，删除 ${totalDeletes}${totalErrors ? `，部分错误 ${totalErrors} 条` : ''}。`,
         `整理前快照：${shortOid(preOid)}（${preOid}${preNoop ? '，复用无变更基线' : ''}）`,
       ];
       if (postOid) lines.push(`整理后快照：${shortOid(postOid)}（${postOid}）`);
+      if (totalErrors) {
+        lines.push(`注意：后端整理返回了 ${totalErrors} 条局部错误，请核对整理结果或按需回滚到 ${shortOid(preOid)}。`);
+      }
       if (postWarning) lines.push(`注意：${postWarning}`);
       if (postOid && postOid !== preOid) {
         lines.push(`如需查看变更或回滚，可直接让我对比 ${shortOid(preOid)}..${shortOid(postOid)} 或回滚到 ${shortOid(preOid)}。`);
@@ -807,6 +832,7 @@ export class OVCompileSnapshotClient {
           total_adds: totalAdds,
           total_updates: totalUpdates,
           total_deletes: totalDeletes,
+          total_errors: totalErrors,
           task_id: taskIds[taskIds.length - 1] ?? null,
           task_ids: taskIds,
           per_dir: perDir,
@@ -1007,23 +1033,25 @@ export class OVCompileSnapshotClient {
   async snapshotCommit({ target = MEMORIES_ROOT, message = '' } = {}) {
     const { uri } = assertSnapshotUri(target || MEMORIES_ROOT, 'target', { allowedUser: this.allowedUser() });
     const note = trimmed(message) || 'Manual memory snapshot';
-    const result = await this.commitSnapshotPaths([uri], note);
-    const oid = trimmed(result?.commit_oid ?? result?.oid ?? '');
-    const noop = result?.result === 'noop';
-    const changed = Array.isArray(result?.changed) ? result.changed.length : 0;
-    const text = noop
-      ? `目录 ${uri} 相对上次快照无变更（noop），当前基线快照：${oid ? `${shortOid(oid)}（${oid}）` : '（无）'}。`
-      : `快照已创建：${shortOid(oid)}（${oid}）\n目录：${uri}\n变动文件数：${changed}\n备注：${note}`;
-    return {
-      text,
-      data: {
-        stored: !noop,
-        noop,
-        commit_oid: oid || null,
-        target: uri,
-        changed,
-      },
-    };
+    return this.withWriteLock('snapshot_commit', async () => {
+      const result = await this.commitSnapshotPaths([uri], note);
+      const oid = trimmed(result?.commit_oid ?? result?.new_commit_oid ?? result?.oid ?? '');
+      const noop = result?.result === 'noop';
+      const changed = Array.isArray(result?.changed) ? result.changed.length : 0;
+      const text = noop
+        ? `目录 ${uri} 相对上次快照无变更（noop），当前基线快照：${oid ? `${shortOid(oid)}（${oid}）` : '（无）'}。`
+        : `快照已创建：${shortOid(oid)}（${oid}）\n目录：${uri}\n变动文件数：${changed}\n备注：${note}`;
+      return {
+        text,
+        data: {
+          stored: !noop,
+          noop,
+          commit_oid: oid || null,
+          target: uri,
+          changed,
+        },
+      };
+    });
   }
 
   async snapshotLog({ target = MEMORIES_ROOT, limit = 10 } = {}) {
@@ -1231,7 +1259,7 @@ export class OVCompileSnapshotClient {
           const failedWrites = extractRestorePaths(details.failed_writes);
           const failedDeletes = extractRestorePaths(details.failed_deletes);
           const reindexTaskId = trimmed(details.task_id ?? '');
-          const commitOid = trimmed(details.commit_oid ?? '');
+          const commitOid = trimmed(details.new_commit_oid ?? details.commit_oid ?? '');
           const lines = [
             '快照回滚部分失败（RESTORE_WRITEBACK_PARTIAL）：Git 快照指针已前移，但部分文件回写失败。',
             ...(commitOid ? [`前移后的提交快照：${shortOid(commitOid)}（${commitOid}，可用于排查或回滚）`] : []),
@@ -1256,9 +1284,9 @@ export class OVCompileSnapshotClient {
         throw mapOVError(error, '执行快照回滚失败');
       }
 
-      const newOid = trimmed(applied?.commit_oid ?? applied?.oid ?? '');
-      const written = Array.isArray(applied?.written_paths) ? applied.written_paths : [];
-      const deleted = Array.isArray(applied?.deleted_paths) ? applied.deleted_paths : [];
+      const newOid = trimmed(applied?.new_commit_oid ?? applied?.commit_oid ?? applied?.oid ?? '');
+      const written = extractRestorePaths(applied?.written_paths);
+      const deleted = extractRestorePaths(applied?.deleted_paths);
       const reindexTaskId = trimmed(applied?.task_id ?? applied?.reindex_task_id ?? '');
 
       if (applied?.result === 'noop') {
