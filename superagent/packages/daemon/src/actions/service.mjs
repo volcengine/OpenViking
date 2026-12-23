@@ -25,7 +25,7 @@ import {
 import { resolveContent } from './content.mjs';
 import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
-import { LARK_SENDER_ID, TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
+import { LARK_SENDER_ID, TOOLS, isCompactTools, isWorkerTool, publicTool, toolDefinition, validateActionInput, validateInput } from './tools.mjs';
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
@@ -67,6 +67,7 @@ const HANDLERS = {
   task_create: 'taskCreate',
   task_route: 'taskRoute',
   task_stop: 'taskStop',
+  task: 'taskAction',
   task_list: 'taskList',
   task_check: 'taskCheck',
   task_report: 'taskReport',
@@ -74,9 +75,11 @@ const HANDLERS = {
   send_task_progress: 'sendTaskProgress',
   list_chats: 'listChats',
   list_chat_members: 'listChatMembers',
+  chats: 'chatsAction',
   list_chat_messages: 'listChatMessages',
   search_messages: 'searchMessages',
   list_thread_messages: 'listThreadMessages',
+  messages: 'messagesAction',
   get_message_media: 'getMessageMedia',
   read_email: 'readEmail',
   read_meeting_note: 'readMeetingNote',
@@ -87,6 +90,7 @@ const HANDLERS = {
   list_timers: 'listTimers',
   cancel_timer: 'cancelTimer',
   finish_timer_occurrence: 'finishTimerOccurrence',
+  timer: 'timerAction',
   openviking_find: 'openvikingFind',
   openviking_search: 'openvikingSearch',
   openviking_read: 'openvikingRead',
@@ -197,10 +201,11 @@ function workerRefusal(worker) {
 // was stored or removed): the rest are reads, and a write that failed lands
 // nothing.
 const STATE_TOOLS = new Set(['stay_silent', 'create_timer', 'cancel_timer', 'listen_set', 'onboarding_scan', 'onboarding_finish']);
-function changesState(tool, result) {
+function changesState(tool, result, input = null) {
   if (tool?.name === 'message_check') return result?.data?.delivered > 0;
-  if (tool?.name === 'task_create') return Boolean(result?.data?.task_id);
-  if (tool?.name === 'finish_timer_occurrence') return result?.data?.completed === true;
+  if (tool?.name === 'task_create' || (tool?.name === 'task' && input?.action === 'create')) return Boolean(result?.data?.task_id);
+  if (tool?.name === 'finish_timer_occurrence' || (tool?.name === 'timer' && input?.action === 'finish')) return result?.data?.completed === true;
+  if (tool?.name === 'timer') return input?.action === 'create' || input?.action === 'cancel';
   if (tool?.openviking) return Boolean(result?.data?.task_id || result?.data?.root_uri
     || result?.data?.stored || result?.data?.removed || result?.data?.downloaded);
   return Boolean(tool?.action) || STATE_TOOLS.has(tool?.name);
@@ -315,7 +320,9 @@ export class ActionService {
     this.profileProblems = new Map();
     this.profileOutages = 0;
     this.loopBroken = false;
-    this.routerToolBudget = new RouterToolBudget();
+    this.routerToolBudget = new RouterToolBudget(undefined, {
+      compact: typeof config?.compactTools === 'boolean' ? config.compactTools : null,
+    });
     this.routerBudgetAuthority = null;
     // One temporary working reaction per conversation, removed by a final
     // delivery that settles its current freshness fence.
@@ -573,7 +580,8 @@ export class ActionService {
     for (const row of rows) {
       const holder = tasks.liveHolder(row.seq);
       if (holder) {
-        throw blocked('task_exists', `Not created: event=${row.event_id} is already part of ${holder}, which is still working on it. Leave it there, or task_route other lines to it. ${NO_ACTION}`);
+        const routeHint = isCompactTools(this.config) ? 'task(action="route")' : 'task_route';
+        throw blocked('task_exists', `Not created: event=${row.event_id} is already part of ${holder}, which is still working on it. Leave it there, or ${routeHint} other lines to it. ${NO_ACTION}`);
       }
     }
     if (input.follows && !tasks.get(input.follows)) {
@@ -821,10 +829,14 @@ export class ActionService {
   }
 
   offered(tool) {
+    const compact = isCompactTools(this.config);
+    if (tool.compact === 'only' && !compact) return false;
+    if (tool.compact === 'legacy' && compact) return false;
     // EXPERIMENTAL_OV_COMMIT_ONLY: no OpenViking or meeting tools.
     if (this.config.ovCommitOnly && (tool.openviking || tool.meeting || tool.meetingNotes || tool.name === 'read_openviking_session_context')) return false;
     if (tool.action) return this.supporting(tool.action, 'actions').length > 0;
     if (tool.query) return this.supporting(tool.query, 'queries').length > 0;
+    if (tool.actionQueries) return Object.values(tool.actionQueries).some((query) => this.supporting(query, 'queries').length > 0);
     if (tool.connector) return this.connectors.manifests().some(([, manifest]) => manifest.name === tool.connector);
     if (tool.meeting) return this.meetingEnabled;
     if (tool.meetingNotes) return Boolean(this.config.meetingNotes);
@@ -881,11 +893,18 @@ export class ActionService {
   definition(tool, { accepting = false } = {}) {
     let workerProfiles = [];
     if (tool.workerChoiceInput) workerProfiles = accepting ? this.configuredProfiles() : this.workerProfiles();
+    const supportedActions = tool.actionQueries
+      ? Object.entries(tool.actionQueries)
+        .filter(([, query]) => this.supporting(query, 'queries').length > 0)
+        .map(([action]) => action)
+      : null;
     return toolDefinition(tool, {
       larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
       taskProgress: Boolean(this.tasks?.progress),
       workerProfiles,
       workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
+      supportedActions,
+      compact: isCompactTools(this.config),
     });
   }
 
@@ -895,11 +914,12 @@ export class ActionService {
   // kept as a delivery.blocked activity.
   async call(name, input = {}, { authority = null, via = null } = {}) {
     const startedAt = Date.now();
-    const trace = { tool: name, via };
-    const caller = { authority, trace };
     const tool = TOOLS.find((candidate) => candidate.name === name);
+    const trace = { tool: name, ...(tool?.actionRules && typeof input?.action === 'string' ? { action: input.action } : {}), via };
+    const caller = { authority, trace };
     // A refused stay_silent is shown like a blocked delivery.
     const silence = name === 'stay_silent';
+    const isTaskCreate = name === 'task_create' || (name === 'task' && input?.action === 'create');
     try {
       caller.task = this.workerTask(authority);
       // A session listed onboarding_finish while onboarding was still open.
@@ -912,12 +932,15 @@ export class ActionService {
       // that holds with a worker_profile too, which the call may keep:
       // "never both" (task_create) would suggest settings that cannot be
       // passed here.
-      const unchosen = tool.workerChoiceInput && !this.choosesWorker()
+      const unchosen = isTaskCreate && tool.workerChoiceInput && !this.choosesWorker()
         ? Object.keys(tool.workerChoiceInput).filter((key) => input?.[key] !== undefined) : [];
       if (unchosen.length) {
         throw blocked('worker_choice_off', `Not created: this agent does not let a task choose its worker's ${unchosen.join(', ')}. Create the task without ${unchosen.length > 1 ? 'them' : 'it'}, and tell the person their choice is not applied here. ${NO_ACTION}`);
       }
-      try { validateInput(this.definition(tool, { accepting: true }).inputSchema, input, 'input', this.inputNotes(tool)); } catch (error) { throw blocked('invalid_input', error.message); }
+      try {
+        validateInput(this.definition(tool, { accepting: true }).inputSchema, input, 'input', this.inputNotes(tool));
+        validateActionInput(tool, input);
+      } catch (error) { throw blocked('invalid_input', error.message); }
       this.assertAuthority(authority);
       if (caller.task) trace.task = caller.task;
       trace.runtime = this.store.getCognitionState().runtime;
@@ -952,13 +975,13 @@ export class ActionService {
           ? JSON.stringify([name, input.chat_id, input.thread_id, input.source]) : null;
       if (noProgressKey !== null) {
         if (this.noteNoProgress(name, trace, noProgressKey)) result = { ...result, text: `${result.text} ${LOOP_END_NOTICE}` };
-      } else if (changesState(tool, result)) this.noProgressCounts.clear();
+      } else if (changesState(tool, result, input)) this.noProgressCounts.clear();
       this.logger.info('agent_tool', { ...trace, durationMs: Date.now() - startedAt });
       return result;
     } catch (error) {
       trace.outcome = trace.invoked ? 'failed' : 'blocked';
       trace.code = error.code ?? (trace.invoked ? 'connector_failed' : 'error');
-      if (name === 'task_create' && error.code === 'unknown_task' && input.follows
+      if (isTaskCreate && error.code === 'unknown_task' && input.follows
         && this.noteNoProgress(name, trace, `task_create:follows:${input.follows}`)) {
         error.message += ` ${LOOP_END_NOTICE}`;
       }
@@ -2261,8 +2284,9 @@ export class ActionService {
     const data = await this.query(caller, 'chat.members.list', input, { chatId: input.chat_id });
     const lines = data.members.map((member) => `- user_id=${member.user_id} | name=${JSON.stringify(member.name)} | is_bot=${member.is_bot} | is_self=${member.is_self} | deleted=${member.deleted}`);
     // Some connectors report a partial result without a continuation cursor.
+    const membersHint = isCompactTools(this.config) ? 'chats with action="members"' : 'list_chat_members';
     const more = data.next_cursor && data.has_more
-      ? `\nMore members exist; call list_chat_members with the same chat_id and cursor=${JSON.stringify(data.next_cursor)}.`
+      ? `\nMore members exist; call ${membersHint} with the same chat_id and cursor=${JSON.stringify(data.next_cursor)}.`
       : data.has_more ? '\nMember list is partial. A higher limit within the allowed range may show more members.' : '\nEnd of member list.';
     const partial = data.members.some((member) => member.profile_error)
       ? '\nSome profiles could not be read; null names/flags are unknown. Use the returned user IDs for mentions, and do not assume unknown members are people.' : '';
@@ -2286,6 +2310,47 @@ export class ActionService {
     const more = data.has_more ? '\nMore results exist; narrow the query or time range.' : '';
     const lines = messageLines(data.messages, { withChat: true, source: this.manifest(caller.trace.connector)?.name });
     return { text: `Search results (${data.messages.length}):\n${lines}${more}`, data };
+  }
+
+  async taskAction(input, caller) {
+    const { action, ...rest } = input;
+    if (action === 'create') return this.taskCreate(rest, caller);
+    if (action === 'route') return this.taskRoute(rest, caller);
+    if (action === 'stop') return this.taskStop(rest, caller);
+    throw blocked('invalid_input', `unsupported action "${action}" for task`);
+  }
+
+  async chatsAction(input, caller) {
+    const { action, ...rest } = input;
+    if (action === 'list') return this.listChats(rest, caller);
+    if (action === 'members') return this.listChatMembers(rest, caller);
+    throw blocked('invalid_input', `unsupported action "${action}" for chats`);
+  }
+
+  async messagesAction(input, caller) {
+    const { action, ...rest } = input;
+    if (action === 'chat') return this.listChatMessages(rest, caller);
+    if (action === 'thread') return this.listThreadMessages(rest, caller);
+    if (action === 'search') return this.searchMessages(rest, caller);
+    throw blocked('invalid_input', `unsupported action "${action}" for messages`);
+  }
+
+  async timerAction(input, caller) {
+    const { action, ...rest } = input;
+    if (action === 'create') return this.createTimer(rest, caller);
+    if (action === 'list') return this.listTimers(rest, caller);
+    if (action === 'cancel') return this.cancelTimer(rest, caller);
+    if (action === 'finish') {
+      if (rest.result_delivery && rest.reason !== undefined) {
+        throw blocked('invalid_input', 'Pass either result_delivery or reason, not both.');
+      }
+      return this.finishTimerOccurrence({
+        occurrence_id: rest.occurrence_id,
+        ...(rest.result_delivery ? { delivery: rest.result_delivery } : {}),
+        ...(rest.reason !== undefined ? { reason: rest.reason } : {}),
+      }, caller);
+    }
+    throw blocked('invalid_input', `unsupported action "${action}" for timer`);
   }
 
   async listThreadMessages(input, caller) {
@@ -2888,7 +2953,8 @@ export class ActionService {
     const seen = !all && chatId ? this.store.connectorForChat(chatId) : null;
     const known = seen ? this.store.chatContext(seen, chatId).chat_type === 'group' : Boolean(chatId && this.queryOwner('chat', chatId));
     if (!all && !known) {
-      throw blocked('unknown_chat', `Not changed: ${chatId ? `chat_id=${chatId} is not a group chat this daemon has seen or listed` : 'that input is not from a chat'}. Pass a group's chat_id from list_chats, or "*" for the default. ${NO_ACTION}`);
+      const listChatsHint = isCompactTools(this.config) ? 'chats(action="list")' : 'list_chats';
+      throw blocked('unknown_chat', `Not changed: ${chatId ? `chat_id=${chatId} is not a group chat this daemon has seen or listed` : 'that input is not from a chat'}. Pass a group's chat_id from ${listChatsHint}, or "*" for the default. ${NO_ACTION}`);
     }
     // An empty list or text removes the key, so the file keeps only what is set.
     const set = (target, key, value) => {

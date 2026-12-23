@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { randomUUID } from 'node:crypto';
+import { isCompactTools } from './actions/tools.mjs';
 
 const TIMER_ID_PREFIX = 'tm_';
 export const DEFAULT_OCCURRENCE_CHECK_DELAY_MS = 5 * 60 * 1000;
@@ -508,6 +509,9 @@ function deliveryText(delivery) {
 }
 
 function completionReceiptText(occurrenceId) {
+  if (isCompactTools()) {
+    return `If the task needs a written record, use openviking_write with mode replace at ${timerRecordUri(occurrenceId)}. Finish this occurrence using timer with action="finish" and occurrence_id=${occurrenceId}. For a final result, include result_delivery with the existing delivery tool and its input; the daemon sends before marking completion. If no message is needed under the task's conditions, omit result_delivery and provide reason. For a question awaiting the owner, use an ordinary delivery tool and do not finish yet.`;
+  }
   return `If the task needs a written record, use openviking_write with mode replace at ${timerRecordUri(occurrenceId)}. Finish this occurrence using finish_timer_occurrence with occurrence_id=${occurrenceId}. For a final result, include delivery with the existing delivery tool and its input; the daemon sends before marking completion. If no message is needed under the task's conditions, omit delivery and provide reason. For a question awaiting the owner, use an ordinary delivery tool and do not finish yet.`;
 }
 
@@ -576,7 +580,7 @@ function eventForOccurrenceCheck(check, nowMs) {
     content: {
       ...original.content,
       text: [
-        'The previous timer task may not be complete. Check what remains, then use finish_timer_occurrence to deliver its final result and finish, or explain why no delivery is needed. Do not finish while awaiting an answer.',
+        `The previous timer task may not be complete. Check what remains, then use ${isCompactTools() ? 'timer(action="finish")' : 'finish_timer_occurrence'} to deliver its final result and finish, or explain why no delivery is needed. Do not finish while awaiting an answer.`,
         original.content?.text,
       ].filter(Boolean).join('\n\n'),
     },

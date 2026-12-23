@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { agentCliCommands, cliCommandCode, ripgrepCommand } from './agent-clis.mjs';
 import { safeError } from './logger.mjs';
 import { PI_SHELL_DEFAULT_S, PI_SHELL_MAX_S } from './pi-runtime.mjs';
+import { isCompactTools } from './actions/tools.mjs';
 
 // The router assembles system protocols, then the instance's Soul.
 // Workers assemble fixed execution policy without the instance Soul. Setup seeds the
@@ -132,6 +133,33 @@ function ownerConsentLimits(config) {
   return `- The owner has not allowed their identity for ${denied.join(', or ')}: for those, run {{LARK_CLI}} only with \`--as bot\`, which reaches what is shared with the bot, and never with \`--as user\`. When that is not enough, say what the owner would have to share with the bot.`;
 }
 
+const COMPACT_PROMPT_REWRITES = [
+  // Exact phrase rewrites first so timer finish's result_delivery rename is accurate.
+  [
+    /Finish it using `finish_timer_occurrence`: pass the existing delivery tool and input for the final result, with exactly that target and the timer's `event=` as `decision_id`\. The daemon sends first and completes only after success\. When the task's conditions require no message, omit delivery and explain why in reason\./g,
+    'Finish it using `timer(action="finish")`: pass `result_delivery` with the existing delivery tool and input for the final result, with exactly that target and the timer\'s `event=` as `decision_id`. The daemon sends first and completes only after success. When the task\'s conditions require no message, omit `result_delivery` and explain why in `reason`.',
+  ],
+  [/`create_timer`, `list_timers`, `cancel_timer`, and `openviking_write`/g, '`timer` (`action="create"`, `"list"`, `"cancel"`) and `openviking_write`'],
+  [/\bcreate_timer\b/g, 'timer(action="create")'],
+  [/\blist_timers\b/g, 'timer(action="list")'],
+  [/\bcancel_timer\b/g, 'timer(action="cancel")'],
+  [/\bfinish_timer_occurrence\b/g, 'timer(action="finish")'],
+  [/\btask_create\b/g, 'task(action="create")'],
+  [/\btask_route\b/g, 'task(action="route")'],
+  [/\btask_stop\b/g, 'task(action="stop")'],
+  [/\blist_chat_members\b/g, 'chats(action="members")'],
+  [/\blist_chats\b/g, 'chats(action="list")'],
+  [/\blist_chat_messages\b/g, 'messages(action="chat")'],
+  [/\blist_thread_messages\b/g, 'messages(action="thread")'],
+  [/\bsearch_messages\b/g, 'messages(action="search")'],
+];
+
+export function rewriteCompactPrompt(text) {
+  let out = String(text ?? '');
+  for (const [pattern, replacement] of COMPACT_PROMPT_REWRITES) out = out.replace(pattern, replacement);
+  return out;
+}
+
 export function substitutePromptPlaceholders(text, config = {}) {
   const upgradeTarget = (
     config.upgradeTarget
@@ -139,7 +167,7 @@ export function substitutePromptPlaceholders(text, config = {}) {
     ?? config.instanceId
     ?? ''
   ).trim();
-  return String(text ?? '')
+  const rendered = String(text ?? '')
     .replace(/^\{\{LARK_OWNER_CONSENT\}\}.*(?:\n|$)/gm, (line) => {
       const rule = ownerConsentLimits(config);
       return rule ? line.replace('{{LARK_OWNER_CONSENT}}', () => rule) : '';
@@ -151,6 +179,7 @@ export function substitutePromptPlaceholders(text, config = {}) {
     .replaceAll('{{RIPGREP}}', () => cliCommandCode(ripgrepCommand(config)))
     .replace(/\{\{(SEARCH_MESSAGES|OWNER_DATA|LARK_READ_IDENTITY)\}\}/g,
       (_, key) => READ_IDENTITY[larkMessageReads(config)][key]);
+  return isCompactTools(config) ? rewriteCompactPrompt(rendered) : rendered;
 }
 
 // A line of the boundaries, the OpenViking rules or a connector section that holds

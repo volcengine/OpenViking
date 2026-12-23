@@ -2937,11 +2937,11 @@ describe('workers scheduler', () => {
   it('keeps the same explicit Worker tool set in the authoritative catalog', () => {
     assert.deepEqual(TOOLS.filter(isWorkerTool).map((tool) => tool.name).toSorted(), [
       'task_check', 'task_report', 'task_handback', 'task_list', 'list_chats', 'list_chat_members',
-      'list_chat_messages', 'search_messages', 'list_thread_messages', 'get_message_media',
+      'chats', 'list_chat_messages', 'search_messages', 'list_thread_messages', 'messages', 'get_message_media',
       'read_email', 'read_meeting_note', 'read_openviking_session_context', 'get_time',
       'openviking_find', 'openviking_search', 'openviking_read', 'openviking_list', 'openviking_download',
     ].toSorted());
-    for (const name of ['list_timers', 'read_meeting_inbox']) {
+    for (const name of ['list_timers', 'timer', 'task', 'read_meeting_inbox']) {
       const tool = TOOLS.find((tool) => tool.name === name);
       if (name === 'list_timers') assert.equal(tool.annotations.readOnlyHint, true, name);
       assert.equal(isWorkerTool(tool), false, name);

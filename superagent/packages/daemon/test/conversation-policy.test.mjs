@@ -386,7 +386,10 @@ describe('the instance role', () => {
   it('seeds ordinary-language preferences without tool identifiers or protocol parameters', () => {
     for (const name of ROLE_PRESETS) {
       const text = role(name);
-      for (const { name: tool } of TOOLS) assert.doesNotMatch(text, new RegExp(`\\b${tool}\\b`), `${name}: ${tool}`);
+      for (const { name: tool } of TOOLS) {
+        const pattern = tool.includes('_') ? new RegExp(`\\b${tool}\\b`) : new RegExp(`\\b${tool}\\s*\\(`);
+        assert.doesNotMatch(text, pattern, `${name}: ${tool}`);
+      }
       assert.doesNotMatch(text, /`|owner=1|external=true|chat_type|decision_id|interim|emoji_type|temporary:|routed as|single-delivery|Explicit silence|addressed-only|\b(?:MCP|daemon|router|worker)\b/i, name);
       assert.match(text, /### Replying/);
       assert.match(text, /Send 1–5 separate chat messages per reply/);

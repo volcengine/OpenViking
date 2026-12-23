@@ -1,0 +1,549 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
+import { createMcpHandler } from '../src/actions/mcp.mjs';
+import { ActionService } from '../src/actions/service.mjs';
+import { LEGACY_CONSOLIDATED_TOOLS } from '../src/actions/tools.mjs';
+import { assembleConversationPolicy, assembleWorkerPolicy } from '../src/conversation-policy.mjs';
+import { normalizeEvent } from '../src/event.mjs';
+import { MessageInbox } from '../src/inbox.mjs';
+import { localSocketPath } from '../src/platform/index.mjs';
+import { RouterToolBudget } from '../src/router-tool-budget.mjs';
+import { routerToolHookOutput } from '../src/router-tool-hook.mjs';
+import { Store } from '../src/store.mjs';
+import { TaskManager } from '../src/tasks.mjs';
+import { TimerConnector, TimerRepository } from '../src/timers.mjs';
+import { fakeConnectors } from './action-fixture.mjs';
+import { chatEvent } from './event-fixture.mjs';
+
+const TOKEN = 'runtime-token';
+const OWNER = { id: 'ou_owner12345678', target: { user_id: 'ou_owner12345678' } };
+const OTHER = { id: 'ou_other12345678', name: 'Bob' };
+
+const LEGACY_RE = new RegExp(`\\b(?:${LEGACY_CONSOLIDATED_TOOLS.join('|')})\\b`, 'g');
+
+function makeLogger() {
+  const entries = [];
+  const logger = {
+    entries,
+    debug() {},
+    info(event, fields) { entries.push({ level: 'info', event, ...fields }); },
+    warn(event, fields) { entries.push({ level: 'warn', event, ...fields }); },
+    error(event, fields) { entries.push({ level: 'error', event, ...fields }); },
+    child() { return logger; },
+  };
+  return logger;
+}
+
+function fakeExecutor() {
+  const turns = [];
+  return {
+    turns,
+    start({ task, authority }) {
+      let finish;
+      const turn = { task, authority, stopped: false };
+      turn.done = new Promise((resolve) => { finish = resolve; });
+      turn.finish = (result = { text: '' }) => finish(result);
+      turns.push(turn);
+      return { done: turn.done, stop: () => { turn.stopped = true; finish({ text: '', error: 'stopped' }); } };
+    },
+  };
+}
+
+function setup(t, {
+  compactTools = true,
+  connectors: connectorIds = ['lark'],
+  larkMessageAccess = 'owner',
+  scheduler = 'workers',
+  withTimers = true,
+  withTasks = true,
+  taskWorkerChoice = false,
+  run = null,
+} = {}) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'compact-tools-'));
+  const workspace = path.join(directory, 'workspace');
+  fs.mkdirSync(workspace);
+  const logger = makeLogger();
+  const store = new Store(path.join(directory, 'state.sqlite3'), logger);
+  store.initializeCognition('codex', TOKEN);
+  const owners = Object.fromEntries(connectorIds.map((id) => [id, OWNER]));
+  const connectors = fakeConnectors({
+    ids: connectorIds,
+    owners,
+    run: run ?? (async (_connector, action, input) => {
+      if (action === 'chat.list') return { chats: [{ chat_id: 'oc_g1', name: 'Ops', chat_status: 'active' }], has_more: false };
+      if (action === 'chat.members.list') return { members: [{ user_id: 'U1', name: 'Alice', is_bot: false, is_self: false, deleted: false }], has_more: false };
+      if (action === 'chat.messages') return { messages: [{ message_id: 'om_h1', sender: { id: 'ou_a', name: 'Alice', type: 'user' }, text: 'hi' }], has_more: false };
+      if (action === 'thread.messages') return { messages: [{ message_id: 'om_t1', sender: { id: 'ou_a', name: 'Alice', type: 'user' }, text: 'reply' }], has_more: false };
+      if (action === 'message.search') return { messages: [{ message_id: 'om_s1', chat_id: 'oc_g1', sender: { id: 'ou_a', name: 'Alice', type: 'user' }, text: `match ${input.query ?? ''}` }], has_more: false };
+      return { message_id: 'om_delivered123456' };
+    }),
+  });
+  let nowMs = Date.parse('2026-12-22T08:00:00Z');
+  const clock = () => nowMs;
+  const setNow = (ms) => { nowMs = ms; };
+  const timers = withTimers ? new TimerRepository(store.db) : null;
+  let currentInput = null;
+  let inbox = null;
+  let tasks = null;
+  let executor = null;
+  if (withTasks && scheduler === 'workers') {
+    inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
+    executor = fakeExecutor();
+    tasks = new TaskManager({
+      db: store.db,
+      config: { workspace, taskDir: path.join(directory, 'tasks') },
+      executor,
+      inbox,
+      lineFor: (input) => `[chat=${input.chat_id} message_id=${input.message_id} event=${input.event_id}] ${input.content}`,
+    });
+  }
+  const config = {
+    workspace,
+    tempDir: path.join(directory, 'tmp'),
+    maxReplyChars: 1_000,
+    channel: connectorIds[0],
+    connectors: connectorIds,
+    larkMessageAccess,
+    scheduler,
+    taskWorkerChoice,
+    compactTools,
+  };
+  const service = new ActionService({
+    config, store, connectors, timers, logger, clock,
+    hasTurnInput: (seq) => seq === currentInput,
+  });
+  if (tasks) {
+    service.attachTasks(tasks, {
+      runtime: () => 'codex',
+      supports: (rt) => rt === 'codex',
+      available: () => true,
+      taskChoice: () => taskWorkerChoice,
+    });
+  }
+  if (inbox) service.attachInbox(inbox);
+  t.after(() => {
+    tasks?.shutdown();
+    inbox?.stop();
+    store.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  const inbound = (fields = {}) => {
+    const row = store.ingest(chatEvent({
+      connector: connectorIds[0],
+      chatType: 'group',
+      chatId: 'oc_chat12345678',
+      senderId: OWNER.id,
+      senderName: 'Owner',
+      ...fields,
+    })).inbound;
+    currentInput = row.seq;
+    return row;
+  };
+  return { directory, config, store, connectors, timers, tasks, executor, service, logger, inbound, setNow, clock };
+}
+
+describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () => {
+  it('switches tool surface cleanly between legacy (0) and compact (1), with no legacy aliases in compact mode', async (t) => {
+    const legacy = setup(t, { compactTools: false, connectors: ['lark', 'slack'] });
+    const compact = setup(t, { compactTools: true, connectors: ['lark', 'slack'] });
+
+    const legacyNames = legacy.service.tools().map((tool) => tool.name);
+    const compactNames = compact.service.tools().map((tool) => tool.name);
+
+    // Net reduction: 13 -> 5 (12 legacy replaced by 4 compact; task_list and get_time kept).
+    assert.equal(legacyNames.length - compactNames.length, 8);
+    for (const oldName of LEGACY_CONSOLIDATED_TOOLS) {
+      assert.ok(legacyNames.includes(oldName), `legacy mode must offer ${oldName}`);
+      assert.ok(!compactNames.includes(oldName), `compact mode must hide ${oldName}`);
+    }
+    for (const newName of ['timer', 'task', 'chats', 'messages', 'task_list', 'get_time']) {
+      assert.ok(compactNames.includes(newName), `compact mode must offer ${newName}`);
+    }
+    for (const newName of ['timer', 'task', 'chats', 'messages']) {
+      assert.ok(!legacyNames.includes(newName), `legacy mode must hide ${newName}`);
+    }
+
+    // Zero stale legacy tool names anywhere in serialized Router tool definitions.
+    const compactJson = JSON.stringify(compact.service.tools());
+    assert.deepEqual(compactJson.match(LEGACY_RE) ?? [], []);
+
+    // Strict no-alias rule: calling any legacy tool in compact mode fails with unknown_tool.
+    for (const oldName of LEGACY_CONSOLIDATED_TOOLS) {
+      await assert.rejects(
+        () => compact.service.call(oldName, {}, { authority: TOKEN }),
+        (err) => err.code === 'unknown_tool',
+        `legacy tool ${oldName} must be rejected in compact mode`,
+      );
+    }
+  });
+
+  it('Group 2 (timer): supports create, list, cancel, finish (result_delivery & reason), enforces per-action rules and owner auth', async (t) => {
+    const { service, timers, store, logger, inbound, setNow, clock } = setup(t, { compactTools: true });
+    const otherMsg = inbound({ messageId: 'om_other_timer', senderId: OTHER.id, senderName: OTHER.name, text: 'set timer' });
+
+    // Non-owner rejected on create/list/cancel.
+    await assert.rejects(() => service.call('timer', {
+      action: 'create',
+      title: 'Nope',
+      text: 'Nope',
+      schedule: { type: 'once', run_at: '2026-12-22T18:00:00+08:00' },
+      delivery: { mode: 'owner' },
+      decision_id: otherMsg.eventId,
+    }, { authority: TOKEN }), (err) => err.code === 'owner_required');
+
+    await assert.rejects(() => service.call('timer', {
+      action: 'list',
+      decision_id: otherMsg.eventId,
+    }, { authority: TOKEN }), (err) => err.code === 'owner_required');
+
+    const ownerMsg = inbound({ messageId: 'om_owner_timer', text: 'remind me' });
+
+    // Cross-action fields rejected.
+    await assert.rejects(() => service.call('timer', {
+      action: 'list',
+      decision_id: ownerMsg.eventId,
+      title: 'unexpected',
+    }, { authority: TOKEN }), (err) => err.code === 'invalid_input' && /not allowed/.test(err.message));
+
+    // Create timer.
+    const created = await service.call('timer', {
+      action: 'create',
+      title: 'Standup',
+      text: 'Daily standup reminder',
+      schedule: { type: 'once', run_at: '2026-12-22T18:00:00+08:00' },
+      delivery: { mode: 'owner' },
+      decision_id: ownerMsg.eventId,
+    }, { authority: TOKEN });
+    const timerId = created.data.timer_id;
+    assert.ok(timerId?.startsWith('tm_'));
+
+    // List active timers.
+    const listed = await service.call('timer', {
+      action: 'list',
+      decision_id: ownerMsg.eventId,
+    }, { authority: TOKEN });
+    assert.match(listed.text, new RegExp(timerId));
+
+    // Fire timer via TimerConnector -> finish with reason, and verify mutual exclusion of result_delivery + reason.
+    const dueEvents = [];
+    const timerConnector = new TimerConnector({
+      repository: timers,
+      logger,
+      now: clock,
+      autoStart: false,
+      submitEvent: async (event) => {
+        const ingested = store.ingest(normalizeEvent(event)).inbound;
+        dueEvents.push({ event, inbound: ingested });
+        return { accepted: true };
+      },
+    });
+    t.after(() => timerConnector.stop());
+    setNow(Date.parse('2026-12-22T10:05:00Z'));
+    const prevEnv = process.env.OV_SUPERAGENT_COMPACT_TOOLS;
+    process.env.OV_SUPERAGENT_COMPACT_TOOLS = '1';
+    try {
+      await timerConnector.tick();
+    } finally {
+      if (prevEnv === undefined) delete process.env.OV_SUPERAGENT_COMPACT_TOOLS;
+      else process.env.OV_SUPERAGENT_COMPACT_TOOLS = prevEnv;
+    }
+    assert.equal(dueEvents.length, 1);
+    assert.match(dueEvents[0].event.content.text, /action="finish"/);
+    assert.match(dueEvents[0].event.content.text, /result_delivery/);
+    assert.doesNotMatch(dueEvents[0].event.content.text, /finish_timer_occurrence/);
+
+    const occurrenceId = dueEvents[0].event.data.timer.occurrence_id;
+    await assert.rejects(() => service.call('timer', {
+      action: 'finish',
+      occurrence_id: occurrenceId,
+      result_delivery: { tool: 'notify_owner', input: { markdown: 'hi', decision_id: dueEvents[0].inbound.eventId } },
+      reason: 'also reason',
+    }, { authority: TOKEN }), (err) => err.code === 'invalid_input' && /not both/.test(err.message));
+
+    // Top-level decision_id rejected on finish.
+    await assert.rejects(() => service.call('timer', {
+      action: 'finish',
+      occurrence_id: occurrenceId,
+      reason: 'no message needed',
+      decision_id: dueEvents[0].inbound.eventId,
+    }, { authority: TOKEN }), (err) => err.code === 'invalid_input' && /not allowed/.test(err.message));
+
+    const finished = await service.call('timer', {
+      action: 'finish',
+      occurrence_id: occurrenceId,
+      reason: 'Condition not met today',
+    }, { authority: TOKEN });
+    assert.equal(finished.data.completed, true);
+
+    // Create a second timer, fire it, and finish with result_delivery (notify_owner).
+    const ownerMsg2 = inbound({ messageId: 'om_owner_timer2', text: 'remind me 2' });
+    await service.call('timer', {
+      action: 'create',
+      title: 'Check PR',
+      text: 'Check PR status',
+      schedule: { type: 'once', run_at: '2026-12-22T19:00:00+08:00' },
+      delivery: { mode: 'owner' },
+      decision_id: ownerMsg2.eventId,
+    }, { authority: TOKEN });
+    setNow(Date.parse('2026-12-22T11:05:00Z'));
+    await timerConnector.tick();
+    assert.equal(dueEvents.length, 2);
+    const occ2 = dueEvents[1].event.data.timer.occurrence_id;
+    const deliveredFinish = await service.call('timer', {
+      action: 'finish',
+      occurrence_id: occ2,
+      result_delivery: {
+        tool: 'notify_owner',
+        input: { markdown: 'PR is ready', decision_id: dueEvents[1].inbound.eventId },
+      },
+    }, { authority: TOKEN });
+    assert.equal(deliveredFinish.data.completed, true);
+
+    // Create a third timer and cancel it.
+    const ownerMsg3 = inbound({ messageId: 'om_owner_timer3', text: 'remind me 3' });
+    const created3 = await service.call('timer', {
+      action: 'create',
+      title: 'Cancel me',
+      text: 'Cancel me',
+      schedule: { type: 'once', run_at: '2026-12-22T20:00:00+08:00' },
+      delivery: { mode: 'owner' },
+      decision_id: ownerMsg3.eventId,
+    }, { authority: TOKEN });
+    const cancelled = await service.call('timer', {
+      action: 'cancel',
+      timer_id: created3.data.timer_id,
+      decision_id: ownerMsg3.eventId,
+    }, { authority: TOKEN });
+    assert.equal(cancelled.data.cancelled, true);
+
+    // Verify agent_tool logs carry action field for consolidated timer calls.
+    const timerLogs = logger.entries.filter((e) => e.event === 'agent_tool' && e.tool === 'timer' && e.outcome === 'ok');
+    assert.deepEqual(timerLogs.map((e) => e.action), ['create', 'list', 'finish', 'create', 'finish', 'create', 'cancel']);
+  });
+
+  it('Group 3 (task + task_list): supports create/route/stop, enforces worker isolation and worker_choice_off', async (t) => {
+    const { service, executor, inbound } = setup(t, { compactTools: true, taskWorkerChoice: false });
+    const req1 = inbound({ messageId: 'om_req1', text: 'investigate bug' });
+    const req2 = inbound({ messageId: 'om_req2', text: 'also check logs' });
+
+    // worker_choice_off still enforced for task(action="create").
+    await assert.rejects(() => service.call('task', {
+      action: 'create',
+      trigger_ids: [req1.eventId],
+      title: 'Investigate bug',
+      model: 'gpt-5',
+    }, { authority: TOKEN }), (err) => err.code === 'worker_choice_off');
+
+    // Create task.
+    const created = await service.call('task', {
+      action: 'create',
+      trigger_ids: [req1.eventId],
+      title: 'Investigate bug',
+    }, { authority: TOKEN });
+    const taskId = created.data.task_id;
+    assert.match(taskId, /^t\d+$/);
+
+    // Route follow-up as owner.
+    const routed = await service.call('task', {
+      action: 'route',
+      task_id: taskId,
+      trigger_ids: [req2.eventId],
+      role: 'owner',
+    }, { authority: TOKEN });
+    assert.equal(routed.data.task_id, taskId);
+
+    // Wait a tick for worker turn to start and obtain its authority.
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(executor.turns.length, 1);
+    const workerAuth = executor.turns[0].authority;
+
+    // Worker tool surface: sees task_list, chats, messages, get_time; NEVER sees task or timer.
+    const workerToolNames = service.tools({ authority: workerAuth }).map((tool) => tool.name);
+    assert.ok(workerToolNames.includes('task_list'));
+    assert.ok(workerToolNames.includes('chats'));
+    assert.ok(workerToolNames.includes('messages'));
+    assert.ok(workerToolNames.includes('get_time'));
+    assert.ok(!workerToolNames.includes('task'), 'worker must never see task');
+    assert.ok(!workerToolNames.includes('timer'), 'worker must never see timer');
+    assert.deepEqual(JSON.stringify(service.tools({ authority: workerAuth })).match(LEGACY_RE) ?? [], []);
+
+    // Worker attempting to call task or timer is rejected.
+    await assert.rejects(() => service.call('task', {
+      action: 'stop',
+      task_id: taskId,
+    }, { authority: workerAuth }), (err) => err.code === 'unknown_tool');
+    await assert.rejects(() => service.call('timer', {
+      action: 'list',
+      decision_id: req1.eventId,
+    }, { authority: workerAuth }), (err) => err.code === 'unknown_tool');
+
+    // Worker can still call task_list.
+    const workerList = await service.call('task_list', {}, { authority: workerAuth });
+    assert.match(workerList.text, new RegExp(taskId));
+
+    // Router stops task.
+    const stopped = await service.call('task', {
+      action: 'stop',
+      task_id: taskId,
+      reason: 'owner cancelled',
+    }, { authority: TOKEN });
+    assert.equal(stopped.data.task_id, taskId);
+  });
+
+  it('Group 4 (chats & messages): prunes action.enum by connector capability and enforces botOnly + per-action limits', async (t) => {
+    // Lark only: has chat.list, chat.messages, thread.messages, message.search; NO chat.members.list.
+    const larkOnly = setup(t, { compactTools: true, connectors: ['lark'], larkMessageAccess: 'bot' });
+    const larkChats = larkOnly.service.tools().find((tool) => tool.name === 'chats');
+    const larkMessages = larkOnly.service.tools().find((tool) => tool.name === 'messages');
+    assert.deepEqual(larkChats.inputSchema.properties.action.enum, ['list']);
+    assert.deepEqual(larkMessages.inputSchema.properties.action.enum, ['chat', 'thread', 'search']);
+    assert.deepEqual(larkChats.inputSchema.properties.as.enum, ['bot']);
+    assert.deepEqual(larkMessages.inputSchema.properties.as.enum, ['bot']);
+
+    // Unsupported action (members on Lark) is rejected.
+    await assert.rejects(() => larkOnly.service.call('chats', {
+      action: 'members',
+      chat_id: 'oc_g1',
+    }, { authority: TOKEN }), (err) => err.code === 'invalid_input');
+
+    // botOnly rejects as="user".
+    await assert.rejects(() => larkOnly.service.call('chats', {
+      action: 'list',
+      as: 'user',
+    }, { authority: TOKEN }), (err) => err.code === 'invalid_input');
+
+    // Valid calls work.
+    const listRes = await larkOnly.service.call('chats', { action: 'list' }, { authority: TOKEN });
+    assert.match(listRes.text, /oc_g1/);
+    const chatMsgs = await larkOnly.service.call('messages', { action: 'chat', chat_id: 'oc_g1' }, { authority: TOKEN });
+    assert.match(chatMsgs.text, /om_h1/);
+    const threadMsgs = await larkOnly.service.call('messages', { action: 'thread', thread_id: 'omt_123' }, { authority: TOKEN });
+    assert.match(threadMsgs.text, /om_t1/);
+    const searchRes = await larkOnly.service.call('messages', { action: 'search', query: 'hello' }, { authority: TOKEN });
+    assert.match(searchRes.text, /om_s1/);
+
+    // Slack only: has chat.list, chat.members.list, chat.messages, thread.messages; NO message.search.
+    const slackOnly = setup(t, { compactTools: true, connectors: ['slack'] });
+    const slackChats = slackOnly.service.tools().find((tool) => tool.name === 'chats');
+    const slackMessages = slackOnly.service.tools().find((tool) => tool.name === 'messages');
+    assert.deepEqual(slackChats.inputSchema.properties.action.enum, ['list', 'members']);
+    assert.deepEqual(slackMessages.inputSchema.properties.action.enum, ['chat', 'thread']);
+
+    // members enforces limit <= 200; search rejected on Slack.
+    await assert.rejects(() => slackOnly.service.call('chats', {
+      action: 'members',
+      chat_id: 'C123',
+      limit: 250,
+    }, { authority: TOKEN }), (err) => err.code === 'invalid_input' && /at most 200/.test(err.message));
+    await assert.rejects(() => slackOnly.service.call('messages', {
+      action: 'search',
+      query: 'hello',
+    }, { authority: TOKEN }), (err) => err.code === 'invalid_input');
+
+    const membersRes = await slackOnly.service.call('chats', {
+      action: 'members',
+      chat_id: 'C123',
+      limit: 50,
+    }, { authority: TOKEN });
+    assert.match(membersRes.text, /U1/);
+  });
+
+  it('read-only MCP instance withholds timer and keeps chats, messages, task_list, get_time', async (t) => {
+    const state = setup(t, { compactTools: true, connectors: ['lark'] });
+    const socketPath = localSocketPath(state.directory, 'actions');
+    const server = await startActionApi({ socketPath, service: state.service, logger: state.logger });
+    t.after(() => stopActionApi(server));
+    const endpoint = { socketPath, authority: TOKEN, client: 'mcp' };
+    const handle = createMcpHandler(endpoint, { readOnly: true });
+
+    const listResp = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    const names = listResp.result.tools.map((tool) => tool.name);
+    assert.ok(!names.includes('timer'), 'readonly MCP must withhold timer');
+    assert.ok(names.includes('chats'));
+    assert.ok(names.includes('messages'));
+    assert.ok(names.includes('get_time'));
+    assert.ok(names.includes('task_list'));
+
+    const callResp = await handle({
+      jsonrpc: '2.0', id: 2, method: 'tools/call',
+      params: { name: 'timer', arguments: { action: 'list', decision_id: 'e1' } },
+    });
+    assert.equal(callResp.result.isError, true);
+    assert.match(callResp.result.content[0].text, /cannot call timer/);
+  });
+
+  it('prompts, policies, and router tool budget have zero stale legacy tool names in compact mode', async () => {
+    for (const larkMessageAccess of ['owner', 'bot']) {
+      const routerPolicy = assembleConversationPolicy({
+        compactTools: true,
+        connectors: ['lark', 'slack', 'dingtalk', 'onebot'],
+        scheduler: 'workers',
+        larkMessageAccess,
+      });
+      assert.deepEqual(
+        routerPolicy.match(LEGACY_RE) ?? [],
+        [],
+        `Router policy (${larkMessageAccess}) must contain zero stale legacy tool names`,
+      );
+      assert.match(routerPolicy, /timer\(action="create"\)/);
+      assert.match(routerPolicy, /timer\(action="finish"\)/);
+      assert.match(routerPolicy, /result_delivery/);
+      assert.match(routerPolicy, /task\(action="create"\)/);
+      assert.match(routerPolicy, /task\(action="route"\)/);
+      assert.match(routerPolicy, /task\(action="stop"\)/);
+      assert.match(routerPolicy, /chats\(action="list"\)/);
+      assert.match(routerPolicy, /chats\(action="members"\)/);
+      assert.match(routerPolicy, /messages\(action="chat"\)/);
+      assert.match(routerPolicy, /messages\(action="thread"\)/);
+      assert.match(routerPolicy, /messages\(action="search"\)/);
+      assert.match(routerPolicy, /\btask_list\b/);
+
+      const workerPolicy = assembleWorkerPolicy({
+        compactTools: true,
+        connectors: ['lark', 'slack', 'dingtalk', 'onebot'],
+        scheduler: 'workers',
+        larkMessageAccess,
+      });
+      assert.deepEqual(
+        workerPolicy.match(LEGACY_RE) ?? [],
+        [],
+        `Worker policy (${larkMessageAccess}) must contain zero stale legacy tool names`,
+      );
+      assert.match(workerPolicy, /messages\(action="chat"\)/);
+      assert.match(workerPolicy, /messages\(action="thread"\)/);
+      assert.match(workerPolicy, /\btask_list\b/);
+    }
+
+    // RouterToolBudget & hook in compact mode.
+    const budget = new RouterToolBudget(1, { compact: true });
+    assert.equal(budget.check('mcp__personal_agent__task'), null);
+    assert.equal(budget.check('mcp__personal_agent__timer'), null);
+    assert.equal(budget.check('mcp__personal_agent__chats'), null);
+    assert.equal(budget.check('mcp__personal_agent__messages'), null);
+    assert.equal(budget.check('bash'), null);
+    const exceeded = budget.check('bash');
+    assert.match(exceeded, /task\(action="create"\)/);
+    assert.doesNotMatch(exceeded, /\btask_create\b/);
+
+    const prevEnv = process.env.OV_SUPERAGENT_COMPACT_TOOLS;
+    process.env.OV_SUPERAGENT_COMPACT_TOOLS = '1';
+    try {
+      const hookOut = await routerToolHookOutput(
+        { hook_event_name: 'PreToolUse', tool_name: 'bash' },
+        async () => { throw new Error('down'); },
+      );
+      assert.match(hookOut.hookSpecificOutput.permissionDecisionReason, /task\(action="create"\)/);
+      assert.doesNotMatch(hookOut.hookSpecificOutput.permissionDecisionReason, /\btask_create\b/);
+    } finally {
+      if (prevEnv === undefined) delete process.env.OV_SUPERAGENT_COMPACT_TOOLS;
+      else process.env.OV_SUPERAGENT_COMPACT_TOOLS = prevEnv;
+    }
+  });
+});
