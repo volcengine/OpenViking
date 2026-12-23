@@ -120,13 +120,6 @@ async function readEntry(dir, filename) {
 }
 
 async function findExistingByDedupKey(dir, dedupKey) {
-  let files;
-  try {
-    files = await readdir(dir);
-  } catch {
-    return null;
-  }
-
   // Fast path: filenames are `${dedupKey}_${retries}.json` (or
   // .processing). `dedupKey` is a sha256 hex produced by makeDedupKey
   // (no underscores), so `${dedupKey}_` is a unique prefix per key.
@@ -137,16 +130,29 @@ async function findExistingByDedupKey(dir, dedupKey) {
   // match actually gets opened and parsed.
   const prefix = `${dedupKey}_`;
 
-  for (const f of files) {
-    if (!f.startsWith(prefix)) continue;
-    if (!f.endsWith(".json") && !f.endsWith(".processing")) continue;
+  let moved;
+  do {
+    moved = false;
+    let files;
     try {
-      const entry = await readEntry(dir, f);
-      if (entry?.dedupKey === dedupKey) return { filename: f, entry };
+      files = await readdir(dir);
     } catch {
-      // Corrupted file - ignore for dedup lookup.
+      return null;
     }
-  }
+
+    for (const f of files) {
+      if (!f.startsWith(prefix)) continue;
+      if (!f.endsWith(".json") && !f.endsWith(".processing")) continue;
+      try {
+        const entry = await readEntry(dir, f);
+        if (entry?.dedupKey === dedupKey) return { filename: f, entry };
+      } catch (error) {
+        // A retry can publish a new name and another drainer can claim it
+        // before this read. Rescan until the key is readable or absent.
+        if (error?.code === "ENOENT") moved = true;
+      }
+    }
+  } while (moved);
   return null;
 }
 
@@ -235,6 +241,10 @@ export async function enqueue(type, sessionId, payload, options = {}) {
  * Returns array of { filename, entry } sorted by createdAt ascending.
  */
 export async function listPending(options = {}) {
+  return listQueueEntries(false, options);
+}
+
+async function listQueueEntries(includeProcessing, options) {
   const dir = getPendingDir(options);
   let files;
   try {
@@ -246,11 +256,18 @@ export async function listPending(options = {}) {
 
   const entries = [];
   for (const f of files) {
-    if (!f.endsWith(".json")) continue;
+    if (!f.endsWith(".json") && !(includeProcessing && f.endsWith(".processing"))) continue;
     try {
       const entry = await readEntry(dir, f);
       entries.push({ filename: f, entry });
-    } catch {
+    } catch (error) {
+      // Claim, release and retry can rename an outstanding write after readdir.
+      // Retry also changes its counter, but the dedup key stays the same.
+      if (includeProcessing && error?.code === "ENOENT") {
+        const key = /^([a-f0-9]{64})_\d+\.(?:json|processing)$/.exec(f)?.[1];
+        const existing = key && await findExistingByDedupKey(dir, key);
+        if (existing) entries.push(existing);
+      }
       // Corrupted file - skip.
     }
   }
@@ -416,6 +433,11 @@ export async function replayPending(fetchJSON, log, options = {}) {
       skipped++;
       continue;
     }
+    if (entry.type === "commitSession" && await hasOutstandingWrites(entry.sessionId, options, entry.createdAt || 0)) {
+      await releaseClaim(claimedFilename, options);
+      deferred++;
+      continue;
+    }
     processed++;
 
     let res;
@@ -517,8 +539,15 @@ export async function drainSessionPending(fetchJSON, sessionId, log = () => {}, 
 
 /** Whether the queue still holds messages for this session. */
 export async function hasPendingWrites(sessionId, options = {}) {
-  return (await listPending(options)).some(
-    ({ entry }) => entry.type === "addMessage" && entry.sessionId === sessionId,
+  return hasOutstandingWrites(sessionId, options);
+}
+
+async function hasOutstandingWrites(sessionId, options, commitCreatedAt = Infinity) {
+  // In-flight writes must finish. Queued writes after this commit still
+  // belong after it, including when replaying a failed commit.
+  return (await listQueueEntries(true, options)).some(
+    ({ filename, entry }) => entry.type === "addMessage" && entry.sessionId === sessionId
+      && (filename.endsWith(".processing") || (entry.createdAt || 0) <= commitCreatedAt),
   );
 }
 
@@ -530,10 +559,10 @@ export async function hasPendingWrites(sessionId, options = {}) {
  */
 export async function enqueueCommitAfterWrites(sessionId, payload = {}, options = {}) {
   let lastWrite = 0;
-  for (const { filename, entry } of await listPending(options)) {
+  for (const { filename, entry } of await listQueueEntries(true, options)) {
     if (entry.sessionId !== sessionId) continue;
     if (entry.type === "addMessage") lastWrite = Math.max(lastWrite, entry.createdAt || 0);
-    else if (entry.type === "commitSession") await dequeue(filename, options);
+    else if (entry.type === "commitSession" && filename.endsWith(".json")) await dequeue(filename, options);
   }
   return enqueue("commitSession", sessionId, payload, {
     pendingDir: options.pendingDir,
