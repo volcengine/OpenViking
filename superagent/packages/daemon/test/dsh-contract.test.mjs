@@ -17,9 +17,9 @@ import {
   DSH_PROTOCOL, FORWARDED_NATIVE_METHODS,
   DSH_NOT_READY_CODE, DSH_NOTIFICATIONS, DSH_OVERLAY_FILENAME, DSH_PRESET_IDS,
   DSH_SESSION_ABANDON_METHOD, DSH_SESSION_ROLES, DSH_SESSION_SERVICE, DSH_SESSIONS_PATH,
-  DSH_SESSIONS_ROW_ID, DSH_SETTINGS_NS, DSH_SUPPORTED_VERSIONS,
+  DSH_SESSIONS_ROW_ID, DSH_SETTINGS_NS, DSH_TESTED,
   DSH_SETTINGS_METHOD_PREFIX, DSH_SETTINGS_OPERATIONS, DSH_STOCK_METHODS, DSH_STOCK_SERVER_ROW_ID,
-  dshErrorCode, dshExitCode, isDshConnectionLost, isDshNotReady, isDshSessionLost,
+  dshErrorCode, dshExitCode, isDshConnectionLost, isDshNotReady, isDshSessionLost, isTestedDshVersion,
   normalizeDshBindSpec,
 } from '../src/dsh-contract.mjs';
 import {
@@ -654,16 +654,39 @@ test('the error taxonomy is one closed table and classification never guesses', 
     'session abc is already bound',
     'settings conflict',
   ]) assert.equal(isDshSessionLost(new Error(message)), false, message);
+
+  // The one stock message the text regex cannot place (`unknown SDK session:`)
+  // arrives from the bridge as `SESSION_NOT_FOUND`; the code decides whether the
+  // task restarts its session, so a wording change must not lose the signal.
+  assert.equal(isDshSessionLost(Object.assign(new Error('unknown SDK session: abc'),
+    { data: { code: DSH_ERROR_CODES.sessionNotFound } })), true);
+  assert.equal(isDshSessionLost({ code: DSH_ERROR_CODES.sessionNotFound }), true);
+  assert.equal(isDshSessionLost(Object.assign(new Error('session 1 is not loaded'),
+    { data: { code: DSH_ERROR_CODES.sessionNotFound } })), true);
 });
 
 test('the version policy has one definition, and every gate reads it', () => {
-  assert.deepEqual([...DSH_SUPPORTED_VERSIONS], ['0.3.0-rc.1']);
-  // The managed-install manifest is the same list; a release that moves one
-  // without the other would install a version the gate refuses.
+  assert.equal(DSH_MINIMUM, '0.3.0-rc.1');
+  assert.deepEqual([...DSH_TESTED], ['0.3.0-rc.1', '0.3.0-rc.3']);
+  // The managed-install manifest offers releases the suites passed on; a
+  // release added there without the tested list would be installed but never
+  // exercised.
   const managed = JSON.parse(fs.readFileSync(path.join(superagentRoot, 'dsh-versions.json'), 'utf8'));
-  assert.deepEqual(managed.map(entry => entry.version), [...DSH_SUPPORTED_VERSIONS]);
-  for (const version of DSH_SUPPORTED_VERSIONS) assert.equal(assertSupportedDshVersion(version), version);
-  for (const version of ['0.3.0', '0.3.0-rc.2', '0.2.3-alpha.4', '1.0.0']) {
+  assert.ok(managed.length > 0);
+  for (const entry of managed) {
+    assert.ok(DSH_TESTED.includes(entry.version), `${entry.version} is managed but not tested`);
+    assert.equal(assertSupportedDshVersion(entry.version), entry.version);
+  }
+  for (const version of DSH_TESTED) {
+    assert.equal(assertSupportedDshVersion(version), version);
+    assert.equal(isTestedDshVersion(version), true);
+  }
+  // No upper bound: a newer release starts, and only the warning names it.
+  for (const version of ['0.3.0-rc.2', '0.3.0-rc.4', '0.3.0', '1.0.0']) {
+    assert.equal(assertSupportedDshVersion(version), version);
+    assert.equal(isTestedDshVersion(version), false);
+  }
+  for (const version of ['0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-alpha.1']) {
     assert.throws(() => assertSupportedDshVersion(version), /unsupported DSH version/);
   }
   assert.equal(assertDshNodeVersion(`${DSH_NODE_MINIMUM.major}.${DSH_NODE_MINIMUM.minor}.0`),
@@ -674,7 +697,7 @@ test('the version policy has one definition, and every gate reads it', () => {
   // No entry point keeps its own tested-version list or node bound.
   for (const file of DSH_WIRE_FILES) {
     const text = sourceText(file);
-    assert.doesNotMatch(text, /DSH_SUPPORTED\s*=/, file);
+    assert.doesNotMatch(text, /DSH_(?:SUPPORTED|TESTED|MINIMUM)\s*=/, file);
     assert.doesNotMatch(text, /0\.3\.0-rc\.1/, `${file} must read the contract's version list`);
     assert.doesNotMatch(text, /requires Node >= 24\.9/, `${file} must read the contract's node bound`);
   }

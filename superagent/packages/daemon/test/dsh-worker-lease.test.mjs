@@ -559,6 +559,26 @@ describe('DshWorkerPool', () => {
       'the swept session leaves no live lease in the book');
   });
 
+  it('restarts the session when the wait reports it gone, instead of failing the task', async (t) => {
+    const { config, task } = setup(t);
+    // The bridge answers `unknown SDK session:` as SESSION_NOT_FOUND; the text
+    // alone is not one the stock-message regex recognises.
+    const client = fakeClient({
+      wait: () => Promise.reject(Object.assign(new Error('unknown SDK session: gone'),
+        { data: { code: 'SESSION_NOT_FOUND' } })),
+    });
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    const current = task({ native_session: 'gone', turns: 2 });
+    const result = await pool.start({ task: current, prompt: 'again', authority: 'tok', policy: 'P',
+      model: null, effort: null }).done;
+    assert.equal(result.sessionLost, true, 'a vanished session is a session restart, not a task failure');
+    assert.match(result.error, /session lost.*unknown SDK session/);
+    assert.equal(pool.book.taskSession(current.id), null,
+      'the failed turn leaves no session for the next turn to resume');
+    assert.equal(client.leases[0].releases, 1, 'the dead lease is sealed');
+  });
+
   it('classifies a lost connection mid-turn as a transient failure and keeps the task resumable', async (t) => {
     const { config, task } = setup(t);
     let hold = true;
