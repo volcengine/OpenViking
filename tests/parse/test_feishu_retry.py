@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 import asyncio
+import importlib
 import json
 import time
 from types import SimpleNamespace
@@ -9,6 +10,33 @@ from types import SimpleNamespace
 import httpx
 import pytest
 import requests
+from lark_oapi import HttpMethod
+from lark_oapi.api.docx.v1 import ListDocumentBlockRequest
+from lark_oapi.api.drive.v1 import CreateExportTaskRequest, DownloadExportTaskRequest, ExportTask
+from lark_oapi.core.http import Transport
+from lark_oapi.core.model import RawResponse
+
+from openviking.parse.accessors import feishu_retry as module
+from openviking.parse.accessors.feishu_accessor import FeishuAccessor, FeishuDocument
+from openviking.parse.accessors.feishu_token import FeishuTenantTokenCache
+from openviking.utils.adaptive_rate_limit import AdaptiveRateLimiter
+from openviking_cli.exceptions import ResourceExhaustedError
+from openviking_cli.utils.config.parser_config import FEISHU_APIS, FeishuConfig
+
+
+@pytest.fixture(autouse=True)
+def isolated_registry():
+    module._registry.clear()
+    yield
+    module._registry.clear()
+
+
+@pytest.fixture
+def backoff(monkeypatch):
+    waits = []
+    monkeypatch.setattr(module, "_sleep", lambda delay, _: waits.append(delay))
+    monkeypatch.setattr(module.random, "uniform", lambda *_: 0)
+    return waits
 
 
 def response(code=0, status=200, headers=None):
@@ -24,27 +52,18 @@ def request(method="GET", uri="/open-apis/docx/v1/documents/:document_id/blocks"
 
 
 @pytest.mark.parametrize("code,status", [(99991400, 400), (0, 429), (1061045, 400)])
-def test_request_identity_retries_throttling_without_a_shared_bucket(monkeypatch, code, status):
-    from openviking.parse.accessors import feishu_retry as module
-
-    waits = []
-    monkeypatch.setattr(module, "_sleep", lambda delay, _cancelled: waits.append(delay))
-    monkeypatch.setattr(module.random, "uniform", lambda *_: 0)
+def test_request_identity_retries_throttling_without_a_shared_bucket(backoff, code, status):
     replies = iter([response(code, status), response()])
     with module.feishu_execution_scope():
         result = module.call_feishu(
             lambda: next(replies), request(uri="/open-apis/drive/v1/files/file/download")
         )
     assert result.success()
-    assert waits == [1]
+    assert backoff == [1]
     assert not module._registry
 
 
-def test_foreground_and_non_get_are_not_replayed(monkeypatch):
-    from lark_oapi import HttpMethod
-
-    from openviking.parse.accessors import feishu_retry as module
-
+def test_foreground_and_non_get_are_not_replayed():
     failed = response(99991400, 400)
     calls = []
     assert module.call_feishu(lambda: calls.append(1) or failed, request()) is failed
@@ -56,28 +75,33 @@ def test_foreground_and_non_get_are_not_replayed(monkeypatch):
     assert calls == [1, 1]
 
 
-def test_backoff_limit_and_server_delay_are_not_truncated(monkeypatch):
-    from openviking.parse.accessors import feishu_retry as module
-
-    waits, calls = [], []
-    monkeypatch.setattr(module, "_sleep", lambda delay, _: waits.append(delay))
-    monkeypatch.setattr(module.random, "uniform", lambda *_: 0)
+@pytest.mark.parametrize(
+    "uri,managed",
+    [
+        ("/open-apis/docx/v1/documents/doc/blocks", False),
+        ("/open-apis/unregistered/v1/items/item", True),
+        ("/open-apis/drive/v1/medias/media/download", True),
+    ],
+)
+def test_backoff_budget_without_a_bucket(backoff, uri, managed):
+    calls = []
     failed = response(99991400, 400)
-    with module.feishu_execution_scope():
-        assert module.call_feishu(lambda: calls.append(1) or failed, request()) is failed
-    assert calls == [1] * 4
-    assert waits == [1, 2, 4]
-    waits.clear()
-    failed.raw.headers = {"Retry-After": "120"}
-    with module.feishu_execution_scope():
-        assert module.call_feishu(lambda: failed, request()) is failed
-    assert waits == []
+    identity = {"domain": "https://open.feishu.cn", "app_id": "test-app"} if managed else {}
+    with module.feishu_execution_scope(), module.feishu_identity_scope("test-app"):
+        assert (
+            module.call_feishu(lambda: calls.append(1) or failed, request(uri=uri), **identity)
+            is failed
+        )
+        assert calls == [1] * 4
+        assert backoff == [1, 2, 4]
+        backoff.clear()
+        failed.raw.headers = {"Retry-After": "120"}
+        assert module.call_feishu(lambda: failed, request(uri=uri), **identity) is failed
+    assert backoff == [] and not module._registry
 
 
 @pytest.mark.parametrize("status", [400, 401, 403, 404])
 def test_permanent_errors_keep_the_original_response(status):
-    from openviking.parse.accessors import feishu_retry as module
-
     failed = response(1770032, status)
     calls = []
     with module.feishu_execution_scope():
@@ -89,10 +113,7 @@ def test_permanent_errors_keep_the_original_response(status):
     "error_type",
     [httpx.ReadTimeout, httpx.RemoteProtocolError, requests.exceptions.ChunkedEncodingError],
 )
-def test_transient_exception_uses_bounded_backoff(monkeypatch, error_type):
-    from openviking.parse.accessors import feishu_retry as module
-
-    monkeypatch.setattr(module, "_sleep", lambda *_: None)
+def test_transient_exception_uses_bounded_backoff(backoff, error_type):
     calls = []
 
     def invoke():
@@ -107,9 +128,6 @@ def test_transient_exception_uses_bounded_backoff(monkeypatch, error_type):
 
 
 def test_expired_before_first_attempt_returns_an_admission_error(monkeypatch):
-    from openviking.parse.accessors import feishu_retry as module
-    from openviking_cli.exceptions import ResourceExhaustedError
-
     clock = iter([0, 61])
     monkeypatch.setattr(module.time, "monotonic", lambda: next(clock))
     with module.feishu_execution_scope(), pytest.raises(ResourceExhaustedError):
@@ -117,8 +135,6 @@ def test_expired_before_first_attempt_returns_an_admission_error(monkeypatch):
 
 
 async def test_cancelled_sync_retry_stops_before_another_attempt():
-    from openviking.parse.accessors import feishu_retry as module
-
     entered = asyncio.Event()
     loop = asyncio.get_running_loop()
     calls = []
@@ -137,82 +153,33 @@ async def test_cancelled_sync_retry_stops_before_another_attempt():
     assert calls == [1]
 
 
-def test_managed_identity_uses_one_shared_bucket_without_extra_backoff(monkeypatch):
-    from openviking.parse.accessors import feishu_retry as module
-
+@pytest.mark.parametrize("configured", [False, True])
+def test_managed_identity_uses_one_shared_bucket_without_extra_backoff(monkeypatch, configured):
     monkeypatch.setattr(module, "_sleep", lambda *_: pytest.fail("AIMD must own throttling delay"))
+    quotas = {"drive.v1.media.download": 2.5} if configured else {}
+    req = request(uri="/open-apis/drive/v1/medias/media/download") if configured else request()
     failed = response(99991400, 400, {"x-ogw-ratelimit-reset": "120"})
     with module.feishu_execution_scope(), module.feishu_identity_scope("configured-app"):
         assert (
             module.call_feishu(
-                lambda: failed, request(), domain="https://open.feishu.cn", app_id="configured-app"
+                lambda: failed,
+                req,
+                domain="https://open.feishu.cn",
+                app_id="configured-app",
+                max_qps=quotas,
             )
             is failed
         )
     assert len(module._registry) == 1
     entry = next(iter(module._registry.values()))
-    assert entry.limiter.rate == 2
+    assert entry.limiter.rate == (1.25 if configured else 2)
+    group = "drive.v1.media.download" if configured else "docx.v1.document_block.list"
+    assert set(module._registry) == {("https://open.feishu.cn", "configured-app", group)}
     assert entry.limiter.blocked_until > time.monotonic() + 119
     assert entry.borrowers == 0
-    module._registry.clear()
 
 
-@pytest.mark.parametrize(
-    "uri",
-    ["/open-apis/unregistered/v1/items/item", "/open-apis/drive/v1/medias/media/download"],
-)
-def test_managed_api_without_quota_uses_bounded_backoff(monkeypatch, uri):
-    from openviking.parse.accessors import feishu_retry as module
-
-    waits, calls = [], []
-    monkeypatch.setattr(module, "_sleep", lambda delay, _: waits.append(delay))
-    monkeypatch.setattr(module.random, "uniform", lambda *_: 0)
-    monkeypatch.setattr(
-        "openviking.utils.adaptive_rate_limit.AdaptiveRateLimiter",
-        lambda *_: pytest.fail("API without a quota must not create a bucket"),
-    )
-    failed = response(99991400, 400)
-    with module.feishu_execution_scope(), module.feishu_identity_scope("configured-app"):
-        assert (
-            module.call_feishu(
-                lambda: calls.append(1) or failed,
-                request(uri=uri),
-                domain="https://open.feishu.cn",
-                app_id="configured-app",
-            )
-            is failed
-        )
-    assert calls == [1] * 4
-    assert waits == [1, 2, 4]
-    assert not module._registry
-
-
-def test_configured_quota_uses_shared_official_api_bucket():
-    from openviking.parse.accessors import feishu_retry as module
-
-    with module.feishu_execution_scope(), module.feishu_identity_scope("configured-app"):
-        assert module.call_feishu(
-            lambda: response(),
-            request(uri="/open-apis/drive/v1/medias/media/download"),
-            domain="https://open.feishu.cn",
-            app_id="configured-app",
-            max_qps={"drive.v1.media.download": 2.5},
-        ).success()
-    assert set(module._registry) == {
-        ("https://open.feishu.cn", "configured-app", "drive.v1.media.download")
-    }
-    assert next(iter(module._registry.values())).limiter.rate == 2.5
-    module._registry.clear()
-
-
-def test_sdk_transport_retries_only_the_failed_request(monkeypatch):
-    from lark_oapi.api.docx.v1 import ListDocumentBlockRequest
-
-    from openviking.parse.accessors import feishu_retry as module
-    from openviking.parse.accessors.feishu_accessor import FeishuAccessor
-    from openviking_cli.utils.config.parser_config import FeishuConfig
-
-    monkeypatch.setattr(module, "_sleep", lambda *_: None)
+def test_sdk_transport_retries_only_the_failed_request(backoff):
     accessor = FeishuAccessor()._new_operation(
         "https://example.feishu.cn/docx/doc", config=FeishuConfig()
     )
@@ -229,24 +196,16 @@ def test_sdk_transport_retries_only_the_failed_request(monkeypatch):
     assert calls == [req, req]
 
 
-@pytest.mark.parametrize("path", ["get", "post", "raw"])
-def test_sdk_keeps_prepared_token_when_cache_expires_at_admission(monkeypatch, path):
-    from lark_oapi.api.docx.v1 import ListDocumentBlockRequest
-    from lark_oapi.api.drive.v1 import CreateExportTaskRequest, ExportTask
-    from lark_oapi.core.http import Transport
-    from lark_oapi.core.model import RawResponse
-
-    from openviking.parse.accessors import feishu_retry as module
-    from openviking.parse.accessors.feishu_accessor import FeishuAccessor
-    from openviking.parse.accessors.feishu_token import FeishuTenantTokenCache
-    from openviking.utils.adaptive_rate_limit import AdaptiveRateLimiter
-    from openviking_cli.utils.config.parser_config import FeishuConfig
-
-    module._registry.clear()
+@pytest.mark.parametrize(
+    "path,interruption",
+    [("get", None), ("post", None), ("raw", None), ("get", "cancelled"), ("get", "limited")],
+)
+def test_sdk_prepared_token_and_authentication_interruption(monkeypatch, path, interruption):
+    monkeypatch.setattr(module, "FEISHU_RETRY_SECONDS", 0.05)
     accessor = FeishuAccessor()._new_operation(
         "https://example.feishu.cn/docx/doc",
         config=FeishuConfig(
-            app_id="prepared-token-app",
+            app_id="test-app",
             app_secret="test-secret",
             max_qps={"drive.v1.export_task.create": 4},
         ),
@@ -265,7 +224,6 @@ def test_sdk_keeps_prepared_token_when_cache_expires_at_admission(monkeypatch, p
             .build()
         )
         method = client.drive.v1.export_task.create
-
     auth_calls, business_tokens = [], []
 
     def execute(_config, request, option=None):
@@ -273,7 +231,11 @@ def test_sdk_keeps_prepared_token_when_cache_expires_at_admission(monkeypatch, p
         raw.status_code, raw.headers = 200, {}
         if "/auth/" in request.uri:
             auth_calls.append(1)
-            payload = {"code": 0, "tenant_access_token": f"token-{len(auth_calls)}", "expire": 7200}
+            if interruption == "cancelled":
+                module._execution.get().cancelled.set()
+            elif interruption == "limited":
+                limiter.feedback(ticket, limited=True, retry_after=120)
+            payload = {"code": 0, "tenant_access_token": "prepared-token", "expire": 7200}
         else:
             business_tokens.append(option.tenant_access_token)
             payload = {"code": 0, "data": {"items": [], "ticket": "created"}}
@@ -285,82 +247,39 @@ def test_sdk_keeps_prepared_token_when_cache_expires_at_admission(monkeypatch, p
     def acquire(limiter, *args, **kwargs):
         ticket = original(limiter, *args, **kwargs)
         # Model the cache TTL expiring during the admission wait.
-        cache.set("self_tenant_token:prepared-token-app", "expired-token", 0)
+        cache.set("self_tenant_token:test-app", "expired-token", 0)
         return ticket
 
     monkeypatch.setattr(Transport, "execute", execute)
     monkeypatch.setattr(AdaptiveRateLimiter, "acquire", acquire)
-    try:
-        with module.feishu_execution_scope(), module.feishu_identity_scope("prepared-token-app"):
-            result = (
-                accessor._call_raw_api(client, req)
-                if path == "raw"
-                else accessor._call_api(method, req)
-            )
-        assert result.success()
-        assert auth_calls == [1]
-        assert business_tokens == ["token-1"]
-    finally:
-        module._registry.clear()
+    with module.feishu_execution_scope(), module.feishu_identity_scope("test-app"):
+        with module._borrow(
+            req, "https://open.feishu.cn", "test-app", accessor._get_config().max_qps
+        ) as limiter:
+            if interruption:
+                ticket = original(limiter, time.monotonic() + 1)
 
+            def invoke():
+                if path == "raw":
+                    return accessor._call_raw_api(client, req)
+                return accessor._call_api(method, req)
 
-@pytest.mark.parametrize("interruption", ["cancelled", "limited"])
-def test_sdk_checks_cancellation_and_cooldown_after_authentication(monkeypatch, interruption):
-    from lark_oapi.api.docx.v1 import ListDocumentBlockRequest
-    from lark_oapi.core.http import Transport
-    from lark_oapi.core.model import RawResponse
-
-    from openviking.parse.accessors import feishu_retry as module
-    from openviking.parse.accessors.feishu_accessor import FeishuAccessor
-    from openviking.parse.accessors.feishu_token import FeishuTenantTokenCache
-    from openviking_cli.exceptions import ResourceExhaustedError
-    from openviking_cli.utils.config.parser_config import FeishuConfig
-
-    module._registry.clear()
-    monkeypatch.setattr(module, "FEISHU_RETRY_SECONDS", 0.05)
-    accessor = FeishuAccessor()._new_operation(
-        "https://example.feishu.cn/docx/doc",
-        config=FeishuConfig(app_id="auth-interruption-app", app_secret="test-secret"),
-    )
-    accessor._require_session()._tenant_token_cache = FeishuTenantTokenCache()
-    client = accessor._get_client()
-    req = ListDocumentBlockRequest.builder().document_id("doc").build()
-
-    def authenticate(_config, request, option=None):
-        assert "/auth/" in request.uri, "business HTTP must not start after interruption"
-        if interruption == "cancelled":
-            module._execution.get().cancelled.set()
-        else:
-            limiter.feedback(ticket, limited=True, retry_after=120)
-        raw = RawResponse()
-        raw.status_code, raw.headers = 200, {}
-        raw.content = b'{"code":0,"tenant_access_token":"prepared-token","expire":7200}'
-        return raw
-
-    monkeypatch.setattr(Transport, "execute", authenticate)
-    try:
-        with module.feishu_execution_scope(), module.feishu_identity_scope("auth-interruption-app"):
-            with module._borrow(req, "https://open.feishu.cn", "auth-interruption-app") as limiter:
-                ticket = limiter.acquire(time.monotonic() + 1)
+            if interruption:
                 error = (
                     asyncio.CancelledError
                     if interruption == "cancelled"
                     else ResourceExhaustedError
                 )
                 with pytest.raises(error):
-                    accessor._call_api(client.docx.v1.document_block.list, req)
-                assert not limiter._waiters
-    finally:
-        module._registry.clear()
+                    invoke()
+            else:
+                assert invoke().success()
+            assert not limiter._waiters
+    assert auth_calls == [1]
+    assert business_tokens == ([] if interruption else ["prepared-token"])
 
 
 async def test_export_stream_retries_without_recreating_export(monkeypatch):
-    from lark_oapi.api.drive.v1 import DownloadExportTaskRequest
-
-    from openviking.parse.accessors import feishu_retry as module
-    from openviking.parse.accessors.feishu_accessor import FeishuAccessor
-    from openviking_cli.utils.config.parser_config import FeishuConfig
-
     accessor = FeishuAccessor()._new_operation(
         "https://example.feishu.cn/slides/doc",
         config=FeishuConfig(),
@@ -391,10 +310,6 @@ async def test_export_stream_retries_without_recreating_export(monkeypatch):
 
 
 async def test_slides_timeout_does_not_cancel_sibling_import(monkeypatch, tmp_path):
-    from openviking.parse.accessors import feishu_retry as module
-    from openviking.parse.accessors.feishu_accessor import FeishuAccessor, FeishuDocument
-    from openviking_cli.utils.config.parser_config import FeishuConfig
-
     accessor = FeishuAccessor()._new_operation(
         "https://example.feishu.cn/drive/folder/root", config=FeishuConfig()
     )
@@ -445,39 +360,22 @@ async def test_slides_timeout_does_not_cancel_sibling_import(monkeypatch, tmp_pa
 async def test_post_admission_state_is_checked_before_invoking(
     monkeypatch, asynchronous, interruption
 ):
-    from openviking.parse.accessors import feishu_retry as module
-    from openviking.utils.adaptive_rate_limit import AdaptiveRateLimiter
-    from openviking_cli.exceptions import ResourceExhaustedError
-
-    module._registry.clear()
     monkeypatch.setattr(module, "FEISHU_RETRY_SECONDS", 0.05)
-    calls = []
+    original = AdaptiveRateLimiter._admit
 
-    def interrupt(limiter, ticket):
-        if interruption == "limited":
-            limiter.feedback(ticket, limited=True, retry_after=120)
-        else:
-            module._execution.get().cancelled.set()
+    def admit(limiter, *args, **kwargs):
+        ticket, delay = original(limiter, *args, **kwargs)
+        if ticket is not None:
+            if interruption == "limited":
+                limiter.feedback(ticket, limited=True, retry_after=120)
+            else:
+                module._execution.get().cancelled.set()
+        return ticket, delay
 
-    original = AdaptiveRateLimiter.acquire
-    original_async = AdaptiveRateLimiter.acquire_async
-
-    def acquire(limiter, *args, **kwargs):
-        ticket = original(limiter, *args, **kwargs)
-        interrupt(limiter, ticket)
-        return ticket
-
-    async def acquire_async(limiter, *args, **kwargs):
-        ticket = await original_async(limiter, *args, **kwargs)
-        interrupt(limiter, ticket)
-        return ticket
-
-    monkeypatch.setattr(AdaptiveRateLimiter, "acquire", acquire)
-    monkeypatch.setattr(AdaptiveRateLimiter, "acquire_async", acquire_async)
+    monkeypatch.setattr(AdaptiveRateLimiter, "_admit", admit)
 
     def invoke():
-        calls.append(1)
-        return response()
+        pytest.fail("business request must not start after interruption")
 
     async def invoke_async():
         return invoke()
@@ -493,9 +391,7 @@ async def test_post_admission_state_is_checked_before_invoking(
                 module.call_feishu(
                     invoke, request(), domain="https://open.feishu.cn", app_id="server-app"
                 )
-    assert calls == []
     assert not next(iter(module._registry.values())).limiter._waiters
-    module._registry.clear()
 
 
 @pytest.mark.parametrize(
@@ -509,43 +405,32 @@ async def test_post_admission_state_is_checked_before_invoking(
     ],
 )
 def test_official_api_names_and_optional_defaults(uri, name, rate):
-    from openviking.parse.accessors.feishu_retry import _quota
-
-    assert _quota(request(uri=uri)) == (name, rate)
+    assert module._quota(request(uri=uri)) == (name, rate)
 
 
 def test_configured_quota_overrides_default_and_enables_registered_api():
-    from openviking.parse.accessors.feishu_retry import _quota
-
     quotas = {"docx.v1.document_block.list": 2.5, "drive.v1.media.download": 3.0}
-    assert _quota(
+    assert module._quota(
         request("GET", "/open-apis/docx/v1/documents/doc/blocks"),
         quotas,
     ) == ("docx.v1.document_block.list", 2.5)
-    assert _quota(
+    assert module._quota(
         request("GET", "/open-apis/drive/v1/medias/media/download"),
         quotas,
     ) == ("drive.v1.media.download", 3.0)
 
 
 def test_quota_matching_checks_method_and_full_path():
-    from openviking.parse.accessors.feishu_retry import _quota
-
-    assert _quota(request("POST", "/open-apis/docx/v1/documents/doc/blocks")) == (None, None)
+    assert module._quota(request("POST", "/open-apis/docx/v1/documents/doc/blocks")) == (None, None)
 
 
 def test_registered_api_templates_match_the_official_sdk():
-    import importlib
-
-    from openviking.parse.accessors.feishu_retry import _quota
-    from openviking_cli.utils.config.parser_config import FEISHU_APIS
-
     for name, (route, rate) in FEISHU_APIS.items():
         domain, version, resource, operation = name.split(".")
         request_class = (
             "".join(part.title() for part in f"{operation}_{resource}".split("_")) + "Request"
         )
-        module = importlib.import_module(f"lark_oapi.api.{domain}.{version}")
-        request = getattr(module, request_class).builder().build()
+        sdk_module = importlib.import_module(f"lark_oapi.api.{domain}.{version}")
+        request = getattr(sdk_module, request_class).builder().build()
         assert f"{request.http_method.name} {request.uri}" == route, name
-        assert _quota(request) == (name, rate)
+        assert module._quota(request) == (name, rate)
