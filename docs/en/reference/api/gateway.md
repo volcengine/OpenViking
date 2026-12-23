@@ -2,19 +2,19 @@
 description: HTTP API reference for managing gateway upstreams, context profiles, keys, usage overview, and request logs.
 ---
 
-# OpenViking Gateway Management API
+# OpenViking Context API Management
 
-HTTP contract for configuring gateway upstreams, context profiles (`policies`), gateway keys, permissions, usage overview, and request logs. Endpoints live under `/gateway/admin/` on the embedded OpenViking Server port (`1933`) or standalone gateway port (`1935`), and return direct JSON payloads (not the `{status, result}` envelope). Model clients instead call `/gateway/v1/*`, `/gateway/api/v3/*`, or `/gateway/api/compatible/v1/*` (see [Connect Clients](../../agents/gateway/connect-clients.md)).
+HTTP contract for configuring gateway upstreams, context profiles (`policies`), gateway keys, permissions, usage overview, and request logs. Endpoints live under `/context/admin/` on the embedded OpenViking Server port (`1933`) or standalone gateway port (`1935`), and return direct JSON payloads (not the `{status, result}` envelope). Model clients instead call `/context/v1/*`, `/context/api/v3/*`, or `/context/api/compatible/v1/*` (see [Connect Clients](../../agents/gateway/connect-clients.md)).
 
 ## Endpoint Overview
 
 | Domain | Path Prefix | Endpoints |
 |---|---|---|
-| [Access, Overview & Discovery](#access-overview-discovery) | `/gateway/admin/access`, `/overview`, `/logs`, `/guides`, `/tools` | [`GET` Caller Access](#get-caller-access) · [`GET` Usage Overview](#get-usage-overview) · [`GET` Request Logs](#list-request-logs) · [`GET` Client Guides](#get-client-guides) · [`GET` Available Tools](#list-available-tools) |
-| [Upstreams](#upstreams) | `/gateway/admin/upstreams` | [`GET` List](#list-upstreams) · [`GET` Get](#get-upstream) · [`PUT` Put](#put-upstream) · [`DELETE` Delete](#delete-upstream) · [`POST` Test](#test-upstream) · [`POST` Fetch Models](#fetch-upstream-models) · [`POST` Import Server VLM](#import-server-vlm-settings) |
-| [Context Profiles](#context-profiles) | `/gateway/admin/policies` | [`GET` List](#list-context-profiles) · [`GET` Get](#get-context-profile) · [`PUT` Put](#put-context-profile) · [`DELETE` Delete](#delete-context-profile) |
-| [Gateway Keys & Capture](#gateway-keys-capture) | `/gateway/admin/keys` | [`GET` List](#list-gateway-keys) · [`GET` Get](#get-gateway-key) · [`POST` Issue](#issue-gateway-key) · [`DELETE` Revoke](#revoke-gateway-key) · [`POST` Reset Capture](#reset-conversation-capture) |
-| [Data Deletion](#data-deletion) | `/gateway/admin/users/{user_id}/data`, `/gateway/admin/account/data` | [`DELETE` User Data](#delete-user-gateway-data) · [`DELETE` Account Data](#delete-account-gateway-data) |
+| [Access, Overview & Discovery](#access-overview-discovery) | `/context/admin/access`, `/overview`, `/logs`, `/guides`, `/tools` | [`GET` Caller Access](#get-caller-access) · [`GET` Usage Overview](#get-usage-overview) · [`GET` Request Logs](#list-request-logs) · [`GET` Client Guides](#get-client-guides) · [`GET` Available Tools](#list-available-tools) |
+| [Upstreams](#upstreams) | `/context/admin/upstreams` | [`GET` List](#list-upstreams) · [`GET` Get](#get-upstream) · [`PUT` Put](#put-upstream) · [`DELETE` Delete](#delete-upstream) · [`POST` Test](#test-upstream) · [`POST` Fetch Models](#fetch-upstream-models) · [`POST` Import Server VLM](#import-server-vlm-settings) |
+| [Context Profiles](#context-profiles) | `/context/admin/policies` | [`GET` List](#list-context-profiles) · [`GET` Get](#get-context-profile) · [`PUT` Put](#put-context-profile) · [`DELETE` Delete](#delete-context-profile) |
+| [Gateway Keys & Capture](#gateway-keys-capture) | `/context/admin/keys` | [`GET` List](#list-gateway-keys) · [`GET` Get](#get-gateway-key) · [`POST` Issue](#issue-gateway-key) · [`DELETE` Revoke](#revoke-gateway-key) · [`POST` Reset Capture](#reset-conversation-capture) |
+| [Data Deletion](#data-deletion) | `/context/admin/users/{user_id}/data`, `/context/admin/account/data` | [`DELETE` User Data](#delete-user-gateway-data) · [`DELETE` Account Data](#delete-account-gateway-data) |
 
 ## Authentication & Scope
 
@@ -35,7 +35,7 @@ When a gateway management key is configured, mutating or testing upstreams/polic
 
 ### Get Caller Access
 
-`GET /gateway/admin/access` · Auth: `OpenViking API Key or Management Key`
+`GET /context/admin/access` · Auth: `OpenViking API Key or Management Key`
 
 Returns the caller's resolved role, account scope, capability flags, and deployment warnings. Management UIs and automation scripts should gate actions using these flags.
 
@@ -48,7 +48,7 @@ Returns the caller's resolved role, account scope, capability flags, and deploym
 **Request**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/access" \
+curl "http://127.0.0.1:1933/context/admin/access" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -72,7 +72,7 @@ curl "http://127.0.0.1:1933/gateway/admin/access" \
 
 ### Get Usage Overview
 
-`GET /gateway/admin/overview` · Auth: `OpenViking API Key`
+`GET /context/admin/overview` · Auth: `OpenViking API Key`
 
 Aggregates up to `request_log_limit` (default `10,000`) visible request logs into usage totals, prompt-cache hit rates and alerts, recall stats, capture issues, OpenViking health, and on-read cost estimates.
 
@@ -86,7 +86,7 @@ Aggregates up to `request_log_limit` (default `10,000`) visible request logs int
 **Request**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/overview?today_start=1796000400" \
+curl "http://127.0.0.1:1933/context/admin/overview?today_start=1796000400" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -152,7 +152,7 @@ curl "http://127.0.0.1:1933/gateway/admin/overview?today_start=1796000400" \
 
 ### List Request Logs
 
-`GET /gateway/admin/logs` · Auth: `OpenViking API Key`
+`GET /context/admin/logs` · Auth: `OpenViking API Key`
 
 Returns the latest visible model-route request metadata records, ordered newest-first. Logs never include message bodies, credentials, or raw error text.
 
@@ -166,7 +166,7 @@ Returns the latest visible model-route request metadata records, ordered newest-
 **Request**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/logs?limit=50" \
+curl "http://127.0.0.1:1933/context/admin/logs?limit=50" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -217,7 +217,7 @@ curl "http://127.0.0.1:1933/gateway/admin/logs?limit=50" \
 
 ### Get Client Guides
 
-`GET /gateway/admin/guides` · Auth: `OpenViking API Key`
+`GET /context/admin/guides` · Auth: `OpenViking API Key`
 
 Returns the resolved gateway `base_url` that model clients should connect to, plus whether `public_url` is explicitly configured.
 
@@ -230,7 +230,7 @@ Returns the resolved gateway `base_url` that model clients should connect to, pl
 **Request**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/guides" \
+curl "http://127.0.0.1:1933/context/admin/guides" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -238,17 +238,17 @@ curl "http://127.0.0.1:1933/gateway/admin/guides" \
 
 ```json
 {
-  "base_url": "http://127.0.0.1:1933/gateway",
+  "base_url": "http://127.0.0.1:1933/context",
   "public_url_configured": false
 }
 ```
 
-**Response fields**: `base_url` (`public_url` + `/gateway`, or request origin + `/gateway` when unset) and `public_url_configured` (`boolean`).
+**Response fields**: `base_url` (`public_url` + `/context`, or request origin + `/context` when unset) and `public_url_configured` (`boolean`).
 **SDK**: HTTP only.
 
 ### List Available Tools
 
-`GET /gateway/admin/tools` · Auth: `OpenViking API Key`
+`GET /context/admin/tools` · Auth: `OpenViking API Key`
 
 Lists OpenViking MCP tools available to the caller's account. For non-dev `root`, the gateway queries with an account gateway key or falls back to the last cached catalog because OpenViking refuses `root` on `/mcp`.
 
@@ -261,7 +261,7 @@ Lists OpenViking MCP tools available to the caller's account. For non-dev `root`
 **Request**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/tools" \
+curl "http://127.0.0.1:1933/context/admin/tools" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -286,7 +286,7 @@ curl "http://127.0.0.1:1933/gateway/admin/tools" \
 
 ### List Upstreams
 
-`GET /gateway/admin/upstreams` · Auth: `OpenViking API Key or Management Key`
+`GET /context/admin/upstreams` · Auth: `OpenViking API Key or Management Key`
 
 Lists all configured model upstreams for the target account. Read-only views omit `api_key`, header values, and `header_names` (keeping `has_api_key` and `auth_mode`); editable views include `header_names`.
 
@@ -299,7 +299,7 @@ Lists all configured model upstreams for the target account. Read-only views omi
 **Request**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/upstreams?account_id=team" \
+curl "http://127.0.0.1:1933/context/admin/upstreams?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -314,6 +314,7 @@ curl "http://127.0.0.1:1933/gateway/admin/upstreams?account_id=team" \
     "protocol": "chat",
     "base_url": "https://api.openai.com/v1",
     "append_endpoint_path": true,
+    "models_url": null,
     "key_header": "authorization",
     "auth_mode": "managed",
     "models": ["gpt-4o-mini"],
@@ -340,7 +341,7 @@ curl "http://127.0.0.1:1933/gateway/admin/upstreams?account_id=team" \
 
 ### Get Upstream
 
-`GET /gateway/admin/upstreams/{identifier}` · Auth: `OpenViking API Key or Management Key`
+`GET /context/admin/upstreams/{identifier}` · Auth: `OpenViking API Key or Management Key`
 
 Fetches one upstream configuration by its caller-assigned identifier.
 
@@ -354,7 +355,7 @@ Fetches one upstream configuration by its caller-assigned identifier.
 **Request**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=team" \
+curl "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=team" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY"
 ```
 
@@ -368,6 +369,7 @@ curl "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=team" \
   "protocol": "chat",
   "base_url": "https://api.openai.com/v1",
   "append_endpoint_path": true,
+  "models_url": null,
   "key_header": "authorization",
   "auth_mode": "managed",
   "models": ["gpt-4o-mini"],
@@ -386,7 +388,7 @@ curl "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=team" \
 
 ### Put Upstream
 
-`PUT /gateway/admin/upstreams/{identifier}` · Auth: `Write access (Management Key when configured)`
+`PUT /context/admin/upstreams/{identifier}` · Auth: `Write access (Management Key when configured)`
 
 Creates or replaces an upstream under `{identifier}` (unknown fields fail with `422 invalid_configuration`). Omitting `priority` preserves the stored value (`0` for new). `api_key` and `headers` are write-only: while `base_url` is unchanged, blank/omitted credentials are kept (an explicit `headers` object replaces the set, keeping stored values for blank entries); **changing `base_url` clears the stored `api_key` and all header values**.
 
@@ -399,6 +401,7 @@ Creates or replaces an upstream under `{identifier}` (unknown fields fail with `
 | `name` | Body | string | Yes | `—` | Display name |
 | `protocol` | Body | string | Yes | `—` | `"chat"`, `"anthropic"`, or `"responses"` |
 | `base_url` | Body | string | Yes | `—` | HTTP(S) provider URL (Anthropic with `append_endpoint_path=true` must not end in `/v1`) |
+| `models_url` | Body | string | No | `null` | Full model-list URL, for providers whose list is not under `base_url`; when unset, derived from `base_url`. Setting a new value, like changing `base_url`, clears stored `api_key` and `headers` unless resent |
 | `api_key` | Body | string | No | `""` | Provider API key (write-only) |
 | `headers` | Body | object | No | `{}` | Extra request headers (write-only) |
 | `models` / `aliases` | Body | array / object | No | `[]` / `{}` | Model list and alias map |
@@ -408,7 +411,7 @@ Creates or replaces an upstream under `{identifier}` (unknown fields fail with `
 **Request**
 
 ```bash
-curl -X PUT "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=team" \
+curl -X PUT "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=team" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY" \
   -H "Content-Type: application/json" \
   -d '{"name": "OpenAI", "protocol": "chat", "base_url": "https://api.openai.com/v1", "api_key": "<provider-key>"}'
@@ -424,6 +427,7 @@ curl -X PUT "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=tea
   "protocol": "chat",
   "base_url": "https://api.openai.com/v1",
   "append_endpoint_path": true,
+  "models_url": null,
   "key_header": "authorization",
   "auth_mode": "managed",
   "models": [],
@@ -442,7 +446,7 @@ curl -X PUT "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=tea
 
 ### Delete Upstream
 
-`DELETE /gateway/admin/upstreams/{identifier}` · Auth: `Write access (Management Key when configured)`
+`DELETE /context/admin/upstreams/{identifier}` · Auth: `Write access (Management Key when configured)`
 
 Deletes an unused upstream. If any gateway key still references it, deletion fails with `409 in_use` (`key_count`); revoke those keys first or set `enabled: false`.
 
@@ -456,7 +460,7 @@ Deletes an unused upstream. If any gateway key still references it, deletion fai
 **Request**
 
 ```bash
-curl -X DELETE "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=team" \
+curl -X DELETE "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=team" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY"
 ```
 
@@ -473,9 +477,9 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=
 
 ### Test Upstream
 
-`POST /gateway/admin/upstreams/{identifier}/test` · Auth: `Write access (Management Key when configured)`
+`POST /context/admin/upstreams/{identifier}/test` · Auth: `Write access (Management Key when configured)`
 
-Runs either a connection probe (`{}`, calling `GET /v1/models`) or a small non-streaming generation check (`{"model": "<name>"}`, resolving aliases and attaching allowed OpenViking tools). Timeout is `min(upstream_timeout_seconds, 60s)`.
+Runs either a connection probe (`{}`, calling `GET /v1/models`, or `models_url` when set) or a small non-streaming generation check (`{"model": "<name>"}`, resolving aliases and attaching allowed OpenViking tools). Timeout is `min(upstream_timeout_seconds, 60s)`.
 
 **Parameters**
 
@@ -488,7 +492,7 @@ Runs either a connection probe (`{}`, calling `GET /v1/models`) or a small non-s
 **Request**
 
 ```bash
-curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/openai/test" \
+curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/test" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model": "gpt-4o-mini"}'
@@ -511,9 +515,9 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/openai/test" \
 
 ### Fetch Upstream Models
 
-`POST /gateway/admin/upstreams/{identifier}/models` · Auth: `Write access (Management Key when configured)`
+`POST /context/admin/upstreams/{identifier}/models` · Auth: `Write access (Management Key when configured)`
 
-Sends one non-paginated model-list `GET` (`/models` for Chat/Responses; `/v1/models?limit=1000` with default `anthropic-version: 2023-06-01` for Anthropic; max 1 MiB body, timeout `min(upstream_timeout_seconds, 60s)`) without modifying the saved upstream.
+Sends one non-paginated model-list `GET` (`/models` for Chat/Responses; `/v1/models?limit=1000` with default `anthropic-version: 2023-06-01` for Anthropic; `models_url` as given when set; max 1 MiB body, timeout `min(upstream_timeout_seconds, 60s)`) without modifying the saved upstream.
 
 **Parameters**
 
@@ -525,7 +529,7 @@ Sends one non-paginated model-list `GET` (`/models` for Chat/Responses; `/v1/mod
 **Request**
 
 ```bash
-curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/openai/models" \
+curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/models" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY"
 ```
 
@@ -550,9 +554,9 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/openai/models" \
 
 ### Import Server VLM Settings
 
-`POST /gateway/admin/upstreams/import-vlm` · Auth: `Management Key (or embedded Root if unset)`
+`POST /context/admin/upstreams/import-vlm` · Auth: `Management Key (or embedded Root if unset)`
 
-Imports embedded OpenViking Server VLM credentials into the target account as upstreams with fixed IDs `vlm-<credential id>`. Repeat imports refresh server-owned fields (`base_url`, `api_key`, `headers`, `protocol`, `vendor`, `coding_plan`, `append_endpoint_path`, `key_header`) while preserving gateway-edited fields (`name`, `enabled`, `priority`, `models`, `aliases`, `context_windows`, `allow_coding_plan`, `failover`, `prices`, `currency`).
+Imports embedded OpenViking Server VLM credentials into the target account as upstreams with fixed IDs `vlm-<credential id>`. Repeat imports refresh server-owned fields (`base_url`, `api_key`, `headers`, `protocol`, `vendor`, `coding_plan`, `append_endpoint_path`, `key_header`) while preserving gateway-edited fields (`name`, `enabled`, `priority`, `models`, `aliases`, `context_windows`, `allow_coding_plan`, `failover`, `prices`, `currency`). `models_url` is reset to `null`.
 
 **Parameters**
 
@@ -563,7 +567,7 @@ Imports embedded OpenViking Server VLM credentials into the target account as up
 **Request**
 
 ```bash
-curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/import-vlm" \
+curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/import-vlm" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY"
 ```
 
@@ -599,7 +603,7 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/import-vlm" \
 
 ### List Context Profiles
 
-`GET /gateway/admin/policies` · Auth: `OpenViking API Key or Management Key`
+`GET /context/admin/policies` · Auth: `OpenViking API Key or Management Key`
 
 Lists all context profiles (`policies`) in the target account.
 
@@ -612,7 +616,7 @@ Lists all context profiles (`policies`) in the target account.
 **Request**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/policies?account_id=team" \
+curl "http://127.0.0.1:1933/context/admin/policies?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -644,7 +648,7 @@ curl "http://127.0.0.1:1933/gateway/admin/policies?account_id=team" \
 
 ### Get Context Profile
 
-`GET /gateway/admin/policies/{identifier}` · Auth: `OpenViking API Key or Management Key`
+`GET /context/admin/policies/{identifier}` · Auth: `OpenViking API Key or Management Key`
 
 Fetches a single context profile by identifier.
 
@@ -658,7 +662,7 @@ Fetches a single context profile by identifier.
 **Request**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/policies/default" \
+curl "http://127.0.0.1:1933/context/admin/policies/default" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -688,7 +692,7 @@ curl "http://127.0.0.1:1933/gateway/admin/policies/default" \
 
 ### Put Context Profile
 
-`PUT /gateway/admin/policies/{identifier}` · Auth: `Write access (Management Key when configured)`
+`PUT /context/admin/policies/{identifier}` · Auth: `Write access (Management Key when configured)`
 
 Creates or replaces a context profile under `{identifier}` (rejects unknown fields with `422 invalid_configuration`; ignores storage metadata `id` and `revision` if echoed back).
 
@@ -706,7 +710,7 @@ Creates or replaces a context profile under `{identifier}` (rejects unknown fiel
 **Request**
 
 ```bash
-curl -X PUT "http://127.0.0.1:1933/gateway/admin/policies/strict?account_id=team" \
+curl -X PUT "http://127.0.0.1:1933/context/admin/policies/strict?account_id=team" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY" \
   -H "Content-Type: application/json" \
   -d '{"name": "Strict", "recall": true, "capture": true, "seal_secrets": true, "client_overrides": false}'
@@ -738,7 +742,7 @@ curl -X PUT "http://127.0.0.1:1933/gateway/admin/policies/strict?account_id=team
 
 ### Delete Context Profile
 
-`DELETE /gateway/admin/policies/{identifier}` · Auth: `Write access (Management Key when configured)`
+`DELETE /context/admin/policies/{identifier}` · Auth: `Write access (Management Key when configured)`
 
 Deletes an unused context profile. Fails with `409 in_use` (`key_count`) if gateway keys still bind to it.
 
@@ -752,7 +756,7 @@ Deletes an unused context profile. Fails with `409 in_use` (`key_count`) if gate
 **Request**
 
 ```bash
-curl -X DELETE "http://127.0.0.1:1933/gateway/admin/policies/strict?account_id=team" \
+curl -X DELETE "http://127.0.0.1:1933/context/admin/policies/strict?account_id=team" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY"
 ```
 
@@ -771,7 +775,7 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/policies/strict?account_id=t
 
 ### List Gateway Keys
 
-`GET /gateway/admin/keys` · Auth: `OpenViking API Key`
+`GET /context/admin/keys` · Auth: `OpenViking API Key`
 
 Lists gateway keys visible to the caller (users see only their own keys; admins and root see all keys in the target account). Key secrets and underlying OpenViking keys are never returned.
 
@@ -784,7 +788,7 @@ Lists gateway keys visible to the caller (users see only their own keys; admins 
 **Request**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/keys?account_id=team" \
+curl "http://127.0.0.1:1933/context/admin/keys?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -812,7 +816,7 @@ curl "http://127.0.0.1:1933/gateway/admin/keys?account_id=team" \
 
 ### Get Gateway Key
 
-`GET /gateway/admin/keys/{identifier}` · Auth: `OpenViking API Key`
+`GET /context/admin/keys/{identifier}` · Auth: `OpenViking API Key`
 
 Fetches metadata for one visible gateway key without its secret.
 
@@ -826,7 +830,7 @@ Fetches metadata for one visible gateway key without its secret.
 **Request**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/keys/3f9c01?account_id=team" \
+curl "http://127.0.0.1:1933/context/admin/keys/3f9c01?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -852,7 +856,7 @@ curl "http://127.0.0.1:1933/gateway/admin/keys/3f9c01?account_id=team" \
 
 ### Issue Gateway Key
 
-`POST /gateway/admin/keys` · Auth: `OpenViking API Key`
+`POST /context/admin/keys` · Auth: `OpenViking API Key`
 
 Issues an immutable gateway key bound to a user's OpenViking API key, context profile, and allowed upstreams (no `PUT`—reissue and revoke to change settings). Self-issuing binds the caller's own OpenViking key; admin/root issuing for another user reads their key from OpenViking (`409 user_key_unreadable` if hashed—supply `openviking_key`). Root keys cannot back gateway keys except `default/default` in local dev. Keys are automatically removed if the bound user is deleted or rotates their OpenViking key.
 
@@ -872,7 +876,7 @@ Issues an immutable gateway key bound to a user's OpenViking API key, context pr
 **Request**
 
 ```bash
-curl -X POST "http://127.0.0.1:1933/gateway/admin/keys?account_id=team" \
+curl -X POST "http://127.0.0.1:1933/context/admin/keys?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"name": "Alice laptop", "user_id": "alice", "policy_id": "default", "upstream_ids": ["openai"]}'
@@ -901,7 +905,7 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/keys?account_id=team" \
 
 ### Revoke Gateway Key
 
-`DELETE /gateway/admin/keys/{identifier}` · Auth: `OpenViking API Key`
+`DELETE /context/admin/keys/{identifier}` · Auth: `OpenViking API Key`
 
 Revokes a visible gateway key immediately while preserving the user's conversation state and logs.
 
@@ -915,7 +919,7 @@ Revokes a visible gateway key immediately while preserving the user's conversati
 **Request**
 
 ```bash
-curl -X DELETE "http://127.0.0.1:1933/gateway/admin/keys/3f9c01?account_id=team" \
+curl -X DELETE "http://127.0.0.1:1933/context/admin/keys/3f9c01?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -932,7 +936,7 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/keys/3f9c01?account_id=team"
 
 ### Reset Conversation Capture
 
-`POST /gateway/admin/keys/{identifier}/capture/reset` · Auth: `OpenViking API Key`
+`POST /context/admin/keys/{identifier}/capture/reset` · Auth: `OpenViking API Key`
 
 Resets gateway capture state for one conversation so the next completed turn writes the full history to a new OpenViking session.
 
@@ -948,7 +952,7 @@ Resets gateway capture state for one conversation so the next completed turn wri
 **Request**
 
 ```bash
-curl -X POST "http://127.0.0.1:1933/gateway/admin/keys/3f9c01/capture/reset" \
+curl -X POST "http://127.0.0.1:1933/context/admin/keys/3f9c01/capture/reset" \
   -H "X-API-Key: $OPENVIKING_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"session": "sess_01", "protocol": "chat"}'
@@ -970,7 +974,7 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/keys/3f9c01/capture/reset" \
 
 ### Delete User Gateway Data
 
-`DELETE /gateway/admin/users/{user_id}/data` · Auth: `Admin / Root`
+`DELETE /context/admin/users/{user_id}/data` · Auth: `Admin / Root`
 
 Revokes all gateway keys belonging to `{user_id}` and deletes their gateway conversation state and request logs. Already-stored OpenViking sessions and memories are untouched.
 
@@ -984,7 +988,7 @@ Revokes all gateway keys belonging to `{user_id}` and deletes their gateway conv
 **Request**
 
 ```bash
-curl -X DELETE "http://127.0.0.1:1933/gateway/admin/users/alice/data?account_id=team" \
+curl -X DELETE "http://127.0.0.1:1933/context/admin/users/alice/data?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -1001,7 +1005,7 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/users/alice/data?account_id=
 
 ### Delete Account Gateway Data
 
-`DELETE /gateway/admin/account/data` · Auth: `Root`
+`DELETE /context/admin/account/data` · Auth: `Root`
 
 Deletes all gateway upstreams, context profiles, gateway keys, conversation state, and request logs for the target account. Already-stored OpenViking sessions and memories are untouched.
 
@@ -1014,7 +1018,7 @@ Deletes all gateway upstreams, context profiles, gateway keys, conversation stat
 **Request**
 
 ```bash
-curl -X DELETE "http://127.0.0.1:1933/gateway/admin/account/data?account_id=team" \
+curl -X DELETE "http://127.0.0.1:1933/context/admin/account/data?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -1047,7 +1051,7 @@ Match on stable top-level `reason`, not English `detail`. Unclassified errors us
 
 ### Model Route Errors
 
-Gateway-generated errors on `/gateway/v1/*`, `/gateway/api/v3/*`, and `/gateway/api/compatible/v1/*` return `{"reason": "...", "detail": "...", "request_id": "..."}` (provider errors relay unchanged; WebSocket on Responses returns empty `426`, logged as `websocket_unsupported`).
+Gateway-generated errors on `/context/v1/*`, `/context/api/v3/*`, and `/context/api/compatible/v1/*` return `{"reason": "...", "detail": "...", "request_id": "..."}` (provider errors relay unchanged; WebSocket on Responses returns empty `426`, logged as `websocket_unsupported`).
 
 | Origin | HTTP & `reason` |
 |---|---|

@@ -58,7 +58,7 @@ test('historical path copy waits for its clipboard result and uses path-specific
     assert.equal(writes[0], 'viking://user/alice/memories/experiences/中文.md');
     assert.equal(feedback()?.textContent.trim(), 'Path copied');
     assert.equal(status.textContent.trim(), 'Path copied');
-    assert.ok(feedback().parentElement === copyPath().closest('.arco-modal'));
+    assert.ok(copyPath().closest('.arco-modal').contains(feedback()));
     fail = true;
     await click(copyPath());
     assert.match(feedback()?.textContent ?? '', /copy/i);

@@ -27,7 +27,7 @@ test('standalone Console Hook translates existing help and errors without changi
     return null;
   }
   const view = await mount(
-    h(OpenVikingProvider, { baseURL: 'https://demo.invalid', fetch }, h(Demo)),
+    h(OpenVikingProvider, { baseUrl: 'https://demo.invalid', fetch }, h(Demo)),
   );
   try {
     for (const command of ['ov help', 'ov unknown', 'ov read', 'ov health']) {
@@ -125,7 +125,7 @@ test('Console relocalizes existing session telemetry without repeating the comma
     return null;
   }
   const view = await mount(
-    h(OpenVikingProvider, { baseURL: 'https://demo.invalid', fetch }, h(Demo)),
+    h(OpenVikingProvider, { baseUrl: 'https://demo.invalid', fetch }, h(Demo)),
   );
   try {
     await act(() => state.execute('ov session new --telemetry'));
@@ -166,7 +166,7 @@ test('changing language keeps an active request and formats cancellation in the 
     return null;
   }
   const view = await mount(
-    h(OpenVikingProvider, { baseURL: 'https://demo.invalid', fetch }, h(Demo)),
+    h(OpenVikingProvider, { baseUrl: 'https://demo.invalid', fetch }, h(Demo)),
   );
   try {
     await act(() => {

@@ -12,7 +12,6 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any, Dict, Mapping, Optional, Tuple
 
-from openviking.models.embedder.base import query_embed_cache_scope
 from openviking.observability.log_safety import short_hash
 from openviking.retrieve.context_assembler.budget import (
     oversized_abstract_needs_body,
@@ -229,31 +228,27 @@ async def assemble_context(
     excluded = normalize_exclude_uris(params.exclude_uris)
     reranker = _context_reranker(service, params)
 
-    # The fan-out below embeds each planned query once per (query, target)
-    # find, so wrap it in the request-scoped query embedding cache: sibling
-    # finds share the first in-flight embed of each distinct query text.
-    async with query_embed_cache_scope():
-        candidates, gather_stats = await gather_candidates(
-            service=service,
-            ctx=ctx,
-            queries=queries,
-            quotas=quotas,
-            limit=params.limit,
-            score_threshold=params.score_threshold,
-            filter=params.filter,
-            image_url=params.image_url,
-            events_time_decay_protection=params.events_time_decay_protection,
-            search_type=params.search_type,
-            peer_scope=params.peer_scope,
-            penalties=penalties,
-            excluded=excluded,
-            cooled=cooled,
-            configured_buckets=configured_buckets,
-            reranker=reranker,
-            # An anaphoric query may only name its topic through a session
-            # expansion, so the one rerank call scores against every planned query.
-            rerank_query="\n".join(queries),
-        )
+    candidates, gather_stats = await gather_candidates(
+        service=service,
+        ctx=ctx,
+        queries=queries,
+        quotas=quotas,
+        limit=params.limit,
+        score_threshold=params.score_threshold,
+        filter=params.filter,
+        image_url=params.image_url,
+        events_time_decay_protection=params.events_time_decay_protection,
+        search_type=params.search_type,
+        peer_scope=params.peer_scope,
+        penalties=penalties,
+        excluded=excluded,
+        cooled=cooled,
+        configured_buckets=configured_buckets,
+        reranker=reranker,
+        # An anaphoric query may only name its topic through a session
+        # expansion, so the one rerank call scores against every planned query.
+        rerank_query="\n".join(queries),
+    )
 
     # Read only the candidates whose planned tier actually needs a body: with
     # the default tiers that is the events bucket, not every hit.
@@ -275,7 +270,7 @@ async def assemble_context(
         detail=pins,
     )
 
-    rendered = render_context(plan.entries) if params.render else ""
+    rendered = render_context(plan.entries)
 
     digest = ""
     rewrite_status = "off"
@@ -307,7 +302,7 @@ async def assemble_context(
         else:
             digest, rewrite_status, rewrite_usage = await rewrite_context(
                 query=params.query,
-                rendered=rendered or render_context(plan.entries),
+                rendered=rendered,
                 max_bullets=params.rewrite_max_bullets,
                 valid_uris=[entry.uri for entry in plan.entries],
                 planner=planner,

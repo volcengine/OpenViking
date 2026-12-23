@@ -108,10 +108,10 @@ test('lazy rejection is caught outside Suspense and a failed fallback reaches th
         ErrorBoundary,
         {
           resetKeys: ['fallback'],
-          fallback: 'Outer fallback',
+          fallback: () => 'Outer fallback',
           onError: () => {},
         },
-        h(ErrorBoundary, { fallback: h(Crash), onError: () => {} }, h(Crash)),
+        h(ErrorBoundary, { fallback: Crash, onError: () => {} }, h(Crash)),
       ),
     );
     assert.equal(host.container.textContent, 'Outer fallback');

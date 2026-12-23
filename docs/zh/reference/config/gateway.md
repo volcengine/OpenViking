@@ -1,8 +1,8 @@
 ---
-description: 查询 OpenViking 网关的配置字段、环境变量、存储后端、上下文配置项与上游设置。
+description: 查询 OpenViking 上下文 API 的配置字段、环境变量、存储后端、上下文配置项与上游设置。
 ---
 
-# OpenViking 网关配置
+# OpenViking 上下文 API 配置
 
 本参考涵盖嵌入模式（`ov.conf` 中的 `gateway` 段）与独立模式（`gateway.conf`）的全部网关字段、环境变量覆盖规则、上下文配置字段与上游设置。概念说明和 Studio 操作见[网关概览](../../agents/gateway/overview.md)、[Studio 网关管理](../../agents/gateway/studio-management.md)与[网关运维](../../agents/gateway/operations.md)。
 
@@ -76,12 +76,12 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
     <tr>
       <td class="ov-key"><code>public_url</code></td>
       <td class="ov-def">空</td>
-      <td>不带 <code>/gateway</code> 的对外地址（自动拼接）；为空时嵌入网关沿用 <code>server.public_base_url</code></td>
+      <td>不带 <code>/context</code> 的对外地址（自动拼接）；为空时嵌入网关沿用 <code>server.public_base_url</code></td>
     </tr>
     <tr>
       <td class="ov-key"><code>mcp_file_links</code></td>
       <td class="ov-def"><code>"proxy"</code></td>
-      <td><code>"proxy"</code> 改写到 <code>public_url/gateway/{uploads,downloads}</code>；<code>"direct"</code> 透传服务端链接</td>
+      <td><code>"proxy"</code> 改写到 <code>public_url/context/{uploads,downloads}</code>；<code>"direct"</code> 透传服务端链接</td>
     </tr>
     <tr>
       <td class="ov-key"><code>min_server_version</code></td>
@@ -625,7 +625,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
     </tr>
     <tr>
       <td class="ov-key"><code>vendor</code></td>
-      <td>服务商</td>
+      <td>服务商类型</td>
       <td class="ov-def"><code>"generic"</code></td>
       <td><code>ark</code>、<code>byteplus</code>、<code>openai</code>、<code>anthropic</code>、<code>deepseek</code>、<code>generic</code></td>
     </tr>
@@ -646,6 +646,12 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
       <td>拼接协议接口路径</td>
       <td class="ov-def"><code>true</code></td>
       <td>自动拼接协议路径；关闭时直接请求 <code>base_url</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>models_url</code></td>
+      <td>模型列表地址</td>
+      <td class="ov-def"><code>null</code></td>
+      <td>模型列表的完整地址，用于拉取模型和连通性测试，沿用相同凭据；未设置时由 <code>base_url</code> 推导。Studio 会为需要它的服务商自动填写，修改 <code>base_url</code> 时重置</td>
     </tr>
   </tbody>
 </table>

@@ -3,7 +3,7 @@ import {
   normalizeResourceUri,
 } from '../../shared/resource-uri.js';
 import type { FileBrowserDashboard } from './dashboard-model.js';
-import { isExperienceFile } from './experience-data.js';
+import { isExperienceFile } from '../experience-dashboard/experience-data.js';
 
 export const isSummaryUri = (uri: string) =>
   /\/(?:\.abstract|\.overview)\.md$/i.test(normalizeResourceUri(uri));

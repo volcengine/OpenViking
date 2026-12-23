@@ -128,7 +128,7 @@ Uploads a local file (`multipart/form-data`) to temporary storage and returns a 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
 | `file` | Body | UploadFile | Yes | — | Local file (`multipart/form-data`; pack local directories as `.zip` for raw HTTP) |
-| `upload_mode` | Body | string | No | `"local"` | `"local"` (single-node) or `"shared"` (distributed storage returning `shared_<upload_id>`, reusable by the same account within `server.temp_upload.ttl_seconds`, default 12h) |
+| `upload_mode` | Body | string | No | `"local"` | `"local"` (single-node) or `"shared"` (distributed storage returning `shared_<upload_id>`, reusable by the owning user within `server.temp_upload.ttl_seconds`, default 2d; stored under the user temp bucket and cleaned by day buckets) |
 | `telemetry` | Body | boolean | No | `false` | Return operation telemetry |
 
 **Request**
@@ -151,7 +151,7 @@ curl -X POST http://localhost:1933/api/v1/resources/temp_upload \
 }
 ```
 
-**Response fields**: `temp_file_id` (`upload_<id>.<ext>` in `local` mode, `shared_<upload_id>` in `shared` mode; pass to `POST /api/v1/resources`). In `api_key` mode this tenant endpoint requires a user/admin API key — a ROOT key returns `403` before parsing the upload body (`dev` mode still allows ROOT; ROOT full restore must upload via `POST /api/v1/admin/full-restore/upload`, see [OVPack API](ovpack.md)). Common errors: `400 INVALID_ARGUMENT`, `401 UNAUTHENTICATED`, `403 PERMISSION_DENIED`, `413` (exceeds size limit).
+**Response fields**: `temp_file_id` (`upload_<id>.<ext>` in `local` mode, `shared_<YYYYMMDD>-<uuid>` in `shared` mode; pass to `POST /api/v1/resources`). Shared uploads live under `viking://buckets/temp/{user_id}/{YYYY}/{MM}/{DD}/up-{uuid}/`. In `api_key` mode this tenant endpoint requires a user/admin API key — a ROOT key returns `403` before parsing the upload body (`dev` mode still allows ROOT; ROOT full restore must upload via `POST /api/v1/admin/full-restore/upload`, see [OVPack API](ovpack.md)). Common errors: `400 INVALID_ARGUMENT`, `401 UNAUTHENTICATED`, `403 PERMISSION_DENIED`, `413` (exceeds size limit).
 
 **SDK**: Called automatically for local paths by Python (`upload.mode = "shared"` in `ovcli.conf`), TypeScript, and Go (`Config{UploadMode: "shared"}`).
 

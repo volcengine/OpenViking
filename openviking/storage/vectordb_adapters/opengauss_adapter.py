@@ -159,7 +159,7 @@ class OpenGaussCollectionAdapter(CollectionAdapter):
         }
         self._sparse_weight = 0.0
         self._pool = None
-        self._conn = None
+        self._conn: Any = None
         self._connect()
 
     # ------------------------------------------------------------------

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1480" height="620" viewBox="0 0 1480 620" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
 <rect x="0.75" y="0.75" width="1478.5" height="618.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
-<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">三种接入方式对比：SuperAgent、Agent 插件与 OpenViking 网关</text>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">三种接入方式对比：SuperAgent、Agent 插件与 OpenViking 上下文 API</text>
 <text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">三者都读写 OpenViking 记忆，差别在于使用人群、触发入口和谁负责写入对话</text>
 <rect x="40" y="104" width="440" height="412" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.8"/>
 <text x="260" y="136" font-size="18" font-weight="700" fill="#7F3BF5" text-anchor="middle">SuperAgent</text>
@@ -35,7 +35,7 @@
 <text x="740.0" y="452.225" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">插件跟随 Agent 生命周期自动读写</text>
 <text x="740.0" y="470.725" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">面向单人开发上下文，无需区分群成员</text>
 <rect x="1000" y="104" width="440" height="412" rx="14" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.8"/>
-<text x="1220" y="136" font-size="18" font-weight="700" fill="#0A7C93" text-anchor="middle">OpenViking 网关</text>
+<text x="1220" y="136" font-size="18" font-weight="700" fill="#0A7C93" text-anchor="middle">OpenViking 上下文 API</text>
 <rect x="1080" y="148" width="280" height="26" rx="13.0" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.2"/>
 <text x="1220.0" y="165.2" font-size="12" font-weight="600" fill="#0A7C93" text-anchor="middle">任何支持 Base URL 的通用客户端</text>
 <rect x="1020" y="190" width="400" height="72" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.3"/>
@@ -44,7 +44,7 @@
 <rect x="1020" y="274" width="400" height="114" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.3"/>
 <text x="1220.0" y="304.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">运行链路</text>
 <text x="1220.0" y="325.975" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">客户端请求（OpenAI / Anthropic API）</text>
-<text x="1220.0" y="344.475" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">↓ OpenViking Gateway 代理层</text>
+<text x="1220.0" y="344.475" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">↓ OpenViking 上下文 API 代理层</text>
 <text x="1220.0" y="362.975" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">↓ 转发上游模型并在每轮结束归档</text>
 <rect x="1020" y="400" width="400" height="96" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.3"/>
 <text x="1220.0" y="431.225" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">记忆写入</text>

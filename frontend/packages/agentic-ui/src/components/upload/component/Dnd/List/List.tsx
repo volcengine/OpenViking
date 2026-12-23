@@ -4,8 +4,9 @@
  */
 "use client";
 
+import type { Ref } from "react";
 import { useConfig } from "../../../../config-provider";
-import React, { forwardRef } from "react";
+import React from "react";
 
 import classNames from "clsx";
 
@@ -16,28 +17,32 @@ export interface ListProps {
   horizontal?: boolean;
 }
 
-const List = forwardRef<HTMLUListElement, ListProps>(
-  ({ children, columns = 1, horizontal = true, style }, ref) => {
-    const agenticConfig = useConfig();
-    const prefixCls = agenticConfig.getPrefixCls("upload");
-    return (
-      <ul
-        ref={ref}
-        className={classNames(
-          `${prefixCls}-dnd-list-list-list`,
-          horizontal && `${prefixCls}-dnd-list-list-horizontal`,
-        )}
-        style={
-          {
-            ...style,
-            "--columns": columns,
-          } as React.CSSProperties
-        }
-      >
-        {children}
-      </ul>
-    );
-  },
-);
+const List = ({
+  ref,
+  children,
+  columns = 1,
+  horizontal = true,
+  style,
+}: ListProps & { ref?: Ref<HTMLUListElement> }) => {
+  const agenticConfig = useConfig();
+  const prefixCls = agenticConfig.getPrefixCls("upload");
+  return (
+    <ul
+      ref={ref}
+      className={classNames(
+        `${prefixCls}-dnd-list-list-list`,
+        horizontal && `${prefixCls}-dnd-list-list-horizontal`,
+      )}
+      style={
+        {
+          ...style,
+          "--columns": columns,
+        } as React.CSSProperties
+      }
+    >
+      {children}
+    </ul>
+  );
+};
 
 export default List;

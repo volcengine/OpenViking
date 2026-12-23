@@ -55,7 +55,7 @@ test('the reference picker uses row-end layout and matches file-type icons to ex
             depth: 8,
           },
         ],
-        selected: [],
+        value: [],
         onChange() {},
       },
       locale: 'zh-CN',

@@ -196,7 +196,7 @@ Build your own integration with the [Python](sdk/python/README.md), [Go](sdk/go/
 
 ## Use it with your agent
 
-Connect your coding agent to OpenViking for cross-session context. The OpenViking plugin installer covers Claude Code, Codex, TraeCode CLI, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, MiniMax Code, ZCode, Kimi Code, Antigravity, OpenCode, pi and DeepSeek Harness (DSH), and detects which ones you have. All of them run one shared plugin flow: each one recalls context before a prompt and captures every turn into memory. To connect a client with no plugin, point it at the [OpenViking gateway](https://docs.openviking.ai/en/agents/gateway/overview) instead; nothing is installed in the client.
+Connect your coding agent to OpenViking for cross-session context. The OpenViking plugin installer covers Claude Code, Codex, TraeCode CLI, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, MiniMax Code, ZCode, Kimi Code, Antigravity, OpenCode, pi and DeepSeek Harness (DSH), and detects which ones you have. All of them run one shared plugin flow: each one recalls context before a prompt and captures every turn into memory. To connect a client with no plugin, point it at [OpenViking Context API](https://docs.openviking.ai/en/agents/gateway/overview) instead; nothing is installed in the client.
 
 <details open>
 <summary><strong>Let your agent install it</strong></summary>
@@ -379,6 +379,14 @@ The server supports [accounts and user isolation](https://docs.openviking.ai/en/
 
 <h3>🏢 Self-Managed</h3>
 <p>Deploy in your own cloud account / VPC (BYOC) or an offline environment. This edition adds distributed deployment and official support, activated by a license key. <a href="https://docs.google.com/forms/d/e/1FAIpQLScQqwsm7fvKdjtNiW5rWNXJjoHPtedVzLsKSMJgObtsj2_udA/viewform">Contact the team</a>.</p>
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="top">
+
+<h3>🧩 Understanding API</h3>
+<p>A hosted multimodal parsing service that sits next to your OpenViking instance. It turns PDFs, Office docs, images, audio/video, <b>3D STEP models</b>, and <b>CAD DWG drawings</b> (43 formats total) into Markdown + JSON artifacts that feed directly into OpenViking's retrieval and Agent pipeline. Benchmark scores: OmniDocBench <b>98.58</b>, PureDocBench <b>80.45</b>. Billed by usage at ¥4.8 / million tokens. See the <a href="https://openviking.ai/understanding-api?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme">product page</a> or jump to the <a href="docs/en/features/understanding-api.md">setup guide</a>.</p>
 
 </td>
 </tr>

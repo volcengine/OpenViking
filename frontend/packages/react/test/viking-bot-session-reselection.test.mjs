@@ -2,21 +2,21 @@ import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h, StrictMode, useState } from 'react';
-import { VikingBotSessionActions } from '@openviking/react/components/viking-bot';
+import { VikingBotSessionActions } from './helpers/internal-hooks.mjs';
 
 test('session selection notifies once for current and different sessions', async () => {
   const selected = [];
   function Host() {
-    const [currentId, setCurrent] = useState('first');
+    const [activeKey, setCurrent] = useState('first');
     return h(VikingBotSessionActions, {
       sessions: {
-        currentId,
+        activeKey,
         items: [
           { id: 'first', title: 'First' },
           { id: 'second', title: 'Second' },
         ],
         onNew() {},
-        onSelect(id) {
+        onActiveChange(id) {
           selected.push(id);
           setCurrent(id);
         },

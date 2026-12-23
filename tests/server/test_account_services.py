@@ -442,7 +442,7 @@ async def test_distributed_authentication_state_is_shared_and_service_scoped(tmp
         account_store_provider="redis_mysql",
         account_store_params=params,
     )
-    mysql = writer._store._mysql
+    mysql = writer._store._authority
     engine = create_async_engine(mysql._url, **mysql._engine_options)
     try:
         async with engine.begin() as connection:

@@ -65,7 +65,7 @@ for (const persistsFlag of [true, false]) {
     }
     const tree = createElement(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test' },
+      { fetch, baseUrl: 'https://ov.test' },
       createElement(Host),
     );
     let host = await mount(tree);
@@ -74,7 +74,7 @@ for (const persistsFlag of [true, false]) {
       await settle();
     };
     const reopen = async () => {
-      await act(async () => view.sessions.onSelect(id));
+      await act(async () => view.sessions.onActiveChange(id));
       await settle();
     };
     try {

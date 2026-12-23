@@ -1,8 +1,8 @@
 ---
-description: Deploy OpenViking Gateway (embedded, Docker Compose, Helm, or standalone), scale with Redis, configure logging, and troubleshoot issues.
+description: Deploy OpenViking Context API (embedded, Docker Compose, Helm, or standalone), scale with Redis, configure logging, and troubleshoot issues.
 ---
 
-# OpenViking Gateway operations & troubleshooting
+# OpenViking Context API operations & troubleshooting
 
 Operations guide covering deployment, reverse proxies, management keys, encryption, Redis scaling, logging, and troubleshooting. See [Gateway configuration](../../reference/config/gateway.md) for all fields and [Gateway API](../../reference/api/gateway.md) for endpoints.
 
@@ -12,8 +12,8 @@ Operations guide covering deployment, reverse proxies, management keys, encrypti
 
 | Form | Best for | Startup | Default URL |
 | --- | --- | --- | --- |
-| **Embedded** | Self-hosted Server, single process | `gateway.enabled: true` in `ov.conf` | `http://127.0.0.1:1933/gateway` |
-| **Standalone** | Existing or cloud OpenViking | `openviking-gateway init` → `openviking-gateway` | `http://127.0.0.1:1935/gateway` |
+| **Embedded** | Self-hosted Server, single process | `gateway.enabled: true` in `ov.conf` | `http://127.0.0.1:1933/context` |
+| **Standalone** | Existing or cloud OpenViking | `openviking-gateway init` → `openviking-gateway` | `http://127.0.0.1:1935/context` |
 
 ## Embedded deployment {#embedded-deployment}
 
@@ -22,7 +22,7 @@ Operations guide covering deployment, reverse proxies, management keys, encrypti
 Disabled by default; enable via any of three ways (stores data in `<storage.workspace>/gateway`):
 1. **CLI wizard**: `openviking-server init` → enable same-port gateway and restart.
 2. **Config**: add `{"gateway": {"enabled": true}}` to `ov.conf` and restart.
-3. **Studio**: `root` clicks **OpenViking Gateway → Enable gateway** (requires single worker and writable `ov.conf`).
+3. **Studio**: `root` clicks **Context API → Enable gateway** (requires single worker and writable `ov.conf`).
 
 ### Docker Compose and Docker {#docker-compose}
 
@@ -30,7 +30,7 @@ Set `OPENVIKING_GATEWAY_ENABLED=true` in `.env` (plus optional `OPENVIKING_GATEW
 
 ### Embedded Helm chart {#embedded-helm}
 
-Keep `replicaCount: 1` in `deploy/helm/openviking` (encryption inherits `config.encryption`; see [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-gateway)):
+Keep `replicaCount: 1` in `deploy/helm/openviking` (encryption inherits `config.encryption`; see [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-context-api)):
 
 ```yaml
 gateway:
@@ -80,7 +80,7 @@ helm upgrade --install gateway ./deploy/helm/openviking-gateway \
 
 ## Routing, reverse proxy, and public address {#reverse-proxy}
 
-Forward the entire site to Server (1933) or standalone gateway (1935) with no path splitting, and set **`public_url`** (without `/gateway`):
+Forward the entire site to Server (1933) or standalone gateway (1935) with no path splitting, and set **`public_url`** (without `/context`). A proxy that routes by path must forward `/context`, which upload and download links always use:
 
 ```caddyfile
 ov.example.com {
@@ -90,7 +90,7 @@ ov.example.com {
 }
 ```
 
-Four required proxy rules ([Encryption & public access](../../operate/security/encryption-and-proxy.md)): **disable response buffering** (15 s SSE keep-alives), **max body ≥ 256 MiB**, **read timeout ≥ 600 s**, and **strip query strings in access logs** for `/gateway/uploads` and `/gateway/downloads`.
+Four required proxy rules ([Encryption & public access](../../operate/security/encryption-and-proxy.md)): **disable response buffering** (15 s SSE keep-alives), **max body ≥ 256 MiB**, **read timeout ≥ 600 s**, and **strip query strings in access logs** for `/context/uploads` and `/context/downloads`.
 
 ## Keys, management key, and encryption {#keys-and-encryption}
 
@@ -152,7 +152,7 @@ Enable `snapshot_interval_seconds: 60` for periodic status summaries. Alert on: 
 
 - **Order**: upgrade OpenViking Server before standalone gateways (requires ≥ `0.4.16`); upgrade all replicas before enabling `prices`, `currency`, or `failover`.
 - **Storage & rollback**: SQLite → Redis starts an empty cache and requires recreating upstreams, profiles, and `ovgw_` keys; emergency stop by removing the proxy route or scaling to zero.
-- **Legacy migration**: from v0.5/sidecar, back up `storage_path` + old encryption key, run `openviking-server init` → **Update gateway**, move clients to `/gateway`, keep the old key for first start, then **Test** upstreams.
+- **Legacy migration**: from v0.5/sidecar, back up `storage_path` + old encryption key, run `openviking-server init` → **Update Context API**, move clients to `/context`, keep the old key for first start, then **Test** upstreams.
 
 ## Troubleshooting {#troubleshooting}
 
@@ -196,7 +196,7 @@ Check three places first: Studio **Overview → OpenViking** card, **Requests** 
 | --- | --- |
 | Low first-call cache hit rate | Check `upstream_changed`, `ark_cache_parameters_changed`, dynamic timestamps in system prompts, or proxies stripping cache fields |
 | Compaction failed (`compaction_failed`) | Configure real **Context window** on upstream; raise **Summary length** for `summary_incomplete`, lower for `still_over_threshold` (60 s backoff on failure) |
-| File upload/download failed | Set reachable `public_url` and proxy `/gateway/uploads`, `/gateway/downloads` (or `mcp_file_links: direct`) |
+| File upload/download failed | Set reachable `public_url` and proxy `/context/uploads`, `/context/downloads` (or `mcp_file_links: direct`) |
 | Other degraded flags | `memory_store_failure` (storage), `unsafe_json` (pass-through), `hidden_tool_loop_failed` (tool timeout/upstream logs) |
 
 ### Redis unavailable {#redis-unavailable}

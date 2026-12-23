@@ -5,3 +5,6 @@ doc_build/
 .rspress-cache/
 package-lock.json
 packages/agentic-ui/
+docs/vendor/
+docs/docs/_demos/icons-vectors.json
+docs/docs/public/semantic/

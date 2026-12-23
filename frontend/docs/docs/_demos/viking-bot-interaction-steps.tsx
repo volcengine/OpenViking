@@ -1,6 +1,6 @@
 import { Checkbox } from '@arco-design/web-react';
 import { useState } from 'react';
-import { useLang } from '@rspress/core/runtime';
+import { getI18n } from '@openviking/react/i18n';
 
 import {
   VikingBotInteraction,
@@ -9,7 +9,7 @@ import {
 import '@openviking/react/components/viking-bot/interaction/style.css';
 
 export default function VikingBotInteractionSteps() {
-  const isZh = useLang() === 'zh';
+  const isZh = Boolean(getI18n().language?.startsWith('zh'));
   const [answer, setAnswer] = useState<VikingBotInteractionAnswer>();
   const [fail, setFail] = useState(false);
   return (
@@ -18,7 +18,6 @@ export default function VikingBotInteractionSteps() {
         {isZh ? '模拟提交失败' : 'Simulate submission failure'}
       </Checkbox>
       <VikingBotInteraction
-        locale={isZh ? 'zh-CN' : 'en-US'}
         request={{
           kind: 'steps',
           steps: [
@@ -31,7 +30,7 @@ export default function VikingBotInteractionSteps() {
                 { value: 'wiki', label: 'viking://resources/wiki' },
                 { value: 'archive', label: 'viking://resources/archive' },
               ],
-              allowCustomInput: {
+              customOption: {
                 placeholder: isZh ? '输入自定义 URI' : 'Enter a custom URI',
               },
             },
@@ -54,7 +53,9 @@ export default function VikingBotInteractionSteps() {
         }}
         onCancel={() => setAnswer(undefined)}
       />
-      {answer ? <pre>{JSON.stringify(answer, null, 2)}</pre> : null}
+      {answer ? (
+        <pre className="ov-demo-result">{JSON.stringify(answer, null, 2)}</pre>
+      ) : null}
     </div>
   );
 }

@@ -5,27 +5,19 @@ export function useSessionHistoryPaging(
   open: boolean,
   sessions: VikingBotSessions,
 ) {
-  const {
-    scopeKey,
-    currentId,
-    items,
-    hasMore,
-    isLoading,
-    error,
-    onLoadMore,
-    onLoadMoreWithSignal,
-  } = sessions;
-  const canLoad = Boolean(hasMore && (onLoadMoreWithSignal || onLoadMore));
+  const { scopeKey, activeKey, items, hasMore, loading, error, onLoadMore } =
+    sessions;
+  const canLoad = Boolean(hasMore && onLoadMore);
   const owner = useMemo(
     () => ({
       open,
       scopeKey,
-      currentId,
+      activeKey,
       requested: false,
       seenIds: new Set<string>(),
       request: undefined as AbortController | undefined,
     }),
-    [open, scopeKey, currentId],
+    [open, scopeKey, activeKey],
   );
   const [status, setStatus] = useState<{
     owner: typeof owner;
@@ -47,7 +39,7 @@ export function useSessionHistoryPaging(
 
   const requestPage = useCallback(
     (visibleIds?: readonly string[]) => {
-      if (!open || !canLoad || isLoading || owner.request) return;
+      if (!open || !canLoad || loading || owner.request) return;
       const controller = new AbortController();
       owner.request = controller;
       const { signal } = controller;
@@ -61,11 +53,7 @@ export function useSessionHistoryPaging(
         }
         setStatus({ owner, loading: true });
         try {
-          await Promise.resolve(
-            onLoadMoreWithSignal
-              ? onLoadMoreWithSignal(signal)
-              : onLoadMore?.(),
-          );
+          await Promise.resolve(onLoadMore?.(signal));
           if (!signal.aborted) setStatus({ owner });
         } catch (cause) {
           if (!signal.aborted)
@@ -78,14 +66,14 @@ export function useSessionHistoryPaging(
         }
       })();
     },
-    [open, canLoad, isLoading, onLoadMore, onLoadMoreWithSignal, owner],
+    [open, canLoad, loading, onLoadMore, owner],
   );
 
   const visibleIds = useMemo(() => {
-    if (!open || !currentId || !canLoad) return;
-    if (!items.some(({ id }) => id === currentId))
+    if (!open || !activeKey || !canLoad || !items) return;
+    if (!items.some(({ id }) => id === activeKey))
       return items.map(({ id }) => id);
-  }, [open, currentId, canLoad, items]);
+  }, [open, activeKey, canLoad, items]);
 
   // Effect necessity: the host can publish each page after the opening event.
   // Seek again only when previously unseen sessions appear, and stop on

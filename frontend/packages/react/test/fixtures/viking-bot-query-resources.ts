@@ -33,6 +33,7 @@ const directories: Record<string, string[]> = {
     'viking://user/default/sessions/week-48/messages.jsonl',
   ],
   'viking://resources': [
+    'viking://resources/a`b.md',
     'viking://resources/reports',
     'viking://resources/team-experiences',
   ],
@@ -47,6 +48,7 @@ const directories: Record<string, string[]> = {
 };
 
 const files: Record<string, string> = {
+  'viking://resources/a`b.md': 'reference-preview-fixture',
   [multipleReferences[1]!.uri]:
     '# 周报模板\n\n## 本周完成\n\n- 整理本周会话中的工作记录。\n- 汇总已完成事项与待跟进问题。\n\n## 下周计划\n\n- 每周五更新周报。\n- 保留任务来源和完成状态。',
   'viking://resources/team-experiences/weekly-workflow.md':

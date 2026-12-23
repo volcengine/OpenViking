@@ -74,7 +74,7 @@ docker run -d --name openviking -p 1933:1933 \
 
 - **默认组件**：容器同时启动 Server + Web Studio（`/studio`，绑定 `0.0.0.0:1933`，**必须配置认证**）与 VikingBot；仅跑 Server 加 `-e OPENVIKING_WITH_BOT=0`（API Key 模式下 VikingBot 须配 User/Admin Key，不可用 Root Key）。
 - **无宿主机挂载（PaaS / [Railway](https://railway.com/deploy/openviking)）**：可通过 `-e OPENVIKING_CONF_CONTENT="$(cat ov.conf)"` 注入初始配置，或在容器等待期间执行 `docker exec -it openviking openviking-server init`。
-- **Docker Compose**：仓库根目录运行 `docker compose up -d`（API `1933`、Studio `/studio`、Gateway `/gateway/v1`）。
+- **Docker Compose**：仓库根目录运行 `docker compose up -d`（API `1933`、Studio `/studio`、上下文 API `/context/v1`）。
 - **开源 Helm Chart**（详见 [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md)）：
 
 ```bash
