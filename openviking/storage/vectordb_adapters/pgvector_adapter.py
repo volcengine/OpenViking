@@ -14,6 +14,7 @@ import json
 import math
 import os
 import re
+import threading
 import uuid
 from copy import deepcopy
 from dataclasses import replace
@@ -764,6 +765,8 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         self._parallel_workers = 0
         self._retrieval_config = {"candidate_limit": config.candidate_limit}
         self._sparse_weight = 0.0
+        self._async_read_cache_lock = threading.Lock()
+        self._async_read_cache_generation = 0
         self._connect(defer_open=defer_open)
 
     def make_async_reader(self):
@@ -1031,10 +1034,24 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
             self._validate_index_meta(index)
             self._collection = wrapped
 
+    def async_read_cache_generation(self) -> int:
+        with self._async_read_cache_lock:
+            return self._async_read_cache_generation
+
+    def _invalidate_async_read_cache(self) -> None:
+        # Readers hold validated SQL builders, not open transactions. Bumping the
+        # generation makes the next query reload the catalog; a query already in
+        # flight may still finish against the dropped table.
+        with self._async_read_cache_lock:
+            self._async_read_cache_generation += 1
+
     def drop_collection(self) -> bool:
         with self._load_lock:
             self._load_existing_collection_if_needed(require_index=False)
-            return super().drop_collection()
+            dropped = super().drop_collection()
+        if dropped:
+            self._invalidate_async_read_cache()
+        return dropped
 
     def create_collection(self, name, schema, *, distance, sparse_weight, index_name):
         # Session lock survives the catalog helper commits. Keeping this cursor

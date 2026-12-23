@@ -276,17 +276,33 @@ async def _assert_independent_upsert(owner, dsn_env, monkeypatch, *, sparse):
 
 
 async def test_dense_query_tracks_collection_lifecycle(dense_config):
+    import psycopg
+    from psycopg import sql
+
     config, owner = dense_config
+    owner.upsert({"id": "b", "vector": [0, 1, 0]})
     facade = _AsyncVectorAdapter(create_collection_adapter(config))
-    query = {"query_vector": [1, 0, 0], "output_fields": ["content"]}
+    query = {"query_vector": [1, 0, 0], "output_fields": ["id", "content"]}
     try:
-        assert await facade.call("query", **query) == owner.query(**query)
+        expected = owner.query(**query)
+        assert {r["id"]: r["content"] for r in expected} == {"a": "first", "b": ""}
+        assert await facade.call("query", **query) == expected
         schema = owner.get_collection_info()
+        if config.pgvector.index_type == "hnsw":
+            physical = owner.get_collection().get_index_meta_data("default")["_pg_index_name"]
+            with psycopg.connect(os.environ[config.pgvector.dsn_env], autocommit=True) as conn:
+                conn.execute(sql.SQL("DROP INDEX IF EXISTS {}").format(sql.Identifier(physical)))
+            if config.pgvector.search_implementation == "enhanced":
+                with pytest.raises(psycopg.errors.UndefinedTable):
+                    await facade.call("query", **query)
+            else:
+                assert await facade.call("query", **query) == expected
         assert await facade.call("drop_collection")
         for limit in (0, 10):
             with pytest.raises(CollectionNotFoundError):
                 await facade.call("query", **query, limit=limit)
-        # Another replica can replace the collection between successful reads.
+        # Another replica replaces the collection; cached reader keeps old SQL
+        # while a fresh reader validates persisted metadata on first load.
         replacement = create_collection_adapter(config)
         try:
             replacement.create_collection(
@@ -303,8 +319,15 @@ async def test_dense_query_tracks_collection_lifecycle(dense_config):
                 other.create_collection(
                     config.name, schema, distance="cosine", sparse_weight=0, index_name="default"
                 )
-                with pytest.raises(ValueError, match="dimension differs"):
+                other.upsert({"id": "c", "vector": [0, 1, 0, 0], "content": "wider"})
+                with pytest.raises(psycopg.errors.DataException):
                     await facade.call("query", **query)
+                fresh = _AsyncVectorAdapter(create_collection_adapter(config))
+                try:
+                    with pytest.raises(ValueError, match="dimension differs"):
+                        await fresh.call("query", **query)
+                finally:
+                    await fresh.call("close")
             finally:
                 other.drop_collection()
                 other.close()
