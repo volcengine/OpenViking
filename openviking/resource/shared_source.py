@@ -17,12 +17,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict
 
+from openviking.core.namespace import BUCKET_TEMP_ROOT
 from openviking.parse.accessors.base import LocalResource, SourceType
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
 from openviking_cli.session.user_id import UserIdentifier
-
-_BUCKET_TEMP_ROOT = "viking://buckets/temp"
 
 
 def _write_bytes(path: str, content: bytes) -> None:
@@ -89,9 +88,7 @@ class SharedSource:
         meta = data.get("meta")
         if not isinstance(temp_file_id, str) or not temp_file_id.startswith("shared_"):
             raise ValueError("shared_source.temp_file_id must be a shared upload id")
-        if not isinstance(content_uri, str) or not content_uri.startswith(
-            f"{_BUCKET_TEMP_ROOT}/"
-        ):
+        if not isinstance(content_uri, str) or not content_uri.startswith(f"{BUCKET_TEMP_ROOT}/"):
             raise ValueError("shared_source.content_uri must live under the temp bucket root")
         if not isinstance(account_id, str) or not account_id:
             raise ValueError("shared_source.account_id must be a non-empty string")
