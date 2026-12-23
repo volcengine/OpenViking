@@ -785,3 +785,118 @@ describe('openviking_memory_admin MCP tool gating & tolerance', () => {
     }
   });
 });
+
+describe('large-scale stress guardrails (truncation, fast non-empty probe, numeric changed)', () => {
+  it('inspectMemoryDirectory surfaces has_more truncation instead of reporting a misleading exact total', async () => {
+    const requests = [];
+    const client = new OVCompileSnapshotClient(null, {
+      connection: {
+        user: 'default',
+        async json(route) {
+          requests.push(route);
+          if (route.startsWith('/api/v1/fs/stat?')) {
+            return { status: 'ok', result: { isDir: false, uri: 'viking://~/memories/profile.md' } };
+          }
+          if (route.startsWith('/api/v1/fs/tree?')) {
+            if (route.includes('events')) {
+              return {
+                status: 'ok',
+                has_more: true,
+                result: Array.from({ length: 998 }, (_, i) => ({
+                  isDir: false,
+                  uri: `viking://~/memories/events/2026/01/ev_${String(i).padStart(5, '0')}.md`,
+                })),
+              };
+            }
+            if (route.includes('entities')) {
+              return {
+                status: 'ok',
+                has_more: false,
+                result: [{ isDir: false, uri: 'viking://~/memories/entities/a.md' }],
+              };
+            }
+            return { status: 'ok', has_more: false, result: [] };
+          }
+          if (route.startsWith('/api/v1/snapshot/log?')) {
+            return { status: 'ok', result: [] };
+          }
+          throw new Error(`unexpected route: ${route}`);
+        },
+      },
+    });
+
+    const res = await client.inspectMemoryDirectory();
+    assert.equal(res.data.truncated, true);
+    assert.equal(res.data.total_files, 1000);
+    const eventsCat = res.data.categories.find((c) => c.name === 'events');
+    const entitiesCat = res.data.categories.find((c) => c.name === 'entities');
+    assert.equal(eventsCat.truncated, true);
+    assert.equal(entitiesCat.truncated, false);
+    assert.match(res.text, /至少 1000 个文件，部分目录已达单次扫描上限/);
+    assert.match(res.text, /events\/（998\+ 个文件，已达单次扫描上限）/);
+    assert.match(res.text, /已扫描 998\+ 个文件，因目录较大未全量展开/);
+    assert.match(res.text, /entities\/（1 个文件）/);
+    assert.ok(requests.some((r) => r.includes('node_limit=1000')));
+  });
+
+  it('hasMemoryFiles uses fast node_limit=64 probe and paginates when first page has only subdirs', async () => {
+    const routes = [];
+    const client = new OVCompileSnapshotClient(null, {
+      connection: {
+        user: 'default',
+        async json(route) {
+          routes.push(route);
+          if (route.includes('node_limit=64')) {
+            // 64 subdirectories, no real files yet, has_more=true
+            return {
+              status: 'ok',
+              has_more: true,
+              result: Array.from({ length: 64 }, (_, i) => ({
+                isDir: true,
+                uri: `viking://~/memories/events/dir_${i}`,
+              })),
+            };
+          }
+          if (route.includes('offset=64')) {
+            return {
+              status: 'ok',
+              has_more: false,
+              result: [{ isDir: false, uri: 'viking://~/memories/events/dir_0/ev_1.md' }],
+            };
+          }
+          throw new Error(`unexpected route: ${route}`);
+        },
+      },
+    });
+
+    const has = await client.hasMemoryFiles('viking://~/memories/events');
+    assert.equal(has, true);
+    assert.equal(routes.length, 2);
+    assert.ok(routes[0].includes('node_limit=64'));
+    assert.ok(routes[1].includes('offset=64'));
+  });
+
+  it('snapshotCommit parses numeric result.changed returned by real OpenViking server', async () => {
+    const client = new OVCompileSnapshotClient(null, {
+      connection: {
+        user: 'default',
+        async json(route) {
+          assert.equal(route, '/api/v1/snapshot/commit');
+          return {
+            status: 'ok',
+            result: {
+              result: 'created',
+              commit_oid: 'abcdef0123456789abcdef0123456789abcdef01',
+              changed: 5021,
+              ignored: 0,
+            },
+          };
+        },
+      },
+    });
+
+    const res = await client.snapshotCommit({ target: 'viking://~/memories', message: 'scale test' });
+    assert.equal(res.data.changed, 5021);
+    assert.match(res.text, /变动文件数：5021/);
+  });
+});

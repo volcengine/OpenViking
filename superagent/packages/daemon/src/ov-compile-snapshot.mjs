@@ -419,8 +419,11 @@ export class OVCompileSnapshotClient {
     }
   }
 
-  async listRealFiles(dirUri) {
+  async scanRealFiles(dirUri, { nodeLimit = 1000, offset = 0 } = {}) {
     const encoded = encodeURIComponent(dirUri);
+    const limit = Math.max(1, Number.isInteger(nodeLimit) ? nodeLimit : 1000);
+    const start = Math.max(0, Number.isInteger(offset) ? offset : 0);
+    const offsetParam = start > 0 ? `&offset=${start}` : '';
     const extract = (entries) => entries
       .filter((entry) => isRealMemoryFile(entry))
       .map((entry) => {
@@ -435,30 +438,48 @@ export class OVCompileSnapshotClient {
       .sort();
     try {
       const response = await this.conn().json(
-        `/api/v1/fs/tree?uri=${encoded}&level_limit=16&include_abstract=false&output=original`,
+        `/api/v1/fs/tree?uri=${encoded}&level_limit=16&node_limit=${limit}${offsetParam}&include_abstract=false&output=original`,
         undefined,
         { timeoutMs: this.timeoutMs },
       );
       const entries = Array.isArray(response?.result) ? response.result : [];
-      return extract(entries);
+      return { files: extract(entries), hasMore: Boolean(response?.has_more) };
     } catch (error) {
-      if (error?.httpStatus === 404) return [];
+      if (error?.httpStatus === 404) return { files: [], hasMore: false };
       // Fallback to recursive ls if tree is unavailable on a server build.
       try {
-        const response = await this.conn().json(`/api/v1/fs/ls?uri=${encoded}&recursive=true`, undefined, {
-          timeoutMs: this.timeoutMs,
-        });
+        const response = await this.conn().json(
+          `/api/v1/fs/ls?uri=${encoded}&recursive=true&node_limit=${limit}${offsetParam}`,
+          undefined,
+          { timeoutMs: this.timeoutMs },
+        );
         const entries = Array.isArray(response?.result) ? response.result : [];
-        return extract(entries);
+        return { files: extract(entries), hasMore: Boolean(response?.has_more) };
       } catch (lsError) {
-        if (lsError?.httpStatus === 404) return [];
+        if (lsError?.httpStatus === 404) return { files: [], hasMore: false };
         throw mapOVError(lsError, '检查记忆目录失败');
       }
     }
   }
 
+  async listRealFiles(dirUri, options = {}) {
+    return (await this.scanRealFiles(dirUri, options)).files;
+  }
+
   async hasMemoryFiles(dirUri) {
-    return (await this.listRealFiles(dirUri)).length > 0;
+    // Fast probe: avoid fetching 1,000 nodes just to check non-empty on large dirs.
+    const probe = await this.scanRealFiles(dirUri, { nodeLimit: 64 });
+    if (probe.files.length > 0) return true;
+    if (!probe.hasMore) return false;
+    // Rare case: first 64 entries were nested subdirs or hidden meta files.
+    const pageSize = 1000;
+    for (let page = 0; page < 5; page += 1) {
+      const offset = 64 + page * pageSize;
+      const next = await this.scanRealFiles(dirUri, { nodeLimit: pageSize, offset });
+      if (next.files.length > 0) return true;
+      if (!next.hasMore) return false;
+    }
+    return false;
   }
 
   // Read-only inspection for `/ov memory [profile|entities|events|preferences]`.
@@ -472,38 +493,51 @@ export class OVCompileSnapshotClient {
     }
     const types = cleanCategory ? [cleanCategory] : [...ALLOWED_MEMORY_TYPES];
     const perCategoryLimit = cleanCategory ? 50 : 15;
-    const categories = [];
-    let totalFiles = 0;
 
-    for (const type of types) {
-      if (type === 'profile') {
-        const exists = await this.hasSingleFile(PROFILE_FILE_URI);
-        const files = exists ? ['profile.md'] : [];
-        totalFiles += files.length;
-        categories.push({ name: 'profile', kind: 'file', uri: PROFILE_FILE_URI, count: files.length, files });
-        continue;
-      }
-      const dirUri = `${MEMORIES_ROOT}/${type}`;
-      const files = await this.listRealFiles(dirUri);
-      totalFiles += files.length;
-      categories.push({ name: type, kind: 'dir', uri: dirUri, count: files.length, files });
-    }
+    const [categories, snapshotOutcome] = await Promise.all([
+      Promise.all(types.map(async (type) => {
+        if (type === 'profile') {
+          const exists = await this.hasSingleFile(PROFILE_FILE_URI);
+          const files = exists ? ['profile.md'] : [];
+          return {
+            name: 'profile',
+            kind: 'file',
+            uri: PROFILE_FILE_URI,
+            count: files.length,
+            files,
+            truncated: false,
+          };
+        }
+        const dirUri = `${MEMORIES_ROOT}/${type}`;
+        const { files, hasMore } = await this.scanRealFiles(dirUri, { nodeLimit: 1000 });
+        return {
+          name: type,
+          kind: 'dir',
+          uri: dirUri,
+          count: files.length,
+          files,
+          truncated: hasMore,
+        };
+      })),
+      this.snapshotLog({ target: MEMORIES_ROOT, limit: snapshotLimit })
+        .then((log) => ({ snapshots: log.data?.entries ?? [], snapshotNote: '' }))
+        .catch(() => ({ snapshots: [], snapshotNote: '（最近快照暂不可用）' })),
+    ]);
 
-    let snapshots = [];
-    let snapshotNote = '';
-    try {
-      const log = await this.snapshotLog({ target: MEMORIES_ROOT, limit: snapshotLimit });
-      snapshots = log.data?.entries ?? [];
-    } catch {
-      snapshotNote = '（最近快照暂不可用）';
-    }
+    const totalFiles = categories.reduce((sum, cat) => sum + cat.count, 0);
+    const anyTruncated = categories.some((cat) => cat.truncated);
+    const { snapshots, snapshotNote } = snapshotOutcome;
 
     const lines = [
       cleanCategory === 'profile'
         ? `长期记忆文件 ${PROFILE_FILE_URI}（${totalFiles ? '已存在' : '暂无'}）：`
         : cleanCategory
-          ? `长期记忆目录 ${MEMORIES_ROOT}/${cleanCategory}（共 ${totalFiles} 个文件）：`
-          : `长期记忆目录 ${MEMORIES_ROOT}（共 ${totalFiles} 个文件）：`,
+          ? (anyTruncated
+            ? `长期记忆目录 ${MEMORIES_ROOT}/${cleanCategory}（至少 ${totalFiles} 个文件，已达单次扫描上限）：`
+            : `长期记忆目录 ${MEMORIES_ROOT}/${cleanCategory}（共 ${totalFiles} 个文件）：`)
+          : (anyTruncated
+            ? `长期记忆目录 ${MEMORIES_ROOT}（至少 ${totalFiles} 个文件，部分目录已达单次扫描上限）：`
+            : `长期记忆目录 ${MEMORIES_ROOT}（共 ${totalFiles} 个文件）：`),
     ];
     for (const cat of categories) {
       if (cat.kind === 'file') {
@@ -511,14 +545,20 @@ export class OVCompileSnapshotClient {
         lines.push(cat.count ? '  - profile.md' : '  （暂无）');
         continue;
       }
-      lines.push(`\n${cat.name}/（${cat.count} 个文件）`);
+      lines.push(
+        cat.truncated
+          ? `\n${cat.name}/（${cat.count}+ 个文件，已达单次扫描上限）`
+          : `\n${cat.name}/（${cat.count} 个文件）`,
+      );
       if (!cat.files.length) {
-        lines.push('  （空）');
+        lines.push(cat.truncated ? '  （前 1000 个节点内未发现普通记忆文件，已达单次扫描上限）' : '  （空）');
       } else {
         for (const rel of cat.files.slice(0, perCategoryLimit)) {
           lines.push(`  - ${rel}`);
         }
-        if (cat.files.length > perCategoryLimit) {
+        if (cat.truncated) {
+          lines.push(`  …（已扫描 ${cat.count}+ 个文件，因目录较大未全量展开，仅展示前 ${perCategoryLimit} 项）`);
+        } else if (cat.files.length > perCategoryLimit) {
           lines.push(`  …（共 ${cat.files.length} 个文件，可用 /ov memory ${cat.name} 查看更多）`);
         }
       }
@@ -542,6 +582,7 @@ export class OVCompileSnapshotClient {
         root: MEMORIES_ROOT,
         category: cleanCategory,
         total_files: totalFiles,
+        truncated: anyTruncated,
         categories,
         snapshots,
       },
@@ -1037,7 +1078,9 @@ export class OVCompileSnapshotClient {
       const result = await this.commitSnapshotPaths([uri], note);
       const oid = trimmed(result?.commit_oid ?? result?.new_commit_oid ?? result?.oid ?? '');
       const noop = result?.result === 'noop';
-      const changed = Array.isArray(result?.changed) ? result.changed.length : 0;
+      const changed = Array.isArray(result?.changed)
+        ? result.changed.length
+        : (typeof result?.changed === 'number' && Number.isFinite(result.changed) ? result.changed : 0);
       const text = noop
         ? `目录 ${uri} 相对上次快照无变更（noop），当前基线快照：${oid ? `${shortOid(oid)}（${oid}）` : '（无）'}。`
         : `快照已创建：${shortOid(oid)}（${oid}）\n目录：${uri}\n变动文件数：${changed}\n备注：${note}`;
