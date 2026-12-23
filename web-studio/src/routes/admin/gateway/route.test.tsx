@@ -224,19 +224,14 @@ describe('layout gates', () => {
 
   it('shows the gateway address and the tabs once the gateway answers', async () => {
     api.getConnectionInfo.mockResolvedValue({
-      base_url: 'https://gw.example.com/gateway',
+      base_url: 'https://gw.example.com/context',
       public_url_configured: true,
     })
     renderLayout()
     expect(
-      await screen.findByText('https://gw.example.com/gateway'),
+      await screen.findByText('https://gw.example.com/context'),
     ).toBeTruthy()
-    expect(
-      screen.getByRole('button', {
-        name: 'beta.label',
-        description: 'beta.hint',
-      }),
-    ).toBeTruthy()
+    expect(screen.getByText('renameNote')).toBeTruthy()
     for (const tab of [
       'overview',
       'upstreams',

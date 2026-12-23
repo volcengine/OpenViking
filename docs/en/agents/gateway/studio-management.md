@@ -1,10 +1,10 @@
 ---
-description: "Manage OpenViking Gateway in Studio: permissions, upstreams and failover, context profiles, gateway keys, overview metrics, and request logs."
+description: "Manage OpenViking Context API in Studio: permissions, upstreams and failover, context profiles, gateway keys, overview metrics, and request logs."
 ---
 
-# Manage OpenViking Gateway in Studio
+# Manage OpenViking Context API in Studio
 
-Sign in to Studio with your OpenViking API key (none in local dev) and open **OpenViking Gateway** (standalone serves `/studio/`). Within an account, **Upstreams** and **Profiles** are shared; **Keys** and **Requests** are per user (admins/`root` see the whole account).
+Sign in to Studio with your OpenViking API key (none in local dev) and open **Context API** (standalone serves `/studio/`). Within an account, **Upstreams** and **Profiles** are shared; **Keys** and **Requests** are per user (admins/`root` see the whole account).
 
 > Setting `management_api: false` disables Studio management.
 
