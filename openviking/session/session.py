@@ -1088,6 +1088,15 @@ class Session:
                 group, self._tool_output_externalization_config
             )
             messages.extend(group)
+        # Persist image bytes into the per-user memory bucket before the
+        # messages are appended, and rewrite each ImagePart to the resulting
+        # viking:// URI so large data URIs never land in context/archives.
+        await persist_message_images(
+            messages,
+            viking_fs=self._viking_fs,
+            ctx=self.ctx,
+            logger=logger,
+        )
         await self._append_messages_authoritatively(messages)
         return messages
 

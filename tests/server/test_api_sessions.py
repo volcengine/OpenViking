@@ -1066,10 +1066,17 @@ async def test_add_message_persists_image_part_to_memory_bucket(client: httpx.As
     created_at = session.messages[0].created_at
     assert isinstance(image_part, ImagePart)
     assert image_part.detail == "high"
-    assert image_part.url == data_uri
+    digest = hashlib.sha256(image_bytes).hexdigest()[:16]
+    assert re.fullmatch(
+        rf"viking://buckets/user/default/memory/\d{{4}}/\d{{2}}/\d{{2}}/{digest}\.png",
+        image_part.url,
+    )
     context = await client.get(f"/api/v1/sessions/{session_id}/context")
     assert context.status_code == 200, context.text
-    assert context.json()["result"]["messages"][0]["parts"][1]["image_url"]["url"] == data_uri
+    assert (
+        context.json()["result"]["messages"][0]["parts"][1]["image_url"]["url"]
+        == image_part.url
+    )
 
     extracted_messages = []
 
@@ -1084,7 +1091,6 @@ async def test_add_message_persists_image_part_to_memory_bucket(client: httpx.As
     task = await _wait_for_task(client, commit_resp.json()["result"]["task_id"])
     assert task["status"] == "completed", task
 
-    digest = hashlib.sha256(image_bytes).hexdigest()[:16]
     expected_uri = memory_bucket_image_uri(ctx, created_at=created_at, data=image_bytes)
     assert re.fullmatch(
         rf"viking://buckets/user/default/memory/\d{{4}}/\d{{2}}/\d{{2}}/{digest}\.png",
