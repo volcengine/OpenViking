@@ -435,6 +435,36 @@ describe('WorkerExecutor', () => {
     });
   }
 
+  it('keeps the owner\'s own plugins in a Codex or TraeX worker, and leaves only OpenViking\'s out', async (t) => {
+    const { dir, config, task } = setup(t);
+    for (const [runtime, variable, file] of [['codex', 'CODEX_HOME', 'config.toml'], ['traex', 'TRAE_HOME', 'traecli.toml']]) {
+      const saved = process.env[variable];
+      t.after(() => { if (saved === undefined) delete process.env[variable]; else process.env[variable] = saved; });
+      process.env[variable] = path.join(dir, `${runtime}-home`);
+      fs.mkdirSync(process.env[variable], { recursive: true });
+      fs.writeFileSync(path.join(process.env[variable], file), [
+        '[plugins."computer-use@openai-bundled"]', 'enabled = true',
+        '[plugins."openviking-memory@openviking-plugins-local"]', 'enabled = true',
+        '[mcp_servers.docs]', 'command = "docs-mcp"', '',
+      ].join('\n'));
+      config[`${runtime}Bin`] = fakeCli(dir, runtime, [
+        { type: 'thread.started', thread_id: 'th_plugins' },
+        { type: 'item.completed', item: { type: 'agent_message', text: 'done' } },
+      ]);
+      const executor = new WorkerExecutor({ config, settings: () => ({ runtime, model: 'gpt-6-astra', effort: 'low' }) });
+      await executor.start({ task: task({ runtime, turns: 0 }), prompt: 'open the calculator', authority: 'tok' }).done;
+      const { argv } = calls(dir, runtime).find((call) => call.argv[0] === 'exec');
+      const overrides = argv.filter((_, index) => argv[index - 1] === '-c');
+      // Every switch that can take a plugin, connector or MCP server away.
+      assert.deepEqual(overrides.filter((value) => /^(features|plugins|mcp_servers)\./.test(value) && !value.startsWith('mcp_servers.personal_agent.')), [
+        'features.tool_suggest=false',
+        'plugins.openviking-memory@openviking.enabled=false',
+        'plugins.openviking-memory@openviking-plugins-local.enabled=false',
+        'features.memories=false',
+      ], runtime);
+    }
+  });
+
   it('runs Codex with exec --json, resuming the thread it named on the first turn', async (t) => {
     const { dir, config, task } = setup(t);
     config.soulText = rolePresetText('colleague');
