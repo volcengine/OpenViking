@@ -38,26 +38,53 @@ function loadResizer() {
   return defaultResizer;
 }
 
+// A resize creates a Photon WASM worker, whose decoded pixels can far exceed
+// the compressed file size. Share two slots across all tool calls, and acquire
+// one before reading the file so queued requests retain only media metadata.
+const INLINE_IMAGE_CONCURRENCY = 2;
+let activeImages = 0;
+const waitingImages = [];
+
+async function withImageSlot(task) {
+  await new Promise((resolve) => {
+    if (activeImages < INLINE_IMAGE_CONCURRENCY) {
+      activeImages += 1;
+      resolve();
+    } else {
+      waitingImages.push(resolve);
+    }
+  });
+  try {
+    return await task();
+  } finally {
+    const next = waitingImages.shift();
+    if (next) next();
+    else activeImages -= 1;
+  }
+}
+
 async function inlineImage(item, resizer) {
   const mimeType = String(item?.mime_type ?? '');
   if (!mimeType.startsWith('image/')) return [];
   if (!Number.isFinite(item.size) || item.size > MAX_INLINE_IMAGE_FILE_BYTES) return [];
-  let bytes;
-  try { bytes = fs.readFileSync(item.path); } catch { return []; }
-  if (fitsAsIs(bytes)) return [{ type: 'image', data: bytes.toString('base64'), mimeType }];
+  return withImageSlot(async () => {
+    let bytes;
+    try { bytes = fs.readFileSync(item.path); } catch { return []; }
+    if (fitsAsIs(bytes)) return [{ type: 'image', data: bytes.toString('base64'), mimeType }];
 
-  const resizeImage = await resizer();
-  if (typeof resizeImage === 'function') {
-    try {
-      const resized = await resizeImage(new Uint8Array(bytes), mimeType, { ...INLINE_IMAGE_LIMITS });
-      if (resized?.data && resized.mimeType) return [{ type: 'image', data: resized.data, mimeType: resized.mimeType }];
-    } catch {}
-  }
-  if (base64Bytes(bytes.length) <= INLINE_IMAGE_FALLBACK_BYTES) {
-    return [{ type: 'image', data: bytes.toString('base64'), mimeType }];
-  }
-  const name = String(item.name || 'image');
-  return [{ type: 'text', text: `[${name} is not shown inline: it could not be reduced to a size the model accepts. The original is at ${item.path}.]` }];
+    const resizeImage = await resizer();
+    if (typeof resizeImage === 'function') {
+      try {
+        const resized = await resizeImage(new Uint8Array(bytes), mimeType, { ...INLINE_IMAGE_LIMITS });
+        if (resized?.data && resized.mimeType) return [{ type: 'image', data: resized.data, mimeType: resized.mimeType }];
+      } catch {}
+    }
+    if (base64Bytes(bytes.length) <= INLINE_IMAGE_FALLBACK_BYTES) {
+      return [{ type: 'image', data: bytes.toString('base64'), mimeType }];
+    }
+    const name = String(item.name || 'image');
+    return [{ type: 'text', text: `[${name} is not shown inline: it could not be reduced to a size the model accepts. The original is at ${item.path}.]` }];
+  });
 }
 
 // Content blocks for the images among a tool's media, in order. A `resizer`

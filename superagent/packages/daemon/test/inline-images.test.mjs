@@ -81,4 +81,42 @@ describe('inlineImageBlocks', () => {
     assert.equal(note.type, 'text');
     assert.ok(note.text.includes(huge.path));
   });
+
+  it('shares two resize slots across overlapping calls and preserves each result order', async (t) => {
+    const file = mediaFile(t, 'wide.png', noisePng(2001, 1));
+    let active = 0;
+    let maxActive = 0;
+    const options = { resizer: async () => async () => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise(setImmediate);
+      active -= 1;
+      return { data: 'cmVzaXplZA==', mimeType: 'image/jpeg' };
+    } };
+    const modest = mediaFile(t, 'small.png', noisePng(2, 1));
+    const results = await Promise.all(Array.from({ length: 7 }, () => inlineImageBlocks([file, modest], options)));
+    assert.equal(maxActive, 2, 'keep parallel resizing while bounding all overlapping calls');
+    for (const blocks of results) {
+      assert.deepEqual(blocks, [
+        { type: 'image', data: 'cmVzaXplZA==', mimeType: 'image/jpeg' },
+        { type: 'image', data: fs.readFileSync(modest.path).toString('base64'), mimeType: 'image/png' },
+      ]);
+    }
+  });
+
+  it('releases slots after loader rejection, resize failure, and missing files', async (t) => {
+    const file = mediaFile(t, 'wide.png', noisePng(2001, 1));
+    const missing = { ...file, path: path.join(path.dirname(file.path), 'missing.png') };
+    const rejected = new Error('loader failed');
+    const results = await Promise.allSettled([
+      inlineImageBlocks([file], { resizer: async () => { throw rejected; } }),
+      inlineImageBlocks([file], { resizer: async () => async () => { throw new Error('decoder failed'); } }),
+      inlineImageBlocks([missing]),
+      inlineImageBlocks([file], { resizer: async () => null }),
+      inlineImageBlocks([file], { resizer: async () => null }),
+    ]);
+    assert.deepEqual(results[0], { status: 'rejected', reason: rejected });
+    const fallback = [{ type: 'image', data: fs.readFileSync(file.path).toString('base64'), mimeType: 'image/png' }];
+    assert.deepEqual(results.slice(1), [fallback, [], fallback, fallback].map((value) => ({ status: 'fulfilled', value })));
+  });
 });
