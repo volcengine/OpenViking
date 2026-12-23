@@ -108,13 +108,13 @@ export function larkMessageReads(config) {
 const READ_IDENTITY = {
   owner: {
     SEARCH_MESSAGES: 'searches with the owner\'s identity where the connector supports it',
-    OWNER_DATA: ' Anything read with the owner\'s identity (`search_messages`, or `as: "user"`) is the owner\'s private data: use it only to serve the person who asked, and never bring it into another chat unless that person asks.',
-    LARK_READ_IDENTITY: '- `list_chat_messages` and `list_thread_messages` (by `omt_` or `om_` id) take `as: "user"` to read chats the bot has not joined, with the owner\'s visibility.',
+    OWNER_DATA: ' Anything read with the owner\'s identity (`{{TOOL_SEARCH_MESSAGES}}`, or `as: "user"`) is the owner\'s private data: use it only to serve the person who asked, and never bring it into another chat unless that person asks.',
+    LARK_READ_IDENTITY: '- `{{TOOL_LIST_CHAT_MESSAGES}}` and `{{TOOL_LIST_THREAD_MESSAGES}}` (by `omt_` or `om_` id) take `as: "user"` to read chats the bot has not joined, with the owner\'s visibility.',
   },
   bot: {
     SEARCH_MESSAGES: 'searches the chats the bot has joined',
     OWNER_DATA: '',
-    LARK_READ_IDENTITY: '- `list_chat_messages` and `list_thread_messages` (by `omt_` or `om_` id) and `search_messages` read only chats the bot has joined, as the bot: this instance never reads with the owner\'s identity. A chat the bot has not joined is out of reach; when asked about one, say so and suggest adding the bot to it.',
+    LARK_READ_IDENTITY: '- `{{TOOL_LIST_CHAT_MESSAGES}}` and `{{TOOL_LIST_THREAD_MESSAGES}}` (by `omt_` or `om_` id) and `{{TOOL_SEARCH_MESSAGES}}` read only chats the bot has joined, as the bot: this instance never reads with the owner\'s identity. A chat the bot has not joined is out of reach; when asked about one, say so and suggest adding the bot to it.',
   },
 };
 
@@ -133,36 +133,46 @@ function ownerConsentLimits(config) {
   return `- The owner has not allowed their identity for ${denied.join(', or ')}: for those, run {{LARK_CLI}} only with \`--as bot\`, which reaches what is shared with the bot, and never with \`--as user\`. When that is not enough, say what the owner would have to share with the bot.`;
 }
 
-const COMPACT_PROMPT_REWRITES = [
-  // Exact phrase rewrites first so timer finish's result_delivery rename is accurate.
-  [
-    /Finish it using `finish_timer_occurrence`: pass the existing delivery tool and input for the final result, with exactly that target and the timer's `event=` as `decision_id`\. The daemon sends first and completes only after success\. When the task's conditions require no message, omit delivery and explain why in reason\./g,
-    'Finish it using `timer(action="finish")`: pass `result_delivery` with the existing delivery tool and input for the final result, with exactly that target and the timer\'s `event=` as `decision_id`. The daemon sends first and completes only after success. When the task\'s conditions require no message, omit `result_delivery` and explain why in `reason`.',
-  ],
-  [
-    /call `finish_timer_occurrence` with `delivery\.tool: "send_message"`/g,
-    'call `timer(action="finish")` with `result_delivery.tool: "send_message"`',
-  ],
-  [/`create_timer`, `list_timers`, `cancel_timer`, and `openviking_write`/g, '`timer` (`action="create"`, `"list"`, `"cancel"`) and `openviking_write`'],
-  [/\bcreate_timer\b/g, 'timer(action="create")'],
-  [/\blist_timers\b/g, 'timer(action="list")'],
-  [/\bcancel_timer\b/g, 'timer(action="cancel")'],
-  [/\bfinish_timer_occurrence\b/g, 'timer(action="finish")'],
-  [/\btask_create\b/g, 'task(action="create")'],
-  [/\btask_route\b/g, 'task(action="route")'],
-  [/\btask_stop\b/g, 'task(action="stop")'],
-  [/\blist_chat_members\b/g, 'chats(action="members")'],
-  [/\blist_chats\b/g, 'chats(action="list")'],
-  [/\blist_chat_messages\b/g, 'messages(action="chat")'],
-  [/\blist_thread_messages\b/g, 'messages(action="thread")'],
-  [/\bsearch_messages\b/g, 'messages(action="search")'],
-];
-
-export function rewriteCompactPrompt(text) {
-  let out = String(text ?? '');
-  for (const [pattern, replacement] of COMPACT_PROMPT_REWRITES) out = out.replace(pattern, replacement);
-  return out;
-}
+const TOOL_PLACEHOLDERS = {
+  compact: {
+    TOOL_TIMER_FINISH_PASS: '`result_delivery` with ',
+    TOOL_TIMER_FINISH_DELIVERY_PARAM: '`result_delivery`',
+    TOOL_TIMER_FINISH_REASON_PARAM: '`reason`',
+    TOOL_TIMER_FINISH_DELIVERY_TOOL_SEND: '`result_delivery.tool: "send_message"`',
+    TOOL_TIMER_OWNER_OPS: '`timer` (`action="create"`, `"list"`, `"cancel"`) ',
+    TOOL_CREATE_TIMER: 'timer(action="create")',
+    TOOL_LIST_TIMERS: 'timer(action="list")',
+    TOOL_CANCEL_TIMER: 'timer(action="cancel")',
+    TOOL_FINISH_TIMER: 'timer(action="finish")',
+    TOOL_TASK_CREATE: 'task(action="create")',
+    TOOL_TASK_ROUTE: 'task(action="route")',
+    TOOL_TASK_STOP: 'task(action="stop")',
+    TOOL_LIST_CHAT_MEMBERS: 'chats(action="members")',
+    TOOL_LIST_CHATS: 'chats(action="list")',
+    TOOL_LIST_CHAT_MESSAGES: 'messages(action="chat")',
+    TOOL_LIST_THREAD_MESSAGES: 'messages(action="thread")',
+    TOOL_SEARCH_MESSAGES: 'messages(action="search")',
+  },
+  legacy: {
+    TOOL_TIMER_FINISH_PASS: '',
+    TOOL_TIMER_FINISH_DELIVERY_PARAM: 'delivery',
+    TOOL_TIMER_FINISH_REASON_PARAM: 'reason',
+    TOOL_TIMER_FINISH_DELIVERY_TOOL_SEND: '`delivery.tool: "send_message"`',
+    TOOL_TIMER_OWNER_OPS: '`create_timer`, `list_timers`, `cancel_timer`, ',
+    TOOL_CREATE_TIMER: 'create_timer',
+    TOOL_LIST_TIMERS: 'list_timers',
+    TOOL_CANCEL_TIMER: 'cancel_timer',
+    TOOL_FINISH_TIMER: 'finish_timer_occurrence',
+    TOOL_TASK_CREATE: 'task_create',
+    TOOL_TASK_ROUTE: 'task_route',
+    TOOL_TASK_STOP: 'task_stop',
+    TOOL_LIST_CHAT_MEMBERS: 'list_chat_members',
+    TOOL_LIST_CHATS: 'list_chats',
+    TOOL_LIST_CHAT_MESSAGES: 'list_chat_messages',
+    TOOL_LIST_THREAD_MESSAGES: 'list_thread_messages',
+    TOOL_SEARCH_MESSAGES: 'search_messages',
+  },
+};
 
 export function substitutePromptPlaceholders(text, config = {}) {
   const upgradeTarget = (
@@ -171,7 +181,8 @@ export function substitutePromptPlaceholders(text, config = {}) {
     ?? config.instanceId
     ?? ''
   ).trim();
-  const rendered = String(text ?? '')
+  const tools = TOOL_PLACEHOLDERS[isCompactTools(config) ? 'compact' : 'legacy'];
+  return String(text ?? '')
     .replace(/^\{\{LARK_OWNER_CONSENT\}\}.*(?:\n|$)/gm, (line) => {
       const rule = ownerConsentLimits(config);
       return rule ? line.replace('{{LARK_OWNER_CONSENT}}', () => rule) : '';
@@ -182,8 +193,8 @@ export function substitutePromptPlaceholders(text, config = {}) {
     .replaceAll('{{LARK_CLI_HELP}}', () => cliCommandCode(config.larkCliBin || 'lark-cli', ' --help'))
     .replaceAll('{{RIPGREP}}', () => cliCommandCode(ripgrepCommand(config)))
     .replace(/\{\{(SEARCH_MESSAGES|OWNER_DATA|LARK_READ_IDENTITY)\}\}/g,
-      (_, key) => READ_IDENTITY[larkMessageReads(config)][key]);
-  return isCompactTools(config) ? rewriteCompactPrompt(rendered) : rendered;
+      (_, key) => READ_IDENTITY[larkMessageReads(config)][key])
+    .replace(/\{\{(TOOL_[A-Z_]+)\}\}/g, (match, key) => (key in tools ? tools[key] : match));
 }
 
 // A line of the boundaries, the OpenViking rules or a connector section that holds

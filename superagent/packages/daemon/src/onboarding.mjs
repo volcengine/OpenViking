@@ -380,18 +380,18 @@ export class Onboarding {
     return larkMessageReads(this.config) === 'owner';
   }
 
-  // Rendered scan guide path: in compact mode, rewrite legacy tool names into
-  // an instance-local copy so the scanning worker only sees compact tool names.
+  // Rendered scan guide path: substitute tool placeholders into an
+  // instance-local copy so the scanning worker sees the active tool names.
   scanGuidePath() {
     const dir = this.config.promptDir || DEFAULT_PROMPT_DIR;
     const variant = this.variant();
     const name = VARIANTS[variant].scanGuide ?? VARIANTS['colleague-scan'].scanGuide;
     const source = path.join(dir, name);
-    if (!isCompactTools(this.config)) return source;
+    const compact = isCompactTools(this.config);
     const rendered = substitutePromptPlaceholders(normalizePolicyText(fs.readFileSync(source, 'utf8')), this.config);
     const targetDir = this.config.dataDir || os.tmpdir();
     fs.mkdirSync(targetDir, { recursive: true });
-    const target = path.join(targetDir, name.replace(/\.md$/, '.compact.md'));
+    const target = path.join(targetDir, name.replace(/\.md$/, compact ? '.compact.md' : '.legacy.md'));
     fs.writeFileSync(target, rendered, 'utf8');
     return target;
   }

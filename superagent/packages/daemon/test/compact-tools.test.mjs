@@ -649,7 +649,7 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
       assert.match(guideText, /messages\(action="search"\)/);
     }
 
-    // Legacy mode still points to the original bundled guide without creating a compact copy.
+    // Legacy mode renders the legacy tool names into its own instance-local copy with zero unresolved placeholders.
     const legacyDir = path.join(dir, 'legacy');
     fs.mkdirSync(legacyDir, { recursive: true });
     const legacyStore = new Store(path.join(legacyDir, 'store.db'));
@@ -660,7 +660,14 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
       config: { dataDir: legacyDir, compactTools: false, channel: 'lark', scheduler: 'workers', openVikingConfigPath: '/tmp/ov.conf' },
     });
     legacy.init();
-    assert.match(legacy.scanNote(''), /onboarding-scan\.md\./);
+    const legacyNote = legacy.scanNote('');
+    const legacyPath = path.join(legacyDir, 'onboarding-scan.legacy.md');
+    assert.ok(legacyNote.includes(legacyPath), legacyNote);
+    const legacyText = fs.readFileSync(legacyPath, 'utf8');
+    assert.doesNotMatch(legacyText, /\{\{TOOL_/);
+    assert.match(legacyText, /\blist_chats\b/);
+    assert.match(legacyText, /\blist_chat_messages\b/);
+    assert.match(legacyText, /\bsearch_messages\b/);
   });
 
   it('pruned chats/messages trim removed actions from top-level descriptions and properties', (t) => {
