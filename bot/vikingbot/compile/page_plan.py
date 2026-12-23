@@ -18,6 +18,7 @@ from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.compile.hashing import digest
 from vikingbot.compile.models import CompileFailure
 from vikingbot.compile.pipeline_io import bounded_jobs
+from vikingbot.compile.rate_limit import retry_rate_limited
 from vikingbot.compile.renderer import output_title_key
 
 # Characters of a document's first file kept when the document has no L0 or L1.
@@ -192,7 +193,8 @@ async def describe_documents(
         """Return the size of one file in bytes, or zero when it cannot be read."""
         try:
             async with stat_slots:
-                return int((await client.stat(uri)).get("size") or 0)
+                size = await retry_rate_limited(lambda: client.stat(uri))
+                return int(size.get("size") or 0)
         except Exception:  # noqa: BLE001 - a size that cannot be read does not block planning
             return 0
 
@@ -216,7 +218,8 @@ async def describe_documents(
         if document not in members:
             for name in (".abstract.md", ".overview.md"):
                 try:
-                    text = await client.read_raw(f"{document}/{name}")
+                    path = f"{document}/{name}"
+                    text = await retry_rate_limited(lambda path=path: client.read_raw(path))
                 except Exception:  # noqa: BLE001 - a missing summary is described from the file head
                     continue
                 if not text.strip():
@@ -235,7 +238,9 @@ async def describe_documents(
                 first_head = heads[first_text]
             else:
                 try:
-                    first_head = await client.read_raw(first_text, limit=max(head_chars // 40, 5))
+                    first_head = await retry_rate_limited(
+                        lambda: client.read_raw(first_text, limit=max(head_chars // 40, 5))
+                    )
                 except Exception as error:  # noqa: BLE001 - reported with the document
                     if not summary:
                         raise CompileFailure(

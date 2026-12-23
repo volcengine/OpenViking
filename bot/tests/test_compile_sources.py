@@ -23,6 +23,7 @@ from vikingbot.agent.tools.base import MultimodalToolResult, ToolContext
 from vikingbot.agent.tools.compile import CompileImageReadTool
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.bus.queue import MessageBus
+from vikingbot.compile import rate_limit
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.loop import CompileLoop, record_system_prompts
 from vikingbot.compile.models import CompileFailure, CompileLimits, SanitizedCompileRequest
@@ -45,6 +46,7 @@ from openviking.utils.image_input import (
     MAX_IMAGE_INPUT_DOWNLOAD_BYTES,
 )
 from openviking.utils.media_limits import DEFAULT_IMAGE_PREVIEW_MAX_DIMENSION
+from openviking_cli.exceptions import NotFoundError, OpenVikingError
 
 URI = "viking://resources/cedar/diagram.png"
 TEXT = "viking://resources/cedar/notes.md"
@@ -706,3 +708,31 @@ async def test_memory_file_worker_uses_image_evidence(runtime, monkeypatch, over
     )
     assert document.path == "cedar.md"
     assert await sandbox.read_file(document.workspace_path) == markdown
+
+
+async def test_source_reads_wait_out_a_rate_limit_but_not_other_errors(monkeypatch):
+    pauses = []
+
+    async def sleep(seconds):
+        pauses.append(seconds)
+
+    monkeypatch.setattr(rate_limit.asyncio, "sleep", sleep)
+    quota = OpenVikingError("API request has exceeded the quota.", code="QuotaExceeded")
+    refusals = [quota, quota]
+
+    class Client:
+        async def read_raw(self, uri):
+            if refusals:
+                raise refusals.pop(0)
+            return "Source text"
+
+    text = await read_source(Client(), "viking://resources/a.md")
+    assert text == "Source text" and pauses == [0.5, 1.0]
+
+    class Missing:
+        async def read_raw(self, uri):
+            raise NotFoundError("missing")
+
+    with pytest.raises(NotFoundError):
+        await read_source(Missing(), "viking://resources/b.md")
+    assert pauses == [0.5, 1.0]
