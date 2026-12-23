@@ -52,17 +52,17 @@
             "chat": {
               "base_url": "https://ark.cn-beijing.volces.com/api/coding/v3",
               "endpoint": "https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions",
-              "models_url": "https://ark.cn-beijing.volces.com/api/v3/models"
+              "models_url": null
             },
             "responses": {
               "base_url": "https://ark.cn-beijing.volces.com/api/coding/v3",
               "endpoint": "https://ark.cn-beijing.volces.com/api/coding/v3/responses",
-              "models_url": "https://ark.cn-beijing.volces.com/api/v3/models"
+              "models_url": null
             },
             "anthropic": {
               "base_url": "https://ark.cn-beijing.volces.com/api/coding",
               "endpoint": "https://ark.cn-beijing.volces.com/api/coding/v1/messages",
-              "models_url": "https://ark.cn-beijing.volces.com/api/v3/models"
+              "models_url": null
             }
           }
         },
@@ -588,17 +588,17 @@
             "chat": {
               "base_url": "https://ark.ap-southeast.bytepluses.com/api/coding/v3",
               "endpoint": "https://ark.ap-southeast.bytepluses.com/api/coding/v3/chat/completions",
-              "models_url": "https://ark.ap-southeast.bytepluses.com/api/v3/models"
+              "models_url": null
             },
             "responses": {
               "base_url": "https://ark.ap-southeast.bytepluses.com/api/coding/v3",
               "endpoint": "https://ark.ap-southeast.bytepluses.com/api/coding/v3/responses",
-              "models_url": "https://ark.ap-southeast.bytepluses.com/api/v3/models"
+              "models_url": null
             },
             "anthropic": {
               "base_url": "https://ark.ap-southeast.bytepluses.com/api/coding",
               "endpoint": "https://ark.ap-southeast.bytepluses.com/api/coding/v1/messages",
-              "models_url": "https://ark.ap-southeast.bytepluses.com/api/v3/models"
+              "models_url": null
             }
           }
         }
@@ -667,8 +667,7 @@
             "anthropic": {
               "base_url": "https://api.anthropic.com",
               "endpoint": "https://api.anthropic.com/v1/messages",
-              "models_url": "https://api.anthropic.com/v1/models",
-              "key_header": "x-api-key"
+              "models_url": "https://api.anthropic.com/v1/models"
             },
             "chat": {
               "base_url": "https://api.anthropic.com/v1",
