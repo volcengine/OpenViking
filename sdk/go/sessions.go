@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 package openviking
 
@@ -106,9 +106,11 @@ func (c *Client) GetSessionArchive(ctx context.Context, sessionID, archiveID str
 	return result, err
 }
 
-// DeleteSession deletes a session.
-func (c *Client) DeleteSession(ctx context.Context, sessionID string) error {
-	return c.doJSON(ctx, http.MethodDelete, "/api/v1/sessions/"+url.PathEscape(sessionID), nil, nil, nil)
+// DeleteSession deletes a session and returns the server result.
+func (c *Client) DeleteSession(ctx context.Context, sessionID string) (map[string]any, error) {
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodDelete, "/api/v1/sessions/"+url.PathEscape(sessionID), nil, nil, &result)
+	return result, err
 }
 
 // AddMessage appends a message to a session.

@@ -2,77 +2,145 @@
 
 English / [中文](README_CN.md)
 
-React foundations for OpenViking AI application interfaces: build tooling, documentation, layered directories, and scoped styles. FileTree and FilePreview provide reusable views, alongside five file-type icons. Four business module placeholders support early layout integration; business Hooks and interactions will follow.
+React 19 business components and ready-to-use blocks for building context-database interfaces on [OpenViking](https://github.com/volcengine/OpenViking).
 
-This package inherits the repository's AGPL-3.0-only license. The release workflow publishes it to npm when a `react@<version>` tag matches the version in this package's manifest.
+## Install
 
-## Module map
+```bash
+pnpm add react@^19 react-dom@^19 @openviking/react @arco-design/web-react@^2.66.15
+```
 
-| Source directory                                                       | Public entry                                  | Responsibility                                                                   |
-| ---------------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------- |
-| [components/file-tree](./src/components/file-tree/README.md)           | `@openviking/react/components/file-tree`      | Directory tree rendering, expansion, selection and event callbacks               |
-| [components/file-preview](./src/components/file-preview/README.md)     | `@openviking/react/components/file-preview`   | Read-only preview state and extension tabs                                       |
-| [components/tui](./src/components/tui/README.md)                       | `@openviking/react/components/tui`            | Reviewed command record, result and input types; view is a placeholder           |
-| [components/scope-switcher](./src/components/scope-switcher/README.md) | `@openviking/react/components/scope-switcher` | Scope breadcrumb level, option, panel and search contract; view is a placeholder |
-| [components/agent-connect](./src/components/agent-connect/README.md)   | `@openviking/react/components/agent-connect`  | Agent connection tab, list and detail contract; view is a placeholder            |
-| [modules](./src/modules/README.md)                                     | `@openviking/react/modules/<module>`          | Placeholder components and types for four business modules                       |
-| [hooks](./src/hooks/README.md), [utils](./src/utils/README.md)         | Internal only                                 | Cross-module Hooks and pure utilities                                            |
+Add `@types/react@^19` and `@types/react-dom@^19` for TypeScript. Keep React and React DOM on matching 19.x versions.
 
-FileTree implements the directory tree view and interaction; FilePreview implements tabs and the plain-text preview and editing foundation, with limits described in their own docs. Tui, ScopeSwitcher and AgentConnect publish reviewed public APIs while their views remain placeholders. The package also ships five file-type icons.
+Load the Arco React 19 adapter once at your application entry. If your app does not already ship a custom Arco theme package, also load the default Arco stylesheet once; then import the stylesheet matching the components or blocks you render:
 
-Components receive view data and state through props and express user intent through callbacks, following the [component directory conventions](./src/components/AGENTS.md). [modules](./src/modules/README.md) plan Hooks and views per business capability: Hooks load data, hold state and expose operations, and composite views wire them into components. Full pages and product-specific flows belong to the host; the admin console is out of scope for this phase. `file-browser`, `console`, `task-center` and `user-usage` currently ship placeholder components, base Props / Labels types and styles so hosts can integrate layout first; business Hooks, data loading and cross-component coordination are not implemented yet.
+```ts
+import '@arco-design/web-react/es/_util/react-19-adapter';
+// Optional: omit if your host app already loads an Arco theme package
+import '@arco-design/web-react/dist/css/arco.css';
+```
 
-Modules consume the native OpenViking API through a shared Client by default, with the Provider supplying `baseURL`, headers and other configuration, and modules or standalone Hooks overriding individual fields through `requestOptions`. Standard integration needs no per-module Adapter; nonstandard gateways are adapted at the host's request boundary. See [request conventions](./src/modules/README.md#request-conventions-and-default-configuration); the Client and Provider are not implemented or exported yet.
+> **TypeScript strict mode**: Public `style.css` subpath exports from `@openviking/react` include typed declarations and pass `noUncheckedSideEffectImports` without global CSS wildcards. If your app does not include `vite/client`, add `declare module '@arco-design/web-react/dist/css/arco.css';` in a local `.d.ts` file.
 
-### Props conventions
+## Quick start
 
-The same props are consumed by different hosts. Hosts differ in flows and interfaces while matching in interaction and UI, so:
+### 1. Business component (host-owned data)
 
-- Components receive **already adapted data**: file entries, tabs and content sources are mapped into package types by module Hooks or the host, and components reference no host data model.
-- State is expressed with controlled fields, and callbacks only report intent without returning business data.
-- Copy is passed through labels, defaulting to English; hosts map i18next or Starling in their integration layer.
-- Icons, extension tabs, extra fields and toolbar actions come in as slots or nodes; components bind to no third-party UI library.
-- List components render the rows or items the caller has already expanded; paging, loading, error and empty states come from module Hooks or the host.
-
-## Public entries and styles
-
-- The root entry exports each component and each business module placeholder with its main Props type (`<Component>Props`) only — currently `FileTree`, `Tui`, `ScopeSwitcher`, `AgentConnect` and the four business module placeholders. Row types, option types, handles and label bags come from the `components/<component>` and `modules/<module>` subpaths. `FilePreview` is not on the root entry: its types reference the optional `@ark-design/ui`, and putting it there would make that peer required. Business modules currently export placeholder components and types, with Hooks to follow once real capability lands. No aggregate `@openviking/react/components` or `@openviking/react/modules` JavaScript entry. Package exports are listed explicitly and internal files stay closed.
-- Components expose only the explicitly listed layered subpaths, with no legacy path aliases.
-- JS entries share implementations and never load CSS implicitly. Whole-package, component-set and single-module stylesheets are built from the same source, so import the scope you need.
-
-| Scope                  | CSS entry                                         |
-| ---------------------- | ------------------------------------------------- |
-| Whole package          | `@openviking/react/style.css`                     |
-| Component set          | `@openviking/react/components/style.css`          |
-| Single component       | `@openviking/react/components/<module>/style.css` |
-| Business module set    | `@openviking/react/modules/style.css`             |
-| Single business module | `@openviking/react/modules/<module>/style.css`    |
-
-Each CSS entry works standalone, and the whole-package CSS already includes module placeholder styles. Once real capability lands, module CSS must also include the composite view and the styles of the components it uses; using a module Hook alone needs no CSS. Cross-module public Hooks open `@openviking/react/hooks` only after a real implementation; module-specific public Hooks are exported from their module entry, and private Hooks and utilities stay out of public exports.
+Import a component and its standalone stylesheet. Give scrollable trees and panels an explicit container height:
 
 ```tsx
+import { useState } from 'react';
+import {
+  FileTree,
+  toFileTreeRows,
+} from '@openviking/react/components/file-tree';
+import '@openviking/react/components/file-tree/style.css';
+
+const rows = toFileTreeRows([
+  {
+    uri: 'viking://resources',
+    name: 'resources',
+    children: [{ uri: 'viking://resources/intro.md', name: 'intro.md' }],
+  },
+]);
+
+export function TreeDemo() {
+  const [selectedKey, setSelectedKey] = useState<string>();
+  return (
+    <div style={{ height: 320 }}>
+      <FileTree
+        rows={rows}
+        selectedKey={selectedKey}
+        onRowSelect={(row) => setSelectedKey(row.id)}
+      />
+    </div>
+  );
+}
+```
+
+### 2. Data-connected block (OpenViking API)
+
+Wrap blocks in `OpenVikingProvider` with your server `baseUrl` (without `/api/v1`) and credentials:
+
+```tsx
+import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import '@openviking/react/modules/file-browser/style.css';
 
-<FileBrowser
-  labels={{ title: 'File browser', description: 'Placeholder component.' }}
-/>;
+export function BrowserDemo({ apiKey }: { apiKey: string }) {
+  return (
+    <OpenVikingProvider baseUrl="https://ov.example.com" apiKey={apiKey}>
+      <div style={{ height: 600 }}>
+        <FileBrowser />
+      </div>
+    </OpenVikingProvider>
+  );
+}
 ```
 
-The other modules export `Console`, `TaskCenter` and `UserUsage`; all currently accept `className`, `style` and `labels`, and need no Provider or request configuration.
+### 3. Internationalization & dark mode
 
-Experience dashboards belong to preview extensions; task progress starts inside its owning module; API Key display controls are reused on demand while credential creation and management belong to the host. No separate modules are added for these now.
+- **Language**: Components share an isolated i18next instance (default `'zh'`) and never mutate your app's own `i18next` instance. Call `initI18n('en')` or `initI18n('zh')` from `@openviking/react/i18n` at app startup or on language switch.
+- **Dark mode**: Components read `--ov-ui-color-*` tokens and follow `.dark` on `<html>`. Without `OpenVikingThemeProvider`, the library never mutates `html` or `body`. Mount `OpenVikingThemeProvider` from `@openviking/react/theme` to let it manage `.dark` on `<html>`, or toggle `.dark` on `<html>` and `arco-theme="dark"` on `<body>` yourself.
 
-## Icons
+```ts
+import { initI18n } from '@openviking/react/i18n';
 
-```tsx
-import { PdfIcon } from '@openviking/react/icons';
-
-<PdfIcon width={20} height={20} className="file-icon" alt="PDF" />;
+initI18n('en');
 ```
 
-Icons render as 16 × 16 images by default. Decorative icons can keep the empty `alt`, while icons that convey file type can provide a description. SVGs are inlined into the build output, and hosts consume them directly from the package exports.
+## Choosing the right entry
 
-React and ReactDOM are peer dependencies (`^18.2.0 || ^19.0.0`), automatically externalized by Rslib. Rslib emits shared ESM JavaScript and declarations, plus independently built CSS entries. The public `@openviking/react/style.css` entry resolves to `dist/style.css`. Styles are scoped and do not reset application styles.
+| Need                                              | Recommended entry                                        | Ownership                                                                          |
+| ------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Complete filesystem browser, preview & dashboards | `FileBrowser` (`modules/file-browser`)                   | Loads tree, search, preview, ACL, Wiki conflicts, and experience dashboard via API |
+| Managed chat + CLI console                        | `Console` (`modules/console`)                            | Native or custom `chatOptions.service`, plus command mode                          |
+| Scope / library / space / user picker             | `ScopeCascade` (`modules/scope-cascade`)                 | Pass `loaders` for auto-cascade, or `levels` for host control                      |
+| Standalone tree / preview / chat / CLI            | `FileTree`, `FilePreview`, `VikingBot`, `CommandConsole` | Pure UI components; your app owns data and transport                               |
+| Narrow-layout URI truncation & errors             | `MiddleEllipsisPath`, `ErrorContent`                     | Reusable display primitives with built-in accessibility                            |
 
-From `frontend/`, run `npm run build:lib` to generate `packages/react/dist/`. See the [workspace README](../../README.md) for documentation development and deployment.
+## Public exports
+
+All JavaScript entries are ESM. JavaScript never imports CSS implicitly—import the stylesheet for each surface you use, or `@openviking/react/style.css` for the full bundle.
+
+| Import path                                              | Exports                                                                                                  | Stylesheet                                                                     |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `@openviking/react`                                      | `FileTree`, `CommandConsole`, `AgentConnect`, `VikingBot`, `FileBrowser`, `Console` & main `*Props`      | `@openviking/react/style.css`                                                  |
+| `@openviking/react/components/file-tree`                 | `FileTree`, `toFileTreeRows`, `FILE_TREE_ROW_ATTRIBUTE`, row/handle/label types                          | `@openviking/react/components/file-tree/style.css`                             |
+| `@openviking/react/components/file-preview`              | `FilePreview`, tab/action/editing/handle types (common formats built-in; CAD/3D stay host-side)          | `@openviking/react/components/file-preview/style.css`                          |
+| `@openviking/react/components/viking-bot`                | `VikingBot`, `VikingBotComposer`, message/session/draft types                                            | `@openviking/react/components/viking-bot/style.css`                            |
+| `@openviking/react/components/viking-bot/interaction`    | `VikingBotInteraction` standalone confirmation/clarification forms                                       | `@openviking/react/components/viking-bot/interaction/style.css`                |
+| `@openviking/react/components/command-console`           | `CommandConsole`, record/command/shortcut types                                                          | `@openviking/react/components/command-console/style.css`                       |
+| `@openviking/react/components/agent-connect`             | `AgentConnect`, `AgentConnectTabId`, `AgentConnectItem`, `AgentConnectProps`                             | `@openviking/react/components/agent-connect/style.css`                         |
+| `@openviking/react/components/error-content`             | `ErrorContent` (`default`, `compact`, `inline`, `inline-card`)                                           | `@openviking/react/components/error-content/style.css`                         |
+| `@openviking/react/components/middle-ellipsis-path`      | `MiddleEllipsisPath`, `MiddleEllipsisPathProps`, `MiddleEllipsisPathTooltipOptions`                      | `@openviking/react/components/middle-ellipsis-path/style.css`                  |
+| `@openviking/react/modules/file-browser`                 | `FileBrowser`, `FileBrowserHandle`, ACL/navigation/slot/experience-data-source types                     | `@openviking/react/modules/file-browser/style.css`                             |
+| `@openviking/react/modules/file-browser/wiki-metadata`   | Wiki metadata helpers (`splitWikiMetadata`, `joinWikiBodyAndFooter`, `removeWikiFooterSeparator`)        | —                                                                              |
+| `@openviking/react/modules/console`                      | `Console`, `ConsoleActivationPanel`, `TaskNoticeCenter`, `ConsoleChatService`, task notice & bot helpers | `@openviking/react/modules/console/style.css` (or `activation-card/style.css`) |
+| `@openviking/react/modules/console/stacked-notification` | `StackedNotification` shared stacked toast/notice host                                                   | `@openviking/react/modules/console/stacked-notification/style.css`             |
+| `@openviking/react/modules/scope-cascade`                | `ScopeCascade`, cascade level/loader/selection types                                                     | `@openviking/react/modules/scope-cascade/style.css`                            |
+| `@openviking/react/client`                               | `OpenVikingProvider`, `createOvClient`, `OvClientError`, `markRequestErrorReported`                      | —                                                                              |
+| `@openviking/react/i18n`                                 | `initI18n`, `getI18n`                                                                                    | —                                                                              |
+| `@openviking/react/theme`                                | `OpenVikingThemeProvider`, `OpenVikingThemeProviderProps`                                                | —                                                                              |
+| `@openviking/react/icons`                                | Shared SVG icon components & `getFileTypeIcon`                                                           | —                                                                              |
+
+Category bundles `@openviking/react/components/style.css` and `@openviking/react/modules/style.css` are also available.
+
+## API conventions
+
+- **Controlled pairs**: Inputs use `value` / `onChange`, selections use `selectedKey` with `onRowSelect` (`FileTree`) or `onSelectionChange` (`AgentConnect`), and tabs use `activeKey` / `onActiveChange`.
+- **Slots**: Structural replacements (`emptyFallback`, `errorFallback`, `rowTrailing`, `toolbar`, etc.) live under `slots`. Pass stable component references for contextual component slots.
+- **Editor hints**: Hover any public component in your IDE for a standalone `@example` TSX snippet with imports and styles.
+- **Delivery safety (`Console`)**: When implementing a custom `chatOptions.service`, call `onAccepted` once the backend accepts the turn; throw an `Error` with `code: 'BOT_DELIVERY_UNKNOWN'` when delivery cannot be confirmed so history is preserved without silent duplicate resends.
+
+## Documentation
+
+- [Getting started](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/en/guide/getting-started.mdx)
+- [Internationalization](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/en/guide/i18n.mdx)
+- [Business components](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/en/components/index.mdx)
+- [Blocks](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/en/modules/index.mdx)
+- [Request client](https://github.com/volcengine/OpenViking/blob/main/frontend/packages/react/src/client/README.md)
+
+## License
+
+`@openviking/react` is licensed under AGPL-3.0-only, matching the OpenViking repository ([LICENSE](https://github.com/volcengine/OpenViking/blob/main/LICENSE)). Adapted Arco Design primitives (MIT) ship their notice in `LICENSE.arco-design`. Icon sources and licenses (including Apache-2.0 file-type icons) are documented in [`packages/icons`](https://github.com/volcengine/OpenViking/blob/main/frontend/packages/icons/README.md).

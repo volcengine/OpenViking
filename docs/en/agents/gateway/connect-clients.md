@@ -1,0 +1,185 @@
+---
+description: Connect Claude Code, Codex, chat apps, and SDKs to OpenViking Context API, configure built-in OpenViking tools, and manage long-conversation compaction.
+---
+
+# Connect clients & built-in tools
+
+Every client needs three things: the **gateway address** (`<server>/context`), a **gateway key** (`ovgw_…`, or a user's OpenViking API key if `openviking_keys: true`), and an enabled **upstream** speaking the client's API and model.
+
+Two universal rules: direct subscription logins are rejected (use an API-key upstream or proxy such as CLIProxyAPI for Codex), and OpenAI **Responses** clients must send full history with `store: false`.
+
+## Client settings at a glance {#client-settings}
+
+Copy ready-to-use snippets from Studio's **Connect** tab. Anthropic clients omit `/v1`; OpenAI-compatible clients add `/v1`; Ark SDKs add `/api/v3` or `/api/compatible`.
+
+| Client | Protocol | Base URL | Conversation recognition |
+| --- | --- | --- | --- |
+| [Claude Code](#claude-code) | Anthropic Messages | `https://ov.example.com/context` | Claude Code session header |
+| [Codex CLI](#codex-cli) | Responses | `https://ov.example.com/context/v1` | Codex session header |
+| [Chat clients / SDKs](#chat-clients-and-sdks) | Matching API | `…/context/v1` (Anthropic: `…/context`) | `X-OpenViking-Session` (recommended) |
+| [Open WebUI](#open-webui) | Chat Completions | `https://ov.example.com/context/v1` | `X-OpenViking-Session` |
+| [OpenCode / pi / DSH](#opencode-pi-dsh) | Any of the three | `…/context/v1` (Anthropic: `…/context`) | Session header or reply history |
+| [OpenClaw / Hermes](#openclaw-and-hermes) | Chat / Anthropic | `…/context/v1` (Anthropic: `…/context`) | Reply history / `session_affinity_header` |
+| [Ark / ModelArk SDKs](#ark-sdks) | Any of the three | `…/context/api/v3` or `…/context/api/compatible` | Client headers |
+
+## Common request headers {#common-headers}
+
+All `X-OpenViking-*` headers are stripped before forwarding upstream.
+
+### Bring your own provider key {#bring-your-own-provider-key}
+
+On `auth_mode: passthrough` upstreams, keep the gateway key in the client's API key field and pass `X-OpenViking-Upstream-Key: <provider-key>` on every request (missing returns `401 upstream_key_missing`).
+
+### Override context profile settings {#override-profile-settings}
+
+On a new conversation's first request, send `X-OpenViking-Context: {"recall":false,"disabled_tools":["rm","mv"]}` to override allowed fields (tools and limits can only narrow; sealing cannot be changed; see [Client overrides](studio-management.md#client-overrides)).
+
+### Tell memory apart by peer {#peer}
+
+When one key serves multiple counterparts, pass `X-OpenViking-Actor-Peer: <peer-id>` (single valid segment; invalid returns `400 peer_invalid`; falls back to `default_peer_id`). Recall includes that peer's memory and user messages tag `peer_id`; set `recall_peer_scope: "actor"` to exclude other peers. **Note**: peer scoping narrows recall only — issue [one key per person](studio-management.md#issue-a-key) for hard isolation.
+
+### Add custom headers per client {#add-a-header}
+
+| Client | Configuration |
+| --- | --- |
+| Claude Code | `export ANTHROPIC_CUSTOM_HEADERS=$'X-OpenViking-Upstream-Key: <key>\nX-OpenViking-Context: {"recall":false}'` |
+| Codex CLI | `http_headers` or `env_http_headers` under `[model_providers.openviking]` |
+| OpenAI / Anthropic SDKs | Client `default_headers` or per-call `extra_headers` |
+| Open WebUI | Custom headers JSON on the connection |
+
+## Client setup guides {#client-setup}
+
+### Claude Code {#claude-code}
+
+```bash
+export ANTHROPIC_BASE_URL=https://ov.example.com/context
+export ANTHROPIC_AUTH_TOKEN='<gateway-key>'
+export CLAUDE_CODE_GATEWAY_HINT_HEADERS=1
+```
+
+Omit `/v1`; `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` skips recall/saving on sub-agent and compaction calls. If the native Claude Code plugin is installed, the gateway [steps aside](overview.md#when-both-are-in-use).
+
+### Codex CLI {#codex-cli}
+
+Configure a **Responses** provider in `~/.codex/config.toml` (top-level keys before `[section]` headers) and export `OPENVIKING_GATEWAY_KEY`:
+
+```toml
+model_provider = "openviking"
+model = "<model>"
+
+[model_providers.openviking]
+name = "OpenViking Context API"
+base_url = "https://ov.example.com/context/v1"
+wire_api = "responses"
+env_key = "OPENVIKING_GATEWAY_KEY"
+```
+
+Codex tries WebSocket (HTTP 426) and falls back to HTTP automatically. For ChatGPT subscriptions, add [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) as a *Custom* **Responses** upstream.
+
+### Chat clients and SDKs {#chat-clients-and-sdks}
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="https://ov.example.com/context/v1", api_key="<gateway-key>")
+reply = client.chat.completions.create(
+    model="<model>",
+    messages=[{"role": "user", "content": "What did we decide about the release date?"}],
+    extra_headers={"X-OpenViking-Session": "chat-42"},
+)
+```
+
+- Pass `"stream_options": {"include_usage": true}` on streaming Chat Completions; Responses requires full history and `store: false`; Anthropic uses `…/context`.
+- Embedded apps can send `X-OpenViking-Session-Prefix: <prefix>` (1–32 alnum/`_`/`-`) to customize saved session prefixes.
+- Mid-stream provider drops or timeouts emit a protocol-native error event (`error` / `response.failed`) before closing the stream.
+
+### Open WebUI {#open-webui}
+
+Add an OpenAI-compatible connection (`https://ov.example.com/context/v1` + gateway key) in **Admin Panel → Settings → Connections**, set custom headers `{"X-OpenViking-Session":"{{CHAT_ID}}","X-OpenViking-Task":"{{TASK}}"}`, and set env `RAG_SYSTEM_CONTEXT=true` (users sharing one connection share memory).
+
+### OpenCode, pi, and DSH {#opencode-pi-dsh}
+
+Disable any native OpenViking plugin, export `OPENVIKING_GATEWAY_KEY`, and add an `openviking` provider (copy snippets from Studio's **Connect** tab):
+- **OpenCode** (`~/.config/opencode/opencode.json`): `baseURL: "https://ov.example.com/context/v1"`, `apiKey: "{env:OPENVIKING_GATEWAY_KEY}"`, `npm`: `@ai-sdk/openai-compatible`, `@ai-sdk/openai` (Responses), or `@ai-sdk/anthropic`.
+- **pi** (`~/.pi/agent/models.json`): `apiKey: "$OPENVIKING_GATEWAY_KEY"`, `api`: `openai-completions` / `openai-responses` (`…/context/v1`) or `anthropic-messages` (`…/context`).
+- **DSH** (`cordis.patch.yml`): same `api`/`baseURL` as pi under `llm-pi-ai → providers.openviking` with `apiKeyEnv: OPENVIKING_GATEWAY_KEY`.
+
+### OpenClaw and Hermes {#openclaw-and-hermes}
+
+Disable native plugins first (the gateway auto-skips heartbeat, cron, and sub-agent wake-ups):
+- **OpenClaw**: add `models.providers.openviking` (`baseUrl`, `api`, `apiKey`) and set `agents.defaults.model.primary` to `openviking/<model>`.
+- **Hermes** (`config.yaml`): set `api: "https://ov.example.com/context/v1"`, `api_key`, and `session_affinity_header: X-OpenViking-Session` (never hardcode a session ID in `extra_headers`).
+
+### Volcano Engine Ark and BytePlus ModelArk SDKs {#ark-sdks}
+
+Swap only the base URL and key — native `/api/v3/*` and `/api/compatible/v1/messages` routes work directly:
+
+```python
+from volcenginesdkarkruntime import Ark
+
+client = Ark(base_url="https://ov.example.com/context/api/v3", api_key="<gateway-key>")
+```
+
+## Verify connection and conversation recognition {#conversation-recognition}
+
+Send two messages in one chat and confirm Studio **Requests** shows both as `200`, under the same **Conversation**, with **Saving** = **On**. Header precedence:
+`X-OpenViking-Session` → `thread-id` → `x-claude-code-session-id` → `x-opencode-session-id` → `x-deepseek-harness-session-id` → `Ark-Agent-Session-Id` → `x-session-id` → `session-id` → `session_id` (requires `underscores_in_headers on` in nginx), falling back to latest assistant reply matching.
+
+## Built-in OpenViking tools {#openviking-tools}
+
+![One reply with OpenViking tools executed inside the gateway loop](/gateway/tool-loop.en.svg)
+
+With **OpenViking tools** enabled on both profile and upstream (default), the gateway runs `openviking_*` calls internally and replays rounds unchanged on later turns; client tools still pass back to the client.
+
+### Available tools, notices, and controls {#choose-tools}
+
+Tools mirror your OpenViking server's MCP surface (prefixed `openviking_`): `find`, `search`, `grep`, `glob`, `session_history`, `list`, `tree`, `read`, `remember`, `write`, `edit`, `add_resource`, `add_skill`, `rm`, `mv`, `download`.
+
+> **Warning**: selected tools run **without client approval prompts** (full set ≈ 3,500 input tokens). Uncheck `rm`/`mv` for chat apps (legacy `forget` disables both); use a plugin or MCP if per-call approval is required. **Show tool calls** emits one-line notices (e.g. `> OpenViking find: "..." — done`).
+
+### Client requirements and skip reasons {#client-requirements}
+
+Clients must resend full history (`store: false` on Responses). Tool availability locks on the first eligible request; inspect `tool_skip_reason` in **Requests**:
+
+| `tool_skip_reason` | Cause |
+| --- | --- |
+| `tools_require_full_history` | Responses lacked `store: false` or full history |
+| `upstream_tools_disabled` | Upstream disabled **Allow OpenViking tools** |
+| `tools_multiple_choices` / `tools_structured_output` | `n > 1` or structured output requested |
+| `tools_non_function` / `tools_forced_choice` | Non-function tool or `tool_choice` not `auto`/`none` |
+| `deepseek_reasoning_history_required` | DeepSeek thinking missing reasoning (enable **Restore reasoning** on upstream) |
+| `tool_name_collision` | Client already exposes OpenViking tools |
+| `tools_unavailable` / `tools_not_selected_at_session_start` | Tool discovery failed or zero tools selected |
+
+### Import files and skills {#import-files-and-skills}
+
+With `add_resource` / `add_skill` enabled: **URLs** import directly; **client shell tools** receive one-time `<public_url>/context/uploads` links (or `mcp_file_links: direct`); **embedded `base64`/`text` attachments** import without a shell (remote attachment URLs are not fetched; subject to `max_body_bytes`).
+
+### Tool limits and failure handling {#tool-limits}
+
+Configure under **Profiles → OpenViking tools → Advanced**: per-call timeout (default 30 s), result size (default 65,536 bytes), and optional rounds / token budget / total time (recommended for non-streaming clients; returns `504 tool_loop_timeout`). Single tool errors return to the model; interrupted writes never auto-retry.
+
+## Long conversations and compaction {#long-conversations}
+
+When estimated usage reaches **0.9** of the context window (**Compact at**), the gateway summarizes earlier turns (on by default; **Summary length** 8,000 tokens, plus 16,000 headroom for reasoning models).
+
+### Set the model context window {#context-window}
+
+Resolution order: (1) upstream **Models → Context windows** (immediate) → (2) profile **Default context window** → (3) fallback `1,000,000` tokens. **Always configure real windows for models under 1M** so compaction fires before provider rejection.
+
+### How compaction works and finding what was cut {#how-compaction-works}
+
+The gateway sends one non-streaming summary call to the same upstream/model (hitting the prompt cache; `summary_timeout_seconds` default 600 s). Pre-cut messages are replaced (preserving Claude thinking signatures) while soul and user profile stay intact. With saving enabled, pre-cut history saves immediately and the summary appends `openviking_session_history` (or `grep` + `read`) lookup guidance.
+
+### Compaction failures and side effects {#compaction-failures}
+
+- **Backoff**: summary failures forward full history, flag `compaction_failed`, and back off **60 s** (`still_over_threshold` keeps the summary and also backs off; see [Troubleshooting](operations.md#cache-compaction-and-degraded)).
+- **Side effects**: window recall budget resets; gateway commits send `enable_working_memory=false`; client histories over `max_body_bytes` return HTTP 413.
+
+### Experimental: agent-managed context windows {#agent-managed-context-windows}
+
+Adds `openviking_new_context(reason, notes, next_steps)` (starts a fresh window with zero extra summary call) and `openviking_context_remaining()`, appending `[context-status]` reminders at `0.7` (soft) and `0.85` (hard).
+
+## Next steps {#next-steps}
+
+- [Manage in Studio](studio-management.md) · [Operations & troubleshooting](operations.md) · [Gateway configuration reference](../../reference/config/gateway.md)

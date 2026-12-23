@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 
 from .app import create_app
 from .client import VikingClient, VikingError
-from .config import MOUNT_PATH, StandaloneGatewayConfig
+from .config import MOUNT_PATHS, StandaloneGatewayConfig
 from .management import request_credential
 
 logger = logging.getLogger(__name__)
@@ -38,8 +38,8 @@ async def check_openviking(config: StandaloneGatewayConfig) -> dict:
                 health = await viking.health(require_identity=False)
             except VikingError as error:
                 if config.host not in LOOPBACK_HOSTS and error.status >= 500:
-                    logger.warning(
-                        "Waiting for OpenViking before binding publicly: %s; retrying in %ss",
+                    logger.info(
+                        "gateway waiting for OpenViking before public bind error_code=%s delay_seconds=%s",
                         error.reason,
                         delay,
                     )
@@ -84,12 +84,12 @@ def build_encryptor(config: StandaloneGatewayConfig):
 
 
 def create_standalone_app(config: StandaloneGatewayConfig, studio_dir=None):
-    """Mount the gateway at ``MOUNT_PATH``; Studio, /health and the OV proxy stay at the root."""
+    """Mount the gateway at ``MOUNT_PATHS``; Studio, /health and the OV proxy stay at the root."""
     gateway = create_app(
         config, openviking_url=config.openviking_url, encryptor=build_encryptor(config)
     )
     for warning in gateway.state.warnings:
-        logger.warning("%s: %s", warning, WARNINGS[warning])
+        logger.warning("gateway public access configuration event=%s", warning)
     # A mounted app's lifespan does not run on its own; its error shapes apply here too.
     app = FastAPI(
         lifespan=lambda _app: gateway.router.lifespan_context(gateway),
@@ -167,5 +167,6 @@ def create_standalone_app(config: StandaloneGatewayConfig, studio_dir=None):
                 raise HTTPException(404)
             return FileResponse(root / "index.html")
 
-    app.mount(MOUNT_PATH, gateway)
+    for mount_path in MOUNT_PATHS:
+        app.mount(mount_path, gateway)
     return app

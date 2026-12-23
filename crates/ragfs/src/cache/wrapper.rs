@@ -2,9 +2,7 @@
 
 use super::envelope::QueryCacheEnvelope;
 use super::CacheMetrics;
-use crate::cache_runtime::{
-    CacheError, CacheResult, CacheRuntime, ScriptDefinition, ScriptRequest, ScriptValue,
-};
+use crate::cache_runtime::{CacheError, CacheResult, CacheRuntime, ScriptRequest, ScriptValue};
 use crate::core::filesystem::{apply_read_dir_options, normalize_prefix_path};
 use crate::core::internal_names::is_hidden_internal_name;
 use crate::core::{
@@ -27,6 +25,8 @@ use tracing::warn;
 use uuid::Uuid;
 use xxhash_rust::xxh3::xxh3_128;
 
+// V2 retains millisecond modification times; V1 payloads only stored seconds.
+const QUERY_CACHE_FORMAT_VERSION: u32 = 2;
 const QUERY_INDEX_GC_TRIGGER_THRESHOLD: u64 = 64;
 const UNLINK_MAX_RETRIES: u32 = 3;
 const UNLINK_RETRY_BASE_MS: u64 = 10;
@@ -96,19 +96,10 @@ redis.call("UNLINK", KEYS[1])
 redis.call("ZREM", KEYS[2], KEYS[1])
 return 1
 "#;
-const SCRIPT_DEFINITIONS: &[ScriptDefinition] = &[
-    ScriptDefinition {
-        id: BEGIN_FILL_SCRIPT_ID,
-        redis_lua: BEGIN_FILL_SCRIPT,
-    },
-    ScriptDefinition {
-        id: FILL_SCRIPT_ID,
-        redis_lua: FILL_SCRIPT,
-    },
-    ScriptDefinition {
-        id: DELETE_BUCKET_SCRIPT_ID,
-        redis_lua: DELETE_BUCKET_SCRIPT,
-    },
+const SCRIPT_DEFINITIONS: &[(&str, &str)] = &[
+    (BEGIN_FILL_SCRIPT_ID, BEGIN_FILL_SCRIPT),
+    (FILL_SCRIPT_ID, FILL_SCRIPT),
+    (DELETE_BUCKET_SCRIPT_ID, DELETE_BUCKET_SCRIPT),
 ];
 
 /// A provider-independent read-through filesystem cache.
@@ -119,6 +110,7 @@ pub struct CachedFileSystem {
     backend: Box<dyn FileSystem>,
     runtime: Arc<CacheRuntime>,
     service_name: String,
+    shared_redis_ttl: Option<Duration>,
     metrics: Arc<CacheMetrics>,
     inflight: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     index_gc_changes: Arc<AtomicU64>,
@@ -140,20 +132,30 @@ impl CachedFileSystem {
         runtime: Arc<CacheRuntime>,
         service_name: String,
     ) -> Self {
-        for definition in SCRIPT_DEFINITIONS {
+        for &(script_id, redis_lua) in SCRIPT_DEFINITIONS {
             runtime
-                .register_script(*definition)
+                .register_script(script_id.to_string(), redis_lua.to_string())
                 .expect("CacheFS script registration must succeed");
         }
         Self {
             backend,
             runtime,
             service_name,
+            shared_redis_ttl: None,
             metrics: Arc::new(CacheMetrics::default()),
             inflight: Mutex::new(HashMap::new()),
             index_gc_changes: Arc::new(AtomicU64::new(0)),
             index_gc_running: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Override the TTL for every query bucket when Redis is shared.
+    ///
+    /// `None` keeps every query bucket on the provider default TTL. This is a
+    /// retention bound for shared deployments, not a per-query priority.
+    pub fn with_shared_redis_ttl(mut self, ttl: Option<Duration>) -> Self {
+        self.shared_redis_ttl = ttl;
+        self
     }
 
     /// Return this wrapper's cache metrics.
@@ -195,6 +197,7 @@ impl CachedFileSystem {
         &self,
         key: &str,
         field: &str,
+        ttl_ms: u64,
     ) -> CacheResult<(Bytes, Option<Bytes>)> {
         let started = Instant::now();
         let result = self
@@ -205,7 +208,7 @@ impl CachedFileSystem {
                 args: vec![
                     Bytes::copy_from_slice(field.as_bytes()),
                     Bytes::from(Uuid::new_v4().to_string()),
-                    Bytes::from(self.default_ttl_ms().to_string()),
+                    Bytes::from(ttl_ms.to_string()),
                     Bytes::from(PENDING_EPOCH_TTL_MS.to_string()),
                     Bytes::from(current_time_ms().to_string()),
                     Bytes::from(u64::MAX.to_string()),
@@ -238,7 +241,14 @@ impl CachedFileSystem {
     }
 
     /// Store one query field and final index score only when its epoch is still current.
-    async fn cache_hash_put(&self, key: &str, epoch: Bytes, field: &str, value: Bytes) -> bool {
+    async fn cache_hash_put(
+        &self,
+        key: &str,
+        epoch: Bytes,
+        field: &str,
+        value: Bytes,
+        ttl_ms: u64,
+    ) -> bool {
         let started = Instant::now();
         let result = self
             .runtime
@@ -249,7 +259,7 @@ impl CachedFileSystem {
                     epoch,
                     Bytes::copy_from_slice(field.as_bytes()),
                     value,
-                    Bytes::from(self.default_ttl_ms().to_string()),
+                    Bytes::from(ttl_ms.to_string()),
                     Bytes::from(current_time_ms().to_string()),
                     Bytes::from(u64::MAX.to_string()),
                 ],
@@ -273,6 +283,17 @@ impl CachedFileSystem {
             .default_ttl()
             .map(|ttl| ttl.as_millis().min(u128::from(u64::MAX)) as u64)
             .unwrap_or(0)
+    }
+
+    /// Return the TTL for query buckets in a shared Redis deployment.
+    ///
+    /// The override applies uniformly because query buckets have no stable
+    /// file-body priority in the query-driven cache model.
+    fn query_ttl_ms(&self) -> u64 {
+        let default_ttl = self.default_ttl_ms();
+        self.shared_redis_ttl
+            .map(|ttl| ttl.as_millis().min(u128::from(u64::MAX)) as u64)
+            .unwrap_or(default_ttl)
     }
 
     /// Delete query cache buckets and remove them from the provider index atomically.
@@ -368,12 +389,13 @@ impl CachedFileSystem {
         query_hash: &str,
         request: Value,
         payload: &T,
+        ttl_ms: u64,
     ) where
         T: Serialize,
     {
         match QueryCacheEnvelope::new(request, payload).encode() {
             Ok(value) => {
-                self.cache_hash_put(bucket_key, epoch, query_hash, value)
+                self.cache_hash_put(bucket_key, epoch, query_hash, value, ttl_ms)
                     .await;
             }
             Err(_) => self.metrics.error(),
@@ -396,6 +418,7 @@ impl CachedFileSystem {
     {
         let normalized = normalize_path(path);
         let bucket_key = self.query_bucket_key(&normalized, op);
+        let ttl_ms = self.query_ttl_ms();
         if let Some(payload) = self.probe_query(&bucket_key, &query_hash, &request).await {
             self.metrics.query_hit();
             return Ok(payload);
@@ -406,7 +429,10 @@ impl CachedFileSystem {
         let (inflight, _) = self.acquire_inflight(&inflight_key).await;
         let inflight_guard = inflight.lock().await;
 
-        let epoch = match self.begin_query_fill(&bucket_key, &query_hash).await {
+        let epoch = match self
+            .begin_query_fill(&bucket_key, &query_hash, ttl_ms)
+            .await
+        {
             Ok((epoch, Some(value))) => match self.decode_query::<T>(&value, &request) {
                 Some(payload) => {
                     drop(inflight_guard);
@@ -422,7 +448,7 @@ impl CachedFileSystem {
         if let Ok(value) = &result {
             self.metrics.backend_fallback();
             if let Some(epoch) = epoch {
-                self.fill_query(&bucket_key, epoch, &query_hash, request, value)
+                self.fill_query(&bucket_key, epoch, &query_hash, request, value, ttl_ms)
                     .await;
             }
         }
@@ -617,7 +643,10 @@ impl CachedFileSystem {
     }
 
     fn query_index_key(&self) -> String {
-        format!("{{{}}}:ov:cacheidx:v1", self.service_name)
+        format!(
+            "{{{}}}:ov:cacheidx:v{QUERY_CACHE_FORMAT_VERSION}",
+            self.service_name
+        )
     }
 }
 
@@ -710,6 +739,9 @@ impl FileSystem for CachedFileSystem {
     }
 
     async fn stat(&self, path: &str) -> Result<FileInfo> {
+        if crate::core::context::FsContextView::current().bypass_cache() {
+            return self.backend.stat(path).await;
+        }
         let normalized = normalize_path(path);
         if is_internal_cache_path(&normalized) {
             return self.backend.stat(path).await;
@@ -770,6 +802,14 @@ impl FileSystem for CachedFileSystem {
         if is_internal_cache_path(&normalized) {
             return self.backend.grep(path, pattern, options).await;
         }
+        if !options.content_callbacks.is_empty() {
+            let mut result = self.backend.grep(path, pattern, options).await?;
+            result
+                .matches
+                .retain(|entry| !is_internal_entry_path(&entry.file));
+            result.count = result.matches.len();
+            return Ok(result);
+        }
 
         let (request, query_hash) = match canonical_query_request(json!({
             "path": normalized.as_str(),
@@ -781,6 +821,7 @@ impl FileSystem for CachedFileSystem {
             "level_limit": options.level_limit,
             "before_context": options.before_context,
             "after_context": options.after_context,
+            "files_with_matches": options.files_with_matches,
         })) {
             Ok(request) => request,
             Err(_) => {
@@ -980,7 +1021,7 @@ fn current_time_ms() -> u64 {
 fn query_bucket_key(service_name: &str, path: &str, op: &str) -> String {
     let normalized = normalize_path(path);
     format!(
-        "{{{}}}:ov:cache:v1:{}:{}",
+        "{{{}}}:ov:cache:v{QUERY_CACHE_FORMAT_VERSION}:{}:{}",
         service_name,
         encode_path_key(&normalized),
         op
@@ -991,10 +1032,13 @@ fn query_bucket_key(service_name: &str, path: &str, op: &str) -> String {
 fn query_descendant_pattern(service_name: &str, path: &str) -> String {
     let normalized = normalize_path(path);
     if normalized == "/" {
-        return format!("{{{}}}:ov:cache:v1:*", service_name);
+        return format!(
+            "{{{}}}:ov:cache:v{QUERY_CACHE_FORMAT_VERSION}:*",
+            service_name
+        );
     }
     format!(
-        "{{{}}}:ov:cache:v1:{}/*:*",
+        "{{{}}}:ov:cache:v{QUERY_CACHE_FORMAT_VERSION}:{}/*:*",
         service_name,
         encode_path_key(&normalized)
     )

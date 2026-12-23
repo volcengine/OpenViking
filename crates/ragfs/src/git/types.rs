@@ -5,7 +5,7 @@ use gix_hash::ObjectId;
 #[derive(Debug, Clone)]
 pub struct CommitRequest {
     pub account: String,
-    pub branch: String,                 // e.g. "main" — NOT the full "refs/heads/main"
+    pub branch: String, // e.g. "main" — NOT the full "refs/heads/main"
     pub message: String,
     /// Explicit candidate paths (account-relative, e.g. "resources/a.md").
     /// `None` means "enumerate the whole account tree".
@@ -16,6 +16,7 @@ pub struct CommitRequest {
 
 #[derive(Debug, Clone)]
 pub enum CommitResponse {
+    /// A persisted commit; `changed` is zero for an empty initial snapshot.
     Created {
         commit_oid: ObjectId,
         changed: usize,
@@ -23,8 +24,7 @@ pub enum CommitResponse {
         /// Existing hardcoded system pruning is not included.
         ignored: usize,
     },
-    /// No path produced an editor change; ref untouched. `commit_oid` is the
-    /// existing HEAD (or `ObjectId::null` if the branch did not exist).
+    /// No path changed on an existing branch; ref untouched. `commit_oid` is HEAD.
     Noop {
         commit_oid: ObjectId,
         /// Number of candidate paths skipped by user `.ovgitignore` rules.
@@ -62,6 +62,8 @@ pub struct LogRequest {
     pub branch: String,
     /// Maximum number of matching commits to return.
     pub limit: usize,
+    /// Number of matching commits to skip, at most `i64::MAX`.
+    pub offset: usize,
     /// Optional account-relative paths. File paths match exactly; directory
     /// paths match commits whose subtree changed.
     pub paths: Option<Vec<String>>,
@@ -132,6 +134,9 @@ pub struct RestoreRequest {
     /// What to restore from. Same resolution rules as `ShowRequest::target_ref`:
     /// 40-hex commit OID / short branch name / full `refs/heads/xxx`.
     pub source_commit: String,
+    /// Treat a missing scoped source subtree as empty; a source file remains invalid.
+    /// Compile rollback uses this for output directories with no versioned baseline files.
+    pub allow_missing_source: bool,
     /// If `true`, compute and return the diff but write nothing — no VFS
     /// writes, no new objects in the object store, no ref update.
     pub dry_run: bool,
@@ -236,4 +241,79 @@ pub struct RestoreWritebackPartial {
     /// `(account-relative path, error message)` for deletes that failed
     /// with a non-`NotFound` error after the ref already advanced.
     pub failed_deletes: Vec<(String, String)>,
+}
+
+/// Plan or apply the atomic removal of historical snapshots from an account.
+#[derive(Clone, Debug)]
+pub struct DeleteRequest {
+    /// Tenant owning the snapshot history.
+    pub account: String,
+    /// Full hexadecimal commit IDs, deduplicated in request order.
+    pub commit_ids: Vec<String>,
+    /// Return the authorization plan before publishing the overlay.
+    pub dry_run: bool,
+    /// Outer None allows internal retries. Some(None) pins an empty overlay.
+    pub expected_overlay_root: Option<Option<ObjectId>>,
+}
+
+/// File changes introduced by one target relative to its effective parent.
+#[derive(Debug)]
+pub struct DeletePlanEntry {
+    /// Commit being removed.
+    pub commit: ObjectId,
+    /// Branch containing this commit.
+    pub branch: String,
+    /// Sorted account-relative file paths used for authorization.
+    pub changed_paths: Vec<String>,
+}
+
+/// The same ancestry changes are returned by preview and execution.
+#[derive(Debug)]
+pub struct DeleteResponse {
+    /// True when the result describes a preview.
+    pub dry_run: bool,
+    /// Whether this service can physically reclaim snapshot objects.
+    pub gc_enabled: bool,
+    /// Target commits in request order.
+    pub deleted: Vec<ObjectId>,
+    /// Retained children and their effective parents after deletion.
+    pub reparented: Vec<(ObjectId, Vec<ObjectId>)>,
+    /// Changes used to authorize each target.
+    pub plan: Vec<DeletePlanEntry>,
+    /// For a preview, the generation to authorize. On success, the published generation.
+    pub overlay_root: Option<ObjectId>,
+    /// Unix timestamp used for the tombstones.
+    pub deleted_at: i64,
+    /// Earliest reclamation time in Unix seconds.
+    pub reclaim_after: i64,
+}
+
+/// Physical object reclamation statistics for one account.
+/// Summary of one account-level physical garbage collection.
+#[derive(Debug, Default)]
+pub struct GcReport {
+    /// Reason collection was skipped, when applicable.
+    /// Reason collection was skipped.
+    pub skipped: Option<String>,
+    /// Loose objects inspected.
+    /// Number of loose objects listed.
+    pub scanned: usize,
+    /// Objects physically removed.
+    /// Number of objects physically removed.
+    pub deleted: usize,
+    /// Compressed bytes reclaimed.
+    /// Compressed bytes reclaimed.
+    pub bytes_freed: u64,
+    /// Expired tombstones removed after their commit objects disappeared.
+    /// Number of expired logical deletion markers removed.
+    pub tombstones_purged: usize,
+    /// The reference set changed during marking.
+    /// A ref moved during the initial mark.
+    pub remarked: bool,
+    /// A verified SQL commit chain contributed mark roots.
+    /// At least one branch used a verified SQL commit chain.
+    pub used_commit_index: bool,
+    /// Wall-clock duration of collection.
+    /// Elapsed duration in milliseconds.
+    pub duration_ms: u64,
 }

@@ -1,16 +1,11 @@
-import type {
-  ForwardRefExoticComponent,
-  HTMLAttributes,
-  PropsWithoutRef,
-  ReactNode,
-  RefAttributes,
-} from 'react';
+import type { Ref } from 'react';
+import type { RootAttributes } from '../../shared/root-attributes.js';
+import type { ReactNode } from 'react';
 
 /**
- * 所有行的公共字段。行是按宿主展平后的顺序渲染的，因此 `id` 与 `depth` 每行都要有。
+ * 所有行的公共字段。宿主负责展平行，因此每行都需要 `id` 与 `depth`。
  *
- * Fields shared by every row. Rows render in the host-flattened order, so each
- * one carries its own `id` and `depth`.
+ * Fields shared by every host-flattened row. Each row carries its own `id` and `depth`.
  */
 export interface FileTreeRowBase {
   /**
@@ -41,11 +36,10 @@ export interface FileTreeChildRow extends FileTreeRowBase {
 
 /**
  * 树中一条可见的行。宿主把自己的树状态展开成有序行列表后传入，
- * 因此展开、分页、加载、错误行都由调用方决定，组件不感知树结构。
+ * 展开、分页、加载、错误行都由调用方决定。
  *
  * One visible row of the tree. The host flattens its own tree state into this
- * ordered list, so expansion, pagination, loading and error rows all come from
- * the caller and the component never inspects the tree structure.
+ * ordered list and supplies expansion, pagination, loading and error rows.
  */
 export type FileTreeRow =
   | FileTreeEntryRow
@@ -80,17 +74,7 @@ export interface FileTreeEntryRow extends FileTreeRowBase {
    * 节点类型：目录或文件。
    * Node type: directory or file.
    */
-  type:
-    /**
-     * 目录。
-     * Directory.
-     */
-    | 'directory'
-    /**
-     * 文件。
-     * File.
-     */
-    | 'file';
+  type: 'directory' | 'file';
   /**
    * 是否还有可加载的子节点。目录行未提供该字段时按「可以展开」处理，
    * 因此宿主在展开前无法得知子节点时无需传值；明确没有子节点时传 `false`。
@@ -110,10 +94,16 @@ export interface FileTreeEntryRow extends FileTreeRowBase {
    * without detail permission.
    */
   disabled?: boolean;
+  /** 允许展开但不选中，例如仅能遍历的目录。Allows expansion without selection. */
+  selectable?: boolean;
+  /** 搜索结果里被查询直接命中的行，祖先行不带；默认选中等优先级据此排序。 */
+  matched?: boolean;
+  /** 权限元数据，不展示标记或执行鉴权。Permission metadata; no badge or authorization. */
+  access?: 'read-only' | 'denied' | 'container';
   /**
-   * 名称下方的次要说明，例如摘要或行内描述。
-   * Secondary line under the name, for example an abstract or inline
-   * description.
+   * 名称右侧的次要说明，例如摘要或行内描述。
+   * Secondary text beside the name on the same row, for example an abstract or
+   * inline description.
    */
   description?: string;
   /**
@@ -219,8 +209,191 @@ export interface FileTreeEmptyRow extends FileTreeChildRow {
 }
 
 /**
- * 可替换文案，组件内置英文默认值。
- * Replaceable copy; the component ships English defaults.
+ * 目录语义键。组件按行 `uri` 的路径结构判定，用它取说明与触发行为文案。
+ *
+ * 判定规则属于组件内部实现，宿主只需按需覆盖文案；键为空表示该路径没有内置说明。
+ *
+ * Semantic key of a directory. The component derives it from the structure of a
+ * row's `uri` and uses it to pick the description and trigger copy.
+ *
+ * The matching rules are internal; a host only overrides copy. An unmatched path
+ * has no built-in description.
+ */
+export type FileTreeInfoKey =
+  /**
+   * 用户根目录，`viking://user/{id}`。
+   * User root, `viking://user/{id}`.
+   */
+  | 'userRoot'
+  /**
+   * 长期记忆，`/memories`。
+   * Long-term memory, `/memories`.
+   */
+  | 'memories'
+  /**
+   * 按应用或工作区隔离的上下文，`/peers`。
+   * Context isolated per application or workspace, `/peers`.
+   */
+  | 'peers'
+  /**
+   * 密钥等敏感配置，`/privacy`。
+   * Keys and other sensitive configuration, `/privacy`.
+   */
+  | 'privacy'
+  /**
+   * 用户私有资料，`/resources`。
+   * Private user knowledge, `/resources`.
+   */
+  | 'userResources'
+  /**
+   * 会话与任务记录，`/sessions`。
+   * Conversation and task records, `/sessions`.
+   */
+  | 'sessions'
+  /**
+   * 个人技能，`/skills`。
+   * Personal skills, `/skills`.
+   */
+  | 'skills'
+  /**
+   * 用户身份与背景，`/memories/profile.md`。
+   * User identity and background, `/memories/profile.md`.
+   */
+  | 'profile'
+  /**
+   * 个性化偏好，`/memories/preferences`。
+   * Personalized preferences, `/memories/preferences`.
+   */
+  | 'preferences'
+  /**
+   * 人物、项目、组织等实体，`/memories/entities`。
+   * People, projects and organizations, `/memories/entities`.
+   */
+  | 'entities'
+  /**
+   * 按日期归档的关键事件，`/memories/events`。
+   * Key events archived by date, `/memories/events`.
+   */
+  | 'events'
+  /**
+   * Agent 名称与人设，`/memories/identity.md`。
+   * Agent name and persona, `/memories/identity.md`.
+   */
+  | 'identity'
+  /**
+   * Agent 行为准则，`/memories/soul.md`。
+   * Agent behaviour guidelines, `/memories/soul.md`.
+   */
+  | 'soul'
+  /**
+   * 用于经验训练的交互案例，`/memories/cases`。
+   * Interaction cases used to train experience, `/memories/cases`.
+   */
+  | 'cases'
+  /**
+   * 可复用的任务执行轨迹，`/memories/trajectories`。
+   * Reusable task trajectories, `/memories/trajectories`.
+   */
+  | 'trajectories'
+  /**
+   * 自动提炼的执行经验，`/memories/experiences`。
+   * Distilled execution experience, `/memories/experiences`.
+   */
+  | 'experiences'
+  /**
+   * 数据库内共享的资料，`viking://resources`。
+   * Knowledge shared across the database, `viking://resources`.
+   */
+  | 'sharedResources'
+  /**
+   * Agent 能力根目录，`viking://agent`。
+   * Agent capability root, `viking://agent`.
+   */
+  | 'agentRoot'
+  /**
+   * Agent 的通信端点配置，`viking://agent/endpoints`。
+   * Agent communication endpoint configuration, `viking://agent/endpoints`.
+   */
+  | 'agentEndpoints'
+  /**
+   * Agent 的支付能力配置，`viking://agent/payments`。
+   * Agent payment capability configuration, `viking://agent/payments`.
+   */
+  | 'agentPayments'
+  /**
+   * Agent 的技能注册表，`viking://agent/skills`。
+   * Agent skill registry, `viking://agent/skills`.
+   */
+  | 'agentSkills'
+  /**
+   * Agent 的工具配置，`viking://agent/tools`。
+   * Agent tool configuration, `viking://agent/tools`.
+   */
+  | 'agentTools'
+  /**
+   * 记忆根目录，`viking://memory`。
+   * Memory root, `viking://memory`.
+   */
+  | 'memoryRoot'
+  /**
+   * 外部知识根目录，`viking://resource`。
+   * External knowledge root, `viking://resource`.
+   */
+  | 'resourceRoot'
+  /**
+   * 会话根目录，`viking://session`。
+   * Session root, `viking://session`.
+   */
+  | 'sessionRoot'
+  /**
+   * 内置资产根目录，`viking://system`。
+   * Built-in asset root, `viking://system`.
+   */
+  | 'systemRoot';
+
+/**
+ * 目录说明文案。未提供的键跟随 i18next；传空字符串表示该键不显示。
+ *
+ * Directory copy. Keys left out follow i18next; an empty string hides that
+ * key.
+ */
+export interface FileTreeInfoLabels {
+  /**
+   * 说明，显示在浮层标题下方，部分键也显示在文件树行内。
+   * Description shown below the tooltip title and, for some keys, inline.
+   */
+  description?: Partial<Record<FileTreeInfoKey, string>>;
+  /**
+   * 触发行为，说明该节点在什么条件下被写入或生成，只显示在浮层。
+   * Trigger copy: when this node is written or generated. Tooltip only.
+   */
+  triggerBehavior?: Partial<Record<FileTreeInfoKey, string>>;
+  /**
+   * 浮层里各行的字段名。
+   * Field names used inside the tooltip.
+   */
+  field?: {
+    /**
+     * 可选的说明标签，显示在浮层说明正文前。
+     * Optional label shown before the tooltip description.
+     */
+    description?: string;
+    /**
+     * 「触发行为」字段名。
+     * Label of the trigger row.
+     */
+    triggerBehavior?: string;
+    /**
+     * 「路径」字段名。
+     * Label of the path row.
+     */
+    path?: string;
+  };
+}
+
+/**
+ * 可替换文案，组件内置中英文文案。
+ * Replaceable copy with built-in Chinese and English defaults.
  */
 export interface FileTreeLabels {
   /**
@@ -228,6 +401,12 @@ export interface FileTreeLabels {
    * Empty tree message.
    */
   empty?: string;
+  /** 展开空目录后的提示。Message inside an expanded empty directory. */
+  emptyDirectory?: string;
+  /** 共享资源及 Agent 根目录的标签。Label on the shared resources and agent roots. */
+  shared?: string;
+  /** 系统根目录的标签。Label on the system root. */
+  system?: string;
   /**
    * 加载失败提示。
    * Load failure message.
@@ -260,19 +439,34 @@ export interface FileTreeLabels {
    * node name.
    */
   collapse?: string;
+  /**
+   * 目录说明与浮层字段名。省略时使用内置文案。
+   * Directory copy and tooltip field names; built-in copy is used when omitted.
+   */
+  info?: FileTreeInfoLabels;
 }
 
-/**
- * 树的插槽。目前只有工具栏，页面层可自行决定内容与交互。
- * Slots of the tree. Only the toolbar for now; the page layer owns its content
- * and interaction.
- */
+/** 行插槽。Row content slots. */
+export interface FileTreeRowSlotProps {
+  row: FileTreeEntryRow;
+}
+export interface FileTreeIconSlotProps extends FileTreeRowSlotProps {
+  children: ReactNode;
+}
+export interface FileTreeDirectoryIconSlotProps extends FileTreeIconSlotProps {
+  expanded: boolean;
+}
 export interface FileTreeSlots {
-  /**
-   * 树上方的工具栏，例如搜索、导入来源、刷新。
-   * Toolbar above the tree, for example search, import sources or refresh.
-   */
-  toolbar?: ReactNode;
+  loadingFallback?: ReactNode;
+  errorFallback?: ReactNode;
+  emptyFallback?: ReactNode;
+  rowLeading?: import('react').ComponentType<FileTreeRowSlotProps>;
+  rowTrailing?: import('react').ComponentType<FileTreeRowSlotProps>;
+  /** Pass null to suppress row tooltips. */
+  rowTooltip?: FileTreeRowTooltip | null;
+  /** Return children to use the default type icon. */
+  fileIcon?: import('react').ComponentType<FileTreeIconSlotProps>;
+  directoryIcon?: import('react').ComponentType<FileTreeDirectoryIconSlotProps>;
 }
 
 /**
@@ -313,125 +507,63 @@ export interface FileTreeOperations {
   loadMore?: (row: FileTreeLoadMoreRow) => Promise<void>;
   /** 重新加载失败的子节点。Retries a failed children load. */
   retry?: (row: FileTreeErrorRow) => Promise<void>;
-  /** 打开保留策略设置。Opens retention policy settings. */
-  openRetentionSettings?: (uri: string) => Promise<void>;
 }
 
-/**
- * 目录树的公开接口。
- * Public interface of the file tree.
- *
- * 组件渲染行并通知成功的操作；工具栏、搜索、导入、权限流程都由页面层实现，
- * 通过 `toolbar` 插槽注入。
- * The component renders rows and reports successful operations. Toolbars, search,
- * import and permission flows belong to the page layer and are injected
- * through the `toolbar` slot.
- */
-export interface FileTreeProps extends Omit<
-  HTMLAttributes<HTMLDivElement>,
-  'children' | 'onSelect'
-> {
+/** 文件树渲染行，工具栏由宿主在树外组合。Compose toolbar actions outside the tree. */
+export type FileTreeProps = FileTreeBaseProps &
+  (
+    | {
+        /** 单选行 id。只读时可省略。Single selected row ID. */
+        selectedKey?: string | null;
+        selectedKeys?: never;
+      }
+    | {
+        /** 多选行 id 列表，不能同时传 selectedKey。Selected IDs for multiple selection. */
+        selectedKeys: readonly string[];
+        selectedKey?: never;
+      }
+  );
+interface FileTreeBaseProps extends RootAttributes {
   /**
-   * 按渲染顺序排列的可见行。
+   * 按渲染顺序排列的可见行。静态数据可从 @openviking/react/components/file-tree 导入 toFileTreeRows。
    * Visible rows in render order.
    */
   rows: readonly FileTreeRow[];
   /**
-   * 操作的执行能力；省略对应方法时禁用该操作。
-   * Operation capabilities; omitting a method disables its operation.
+   * 异步操作，提供方法后同名回调仅在成功时触发。
+   * Optional async operations. Matching callbacks only fire on success.
    */
   operations?: FileTreeOperations;
   /**
-   * 当前选中的行 id，由宿主持有。
-   * Selected row id, owned by the host.
+   * 是否正在首次加载。
+   * Whether the initial tree load is pending.
    */
-  selectedId?: string | null;
-  /**
-   * 首次加载是否已完成。
-   * Whether the tree has finished its first load.
-   */
-  isReady?: boolean;
-  /**
-   * 首次加载期间替代行列表显示的内容。
-   * Rendered instead of rows while the first load runs.
-   */
-  loadingFallback?: ReactNode;
-  /**
-   * 整体加载失败时替代行列表显示的内容，通常包含标题与重试入口。
-   * Rendered instead of rows when the whole tree failed to load, usually with a
-   * title and a retry entry.
-   */
-  errorFallback?: ReactNode;
-  /**
-   * 树中没有条目时显示的内容。
-   * Rendered instead of rows when the tree has no entries.
-   */
-  emptyFallback?: ReactNode;
-  /**
-   * 树的插槽。工具栏由页面层实现，可以是搜索、导入来源、刷新等任意组合。
-   * Slots of the tree. The toolbar is implemented by the page layer and can
-   * hold search, import sources, refresh or any other combination.
-   */
+  treeLoading?: boolean;
+  /** 行内容和状态插槽。Row and state slots. */
   slots?: FileTreeSlots;
   /**
-   * 可替换文案，缺省为英文。
-   * Replaceable copy; English by default.
+   * 可替换文案，未提供的项使用当前语言的内置文案。
+   * Replaceable copy; omitted fields follow i18next.
    */
   labels?: FileTreeLabels;
+
   /**
-   * 为行元素追加属性。返回的 `className` 会与组件自身的类名合并，
-   * 其余属性覆盖到行元素上，用于一次性高亮、埋点或自定义 `data-*`。
-   * Extra attributes for a row element. The returned `className` is merged with
-   * the component's own classes and the remaining attributes are applied to
-   * the row element, for one-off highlights, analytics or custom `data-*`.
+   * 单独提供回调即可执行操作。同时提供同名 operations 方法时，仅在异步执行成功后通知。
+   * Each handler works on its own. With a matching operation it reports success only.
    */
-  getRowAttributes?: (row: FileTreeRow) => HTMLAttributes<HTMLDivElement>;
-  /**
-   * 渲染行尾的看板指示器。返回 `null` 时该行不显示指示器。内容与交互都由
-   * 宿主决定，包括点击行为与折叠时的数量角标。
-   * Renders the dashboard indicator at the end of a row. Returning `null` shows
-   * no indicator. Both the content and its interaction belong to the host,
-   * including the click behaviour and any collapsed-count badge.
-   */
-  renderDashboard?: (row: FileTreeEntryRow) => ReactNode;
-  /**
-   * 渲染行的悬停浮层内容。返回 `null` 时不展示；延迟、定位与悬停抑制
-   * 由组件处理。
-   * Renders the hover content of a row. Returning `null` shows nothing; the
-   * component handles the delay, positioning and hover suppression.
-   */
-  renderRowTooltip?: (row: FileTreeEntryRow) => ReactNode;
-  /**
-   * 条目成功选中后触发，参数为选中的条目；失败时不触发。
-   * Called after an entry is selected successfully; not called on failure.
-   */
-  onSelect?: (row: FileTreeEntryRow) => void;
-  /**
-   * 目录成功展开或折叠后触发，参数为操作的条目；失败时不触发。
-   * Called after a directory expands or collapses successfully; not called on failure.
-   */
+  onRowSelect?: (row: FileTreeEntryRow) => void;
+  /** 展开或收起目录时通知宿主更新可见行。Update visible rows after toggling a directory. */
   onToggleExpand?: (row: FileTreeEntryRow) => void;
-  /**
-   * 下一页子节点加载成功后触发；失败时不触发。
-   * Called after the next page of children loads successfully; not called on failure.
-   */
-  onLoadMore?: (row: FileTreeLoadMoreRow) => void;
-  /**
-   * 重新加载子节点成功后触发；重试失败时不触发。
-   * Called after retrying a children load succeeds; not called on failure.
-   */
-  onRetry?: (row: FileTreeErrorRow) => void;
-  /**
-   * 保留策略设置成功打开后触发，参数为对应 URI；失败时不触发。
-   * Called after retention settings open successfully, with the URI; not called on failure.
-   */
-  onOpenRetentionSettings?: (uri: string) => void;
 }
 
 /**
  * 目录树组件，可通过 ref 查找行或滚动到指定行。
  * A file-tree component whose ref supports row lookup and scrolling.
  */
-export type FileTreeComponent = ForwardRefExoticComponent<
-  PropsWithoutRef<FileTreeProps> & RefAttributes<FileTreeHandle>
->;
+export type FileTreeComponent = (
+  props: FileTreeProps & { ref?: Ref<FileTreeHandle> },
+) => import('react').ReactElement | null;
+
+/** Resolves content synchronously so a null result suppresses both the popover
+ * and its trigger. This is a content resolver, not a mounted component. */
+export type FileTreeRowTooltip = (props: FileTreeRowSlotProps) => ReactNode;

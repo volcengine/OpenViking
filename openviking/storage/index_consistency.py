@@ -5,12 +5,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from itertools import chain
+from typing import Any, Iterable
 
 from openviking.core.context import ResourceContentType
-from openviking.core.namespace import is_session_uri
+from openviking.core.namespace import is_session_uri, uri_parts
+from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_policy_for_uri
+from openviking.privacy.data_policy import is_user_global_policy_uri
 from openviking.server.identity import RequestContext
-from openviking.storage.expr import Eq
+from openviking.server.skill_history import is_skill_history_uri
+from openviking.session.memory.agent_file import SOUL_FILENAME
+from openviking.storage.vector_ids import vector_record_id
 from openviking.utils.embedding_utils import get_resource_content_type
 from openviking_cli.utils.logger import get_logger
 from openviking_cli.utils.uri import VikingURI
@@ -18,6 +23,7 @@ from openviking_cli.utils.uri import VikingURI
 logger = get_logger(__name__)
 
 NON_INDEX_SCOPES = frozenset({"session"})
+NON_INDEX_USER_DIRECTORIES = frozenset({"settings", "privacy"})
 PUBLIC_MISSING_RECORD_LIMIT = 20
 ERROR_DETAILS_MISSING_RECORD_LIMIT = 1
 
@@ -75,78 +81,23 @@ class IndexConsistencyReport:
         }
 
 
-def _join_uri(base_uri: str, rel_path: str) -> str:
-    return VikingURI(base_uri).join(rel_path).uri
-
-
-def _entry_uri(root_uri: str, entry: dict[str, Any]) -> str:
-    uri = entry.get("uri")
-    if isinstance(uri, str) and uri:
-        return uri
-    rel_path = str(entry.get("rel_path") or "")
-    return _join_uri(root_uri, rel_path)
-
-
-def _is_index_scope(uri: str) -> bool:
+def is_index_source_uri(uri: str, *, is_directory: bool) -> bool:
+    """Identify content paths eligible for index validation or recomputation."""
     try:
-        return VikingURI(uri).scope not in NON_INDEX_SCOPES and not is_session_uri(uri)
-    except Exception:
+        parts = uri_parts(uri)
+    except ValueError:
         return False
-
-
-def _leaf_name(uri_or_path: str) -> str:
-    return uri_or_path.rstrip("/").split("/")[-1]
-
-
-async def _read_text_if_exists(viking_fs, uri: str, ctx: RequestContext) -> str:
-    try:
-        if not await viking_fs.exists(uri, ctx=ctx):
-            return ""
-        content = await viking_fs.read_file(uri, ctx=ctx)
-        return content.decode("utf-8") if isinstance(content, bytes) else str(content)
-    except Exception:
-        return ""
-
-
-def _directory_candidates(
-    root_uri: str,
-    entries: list[dict[str, Any]],
-) -> list[tuple[str, str]]:
-    candidates: list[tuple[str, str]] = []
-    if root_uri != "viking://" and _is_index_scope(root_uri):
-        candidates.append((root_uri, ""))
-
-    for entry in entries:
-        if not entry.get("isDir"):
-            continue
-        uri = _entry_uri(root_uri, entry)
-        if not _is_index_scope(uri):
-            continue
-        rel_path = str(entry.get("rel_path") or "")
-        candidates.append((uri, rel_path))
-    return candidates
-
-
-def _file_candidates(
-    root_uri: str,
-    entries: list[dict[str, Any]],
-) -> list[tuple[str, str, str]]:
-    candidates: list[tuple[str, str, str]] = []
-    for entry in entries:
-        if entry.get("isDir"):
-            continue
-        size = entry.get("size")
-        if isinstance(size, int) and not isinstance(size, bool) and size == 0:
-            continue
-        uri = _entry_uri(root_uri, entry)
-        if not _is_index_scope(uri):
-            continue
-        rel_path = str(entry.get("rel_path") or "")
-        name = str(entry.get("name") or _leaf_name(rel_path))
-        if name.startswith("."):
-            continue
-        candidates.append((uri, rel_path, name))
-    return candidates
+    if not parts or parts[0] in NON_INDEX_SCOPES or is_session_uri(uri):
+        return False
+    if (not is_directory and parts[-1].startswith(".")) or is_skill_history_uri(uri):
+        return False
+    if namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
+        return False
+    if parts[0] != "user" or len(parts) < 3:
+        return True
+    if parts[2] in NON_INDEX_USER_DIRECTORIES:
+        return False
+    return parts[2:] != ["memories", SOUL_FILENAME] and not is_user_global_policy_uri(uri)
 
 
 async def build_index_expectations(
@@ -154,19 +105,60 @@ async def build_index_expectations(
     root_uri: str,
     entries: list[dict[str, Any]],
     ctx: RequestContext,
+    *,
+    include_root: bool = True,
+    expected_dir_levels: dict[str, set[int]] | None = None,
 ) -> tuple[IndexExpectation, ...]:
     """Build the index records expected from current filesystem content."""
+    del viking_fs, ctx
     expectations: list[IndexExpectation] = []
+    nonempty_sidecars: set[str] = set()
+    if expected_dir_levels is None:
+        for entry in entries:
+            if entry.get("isDir"):
+                continue
+            size = entry.get("size")
+            if isinstance(size, int) and not isinstance(size, bool) and size == 0:
+                continue
+            rel_path = str(entry.get("rel_path") or "")
+            name = str(entry.get("name") or rel_path.rstrip("/").rsplit("/", 1)[-1])
+            if name not in {".abstract.md", ".overview.md"}:
+                continue
+            entry_uri = entry.get("uri")
+            if not isinstance(entry_uri, str) or not entry_uri:
+                entry_uri = VikingURI(root_uri).join(rel_path).uri
+            nonempty_sidecars.add(entry_uri)
 
-    for uri, rel_path in _directory_candidates(root_uri, entries):
-        abstract = await _read_text_if_exists(viking_fs, f"{uri}/.abstract.md", ctx)
-        overview = await _read_text_if_exists(viking_fs, f"{uri}/.overview.md", ctx)
-        if abstract:
-            expectations.append(IndexExpectation(uri=uri, rel_path=rel_path, level=0))
-        if overview:
-            expectations.append(IndexExpectation(uri=uri, rel_path=rel_path, level=1))
+    root_entry = {"uri": root_uri, "isDir": True}
+    source_entries = chain((root_entry,), entries) if include_root else entries
+    for entry in source_entries:
+        is_directory = bool(entry.get("isDir"))
+        size = entry.get("size")
+        if not is_directory and isinstance(size, int) and not isinstance(size, bool) and size == 0:
+            continue
+        rel_path = str(entry.get("rel_path") or "")
+        uri = entry.get("uri")
+        if not isinstance(uri, str) or not uri:
+            uri = VikingURI(root_uri).join(rel_path).uri
+        if not is_index_source_uri(uri, is_directory=is_directory):
+            continue
 
-    for uri, rel_path, name in _file_candidates(root_uri, entries):
+        if is_directory:
+            parts = uri_parts(uri)
+            # Memory directories can have saved descriptions without indexed summaries.
+            if parts[0] == "user" and parts[2:3] == ["memories"]:
+                continue
+            for level, filename in ((0, ".abstract.md"), (1, ".overview.md")):
+                has_text = (
+                    level in expected_dir_levels.get(uri, ())
+                    if expected_dir_levels is not None
+                    else f"{uri}/{filename}" in nonempty_sidecars
+                )
+                if has_text:
+                    expectations.append(IndexExpectation(uri=uri, rel_path=rel_path, level=level))
+            continue
+
+        name = str(entry.get("name") or rel_path.rstrip("/").rsplit("/", 1)[-1])
         if get_resource_content_type(name) == ResourceContentType.TEXT:
             expectations.append(IndexExpectation(uri=uri, rel_path=rel_path, level=2))
 
@@ -180,25 +172,46 @@ def _record_level(record: dict[str, Any]) -> int | None:
     return level
 
 
-async def _fetch_index_records(vector_store, uri: str, ctx: RequestContext) -> list[dict[str, Any]]:
-    if not vector_store or not hasattr(vector_store, "filter"):
-        return []
+async def fetch_records_by_targets(
+    vector_store,
+    targets: Iterable[tuple[str, int]],
+    ctx: RequestContext,
+    *,
+    output_fields: list[str],
+    strict_errors: bool = False,
+) -> dict[str, list[dict[str, Any]]]:
+    """Batch-fetch collection data-plane records by deterministic vector_record_id."""
+    if not vector_store or not hasattr(vector_store, "get_strict"):
+        return {}
 
-    kwargs = {
-        "filter": Eq("uri", uri),
-        "limit": 10,
-        "output_fields": ["uri", "level"],
-    }
+    expected_by_id: dict[str, tuple[str, int]] = {}
+    for uri, level in targets:
+        expected_by_id.setdefault(vector_record_id(ctx.account_id, uri, level), (uri, level))
+    if not expected_by_id:
+        return {}
+
     try:
-        return await vector_store.filter(**kwargs, ctx=ctx)
-    except TypeError:
-        try:
-            return await vector_store.filter(**kwargs)
-        except Exception as exc:
-            logger.warning(f"Failed to check vector index records for {uri}: {exc}")
+        fetched = await vector_store.get_strict(
+            list(expected_by_id), ctx=ctx, output_fields=output_fields
+        )
     except Exception as exc:
-        logger.warning(f"Failed to check vector index records for {uri}: {exc}")
-    return []
+        if strict_errors:
+            raise
+        logger.info("Failed to fetch vector records: %s", type(exc).__name__)
+        return {}
+
+    records_by_uri: dict[str, list[dict[str, Any]]] = {}
+    for record in fetched:
+        expected = expected_by_id.get(str(record.get("id") or ""))
+        if expected is None:
+            continue
+        uri, level = expected
+        record_uri = record.get("uri")
+        if record_uri is not None and str(record_uri) != uri:
+            continue
+        if _record_level(record) == level:
+            records_by_uri.setdefault(uri, []).append(record)
+    return records_by_uri
 
 
 async def check_index_consistency(
@@ -207,22 +220,40 @@ async def check_index_consistency(
     root_uri: str,
     entries: list[dict[str, Any]],
     ctx: RequestContext,
+    *,
+    include_root: bool = True,
+    found_levels_by_uri: dict[str, set[int]] | None = None,
+    expected_dir_levels: dict[str, set[int]] | None = None,
 ) -> IndexConsistencyReport:
     """Check that filesystem content has the expected vector index records."""
-    expectations = await build_index_expectations(viking_fs, root_uri, entries, ctx)
-    missing_records: list[IndexExpectation] = []
+    expectations = await build_index_expectations(
+        viking_fs,
+        root_uri,
+        entries,
+        ctx,
+        include_root=include_root,
+        expected_dir_levels=expected_dir_levels,
+    )
+    if not expectations:
+        return IndexConsistencyReport(expected=expectations, missing_records=())
 
-    records_by_uri: dict[str, dict[int, dict[str, Any]]] = {}
-    for expectation in expectations:
-        if expectation.uri not in records_by_uri:
-            records = await _fetch_index_records(vector_store, expectation.uri, ctx)
-            records_by_uri[expectation.uri] = {
-                level: record for record in records if (level := _record_level(record)) is not None
-            }
-        record = records_by_uri[expectation.uri].get(expectation.level)
-        if record is None:
-            missing_records.append(expectation)
+    if found_levels_by_uri is None:
+        records_by_uri = await fetch_records_by_targets(
+            vector_store,
+            ((item.uri, item.level) for item in expectations),
+            ctx,
+            output_fields=["uri", "level"],
+        )
+        found_levels_by_uri = {
+            uri: {level for record in records if (level := _record_level(record)) is not None}
+            for uri, records in records_by_uri.items()
+        }
 
+    missing_records = [
+        expectation
+        for expectation in expectations
+        if expectation.level not in found_levels_by_uri.get(expectation.uri, ())
+    ]
     return IndexConsistencyReport(
         expected=expectations,
         missing_records=tuple(missing_records),

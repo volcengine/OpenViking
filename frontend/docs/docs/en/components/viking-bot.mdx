@@ -1,0 +1,717 @@
+# VikingBot
+
+Shows the conversation messages your app provides, with a composer and a pending-interaction area: sending, stopping and opening resources are reported through callbacks, and the component sends no requests.
+
+## Quick start
+
+Set a parent height. Pass `messages` and `onSend` for text chat. The example replies locally. The component owns the draft. The host owns messages, transport, identity and attachments.
+
+```tsx file="../../_demos/viking-bot-basic.tsx" preview
+
+```
+
+### When to use
+
+- You need to show an AI conversation in your own page, including replies, reasoning and tool-call activity, a composer and a session history entry.
+- You want to decide how the conversation service, streaming requests and file uploads are connected. The component only renders and does not need `OpenVikingProvider`.
+- When you use [Console](../modules/console), the conversation view is built in and needs no separate setup.
+
+### Styles and setup
+
+The style entry already contains the theme baseline and the built-in message list and composer styles, so it can be imported on its own.
+
+Pass only `messages` for a read-only transcript, add `onSend` to enable input, and change the React `key` when switching independent conversations. For controlled drafts, attachments, or references, compose `VikingBotComposer` inside `slots.composer`.
+
+## More examples
+
+### Message timeline
+
+The example has a reasoning and tool-call timeline, search result cards, Markdown replies, a message action button and a system notice; expand a tool call to see the search results, and click a `viking://` address in a reply or a result card to show the opened URI below the example.
+
+```tsx file="../../_demos/viking-bot-timeline.tsx" preview
+
+```
+
+This read-only example uses fixed data.
+
+### Attachment limit
+
+Select up to 10 attachments, then hover the disabled add-file button to see the limit. Removing an attachment enables it again. The example keeps selected attachments in the browser and does not upload them.
+
+```tsx file="../../_demos/viking-bot-attachment-limit.tsx" preview
+
+```
+
+### User messages
+
+User messages sit on the right with attachments outside the bubble, and a message with only attachments gets no empty bubble; click an attachment or the copy button, and the value the callback receives appears below the example.
+
+```tsx file="../../_demos/viking-bot-user-messages.tsx" preview
+
+```
+
+### File and directory references
+
+Reference tags in the composer show the full URI, so files with the same name stay distinguishable; the first 5 are shown and the rest collapse into `+N`, and clicking a tag or sending shows the callback value below the example.
+
+```tsx file="../../_demos/viking-bot-references.tsx" preview
+
+```
+
+When sending with references, the host organizes the references and the user's question into one prompt for the model: an opening instruction, each file or directory under a references heading (for example, `### References`), and the user's text as typed under a question heading (for example, `### Question`).
+
+Passing both `displayText` and `references` on a user message shows only the user's original question in the bubble and copied text, displays selected resources as tags above the bubble, and preserves the full prompt for model calls.
+
+### Pending interaction
+
+Demonstrates output-directory, text, schedule and repair forms. The directory flow includes search, automatic reveal, child creation, permission status and a fresh check on submit. Data and operations are simulated offline.
+
+```tsx file="../../_demos/viking-bot-interaction.tsx" preview
+
+```
+
+**Import the interaction panel separately**
+
+```tsx
+import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
+import '@openviking/react/components/viking-bot/interaction/style.css';
+```
+
+### Select a directory
+
+Provide rows and search callbacks through `customOption.directoryPicker`. The interaction panel owns the dialog and draft. Search for `wiki` and confirm, or enter `error` to keep the last results on failure. Clear the search to recover. If your app already has a picker, use `customOption.onOpen` and call `select` when confirmed.
+
+```tsx file="../../_demos/viking-bot-custom-directory.tsx" preview
+
+```
+
+### Standalone composer
+
+Provide `onSend` to receive the submitted text. To create or switch sessions, pass `sessions` to `VikingBot`.
+
+```tsx file="../../_demos/composer-local.tsx" preview
+
+```
+
+:::details Rendering failure
+
+### Rendering failure
+
+When host content fails to render, the component shows the default fallback: an illustration, a message and a Retry display button. Pass `slots.errorFallback` to replace it.
+
+```tsx file="../../_demos/viking-bot-crash.tsx" preview
+
+```
+
+:::
+
+## API
+
+### VikingBot
+
+Use `slots.message` to render a row from its `message` prop, including actions and accessible content. Use `slots.messageList` to replace the entire list.
+
+| Property        | Description                                                                                                                                                             | Type                                                  | Default  |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | -------- |
+| ref             | Handle for the built-in editor                                                                                                                                          | `RefObject<VikingBotComposerRef \| null>`             | -        |
+| messages        | Messages of the current session                                                                                                                                         | `readonly VikingBotMessage[]`                         | Required |
+| streaming       | Partial reply. Supply `onCancel` only if the reply can be stopped.                                                                                                      | `VikingBotStreamingState & { onCancel?: () => void }` | -        |
+| sessions        | Optional controls. Omit items to keep just session identity and the new-session action.                                                                                 | `VikingBotSessions`                                   | -        |
+| interaction     | A pending question that replaces the composer                                                                                                                           | `VikingBotInteractionProps`                           | -        |
+| onSend          | In local mode a successful return or resolution clears the submitted text. Throw or reject to keep it and report an error. Edits during the request survive completion. | `(draft: VikingBotDraft) => void \| Promise<void>`    | -        |
+| onOpenUri       | Called with a resource URI when the user opens a resource in a message, locates the current session or opens a reference tag in the composer                            | `(uri: string) => void`                               | -        |
+| onCopy          | Takes over copying, including the session ID and date diagnostics; when omitted, user messages use the built-in copy and assistant replies show no copy button          | `(text: string) => void \| Promise<void>`             | -        |
+| onMessageAction | Called when an action button on a message is clicked                                                                                                                    | `(messageId: string, actionKey: string) => void`      | -        |
+| slots           | Conversation regions and error fallback; see `VikingBotSlots` below                                                                                                     | `VikingBotSlots`                                      | -        |
+| labels          | Overrides interface text; all keys are listed in `VikingBotLabels`                                                                                                      | `VikingBotLabels`                                     | -        |
+
+### VikingBotSlots
+
+| Property      | Description                                                                                                                                                                      | Type                                           | Default |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------- |
+| message       | Customize a single row                                                                                                                                                           | `ComponentType<{ message: VikingBotMessage }>` | -       |
+| header        | Replaces the header, so the built-in session controls are hidden; `null` hides the header                                                                                        | `ReactNode`                                    | -       |
+| headerActions | Extra controls in the session controls of the header; hidden when `header` is set                                                                                                | `ReactNode`                                    | -       |
+| footer        | Content between the message area and the composer                                                                                                                                | `ReactNode`                                    | -       |
+| emptyState    | Content shown when there are no messages or streaming parts; the welcome area when omitted (text from `labels.welcomeTitle` and `labels.welcomeDescription`), nothing for `null` | `ReactNode`                                    | -       |
+| messageList   | Replaces the message area, empty state included; `null` hides it                                                                                                                 | `ReactNode`                                    | -       |
+| composer      | Replace the editor and own submission. Hidden during questions.                                                                                                                  | `ReactNode`                                    | -       |
+
+:::details Messages, tool calls and streaming
+
+### VikingBotMessage
+
+| Property      | Description                                                                                                                                                              | Type                                                                                | Default  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | -------- |
+| id            | Unique identifier of the message                                                                                                                                         | `string`                                                                            | Required |
+| role          | Message role; `system` renders as a notice and `tool` is for standalone tool blocks                                                                                      | `'user' \| 'assistant' \| 'system' \| 'tool'`                                       | Required |
+| parts         | Content of the message, made of parts                                                                                                                                    | `readonly VikingBotMessagePart[]`                                                   | Required |
+| references    | Selected resources displayed separately above the user query bubble; original `parts` are retained                                                                       | `readonly VikingBotReference[]`                                                     | -        |
+| turnId        | Turn identifier; adjacent assistant messages whose `turnId` is equal, or missing on either one, are shown merged as one turn                                             | `string`                                                                            | -        |
+| createdAt     | Creation time as an ISO string; shown on hover or focus for user messages and for the last assistant reply with text in each turn, formatted by the application language | `string`                                                                            | -        |
+| streaming     | Whether the assistant message is still being generated; a loading bubble shows when `true` and there are no parts                                                        | `boolean`                                                                           | -        |
+| interrupted   | The assistant reply stopped before completion                                                                                                                            | `boolean`                                                                           | -        |
+| tone          | Tone of a `system` message; `'error'` shows an inline notice with a subtle red background and thin border                                                                | `'info' \| 'error'`                                                                 | `'info'` |
+| clientError   | Client-only failure, excluded from saved messages and model input                                                                                                        | `Error`                                                                             | -        |
+| action        | Action button under the message; clicking it calls `onMessageAction`                                                                                                     | `VikingBotMessage['action']`                                                        | -        |
+| answerSummary | Readable answer rows for user bubbles and copying; original `parts` are retained                                                                                         | `readonly { label: string; value: string }[]`                                       | -        |
+| actions       | Actions kept when messages of one turn are merged, each with its original message ID; generated by the component, so you normally do not set it                          | `readonly { messageId: string; action: NonNullable<VikingBotMessage['action']> }[]` | -        |
+
+### VikingBotMessage.action
+
+| Property       | Description                                                                 | Type                                                         | Default  |
+| -------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------ | -------- |
+| key            | Action identifier, passed as the second argument of `onMessageAction`       | `string`                                                     | Required |
+| label          | Button text; `key` is shown when omitted                                    | `ReactNode`                                                  | -        |
+| appearance     | Use `'pill'` for a pill-shaped button                                       | `'pill'`                                                     | -        |
+| icon           | Decorative button icon                                                      | `ReactNode`                                                  | -        |
+| loading        | Shows a spinner and disables the button                                     | `boolean`                                                    | false    |
+| status         | Action status; the button is disabled when it is `'pending'` or `'success'` | `'idle' \| 'pending' \| 'submitted' \| 'success' \| 'error'` | -        |
+| disabledReason | Disables the button and shows the reason as a hover hint                    | `string`                                                     | -        |
+
+### VikingBotMessagePart
+
+Each part in `VikingBotMessage.parts` is told apart by `type`, and `VikingBotMessagePart` is the union of the eight part types below.
+
+### VikingBotTextPart
+
+| Property    | Description                                                                       | Type                    | Default      |
+| ----------- | --------------------------------------------------------------------------------- | ----------------------- | ------------ |
+| type        | Part type                                                                         | `'text'`                | Required     |
+| text        | Text content                                                                      | `string`                | Required     |
+| displayText | Text used for rendering and copying; `text` retains the original content          | `string`                | -            |
+| format      | Text format: `'markdown'` renders Markdown and `'plain'` shows the text literally | `'plain' \| 'markdown'` | `'markdown'` |
+
+### VikingBotReasoningPart
+
+| Property    | Description                                                                                                           | Type               | Default  |
+| ----------- | --------------------------------------------------------------------------------------------------------------------- | ------------------ | -------- |
+| type        | Part type                                                                                                             | `'reasoning'`      | Required |
+| text        | Reasoning text                                                                                                        | `string`           | Required |
+| running     | Whether the reasoning is still being generated                                                                        | `boolean`          | `false`  |
+| groupId     | Identifier of the activity block; adjacent reasoning and tool-call parts with the same `groupId` merge into one block | `string`           | -        |
+| startedAt   | Start time, a millisecond timestamp or an ISO string                                                                  | `number \| string` | -        |
+| completedAt | End time, in the same format as `startedAt`                                                                           | `number \| string` | -        |
+| durationMs  | Duration in milliseconds; not shown below 1000                                                                        | `number`           | -        |
+
+### VikingBotIterationPart
+
+| Property  | Description                                 | Type          | Default  |
+| --------- | ------------------------------------------- | ------------- | -------- |
+| type      | Part type                                   | `'iteration'` | Required |
+| iteration | Iteration number, shown as a `#N` separator | `number`      | Required |
+
+### VikingBotContextPart
+
+| Property    | Description                                                    | Type                                | Default  |
+| ----------- | -------------------------------------------------------------- | ----------------------------------- | -------- |
+| type        | Part type                                                      | `'context'`                         | Required |
+| uri         | URI of the referenced resource, passed to `onOpenUri` on click | `string`                            | Required |
+| contextType | Reference category; does not affect display                    | `'memory' \| 'resource' \| 'skill'` | Required |
+| label       | Display name; the full URI is shown when omitted               | `string`                            | -        |
+| abstract    | Reference summary, shown as a hover hint                       | `string`                            | -        |
+
+`VikingBotTask` uses the [ConsoleTaskSnapshot](../modules/console#consoletasksnapshot) fields.
+
+### VikingBotToolPart
+
+| Property    | Description                                                                                                                                                             | Type                                               | Default  |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | -------- |
+| type        | Part type                                                                                                                                                               | `'tool'`                                           | Required |
+| id          | Unique identifier of the tool call, paired with the `id` of a `tool_result` part                                                                                        | `string`                                           | Required |
+| name        | Tool name                                                                                                                                                               | `string`                                           | Required |
+| status      | Call status, which sets the icon and title in the timeline                                                                                                              | `'pending' \| 'running' \| 'completed' \| 'error'` | Required |
+| input       | Call input, shown as JSON                                                                                                                                               | `Record<string, unknown>`                          | -        |
+| output      | Call output text; formatted when it parses as JSON                                                                                                                      | `string`                                           | -        |
+| tasks       | Background task snapshots, separate from tool invocation status                                                                                                         | `readonly VikingBotTask[]`                         | -        |
+| results     | Search result cards that replace the raw output when set and non-empty; your app converts the search response into cards, and the component does not look at tool names | `readonly VikingBotToolResultLink[]`               | -        |
+| durationMs  | Duration in milliseconds; not shown below 1000                                                                                                                          | `number`                                           | -        |
+| startedAt   | Start time, a millisecond timestamp or an ISO string                                                                                                                    | `number \| string`                                 | -        |
+| completedAt | End time, in the same format as `startedAt`                                                                                                                             | `number \| string`                                 | -        |
+| groupId     | Identifier of the activity block                                                                                                                                        | `string`                                           | -        |
+| server      | MCP server name; the tool title is shown as `server.name`                                                                                                               | `string`                                           | -        |
+| endpoint    | Backend endpoint of the call; the built-in view does not show it                                                                                                        | `{ method: string; path: string }`                 | -        |
+
+### VikingBotToolResultPart
+
+| Property | Description                                                                                                   | Type                                 | Default  |
+| -------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------ | -------- |
+| type     | Part type                                                                                                     | `'tool_result'`                      | Required |
+| id       | Match calls within an iteration. Use the group to disambiguate repeated IDs. Unmatched results stay separate. | `string`                             | Required |
+| name     | Tool name                                                                                                     | `string`                             | Required |
+| output   | Tool output text                                                                                              | `string`                             | Required |
+| tasks    | Background task snapshots, separate from tool invocation status                                               | `readonly VikingBotTask[]`           | -        |
+| results  | Search result cards, same rules as `VikingBotToolPart.results`                                                | `readonly VikingBotToolResultLink[]` | -        |
+| isError  | Whether the result is an error; the matching call is shown as failed when `true`                              | `boolean`                            | `false`  |
+| groupId  | Identifier of the activity block; once merged, the call's `groupId` applies                                   | `string`                             | -        |
+
+### VikingBotToolResultLink
+
+| Property | Description                                                                                                  | Type     | Default  |
+| -------- | ------------------------------------------------------------------------------------------------------------ | -------- | -------- |
+| uri      | Resource URI, passed to `onOpenUri` when the card is clicked; the card is disabled when no callback is given | `string` | Required |
+| label    | Card title; the last segment of the URI when omitted                                                         | `string` | -        |
+| score    | Similarity, shown as a number with two decimals                                                              | `number` | -        |
+
+### VikingBotImagePart
+
+| Property | Description                                           | Type      | Default  |
+| -------- | ----------------------------------------------------- | --------- | -------- |
+| type     | Part type                                             | `'image'` | Required |
+| src      | Image source                                          | `string`  | Required |
+| alt      | Accessible alternative text                           | `string`  | `''`     |
+| detail   | Image detail level; the built-in view does not use it | `string`  | -        |
+
+### VikingBotAttachmentPart
+
+| Property   | Description                                                                        | Type           | Default  |
+| ---------- | ---------------------------------------------------------------------------------- | -------------- | -------- |
+| type       | Part type                                                                          | `'attachment'` | Required |
+| name       | File name; attachments in user messages are shown outside the bubble               | `string`       | Required |
+| uri        | Resource URI of the attachment; clicking the attachment calls `onOpenUri` when set | `string`       | -        |
+| previewUrl | Attachment preview URL; the built-in view does not use it                          | `string`       | -        |
+| mimeType   | MIME type; the built-in view does not use it                                       | `string`       | -        |
+
+### VikingBotStreamingState
+
+| Property    | Description                                                                                                     | Type                              | Default           |
+| ----------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------- | ----------------- |
+| parts       | Parts generated so far; a loading bubble shows when empty                                                       | `readonly VikingBotMessagePart[]` | Required          |
+| iteration   | Current iteration number; the built-in view does not use it                                                     | `number`                          | Required          |
+| insertIndex | Where the streaming content is inserted, shown before `messages[insertIndex]`; appended at the end when omitted | `number`                          | `messages.length` |
+
+:::
+
+:::details Attachments, drafts, sessions and references
+
+### VikingBotAttachment
+
+| Property     | Description                                                                                                | Type                                             | Default  |
+| ------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------- |
+| key          | Unique identifier of the attachment                                                                        | `string`                                         | Required |
+| uploadId     | Identifier returned by the upload service                                                                  | `string`                                         | -        |
+| name         | File name                                                                                                  | `string`                                         | Required |
+| status       | Upload status; shows a hint and disables sending during upload or after failure                            | `'pending' \| 'uploading' \| 'ready' \| 'error'` | -        |
+| errorMessage | Hint shown when the upload fails; `labels.attachmentUploadFailed` is shown when omitted                    | `string`                                         | -        |
+| previewUrl   | Preview URL; the composer does not use it and passes it back to callbacks unchanged                        | `string`                                         | -        |
+| mimeType     | MIME type; the composer does not use it and passes it back to callbacks unchanged                          | `string`                                         | -        |
+| sizeBytes    | Size in bytes, `null` when unknown; the composer does not use it and passes it back to callbacks unchanged | `number \| null`                                 | -        |
+
+### VikingBotDraft
+
+| Property    | Description                                                                          | Type                             | Default  |
+| ----------- | ------------------------------------------------------------------------------------ | -------------------------------- | -------- |
+| text        | Entered text with surrounding whitespace removed                                     | `string`                         | Required |
+| attachments | Attachments at send time, which are the `attachments` you passed                     | `readonly VikingBotAttachment[]` | Required |
+| references  | Selected references, kept apart from the text; present only when `references` is set | `readonly VikingBotReference[]`  | -        |
+
+### VikingBotSessions
+
+| Property       | Description                                                                                                                                 | Type                                                                         | Default |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------- |
+| items          | Omit to hide history. An empty array still offers an empty list.                                                                            | `readonly VikingBotSession[]`                                                | -       |
+| onActiveChange | Required when items are provided.                                                                                                           | `(id: string) => void`                                                       | -       |
+| onNew          | Called on creation. Omit to hide the new session action.                                                                                    | `() => void`                                                                 | -       |
+| scopeKey       | Stable key or object reference for the current account and session service. Change it when either changes to close any open confirmation.   | `string \| object`                                                           | -       |
+| activeKey      | Current session ID; when set, the header shows a copyable session ID (shortened in the middle when long) and the history list highlights it | `string`                                                                     | -       |
+| currentUri     | Resource URI of the current session; a locate button shows when set together with `onOpenUri`                                               | `string`                                                                     | -       |
+| loading        | Whether session history is loading                                                                                                          | `boolean`                                                                    | `false` |
+| error          | Error from loading session history                                                                                                          | `string`                                                                     | -       |
+| hasMore        | Whether more history sessions exist; "Load more" shows when either pagination callback is provided                                          | `boolean`                                                                    | `false` |
+| onOpenHistory  | Called when the session history list opens                                                                                                  | `() => void`                                                                 | -       |
+| onRename       | Persist a session title and enable renaming from history                                                                                    | `(id: string, title: string) => Promise<boolean \| void> \| boolean \| void` | -       |
+| onRemove       | Delete the session after confirmation                                                                                                       | `(id: string) => Promise<boolean \| void> \| boolean \| void`                | -       |
+| onLoadMore     | Return the pending request. Cancel it when the panel closes or the session changes.                                                         | `(signal: AbortSignal) => unknown`                                           | -       |
+
+When `activeKey` is outside the loaded pages, the open history panel requests more pages until it finds the session, reaches the last page, or no new sessions appear. Return the loading promise or set `loading` until the page is ready. Closing the panel or changing its account or current session aborts the signal passed to `onLoadMore`. The panel discards late completion and error notifications from that request.
+
+Return `false` or reject to keep the session action dialog open on failure.
+
+### VikingBotSession
+
+| Property  | Description                                                                    | Type     | Default  |
+| --------- | ------------------------------------------------------------------------------ | -------- | -------- |
+| id        | Session ID                                                                     | `string` | Required |
+| title     | Session title                                                                  | `string` | Required |
+| updatedAt | Last update time as an ISO string; no time is shown when omitted or unparsable | `string` | -        |
+
+### VikingBotQuickInput
+
+| Property    | Description                                  | Type        | Default  |
+| ----------- | -------------------------------------------- | ----------- | -------- |
+| id          | Unique identifier of the quick input         | `string`    | Required |
+| label       | Button text                                  | `string`    | Required |
+| prompt      | Text filled into the draft on click          | `string`    | Required |
+| icon        | Icon shown before the text                   | `ReactNode` | -        |
+| description | Description shown on hover or keyboard focus | `string`    | -        |
+
+### VikingBotReferences
+
+To link a directory tree to the composer, write its selected directory to `references.value` as `{ uri, name, type: 'directory' }`. The directory appears above the input. Use `onChange` to receive the updated list when a tag is removed and `onOpenUri` to locate a directory when its tag is clicked.
+
+| Property      | Description                                                                                                                                                                                         | Type                                                  | Default  |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | -------- |
+| rows          | Files and directories that can be selected, using the row structure of [FileTree](./file-tree); your app handles expansion, paging and permission filtering, and `disabled` rows cannot be selected | `readonly FileTreeRow[]`                              | Required |
+| value         | Selected references, controlled                                                                                                                                                                     | `readonly VikingBotReference[]`                       | Required |
+| onChange      | Called when a reference is added or removed, with the complete new list                                                                                                                             | `(references: readonly VikingBotReference[]) => void` | Required |
+| onQueryChange | Called when the search text changes so your app can return filtered `rows`; when omitted, the component filters `rows` by name and URI                                                              | `(query: string) => void`                             | -        |
+| onOpenChange  | Called when either reference picker opens or closes, so your app can load candidates on demand                                                                                                      | `(open: boolean) => void`                             | -        |
+| onLoadMore    | Called for a load-more row with the ID of its parent                                                                                                                                                | `(parentId: string) => void`                          | -        |
+| onRetry       | Called with the parent ID for a failed branch, or without an ID for the picker-level error                                                                                                          | `(parentId?: string) => void`                         | -        |
+| onExpand      | Called when a directory is expanded or collapsed, with its URI, so your app can update `rows`                                                                                                       | `(uri: string) => void`                               | -        |
+| loading       | Whether candidates are loading                                                                                                                                                                      | `boolean`                                             | `false`  |
+| error         | Error from loading candidates, shown in place of the list                                                                                                                                           | `string`                                              | -        |
+
+### VikingBotReference
+
+| Property | Description                                  | Type                    | Default  |
+| -------- | -------------------------------------------- | ----------------------- | -------- |
+| uri      | Resource URI, also the key for deduplication | `string`                | Required |
+| name     | Name, used to pick the file-type icon        | `string`                | Required |
+| type     | File or directory                            | `'file' \| 'directory'` | Required |
+
+:::
+
+:::details Composer, message list and labels
+
+### VikingBotComposer
+
+Use `onSend` for local drafts. Supply `value` and `onChange` for controlled editing. A lone `value` is read-only and excludes `onSend`.
+
+| Property    | Description                                                                                                                  | Type                                               | Default |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------- |
+| status      | `disabled` prevents edits. `replying` pauses sending while allowing draft edits.                                             | `"disabled" \| "replying"`                         | -       |
+| files       | Requires `items`, `onAddFiles` and `onRemove`. `accept` hints to the picker. The host validates and uploads files. Limit 10. | `VikingBotFiles`                                   | -       |
+| value       | Controlled text. Omit for a local draft.                                                                                     | `string`                                           | -       |
+| references  | Candidates and selected file and directory references; the reference entry is hidden when omitted                            | `VikingBotReferences`                              | -       |
+| quickInputs | Quick inputs shown above the input box; clicking one fills the draft without sending                                         | `readonly VikingBotQuickInput[]`                   | -       |
+| onChange    | Controlled input is read-only when omitted.                                                                                  | `(value: string) => void`                          | -       |
+| onSend      | Return a promise for asynchronous sends. The host manages attachments.                                                       | `(draft: VikingBotDraft) => void \| Promise<void>` | -       |
+| onOpenUri   | Called with the URI when a reference tag is clicked                                                                          | `(uri: string) => void`                            | -       |
+| slots       | Extra `actions` and render `errorFallback`                                                                                   | `VikingBotComposerSlots`                           | -       |
+| labels      | Overrides interface text; all keys are listed in `VikingBotLabels`                                                           | `VikingBotLabels`                                  | -       |
+| className   | Class name applied to the root element                                                                                       | `string`                                           | -       |
+| ref         | Imperative handle of the composer                                                                                            | `Ref<VikingBotComposerRef>`                        | -       |
+
+### VikingBotLabels
+
+Override interface strings on demand (defaults follow the global i18n language), including `placeholder`, `send`, `stop`, `welcomeTitle`, `welcomeDescription`, `copy`, `copied`, `newSession`, and `history`. See the exported `VikingBotLabels` TypeScript type for the full key list. Formatting callback:
+
+| Property        | Description                                                           | Type                        | Default                                        |
+| --------------- | --------------------------------------------------------------------- | --------------------------- | ---------------------------------------------- |
+| attachmentLimit | Tooltip formatter receiving `10` when the attachment limit is reached | `(limit: number) => string` | `Upload up to {limit} attachments per message` |
+
+### VikingBotDebugContext
+
+Optional diagnostic context fields (`sessionId`, `agentId`, `agentSessionId`, `workspaceId`, `accountId`, `userId`, `mode`) attached when copying diagnostic JSON via double-clicking a message timestamp.
+
+### VikingBotComposerRef
+
+| Property   | Description                                     | Type                     | Default |
+| ---------- | ----------------------------------------------- | ------------------------ | ------- |
+| setText    | Replaces the input text and calls `onChange`    | `(text: string) => void` | -       |
+| appendText | Appends text to the end of the current draft    | `(text: string) => void` | -       |
+| focus      | Focuses the input box with the caret at the end | `() => void`             | -       |
+
+:::
+
+:::details Human input, forms and directory permissions
+
+### VikingBotInteraction
+
+| Property   | Description                                                                                                                                                                                                 | Type                                                                | Default  |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | -------- |
+| request    | The current question                                                                                                                                                                                        | `VikingBotInteractionRequest`                                       | Required |
+| requestKey | Assign a stable ID per question. Change it for a new question, never for a translation. Changing an external step also resets the answer.                                                                   | `string`                                                            | -        |
+| disabled   | Whether the form is disabled                                                                                                                                                                                | `boolean`                                                           | `false`  |
+| submitting | Whether a submission is in progress; the form is disabled meanwhile                                                                                                                                         | `boolean`                                                           | `false`  |
+| error      | Why the last submission failed, displayed inside the form                                                                                                                                                   | `ReactNode`                                                         | -        |
+| onSubmit   | Without this callback submission is disabled. Return a promise to lock submission until it settles.                                                                                                         | `(answer: VikingBotInteractionAnswer) => void \| Promise<void>`     | -        |
+| onCancel   | Called when the interaction is abandoned; the cancel button is hidden when omitted                                                                                                                          | `() => void`                                                        | -        |
+| slots      | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display)                                                                                                  | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -        |
+| labels     | Overrides interface text; all keys are listed in `VikingBotInteractionLabels`; `answer` is the accessible name of a text answer, `progress` receives the index and total, and `weekdays` starts with Monday | `VikingBotInteractionLabels`                                        | -        |
+| fields     | Labels, help, validators and control renderers for built-in fields                                                                                                                                          | `VikingBotInteractionFields`                                        | -        |
+| className  | Class name applied to the root element                                                                                                                                                                      | `string`                                                            | -        |
+
+The interaction area uses the library’s own form and controls. A failed submission preserves the draft and displays an error for retry; cancelling restores the initial values and returns a sequence to its first step. Missing answers, empty custom input and invalid schedules disable submission. Text questions are required by default; set `required: false` for optional input.
+
+### VikingBotInteractionLabels
+
+| Property                    | Description                                           | Type                                       | Default                                                                                           |
+| --------------------------- | ----------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| answer                      | Text answer label                                     | `string`                                   | Answer                                                                                            |
+| title                       | Area and fallback question title                      | `string`                                   | Needs your input                                                                                  |
+| submit                      | Submit action                                         | `string`                                   | Submit                                                                                            |
+| next                        | Advance to the next step                              | `string`                                   | Next                                                                                              |
+| previous                    | Return to the previous step                           | `string`                                   | Previous                                                                                          |
+| cancel                      | Cancel action                                         | `string`                                   | Cancel                                                                                            |
+| other                       | Custom option                                         | `string`                                   | Other                                                                                             |
+| progress                    | Step progress; the index starts at 0                  | `(index: number, total: number) => string` | `${index + 1} / ${total}`                                                                         |
+| scheduleNone                | No updates option                                     | `string`                                   | Do not update                                                                                     |
+| scheduleDaily               | Daily option                                          | `string`                                   | Daily                                                                                             |
+| scheduleWeekly              | Weekly option                                         | `string`                                   | Weekly                                                                                            |
+| scheduleTime                | Update time label                                     | `string`                                   | Update time                                                                                       |
+| scheduleWeekday             | Update day label                                      | `string`                                   | Update day                                                                                        |
+| scheduleFrequency           | Update frequency label                                | `string`                                   | Update frequency                                                                                  |
+| scheduleHour                | Hours list label                                      | `string`                                   | Hours                                                                                             |
+| scheduleMinute              | Minutes list label                                    | `string`                                   | Minutes                                                                                           |
+| required                    | Incomplete selection message                          | `string`                                   | Please complete this question                                                                     |
+| timeInvalid                 | Invalid time message                                  | `string`                                   | Enter a valid time in HH:mm format (00:00–23:59)                                                  |
+| weekdayRequired             | Missing weekday message                               | `string`                                   | Choose a day for the weekly update                                                                |
+| submitFailed                | Submission failure without details                    | `string`                                   | Submission failed. Please try again.                                                              |
+| weekdays                    | Day names, Monday through Sunday                      | `readonly string[]`                        | ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']                    |
+| directoryPickerTitle        | Directory modal title                                 | `string`                                   | Choose a save directory                                                                           |
+| directoryPickerConfirm      | Confirm directory action                              | `string`                                   | Use this directory                                                                                |
+| directoryPickerHint         | Hint before selection                                 | `string`                                   | Choose a directory                                                                                |
+| directoryTarget             | Output directory label                                | `string`                                   | Output directory                                                                                  |
+| directorySelected           | Selected directory prefix                             | `string`                                   | Selected target:                                                                                  |
+| directorySearch             | Directory search placeholder                          | `string`                                   | Directory name                                                                                    |
+| directoryEmpty              | Empty search message                                  | `string`                                   | No search results                                                                                 |
+| directoryPermissionChecking | Permission check in progress                          | `string`                                   | Reading directory permissions                                                                     |
+| directoryPermissionHint     | Required permissions for writing and creating folders | `string`                                   | Choose a writable directory. Creating a child requires edit or manage permission.                 |
+| directoryPermissionWritable | Writable status and submission recheck                | `string`                                   | This directory is writable. Permissions will be checked again on submit.                          |
+| directoryNotWritable        | Directory is read-only                                | `string`                                   | This directory is read-only. Choose another directory.                                            |
+| directoryUnavailable        | Directory is unavailable                              | `string`                                   | Choose an existing directory                                                                      |
+| directoryCheckFailed        | Directory permission check failed                     | `string`                                   | Could not verify the directory and write permission. Retry or choose another directory.           |
+| directoryCreate             | Open the new folder form                              | `string`                                   | New subdirectory                                                                                  |
+| directoryCreateTitle        | New folder form title                                 | `string`                                   | Subdirectory                                                                                      |
+| directoryName               | New folder name label                                 | `string`                                   | Directory name                                                                                    |
+| directoryNameHint           | How to name the new folder                            | `string`                                   | Enter one child directory name under the parent above, not a full path.                           |
+| directoryNameInvalid        | Invalid folder name                                   | `string`                                   | Enter one directory name without path separators, URL reserved characters, or surrounding spaces. |
+| directoryCreateConfirm      | Confirm folder creation                               | `string`                                   | Create and select                                                                                 |
+| directoryCreateFailed       | Folder creation failed                                | `string`                                   | Could not create the directory. Check permissions and retry.                                      |
+| directoryParent             | Parent directory description                          | `(uri: string) => string`                  | `Parent directory: {uri}`                                                                         |
+
+### VikingBotInteractionFields
+
+| Property | Description                                                   | Type                                                         | Default |
+| -------- | ------------------------------------------------------------- | ------------------------------------------------------------ | ------- |
+| value    | `answer.value` for text, choice, repair and directory answers | `VikingBotInteractionField<string>`                          | -       |
+| mode     | The schedule's `answer.value.mode`                            | `VikingBotInteractionField<'none' \| 'daily' \| 'weekly'>`   | -       |
+| time     | The schedule's `answer.value.time`                            | `VikingBotInteractionField<string>`                          | -       |
+| weekday  | The schedule's `answer.value.weekday`, with Monday as 1       | `VikingBotInteractionField<1 \| 2 \| 3 \| 4 \| 5 \| 6 \| 7>` | -       |
+
+Only visible fields are validated: `none` skips time and weekday, and `daily` skips weekday. Built-in checks run before external validators, followed by `onSubmit` when valid. Editing a field clears its own error; changing frequency also clears errors for hidden fields. Asynchronous validation prevents duplicate submissions. Replacing a question or unmounting aborts the validation signal and ignores stale results.
+
+### VikingBotInteractionField
+
+| Property    | Description                                                                                            | Type                                                                                                                      | Default        |
+| ----------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| label       | Replace the field label                                                                                | `ReactNode`                                                                                                               | Built-in label |
+| description | Replace help text                                                                                      | `ReactNode`                                                                                                               | Built-in help  |
+| validate    | Return a message to reject submission or an empty value to accept; `answer` is the full current answer | `(value: Value, answer: VikingBotInteractionAnswer, context: { signal: AbortSignal }) => ReactNode \| Promise<ReactNode>` | -              |
+| slots       | Custom rendering with `control` slot; see section below                                                | `VikingBotInteractionField<Value>['slots']`                                                                               | -              |
+
+#### VikingBotInteractionField slots
+
+| Property | Description               | Type                                                         | Default |
+| -------- | ------------------------- | ------------------------------------------------------------ | ------- |
+| control  | Replace the input control | `ComponentType<VikingBotInteractionControlSlotProps<Value>>` | -       |
+
+### VikingBotInteractionControlSlotProps
+
+| Property     | Description                                                                                     | Type                     | Default  |
+| ------------ | ----------------------------------------------------------------------------------------------- | ------------------------ | -------- |
+| value        | Current field value                                                                             | `Value`                  | Required |
+| onChange     | Update the field and clear its error                                                            | `(value: Value) => void` | Required |
+| disabled     | True during validation or submission, or when disabled by the host                              | `boolean`                | Required |
+| error        | Current field error                                                                             | `ReactNode`              | -        |
+| controlProps | Forward `id`, `aria-labelledby`, `aria-describedby` and `aria-invalid` to the focusable control | `object`                 | Required |
+
+Forward `controlProps` to the focusable element and report changes through `onChange`. Use `request.kind: 'custom'` to replace the whole question. A custom component owns its field validation and submits through `context.submit(value)`.
+
+### VikingBotInteractionRequest
+
+For an externally managed question, supply `request.step` with zero-based `index`, `total` and optional `onPrevious`. A `kind: "steps"` sequence owns progress and excludes `step`.
+
+`kind` decides the question type and the available fields. Each type is listed below.
+
+#### target
+
+| Property        | Description                                                                   | Type                                  | Default          |
+| --------------- | ----------------------------------------------------------------------------- | ------------------------------------- | ---------------- |
+| kind            | Output-directory form                                                         | `'target'`                            | Required         |
+| question        | Card title                                                                    | `ReactNode`                           | Output directory |
+| defaultUri      | Initial URI; late tree rows restore selection and automatic reveal            | `string`                              | `''`             |
+| directoryPicker | Directory rows, actions and host-owned permission state; validate in onSubmit | `VikingBotInteractionDirectoryPicker` | Required         |
+
+#### choice
+
+| Property     | Description                                                                                                                       | Type                                                                                                                                                                             | Default  |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| kind         | Question type                                                                                                                     | `'choice'`                                                                                                                                                                       | Required |
+| options      | Options; one of them (or the "Other" text) must be chosen before submitting, incomplete answers display a validation message      | `readonly VikingBotInteractionOption[]`                                                                                                                                          | Required |
+| question     | Question text                                                                                                                     | `ReactNode`                                                                                                                                                                      | -        |
+| customOption | Custom answer; onOpen delegates selection to the host, directoryPicker reuses the built-in dialog, otherwise uses an inline input | `boolean \| { placeholder?: string; open?: boolean; onOpen?: (context: VikingBotInteractionCustomInputContext) => void; directoryPicker?: VikingBotInteractionDirectoryPicker }` | `false`  |
+| defaultValue | Initially selected value when it matches an option                                                                                | `string`                                                                                                                                                                         | -        |
+
+#### text
+
+| Property     | Description                                                      | Type        | Default  |
+| ------------ | ---------------------------------------------------------------- | ----------- | -------- |
+| kind         | Question type                                                    | `'text'`    | Required |
+| question     | Question text                                                    | `ReactNode` | -        |
+| defaultValue | Initial text of the input                                        | `string`    | `''`     |
+| description  | Extra description shown below the input                          | `ReactNode` | -        |
+| multiline    | Use a text area by default; pass `false` for a single-line input | `boolean`   | `true`   |
+
+#### schedule
+
+Choose the update frequency with segmented radio controls. Weekly updates include a weekday selector. Enter an `HH:mm` time or choose hours and minutes from the panel; changing frequency preserves the time and weekday being edited.
+
+| Property     | Description                                                             | Type                     | Default  |
+| ------------ | ----------------------------------------------------------------------- | ------------------------ | -------- |
+| kind         | Question type                                                           | `'schedule'`             | Required |
+| defaultValue | Initial schedule value                                                  | `VikingBotScheduleValue` | Required |
+| question     | Question text                                                           | `ReactNode`              | -        |
+| timezone     | Execution timezone, included in the time input’s accessible description | `string`                 | -        |
+
+#### repair
+
+| Property     | Description                                                                                               | Type                               | Default  |
+| ------------ | --------------------------------------------------------------------------------------------------------- | ---------------------------------- | -------- |
+| kind         | Question type                                                                                             | `'repair'`                         | Required |
+| options      | Candidates; one of them must be chosen before submitting, incomplete answers display a validation message | `readonly VikingBotRepairOption[]` | Required |
+| question     | Question text                                                                                             | `ReactNode`                        | -        |
+| defaultValue | `id` of the initially selected candidate                                                                  | `string`                           | -        |
+
+#### custom
+
+| Property | Description                                                                      | Type                                                               | Default  |
+| -------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ | -------- |
+| kind     | Question type                                                                    | `'custom'`                                                         | Required |
+| question | Question text; `custom` draws everything in `render`, so this field is not shown | `ReactNode`                                                        | -        |
+| slots    | Custom question-body slot (`content`)                                            | `{ content: ComponentType<VikingBotInteractionContentSlotProps> }` | -        |
+
+`slots` field: `content` (`ComponentType<VikingBotInteractionContentSlotProps>`) renders the custom question body.
+
+### VikingBotInteractionDirectoryPicker
+
+Used by `target.directoryPicker` or `choice.customOption.directoryPicker`. Cancelling discards the modal selection and preserves the answer. Automatic reveal expands only the initial URI's ancestors and loads missing pages; user search or tree navigation stops it. The host supplies data and operation callbacks, while the component owns the interaction.
+
+| Property          | Description                                                                           | Type                                           | Default  |
+| ----------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------- | -------- |
+| rows              | Visible directory rows; files are omitted. See [FileTreeRow](./file-tree#filetreerow) | `readonly FileTreeRow[]`                       | Required |
+| operations        | Directory capabilities, listed below                                                  | `VikingBotInteractionDirectoryOperations`      | -        |
+| query             | Controlled search query, supplied with `onQueryChange`                                | `string`                                       | `''`     |
+| onQueryChange     | Reports search edits; search is disabled when omitted                                 | `(query: string) => void`                      | -        |
+| treeLoading       | Show the initial tree placeholder. Refreshing existing rows is separate.              | `boolean`                                      | false    |
+| loading           | Search or refresh pending state                                                       | `boolean`                                      | `false`  |
+| error             | Load error; cached rows remain available with retry                                   | `ReactNode`                                    | -        |
+| permission        | Host-owned permission state for the current draft                                     | `VikingBotInteractionDirectoryPermission`      | -        |
+| onSelectionChange | Reports the draft URI so the host can load permissions                                | `(uri: string) => void`                        | -        |
+| slots             | Custom state rendering; see section below                                             | `VikingBotInteractionDirectoryPicker['slots']` | -        |
+
+#### VikingBotInteractionDirectoryPicker slots
+
+| Property        | Description                               | Type        | Default           |
+| --------------- | ----------------------------------------- | ----------- | ----------------- |
+| loadingFallback | Initial loading content                   | `ReactNode` | -                 |
+| errorFallback   | Replacement for a whole-tree error row    | `ReactNode` | -                 |
+| emptyFallback   | Content when no directories are available | `ReactNode` | No search results |
+
+### VikingBotInteractionDirectoryOperations
+
+| Property        | Description                                                                                    | Type                                                                                     | Default |
+| --------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------- |
+| toggleExpand    | Expands or collapses a directory; also used for initial reveal                                 | `FileTreeOperations['toggleExpand']`                                                     | -       |
+| loadMore        | Loads a page, including pages needed for initial reveal                                        | `FileTreeOperations['loadMore']`                                                         | -       |
+| retry           | Retries failed children                                                                        | `FileTreeOperations['retry']`                                                            | -       |
+| refresh         | Reloads a directory; failure after creation does not invalidate creation                       | `(uri?: string) => Promise<void>`                                                        | -       |
+| createDirectory | Creates one direct child and returns its URI; rejection preserves the name and shows the error | `(parentUri: string, name: string, options: { signal: AbortSignal }) => Promise<string>` | -       |
+
+### VikingBotInteractionDirectoryInfo
+
+| Property    | Description                                                         | Type      | Default  |
+| ----------- | ------------------------------------------------------------------- | --------- | -------- |
+| uri         | Canonical directory URI acknowledged by the service                 | `string`  | Required |
+| isDirectory | Whether the entry is a directory                                    | `boolean` | Required |
+| canWrite    | Current write permission; creation additionally requires a callback | `boolean` | Required |
+
+### VikingBotInteractionOption
+
+| Property    | Description                                     | Type        | Default  |
+| ----------- | ----------------------------------------------- | ----------- | -------- |
+| value       | Option value, used as `value` in the answer     | `string`    | Required |
+| label       | Primary text of the option                      | `ReactNode` | Required |
+| description | Description shown under the label               | `ReactNode` | -        |
+| code        | Monospace text displayed below the option label | `string`    | -        |
+
+### VikingBotRepairOption
+
+| Property    | Description                                         | Type     | Default  |
+| ----------- | --------------------------------------------------- | -------- | -------- |
+| id          | Candidate identifier, used as `value` in the answer | `string` | Required |
+| label       | Candidate text                                      | `string` | Required |
+| description | Source description shown under the candidate        | `string` | -        |
+
+### VikingBotScheduleValue
+
+| Property | Description                                                      | Type                              | Default  |
+| -------- | ---------------------------------------------------------------- | --------------------------------- | -------- |
+| mode     | Schedule mode: none, daily or weekly                             | `'none' \| 'daily' \| 'weekly'`   | Required |
+| time     | Time as `HH:mm`; required when `mode` is `'daily'` or `'weekly'` | `string`                          | -        |
+| weekday  | Weekday, where 1 is Monday; required when `mode` is `'weekly'`   | `1 \| 2 \| 3 \| 4 \| 5 \| 6 \| 7` | -        |
+
+### VikingBotInteractionContentSlotProps
+
+| Property   | Description                                                                | Type                                        | Default  |
+| ---------- | -------------------------------------------------------------------------- | ------------------------------------------- | -------- |
+| submit     | Reports an answer; `onSubmit` receives `{ kind: 'custom', value }`         | `(value: unknown) => void \| Promise<void>` | Required |
+| cancel     | Abandons the interaction by calling `onCancel`                             | `() => void`                                | Required |
+| disabled   | Whether submitting is disabled, that is `disabled` or `submitting` is true | `boolean`                                   | -        |
+| clearError | Clear the current submission error when custom input changes               | `() => void`                                | Required |
+| submitting | Whether a submission is in progress                                        | `boolean`                                   | -        |
+| previous   | Call the host’s request.step.onPrevious when a previous step is available  | `() => void`                                | -        |
+
+### VikingBotInteractionAnswer
+
+| Property | Description                                                                                                                                                                                                                              | Type                                                                                     | Default  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------- |
+| kind     | Question type, equal to `request.kind`                                                                                                                                                                                                   | `'target' \| 'choice' \| 'text' \| 'schedule' \| 'repair' \| 'custom'`                   | Required |
+| value    | The answer: for `choice`, the `value` of the chosen option or the "Other" text; for `text`, the entered text; for `schedule`, the schedule value; for `repair`, the `id` of the chosen candidate; for `custom`, the argument of `submit` | `string` (choice, text, repair), `VikingBotScheduleValue` (schedule), `unknown` (custom) | Required |
+
+### VikingBotInteractionCustomInputContext
+
+| Property | Description                                                  | Type                      | Default  |
+| -------- | ------------------------------------------------------------ | ------------------------- | -------- |
+| value    | Current custom answer                                        | `string`                  | Required |
+| select   | Accepts the host selection; ignored after disable or unmount | `(value: string) => void` | Required |
+
+### VikingBotInteractionDirectoryPermission
+
+| Property | Description                          | Type                                | Default  |
+| -------- | ------------------------------------ | ----------------------------------- | -------- |
+| uri      | Directory URI identifying this state | `string`                            | Required |
+| checking | Permission read in progress          | `boolean`                           | -        |
+| info     | Host-mapped permission data          | `VikingBotInteractionDirectoryInfo` | -        |
+| error    | Permission read failure              | `unknown`                           | -        |
+
+:::
+
+:::details Notes
+
+## Notes
+
+- The component sends no requests: loading and saving sessions, streaming connections, deciding when a reply ends and uploading files are up to your app. Your app converts its own messages and stream events into `VikingBotMessage` and `VikingBotStreamingState`.
+- The root element is 100% as tall as its parent and the message area scrolls inside it, so give the parent a height.
+- Assistant replies are rendered as Markdown, and text with `format: 'plain'` is shown literally. `viking://` addresses in the text, in inline code and in `bash`, `shell`, `sh`, `text` and `txt` code blocks become links that call `onOpenUri`.
+- Markdown links in assistant replies keep only the `http`, `https`, `mailto` and `tel` schemes, and links with any other scheme render as plain text; `http` and `https` links open in a new tab.
+- User messages default to plain text. Set `format: 'markdown'` for Markdown.
+- Adjacent reasoning and tool-call parts with the same `groupId` form one activity block: its title bar shows the status and elapsed time, it is expanded by default and can be collapsed, and each tool call expands to show its input and output. Parts without a `groupId` each form their own block.
+- A quick input fills an empty draft directly and is appended on a new line otherwise; selecting another one replaces the previously inserted text and keeps what the user typed around it.
+- If the user edits the inserted text, or your app replaces the whole draft in a way that cannot be mapped back, that text counts as the user's own and the next quick input is appended.
+- Typing `@` in the input and clicking the `@` button open the same picker; a chosen reference is added to `references.value` and the typed `@` query is removed. References are deduplicated by URI.
+- Reference tags show an icon and the full URI, truncated with the full path in the title when space is short; the first 5 are shown and the rest collapse into `+N`, which expands on hover, focus or click.
+- References stay out of the draft text and are reported only in `VikingBotDraft.references`. When the account or session changes, reset both `references.value` and `files.items`.
+- A pending interaction is state of your app, not a backend pause: derive the question from your own stream and clear `interaction` once the answer is sent. The component only renders the form and reports the answer through `onSubmit`.
+- Built-in interaction forms show validation messages below the affected field. Changing an input clears local validation and submission errors; your app clears the `error` prop.
+- The built-in message list and composer runtime loads when they first render, and an empty container shows while it loads. Importing VikingBot does not load it, so the module can be imported in environments without `window`.
+- Accessibility: the message region renders as a named `log` marked busy during streaming; keep an accessible name and disabled state on custom editors.
+- Diagnostic copy: double-clicking a message timestamp copies structured diagnostic JSON (message IDs, roles, timestamps, generation state, and optional `debugContext`, without message bodies or credentials). When `onCopy` is supplied, return its Promise so success feedback waits for completion and failures remain retryable.
+
+:::
+
+## Analytics
+
+Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.

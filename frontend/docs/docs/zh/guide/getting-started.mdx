@@ -1,82 +1,165 @@
 # 快速开始
 
-OpenViking UI 是构建 OpenViking AI 应用界面的 React 基础。OpenViking 是面向 AI 智能体的上下文数据库；本 workspace 提供 Rslib 构建、双语文档、分层目录约定与样式隔离方案。应用负责业务界面、数据、认证与流程编排。
+用 [FileBrowser](../modules/file-browser) 浏览文件，或用 [Console](../modules/console) 对话和执行命令。如果应用（宿主）已有数据、消息或命令执行器，按任务选择[业务组件](../components/)。
 
-包提供 FileTree、FilePreview、Tui、ScopeSwitcher、AgentConnect、五种文件类型图标，以及四个业务模块占位组件。当前范围见[组件概览](../components/)和[模块概览](../modules/)；业务 Hook 尚未实现。
-
-## 本地运行
-
-使用 Node.js 22.12 或更新版本。在仓库根目录执行：
+## 安装
 
 ```bash
-cd frontend
-npm ci
-npm run dev
+pnpm add react@^19 react-dom@^19 @openviking/react @arco-design/web-react@^2.66.15
 ```
 
-打开 Rspress 输出的 `/ui/` 地址。英文使用 `/ui/`，简体中文使用 `/ui/zh/`；顶部语言菜单支持在对应页面间切换。
+使用匹配的 React 和 React DOM 19。TypeScript 工程安装 `@types/react@^19` 和 `@types/react-dom@^19`。在宿主入口加载一次 React 19 适配器；若宿主尚未加载自定义 Arco 主题包，再引入默认 `arco.css`，随后按需导入所用组件的样式。
 
-workspace 开发插件会在文档服务器启动前运行 Rslib watch。文档示例通过公开导出使用构建产物，不使用源码别名。React 和 ReactDOM 为 peer dependencies，声明支持 React 18.2 和 React 19；文档应用使用 React 19。
+## 运行第一个组件
 
-## 组织应用代码
-
-- `packages/react/src/components/`：可复用视图，通过 props 接收处理后的数据，通过回调表达用户意图。
-- `packages/react/src/modules/`：五个可导入的占位组件，业务 Hook 与组合交互后续迁入。
-- `packages/react/src/hooks/` 与 `utils/`：包内共享逻辑，没有公开子路径。
-- `docs/docs/en/` 与 `docs/docs/zh/`：对应的双语文档页面；共用的可运行示例放在 `docs/docs/_demos/`。
-
-应用专属流程与认证留在应用层；模块 Hook 通过共享 Client 加载数据。组件不获取业务数据，也不依赖应用路由。
-
-## 公开入口
-
-根入口 `@openviking/react` 当前导出 `FileTree`、`Tui`、`ScopeSwitcher`、`AgentConnect` 与四个业务模块占位组件及其主 Props 类型；`FilePreview` 只从 `components/file-preview` 子路径导出，因为它的类型依赖可选的 `@ark-design/ui`。行类型、选项类型、句柄与文案包等子类型一律从子路径导入。`@openviking/react/icons` 提供五种文件类型图标。
-
-没有 `components` 或 `modules` 分类聚合 JavaScript 入口。业务占位组件使用独立的 `modules/<模块>` 入口：
+在 React 19 客户端项目中，将下面的代码放入 `App.tsx`。展开或收起 notes 目录，确认 README.md 随之显示或隐藏。示例使用本地数据，无需连接服务。
 
 ```tsx
+import '@arco-design/web-react/es/_util/react-19-adapter';
+// 仅在宿主尚未加载任何 Arco 主题包时引入；已有自定义 Arco 主题时请省略此行
+import '@arco-design/web-react/dist/css/arco.css';
+import { useState } from 'react';
+import {
+  FileTree,
+  toFileTreeRows,
+} from '@openviking/react/components/file-tree';
+import '@openviking/react/components/file-tree/style.css';
+
+const root = 'viking://resources/notes';
+const entries = [{ uri: root, children: [{ uri: root + '/README.md' }] }];
+
+export default function App() {
+  const [expanded, setExpanded] = useState(true);
+  return (
+    <div style={{ height: 320 }}>
+      <FileTree
+        rows={toFileTreeRows(entries, new Set(expanded ? [root] : []))}
+        onToggleExpand={() => setExpanded((open) => !open)}
+      />
+    </div>
+  );
+}
+```
+
+实际接入时，在应用入口加载一次适配器和主题。每个组件再引入自己的样式。更复杂的场景见 [FileTree](../components/file-tree)。
+
+## 编辑器提示与根属性约定
+
+输入组件名并接受 TypeScript 的自动导入，悬停在组件名上即可查看最短用法和配套样式路径。启用 `noUncheckedSideEffectImports` 时，可直接导入包公开的 CSS 路径，无需用全局通配声明跳过检查。
+
+业务组件和区块的根元素只公开与布局、标识、无障碍、焦点和键盘相关的属性；业务操作使用专用回调。需要监听其他原生 DOM 事件时，在外层容器元素上接收。
+
+## 使用一个区块
+
+FileBrowser 与 Console 访问原生服务时，在 `OpenVikingProvider` 统一配置地址和身份。同源可省略地址，自定义网关参考[离线示例](../modules/file-browser) 传入 `fetch`。凭证由宿主管理。
+
+```tsx
+import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import '@openviking/react/modules/file-browser/style.css';
 
-<FileBrowser />;
+export function Browser({ apiKey }: { apiKey: string }) {
+  return (
+    <OpenVikingProvider baseUrl="https://ov.example.com" apiKey={apiKey}>
+      <div style={{ height: 600 }}>
+        <FileBrowser />
+      </div>
+    </OpenVikingProvider>
+  );
+}
 ```
 
-四个占位组件均接受 `className`、`style` 和可替换的 `labels`，无需 Provider。可运行示例与 Props 类型见[业务模块](../modules/)。
+- `baseUrl` 是服务地址，不含 `/api/v1`（`OpenVikingProvider`、`createOvClient` 和单次客户端请求选项统一使用 `baseUrl`）。
+- 请求默认携带 `credentials: 'include'`；跨域服务需返回精确的 `Access-Control-Allow-Origin` 和 `Access-Control-Allow-Credentials: true`，无需 Cookie 鉴权时可在 Provider 设为 `credentials="omit"` 或 `"same-origin"`。详见[请求客户端](./client)。
+- 区块默认占满父容器高度，请为外层容器设置明确高度。
+- 登录、账号作用域和路由由宿主负责；其余身份字段、嵌套 Provider 覆盖规则和各区块说明见[区块](../modules/)。
 
-业务模块将按具体能力组合取数 Hook 与视图，从对应模块入口分别导出 Hook 和组合视图，接入方可只复用 Hook 并自行组装 UI。共享 Client 遵循 OpenViking 原生 API 的路径、入参和响应类型；认证、账号作用域、路由、权限及完整页面流程由宿主负责。业务 Hook 及跨模块公共 Hook 当前尚无实现或导出。
+## 选择样式入口
 
-模块规划聚焦个人终端：`file-browser` 将目录、搜索和预览作为一个整体，统一维护资源选择、结果定位、内容加载与刷新联动；宿主可按需受控指定当前资源。`console` 将 VikingBot 与 TUI 作为一个交互面板，内部协调模式切换、工具栏和公共上下文，各自保留会话与命令状态。Agent 接入、任务管理和当前 User 的用量统计分别接入。宿主负责模块间布局、导航与联动；产品引导、资源与 Skill 导入流程及同步配置由宿主负责，经验看板和会话内容通过文件浏览模块的预览扩展接入，管理后台不在此范围内。这些交互仍为规划，当前模块组件仅展示占位内容。
+上例只引入文件树样式。按使用范围选择下表中的一项，避免同时导入整包和单组件 CSS。图标无需样式表。
 
-请求配置将通过 `OpenVikingProvider` 下发：`baseURL` 和 headers，鉴权由宿主明确提供。共享 Client 将复用现有 OpenAPI 生成 SDK 与 Axios 请求层；Fetch / SSE 调用共用其服务地址与鉴权头生成逻辑。模块和独立 Hook 可通过 `requestOptions` 按字段覆盖，优先级为局部配置、最近的 Provider、库默认值；`baseURL` 为空表示同源请求。标准 API 接入无需逐模块实现 Adapter，非标准网关集中在宿主请求接入层适配。Client 和 Provider 当前仍为规划，尚无实现或导出。
+| 使用范围       | 样式路径                                                                                                 |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| 单个组件或区块 | `@openviking/react/components/file-tree/style.css` 或 `@openviking/react/modules/file-browser/style.css` |
+| 全部业务组件   | `@openviking/react/components/style.css`                                                                 |
+| 全部区块       | `@openviking/react/modules/style.css`                                                                    |
+| 全部组件和区块 | `@openviking/react/style.css`                                                                            |
 
-## 样式
+应用已加载 Arco 主题时，沿用现有主题即可。Vite 工程保留 `vite/client` 类型。其他严格模式工程如缺少第三方样式声明，在应用的 `.d.ts` 中精确声明 `declare module '@arco-design/web-react/dist/css/arco.css';`。
 
-样式通过 CSS Modules 隔离，变量使用 `--ov-ui-` 前缀，不引入全局 reset。JavaScript 导入不会自动加载 CSS；按需选择整包、分类集合或独立样式：
+## 自定义错误展示
 
-```ts
-import '@openviking/react/style.css';
-// 也可选择 @openviking/react/components/style.css
-// 或 @openviking/react/modules/style.css。
-// 独立入口：@openviking/react/<分类>/<模块>/style.css。
+各业务组件与区块均支持可选的 `slots.errorFallback: ComponentType<ErrorFallbackSlotProps> | null`，用于替换渲染异常后的错误展示，宿主可在自定义内容上控制样式与交互。
+
+```tsx
+import { Button } from '@arco-design/web-react';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
+
+<FileBrowser
+  slots={{
+    errorFallback: ({ reset }) => (
+      <div className="my-error" role="alert">
+        文件区域暂不可用
+        <Button onClick={reset}>重新显示</Button>
+      </div>
+    ),
+  }}
+/>;
 ```
 
-Rslib 将 ESM JavaScript、TypeScript 声明和 CSS 输出到 `packages/react/dist/`。每个公开样式入口可独立使用；模块样式当前覆盖占位视图，组合视图迁入后须包含其组件依赖。后续单独使用 Hook 无需 CSS。
+- 不传或传 `undefined`：继承外层组件或区块的配置；无外层配置时显示内置兜底提示与“重试显示”。
+- 内部区域默认继承，子组件或页签显式设置时优先；传 `null` 隐藏对应渲染错误展示。
+- 回调参数 `reset` 清除当前失败区域的错误状态并重新渲染，不会清空外部状态或重发请求。该插槽仅处理渲染异常；请求失败通知与自定义处理见[请求客户端](./client#错误处理)。
 
-## 构建与检查
+## 主题
 
-在 `frontend/` 中执行：
+组件的颜色读取 `--ov-ui-color-*` 变量。库本身不定义这些变量：在应用根节点或任意祖先元素上设置它们，组件就使用你的值；没有设置时，组件使用内置的默认色。
 
-```bash
-npm run lint
-npm run typecheck
-npm test
-npm run build
-npm run preview
+```css
+.my-workbench {
+  --ov-ui-color-primary: #0f766e;
+  --ov-ui-color-bg-5: #eef5f4;
+  --ov-ui-color-border-2: #d4e4e1;
+}
 ```
 
-`lint` 先构建组件库，再通过 Rslint 检查代码规则与类型，并使用 Prettier 检查格式。`typecheck` 检查组件库、构建配置与文档 TypeScript 项目。`test` 构建组件库并验证公开包入口。`build` 生成组件库和静态文档，站点输出到 `docs/doc_build/`。
+写在 `:root` 上则对整个应用生效。带有「主题变量」一节的组件页会列出该组件读取的变量。
 
-在 `npm run lint --` 后传入文件或加引号的 glob，可限定格式检查和 lint 的目标；类型检查仍覆盖配置的完整项目。JavaScript 和 TypeScript 文件最多 200 行，不计空行和纯注释行。
+每个文档挂载一个 `OpenVikingThemeProvider`。传 `light` 或 `dark` 固定主题，传 `system` 跟随系统。
 
-## 部署
+```tsx
+import { OpenVikingThemeProvider } from '@openviking/react/theme';
 
-`frontend/` 下的变更触发 UI 检查。在 `main` 上，现有产品文档部署会将 UI 站点合并到同一完整产物或存储桶的 `/ui/` 路径。npm 发布使用独立的标签触发流程，本地构建与测试不会发布包。
+export function AppRoot({ children }: { children: React.ReactNode }) {
+  return (
+    <OpenVikingThemeProvider theme="light">{children}</OpenVikingThemeProvider>
+  );
+}
+```
+
+Provider 在 `<html>` 上设置 `.dark`，供 OpenViking 组件和浮层读取。已经自行管理该类的宿主可以省略 Provider。宿主要同步切换 Arco 控件时，可设置 `<body>` 上的 `arco-theme`。
+
+在 `.dark` 外设置的 OpenViking 变量在亮暗两种模式下都生效。需要暗色专用的值时，在 `.dark` 下声明：
+
+```css
+.dark .my-workbench {
+  --ov-ui-color-primary: #5eead4;
+}
+```
+
+只想调整单个组件时，覆盖它的 `--ov-ui-<组件>-*` 变量。这些变量声明在组件的根元素上，设置在祖先元素上不会生效，要写在组件自己的选择器上：
+
+```css
+.my-workbench .ov-file-tree {
+  --ov-ui-file-tree-row-height: 28px;
+}
+```
+
+## 下一步
+
+- [请求客户端](./client)：`OpenVikingProvider`、`createOvClient`、SSE 事件流与错误处理。
+- [业务组件总览](../components/)：全部业务组件的简介和用法。
+- [区块](../modules/)：数据驱动区块的选型与联动。
+- [国际化](./i18n)：用 `initI18n` / `getI18n().changeLanguage` 管理语言，用 `labels` 覆盖文案。
+
+操作与曝光埋点的接入方式见[埋点指南](./analytics)。

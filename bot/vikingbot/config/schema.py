@@ -434,17 +434,36 @@ class ChannelsConfig(BaseModel):
 
 
 class CompileConfig(BaseModel):
-    """Per-task Compile batching and worker limits; unset concurrency inherits vlm.max_concurrent.
+    """Compile worker limits.
 
-    Limits apply to direct model jobs and agent jobs. Model calls across Compile
-    tasks also share the service-wide capacity from vlm.max_concurrent.
+    Map, Shuffle and Reduce have per-task concurrency limits. Model requests of all
+    tasks share the service-wide capacity from vlm.max_concurrent.
     """
 
+    worker_concurrency: int = Field(
+        default=3,
+        ge=1,
+        strict=True,
+        description=(
+            "Maximum concurrent assignments per compile task. Map, Shuffle and Reduce "
+            "inherit it unless they set their own; vlm.max_concurrent still bounds the "
+            "requests of all tasks together."
+        ),
+    )
     map_concurrency: int | None = Field(
         default=None,
         ge=1,
         strict=True,
-        description="Maximum concurrent Map jobs per task; None inherits vlm.max_concurrent.",
+        description="Maximum concurrent Map jobs per task; None inherits worker_concurrency.",
+    )
+    shard_chars: int = Field(
+        default=40_000,
+        ge=1,
+        strict=True,
+        description=(
+            "Maximum source text plus repeated context in one Map assignment. Small files "
+            "share one shard; a longer file is split at headings."
+        ),
     )
     shuffle_batch_size: int = Field(
         default=4,
@@ -458,7 +477,7 @@ class CompileConfig(BaseModel):
         strict=True,
         description=(
             "Maximum concurrent Shuffle routing jobs and embedding batches per task; "
-            "None inherits vlm.max_concurrent."
+            "None inherits worker_concurrency."
         ),
     )
     reduce_concurrency: int | None = Field(
@@ -467,7 +486,7 @@ class CompileConfig(BaseModel):
         strict=True,
         description=(
             "Maximum concurrent Reduce jobs per task, also used for same-path merges; "
-            "None inherits vlm.max_concurrent."
+            "None inherits worker_concurrency."
         ),
     )
 
@@ -865,7 +884,6 @@ class DirectBackendConfig(BaseModel):
 
     restrict_to_workspace: bool = False  # If true, restrict file access to workspace directory
     allow_exec: bool = Field(default=True, description="Allow agents to execute host commands")
-    allow_compile_exec: bool = False
 
 
 class SrtBackendConfig(BaseModel):
@@ -945,6 +963,7 @@ class SandboxConfig(BaseModel):
 
     backend: SandboxBackend = SandboxBackend.DIRECT
     mode: SandboxMode = SandboxMode.SHARED
+    allow_compile_exec: bool = False
     backends: SandboxBackendsConfig = Field(default_factory=SandboxBackendsConfig)
     restrict_workspaces: dict[str, str] = Field(default_factory=dict)
 

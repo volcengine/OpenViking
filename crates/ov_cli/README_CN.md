@@ -40,13 +40,17 @@ ov config
 
 `ov config` 可以新增、编辑、删除、校验和切换配置。CLI 会把当前 active 客户端配置写到 `~/.openviking/ovcli.conf`。命名配置会保存为 `~/.openviking/ovcli.conf.<name>`，`ov config switch <name>` 会把选中的命名配置复制为 active 配置。
 
-较新的 CLI 版本在非交互式 shell 中运行大多数命令前，需要先保存显示语言：
+在非交互式 shell 中运行大多数命令前，可以先保存显示语言：
 
 ```bash
 ov language en
 # 或
 ov language zh-CN
 ```
+
+也可以在命令环境中设置 `OPENVIKING_LANG=en` 或 `OPENVIKING_LANG=zh-CN`。
+可识别的值满足首次语言初始化检查，无须写入设置文件。
+已有的语言设置仍优先于环境变量。
 
 脚本和 Agent 场景建议使用确定性的配置命令，并通过 stdin 或已有环境变量传递密钥：
 
@@ -169,6 +173,8 @@ ov cp -r viking://resources/docs viking://resources/docs-backup
 - `glob` - 文件 glob 搜索。
 
 `search --mode list`（默认）返回排序命中列表。`search --mode context` 按服务端默认配置组装上下文并输出文本；使用 `-o json` 可保留完整的 `entries`、`rendered`、`digest` 和 `stats` 结果。context 模式支持 `--events-time-decay-protection`，但拒绝 `--uri` 和 `--read-content`，服务端会忽略 `--level`。CLI 暂未提供 `max_tokens`、`detail` 等 context 专用选项。
+
+连接商业版 VikingDB 时，`find` 和 `search --mode list` 可用 `--search-as-item` 返回 [Item 根](../../docs/zh/api/06-retrieval.md#item-search-preview)。
 
 ### Session 与记忆
 
@@ -300,6 +306,10 @@ ov write viking://resources/docs/api.md --content "# API" \
 ov ls viking://resources/docs --tags team=search,env=prod --fields tags
 ov grep "TODO" --uri viking://resources/docs --tags team=search,env=prod
 ov glob "**/*.md" --uri viking://resources/docs --tags team=search,env=prod
+
+# 先保存但不建索引，之后再显式处理
+ov write viking://resources/docs/draft.md --content "# Draft" --defer-processing
+ov reindex viking://resources/docs/draft.md --wait
 
 # 临时通过 CLI 参数覆盖身份
 ov --account acme --user alice ls viking://

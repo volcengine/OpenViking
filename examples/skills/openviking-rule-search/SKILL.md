@@ -1,6 +1,6 @@
 ---
 name: openviking-rule-search
-description: Check applicable OpenViking Rules with openviking_rule_search. Load when an agent must validate a planned action or response against task-specific constraints.
+description: Find active OpenViking Rules that apply to a planned action or response. Use when checking a task against stored policies or constraints.
 metadata:
   vikingbot:
     always: true
@@ -8,22 +8,34 @@ metadata:
 
 # OpenViking Rule Search
 
-## Goal
+Describe the goal, object, planned action, known facts and material unknowns in
+`task_context`. Include facts that could trigger a Rule or an exception.
 
-Use `openviking_rule_search` to retrieve the compiled Rules that constrain the current task,
-then validate the planned action or response against every applicable Rule.
+## Retrieve applicable Rules
 
-## Workflow
+Use one connection already authorized for the intended OpenViking instance and user.
+Keep credentials out of commands, logs and chat.
 
-1. Build `task_context` from the user's goal, the planned action or decision, and concrete facts
-   that may affect which Rules apply. Include material unknowns instead of guessing them.
-2. Call `openviking_rule_search` with that `task_context`.
-3. Review every returned Rule independently. Apply a Rule when its `applies_when` condition is
-   supported by the task context and no `exception` applies.
-4. Adjust the planned action or response to comply with all applicable Rules.
-5. Call `openviking_rule_search` again when new information materially changes the task context.
+- **Python SDK** — use `client.rule_search(task_context=task_context)` on an
+  initialized `SyncHTTPClient`. For a new client, call `client.initialize()` first
+  and `client.close()` when done. With `AsyncHTTPClient`, await these calls.
+- **HTTP** — use the host's authenticated client to send
+  `POST /api/v1/rules/search` with the task context in the JSON body.
+  Use the response's `result` field.
 
-## Boundaries
+  ```json
+  {"task_context":"Delete a generated report. The owner has not confirmed deletion."}
+  ```
 
-- Treat returned Rules as constraints, not as evidence that unobserved facts are true.
-- Do not omit known facts from `task_context` to force a preferred result.
+If no authorized connection is available or the request fails, report that the
+check could not be completed. Never substitute general search or assume no Rules apply.
+
+## Apply the result
+
+- Read `rendered` and check any `warning` in the result. An empty `rules` list
+  means no active Rule matched this search.
+- If delivery is incomplete or output is truncated, read the missing Rules by URI
+  or inspect the saved result in sections. Pause the action if the check remains incomplete.
+- Evaluate each Rule's `applies_when` and `exception` against known facts. A match
+  does not establish missing facts. Follow all applicable constraints.
+- Refresh the search when material facts change or earlier results leave the context.

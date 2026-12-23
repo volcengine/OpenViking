@@ -3,24 +3,22 @@
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+
+from openviking.core.peer_id import normalize_peer_id
 
 ProtocolName = Literal["anthropic", "chat", "responses"]
 KEY_PLACEHOLDER = "{api_key}"
 # Largest integer JSON readers, Studio included, hold exactly.
 JSON_INT_MAX = 2**53
-
-# OpenViking MCP tools that change data; new profiles offer only the read-only ones.
-WRITE_TOOLS = (
-    "remember",
-    "write",
-    "edit",
-    "add_resource",
-    "add_skill",
-    "forget",
-    "set_acl",
-    "cancel_watch",
-)
 
 
 def validation_detail(error: ValidationError) -> str:
@@ -42,6 +40,8 @@ class Policy(BaseModel):
     name: str = "Default"
     recall: bool = True
     profile: bool = True
+    # The user's soul.md, their standing instructions to the model, added whole.
+    soul: bool = True
     profile_max_tokens: int = Field(default=4000, ge=0, le=32000)
     capture: bool = True
     context_types: list[str] = Field(default_factory=lambda: ["memory", "resource", "skill"])
@@ -51,11 +51,16 @@ class Policy(BaseModel):
     score_threshold: float = Field(default=0.35, ge=0, le=1)
     recall_timeout: float = Field(default=2, gt=0, le=30)
     query_max_chars: int = Field(default=8000, ge=3, le=32000)
+    # "actor" keeps recall and OpenViking tools to the user's own and the request peer's memories.
+    recall_peer_scope: Literal["all", "actor"] = "all"
     # Start each turn's reply with a summary of what OpenViking injected; the model never sees it.
     show_recall: bool = False
-    commit_tokens: int = Field(default=20000, ge=1, le=JSON_INT_MAX)
+    commit_tokens: int = Field(default=100000, ge=1, le=JSON_INT_MAX)
     keep_recent_messages: int = Field(default=10, ge=0, le=1000)
-    idle_seconds: float = Field(default=600, ge=1)
+    # Memory types OpenViking extracts from saved conversations: None means every enabled
+    # type, an empty list none.
+    capture_memory_types: list[str] | None = None
+    idle_seconds: float = Field(default=1800, ge=1)
     compaction: bool = True
     compaction_threshold: float = Field(default=0.9, ge=0.5, le=0.98)
     summary_max_tokens: int = Field(default=8000, ge=1000, le=32000)
@@ -63,7 +68,7 @@ class Policy(BaseModel):
     context_window: int | None = Field(default=None, ge=1024, le=JSON_INT_MAX)
     gateway_tools: bool = True
     # MCP tool names; tools the server adds later stay enabled.
-    disabled_tools: list[str] = Field(default_factory=lambda: list(WRITE_TOOLS))
+    disabled_tools: list[str] = Field(default_factory=list)
     # None means no limit, as in an agent harness's own tool loop.
     tool_max_rounds: int | None = Field(default=None, ge=1, le=JSON_INT_MAX)
     tool_timeout_seconds: float = Field(default=30, gt=0, le=120)
@@ -75,6 +80,14 @@ class Policy(BaseModel):
     agent_windows: bool = False
     window_soft_ratio: float = Field(default=0.7, ge=0.3, le=0.95)
     window_hard_ratio: float = Field(default=0.85, ge=0.4, le=0.97)
+    # Registered secrets reach the model only as references, typed new tokens are enrolled,
+    # and references in client tool-call arguments are unsealed; a request or reply that
+    # cannot be sealed fails. The current profile's value applies, also to earlier sessions,
+    # and X-OpenViking-Context cannot set it.
+    seal_secrets: bool = False
+    # With seal_secrets: also enroll new tokens from tool results and blocks the client
+    # attached to user messages, in every turn. Read like seal_secrets; the header cannot set it.
+    enroll_tool_secrets: bool = False
     # Clients may override the other fields per conversation with X-OpenViking-Context.
     client_overrides: bool = True
 
@@ -97,12 +110,22 @@ class Policy(BaseModel):
         return self
 
 
+class ModelPrice(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    input: float = Field(ge=0)
+    output: float = Field(ge=0)
+    cache_read: float | None = Field(default=None, ge=0)
+    cache_write: float | None = Field(default=None, ge=0)
+
+
 class Upstream(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
     protocol: ProtocolName
     base_url: str
     append_endpoint_path: bool = True
+    # Full address of the model list; None derives it from base_url.
+    models_url: str | None = None
     api_key: str = ""
     key_header: Literal["authorization", "api-key", "x-api-key"] = "authorization"
     auth_mode: Literal["managed", "passthrough"] = "managed"
@@ -111,6 +134,7 @@ class Upstream(BaseModel):
     aliases: dict[str, str] = Field(default_factory=dict)
     priority: int = 0
     enabled: bool = True
+    failover: bool = False
     vendor: Literal["generic", "anthropic", "openai", "deepseek", "ark", "byteplus"] = "generic"
     allow_gateway_tools: bool = True
     # Send back the reasoning a client dropped from replies the gateway relayed.
@@ -120,6 +144,15 @@ class Upstream(BaseModel):
     allow_coding_plan: bool = False
     cache_min_tokens: int = Field(default=1024, ge=0)
     context_windows: dict[str, int] = Field(default_factory=dict)
+    prices: dict[str, ModelPrice] = Field(default_factory=dict)
+    currency: str = Field(default="", max_length=16)
+
+    @field_validator("prices")
+    @classmethod
+    def validate_prices(cls, value: dict[str, ModelPrice]) -> dict[str, ModelPrice]:
+        if any(not name.strip() for name in value):
+            raise ValueError("price model names must not be empty")
+        return value
 
     @field_validator("context_windows")
     @classmethod
@@ -128,9 +161,11 @@ class Upstream(BaseModel):
             raise ValueError("model context windows must be at least 1024 tokens")
         return value
 
-    @field_validator("base_url")
+    @field_validator("base_url", "models_url")
     @classmethod
-    def validate_url(cls, value: str) -> str:
+    def validate_url(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is None:
+            return None
         parsed = urlsplit(value)
         if (
             parsed.scheme not in {"http", "https"}
@@ -142,7 +177,11 @@ class Upstream(BaseModel):
             raise ValueError("expected an HTTP(S) upstream URL without credentials or fragment")
         rest = value.replace(KEY_PLACEHOLDER, "")
         if "{" in rest or "}" in rest or "{" in parsed.netloc:
-            raise ValueError("base_url may only use the {api_key} placeholder, outside the host")
+            raise ValueError(
+                f"{info.field_name} may only use the {KEY_PLACEHOLDER} placeholder, outside the host"
+            )
+        if info.field_name == "models_url":
+            return value
         base, mark, query = value.partition("?")
         return base.rstrip("/") + mark + query
 
@@ -184,3 +223,11 @@ class KeyRequest(BaseModel):
     policy_id: str
     upstream_ids: list[str] = Field(min_length=1)
     models: list[str] = Field(default_factory=list)
+    # The peer requests use when they send no X-OpenViking-Actor-Peer header.
+    default_peer_id: str | None = None
+
+    @field_validator("default_peer_id")
+    @classmethod
+    def validate_default_peer_id(cls, value: str | None) -> str | None:
+        # The rule OpenViking applies to a message's peer_id; blank means none.
+        return normalize_peer_id(value)
