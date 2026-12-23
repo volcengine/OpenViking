@@ -222,6 +222,7 @@ class BotCompileService:
         compile_concurrency = self.config.compile.worker_concurrency
         self.limits = limits or CompileLimits(
             shard_chars=self.config.compile.shard_chars,
+            plan_batch_size=self.config.compile.plan_batch_size,
             source_concurrency=self.config.compile.map_concurrency or compile_concurrency,
             shuffle_concurrency=self.config.compile.shuffle_concurrency or compile_concurrency,
             shuffle_batch_size=self.config.compile.shuffle_batch_size,

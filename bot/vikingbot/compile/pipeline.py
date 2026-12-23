@@ -81,6 +81,8 @@ from vikingbot.compile.runner import EmbeddedAgentRunner, HttpAgentRunner
 # Total character budget for auto-inlining Skill reference/config files into the shared prompt.
 INLINE_REFERENCES_MAX_CHARS = 80_000
 _INLINEABLE_EXTENSIONS = (".md", ".yaml", ".yml", ".json")
+# Extra chances for an agent that ends its turn without any reply.
+EMPTY_REPLY_RETRIES = 1
 
 
 class Pipeline:
@@ -374,11 +376,25 @@ class Pipeline:
             max_iterations=max_iterations or self.turn_budget,
         )
         spent = 0
+        empty_replies = 0
         while spent < job.max_iterations:
             checked = False
             reply = await self.run_agent(job, on_plain_text=check_reply)
             spent += max(reply.iterations, 1)
-            if result is not None or checked or not (reply.text or "").strip():
+            if not (reply.text or "").strip() and not checked:
+                # An agent that ends its turn without a reply gets one more chance to answer.
+                empty_replies += 1
+                if empty_replies > EMPTY_REPLY_RETRIES:
+                    break
+                job.messages.append(
+                    {
+                        "role": "user",
+                        "content": "Your previous reply was empty. Reply with the JSON object and "
+                        "nothing else.",
+                    }
+                )
+                continue
+            if result is not None or checked:
                 break
             # A runner that returns a reply no hook checked gets the same correction here.
             decision, last_error = check(reply.text)
@@ -657,7 +673,7 @@ class Pipeline:
                 if restored is not None and covers(restored, described):
                     self.source_plan = restored
                     return restored
-        plan = await plan_clusters(self.ask, described)
+        plan = await plan_clusters(self.ask, described, batch_size=self.limits.plan_batch_size)
         try:
             plan = await split_oversize_clusters(
                 self.ask,

@@ -35,6 +35,9 @@ class CompileLimits(BaseModel):
 
     # Source text plus repeated context in one shard. A shard is one Map worker's assignment.
     shard_chars: int = Field(default=40_000, ge=1)
+    # Documents one page-planning request assigns at once. An agent whose single reply
+    # must stay short plans fewer documents per request.
+    plan_batch_size: int = Field(default=120, ge=1, strict=True)
     # Maximum model turns, including tool calls and corrections, per worker.
     subagent_iterations: int = Field(default=70, ge=1)
     # Per-task Map workers, also used for Resource source subagents.

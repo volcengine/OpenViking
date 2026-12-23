@@ -465,6 +465,15 @@ class CompileConfig(BaseModel):
             "share one shard; a longer file is split at headings."
         ),
     )
+    plan_batch_size: int = Field(
+        default=120,
+        ge=1,
+        strict=True,
+        description=(
+            "Documents one page-planning request assigns at once. An agent runtime whose single "
+            "reply must stay short plans fewer documents per request."
+        ),
+    )
     shuffle_batch_size: int = Field(
         default=8,
         ge=1,

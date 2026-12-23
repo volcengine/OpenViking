@@ -829,7 +829,7 @@ curl -X POST "$COMPILE_API_BASE_URL/runtime/v1/tasks/archive" \
 
 ## 编译 Agent 执行协议
 
-`bot.compile.agent_runner` 为 `http` 时，编译 Runtime 把每一次模型调用交给 `bot.compile.agent_runner_url` 指向的 Agent 执行服务，而不是用内置的 agent 循环。执行服务实现下列三个端点：接收一次调用的任务，返回一次结果。Runtime 调用时转发任务的 `X-API-Key`、`X-OpenViking-Account`、`X-OpenViking-User`，以及可选的 `X-OpenViking-Actor-Peer` / `X-Tt-Logid`。产物的校验、引用标记的解析和发布仍由 Runtime 完成。Runtime 访问 OpenViking 服务时需要额外携带请求头（例如网关要求的凭证）的，用 `bot.ov_server.extra_headers` 配置，这些请求头会加在它发出的每个请求上。
+`bot.compile.agent_runner` 为 `http` 时，编译 Runtime 把每一次模型调用交给 `bot.compile.agent_runner_url` 指向的 Agent 执行服务，而不是用内置的 agent 循环。执行服务实现下列三个端点：接收一次调用的任务，返回一次结果。Runtime 调用时转发任务的 `X-API-Key`、`X-OpenViking-Account`、`X-OpenViking-User`，以及可选的 `X-OpenViking-Actor-Peer` / `X-Tt-Logid`。产物的校验、引用标记的解析和发布仍由 Runtime 完成。Runtime 访问 OpenViking 服务时需要额外携带请求头（例如网关要求的凭证）的，用 `bot.ov_server.extra_headers` 配置，这些请求头会加在它发出的每个请求上。Agent Runtime 单次回复的长度有限时，用 `bot.compile.plan_batch_size` 调小页面规划每次请求处理的文档数，默认是 120。
 
 ### 创建 Agent 运行
 

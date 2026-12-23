@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from vikingbot.agent.tools.base import ToolContext
 from vikingbot.agent.tools.compile import CompileChildTool
 from vikingbot.agent.tools.filesystem import WriteFileTool
@@ -1755,3 +1755,44 @@ def test_the_http_agent_runner_requires_its_url():
     assert CompileConfig(
         agent_runner="http", agent_runner_url="http://runtime:8080"
     ).agent_runner_url
+
+
+async def test_ask_gives_an_agent_that_replied_nothing_one_more_chance(pipeline):
+    class Decision(BaseModel):
+        ok: bool
+
+    replies = ["", '{"ok": true}']
+    jobs = []
+
+    class Runner:
+        tracks_target_reads = True
+
+        async def run(self, job, *, on_plain_text=None):
+            jobs.append(job)
+            return AgentReply(replies.pop(0), {})
+
+    pipeline.runner = Runner()
+    decision = await pipeline.ask("plan", "Decide.", {}, Decision)
+
+    assert decision.ok is True and len(jobs) == 2
+    assert jobs[1].messages[-1]["content"].startswith("Your previous reply was empty.")
+
+
+async def test_ask_fails_when_the_agent_keeps_replying_nothing(pipeline):
+    class Decision(BaseModel):
+        ok: bool
+
+    calls = []
+
+    class Runner:
+        tracks_target_reads = True
+
+        async def run(self, job, *, on_plain_text=None):
+            calls.append(job)
+            return AgentReply("", {})
+
+    pipeline.runner = Runner()
+
+    with pytest.raises(ValueError, match="no validated decision"):
+        await pipeline.ask("plan", "Decide.", {}, Decision)
+    assert len(calls) == 2
