@@ -7,40 +7,9 @@ Async helper utilities for running coroutines from sync code.
 import asyncio
 import atexit
 import threading
-from contextlib import contextmanager
-from contextvars import ContextVar
-from typing import Callable, Coroutine, TypeVar
+from typing import Coroutine, TypeVar
 
 T = TypeVar("T")
-
-_cpu_offload_active: ContextVar[bool] = ContextVar("cpu_offload_active", default=False)
-
-
-@contextmanager
-def cpu_offload_context():
-    """Mark a scope that may offload CPU-only work to a worker thread."""
-    token = _cpu_offload_active.set(True)
-    try:
-        yield
-    finally:
-        _cpu_offload_active.reset(token)
-
-
-def run_cpu_offload(func: Callable[..., T], /, *args, **kwargs) -> T:
-    """Run CPU-only Python work on a worker thread inside the pgvector bridge.
-
-    Callers outside the greenlet bridge already run on a worker thread (or a
-    synchronous caller), so the function executes inline there.
-    """
-    if not _cpu_offload_active.get():
-        return func(*args, **kwargs)
-    from greenlet import getcurrent
-    from sqlalchemy.util.concurrency import await_only
-
-    if not getattr(getcurrent(), "__sqlalchemy_greenlet_provider__", False):
-        return func(*args, **kwargs)
-    return await_only(asyncio.to_thread(func, *args, **kwargs))
-
 
 _lock = threading.Lock()
 _loop: asyncio.AbstractEventLoop | None = None

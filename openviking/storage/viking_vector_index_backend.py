@@ -76,7 +76,6 @@ from openviking_cli.exceptions import (
     UnimplementedError,
 )
 from openviking_cli.utils import get_logger
-from openviking_cli.utils.async_utils import run_cpu_offload
 from openviking_cli.utils.config.vectordb_config import DEFAULT_INDEX_NAME, VectorDBBackendConfig
 
 logger = get_logger(__name__)
@@ -278,15 +277,16 @@ class _AsyncVectorAdapter:
             return await self._admit(lambda: self._async_reader.query(**kwargs))
         if method_name == "get" and getattr(type(self._adapter), "async_get", None) is not None:
             return await self._admit(lambda: self._adapter.async_get(*args, **kwargs))
+        if (
+            method_name == "upsert"
+            and getattr(type(self._adapter), "async_upsert", None) is not None
+        ):
+            return await self._admit(
+                lambda: run_to_completion(lambda: self._adapter.async_upsert(*args, **kwargs))
+            )
         return await self.run(getattr(self._adapter, method_name), *args, **kwargs)
 
     async def run(self, func: Any, /, *args: Any, **kwargs: Any) -> Any:
-        if getattr(type(self._adapter), "run_async_operation", None) is not None:
-            return await self._admit(
-                lambda: run_to_completion(
-                    lambda: self._adapter.run_async_operation(func, *args, **kwargs)
-                )
-            )
         return await self._admit(
             lambda: run_to_completion(lambda: asyncio.to_thread(func, *args, **kwargs))
         )
@@ -500,39 +500,26 @@ class _SingleAccountBackend:
     def collection_name(self) -> str:
         return self._collection_name
 
-    def _get_meta_data(self, coll: Collection) -> Dict[str, Any]:
+    def _get_meta_data(self) -> Dict[str, Any]:
         if not self._meta_data_cache:
-            self._meta_data_cache = coll.get_meta_data() or {}
+            self._meta_data_cache = self._get_collection().get_meta_data() or {}
         return self._meta_data_cache
 
     def _filter_known_fields(self, data: Dict[str, Any]) -> Dict[str, Any]:
         try:
-            coll = self._get_collection()
-            fields = self._get_meta_data(coll).get("Fields", [])
+            fields = self._get_meta_data().get("Fields", [])
             allowed = {item.get("FieldName") for item in fields}
             return {k: v for k, v in data.items() if k in allowed and v is not None}
         except Exception:
             return data
 
-    def _write_meta_snapshot(self) -> Optional[Dict[str, Any]]:
-        try:
-            return self._get_meta_data(self._get_collection())
-        except Exception:
-            return None
-
-    @staticmethod
-    def _filter_payload_fields(
-        payload: Dict[str, Any], meta: Optional[Dict[str, Any]]
-    ) -> Dict[str, Any]:
-        if meta is None:
-            return payload
-        allowed = {item.get("FieldName") for item in meta.get("Fields", [])}
-        return {k: v for k, v in payload.items() if k in allowed and v is not None}
-
-    def _transform_upsert_payload(
-        self, payload: Dict[str, Any], meta: Optional[Dict[str, Any]]
-    ) -> Dict[str, Any]:
-        filtered = self._filter_payload_fields(payload, meta)
+    def _prepare_upsert_payload(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Drop runtime-only or stale legacy fields before writing back to the current schema."""
+        self._validate_vector_dimension(data.get("vector"))
+        payload = {k: v for k, v in data.items() if v is not None}
+        if payload.get("item_uuids"):
+            payload.setdefault("item_attrs", [])
+        filtered = self._filter_known_fields(payload)
         if payload.get("item_uuids") and not {"item_uuids", "item_attrs"} <= filtered.keys():
             raise ValueError("Item root indexing requires item_uuids and item_attrs fields")
         result = {k: v for k, v in filtered.items() if v is not None}
@@ -548,10 +535,13 @@ class _SingleAccountBackend:
 
         # Ensure text fields required by the schema are present (even if empty).
         # VikingDB requires all schema-defined fields in upsert data.
-        if meta is not None:
+        try:
+            meta = self._get_meta_data()
             for field in meta.get("Fields", []):
                 if field.get("FieldType") == "text" and field.get("FieldName") not in result:
                     result[field["FieldName"]] = ""
+        except Exception:
+            pass
 
         # The adapter decides whether writes retain ``content`` independently of
         # full-text read support. Content preparation applies backend field limits
@@ -568,38 +558,9 @@ class _SingleAccountBackend:
 
         return result
 
-    @staticmethod
-    def _should_offload_payload(data: Dict[str, Any]) -> bool:
-        content = data.get("content")
-        return isinstance(content, (str, bytes)) and len(content) > 64 * 1024
-
-    def _prepare_upsert_payload_with_meta(
-        self, data: Dict[str, Any], meta: Optional[Dict[str, Any]]
-    ) -> Dict[str, Any]:
-        self._validate_vector_dimension(data.get("vector"))
-        payload = {k: v for k, v in data.items() if v is not None}
-        if payload.get("item_uuids"):
-            payload.setdefault("item_attrs", [])
-        return self._transform_upsert_payload(payload, meta)
-
-    def _prepare_upsert_payload(self, data: Dict[str, Any]) -> Dict[str, Any]:
-        """Drop runtime-only or stale legacy fields before writing back to the current schema."""
-        meta = self._write_meta_snapshot()
-        if self._should_offload_payload(data):
-            return run_cpu_offload(self._prepare_upsert_payload_with_meta, data, meta)
-        return self._prepare_upsert_payload_with_meta(data, meta)
-
-    def _prepare_upsert_payloads_with_meta(
-        self, data_list: List[Dict[str, Any]], meta: Optional[Dict[str, Any]]
-    ) -> List[Dict[str, Any]]:
-        return [self._prepare_upsert_payload_with_meta(data, meta) for data in data_list]
-
     def _prepare_upsert_payloads(self, data_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Prepare a batch in one worker-thread handoff."""
-        meta = self._write_meta_snapshot()
-        if len(data_list) > 1 or (data_list and self._should_offload_payload(data_list[0])):
-            return run_cpu_offload(self._prepare_upsert_payloads_with_meta, data_list, meta)
-        return self._prepare_upsert_payloads_with_meta(data_list, meta)
+        return [self._prepare_upsert_payload(data) for data in data_list]
 
     def _commit_directory_upsert(
         self,
@@ -618,11 +579,11 @@ class _SingleAccountBackend:
             return self._adapter.upsert_prepared(prepared, acl_fields)
         return self._adapter.upsert({**payload, **acl_fields})
 
-    def _transform_update_payload(
-        self, data: Dict[str, Any], meta: Optional[Dict[str, Any]]
-    ) -> Dict[str, Any]:
-        payload = self._filter_payload_fields(
-            {key: value for key, value in data.items() if value is not None}, meta
+    def _prepare_update_payload(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Prepare a strict partial update without inventing omitted fields."""
+        self._validate_vector_dimension(data.get("vector"))
+        payload = self._filter_known_fields(
+            {key: value for key, value in data.items() if value is not None}
         )
         if "search_tags" in payload:
             payload["search_tags"] = normalize_search_tags(
@@ -638,30 +599,6 @@ class _SingleAccountBackend:
         else:
             payload.pop("content", None)
         return payload
-
-    def _prepare_update_payload_with_meta(
-        self, data: Dict[str, Any], meta: Optional[Dict[str, Any]]
-    ) -> Dict[str, Any]:
-        self._validate_vector_dimension(data.get("vector"))
-        return self._transform_update_payload(data, meta)
-
-    def _prepare_update_payload(self, data: Dict[str, Any]) -> Dict[str, Any]:
-        """Prepare a strict partial update without inventing omitted fields."""
-        meta = self._write_meta_snapshot()
-        if self._should_offload_payload(data):
-            return run_cpu_offload(self._prepare_update_payload_with_meta, data, meta)
-        return self._prepare_update_payload_with_meta(data, meta)
-
-    def _prepare_update_payloads_with_meta(
-        self, data_list: List[Dict[str, Any]], meta: Optional[Dict[str, Any]]
-    ) -> List[Dict[str, Any]]:
-        return [self._prepare_update_payload_with_meta(data, meta) for data in data_list]
-
-    def _prepare_update_payloads(self, data_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        meta = self._write_meta_snapshot()
-        if len(data_list) > 1 or (data_list and self._should_offload_payload(data_list[0])):
-            return run_cpu_offload(self._prepare_update_payloads_with_meta, data_list, meta)
-        return self._prepare_update_payloads_with_meta(data_list, meta)
 
     def _validate_vector_dimension(self, vector) -> None:
         if vector is not None and self.vector_dim and len(vector) != self.vector_dim:
@@ -986,7 +923,10 @@ class _SingleAccountBackend:
                     )
                 payloads.append(payload)
 
-            prepared = await self._async_adapter.run(self._prepare_update_payloads, payloads)
+            prepared = await self._async_adapter.run(
+                lambda items: [self._prepare_update_payload(item) for item in items],
+                payloads,
+            )
             ids = await self._async_adapter.call("update_data", prepared)
             normalized_ids = [str(item) for item in (ids or []) if item is not None]
             ok = len(normalized_ids) == len(prepared)

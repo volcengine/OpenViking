@@ -9,11 +9,13 @@ remain full precision; flat search supports dimensions above the HNSW limit.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import os
 import re
 import uuid
+from copy import deepcopy
 from dataclasses import replace
 from typing import Literal, cast
 
@@ -769,29 +771,76 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
 
         return AsyncDenseReader(self, self._async_connection_kwargs)
 
-    async def run_async_operation(self, func, *args, **kwargs):
-        return await self._conn.run(func, *args, **kwargs)
+    async def async_upsert(self, data):
+        from sqlalchemy.util.concurrency import greenlet_spawn
 
-    def _sync_get(self, ids, *, output_fields=None):
-        return super().get(ids, output_fields=output_fields)
+        async def write():
+            collection = await greenlet_spawn(self.get_collection)
+            batches = self._normalized_upsert_batches(data)
+
+            def prepare():
+                batch = next(batches)
+                return batch, collection.prepare_upsert_data(batch)
+
+            ids = []
+            count = 1 if isinstance(data, dict) else len(data)
+            while len(ids) < count:
+                batch, encoded = await asyncio.to_thread(prepare)
+                try:
+                    await greenlet_spawn(collection.upsert_prepared_data, encoded, {})
+                except _WriteSchemaChanged:
+                    encoded = await asyncio.to_thread(collection.prepare_upsert_data, batch)
+                    await greenlet_spawn(collection.upsert_prepared_data, encoded, {})
+                ids.extend(row["id"] for row in batch)
+            return ids
+
+        return await self._conn.run_on_runtime(write)
+
+    def prepare_upsert(self, data):
+        # 保存规范化后的输入；编码结果可能已丢弃当时还不存在的列。
+        record = deepcopy(self._normalize_record_for_write(data))
+        return self.get_collection().prepare_upsert_data([record]), record
+
+    def upsert_prepared(self, prepared, acl_fields):
+        encoded, record = prepared
+        try:
+            return super().upsert_prepared(encoded, acl_fields)
+        except _WriteSchemaChanged:
+            refreshed = encoded.collection.prepare_upsert_data([record])
+            return super().upsert_prepared(refreshed, acl_fields)
 
     async def async_get(self, ids, *, output_fields=None):
-        """Top-level point read on the runtime loop without the greenlet bridge."""
         if not ids:
             return []
-        raw = getattr(self, "_loaded_raw", None)
-        return await self._conn.run_read(
-            lambda connection: self._native_get(
-                raw, connection, ids, output_fields=output_fields
-            ),
-            fallback=lambda: self._sync_get(ids, output_fields=output_fields),
-            ready=lambda: (
-                self._collection is not None
-                and raw is not None
-                and self._loaded_raw is raw
-                and not raw._replaced
-            ),
-        )
+
+        async def fetch():
+            raw = getattr(self, "_loaded_raw", None)
+            if self._collection is None or raw is None or raw._replaced:
+                from sqlalchemy.util.concurrency import greenlet_spawn
+
+                await greenlet_spawn(self.get_collection)
+                raw = self._loaded_raw
+            pool = await self._conn.async_read_pool()
+            connection = await pool.getconn()
+            try:
+                return raw, await self._native_get(
+                    raw, connection, ids, output_fields=output_fields
+                )
+            finally:
+                await pool.putconn(connection)
+
+        raw, batches = await self._conn.run_on_runtime(fetch)
+
+        def decode():
+            records = []
+            for columns, rows in batches:
+                for row in rows:
+                    record = raw._row_to_dict(row, columns)
+                    record["id"] = record.pop("id", None)
+                    records.append(self._normalize_record_for_read(record))
+            return records
+
+        return await asyncio.to_thread(decode) if len(ids) > 1 else decode()
 
     async def _native_get(self, raw, connection, ids, *, output_fields=None):
         if output_fields is None:
@@ -809,21 +858,21 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
             )
 
         batch_size = self._DATA_BATCH_SIZE or len(ids)
-        records = []
+        batches = []
         for start in range(0, len(ids), batch_size):
             str_keys = [str(key) for key in ids[start : start + batch_size]]
             placeholders = ", ".join(["%s"] * len(str_keys))
             sql = f'SELECT {select_columns} FROM "{raw._name}" WHERE id IN ({placeholders})'
             async with connection.cursor() as cursor:
                 await cursor.execute(sql, str_keys)
-                columns = [description.name for description in cursor.description]
-                rows = await cursor.fetchall()
-            for row in rows:
-                record = raw._row_to_dict(row, columns)
-                record_id = record.pop("id", None)
-                record["id"] = record_id
-                records.append(self._normalize_record_for_read(record))
-        return records
+                batches.append(
+                    (
+                        [description.name for description in cursor.description],
+                        await cursor.fetchall(),
+                    )
+                )
+
+        return batches
 
     async def aclose(self):
         # The collection holds metadata; only the adapter owns pool leases.
@@ -847,7 +896,13 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
                 raise ValueError(f"Set PostgreSQL DSN environment variable {self._config.dsn_env}")
             connection_kwargs = {"dsn": dsn}
         from .pgvector_async import _dense_runtime
-        from .pgvector_operations import AsyncOperations, OperationLock
+
+        try:
+            from .pgvector_operations import AsyncOperations, OperationLock
+        except ImportError as error:
+            raise ImportError(
+                'Install the PostgreSQL driver: pip install "openviking[pgvector]"'
+            ) from error
 
         self._async_connection_kwargs = connection_kwargs
         self._filtered_knn_schema = None

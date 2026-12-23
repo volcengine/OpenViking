@@ -20,7 +20,7 @@ from psycopg import AsyncClientCursor, AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 from sqlalchemy.util.concurrency import await_only, greenlet_spawn
 
-from openviking_cli.utils.async_utils import cpu_offload_context, run_async
+from openviking_cli.utils.async_utils import run_async
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +204,7 @@ class AsyncOperations:
         self._reading = ContextVar("pgvector_read", default=False)
         self._autocommit_read = ContextVar("pgvector_autocommit_read", default=False)
         self._initialize = initialize
+        self._initializing_task = None
         self._lock = asyncio.Lock()
         self._opened = False
         self._closed = False
@@ -268,7 +269,11 @@ class AsyncOperations:
             try:
                 for pool in self.pools:
                     await pool.open(wait=True, timeout=10)
-                await greenlet_spawn(self._initialize)
+                self._initializing_task = asyncio.current_task()
+                try:
+                    await greenlet_spawn(self._initialize)
+                finally:
+                    self._initializing_task = None
             except BaseException:
                 self._retry = True
                 try:
@@ -278,63 +283,20 @@ class AsyncOperations:
                 raise
             self._opened = True
 
-    async def run(self, func, *args, **kwargs):
+    async def run_on_runtime(self, operation):
+        """顶层操作独占自己的事务上下文，不继承调用方的连接。"""
+
         async def invoke():
-            # SQLRuntime propagates contextvars across loops. Never inherit a
-            # lease from the synchronous caller into a separate operation.
             token = self._lease.set(None)
             role = self._reading.set(False)
             autocommit = self._autocommit_read.set(False)
             try:
                 await self.open()
-
-                def invoke_with_offload():
-                    with cpu_offload_context():
-                        return func(*args, **kwargs)
-
-                return await greenlet_spawn(invoke_with_offload)
+                return await operation()
             finally:
                 self._autocommit_read.reset(autocommit)
                 self._reading.reset(role)
                 self._lease.reset(token)
-
-        return await self.runtime.run(invoke)
-
-    async def run_read(self, operation, *, fallback=None, ready=None):
-        """Run a top-level native async read on the shared autocommit read pool.
-
-        A nested caller holding a lease reads through that same connection and
-        keeps the outer transaction's visibility and ownership intact. An
-        independent read uses the dedicated read-only pool, whose connections
-        are always autocommit; no per-request transaction mode switch is needed.
-        """
-
-        async def invoke():
-            if self._opened and self._loop is asyncio.get_running_loop():
-                if self._closed:
-                    raise RuntimeError("pgvector adapter is closed")
-            else:
-                await self.open()
-            if ready is not None and not ready():
-                if fallback is None:
-                    raise RuntimeError("pgvector native read requires a sync fallback")
-                return await greenlet_spawn(fallback)
-            lease = self._lease.get()
-            if lease is not None:
-                try:
-                    return await operation(lease.connection)
-                except Exception:
-                    await lease.connection.rollback()
-                    raise
-
-            pool = self.async_read
-            if pool is None or self._async_read_loop is not asyncio.get_running_loop():
-                pool = await self.async_read_pool()
-            connection = await pool.getconn()
-            try:
-                return await operation(connection)
-            finally:
-                await pool.putconn(connection)
 
         return await self.runtime.run(invoke)
 
@@ -364,6 +326,11 @@ class AsyncOperations:
                 if pool is None:
                     pool = _wait(self.runtime, self.async_read_pool())
             else:
+                if not self._opened and not (
+                    self.runtime.in_runtime_loop()
+                    and asyncio.current_task() is self._initializing_task
+                ):
+                    _wait(self.runtime, self.open())
                 pool = self.read if self._reading.get() else self.write
             lease = _Lease(pool, _wait(self.runtime, pool.getconn()))
             self._lease.set(lease)

@@ -30,7 +30,6 @@ from openviking.storage.expr import (
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.result import FetchDataInCollectionResult
 from openviking_cli.utils import get_logger
-from openviking_cli.utils.async_utils import run_cpu_offload
 from openviking_cli.utils.config.vectordb_config import DEFAULT_INDEX_NAME
 
 logger = get_logger(__name__)
@@ -446,35 +445,24 @@ class CollectionAdapter(ABC):
         raise TypeError(f"Unsupported filter expr type: {type(expr)!r}")
 
     # Backward-compatible aliases: keep old non-underscore names callable.
-    def _normalize_upsert_records(
-        self, records: list[Dict[str, Any]]
-    ) -> tuple[list[Dict[str, Any]], list[str]]:
-        normalized: list[Dict[str, Any]] = []
-        ids: list[str] = []
+    def upsert(self, data: Dict[str, Any] | list[Dict[str, Any]]) -> list[str]:
+        collection = self.get_collection()
+        ids = []
+        for batch in self._normalized_upsert_batches(data):
+            collection.upsert_data(batch)
+            ids.extend(row["id"] for row in batch)
+        return ids
+
+    def _normalized_upsert_batches(self, data):
+        records = [data] if isinstance(data, dict) else data
+        normalized = []
         for item in records:
             record = self._normalize_record_for_write(item)
-            record_id = record.get("id") or str(uuid.uuid4())
-            record["id"] = record_id
-            ids.append(record_id)
+            record["id"] = record.get("id") or str(uuid.uuid4())
             normalized.append(record)
-        return normalized, ids
-
-    def upsert(self, data: Dict[str, Any] | list[Dict[str, Any]]) -> list[str]:
-        coll = self.get_collection()
-        records = [data] if isinstance(data, dict) else data
-        if len(records) > 1:
-            normalized, ids = run_cpu_offload(self._normalize_upsert_records, records)
-        else:
-            normalized, ids = self._normalize_upsert_records(records)
-        batch_size = self._DATA_BATCH_SIZE
-        if not normalized:
-            pass
-        elif batch_size and len(normalized) > batch_size:
-            for i in range(0, len(normalized), batch_size):
-                coll.upsert_data(normalized[i : i + batch_size])
-        else:
-            coll.upsert_data(normalized)
-        return ids
+        size = self._DATA_BATCH_SIZE or len(normalized) or 1
+        for start in range(0, len(normalized), size):
+            yield normalized[start : start + size]
 
     def _extract_update_ids(self, result: Any, batch: list[Dict[str, Any]]) -> list[str]:
         """Extract updated primary keys from a backend update_data response."""
@@ -496,16 +484,10 @@ class CollectionAdapter(ABC):
             return [str(item) for item in result if item is not None]
         return []
 
-    def _normalize_update_records(self, data_list: list[Dict[str, Any]]) -> list[Dict[str, Any]]:
-        return [self._normalize_record_for_write(item) for item in data_list]
-
     def update_data(self, data_list: list[Dict[str, Any]]) -> list[str]:
         if not data_list:
             return []
-        if len(data_list) > 1:
-            normalized = run_cpu_offload(self._normalize_update_records, data_list)
-        else:
-            normalized = self._normalize_update_records(data_list)
+        normalized = [self._normalize_record_for_write(item) for item in data_list]
         coll = self.get_collection()
         batch_size = self._DATA_BATCH_SIZE
         if not batch_size or len(normalized) <= batch_size:
@@ -678,8 +660,6 @@ class CollectionAdapter(ABC):
                 output_fields=output_fields,
             )
 
-        if len(result.data) > 32:
-            return run_cpu_offload(self._query_records, result)
         return self._query_records(result)
 
     def _query_records(self, result) -> list[Dict[str, Any]]:
@@ -858,11 +838,6 @@ class CollectionAdapter(ABC):
             bm25_b=bm25_b,
             advance=advance,
         )
-        if len(result.data) > 32:
-            return run_cpu_offload(self._keyword_records, result)
-        return self._keyword_records(result)
-
-    def _keyword_records(self, result) -> list[Dict[str, Any]]:
         records: list[Dict[str, Any]] = []
         for item in result.data:
             record = dict(item.fields) if item.fields else {}

@@ -22,7 +22,6 @@ from openviking.storage.vectordb.collection.result import (
 from openviking.storage.vectordb.index.index import IIndex
 from openviking_cli.exceptions import FailedPreconditionError, UnimplementedError
 from openviking_cli.utils import get_logger
-from openviking_cli.utils.async_utils import run_cpu_offload
 from openviking_cli.utils.config.vectordb_config import (
     OpenGaussIndexConfig,
 )
@@ -1543,29 +1542,12 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         column_types = self._upsert_column_types(data_list)
         # The type query includes every physical column; avoid a second catalog round trip.
         all_columns = frozenset(column_types)
-        if self._should_offload_prepare(data_list):
-            records = run_cpu_offload(
-                self._prepare_upsert_records, data_list, all_columns, column_types
-            )
-        else:
-            records = self._prepare_upsert_records(data_list, all_columns, column_types)
-        return _PreparedUpsert(self, all_columns, column_types, records)
-
-    @staticmethod
-    def _should_offload_prepare(data_list: List[Dict[str, Any]]) -> bool:
-        if len(data_list) > 1:
-            return True
-        if not data_list:
-            return False
-        record = data_list[0]
-        vector = record.get("vector")
-        if isinstance(vector, (list, tuple)) and len(vector) > 256:
-            return True
-        sparse = record.get("sparse_vector")
-        if isinstance(sparse, dict) and len(sparse) > 256:
-            return True
-        content = record.get("content")
-        return isinstance(content, (str, bytes)) and len(content) > 64 * 1024
+        return _PreparedUpsert(
+            self,
+            all_columns,
+            column_types,
+            self._prepare_upsert_records(data_list, all_columns, column_types),
+        )
 
     def _upsert_column_types(self, data_list):
         return self._get_column_types()

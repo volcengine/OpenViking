@@ -19,12 +19,12 @@ from openviking.storage.vectordb_adapters.opengauss.connection import (
 from openviking_cli.utils.config.vectordb_config import PgvectorConfig
 
 
-async def test_cancelled_collection_lock_does_not_leak_earlier_stripes(monkeypatch):
+async def test_cancelled_collection_lock_does_not_leak_earlier_stripes(
+    monkeypatch, pgvector_operations
+):
     from sqlalchemy.util.concurrency import greenlet_spawn
 
-    from openviking.storage.vectordb_adapters.pgvector_operations import CollectionWriteLock
-
-    lock = CollectionWriteLock(Mock(in_runtime_loop=lambda: True))
+    lock = pgvector_operations.CollectionWriteLock(Mock(in_runtime_loop=lambda: True))
     first, second = lock._stripes[:2]
     holder = object()
     await second.take(holder)
@@ -76,23 +76,6 @@ def test_async_pool_size_is_independent(maximum, write, size, expected):
         PgvectorConfig.model_validate(config.model_dump(exclude_unset=True)).async_read_pool_size
         == expected
     )
-
-
-async def test_cpu_offload_runs_worker_thread_inside_greenlet_bridge():
-    from sqlalchemy.util.concurrency import greenlet_spawn
-
-    from openviking_cli.utils.async_utils import cpu_offload_context, run_cpu_offload
-
-    caller_thread = threading.current_thread()
-
-    def work():
-        return threading.current_thread() is not caller_thread
-
-    async def scenario():
-        with cpu_offload_context():
-            return await greenlet_spawn(run_cpu_offload, work)
-
-    assert await scenario() is True
 
 
 class _SingleConnectionPool:
@@ -243,7 +226,7 @@ def test_autocommit_read_decorator_falls_back_to_transactional_scope(router):
     write.connection.cursor.assert_not_called()
 
 
-def test_async_read_pool_is_lazy_and_uses_configured_budget():
+def test_async_read_pool_is_lazy_and_uses_configured_budget(pgvector_operations):
     config = PgvectorConfig(host="localhost", connection_pool_max_size=8, async_read_pool_size=3)
     ops = pgvector_adapter.PgvectorCollectionAdapter("test", config, defer_open=True)._conn
     assert ops.async_read is None
@@ -289,7 +272,7 @@ def test_read_decorator_restores_scope_after_error(router):
         (1, 10, 8, [(1, 2), (1, 8)]),
     ],
 )
-def test_general_pool_budgets(minimum, maximum, reserved, expected):
+def test_general_pool_budgets(minimum, maximum, reserved, expected, pgvector_operations):
     config = PgvectorConfig(
         **({"connection_pool_min_size": minimum} if minimum is not None else {}),
         connection_pool_max_size=maximum,
@@ -306,7 +289,7 @@ def test_general_pool_budgets(minimum, maximum, reserved, expected):
 @pytest.mark.parametrize("failure", ["read_open", "catalog"])
 @pytest.mark.parametrize("cleanup_fails", [False, True])
 async def test_failed_initialization_releases_pools_and_runtime(
-    monkeypatch, failure, cleanup_fails
+    monkeypatch, failure, cleanup_fails, pgvector_operations
 ):
     from unittest.mock import AsyncMock
 
@@ -331,7 +314,7 @@ async def test_failed_initialization_releases_pools_and_runtime(
         )
     ops._initialize = Mock(side_effect=err)
     with pytest.raises(RuntimeError) as caught:
-        await ops.run(lambda: None)
+        await ops.runtime.run(ops.open)
     assert caught.value is err
     for pool in ops.pools:
         pool.close.assert_awaited_once()
@@ -341,7 +324,8 @@ async def test_failed_initialization_releases_pools_and_runtime(
     ops._make_pools = lambda: (replacement, replacement)
     ops._initialize = Mock()
     try:
-        assert await ops.run(lambda: 42) == 42
+        await ops.runtime.run(ops.open)
+        ops._initialize.assert_called_once()
     finally:
         await adapter.aclose()
     replacement.close.assert_awaited_once()
