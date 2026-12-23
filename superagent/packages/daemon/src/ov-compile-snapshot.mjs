@@ -8,29 +8,32 @@
 //
 // Guardrails:
 // 1. Default compile scope strictly excludes `preferences/`: it targets only
-//    existing non-empty subdirectories in OV_MEMORY_TYPES (`profile`, `entities`,
-//    `events`), never passing the bare `viking://~/memories` root to OV compile.
+//    existing non-empty directory-based memories (`entities`, `events`), never
+//    passing the bare `viking://~/memories` root to OV compile. `profile.md` is
+//    a single file inspected by `/ov memory` and not a compile directory;
 //    `preferences/` is only compiled when explicitly requested.
 // 2. Pre-compile snapshot is fail-closed: if the target directories are empty,
 //    compile is skipped; if pre-compile snapshot fails or yields no valid
 //    baseline commit OID (even on `noop`), compile aborts without modifying
 //    any memory files.
-// 3. Single-flight write lock prevents concurrent compile / restore writes in
-//    the same instance, and AGFS path-lock conflicts (HTTP 409 / RESOURCE_BUSY)
-//    are translated to a friendly retry hint without leaking raw diagnostics.
+// 3. Single-flight write lock (plus pending-task guard on timeout) prevents
+//    concurrent compile / restore writes in the same instance, and AGFS
+//    path-lock conflicts (HTTP 409 / RESOURCE_BUSY) are translated to a
+//    friendly retry hint without leaking raw diagnostics.
 // 4. Snapshot restore is two-step by default (dry_run preview -> explicit
 //    confirm), always scopes `project_dir` under `viking://~/memories`, waits
 //    for the background `snapshot_restore_reindex` task before returning, and
-//    surfaces `RESTORE_WRITEBACK_PARTIAL` transparently.
+//    surfaces `RESTORE_WRITEBACK_PARTIAL` (including commit_oid) transparently.
 
 import { setTimeout as delay } from 'node:timers/promises';
 import { OVConnection, OVUnavailableError, readOVConfig } from './ov-connection.mjs';
-import { OV_MEMORY_TYPES } from './ov-session-context.mjs';
-import { normalizeOVUri, reservedTarget } from './ov-tools.mjs';
+import { normalizeOVUri, reservedTarget, userRootFile } from './ov-tools.mjs';
 
 export const MEMORIES_ROOT = 'viking://~/memories';
-export const DEFAULT_COMPILE_MEMORY_TYPES = OV_MEMORY_TYPES;
-export const ALLOWED_MEMORY_TYPES = Object.freeze([...OV_MEMORY_TYPES, 'preferences']);
+export const PROFILE_FILE_URI = `${MEMORIES_ROOT}/profile.md`;
+export const DEFAULT_COMPILE_MEMORY_TYPES = Object.freeze(['entities', 'events']);
+export const ALLOWED_COMPILE_MEMORY_TYPES = Object.freeze([...DEFAULT_COMPILE_MEMORY_TYPES, 'preferences']);
+export const ALLOWED_MEMORY_TYPES = Object.freeze(['profile', 'entities', 'events', 'preferences']);
 
 const TERMINAL_TASK_STATUSES = new Set(['completed', 'failed', 'cancelled']);
 const SNAPSHOT_REF_RE = /^[A-Za-z0-9._/-]{1,128}$/;
@@ -39,6 +42,7 @@ const IGNORED_META_FILES = new Set(['.abstract.md', '.overview.md', '.meta.json'
 
 const DIFF_MAX_CHARS = 12_000;
 const LIST_MAX_FILES = 60;
+const PENDING_TASK_GUARD_TTL_MS = 15 * 60_000;
 
 const trimmed = (value) => (typeof value === 'string' ? value.trim() : '');
 
@@ -79,38 +83,78 @@ function mapOVError(error, fallback = 'OpenViking 请求失败') {
   return adminError('openviking_failed', message);
 }
 
+// Match `viking://~/...` or `viking://user/<allowedUser>/...` and return the
+// subpath after the user root ('' for the root itself), or null if outside.
+function ownNamespaceSubpath(normalized, allowedUser = null) {
+  if (normalized === 'viking://~' || normalized.startsWith('viking://~/')) {
+    return normalized.slice('viking://~'.length).replace(/^\//, '');
+  }
+  const user = trimmed(allowedUser);
+  if (user) {
+    const prefix = `viking://user/${user}`;
+    if (normalized === prefix || normalized.startsWith(`${prefix}/`)) {
+      return normalized.slice(prefix.length).replace(/^\//, '');
+    }
+  }
+  return null;
+}
+
 // Validate that `uri` stays strictly inside the instance's memories namespace.
 // Returns the normalized URI and its relative subpath under `memories` ('' for root).
-export function assertMemoryUri(uri, label = 'target') {
+export function assertMemoryUri(uri, label = 'target', { allowedUser = null } = {}) {
   const normalized = normalizeOVUri(uri).replace(/\/+$/, '');
-  const match = /^viking:\/\/(?:~|user\/[^/]+)\/memories(?:\/(.*))?$/.exec(normalized);
-  if (!match) {
-    throw adminError('invalid_input', `${label} 必须位于记忆目录（viking://~/memories）下。`);
+  const own = ownNamespaceSubpath(normalized, allowedUser);
+  if (own === null || (own !== 'memories' && !own.startsWith('memories/'))) {
+    throw adminError('invalid_input', `${label} 必须位于当前实例的记忆目录（viking://~/memories）下。`);
   }
-  return { uri: normalized, subpath: match[1] ?? '' };
+  return { uri: normalized, subpath: own === 'memories' ? '' : own.slice('memories/'.length) };
 }
 
 // Validate that `uri` is a writable private resource target for document compile
-// (under viking://~/resources, never touching reserved daemon/memory/skill/session trees).
-export function assertDocumentTargetUri(uri, label = 'target') {
+// (under viking://~/resources/<dir>, never touching reserved daemon/memory/skill/session trees).
+export function assertDocumentTargetUri(uri, label = 'target', { allowedUser = null } = {}) {
   const normalized = normalizeOVUri(uri).replace(/\/+$/, '');
-  const match = /^viking:\/\/(?:~|user\/[^/]+)\/resources\/(.+)$/.exec(normalized);
-  if (!match || reservedTarget(normalized, { replaces: true })) {
-    throw adminError('invalid_input', `${label} 必须位于私有资源目录（viking://~/resources/<目录>）下，且不能指向系统保留目录。`);
+  const own = ownNamespaceSubpath(normalized, allowedUser);
+  if (own === null || !own.startsWith('resources/') || own.length <= 'resources/'.length
+    || reservedTarget(normalized, { replaces: true })) {
+    throw adminError('invalid_input', `${label} 必须位于当前实例的私有资源目录（viking://~/resources/<目录>）下，且不能指向系统保留目录。`);
   }
-  return { uri: normalized, subpath: match[1] };
+  return { uri: normalized, subpath: own.slice('resources/'.length) };
+}
+
+// Validate that `uri` is a safe readable resource source for document compile:
+// must be under private non-reserved `viking://~/resources/<dir>` (or configured
+// user) or shared `viking://resources/<dir>`, never touching reserved trees
+// (superagent/emails/meetings/memories/sessions/peers/skills) or user root files (SOUL.md).
+export function assertDocumentSourceUri(uri, label = 'from', { allowedUser = null } = {}) {
+  const normalized = normalizeOVUri(uri).replace(/\/+$/, '');
+  if (userRootFile(normalized) || reservedTarget(normalized, { replaces: true })) {
+    throw adminError('invalid_input', `${label} 不能指向系统保留目录、记忆目录、会话目录或根配置文件（如 SOUL.md）。`);
+  }
+  const own = ownNamespaceSubpath(normalized, allowedUser);
+  if (own !== null) {
+    if (own.startsWith('resources/') && own.length > 'resources/'.length) {
+      return { uri: normalized, subpath: own.slice('resources/'.length) };
+    }
+    throw adminError('invalid_input', `${label} 必须位于非保留的资源目录（viking://~/resources/<目录>）下。`);
+  }
+  if (normalized.startsWith('viking://resources/') && normalized.length > 'viking://resources/'.length) {
+    return { uri: normalized, subpath: normalized.slice('viking://resources/'.length) };
+  }
+  throw adminError('invalid_input', `${label} 必须位于当前实例的非保留资源目录（viking://~/resources/<目录>）或共享资源目录（viking://resources/<目录>）下。`);
 }
 
 // Validate snapshot target URI: allows private memories or private non-reserved resources.
-export function assertSnapshotUri(uri, label = 'target') {
+export function assertSnapshotUri(uri, label = 'target', { allowedUser = null } = {}) {
   const normalized = normalizeOVUri(uri).replace(/\/+$/, '');
-  if (/^viking:\/\/(?:~|user\/[^/]+)\/memories(?:\/.*)?$/.test(normalized)) {
+  const own = ownNamespaceSubpath(normalized, allowedUser);
+  if (own !== null && (own === 'memories' || own.startsWith('memories/'))) {
     return { uri: normalized, kind: 'memory' };
   }
-  if (/^viking:\/\/(?:~|user\/[^/]+)\/resources(?:\/.*)?$/.test(normalized) && !reservedTarget(normalized)) {
+  if (own !== null && (own === 'resources' || own.startsWith('resources/')) && !reservedTarget(normalized)) {
     return { uri: normalized, kind: 'resource' };
   }
-  throw adminError('invalid_input', `${label} 必须位于记忆目录（viking://~/memories）或私有资源目录（viking://~/resources）下。`);
+  throw adminError('invalid_input', `${label} 必须位于当前实例的记忆目录（viking://~/memories）或私有资源目录（viking://~/resources）下。`);
 }
 
 function isPreferencesSubpath(subpath) {
@@ -135,22 +179,37 @@ function formatCommitLine(entry) {
   return `- ${shortOid(oid)}${oid && oid !== shortOid(oid) ? ` (${oid})` : ''}${timeText ? ` | ${timeText}` : ''} | ${message}`;
 }
 
+function extractRestorePaths(items) {
+  if (!Array.isArray(items)) return [];
+  const out = [];
+  for (const item of items) {
+    if (typeof item === 'string') {
+      const value = trimmed(item);
+      if (value) out.push(value);
+    } else if (item && typeof item === 'object') {
+      const value = trimmed(item.path ?? item.uri ?? item.rel_path ?? '');
+      if (value) out.push(value);
+    }
+  }
+  return out;
+}
+
 function formatPathList(items, limit = LIST_MAX_FILES) {
-  const list = Array.isArray(items) ? items.filter(Boolean) : [];
+  const list = extractRestorePaths(items);
   if (!list.length) return [];
   const shown = list.slice(0, limit).map((item) => `  - ${item}`);
   if (list.length > limit) shown.push(`  …（共 ${list.length} 项，已截断）`);
   return shown;
 }
 
-export function resolveCompileTargets({ scope = 'default', target = null } = {}) {
+export function resolveCompileTargets({ scope = 'default', target = null, allowedUser = null } = {}) {
   const cleanTarget = trimmed(target);
   const cleanScope = trimmed(scope).toLowerCase() || 'default';
 
   if (cleanTarget) {
-    const { uri, subpath } = assertMemoryUri(cleanTarget, 'target');
+    const { uri, subpath } = assertMemoryUri(cleanTarget, 'target', { allowedUser });
     // Never pass bare memories root directly to OV compile: expand to default
-    // memory types so preferences/ is never scanned implicitly.
+    // directory-based memory types so preferences/ is never scanned implicitly.
     if (!subpath) {
       const rootPrefix = uri;
       return {
@@ -158,6 +217,12 @@ export function resolveCompileTargets({ scope = 'default', target = null } = {})
         includesPreferences: false,
         scopeLabel: DEFAULT_COMPILE_MEMORY_TYPES.join('/'),
       };
+    }
+    if (subpath === 'profile' || subpath === 'profile.md' || subpath.startsWith('profile/')) {
+      throw adminError(
+        'invalid_input',
+        'profile 在 OpenViking 中是单文件（memories/profile.md）而非目录，当前记忆整理仅支持目录型记忆（entities、events 及显式 preferences）。',
+      );
     }
     const includesPreferences = isPreferencesSubpath(subpath);
     return {
@@ -174,10 +239,16 @@ export function resolveCompileTargets({ scope = 'default', target = null } = {})
       scopeLabel: DEFAULT_COMPILE_MEMORY_TYPES.join('/'),
     };
   }
-  if (!ALLOWED_MEMORY_TYPES.includes(cleanScope)) {
+  if (cleanScope === 'profile') {
     throw adminError(
       'invalid_input',
-      `不支持的整理范围 "${cleanScope}"，可选：default、${ALLOWED_MEMORY_TYPES.join('、')}。`,
+      'profile 在 OpenViking 中是单文件（memories/profile.md）而非目录，当前记忆整理仅支持目录型记忆（entities、events 及显式 preferences）。',
+    );
+  }
+  if (!ALLOWED_COMPILE_MEMORY_TYPES.includes(cleanScope)) {
+    throw adminError(
+      'invalid_input',
+      `不支持的整理范围 "${cleanScope}"，可选：default、${ALLOWED_COMPILE_MEMORY_TYPES.join('、')}。`,
     );
   }
   return {
@@ -218,8 +289,8 @@ export function parseOvCommandArgs(arg = '') {
 export function ovHelpText() {
   return [
     '/ov 用法（仅限 owner 私聊，只读）：',
-    '- /ov memory — 查看长期记忆目录结构（profile/entities/events/preferences）与最近快照',
-    '- /ov memory <profile|entities|events|preferences> — 查看指定记忆子目录的文件清单',
+    '- /ov memory — 查看长期记忆（profile.md 单文件与 entities/events/preferences 目录）及最近快照',
+    '- /ov memory <profile|entities|events|preferences> — 查看指定记忆类别的文件状态或清单',
     '记忆整理、文档编译、手动快照、查差异与回滚请直接在私聊用自然语言告诉 Agent。',
   ].join('\n');
 }
@@ -233,6 +304,7 @@ export class OVCompileSnapshotClient {
     compileTimeoutMs = 240_000,
     restoreTimeoutMs = 120_000,
     sleep = delay,
+    clock = () => Date.now(),
   } = {}) {
     this.ovConfigPath = ovConfigPath;
     this.connection = connection;
@@ -242,7 +314,10 @@ export class OVCompileSnapshotClient {
     this.compileTimeoutMs = compileTimeoutMs;
     this.restoreTimeoutMs = restoreTimeoutMs;
     this.sleep = sleep;
+    this.clock = clock;
     this.activeWrite = null;
+    this.pendingTask = null;
+    this._cachedAllowedUser = undefined;
   }
 
   conn() {
@@ -255,6 +330,55 @@ export class OVCompileSnapshotClient {
     return this.connection;
   }
 
+  allowedUser() {
+    if (this.connection?.user) return trimmed(this.connection.user) || null;
+    if (this._cachedAllowedUser !== undefined) return this._cachedAllowedUser;
+    if (!this.ovConfigPath) {
+      this._cachedAllowedUser = null;
+      return null;
+    }
+    try {
+      const cfg = readOVConfig(this.ovConfigPath);
+      this._cachedAllowedUser = trimmed(cfg?.user ?? '') || null;
+    } catch {
+      this._cachedAllowedUser = null;
+    }
+    return this._cachedAllowedUser;
+  }
+
+  async checkPendingTaskGuard() {
+    if (!this.pendingTask) return;
+    if (this.clock() - this.pendingTask.startedAt > PENDING_TASK_GUARD_TTL_MS) {
+      this.pendingTask = null;
+      return;
+    }
+    const { taskId, operation } = this.pendingTask;
+    try {
+      const response = await this.conn().json(`/api/v1/tasks/${encodeURIComponent(taskId)}`, undefined, {
+        timeoutMs: this.timeoutMs,
+      });
+      const status = trimmed(response?.result?.status).toLowerCase();
+      if (TERMINAL_TASK_STATUSES.has(status)) {
+        this.pendingTask = null;
+        return;
+      }
+      throw adminError(
+        'write_in_progress',
+        `上一次后台记忆写任务（${operation}，任务 ID：${taskId}，状态：${status || 'running'}）仍在运行中，请等待完成或先查询任务进度后再试。`,
+      );
+    } catch (error) {
+      if (error?.code === 'write_in_progress') throw error;
+      if (error?.httpStatus === 404) {
+        this.pendingTask = null;
+        return;
+      }
+      throw adminError(
+        'write_in_progress',
+        `上一次后台记忆写任务（${operation}，任务 ID：${taskId}）状态尚无法确认，请稍后查询任务进度确认结束后再试。`,
+      );
+    }
+  }
+
   async withWriteLock(operationName, fn) {
     if (this.activeWrite) {
       throw adminError(
@@ -262,11 +386,26 @@ export class OVCompileSnapshotClient {
         `已有记忆写操作（${this.activeWrite}）正在执行，请等待完成后再试。`,
       );
     }
+    await this.checkPendingTaskGuard();
     this.activeWrite = operationName;
     try {
       return await fn();
     } finally {
       this.activeWrite = null;
+    }
+  }
+
+  async hasSingleFile(fileUri) {
+    const encoded = encodeURIComponent(fileUri);
+    try {
+      const response = await this.conn().json(`/api/v1/fs/stat?uri=${encoded}`, undefined, {
+        timeoutMs: this.timeoutMs,
+      });
+      const meta = response?.result ?? {};
+      return meta.isDir !== true && meta.is_dir !== true;
+    } catch (error) {
+      if (error?.httpStatus === 404) return false;
+      throw mapOVError(error, '检查记忆文件失败');
     }
   }
 
@@ -325,10 +464,17 @@ export class OVCompileSnapshotClient {
     let totalFiles = 0;
 
     for (const type of types) {
+      if (type === 'profile') {
+        const exists = await this.hasSingleFile(PROFILE_FILE_URI);
+        const files = exists ? ['profile.md'] : [];
+        totalFiles += files.length;
+        categories.push({ name: 'profile', kind: 'file', uri: PROFILE_FILE_URI, count: files.length, files });
+        continue;
+      }
       const dirUri = `${MEMORIES_ROOT}/${type}`;
       const files = await this.listRealFiles(dirUri);
       totalFiles += files.length;
-      categories.push({ name: type, uri: dirUri, count: files.length, files });
+      categories.push({ name: type, kind: 'dir', uri: dirUri, count: files.length, files });
     }
 
     let snapshots = [];
@@ -341,11 +487,18 @@ export class OVCompileSnapshotClient {
     }
 
     const lines = [
-      cleanCategory
-        ? `长期记忆目录 ${MEMORIES_ROOT}/${cleanCategory}（共 ${totalFiles} 个文件）：`
-        : `长期记忆目录 ${MEMORIES_ROOT}（共 ${totalFiles} 个文件）：`,
+      cleanCategory === 'profile'
+        ? `长期记忆文件 ${PROFILE_FILE_URI}（${totalFiles ? '已存在' : '暂无'}）：`
+        : cleanCategory
+          ? `长期记忆目录 ${MEMORIES_ROOT}/${cleanCategory}（共 ${totalFiles} 个文件）：`
+          : `长期记忆目录 ${MEMORIES_ROOT}（共 ${totalFiles} 个文件）：`,
     ];
     for (const cat of categories) {
+      if (cat.kind === 'file') {
+        lines.push(`\nprofile.md（单文件，${cat.count ? '已存在' : '暂无'}）`);
+        lines.push(cat.count ? '  - profile.md' : '  （暂无）');
+        continue;
+      }
       lines.push(`\n${cat.name}/（${cat.count} 个文件）`);
       if (!cat.files.length) {
         lines.push('  （空）');
@@ -409,9 +562,10 @@ export class OVCompileSnapshotClient {
     }
   }
 
-  async pollTask(taskId, { timeoutMs, label }) {
-    const deadline = Date.now() + timeoutMs;
+  async pollTask(taskId, { timeoutMs, label, maxTransientErrors = 3 }) {
+    const deadline = this.clock() + Math.max(0, timeoutMs);
     let lastTask = null;
+    let transientErrors = 0;
     while (true) {
       let task;
       try {
@@ -419,26 +573,42 @@ export class OVCompileSnapshotClient {
           timeoutMs: this.timeoutMs,
         });
         task = response?.result ?? {};
+        transientErrors = 0;
       } catch (error) {
-        throw mapOVError(error, `查询任务 ${taskId} 失败`);
+        const mapped = mapOVError(error, `查询任务 ${taskId} 失败`);
+        const retryable = mapped.code === 'openviking_unavailable' || mapped.code === 'openviking_busy';
+        transientErrors += 1;
+        if (retryable && transientErrors <= maxTransientErrors && this.clock() < deadline) {
+          const waitMs = Math.min(this.pollIntervalMs, Math.max(0, deadline - this.clock()));
+          if (waitMs > 0) await this.sleep(waitMs);
+          continue;
+        }
+        throw mapped;
       }
       lastTask = task;
       const status = trimmed(task?.status).toLowerCase();
       if (TERMINAL_TASK_STATUSES.has(status)) {
         return { timedOut: false, task };
       }
-      if (Date.now() >= deadline) {
+      if (this.clock() >= deadline) {
         return { timedOut: true, task: lastTask, label };
       }
-      await this.sleep(this.pollIntervalMs);
+      const waitMs = Math.min(this.pollIntervalMs, Math.max(0, deadline - this.clock()));
+      if (waitMs > 0) await this.sleep(waitMs);
     }
   }
 
   async compileMemory({ scope = 'default', target = null, instruction = '' } = {}) {
-    const { targets, includesPreferences, scopeLabel } = resolveCompileTargets({ scope, target });
+    const { targets, includesPreferences, scopeLabel } = resolveCompileTargets({
+      scope,
+      target,
+      allowedUser: this.allowedUser(),
+    });
     const cleanInstruction = trimmed(instruction);
 
     return this.withWriteLock('compile', async () => {
+      const totalDeadline = this.clock() + this.compileTimeoutMs;
+
       // 1. Discover existing non-empty directories.
       const nonEmptyDirs = [];
       for (const dir of targets) {
@@ -481,14 +651,38 @@ export class OVCompileSnapshotClient {
         );
       }
 
-      // 3. Compile each non-empty directory sequentially (never passing bare memories root).
+      // 3. Compile each non-empty directory sequentially under a shared total deadline.
       const perDir = [];
       const taskIds = [];
       let totalAdds = 0;
       let totalUpdates = 0;
       let totalDeletes = 0;
 
-      for (const dir of nonEmptyDirs) {
+      for (let i = 0; i < nonEmptyDirs.length; i += 1) {
+        const dir = nonEmptyDirs[i];
+        const remainingMs = totalDeadline - this.clock();
+        if (remainingMs <= 0) {
+          const remainingDirs = nonEmptyDirs.slice(i);
+          return {
+            text: [
+              '记忆整理总等待时间已耗尽，后续目录尚未提交，也尚未创建整理后快照。',
+              `已完成目录：${perDir.map((d) => d.dir).join('、') || '（无）'}`,
+              `未提交目录：${remainingDirs.join('、')}`,
+              `整理前基线快照：${shortOid(preOid)}（${preOid}）`,
+            ].join('\n'),
+            data: {
+              pending: true,
+              task_id: taskIds[taskIds.length - 1] ?? null,
+              task_ids: taskIds,
+              pre_oid: preOid,
+              targets: nonEmptyDirs,
+              completed_dirs: perDir.map((d) => d.dir),
+              remaining_dirs: remainingDirs,
+              excludes_preferences: !includesPreferences,
+            },
+          };
+        }
+
         let created;
         try {
           const payload = {
@@ -520,15 +714,18 @@ export class OVCompileSnapshotClient {
         taskIds.push(taskId);
 
         const polled = await this.pollTask(taskId, {
-          timeoutMs: this.compileTimeoutMs,
+          timeoutMs: Math.max(0, totalDeadline - this.clock()),
           label: `compile:${dir}`,
         });
         if (polled.timedOut) {
+          this.pendingTask = { operation: 'compile', taskId, startedAt: this.clock() };
+          const remainingDirs = nonEmptyDirs.slice(i + 1);
           return {
             text: [
-              `记忆整理仍在后台运行（超时未等待结束）。`,
-              `目录：${dir}`,
+              '记忆整理仍在后台运行（超时未等待结束），在当前任务结束前已暂停新的记忆写操作。',
+              `当前目录：${dir}`,
               `任务 ID：${taskId}（可让我帮你查询该任务进度）`,
+              ...(remainingDirs.length ? [`尚未提交的后续目录：${remainingDirs.join('、')}（且尚未创建整理后快照）`] : ['尚未创建整理后快照']),
               `整理前基线快照：${shortOid(preOid)}（${preOid}）`,
             ].join('\n'),
             data: {
@@ -537,6 +734,8 @@ export class OVCompileSnapshotClient {
               task_ids: taskIds,
               pre_oid: preOid,
               targets: nonEmptyDirs,
+              completed_dirs: perDir.map((d) => d.dir),
+              remaining_dirs: remainingDirs,
               excludes_preferences: !includesPreferences,
             },
           };
@@ -644,18 +843,19 @@ export class OVCompileSnapshotClient {
   }
 
   async compileDocument({ from = [], target = '', skill = '', instruction = '' } = {}) {
-    const sources = (Array.isArray(from) ? from : [from])
+    const allowedUser = this.allowedUser();
+    const rawSources = (Array.isArray(from) ? from : [from])
       .map((item) => trimmed(item))
-      .filter(Boolean)
-      .map((item) => normalizeOVUri(item).replace(/\/+$/, ''));
-    if (!sources.length) {
+      .filter(Boolean);
+    if (!rawSources.length) {
       throw adminError('invalid_input', '文档编译需要至少一个 from 源目录 URI。');
     }
+    const sources = rawSources.map((item) => assertDocumentSourceUri(item, 'from', { allowedUser }).uri);
     const cleanSkill = trimmed(skill);
     if (!cleanSkill || cleanSkill === 'memory') {
       throw adminError('invalid_input', '文档编译需要指定有效的 skill（例如 Skill URI），不能为 memory。');
     }
-    const { uri: targetUri } = assertDocumentTargetUri(target, 'target');
+    const { uri: targetUri } = assertDocumentTargetUri(target, 'target', { allowedUser });
     const cleanInstruction = trimmed(instruction);
 
     // 1. Capability probe before touching snapshots or submitting compile.
@@ -734,12 +934,13 @@ export class OVCompileSnapshotClient {
         label: `compile_document:${targetUri}`,
       });
       if (polled.timedOut) {
+        this.pendingTask = { operation: 'compile_document', taskId, startedAt: this.clock() };
         return {
           text: [
-            '文档编译仍在后台运行（超时未等待结束）。',
+            '文档编译仍在后台运行（超时未等待结束），在当前任务结束前已暂停新的记忆写操作。',
             `源目录：${sources.join('、')}`,
             `目标目录：${targetUri}`,
-            `任务 ID：${taskId}（可用 /compile status ${taskId} 查询进度）`,
+            `任务 ID：${taskId}（可让我帮你查询该任务进度）`,
             ...(preOid ? [`编译前基线快照：${shortOid(preOid)}（${preOid}）`] : []),
           ].join('\n'),
           data: {
@@ -804,7 +1005,7 @@ export class OVCompileSnapshotClient {
   }
 
   async snapshotCommit({ target = MEMORIES_ROOT, message = '' } = {}) {
-    const { uri } = assertSnapshotUri(target || MEMORIES_ROOT, 'target');
+    const { uri } = assertSnapshotUri(target || MEMORIES_ROOT, 'target', { allowedUser: this.allowedUser() });
     const note = trimmed(message) || 'Manual memory snapshot';
     const result = await this.commitSnapshotPaths([uri], note);
     const oid = trimmed(result?.commit_oid ?? result?.oid ?? '');
@@ -826,7 +1027,7 @@ export class OVCompileSnapshotClient {
   }
 
   async snapshotLog({ target = MEMORIES_ROOT, limit = 10 } = {}) {
-    const { uri } = assertSnapshotUri(target || MEMORIES_ROOT, 'target');
+    const { uri } = assertSnapshotUri(target || MEMORIES_ROOT, 'target', { allowedUser: this.allowedUser() });
     const clamped = Math.max(1, Math.min(50, Number.isInteger(limit) ? limit : 10));
     const params = new URLSearchParams({ limit: String(clamped) });
     params.append('paths', uri);
@@ -853,10 +1054,11 @@ export class OVCompileSnapshotClient {
   }
 
   async snapshotDiff({ fromSnapshot = null, toSnapshot = null, path = null, target = MEMORIES_ROOT } = {}) {
+    const allowedUser = this.allowedUser();
     let fromRef = trimmed(fromSnapshot);
     let toRef = trimmed(toSnapshot);
     const fileUri = trimmed(path);
-    const { uri: dirUri } = assertSnapshotUri(target || MEMORIES_ROOT, 'target');
+    const { uri: dirUri } = assertSnapshotUri(target || MEMORIES_ROOT, 'target', { allowedUser });
 
     if (fromRef && !SNAPSHOT_REF_RE.test(fromRef)) {
       throw adminError('invalid_input', 'from_snapshot 格式不合法。');
@@ -882,7 +1084,7 @@ export class OVCompileSnapshotClient {
     }
 
     if (fileUri) {
-      const { uri: checkedFile } = assertSnapshotUri(fileUri, 'path');
+      const { uri: checkedFile } = assertSnapshotUri(fileUri, 'path', { allowedUser });
       const params = new URLSearchParams({ path: checkedFile, to: toRef });
       if (fromRef) params.set('from', fromRef);
       let result;
@@ -894,7 +1096,7 @@ export class OVCompileSnapshotClient {
       } catch (error) {
         throw mapOVError(error, '查询单文件差异失败');
       }
-      const diffText = String(result?.diff ?? result?.unified_diff ?? result?.patch ?? '');
+      const diffText = String(result?.diff_text ?? result?.diff ?? result?.unified_diff ?? result?.patch ?? '');
       if (!diffText.trim()) {
         return {
           text: `文件 ${checkedFile} 在 ${shortOid(fromRef || '空')}..${shortOid(toRef)} 之间无差异。`,
@@ -950,7 +1152,7 @@ export class OVCompileSnapshotClient {
     if (!cleanId || !SNAPSHOT_REF_RE.test(cleanId)) {
       throw adminError('invalid_input', 'snapshot_id 必填且必须为合法的快照 ID。');
     }
-    const { uri: projectDir } = assertSnapshotUri(target || MEMORIES_ROOT, 'target');
+    const { uri: projectDir } = assertSnapshotUri(target || MEMORIES_ROOT, 'target', { allowedUser: this.allowedUser() });
     const cleanMessage = trimmed(message) || `Restore ${projectDir} to ${shortOid(cleanId)}`;
 
     // Step 1: Dry-run preview (plain text, no writes).
@@ -967,8 +1169,12 @@ export class OVCompileSnapshotClient {
         throw mapOVError(error, '回滚预览失败');
       }
 
-      const toWrite = plan.written_paths ?? plan.to_write ?? plan.write_paths ?? plan.writes ?? plan.diff?.writes ?? [];
-      const toDelete = plan.deleted_paths ?? plan.to_delete ?? plan.delete_paths ?? plan.deletes ?? plan.diff?.deletes ?? [];
+      const toWrite = extractRestorePaths(
+        plan.diff?.to_write ?? plan.to_write ?? plan.written_paths ?? plan.write_paths ?? plan.diff?.writes ?? plan.writes,
+      );
+      const toDelete = extractRestorePaths(
+        plan.diff?.to_delete ?? plan.to_delete ?? plan.deleted_paths ?? plan.delete_paths ?? plan.diff?.deletes ?? plan.deletes,
+      );
       const unchanged = plan.result === 'noop' || (!toWrite.length && !toDelete.length);
       if (unchanged) {
         return {
@@ -1022,11 +1228,13 @@ export class OVCompileSnapshotClient {
       } catch (error) {
         if (error?.ovCode === 'RESTORE_WRITEBACK_PARTIAL') {
           const details = error.ovDetails ?? {};
-          const failedWrites = Array.isArray(details.failed_writes) ? details.failed_writes : [];
-          const failedDeletes = Array.isArray(details.failed_deletes) ? details.failed_deletes : [];
+          const failedWrites = extractRestorePaths(details.failed_writes);
+          const failedDeletes = extractRestorePaths(details.failed_deletes);
           const reindexTaskId = trimmed(details.task_id ?? '');
+          const commitOid = trimmed(details.commit_oid ?? '');
           const lines = [
-            `快照回滚部分失败（RESTORE_WRITEBACK_PARTIAL）：Git 快照指针已前移，但部分文件回写失败。`,
+            '快照回滚部分失败（RESTORE_WRITEBACK_PARTIAL）：Git 快照指针已前移，但部分文件回写失败。',
+            ...(commitOid ? [`前移后的提交快照：${shortOid(commitOid)}（${commitOid}，可用于排查或回滚）`] : []),
             ...(failedWrites.length ? [`回写失败文件（${failedWrites.length}）：`, ...formatPathList(failedWrites)] : []),
             ...(failedDeletes.length ? [`删除失败文件（${failedDeletes.length}）：`, ...formatPathList(failedDeletes)] : []),
             ...(reindexTaskId ? [`后台重索引任务 ID：${reindexTaskId}（可让我帮你查询任务进度）`] : []),
@@ -1038,6 +1246,7 @@ export class OVCompileSnapshotClient {
               partial: true,
               snapshot_id: cleanId,
               target: projectDir,
+              commit_oid: commitOid || null,
               failed_writes: failedWrites,
               failed_deletes: failedDeletes,
               task_id: reindexTaskId || null,

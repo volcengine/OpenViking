@@ -244,8 +244,9 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
       if (!toSnap) return reply(404, 'snapshot not found');
       const before = fromSnap?.files.get(fileUri) ?? '';
       const after = toSnap.files.get(fileUri) ?? '';
-      const diff = before === after ? '' : `--- ${fileUri}\n+++ ${fileUri}\n-${before}\n+${after}\n`;
-      return reply(200, { path: fileUri, from: fromSnap?.oid ?? null, to: toSnap.oid, diff });
+      const changeType = before === after ? 'unchanged' : !before ? 'added' : !after ? 'deleted' : 'modified';
+      const diff_text = before === after ? '' : `--- ${fileUri}\n+++ ${fileUri}\n-${before}\n+${after}\n`;
+      return reply(200, { path: fileUri, from_commit: fromSnap?.oid ?? null, to_commit: toSnap.oid, change_type: changeType, diff_text });
     }
     if (route === 'POST /api/v1/snapshot/restore') {
       const snap = snapshotByRef(body?.source_commit);
@@ -262,7 +263,15 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
         if (!targetFiles.has(key)) deleted_paths.push(key);
       }
       if (body?.dry_run) {
-        return reply(200, { result: written_paths.length || deleted_paths.length ? 'dry_run' : 'noop', written_paths, deleted_paths });
+        const prefix = `${projectDir}/`;
+        const rel = (u) => (u.startsWith(prefix) ? u.slice(prefix.length) : u);
+        return reply(200, {
+          result: written_paths.length || deleted_paths.length ? 'dry_run' : 'noop',
+          diff: {
+            to_write: written_paths.map((p) => ({ path: rel(p), size: Buffer.byteLength(targetFiles.get(p) ?? '') })),
+            to_delete: deleted_paths.map((p) => rel(p)),
+          },
+        });
       }
       for (const key of deleted_paths) state.files.delete(key);
       for (const key of written_paths) state.files.set(key, targetFiles.get(key));

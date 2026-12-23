@@ -9,8 +9,10 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   OVCompileSnapshotClient,
+  assertDocumentSourceUri,
   assertDocumentTargetUri,
   assertMemoryUri,
+  assertSnapshotUri,
   ovHelpText,
   parseOvCommandArgs,
   resolveCompileTargets,
@@ -100,11 +102,17 @@ describe('read-only /ov memory slash command (compile/snapshot removed)', () => 
     assert.match(ovHelpText(), /自然语言/);
   });
 
-  it('inspects memories/ directory tree + recent snapshots strictly read-only', async () => {
+  it('inspects profile.md single file + memories/ directory tree + recent snapshots strictly read-only', async () => {
     const ov = await startMockOV(async (req) => {
+      if (req.path === '/api/v1/fs/stat') {
+        const uri = req.search.get('uri') || '';
+        if (uri === 'viking://~/memories/profile.md') {
+          return { result: { uri, isDir: false } };
+        }
+        return { status: 404, error: { code: 'NOT_FOUND', message: 'missing' } };
+      }
       if (req.path === '/api/v1/fs/tree') {
         const uri = req.search.get('uri') || '';
-        if (uri.endsWith('/profile')) return { status: 404, error: { code: 'NOT_FOUND', message: 'missing' } };
         if (uri.endsWith('/entities')) {
           return {
             result: [
@@ -134,14 +142,15 @@ describe('read-only /ov memory slash command (compile/snapshot removed)', () => 
     try {
       const client = new OVCompileSnapshotClient(file, { pollIntervalMs: 5 });
       const res = await client.inspectMemoryDirectory();
-      assert.equal(res.data.total_files, 3);
-      assert.deepEqual(res.data.categories.map((c) => [c.name, c.count]), [
-        ['profile', 0],
-        ['entities', 1],
-        ['events', 1],
-        ['preferences', 1],
+      assert.equal(res.data.total_files, 4);
+      assert.deepEqual(res.data.categories.map((c) => [c.name, c.kind, c.count]), [
+        ['profile', 'file', 1],
+        ['entities', 'dir', 1],
+        ['events', 'dir', 1],
+        ['preferences', 'dir', 1],
       ]);
       assert.equal(res.data.snapshots.length, 1);
+      assert.match(res.text, /profile\.md（单文件，已存在）/);
       assert.match(res.text, /项目\/atlas\.md/);
       assert.match(res.text, /owner\/style\.md/);
       assert.match(res.text, /aaaa111122/);
@@ -155,10 +164,9 @@ describe('read-only /ov memory slash command (compile/snapshot removed)', () => 
 });
 
 describe('memory scope & URI security boundaries', () => {
-  it('excludes preferences/ by default and expands bare memories root safely', () => {
+  it('excludes preferences/ by default, expands bare memories root to directory types, and rejects profile compile', () => {
     const def = resolveCompileTargets({});
     assert.deepEqual(def.targets, [
-      'viking://~/memories/profile',
       'viking://~/memories/entities',
       'viking://~/memories/events',
     ]);
@@ -166,7 +174,6 @@ describe('memory scope & URI security boundaries', () => {
 
     const root = resolveCompileTargets({ target: 'viking://~/memories' });
     assert.deepEqual(root.targets, [
-      'viking://~/memories/profile',
       'viking://~/memories/entities',
       'viking://~/memories/events',
     ]);
@@ -175,19 +182,41 @@ describe('memory scope & URI security boundaries', () => {
     const explicitPref = resolveCompileTargets({ scope: 'preferences' });
     assert.deepEqual(explicitPref.targets, ['viking://~/memories/preferences']);
     assert.equal(explicitPref.includesPreferences, true);
+
+    assert.throws(() => resolveCompileTargets({ scope: 'profile' }), /单文件/);
+    assert.throws(() => resolveCompileTargets({ target: 'viking://~/memories/profile' }), /单文件/);
+    assert.throws(() => resolveCompileTargets({ target: 'viking://~/memories/profile.md' }), /单文件/);
   });
 
-  it('hard-rejects URIs outside viking://~/memories', () => {
-    assert.throws(() => assertMemoryUri('viking://~/SOUL.md'), /必须位于记忆目录/);
-    assert.throws(() => assertMemoryUri('viking://resources/docs'), /必须位于记忆目录/);
+  it('hard-rejects URIs outside own namespace and reserved document sources', () => {
+    assert.throws(() => assertMemoryUri('viking://~/SOUL.md'), /必须位于当前实例的记忆目录/);
+    assert.throws(() => assertMemoryUri('viking://resources/docs'), /必须位于当前实例的记忆目录/);
     assert.throws(() => assertMemoryUri('viking://~/memories/../SOUL.md'), /Not a plain viking/);
-    assert.throws(() => resolveCompileTargets({ target: 'viking://~/skills/foo' }), /必须位于记忆目录/);
+    assert.throws(() => resolveCompileTargets({ target: 'viking://~/skills/foo' }), /必须位于当前实例的记忆目录/);
+
+    // P3#8: tighten viking://user/<other>/... whitelist to ~ or configured ov.conf user
+    assert.throws(() => assertMemoryUri('viking://user/other/memories/events', 'target', { allowedUser: 'owner' }), /必须位于当前实例的记忆目录/);
+    assert.equal(assertMemoryUri('viking://user/owner/memories/events', 'target', { allowedUser: 'owner' }).uri, 'viking://user/owner/memories/events');
+    assert.throws(() => assertSnapshotUri('viking://user/other/memories', 'target', { allowedUser: 'owner' }), /必须位于当前实例的记忆目录/);
+    assert.throws(() => assertDocumentTargetUri('viking://user/other/resources/wiki', 'target', { allowedUser: 'owner' }), /私有资源目录/);
+
     // Document compile target must stay in private non-reserved resources:
     assert.equal(assertDocumentTargetUri('viking://~/resources/wiki').uri, 'viking://~/resources/wiki');
     assert.throws(() => assertDocumentTargetUri('viking://~/memories/events'), /私有资源目录/);
     assert.throws(() => assertDocumentTargetUri('viking://~/resources/superagent'), /私有资源目录/);
     assert.throws(() => assertDocumentTargetUri('viking://~/resources/emails'), /私有资源目录/);
     assert.throws(() => assertDocumentTargetUri('viking://resources/shared'), /私有资源目录/);
+
+    // P2#5: Document compile `from` source boundary validation
+    assert.equal(assertDocumentSourceUri('viking://~/resources/inbox', 'from', { allowedUser: 'owner' }).uri, 'viking://~/resources/inbox');
+    assert.equal(assertDocumentSourceUri('viking://resources/shared-docs', 'from', { allowedUser: 'owner' }).uri, 'viking://resources/shared-docs');
+    assert.throws(() => assertDocumentSourceUri('viking://~/resources/superagent', 'from', { allowedUser: 'owner' }), /不能指向系统保留目录/);
+    assert.throws(() => assertDocumentSourceUri('viking://~/resources/emails', 'from', { allowedUser: 'owner' }), /不能指向系统保留目录/);
+    assert.throws(() => assertDocumentSourceUri('viking://~/memories/preferences', 'from', { allowedUser: 'owner' }), /不能指向系统保留目录/);
+    assert.throws(() => assertDocumentSourceUri('viking://~/sessions/s1', 'from', { allowedUser: 'owner' }), /不能指向系统保留目录/);
+    assert.throws(() => assertDocumentSourceUri('viking://~/SOUL.md', 'from', { allowedUser: 'owner' }), /不能指向系统保留目录/);
+    assert.throws(() => assertDocumentSourceUri('viking://~/resources', 'from', { allowedUser: 'owner' }), /不能指向系统保留目录/);
+    assert.throws(() => assertDocumentSourceUri('viking://user/other/resources/docs', 'from', { allowedUser: 'owner' }), /必须位于当前实例的非保留资源目录/);
   });
 });
 
@@ -321,17 +350,30 @@ describe('OVCompileSnapshotClient guardrails', () => {
     }
   });
 
-  it('enforces two-step restore (dry_run preview -> confirm + wait for reindex) and surfaces partial writeback', async () => {
+  it('enforces two-step restore with real OV diff.to_write/to_delete, reads diff_text, and surfaces partial commit_oid', async () => {
     let reindexPolls = 0;
     let mode = 'normal';
     const ov = await startMockOV(async (req) => {
+      if (req.path === '/api/v1/snapshot/diff') {
+        return {
+          result: {
+            path: req.search.get('path'),
+            from_commit: req.search.get('from'),
+            to_commit: req.search.get('to'),
+            change_type: 'modified',
+            diff_text: '--- a/old.md\n+++ b/old.md\n-old line\n+new line\n',
+          },
+        };
+      }
       if (req.path === '/api/v1/snapshot/restore') {
         if (req.body.dry_run) {
           return {
             result: {
               result: 'dry_run',
-              written_paths: ['viking://~/memories/events/old.md'],
-              deleted_paths: ['viking://~/memories/events/merged.md'],
+              diff: {
+                to_write: [{ path: 'events/old.md', size: 42 }],
+                to_delete: ['events/merged.md'],
+              },
             },
           };
         }
@@ -342,6 +384,7 @@ describe('OVCompileSnapshotClient guardrails', () => {
               code: 'RESTORE_WRITEBACK_PARTIAL',
               message: 'partial writeback',
               details: {
+                commit_oid: '4444444444dddddddddddddddddddddddddddddd',
                 failed_writes: ['viking://~/memories/events/old.md'],
                 failed_deletes: [],
                 task_id: 'reindex_partial_1',
@@ -375,10 +418,26 @@ describe('OVCompileSnapshotClient guardrails', () => {
     try {
       const client = new OVCompileSnapshotClient(file, { pollIntervalMs: 5 });
 
+      // P1#2: snapshot_diff reads real OV result.diff_text
+      const diffRes = await client.snapshotDiff({
+        fromSnapshot: '1111111111',
+        toSnapshot: '2222222222',
+        path: 'viking://~/memories/events/old.md',
+      });
+      assert.equal(diffRes.data.empty, undefined);
+      assert.match(diffRes.text, /-old line/);
+      assert.match(diffRes.text, /\+new line/);
+
+      // P1#1: dry_run parses real OV diff.to_write ([{ path }]) and diff.to_delete
       const preview = await client.snapshotRestore({ snapshotId: '1111111111', confirm: false });
       assert.equal(preview.data.dry_run, true);
+      assert.equal(preview.data.noop, undefined);
+      assert.deepEqual(preview.data.to_write, ['events/old.md']);
+      assert.deepEqual(preview.data.to_delete, ['events/merged.md']);
       assert.match(preview.text, /回滚预览（尚未执行任何写入）/);
-      assert.match(preview.text, /old\.md/);
+      assert.match(preview.text, /events\/old\.md/);
+      assert.match(preview.text, /events\/merged\.md/);
+      assert.doesNotMatch(preview.text, /\[object Object\]/);
 
       const applied = await client.snapshotRestore({ snapshotId: '1111111111', confirm: true });
       assert.equal(applied.data.restored, true);
@@ -386,13 +445,61 @@ describe('OVCompileSnapshotClient guardrails', () => {
       assert.equal(reindexPolls, 2);
       assert.match(applied.text, /文件与向量检索索引均已恢复完成/);
 
+      // P2#7: RESTORE_WRITEBACK_PARTIAL surfaces commit_oid in both text and data
       mode = 'partial';
       const partial = await client.snapshotRestore({ snapshotId: '1111111111', confirm: true });
       assert.equal(partial.data.partial, true);
       assert.equal(partial.data.restored, false);
+      assert.equal(partial.data.commit_oid, '4444444444dddddddddddddddddddddddddddddd');
       assert.deepEqual(partial.data.failed_writes, ['viking://~/memories/events/old.md']);
       assert.equal(partial.data.task_id, 'reindex_partial_1');
       assert.match(partial.text, /RESTORE_WRITEBACK_PARTIAL/);
+      assert.match(partial.text, /4444444444/);
+    } finally {
+      await ov.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('retries transient poll errors within deadline and guards concurrent writes while a timed-out task is still pending', async () => {
+    let pollCalls = 0;
+    let taskStatus = 'running';
+    const ov = await startMockOV(async (req) => {
+      if (req.path === '/api/v1/fs/tree' && req.search.get('uri')?.endsWith('/events')) {
+        return { result: [{ uri: 'viking://~/memories/events/e1.md', isDir: false }] };
+      }
+      if (req.path === '/api/v1/fs/tree') return { result: [] };
+      if (req.path === '/api/v1/snapshot/commit') {
+        return { result: { result: 'created', commit_oid: 'aaaa111111222222333333444444555555666666', changed: ['e1.md'] } };
+      }
+      if (req.path === '/api/v1/compile') {
+        return { status: 202, result: { task_id: 'cmp_retry_1', status: 'pending' } };
+      }
+      if (req.path === '/api/v1/tasks/cmp_retry_1') {
+        pollCalls += 1;
+        if (pollCalls === 1) return { status: 503, error: { code: 'UNAVAILABLE', message: 'transient blip' } };
+        return { result: { task_id: 'cmp_retry_1', status: taskStatus, result: { total_adds: 0, total_updates: 1, total_deletes: 0 } } };
+      }
+      return { result: {} };
+    });
+    const { dir, file } = makeTempOVConfig(ov.url);
+    try {
+      // Transient 503 on first poll, then times out while task still running -> sets pendingTask guard
+      const client = new OVCompileSnapshotClient(file, { pollIntervalMs: 5, compileTimeoutMs: 30 });
+      const pending = await client.compileMemory({ scope: 'events' });
+      assert.equal(pending.data.pending, true);
+      assert.ok(pollCalls >= 2, 'should retry after transient 503');
+
+      // Concurrent write while backend task is still running is blocked by pendingTask guard
+      await assert.rejects(() => client.compileMemory({ scope: 'events' }), (err) => {
+        assert.equal(err.code, 'write_in_progress');
+        return true;
+      });
+
+      // Once backend task finishes, pendingTask guard clears automatically
+      taskStatus = 'completed';
+      const next = await client.compileMemory({ scope: 'events' });
+      assert.equal(next.data.compiled, true);
     } finally {
       await ov.close();
       fs.rmSync(dir, { recursive: true, force: true });
@@ -555,6 +662,108 @@ describe('openviking_memory_admin MCP tool gating & tolerance', () => {
       });
       assert.equal(roCall.result.isError, true);
       assert.match(roCall.result.content[0].text, /not available/);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it('hard-enforces server-side two-step confirmation for snapshot_restore (requires prior preview + different owner decision_id)', async () => {
+    const restoreCalls = [];
+    const fakeClient = {
+      allowedUser: () => 'owner',
+      async snapshotRestore(args) {
+        restoreCalls.push(args);
+        if (!args.confirm) {
+          return {
+            text: '回滚预览',
+            data: { dry_run: true, snapshot_id: args.snapshotId, target: args.target, to_write: ['events/a.md'], to_delete: [] },
+          };
+        }
+        return {
+          text: '已回滚',
+          data: { restored: true, confirmed: true, snapshot_id: args.snapshotId, target: args.target, commit_oid: 'cccc3333' },
+        };
+      },
+    };
+    const env = setupActionService(fakeClient);
+    try {
+      env.record(chatEvent({
+        messageId: 'om_restore_req', chatId: 'oc_p2p', chatType: 'p2p',
+        senderId: 'ou_owner', senderType: 'user', content: '回滚到 1111111111',
+      }));
+
+      // 1. Direct confirm=true without prior preview -> HARD BLOCKED
+      await assert.rejects(
+        () => env.call('openviking_memory_admin', {
+          action: 'snapshot_restore',
+          snapshot_id: '1111111111',
+          confirm: true,
+          decision_id: 'message:om_restore_req',
+        }),
+        (err) => err.code === 'restore_preview_required',
+      );
+      assert.equal(restoreCalls.length, 0);
+
+      // 2. Run dry-run preview with om_restore_req
+      const preview = await env.call('openviking_memory_admin', {
+        action: 'snapshot_restore',
+        snapshot_id: '1111111111',
+        confirm: false,
+        decision_id: 'message:om_restore_req',
+      });
+      assert.equal(preview.data.dry_run, true);
+      assert.equal(restoreCalls.length, 1);
+
+      // 3. Attempting confirm=true with the SAME decision_id -> HARD BLOCKED
+      await assert.rejects(
+        () => env.call('openviking_memory_admin', {
+          action: 'snapshot_restore',
+          snapshot_id: '1111111111',
+          confirm: true,
+          decision_id: 'message:om_restore_req',
+        }),
+        (err) => err.code === 'restore_confirmation_required',
+      );
+      assert.equal(restoreCalls.length, 1);
+
+      // Owner now sends a new confirmation message:
+      env.record(chatEvent({
+        messageId: 'om_restore_confirm', chatId: 'oc_p2p', chatType: 'p2p',
+        senderId: 'ou_owner', senderType: 'user', content: '确认',
+      }));
+
+      // 4. Attempting confirm=true for a DIFFERENT snapshot_id -> HARD BLOCKED
+      await assert.rejects(
+        () => env.call('openviking_memory_admin', {
+          action: 'snapshot_restore',
+          snapshot_id: '9999999999',
+          confirm: true,
+          decision_id: 'message:om_restore_confirm',
+        }),
+        (err) => err.code === 'restore_preview_required',
+      );
+
+      // 5. Confirm with NEW owner confirmation message (om_restore_confirm), even when response_to_id points to om_restore_req -> SUCCEEDS
+      const applied = await env.call('openviking_memory_admin', {
+        action: 'snapshot_restore',
+        snapshot_id: '1111111111',
+        confirm: true,
+        decision_id: 'message:om_restore_confirm',
+        response_to_id: 'message:om_restore_req',
+      });
+      assert.equal(applied.data.restored, true);
+      assert.equal(restoreCalls.length, 2);
+
+      // 6. Replaying confirm=true again without a new preview -> HARD BLOCKED (one-time use)
+      await assert.rejects(
+        () => env.call('openviking_memory_admin', {
+          action: 'snapshot_restore',
+          snapshot_id: '1111111111',
+          confirm: true,
+          decision_id: 'message:om_restore_confirm',
+        }),
+        (err) => err.code === 'restore_preview_required',
+      );
     } finally {
       env.cleanup();
     }

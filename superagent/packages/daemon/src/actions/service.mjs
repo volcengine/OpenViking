@@ -12,7 +12,7 @@ import { meetingFolder, meetingNotesRoot, meetingReadTarget } from '../meeting/n
 import { meetingContextLines } from '../meeting/index.mjs';
 import { OVUnavailableError } from '../ov-connection.mjs';
 import { OVSessionClient } from '../ov-session-context.mjs';
-import { OVCompileSnapshotClient } from '../ov-compile-snapshot.mjs';
+import { MEMORIES_ROOT, OVCompileSnapshotClient, assertSnapshotUri } from '../ov-compile-snapshot.mjs';
 import { OVHistoryReader } from './ov-history.mjs';
 import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
@@ -210,7 +210,8 @@ function changesState(tool, result, input = null) {
   if (tool?.name === 'timer') return input?.action === 'create' || input?.action === 'cancel';
   if (tool?.openviking) return Boolean(result?.data?.task_id || result?.data?.root_uri
     || result?.data?.stored || result?.data?.removed || result?.data?.downloaded
-    || result?.data?.compiled || result?.data?.restored || result?.data?.commit_oid);
+    || result?.data?.compiled || result?.data?.restored || result?.data?.partial
+    || (result?.data?.commit_oid && !result?.data?.noop));
   return Boolean(tool?.action) || STATE_TOOLS.has(tool?.name);
 }
 
@@ -1336,7 +1337,7 @@ export class ActionService {
         ? 'If the owner asked for this earlier in that chat/thread, keep decision_id and pass the owner\'s event= as response_to_id. Otherwise ask' : 'Ask';
       throw blocked('owner_required', `${earlier} the owner with notify_owner and tell the requester it is waiting for approval. Use the owner's actual request or approval in its own turn. ${NO_ACTION}`);
     }
-    return { row };
+    return { row, fence };
   }
 
   // The inputs an action settles (covers). decision_id is only the freshness
@@ -2981,13 +2982,18 @@ export class ActionService {
   // cross-action optional fields are silently ignored per action, while
   // security boundaries (non-owner, non-p2p, non-memory URIs) are hard-rejected.
   async openvikingMemoryAdmin(input, caller) {
-    const { row, check } = this.ownerOrTimerDecision(input, caller);
+    const { row, fence, check } = this.ownerOrTimerDecision(input, caller);
     if (check) {
       throw blocked('owner_required', `Memory compile and snapshot operations require an authenticated owner message in a direct private chat. ${NO_ACTION}`);
     }
     const event = normalizeEvent(JSON.parse(row.event_json));
     if (event.chatType !== 'p2p' || event.senderType !== 'user' || !this.isOwnerEvent(event)) {
       throw blocked('p2p_required', `Memory compile and snapshot operations are only allowed in a direct private chat (p2p) with the owner; blocked in group chats, document comments, and for non-owners. ${NO_ACTION}`);
+    }
+    const decisionRow = fence ?? row;
+    const decisionEvent = decisionRow === row ? event : normalizeEvent(JSON.parse(decisionRow.event_json));
+    if (decisionEvent.chatType !== 'p2p' || decisionEvent.senderType !== 'user' || !this.isOwnerEvent(decisionEvent)) {
+      throw blocked('p2p_required', `Memory compile and snapshot operations require an authenticated owner p2p decision_id. ${NO_ACTION}`);
     }
     const client = this.ovCompileSnapshotClient();
     caller.trace.invoked = true;
@@ -3025,16 +3031,63 @@ export class ActionService {
           path: input.path ?? null,
           target: input.target ?? undefined,
         });
-      case 'snapshot_restore':
-        if (!String(input.snapshot_id ?? '').trim()) {
+      case 'snapshot_restore': {
+        const snapshotId = String(input.snapshot_id ?? '').trim();
+        if (!snapshotId) {
           throw blocked('invalid_input', 'snapshot_id is required when action is snapshot_restore');
         }
+        const allowedUser = typeof client.allowedUser === 'function' ? client.allowedUser() : null;
+        const { uri: targetUri } = assertSnapshotUri(input.target || MEMORIES_ROOT, 'target', { allowedUser });
+        const conversationKey = row.conversation_key || `${event.source}:${event.chatId}`;
+        const previewKey = `${conversationKey}\0${targetUri}\0${snapshotId}`;
+        if (!this.restorePreviews) this.restorePreviews = new Map();
+        const now = this.clock();
+        const RESTORE_PREVIEW_TTL_MS = 15 * 60_000;
+        for (const [k, entry] of this.restorePreviews.entries()) {
+          if (now - entry.createdAt > RESTORE_PREVIEW_TTL_MS) this.restorePreviews.delete(k);
+        }
+
+        if (input.confirm !== true) {
+          const result = await client.snapshotRestore({
+            snapshotId,
+            target: targetUri,
+            confirm: false,
+            message: input.message ?? '',
+          });
+          if (!result?.data?.noop) {
+            this.restorePreviews.set(previewKey, {
+              decisionEventId: decisionRow.event_id,
+              decisionSeq: decisionRow.seq,
+              snapshotId,
+              target: targetUri,
+              createdAt: now,
+            });
+          }
+          return result;
+        }
+
+        const preview = this.restorePreviews.get(previewKey);
+        if (!preview || now - preview.createdAt > RESTORE_PREVIEW_TTL_MS) {
+          this.restorePreviews.delete(previewKey);
+          throw blocked(
+            'restore_preview_required',
+            `Cannot execute snapshot_restore with confirm=true without a prior confirm=false dry-run preview for (${targetUri}, ${snapshotId}). Run snapshot_restore with confirm=false first and wait for explicit owner confirmation. ${NO_ACTION}`,
+          );
+        }
+        if (preview.decisionEventId === decisionRow.event_id || decisionRow.seq <= preview.decisionSeq) {
+          throw blocked(
+            'restore_confirmation_required',
+            `Cannot execute snapshot_restore with confirm=true using the same or older owner message (decision_id) as the dry-run preview. Present the preview to the owner and wait for a new confirmation message with a new decision_id. ${NO_ACTION}`,
+          );
+        }
+        this.restorePreviews.delete(previewKey);
         return await client.snapshotRestore({
-          snapshotId: input.snapshot_id,
-          target: input.target ?? undefined,
-          confirm: input.confirm === true,
+          snapshotId,
+          target: targetUri,
+          confirm: true,
           message: input.message ?? '',
         });
+      }
       case 'task_status':
         if (!String(input.task_id ?? '').trim()) {
           throw blocked('invalid_input', 'task_id is required when action is task_status');

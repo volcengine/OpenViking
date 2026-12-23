@@ -987,13 +987,15 @@ export const TOOLS = [
   },
   {
     // Consolidated owner-P2P-only memory consolidation and snapshot admin tool.
-    // Strictly gated in ActionService to authenticated owner direct chats (p2p);
-    // blocked in all group chats, doc comments, timers, and for non-owners.
+    // Registered on the router runtime (excluded from workers/read-only MCP via
+    // DEFAULT_WRITE_TOOLS) and strictly gated in ActionService to authenticated
+    // owner direct chats (p2p); hard-rejected in group chats, doc comments,
+    // timers, and for non-owners.
     name: 'openviking_memory_admin',
     openviking: true,
     timeoutMs: 300_000,
-    title: 'Consolidate memory or compile documents and manage snapshots (owner direct chat only)',
-    description: 'Owner direct-chat (p2p) only; blocked in all group chats and for non-owners. Consolidate long-term memory, compile private resource documents (when backend Compile Runtime is enabled), or manage snapshots. Actions: "compile" runs mode="memory" (default, built-in; compiles existing profile/entities/events and excludes preferences/ unless scope="preferences") or mode="document" (requires from[], target under viking://~/resources/, and skill; probes /compile/capabilities first and returns a friendly hint if unavailable locally); "snapshot_commit" creates a manual snapshot; "snapshot_log" lists recent snapshots; "snapshot_diff" shows changed files or a single-file diff; "snapshot_restore" previews changes in plain text when confirm is false/omitted, and executes restore + waits for reindex only when confirm is true after explicit owner confirmation; "task_status" checks a background compile/reindex task.',
+    title: 'Consolidate memory, compile documents, and manage snapshots (owner p2p only)',
+    description: 'Owner direct-chat (p2p) only; hard-blocked in groups and for non-owners. Consolidate/deduplicate long-term memory, compile private resource documents, or manage snapshots. Actions: "compile" (mode="memory" default consolidates entities/events excluding preferences/ unless scope="preferences"; mode="document" needs from[], target under viking://~/resources/, skill), "snapshot_commit", "snapshot_log", "snapshot_diff", "snapshot_restore" (must preview with confirm=false first, then confirm=true on a new owner confirmation decision_id), "task_status".',
     inputSchema: schema({
       action: {
         type: 'string',
@@ -1004,78 +1006,78 @@ export const TOOLS = [
         type: 'string',
         enum: ['memory', 'document'],
         default: 'memory',
-        description: 'For action="compile": "memory" (default, built-in memory consolidation) or "document" (resource/document compile into viking://~/resources/...).',
+        description: 'For compile: "memory" (default) or "document".',
       },
       from: {
         type: 'array',
         minItems: 1,
         maxItems: 16,
         items: { type: 'string', ...VIKING_URI },
-        description: 'For action="compile" with mode="document": source viking:// directory URIs to compile.',
+        description: 'For document compile: source non-reserved resource URIs.',
       },
       skill: {
         type: 'string',
         minLength: 1,
         maxLength: 2009,
-        description: 'For action="compile" with mode="document": Skill URI or identifier used for document compilation.',
+        description: 'For document compile: Skill URI or identifier.',
       },
       scope: {
         type: 'string',
-        enum: ['default', 'profile', 'entities', 'events', 'preferences'],
+        enum: ['default', 'entities', 'events', 'preferences'],
         default: 'default',
-        description: 'For action="compile" (mode="memory"): memory subset to consolidate. "default" compiles existing profile/entities/events and excludes preferences/. Pass "preferences" only when explicitly requested.',
+        description: 'For memory compile: "default" (entities/events, excludes preferences/), or specific directory.',
       },
       target: {
         type: 'string',
         ...VIKING_URI,
-        description: 'Optional target directory URI (under viking://~/memories, or viking://~/resources/... for document compile and resource snapshots).',
+        description: 'Target directory URI (viking://~/memories or viking://~/resources/<dir>).',
       },
       instruction: {
         type: 'string',
         maxLength: 1000,
-        description: 'Optional consolidation instruction for action="compile".',
+        description: 'Optional compile instruction.',
       },
       message: {
         type: 'string',
         maxLength: 500,
-        description: 'Optional commit/restore note for action="snapshot_commit" or "snapshot_restore".',
+        description: 'Optional snapshot commit/restore note.',
       },
       limit: {
         type: 'integer',
         minimum: 1,
         maximum: 50,
         default: 10,
-        description: 'Max snapshot entries for action="snapshot_log".',
+        description: 'Max entries for snapshot_log.',
       },
       snapshot_id: {
         type: 'string',
         pattern: '^[A-Za-z0-9._/-]{1,128}$',
-        description: 'Target snapshot commit OID/ref for action="snapshot_restore".',
+        description: 'Target snapshot OID/ref for snapshot_restore.',
       },
       from_snapshot: {
         type: 'string',
         pattern: '^[A-Za-z0-9._/-]{1,128}$',
-        description: 'Base snapshot OID/ref for action="snapshot_diff".',
+        description: 'Base snapshot OID/ref for snapshot_diff.',
       },
       to_snapshot: {
         type: 'string',
         pattern: '^[A-Za-z0-9._/-]{1,128}$',
-        description: 'Target snapshot OID/ref for action="snapshot_diff" (defaults to latest).',
+        description: 'Target snapshot OID/ref for snapshot_diff (default: latest).',
       },
       path: {
         type: 'string',
         ...VIKING_URI,
-        description: 'Optional file URI under viking://~/memories for single-file diff in action="snapshot_diff".',
+        description: 'Optional file URI for single-file snapshot_diff.',
       },
       confirm: {
         type: 'boolean',
         default: false,
-        description: 'For action="snapshot_restore": false/omitted runs a dry-run preview; pass true only after the owner explicitly confirms the preview in plain text.',
+        description: 'For snapshot_restore: false=preview; true=execute (requires prior preview and new owner decision_id).',
       },
       task_id: {
         type: 'string',
         pattern: '^[A-Za-z0-9:._-]{1,128}$',
-        description: 'Background task ID for action="task_status".',
+        description: 'Task ID for task_status.',
       },
       ...OWNER_FIELDS,
     }, ['action', 'decision_id']),
