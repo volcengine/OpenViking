@@ -10,7 +10,8 @@ import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import datetime, timezone
 from functools import wraps
 from typing import (
@@ -170,7 +171,7 @@ class _PreparedVectorTransfer:
     source_records: tuple[Dict[str, Any], ...]
     batches: int
     affected_target_ids: tuple[str, ...] = ()
-    target_acl_fields: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    target_acl_fields: Dict[str, Dict[str, Any]] = dataclass_field(default_factory=dict)
 
 
 @dataclass
@@ -182,7 +183,7 @@ class VectorTransferResult:
     deleted: int = 0
     restored: int = 0
     batches: int = 0
-    source_acl: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    source_acl: Dict[str, Dict[str, Any]] = dataclass_field(default_factory=dict)
 
 
 class VectorTransferRollbackError(RuntimeError):
@@ -234,8 +235,14 @@ async def _wait_for_task_completion_despite_cancellation(
     return pending_cancellation
 
 
+def _create_service_adapter(config):
+    if config.backend == "pgvector":
+        return create_collection_adapter(config, defer_pgvector_open=True)
+    return create_collection_adapter(config)
+
+
 class _AsyncVectorAdapter:
-    """Thread-offloaded facade for sync vector adapters."""
+    """Admit operations through the native async or threaded backend."""
 
     def __init__(self, adapter: Any):
         self._adapter = adapter
@@ -252,7 +259,11 @@ class _AsyncVectorAdapter:
 
             async def close():
                 try:
-                    await asyncio.to_thread(self._close)
+                    if getattr(type(self._adapter), "aclose", None) is not None:
+                        await asyncio.to_thread(self._wait_for_idle)
+                        await self._adapter.aclose()
+                    else:
+                        await asyncio.to_thread(self._close)
                 finally:
                     if self._async_reader is not None:
                         await self._async_reader.close()
@@ -264,9 +275,17 @@ class _AsyncVectorAdapter:
             and self._async_reader.supports(kwargs)
         ):
             return await self._admit(lambda: self._async_reader.query(**kwargs))
+        if method_name == "get" and getattr(type(self._adapter), "async_get", None) is not None:
+            return await self._admit(lambda: self._adapter.async_get(*args, **kwargs))
         return await self.run(getattr(self._adapter, method_name), *args, **kwargs)
 
     async def run(self, func: Any, /, *args: Any, **kwargs: Any) -> Any:
+        if getattr(type(self._adapter), "run_async_operation", None) is not None:
+            return await self._admit(
+                lambda: run_to_completion(
+                    lambda: self._adapter.run_async_operation(func, *args, **kwargs)
+                )
+            )
         return await self._admit(
             lambda: run_to_completion(lambda: asyncio.to_thread(func, *args, **kwargs))
         )
@@ -283,11 +302,15 @@ class _AsyncVectorAdapter:
                 self._active -= 1
                 self._condition.notify_all()
 
-    def _close(self) -> None:
+    def _wait_for_idle(self) -> None:
         with self._condition:
             self._closing = True
             while self._active:
                 self._condition.wait()
+
+    def _close(self) -> None:
+        self._wait_for_idle()
+        with self._condition:
             if not self._closed:
                 self._adapter.close()
                 self._closed = True
@@ -422,7 +445,7 @@ class _SingleAccountBackend:
         self._operations: dict[asyncio.Task, int] = {}
         self._retired = False
         self.vector_dim = config.dimension
-        self._adapter = shared_adapter or create_collection_adapter(config)
+        self._adapter = shared_adapter or _create_service_adapter(config)
         self._async_adapter = _AsyncVectorAdapter(self._adapter)
         self._collection_config: Dict[str, Any] = {}
         self._meta_data_cache: Dict[str, Any] = {}
@@ -1452,7 +1475,7 @@ class VikingVectorIndexBackend:
         self._root_backend: Optional[_SingleAccountBackend] = None
         # Share a single adapter (and its underlying PersistStore/RocksDB instance)
         # across all account backends to avoid LOCK contention.
-        self._shared_adapter = create_collection_adapter(self._config) if self._config else None
+        self._shared_adapter = _create_service_adapter(self._config) if self._config else None
         self._shared_async_adapter = (
             _AsyncVectorAdapter(self._shared_adapter) if self._shared_adapter is not None else None
         )

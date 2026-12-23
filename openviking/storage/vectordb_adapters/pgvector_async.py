@@ -147,6 +147,7 @@ class AsyncDenseReader:
         return collection
 
     async def _search(self, kwargs):
+        await self.adapter._conn.open()
         index = self.adapter._index_name
         limit, offset = kwargs.get("limit", 10), kwargs.get("offset", 0)
         fields = kwargs.get("output_fields")

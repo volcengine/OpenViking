@@ -245,7 +245,7 @@ def read_operation(method):
     @wraps(method)
     def wrapped(self, *args, **kwargs):
         conn = getattr(self, "_conn", None)
-        if isinstance(conn, _ReadWriteConnectionProxy):
+        if getattr(type(conn), "read_operation", None) is not None:
             with conn.read_operation():
                 return method(self, *args, **kwargs)
         return method(self, *args, **kwargs)
