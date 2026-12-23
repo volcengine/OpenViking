@@ -107,36 +107,40 @@ async def test_memory_bucket_image_uri_and_persist_bind_owner(tmp_path, monkeypa
 
 
 @pytest.mark.asyncio
-async def test_persist_message_images_keeps_original_url_on_skip_or_write_failure(
-    tmp_path, monkeypatch
-):
+async def test_persist_message_images_drops_data_uri_on_failure(tmp_path, monkeypatch):
     import openviking.session.memory.image_bucket as image_bucket
 
     monkeypatch.setattr(image_bucket, "MAX_IMAGE_INPUT_DOWNLOAD_BYTES", 16)
     vfs = local_viking_fs(tmp_path / "agfs")
     ctx = _ctx()
     existing_uri = "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
-    skipped_uris = [
-        existing_uri,
-        "ftp://example.com/photo.png",
-        _data_uri(b"not-an-image"),
-        _data_uri(PNG_BYTES),
-    ]
-    skipped = Message(id="m1", role="user", parts=[ImagePart(url=url) for url in skipped_uris])
+    kept_uris = [existing_uri, "ftp://example.com/photo.png"]
+    skipped = Message(
+        id="m1",
+        role="user",
+        parts=[
+            ImagePart(url=url)
+            for url in [
+                *kept_uris,
+                _data_uri(b"not-an-image"),
+                _data_uri(PNG_BYTES),
+            ]
+        ],
+    )
     assert await persist_message_images([skipped], viking_fs=vfs, ctx=ctx) == 0
-    assert [part.url for part in skipped.parts] == skipped_uris
+    assert [part.url for part in skipped.parts] == kept_uris
 
     monkeypatch.setattr(image_bucket, "MAX_IMAGE_INPUT_DOWNLOAD_BYTES", 1024)
     monkeypatch.setattr(vfs, "write_file_bytes", AsyncMock(side_effect=OSError("disk full")))
     data_uri = _data_uri(PNG_BYTES)
-    failing = Message(id="m2", role="user", parts=[ImagePart(url=data_uri)])
-    warnings = []
-    logger = SimpleNamespace(warning=lambda *args, **kwargs: warnings.append((args, kwargs)))
+    failing = Message(id="m2", role="user", parts=[ImagePart(url=data_uri), TextPart("hi")])
+    infos = []
+    logger = SimpleNamespace(info=lambda *args, **kwargs: infos.append((args, kwargs)))
 
     assert await persist_message_images([failing], viking_fs=vfs, ctx=ctx, logger=logger) == 0
-    assert failing.parts[0].url == data_uri
-    assert len(warnings) == 1
-    assert data_uri not in str(warnings[0])
+    assert [part.type for part in failing.parts] == ["text"]
+    assert len(infos) == 1
+    assert data_uri not in str(infos[0])
 
     async def unexpected_download(url):
         raise AssertionError("http download must be skipped")

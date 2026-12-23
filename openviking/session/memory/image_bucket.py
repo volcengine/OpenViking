@@ -226,18 +226,21 @@ async def _store_image_part(
     return target_uri
 
 
-def _log_persist_failure(logger: Any, message: Message, url: str, exc: Exception) -> None:
+def _log_persist_failure(
+    logger: Any, message: Message, url: str, exc: Exception, *, dropped: bool = False
+) -> None:
     if logger is None:
         return
     scheme = url.split(":", 1)[0] if ":" in url else "unknown"
-    logger.warning(
-        "message image bucket persist failed; keeping original URL message_hash=%s "
+    logger.info(
+        "message image bucket persist failed; %s message_hash=%s "
         "source_hash=%s source_scheme=%s error_type=%s",
+        "dropping data URI" if dropped else "keeping original URL",
         short_hash(str(getattr(message, "id", ""))),
         short_hash(url),
         scheme,
         type(exc).__name__,
-        extra={"degraded": True, "error_type": type(exc).__name__},
+        extra={"degraded": True, "error_type": type(exc).__name__, "dropped": dropped},
     )
 
 
@@ -263,6 +266,10 @@ async def persist_message_images(
                 continue
             source_url = (part.url or "").strip()
             if source_url and source_url in failed_sources:
+                if is_data_image_uri(source_url):
+                    if replacement_parts is None:
+                        replacement_parts = list(parts)
+                    replacement_parts[index] = None
                 continue
             try:
                 target_uri = await _store_image_part(
@@ -276,7 +283,12 @@ async def persist_message_images(
             except Exception as exc:
                 if source_url:
                     failed_sources.add(source_url)
-                _log_persist_failure(logger, message, part.url or "", exc)
+                drop = bool(source_url and is_data_image_uri(source_url))
+                if drop:
+                    if replacement_parts is None:
+                        replacement_parts = list(parts)
+                    replacement_parts[index] = None
+                _log_persist_failure(logger, message, part.url or "", exc, dropped=drop)
                 continue
             if not target_uri or target_uri == part.url:
                 continue
@@ -285,5 +297,5 @@ async def persist_message_images(
             replacement_parts[index] = ImagePart(url=target_uri, detail=part.detail)
             stored += 1
         if replacement_parts is not None:
-            message.parts = replacement_parts
+            message.parts = [part for part in replacement_parts if part is not None]
     return stored
