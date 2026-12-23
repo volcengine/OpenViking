@@ -1795,20 +1795,19 @@ class MCPService:
                 + ", ".join(_MOUNT_STATUSES),
                 details={"field": "status", "allowed": list(_MOUNT_STATUSES)},
             )
-        if mcp_name is not None:
-            tools_root, _ = await self._resolve_server_registry(mcp_name, ctx, target_uri)
-            roots = (tools_root,)
-        else:
-            roots = (
-                (self._resolve_tools_root(ctx, target_uri),)
-                if target_uri is not None
-                else self._tools_roots(ctx)
+        roots = self._tools_roots(ctx)
+        node_uri = None
+        if target_uri is not None:
+            node_uri = validate_request_viking_uri(
+                resolve_path_variables(target_uri), ctx, field_name="target_uri"
             )
+        if mcp_name is not None:
+            self._validate_server_name(mcp_name)
         if tool_name is not None and not self._valid_tool_name(tool_name):
             raise InvalidArgumentError("Invalid MCP tool name")
 
         rows = await self._mount_store.list(
-            ctx, tools_roots=roots, mcp_name=mcp_name, tool_name=tool_name
+            ctx, tools_roots=roots, mcp_name=mcp_name, tool_name=tool_name, node_uri=node_uri
         )
 
         rows = await self._readable_mount_rows(rows, ctx)
@@ -1866,11 +1865,8 @@ class MCPService:
             "total": len(items),
             "matched_total": len(rows),
             "counts": counts,
+            "root_uris": list(roots),
         }
-        if len(roots) == 1:
-            result["root_uri"] = roots[0]
-        else:
-            result["root_uris"] = list(roots)
         return result
 
     @staticmethod

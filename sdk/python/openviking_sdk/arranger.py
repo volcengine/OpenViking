@@ -338,7 +338,7 @@ class _ContextArrangerBase:
             result = await self._client.list_mcp_mounts(
                 match.group("server"),
                 tool=match.group("tool"),
-                target_uri=resource.tool_uri.rsplit("/", 2)[0],
+                target_uri=resource.uri,
             )
         except NotFoundError:
             return False

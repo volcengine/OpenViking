@@ -151,11 +151,14 @@ class LiveContextMountStore:
         tools_roots: tuple[str, ...],
         mcp_name: str | None = None,
         tool_name: str | None = None,
+        node_uri: str | None = None,
     ) -> list[LiveContextMountRecord]:
         if not tools_roots:
             return []
         return await run_to_completion(
-            lambda: asyncio.to_thread(self._list_sync, ctx, tools_roots, mcp_name, tool_name)
+            lambda: asyncio.to_thread(
+                self._list_sync, ctx, tools_roots, mcp_name, tool_name, node_uri
+            )
         )
 
     def _list_sync(
@@ -164,6 +167,7 @@ class LiveContextMountStore:
         tools_roots: tuple[str, ...],
         mcp_name: str | None,
         tool_name: str | None,
+        node_uri: str | None,
     ) -> list[LiveContextMountRecord]:
         if not self._database_exists():
             return []
@@ -171,13 +175,20 @@ class LiveContextMountStore:
             "account_id = ?",
             "(" + " OR ".join("instr(tool_uri, ?) = 1" for _ in tools_roots) + ")",
         ]
-        parameters = [ctx.account_id, *(root.rstrip("/") + "/" for root in tools_roots)]
+        parameters: list[str | int] = [
+            ctx.account_id,
+            *(root.rstrip("/") + "/" for root in tools_roots),
+        ]
         if mcp_name is not None:
             conditions.append("mcp_name = ?")
             parameters.append(mcp_name)
         if tool_name is not None:
             conditions.append("tool_name = ?")
             parameters.append(tool_name)
+        if node_uri is not None:
+            condition, scope_parameters = self._scope(node_uri, recursive=True)
+            conditions.append(f"({condition})")
+            parameters.extend(scope_parameters)
         with self._database() as connection:
             rows = connection.execute(
                 f"SELECT {_RECORD_COLUMNS} FROM live_context_nodes WHERE "

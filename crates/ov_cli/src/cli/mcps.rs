@@ -164,7 +164,7 @@ pub(crate) enum McpCommands {
         /// Optional MCP tool name
         #[arg(long = "tool", value_name = "tool")]
         tool: Option<String>,
-        /// Restrict to this tools root; without --mcp, defaults to both spaces
+        /// Filter by Live Context node URI or directory; defaults to all nodes in both spaces
         #[arg(short = 'p', long = "uri", value_name = "uri")]
         target_uri: Option<String>,
     },

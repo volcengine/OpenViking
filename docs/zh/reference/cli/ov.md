@@ -169,7 +169,7 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 | `ov mcps invoke` | `ov mcps invoke <tool-uri> [--args <json>] [--timeout-seconds <sec>]` | 调用已注册 MCP 工具 |
 | `ov mcps mount` | `ov mcps mount <mcp-tool-uri> <live-context-node-uri> --title <title> [--description <text>] [--timeout-seconds 60] [--args <json>] [-w/--wait]` | 将 MCP 工具挂载为实时上下文 Markdown 节点 |
 | `ov mcps unmount` | `ov mcps unmount <live-context-node-uri> [-w/--wait]` | 卸载实时上下文节点 |
-| `ov mcps mounts` | `ov mcps mounts [--mcp <name>] [--tool <tool>] [--status VALID,REVIEW,INVALID,REMOVED,UNKNOWN] [-p/--uri <uri>]` | 列出实时上下文挂载（支持按服务端/状态筛选） |
+| `ov mcps mounts` | `ov mcps mounts [--mcp <name>] [--tool <tool>] [--status VALID,REVIEW,INVALID,REMOVED,UNKNOWN] [-p/--uri <uri>]` | 查询私有和共享空间的实时上下文挂载；`--uri` 按节点 URI 或目录过滤 |
 
 ### `ov compile`
 

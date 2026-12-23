@@ -1332,6 +1332,7 @@ class AsyncHTTPClient:
         tool: Optional[str] = None,
         target_uri: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """List mounts in both spaces, optionally filtered by node URI or directory."""
         params: Dict[str, Any] = {}
         if mcp is not None:
             params["mcp"] = mcp
@@ -3464,6 +3465,7 @@ class SyncHTTPClient:
         tool: Optional[str] = None,
         target_uri: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """List mounts in both spaces, optionally filtered by node URI or directory."""
         return run_async(
             self._async_client.list_mcp_mounts(
                 mcp,

@@ -27,7 +27,7 @@ description: 注册、同步、挂载和调用 MCP 服务及实时上下文能�
 
 **通用约束：**
 - **协议协商**：仅支持 Streamable HTTP（`http://` / `https://`）。自动发现 MCP `2026-07-28` 并在旧服务上回退至初始化握手；`protocol_version` 返回实际协商版本（校验时上游未上报身份则 `server_info: null`）。
-- **空间与命名**：Server 名称仅允许 `[A-Za-z0-9_-]`（≤ 64 字符）；工具名须为合法文件名。`target_uri` 仅接受 `viking://~/tools`（个人目录别名，默认）或 `viking://agent/tools`（账号共享）。按名称操作（`GET /api/v1/mcps/{name}`、`GET /api/v1/mcps/status?name={name}`、`POST /api/v1/mcps/{name}/sync`、`DELETE /api/v1/mcps/{name}` 及带 `mcp` 的 `GET /api/v1/mcps/mounts`）未指定时个人优先、缺失再回退共享（已命中个人后遇权限/凭据/连接错误不回退）；显式指定则不回退。两处 tools 根目录为受管目录，不可用普通文件系统接口修改。
+- **空间与命名**：Server 名称仅允许 `[A-Za-z0-9_-]`（≤ 64 字符）；工具名须为合法文件名。工具操作的 `target_uri` 仅接受 `viking://~/tools`（个人目录别名，默认）或 `viking://agent/tools`（账号共享）。按名称操作（`GET /api/v1/mcps/{name}`、`GET /api/v1/mcps/status?name={name}`、`POST /api/v1/mcps/{name}/sync`、`DELETE /api/v1/mcps/{name}`）未指定时个人优先、缺失再回退共享（已命中个人后遇权限/凭据/连接错误不回退）；显式指定则不回退。`GET /api/v1/mcps/mounts` 始终查询两个空间，`target_uri` 用于过滤实时上下文节点路径。两处 tools 根目录为受管目录，不可用普通文件系统接口修改。
 - **凭据隔离**：注册时自动将机密 Header（`Authorization`、`X-API-Key`、`Cookie` 及机密识别值）和机密 URL 查询参数（`key`、`*api_key*`、`*token*`、`*secret*`、`*password*` 及机密识别值）提取至当前用户的 Privacy（`credential/mcp.{user|agent}.<name>` 及 `.query`），注册表仅存相对引用（如 <code v-pre>{{ov_privacy:viking://~/privacy/credential/mcp.agent.&lt;name&gt;#/values/Authorization}}</code>），并将查询串从存储的 `url` 剥离至响应字段 `query_params`。公共 MCP 的各调用方须自行配置对应 Privacy（缺失报 `NOT_FOUND`，不共享）。Privacy 轮换下次连接即生效，无需 `sync`；删除 Server 保留 Privacy 与已挂载节点。
 - **实时读取与超时**：通过[内容 API](content.md)读取已挂载 `.md` 节点时，对只读工具（缺失 annotations 默认按只读处理）自动执行并追加 `## Live Result`。`read?raw=true` 与分页读取跳过执行；`annotations.readOnlyHint: false`、`destructiveHint: true`、上游 `isError: true` 或仅图片/音频输出返回 `PROCESSING_ERROR`（写工具请显式调用 `POST /api/v1/mcps/invoke`）。`wait` 控制后台索引等待，`timeout_seconds` 控制单次上游工具调用超时。
 
@@ -592,15 +592,15 @@ curl -X POST http://localhost:1933/api/v1/mcps/batch-mount \
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
-| `mcp` | Query | `string` | 否 | 全部 Server | 按 Server 名称过滤（未传 `target_uri` 时个人优先回退共享） |
+| `mcp` | Query | `string` | 否 | 全部 Server | 按 Server 名称过滤，同时查询私有和共享空间 |
 | `tool` | Query | `string` | 否 | 全部工具 | 按工具名过滤（可独立于 `mcp` 使用） |
-| `target_uri` | Query | `string` | 否 | 双空间 | 限定为 `"viking://~/tools"` 或 `"viking://agent/tools"` |
+| `target_uri` | Query | `string` | 否 | 全部节点 | 按实时上下文节点 URI 或目录过滤，匹配路径本身及其下级，目录末尾可带或不带 `/` |
 | `status` | Query | `string` | 否 | 全部状态 | 逗号分隔状态值（不区分大小写）：`VALID`、`REVIEW`、`INVALID`、`REMOVED`、`UNKNOWN` |
 
 **请求示例**
 
 ```bash
-curl "http://localhost:1933/api/v1/mcps/mounts?mcp=weather&status=VALID,REVIEW" \
+curl "http://localhost:1933/api/v1/mcps/mounts?mcp=weather&target_uri=viking://resources/live/&status=VALID,REVIEW" \
   -H "X-API-Key: your-key"
 ```
 
@@ -630,12 +630,12 @@ curl "http://localhost:1933/api/v1/mcps/mounts?mcp=weather&status=VALID,REVIEW" 
     "total": 1,
     "matched_total": 1,
     "counts": {"VALID": 1, "REVIEW": 0, "INVALID": 0, "REMOVED": 0, "UNKNOWN": 0},
-    "root_uri": "viking://agent/tools"
+    "root_uris": ["viking://user/alice/tools", "viking://agent/tools"]
   }
 }
 ```
 
-**返回字段说明**：`mounts[]`（含本地计算的 `status`/`reason` 及向量索引中的 `tags`）、`total`（返回数）、`matched_total`（按 `status` 过滤前的可读总数）、`counts`（各状态统计，不受 `status` 过滤影响），以及 `root_uri` 或 `root_uris`。常见错误：`400 INVALID_ARGUMENT`（非法状态值或工具名）、`404 NOT_FOUND`（指定 `mcp` 未注册）。
+**返回字段说明**：`mounts[]`（含本地计算的 `status`/`reason` 及向量索引中的 `tags`）、`total`（返回数）、`matched_total`（按 `status` 过滤前的可读总数）、`counts`（各状态统计，不受 `status` 过滤影响），以及 `root_uris`（查询的工具根目录）。过滤条件无匹配时返回空列表；指定 MCP 已注销时仍可查询其残留挂载。常见错误：`400 INVALID_ARGUMENT`（非法状态值、服务名、工具名或 URI）。
 **SDK**：Python `client.list_mcp_mounts(mcp=..., tool=..., target_uri=..., status=...)` · TypeScript `client.listMCPMounts(mcp, tool, options)` · Go `client.ListMCPMounts(ctx, mcp, tool, targetURI...)`
 
 ### 卸载实时上下文节点

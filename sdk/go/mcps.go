@@ -253,6 +253,7 @@ func (c *Client) BatchUnmountMCPTools(ctx context.Context, nodeURIs []string, op
 }
 
 // ListMCPMounts lists live context mounts; empty mcp and tool strings omit those filters.
+// targetURI filters by live context node URI or directory; both tool spaces are queried.
 func (c *Client) ListMCPMounts(ctx context.Context, mcp string, tool string, targetURI ...string) (map[string]any, error) {
 	query := url.Values{}
 	if mcp != "" {

@@ -211,6 +211,40 @@ async def test_recursive_remove_is_scoped_to_account(store):
     assert len(await store.list(second, tools_roots=("viking://agent/tools",))) == 3
 
 
+@pytest.mark.parametrize("suffix", ["", "/", "/nested/live.md"])
+async def test_list_filters_node_paths_and_combines_tool_filters(store, suffix):
+    ctx = RequestContext(user=UserIdentifier("default", "alice"), role=Role.ROOT)
+    root = "viking://resources/监控_%"
+    uris = (root + "/nested/live.md", root + "-sibling/live.md", root + "/other.md")
+    for index, uri in enumerate(uris):
+        await store.upsert(
+            LiveContextMountRecord(
+                uri,
+                "weather",
+                "current" if index < 2 else "forecast",
+                TOOL,
+                "v1",
+                "{}",
+                "{}",
+                "old",
+                "alice",
+            ),
+            ctx,
+        )
+    records = await store.list(
+        ctx,
+        tools_roots=("viking://agent/tools",),
+        mcp_name="weather",
+        tool_name="current",
+        node_uri=root + suffix,
+    )
+    assert [record.node_uri for record in records] == [uris[0]]
+    assert (
+        await store.list(ctx, tools_roots=("viking://agent/tools",), node_uri=uris[0] + "-missing")
+        == []
+    )
+
+
 async def test_concurrent_accounts_and_store_instances_preserve_all_records(store, db_path):
     second = LiveContextMountStore(db_path)
     await second.initialize()

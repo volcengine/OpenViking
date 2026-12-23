@@ -487,7 +487,7 @@ export class OpenVikingClient {
       },
     });
   }
-  /** List live context mounts, optionally filtered by MCP server and tool. */
+  /** List mounts in both spaces; targetUri filters by live context node URI or directory. */
   listMCPMounts(
     mcp?: string,
     tool?: string,

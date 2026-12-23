@@ -173,7 +173,10 @@ async def batch_unmount_mcp_tools(
 async def list_mcp_mounts(
     mcp: str | None = Query(default=None),
     tool: str | None = Query(default=None),
-    target_uri: str | None = Query(default=None),
+    target_uri: str | None = Query(
+        default=None,
+        description="Filter by Live Context node URI or directory; defaults to all nodes in both spaces",
+    ),
     status: str | None = Query(default=None, description="Comma-separated mount statuses"),
     ctx: RequestContext = Depends(get_request_context),
 ):
