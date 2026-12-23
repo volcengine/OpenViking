@@ -338,11 +338,11 @@ class OpenGaussRetrievalMixin:
             f"FROM {table} c, jsonb_each(c.sparse_vector) e "
             f'WHERE c.sparse_vector IS NOT NULL AND c."id" IN ({placeholders}) '
             "AND (e.value::text)::double precision > 0"
-            f") UPDATE {postings} SET weight = current_entries.weight FROM current_entries "
-            f"WHERE {postings}.id = current_entries.id "
-            f"AND {postings}.term = current_entries.term "
-            f"AND {postings}.weight IS DISTINCT FROM current_entries.weight",
-            ids,
+            f") UPDATE {postings} p SET weight = current_entries.weight FROM current_entries "
+            f"WHERE p.id IN ({placeholders}) AND p.id = current_entries.id "
+            "AND p.term = current_entries.term "
+            "AND p.weight IS DISTINCT FROM current_entries.weight",
+            [*ids, *ids],
         )
 
     def _delete_stale_sparse_postings_on_cursor(self, cursor, ids: list[str]) -> None:
