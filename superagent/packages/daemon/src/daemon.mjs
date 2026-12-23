@@ -1090,6 +1090,19 @@ export class PersonalAgentDaemon {
         const result = await this.ovCompileSnapshot.taskStatus({ taskId: parsed.taskId });
         return { ok: true, text: result.text };
       }
+      if (parsed.subcommand === 'capabilities') {
+        const result = await this.ovCompileSnapshot.compileCapabilities();
+        return { ok: true, text: result.text };
+      }
+      if (parsed.subcommand === 'document') {
+        const result = await this.ovCompileSnapshot.compileDocument({
+          from: parsed.from,
+          target: parsed.target,
+          skill: parsed.skill,
+          instruction: parsed.instruction,
+        });
+        return { ok: !result.data?.unsupported, text: result.text };
+      }
       const result = await this.ovCompileSnapshot.compileMemory({
         scope: parsed.scope,
         target: parsed.target,

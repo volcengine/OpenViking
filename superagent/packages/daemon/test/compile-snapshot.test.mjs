@@ -9,6 +9,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   OVCompileSnapshotClient,
+  assertDocumentTargetUri,
   assertMemoryUri,
   parseCompileCommandArgs,
   parseSnapshotCommandArgs,
@@ -94,6 +95,17 @@ describe('compile & snapshot slash commands', () => {
       subcommand: 'compile', scope: 'preferences', target: null, instruction: '清理过期偏好',
     });
     assert.deepEqual(parseCompileCommandArgs('status cmp_123'), { subcommand: 'status', taskId: 'cmp_123' });
+    assert.deepEqual(parseCompileCommandArgs('capabilities'), { subcommand: 'capabilities' });
+    assert.deepEqual(
+      parseCompileCommandArgs('run --from viking://~/resources/inbox --to viking://~/resources/wiki --skill viking://~/skills/wiki --instruction 生成项目文档'),
+      {
+        subcommand: 'document',
+        from: ['viking://~/resources/inbox'],
+        target: 'viking://~/resources/wiki',
+        skill: 'viking://~/skills/wiki',
+        instruction: '生成项目文档',
+      },
+    );
 
     assert.deepEqual(parseSnapshotCommandArgs(''), { subcommand: 'log', target: 'viking://~/memories', limit: 10 });
     assert.deepEqual(parseSnapshotCommandArgs('log 5'), { subcommand: 'log', target: 'viking://~/memories', limit: 5 });
@@ -141,6 +153,12 @@ describe('memory scope & URI security boundaries', () => {
     assert.throws(() => assertMemoryUri('viking://resources/docs'), /必须位于记忆目录/);
     assert.throws(() => assertMemoryUri('viking://~/memories/../SOUL.md'), /Not a plain viking/);
     assert.throws(() => resolveCompileTargets({ target: 'viking://~/skills/foo' }), /必须位于记忆目录/);
+    // Document compile target must stay in private non-reserved resources:
+    assert.equal(assertDocumentTargetUri('viking://~/resources/wiki').uri, 'viking://~/resources/wiki');
+    assert.throws(() => assertDocumentTargetUri('viking://~/memories/events'), /私有资源目录/);
+    assert.throws(() => assertDocumentTargetUri('viking://~/resources/superagent'), /私有资源目录/);
+    assert.throws(() => assertDocumentTargetUri('viking://~/resources/emails'), /私有资源目录/);
+    assert.throws(() => assertDocumentTargetUri('viking://resources/shared'), /私有资源目录/);
   });
 });
 
@@ -345,6 +363,64 @@ describe('OVCompileSnapshotClient guardrails', () => {
       assert.deepEqual(partial.data.failed_writes, ['viking://~/memories/events/old.md']);
       assert.equal(partial.data.task_id, 'reindex_partial_1');
       assert.match(partial.text, /RESTORE_WRITEBACK_PARTIAL/);
+    } finally {
+      await ov.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('probes /compile/capabilities for document mode: returns friendly hint when unconfigured, runs pre/post snapshots when enabled', async () => {
+    let caps = { configured: false, can_create: false, reason_code: 'NOT_CONFIGURED' };
+    const compiledPayloads = [];
+    const ov = await startMockOV(async (req) => {
+      if (req.path === '/api/v1/compile/capabilities') return { result: caps };
+      if (req.path === '/api/v1/fs/tree') {
+        return { result: [{ uri: 'viking://~/resources/wiki/index.md', isDir: false }] };
+      }
+      if (req.path === '/api/v1/snapshot/commit') {
+        return { result: { result: 'created', commit_oid: compiledPayloads.length ? 'bbbb222222' : 'aaaa111111', changed: ['resources/wiki/index.md'] } };
+      }
+      if (req.path === '/api/v1/compile') {
+        compiledPayloads.push(req.body);
+        return { status: 202, result: { task_id: 'cmp_doc_1', status: 'pending' } };
+      }
+      if (req.path === '/api/v1/tasks/cmp_doc_1') {
+        return { result: { task_id: 'cmp_doc_1', status: 'completed', result: { to: 'viking://~/resources/wiki' } } };
+      }
+      return { result: {} };
+    });
+    const { dir, file } = makeTempOVConfig(ov.url);
+    try {
+      const client = new OVCompileSnapshotClient(file, { pollIntervalMs: 5 });
+
+      // Local OV without --with-bot -> friendly hint, zero /compile calls
+      const unconfigured = await client.compileDocument({
+        from: ['viking://~/resources/inbox'],
+        target: 'viking://~/resources/wiki',
+        skill: 'viking://~/skills/wiki-builder',
+      });
+      assert.equal(unconfigured.data.unsupported, true);
+      assert.match(unconfigured.text, /--with-bot/);
+      assert.equal(compiledPayloads.length, 0);
+
+      // Hosted or --with-bot OV -> pre-snapshot -> compile -> post-snapshot
+      caps = { configured: true, can_create: true, reason_code: null };
+      const ok = await client.compileDocument({
+        from: ['viking://~/resources/inbox'],
+        target: 'viking://~/resources/wiki',
+        skill: 'viking://~/skills/wiki-builder',
+        instruction: '按主题归档',
+      });
+      assert.equal(ok.data.compiled, true);
+      assert.equal(ok.data.mode, 'document');
+      assert.equal(ok.data.pre_oid, 'aaaa111111');
+      assert.equal(ok.data.post_oid, 'bbbb222222');
+      assert.deepEqual(compiledPayloads[0], {
+        from: ['viking://~/resources/inbox'],
+        to: 'viking://~/resources/wiki',
+        skill: 'viking://~/skills/wiki-builder',
+        instruction: '按主题归档',
+      });
     } finally {
       await ov.close();
       fs.rmSync(dir, { recursive: true, force: true });

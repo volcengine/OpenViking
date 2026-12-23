@@ -273,7 +273,10 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
       return reply(200, { result: 'applied', commit_oid: oid, written_paths, deleted_paths, task_id });
     }
 
-    // Memory compile + background tasks.
+    // Memory & document compile + background tasks.
+    if (route === 'GET /api/v1/compile/capabilities') {
+      return reply(200, { configured: true, can_create: true, reason_code: null });
+    }
     if (route === 'POST /api/v1/compile') {
       const target = canonical(body?.to || '').replace(/\/+$/, '');
       const task_id = `cmp_${state.tasks.size + 1}`;

@@ -992,24 +992,43 @@ export const TOOLS = [
     name: 'openviking_memory_admin',
     openviking: true,
     timeoutMs: 300_000,
-    title: 'Consolidate long-term memory or manage memory snapshots (owner direct chat only)',
-    description: 'Owner direct-chat (p2p) only; blocked in all group chats and for non-owners. Consolidate long-term memory or manage snapshots under viking://~/memories. Actions: "compile" consolidates memory with automatic fail-closed pre/post snapshots (default scope excludes preferences/ and only compiles existing profile/entities/events; pass scope="preferences" only when the owner explicitly asks to compile preferences); "snapshot_commit" creates a manual snapshot; "snapshot_log" lists recent snapshots; "snapshot_diff" shows changed files or a single-file diff; "snapshot_restore" previews changes in plain text when confirm is false/omitted, and executes restore + waits for reindex only when confirm is true after explicit owner confirmation; "task_status" checks a background compile/reindex task.',
+    title: 'Consolidate memory or compile documents and manage snapshots (owner direct chat only)',
+    description: 'Owner direct-chat (p2p) only; blocked in all group chats and for non-owners. Consolidate long-term memory, compile private resource documents (when backend Compile Runtime is enabled), or manage snapshots. Actions: "compile" runs mode="memory" (default, built-in; compiles existing profile/entities/events and excludes preferences/ unless scope="preferences") or mode="document" (requires from[], target under viking://~/resources/, and skill; probes /compile/capabilities first and returns a friendly hint if unavailable locally); "snapshot_commit" creates a manual snapshot; "snapshot_log" lists recent snapshots; "snapshot_diff" shows changed files or a single-file diff; "snapshot_restore" previews changes in plain text when confirm is false/omitted, and executes restore + waits for reindex only when confirm is true after explicit owner confirmation; "task_status" checks a background compile/reindex task.',
     inputSchema: schema({
       action: {
         type: 'string',
         enum: ['compile', 'snapshot_commit', 'snapshot_log', 'snapshot_diff', 'snapshot_restore', 'task_status'],
         description: 'Operation to perform.',
       },
+      mode: {
+        type: 'string',
+        enum: ['memory', 'document'],
+        default: 'memory',
+        description: 'For action="compile": "memory" (default, built-in memory consolidation) or "document" (resource/document compile into viking://~/resources/...).',
+      },
+      from: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 16,
+        items: { type: 'string', ...VIKING_URI },
+        description: 'For action="compile" with mode="document": source viking:// directory URIs to compile.',
+      },
+      skill: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 2009,
+        description: 'For action="compile" with mode="document": Skill URI or identifier used for document compilation.',
+      },
       scope: {
         type: 'string',
         enum: ['default', 'profile', 'entities', 'events', 'preferences'],
         default: 'default',
-        description: 'For action="compile": memory subset to consolidate. "default" compiles existing profile/entities/events and excludes preferences/. Pass "preferences" only when explicitly requested.',
+        description: 'For action="compile" (mode="memory"): memory subset to consolidate. "default" compiles existing profile/entities/events and excludes preferences/. Pass "preferences" only when explicitly requested.',
       },
       target: {
         type: 'string',
         ...VIKING_URI,
-        description: 'Optional directory URI under viking://~/memories.',
+        description: 'Optional target directory URI (under viking://~/memories, or viking://~/resources/... for document compile and resource snapshots).',
       },
       instruction: {
         type: 'string',

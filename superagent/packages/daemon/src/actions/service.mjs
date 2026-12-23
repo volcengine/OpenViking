@@ -2992,12 +2992,22 @@ export class ActionService {
     const client = this.ovCompileSnapshotClient();
     caller.trace.invoked = true;
     switch (input.action) {
-      case 'compile':
+      case 'compile': {
+        const mode = input.mode ?? (Array.isArray(input.from) && input.from.length > 0 ? 'document' : 'memory');
+        if (mode === 'document') {
+          return await client.compileDocument({
+            from: input.from ?? [],
+            target: input.target ?? '',
+            skill: input.skill ?? '',
+            instruction: input.instruction ?? '',
+          });
+        }
         return await client.compileMemory({
           scope: input.scope ?? 'default',
           target: input.target ?? null,
           instruction: input.instruction ?? '',
         });
+      }
       case 'snapshot_commit':
         return await client.snapshotCommit({
           target: input.target ?? undefined,

@@ -25,7 +25,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { OVConnection, OVUnavailableError, readOVConfig } from './ov-connection.mjs';
 import { OV_MEMORY_TYPES } from './ov-session-context.mjs';
-import { normalizeOVUri } from './ov-tools.mjs';
+import { normalizeOVUri, reservedTarget } from './ov-tools.mjs';
 
 export const MEMORIES_ROOT = 'viking://~/memories';
 export const DEFAULT_COMPILE_MEMORY_TYPES = OV_MEMORY_TYPES;
@@ -87,6 +87,29 @@ export function assertMemoryUri(uri, label = 'target') {
     throw adminError('invalid_input', `${label} 必须位于记忆目录（viking://~/memories）下。`);
   }
   return { uri: normalized, subpath: match[1] ?? '' };
+}
+
+// Validate that `uri` is a writable private resource target for document compile
+// (under viking://~/resources, never touching reserved daemon/memory/skill/session trees).
+export function assertDocumentTargetUri(uri, label = 'target') {
+  const normalized = normalizeOVUri(uri).replace(/\/+$/, '');
+  const match = /^viking:\/\/(?:~|user\/[^/]+)\/resources\/(.+)$/.exec(normalized);
+  if (!match || reservedTarget(normalized, { replaces: true })) {
+    throw adminError('invalid_input', `${label} 必须位于私有资源目录（viking://~/resources/<目录>）下，且不能指向系统保留目录。`);
+  }
+  return { uri: normalized, subpath: match[1] };
+}
+
+// Validate snapshot target URI: allows private memories or private non-reserved resources.
+export function assertSnapshotUri(uri, label = 'target') {
+  const normalized = normalizeOVUri(uri).replace(/\/+$/, '');
+  if (/^viking:\/\/(?:~|user\/[^/]+)\/memories(?:\/.*)?$/.test(normalized)) {
+    return { uri: normalized, kind: 'memory' };
+  }
+  if (/^viking:\/\/(?:~|user\/[^/]+)\/resources(?:\/.*)?$/.test(normalized) && !reservedTarget(normalized)) {
+    return { uri: normalized, kind: 'resource' };
+  }
+  throw adminError('invalid_input', `${label} 必须位于记忆目录（viking://~/memories）或私有资源目录（viking://~/resources）下。`);
 }
 
 function isPreferencesSubpath(subpath) {
@@ -178,6 +201,37 @@ export function parseCompileCommandArgs(arg = '') {
     if (!rest) throw adminError('invalid_input', '用法：/compile status <任务ID>');
     const taskId = rest.split(/\s+/)[0];
     return { subcommand: 'status', taskId };
+  }
+  if (head === 'capabilities' || head === 'caps') {
+    return { subcommand: 'capabilities' };
+  }
+  if (head === 'run' || head === 'doc' || head === 'document') {
+    const parts = rest ? rest.split(/\s+/) : [];
+    const from = [];
+    let target = '';
+    let skill = '';
+    const instrParts = [];
+    for (let i = 0; i < parts.length; i += 1) {
+      const tok = parts[i];
+      if (tok === '--from' && parts[i + 1]) {
+        from.push(parts[++i]);
+      } else if (tok === '--to' && parts[i + 1]) {
+        target = parts[++i];
+      } else if (tok === '--skill' && parts[i + 1]) {
+        skill = parts[++i];
+      } else if ((tok === '--instruction' || tok === '--reason') && parts[i + 1]) {
+        instrParts.push(...parts.slice(i + 1));
+        break;
+      } else if (tok.startsWith('--')) {
+        throw adminError('invalid_input', `未知参数 ${tok}。用法：/compile run --from <源URI> --to <目标URI> --skill <Skill URI> [--instruction <说明>]`);
+      } else {
+        instrParts.push(tok);
+      }
+    }
+    if (!from.length || !target || !skill) {
+      throw adminError('invalid_input', '用法：/compile run --from <源URI> [--from <源URI2>] --to <目标URI> --skill <Skill URI> [--instruction <说明>]');
+    }
+    return { subcommand: 'document', from, target, skill, instruction: instrParts.join(' ').trim() };
   }
   if (head === 'memory') {
     if (!rest) return { subcommand: 'compile', scope: 'default', target: null, instruction: '' };
@@ -274,6 +328,8 @@ export function compileHelpText() {
     '/compile 用法（仅限 owner 私聊）：',
     '- /compile [整理要求] — 整理默认记忆目录（profile/entities/events，默认排除 preferences），自动打前后快照',
     '- /compile memory [profile|entities|events|preferences] [整理要求] — 整理指定记忆目录（仅显式指定 preferences 时才整理偏好）',
+    '- /compile run --from <源URI> --to <目标URI> --skill <Skill URI> [--instruction <说明>] — 文档/资源编译整理（需服务端开启外部 Compile Runtime 或本地 --with-bot）',
+    '- /compile capabilities — 查看当前实例是否已启用文档/资源编译能力',
     '- /compile status <任务ID> — 查询整理或重索引任务进度',
   ].join('\n');
 }
@@ -590,8 +646,195 @@ export class OVCompileSnapshotClient {
     });
   }
 
+  async compileCapabilities() {
+    try {
+      const response = await this.conn().json('/api/v1/compile/capabilities', undefined, {
+        timeoutMs: this.timeoutMs,
+      });
+      const caps = response?.result ?? {};
+      const configured = Boolean(caps.configured);
+      const canCreate = Boolean(caps.can_create);
+      const reasonCode = trimmed(caps.reason_code ?? '');
+      const docState = canCreate
+        ? '已启用（可执行文档/资源编译整理）'
+        : configured
+          ? `已配置但当前凭据不可创建（${reasonCode || 'API_KEY_REQUIRED'}）`
+          : '未启用（本地 OV 需使用 --with-bot 或配置 compile_api.base_url）';
+      return {
+        text: [
+          'OpenViking 编译能力状态：',
+          '- 记忆整理（mode=memory）：已内置可用',
+          `- 文档/资源编译（mode=document）：${docState}`,
+        ].join('\n'),
+        data: { configured, can_create: canCreate, reason_code: reasonCode || null, memory_supported: true },
+      };
+    } catch (error) {
+      throw mapOVError(error, '查询编译能力失败');
+    }
+  }
+
+  async compileDocument({ from = [], target = '', skill = '', instruction = '' } = {}) {
+    const sources = (Array.isArray(from) ? from : [from])
+      .map((item) => trimmed(item))
+      .filter(Boolean)
+      .map((item) => normalizeOVUri(item).replace(/\/+$/, ''));
+    if (!sources.length) {
+      throw adminError('invalid_input', '文档编译需要至少一个 from 源目录 URI。');
+    }
+    const cleanSkill = trimmed(skill);
+    if (!cleanSkill || cleanSkill === 'memory') {
+      throw adminError('invalid_input', '文档编译需要指定有效的 skill（例如 Skill URI），不能为 memory。');
+    }
+    const { uri: targetUri } = assertDocumentTargetUri(target, 'target');
+    const cleanInstruction = trimmed(instruction);
+
+    // 1. Capability probe before touching snapshots or submitting compile.
+    const caps = await this.compileCapabilities();
+    if (!caps.data.can_create) {
+      const hint = !caps.data.configured
+        ? '当前 OpenViking 实例未启用文档/资源编译（本地独立启动未挂接 --with-bot / compile_api.base_url），暂不支持文档整理；记忆整理（mode=memory）可直接使用。'
+        : `当前实例文档编译暂不可用（${caps.data.reason_code || 'API_KEY_REQUIRED'}），需要有效的 API Key 认证。`;
+      return {
+        text: hint,
+        data: {
+          compiled: false,
+          unsupported: true,
+          mode: 'document',
+          reason_code: caps.data.reason_code || 'NOT_CONFIGURED',
+        },
+      };
+    }
+
+    return this.withWriteLock('compile_document', async () => {
+      // 2. Fail-closed pre-compile snapshot if target directory already has files.
+      let preOid = '';
+      let preNoop = false;
+      const targetExists = await this.hasMemoryFiles(targetUri);
+      if (targetExists) {
+        let preResult;
+        try {
+          preResult = await this.commitSnapshotPaths([targetUri], `Pre-compile backup (document: ${targetUri})`);
+        } catch (error) {
+          if (error?.code === 'openviking_busy') throw error;
+          throw adminError(
+            'pre_snapshot_failed',
+            `前置快照创建失败，已中止文档编译（目标目录未作任何改动）：${error.message}`,
+          );
+        }
+        preOid = trimmed(preResult?.commit_oid ?? preResult?.oid ?? '');
+        preNoop = preResult?.result === 'noop';
+        if (!preOid && preNoop) preOid = await this.latestBaselineOid([targetUri]);
+        if (!preOid) {
+          throw adminError(
+            'pre_snapshot_failed',
+            '前置快照未返回有效回滚基线 ID，已中止文档编译（目标目录未作任何改动）。',
+          );
+        }
+      }
+
+      // 3. Submit document/resource compile task.
+      let created;
+      try {
+        const payload = {
+          from: sources,
+          to: targetUri,
+          skill: cleanSkill,
+          ...(cleanInstruction ? { instruction: cleanInstruction } : {}),
+        };
+        const response = await this.conn().json('/api/v1/compile', payload, {
+          timeoutMs: this.timeoutMs,
+        });
+        created = response?.result ?? {};
+      } catch (error) {
+        const mapped = mapOVError(error, `提交文档编译任务失败（${targetUri}）`);
+        throw adminError(
+          mapped.code ?? 'compile_failed',
+          `文档编译提交失败：${mapped.message}${preOid ? `\n编译前基线快照：${shortOid(preOid)}（${preOid}）` : ''}`,
+          { ...(preOid ? { pre_oid: preOid } : {}) },
+        );
+      }
+
+      const taskId = trimmed(created?.task_id ?? '');
+      if (!taskId) {
+        throw adminError('compile_failed', `文档编译未返回任务 ID（${targetUri}）。`);
+      }
+
+      const polled = await this.pollTask(taskId, {
+        timeoutMs: this.compileTimeoutMs,
+        label: `compile_document:${targetUri}`,
+      });
+      if (polled.timedOut) {
+        return {
+          text: [
+            '文档编译仍在后台运行（超时未等待结束）。',
+            `源目录：${sources.join('、')}`,
+            `目标目录：${targetUri}`,
+            `任务 ID：${taskId}（可用 /compile status ${taskId} 查询进度）`,
+            ...(preOid ? [`编译前基线快照：${shortOid(preOid)}（${preOid}）`] : []),
+          ].join('\n'),
+          data: {
+            pending: true,
+            mode: 'document',
+            task_id: taskId,
+            from: sources,
+            target: targetUri,
+            pre_oid: preOid || null,
+          },
+        };
+      }
+
+      const task = polled.task;
+      const status = trimmed(task?.status).toLowerCase();
+      if (status !== 'completed') {
+        const errText = trimmed(task?.error ?? task?.message ?? '') || `status=${status}`;
+        throw adminError(
+          'compile_failed',
+          `文档编译执行失败（${errText}）。${preOid ? `\n编译前基线快照：${shortOid(preOid)}（${preOid}），如需回滚请执行 /snapshot restore ${preOid} ${targetUri}` : ''}`,
+          { task_id: taskId, ...(preOid ? { pre_oid: preOid } : {}) },
+        );
+      }
+
+      // 4. Post-compile snapshot on target directory.
+      let postOid = '';
+      let postWarning = '';
+      try {
+        const postResult = await this.commitSnapshotPaths([targetUri], `Post-compile snapshot (document: ${targetUri})`);
+        postOid = trimmed(postResult?.commit_oid ?? postResult?.oid ?? '');
+        if (!postOid && postResult?.result === 'noop') {
+          postOid = await this.latestBaselineOid([targetUri]) || preOid;
+        }
+      } catch (error) {
+        postWarning = `后置快照创建失败（${error.message}）${preOid ? `，但编译前快照 ${shortOid(preOid)} 仍可用于回滚` : ''}。`;
+      }
+
+      const lines = [
+        `文档编译已完成。`,
+        `源目录：${sources.join('、')}`,
+        `目标目录：${targetUri}`,
+        `Skill：${cleanSkill}`,
+        ...(preOid ? [`编译前快照：${shortOid(preOid)}（${preOid}${preNoop ? '，复用无变更基线' : ''}）`] : ['编译前快照：无（新建目标目录）']),
+        ...(postOid ? [`编译后快照：${shortOid(postOid)}（${postOid}）`] : []),
+        ...(postWarning ? [`注意：${postWarning}`] : []),
+        ...(preOid ? [`如需回滚到编译前：/snapshot restore ${preOid} ${targetUri}`] : []),
+      ];
+      return {
+        text: lines.join('\n'),
+        data: {
+          compiled: true,
+          mode: 'document',
+          from: sources,
+          target: targetUri,
+          skill: cleanSkill,
+          task_id: taskId,
+          pre_oid: preOid || null,
+          post_oid: postOid || null,
+        },
+      };
+    });
+  }
+
   async snapshotCommit({ target = MEMORIES_ROOT, message = '' } = {}) {
-    const { uri } = assertMemoryUri(target || MEMORIES_ROOT, 'target');
+    const { uri } = assertSnapshotUri(target || MEMORIES_ROOT, 'target');
     const note = trimmed(message) || 'Manual memory snapshot';
     const result = await this.commitSnapshotPaths([uri], note);
     const oid = trimmed(result?.commit_oid ?? result?.oid ?? '');
@@ -613,7 +856,7 @@ export class OVCompileSnapshotClient {
   }
 
   async snapshotLog({ target = MEMORIES_ROOT, limit = 10 } = {}) {
-    const { uri } = assertMemoryUri(target || MEMORIES_ROOT, 'target');
+    const { uri } = assertSnapshotUri(target || MEMORIES_ROOT, 'target');
     const clamped = Math.max(1, Math.min(50, Number.isInteger(limit) ? limit : 10));
     const params = new URLSearchParams({ limit: String(clamped) });
     params.append('paths', uri);
@@ -643,7 +886,7 @@ export class OVCompileSnapshotClient {
     let fromRef = trimmed(fromSnapshot);
     let toRef = trimmed(toSnapshot);
     const fileUri = trimmed(path);
-    const { uri: dirUri } = assertMemoryUri(target || MEMORIES_ROOT, 'target');
+    const { uri: dirUri } = assertSnapshotUri(target || MEMORIES_ROOT, 'target');
 
     if (fromRef && !SNAPSHOT_REF_RE.test(fromRef)) {
       throw adminError('invalid_input', 'from_snapshot 格式不合法。');
@@ -669,7 +912,7 @@ export class OVCompileSnapshotClient {
     }
 
     if (fileUri) {
-      const { uri: checkedFile } = assertMemoryUri(fileUri, 'path');
+      const { uri: checkedFile } = assertSnapshotUri(fileUri, 'path');
       const params = new URLSearchParams({ path: checkedFile, to: toRef });
       if (fromRef) params.set('from', fromRef);
       let result;
@@ -737,7 +980,7 @@ export class OVCompileSnapshotClient {
     if (!cleanId || !SNAPSHOT_REF_RE.test(cleanId)) {
       throw adminError('invalid_input', 'snapshot_id 必填且必须为合法的快照 ID。');
     }
-    const { uri: projectDir } = assertMemoryUri(target || MEMORIES_ROOT, 'target');
+    const { uri: projectDir } = assertSnapshotUri(target || MEMORIES_ROOT, 'target');
     const cleanMessage = trimmed(message) || `Restore ${projectDir} to ${shortOid(cleanId)}`;
 
     // Step 1: Dry-run preview (plain text, no writes).
