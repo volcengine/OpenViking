@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { getRuntimeDefinition, modelIdPattern, staticModelEntries } from './runtime-catalog.mjs';
 import { loadPiModels, availableChatModels } from './pi-models.mjs';
 import { prepareAgyGeminiDir } from './ov-isolation.mjs';
+import { listTraexModels, mergeTraexModels } from './traex-models.mjs';
 import { discoverQoderModels, qoderToken } from './qoder-runtime.mjs';
 import { spawn as spawnProcess, spawnDetached, terminateProcessTree } from './platform/index.mjs';
 
@@ -122,7 +123,14 @@ export async function discoverAgyModels(bin, { env = process.env, timeoutMs = AG
 
 async function discover(runtime, config, { hidden = false } = {}) {
   if (runtime === 'codex') return cachedFileModels(runtime, process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), { hidden });
-  if (runtime === 'traex') return cachedFileModels(runtime, path.join(process.env.TRAE_HOME || path.join(os.homedir(), '.trae'), 'cli'), { hidden });
+  if (runtime === 'traex') {
+    let cached = [];
+    try {
+      cached = cachedFileModels(runtime, path.join(process.env.TRAE_HOME || path.join(os.homedir(), '.trae'), 'cli'), { hidden });
+    } catch { /* no cache yet: what model/list says is the list */ }
+    // The owner's own [[models]] are only in model/list (traex-models.mjs).
+    return mergeTraexModels(cached, await listTraexModels(config));
+  }
   if (runtime === 'pi') {
     const { models } = await loadPiModels();
     return (await availableChatModels(models)).map((m) => ({
@@ -147,6 +155,7 @@ function cacheKey(runtime, config = {}, prefix = '') {
   const head = prefix ? `${prefix}:${runtime}` : runtime;
   if (runtime === 'opencode') return `${head}:${config.opencodeBin || ''}`;
   if (runtime === 'agy') return `${head}:${config.agyBin || ''}`;
+  if (runtime === 'traex') return `${head}:${config.traexBin || ''}`;
   if (runtime === 'qoder') {
     return `${head}:${config.qoderBin || ''}:${config.qoderSite || ''}:${config.qoderConfigDir || ''}:${config.qoderHome || ''}:${qoderToken(config) ? '1' : '0'}`;
   }
@@ -198,8 +207,8 @@ export async function settingsModels(snapshot, runtimes, config = {}) {
   return { ...snapshot, catalogs };
 }
 
-// The runtimes whose models this machine lists in full: Codex's and TraeX's
-// model cache, Pi's models that have a key, Antigravity's `agy models`.
+// The runtimes whose models this machine lists in full: Codex's model cache,
+// TraeX's with its model/list, Pi's models that have a key, Antigravity's `agy models`.
 // Claude Code and the others take ids no list here names.
 const FULL_LISTS = new Set(['codex', 'traex', 'pi', 'agy']);
 
@@ -209,7 +218,7 @@ const FULL_LISTS = new Set(['codex', 'traex', 'pi', 'agy']);
  * there is no full list: a runtime without one, or a list that cannot be read
  * or is empty, proves nothing about a model. Kept for 30 seconds.
  * @param {string} runtime - a worker runtime id.
- * @param {object} [config] - the daemon configuration (`agyBin`).
+ * @param {object} [config] - the daemon configuration (`agyBin`, `traexBin`).
  * @returns {Promise<Array<{id: string, efforts: string[]}>|null>}
  */
 export async function workerModels(runtime, config = {}) {

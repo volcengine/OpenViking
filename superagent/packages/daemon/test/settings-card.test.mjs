@@ -8,6 +8,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { applySettings, currentSettings, listenStatusText, nextDraft, redrawn, settingsCard, settledCard, statusCard } from '../src/settings-card.mjs';
 import { discoverAgyModels, parseAgyModelsOutput, settingsModels, workerModels } from '../src/settings-models.mjs';
+import { fakeTraex } from './helpers/fake-traex.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 
 const CATALOG = [{ id: 'ollama/deepseek-v4.1-flash:1017', efforts: ['off', 'low', 'medium', 'high', 'max'] }];
@@ -450,6 +451,46 @@ describe('the models a task\'s worker may be asked onto', () => {
     // Claude Code and DSH take ids no list here names.
     assert.equal(await workerModels('claude'), null);
     assert.equal(await workerModels('dsh'), null);
+  });
+
+  it('lists TraeX\'s cached models with the ones its owner added, which only model/list has', async (t) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'traex-models-'));
+    const before = process.env.TRAE_HOME;
+    t.after(() => {
+      if (before === undefined) delete process.env.TRAE_HOME;
+      else process.env.TRAE_HOME = before;
+      fs.rmSync(home, { recursive: true, force: true });
+    });
+    process.env.TRAE_HOME = home;
+    const own = { id: 'Seed-2.1-Turbo', efforts: ['low'] };
+    const added = { id: 'my-model', efforts: ['medium', 'xhigh'] };
+    const bin = (name, listed) => {
+      fs.mkdirSync(path.join(home, name));
+      return { traexBin: fakeTraex(path.join(home, name), listed) };
+    };
+    const listing = bin('listing', [
+      { id: 'my-model', model: 'vendor/my-model-2026', modelProviderId: 'custom.my-model', hidden: false,
+        defaultReasoningEffort: 'xhigh', supportedReasoningEfforts: [{ reasoningEffort: 'medium' }, { reasoningEffort: 'xhigh' }] },
+      // The cached model under model/list's other spelling: listed once, as the cache has it.
+      { id: 'Doubao-Seed-2.1-Turbo', model: 'Seed-2.1-Turbo', modelProviderId: 'trae', hidden: false,
+        supportedReasoningEfforts: [{ reasoningEffort: 'low' }] },
+      { id: 'secret', model: 'secret', modelProviderId: 'custom.secret', hidden: true },
+    ]);
+    fs.mkdirSync(path.join(home, 'cli'));
+    fs.writeFileSync(path.join(home, 'cli', 'models_cache.json'), JSON.stringify({ models: [
+      { slug: 'Seed-2.1-Turbo', visibility: 'list', supported_reasoning_levels: [{ effort: 'low' }] },
+    ] }));
+    assert.deepEqual(await workerModels('traex', listing), [own, added]);
+    const { catalogs } = await settingsModels({ runtime: 'claude' }, ['traex'], listing);
+    assert.deepEqual(catalogs.traex.map((model) => [model.id, model.defaultEffort]), [['Seed-2.1-Turbo', undefined], ['my-model', 'xhigh']]);
+
+    // A TraeX that cannot say leaves the cache as the list, and one without a
+    // cache yet is listed from model/list.
+    assert.deepEqual(await workerModels('traex', bin('mute', null)), [own]);
+    fs.rmSync(path.join(home, 'cli'), { recursive: true });
+    assert.deepEqual(await workerModels('traex', bin('uncached', [
+      { id: 'Doubao-Seed-2.1-Turbo', model: 'Seed-2.1-Turbo', modelProviderId: 'trae', supportedReasoningEfforts: ['low'] },
+    ])), [own]);
   });
 
   it('discovers agy and qoder dynamic models for the /runtime card with isolated MCP and display names', async (t) => {

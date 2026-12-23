@@ -20,9 +20,13 @@ import { JsonRpcPeer } from '../jsonrpc-peer.mjs';
  * @property {(env: object) => string} configFile  the owner's config file, read for the
  *   OpenViking pieces the launch switches off (ov-isolation.mjs)
  * @property {(environment: object, profile: string, actions: object, config: object) => object} sanitizeEnv
+ * @property {(listed: object[]|null, model: string) => string|null} [providerOf]  the provider that
+ *   serves a model, from the `data` of model/list; without it the CLI's config names the provider
  * @property {string} [startHint]  see the driver contract
  */
 
+// How long the provider lookup may hold up a thread's start.
+const PROVIDER_LOOKUP_TIMEOUT_MS = 5_000;
 const MODEL_ITEMS = new Set(['reasoning', 'agentMessage', 'agent_message']);
 const tomlString = (value) => JSON.stringify(value);
 
@@ -130,7 +134,24 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
   const request = (attached, method, params, timeoutMs = timeouts.controlTimeoutMs, id = undefined) => attached.peer
     .request(method, params, timeoutMs, id);
 
-  function threadParams({ model, effort, systemPrompt }) {
+  // The `modelProvider` member of a request that names `model`.
+  function providerParam(attached, model) {
+    const provider = dialect.providerOf?.(attached.listed, model);
+    return provider ? { modelProvider: provider } : {};
+  }
+
+  // Read before the thread starts, for it and for the turns after it, whose
+  // model may be another. A server that cannot say leaves it to its config.
+  async function readProviders(attached) {
+    try {
+      attached.listed = (await request(attached, 'model/list', {},
+        Math.min(timeouts.controlTimeoutMs, PROVIDER_LOOKUP_TIMEOUT_MS)))?.data ?? null;
+    } catch (error) {
+      logger.info(`${dialect.id}_model_provider_unknown`, { error: safe(error) });
+    }
+  }
+
+  function threadParams(attached, { model, effort, systemPrompt }) {
     const workers = config.scheduler === 'workers';
     return {
       // The policy rides thread/start and thread/resume, never the command
@@ -146,6 +167,7 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
         ...(workers ? { bypass_hook_trust: true } : {}),
       } } : {}),
       ...(model ? { model } : {}),
+      ...providerParam(attached, model),
     };
   }
 
@@ -330,7 +352,8 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
     },
 
     attach(io) {
-      link = { threadId: null, settings: { model: '', effort: '' }, turn: null };
+      // `listed`: what model/list last said, for a dialect with providerOf.
+      link = { threadId: null, settings: { model: '', effort: '' }, turn: null, listed: null };
       link.peer = new JsonRpcPeer({
         ...io,
         label: dialect.id,
@@ -368,7 +391,8 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
 
     async open(params) {
       const attached = link;
-      const result = await request(attached, 'thread/start', threadParams(params), timeouts.startTimeoutMs);
+      if (dialect.providerOf) await readProviders(attached);
+      const result = await request(attached, 'thread/start', threadParams(attached, params), timeouts.startTimeoutMs);
       if (!result?.thread?.id) throw new Error('thread/start returned no thread id');
       return adopt(attached, result.thread.id, result, params);
     },
@@ -376,7 +400,8 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
     // The app-server keeps the resumed thread's context.
     async resume(sessionId, params) {
       const attached = link;
-      const result = await request(attached, 'thread/resume', { ...threadParams(params), threadId: sessionId }, timeouts.startTimeoutMs);
+      if (dialect.providerOf) await readProviders(attached);
+      const result = await request(attached, 'thread/resume', { ...threadParams(attached, params), threadId: sessionId }, timeouts.startTimeoutMs);
       return { ...adopt(attached, result?.thread?.id ?? sessionId, result, params), empty: false };
     },
 
@@ -390,8 +415,10 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
     // Null, the catalogue as it was, when the server cannot say (it lacks
     // model/list, or does not answer).
     async listModels() {
+      const attached = link;
       try {
-        const result = await request(link, 'model/list', {});
+        const result = await request(attached, 'model/list', {});
+        attached.listed = result?.data ?? attached.listed;
         return parseAppServerModels(result?.data);
       } catch (error) {
         logger.info(`${dialect.id}_model_list_failed`, { error: safe(error) });
@@ -422,6 +449,7 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
         threadId: attached.threadId,
         input: [{ type: 'text', text: body }],
         ...(model ? { model } : {}),
+        ...providerParam(attached, model),
         effort: effort || null,
       }, Infinity).then((result) => {
         if (link === attached && attached.turn === turn) started(turn, result?.turn?.id ?? null);
