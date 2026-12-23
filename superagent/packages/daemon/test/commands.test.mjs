@@ -671,9 +671,24 @@ describe('/status and listen', () => {
     const { run } = daemonWith(t, { '*': 'all', chats: { oc_release: 'mention' } });
     const group = await run({ chatType: 'group', chatId: 'oc_release', senderId: 'ou_lisi' });
     assert.match(group.text, /\n本群叫醒它：被找时$/);
-    assert.doesNotMatch(group.text, /单独设置|压下|看不到/);
+    assert.doesNotMatch(group.text, /单独设置|压下|看不到|代答/);
     assert.match((await run({ chatType: 'group', chatId: 'oc_other', senderId: 'ou_owner' })).text, /\n本群叫醒它：每条消息$/);
     assert.doesNotMatch((await run({ chatType: 'p2p', chatId: 'oc_dm2', senderId: 'ou_lisi' })).text, /叫醒/);
+  });
+
+  it('shows proxy-reply mode in /status for the owner and enabled groups', async (t) => {
+    const { run } = daemonWith(t, {
+      '*': 'mention',
+      replyForOwner: true,
+      chats: { oc_release: { level: 'all', replyForOwner: false }, oc_proxy: { replyForOwner: true } },
+    });
+    const owner = await run({ chatType: 'p2p', chatId: 'oc_dm', senderId: 'ou_owner' });
+    assert.match(owner.text, /\n群里叫醒它：被找时（默认）\n代答模式：开启（默认）\n单独设置的群：发版群 每条消息（代答关） · oc_proxy 被找时（默认，代答开）\n/);
+    const enabledGroup = await run({ chatType: 'group', chatId: 'oc_proxy', senderId: 'ou_lisi' });
+    assert.match(enabledGroup.text, /\n本群叫醒它：被找时\n本群代答模式：开启$/);
+    const optOutGroup = await run({ chatType: 'group', chatId: 'oc_release', senderId: 'ou_lisi' });
+    assert.match(optOutGroup.text, /\n本群叫醒它：每条消息$/);
+    assert.doesNotMatch(optOutGroup.text, /代答/);
   });
 });
 

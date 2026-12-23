@@ -759,8 +759,8 @@ export const TOOLS = [
     // agent; the Core checks that the owner sent decision_id.
     name: 'listen_set',
     listen: true,
-    title: 'Set what wakes you in a group',
-    description: 'Change which group messages wake you, when the owner asks for it; only the owner may ask. Levels: mention wakes you when you are @mentioned, replied to, called by name, or a keyword, a follow-up or an @mention of the owner applies; smart also wakes you when a small model judges a quiet stretch of the chat relevant to you, your work or the chat\'s focus (only where the owner has set up a judge); all wakes you for every message once the chat is quiet. It changes only what wakes you: messages you are not woken for still reach you as context, and being woken never means you must reply. Takes effect from the next message.',
+    title: 'Set what wakes you and proxy-reply mode in a group',
+    description: 'Change which group messages wake you and whether proxy-reply mode (reply_for_owner) is enabled, when the owner asks for it; only the owner may ask. Levels: mention wakes you when you are @mentioned, replied to, called by name, or a keyword, a follow-up or an @mention of the owner applies; smart also wakes you when a small model judges a quiet stretch of the chat relevant to you, your work or the chat\'s focus (only where the owner has set up a judge); all wakes you for every message once the chat is quiet. Level changes only what wakes you: messages you are not woken for still reach you as context, and being woken never means you must reply. reply_for_owner (off by default) lets the daemon mark group messages that @mention the owner with reply_for_owner=1 so you may answer unanswered factual questions or open asks within system boundaries. Takes effect from the next message.',
     inputSchema: schema({
       decision_id: { ...DECISION, description: 'The event= of the owner\'s message asking for the change, copied exactly from its line.' },
       decision_instance: DECISION_INSTANCE,
@@ -771,6 +771,8 @@ export const TOOLS = [
       focus: { type: 'string', maxLength: 500, description: 'What this chat\'s judge should watch for, for the smart level; "" removes it. Not with chat_id "*".' },
       names: { type: 'array', maxItems: 10, items: { type: 'string', minLength: 1, maxLength: 60 },
         description: 'Only with chat_id "*": other names people call you by (a nickname, pinyin, a short form), replacing the current list; [] removes them. Your display name always counts.' },
+      reply_for_owner: { type: 'string', enum: ['on', 'off', 'default'],
+        description: 'Proxy-reply mode for group messages that @mention the owner (off by default): "on" enables it for this chat (or as the global default with chat_id "*"), "off" disables it, and "default" removes a chat\'s own setting so it follows "*" again (not with chat_id "*").' },
     }, ['decision_id']),
     annotations: LOCAL_WRITE,
   },

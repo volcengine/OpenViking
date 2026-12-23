@@ -237,6 +237,8 @@ test('address markers must belong to the exact input and cannot come from a quot
   assert.equal(addressedTo(header+'_mention_me] hello','one'),'unspecified');
   assert.equal(addressedTo(header+' from a legacy quote mention=me] hi','one'),'unspecified');
   assert.equal(addressedTo('[chat=a event=one reply_to=me quote=hi mention=me]','one'),'me');
+  assert.equal(addressedTo(header+' mention=other reply_for_owner=1 idle=3s] hi','one'),'other');
+  assert.equal(addressedTo('[chat=a event=one mention=other reply_for_owner=1] hi','one'),'other');
 });
 
 test('a refused Worker setting reaches the original round without exposing the setting',async t=>{

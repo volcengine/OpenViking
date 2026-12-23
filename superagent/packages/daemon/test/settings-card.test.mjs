@@ -386,8 +386,11 @@ describe('listen in /status', () => {
 
   it('shows a group only its own level', () => {
     assert.equal(listenStatusText({ level: 'all' }), '本群叫醒它：每条消息');
+    assert.equal(listenStatusText({ level: 'mention', replyForOwner: true }), '本群叫醒它：被找时\n本群代答模式：开启');
     const card = statusCard({ headline: '状态：空闲', snapshot: snapshotFor(), listen: { level: 'mention' } });
     assert.deepEqual(factBlocks(card)[0], [{ key: '本群叫醒它', value: '被找时' }]);
+    const proxyCard = statusCard({ headline: '状态：空闲', snapshot: snapshotFor(), listen: { level: 'mention', replyForOwner: true } });
+    assert.deepEqual(factBlocks(proxyCard)[0], [{ key: '本群叫醒它', value: '被找时' }, { key: '本群代答模式', value: '开启' }]);
   });
 
   it('shows the owner the default, each configured chat, what was held, a broken file and blind instances', () => {
@@ -405,6 +408,23 @@ describe('listen in /status', () => {
     // A healthy file with no chat of its own and every instance seeing @mentions says only that.
     assert.equal(listenStatusText({ ...owner, chats: [], error: null, blind: [], held: 0 }),
       '群里叫醒它：被找时（默认）\n近 24 小时压下：0 条（只作上下文）');
+    // Proxy-reply mode shows up for the default and per-chat overrides when configured.
+    assert.equal(listenStatusText({
+      ...owner,
+      replyForOwner: true,
+      chats: [
+        { name: '发版群', level: 'all', own: true, replyForOwner: false },
+        { name: '答疑群', level: 'mention', own: false, replyForOwner: true },
+      ],
+      error: null,
+      blind: [],
+      held: 0,
+    }), [
+      '群里叫醒它：被找时（默认）',
+      '代答模式：开启（默认）',
+      '单独设置的群：发版群 每条消息（代答关） · 答疑群 被找时（默认，代答开）',
+      '近 24 小时压下：0 条（只作上下文）',
+    ].join('\n'));
   });
 
   it('shows the owner the judge backend, and its error while the last call failed', () => {

@@ -134,8 +134,10 @@ function setup(t, { listen = {}, database = ':memory:', owner = null, options = 
   const activities = [];
   const notices = [];
   let harness;
+  const listenFile = new ListenFile({ file, judge: Boolean(judge) });
+  const mentionsOwner = (event) => event.mentions.some((mention) => mention.id === OWNER);
   const gate = new Listen({
-    file: new ListenFile({ file, judge: Boolean(judge) }),
+    file: listenFile,
     now: time.now,
     judge: judge && { threshold: 0.5, api: 'systemone', model: 'lite', ...judge },
     profile: (event) => ({ name: 'Vika', chat: event.chatId }),
@@ -144,7 +146,7 @@ function setup(t, { listen = {}, database = ':memory:', owner = null, options = 
     recordActivity: (kind, fields) => activities.push({ kind, ...fields }),
     store,
     agentName: 'Vika',
-    mentionsOwner: (event) => event.mentions.some((mention) => mention.id === OWNER),
+    mentionsOwner,
     release: (scope) => harness.release(scope),
     gate: { now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer },
   });
@@ -155,6 +157,7 @@ function setup(t, { listen = {}, database = ':memory:', owner = null, options = 
     onSlashCommand: () => {},
     isOwner: (event) => event.senderId === owner,
     mentionTarget: (event) => (event.mentions.length ? (event.mentions.some((m) => m.id === BOT) ? 'me' : 'other') : null),
+    replyForOwner: (event) => Boolean(event.chatId && listenFile.replyForOwner(event.chatId) && mentionsOwner(event)),
     listen: gate,
     ...options,
   });
@@ -314,6 +317,62 @@ describe('listen gate in the harness', () => {
     time.advance(SETTLE_MS);
     await harness.ingressBarrier;
     assert.deepEqual(msgs(delivered), ['om_1', 'om_2']);
+  });
+
+  it('marks @owner messages with reply_for_owner=1 and enables recall search only in chats with replyForOwner enabled', async (t) => {
+    const recallCalls = [];
+    const recall = {
+      forEventResult: async (event, opts) => {
+        recallCalls.push({ messageId: event.messageId, search: opts.search, skills: opts.skills });
+        return { recall: '', skills: '' };
+      },
+    };
+    const { store, delivered, receive, time, harness } = setup(t, {
+      owner: OWNER,
+      listen: {
+        '*': 'mention',
+        chats: { oc_proxy: { replyForOwner: true }, oc_quiet: { replyForOwner: false } },
+      },
+      options: {
+        recall,
+        mentionTarget: (event) => {
+          if (!event.mentions.length) return null;
+          const me = event.mentions.some((m) => m.id === BOT);
+          const other = event.mentions.some((m) => m.id !== BOT);
+          return me && other ? 'mixed' : me ? 'me' : 'other';
+        },
+      },
+    });
+    const mentionOwner = [{ key: '@_user_1', id: OWNER, name: 'Boss' }];
+    // Default chat (replyForOwner off): wakes on owner_mention, but carries no reply_for_owner=1 and skips recall search.
+    await receive(group({ chatId: 'oc_default', messageId: 'om_off', content: '@_user_1 接口 500 怎么查', mentions: mentionOwner }));
+    // Proxy-enabled chat: wakes on owner_mention, carries reply_for_owner=1, triggers recall search, and preserves tag on redelivery.
+    await receive(group({ chatId: 'oc_proxy', messageId: 'om_on', content: '@_user_1 接口 500 怎么查', mentions: mentionOwner }));
+    // Owner mentioning themselves in a proxy chat never gets reply_for_owner=1.
+    await receive(group({ chatId: 'oc_proxy', messageId: 'om_self', senderId: OWNER, content: '@_user_1 记一下', mentions: mentionOwner }));
+    // Mentioning both bot and owner is already mention=mixed (addressed to the bot directly), not proxy-only.
+    await receive(group({
+      chatId: 'oc_proxy', messageId: 'om_mixed', content: '@_user_1 @_user_2 一起看',
+      mentions: [...mentionOwner, { key: '@_user_2', id: BOT, name: 'Vika' }],
+    }));
+    time.advance(SETTLE_MS);
+    await harness.ingressBarrier;
+
+    const lineOf = (id) => delivered.find((item) => item.text.includes(`message_id=${id}`))?.text ?? '';
+    assert.match(lineOf('om_off'), / mention=other\] @Boss 接口 500 怎么查$/);
+    assert.doesNotMatch(lineOf('om_off'), /reply_for_owner=/);
+    assert.match(lineOf('om_on'), / mention=other reply_for_owner=1\] @Boss 接口 500 怎么查$/);
+    assert.doesNotMatch(lineOf('om_self'), /reply_for_owner=/);
+    assert.match(lineOf('om_mixed'), / mention=mixed\] /);
+    assert.doesNotMatch(lineOf('om_mixed'), /reply_for_owner=/);
+
+    assert.deepEqual(recallCalls.find((c) => c.messageId === 'om_off'), { messageId: 'om_off', search: false, skills: false });
+    assert.deepEqual(recallCalls.find((c) => c.messageId === 'om_on'), { messageId: 'om_on', search: true, skills: true });
+
+    const onRow = store.eventByMessageId('om_on', 'lark');
+    const redelivered = harness.redelivery(store.inboundBySeq(onRow.seq), { seq: onRow.seq, undecided: true });
+    assert.match(redelivered.item.text, / mention=other reply_for_owner=1 undecided=1\] /);
+    assert.equal(redelivered.meta.replyForOwner, true);
   });
 });
 

@@ -51,12 +51,13 @@ function setup({ capabilities = CORE_STEER, db = new DatabaseSync(':memory:'), r
 }
 
 let nextSeq = 0;
-function input(chat, { chatType = 'group', thread = null, from = 'Alice', owner = false, mention = null, text } = {}) {
+function input(chat, { chatType = 'group', thread = null, from = 'Alice', owner = false, mention = null, replyForOwner = false, text } = {}) {
   const seq = ++nextSeq;
   return [
     { seq, text: text ?? `[chat=${chat} message_id=om_${seq} event=e${seq} from=${from}] secret body ${seq}`,
       scopeKey: `lark:${chat}:${thread ?? ''}`, chatType },
-    { chatId: chat, threadId: thread, source: 'lark', instance: 'lark', kind: 'message.created', chatType, from, owner, mention },
+    { chatId: chat, threadId: thread, source: 'lark', instance: 'lark', kind: 'message.created', chatType, from, owner, mention,
+      ...(replyForOwner ? { replyForOwner: true } : {}) },
   ];
 }
 
@@ -150,6 +151,13 @@ describe('MessageInbox while the model works', () => {
     assert.doesNotMatch(text, /secret body/);
     assert.equal(inbox.size, 2, 'a notice delivers nothing');
     assert.equal(activities.at(-1).kind, 'inbox.notified');
+  });
+
+  it('marks waiting proxy-reply owner mentions in the inbox notice', () => {
+    const [, meta] = input('oc_proxy', { from: 'Alice', mention: 'other', replyForOwner: true });
+    const entry = { scopeKey: 'lark:oc_proxy:', meta };
+    const text = inboxNoticeText([entry], [entry]);
+    assert.match(text, /- chat=oc_proxy source=lark type=group waiting=1 from=Alice reply_for_owner=1\n/);
   });
 
   it('a later notice names only the chats with new inputs and counts everything waiting', () => {

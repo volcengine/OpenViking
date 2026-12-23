@@ -16,7 +16,7 @@ import { AgentInformation } from './agent-information.mjs';
 import { CodexUsage } from './codex-usage.mjs';
 import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
-import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
+import { formatInboundLine, isProxyOwnerEligible, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
@@ -435,6 +435,7 @@ export class PersonalAgentDaemon {
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         isOwner: (event) => this.connectors.isOwner(event),
         mentionTarget: (event) => this.connectors.mentionTarget(event),
+        replyForOwner: (event) => this.replyForOwner(event),
         isStopping: () => this.shuttingDown,
         // Without a backup the owner chooses where the agent goes: the notice
         // names the runtimes this machine can start, and the Runtime and model
@@ -503,9 +504,12 @@ export class PersonalAgentDaemon {
           inbox: this.inbox,
           lineFor: (row) => {
             const event = this.store.inboundBySeq(row.seq);
+            const owner = this.connectors.isOwner(event);
+            const mention = this.connectors.mentionTarget(event);
+            const replyTo = resolveReplyTarget(this.store, event);
             return formatInboundLine(event, null, {
-              owner: this.connectors.isOwner(event), mention: this.connectors.mentionTarget(event),
-              replyTo: resolveReplyTarget(this.store, event),
+              owner, mention, replyTo,
+              replyForOwner: isProxyOwnerEligible(event, { owner, mention, replyTo }) && this.replyForOwner(event),
             });
           },
           logger: this.logger.child({ component: 'tasks' }),
@@ -601,6 +605,7 @@ export class PersonalAgentDaemon {
         },
         isOwner: (event) => this.connectors.isOwner(event),
         mentionTarget: (event) => this.connectors.mentionTarget(event),
+        replyForOwner: (event) => this.replyForOwner(event),
         isStopping: () => this.shuttingDown,
       });
       // Checks at each successful turn's end that every input it consumed got a
@@ -936,21 +941,32 @@ export class PersonalAgentDaemon {
     };
   }
 
-  // The listen gate's part of /status: a group sees only its own level; the
-  // owner's direct chat sees every configured chat, what was held, a broken
-  // listen.json, the instances whose @mentions the Core cannot see, and the
-  // judge backend with its last error.
+  // Whether a group event @mentions the owner in a chat with proxy-reply mode enabled.
+  replyForOwner(event) {
+    return Boolean(event?.chatId && this.listenFile?.replyForOwner(event.chatId) && this.connectors.mentionsOwner(event));
+  }
+
+  // The listen gate's part of /status: a group sees only its own level (and
+  // whether proxy-reply mode is enabled); the owner's direct chat sees every
+  // configured chat, what was held, a broken listen.json, the instances whose
+  // @mentions the Core cannot see, and the judge backend with its last error.
   listenStatus(event, owner) {
     const file = this.listenFile;
-    if (event.chatType === 'group') return { level: file.level(event.chatId) };
+    if (event.chatType === 'group') {
+      const replyForOwner = file.replyForOwner(event.chatId);
+      return { level: file.level(event.chatId), ...(replyForOwner ? { replyForOwner: true } : {}) };
+    }
     if (!owner) return null;
     const { config, error } = file.current();
     const level = file.defaultLevel();
+    const replyForOwner = file.defaultReplyForOwner();
     return {
       level,
+      ...(replyForOwner ? { replyForOwner: true } : {}),
       chats: [...config.chats].map(([chatId, entry]) => ({
         name: this.store.chatName(chatId) ?? chatId,
         level: entry.level ?? level, own: Boolean(entry.level),
+        ...(entry.replyForOwner !== null ? { replyForOwner: entry.replyForOwner } : {}),
       })),
       held: this.store.heldCount(Date.now() - 24 * 60 * 60 * 1_000),
       error,

@@ -17,6 +17,7 @@ A chat message has this shape:
 - `owner=1` means the daemon verified the sender as the owner, the person this agent works for, on that connector.
 - `reply_to=me` quotes this agent; `reply_to=<name>` quotes someone else; `reply_to=<message id>` is an unresolved quote target. `quote=` shows the beginning of the quoted text. No `reply_to=` means no quote target was resolved.
 - `mention=me`, `other`, or `mixed` identifies the addressed accounts by id. The field is absent when no mention exists or the agent's id is unknown.
+- `reply_for_owner=1` means the daemon verified that a group message @mentions the owner and that the owner enabled proxy-reply mode (`replyForOwner`) for this group in `listen.json`.
 - `external=true` means people from outside the owner's organization are in this conversation.
 - `sender=bot` means another bot or app wrote the message. `bots_since_human=<n>` counts bot messages since a person last wrote here.
 - `idle=<seconds>s` is the duration since the last delivery.

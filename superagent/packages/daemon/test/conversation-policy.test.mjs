@@ -772,6 +772,17 @@ describe('group participation', () => {
     }
     assert.match(assembleConversationPolicy(config), /`list_chat_messages` and `list_thread_messages` read history, including the lines a `\[daemon context\]` header says were left out/);
   });
+
+  it('bounds the opt-in reply_for_owner=1 proxy-reply exception inside system rules without leaking to workers', () => {
+    const policy = assembleConversationPolicy(config);
+    const roleAt = policy.indexOf('## Role\n');
+    const system = policy.slice(0, roleAt);
+    assert.match(system, /`reply_for_owner=1` means the daemon verified that a group message @mentions the owner/);
+    assert.match(system, /Only when the daemon marks a line `reply_for_owner=1`/);
+    assert.match(system, /Even with `reply_for_owner=1`, never claim to be the owner, never commit the owner's time, money, priorities, or approval/);
+    assert.match(system, /proxy reply \/ 代答模式/);
+    assert.doesNotMatch(assembleWorkerPolicy(config), /reply_for_owner=1/);
+  });
 });
 
 describe('explicit silence', () => {
