@@ -10,9 +10,17 @@ import { FakeAppServer, deliver, flush, handshake, makeStore, newAgent as newApp
 // The TraeX runtime as the factory builds it: the engine over the app-server
 // driver in its TraeX dialect, against a scripted `traecli app-server`.
 
+// As traecli 0.225.0 lists them: one of its own, and one the owner added as
+// [[models]] in traecli.toml.
+const LISTED = [
+  { id: 'my-model', model: 'vendor/my-model-2026', modelProviderId: 'custom.my-model', hidden: false,
+    supportedReasoningEfforts: [{ reasoningEffort: 'high' }] },
+  { id: 'Doubao-Seed-2.1-Turbo', model: 'Seed-2.1-Turbo', modelProviderId: 'trae', hidden: false, supportedReasoningEfforts: [] },
+];
+
 const newAgent = (store = makeStore({ runtime: 'traex' }), options = {}, config = {}) => newAppServerAgent(store, {
   authorityToken: 'traex-token',
-  child: () => new FakeAppServer({ threadId: 'th-traex-1' }),
+  child: () => new FakeAppServer({ threadId: 'th-traex-1', answers: { 'model/list': () => ({ data: LISTED }) } }),
   ...options,
 }, config, createTraexDriver);
 
@@ -105,15 +113,61 @@ describe('TraeX runtime on the app-server driver', () => {
     await env.agent.stop();
   });
 
+  it('names the provider of the model with the thread and with every turn, across a change of model', async () => {
+    const env = newAgent(undefined, { model: 'Seed-2.1-Turbo' });
+    const child = await handshake(env);
+    assert.equal(child.ofMethod('thread/start')[0].params.modelProvider, 'trae');
+    await deliver(env.agent, 'one');
+    assert.equal(child.ofMethod('turn/start')[0].params.modelProvider, 'trae');
+
+    env.agent.applySettings({ model: 'my-model', effort: 'high' });
+    child.complete();
+    await deliver(env.agent, 'two');
+    await waitFor(() => child.ofMethod('turn/start').length === 2);
+    const { model, modelProvider } = child.ofMethod('turn/start')[1].params;
+    assert.deepEqual([model, modelProvider], ['my-model', 'custom.my-model']);
+    await env.agent.stop();
+  });
+
+  it('names the provider when it resumes a thread', async () => {
+    const first = newAgent(undefined, { model: 'my-model' });
+    await handshake(first);
+    await deliver(first.agent, 'one');
+    first.children[0].complete();
+    await first.agent.stop();
+    const again = newAgent(first.store, { model: 'my-model' });
+    const child = await handshake(again);
+    assert.equal(child.ofMethod('thread/resume')[0].params.modelProvider, 'custom.my-model');
+    await again.agent.stop();
+  });
+
+  it('starts without a provider when model/list fails, the model is not listed, or none is asked for', async () => {
+    // A TraeX without model/list.
+    const failing = () => {
+      const child = new FakeAppServer();
+      const { write } = child.stdin;
+      child.stdin.write = (line) => {
+        const { id, method } = JSON.parse(line);
+        if (method === 'model/list') queueMicrotask(() => child.feed({ id, error: { code: -32601, message: 'method not found' } }));
+        return write(line);
+      };
+      return child;
+    };
+    for (const options of [{ model: 'my-model', child: failing }, { model: 'not-listed' }, {}]) {
+      const env = newAgent(undefined, options);
+      const child = await handshake(env);
+      assert.equal('modelProvider' in child.ofMethod('thread/start')[0].params, false);
+      await env.agent.stop();
+    }
+  });
+
   it('exposes app-server reasoning efforts as TraeX effort controls', async () => {
     const env = newAgent();
     const child = await handshake(env);
-    const listing = env.agent.listModels();
-    await flush();
-    child.feed({ id: child.ofMethod('model/list').at(-1).id, result: { data: [
+    child.answers['model/list'] = () => ({ data: [
       { id: 'gpt-5.5', hidden: false, supportedReasoningEfforts: [{ reasoningEffort: 'high' }] },
-    ] } });
-    assert.deepEqual(await listing, [{ id: 'gpt-5.5', effortsKnown: true, efforts: ['high'] }]);
+    ] });
+    assert.deepEqual(await env.agent.listModels(), [{ id: 'gpt-5.5', effortsKnown: true, efforts: ['high'] }]);
     await env.agent.stop();
   });
 
