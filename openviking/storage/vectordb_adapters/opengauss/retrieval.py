@@ -350,11 +350,12 @@ class OpenGaussRetrievalMixin:
         postings = _quote_identifier(self._sparse_posting_table_name())
         placeholders = ", ".join(["%s"] * len(ids))
         cursor.execute(
-            f"DELETE FROM {postings} WHERE id IN ({placeholders}) AND NOT EXISTS ("
-            f"SELECT 1 FROM {table} c, jsonb_each(c.sparse_vector) e "
-            f'WHERE c."id" = {postings}.id AND e.key = {postings}.term '
-            "AND (e.value::text)::double precision > 0)",
-            ids,
+            "WITH current_terms AS MATERIALIZED ("
+            f'SELECT c."id", e.key AS term FROM {table} c, jsonb_each(c.sparse_vector) e '
+            f'WHERE c."id" IN ({placeholders}) AND (e.value::text)::double precision > 0'
+            f") DELETE FROM {postings} p WHERE p.id IN ({placeholders}) AND NOT EXISTS ("
+            "SELECT 1 FROM current_terms t WHERE t.id = p.id AND t.term = p.term)",
+            [*ids, *ids],
         )
 
     def _sparse_postings_diff_plan_on_cursor(
