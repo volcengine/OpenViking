@@ -852,19 +852,29 @@ def save_config(
         json.dump(full_data, f, indent=2)
 
 
+# Settings whose keys are data, such as HTTP header names, rather than option names.
+LITERAL_KEY_SETTINGS = frozenset({"extra_headers", "extraHeaders"})
+
+
 def convert_keys(data: Any) -> Any:
-    """Convert camelCase keys to snake_case for Pydantic."""
+    """Convert camelCase keys to snake_case for Pydantic, leaving keys that are data as written."""
     if isinstance(data, dict):
-        return {camel_to_snake(k): convert_keys(v) for k, v in data.items()}
+        return {
+            camel_to_snake(k): v if k in LITERAL_KEY_SETTINGS else convert_keys(v)
+            for k, v in data.items()
+        }
     if isinstance(data, list):
         return [convert_keys(item) for item in data]
     return data
 
 
 def convert_to_camel(data: Any) -> Any:
-    """Convert snake_case keys to camelCase."""
+    """Convert snake_case keys to camelCase, leaving keys that are data as written."""
     if isinstance(data, dict):
-        return {snake_to_camel(k): convert_to_camel(v) for k, v in data.items()}
+        return {
+            snake_to_camel(k): v if k in LITERAL_KEY_SETTINGS else convert_to_camel(v)
+            for k, v in data.items()
+        }
     if isinstance(data, list):
         return [convert_to_camel(item) for item in data]
     return data
