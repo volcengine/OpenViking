@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { randomUUID } from 'node:crypto';
+import { isCompactTools } from './actions/tools.mjs';
 
 const TIMER_ID_PREFIX = 'tm_';
 export const DEFAULT_OCCURRENCE_CHECK_DELAY_MS = 5 * 60 * 1000;
@@ -507,16 +508,19 @@ function deliveryText(delivery) {
   return 'Delivery target: if this task requires a message, send its final result to the owner.';
 }
 
-function completionReceiptText(occurrenceId) {
+function completionReceiptText(occurrenceId, config = null) {
+  if (isCompactTools(config)) {
+    return `If the task needs a written record, use openviking_write with mode replace at ${timerRecordUri(occurrenceId)}. Finish this occurrence using timer with action="finish" and occurrence_id=${occurrenceId}. For a final result, include result_delivery with the existing delivery tool and its input; the daemon sends before marking completion. If no message is needed under the task's conditions, omit result_delivery and provide reason. For a question awaiting the owner, use an ordinary delivery tool and do not finish yet.`;
+  }
   return `If the task needs a written record, use openviking_write with mode replace at ${timerRecordUri(occurrenceId)}. Finish this occurrence using finish_timer_occurrence with occurrence_id=${occurrenceId}. For a final result, include delivery with the existing delivery tool and its input; the daemon sends before marking completion. If no message is needed under the task's conditions, omit delivery and provide reason. For a question awaiting the owner, use an ordinary delivery tool and do not finish yet.`;
 }
 
 // Older pending checks contain the original task followed by the generated
 // delivery and completion hints. Preserve just the task when deferring one.
 export function deferredTaskText(event) {
-  if (event.data.timer.task_text != null) return event.data.timer.task_text;
-  const text = event.content.text;
-  const end = text.lastIndexOf('\n\n' + deliveryText(event.data.timer.delivery) + '\n\n');
+  if (event.data?.timer?.task_text != null) return event.data.timer.task_text;
+  const text = event.content?.text ?? '';
+  const end = text.lastIndexOf('\n\n' + deliveryText(event.data?.timer?.delivery) + '\n\n');
   return end < 0 ? text : text.slice(0, end);
 }
 
@@ -527,7 +531,7 @@ export function timerRecordUri(occurrenceId) {
   return `viking://~/resources/reminders/${id}/${time}.md`;
 }
 
-function eventForTimer(timer, nowMs) {
+function eventForTimer(timer, nowMs, config = null) {
   const scheduledTimeMs = timer.nextRunAtMs;
   const runCount = timer.runCount + 1;
   const occurrenceId = `${timer.timerId}:${scheduledTimeMs}`;
@@ -543,7 +547,7 @@ function eventForTimer(timer, nowMs) {
     actor: null,
     content: {
       title: timer.title,
-      text: [timer.text, deliveryText(timer.delivery), completionReceiptText(occurrenceId)].filter(Boolean).join('\n\n'),
+      text: [timer.text, deliveryText(timer.delivery), completionReceiptText(occurrenceId, config)].filter(Boolean).join('\n\n'),
       attachments: [],
     },
     conversation: null,
@@ -565,10 +569,13 @@ function eventForTimer(timer, nowMs) {
   };
 }
 
-function eventForOccurrenceCheck(check, nowMs) {
+function eventForOccurrenceCheck(check, nowMs, config = null) {
   const attempt = check.attempt + 1;
   const original = check.event;
   const timer = original.data?.timer ?? {};
+  const refreshedBody = original.data?.timer
+    ? [deferredTaskText(original), deliveryText(timer.delivery), completionReceiptText(check.occurrenceId, config)].filter(Boolean).join('\n\n')
+    : original.content?.text;
   return {
     ...original,
     id: `timer-check:${check.occurrenceId}:${attempt}`,
@@ -576,8 +583,8 @@ function eventForOccurrenceCheck(check, nowMs) {
     content: {
       ...original.content,
       text: [
-        'The previous timer task may not be complete. Check what remains, then use finish_timer_occurrence to deliver its final result and finish, or explain why no delivery is needed. Do not finish while awaiting an answer.',
-        original.content?.text,
+        `The previous timer task may not be complete. Check what remains, then use ${isCompactTools(config) ? 'timer(action="finish")' : 'finish_timer_occurrence'} to deliver its final result and finish, or explain why no delivery is needed. Do not finish while awaiting an answer.`,
+        refreshedBody,
       ].filter(Boolean).join('\n\n'),
     },
     data: {
@@ -597,6 +604,7 @@ export class TimerConnector {
     submitEvent,
     now = () => Date.now(),
     logger,
+    config = null,
     idlePollMs = 60_000,
     occurrenceCheckDelayMs = DEFAULT_OCCURRENCE_CHECK_DELAY_MS,
     autoStart = true,
@@ -605,6 +613,7 @@ export class TimerConnector {
     this.submitEvent = submitEvent;
     this.now = now;
     this.logger = logger;
+    this.config = config;
     this.idlePollMs = idlePollMs;
     this.occurrenceCheckDelayMs = occurrenceCheckDelayMs;
     this.timer = null;
@@ -658,7 +667,7 @@ export class TimerConnector {
       return this.fireOccurrenceCheck(check, nowMs);
     }
     if (!timer) return false;
-    const event = eventForTimer(timer, nowMs);
+    const event = eventForTimer(timer, nowMs, this.config);
     const occurrenceId = event.data.timer.occurrence_id;
     const created = await this.repository.createOccurrenceCheck({
       occurrenceId,
@@ -696,7 +705,7 @@ export class TimerConnector {
       });
       return true;
     }
-    const event = eventForOccurrenceCheck(check, nowMs);
+    const event = eventForOccurrenceCheck(check, nowMs, this.config);
     const attempt = check.attempt + 1;
     try {
       await this.submitEvent(event);

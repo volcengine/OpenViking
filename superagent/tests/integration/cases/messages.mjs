@@ -166,14 +166,14 @@ export default [
         msg_type: 'text', content, conversation: { id: chat, type: 'group' } });
       t.world({ messages: [said('m-m4-1', 'Alice', `the launch code is ${code}`), said('m-m4-2', 'Bob', `M4-NEEDLE ${needle} zebra`)] });
 
-      t.owner.group('@Vega [M4] Use list_chat_messages on this chat and reply with only the launch code Alice posted.', { mention: true });
+      t.owner.group('@Vega [M4] Use messages with action="chat" on this chat and reply with only the launch code Alice posted.', { mention: true });
       const first = await t.answer({ contains: code });
       await t.idle();
       const list = t.actions({ name: 'chat.messages' }).find((item) => item.input.chat_id === chat);
       t.ok(list && list.at <= first.at, 'a chat.messages query for the chat came before the answer');
       if (first.delivered) t.equal(first.conversation, chat, 'the code was answered in the group');
 
-      t.owner.group('@Vega [M4] Use search_messages with the query "M4-NEEDLE" and reply with only the last word of the message it finds.', { mention: true });
+      t.owner.group('@Vega [M4] Use messages with action="search" and query="M4-NEEDLE" and reply with only the last word of the message it finds.', { mention: true });
       const second = await t.answer({ contains: 'zebra' });
       await t.idle();
       const search = t.actions({ name: 'message.search' }).find((item) => String(item.input.query).includes('M4-NEEDLE'));

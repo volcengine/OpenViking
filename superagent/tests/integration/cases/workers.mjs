@@ -3,7 +3,7 @@
 // What a worker may call: its task's tools and reads (agent/worker.md). A
 // delivery, a decision, a timer or a memory write would be the worker
 // speaking for itself instead of through the router.
-const WORKER_MAY = /^(task_\w+|list_\w+|search_messages|get_message_media|get_time|read_\w+|openviking_(find|search|read|list))$/;
+const WORKER_MAY = /^(task_\w+|list_\w+|search_messages|chats|messages|get_message_media|get_time|read_\w+|openviking_(find|search|read|list))$/;
 
 export default [
   {

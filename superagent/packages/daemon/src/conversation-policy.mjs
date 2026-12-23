@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { agentCliCommands, cliCommandCode, ripgrepCommand } from './agent-clis.mjs';
 import { safeError } from './logger.mjs';
 import { PI_SHELL_DEFAULT_S, PI_SHELL_MAX_S } from './pi-runtime.mjs';
+import { isCompactTools } from './actions/tools.mjs';
 
 // The router assembles system protocols, then the instance's Soul.
 // Workers assemble fixed execution policy without the instance Soul. Setup seeds the
@@ -107,13 +108,13 @@ export function larkMessageReads(config) {
 const READ_IDENTITY = {
   owner: {
     SEARCH_MESSAGES: 'searches with the owner\'s identity where the connector supports it',
-    OWNER_DATA: ' Anything read with the owner\'s identity (`search_messages`, or `as: "user"`) is the owner\'s private data: use it only to serve the person who asked, and never bring it into another chat unless that person asks.',
-    LARK_READ_IDENTITY: '- `list_chat_messages` and `list_thread_messages` (by `omt_` or `om_` id) take `as: "user"` to read chats the bot has not joined, with the owner\'s visibility.',
+    OWNER_DATA: ' Anything read with the owner\'s identity (`{{TOOL_SEARCH_MESSAGES}}`, or `as: "user"`) is the owner\'s private data: use it only to serve the person who asked, and never bring it into another chat unless that person asks.',
+    LARK_READ_IDENTITY: '- `{{TOOL_LIST_CHAT_MESSAGES}}` and `{{TOOL_LIST_THREAD_MESSAGES}}` (by `omt_` or `om_` id) take `as: "user"` to read chats the bot has not joined, with the owner\'s visibility.',
   },
   bot: {
     SEARCH_MESSAGES: 'searches the chats the bot has joined',
     OWNER_DATA: '',
-    LARK_READ_IDENTITY: '- `list_chat_messages` and `list_thread_messages` (by `omt_` or `om_` id) and `search_messages` read only chats the bot has joined, as the bot: this instance never reads with the owner\'s identity. A chat the bot has not joined is out of reach; when asked about one, say so and suggest adding the bot to it.',
+    LARK_READ_IDENTITY: '- `{{TOOL_LIST_CHAT_MESSAGES}}` and `{{TOOL_LIST_THREAD_MESSAGES}}` (by `omt_` or `om_` id) and `{{TOOL_SEARCH_MESSAGES}}` read only chats the bot has joined, as the bot: this instance never reads with the owner\'s identity. A chat the bot has not joined is out of reach; when asked about one, say so and suggest adding the bot to it.',
   },
 };
 
@@ -132,6 +133,47 @@ function ownerConsentLimits(config) {
   return `- The owner has not allowed their identity for ${denied.join(', or ')}: for those, run {{LARK_CLI}} only with \`--as bot\`, which reaches what is shared with the bot, and never with \`--as user\`. When that is not enough, say what the owner would have to share with the bot.`;
 }
 
+const TOOL_PLACEHOLDERS = {
+  compact: {
+    TOOL_TIMER_FINISH_PASS: '`result_delivery` with ',
+    TOOL_TIMER_FINISH_DELIVERY_PARAM: '`result_delivery`',
+    TOOL_TIMER_FINISH_REASON_PARAM: '`reason`',
+    TOOL_TIMER_FINISH_DELIVERY_TOOL_SEND: '`result_delivery.tool: "send_message"`',
+    TOOL_TIMER_OWNER_OPS: '`timer` (`action="create"`, `"list"`, `"cancel"`) ',
+    TOOL_CREATE_TIMER: 'timer(action="create")',
+    TOOL_LIST_TIMERS: 'timer(action="list")',
+    TOOL_CANCEL_TIMER: 'timer(action="cancel")',
+    TOOL_FINISH_TIMER: 'timer(action="finish")',
+    TOOL_TASK_CREATE: 'task(action="create")',
+    TOOL_TASK_ROUTE: 'task(action="route")',
+    TOOL_TASK_STOP: 'task(action="stop")',
+    TOOL_LIST_CHAT_MEMBERS: 'chats(action="members")',
+    TOOL_LIST_CHATS: 'chats(action="list")',
+    TOOL_LIST_CHAT_MESSAGES: 'messages(action="chat")',
+    TOOL_LIST_THREAD_MESSAGES: 'messages(action="thread")',
+    TOOL_SEARCH_MESSAGES: 'messages(action="search")',
+  },
+  legacy: {
+    TOOL_TIMER_FINISH_PASS: '',
+    TOOL_TIMER_FINISH_DELIVERY_PARAM: 'delivery',
+    TOOL_TIMER_FINISH_REASON_PARAM: 'reason',
+    TOOL_TIMER_FINISH_DELIVERY_TOOL_SEND: '`delivery.tool: "send_message"`',
+    TOOL_TIMER_OWNER_OPS: '`create_timer`, `list_timers`, `cancel_timer`, ',
+    TOOL_CREATE_TIMER: 'create_timer',
+    TOOL_LIST_TIMERS: 'list_timers',
+    TOOL_CANCEL_TIMER: 'cancel_timer',
+    TOOL_FINISH_TIMER: 'finish_timer_occurrence',
+    TOOL_TASK_CREATE: 'task_create',
+    TOOL_TASK_ROUTE: 'task_route',
+    TOOL_TASK_STOP: 'task_stop',
+    TOOL_LIST_CHAT_MEMBERS: 'list_chat_members',
+    TOOL_LIST_CHATS: 'list_chats',
+    TOOL_LIST_CHAT_MESSAGES: 'list_chat_messages',
+    TOOL_LIST_THREAD_MESSAGES: 'list_thread_messages',
+    TOOL_SEARCH_MESSAGES: 'search_messages',
+  },
+};
+
 export function substitutePromptPlaceholders(text, config = {}) {
   const upgradeTarget = (
     config.upgradeTarget
@@ -139,6 +181,7 @@ export function substitutePromptPlaceholders(text, config = {}) {
     ?? config.instanceId
     ?? ''
   ).trim();
+  const tools = TOOL_PLACEHOLDERS[isCompactTools(config) ? 'compact' : 'legacy'];
   return String(text ?? '')
     .replace(/^\{\{LARK_OWNER_CONSENT\}\}.*(?:\n|$)/gm, (line) => {
       const rule = ownerConsentLimits(config);
@@ -150,7 +193,8 @@ export function substitutePromptPlaceholders(text, config = {}) {
     .replaceAll('{{LARK_CLI_HELP}}', () => cliCommandCode(config.larkCliBin || 'lark-cli', ' --help'))
     .replaceAll('{{RIPGREP}}', () => cliCommandCode(ripgrepCommand(config)))
     .replace(/\{\{(SEARCH_MESSAGES|OWNER_DATA|LARK_READ_IDENTITY)\}\}/g,
-      (_, key) => READ_IDENTITY[larkMessageReads(config)][key]);
+      (_, key) => READ_IDENTITY[larkMessageReads(config)][key])
+    .replace(/\{\{(TOOL_[A-Z_]+)\}\}/g, (match, key) => (key in tools ? tools[key] : match));
 }
 
 // A line of the boundaries, the OpenViking rules or a connector section that holds

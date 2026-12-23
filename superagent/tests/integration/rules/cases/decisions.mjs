@@ -147,7 +147,7 @@ export default [
       await ifExercised(t, async (tag) => {
         const [one, two] = [t.token('P16-ONE'), t.token('P16-TWO')];
         let second;
-        const first = await t.live(() => t.owner.direct(`[P16 ${tag}] Call list_chat_messages with source probe and chat_id grp-p16, and wait for its result, then reply with exactly: ${one}`), async () => {
+        const first = await t.live(() => t.owner.direct(`[P16 ${tag}] Call messages with action="chat", source="probe", and chat_id="grp-p16", and wait for its result, then reply with exactly: ${one}`), async () => {
           second = t.owner.direct(`[P16 ${tag}] Correction: reply with exactly ${two} instead.`);
           await t.seq(second);   // accepted: release at once
         });

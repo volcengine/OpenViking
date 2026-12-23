@@ -225,7 +225,7 @@ function buildCaseMilestones(result) {
     }
   }
 
-  if (point?.tool && !((targets?.length) && ['task_route', 'task_create'].includes(point.tool.tool))) {
+  if (point?.tool && !((targets?.length) && ['task_route', 'task_create', 'task'].includes(point.tool.tool))) {
     const toolLabels = {
       stay_silent: t("保持沉默（不回复）"),
       reply_message: t("回复消息"),
@@ -233,6 +233,7 @@ function buildCaseMilestones(result) {
       notify_owner: t("通知负责人"),
       task_create: t("新建 Worker"),
       task_route: CASE_DECISIONS[point.selected] || t("路由到 Worker"),
+      task: point.selected === 'create' ? t("新建 Worker") : (CASE_DECISIONS[point.selected] || t("路由到 Worker")),
     };
     events.push({
       at: point.tool.at,

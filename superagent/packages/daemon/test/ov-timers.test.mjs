@@ -247,7 +247,8 @@ describe('OV timer storage', () => {
       hasTurnInput: (seq) => seq === inbound.seq,
       connectors: fakeConnectors({ owners: { lark: { id: 'ou-user', target: { user_id: 'ou-user' } } } }), onTimersChanged: () => connector.wake(),
     });
-    const result = await service.call('create_timer', {
+    const result = await service.call('timer', {
+      action: 'create',
       decision_id: 'evt-create', title: 'Reminder', text: 'Check PR',
       schedule: { type: 'once', run_at_ms: Date.now() + 3_600_000 },
       delivery: { mode: 'owner' },
@@ -309,11 +310,12 @@ describe('OV timer storage', () => {
       return result;
     };
     const request = {
+      action: 'create',
       decision_id: 'evt-create', title: 'Reminder', text: 'Check PR',
       schedule: { type: 'once', run_at_ms: Date.now() + 3_600_000 },
       delivery: { mode: 'owner' },
     };
-    const result = await service.call('create_timer', request, { authority: 'token' });
+    const result = await service.call('timer', request, { authority: 'token' });
     assert.equal(result.data.duplicate, false);
     assert.notEqual(connector.timer, null);
     const restored = await new OVTimerRepository(client, 'primary').load();
@@ -427,7 +429,8 @@ describe('OV timer storage', () => {
       }
       throw new Error('Read unavailable');
     };
-    await assert.rejects(service.call('create_timer', {
+    await assert.rejects(service.call('timer', {
+      action: 'create',
       decision_id: 'evt-create', title: 'Reminder', text: 'Check PR',
       schedule: { type: 'once', run_at_ms: nowMs }, delivery: { mode: 'owner' },
     }, { authority: 'token' }));

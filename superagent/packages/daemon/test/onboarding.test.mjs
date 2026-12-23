@@ -110,7 +110,7 @@ describe('onboarding', () => {
     const hint = onboarding.hint(ownerLine(), { owner: true, seq: 3 });
     assert.match(hint, /^\[daemon onboarding\] Getting to know the owner is still open on this instance\. Follow this guide/);
     assert.ok(hint.includes('我能一边在后台帮你干活，一边接着陪你聊'), 'the opening lines');
-    assert.match(hint, /`task_create`/);
+    assert.match(hint, /`task\(action="create"\)`/);
     assert.match(hint, /\*\*更了解你\*\*：.*「其他设置 → 隐私授权」/, 'how to let it read their chats');
     assert.match(hint, /\*\*有人@你\*\*：在我所在的群里，有人@你的消息我也会帮你看/, 'what it does with a group line that @mentions the owner');
     assert.ok(hint.includes(`"${runtimeTip()}"`), 'how to choose what it runs on; no task\'s own choice where the instance turns it off');
@@ -139,7 +139,7 @@ describe('onboarding', () => {
   });
 
   it('asks a Q&A assistant what it answers for, and reads chats on it only where the owner allowed', (t) => {
-    const { onboarding, advance } = setup(t, { role: 'qa' });
+    const { directory, onboarding, advance } = setup(t, { role: 'qa' });
     onboarding.init();
     assert.equal(onboarding.asksSubject(), true);
     const hint = onboarding.hint(ownerLine(), { owner: true, seq: 5 });
@@ -151,7 +151,7 @@ describe('onboarding', () => {
     assert.equal(onboarding.dueScan(), null, 'the reading needs the subject: it never starts by itself');
     onboarding.subjectSet('OpenViking');
     assert.match(onboarding.notice(), /\(the reading has not started; the subject is "OpenViking"\)/);
-    const guide = path.join(DEFAULT_PROMPT_DIR, 'onboarding-qa-scan.md');
+    const guide = path.join(directory, 'onboarding-qa-scan.compact.md');
     assert.equal(onboarding.scanNote('文档在 wiki', { subject: 'OpenViking' }),
       `Follow the onboarding scan guide at ${guide}. The subject: OpenViking. Chats: the owner lets you read theirs. What the owner said about it: 文档在 wiki`);
     // What the owner said is cut to what a task note keeps.
@@ -230,7 +230,7 @@ describe('onboarding', () => {
   });
 
   it('starts the reading by itself half an hour after the owner\'s last direct line, once, on that line', async (t) => {
-    const { onboarding, advance } = setup(t);
+    const { directory, onboarding, advance } = setup(t);
     onboarding.init();
     assert.equal(onboarding.dueScan(), null, 'the owner has not written yet');
     onboarding.hint(ownerLine(), { owner: true, seq: 7 });
@@ -245,7 +245,7 @@ describe('onboarding', () => {
     assert.deepEqual(started, [9], 'once');
     assert.equal(onboarding.state().scan_task, 't3');
     assert.match(onboarding.hint(ownerLine(), { owner: true, seq: 10 }), /\(the reading started as t3\)/);
-    assert.equal(onboarding.scanNote('别看家里群'), `Follow the onboarding scan guide at ${path.join(DEFAULT_PROMPT_DIR, 'onboarding-scan.md')}. What the owner said about it: 别看家里群`);
+    assert.equal(onboarding.scanNote('别看家里群'), `Follow the onboarding scan guide at ${path.join(directory, 'onboarding-scan.compact.md')}. What the owner said about it: 别看家里群`);
     // Finished, nothing starts.
     const declined = setup(t);
     declined.onboarding.init();

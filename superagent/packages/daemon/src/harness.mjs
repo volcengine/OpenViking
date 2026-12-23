@@ -357,7 +357,7 @@ export class Harness {
     });
     const hint = event.chatId ? this.taskHint?.(event, { owner, seq: inbound.seq }) ?? '' : '';
     const block = context ? scopeContext(this.store, event, inbound.seq, {
-      isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event),
+      isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, {
       text: [line, hint, block, recall].filter(Boolean).join('\n'),

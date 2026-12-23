@@ -3,6 +3,7 @@
 
 import { lookupMemberName, sanitizeMemberName } from './roster.mjs';
 import { normalizeEvent } from './event.mjs';
+import { isCompactTools } from './actions/tools.mjs';
 
 // Runtime-neutral authenticated envelope shared by every adapter. Untrusted
 // content stays on one physical line so it cannot forge metadata.
@@ -360,7 +361,7 @@ export function scopeContext(store, event, inboundSeq, options = {}) {
   }
 }
 
-function contextBlock(store, event, inboundSeq, { isOwner = () => false, canList = false }) {
+function contextBlock(store, event, inboundSeq, { isOwner = () => false, canList = false, config = null }) {
   const threadId = event.threadId ?? null;
   const { rows, total } = store.catchUp({
     scopeKey: event.scopeKey, chatId: event.chatId, threadId, inboundSeq, limit: CONTEXT_MAX, min: CONTEXT_MIN,
@@ -374,9 +375,12 @@ function contextBlock(store, event, inboundSeq, { isOwner = () => false, canList
   if (lines.length === 0) return '';
   const label = event.messageId ? `message_id=${event.messageId}` : `event=${event.eventId}`;
   const scope = threadId ? 'thread' : 'chat';
+  const historyTool = isCompactTools(config)
+    ? (threadId ? 'messages(action="thread")' : 'messages(action="chat")')
+    : (threadId ? 'list_thread_messages' : 'list_chat_messages');
   const header = total > rows.length
     ? `the last ${lines.length} of the ${total} lines in this ${scope} since your last input from it, oldest first`
-      + (canList ? `; ${threadId ? 'list_thread_messages' : 'list_chat_messages'} reads the earlier ones` : '')
+      + (canList ? `; ${historyTool} reads the earlier ones` : '')
     : `the last ${lines.length} lines before it in this ${scope}, oldest first`;
   return [`[daemon context ${label}: ${header}]`, ...lines].join('\n');
 }

@@ -100,9 +100,10 @@ for (const backend of ['sqlite', 'ov']) {
     state.advance();
     await state.connector.fireDueOnce();
     const event = state.events.at(-1);
-    const result = await state.service.call('finish_timer_occurrence', {
+    const result = await state.service.call('timer', {
+      action: 'finish',
       occurrence_id: event.data.timer.occurrence_id,
-      delivery: { tool: 'notify_owner', input: { decision_id: event.id, markdown: 'Done' } },
+      result_delivery: { tool: 'notify_owner', input: { decision_id: event.id, markdown: 'Done' } },
     }, { authority: 'token' });
     assert.equal(result.data.completed, true);
     assert.equal(state.connectors.calls.length, 1);
@@ -114,9 +115,10 @@ for (const backend of ['sqlite', 'ov']) {
     state.repository.markOccurrenceCompleted = async () => { throw new Error('completion write failed'); };
     const finish = () => {
       const event = state.events.at(-1);
-      return state.service.call('finish_timer_occurrence', {
+      return state.service.call('timer', {
+        action: 'finish',
         occurrence_id: event.data.timer.occurrence_id,
-        delivery: { tool: 'notify_owner', input: { decision_id: event.id, markdown: 'Done' } },
+        result_delivery: { tool: 'notify_owner', input: { decision_id: event.id, markdown: 'Done' } },
       }, { authority: 'token' });
     };
     await assert.rejects(finish(), /completion write failed/);

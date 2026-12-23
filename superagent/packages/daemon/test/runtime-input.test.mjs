@@ -210,7 +210,7 @@ describe('daemon context block', () => {
 
     const block = context(woken, { canList: true });
     assert.equal(block[0], '[daemon context message_id=om_wake: the last 20 of the 25 lines in this chat since your last input from it, '
-      + 'oldest first; list_chat_messages reads the earlier ones]');
+      + 'oldest first; messages(action="chat") reads the earlier ones]');
     assert.deepEqual(block.slice(1).map((line) => line.split(': ')[1]), Array.from({ length: 20 }, (_, i) => `held ${i + 6}`));
     // Without history to read, the header only counts.
     assert.equal(context(woken)[0],
@@ -249,7 +249,7 @@ describe('daemon context block', () => {
     for (let i = 1; i <= 22; i += 1) say({ ...thread, messageId: `om_th${i}`, content: `thread ${i}` }, 'held');
     const long = context(say({ ...thread, messageId: 'om_t3', content: '@bot 然后呢' }), { canList: true });
     assert.equal(long[0], '[daemon context message_id=om_t3: the last 20 of the 22 lines in this thread since your last input from it, '
-      + 'oldest first; list_thread_messages reads the earlier ones]');
+      + 'oldest first; messages(action="thread") reads the earlier ones]');
     assert.equal(long[1], '- 2026-12-01T09:07Z from=ou-qin message_id=om_th3: thread 3');
   });
 

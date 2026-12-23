@@ -13,11 +13,12 @@ import { readTaskSession } from './tasks.mjs';
 const CONTEXT_PAGE = 60;
 const PROMPT_EVENTS = new Set(['agent.turn_started', 'agent.steered']);
 const CONTEXT_TOOLS = new Set([
-  'message_check', 'list_chat_messages', 'list_thread_messages', 'search_messages', 'get_message_media',
-  'task_list', 'openviking_find', 'openviking_search', 'openviking_read', 'read_openviking_session_context',
+  'message_check', 'list_chat_messages', 'list_thread_messages', 'search_messages', 'chats', 'messages',
+  'get_message_media', 'task_list', 'openviking_find', 'openviking_search', 'openviking_read',
+  'read_openviking_session_context',
 ]);
 const ACTION_TOOLS = new Set([
-  'task_create', 'task_route', 'task_stop', 'task_handback', 'reply_message', 'send_message',
+  'task', 'task_create', 'task_route', 'task_stop', 'task_handback', 'reply_message', 'send_message',
   'stay_silent', 'react_to_message', 'retract_message', 'notify_owner',
 ]);
 

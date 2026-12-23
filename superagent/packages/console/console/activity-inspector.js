@@ -168,12 +168,13 @@ function buildMilestoneTimeline(result) {
       add(hb.at, t("Worker 退回消息"), [hb.task, reason].filter(Boolean).join(' · ') || null, 'warn');
     }
   }
-  if (point.tool && !(targets.length && ['task_route', 'task_create'].includes(point.tool.tool))
+  if (point.tool && !(targets.length && ['task_route', 'task_create', 'task'].includes(point.tool.tool))
       && !(point.tool.tool === 'stay_silent' && point.ledger?.outcome === 'silent')) {
     const toolLabels = {
       stay_silent: t("不回复"), reply_message: t("回复消息"), send_message: t("发送消息"),
       notify_owner: t("通知负责人"), task_create: t("新建 Worker"),
       task_route: DECISIONS[point.selected] || t("路由到 Worker"),
+      task: point.selected === 'create' ? t("新建 Worker") : (DECISIONS[point.selected] || t("路由到 Worker")),
     };
     add(point.tool.at, t("Router · {0}", toolLabels[point.tool.tool] || point.tool.tool), point.tool.tool, 'router');
   }

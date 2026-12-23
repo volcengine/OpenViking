@@ -1324,7 +1324,7 @@ describe('global Codex/Claude hard switch', () => {
     try {
       await runtime.start();
       assert.notEqual(store.getCognitionState().authorityToken, 'token-from-crashed-daemon');
-      await assert.rejects(() => actions.call('list_chats', {}, stale), /no longer owns/);
+      await assert.rejects(() => actions.call('chats', { action: 'list' }, stale), /no longer owns/);
       await assert.rejects(() => actions.call('send_message', {
         chat_id: 'oc_restart123456',
         markdown: 'must stay fenced',

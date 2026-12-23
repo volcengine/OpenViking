@@ -83,6 +83,22 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_TIMER_STORAGE/);
   });
 
+  it('defaults compact tools on and allows explicit boolean disable', () => {
+    setEnv('OV_SUPERAGENT_COMPACT_TOOLS', undefined);
+    assert.equal(getConfig().compactTools, true);
+    for (const off of ['0', 'false', 'off', 'no', 'FALSE']) {
+      setEnv('OV_SUPERAGENT_COMPACT_TOOLS', off);
+      assert.equal(getConfig().compactTools, false, `off=${off}`);
+    }
+    for (const on of ['1', 'true', 'on', 'yes']) {
+      setEnv('OV_SUPERAGENT_COMPACT_TOOLS', on);
+      assert.equal(getConfig().compactTools, true, `on=${on}`);
+    }
+    setEnv('OV_SUPERAGENT_COMPACT_TOOLS', 'maybe');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_COMPACT_TOOLS must be a boolean/);
+    setEnv('OV_SUPERAGENT_COMPACT_TOOLS', undefined);
+  });
+
   it('accepts QQ as the primary channel without putting credentials in config', () => {
     setEnv('OV_SUPERAGENT_CHANNEL', 'qq');
     setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["qq","telegram"]');

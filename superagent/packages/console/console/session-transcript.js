@@ -13,7 +13,7 @@ const READ_TOOLS = new Set([
   'read_file', 'read', 'view_file', 'view_file_outline', 'view_code_item',
   'find_by_name', 'list_dir', 'ls', 'glob', 'grep', 'grep_search', 'ripgrep',
   'search_files', 'read_resource', 'list_resources', 'cat', 'head', 'tail',
-  'list_chats', 'list_chat_messages', 'list_thread_messages', 'get_message_media',
+  'list_chats', 'list_chat_messages', 'list_thread_messages', 'chats', 'messages', 'get_message_media',
   'read_meeting_note', 'read_openviking_session_context', 'openviking_read',
   'openviking_list', 'get_time',
 ]);

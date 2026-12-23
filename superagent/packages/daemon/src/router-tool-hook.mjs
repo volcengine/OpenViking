@@ -7,6 +7,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { actionEndpoint, requestAction } from './actions/client.mjs';
+import { isCompactTools } from './actions/tools.mjs';
 import { isRouterWorkTool } from './router-tool-budget.mjs';
 
 export const ROUTER_TOOL_HOOK = fileURLToPath(import.meta.url);
@@ -27,12 +28,13 @@ export async function routerToolHookOutput(event, check = async (input) => {
     { signal: AbortSignal.timeout(5_000) });
   if (!response.ok) throw new Error(response.error || 'router budget unavailable');
   return response.result;
-}) {
+}, { config = null } = {}) {
   if (event?.hook_event_name !== 'PreToolUse' || !isRouterWorkTool(event.tool_name)) return null;
   let reason;
   try { reason = (await check({ tool: event.tool_name }))?.reason; } catch {
     // An unavailable guard must not silently permit unbounded local work.
-    reason = 'The router tool budget could not be checked. Use task_create for this work; do not retry your own work tools in this turn.';
+    const createCall = isCompactTools(config) ? 'task(action="create")' : 'task_create';
+    reason = `The router tool budget could not be checked. Use ${createCall} for this work; do not retry your own work tools in this turn.`;
   }
   return reason ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } } : null;
 }

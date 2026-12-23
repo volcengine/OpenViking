@@ -394,8 +394,10 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy',
           const held = () => instance.ledger().some((entry) => entry.kind === 'held' && entry.gate === gate);
           await waitFor('the turn to query chat.messages (held)', () => held() || t.turns().length > turnsBefore, 120_000);
           if (!held()) {
-            const calls = t.logs('agent_tool').filter((line) => line.tool === 'list_chat_messages').map((line) => `${line.outcome}: ${line.error ?? ''}`);
-            t.blocked(`no chat.messages query reached the Connector (list_chat_messages calls: ${JSON.stringify(calls)})`);
+            const calls = t.logs('agent_tool')
+              .filter((line) => line.tool === 'list_chat_messages' || (line.tool === 'messages' && line.action === 'chat'))
+              .map((line) => `${line.outcome}: ${line.error ?? ''}`);
+            t.blocked(`no chat.messages query reached the Connector (messages chat calls: ${JSON.stringify(calls)})`);
           }
           const seq = await t.seq(message);
           await during(message);
@@ -403,7 +405,7 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy',
           // before the hold could keep its turn live: the case was not exercised.
           const early = t.logs('agent_tool').filter((line) => line.decisionSeq === seq && line.outcome === 'ok'
             && ['reply_message', 'send_message'].includes(line.tool));
-          if (early.length) t.blocked(`the model delivered for seq ${seq} while its list_chat_messages call was held (parallel tool calls)`);
+          if (early.length) t.blocked(`the model delivered for seq ${seq} while its chat.messages call was held (parallel tool calls)`);
           return message;
         } finally {
           t.release(gate);

@@ -3,6 +3,7 @@
 
 // Worker settings applied by the owner's /worker card.
 import { matchPrefix } from './commands.mjs';
+import { isCompactTools } from './actions/tools.mjs';
 import { RUNTIME_ALIASES, modelIdProblem, parseRuntimeModelSelector, staticModelEntries } from './runtime-catalog.mjs';
 import { isWorkerRuntime, MAX_WORKER_SLOTS } from './worker-settings.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
@@ -139,28 +140,29 @@ function limitsCommand(settings, tasks, value) {
 
 function taskChoiceCommand(settings, arg) {
   const lowered = arg.toLowerCase();
+  const createTool = isCompactTools(settings?.config) ? 'task(action="create")' : 'task_create';
   if (FOLLOW.has(lowered)) {
     settings.setTaskChoice(null);
     const on = settings.taskChoice();
     return {
       ok: true,
       text: on
-        ? '按任务指定模型已恢复默认（开，来自 config.json）。Core 立即生效；当前 Router 会话若已缓存旧工具定义，新会话、切换 Runtime 或重启后会看到 task_create 的单任务参数。'
-        : '按任务指定模型已恢复默认（关，来自 config.json）。后续 task_create 传入的单任务 Runtime、模型或档位会立即被 Core 拒绝。',
+        ? `按任务指定模型已恢复默认（开，来自 config.json）。Core 立即生效；当前 Router 会话若已缓存旧工具定义，新会话、切换 Runtime 或重启后会看到 ${createTool} 的单任务参数。`
+        : `按任务指定模型已恢复默认（关，来自 config.json）。后续 ${createTool} 传入的单任务 Runtime、模型或档位会立即被 Core 拒绝。`,
     };
   }
   if (['on', 'true', '开'].includes(lowered)) {
     settings.setTaskChoice(true);
     return {
       ok: true,
-      text: '按任务指定模型已开启并持久化保存。Core 立即生效；当前 Router 会话若已缓存旧工具定义，新会话、切换 Runtime 或重启后会看到 task_create 的单任务参数。',
+      text: `按任务指定模型已开启并持久化保存。Core 立即生效；当前 Router 会话若已缓存旧工具定义，新会话、切换 Runtime 或重启后会看到 ${createTool} 的单任务参数。`,
     };
   }
   if (['off', 'false', '关'].includes(lowered)) {
     settings.setTaskChoice(false);
     return {
       ok: true,
-      text: '按任务指定模型已关闭并持久化保存。后续 task_create 传入的单任务 Runtime、模型或档位会立即被 Core 拒绝。',
+      text: `按任务指定模型已关闭并持久化保存。后续 ${createTool} 传入的单任务 Runtime、模型或档位会立即被 Core 拒绝。`,
     };
   }
   return { ok: false, text: `不支持的按任务指定模型选项：${arg}（可选：default、on、off）` };

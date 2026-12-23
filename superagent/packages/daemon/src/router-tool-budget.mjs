@@ -13,13 +13,16 @@ const WORK_TOOLS = new Set([
   'websearch', 'webfetch', 'view_image',
 ]);
 
+import { isCompactTools } from './actions/tools.mjs';
+
 export function isRouterWorkTool(name) {
   return typeof name === 'string' && WORK_TOOLS.has(name.toLowerCase());
 }
 
 export class RouterToolBudget {
-  constructor(limit = ROUTER_WORK_TOOL_BUDGET) {
+  constructor(limit = ROUTER_WORK_TOOL_BUDGET, { compact = null } = {}) {
     this.limit = limit;
+    this.compact = compact;
     this.reset();
   }
 
@@ -28,7 +31,9 @@ export class RouterToolBudget {
   check(name) {
     if (!(this.limit > 0) || !isRouterWorkTool(name)) return null;
     if (this.used >= this.limit) {
-      return `You have used your own tools ${this.limit} times in this turn: what still needs work is a task. Hand it to a worker with task_create. Acknowledge at most once if the active Soul calls for it, then go on with your other inputs.`;
+      const createCall = (typeof this.compact === 'boolean' ? this.compact : isCompactTools())
+        ? 'task(action="create")' : 'task_create';
+      return `You have used your own tools ${this.limit} times in this turn: what still needs work is a task. Hand it to a worker with ${createCall}. Acknowledge at most once if the active Soul calls for it, then go on with your other inputs.`;
     }
     this.used += 1;
     return null;
