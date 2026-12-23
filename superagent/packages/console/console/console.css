@@ -1724,7 +1724,15 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .prompt-sections { display: grid; gap: 8px; margin: 8px 0 0; min-width: 0; }
 .prompt-section { overflow: hidden; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-medium); background: var(--panel); }
 .prompt-section[data-kind="message"] > header { background: var(--blue-bg); }
-.prompt-section[data-kind="preferences"] > header, .prompt-section[data-kind="recall"] > header { background: var(--green-bg); }
+.prompt-section > summary {
+  cursor: pointer; padding: 8px 12px; background: var(--green-bg);
+  font-size: var(--type-label); font-weight: 600; color: var(--text);
+}
+.prompt-memory-body,
+.act-prompt-block:is([data-kind="preferences"], [data-kind="recall"]) > .act-prompt-content,
+.conv-nested-details:is([data-kind="preferences"], [data-kind="recall"]) > .prompt-prose {
+  max-height: min(48dvh, 560px); overflow: auto;
+}
 .prompt-prose {
   padding: 10px 12px; color: var(--text); font-size: var(--type-label);
   line-height: 1.65; overflow-wrap: anywhere;
@@ -5984,6 +5992,9 @@ dialog.qa-dialog { width:min(980px,calc(100% - 32px)); max-height:calc(100dvh - 
 .th-sheet { padding:0; border:0; border-radius:0; box-shadow:none; background:var(--panel); min-width:0; }
 .th-main,.th-head,.th-lead,.th-work,.th-process,.th-track,.th-review,.th-reader,.th-evidence,.th-result > * { min-width:0; overflow-wrap:anywhere; }
 .th-head { padding:20px 24px 14px; }
+.th-memory[open] { max-height: min(48vh, 560px); overflow: auto; }
+.th-memory > summary { cursor: pointer; font-weight: 600; }
+.th-memory .memory-preview { font-family: inherit; font-size: 13px; }
 .th-summary,.th-tools { justify-content:space-between; }
 .th-lead { flex:1 1 300px; gap:7px; }
 .th-lead h2 { font-size:clamp(16px,1.75cqw,20px); line-height:1.5; font-weight:630; letter-spacing:-.015em; text-wrap:pretty; }
@@ -6833,6 +6844,7 @@ html.kbd-nav .task-artifact-link:focus-visible {
   gap: 10px;
   min-width: 0;
 }
+.task-session-pane > [hidden] { display: none; }
 .task-session-head {
   display: flex;
   align-items: center;

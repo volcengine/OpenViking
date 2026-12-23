@@ -5,41 +5,20 @@ import { createHash } from 'node:crypto';
 import { redactSensitive } from '../../../daemon/src/logger.mjs';
 import { clip } from './instance.mjs';
 import { addressedTo } from './quality-facts.mjs';
+import { messageMemoryExcerpts } from '../../console/router-input-sections.js';
 import { outboxText } from './text.mjs';
 
 export const digest = (data) => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 export const ordered = (a,b) => a.at-b.at || (a.activity ?? 0)-(b.activity ?? 0) || a.id.localeCompare(b.id,'en',{numeric:true});
+// Recognize placeholders in historical reports.
 export const omit = '[敏感片段已省略]';
 
 export function maskText(value, limit = 300) {
   const s = String(value ?? '');
-  if (/-----BEGIN [\w ]*PRIVATE KEY|(?:\b(?:AKLT|AKIA|ASIA)[A-Z0-9]{12,})|(?:密钥|口令|密码|令牌|secret|token|password|api[_ -]?key|access[_ -]?key)\s*[:=：]\s*["']?[^\s]{5,}/i.test(s)) return omit;
-  return clip(redactSensitive(s)
-    .replace(/(?:https?|viking|ssh|file):\/\/[^\s）)\]】>]+/gi, '[链接]')
-    .replace(/\/(?:Users|home|root|private|tmp|var|mnt|data)\/[^\s，。；]+/g, '[路径]')
-    .replace(/[a-z]:\\[^\s]+/gi, '[路径]')
-    .replace(/\b(?:om|oc|ou|on|omt|cli|img|file|u|ark|sk|ghp)[_-][A-Za-z0-9._-]{5,}/gi, '[标识]')
-    .replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, '[邮箱]')
-    .replace(/\b(?:[a-z0-9-]+\.)+(?:cn|com|net|org|io|internal|ai|dev)\b(?:\/\S*)?/gi,'[域名]')
-    .replace(/@(?:_user_\d+|[\p{L}\p{N}_.-]+)/gu, '@成员')
-    .replace(/(?:Bearer|Basic)\s+[a-z0-9_+.=/-]+/gi,'[凭据]')
-    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b|\d{7,}|[a-z0-9+_=-]{28,}/gi, '[标识]')
-    .replace(/[\u0000-\u001f\s]+/g, ' ').trim(), limit);
+  return clip(redactSensitive(s).trim(),limit);
 }
 
-export function cleanText(value, names, max = 700) {
-  let text = maskText(value,max);
-  for (const name of names) {
-    if (!text.includes(name)) continue;
-    // A short Latin alias (for example "Su") must not damage technical
-    // words such as "SuperAgent". Chinese names need no space delimiters.
-    const token=/^[a-z0-9_]+$/i.test(name) ? new RegExp('\\b'+name+'\\b','g') : name;
-    text=text.replaceAll(token,'[成员]');
-  }
-  return text;
-}
-
-// Only visible text, never card URLs, hidden action values, file paths, drafts
+// Only visible text, never hidden card action values, drafts
 // or arbitrary JSON.
 export function visibleReply(payload) {
   const c = payload?.content;
@@ -74,17 +53,11 @@ function inputLine(line,source,at) {
 
 // Read only excerpts actually present in the prompt. A reference identifies
 // a message, but does not mean its entire contents were visible.
-export function retainedInput(text,ids,source,at,{returned}={}) {
+export function retainedInput(text,ids,source,at,{returned, seeds=[]}={}) {
   const messages = [], context = [];
-  const names = [...source.names];
   let current = null, inContext = false;
   if (typeof text!=='string') return null;
-  // Only the quoted text the Router actually received. Looking up the card's
-  // current body or a later edited message here would change the question.
-  for (const match of text.matchAll(/(?:^\[chat=[^\n]*?|^- \d{4}-[^\n]*? )from=([^\]\n: ]+)/gm)) {
-    if (match[1]!=='me' && match[1].length>=2) names.push(match[1]);
-  }
-  const safe = s=>cleanText(s,names,1100);
+  const safe = s=>maskText(s,Infinity);
   const handback = /^\[task handback\] task=(t\d+) .*? reason="(.+)"(?:\n|$)/.exec(text);
   for (const line of text.split(/\r?\n/)) {
     if (line.startsWith('[chat=')) {
@@ -99,7 +72,13 @@ export function retainedInput(text,ids,source,at,{returned}={}) {
       if (!value || value===omit) continue;
       current=m;
       const quote=data.reply_to && data.quote ? safe(data.quote.replaceAll('_',' ')) : undefined;
-      messages.push({seq:m.seq,actor:m.actor,address:addressedTo(line,m.event_id),owner:data.owner==='1' || undefined,quote,text:value});
+      // Only the selected message, never the other participants in a shared turn.
+      const memory = seeds.includes(m.seq) ? messageMemoryExcerpts(text,{
+        messageId:m.message_id, eventId:m.event_id,
+      }).map(({kind,who,text,clipped})=>({
+        kind,who,text:maskText(text,Infinity),clipped,
+      })) : [];
+      messages.push({...(memory.length && {memory}),seq:m.seq,actor:m.actor,address:addressedTo(line,m.event_id),owner:data.owner==='1' || undefined,quote,text:value});
       continue;
     }
     if (!current) continue;

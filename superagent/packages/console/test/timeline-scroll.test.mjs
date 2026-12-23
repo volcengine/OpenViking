@@ -37,3 +37,28 @@ test('history prepends keep the same visible row and live appends follow only at
   scroll.restore(next);
   assert.equal(viewport.scrollTop, 125);
 });
+
+test('redraw restores the right nested evidence and a wheel inside it does not fetch history', () => {
+  let wheel, loads = 0;
+  const viewport = {
+    classList: { add() {} }, children: [], scrollTop: 0, scrollHeight: 500, clientHeight: 100,
+    addEventListener(type, handler) { if (type === 'wheel') wheel = handler; },
+    getBoundingClientRect: () => ({ top: 0 }),
+    querySelectorAll: () => blocks,
+  };
+  const block = (key, top = 0) => ({
+    parentElement: viewport, dataset: { scrollKey: key }, scrollTop: top, scrollLeft: 0,
+  });
+  let blocks = [block('in1:memory-1', 127), block('in1:memory-2')];
+  const scroll = timelineScroll(viewport, { preserveDetails: true, loadOlder: () => loads++ });
+  const before = scroll.capture();
+  blocks = [block('in2:memory-1'), block('in1:memory-2'), block('in1:memory-1')];
+  scroll.restore(before, { prepend: true });
+  assert.deepEqual(blocks.map(b => b.scrollTop), [0, 0, 127]);
+  const target = { parentElement: blocks[2], scrollTop: 0 };
+  wheel({ target, deltaY: -1 });
+  assert.equal(loads, 0);
+  blocks[2].scrollTop = 0;
+  wheel({ target, deltaY: -1 });
+  assert.equal(loads, 1);
+});

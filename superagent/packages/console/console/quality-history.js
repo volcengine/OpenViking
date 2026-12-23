@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { memoryEvidence } from './router-input.js';
 import { t } from './i18n.js';
 import { historyHref, rangeFields, localDay, workerSelection } from './quality-range.js';
 import { isFeedback, isPriority } from './quality-rules.js';
@@ -11,7 +12,7 @@ import { actorName, assessmentStatus, conversationLabel, factLabel, latestRespon
 const busy=job=>job && ['running','stopping'].includes(job.state);
 const n=value=>value.toLocaleString();
 const ids=seqs=>seqs.map(s=>'#'+s).join(' · ');
-const charge=()=>t("使用方舟分析对话和执行记录，可能产生费用。");
+const charge=()=>t("方舟会分析对话原文、执行记录及所选消息附带的偏好和召回正文，可能产生费用。");
 function errorText(code,problem) {
   if (code==='invalid_assessment') return ({
     incomplete:t("模型没有返回完整结果"),json:t("模型返回的内容无法解析为 JSON"),
@@ -148,7 +149,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
       const shown=ordered.filter(m=>(group.value==='all'||contextSource(m)===group.value)
         && (!term || ['#'+m.seq,m.text,m.source?.name].join(' ').toLowerCase().includes(term)));
       list.replaceChildren(...shown.slice(0,limit).map(m=>{
-        const details=h('details',{},h('summary',{},'#'+m.seq,' · ',stamp(m.at),' · ',actorName(m.actor),' · ',
+        const details=h('details',{},h('summary',{},'#'+m.seq,' · ',stamp(m.at),' · ',m.sender || actorName(m.actor),' · ',
           names.get(contextSource(m)),' · ',conversationLabel(m.source,m.room)),
           h('div',{},m.text));
         details.ontoggle=async()=>{
@@ -399,6 +400,11 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
     return renderEvidence(input,{...options,expectedSeq:input,
       identity:{kind:'task',value:params.worker,round:params.round ? Number(params.round) : undefined}});
   }
+  function selectedMemory(rows,seq) {
+    return memoryEvidence(h,rows.filter(e=>e.type==='input').flatMap(e=>
+      (e.direct??[]).filter(m=>m.seq===seq).flatMap(m=>m.memory??[])));
+  }
+
   function timeline(goal,params,restore,study) {
     const position=focus=>({...params,...focus});
     currentTimeline=journeyTrack({
@@ -433,7 +439,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
     const jump=(text,row)=>button(text,()=>currentTimeline.jump(row.id),'th-ref');
     return h('div',{class:'th-preliminary'},
       h('span',{},h('b',{},t("完成情况")),recordedProgress(rows)),
-      reply ? h('span',{},h('b',{},t("用户后续")),jump(actorName(reply.actor)+' · #'+reply.seq,reply),
+      reply ? h('span',{},h('b',{},t("用户后续")),jump((reply.sender || actorName(reply.actor))+' · #'+reply.seq,reply),
         reply.text.slice(0,55)+(reply.text.length>55?'…':'')) :
         sent?.state==='SENT' && h('span',{},h('b',{},t("用户后续")),t("未见直接引用该回复的消息")),
       failure && h('span',{class:'th-local-failure'},h('b',{},t("执行异常")),
@@ -470,7 +476,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
             h('h2',{},title.slice(0,90)+(title.length>90?'…':'')),
             recordedSummary(data.rows)),
           control.element),
-        earlierNotice(data,params),analysisMaterials(data));
+        earlierNotice(data,params),selectedMemory(data.rows,seq),analysisMaterials(data));
       showSheet(meta,timeline(data,params,restore));
       if (analyze) void control.begin();
     } catch(e) {
@@ -536,7 +542,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
             !dates && repeat,button(t("删除"),remove,'btn small ghost th-remove'))),
           item.goals.length>1 && h('label',{class:'th-goal'},t("切换用户目标"),picker),
           !goal && h('p',{},t("根据当前对话无法确定用户要完成的事。请核对原话。")),
-          earlierNotice(item,{seq:active}),
+          earlierNotice(item,{seq:active}),goal && selectedMemory(goal.rows,active),
           !items.some(r=>r.id===item.id) && h('div',{class:'th-alert'},t("此任务不在当前筛选日期内，仍显示原审查结果。")),
           (!item.current || item.unresolved) && h('div',{class:'th-alert'},item.current?t("还有关联消息未核实，结论需复核。"):errorText('study_changed')));
         showSheet(top,goal && timeline(goal,params,restorePosition,item),detailsFor(item,goal));

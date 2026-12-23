@@ -74,7 +74,9 @@ test('a late routing receipt identifies the Worker while keeping the earlier evi
   const event = (kind, at, detail, status = null) => insert.run(kind, at, JSON.stringify(detail), status);
   const storedInput = 'Bearer '.padEnd(ACTIVITY_METADATA_TEXT_LIMIT, 'x') + '…';
   event('agent.turn_started', 20, { input:storedInput });
-  event('agent.steered', 24, { input:'short message…' });
+  event('agent.steered', 23, { input:'short message…' });
+  const longInput = 'a'.repeat(13000) + 'sender preference';
+  event('agent.steered', 24, { input:longInput });
   event('agent.steered', 35, { input:'after' });
   db.prepare("INSERT INTO decisions VALUES (1,'e1','lark','delivered',60,NULL)").run();
   const reply = { toolId:'reply', toolName:'reply_message' };
@@ -128,6 +130,7 @@ test('a late routing receipt identifies the Worker while keeping the earlier evi
   assert.deepEqual(result.router.observed.map((record) => record.input), [
     { text: 'Bearer [REDACTED]…', clipped: true },
     { text: 'short message…', clipped: false },
+    { text: longInput, clipped: false },
   ]);
   assert.equal(result.coverage.promptClipped, true);
 });

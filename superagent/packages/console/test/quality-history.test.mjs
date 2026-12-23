@@ -17,6 +17,7 @@ import { historyHref, returnTaskHref, switchRange, withTask } from '../console/q
 import { withDatabase } from '../src/console/instance.mjs';
 import { prepareHistory } from '../src/console/history-source.mjs';
 import { localTimeline } from '../src/console/history-timeline.mjs';
+import { fitHistoryInput, historyInputTokens, materialTokens } from '../src/console/history-budget.mjs';
 import { historyEstimate, historyFormat, studyHistory } from '../src/console/history-model.mjs';
 import { createConsoleServer } from '../src/console/server.mjs';
 import { arkEndpoint, arkJudge, inferStep } from '../src/console/history-ark.mjs';
@@ -269,7 +270,7 @@ test('cross-group reading is explicit, tenant collisions cannot grant outbox acc
   const {db,plan}=fixture(t);
   assert.deepEqual(plan([8]).messages.map(m=>m.seq),[8]);
   assert.throws(()=>plan([8,1]),{code:'history_scope'});
-  assert.throws(()=>plan([10]),{code:'history_scope'});
+  assert.equal(plan([10]).messages.find(m=>m.seq===10).text,'password: [REDACTED]');
   assert.throws(()=>plan([1],{start:200}),{code:'history_scope'});
   assert.equal(plan([1]).messages.some(m=>m.seq===9),false);
   assert.equal(plan([1,9]).groups.length,2);
@@ -917,7 +918,7 @@ test('starting at a request, an unrouted amendment or a later round prepares the
   message(22,1070,texts[2],{thread,parent:'msg21'});
   message(23,4000,texts[3],{thread});
   message(24,1010,'Parallel discussion',{thread});
-  for (let i=0;i<100;i++) message(100+i,1200+i,'Interleaved conversation. '.repeat(35),{thread});
+  for (let i=0;i<100;i++) message(100+i,1200+i,'中间的另一段讨论'.repeat(650),{thread});
   activity(20,'agent.turn_started',20,1010,{inboundSeqs:[20],input:line(20,texts[0],thread)});
   db.exec(`INSERT INTO task_inputs VALUES (20,'t20',20,'owner',1030,NULL,1,1031),
     (23,'t20',23,'owner',4010,NULL,2,4011),(24,'t20',24,'owner',1035,1040,1,1037);
@@ -969,9 +970,8 @@ test('a quoted exchange without a Worker keeps earlier requirements and the end 
   const {goals:[g]}=await studyHistory(p,{infer:async(prompt,input)=>{
     if (input.seeds) {
       const rows=input.dialogue??input.records;
-      assert.match(prompt,/核对末尾/);
       const first=rows.find(m=>m.text?.startsWith('Export the results.'));
-      assert.match(first.text,/中间内容已省略.*Only publish totals/);
+      assert.equal(first.text,'Export the results. '+'Context. '.repeat(500)+'Only publish totals.');
       return {raw:group([requestStep(first.id),requestStep(input.seeds[0],'change')]),tokens:1};
     }
     return {raw:simulate(input),tokens:1};
@@ -1150,19 +1150,20 @@ test('a long timeline keeps direct evidence and cited background without resendi
   const {plan}=fixture(t);
   const p=plan();
   for (let n=0;n<132;n++) p.events.push({type:'send',state:'SENT',id:'S'+(200+n),target:3,seqs:[3],
-    text:'Separate reply '+n,at:300+n/2});
+    text:'Separate reply '+n+' '+'文'.repeat(1700),at:300+n/2});
   let selected,final;
   const {goals:[g]}=await studyHistory(p,{infer:async(prompt,input)=>{
     if (input.goal) final=input;
     if (!input.action) return {raw:simulate(input),tokens:1};
     const raw=vote(input);
-    if (prompt.includes('条较早的记录')) {
+    if (prompt.includes('条其他记录')) {
       const target=input.records.at(-1);
       assert.equal(target.id,input.action);
-      assert.equal(input.records.length,60);
+      assert.ok(input.records.length>60 && input.records.length<132);
+      assert.ok(materialTokens(input)<=historyInputTokens);
       assert.ok(input.records.every(r=>r.seconds<=0));
       assert.ok(input.records.some(r=>r.type==='message' && r.text.includes('Original request')));
-      assert.ok(!input.records.some(r=>r.text==='Separate reply 0'));
+      assert.ok(!input.records.some(r=>r.text?.startsWith('Separate reply 0 ')));
       const recent=input.records.findLast(r=>r.text?.startsWith('Separate reply'));
       if (recent && !selected) {
         selected=recent;
@@ -1260,7 +1261,8 @@ test('a second author found in a Worker round is judged by the model, not by the
   assert.ok(goal.checks.some(r=>r.id==='I1'));
   const before=requests.find(r=>r.action);
   assert.doesNotMatch(JSON.stringify(before),/Add an external link|The draft was sent|Publish the guide|"Write a guide"|"replies"|handover|expected/);
-  assert.doesNotMatch(JSON.stringify(requests),/tenant|chat_id|msg1|evt1|private_message|tool_secret|hidden_draft|hidden_memory|hidden_payload|example\.test/);
+  assert.doesNotMatch(JSON.stringify(requests),/tenant|chat_id|msg1|evt1|private_message|tool_secret|hidden_draft|hidden_memory|hidden_payload/);
+  assert.match(JSON.stringify(requests),/example\.test/);
   const views=requests.filter(p=>p.action);
   for (const payload of views) {
     assert.ok(payload.records.every(r=>r.seconds<=0));
@@ -1317,7 +1319,7 @@ test('a neighbouring message is visible in the timeline but not in a decision un
 
 test('a long dialogue keeps the same seeds in every chunk, merges across channels, and permits two goals for one message',async t=>{
   const {plan,message}=fixture(t);
-  for (let i=0;i<80;i++) message(i+100,1000+i,'A long intervening conversation. '.repeat(21));
+  for (let i=0;i<80;i++) message(i+100,1000+i,'另一段独立对话。'.repeat(1400));
   const p=plan([1,9]);
   const {chunks}=historyEstimate(p);
   assert.ok(chunks>=3);
@@ -1525,14 +1527,11 @@ test('the selected document retains the final questions without expanding the hi
   db.prepare('UPDATE connector_events SET content=? WHERE seq IN (1,2)').run(long);
   const p=plan();
   const selected=p.messages.find(m=>m.seq===1);
-  assert.match(selected.text,/^Review my plan.*中间内容已省略.*verify the migration/);
-  assert.ok(selected.text.length<=3020);
-  assert.doesNotMatch(selected.text,/example\.test/);
-  assert.doesNotMatch(p.messages.find(m=>m.seq===2).text,/verify the migration/);
+  assert.equal(selected.text,long);
+  assert.equal(p.messages.find(m=>m.seq===2).text,long);
   let actions=0;
   await studyHistory(p,{infer:async(prompt,input)=>{
     if (input.focus) {
-      assert.match(prompt,/核对末尾/);
       assert.equal(input.focus[0].text,selected.text);
     }
     if (input.action) {
@@ -1544,7 +1543,9 @@ test('the selected document retains the final questions without expanding the hi
   }});
   assert.ok(actions>0);
   db.prepare('UPDATE connector_events SET content=? WHERE seq=1').run(long+' password: private_canary');
-  assert.throws(()=>plan(),/history_scope/);
+  const retained=plan().messages.find(m=>m.seq===1).text;
+  assert.match(retained,/verify the migration/);
+  assert.doesNotMatch(retained,/private_canary/);
 });
 
 test('a recorded context excerpt never authorises the rest of the original message',async t=>{
@@ -1745,9 +1746,94 @@ test('transport is non-streaming, fixed destination and opt-out of storage, with
   await assert.rejects(denied('research',{}),{message:'http_403'});
 });
 
-test('task history strips private fragments before sending input or saving model text', () => {
-  assert.equal(maskText('API_key=secret-example'),'[敏感片段已省略]');
-  assert.doesNotMatch(maskText('my@example.org ou_12345789 /Users/me/notes 11.22.33.44 @someone Bearer xxxxxx'),/example|12345|Users|\.44|someone|xxxx/);
+test('history masks credential values and retains adjacent evidence', () => {
+  const context = 'my@example.org ou_12345789 /Users/me/notes 11.22.33.44 @someone\n' +
+    'inputTokens=42 API_KEY_ID=resource password_hint=hint\n'+
+    '如何修改密码？API Key 是什么？apikey_id_1234567890 username=abc';
+  assert.equal(maskText(context),context);
+  assert.equal(maskText('token=42 cookie=example secret=word Bearer xxxxxx'),
+    'token=[REDACTED] cookie=[REDACTED] secret=[REDACTED] Bearer [REDACTED]');
+  assert.equal(maskText('密码：例子，口令=1234。API Key: sample；APIKEY=another'),
+    '密码：[REDACTED]，口令=[REDACTED]。API Key: [REDACTED]；APIKEY=[REDACTED]');
+  const json=JSON.stringify({password:'a "quoted" value',apiKey:'a,b&c',token:'example',inputTokens:42});
+  assert.deepEqual(JSON.parse(maskText(json)),{password:'[REDACTED]',apiKey:'[REDACTED]',token:'[REDACTED]',inputTokens:42});
+  assert.equal(maskText("export ARK_API_KEY='a b'\nDB_PASSWORD=example"),
+    "export ARK_API_KEY='[REDACTED]'\nDB_PASSWORD=[REDACTED]");
+  assert.equal(maskText('API-Key: Bearer example --password a&b --api-key example'),
+    'API-Key: Bearer [REDACTED] --password [REDACTED] --api-key [REDACTED]');
+  assert.equal(maskText('https://user:example@host/path?api_key=test&topic=123&password=xyz#details'),
+    'https://user:[REDACTED]@host/path?api_key=[REDACTED]&topic=123&password=[REDACTED]#details');
+  assert.equal(maskText('密码是example。password="partial'),'密码是[REDACTED]。password="[REDACTED]');
+});
+
+test('history distinguishes current Ark keys and legacy credentials from IDs', () => {
+  const id='00000000-1111-2222-3333-444444444444';
+  const text='模型 ark-code-latest ep-123-test，任务 '+id+'，请求 Bearer '+id+'\n'+
+    '方舟 Key：'+id+'，原文 ark-'+id+'-demo.key_v2-x，下一句';
+  const result='模型 ark-code-latest ep-123-test，任务 '+id+'，请求 Bearer [REDACTED]\n'+
+    '方舟 Key：[REDACTED]，原文 [REDACTED]，下一句';
+  assert.equal(maskText(text),result);
+  assert.equal(maskText(result),result);
+  assert.equal(maskText('API Key '+id+'，trace='+id),'API Key [REDACTED]，trace='+id);
+  assert.equal(maskText('API key is '+id),'API key is [REDACTED]');
+  assert.equal(maskText('sk-'+'x'.repeat(24)+' ark-'+id+'-last. Next'),'[REDACTED] [REDACTED]. Next');
+});
+
+test('history masks credentials before preview, Ark requests and persistence',async t=>{
+  const {db,line,call,done,packets,historyDir}=await serverFixture(t,simulate);
+  const id='00000000-1111-2222-3333-444444444444';
+  const request='@Alice 密码：password-canary，见 https://example.org/a Bearer bearer-canary ghp_canary1234567890 '+
+    'AKLTcanary1234567890 app_secret=app-canary access_token=token-canary xoxb-canary-1234567890';
+  const recall=[
+    '记录 ark-'+id+'-suffix.canary_1-2 保留召回',
+    'SecretAccessKey=key-canary',
+    'Cookie: session=sid-canary; csrf=csrf-canary',
+    '密钥：key-canary 令牌=token-canary',
+    '-----BEGIN PRIVATE KEY-----\npem-canary\n-----END PRIVATE KEY-----',
+  ].join('\n');
+  const input=line(1,request)+'\n[daemon preferences message_id=msg1: preferences]\n'+
+    '<memory who="sender" type="preferences">\nARK_API_KEY='+id+' 保留偏好\n</memory>\n'+
+    '[daemon recall event=evt1: recall]\n<memory type="facts" uri="viking://~/a">\n'+
+    recall+'\n</memory>';
+  db.prepare('UPDATE connector_events SET content=? WHERE seq=1').run(request);
+  db.prepare('UPDATE activities SET detail_json=? WHERE id=1').run(JSON.stringify({input,inboundSeqs:[1]}));
+  const p=await call('prepare',{days:7,seqs:[1]});
+  const visible='@Alice 密码：[REDACTED]，见 https://example.org/a Bearer [REDACTED] [REDACTED] '+
+    '[REDACTED] app_secret=[REDACTED] access_token=[REDACTED] [REDACTED]';
+  assert.equal(p.messages.find(m=>m.seq===1).text,visible);
+  const memory=['ARK_API_KEY=[REDACTED] 保留偏好','记录 [REDACTED] 保留召回\n'+
+    'SecretAccessKey=[REDACTED]\nCookie: [REDACTED]\n密钥：[REDACTED] 令牌=[REDACTED]\n[REDACTED]'];
+  assert.deepEqual(p.rows.find(e=>e.id==='A1').direct[0].memory.map(m=>m.text),memory);
+  await call('start',{id:p.id,ep,key:'test-key',confirm:true});
+  const job=await done();
+  assert.equal(job.state,'done');
+  const review=packets.find(i=>i.action && i.records.some(r=>r.memory));
+  assert.equal(review.records.find(r=>r.memory).text,visible);
+  assert.deepEqual(review.records.find(r=>r.memory).memory.map(m=>m.text),memory);
+  const file=join(historyDir,readdirSync(historyDir)[0],job.saved+'.json');
+  const reopened=await call('open',{id:job.saved});
+  for (const item of [p,packets,readFileSync(file,'utf8'),reopened]) {
+    assert.doesNotMatch(JSON.stringify(item),/canary|00000000-1111/);
+  }
+  assert.equal(db.prepare('SELECT content FROM connector_events WHERE seq=1').get().content,request);
+});
+
+test('listing and opening a legacy study masks credentials without changing the file',async t=>{
+  const {call,done,historyDir}=await serverFixture(t,simulate);
+  const p=await call('prepare',{days:7,seqs:[1]});
+  await call('start',{id:p.id,ep,key:'test-key',confirm:true});
+  const {saved}=await done();
+  const file=join(historyDir,readdirSync(historyDir)[0],saved+'.json');
+  const old=JSON.parse(readFileSync(file,'utf8'));
+  old.goals[0].name='@Alice 密码：legacy-example Bearer legacy-example';
+  old.goals[0].rows[0].text='apiKey=old-example SecretAccessKey=old-example';
+  const raw=JSON.stringify(old);
+  writeFileSync(file,raw);
+  const list=await call('list',{days:7});
+  assert.equal(list.items[0].goals[0].name,'@Alice 密码：[REDACTED] Bearer [REDACTED]');
+  const study=await call('open',{id:saved});
+  assert.equal(study.goals[0].rows[0].text,'apiKey=[REDACTED] SecretAccessKey=[REDACTED]');
+  assert.equal(readFileSync(file,'utf8'),raw);
 });
 
 test('task history labels explain blocked actions and keep report and delivery states separate', () => {
@@ -2063,4 +2149,144 @@ test('stopping an analysis prevents follow-up calls and committing partial resul
   assert.equal((await done()).state,'stopped');
   assert.equal(packets.length,1);
   assert.deepEqual((await call('list',{days:7})).items,[]);
+});
+
+test('task history keeps scoped preference and recall text through the decision cutoff', async t => {
+  const {db,plan,line,activity}=fixture(t);
+  db.exec(`ALTER TABLE connector_events ADD COLUMN event_json TEXT;
+    UPDATE connector_events SET event_json='{"actor":{"name":"Alice"}}' WHERE seq=1;`);
+  const owner='主人偏好'.repeat(1500);
+  const sender='只回答 DSH 和 dspk。@Alice https://example.org/a';
+  const memory=(id,text)=>'[daemon preferences message_id=msg'+id+': standing preferences for this line]\n'+
+    '<memory who="owner" type="preferences">\n'+owner+'\n</memory>\n'+
+    '<memory who="sender" type="preferences">\n'+text+'\n</memory>\n'+
+    '[daemon recall event=evt'+id+': OpenViking memory that may bear on this line]\n'+
+    '<memory type="facts" uri="viking://~/a">\nrecalled document\n</memory>';
+  const input=line(1,'Original request')+'\n'+memory(1,sender)+'\n'+line(8,'private')+'\n'+memory(8,'private peer');
+  db.prepare('UPDATE activities SET detail_json=? WHERE id=1').run(JSON.stringify({input,inboundSeqs:[1,8]}));
+  activity(800,'agent.steered',1,799,{input:line(1,'Later')+'\n'+memory(1,'future preference'),inboundSeqs:[1]});
+  const p=plan();
+  const first=localTimeline(p).rows.find(e=>e.id==='A1');
+  assert.deepEqual(first.direct[0].memory.map(m=>m.text),[owner,sender,'recalled document']);
+  assert.doesNotMatch(JSON.stringify(p),/private peer/);
+  let checked=false;
+  await studyHistory(p,{infer:async(_,i)=>{
+    if (i.action && !checked) {
+      const m=i.records.find(r=>r.memory);
+      assert.equal(m.sender,'Alice');
+      assert.deepEqual(m.memory.map(b=>b.text),[owner,sender,'recalled document']);
+      assert.doesNotMatch(JSON.stringify(i),/future preference|private peer/);
+      checked=true;
+    }
+    return {tokens:1,raw:simulate(i)};
+  }});
+  assert.ok(checked);
+});
+
+test('budget includes the whole packet without the old 52,000-character cliff', () => {
+  const preference = 'a'.repeat(990)+'只回答项目相关问题。';
+  const input = {action:'E1',records:[
+    {id:'M1',memory:[{kind:'preferences',text:preference}]},
+    {id:'E1',inputs:['M1'],text:''},
+  ]};
+  for (const length of [52000,52001]) {
+    input.records[1].text='';
+    input.records[1].text='文'.repeat(length-JSON.stringify(input).length);
+    assert.equal(JSON.stringify(input).length,length);
+    assert.equal(fitHistoryInput(input),input);
+    assert.equal(input.records[0].memory[0].text,preference);
+  }
+});
+
+test('oversized requests budget escaped JSON, nested evidence, and actual memory before background', () => {
+  const text='start\n'+'⚡️"\n文🚀'.repeat(31000)+'\nend';
+  const memory=[{kind:'preferences',text:'规则'.repeat(2500)},{kind:'recall',text:'背景'.repeat(4000),clipped:true}];
+  const input={action:'E1',confirmedRead:['M1'],records:[
+    {id:'M1',text:'核对项目'.repeat(200),memory},
+    {id:'M2',text,excerpts:[{id:'M2',text}],deltas:[{net:41}]},
+    {id:'E1',inputs:['M1'],text:'delivered'},
+  ]};
+  const fitted=fitHistoryInput(input);
+  assert.ok(materialTokens(fitted)<=historyInputTokens);
+  assert.deepEqual(fitted.records[0],input.records[0]);
+  assert.deepEqual(fitted.records.at(-1),input.records.at(-1));
+  assert.equal(fitted.records[1].deltas,undefined);
+  for (const part of [fitted.records[1],fitted.records[1].excerpts[0]]) {
+    assert.ok(part.text.isWellFormed());
+    assert.ok(part.text.startsWith('start') && part.text.endsWith('end'));
+    assert.equal(part.clipped,true);
+  }
+  assert.equal(input.records[1].text,text);
+  assert.deepEqual(fitHistoryInput(input),fitted);
+  assert.throws(()=>fitHistoryInput({records:[],metadata:text.repeat(2)}),/history_too_large/);
+});
+
+test('a repeated focus gives up the duplicate before shortening the original', () => {
+  const text='长'.repeat(90000);
+  const input={seeds:['M1'],focus:[{id:'M1',text}],dialogue:[{id:'M1',text}]};
+  const fitted=fitHistoryInput(input);
+  assert.deepEqual(fitted.focus,[{id:'M1'}]);
+  assert.equal(fitted.dialogue[0].text,text);
+  assert.equal(input.focus[0].text,text);
+  assert.ok(materialTokens(fitted)<=historyInputTokens);
+});
+
+test('short evidence is not discarded at 60 decisions or 120 overview rows',async t=>{
+  const {plan}=fixture(t);
+  const p=plan();
+  for (let n=0;n<132;n++) p.events.push({type:'send',state:'SENT',id:'S'+(200+n),target:3,seqs:[3],
+    text:'Parallel reply '+n,at:300+n/2});
+  let decisions=0, overview=0;
+  await studyHistory(p,{infer:async(_,input)=>{
+    assert.ok(materialTokens(input)<=historyInputTokens);
+    if (input.action) decisions=Math.max(decisions,input.records.length);
+    if (input.goal) overview=input.records.filter(r=>r.text?.startsWith('Parallel reply')).length;
+    return {raw:simulate(input),tokens:1};
+  }});
+  assert.ok(decisions>120);
+  assert.equal(overview,132);
+});
+
+test('oversized historical preferences keep their ends and never displace the direct input',async t=>{
+  const {db,plan,line}=fixture(t);
+  const owner='首条规则'+'业务'.repeat(90000)+'最后一条规则';
+  const sender='只回答当前项目的问题。';
+  const input=line(1,'Original request')+'\n[daemon preferences message_id=msg1: standing preferences for this line]\n'+
+    '<memory who="owner" type="preferences">\n'+owner+'\n</memory>\n'+
+    '<memory who="sender" type="preferences">\n'+sender+'\n</memory>';
+  db.prepare('UPDATE activities SET detail_json=? WHERE id=1').run(JSON.stringify({input,inboundSeqs:[1]}));
+  const reason='原任务只要求整理资料。'.repeat(90)+'请重新安排。';
+  db.prepare('UPDATE activities SET summary=? WHERE id=11').run('t2 handed back 1: '+reason);
+  const p=plan();
+  let checked=false, handback=false;
+  await studyHistory(p,{infer:async(prompt,body)=>{
+    assert.ok(materialTokens(body)<=historyInputTokens);
+    if (body.action && body.records.at(-1).type==='handback') {
+      assert.equal(body.records.at(-1).text,reason);
+      handback=true;
+    }
+    const message=body.records?.find(r=>r.memory);
+    if (message) {
+      assert.ok(body.action);
+      assert.match(prompt,/clipped/);
+      assert.equal(message.text,'Original request');
+      assert.equal(message.memory[0].clipped,true);
+      assert.ok(message.memory[0].text.startsWith('首条规则') && message.memory[0].text.endsWith('最后一条规则'));
+      assert.equal(message.memory[1].text,sender);
+      checked=true;
+    }
+    return {raw:simulate(body),tokens:1};
+  }});
+  assert.ok(checked && handback);
+  assert.ok(localTimeline(p).rows.find(r=>r.id==='A1').direct[0].memory[0].text===owner);
+});
+
+test('derived counts can be omitted without marking a complete message as clipped',()=>{
+  const text='+128/-4 '.repeat(24000);
+  const deltas=Array.from({length:24000},()=>({excerpt:'+128/-4',net:124}));
+  const result=fitHistoryInput({records:[{id:'E1',text,deltas}]});
+  assert.ok(result.records[0].text===text);
+  assert.equal(result.records[0].clipped,undefined);
+  assert.equal(result.records[0].deltas,undefined);
+  assert.ok(materialTokens(result)<=historyInputTokens);
 });

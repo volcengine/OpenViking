@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { isActivityEvidence } from '../../../daemon/src/activity.mjs';
 import { batchMembers } from './router-batch.mjs';
 import { clip, marks, parseJson, withDatabase } from './instance.mjs';
 
@@ -13,12 +14,14 @@ const ACTIVITY_TEXT_CHARS = 6_000;
 // memory.attached comes with every line; the memory page shows it.
 const ACTIVITY_HIDDEN = ['message.duplicate', 'agent.tool_waiting', 'agent.ov_plugin_loaded', 'memory.attached'];
 
-function trimDetail(value, depth = 0) {
+function trimDetail(value, depth = 0, kind) {
   if (typeof value === 'string') return clip(value, ACTIVITY_TEXT_CHARS);
   if (Array.isArray(value)) return depth > 3 ? [] : value.slice(0, 50).map((item) => trimDetail(item, depth + 1));
   if (value && typeof value === 'object') {
     if (depth > 3) return {};
-    return Object.fromEntries(Object.entries(value).slice(0, 40).map(([key, item]) => [key, trimDetail(item, depth + 1)]));
+    return Object.fromEntries(Object.entries(value).slice(0, 40).map(([key, item]) => [
+      key, isActivityEvidence(kind, key, item) ? item : trimDetail(item, depth + 1),
+    ]));
   }
   return value;
 }
@@ -47,7 +50,7 @@ function activityView(row, chats, names) {
     chatId: chat?.chatId ?? null,
     source: chat?.source ?? null,
     at: row.occurred_at_ms,
-    detail: trimDetail(detail),
+    detail: trimDetail(detail, 0, row.kind),
   };
 }
 

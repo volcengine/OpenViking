@@ -154,6 +154,7 @@ export class ConsoleError extends Error {
  *   hasSession: boolean }} Task
  *
  * @typedef {{ runtime: string | null, state: 'ok' | 'none' | 'missing' | 'unsupported',
+ *   nextBefore?: string | null, oversized?: boolean,
  *   entries: { role: 'input' | 'worker' | 'tool' | string, text: string,
  *     totalCalls?: number, omittedCalls?: number, toolCounts?: Record<string, number>,
  *     calls?: { name: string, args: unknown }[] }[] }} TaskSession
@@ -368,7 +369,7 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         /** @returns {Promise<Task>} */
         task: (taskId) => get(`${base}/tasks/${encodeURIComponent(taskId)}`),
         /** @returns {Promise<TaskSession>} */
-        taskSession: (taskId) => get(`${base}/tasks/${encodeURIComponent(taskId)}/session`),
+        taskSession: (taskId, { before } = {}) => get(`${base}/tasks/${encodeURIComponent(taskId)}/session`, { before }),
         /** Stops a running, queued, or waiting task. */
         stopTask: (taskId, body = {}) => get(`${base}/tasks/${encodeURIComponent(taskId)}/stop`, undefined, body),
         reviewFlow: (options) => get(`${base}/review-flow`, options),

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
+import { activityPayload } from '../src/activity.mjs';
 import { startHttpApi } from '../src/http-api.mjs';
 import { Store } from '../src/store.mjs';
 import { chatEvent } from './event-fixture.mjs';
@@ -121,6 +122,47 @@ describe('activity store', { concurrency: false }, () => {
     const privacy = store.listActivities({ limit: 1 }).activities[0];
     assert.deepEqual(privacy.metadata, { reasonCode: 'direct_request' });
     assert.equal(JSON.stringify(privacy).includes('uuid-'), false);
+  });
+
+  it('preserves redacted evidence without uncapping unrelated metadata', () => {
+    const prefix = 'a'.repeat(15000);
+    const id = '00000000-1111-2222-3333-444444444444';
+    for (const kind of ['agent.turn_started', 'agent.steered', 'agent.tool_called']) {
+      store.recordActivity({ eventKey: kind, kind, metadata: {
+        input: prefix + '\nARK_API_KEY=sk-abcdefghijklmnop\n密码：example，ark-' + id + '-key.test_1\nsender preference ' + id,
+        output: prefix,
+      } });
+      const { metadata } = store.listActivities({ limit: 1 }).activities[0];
+      assert.equal(metadata.input, prefix + '\nARK_API_KEY=[REDACTED]\n密码：[REDACTED]，[REDACTED]\nsender preference ' + id);
+      assert.equal(metadata.output, prefix.slice(0, 4000) + '…');
+    }
+  });
+
+  it('keeps tool JSON and covers intact when a command contains quoted credentials', () => {
+    const args = {
+      command: 'run --password "abc def" --api-key "key with \\"quotes\\"" --next',
+      nested: [{ command: 'export SECRET_ACCESS_KEY="another value" && run' }],
+      argv: ['run', '--password', 'argv value', '--next'],
+      covers: ['evt-1','evt-2'], decision_id: 'evt-2',
+    };
+    for (const kind of ['agent.tool_called','task.tool_called']) {
+      store.recordActivity({ eventKey: kind, kind, metadata: { input: activityPayload({ ...args, 令牌:'hidden' }) } });
+      const { input } = store.listActivities({ limit: 1 }).activities[0].metadata;
+      assert.doesNotMatch(input, /abc def|key with|another value|argv value|hidden/);
+      assert.deepEqual(JSON.parse(input), {
+        ...args, command: 'run --password "[REDACTED]" --api-key "[REDACTED]" --next',
+        nested: [{ command: 'export SECRET_ACCESS_KEY="[REDACTED]" && run' }],
+        argv: ['run', '--password', '[REDACTED]', '--next'],
+      });
+    }
+  });
+
+  it('preserves long tool results, errors and reasoning in the journal', () => {
+    const text = '结果'.repeat(8000) + ' Bearer sk-abcdefghijklmnop.extra';
+    for (const [kind, key] of [['agent.tool_completed','output'], ['agent.tool_completed','error'], ['agent.thinking','thinking']]) {
+      store.recordActivity({ eventKey: key, kind, metadata: { [key]: text } });
+      assert.equal(store.listActivities({ limit: 1 }).activities[0].metadata[key], '结果'.repeat(8000) + ' Bearer [REDACTED]');
+    }
   });
 
   it('groups main chat and thread activity under a stable private source reference', () => {
@@ -331,15 +373,17 @@ describe('activity store', { concurrency: false }, () => {
   });
 
   it('keeps the append-only activity history when inbound rows are pruned', () => {
-    store.ingest(event('old', 'old body'), null, 1_000);
+    const { inbound } = store.ingest(event('old', 'old body'), null, 1_000);
+    const input = 'a'.repeat(6_000) + '\nsender preference';
+    store.recordActivity({
+      eventKey: 'old-turn', kind: 'agent.turn_started', inboundSeq: inbound.seq, metadata: { input },
+    }, 1_001);
     const before = store.listActivities({ limit: 100 }).activities;
+    assert.equal(before.find((row) => row.kind === 'agent.turn_started').metadata.input, input);
     const removed = store.prune(1_000, 10_000);
     assert.ok(removed.inbound > 0);
     assert.equal(store.stats().activities, before.length);
-    assert.deepEqual(
-      store.listActivities({ limit: 100 }).activities.map((item) => item.id),
-      before.map((item) => item.id),
-    );
+    assert.deepEqual(store.listActivities({ limit: 100 }).activities, before);
   });
 
   it('lists cognition epochs as selectable activity sessions without native ids', () => {

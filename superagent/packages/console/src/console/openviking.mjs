@@ -126,7 +126,7 @@ function memoryExcerpts(input) {
       excerpts.push({
         kind: marker[1], who: ['owner', 'sender'].includes(who) ? who : null,
         uri: uri ? redactSensitive(uri).slice(0, 1000) : null,
-        text: text.slice(0, 12000), clipped: !complete || text.length > 12000,
+        text, clipped: !complete,
       });
       if (!complete) break;
       if (closing) rest = rest.slice(closing.index + closing[0].length);

@@ -181,7 +181,17 @@ test('drawer async loaders isolate tab generations, defer phase=after to Tab 1, 
       caseId: 'alpha:100:decision:-:-',
       anchor: { seq: 100, eventId: 'e100', at: 1000, knownAt: 1000, content: { text: 'Hi' } },
       decisionPoint: { ts: 1001, selected: 'delivered', tool: null, ledger: { outcome: 'delivered', at: 1001 } },
-      router: { observed: [], memory: [], actionEvidence: [], sideEffects: [] },
+      router: {
+        observed: [{
+          kind: 'agent.turn_started', id: 101, at: 1000,
+          input: { text: [
+            '[chat=room event=e100] Hi',
+            '[daemon preferences event=e100: preferences]', 'p'.repeat(8000) + ' tail',
+            '[daemon recall event=e100: recall]', 'recalled text',
+          ].join('\n') },
+        }],
+        memory: [], actionEvidence: [], sideEffects: [],
+      },
       targets: [],
       localContext: { phase: 'before', offset: 0, nextOffset: null, entries: [] },
       coverage: {},
@@ -193,6 +203,15 @@ test('drawer async loaders isolate tab generations, defer phase=after to Tab 1, 
     drawerBody.querySelector('[data-tab="basis"]').onclick();
     assert.equal(drawerBody.querySelector('.skeleton'), null);
     assert.ok(drawerBody.querySelector('.act-compact-timeline'));
+    assert.equal(drawerBody.querySelector('[data-kind="message"]').open, true);
+    for (const kind of ['preferences', 'recall']) {
+      const details = drawerBody.querySelector(`[data-kind="${kind}"]`);
+      assert.equal(details.open, false);
+      assert.equal(details.querySelector('.act-prompt-content'), null);
+      details.open = true;
+      details.ontoggle({ currentTarget: details });
+      assert.match(details.querySelector('p').textContent, /tail$|recalled text$/);
+    }
 
     // Switching to Tab 1 (context) now lazily fetches phase=after.
     drawerBody.querySelector('[data-tab="context"]').onclick();

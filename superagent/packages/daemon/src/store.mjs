@@ -9,6 +9,7 @@ import {
   activityDefinition,
   cleanActivityMetadata,
   cleanActivityText,
+  isActivityEvidence,
   reasonLabel,
 } from './activity.mjs';
 import { MeetingStore, migrateMeetingStore } from './meeting/store.mjs';
@@ -93,8 +94,8 @@ function parseJsonObject(value) {
   }
 }
 
-function maskPublicIdentifiers(value) {
-  return cleanActivityText(value, 4000)
+function maskPublicIdentifiers(value, limit = 4000) {
+  return cleanActivityText(value, limit)
     .replace(/\b(?:om|oc|ou|on|omt|cli)_[A-Za-z0-9_-]{6,}\b/g, '[LARK_ID]');
 }
 
@@ -141,11 +142,12 @@ function publicMetadataValue(value) {
   return value;
 }
 
-function publicMetadata(value) {
+function publicMetadata(value, kind) {
   return Object.fromEntries(
     Object.entries(value)
       .filter(([key]) => PUBLIC_METADATA_KEYS.has(key))
-      .map(([key, child]) => [key, publicMetadataValue(child)]),
+      .map(([key, child]) => [key, isActivityEvidence(kind, key, child)
+        ? maskPublicIdentifiers(child, Infinity) : publicMetadataValue(child)]),
   );
 }
 
@@ -168,7 +170,7 @@ function rowToPublicActivity(row) {
     inboundSeq: row.inbound_seq === null ? null : number(row.inbound_seq),
     outboxId: row.outbox_id === null ? null : number(row.outbox_id),
     status: row.status,
-    metadata: publicMetadata(parseJsonObject(row.detail_json)),
+    metadata: publicMetadata(parseJsonObject(row.detail_json), row.kind),
     createdAtMs: number(row.occurred_at_ms),
   };
 }
@@ -565,7 +567,7 @@ export class Store {
       throw new Error('activity requires eventKey and kind');
     }
     const definition = activityDefinition(activity.kind);
-    const metadata = cleanActivityMetadata(activity.metadata);
+    const metadata = cleanActivityMetadata(activity.metadata, activity.kind);
     const source = this.resolveActivitySource(activity);
     const result = this.insertActivityStatement.run(
       cleanActivityText(activity.eventKey, 500),
