@@ -1,4 +1,7 @@
-import type { FilePreviewBreadcrumbMenuProps } from './file-preview-breadcrumb-menu.js';
+import type { Ref } from 'react';
+import type { RootAttributes } from '../../shared/root-attributes.js';
+export type { FilePreviewHiddenPathMenuSlotProps } from './file-preview-breadcrumb-menu.js';
+import type { FilePreviewHiddenPathMenuSlotProps } from './file-preview-breadcrumb-menu.js';
 import type { FilePreviewLabels } from './label-types.js';
 export type { FilePreviewLabels } from './label-types.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
@@ -10,29 +13,21 @@ export type {
   FilePreviewActionItems,
   FilePreviewActionSource,
 } from './action-types.js';
-import type { Locale } from '../../shared/locale.js';
 import type { FilePreviewToolbarOptions } from './toolbar-types.js';
 export type { FilePreviewToolbarOptions } from './toolbar-types.js';
 import type {
-  ConfirmSlotProps,
-  DownloadSlotProps,
+  FilePreviewConfirmFallbackSlotProps,
+  FilePreviewDownloadFallbackSlotProps,
   FileViewerResource,
   ViewerHandle,
 } from './viewer-types.js';
 export type {
-  ConfirmSlotProps,
-  DownloadSlotProps,
+  FilePreviewConfirmFallbackSlotProps,
+  FilePreviewDownloadFallbackSlotProps,
   FileViewerResource,
   ViewerHandle,
 } from './viewer-types.js';
-import type {
-  ComponentType,
-  ForwardRefExoticComponent,
-  HTMLAttributes,
-  PropsWithoutRef,
-  ReactNode,
-  RefAttributes,
-} from 'react';
+import type { ComponentType, ReactNode } from 'react';
 
 /**
  * 要预览的内容及文件信息。提供多个来源时，按 `content`、`file`、`url`
@@ -91,6 +86,9 @@ export interface FilePreviewSource {
  * header actions.
  */
 export interface FilePreviewTabBase {
+  /** Delays the path reveal while the host is still resolving adjacent controls. */
+  breadcrumbPending?: boolean;
+
   /**
    * 页签唯一标识。
    * Unique tab key.
@@ -232,7 +230,7 @@ export interface FilePreviewFileTab extends FilePreviewTabBase {
    * Resolves Markdown images; the host owns relative paths, authentication and URL lifetime. */
   resolveImage?: (src: string, source: FilePreviewSource) => Promise<string>;
   /** 分级切换意图；受控时宿主更新 activeLevelKey。 Content-level selection intent. */
-  onLevelChange?: (key: string) => void;
+  onActiveLevelChange?: (key: string) => void;
   /**
    * 文件编辑配置；省略时只读。
    * File-editing options; omit them for a read-only preview.
@@ -349,7 +347,7 @@ export interface FilePreviewDirectoryTab extends FilePreviewTabBase {
    * 非受控时的初始层级 key，省略时选中第一级。
    * Initial level key when uncontrolled; the first level is selected when omitted.
    */
-  defaultLevelKey?: string;
+  defaultActiveLevelKey?: string;
   /** 目录摘要的伴随图片资源。 Companion images shared by directory summary levels. */
   resources?: readonly FileViewerResource[];
   /** 宿主解析当前摘要的 Markdown 图片。 Host resolution of Markdown images in the active summary. */
@@ -445,6 +443,8 @@ export interface FilePreviewOperations {
  * The default toolbar and host overrides in `slots.actions` share this context.
  */
 export interface FilePreviewActions {
+  /** 当前编辑草稿，可为空字符串；未进入编辑态时省略。The current draft, which may be empty; omitted outside editing. */
+  draft?: string;
   /** Active source/path for host commands; changing levels updates these values. */
   source?: FilePreviewSource;
   path?: string;
@@ -462,8 +462,6 @@ export interface FilePreviewActions {
   canSwitchView: boolean;
   /** 是否处于编辑态。Whether the tab is being edited. */
   editing: boolean;
-  /** 当前编辑草稿，可为空字符串；未进入编辑态时省略。The current draft, which may be empty; omitted outside editing. */
-  draft?: string;
   /** 是否有保存或读取在进行中。Whether a save or load is in flight. */
   busy: boolean;
   /** 该页签是否可编辑，即可提供 `editing`。Whether the tab is editable. */
@@ -489,11 +487,7 @@ export interface FilePreviewActions {
  */
 export interface FilePreviewHeaderSlots {
   /** Replaces the menu for collapsed URI ancestors with the host's design-system menu. */
-  hiddenPathMenu?: ComponentType<FilePreviewBreadcrumbMenuProps>;
-  /** Delays the path reveal while the host is still resolving adjacent controls. */
-  breadcrumbPending?: boolean;
-  /** 替换默认工具栏。Replaces the default toolbar; use null to hide it. */
-  actions?: ReactNode | ((actions: FilePreviewActions) => ReactNode);
+  hiddenPathMenu?: ComponentType<FilePreviewHiddenPathMenuSlotProps>;
   /** 追加到默认工具栏的宿主操作。Host actions appended to the default toolbar. */
   extraActions?: ReactNode;
   /**
@@ -502,6 +496,8 @@ export interface FilePreviewHeaderSlots {
    * or a version label; omit it when not needed.
    */
   titleExtra?: ReactNode;
+  /** 替换默认工具栏。Replaces the default toolbar; use null to hide it. */
+  actions?: ComponentType<FilePreviewActionsSlotProps> | null;
   /**
    * 正文下方的补充信息，例如字符数、更新时间或保留策略控件。渲染在正文与
    * 滚动容器之外，不随正文滚动。
@@ -553,7 +549,7 @@ export interface FilePreviewFileTabSlots extends FilePreviewHeaderSlots {
    * and cancel callbacks, so it is a component rather than a node. A built-in
    * state with base copy is used when omitted.
    */
-  confirmFallback?: ComponentType<ConfirmSlotProps>;
+  confirmFallback?: ComponentType<FilePreviewConfirmFallbackSlotProps>;
   /**
    * 无法内联预览时的替代内容，通常包含下载入口。需要拿到下载与重试回调，
    * 因此是组件而不是节点。不传时使用内置提示与底座文案。
@@ -562,7 +558,7 @@ export interface FilePreviewFileTabSlots extends FilePreviewHeaderSlots {
    * component rather than a node. A built-in message with base copy is used when
    * omitted.
    */
-  downloadFallback?: ComponentType<DownloadSlotProps>;
+  downloadFallback?: ComponentType<FilePreviewDownloadFallbackSlotProps>;
 }
 
 /**
@@ -575,6 +571,15 @@ export interface FilePreviewFileTabSlots extends FilePreviewHeaderSlots {
  * base component's imperative capabilities.
  */
 export interface FilePreviewHandle {
+  /** 从已提交的视图读取编辑状态与保存命令。Read the committed editor when handling an event. */
+  getEditor: () => {
+    editing: boolean;
+    busy: boolean;
+    dirty: boolean;
+    draft?: string;
+    path?: string;
+    save: () => Promise<boolean>;
+  };
   /**
    * 切到指定 key 的页签。等待放弃草稿确认时返回 `false`，确认后继续切换。
    * Switches to the tab with the given key. Returns `false` when the tab does not
@@ -602,10 +607,7 @@ export interface FilePreviewHandle {
  * content and actions per tab; file tabs also support editing options and status
  * content.
  */
-export interface FilePreviewProps extends Omit<
-  HTMLAttributes<HTMLDivElement>,
-  'children'
-> {
+interface FilePreviewBaseProps extends RootAttributes {
   /**
    * 页签列表，至少一个。每个页签用 `source` 交给组件按格式渲染，或用 `content`
    * 完全自定义渲染。
@@ -613,8 +615,6 @@ export interface FilePreviewProps extends Omit<
    * component for format rendering or renders fully custom `content`.
    */
   tabs: readonly [FilePreviewTab, ...FilePreviewTab[]];
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
   /**
    * 受控的当前页签 key。传入时由宿主决定当前页签，组件只上报切换意图。
    * The controlled active tab key. When given, the host owns the active tab and
@@ -626,16 +626,14 @@ export interface FilePreviewProps extends Omit<
    * Initial tab key when uncontrolled; the first tab is selected when omitted.
    */
   defaultActiveKey?: string;
+  /**
+   * 请求切换时上报目标 key。受控时由宿主更新 activeKey 后才退出原页签。
+   * Requests the given tab. A controlled selection waits for the host to update activeKey.
+   */
+  onActiveChange?: (key: string) => void;
   /** Host visibility switches, true by default when supported. False hides the
    * control for every tab, even when that tab enables it. */
   toolbar?: FilePreviewToolbarOptions;
-  /**
-   * 当前页签变化后触发，参数为新的页签 key。
-   * Called after the active tab changes, with the new tab key.
-   */
-  onActiveKeyChange?: (key: string) => void;
-  /** Reports editing state to hosts that guard navigation outside this component. */
-  onEditingStateChange?: (editing: boolean, dirty: boolean) => void;
   /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
   slots?: { errorFallback?: ErrorFallback };
   /**
@@ -644,15 +642,24 @@ export interface FilePreviewProps extends Omit<
    * by field.
    */
   labels?: FilePreviewLabels;
+  /** Reports editing state to hosts that guard navigation outside this component. */
+  onEditingStateChange?: (editing: boolean, dirty: boolean) => void;
 }
+
+/** 默认打开首个页签。受控时回写 activeKey。Pair activeKey with onActiveChange or use defaultActiveKey. */
+export type FilePreviewProps = FilePreviewBaseProps &
+  (
+    | { activeKey?: never }
+    | { defaultActiveKey?: never; onActiveChange: (key: string) => void }
+  );
 
 /**
  * 文件预览组件，可通过 ref 切换或查询当前页签。
  * A file-preview component whose ref supports switching and querying tabs.
  */
-export type FilePreviewComponent = ForwardRefExoticComponent<
-  PropsWithoutRef<FilePreviewProps> & RefAttributes<FilePreviewHandle>
->;
+export type FilePreviewComponent = (
+  props: FilePreviewProps & { ref?: Ref<FilePreviewHandle> },
+) => import('react').ReactElement | null;
 
 /**
  * 文件页签的视图模式。底座的 `ViewerViewMode` 是不透明的字符串，这里只收
@@ -664,3 +671,5 @@ export type FilePreviewComponent = ForwardRefExoticComponent<
  * (Word layout/reading, CAD 2D/3D) are managed by the base and its adapters.
  */
 export type FilePreviewViewMode = 'preview' | 'source';
+
+export type FilePreviewActionsSlotProps = FilePreviewActions;

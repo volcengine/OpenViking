@@ -1013,6 +1013,20 @@ class CompileLifecycle:
         runs = await self._store.list_runs(account_id, owner_user_id, compile_name, task_id=task_id)
         return runs[0] if runs else None
 
+    async def record_run_failure(self, task: TaskRecord, message: str) -> None:
+        """Save the sanitized error for a running named compile without restoring its output."""
+        name = self._compile_name(task)
+        if not name:
+            return
+        await self._store.update_run(
+            task.account_id,
+            self._owner_user_id(task),
+            name,
+            task.task_id,
+            {"status": "failed", "finished_at": time.time(), "error": message},
+            expected={"status": "running"},
+        )
+
     async def cancel_queued_run(self, task: TaskRecord) -> None:
         meta = (task.meta.get("request") or {}).get("compile") or {}
         name, owner = meta.get("compile_name"), meta.get("owner_user_id")
@@ -1569,12 +1583,11 @@ class CompileLifecycle:
             if not meta["start_snapshot"]:
                 raise FailedPreconditionError("Compile start snapshot is unavailable")
             await self._save_run(task, run)
-        # The Skill is read live, so its contents never decide between incremental and full.
+        # is_full_mode forces only this run to be full. Success advances the baseline as usual.
         incremental = bool(
             compile_name
             and progress.get("source_commit")
-            and (request.get("instruction") or "") == (progress.get("instruction") or "")
-            and (request.get("args") or {}).get("model_name", "") == progress.get("model_name")
+            and request["compile"].get("is_full_mode") is not True
         )
         meta["mode"] = "incremental" if incremental else "full"
         meta["base_snapshot"] = progress.get("source_commit") if incremental else None
@@ -2035,9 +2048,6 @@ class CompileLifecycle:
                     after["progress"] = {
                         "source_commit": run["meta"]["start_snapshot"],
                         "processed_roots": list(run["params"]["from"]),
-                        "instruction": run["params"].get("instruction"),
-                        # Empty uses Runtime's default model selection.
-                        "model_name": (run["params"].get("args") or {}).get("model_name", ""),
                     }
                 if same_json_value(state, after):
                     return

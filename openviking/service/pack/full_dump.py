@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Transfer FullDump v1 directories without a server-side outer ZIP."""
+"""Transfer FullDump v2 directories without a server-side outer ZIP."""
 
 import json
 import re
@@ -13,7 +13,7 @@ import anyio
 
 from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.storage.ovpack.format import sha256_file
-from openviking.storage.ovpack.full_dump import _disk, _read_json
+from openviking.storage.ovpack.full_dump import _disk, read_full_dump_manifest
 from openviking_cli.exceptions import InvalidArgumentError
 
 FULL_DUMP_TASK_TYPES = frozenset({"pack_backup_full", "pack_restore_full"})
@@ -44,8 +44,7 @@ def validate_paths(names, limit):
 
 
 def _manifest_inventory(path):
-    manifest = _read_json(path)
-    files = manifest.get("files") if isinstance(manifest, dict) else None
+    files = read_full_dump_manifest(path)["files"]
     if not isinstance(files, dict) or MANIFEST in files:
         raise InvalidArgumentError("Invalid full dump inventory")
     return files
@@ -86,19 +85,17 @@ class FullDumpTransfer:
         if len({item["temp_file_id"] for item in files}) != len(files):
             raise InvalidArgumentError("Full dump upload IDs must be unique")
 
-    async def uploaded_sizes(self, files, ctx, *, check_expiry=False, metadata=None):
+    async def uploaded_sizes(self, files, ctx):
         await _disk(self.validate_uploads, files)
         sizes = {}
+        metadata = {}
         for item in files:
             upload_id = item["temp_file_id"]
-            meta = await self.store.full_restore_upload_metadata(
-                upload_id, ctx, check_expiry=check_expiry
-            )
+            meta = await self.store.full_restore_upload_metadata(upload_id, ctx)
             sizes[item["path"]] = meta["size"]
-            if metadata is not None:
-                metadata[upload_id] = meta
+            metadata[upload_id] = meta
         self.check_sizes(sizes)
-        return sizes
+        return sizes, metadata
 
     async def bundle_uploads(self, manifest_id, part_ids, ctx):
         meta = await self.store.full_restore_upload_metadata(manifest_id, ctx, check_expiry=True)
@@ -170,18 +167,18 @@ class FullDumpTransfer:
             with anyio.CancelScope(shield=True):
                 await _disk(shutil.rmtree, directory)
 
-    async def restore(self, files, ctx, before_write, *, resolver_factory):
-        metadata = {}
-        sizes = await self.uploaded_sizes(files, ctx, metadata=metadata)
+    async def restore(self, files, ctx, before_write):
+        sizes, metadata = await self.uploaded_sizes(files, ctx)
         uploads = {item["path"]: item["temp_file_id"] for item in files}
-        positions = {name: pos for pos, name in enumerate(uploads, 1)}
-        resolve_part = resolver_factory(
-            self.store, list(uploads.values()), ctx, shared_metadata=metadata
-        )
         sources = AsyncExitStack()
 
         async def open_source(name):
-            local_path = Path(await sources.enter_async_context(resolve_part(positions[name])))
+            upload_id = uploads[name]
+            resolved = await self.store.resolve_for_consume(
+                upload_id, ctx, _shared_meta=metadata[upload_id]
+            )
+            sources.push_async_callback(resolved.cleanup)
+            local_path = Path(resolved.local_path)
             if (await _disk(local_path.stat)).st_size != sizes[name]:
                 raise InvalidArgumentError("Full dump upload length changed")
             return local_path

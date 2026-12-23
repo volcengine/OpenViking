@@ -95,6 +95,8 @@ class _GrepMixin:
         before_context: int = 0,
         after_context: int = 0,
         force_fs: bool = False,
+        # Keep legacy positional arguments stable; new output options follow.
+        files_with_matches: bool = False,
     ) -> Dict:
         """Content search by pattern or keywords.
 
@@ -125,6 +127,16 @@ class _GrepMixin:
         uris = [uri] if isinstance(uri, str) else list(dict.fromkeys(uri))
         target_arg: str | List[str] = uris[0] if len(uris) == 1 else uris
         ctx, is_dir_by_uri = await self._validate_grep_scope(uris, ctx)
+        if files_with_matches:
+            before_context = after_context = 0
+            if node_limit == 0:
+                return {
+                    "matches": [],
+                    "count": 0,
+                    "match_count": 0,
+                    "files_scanned": 0,
+                    "limit_reached": True,
+                }
 
         # Read engine and threshold from grep_config (ov.conf)
         engine = self.grep_config.engine if self.grep_config else "auto"
@@ -204,6 +216,7 @@ class _GrepMixin:
                 ctx=ctx,
                 content_transform=content_transform,
                 allowed_uris=allowed_uris,
+                **({"files_with_matches": True} if files_with_matches else {}),
                 before_context=before_context,
                 after_context=after_context,
                 is_dir_by_uri=is_dir_by_uri,
@@ -222,9 +235,10 @@ class _GrepMixin:
                 ctx=ctx,
                 allowed_uris=allowed_uris,
                 tag_filter=tag_filter,
-                include_tags=include_tags,
+                **({"files_with_matches": True} if files_with_matches else {}),
                 before_context=before_context,
                 after_context=after_context,
+                include_tags=include_tags,
                 is_dir_by_uri=is_dir_by_uri,
                 **route_kwargs,
             )
@@ -387,6 +401,7 @@ class _GrepMixin:
         ctx,
         content_transform=None,
         allowed_uris=None,
+        files_with_matches: bool = False,
         before_context=0,
         after_context=0,
         is_dir_by_uri: Optional[Dict[str, bool]] = None,
@@ -424,6 +439,7 @@ class _GrepMixin:
                     node_limit=node_limit,
                     level_limit=native_level_limit,
                     ctx=ctx,
+                    **({"files_with_matches": True} if files_with_matches else {}),
                     before_context=before_context,
                     after_context=after_context,
                 )
@@ -444,6 +460,7 @@ class _GrepMixin:
             ctx=ctx,
             content_transform=content_transform,
             allowed_uris=allowed_uris,
+            **({"files_with_matches": True} if files_with_matches else {}),
             before_context=before_context,
             after_context=after_context,
             is_dir_by_uri=is_dir_by_uri,
@@ -461,9 +478,10 @@ class _GrepMixin:
         ctx,
         allowed_uris=None,
         tag_filter=None,
-        include_tags=False,
+        files_with_matches: bool = False,
         before_context=0,
         after_context=0,
+        include_tags=False,
         engine="vikingdb_then_fs",
         is_dir_by_uri: Optional[Dict[str, bool]] = None,
     ):
@@ -572,6 +590,7 @@ class _GrepMixin:
                 "node_limit": node_limit,
                 "level_limit": level_limit,
                 "ctx": ctx,
+                **({"files_with_matches": True} if files_with_matches else {}),
                 "before_context": before_context,
                 "after_context": after_context,
             }
@@ -603,11 +622,12 @@ class _GrepMixin:
             grep_result = await self._grep_in_files(
                 candidate_uris,
                 pattern,
-                case_insensitive,
-                node_limit,
-                ctx,
-                before_context,
-                after_context,
+                case_insensitive=case_insensitive,
+                node_limit=node_limit,
+                ctx=ctx,
+                **({"files_with_matches": True} if files_with_matches else {}),
+                before_context=before_context,
+                after_context=after_context,
             )
         else:
             grep_result = {"matches": [], "count": 0, "match_count": 0, "files_scanned": 0}
@@ -671,6 +691,7 @@ class _GrepMixin:
         case_insensitive: bool,
         node_limit: Optional[int],
         ctx: Optional[RequestContext],
+        files_with_matches: bool = False,
         before_context: int = 0,
         after_context: int = 0,
     ) -> Dict:
@@ -694,9 +715,9 @@ class _GrepMixin:
                 file_uri,
                 content.splitlines(),
                 compiled_pattern,
-                remaining_limit,
-                before_context,
-                after_context,
+                1 if files_with_matches else remaining_limit,
+                0 if files_with_matches else before_context,
+                0 if files_with_matches else after_context,
             )
             for match in matches:
                 match["size"] = len(content_bytes)
@@ -720,6 +741,7 @@ class _GrepMixin:
         node_limit: Optional[int] = None,
         level_limit: int = 10,
         ctx: Optional[RequestContext] = None,
+        files_with_matches: bool = False,
         before_context: int = 0,
         after_context: int = 0,
     ) -> Dict:
@@ -769,19 +791,31 @@ class _GrepMixin:
                 if not single_scope and is_session_uri(scope_uri) and level_limit is not None
                 else level_limit
             )
-            return await self._async_agfs.grep(
-                path=path,
-                pattern=pattern,
-                recursive=True,
-                case_insensitive=case_insensitive,
-                stream=False,
-                node_limit=node_limit,
-                exclude_path=excluded_path,
-                level_limit=scope_level_limit,
-                before_context=before_context,
-                after_context=after_context,
-                max_threads=max_threads_by_scope.get(scope_uri),
-            )
+            try:
+                return await self._async_agfs.grep(
+                    path=path,
+                    pattern=pattern,
+                    recursive=True,
+                    case_insensitive=case_insensitive,
+                    stream=False,
+                    node_limit=node_limit,
+                    exclude_path=excluded_path,
+                    level_limit=scope_level_limit,
+                    before_context=before_context,
+                    after_context=after_context,
+                    max_threads=max_threads_by_scope.get(scope_uri),
+                    **({"files_with_matches": True} if files_with_matches else {}),
+                )
+            except TypeError as exc:
+                if (
+                    files_with_matches
+                    and "files_with_matches" in str(exc)
+                    and "unexpected keyword" in str(exc)
+                ):
+                    raise NotImplementedError(
+                        "AGFS binding does not support matching-file mode"
+                    ) from exc
+                raise
 
         try:
             raw_results = await asyncio.gather(
@@ -828,8 +862,8 @@ class _GrepMixin:
                 continue
 
             line_no = match.get("line", match.get("line_number", 0))
-            if not single_scope:
-                match_key = (file_uri, line_no)
+            if not single_scope or files_with_matches:
+                match_key = (file_uri, 0 if files_with_matches else line_no)
                 if match_key in seen_keys:
                     continue
                 seen_keys.add(match_key)
@@ -911,6 +945,7 @@ class _GrepMixin:
         ctx: Optional[RequestContext] = None,
         content_transform: Optional[Callable[[str, str], str]] = None,
         allowed_uris: Optional[Set[str]] = None,
+        files_with_matches: bool = False,
         before_context: int = 0,
         after_context: int = 0,
         is_dir_by_uri: Optional[Dict[str, bool]] = None,
@@ -952,6 +987,7 @@ class _GrepMixin:
             node_limit=node_limit,
             ctx=ctx,
             content_transform=content_transform,
+            **({"files_with_matches": True} if files_with_matches else {}),
             before_context=before_context,
             after_context=after_context,
             authorized=True,
@@ -1105,6 +1141,7 @@ class _GrepMixin:
         node_limit: Optional[int],
         ctx: Optional[RequestContext] = None,
         content_transform: Optional[Callable[[str, str], str]] = None,
+        files_with_matches: bool = False,
         before_context: int = 0,
         after_context: int = 0,
         *,
@@ -1121,10 +1158,10 @@ class _GrepMixin:
                     entry_uri,
                     compiled_pattern,
                     ctx,
-                    node_limit=remaining_limit,
+                    node_limit=1 if files_with_matches else remaining_limit,
                     content_transform=content_transform,
-                    before_context=before_context,
-                    after_context=after_context,
+                    before_context=0 if files_with_matches else before_context,
+                    after_context=0 if files_with_matches else after_context,
                     authorized=authorized,
                 )
                 for entry_uri in batch_uris

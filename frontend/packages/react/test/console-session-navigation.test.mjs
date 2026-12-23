@@ -31,15 +31,15 @@ test('host session navigation reflects native creation without restarting its st
       yield { type: 'complete', text: 'answer' };
     },
   };
-  function Host({ currentId }) {
+  function Host({ activeKey }) {
     view = useConversation(
       {
         chatOptions: { service },
         conversation: {
           sessions: {
             items: [{ id: 'external', title: 'Host title' }],
-            currentId,
-            onSelect: (id) => {
+            activeKey,
+            onActiveChange: (id) => {
               notified = id;
             },
             onNew: () => {
@@ -60,8 +60,8 @@ test('host session navigation reflects native creation without restarting its st
       await tick();
     });
     assert.equal(notified, 'created');
-    await act(() => root.render(createElement(Host, { currentId: 'created' })));
-    assert.equal(view.isSending, true);
+    await act(() => root.render(createElement(Host, { activeKey: 'created' })));
+    assert.equal(view.sending, true);
     assert.deepEqual(loads, []);
     assert.equal(view.sessions.items[0].title, 'Host title');
     await act(async () => {
@@ -70,11 +70,11 @@ test('host session navigation reflects native creation without restarting its st
     });
     assert.equal(view.messages.at(-1).parts[0].text, 'answer');
     await act(async () => {
-      root.render(createElement(Host, { currentId: 'external' }));
+      root.render(createElement(Host, { activeKey: 'external' }));
       await tick();
     });
     assert.deepEqual(loads, ['external']);
-    assert.equal(view.sessions.currentId, 'external');
+    assert.equal(view.sessions.activeKey, 'external');
     await act(() => view.sessions.onNew());
     assert.equal(notified, 'new');
   } finally {

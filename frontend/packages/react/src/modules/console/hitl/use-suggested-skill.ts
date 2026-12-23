@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
+import type { VikingBotInteractionControlSlotProps } from '../../../components/viking-bot/interaction/field-types.js';
 import type { CompilePickerScope } from './picker-fields.js';
 import { statCompileLocation } from './directory-validation.js';
 import { parseCompileUri } from './uris.js';
 
 export function useSuggestedSkill(
-  field: VikingBotInteractionFieldContext<string>,
+  field: VikingBotInteractionControlSlotProps<string>,
   uri: string | undefined,
   scope: CompilePickerScope,
 ) {
@@ -14,7 +14,7 @@ export function useSuggestedSkill(
   current.current = field;
   const [checking, setChecking] = useState(false);
   const { client, requestOptions: options } = scope;
-  const { baseURL, apiKey, accountId, resourceId, userId, signal } =
+  const { baseUrl, apiKey, accountId, resourceId, userId, signal } =
     options ?? {};
   // A single recommendation is selected only after checking its scoped entry.
   // Cleanup cancels stale reads on scope changes or when this field unmounts.
@@ -27,7 +27,7 @@ export function useSuggestedSkill(
       : request.signal;
     setChecking(true);
     void statCompileLocation(client, path, {
-      baseURL,
+      baseUrl,
       apiKey,
       accountId,
       resourceId,
@@ -52,7 +52,7 @@ export function useSuggestedSkill(
         if (!combined.aborted) setChecking(false);
       });
     return () => request.abort();
-  }, [uri, client, baseURL, apiKey, accountId, resourceId, userId, signal]);
+  }, [uri, client, baseUrl, apiKey, accountId, resourceId, userId, signal]);
   return {
     checking,
     markEdited: () => {

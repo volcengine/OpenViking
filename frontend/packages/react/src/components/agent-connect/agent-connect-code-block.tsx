@@ -12,7 +12,7 @@ import { useAgentConnectCopy } from './use-agent-connect-copy.js';
 export interface CodeBlockControls {
   visibleBlockId: string | null;
   onReveal: (_id: string | null) => void;
-  onCopy?: (_text: string) => void;
+  onCopy?: () => void;
 }
 
 interface CodeBlockProps extends CodeBlockControls {

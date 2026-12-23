@@ -114,7 +114,40 @@ class HTTPTaskWorkStore(TaskWorkStore):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        statuses: Optional[Collection[str]] = None,
     ) -> List[TaskRecord]:
+        if statuses is not None:
+            requested = tuple(dict.fromkeys(statuses))
+            if status is not None:
+                requested = (status,) if status in requested else ()
+            if not requested or (limit is not None and limit <= 0):
+                return []
+            records: Dict[str, TaskRecord] = {}
+            for status_value in requested:
+                request = wire.TasksListRequest(
+                    account_id=account_id,
+                    user_id=user_id,
+                    task_type=task_type,
+                    status=status_value,
+                    resource_id=resource_id,
+                    limit=limit,
+                    before=before,
+                    include_internal=include_internal,
+                    q=q,
+                )
+                result = await self._service.request(wire.OPERATIONS["tasks", "list"], request)
+                for task in result:
+                    record = task.to_record()
+                    records[record.task_id] = record
+            selected = sorted(
+                records.values(),
+                key=lambda task: (task.created_at, task.task_id),
+                reverse=True,
+            )
+            if before is not None:
+                selected = [task for task in selected if (task.created_at, task.task_id) < before]
+            return selected if limit is None else selected[:limit]
+
         request = wire.TasksListRequest(
             account_id=account_id,
             user_id=user_id,

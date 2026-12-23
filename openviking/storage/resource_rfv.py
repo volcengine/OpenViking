@@ -205,6 +205,27 @@ async def build_rfv_snapshot(
         for level, name in ((0, ".abstract.md"), (1, ".overview.md")):
             sidecars[("", level)] = f"{root}/{name}"
 
+    inventory = dict(inventory)
+    expected_levels: dict[str, set[int]] = {}
+    for path, (uri, is_dir) in nodes.items():
+        if is_dir:
+            levels = {level for level in (0, 1) if (path, level) in sidecars}
+        else:
+            levels = {2}
+        if levels:
+            expected_levels[uri] = levels
+    recover = getattr(vikingdb, "recover_missing_inventory_uris", None)
+    # Only full pages can lose same-timestamp ties across a page boundary.
+    if request_intent.vectorize and expected_levels and len(inventory) >= 100 and callable(recover):
+        recovered = await recover(
+            inventory,
+            expected_levels,
+            ctx=ctx,
+            output_fields=sorted(projection),
+        )
+        for record_id, record in recovered.items():
+            inventory.setdefault(record_id, record)
+
     records_by_uri_level: dict[tuple[str, int], Mapping[str, Any]] = {}
     for record in inventory.values():
         uri = str(record.get("uri") or "")

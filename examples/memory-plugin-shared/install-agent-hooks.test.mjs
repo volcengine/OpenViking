@@ -31,6 +31,8 @@ const installer = join(checkout, "examples", "memory-plugin-shared", "install.sh
 // Copilot's home follows COPILOT_HOME, not HOME, so a value from the machine
 // running the suite would send these installs into the real one.
 delete process.env.COPILOT_HOME;
+// MiniMax Code's data directory follows MINIMAX_DATA_DIR the same way.
+delete process.env.MINIMAX_DATA_DIR;
 const installedNode = spawnSync("bash", ["-c", "command -v node"], { encoding: "utf8" }).stdout.trim();
 
 /** Every `command` string a hooks configuration holds, at any depth. */
@@ -773,7 +775,9 @@ test("combined hook-host install preserves unrelated hooks and is idempotent", (
 // Installing the thin harnesses together lets one client's verification pass
 // against a directory another client happened to create, so each is installed
 // into a HOME of its own.
-for (const client of ["cursor", "trae", "trae-cn", "zcode", "copilot"]) {
+// MiniMax Code keeps its files in ~/.minimax.
+const HOST_HOME_DIR = { mcode: ".minimax" };
+for (const client of ["cursor", "trae", "trae-cn", "zcode", "copilot", "mcode"]) {
   test(`${client} installs and verifies on its own`, () => {
     const home = mkdtempSync(join(tmpdir(), `openviking-solo-${client}-`));
     try {
@@ -788,7 +792,7 @@ for (const client of ["cursor", "trae", "trae-cn", "zcode", "copilot"]) {
       assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
       assert.doesNotMatch(result.stdout, new RegExp(`^!!\\s+${client}:`, "mu"), result.stdout);
       assert.ok(existsSync(join(home, ".openviking", "agent-integrations", client, "scripts", "hook.mjs")));
-      const skills = join(home, `.${client}`, "skills");
+      const skills = join(home, HOST_HOME_DIR[client] || `.${client}`, "skills");
       for (const skill of HOST_SKILLS) assert.ok(existsSync(join(skills, skill, "SKILL.md")), skill);
       const report = doctorInstall(home, join(home, ".openviking", "agent-integrations", client, "scripts", "ov-memory-doctor.mjs"));
       assert.equal(report.client, client);
@@ -851,7 +855,7 @@ test("copilot honours COPILOT_HOME, keeps foreign entries, warns about another O
 test("validation fails a hook host whose files are missing or whose hook does not run", async () => {
   const home = mkdtempSync(join(tmpdir(), "openviking-validate-hooks-"));
   try {
-    runInstall(home, "cursor,trae,trae-cn,zcode,copilot");
+    runInstall(home, "cursor,trae,trae-cn,zcode,copilot,mcode");
     // The installer core's validation of one host, run on its own.
     const validate = async (client) => {
       let stdout = "";
@@ -866,7 +870,7 @@ test("validation fails a hook host whose files are missing or whose hook does no
       return { level, stdout };
     };
 
-    for (const client of ["cursor", "trae", "trae-cn", "zcode", "copilot"]) {
+    for (const client of ["cursor", "trae", "trae-cn", "zcode", "copilot", "mcode"]) {
       const result = await validate(client);
       assert.equal(result.level, "ok", `${client}: ${result.stdout}`);
       assert.match(result.stdout, new RegExp(`${client}: hooks, MCP and skills are configured`));

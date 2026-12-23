@@ -245,6 +245,7 @@ class IOPlayback:
                 agfs=agfs_client,
                 vector_store=vector_store,
                 vlm_resolver=ClusterVLMResolver(lambda: config),
+                content_cache_config=agfs_config.content_cache,
             )
         self._vector_store = vector_store
 

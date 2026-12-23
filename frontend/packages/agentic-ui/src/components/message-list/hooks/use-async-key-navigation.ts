@@ -7,7 +7,7 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
-  type ForwardedRef,
+  type Ref,
   type Key,
   type MutableRefObject,
 } from "react";
@@ -43,7 +43,7 @@ interface PendingNavigation<TKey extends Key> {
 interface UseAsyncKeyNavigationOptions<TItem, TKey extends Key> {
   active: boolean;
   coreRef: MutableRefObject<MessageListHandle<TKey> | null>;
-  forwardedRef: ForwardedRef<ChatMessageListHandle<TKey>>;
+  forwardedRef?: Ref<ChatMessageListHandle<TKey>>;
   getItemKey: (item: TItem, index: number) => TKey;
   items: readonly TItem[];
   listKey: Key;
@@ -51,13 +51,7 @@ interface UseAsyncKeyNavigationOptions<TItem, TKey extends Key> {
 }
 
 const cancelled = (
-  reason:
-    | "superseded"
-    | "user-input"
-    | "manual"
-    | "inactive"
-    | "list-change"
-    | "unmount",
+  reason: "superseded" | "user-input" | "manual" | "inactive" | "list-change" | "unmount",
 ): MessageListScrollResult => ({ status: "cancelled", reason });
 
 const SCROLL_KEYS = new Set([
@@ -76,7 +70,7 @@ const isEditableTarget = (target: EventTarget | null) => {
   const element = target instanceof HTMLElement ? target : null;
   return Boolean(
     element?.isContentEditable ||
-      element?.closest("input, textarea, select, [contenteditable='true']"),
+    element?.closest("input, textarea, select, [contenteditable='true']"),
   );
 };
 
@@ -124,12 +118,7 @@ export function useAsyncKeyNavigation<TItem, TKey extends Key>({
   const cancelPending = useCommittedCallback(
     (
       reason:
-        | "superseded"
-        | "user-input"
-        | "manual"
-        | "inactive"
-        | "list-change"
-        | "unmount",
+        "superseded" | "user-input" | "manual" | "inactive" | "list-change" | "unmount",
     ) => {
       const task = pendingRef.current;
       if (!task) {
@@ -173,10 +162,7 @@ export function useAsyncKeyNavigation<TItem, TKey extends Key>({
   );
 
   const scrollToKey = useCommittedCallback(
-    (
-      key: TKey,
-      options?: MessageListScrollOptions,
-    ): Promise<MessageListScrollResult> => {
+    (key: TKey, options?: MessageListScrollOptions): Promise<MessageListScrollResult> => {
       const existing = pendingRef.current;
       if (
         existing &&
@@ -310,9 +296,7 @@ export function useAsyncKeyNavigation<TItem, TKey extends Key>({
 
   const runCoreCommand = useCommittedCallback(
     (
-      command: (
-        handle: MessageListHandle<TKey>,
-      ) => Promise<MessageListScrollResult>,
+      command: (handle: MessageListHandle<TKey>) => Promise<MessageListScrollResult>,
     ): Promise<MessageListScrollResult> => {
       cancelPending("superseded");
       const handle = coreRef.current;
@@ -354,8 +338,7 @@ export function useAsyncKeyNavigation<TItem, TKey extends Key>({
       measure: () => coreRef.current?.measure(),
       scrollBy: (delta, options) =>
         runCoreCommand((core) => core.scrollBy(delta, options)),
-      scrollToEnd: (options) =>
-        runCoreCommand((core) => core.scrollToEnd(options)),
+      scrollToEnd: (options) => runCoreCommand((core) => core.scrollToEnd(options)),
       scrollToIndex: (index, options) =>
         runCoreCommand((core) => core.scrollToIndex(index, options)),
       scrollToKey,

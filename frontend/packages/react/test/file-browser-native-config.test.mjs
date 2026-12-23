@@ -116,7 +116,7 @@ test('compile configuration uses the nearest registered root and preserves draft
     await click(document.querySelector('[aria-label="Update schedule"]'));
     const edit = () =>
       document.querySelector('.ov-compile-config[role="dialog"]');
-    const input = edit().querySelector('input[name="schedule-time"]');
+    const input = edit().querySelector('[data-field="schedule-time"] input');
     await act(async () => {
       Object.getOwnPropertyDescriptor(
         window.HTMLInputElement.prototype,
@@ -131,7 +131,7 @@ test('compile configuration uses the nearest registered root and preserves draft
     await view.render(tree(fetch, uri, { locale: 'zh-CN' }));
     assert.equal(fetch.calls.length, count);
     assert.equal(
-      edit().querySelector('input[name="schedule-time"]').value,
+      edit().querySelector('[data-field="schedule-time"] input').value,
       '10:45',
     );
     await act(() => initI18n('zh'));
@@ -180,14 +180,11 @@ test('readOnly allows viewing target settings, while hiding configure removes it
       fetch.calls.some((call) => call.path.endsWith('/compile/config/update')),
       false,
     );
-    await click(
-      document.querySelector(
-        '.ov-file-browser-workflow button[aria-label="Close"]',
-      ),
-    );
-    await view.render(
-      tree(fetch, target, { previewActions: { configure: false } }),
-    );
+    const close = '.ov-file-browser-workflow button[aria-label="Close"]';
+    await click(document.querySelector(close));
+    const items = ({ defaultActions }) =>
+      defaultActions.flat().filter((item) => item.key !== 'configure');
+    await view.render(tree(fetch, target, { previewActions: { items } }));
     await openAction('Version history');
     assert.match(workflow().textContent, /Version history/);
   } finally {
