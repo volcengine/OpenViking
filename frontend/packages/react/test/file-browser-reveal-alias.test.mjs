@@ -40,12 +40,15 @@ for (const { rootUri, listedRoot, targetRoot, explicitUser } of [
       h(
         OpenVikingProvider,
         { fetch, userId: explicitUser ? 'inherited' : undefined },
-        h(FileBrowser, {
-          ref: handle,
-          rootUri,
-          dashboardKinds: [],
-          requestOptions: explicitUser ? { userId: 'default' } : undefined,
-        }),
+        h(
+          OpenVikingProvider,
+          explicitUser ? { userId: 'default' } : {},
+          h(FileBrowser, {
+            ref: handle,
+            rootUri,
+            slots: { dashboard: null },
+          }),
+        ),
       ),
     );
     try {

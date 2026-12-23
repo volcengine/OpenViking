@@ -18,8 +18,10 @@ logger = logging.getLogger(__name__)
 
 ENVIRONMENT_PREFIX = "OPENVIKING_GATEWAY_"
 PUBLIC_OPENVIKING_URLS = frozenset({"https://api.vikingdb.cn-beijing.volces.com/openviking"})
-# Both hosts mount the gateway here; public_url is the origin in front of it.
-MOUNT_PATH = "/gateway"
+# Both hosts mount the gateway at MOUNT_PATH (and LEGACY_MOUNT_PATH); public_url is the origin in front of it.
+MOUNT_PATH = "/context"
+LEGACY_MOUNT_PATH = "/gateway"
+MOUNT_PATHS = (MOUNT_PATH, LEGACY_MOUNT_PATH)
 
 
 def normalize_url(value: str) -> str:

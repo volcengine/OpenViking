@@ -880,6 +880,16 @@ impl FileSystem for ArcFileSystem {
         self.0.read_internal_dir(path).await
     }
 
+    /// Forward the grep path, pattern, and options to the wrapped filesystem.
+    async fn grep(
+        &self,
+        path: &str,
+        pattern: &str,
+        options: GrepOptions<'_>,
+    ) -> Result<GrepResult> {
+        self.0.grep(path, pattern, options).await
+    }
+
     async fn stat(&self, path: &str) -> Result<FileInfo> {
         self.0.stat(path).await
     }
@@ -2264,6 +2274,23 @@ mod tests {
         assert_eq!(result.matches.len(), 1);
         assert_eq!(result.matches[0].file, "/a.txt");
         assert_eq!(result.matches[0].line, 1);
+        assert_eq!(result.matches[0].content, "foo");
+    }
+
+    /// Verify a cache miss uses the mounted plugin's grep implementation.
+    #[cfg(feature = "cache")]
+    #[tokio::test]
+    async fn test_cached_grep_routes_to_plugin() {
+        let mfs =
+            MountableFS::with_cache_runtime(crate::cache_runtime::CacheRuntime::memory(), "grep");
+        mfs.register_plugin(MockPlugin::new("mock")).await;
+        mfs.mount(test_config("mock", "/mock")).await.unwrap();
+
+        let result = mfs
+            .grep("/mock/a.txt", "foo", GrepOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(result.count, 1);
         assert_eq!(result.matches[0].content, "foo");
     }
 

@@ -1,4 +1,3 @@
-import type { VikingBotComposerProps } from '@openviking/react/components/viking-bot'
 // @vitest-environment jsdom
 import { AgentPanel as AgentConversation } from '#/features/workbench/filesystem/components/agent-panel'
 import { registerFilesystemAgentSessionId } from '#/features/workbench/filesystem/lib/utils'
@@ -13,7 +12,7 @@ function AgentPanel(
   return (
     <AgentConversation {...props}>
       {(conversation) => (
-        <Console mode="conversation" conversation={conversation} />
+        <Console modes={['conversation']} conversation={conversation} />
       )}
     </AgentConversation>
   )
@@ -58,29 +57,6 @@ vi.mock('#/features/workbench/sessions/lib/use-sessions', () => ({
     isLoading: false,
   }),
   useSessionMessages: m.history,
-}))
-vi.mock('@openviking/react/components/viking-bot', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  VikingBotComposer: ({
-    value,
-    onValueChange,
-    onSend,
-    disabled,
-    labels,
-  }: VikingBotComposerProps) => (
-    <div>
-      <input
-        value={value}
-        onChange={(event) => onValueChange?.(event.target.value)}
-      />
-      <button
-        disabled={disabled}
-        onClick={() => onSend?.({ text: value, attachments: [] })}
-      >
-        {labels?.send}
-      </button>
-    </div>
-  ),
 }))
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()

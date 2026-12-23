@@ -1,4 +1,4 @@
-use crate::cli::{Cli, Commands, CompileCommands, ObserverCommands, SnapshotCmd};
+use crate::cli::{Cli, Commands, CompileCommands, ObserverCommands, SnapshotCmd, TaskCommands};
 use crate::handlers;
 use clap::{CommandFactory, Parser};
 
@@ -284,6 +284,42 @@ fn cli_parses_grep_context_lines() {
 }
 
 #[test]
+fn cli_grep_parses_matching_files_and_preserves_defaults() {
+    for option in ["-l", "--files-with-matches"] {
+        let cli = Cli::try_parse_from([
+            "ov",
+            "grep",
+            "needle",
+            "--uri",
+            "viking://resources",
+            option,
+            "-n",
+            "2",
+        ])
+        .expect("matching files should parse");
+        assert!(matches!(
+            cli.command,
+            Commands::Grep {
+                files_with_matches: true,
+                node_limit: 2,
+                strict: false,
+                ..
+            }
+        ));
+    }
+    let cli = Cli::try_parse_from(["ov", "grep", "needle", "--uri", "viking://resources"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Commands::Grep {
+            files_with_matches: false,
+            node_limit: 256,
+            strict: false,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn cli_find_and_search_reject_removed_peer_id_flag() {
     assert!(Cli::try_parse_from(["ov", "find", "invoice", "--peer-id", "peer-a"]).is_err());
     assert!(Cli::try_parse_from(["ov", "search", "invoice", "--peer-id", "peer-a"]).is_err());
@@ -353,17 +389,15 @@ fn cli_compile_requires_skill_and_expands_source_flags() {
         _ => panic!("expected compile command"),
     }
 
-    assert!(
-        Cli::try_parse_from([
-            "ov",
-            "compile",
-            "--from",
-            "viking://resources/a",
-            "--to",
-            "viking://resources/wiki",
-        ])
-        .is_err()
+    let parse = |to| {
+        let args = crate::cli::tests::os_args(&["ov", "compile", "--to", to]);
+        crate::cli::preprocess::CliInvocation::parse(args).cli
+    };
+    assert_eq!(
+        parse("viking://resources/wiki").err().unwrap().exit_code(),
+        2
     );
+    assert!(parse("viking://~/memories/rules").is_ok());
 }
 
 #[test]
@@ -432,7 +466,6 @@ fn cli_compile_memory_modes_accept_optional_target_and_reject_conflicts() {
         }
     }
     for options in [
-        vec![],
         vec!["unknown"],
         vec!["memory", "--skill", "memory"],
         vec!["--skill", "memory", "memory"],
@@ -1053,4 +1086,38 @@ fn compile_creation_requires_a_name() {
         );
         assert!(error.to_string().contains("--compile-name"));
     }
+}
+
+#[test]
+fn task_emit_uses_generic_task_type_and_args() {
+    let cli = Cli::try_parse_from([
+        "ov",
+        "task",
+        "emit",
+        "--task-type",
+        "directory_expire",
+        "--args",
+        "older_than:1d,scope:all",
+    ])
+    .expect("task emit should parse");
+    let Commands::Task { action } = &cli.command else {
+        panic!("expected task command");
+    };
+    let TaskCommands::Emit { task_type, args } = action else {
+        panic!("expected task emit command");
+    };
+    assert_eq!(task_type, "directory_expire");
+    assert_eq!(args.as_deref(), Some("older_than:1d,scope:all"));
+    assert!(!cli.command.supports_sudo());
+    assert!(
+        Cli::try_parse_from([
+            "ov",
+            "task",
+            "emit",
+            "directory_expire",
+            "--older_than",
+            "1d"
+        ])
+        .is_err()
+    );
 }

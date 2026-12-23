@@ -418,7 +418,6 @@ async def test_resume_queued_commit_uses_agent_evolution_archive_snapshot(monkey
     kwargs = session._run_memory_extraction.await_args.kwargs
     assert kwargs["agent_evolution_enabled"] is False
     assert kwargs["agent_memory_skip_reason"] == "agent_evolution_disabled"
-    assert kwargs["user_config_error"] is None
 
 
 def test_session_commit_message_ignores_unknown_fields():

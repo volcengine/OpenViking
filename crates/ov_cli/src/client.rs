@@ -171,7 +171,8 @@ struct CompileCreateRequest<'a> {
     #[serde(rename = "from")]
     from_uris: &'a [String],
     to: &'a str,
-    skill: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skill: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     instruction: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -439,7 +440,7 @@ impl HttpClient {
                 compile_name: Some(compile_name),
                 from_uris,
                 to,
-                skill,
+                skill: Some(skill),
                 instruction,
                 args,
             },
@@ -473,7 +474,7 @@ impl HttpClient {
         &self,
         from_uris: &[String],
         to: &str,
-        skill: &str,
+        skill: Option<&str>,
         instruction: Option<&str>,
         args: Option<&serde_json::Map<String, Value>>,
     ) -> Result<CompileAccepted> {
@@ -1034,12 +1035,13 @@ impl HttpClient {
         exclude_uri: Option<String>,
         pattern: &str,
         ignore_case: bool,
-        after_context: i32,
+        tags: &[String],
+        files_with_matches: bool,
         before_context: i32,
+        after_context: i32,
+        include_tags: bool,
         node_limit: i32,
         level_limit: i32,
-        tags: &[String],
-        include_tags: bool,
         strict: bool,
     ) -> Result<serde_json::Value> {
         let mut body = serde_json::json!({
@@ -1047,12 +1049,13 @@ impl HttpClient {
             "exclude_uri": exclude_uri,
             "pattern": pattern,
             "case_insensitive": ignore_case,
-            "after_context": (after_context > 0).then_some(after_context),
+            "tags": (!tags.is_empty()).then(|| tags),
+            "files_with_matches": files_with_matches.then_some(true),
             "before_context": (before_context > 0).then_some(before_context),
+            "after_context": (after_context > 0).then_some(after_context),
+            "include_tags": include_tags.then_some(true),
             "node_limit": node_limit,
             "level_limit": level_limit,
-            "tags": (!tags.is_empty()).then(|| tags),
-            "include_tags": include_tags.then_some(true),
             "strict": strict.then_some(true),
         });
         compact_request_body(&mut body);
@@ -1703,6 +1706,18 @@ impl HttpClient {
         self.get("/api/v1/tasks", &params).await
     }
 
+    pub async fn emit_task(
+        &self,
+        task_type: &str,
+        args: Map<String, Value>,
+    ) -> Result<serde_json::Value> {
+        let body = json!({
+            "task_type": task_type,
+            "args": Value::Object(args),
+        });
+        self.post("/api/v1/tasks/emit", &body).await
+    }
+
     // ============ Pack Methods ============
 
     async fn stream_response_to_file(
@@ -2126,7 +2141,7 @@ impl HttpClient {
     }
 
     pub async fn backup_full_dump(&self, max_part_size: Option<u64>) -> Result<Value> {
-        let mut body = json!({"wait": false});
+        let mut body = json!({});
         if let Some(size) = max_part_size {
             body["max_part_size"] = json!(size);
         }
@@ -2986,7 +3001,7 @@ mod tests {
             let request = request_rx.await.unwrap();
             assert!(request.starts_with("POST /api/v1/admin/full-backup HTTP/1.1\r\n"));
             let (_, body) = request.split_once("\r\n\r\n").unwrap();
-            let mut expected = json!({"wait": false});
+            let mut expected = json!({});
             if let Some(size) = max_part_size {
                 expected["max_part_size"] = json!(size);
             }
@@ -2997,13 +3012,16 @@ mod tests {
         }
 
         let dir = tempfile::tempdir().unwrap();
-        let (dump, archive) = (dir.path().join("dump"), dir.path().join("dump.ovpack"));
+        let dump = dir.path().join("dump");
         let part_name = "accounts/acme/data/part-0001.ovpack";
-        let manifest = json!({"kind": "openviking.full-dump", "version": 1, "files": {(part_name): {"size": 12}}}).to_string();
+        let manifest = json!({"kind": "openviking.full-dump", "version": 2, "files": {(part_name): {"size": 12}}}).to_string();
         std::fs::create_dir_all(dump.join("accounts/acme/data")).unwrap();
+        let archive = dir.path().join("dump.ovpack");
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
         let stored = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
+            .compression_method(zip::CompressionMethod::Stored)
+            .large_file(true);
+        zip.set_zip64_comment(Some("ZIP64 regression"));
         for (name, bytes) in [("full-dump.json", manifest.as_bytes()), (part_name, b"account data")] {
             std::fs::write(dump.join(name), bytes).unwrap();
             zip.start_file(name, stored).unwrap();
@@ -3025,6 +3043,44 @@ mod tests {
                 json!({"task_id": "restore", "status": "accepted"})
             );
             server.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn grep_matching_files_preserves_request_compatibility() {
+        for files_with_matches in [false, true] {
+            let (base_url, request_rx) = spawn_request_capture_server().await;
+            let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+            client
+                .grep(
+                    &["viking://resources".to_string()],
+                    None,
+                    "needle",
+                    false,
+                    &[],
+                    files_with_matches,
+                    3,
+                    4,
+                    true,
+                    2,
+                    10,
+                    false,
+                )
+                .await
+                .unwrap();
+            let request = request_rx.await.unwrap();
+            assert!(request.starts_with("POST /api/v1/search/grep "));
+            let (_, body) = request.split_once("\r\n\r\n").unwrap();
+            let body: serde_json::Value = serde_json::from_str(body).unwrap();
+            assert_eq!(
+                body.get("files_with_matches"),
+                files_with_matches.then_some(json!(true)).as_ref()
+            );
+            assert!(body.get("strict").is_none());
+            assert_eq!(body["node_limit"], 2);
+            assert_eq!(body["before_context"], 3);
+            assert_eq!(body["after_context"], 4);
+            assert_eq!(body["include_tags"], true);
         }
     }
 

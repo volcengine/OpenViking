@@ -13,11 +13,10 @@ from openviking.observability.events import (
     register_event_subscriber,
     unregister_event_subscriber,
 )
-from openviking.telemetry import get_ingestion_source_type
 
 from .config import load_configuration
 from .file_reporter import FileEventReporter
-from .token_sources import get_dashboard_token_source_type
+from .token_sources import _usage_purpose, get_model_source_type
 
 logger = logging.getLogger(__name__)
 _reporter = None
@@ -67,7 +66,6 @@ def report_understanding_usage(response_id: str, response: dict) -> None:
                     "total_tokens": tokens,
                     "timestamp": updated_at * 1000,
                     "provider": "understanding_api",
-                    "usage_purpose": "resource_parse",
                 },
             )
         )
@@ -174,11 +172,7 @@ def make_subscriber(reporter, config):
         if name in {"vlm_call", "embedding_call", "understanding_call"}:
             source_type = payload.get("source_type")
             if not isinstance(source_type, str) or not source_type.strip():
-                payload["source_type"] = (
-                    get_ingestion_source_type()
-                    or get_dashboard_token_source_type(source.get("task_type"))
-                    or "unknown"
-                )
+                payload["source_type"] = get_model_source_type(source.get("task_type"))
             payload["usage_purpose"] = _usage_purpose(name, payload)
             payload["call_count"] = 1
         if name in {"vlm_call", "embedding_call"} and payload.get("cost_bearer") not in (
@@ -200,33 +194,6 @@ def make_subscriber(reporter, config):
             reporter.report(payload)
 
     return subscriber
-
-
-def _usage_purpose(name, payload):
-    purpose = payload.get("usage_purpose")
-    if isinstance(purpose, str) and purpose.strip() and purpose != "unknown":
-        return purpose
-    source_type = payload["source_type"]
-    if source_type in {"semantic_search", "skill_search"}:
-        return "search_query"
-    if name == "embedding_call":
-        return {
-            "session_commit": "memory",
-            "add_skill": "skill",
-            "add_resource": "resource",
-            "content_write": "resource",
-        }.get(source_type, "unknown")
-    if name == "vlm_call":
-        return {
-            "session_commit": "memory_extract",
-            "add_resource": "resource_parse",
-            "content_write": "resource_parse",
-            "document": "resource_parse",
-            "repository": "resource_parse",
-            "compile": "compile",
-            "add_skill": "other",
-        }.get(source_type, "unknown")
-    return "unknown"
 
 
 async def start_reporting(settings):

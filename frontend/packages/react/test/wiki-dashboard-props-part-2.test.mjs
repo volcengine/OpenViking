@@ -38,14 +38,7 @@ test('Wiki directory callbacks identify the selected file without a current dire
       kind: 'directory',
       data: { files: [file], conflictFileCount: 1 },
       onOpenDashboard: (value) => events.push(['open', value]),
-      defineActions: (value) => [
-        {
-          key: 'edit',
-          icon: h('svg'),
-          tooltip: 'Edit file',
-          onClick: () => events.push(['edit', value]),
-        },
-      ],
+      onRepairFile: (value) => events.push(['edit', value]),
     }),
   );
   for (const action of view.container.querySelectorAll(

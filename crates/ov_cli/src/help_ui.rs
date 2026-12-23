@@ -574,10 +574,16 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     CommandHelpSpec {
         path: &["grep"],
         purpose: "Search resource content with a text pattern.",
-        examples: &[HelpItem {
-            label: "ov grep \"TODO\" -u viking://projects/acme -i",
-            description: "Find case-insensitive matches in a subtree.",
-        }],
+        examples: &[
+            HelpItem {
+                label: "ov grep \"TODO\" -u viking://projects/acme -i",
+                description: "Find case-insensitive matches in a subtree.",
+            },
+            HelpItem {
+                label: "ov grep \"TODO\" -u viking://resources -l",
+                description: "List unique matching file URIs.",
+            },
+        ],
         next_steps: &[HelpItem {
             label: "ov read <uri>",
             description: "Open a matching resource.",
@@ -1047,11 +1053,39 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
                 label: "ov task cancel <task-id>",
                 description: "Cancel one task, including a cmp_ Compile task.",
             },
+            HelpItem {
+                label: "ov task emit --task-type directory_expire --args '{\"older_than\":\"1d\"}'",
+                description: "Emit a single-run directory cleanup task.",
+            },
         ],
         next_steps: &[HelpItem {
             label: "ov wait",
             description: "Wait for queued work.",
         }],
+    },
+    CommandHelpSpec {
+        path: &["task", "emit"],
+        purpose: "Emit a durable background task with task-specific arguments in --args.",
+        examples: &[
+            HelpItem {
+                label: "ov task emit --task-type directory_expire --args '{\"older_than\":\"1d\"}'",
+                description: "Delete expired caller-owned event and session data.",
+            },
+            HelpItem {
+                label: "ov task emit --task-type directory_expire --args 'scope:sessions,older_than:7d'",
+                description: "Clean only caller-owned sessions older than seven days.",
+            },
+        ],
+        next_steps: &[
+            HelpItem {
+                label: "ov task status <task-id>",
+                description: "Inspect the emitted task.",
+            },
+            HelpItem {
+                label: "ov task emit --help",
+                description: "Show generic emit options.",
+            },
+        ],
     },
     CommandHelpSpec {
         path: &["task", "watch"],
@@ -1940,6 +1974,7 @@ fn localized_option_section_title(title: &str, language: Language) -> &str {
     match title {
         "Common options" => copy(language, "Common options", "常用选项"),
         "Advanced options" => copy(language, "Advanced options", "高级选项"),
+        "Output options" => copy(language, "Output options", "输出选项"),
         "Options" => copy(language, "Options", "选项"),
         _ => title,
     }
@@ -3256,6 +3291,21 @@ mod tests {
         assert!(task.contains("status <task-id>"));
         assert!(task.contains("cancel <task-id>"));
         assert!(task.contains("list"));
+        assert!(task.contains("emit"));
+
+        let emit = strip_ansi(
+            &render_command_help_request(&os_args(&["ov", "task", "emit", "--help"]))
+                .expect("task emit help should render"),
+        );
+        assert!(emit.contains("--task-type"));
+        assert!(emit.contains("--args"));
+        assert!(!emit.contains("Subcommands"));
+        assert!(
+            !emit
+                .lines()
+                .any(|line| line.trim_start().starts_with("help ")),
+            "curated help must not advertise an unsupported plain-help command"
+        );
     }
 
     #[test]

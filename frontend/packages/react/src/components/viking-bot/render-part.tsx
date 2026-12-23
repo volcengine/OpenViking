@@ -9,7 +9,7 @@ export interface PartContext {
   /** 打开资源引用。Opens a resource reference. */
   onOpenUri?: (_uri: string) => void;
   /** 复制文本。Copies text. */
-  onCopy?: (_text: string) => void;
+  onCopy?: (_text: string) => void | Promise<void>;
 }
 
 /** 渲染一个片段。Renders one part. */

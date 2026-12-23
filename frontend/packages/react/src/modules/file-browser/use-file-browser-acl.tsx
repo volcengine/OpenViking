@@ -43,7 +43,7 @@ export function useFileBrowserAcl({
   const [generation, setGeneration] = useState(0);
   const [showMessage, toastHolder] = useMessage();
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const { baseURL, apiKey, accountId, userId, resourceId } =
+  const { baseUrl, apiKey, accountId, userId, resourceId } =
     requestOptions ?? {};
   // Equal configuration objects must not restart ACL requests or clear a pending
   // confirmation when the host rerenders to change its interface language.
@@ -53,7 +53,7 @@ export function useFileBrowserAcl({
         ? {
             client,
             requestOptions: {
-              baseURL,
+              baseUrl,
               apiKey,
               accountId,
               userId,
@@ -62,14 +62,13 @@ export function useFileBrowserAcl({
             },
           }
         : undefined,
-    [client, baseURL, apiKey, accountId, userId, resourceId, signal],
+    [client, baseUrl, apiKey, accountId, userId, resourceId, signal],
   );
   const aclEnabled = Boolean(acl);
   const enabled = aclEnabled && Boolean(client) && isAclTarget(uri);
   const { checkWrite, loadPermission } = useAclPermission({
     context,
     permissionClient,
-    resolver: options?.resolvePermission,
     aclEnabled,
     readOnly,
   });
@@ -169,8 +168,8 @@ export function useFileBrowserAcl({
             key={key}
             uri={uri}
             open={opened === key}
-            text={text}
-            locale={locale}
+            labels={text}
+
             triggerRef={triggerRef}
             context={context}
             accountId={identity.accountId}
@@ -178,17 +177,12 @@ export function useFileBrowserAcl({
             options={options}
             onClose={closeManager}
             onPermissionDenied={permissionDenied}
-            onUpdated={(report) => {
+            onUpdated={() => {
               showMessage('success', { content: currentText.current.saved });
               // Keep the Modal mounted while the manager probe refreshes; a downgrade
               // will remove the panel as soon as the authoritative check returns.
               setGeneration((value) => value + 1);
               void refresh();
-              try {
-                options?.onChange?.(report);
-              } catch {
-                // A host notification cannot undo a successful server mutation.
-              }
             }}
           />
         ) : null}

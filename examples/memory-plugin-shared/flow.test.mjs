@@ -597,10 +597,17 @@ test("hook and in-process hosts keep their peer headers and message peers across
           const primary = prompt[0];
           assert.equal(primary.headers["x-openviking-actor-peer"], peer);
           assert.equal(primary.body.peer_scope, mode === "actor" ? "actor" : undefined);
-          // Actor recall also checks the pre-git directory peer for existing memories.
+          // Actor recall also checks the pre-git directory peer for existing
+          // memories: first a stat probe of the old peer directory, then the
+          // recall itself — sessionless, so the ledger advances once per prompt.
           if (mode === "actor") {
-            assert.equal(prompt.length, 2);
-            assert.equal(prompt[1].headers["x-openviking-actor-peer"], dir.replace(/[^A-Za-z0-9._-]/g, "-"));
+            const legacy = dir.replace(/[^A-Za-z0-9._-]/g, "-");
+            assert.equal(prompt.length, 3);
+            assert.equal(prompt[1].call, `GET /api/v1/fs/stat`);
+            assert.equal(prompt[1].headers["x-openviking-actor-peer"], legacy);
+            assert.equal(prompt[2].headers["x-openviking-actor-peer"], legacy);
+            assert.equal(prompt[2].body.session_id, undefined);
+            assert.equal(prompt.filter(({ call }) => call.endsWith("/search/search")).length, 2, "exactly one extra recall, not a wrapper pair");
           } else assert.ok(prompt.every(({ headers }) => headers["x-openviking-actor-peer"] === peer));
           say("user", "what build setting did we choose?");
           say("assistant", "we chose the release build");

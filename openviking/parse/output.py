@@ -345,9 +345,9 @@ class AgfsParseOutputStore(ParseOutputStore):
         uri = self._resolve(ref, rel_path)
         kwargs = {"ctx": self._ctx} if self._ctx is not None else {}
         if hasattr(fs, "write_file_bytes"):
-            await fs.write_file_bytes(uri, content, **kwargs)
+            await fs.write_file_bytes(uri, content, auto_pathlock=False, **kwargs)
         else:
-            await fs.write_file(uri, content.decode("utf-8"), **kwargs)
+            await fs.write_file(uri, content.decode("utf-8"), auto_pathlock=False, **kwargs)
 
     async def read_bytes(self, ref: ParseArtifactRef, rel_path: str) -> bytes:
         fs = self._fs()

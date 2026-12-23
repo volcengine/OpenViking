@@ -55,7 +55,7 @@ export function compilePickerSlots({
     confirm:
       slots?.confirm ??
       (disableConfirm
-        ? (button) =>
+        ? ({ button }) =>
             cloneElement(button as ReactElement<{ disabled?: boolean }>, {
               disabled: loading,
             })

@@ -14,22 +14,24 @@ globalThis.ResizeObserver = class {
 };
 export const ok = (result) => Response.json({ status: 'ok', result });
 export async function mount(transport, props = {}, provider = {}) {
-  await initI18n((props.locale ?? provider.locale) === 'zh-CN' ? 'zh' : 'en');
+  const { locale, ...view } = props;
+  const { locale: language, ...providerOptions } = provider;
+  await initI18n((locale ?? language) === 'zh-CN' ? 'zh' : 'en');
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
   let disposed = false;
   async function waitForCommandPanel() {
     const deadline = Date.now() + 5000;
-    while (container.querySelector('.ov-console-skeleton')) {
+    while (container.querySelector('.ov-console__panel .ov-console-skeleton')) {
       if (Date.now() >= deadline) {
         throw new Error('Command panel did not finish loading');
       }
       await act(() => delay(10));
     }
   }
-  async function render(next = props, config = provider) {
-    await act(() =>
+  async function render(next = view, config = providerOptions) {
+    await act(async () =>
       root.render(
         createElement(
           StrictMode,
@@ -37,7 +39,7 @@ export async function mount(transport, props = {}, provider = {}) {
           createElement(
             OpenVikingProvider,
             {
-              baseURL: 'https://demo.invalid/gateway',
+              baseUrl: 'https://demo.invalid/gateway',
               fetch: transport,
               ...config,
             },
@@ -101,7 +103,7 @@ export async function mount(transport, props = {}, provider = {}) {
     async dispose() {
       if (disposed) return;
       disposed = true;
-      await act(() => root.unmount());
+      await act(async () => root.unmount());
       container.remove();
     },
   };

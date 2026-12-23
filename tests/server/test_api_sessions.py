@@ -506,7 +506,7 @@ async def test_direct_session_add_message_records_last_message_at(service):
     )
     assert session.meta.last_message_at == ""
 
-    session.add_message("user", [TextPart("Hello, world!")])
+    await session.add_message_async("user", [TextPart("Hello, world!")])
 
     assert session.meta.last_message_at
 
@@ -821,7 +821,7 @@ async def test_session_load_recovers_message_count_from_live_messages(service):
     await service.initialize_user_directories(ctx)
 
     session = await service.sessions.create(ctx)
-    session.add_message("user", [TextPart("我爱吃西瓜")])
+    await session.add_message_async("user", [TextPart("我爱吃西瓜")])
 
     session = await service.sessions.get(session.session_id, ctx, auto_create=False)
     session.meta.message_count = 0

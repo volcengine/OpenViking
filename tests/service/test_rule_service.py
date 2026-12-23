@@ -1263,7 +1263,7 @@ async def test_cancelling_rule_compile_stops_its_model_call(service, monkeypatch
         AsyncMock(return_value=SimpleNamespace(get_completion_async=complete)),
     )
     owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
-    task = await rules.create_compile(RuleCompileRequest(instruction="Confirm deletion."), ctx=ctx)
+    task = await rules.create_compile(instruction="Confirm deletion.", sources=[], ctx=ctx)
     try:
         await asyncio.wait_for(entered.wait(), timeout=5)
         running = await tracker.get(task.task_id, **owner)
@@ -1355,31 +1355,35 @@ async def test_compile_uses_search_pipeline_to_select_existing_rules(monkeypatch
     ]
 
 
-@pytest.mark.asyncio
-async def test_collect_sources_uses_shared_add_resource_ingestion(monkeypatch):
-    ingest = AsyncMock(return_value={"root_uri": "viking://user/alice/resources/team-rules"})
-    monkeypatch.setattr(
-        "openviking.service.rule.service.ingest_resource_request",
-        ingest,
-    )
+@pytest.fixture
+def rule_ingestion(monkeypatch):
+    """Isolate rule source handling from resource imports and storage reads."""
     service = RuleService()
     service.set_dependencies(
         fs=SimpleNamespace(),
-        resources=SimpleNamespace(add_resource=AsyncMock()),
+        resources=SimpleNamespace(),
         search=SimpleNamespace(),
-        vlm_resolver=SimpleNamespace(),
-        rules_config=None,
-        config=SimpleNamespace(),
+        vlm_resolver=None,
     )
+    ingest = AsyncMock()
+    monkeypatch.setattr("openviking.service.rule.service.ingest_resource_request", ingest)
     monkeypatch.setattr(service, "_read_source", AsyncMock(return_value="parsed rules"))
-    request = RuleCompileRequest(
-        sources=[
-            {
-                "path": "https://example.com/team-rules.md",
-                "args": {"header": "value"},
-            }
-        ]
-    )
+    return service, ingest
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path",
+    [
+        "https://example.com/team-rules.md",
+        "https://example.com/rules.zip",
+        "https://github.com/acme/rules.git",
+    ],
+)
+async def test_collect_sources_uses_shared_add_resource_ingestion(rule_ingestion, path):
+    service, ingest = rule_ingestion
+    ingest.return_value = {"root_uri": "viking://user/alice/resources/team-rules"}
+    request = RuleCompileRequest(sources=[{"path": path, "args": {"header": "value"}}])
 
     text, uris = await service._collect_sources(request, _ctx())
 
@@ -1394,14 +1398,9 @@ async def test_collect_sources_uses_shared_add_resource_ingestion(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_collect_sources_waits_for_declared_connector(monkeypatch):
-    ingest = AsyncMock(
-        return_value={
-            "status": "accepted",
-            "task_id": "connector-task",
-            "resource_id": "viking://user/alice/resources/team-rules",
-        }
-    )
+async def test_collect_sources_waits_for_declared_connector(rule_ingestion, monkeypatch):
+    service, ingest = rule_ingestion
+    ingest.return_value = {"status": "accepted", "task_id": "connector-task"}
     tracker = SimpleNamespace(
         wait=AsyncMock(
             return_value=TaskRecord(
@@ -1412,21 +1411,7 @@ async def test_collect_sources_waits_for_declared_connector(monkeypatch):
             )
         )
     )
-    monkeypatch.setattr(
-        "openviking.service.rule.service.ingest_resource_request",
-        ingest,
-    )
     monkeypatch.setattr("openviking.service.rule.service.get_task_tracker", lambda: tracker)
-    service = RuleService()
-    service.set_dependencies(
-        fs=SimpleNamespace(),
-        resources=SimpleNamespace(add_resource=AsyncMock()),
-        search=SimpleNamespace(),
-        vlm_resolver=SimpleNamespace(),
-        rules_config=None,
-        config=SimpleNamespace(),
-    )
-    monkeypatch.setattr(service, "_read_source", AsyncMock(return_value="parsed rules"))
     request = RuleCompileRequest(
         sources=[
             {
@@ -1466,17 +1451,9 @@ async def test_collect_sources_waits_for_declared_connector(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_collect_sources_surfaces_declared_connector_failure(monkeypatch):
-    monkeypatch.setattr(
-        "openviking.service.rule.service.ingest_resource_request",
-        AsyncMock(
-            return_value={
-                "status": "accepted",
-                "task_id": "connector-task",
-                "resource_id": "viking://user/alice/resources/team-rules",
-            }
-        ),
-    )
+async def test_collect_sources_surfaces_declared_connector_failure(rule_ingestion, monkeypatch):
+    service, ingest = rule_ingestion
+    ingest.return_value = {"status": "accepted", "task_id": "connector-task"}
     tracker = SimpleNamespace(
         wait=AsyncMock(
             return_value=TaskRecord(
@@ -1488,15 +1465,6 @@ async def test_collect_sources_surfaces_declared_connector_failure(monkeypatch):
         )
     )
     monkeypatch.setattr("openviking.service.rule.service.get_task_tracker", lambda: tracker)
-    service = RuleService()
-    service.set_dependencies(
-        fs=SimpleNamespace(),
-        resources=SimpleNamespace(),
-        search=SimpleNamespace(),
-        vlm_resolver=SimpleNamespace(),
-        rules_config=None,
-        config=SimpleNamespace(),
-    )
     request = RuleCompileRequest(
         sources=[
             {
@@ -1520,62 +1488,13 @@ async def test_collect_sources_surfaces_declared_connector_failure(monkeypatch):
     ],
 )
 async def test_collect_sources_rejects_obvious_multimodal_inputs_before_ingestion(
-    monkeypatch,
-    source,
+    rule_ingestion, source
 ):
-    ingest = AsyncMock()
-    monkeypatch.setattr(
-        "openviking.service.rule.service.ingest_resource_request",
-        ingest,
-    )
-    service = RuleService()
-    service.set_dependencies(
-        fs=SimpleNamespace(),
-        resources=SimpleNamespace(),
-        search=SimpleNamespace(),
-        vlm_resolver=SimpleNamespace(),
-        rules_config=None,
-        config=SimpleNamespace(),
-    )
-
+    service, ingest = rule_ingestion
     with pytest.raises(InvalidArgumentError, match="multimodal"):
         await service._collect_sources(RuleCompileRequest(sources=[source]), _ctx())
 
     ingest.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "path",
-    [
-        "https://example.com/rules.zip",
-        "https://github.com/acme/rules.git",
-    ],
-)
-async def test_collect_sources_allows_archive_and_git_inputs(monkeypatch, path):
-    ingest = AsyncMock(return_value={"root_uri": "viking://user/alice/resources/rules"})
-    monkeypatch.setattr(
-        "openviking.service.rule.service.ingest_resource_request",
-        ingest,
-    )
-    service = RuleService()
-    service.set_dependencies(
-        fs=SimpleNamespace(),
-        resources=SimpleNamespace(),
-        search=SimpleNamespace(),
-        vlm_resolver=SimpleNamespace(),
-        rules_config=None,
-        config=SimpleNamespace(),
-    )
-    monkeypatch.setattr(service, "_read_source", AsyncMock(return_value="parsed rules"))
-
-    text, _ = await service._collect_sources(
-        RuleCompileRequest(sources=[{"path": path}]),
-        _ctx(),
-    )
-
-    assert text == "parsed rules"
-    assert ingest.await_args.kwargs["wait"] is True
 
 
 @pytest.mark.asyncio
