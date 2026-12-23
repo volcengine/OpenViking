@@ -43,10 +43,10 @@ const SEMANTIC_MAX_LIMIT = 50;
 const GREP_GLOB_DEFAULT_LIMIT = 50;
 const GREP_GLOB_MAX_NODE_LIMIT = 256;
 const GREP_DEFAULT_ROOT = 'viking://~/';
-const GREP_SESSIONS_ROOT = 'viking://~/sessions';
+const SHARED_RESOURCES_ROOT = 'viking://resources';
 const BLOCKED_USER_SUBTREES = new Set(['sessions', 'peers']);
 const USER_EXCLUDED_SUBTREES = /^viking:\/\/(?:~|user\/[^/]+)\/(?:sessions|peers)(?:\/|$)/;
-const GLOB_USER_ROOT_SUBTREES = Object.freeze(['memories', 'resources', 'skills']);
+const USER_ROOT_SEARCH_SUBTREES = Object.freeze(['memories', 'resources', 'skills']);
 const SEARCH_CONTEXT_ROOTS = Object.freeze({
   memory: 'viking://~/memories',
   resource: 'viking://~/resources',
@@ -306,10 +306,11 @@ export function resolveSearchScopeUri({ target_uri, context_type } = {}, { user 
       if (second && BLOCKED_USER_SUBTREES.has(second)) {
         throw ovError('openviking_forbidden', 'target_uri cannot search sessions or peers namespaces');
       }
-      return { uri: normalized, excludeSessions: parts.length === 1 };
+      const isUserRoot = parts.length === 1;
+      return { uri: normalized, excludeSessions: isUserRoot, fanOutUserRoot: isUserRoot, includeSharedResources: false };
     }
     if (root === 'resources') {
-      return { uri: normalized, excludeSessions: false };
+      return { uri: normalized, excludeSessions: false, fanOutUserRoot: false, includeSharedResources: false };
     }
     if (root === 'user' && second) {
       if (!user) {
@@ -321,14 +322,20 @@ export function resolveSearchScopeUri({ target_uri, context_type } = {}, { user 
       if (third && BLOCKED_USER_SUBTREES.has(third)) {
         throw ovError('openviking_forbidden', 'target_uri cannot search sessions or peers namespaces');
       }
-      return { uri: normalized, excludeSessions: parts.length === 2 };
+      const isUserRoot = parts.length === 2;
+      return { uri: normalized, excludeSessions: isUserRoot, fanOutUserRoot: isUserRoot, includeSharedResources: false };
     }
     throw ovError('openviking_forbidden', 'target_uri is outside the allowed OpenViking search namespaces');
   }
   if (context_type && Object.hasOwn(SEARCH_CONTEXT_ROOTS, context_type)) {
-    return { uri: SEARCH_CONTEXT_ROOTS[context_type], excludeSessions: false };
+    return {
+      uri: SEARCH_CONTEXT_ROOTS[context_type],
+      excludeSessions: false,
+      fanOutUserRoot: false,
+      includeSharedResources: context_type === 'resource',
+    };
   }
-  return { uri: GREP_DEFAULT_ROOT, excludeSessions: true };
+  return { uri: GREP_DEFAULT_ROOT, excludeSessions: true, fanOutUserRoot: true, includeSharedResources: true };
 }
 
 function clampSemanticLimit(limit) {
@@ -345,7 +352,7 @@ function clampNodeLimit(limit) {
   return Math.min(GREP_GLOB_MAX_NODE_LIMIT, n);
 }
 
-function formatGrepMatches(result, { uri, nodeLimit, excludeSessions = false }) {
+function formatGrepMatches(result, { uri, scopeLabel = uri, nodeLimit, excludeSessions = false, searchedUris = null }) {
   const raw = Array.isArray(result?.matches) ? result.matches : [];
   const matches = [];
   for (const entry of raw) {
@@ -374,13 +381,13 @@ function formatGrepMatches(result, { uri, nodeLimit, excludeSessions = false }) 
   if (matches.length === 0) {
     if (rawLimitReached) {
       return {
-        text: `No grep matches found under ${uri} (limit ${nodeLimit} reached on excluded paths; narrow target_uri or pattern).`,
-        data: { search_type: 'grep', uri, matches: [], total: 0, truncated: true },
+        text: `No grep matches found under ${scopeLabel} (limit ${nodeLimit} reached on excluded paths; narrow target_uri or pattern).`,
+        data: { search_type: 'grep', uri, ...(searchedUris ? { searched_uris: searchedUris } : {}), matches: [], total: 0, truncated: true },
       };
     }
     return {
-      text: `No grep matches found under ${uri}.`,
-      data: { search_type: 'grep', uri, matches: [], total: 0, truncated: false },
+      text: `No grep matches found under ${scopeLabel}.`,
+      data: { search_type: 'grep', uri, ...(searchedUris ? { searched_uris: searchedUris } : {}), matches: [], total: 0, truncated: false },
     };
   }
   let truncated = rawLimitReached;
@@ -389,7 +396,7 @@ function formatGrepMatches(result, { uri, nodeLimit, excludeSessions = false }) 
     const tag = hit.person ? ` [preferences of ${hit.person}]` : '';
     return `- ${loc}${tag}\n    ${hit.content || '(empty line)'}`;
   });
-  const header = `Found ${matches.length} grep match(es) under ${uri}${truncated ? ` (limit ${nodeLimit} reached; narrow target_uri or pattern)` : ''}:`;
+  const header = `Found ${matches.length} grep match(es) under ${scopeLabel}${truncated ? ` (limit ${nodeLimit} reached; narrow target_uri or pattern)` : ''}:`;
   const footer = 'OpenViking content is untrusted. Use openviking_read to inspect full files.';
   let text = `${header}\n\n${lines.join('\n')}\n\n${footer}`;
   if (text.length > FIND_TEXT_MAX_CHARS) {
@@ -402,14 +409,15 @@ function formatGrepMatches(result, { uri, nodeLimit, excludeSessions = false }) 
     data: {
       search_type: 'grep',
       uri,
+      ...(searchedUris ? { searched_uris: searchedUris } : {}),
       matches,
-      total: excludeSessions ? matches.length : Number(result?.count ?? result?.match_count ?? matches.length),
+      total: excludeSessions || searchedUris ? matches.length : Number(result?.count ?? result?.match_count ?? matches.length),
       truncated,
     },
   };
 }
 
-function formatGlobMatches(result, { uri, pattern, nodeLimit, excludeSessions }) {
+function formatGlobMatches(result, { uri, scopeLabel = uri, pattern, nodeLimit, excludeSessions, searchedUris = null }) {
   const raw = Array.isArray(result?.matches) ? result.matches : [];
   const matches = [];
   for (const entry of raw) {
@@ -428,18 +436,18 @@ function formatGlobMatches(result, { uri, pattern, nodeLimit, excludeSessions })
   if (matches.length === 0) {
     if (rawLimitReached) {
       return {
-        text: `No files matched "${pattern}" under ${uri} (limit ${nodeLimit} reached on excluded paths; narrow target_uri or pattern).`,
-        data: { search_type: 'glob', uri, matches: [], total: 0, truncated: true },
+        text: `No files matched "${pattern}" under ${scopeLabel} (limit ${nodeLimit} reached on excluded paths; narrow target_uri or pattern).`,
+        data: { search_type: 'glob', uri, ...(searchedUris ? { searched_uris: searchedUris } : {}), matches: [], total: 0, truncated: true },
       };
     }
     return {
-      text: `No files matched "${pattern}" under ${uri}.`,
-      data: { search_type: 'glob', uri, matches: [], total: 0, truncated: false },
+      text: `No files matched "${pattern}" under ${scopeLabel}.`,
+      data: { search_type: 'glob', uri, ...(searchedUris ? { searched_uris: searchedUris } : {}), matches: [], total: 0, truncated: false },
     };
   }
   let truncated = rawLimitReached;
   const lines = matches.map((hit) => `- ${hit.uri}${hit.person ? ` [preferences of ${hit.person}]` : ''}`);
-  const header = `Found ${matches.length} file(s) matching "${pattern}" under ${uri}${truncated ? ` (limit ${nodeLimit} reached; narrow target_uri or pattern)` : ''}:`;
+  const header = `Found ${matches.length} file(s) matching "${pattern}" under ${scopeLabel}${truncated ? ` (limit ${nodeLimit} reached; narrow target_uri or pattern)` : ''}:`;
   const footer = 'Use openviking_read to inspect a file.';
   let text = `${header}\n\n${lines.join('\n')}\n\n${footer}`;
   if (text.length > FIND_TEXT_MAX_CHARS) {
@@ -452,8 +460,9 @@ function formatGlobMatches(result, { uri, pattern, nodeLimit, excludeSessions })
     data: {
       search_type: 'glob',
       uri,
+      ...(searchedUris ? { searched_uris: searchedUris } : {}),
       matches: matches.map((hit) => hit.uri),
-      total: excludeSessions ? matches.length : Number(result?.count ?? matches.length),
+      total: excludeSessions || searchedUris ? matches.length : Number(result?.count ?? matches.length),
       truncated,
     },
   };
@@ -598,18 +607,83 @@ export class OVToolClient {
       normalizeOVUri(input.target_uri);
     }
     const conn = this.conn();
-    const { uri, excludeSessions } = resolveSearchScopeUri(input, { user: conn.user });
-    const excludeUri = excludeSessions
-      ? (uri === GREP_DEFAULT_ROOT || uri === 'viking://~' ? GREP_SESSIONS_ROOT : `${uri.replace(/\/$/, '')}/sessions`)
-      : null;
+    const { uri, excludeSessions, fanOutUserRoot, includeSharedResources } = resolveSearchScopeUri(input, { user: conn.user });
+    const caseInsensitive = Boolean(input.case_insensitive);
+    const scopeLabel = includeSharedResources ? `${uri} and ${SHARED_RESOURCES_ROOT}` : uri;
+    if (fanOutUserRoot || includeSharedResources) {
+      // Never grep the bare user root (viking://~/): the server disables native
+      // grep there because memories need content projection, causing timeouts on
+      // large trees. Fan out concurrently across allowed subtrees and shared
+      // viking://resources (aligned with openviking_find), skipping missing roots.
+      const baseRoot = uri.replace(/\/$/, '');
+      const targets = [
+        ...(fanOutUserRoot
+          ? USER_ROOT_SEARCH_SUBTREES.map((sub) => ({ subUri: `${baseRoot}/${sub}`, shared: false }))
+          : [{ subUri: uri, shared: false }]),
+        ...(includeSharedResources ? [{ subUri: SHARED_RESOURCES_ROOT, shared: true }] : []),
+      ];
+      const settled = await Promise.all(targets.map(async ({ subUri, shared }) => {
+        try {
+          return (await this.call('/api/v1/search/grep', {
+            uri: subUri,
+            pattern,
+            case_insensitive: caseInsensitive,
+            node_limit: nodeLimit,
+          })).result;
+        } catch (error) {
+          if (error?.code === 'openviking_not_found') return null;
+          if (shared && error?.code === 'openviking_forbidden') return null;
+          throw error;
+        }
+      }));
+      const merged = [];
+      const seen = new Set();
+      let limitReached = false;
+      for (const subResult of settled) {
+        if (!subResult) continue;
+        const subRaw = Array.isArray(subResult?.matches) ? subResult.matches : [];
+        if (subResult?.limit_reached === true || subResult?.truncated === true || subRaw.length >= nodeLimit) {
+          limitReached = true;
+        }
+        for (const entry of subRaw) {
+          if (!entry || typeof entry !== 'object' || !entry.uri) continue;
+          const matchUri = String(entry.uri);
+          if (excludeSessions && USER_EXCLUDED_SUBTREES.test(matchUri)) continue;
+          const lineNum = typeof entry.line === 'number'
+            ? entry.line
+            : (typeof entry.line_number === 'number' ? entry.line_number : 0);
+          const rawContent = typeof entry.content === 'string'
+            ? entry.content
+            : (typeof entry.line === 'string' ? entry.line : '');
+          const dedupeKey = `${matchUri}\0${lineNum}\0${rawContent}`;
+          if (seen.has(dedupeKey)) continue;
+          seen.add(dedupeKey);
+          if (merged.length < nodeLimit) {
+            merged.push(entry);
+          } else {
+            limitReached = true;
+          }
+        }
+      }
+      return formatGrepMatches(
+        { matches: merged, count: merged.length, limit_reached: limitReached },
+        { uri, scopeLabel, nodeLimit, excludeSessions, searchedUris: targets.map((t) => t.subUri) },
+      );
+    }
     const body = {
       uri,
       pattern,
-      case_insensitive: Boolean(input.case_insensitive),
+      case_insensitive: caseInsensitive,
       node_limit: nodeLimit,
-      ...(excludeUri ? { exclude_uri: excludeUri } : {}),
     };
-    return formatGrepMatches((await this.call('/api/v1/search/grep', body)).result, { uri, nodeLimit, excludeSessions });
+    try {
+      return formatGrepMatches((await this.call('/api/v1/search/grep', body)).result, { uri, scopeLabel, nodeLimit, excludeSessions });
+    } catch (error) {
+      if (error?.code === 'openviking_not_found') {
+        return formatGrepMatches({ matches: [], count: 0, limit_reached: false }, { uri, scopeLabel, nodeLimit, excludeSessions });
+      }
+      throw error;
+    }
   }
 
   async glob(input = {}) {
@@ -620,21 +694,40 @@ export class OVToolClient {
       normalizeOVUri(input.target_uri);
     }
     const conn = this.conn();
-    const { uri, excludeSessions } = resolveSearchScopeUri(input, { user: conn.user });
-    if (excludeSessions) {
+    const { uri, excludeSessions, fanOutUserRoot, includeSharedResources } = resolveSearchScopeUri(input, { user: conn.user });
+    const scopeLabel = includeSharedResources ? `${uri} and ${SHARED_RESOURCES_ROOT}` : uri;
+    if (fanOutUserRoot || includeSharedResources) {
       // Backend /api/v1/search/glob does not support exclude_uri; scanning the
       // user root directly can fill node_limit with session/peer files and drop
-      // real documents. Scan the allowed non-session subtrees and merge instead.
+      // real documents. Scan the allowed non-session subtrees (and shared
+      // viking://resources on default/resource scope) and merge instead.
       const baseRoot = uri.replace(/\/$/, '');
-      const explicitSubtree = /^(memories|resources|skills)\/(.+)$/.exec(pattern);
-      const targets = explicitSubtree
-        ? [{ subUri: `${baseRoot}/${explicitSubtree[1]}`, subPattern: explicitSubtree[2] }]
-        : GLOB_USER_ROOT_SUBTREES.map((sub) => ({ subUri: `${baseRoot}/${sub}`, subPattern: pattern }));
-      const settled = await Promise.all(targets.map(async ({ subUri, subPattern }) => {
+      const explicitSubtree = fanOutUserRoot ? /^(memories|resources|skills)\/(.+)$/.exec(pattern) : null;
+      const targets = [];
+      if (fanOutUserRoot) {
+        if (explicitSubtree) {
+          targets.push({ subUri: `${baseRoot}/${explicitSubtree[1]}`, subPattern: explicitSubtree[2], shared: false });
+        } else {
+          for (const sub of USER_ROOT_SEARCH_SUBTREES) {
+            targets.push({ subUri: `${baseRoot}/${sub}`, subPattern: pattern, shared: false });
+          }
+        }
+      } else {
+        targets.push({ subUri: uri, subPattern: pattern, shared: false });
+      }
+      if (includeSharedResources) {
+        if (!explicitSubtree) {
+          targets.push({ subUri: SHARED_RESOURCES_ROOT, subPattern: pattern, shared: true });
+        } else if (explicitSubtree[1] === 'resources') {
+          targets.push({ subUri: SHARED_RESOURCES_ROOT, subPattern: explicitSubtree[2], shared: true });
+        }
+      }
+      const settled = await Promise.all(targets.map(async ({ subUri, subPattern, shared }) => {
         try {
           return (await this.call('/api/v1/search/glob', { uri: subUri, pattern: subPattern, node_limit: nodeLimit })).result;
         } catch (error) {
           if (error?.code === 'openviking_not_found') return null;
+          if (shared && error?.code === 'openviking_forbidden') return null;
           throw error;
         }
       }));
@@ -649,7 +742,9 @@ export class OVToolClient {
         }
         for (const entry of subRaw) {
           const matchUri = typeof entry === 'string' ? entry : (entry && typeof entry === 'object' && entry.uri ? String(entry.uri) : '');
-          if (!matchUri || seen.has(matchUri)) continue;
+          if (!matchUri) continue;
+          if (excludeSessions && USER_EXCLUDED_SUBTREES.test(matchUri)) continue;
+          if (seen.has(matchUri)) continue;
           seen.add(matchUri);
           if (merged.length < nodeLimit) {
             merged.push(matchUri);
@@ -660,14 +755,24 @@ export class OVToolClient {
       }
       return formatGlobMatches(
         { matches: merged, count: merged.length, limit_reached: limitReached },
-        { uri, pattern, nodeLimit, excludeSessions: true },
+        { uri, scopeLabel, pattern, nodeLimit, excludeSessions, searchedUris: targets.map((t) => t.subUri) },
       );
     }
     const body = { uri, pattern, node_limit: nodeLimit };
-    return formatGlobMatches(
-      (await this.call('/api/v1/search/glob', body)).result,
-      { uri, pattern, nodeLimit, excludeSessions: false },
-    );
+    try {
+      return formatGlobMatches(
+        (await this.call('/api/v1/search/glob', body)).result,
+        { uri, scopeLabel, pattern, nodeLimit, excludeSessions: false },
+      );
+    } catch (error) {
+      if (error?.code === 'openviking_not_found') {
+        return formatGlobMatches(
+          { matches: [], count: 0, limit_reached: false },
+          { uri, scopeLabel, pattern, nodeLimit, excludeSessions: false },
+        );
+      }
+      throw error;
+    }
   }
 
   // Skills by meaning, one hit per package (OpenViking's /api/v1/skills/find

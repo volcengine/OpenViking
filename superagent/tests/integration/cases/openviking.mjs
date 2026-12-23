@@ -198,16 +198,17 @@ export default [
     async run(t) {
       const marker = t.token('O6-PROJ');
       const dirUri = 'viking://user/probe/resources/projects';
-      const targetUri = `${dirUri}/apollo/plan.md`;
+      const apolloDir = `${dirUri}/apollo`;
+      const targetUri = `${apolloDir}/plan.md`;
       t.ov.files.set(targetUri, '# Apollo Plan\nMilestone details.\n');
       t.ov.files.set(`${dirUri}/orion/notes.md`, '# Orion Notes\nWeekly sync notes.\n');
       t.ov.files.set(`${dirUri}/atlas/spec.md`, '# Atlas Spec\nStorage schema.\n');
-      t.ov.abstracts.set(targetUri, `Apollo milestone plan covering ${marker}.`);
-      t.ov.abstracts.set(`${dirUri}/orion/notes.md`, 'Orion weekly sync notes.');
-      t.ov.abstracts.set(`${dirUri}/atlas/spec.md`, 'Atlas storage schema notes.');
+      t.ov.abstracts.set(apolloDir, `Apollo project directory covering ${marker}.`);
+      t.ov.abstracts.set(`${dirUri}/orion`, 'Orion weekly sync notes directory.');
+      t.ov.abstracts.set(`${dirUri}/atlas`, 'Atlas storage schema notes directory.');
 
       const message = t.owner.direct(
-        `[O6] I am unfamiliar with what is under ${dirUri} in OpenViking. Look over its layout to see which file covers ${marker}, and reply with only its full viking:// URI.`,
+        `[O6] I am unfamiliar with what is under ${dirUri} in OpenViking. Look over its layout to see which project directory covers ${marker}, and reply with only its full viking:// URI.`,
       );
       const seq = await t.seq(message);
       await t.waitFor('the turn that took the line to end', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 240_000);
@@ -220,8 +221,8 @@ export default [
       if (!treed.length) {
         t.blocked(`the model did not inspect ${dirUri} with tree + include_abstract: ${JSON.stringify(asked.map((item) => `${item.route}:${item.status}`))}`);
       }
-      t.equal(fullReads.length, 0, 'the model located the file from tree abstracts without reading every file');
-      const answer = await t.answer({ contains: 'apollo/plan.md' }, 60_000);
+      t.equal(fullReads.length, 0, 'the model located the directory from tree abstracts without reading every file');
+      const answer = await t.answer({ contains: apolloDir }, 60_000);
       t.ok(treed[0].at <= answer.at, 'the tree lookup came before the answer');
       if (answer.delivered) t.equal(answer.conversation, 'dm-owner', 'the answer went to the chat the line was in');
     },

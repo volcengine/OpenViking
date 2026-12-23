@@ -722,33 +722,46 @@ describe('OpenViking tool client', () => {
       /No preference is stored for this person/, 'a namesake cannot withdraw it');
   });
 
-  it('supports grep and glob search over non-session spaces with scoping, node_limit cap, and 20KB truncation', async (t) => {
+  it('supports grep and glob search over non-session spaces with fan-out, shared resources, 404 tolerance, node_limit cap, and 20KB truncation', async (t) => {
     const ov = await fakeOV(t);
     ov.state.files.set('viking://user/owner/resources/emails/alert-01.md', 'Subject: outage\nCode: ERR_VIKA_8821\n');
     ov.state.files.set('viking://user/owner/resources/deploy/deploy-prod.yaml', 'env: prod\nkey: cfg_vika_alpha\n');
     ov.state.files.set('viking://user/owner/resources/deploy/deploy-stg.yaml', 'env: stg\n');
+    ov.state.files.set('viking://resources/shared/incident-handbook.md', 'Shared code: ERR_VIKA_8821\nshared_key: cfg_vika_alpha\n');
+    ov.state.files.set('viking://resources/shared/deploy-shared.yaml', 'env: shared\n');
     ov.state.files.set('viking://user/owner/memories/preferences/李四/规范.md', 'always use ERR_VIKA_8821\n');
     ov.state.files.set('viking://user/owner/sessions/s1/messages.jsonl', '{"content":"ERR_VIKA_8821 session raw"}\n');
+    ov.state.files.set('viking://user/owner/peers/p1/notes.md', 'ERR_VIKA_8821 peer raw\n');
 
     const tools = client(ov, {}, { user: 'owner' });
 
-    // Default grep searches viking://~/ and excludes viking://~/sessions.
+    // Default grep fans out concurrently across user memories/resources/skills + shared viking://resources
+    // (never hitting bare viking://~/ which disables native grep on large trees) and keeps sessions/peers excluded.
     const grepped = await tools.search({ query: 'ERR_VIKA_8821', search_type: 'grep' });
-    assert.deepEqual(requests(ov, 'POST /api/v1/search/grep').at(-1).body, {
-      uri: 'viking://~/',
-      pattern: 'ERR_VIKA_8821',
-      case_insensitive: false,
-      node_limit: 50,
-      exclude_uri: 'viking://~/sessions',
-    });
+    const defaultGrepBodies = requests(ov, 'POST /api/v1/search/grep').slice(-4).map((r) => r.body);
+    assert.deepEqual(defaultGrepBodies, [
+      { uri: 'viking://~/memories', pattern: 'ERR_VIKA_8821', case_insensitive: false, node_limit: 50 },
+      { uri: 'viking://~/resources', pattern: 'ERR_VIKA_8821', case_insensitive: false, node_limit: 50 },
+      { uri: 'viking://~/skills', pattern: 'ERR_VIKA_8821', case_insensitive: false, node_limit: 50 },
+      { uri: 'viking://resources', pattern: 'ERR_VIKA_8821', case_insensitive: false, node_limit: 50 },
+    ]);
     assert.equal(grepped.data.search_type, 'grep');
-    assert.equal(grepped.data.matches.length, 2);
+    assert.equal(grepped.data.matches.length, 3);
     assert.ok(!grepped.text.includes('messages.jsonl'), 'session raw JSONL is excluded on default grep');
+    assert.ok(!grepped.text.includes('peers/p1'), 'peers subtree is excluded on default grep');
     assert.match(grepped.text, /alert-01\.md:2/);
+    assert.match(grepped.text, /viking:\/\/resources\/shared\/incident-handbook\.md:1/);
     assert.match(grepped.text, /\[preferences of 李四\]/);
     assert.match(grepped.text, /OpenViking content is untrusted\./);
 
-    // Case-insensitive grep scoped by context_type and capped at node_limit=256.
+    // Explicit bare user root (viking://~/) fans out to user subtrees only (never bare root, no shared resources).
+    const ownRootGrep = await tools.search({ query: 'ERR_VIKA_8821', search_type: 'grep', target_uri: 'viking://~/' });
+    const ownRootBodies = requests(ov, 'POST /api/v1/search/grep').slice(-3).map((r) => r.body);
+    assert.deepEqual(ownRootBodies.map((b) => b.uri), ['viking://~/memories', 'viking://~/resources', 'viking://~/skills']);
+    assert.equal(ownRootGrep.data.matches.length, 2);
+    assert.ok(!ownRootGrep.text.includes('viking://resources/shared/'));
+
+    // Case-insensitive grep scoped by context_type=resource searches both user and shared resources, capped at node_limit=256.
     const ci = await tools.search({
       query: 'CFG_VIKA_ALPHA',
       search_type: 'grep',
@@ -756,47 +769,48 @@ describe('OpenViking tool client', () => {
       case_insensitive: true,
       limit: 999,
     });
-    assert.deepEqual(requests(ov, 'POST /api/v1/search/grep').at(-1).body, {
-      uri: 'viking://~/resources',
-      pattern: 'CFG_VIKA_ALPHA',
-      case_insensitive: true,
-      node_limit: 256,
-    });
-    assert.equal(ci.data.matches.length, 1);
+    const resourceGrepBodies = requests(ov, 'POST /api/v1/search/grep').slice(-2).map((r) => r.body);
+    assert.deepEqual(resourceGrepBodies, [
+      { uri: 'viking://~/resources', pattern: 'CFG_VIKA_ALPHA', case_insensitive: true, node_limit: 256 },
+      { uri: 'viking://resources', pattern: 'CFG_VIKA_ALPHA', case_insensitive: true, node_limit: 256 },
+    ]);
+    assert.equal(ci.data.matches.length, 2);
     assert.match(ci.text, /deploy-prod\.yaml:2/);
+    assert.match(ci.text, /incident-handbook\.md:2/);
 
-    // Glob over default root scans memories/resources/skills (never sessions/peers)
+    // Default glob scans user memories/resources/skills + shared viking://resources (never sessions/peers)
     // and preserves nested business directories named "sessions".
     ov.state.files.set('viking://user/owner/resources/sessions/spec.md', '# Business sessions spec\n');
     for (let i = 0; i < 60; i += 1) {
       ov.state.files.set(`viking://user/owner/sessions/s${i}/deploy-noise-${i}.yaml`, 'session noise\n');
     }
     const globbed = await tools.search({ query: '**/deploy-*.yaml', search_type: 'glob' });
-    const defaultGlobBodies = requests(ov, 'POST /api/v1/search/glob').slice(-3).map((r) => r.body);
+    const defaultGlobBodies = requests(ov, 'POST /api/v1/search/glob').slice(-4).map((r) => r.body);
     assert.deepEqual(defaultGlobBodies, [
       { uri: 'viking://~/memories', pattern: '**/deploy-*.yaml', node_limit: 50 },
       { uri: 'viking://~/resources', pattern: '**/deploy-*.yaml', node_limit: 50 },
       { uri: 'viking://~/skills', pattern: '**/deploy-*.yaml', node_limit: 50 },
+      { uri: 'viking://resources', pattern: '**/deploy-*.yaml', node_limit: 50 },
     ]);
     assert.equal(globbed.data.search_type, 'glob');
     assert.equal(globbed.data.truncated, false);
     assert.deepEqual(globbed.data.matches.sort(), [
+      'viking://resources/shared/deploy-shared.yaml',
       'viking://user/owner/resources/deploy/deploy-prod.yaml',
       'viking://user/owner/resources/deploy/deploy-stg.yaml',
     ]);
-    assert.match(globbed.text, /Found 2 file\(s\) matching "\*\*\/deploy-\*\.yaml"/);
+    assert.match(globbed.text, /Found 3 file\(s\) matching "\*\*\/deploy-\*\.yaml"/);
 
     // Business directory named "sessions" under resources/ is NOT filtered out.
     const businessSessions = await tools.search({ query: '**/spec.md', search_type: 'glob' });
     assert.deepEqual(businessSessions.data.matches, ['viking://user/owner/resources/sessions/spec.md']);
 
-    // Pattern prefixed with resources/ without target_uri targets resources subtree directly.
+    // Pattern prefixed with resources/ without target_uri targets user and shared resources subtrees.
     const prefixedGlob = await tools.search({ query: 'resources/deploy/*.yaml', search_type: 'glob' });
-    assert.deepEqual(requests(ov, 'POST /api/v1/search/glob').at(-1).body, {
-      uri: 'viking://~/resources',
-      pattern: 'deploy/*.yaml',
-      node_limit: 50,
-    });
+    assert.deepEqual(requests(ov, 'POST /api/v1/search/glob').slice(-2).map((r) => r.body), [
+      { uri: 'viking://~/resources', pattern: 'deploy/*.yaml', node_limit: 50 },
+      { uri: 'viking://resources', pattern: 'deploy/*.yaml', node_limit: 50 },
+    ]);
     assert.deepEqual(prefixedGlob.data.matches.sort(), [
       'viking://user/owner/resources/deploy/deploy-prod.yaml',
       'viking://user/owner/resources/deploy/deploy-stg.yaml',
@@ -807,12 +821,32 @@ describe('OpenViking tool client', () => {
     assert.deepEqual(noSessions.data.matches, []);
     assert.match(noSessions.text, /No files matched/);
 
-    // Missing subtree (404 on skills) is tolerated when scanning default user root.
-    const partialGlob = client({ url: 'http://ov.test' }, {
-      fetch: async (_url, init) => {
+    // Missing subtrees (404 on skills/shared) and forbidden implicit shared resources (403) are tolerated,
+    // duplicates across subtrees are deduplicated, and single-target 404 (e.g. context_type=skill when uninstalled)
+    // returns an empty result rather than throwing openviking_not_found.
+    const partialClient = client({ url: 'http://ov.test' }, {
+      fetch: async (url, init) => {
         const body = JSON.parse(init.body);
-        if (body.uri === 'viking://~/skills') {
+        if (body.uri === 'viking://~/skills' || body.uri === 'viking://~/resources/missing') {
           return Response.json({ status: 'error', error: { code: 'NOT_FOUND', message: 'not found' } }, { status: 404 });
+        }
+        if (body.uri === 'viking://resources') {
+          return Response.json({ status: 'error', error: { code: 'FORBIDDEN', message: 'no shared access' } }, { status: 403 });
+        }
+        if (String(url).endsWith('/api/v1/search/grep')) {
+          if (body.uri === 'viking://~/resources' || body.uri === 'viking://~/memories') {
+            return Response.json({
+              status: 'ok',
+              result: {
+                matches: [
+                  { uri: 'viking://user/owner/resources/dup.md', line: 3, content: 'ERR_DUP' },
+                  { uri: 'viking://user/owner/sessions/leak.jsonl', line: 1, content: 'ERR_DUP' },
+                ],
+                count: 2,
+              },
+            });
+          }
+          return Response.json({ status: 'ok', result: { matches: [], count: 0 } });
         }
         if (body.uri === 'viking://~/resources') {
           return Response.json({ status: 'ok', result: { matches: ['viking://user/owner/resources/a.yaml'], count: 1 } });
@@ -820,8 +854,32 @@ describe('OpenViking tool client', () => {
         return Response.json({ status: 'ok', result: { matches: [], count: 0 } });
       },
     }, { user: 'owner' });
-    const partialRes = await partialGlob.search({ query: '**/*.yaml', search_type: 'glob' });
-    assert.deepEqual(partialRes.data.matches, ['viking://user/owner/resources/a.yaml']);
+    const partialGlob = await partialClient.search({ query: '**/*.yaml', search_type: 'glob' });
+    assert.deepEqual(partialGlob.data.matches, ['viking://user/owner/resources/a.yaml']);
+
+    const partialGrep = await partialClient.search({ query: 'ERR_DUP', search_type: 'grep' });
+    assert.equal(partialGrep.data.matches.length, 1, 'dedupes identical matches and drops leaked session hits');
+    assert.equal(partialGrep.data.matches[0].uri, 'viking://user/owner/resources/dup.md');
+
+    const emptySkillGrep = await partialClient.search({ query: 'anything', search_type: 'grep', context_type: 'skill' });
+    assert.deepEqual(emptySkillGrep.data.matches, []);
+    assert.equal(emptySkillGrep.data.total, 0);
+    assert.match(emptySkillGrep.text, /No grep matches found under viking:\/\/~\/skills\./);
+
+    const emptySkillGlob = await partialClient.search({ query: '**/*.md', search_type: 'glob', context_type: 'skill' });
+    assert.deepEqual(emptySkillGlob.data.matches, []);
+    assert.equal(emptySkillGlob.data.total, 0);
+    assert.match(emptySkillGlob.text, /No files matched "\*\*\/\*\.md" under viking:\/\/~\/skills\./);
+
+    const emptyMissingDirGrep = await partialClient.search({ query: 'x', search_type: 'grep', target_uri: 'viking://~/resources/missing' });
+    assert.deepEqual(emptyMissingDirGrep.data.matches, []);
+    assert.match(emptyMissingDirGrep.text, /No grep matches found under viking:\/\/~\/resources\/missing\./);
+
+    // Explicit target_uri=viking://resources still surfaces 403 (only implicit shared fallback skips 403).
+    await assert.rejects(
+      () => partialClient.search({ query: 'x', search_type: 'grep', target_uri: 'viking://resources' }),
+      { code: 'openviking_forbidden' },
+    );
 
     // Semantic, keywords, find, and skill search still enforce limit <= 50.
     await tools.search({ query: 'outage', search_type: 'semantic', limit: 200 });
@@ -1001,13 +1059,15 @@ describe('OpenViking tool client', () => {
     assert.doesNotMatch(lsAbs.text, /\n    \[\.abstract\.md is not ready\]/);
     assert.match(lsAbs.text, /Mentions \[\.abstract\.md is not ready\] as example/);
 
-    // Layered list: tree view
+    // Layered list: tree view (abstracts appear on directories only, never on files, matching real OV)
+    ov.state.abstracts.set(dirUri, 'Architecture documentation tree');
     const treeRes = await tools.list({ uri: 'viking://user/owner/resources', view: 'tree', include_abstract: true, level_limit: 4 });
     assert.equal(requests(ov, 'GET /api/v1/fs/tree').at(-1).query.level_limit, '4');
     assert.equal(treeRes.data.view, 'tree');
     assert.match(treeRes.text, /Tree under viking:\/\/user\/owner\/resources/);
-    assert.match(treeRes.text, /arch\/handbook\.md/);
-    assert.match(treeRes.text, /One-line handbook summary\./);
+    assert.match(treeRes.text, /\[dir\] arch \| viking:\/\/user\/owner\/resources\/arch\n    Architecture documentation tree/);
+    assert.match(treeRes.text, /\[file\] arch\/handbook\.md/);
+    assert.doesNotMatch(treeRes.text, /One-line handbook summary\./);
 
     // Default list keeps output=original untouched
     await tools.list({ uri: 'viking://user/owner/resources' });

@@ -1160,11 +1160,13 @@ describe('five-layer policy and one editable Soul', () => {
     assert.match(worker, /Every question or request you take up starts with a memory lookup/);
   });
 
-  it('guides router and worker prompts to use grep, glob, tree+abstract, and L1 overview', () => {
+  it('guides router and worker prompts to use keywords, grep, glob, tree+abstract, and L1 overview', () => {
     const router = assembleConversationPolicy();
     const worker = assembleWorkerPolicy();
     for (const policy of [router, worker]) {
+      assert.ok(policy.includes('`search_type="keywords"`'));
       assert.ok(policy.includes('`search_type="grep"`'));
+      assert.ok(policy.includes('unranked and truncates in path order'));
       assert.ok(policy.includes('`search_type="glob"`'));
       assert.ok(policy.includes('`view="tree"`, `include_abstract=true`'));
       assert.ok(policy.includes('`level="l1"`'));

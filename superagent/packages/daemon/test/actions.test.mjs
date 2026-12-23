@@ -1307,6 +1307,11 @@ describe('OpenViking tools', () => {
     const enabledFind = enabled.service.tools().find((tool) => tool.name === 'openviking_find');
     assert.deepEqual(enabledTool.inputSchema.properties.search_type.enum, ['semantic', 'keywords', 'grep', 'glob']);
     assert.equal(enabledTool.inputSchema.properties.case_insensitive.type, 'boolean');
+    assert.equal(enabledTool.inputSchema.properties.limit.default, undefined);
+    assert.equal(enabledTool.inputSchema.properties.limit.maximum, 256);
+    assert.match(enabledTool.inputSchema.properties.limit.description, /Defaults to 10 \(max 50\).*50 \(max 256\)/);
+    assert.match(enabledTool.inputSchema.properties.query.description, /regular expression for grep.*escape/i);
+    assert.match(enabledTool.inputSchema.properties.search_type.description, /unranked regex/i);
     assert.match(enabledFind.inputSchema.properties.query.description, /grep/);
     assert.match(enabledFind.inputSchema.properties.query.description, /glob/);
     await enabled.call('openviking_search', { query: 'ERR_42', search_type: 'grep', case_insensitive: true, limit: 120 });

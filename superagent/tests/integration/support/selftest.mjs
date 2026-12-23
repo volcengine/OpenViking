@@ -57,6 +57,15 @@ check('the stand-in answers a query with the planted note, and its log says what
     ov.state.files.set('viking://user/probe/resources/releases/deploy-alpha.yaml', 'env: alpha\n');
     const globHit = (await post('/api/v1/search/glob', { uri: 'viking://~/', pattern: '**/deploy-*.yaml' })).result.matches;
     assert.deepEqual(globHit, ['viking://user/probe/resources/releases/deploy-alpha.yaml'], 'glob matches wildcard paths');
+    ov.state.abstracts.set('viking://user/probe/resources/releases', 'Release manifests directory.');
+    ov.state.abstracts.set('viking://user/probe/resources/releases/deploy-alpha.yaml', 'Should never appear on file entry.');
+    const treeJson = await (await fetch(`${ov.url}/api/v1/fs/tree?uri=${encodeURIComponent('viking://user/probe/resources')}&output=agent&include_abstract=true`)).json();
+    const dirEntry = treeJson.result.find((entry) => entry.uri === 'viking://user/probe/resources/releases');
+    const fileEntry = treeJson.result.find((entry) => entry.uri === 'viking://user/probe/resources/releases/deploy-alpha.yaml');
+    assert.equal(dirEntry?.isDir, true, 'tree emits directory entries');
+    assert.equal(dirEntry?.abstract, 'Release manifests directory.', 'tree attaches abstracts to directories');
+    assert.equal(fileEntry?.isDir, false, 'tree emits file entries');
+    assert.equal(fileEntry?.abstract, undefined, 'tree never attaches abstracts to files');
     ov.state.overviews.set(uri, '# Perseus Overview\n- Chapter 1: Rollout\n');
     const ovw = await (await fetch(`${ov.url}/api/v1/content/overview?uri=${encodeURIComponent(uri)}`)).json();
     assert.match(ovw.result, /Chapter 1: Rollout/, 'overview endpoint serves planted L1 outline');

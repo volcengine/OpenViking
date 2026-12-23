@@ -249,15 +249,31 @@ export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} }
     }
     if (route === 'GET /api/v1/fs/tree') {
       const wantAbstract = url.searchParams.get('include_abstract') === 'true' || url.searchParams.get('output') === 'agent';
-      const prefix = uri === 'viking://' ? 'viking://' : `${uri}/`;
-      const entries = [...state.files.keys()].filter((key) => key.startsWith(prefix))
-        .map((key) => ({
-          uri: key,
-          isDir: false,
-          rel_path: key.slice(prefix.length),
-          ...(wantAbstract && state.abstracts.has(key) ? { abstract: state.abstracts.get(key) } : {}),
-        }));
-      return reply(200, entries, { has_more: false });
+      const levelLimit = Math.max(1, Number(url.searchParams.get('level_limit') ?? 3));
+      const base = uri === 'viking://' ? 'viking://' : uri.replace(/\/$/, '');
+      const prefix = base === 'viking://' ? 'viking://' : `${base}/`;
+      const dirs = new Set();
+      const files = [];
+      for (const key of state.files.keys()) {
+        if (!key.startsWith(prefix)) continue;
+        const rel = key.slice(prefix.length);
+        const segs = rel.split('/');
+        for (let i = 1; i < segs.length && i <= levelLimit; i += 1) {
+          dirs.add(segs.slice(0, i).join('/'));
+        }
+        if (segs.length <= levelLimit) files.push({ uri: key, isDir: false, rel_path: rel });
+      }
+      const dirEntries = [...dirs].sort().map((rel) => {
+        const dirUri = base === 'viking://' ? `viking://${rel}` : `${base}/${rel}`;
+        return {
+          uri: dirUri,
+          isDir: true,
+          rel_path: rel,
+          ...(wantAbstract && state.abstracts.has(dirUri) ? { abstract: state.abstracts.get(dirUri) } : {}),
+        };
+      });
+      files.sort((a, b) => a.rel_path.localeCompare(b.rel_path));
+      return reply(200, [...dirEntries, ...files], { has_more: false });
     }
     if (route === 'GET /api/v1/content/abstract') {
       if (!state.abstracts.has(uri)) return reply(404, 'not found');
