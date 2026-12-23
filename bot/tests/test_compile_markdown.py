@@ -57,7 +57,7 @@ from vikingbot.compile.renderer import (
     validate_resource_markdown,
 )
 from vikingbot.compile.results import Document, Group, RouteDecision, RouteResponse
-from vikingbot.compile.runner import AgentJob, AgentReply, AgentRunnerError, HttpAgentRunner
+from vikingbot.compile.runner import AgentRunnerError, HttpAgentRunner
 from vikingbot.compile.service import BotCompileService
 from vikingbot.compile.skill_resources import EvidenceReader
 from vikingbot.compile.sources import split_source
@@ -301,7 +301,8 @@ async def test_ask_corrects_a_reply_the_runner_left_unchecked(pipeline):
 
 
 @pytest.mark.parametrize("staged", ["inputs/shard.md", "inputs/0.md"])
-async def test_write_drafts_hands_the_runner_the_staged_files(pipeline, staged):
+@pytest.mark.parametrize("tools", ["loop", "remote"])
+async def test_write_drafts_hands_the_runner_the_staged_files(pipeline, staged, tools):
     [source] = [source for shard in await pipeline.seed(sources(1)) for source in shard]
     await pipeline.files.sandbox.write_file("drafts/0.md", "# Draft\n")
     assignment = {"inputs": [{"id": source.source_id, "payload": source.metadata}]}
@@ -311,6 +312,7 @@ async def test_write_drafts_hands_the_runner_the_staged_files(pipeline, staged):
 
     class Runner:
         tracks_target_reads = True
+        file_tools = tools == "loop"
 
         async def run(self, job, *, on_plain_text=None):
             self.job = job
@@ -330,6 +332,11 @@ async def test_write_drafts_hands_the_runner_the_staged_files(pipeline, staged):
     # The job carries what the sandbox holds at the path the worker reads.
     assert await pipeline.files.sandbox.read_file(f"{root}/{staged}") == job.files[staged]
     assert json.loads(job.files["assignment.json"]).get("inputs") == assignment.get("inputs")
+    # Only the loop's runner gets instructions that name its file tools.
+    task = job.messages[0]["content"]
+    assert ("Read assignment.json with read_file" in task) == (tools == "loop")
+    assert ("Use write_file and edit_file" in task) == (tools == "loop")
+    assert ("The run message holds assignment.json" in task) == (tools == "remote")
 
 
 async def test_a_runner_that_cannot_track_target_reads_stages_the_named_pages(pipeline):

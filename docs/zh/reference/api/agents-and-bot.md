@@ -846,7 +846,7 @@ curl -X POST "$COMPILE_API_BASE_URL/runtime/v1/tasks/archive" \
 | `stage` | Body | string | 是 | `—` | 阶段名，如 `map`、`page_plan` |
 | `worker` | Body | string | 否 | `null` | worker 名称；决策类调用没有 |
 | `attempt_id` | Body | string | 否 | `null` | worker 本次尝试的标识 |
-| `messages` | Body | array | 是 | `—` | 到目前为止的对话，含此前的回复与修正要求 |
+| `messages` | Body | array | 是 | `—` | 到目前为止的对话，含此前的回复与修正要求。其中不出现任何工具名：agent 运行时自行说明如何读取输入、如何交付产物 |
 | `files` | Body | object | 是 | `—` | 执行前已就位的只读文件：相对路径到内容 |
 | `written` | Body | object | 是 | `{}` | 同一任务此前写出的文件，修正时提供 |
 | `output` | Body | string | 否 | `null` | 允许写入的目录；为 `null` 时结果取自最终回复，agent 也可以把回复写进文件，Runtime 会依次检查回复和返回的文件 |

@@ -846,7 +846,7 @@ Accepts one model-driven step and returns `202 Accepted` with a `run_id`. Repeat
 | `stage` | Body | string | Yes | `—` | Stage name, such as `map` or `page_plan` |
 | `worker` | Body | string | No | `null` | Worker name; a decision step has none |
 | `attempt_id` | Body | string | No | `null` | Identifier of the worker's current attempt |
-| `messages` | Body | array | Yes | `—` | The conversation so far, including earlier replies and corrections |
+| `messages` | Body | array | Yes | `—` | The conversation so far, including earlier replies and corrections. It names no tool: the agent runtime teaches its agent how to read the inputs and deliver the output |
 | `files` | Body | object | Yes | `—` | Read-only inputs staged before the run: relative path to content |
 | `written` | Body | object | Yes | `{}` | Files written by earlier runs of the same job, supplied on a correction |
 | `output` | Body | string | No | `null` | Directory the agent may write to; `null` when the result is the final reply. The agent may also write that reply to a file; the Runtime checks the reply and then the returned files |

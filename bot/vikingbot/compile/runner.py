@@ -32,6 +32,8 @@ class EmbeddedAgentRunner:
     """Run each job in this process with the agent loop and the tools the job allows."""
 
     tracks_target_reads = True
+    # The task text names the loop's file tools, which only this runner provides.
+    file_tools = True
 
     def __init__(self, pipeline):
         self.pipeline = pipeline
@@ -113,6 +115,8 @@ class HttpAgentRunner:
     """Send each job to an agent runtime that implements the compile agent-run protocol."""
 
     tracks_target_reads = False
+    # A remote agent brings its own tools, so the task text stays tool-neutral.
+    file_tools = False
 
     def __init__(
         self,

@@ -259,9 +259,7 @@ class Pipeline:
     @property
     def output_instructions(self):
         """Describe publication paths and target-specific package constraints."""
-        text = (
-            'File-tool output paths are relative to request.to. Do not add a literal "to/" prefix. '
-        )
+        text = 'Output file paths are relative to request.to. Do not add a literal "to/" prefix. '
         if self.skill_target:
             text += (
                 "Deliver one <skill-name>/ directory with <skill-name>/SKILL.md. "
@@ -465,17 +463,25 @@ class Pipeline:
             restored = await self.resume.drafts(self, stage, instructions, fields)
             if restored is not None:
                 return self.without_reserved_reports(self.without_root_index(restored), stage=stage)
+        has_file_tools = getattr(self.runner, "file_tools", True)
         inlined_set = set(self.inlined_reference_paths)
         remaining_skill_files = [path for path in self.skill_files if path not in inlined_set]
         guidance = ""
         if remaining_skill_files:
-            example = remaining_skill_files[0]
-            guidance += (
-                f"Additional Skill files on disk under {self.skill_dir}: "
-                f"{', '.join(remaining_skill_files)}. Read one only if needed as "
-                f"{self.skill_dir}/{example} with read_file; do not look elsewhere or copy "
-                "Skill files into the output directory.\n"
-            )
+            if has_file_tools:
+                example = remaining_skill_files[0]
+                guidance += (
+                    f"Additional Skill files on disk under {self.skill_dir}: "
+                    f"{', '.join(remaining_skill_files)}. Read one only if needed as "
+                    f"{self.skill_dir}/{example} with read_file; do not look elsewhere or copy "
+                    "Skill files into the output directory.\n"
+                )
+            else:
+                guidance += (
+                    f"Additional Skill files: {', '.join(remaining_skill_files)}. "
+                    "Read one only if needed from the Skill's location named in the run message; "
+                    "do not look elsewhere or copy Skill files into the output directory.\n"
+                )
         else:
             guidance += "Never copy Skill files into the output directory.\n"
         draft_only = data.get("draft_only") and not self.skill_target
@@ -484,15 +490,25 @@ class Pipeline:
         elif draft_only:
             guidance += "Work only on the assigned draft Markdown.\n"
         elif self.target_has_content:
-            guidance += (
-                f"Read existing target files under {self.target} with openviking_multi_read "
-                "using absolute URIs.\n"
-            )
+            if has_file_tools:
+                guidance += (
+                    f"Read existing target files under {self.target} with openviking_multi_read "
+                    "using absolute URIs.\n"
+                )
+            else:
+                guidance += (
+                    f"Read existing target files under {self.target} before updating them.\n"
+                )
         inlined_block = ""
         if self.inlined_references:
+            skip_read = (
+                "do NOT call read_file on them"
+                if has_file_tools
+                else "do NOT read them again from the Skill location"
+            )
             inlined_block = (
-                "\nInlined Skill files (already provided in full below — do NOT call read_file "
-                f"on them even if the Skill text instructs reading them): "
+                f"\nInlined Skill files (already provided in full below — {skip_read} "
+                f"even if the Skill text instructs reading them): "
                 f"{', '.join(self.inlined_reference_paths)}.\n"
                 f"{self.inlined_references}\n"
             )
