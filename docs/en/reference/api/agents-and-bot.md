@@ -829,7 +829,7 @@ curl -X POST "$COMPILE_API_BASE_URL/runtime/v1/tasks/archive" \
 
 ## Compile Agent Execution Protocol
 
-When `bot.compile.agent_runner` is `http`, the compile Runtime sends each model-driven step to the agent runtime named by `bot.compile.agent_runner_url` instead of running the built-in agent loop. That service implements the three endpoints below: it receives one job and returns one result. The Runtime forwards the task's `X-API-Key`, `X-OpenViking-Account`, and `X-OpenViking-User`, plus optional `X-OpenViking-Actor-Peer` / `X-Tt-Logid`. Validation of the output, citation marker resolution and publication stay with the Runtime.
+When `bot.compile.agent_runner` is `http`, the compile Runtime sends each model-driven step to the agent runtime named by `bot.compile.agent_runner_url` instead of running the built-in agent loop. That service implements the three endpoints below: it receives one job and returns one result. The Runtime forwards the task's `X-API-Key`, `X-OpenViking-Account`, and `X-OpenViking-User`, plus optional `X-OpenViking-Actor-Peer` / `X-Tt-Logid`. Validation of the output, citation marker resolution and publication stay with the Runtime. When the Runtime must send extra headers to the OpenViking server, such as a credential a gateway requires, set them in `bot.ov_server.extra_headers`; they are added to every request it makes.
 
 ### Create Agent Run
 

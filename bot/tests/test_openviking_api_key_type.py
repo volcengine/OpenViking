@@ -3015,3 +3015,15 @@ async def test_builtin_hook_releases_invocation_client(
         if not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+
+
+def test_viking_client_sends_configured_extra_headers(monkeypatch):
+    config = _make_config("user", extra_headers={"X-OpenViking-Compile-Runtime": "runtime-secret"})
+    monkeypatch.setattr(ov_server_module, "load_config", lambda: config)
+
+    VikingClient(connection={"api_key": "forwarded", "account_id": "acct", "user_id": "alice"})
+    VikingClient()
+
+    forwarded, own = [client.kwargs for client in _DummyHTTPClient.instances[-2:]]
+    assert forwarded["extra_headers"] == {"X-OpenViking-Compile-Runtime": "runtime-secret"}
+    assert forwarded["api_key"] == "forwarded" and own["api_key"] == "user-key"
