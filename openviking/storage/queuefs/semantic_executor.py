@@ -1394,6 +1394,7 @@ class SemanticTreeExecutor:
                         else self._ingest_options_for_file(file_path)
                     ),
                     file_md5=file_md5,
+                    source=self._source,
                     **vectorize_kwargs,
                 )
                 if fallback_reason is not None:
@@ -1810,6 +1811,7 @@ class SemanticTreeExecutor:
                                 and classify_uri(dir_uri).is_skill_root
                                 else {}
                             ),
+                            source=self._source,
                             **directory_vector_kwargs,
                         )
                     else:

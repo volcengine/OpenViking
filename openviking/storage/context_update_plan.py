@@ -563,21 +563,29 @@ def _portable_existing_fields(record: VectorRecordSnapshot | None) -> dict[str, 
 
 
 def _field_patch(request: RequestIntent, record: VectorRecordSnapshot | None) -> FieldPatch | None:
+    from openviking.core.index_metadata import deserialize_index_metadata
+
     existing = dict(record.fields) if record is not None else {}
     values: dict[str, Any] = {}
     modes: dict[str, str] = {}
     for intent in request.scalar_intents:
         if record is not None and record.level not in intent.target_levels:
             continue
-        if intent.field != "search_tags":
+        if intent.field not in {"search_tags", "description"}:
             continue
         candidate = FieldPatch({intent.field: intent.value}, {intent.field: intent.mode})
         desired = candidate.resolve(existing).get(intent.field)
-        current = FieldPatch(
-            {intent.field: existing.get(intent.field)},
-            {intent.field: "replace"},
-        ).resolve({})[intent.field]
-        if record is None or current != desired:
+        if intent.field == "description":
+            changed = record is None or deserialize_index_metadata(
+                existing.get("description")
+            ) != deserialize_index_metadata(desired)
+        else:
+            current = FieldPatch(
+                {intent.field: existing.get(intent.field)},
+                {intent.field: "replace"},
+            ).resolve({})[intent.field]
+            changed = record is None or current != desired
+        if changed:
             values[intent.field] = intent.value
             modes[intent.field] = intent.mode
     return FieldPatch(values, modes) if values else None

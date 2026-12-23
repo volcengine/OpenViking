@@ -694,7 +694,11 @@ async def test_embedding_handler_preserves_size_when_stat_unavailable(
 ):
     config = _DummyConfig(_DummyEmbedder())
     monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda: config)
-    metadata = {"other": {"version": 1}, "file_info": {"size": stored_size}}
+    metadata = {
+        "other": {"version": 1},
+        "file_info": {"size": stored_size, "created_by": "u_orig", "updated_by": "u_orig"},
+        "__source": {"kind": "feishu", "uri": "https://feishu.cn/docx/1"},
+    }
     record = {"description": json.dumps(metadata)}
     db = SimpleNamespace(
         is_closing=False,
@@ -729,10 +733,14 @@ async def test_embedding_handler_preserves_size_when_stat_unavailable(
     expected_size = new_size if new_size is not None else stored_size
     assert file_size_from_metadata(data.get("description")) == expected_size
     assert "_preserve_file_size" not in data
+    assert "_preserve_index_metadata" not in data
     assert db.upsert.await_args.kwargs["options"].partial_update is False
     assert db.get_strict.await_count == int(action is IndexAction.MERGE or new_size is None)
     if new_size is None and stored_size is not None:
-        assert deserialize_index_metadata(data["description"])["other"] == {"version": 1}
+        parsed = deserialize_index_metadata(data["description"])
+        assert parsed["other"] == {"version": 1}
+        assert parsed["file_info"]["created_by"] == "u_orig"
+        assert parsed["__source"] == {"kind": "feishu", "uri": "https://feishu.cn/docx/1"}
 
 
 @pytest.mark.asyncio

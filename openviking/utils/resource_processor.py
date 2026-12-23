@@ -904,6 +904,8 @@ class ResourceProcessor:
         prepared_resource: Optional["LocalResource"] = None,
         tags: Optional[List[str]] = None,
         tag_mode: str = "replace",
+        metadata: Optional[Dict[str, Any]] = None,
+        metadata_mode: str = "replace",
         acl: AclSpec | Dict[str, Any] | None = None,
         target_was_reserved: bool = False,
         as_item: bool = False,
@@ -930,7 +932,9 @@ class ResourceProcessor:
         }
         defer_post_processing = bool(kwargs.pop("defer_post_processing", False))
         preacquired_lock = kwargs.pop("resource_lock", None)
-        ingest_options = IngestOptions.from_search_tags(tags, mode=tag_mode)
+        ingest_options = IngestOptions.from_search_tags(
+            tags, mode=tag_mode, metadata=metadata, metadata_mode=metadata_mode
+        )
         to_is_directory = bool(kwargs.pop("to_is_directory", False))
         telemetry = get_current_telemetry()
         metrics_account_id = getattr(ctx, "account_id", None)
@@ -1577,11 +1581,15 @@ class ResourceProcessor:
                                 ctx=ctx,
                                 ingest_options=ingest_options,
                                 file_md5=(prepared.get("file_md5s") or {}).get(root_uri),
+                                source=semantic_source,
                             )
                     elif vectors_only:
                         with bind_ingestion_source_type(source_type):
                             await self._vectorize_resource_files(
-                                root_uri, ctx=ctx, ingest_options=ingest_options
+                                root_uri,
+                                ctx=ctx,
+                                ingest_options=ingest_options,
+                                source=semantic_source,
                             )
             except BaseException:
                 await cleanup_artifact_if_owned()
@@ -1611,6 +1619,7 @@ class ResourceProcessor:
                         ctx=ctx,
                         ingest_options=ingest_options,
                         file_md5=(prepared.get("file_md5s") or {}).get(root_uri),
+                        source=semantic_source,
                     )
             except BaseException:
                 await cleanup_artifact_if_owned()
@@ -1629,6 +1638,7 @@ class ResourceProcessor:
                         artifact_ref=artifact_ref,
                         artifact_files=prepared.get("artifact_files"),
                         file_md5s=prepared.get("file_md5s"),
+                        source=semantic_source,
                     )
             except BaseException:
                 await cleanup_artifact_if_owned()
@@ -1648,10 +1658,13 @@ class ResourceProcessor:
         """Return the original source kind and URI for the import."""
 
         if prepared_resource is not None:
-            return {
+            meta: Dict[str, str] = {
                 "kind": str(prepared_resource.source_type),
                 "uri": str(prepared_resource.original_source),
             }
+            if source_format:
+                meta["format"] = str(source_format)
+            return meta
         if source_format == "repository":
             kind = "git"
         elif path.startswith(("http://", "https://")):
@@ -1660,7 +1673,10 @@ class ResourceProcessor:
             kind = "git"
         else:
             kind = "local"
-        return {"kind": kind, "uri": str(path)}
+        meta = {"kind": kind, "uri": str(path)}
+        if source_format:
+            meta["format"] = str(source_format)
+        return meta
 
     async def _enqueue_index_actions(
         self,
@@ -1670,6 +1686,7 @@ class ResourceProcessor:
         ingest_options: IngestOptions | None = None,
         source_contents: Optional[Dict[tuple[str, int], str | bytes]] = None,
         source_metadata: Optional[Dict[str, Any]] = None,
+        record_actor: bool = True,
     ) -> int:
         from collections import Counter
 
@@ -1737,6 +1754,8 @@ class ResourceProcessor:
                     "action": action.action.value,
                     "field_patch": action.field_patch,
                     "summary": action.summary,
+                    **({"source": source_metadata} if source_metadata is not None else {}),
+                    **({"record_actor": record_actor} if not record_actor else {}),
                 }
                 source = (source_contents or {}).get((action.uri, action.level))
                 if source is not None:
@@ -1830,6 +1849,8 @@ class ResourceProcessor:
                 md5s={
                     level: action.md5 for level, action in levels.items() if action.md5 is not None
                 },
+                **({"source": source_metadata} if source_metadata is not None else {}),
+                **({"record_actor": record_actor} if not record_actor else {}),
                 **({"meta": meta} if meta is not None else {}),
             )
             completed_actions += len(enqueued_levels)
@@ -1886,6 +1907,7 @@ class ResourceProcessor:
         artifact_ref: Any = None,
         artifact_files: Optional[List[str]] = None,
         file_md5s: Optional[Dict[str, str]] = None,
+        source: Optional[Dict[str, Any]] = None,
     ) -> None:
         ingest_options = IngestOptions.from_value(ingest_options)
         viking_fs = get_viking_fs()
@@ -1936,6 +1958,7 @@ class ResourceProcessor:
                 ingest_options=ingest_options,
                 file_md5=(file_md5s or {}).get(entry_uri),
                 file_content=file_content,
+                source=source,
             )
 
         for start in range(0, len(files), concurrency):
@@ -1964,6 +1987,8 @@ class ResourceProcessor:
         file_content: bytes | None = None,
         materialize_content: bool = False,
         summary: str = "",
+        source: Optional[Dict[str, Any]] = None,
+        record_actor: bool = True,
     ) -> bool:
         parent = VikingURI(file_uri).parent
         if parent is None:
@@ -1982,6 +2007,8 @@ class ResourceProcessor:
             action=action,
             file_content=file_content,
             materialize_content=materialize_content,
+            source=source,
+            record_actor=record_actor,
         )
 
     async def reserve_unique_candidate(
