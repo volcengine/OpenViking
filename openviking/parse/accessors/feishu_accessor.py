@@ -228,6 +228,7 @@ def _raise_from_lark_response(
     operation: str,
     resource: str | None = None,
     required_scope: str | None = None,
+    default_code: str = "INVALID_ARGUMENT",
 ) -> NoReturn:
     code = getattr(response, "code", None)
     msg = getattr(response, "msg", None) or "Feishu API request failed"
@@ -267,7 +268,7 @@ def _raise_from_lark_response(
         elif code == _FEISHU_LEGACY_DOC_LOGIN_REQUIRED:
             public_code = "UNAUTHENTICATED"
         else:
-            public_code = error_code_from_http_status(http_status)
+            public_code = error_code_from_http_status(http_status, default=default_code)
         message = f"Feishu {operation} failed: code={code}, msg={msg}"
 
     raise OpenVikingError(message, code=public_code, details=details)
@@ -1942,6 +1943,8 @@ class FeishuAccessor(DataAccessor):
         return RequestOption.builder().user_access_token(feishu_access_token).build()
 
     def _call_api(self, method, request, feishu_access_token: Optional[str] = None):
+        from lark_oapi.core.exception import NoAuthorizationException, ObtainAccessTokenException
+
         option = self._user_request_option(feishu_access_token)
         if option is None and self._require_session().tenant_access_token:
             from lark_oapi.core.model import RequestOption
@@ -1951,10 +1954,17 @@ class FeishuAccessor(DataAccessor):
                 .tenant_access_token(self._require_session().tenant_access_token)
                 .build()
             )
-        if option is not None:
-            return method(request, option)
-        with self._require_session().tenant_token_cache_scope():
-            return method(request)
+        try:
+            if option is not None:
+                return method(request, option)
+            with self._require_session().tenant_token_cache_scope():
+                return method(request)
+        except (NoAuthorizationException, ObtainAccessTokenException) as exc:
+            _raise_from_lark_response(
+                exc,
+                operation="obtain access token",
+                default_code="UNAUTHENTICATED",
+            )
 
     @classmethod
     def _raw_feishu_error(cls, raw_resp: Any) -> Optional[Tuple[int, str]]:
@@ -2025,18 +2035,26 @@ class FeishuAccessor(DataAccessor):
         return raw
 
     def _raw_request_option(self, client, request, feishu_access_token):
+        from lark_oapi.core.exception import NoAuthorizationException, ObtainAccessTokenException
         from lark_oapi.core.model import RequestOption
         from lark_oapi.core.token import verify
 
         option = self._user_request_option(feishu_access_token) or RequestOption()
-        if feishu_access_token:
-            verify(client._config, request, option)
-        elif self._require_session().tenant_access_token:
-            option.tenant_access_token = self._require_session().tenant_access_token
-            verify(client._config, request, option)
-        else:
-            with self._require_session().tenant_token_cache_scope():
+        try:
+            if feishu_access_token:
                 verify(client._config, request, option)
+            elif self._require_session().tenant_access_token:
+                option.tenant_access_token = self._require_session().tenant_access_token
+                verify(client._config, request, option)
+            else:
+                with self._require_session().tenant_token_cache_scope():
+                    verify(client._config, request, option)
+        except (NoAuthorizationException, ObtainAccessTokenException) as exc:
+            _raise_from_lark_response(
+                exc,
+                operation="obtain access token",
+                default_code="UNAUTHENTICATED",
+            )
         return option
 
     async def _download_export_file(self, client, request, feishu_access_token, *, max_bytes: int):

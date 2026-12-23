@@ -127,17 +127,6 @@ FETCH_BY_URI_OUTPUT_FIELDS = [
     "owner_user_id",
 ]
 
-# Fields an incremental diff needs from existing target records. md5 is listed
-# explicitly because the default lookup projection omits it; a missing value
-# means "unknown" and the caller falls back to reading file bytes.
-INCREMENTAL_DIFF_OUTPUT_FIELDS = [
-    "id",
-    "uri",
-    "level",
-    "abstract",
-    "md5",
-]
-
 INCREMENTAL_INVENTORY_OUTPUT_FIELDS = ["id", "uri", "level", "md5"]
 
 INCREMENTAL_HYDRATION_OUTPUT_FIELDS = [
@@ -256,18 +245,40 @@ class _AsyncVectorAdapter:
         self._closing = False
         self._closed = False
 
+        make_reader = getattr(type(adapter), "make_async_reader", None)
+        self._async_reader = make_reader(adapter) if make_reader is not None else None
+
     async def call(self, method_name: str, /, *args: Any, **kwargs: Any) -> Any:
         if method_name == "close":
-            return await run_to_completion(lambda: asyncio.to_thread(self._close))
+
+            async def close():
+                try:
+                    await asyncio.to_thread(self._close)
+                finally:
+                    if self._async_reader is not None:
+                        await self._async_reader.close()
+
+            return await run_to_completion(close)
+        if (
+            method_name == "query"
+            and self._async_reader is not None
+            and self._async_reader.supports(kwargs)
+        ):
+            return await self._admit(lambda: self._async_reader.query(**kwargs))
         return await self.run(getattr(self._adapter, method_name), *args, **kwargs)
 
     async def run(self, func: Any, /, *args: Any, **kwargs: Any) -> Any:
+        return await self._admit(
+            lambda: run_to_completion(lambda: asyncio.to_thread(func, *args, **kwargs))
+        )
+
+    async def _admit(self, operation):
         with self._condition:
             if self._closing:
                 raise RuntimeError("Vector adapter is closing")
             self._active += 1
         try:
-            return await run_to_completion(lambda: asyncio.to_thread(func, *args, **kwargs))
+            return await operation()
         finally:
             with self._condition:
                 self._active -= 1
@@ -965,12 +976,39 @@ class _SingleAccountBackend:
         self, ids: List[str], *, output_fields: Optional[List[str]] = None
     ) -> List[Dict[str, Any]]:
         """Fetch records without converting backend errors to misses."""
-        if output_fields is not None:
-            records = await self._async_adapter.call("get", ids, output_fields=output_fields)
+        if not ids:
+            return []
+        request_fields = output_fields
+        strip_account_id = False
+        if (
+            self._bound_account_id
+            and request_fields is not None
+            and "account_id" not in request_fields
+        ):
+            request_fields = [*request_fields, "account_id"]
+            strip_account_id = True
+
+        async def _fetch_chunk(chunk: List[str]) -> List[Dict[str, Any]]:
+            if request_fields is not None:
+                return await self._async_adapter.call("get", chunk, output_fields=request_fields)
+            return await self._async_adapter.call("get", chunk)
+
+        batch_size = getattr(self._adapter, "_DATA_BATCH_SIZE", None)
+        if batch_size and len(ids) > batch_size:
+            pages = await bounded_map(
+                (ids[i : i + batch_size] for i in range(0, len(ids), batch_size)),
+                _fetch_chunk,
+                concurrency=FILE_TASK_CONCURRENCY,
+            )
+            records = [record for page in pages for record in page]
         else:
-            records = await self._async_adapter.call("get", ids)
+            records = await _fetch_chunk(ids)
+
         if self._bound_account_id:
             records = [r for r in records if r.get("account_id") == self._bound_account_id]
+            if strip_account_id:
+                for record in records:
+                    record.pop("account_id", None)
         return records
 
     @_backend_operation
@@ -1823,8 +1861,17 @@ class VikingVectorIndexBackend:
         backend = await self._get_backend_for_context(ctx)
         return await backend.get(ids)
 
-    async def get_strict(self, ids: List[str], *, ctx: RequestContext) -> List[Dict[str, Any]]:
-        return await (await self._get_backend_for_context(ctx)).get_strict(ids)
+    async def get_strict(
+        self,
+        ids: List[str],
+        *,
+        ctx: RequestContext,
+        output_fields: Optional[List[str]] = None,
+    ) -> List[Dict[str, Any]]:
+        backend = await self._get_backend_for_context(ctx)
+        if output_fields is not None:
+            return await backend.get_strict(ids, output_fields=output_fields)
+        return await backend.get_strict(ids)
 
     async def delete(self, ids: List[str], *, ctx: RequestContext) -> int:
         backend = await self._get_backend_for_context(ctx)
@@ -1833,6 +1880,63 @@ class VikingVectorIndexBackend:
     async def strict_delete(self, ids: List[str], *, ctx: RequestContext) -> int:
         """Delete exact record IDs without converting backend failures to success."""
         return await (await self._get_backend_for_context(ctx)).strict_delete(ids)
+
+    async def apply_update_fields(
+        self,
+        items: Sequence[tuple[str, Any]],
+        *,
+        ctx: RequestContext,
+    ) -> List[Dict[str, Any]]:
+        """Apply one or more scalar-only UPDATE_FIELDS patches via read-modify-write."""
+        from openviking.storage.queuefs.embedding_msg import (
+            IncompleteInitialRecordError,
+            missing_initial_record_fields,
+        )
+
+        record_ids = list(dict.fromkeys(record_id for record_id, _ in items))
+        existing_by_id: Dict[str, Dict[str, Any]] = {}
+        for offset in range(0, len(record_ids), 100):
+            for rec in await self.get_strict(record_ids[offset : offset + 100], ctx=ctx):
+                if rec.get("id") is not None:
+                    existing_by_id[str(rec["id"])] = dict(rec)
+
+        now = get_current_timestamp()
+        to_upsert_by_id: Dict[str, Dict[str, Any]] = {}
+        results: List[Dict[str, Any]] = []
+        for record_id, field_patch in items:
+            existing = existing_by_id.get(record_id)
+            if existing is not None:
+                resolved = field_patch.resolve(existing)
+                changed = {
+                    field: resolved.get(field)
+                    for field in field_patch.values
+                    if resolved.get(field) != existing.get(field)
+                }
+                if not changed:
+                    results.append({"id": record_id, "status": "skipped"})
+                    continue
+                changed["updated_at"] = now
+                record = {**existing, **changed, "id": record_id}
+                results.append({"id": record_id, **changed})
+            else:
+                record = field_patch.apply({**field_patch.seed_fields, "id": record_id})
+                missing = missing_initial_record_fields(record)
+                if missing:
+                    raise IncompleteInitialRecordError(record_id, missing)
+                results.append({"id": record_id, "status": "created"})
+            existing_by_id[record_id] = record
+            to_upsert_by_id[record_id] = record
+
+        to_upsert = list(to_upsert_by_id.values())
+        if len(to_upsert) == 1:
+            if not await self.upsert(to_upsert[0], ctx=ctx):
+                raise RuntimeError(f"failed to update vector record: {to_upsert[0]['id']}")
+        else:
+            for offset in range(0, len(to_upsert), 100):
+                batch = to_upsert[offset : offset + 100]
+                if len(await self.upsert_many(batch, ctx=ctx)) < len(batch):
+                    raise RuntimeError("failed to batch update vector records")
+        return results
 
     async def exists(self, id: str, *, ctx: RequestContext) -> bool:
         backend = await self._get_backend_for_context(ctx)
@@ -1879,7 +1983,9 @@ class VikingVectorIndexBackend:
             else:
                 unique_uris = list(dict.fromkeys(t_uri for t_uri, _ in targets))
                 query_filter = (
-                    Eq("uri", unique_uris[0]) if len(unique_uris) == 1 else In("uri", unique_uris)
+                    Eq("uri", unique_uris[0])
+                    if len(unique_uris) == 1
+                    else Or([Eq("uri", item_uri) for item_uri in unique_uris])
                 )
             records_by_uri: Dict[str, List[Dict[str, Any]]] = {}
             cursor: Optional[str] = None
@@ -2608,44 +2714,6 @@ class VikingVectorIndexBackend:
             if uri in requested_by_canonical
         }
 
-    async def get_l2_diff_records_under_uri(
-        self,
-        uri: str,
-        *,
-        ctx: RequestContext,
-        batch_size: int = 100,
-    ) -> Dict[str, Dict[str, Any]]:
-        """Strictly load every L2 diff record below one target directory."""
-        canonical_uri = resolve_uri(uri).uri.rstrip("/")
-        scope = And(
-            [
-                Eq("account_id", ctx.account_id),
-                PathScope("uri", canonical_uri, depth=-1),
-                Eq("level", 2),
-            ]
-        )
-        records: Dict[str, Dict[str, Any]] = {}
-        what = f"Vector scan under {canonical_uri}"
-        async for record in self._strict_scan(
-            ctx,
-            scope,
-            output_fields=INCREMENTAL_DIFF_OUTPUT_FIELDS,
-            batch_size=batch_size,
-            what=what,
-        ):
-            record_uri = str(record.get("uri") or "")
-            if not record_uri or not uri_in_transfer_scope(
-                record_uri, canonical_uri, recursive=True
-            ):
-                raise RuntimeError(f"{what} returned invalid L2 URI: {record_uri or '<missing>'}")
-            if record_uri in records:
-                raise RuntimeError(f"{what} returned duplicate L2 URI: {record_uri}")
-            records[record_uri] = {
-                "md5": str(record.get("md5") or ""),
-                "abstract": str(record.get("abstract") or ""),
-            }
-        return records
-
     async def _timestamp_scan_pages(
         self,
         ctx: RequestContext,
@@ -2686,6 +2754,45 @@ class VikingVectorIndexBackend:
                 timestamp = last_timestamp
                 offset = sum(record.get("updated_at") == timestamp for record in page)
 
+    async def _sql_null_timestamp_pages(
+        self,
+        ctx: RequestContext,
+        scope: FilterExpr,
+        *,
+        output_fields: List[str],
+        batch_size: int = 100,
+    ) -> AsyncIterator[List[Dict[str, Any]]]:
+        """Read SQL NULL-timestamp records that timestamp lower bounds exclude."""
+        backend = await self._get_backend_for_context(ctx)
+        mode = getattr(backend, "_mode", None) or self.mode
+        if mode not in {"pgvector", "opengauss"}:
+            return
+        probe = await backend.strict_query(
+            filter=scope,
+            limit=1,
+            offset=0,
+            output_fields=[*output_fields, "updated_at"],
+            order_by="updated_at",
+            order_desc=True,
+        )
+        if not probe or probe[0].get("updated_at") is not None:
+            return
+        offset = 0
+        while True:
+            page = await backend.strict_query(
+                filter=scope,
+                limit=batch_size,
+                offset=offset,
+                output_fields=[*output_fields, "updated_at"],
+                order_by="updated_at",
+                order_desc=True,
+            )
+            yield page
+            null_count = sum(record.get("updated_at") is None for record in page)
+            if len(page) < batch_size or null_count < len(page):
+                return
+            offset += len(page)
+
     @staticmethod
     def _missing_inventory_uris(
         records: Iterable[Mapping[str, Any]], expected_levels: Mapping[str, set[int]]
@@ -2702,6 +2809,29 @@ class VikingVectorIndexBackend:
             for uri, levels in expected_levels.items()
             if not levels.issubset(found.get(uri, set()))
         ]
+
+    async def recover_missing_inventory_uris(
+        self,
+        records: Mapping[str, Mapping[str, Any]],
+        expected_levels: Mapping[str, set[int]],
+        *,
+        ctx: RequestContext,
+        output_fields: Optional[List[str]] = None,
+    ) -> Dict[str, Dict[str, Any]]:
+        """Read known inventory URIs that a timestamp/offset walk may have missed."""
+        missing = self._missing_inventory_uris(records.values(), expected_levels)
+        if not missing:
+            return {}
+        recovered = await self.get_incremental_inventory_by_uris(
+            missing,
+            ctx=ctx,
+            output_fields=output_fields,
+        )
+        result: Dict[str, Dict[str, Any]] = {}
+        for uri_records in recovered.values():
+            for record_id, record in uri_records.items():
+                result.setdefault(record_id, record)
+        return result
 
     @staticmethod
     def _inventory_view_changed(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> bool:
@@ -2761,9 +2891,14 @@ class VikingVectorIndexBackend:
         )
         what = f"Incremental inventory under {canonical_uri}"
         records: Dict[str, Dict[str, Any]] = {}
+        page_count = 0
+        had_full_page = False
         async for page in self._timestamp_scan_pages(
             ctx, scope, batch_size=batch_size, output_fields=projection
         ):
+            page_count += 1
+            if len(page) >= batch_size:
+                had_full_page = True
             for record in page:
                 record_id = str(record.get("id") or "")
                 record_uri = str(record.get("uri") or "")
@@ -2801,7 +2936,8 @@ class VikingVectorIndexBackend:
                         "md5": str(record.get("md5") or ""),
                     }
                 )
-        if expected_levels:
+        # A single non-truncated page cannot have timestamp-tie page-boundary misses.
+        if expected_levels and (page_count > 1 or had_full_page):
             missing_uris = self._missing_inventory_uris(records.values(), expected_levels)
             for known_uri in missing_uris:
                 if not uri_in_transfer_scope(
@@ -2829,8 +2965,9 @@ class VikingVectorIndexBackend:
         recursive: bool = True,
         include_direct_children: bool = False,
         include_virtual_chunks: bool = False,
+        expected_levels: Optional[Mapping[str, set[int]]] = None,
     ) -> Dict[str, Dict[str, Any]]:
-        """Load one complete lightweight reindex inventory without page-level planning."""
+        """Load reindex inventory with the timestamp/offset walk used by AddResource."""
         projection = list(
             dict.fromkeys(
                 [
@@ -2856,14 +2993,8 @@ class VikingVectorIndexBackend:
             ]
         )
         records: Dict[str, Dict[str, Any]] = {}
-        seen_ids: set[str] = set()
-        async for record in self._strict_scan(
-            ctx,
-            scope,
-            output_fields=projection,
-            batch_size=5000,
-            what=f"Reindex inventory under {canonical_uri}",
-        ):
+
+        def remember(record: Dict[str, Any]) -> None:
             record_id = str(record.get("id") or "")
             record_uri = str(record.get("uri") or "")
             try:
@@ -2890,11 +3021,10 @@ class VikingVectorIndexBackend:
                     f"Reindex inventory under {canonical_uri} returned an invalid record: "
                     f"id={record_id or '<missing>'} uri={record_uri or '<missing>'} level={level}"
                 )
-            if record_id in seen_ids:
-                raise RuntimeError(f"Reindex inventory returned duplicate record id: {record_id}")
-            seen_ids.add(record_id)
+            if record_id in records:
+                return
             if include_virtual_chunks and record_uri != canonical_uri and not is_chunk:
-                continue
+                return
             records[record_id] = {field: record[field] for field in projection if field in record}
             records[record_id].update(
                 {
@@ -2904,6 +3034,36 @@ class VikingVectorIndexBackend:
                     "md5": str(record.get("md5") or ""),
                 }
             )
+
+        batch_size = 100
+        had_full_page = False
+        async for page in self._timestamp_scan_pages(
+            ctx, scope, batch_size=batch_size, output_fields=projection
+        ):
+            had_full_page |= len(page) == batch_size
+            for record in page:
+                remember(record)
+
+        if had_full_page:
+            async for page in self._sql_null_timestamp_pages(
+                ctx,
+                scope,
+                output_fields=projection,
+                batch_size=batch_size,
+            ):
+                for record in page:
+                    if record.get("updated_at") is None:
+                        remember(record)
+
+        if expected_levels and had_full_page:
+            recovered = await self.recover_missing_inventory_uris(
+                records,
+                expected_levels,
+                ctx=ctx,
+                output_fields=projection,
+            )
+            for record in recovered.values():
+                remember(record)
         return records
 
     async def get_incremental_inventory_by_uris(
@@ -3252,36 +3412,15 @@ class VikingVectorIndexBackend:
                     break
 
             if had_full_page and not changed:
-                backend = await self._get_backend_for_context(ctx)
-                mode = getattr(backend, "_mode", None) or self.mode
-                if mode in {"pgvector", "opengauss"}:
-                    # SQL DESC puts NULL timestamps first; inspect that tail only.
-                    probe = await backend.strict_query(
-                        filter=scope,
-                        limit=1,
-                        offset=0,
-                        output_fields=fields + ["updated_at"],
-                        order_by="updated_at",
-                        order_desc=True,
-                    )
-                    if probe and probe[0].get("updated_at") is None:
-                        offset = 0
-                        while True:
-                            page = await backend.strict_query(
-                                filter=scope,
-                                limit=100,
-                                offset=offset,
-                                output_fields=fields + ["updated_at"],
-                                order_by="updated_at",
-                                order_desc=True,
-                            )
-                            null_records = [
-                                record for record in page if record.get("updated_at") is None
-                            ]
-                            remember(null_records)
-                            if changed or len(page) < 100 or len(null_records) < len(page):
-                                break
-                            offset += len(page)
+                async for page in self._sql_null_timestamp_pages(
+                    ctx,
+                    scope,
+                    output_fields=fields,
+                    batch_size=100,
+                ):
+                    remember([record for record in page if record.get("updated_at") is None])
+                    if changed:
+                        break
 
         if entry_uris is not None and changed:
             # Preserve legacy URI/ID-change tolerance; genuine read errors propagate.

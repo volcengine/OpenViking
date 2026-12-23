@@ -31,7 +31,7 @@ export function useReferenceNavigation({
   onSelect: (reference: VikingBotReference) => void;
 }) {
   const [active, setActive] = useState<{ query: string; id: string }>();
-  const { onLoadMore, onRetry, onExpand, isLoading, error } = config;
+  const { onLoadMore, onRetry, onExpand, loading, error } = config;
   const entries = useMemo(
     () =>
       rows.filter((row) => {
@@ -85,7 +85,7 @@ export function useReferenceNavigation({
       if (event.key === 'Enter') {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (isLoading) {
+        if (loading) {
           return;
         }
         if (error) {
@@ -111,7 +111,7 @@ export function useReferenceNavigation({
         }
         return;
       }
-      if (!activeEntry || isLoading || error) {
+      if (!activeEntry || loading || error) {
         return;
       }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -149,7 +149,7 @@ export function useReferenceNavigation({
     onExpand,
     onLoadMore,
     onRetry,
-    isLoading,
+    loading,
     error,
   ]);
   return activeId;

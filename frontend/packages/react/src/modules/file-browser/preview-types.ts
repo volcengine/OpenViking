@@ -2,26 +2,20 @@ import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import type { ReadDashboardHint } from './dashboard-resource.js';
 import type { DirectorySummaryLabels } from './file-browser-labels.js';
 import type { ReactNode } from 'react';
+import type { RenderCompileSourcePicker } from './preview-workflow-types.js';
 import type { FilePreviewAnnotationLocator } from '../../components/file-preview/file-preview-edit-context.js';
 import type {
   FilePreviewActions,
-  FilePreviewFileTab,
   FilePreviewHeaderSlots,
   FilePreviewActionItems,
 } from '../../components/file-preview/index.js';
 
-/** Optional visibility flags; true never grants an unsupported capability. */
+/** Optional visibility and command customization for native preview operations. */
 export interface FileBrowserPreviewActions {
-  copyPath?: boolean;
-  viewSwitch?: boolean;
-  edit?: boolean;
-  copyContent?: boolean;
-  download?: boolean;
-  history?: boolean;
-  importPack?: boolean;
-  exportPack?: boolean;
-  delete?: boolean;
-  configure?: boolean;
+  /** Replace the command list; a factory can reuse or reorder defaultActions. */
+  items?:
+    | FilePreviewActionItems
+    | ((context: FileBrowserPreviewActionContext) => FilePreviewActionItems);
   /** Optional cursor offset computed from the latest body for directory repair. */
   locateDirectoryRepair?: FilePreviewAnnotationLocator;
 }
@@ -35,29 +29,15 @@ export interface FileBrowserPreviewActionContext extends FilePreviewActions {
 }
 
 export interface FileBrowserPreviewSlots {
-  /** Host-authorized editing for a single system file; read-only mode still applies. */
-  systemFileEditing?: {
-    uri: string;
-    editing: NonNullable<FilePreviewFileTab['editing']>;
-  };
-  /** Let an embedded editor confirm before leaving the current preview tab. */
-  requestPreviewTabChange?: (proceed: () => void) => void;
+  /** Replace source editing for selected configurations. Return children for the default picker. */
+  compileSourcePicker?: RenderCompileSourcePicker;
+  /** Reuse a host's editor for the selected named compilation. Unhandled configurations use the default editor. */
+  compileConfiguration?: import('react').ComponentType<FileBrowserCompileConfigurationSlotProps>;
   /** Replaces the read-only directory body under viking://system. */
   systemDirectoryBody?: ReactNode;
   /** Adds host metadata beside the built-in character count and update time. */
-  renderFooterMeta?: (resource: {
-    uri: string;
-    kind: 'directory' | 'file';
-    expiresAt?: string | null;
-  }) => ReactNode;
-  actions?:
-    ReactNode | ((context: FileBrowserPreviewActionContext) => ReactNode);
-  extraActions?: ReactNode;
+  footerMeta?: import('react').ComponentType<FileBrowserFooterMetaSlotProps>;
   hiddenPathMenu?: FilePreviewHeaderSlots['hiddenPathMenu'];
-  /** Replace the command list; a factory can reuse or reorder defaultActions. */
-  actionItems?:
-    | FilePreviewActionItems
-    | ((context: FileBrowserPreviewActionContext) => FilePreviewActionItems);
 }
 
 export interface UseFsPreviewOptions {
@@ -104,4 +84,19 @@ export interface UseFsPreviewOptions {
   generation?: number;
   onWikiIndexingTask?: (taskId: string) => void;
   requestOptions?: OvRequestOptions;
+}
+
+export interface FileBrowserFooterMetaSlotProps {
+  kind: 'directory' | 'file';
+  uri: string;
+  expiresAt?: string | null;
+}
+
+export interface FileBrowserCompileConfigurationSlotProps {
+  compileName: string;
+  skillUri?: string;
+  canWrite: boolean;
+  children: ReactNode;
+  onEditingChange: (_editing: boolean) => void;
+  onBusyChange: (_busy: boolean) => void;
 }

@@ -1,10 +1,10 @@
 import { Button, Notification } from '@arco-design/web-react';
 import { useState } from 'react';
-import { useLang } from '@rspress/core/runtime';
+import { getI18n } from '@openviking/react/i18n';
 import { IconLoading } from '@arco-design/web-react/icon';
 
 export default function NotificationTasks() {
-  const zh = useLang() === 'zh';
+  const zh = Boolean(getI18n().language?.startsWith('zh'));
   const [opened, setOpened] = useState('');
   const content = (
     <>

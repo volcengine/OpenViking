@@ -30,14 +30,15 @@ function browser(fetch, defaults, onExpansionSnapshotChange) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return (uri) =>
+  return (uri = null) =>
     h(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test', queryClient },
+      { fetch, baseUrl: 'https://ov.test', queryClient },
       h(FileBrowser, {
         rootUri: root,
         uri,
-        dashboardKinds: [],
+        onNavigate() {},
+        slots: { dashboard: null },
         ...defaults,
         onExpansionSnapshotChange,
       }),
@@ -68,7 +69,12 @@ test('a saved collapse survives unresolved aliases and later controlled navigati
   };
   const element = browser(
     fetch,
-    { defaultExpandedUris: saved.expandedUris },
+    {
+      defaultExpansion: {
+        expandedUris: saved.expandedUris,
+        collapsedUris: [],
+      },
+    },
     persist,
   );
   const view = await mount(element());
@@ -93,7 +99,7 @@ test('a saved collapse survives unresolved aliases and later controlled navigati
   const previousRequests = fetch.calls.length;
   homeAvailable = true;
   const reloaded = await mount(
-    browser(fetch, { defaultExpansionSnapshot: saved }, persist)(),
+    browser(fetch, { defaultExpansion: saved }, persist)(),
   );
   try {
     assert.ok(fetch.calls.slice(previousRequests).some(homeRequest));
@@ -115,9 +121,7 @@ for (const listed of [alias, canonical]) {
       return ok([{ uri: file(call.uri) }]);
     });
     const snapshot = { expandedUris: [canonical], collapsedUris: [alias] };
-    const view = await mount(
-      browser(fetch, { defaultExpansionSnapshot: snapshot })(),
-    );
+    const view = await mount(browser(fetch, { defaultExpansion: snapshot })());
     try {
       assert.ok(fetch.calls.some(homeRequest));
       assert.equal(expanded(view, listed), 'false');
@@ -150,7 +154,7 @@ test('the latest alias reopen supersedes a canonical collapse after home recover
   };
   let saved;
   const view = await mount(
-    browser(fetch, { defaultExpansionSnapshot: initial }, (snapshot) => {
+    browser(fetch, { defaultExpansion: initial }, (snapshot) => {
       saved = snapshot;
     })(),
   );

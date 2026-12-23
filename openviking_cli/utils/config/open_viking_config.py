@@ -483,7 +483,10 @@ class OpenVikingConfig(BaseModel):
             self.watch_leader_provider is None
             and self.enable_watch_scheduler
             and (
-                (self.storage.meta_store is not None and self.storage.meta_store.provider == "http")
+                (
+                    self.storage.meta_store is not None
+                    and self.storage.meta_store.provider in {"http", "mysql", "postgres"}
+                )
                 or self.storage.watch_store.provider in {"mysql", "postgres"}
             )
         ):

@@ -124,7 +124,7 @@ def resolve_effective_vectordb(
         account = AccountVectorDBConfig.model_validate(account)
     if cluster is None and account is None:
         raise ValueError("Account requires settings.vectordb or cluster storage.vectordb")
-    base = cluster.model_dump(by_alias=True) if cluster is not None else {}
+    base = cluster.model_dump(by_alias=True, exclude_unset=True) if cluster is not None else {}
     override = _account_values(account)
     if "project_name" in override:
         override["project"] = override.pop("project_name")

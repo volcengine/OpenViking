@@ -12,7 +12,7 @@ const unexpected = async () =>
   assert.fail('Unexpected network or start request');
 const propsFor = (extra = {}) => ({
   defaultMode: 'conversation',
-  conversation: { messages: [], composer: false },
+  conversation: { messages: [], slots: { composer: false } },
   chatOptions: {
     activation: {
       isEligible: async () => true,
@@ -69,8 +69,8 @@ for (const event of motionStartEvents) {
 test('identity replacement and unmount cancel both the start recheck and announcement frames', async () => {
   const env = motionEnvironment();
   const scope = new AbortController();
-  const props = propsFor({ requestOptions: { signal: scope.signal } });
-  const host = await mount(unexpected, props);
+  const props = propsFor();
+  const host = await mount(unexpected, props, { signal: scope.signal });
   try {
     const root = host.container.querySelector('.ov-console');
     const status = root.querySelector('.ov-console-activation__announcement');

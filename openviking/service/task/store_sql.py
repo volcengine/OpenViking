@@ -683,6 +683,7 @@ class SQLTaskWorkStore(TaskWorkStore):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        statuses: Optional[Collection[str]] = None,
     ) -> list[TaskRecord]:
         if limit is not None and limit <= 0:
             return []
@@ -699,6 +700,8 @@ class SQLTaskWorkStore(TaskWorkStore):
                 predicates.append(Task.task_type == task_type)
             if status is not None:
                 predicates.append(Task.status == status)
+            if statuses is not None:
+                predicates.append(Task.status.in_(tuple(statuses)))
             if resource_id is not None:
                 predicates.append(Task.resource_id_hash == _resource_id_hash(resource_id))
                 predicates.append(Task.resource_id == resource_id)
@@ -750,6 +753,7 @@ class SQLTaskWorkStore(TaskWorkStore):
                         resource_id=resource_id,
                         include_internal=include_internal,
                         q=q,
+                        statuses=statuses,
                     ):
                         result.append(task)
                         if limit is not None and len(result) >= limit:

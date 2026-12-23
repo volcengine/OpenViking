@@ -8,8 +8,7 @@ import ScanSearchSvg from '../../../icons/svg/dashboards/scan-search.svg?react';
 import FileInputSvg from '../../../icons/svg/dashboards/file-input.svg?react';
 import type { ComponentPropsWithoutRef, ComponentType } from 'react';
 
-import ArrowUpRightSvg from '../../../icons/svg/directory-tour/arrow-up-right.svg?react';
-import DirectoryTourFolderSvg from '../../../icons/svg/directory-tour/folder-open.svg?react';
+import ArrowUpRightSvg from '../../../icons/svg/dashboards/arrow-up-right.svg?react';
 import ArrowRightSvg from '../../../icons/svg/arrow-right.svg?react';
 import AudioSvg from '../../../icons/svg/audio.svg?react';
 import ChevronRightSvg from '../../../icons/svg/chevron-right.svg?react';
@@ -89,10 +88,6 @@ function createIcon(Svg: IconComponent, name: string): IconComponent {
 
 export const ArrowRightIcon = createIcon(ArrowRightSvg, 'ArrowRightIcon');
 export const ArrowUpRightIcon = createIcon(ArrowUpRightSvg, 'ArrowUpRightIcon');
-export const DirectoryTourFolderIcon = createIcon(
-  DirectoryTourFolderSvg,
-  'DirectoryTourFolderIcon',
-);
 export const AudioIcon = createIcon(AudioSvg, 'AudioIcon');
 export const ChevronRightIcon = createIcon(ChevronRightSvg, 'ChevronRightIcon');
 export const DocumentIcon = createIcon(DocumentSvg, 'DocumentIcon');
@@ -167,6 +162,9 @@ function gradientOf(name: string) {
 }
 
 /**
+ * 显示库图标，名称可省略。
+ * Optional name selects the color.
+ *
  * 库的默认图标：14 × 14 的圆形渐变块。装饰性图形，不进入可访问性树。
  *
  * `name` 决定取哪一种渐变，同一个名字始终一致；不传时取第一种。
@@ -176,8 +174,22 @@ function gradientOf(name: string) {
  *
  * `name` selects the gradient and always resolves the same way for one name; the
  * first gradient applies when it is omitted.
+ *
+ * @example
+ * ```tsx
+ * import { LibraryIcon } from '@openviking/react/icons'
+ *
+ * function Demo() {
+ *   return <LibraryIcon name="Notes" />
+ * }
+ * ```
  */
-export function LibraryIcon({ name = '' }: { name?: string }) {
+export function LibraryIcon({
+  name = '',
+}: {
+  /** 可选名称，用于选择渐变。Optional color seed. */
+  name?: string;
+}) {
   const index = gradientOf(name);
   // 变量名从 1 开始编号，和 theme.css 里的声明对齐。
   const swatch = index + 1;

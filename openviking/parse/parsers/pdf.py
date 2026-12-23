@@ -19,6 +19,7 @@ import io
 import re
 import threading
 import time
+import unicodedata
 import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -48,6 +49,39 @@ logger = get_logger(__name__)
 
 # PDFium is not thread-safe, even when rendering different documents.
 _PDFIUM_LOCK = threading.Lock()
+
+# Unicode EquivalentUnifiedIdeograph (18.0.0) for CJK Radicals Supplement (U+2E80..U+2EF3),
+# 8 entries per row starting at 0x2E80; 0 marks unmapped code points (U+2E80, U+2E9A).
+_CJK_RADICAL_SUPPLEMENT_HEX = (
+    "0 5382 4E5B 4E5A 4E59 4EBB 5182 20628 "  # 2E80..2E87
+    "5200 5202 535C 353E 5C0F 5C0F 5140 5C23 "  # 2E88..2E8F
+    "5C22 21BC2 5DF3 5E7A 5F51 2B739 5FC4 5FC3 "  # 2E90..2E97
+    "624C 6535 0 65E1 65E5 6708 6B7A 6BCD "  # 2E98..2E9F
+    "6C11 6C35 6C3A 706C 722B 722B 4E2C 725B "  # 2EA0..2EA7
+    "72AD 738B 24D14 76EE 793A 793B 25AD7 7CF9 "  # 2EA8..2EAF
+    "7E9F 7F53 7F52 34C1 5197 2626B 7F8A 2634C "  # 2EB0..2EB7
+    "2634B 8002 8080 807F 8089 26951 8279 8279 "  # 2EB8..2EBF
+    "8279 864E 8864 8980 897F 89C1 89D2 278B2 "  # 2EC0..2EC7
+    "8BA0 8D1D 27FB7 8F66 8FB6 8FB6 8FB6 9091 "  # 2EC8..2ECF
+    "9485 9577 9578 957F 95E8 28E0F 961D 96E8 "  # 2ED0..2ED7
+    "9752 97E6 9875 98CE 98DE 98DF 2967F 98E0 "  # 2ED8..2EDF
+    "9963 29810 9A6C 9AA8 9B3C 9C7C 9E1F 5364 "  # 2EE0..2EE7
+    "9EA6 9EC4 9EFE 6589 9F50 6B6F 9F7F 7ADC "  # 2EE8..2EEF
+    "9F99 9F9C 4E80 9F9F"  # 2EF0..2EF3
+)
+
+# Chromium "Print to PDF" and similar producers emit radical-block code points in ToUnicode
+# CMaps when a font shares glyphs between radicals and ideographs. Fold only the two radical
+# blocks (U+2E80..U+2EF3 and Kangxi U+2F00..U+2FD5) instead of whole-text NFKC so code,
+# ligatures, superscripts, and full-width forms stay untouched.
+_CJK_RADICAL_TABLE = {
+    **{
+        0x2E80 + offset: target
+        for offset, code in enumerate(_CJK_RADICAL_SUPPLEMENT_HEX.split())
+        if (target := int(code, 16))
+    },
+    **{cp: ord(unicodedata.normalize("NFKC", chr(cp))) for cp in range(0x2F00, 0x2FD6)},
+}
 
 
 class PDFParser(BaseParser):
@@ -328,13 +362,16 @@ class PDFParser(BaseParser):
                         page_bookmarks = bookmarks_by_page.get(page_num, [])
                         for bm in page_bookmarks:
                             heading_prefix = "#" * bm["level"]
-                            parts.append(f"\n{heading_prefix} {bm['title']}\n")
+                            title = bm["title"].translate(_CJK_RADICAL_TABLE)
+                            parts.append(f"\n{heading_prefix} {title}\n")
 
                         # Extract text
                         text = page.extract_text()
                         if text and text.strip():
                             # Add page marker as HTML comment
-                            parts.append(f"<!-- Page {page_num} -->\n{text.strip()}")
+                            parts.append(
+                                f"<!-- Page {page_num} -->\n{text.translate(_CJK_RADICAL_TABLE).strip()}"
+                            )
                             meta["pages_processed"] += 1
 
                         # Extract tables
@@ -948,7 +985,9 @@ class PDFParser(BaseParser):
         def clean_cell(cell):
             if cell is None:
                 return ""
-            return "<br>".join(str(cell).strip().replace("|", "\\|").splitlines())
+            return "<br>".join(
+                str(cell).translate(_CJK_RADICAL_TABLE).strip().replace("|", "\\|").splitlines()
+            )
 
         lines = []
 

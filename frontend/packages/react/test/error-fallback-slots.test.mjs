@@ -4,15 +4,15 @@ import { createElement as h } from 'react';
 import { FilePreview } from '@openviking/react/components/file-preview';
 import { CommandConsole } from '@openviking/react/components/command-console';
 import { VikingBot } from '@openviking/react/components/viking-bot';
-import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import { WikiDashboard } from './helpers/internal-hooks.mjs';
+import { ExperienceDashboard } from './helpers/internal-hooks.mjs';
 import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 import { mount, setTextarea } from './helpers/module-dom.mjs';
 
 function Crash() {
   throw new Error('intentional slot test');
 }
-const custom = (text) =>
+const custom = (text) => () =>
   h(
     'aside',
     { className: 'host-error', style: { padding: 23 }, role: 'alert' },
@@ -48,17 +48,22 @@ for (const [name, view] of [
   ],
   [
     'VikingBot',
-    (slots) => h(VikingBot, { messages: [], messageList: h(Crash), slots }),
+    (slots) =>
+      h(VikingBot, {
+        messages: [],
+        slots: { ...slots, messageList: h(Crash) },
+      }),
   ],
   [
     'WikiDashboard',
     (slots) =>
       h(WikiDashboard, {
         kind: 'directory',
-        data: { files: ['viking://resources/a'] },
-        defineActions: () => [
-          { key: 'action', tooltip: 'Action', icon: h(Crash) },
-        ],
+        error: Object.defineProperty(new Error(), 'message', {
+          get: () => {
+            throw new Error('error display crashed');
+          },
+        }),
         slots,
       }),
   ],
@@ -84,11 +89,13 @@ for (const [name, view] of [
     'ScopeCascade',
     (slots) =>
       h(ScopeCascade, {
-        loadLibraries: async () => [
-          { id: 'library', label: 'Library', icon: h(Crash) },
-        ],
-        loadSpaces: async () => [],
-        loadUsers: async () => [],
+        loaders: {
+          loadLibraries: async () => [
+            { id: 'library', label: 'Library', icon: h(Crash) },
+          ],
+          loadSpaces: async () => [],
+          loadUsers: async () => [],
+        },
         slots,
       }),
   ],
@@ -152,21 +159,26 @@ test('nested component slots override VikingBot inheritance and separate instanc
       null,
       h(VikingBot, {
         messages: [],
-        slots: { errorFallback: fallback },
-        messageList: h(CommandConsole, {
-          records: [record('bad', h(Crash))],
-          value: '',
-          slots: { errorFallback: custom('Command failure') },
-        }),
-        composer: h('textarea', {
-          'aria-label': 'Conversation draft',
-          defaultValue: 'Draft retained',
-        }),
+
+        slots: {
+          ...{ errorFallback: fallback },
+          messageList: h(CommandConsole, {
+            records: [record('bad', h(Crash))],
+            value: '',
+            slots: { errorFallback: custom('Command failure') },
+          }),
+          composer: h('textarea', {
+            'aria-label': 'Conversation draft',
+            defaultValue: 'Draft retained',
+          }),
+        },
       }),
       h(VikingBot, {
         messages: [],
-        messageList: h(Crash),
-        slots: { errorFallback: custom('Other instance') },
+        slots: {
+          ...{ errorFallback: custom('Other instance') },
+          messageList: h(Crash),
+        },
       }),
     );
   const host = await mount(view(custom('Conversation failure')));

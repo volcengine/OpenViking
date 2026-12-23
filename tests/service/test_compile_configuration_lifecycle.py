@@ -1315,7 +1315,7 @@ async def test_unsuccessful_runs_preserve_baseline_and_redact_persisted_errors(
         (None, "UNAUTHENTICATED"),
     ],
 )
-@pytest.mark.parametrize("reentry", ["none", "before_cancel", "during_finish"])
+@pytest.mark.parametrize("reentry", ["none", "before_cancel", "during_finish", "cleanup_failure"])
 async def test_runtime_auth_rejection_finishes_run_without_resubmission(
     setup, registered, monkeypatch, tmp_path, http_status, code, reentry
 ):
@@ -1361,7 +1361,7 @@ async def test_runtime_auth_rejection_finishes_run_without_resubmission(
                 **owner,
             )
             failure = None
-        if reentry != "none":
+        if reentry in {"before_cancel", "during_finish"}:
             method = "on_cancel" if reentry == "before_cancel" else "on_finish"
             with monkeypatch.context() as interruption:
                 interruption.setattr(
@@ -1388,7 +1388,14 @@ async def test_runtime_auth_rejection_finishes_run_without_resubmission(
             provider = restarted
             external.register(provider)
             failure = None
-        await external.cancel_recovered(task.task_id, failure=failure, **owner)
+        if reentry == "cleanup_failure":
+            provider.on_cancel = AsyncMock(side_effect=ValueError("cleanup failed"))
+            with pytest.raises(ValueError, match="cleanup failed") as cleanup:
+                await external.cancel_recovered(task.task_id, failure=failure, **owner)
+            assert await external.settle_failed(task.task_id, failure=cleanup.value, **owner)
+            setup.fs.restore.assert_not_awaited()
+        else:
+            await external.cancel_recovered(task.task_id, failure=failure, **owner)
         submit.assert_not_awaited()
         cancel.assert_not_awaited()
         assert request.await_count == 1
@@ -1396,6 +1403,7 @@ async def test_runtime_auth_rejection_finishes_run_without_resubmission(
         run = await setup.store.get_run("acme", "alice", name, task.task_id)
         assert durable is not None and run is not None
         assert durable.status is TaskStatus.FAILED and run["status"] == "failed"
+        assert durable.error == f"{code}: {message}"
         assert run["error"] == message and run["finished_at"] is not None
     finally:
         await tracker.close()
