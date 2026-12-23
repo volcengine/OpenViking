@@ -647,6 +647,12 @@ In Studio: **Upstreams** → select an upstream. See [Studio Management](../../a
       <td class="ov-def"><code>true</code></td>
       <td>Append protocol path; <code>false</code> sends requests directly to <code>base_url</code></td>
     </tr>
+    <tr>
+      <td class="ov-key"><code>models_url</code></td>
+      <td>—</td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Full model-list URL for fetching models and the connection test, sent with the same credentials; when unset, derived from <code>base_url</code>. Not in the Studio form, which keeps the saved value</td>
+    </tr>
   </tbody>
 </table>
 

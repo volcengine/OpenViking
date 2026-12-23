@@ -314,6 +314,7 @@ curl "http://127.0.0.1:1933/context/admin/upstreams?account_id=team" \
     "protocol": "chat",
     "base_url": "https://api.openai.com/v1",
     "append_endpoint_path": true,
+    "models_url": null,
     "key_header": "authorization",
     "auth_mode": "managed",
     "models": ["gpt-4o-mini"],
@@ -368,6 +369,7 @@ curl "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=team" \
   "protocol": "chat",
   "base_url": "https://api.openai.com/v1",
   "append_endpoint_path": true,
+  "models_url": null,
   "key_header": "authorization",
   "auth_mode": "managed",
   "models": ["gpt-4o-mini"],
@@ -399,6 +401,7 @@ Creates or replaces an upstream under `{identifier}` (unknown fields fail with `
 | `name` | Body | string | Yes | `—` | Display name |
 | `protocol` | Body | string | Yes | `—` | `"chat"`, `"anthropic"`, or `"responses"` |
 | `base_url` | Body | string | Yes | `—` | HTTP(S) provider URL (Anthropic with `append_endpoint_path=true` must not end in `/v1`) |
+| `models_url` | Body | string | No | `null` | Full model-list URL, for providers whose list is not under `base_url`; when unset, derived from `base_url`. Setting a new value, like changing `base_url`, clears stored `api_key` and `headers` unless resent |
 | `api_key` | Body | string | No | `""` | Provider API key (write-only) |
 | `headers` | Body | object | No | `{}` | Extra request headers (write-only) |
 | `models` / `aliases` | Body | array / object | No | `[]` / `{}` | Model list and alias map |
@@ -424,6 +427,7 @@ curl -X PUT "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=tea
   "protocol": "chat",
   "base_url": "https://api.openai.com/v1",
   "append_endpoint_path": true,
+  "models_url": null,
   "key_header": "authorization",
   "auth_mode": "managed",
   "models": [],
@@ -475,7 +479,7 @@ curl -X DELETE "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=
 
 `POST /context/admin/upstreams/{identifier}/test` · Auth: `Write access (Management Key when configured)`
 
-Runs either a connection probe (`{}`, calling `GET /v1/models`) or a small non-streaming generation check (`{"model": "<name>"}`, resolving aliases and attaching allowed OpenViking tools). Timeout is `min(upstream_timeout_seconds, 60s)`.
+Runs either a connection probe (`{}`, calling `GET /v1/models`, or `models_url` when set) or a small non-streaming generation check (`{"model": "<name>"}`, resolving aliases and attaching allowed OpenViking tools). Timeout is `min(upstream_timeout_seconds, 60s)`.
 
 **Parameters**
 
@@ -513,7 +517,7 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/test" \
 
 `POST /context/admin/upstreams/{identifier}/models` · Auth: `Write access (Management Key when configured)`
 
-Sends one non-paginated model-list `GET` (`/models` for Chat/Responses; `/v1/models?limit=1000` with default `anthropic-version: 2023-06-01` for Anthropic; max 1 MiB body, timeout `min(upstream_timeout_seconds, 60s)`) without modifying the saved upstream.
+Sends one non-paginated model-list `GET` (`/models` for Chat/Responses; `/v1/models?limit=1000` with default `anthropic-version: 2023-06-01` for Anthropic; `models_url` as given when set; max 1 MiB body, timeout `min(upstream_timeout_seconds, 60s)`) without modifying the saved upstream.
 
 **Parameters**
 
@@ -552,7 +556,7 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/models" \
 
 `POST /context/admin/upstreams/import-vlm` · Auth: `Management Key (or embedded Root if unset)`
 
-Imports embedded OpenViking Server VLM credentials into the target account as upstreams with fixed IDs `vlm-<credential id>`. Repeat imports refresh server-owned fields (`base_url`, `api_key`, `headers`, `protocol`, `vendor`, `coding_plan`, `append_endpoint_path`, `key_header`) while preserving gateway-edited fields (`name`, `enabled`, `priority`, `models`, `aliases`, `context_windows`, `allow_coding_plan`, `failover`, `prices`, `currency`).
+Imports embedded OpenViking Server VLM credentials into the target account as upstreams with fixed IDs `vlm-<credential id>`. Repeat imports refresh server-owned fields (`base_url`, `api_key`, `headers`, `protocol`, `vendor`, `coding_plan`, `append_endpoint_path`, `key_header`) while preserving gateway-edited fields (`name`, `enabled`, `priority`, `models`, `aliases`, `context_windows`, `allow_coding_plan`, `failover`, `prices`, `currency`). `models_url` is reset to `null`.
 
 **Parameters**
 

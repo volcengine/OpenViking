@@ -721,6 +721,24 @@ describe('UpstreamEditor', () => {
     },
   )
 
+  it('lists models on an exact endpoint with models_url and keeps it on save', async () => {
+    const models_url = 'https://api.example.com/v1/models'
+    api.listUpstreams.mockResolvedValue([
+      { ...openai, append_endpoint_path: false, models_url },
+    ])
+    renderAt('/admin/gateway/upstreams/u1')
+    const button = await screen.findByRole('button', {
+      name: 'upstreams.fetchModels.action',
+    })
+    expect(button.hasAttribute('disabled')).toBe(false)
+    fireEvent.change(screen.getByLabelText('upstreams.form.name.label'), {
+      target: { value: 'Renamed' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
+    await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
+    expect(lastSavedBody()).toMatchObject({ name: 'Renamed', models_url })
+  })
+
   it.each([
     ['models_unavailable', 'upstreams.fetchModels.unavailable'],
     ['invalid_response', 'upstreams.fetchModels.invalidResponse'],

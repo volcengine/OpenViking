@@ -647,6 +647,12 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
       <td class="ov-def"><code>true</code></td>
       <td>自动拼接协议路径；关闭时直接请求 <code>base_url</code></td>
     </tr>
+    <tr>
+      <td class="ov-key"><code>models_url</code></td>
+      <td>—</td>
+      <td class="ov-def"><code>null</code></td>
+      <td>模型列表的完整地址，用于拉取模型和连通性测试，沿用相同凭据；未设置时由 <code>base_url</code> 推导。Studio 表单不提供此项，编辑时保留已存的值</td>
+    </tr>
   </tbody>
 </table>
 

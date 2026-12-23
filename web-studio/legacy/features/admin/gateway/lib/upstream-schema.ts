@@ -21,6 +21,7 @@ export const UPSTREAM_DEFAULTS: UpstreamInput = {
   protocol: 'chat',
   base_url: '',
   append_endpoint_path: true,
+  models_url: null,
   api_key: '',
   auth_mode: 'managed',
   key_header: 'authorization',

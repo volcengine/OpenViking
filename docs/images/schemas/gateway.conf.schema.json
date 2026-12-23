@@ -503,6 +503,18 @@
           "title": "Models",
           "type": "array"
         },
+        "models_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Models Url"
+        },
         "name": {
           "title": "Name",
           "type": "string"
