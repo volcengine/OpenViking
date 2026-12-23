@@ -86,6 +86,7 @@ const sessionId: Argument = {
 
 const retrievalLimit: Argument = {
   ...nodeLimit,
+  min: 1,
   valueKey: 'limit',
   defaultValue: undefined,
   helpDefault: 10,

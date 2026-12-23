@@ -143,7 +143,7 @@ test('aliases respect an explicit host restriction on the native command', async
   }
 });
 
-test('node limits accept the CLI nonnegative i32 range and reject overflow', async () => {
+test('node limits reject overflow and require positive retrieval limits', async () => {
   const calls = [];
   const host = await mount(async (url, init) => {
     const { pathname, searchParams } = new URL(url);
@@ -166,6 +166,7 @@ test('node limits accept the CLI nonnegative i32 range and reject overflow', asy
       'search notes',
     ]) {
       const before = calls.length;
+      const retrieval = /^(find|search) /.test(command);
       for (const flag of [
         '-n0',
         '--node-limit=2147483647',
@@ -175,11 +176,18 @@ test('node limits accept the CLI nonnegative i32 range and reject overflow', asy
         await host.execute('ov ' + command + ' ' + flag);
         assert.equal(
           host.records.at(-1).dataset.status,
-          ['-n-1', '-n2147483648'].includes(flag) ? 'error' : 'success',
+          ['-n-1', '-n2147483648'].includes(flag) ||
+            (retrieval && flag === '-n0')
+            ? 'error'
+            : 'success',
           command + flag,
         );
       }
-      assert.deepEqual(calls.slice(before), [0, 2147483647], command);
+      assert.deepEqual(
+        calls.slice(before),
+        retrieval ? [2147483647] : [0, 2147483647],
+        command,
+      );
     }
     const before = calls.length;
     for (const flag of [
