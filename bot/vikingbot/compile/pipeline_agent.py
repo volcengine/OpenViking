@@ -29,6 +29,10 @@ class InvalidDraft(ValueError):
     """An invalid or unfinished worker draft that can be regenerated in isolation."""
 
 
+class WorkerTurnBudget(InvalidDraft):
+    """A worker stopped before handing off its files."""
+
+
 class RecoveryReadTool(Tool):
     """Record a complete read of a recovery shard bundle as recovery evidence."""
 
@@ -223,15 +227,18 @@ async def worker_tools(
         registry.register(reader)
     multi_read = VikingMultiReadTool(config=runtime.loop.config, client=runtime.client)
     target_reader = CompileImageReadTool(multi_read, {}, target=runtime.target)
+    if data.get("draft_only"):
+        return registry, target_reader
+    history = data.get("historical_files")
     registry.register(
         CompileReadTool(
             target_reader,
-            roots=[runtime.request.skill, runtime.target],
+            roots=[runtime.request.skill, *(history if history is not None else [runtime.target])],
             recovery_roots=[],
         )
     )
     search = runtime.loop.tools.get("openviking_search")
-    if search is not None:
+    if search is not None and history is None:
 
         async def search_target(tool_context=None, **arguments):
             arguments["target_uri"] = runtime.target
@@ -442,6 +449,14 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     assignment = dict(data)
     assignment["documents"] = []
     readonly_paths = {"assignment.json": f"{root}/assignment.json"}
+    if handoff := assignment.pop("group_handoff", None):
+        path = "inputs/group-handoff.jsonl"
+        await sandbox.write_file(
+            f"{root}/{path}", "\n".join(json.dumps(item, ensure_ascii=False) for item in handoff)
+        )
+        readonly_paths[path] = f"{root}/{path}"
+        assignment["group_handoff_file"] = path
+        assignment["group_handoff_records"] = len(handoff)
     inputs = data.get("inputs", [])
     documents = data.get("documents", [])
     drafts = [await sandbox.read_file(doc["workspace_path"]) for doc in documents]
@@ -460,7 +475,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             {
                 "path": document["path"],
                 "content_file": path,
-                "worker_summary": document["worker_summary"],
+                **({"worker_summary": document["worker_summary"]} if "path" not in data else {}),
             }
         )
         readonly_paths[path] = f"{root}/{path}"
@@ -498,8 +513,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         "one read_file call. View image sources with read_evidence. "
         if bundle
         else "Read assignment.json with read_file. "
-        "Read all assigned materials. For large files, read in pages with read_file "
-        "or openviking_multi_read using offset and limit; continue from the next offset. "
+        "Read assigned inputs once. Use offset and limit to continue reading a large file. "
     )
     messages = [
         {
@@ -528,7 +542,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     merging = len(documents) > 1
     for _ in range(2):
         if final is None:
-            raise InvalidDraft(f"{stage}: worker exhausted its turn budget before completion")
+            raise WorkerTurnBudget(f"{stage}: worker exhausted its turn budget before completion")
         if not sources:
             break
         problems = await output_problems(runtime, output_root, numbered.values(), merging=merging)
@@ -545,7 +559,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             stage, registry, worker=worker, attempt_id=attempt_id, messages=messages
         )
     if final is None:
-        raise InvalidDraft(f"{stage}: worker exhausted its turn budget before completion")
+        raise WorkerTurnBudget(f"{stage}: worker exhausted its turn budget before completion")
     if sources is not None:
         # The pages are complete: resolve markers into links and rebuild Sources in-process.
         await resolve_output_citations(runtime, output_root, sources)

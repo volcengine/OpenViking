@@ -47,7 +47,12 @@ from vikingbot.compile.page_plan import (
     shard_pages,
     split_oversize_pages,
 )
-from vikingbot.compile.pipeline_agent import InvalidDraft, skipped_sources, write_drafts
+from vikingbot.compile.pipeline_agent import (
+    InvalidDraft,
+    WorkerTurnBudget,
+    skipped_sources,
+    write_drafts,
+)
 from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, PipelineResume, TaskFiles, bounded_jobs
 from vikingbot.compile.plan import (
     DECLARED_ROUTING,
@@ -389,6 +394,14 @@ class Pipeline:
                 return await self._generate(
                     worker, instructions, data, source_refs, stage, correction
                 )
+            except WorkerTurnBudget:
+                if attempt:
+                    raise
+                correction = (
+                    "\nThe previous attempt reached its turn limit. Work directly from the "
+                    "assigned inputs. Do each needed read once, write the requested files, "
+                    "and finish as soon as they are written."
+                )
             except InvalidDraft as exc:
                 if attempt + 1 == MAX_JOB_ATTEMPTS:
                     raise
@@ -412,8 +425,10 @@ class Pipeline:
                 fields["dependencies"] = "unverified"
             else:
                 fields["dependencies"] = digest(history)
-        if "reserved_paths" in data:
-            fields["dependencies"] = digest([data["path"], data["reserved_paths"]])
+        if data.get("group_handoff"):
+            fields["dependencies"] = digest(
+                [fields.get("dependencies"), data["group_handoff"], data.get("merged_paths")]
+            )
         if self.resume and fields.get("dependencies") != "unverified":
             restored = await self.resume.drafts(self, stage, instructions, fields)
             if restored is not None:
@@ -429,7 +444,15 @@ class Pipeline:
                 else "\n"
             )
         )
-        if self.target_has_content:
+        if data.get("draft_only"):
+            guidance += (
+                "Work only on the assigned draft Markdown and any group handoff file. "
+                "The stage task defines the scope. Global Skill steps such as whole-source "
+                "analysis and published-page verification are handled outside this worker.\n"
+            )
+        elif "historical_files" in data:
+            guidance += "Read only the historical files explicitly listed in assignment.json.\n"
+        elif self.target_has_content:
             guidance += (
                 f"Read existing target files under {self.target} with openviking_multi_read "
                 "using absolute URIs.\n"
@@ -443,7 +466,7 @@ class Pipeline:
             f"Skill:\n{self.skill_body}\nUser instruction:\n{self.request.instruction}\n"
             f"Stage task:\n{instructions}\n{self.output_instructions}"
         )
-        if self.changes:
+        if self.changes and not data.get("draft_only"):
             system += (
                 "\nSelected inputs may omit unchanged sources. Absence is not deletion. "
                 "Preserve unrelated target content and existing facts from unchanged sources. "
@@ -506,6 +529,9 @@ class Pipeline:
             kind="draft_result",
             outputs=[doc.path for doc in documents],
             output_hash=output_hash,
+            manifest_hash=(
+                digest(documents[0].manifest) if documents and documents[0].manifest else None
+            ),
             target_revisions={d.path: d.target_sha256 for d in documents if d.target_sha256},
             **labels,
         )

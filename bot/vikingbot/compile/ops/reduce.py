@@ -28,6 +28,7 @@ async def run(runtime, node, groups):
                 {
                     "documents": [vars(doc) for doc in batch],
                     "historical_files": list(historical_files),
+                    "draft_only": not historical_files,
                 },
                 refs,
                 stage="reduce",
@@ -46,6 +47,66 @@ async def run(runtime, node, groups):
         index, batch = item
         return await merge_batch(batch, f"{name}-b{index}")
 
+    async def merge_inventory(group):
+        """Resolve page collisions, then apply the full synthesis once to the group handoff."""
+        handoff = {}
+        for doc in group.documents:
+            producer = doc.workspace_path.rsplit("/output/", 1)[0]
+            item = handoff.setdefault(
+                producer,
+                {
+                    "paths": [],
+                    "sources": [
+                        runtime.evidence[ref]["uri"]
+                        for ref in doc.source_refs
+                        if ref in runtime.evidence
+                    ],
+                    **(
+                        {"manifest": doc.manifest}
+                        if doc.manifest is not None
+                        else {"worker_summary": doc.worker_summary}
+                    ),
+                },
+            )
+            item["paths"].append(doc.path)
+        pages = await resolve_files(runtime, group.documents)
+        if not pages:
+            return []
+        refs = sorted({ref for doc in pages for ref in doc.source_refs})
+        try:
+            reports = await runtime.generate(
+                f"{node.name}-{group.group_id}-summary",
+                "Implement only the group-wide deliverables in the instructions below. "
+                "The individual pages have already been prepared. Use merged_paths as the "
+                "inventory of actual draft paths. Read the group handoff, which contains one "
+                "record per contributing worker. Manifests are partial evidence. Recompute "
+                "totals from deduplicated objects and reconcile their write status against "
+                "merged_paths. Keep missing or ambiguous facts explicit. Write only consolidated "
+                "group-level Markdown reports or lists, and the optional result.json. "
+                "Give consolidated reports new paths outside merged_paths. "
+                "Do not regenerate business pages, check the publication directory, or write the "
+                "root index.\n" + transform.instructions,
+                {
+                    "group_handoff": list(handoff.values()),
+                    "merged_paths": [doc.path for doc in pages],
+                    "draft_only": True,
+                },
+                refs,
+                stage="reduce",
+            )
+        except Exception as exc:
+            runtime.failures.append(f"Group synthesis failed: {str(exc)[:500]}")
+            return pages
+        occupied = {output_path_key(doc.path) for doc in pages}
+        for report in reports:
+            path = output_path_key(report.path)
+            if path in occupied:
+                runtime.failures.append(f"Group synthesis attempted to reuse path: {report.path}")
+                continue
+            occupied.add(path)
+            pages.append(report)
+        return pages
+
     async def merge(group):
         """Combine compatible facts without erasing version, applicability or source differences.
 
@@ -58,6 +119,17 @@ async def run(runtime, node, groups):
             # A declared Skill has its Map workers write finished pages.
             return documents
         limit = runtime.limits.merge_batch_size
+        if (
+            len(documents) > limit
+            and group.group_id == "all"
+            and not group.target_uris
+            and not runtime.skill_target
+            and any(
+                isinstance(doc.manifest, dict) and isinstance(doc.manifest.get("objects"), list)
+                for doc in documents
+            )
+        ):
+            return await merge_inventory(group)
         level = 0
         while len(documents) > limit and level < MAX_REDUCE_LEVELS:
             batches = [
@@ -105,32 +177,30 @@ async def resolve_files(runtime, documents):
     if len(candidates) == len(documents):
         return documents
     reserved = {path: path for path in candidates}
-    display_paths = {path: items[0].path for path, items in candidates.items()}
     unique = [items[0] for items in candidates.values() if len(items) == 1]
 
     async def resolve(item):
         """Resolve one path and reserve its chosen output names without an intervening await."""
         path, items = item
         refs = sorted({ref for doc in items for ref in doc.source_refs})
+        correction = ""
         try:
             for _ in range(MAX_JOB_ATTEMPTS):
                 outputs = await runtime.generate(
                     f"reduce_merge-{digest(path)[:24]}",
-                    "Resolve the assigned Markdown path collision following the Skill. "
-                    "Read every candidate; combine compatible contributions, deduplicate equivalent "
-                    "content, or rename independent pages. Preserve unique facts, source citations, "
-                    "conditions, applicability and conflicting claims. Write only the resolved "
-                    "candidate files; do not generate extra indexes or unrelated pages. "
-                    "reserved_paths belong to other outputs and must not be written. "
-                    "Output paths must be unique under Unicode NFC normalization and case folding.",
+                    "Resolve only the assigned Markdown path. Read the candidate files in "
+                    "assignment.json. Keep the assigned path when merging compatible candidates "
+                    "and preserve their unique facts, citations, conditions, and conflicts. "
+                    "Rename a candidate only when it describes an independent subject. "
+                    "Write only the resolved candidate Markdown and finish. "
+                    "Output paths must be unique under Unicode NFC normalization and case folding. "
+                    + correction,
                     # Like a merge, a path collision is resolved from the drafts; the
                     # worker gets no source list and no tool that opens the sources.
                     {
                         "path": items[0].path,
                         "documents": [vars(doc) for doc in items],
-                        "reserved_paths": sorted(
-                            display_paths[p] for p, owner in reserved.items() if owner != path
-                        ),
+                        "draft_only": True,
                     },
                     refs,
                     stage="reduce",
@@ -147,8 +217,10 @@ async def resolve_files(runtime, documents):
                 blocked = {doc.path for doc in kept if counts[output_path_key(doc.path)] > 1}
                 if kept and not blocked and not foreign:
                     reserved.update((output_path_key(doc.path), path) for doc in kept)
-                    display_paths.update((output_path_key(doc.path), doc.path) for doc in kept)
                     return kept
+                correction += (
+                    f"Choose distinct names in place of {sorted(blocked | set(foreign))}. "
+                )
             raise ValueError(
                 f"Output paths conflict within or across jobs: {sorted(blocked or foreign)}"
             )

@@ -37,7 +37,7 @@ from vikingbot.compile.pipeline_agent import (
     resolve_output_citations,
     worker_tools,
 )
-from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, PipelineResume
+from vikingbot.compile.pipeline_io import PipelineResume
 from vikingbot.compile.plan import (
     CompileProfile,
     Contract,
@@ -306,7 +306,7 @@ async def test_file_worker_uses_existing_tools_without_emit(pipeline, ending):
             [LLMResponse("Done", finish_reason="length")] * (2 if ending == "truncated" else 0)
             + ([] if ending == "truncated" else [LLMResponse("Done", finish_reason="stop")])
         )
-    attempts = MAX_JOB_ATTEMPTS if ending == "budget" else 1
+    attempts = 2 if ending == "budget" else 1
     pipeline.loop.provider.chat = AsyncMock(side_effect=replies * attempts)
     pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": len(replies)})
     refs = [f"{index:064x}" for index in range(138)]
@@ -1065,7 +1065,7 @@ async def test_alias_conflicts_retry_without_blocking_unrelated_publication(
     outputs = await reduce_op.resolve_files(pipeline, [*docs, unrelated])
     assert pipeline.generate.await_count == len(results)
     # A collision is resolved from the drafts, so its worker gets no sources to open.
-    assert all("inputs" not in call.args[2] for call in worker.await_args_list)
+    assert all("reserved_paths" not in call.args[2] for call in worker.await_args_list)
     assert outputs == (
         [unrelated, first, merged] if collision == "other_worker" else [unrelated, merged]
     )
@@ -1074,6 +1074,22 @@ async def test_alias_conflicts_retry_without_blocking_unrelated_publication(
         pipeline.target + "/" + doc.path for doc in outputs
     }
     assert any(item["uri"].endswith("/unrelated.md") for item in bundle.operations)
+
+
+async def test_global_inventory_merges_same_paths_then_summarizes_once(pipeline):
+    pipeline.contract = contract(True)
+    pipeline.limits = pipeline.limits.model_copy(update={"merge_batch_size": 2})
+    manifest = {"objects": [{"name": "A"}]}
+    first = Document("a.md", "one/output/a.md", manifest=manifest)
+    second = Document("a.md", "two/output/a.md")
+    unique = Document("b.md", "one/output/b.md", manifest=manifest)
+    report = Document("summary.md", "summary/output/summary.md")
+    pipeline.generate = AsyncMock(side_effect=[[first], [report]])
+    node = parse_plan(MERGE, pipeline.contract)[2]
+    outputs = await reduce_op.run(pipeline, node, [Group("all", [first, second, unique])])
+    assert outputs == [unique, first, report]
+    _, summary = [call.args[2] for call in pipeline.generate.await_args_list]
+    assert summary["group_handoff"][0]["manifest"] == manifest
 
 
 async def test_declared_skill_fixes_the_stages_without_a_planner(pipeline, monkeypatch):

@@ -14,7 +14,7 @@ from typing import Any, TypeVar
 
 from openviking.utils.path_safety import sanitize_relative_viking_path
 from vikingbot.compile.hashing import content_hash, digest
-from vikingbot.compile.models import COMPILE_DRAFT_ROOT, COMPILE_STAGING_ROOT
+from vikingbot.compile.models import COMPILE_DRAFT_ROOT, COMPILE_STAGING_ROOT, RESULT_JSON
 from vikingbot.compile.results import Document
 from vikingbot.sandbox.winpath import extended_path
 
@@ -179,6 +179,15 @@ class PipelineResume:
         documents = []
         hashes = {}
         try:
+            relative_manifest = f"{root}/{RESULT_JSON}"
+            manifest_path = self.path(row["task_id"], relative_manifest)
+            manifest = None
+            if manifest_path.is_file() or row.get("manifest_hash"):
+                payload = await asyncio.to_thread(_read_bytes, manifest_path)
+                manifest = json.loads(payload)
+                if row.get("manifest_hash") not in (None, digest(manifest)):
+                    return None
+                await runtime.files.sandbox.write_file_bytes(relative_manifest, payload)
             for name in row["outputs"]:
                 relative = f"{root}/{sanitize_relative_viking_path(name)}"
                 path = self.path(row["task_id"], relative)
@@ -194,6 +203,7 @@ class PipelineResume:
                         fields["source_refs"],
                         row["content"],
                         row.get("target_revisions", {}).get(name),
+                        manifest,
                     )
                 )
         except (ValueError, OSError):
