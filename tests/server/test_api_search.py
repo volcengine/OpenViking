@@ -15,6 +15,7 @@ from openviking.models.embedder.base import EmbedResult
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
 from openviking.service.filesystem.service import FSService
+from openviking.service.search.service import SearchService
 from openviking.storage.vectordb.collection.vikingdb_clients import VikingDBClient
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_vector_index_backend import _SingleAccountBackend
@@ -357,12 +358,12 @@ async def test_search_rejects_invalid_query(
 
 
 @pytest.mark.parametrize("method_name", ["find", "search"])
-async def test_vikingfs_rejects_empty_query_before_initialization(method_name: str):
-    viking_fs = VikingFS.__new__(VikingFS)
-    method = getattr(viking_fs, method_name)
+async def test_search_service_rejects_empty_query_before_initialization(method_name: str):
+    method = getattr(SearchService(), method_name)
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.USER)
 
     with pytest.raises(InvalidArgumentError, match="must not be empty"):
-        await method(query=" ")
+        await method(query=" ", ctx=ctx)
 
 
 async def test_ranked_search_requires_query_with_context_type_filter(client: httpx.AsyncClient):
