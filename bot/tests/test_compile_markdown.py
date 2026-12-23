@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from vikingbot.agent.tools.base import ToolContext
 from vikingbot.agent.tools.compile import CompileChildTool
 from vikingbot.agent.tools.filesystem import WriteFileTool
+from vikingbot.agent.tools.registry import ToolRegistry
 from vikingbot.agent.tools.shell import ExecTool
 from vikingbot.bus.queue import MessageBus
 from vikingbot.compile import citations
@@ -1558,3 +1559,30 @@ async def test_worker_rollback_and_planned_links(pipeline):
         await w.execute(ctx, path="bad.md", content="# B\n[[s99]]\n")
     with pytest.raises(FileNotFoundError):
         await sb.read_file("bad.md")
+
+
+@pytest.mark.asyncio
+async def test_pipeline_run_agent_keeps_usage_when_turn_raises(pipeline):
+    pipeline.usage["prompt_tokens"] = 7
+    pipeline.loop.provider.chat = AsyncMock(
+        side_effect=[
+            LLMResponse(
+                content="partial 1",
+                finish_reason="length",
+                usage={"prompt_tokens": 23, "completion_tokens": 5, "cache_read_input_tokens": 3},
+            ),
+            LLMResponse(
+                content="partial 2",
+                finish_reason="length",
+                usage={"prompt_tokens": 11, "completion_tokens": 4, "cache_read_input_tokens": 2},
+            ),
+        ]
+    )
+
+    with pytest.raises(ValueError, match="did not complete its turn"):
+        await pipeline.run_agent("map", ToolRegistry(), [{"role": "user", "content": "hi"}])
+
+    assert pipeline.loop.provider.chat.await_count == 2
+    assert pipeline.usage["prompt_tokens"] == 41
+    assert pipeline.usage["completion_tokens"] == 9
+    assert pipeline.usage["cache_read_input_tokens"] == 5

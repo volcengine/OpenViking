@@ -258,47 +258,50 @@ class Pipeline:
         metadata = {"stage": stage, **worker}
         started = time.monotonic()
         usage: dict[str, int] = {}
-        with self.loop.capture_system_prompts(self.session_key, **metadata):
-            for attempt in range(2):
-                try:
-                    final, _, calls, _, iterations = await self.loop._run_agent_loop(
-                        messages=messages,
-                        session_key=self.session_key,
-                        tool_registry=registry,
-                        openviking_connection=self.connection,
-                        publish_events=False,
-                        inject_write_experience=False,
-                        require_natural_completion=True,
-                        max_iterations=max_iterations
-                        or max(self.limits.subagent_iterations, self.request.loop_turn or 0),
-                        agent_id=worker.get("worker", stage),
-                        channel_metadata=metadata,
-                        on_plain_text=on_plain_text,
-                        token_usage=usage,
-                        model_retries=self.limits.model_retries,
-                    )
-                    break
-                except ValueError as exc:
-                    if str(exc) != TURN_CUT_BY_OUTPUT_LIMIT or attempt:
-                        raise
-                    # A cut reply is not kept, so the worker resumes after its last tool result
-                    # and repeats the step that was cut with a smaller reply.
-                    notice = (
-                        "Your previous response was cut off by the output limit. Continue with "
-                        "one write_file or edit_file call per response."
-                        if registry.get("write_file") is not None
-                        else "Your previous response was cut off by the output limit. Return a "
-                        "shorter valid JSON object."
-                    )
-                    last_content = messages[-1].get("content")
-                    if isinstance(last_content, list):
-                        last_content.append({"type": "text", "text": notice})
-                    elif isinstance(last_content, str):
-                        messages[-1]["content"] = last_content + " " + notice
-                    else:
-                        messages.append({"role": "user", "content": notice})
-        for name, value in usage.items():
-            self.usage[name] = self.usage.get(name, 0) + value
+        try:
+            with self.loop.capture_system_prompts(self.session_key, **metadata):
+                for attempt in range(2):
+                    try:
+                        final, _, calls, _, iterations = await self.loop._run_agent_loop(
+                            messages=messages,
+                            session_key=self.session_key,
+                            tool_registry=registry,
+                            openviking_connection=self.connection,
+                            publish_events=False,
+                            inject_write_experience=False,
+                            require_natural_completion=True,
+                            max_iterations=max_iterations
+                            or max(self.limits.subagent_iterations, self.request.loop_turn or 0),
+                            agent_id=worker.get("worker", stage),
+                            channel_metadata=metadata,
+                            on_plain_text=on_plain_text,
+                            token_usage=usage,
+                            model_retries=self.limits.model_retries,
+                        )
+                        break
+                    except ValueError as exc:
+                        if str(exc) != TURN_CUT_BY_OUTPUT_LIMIT or attempt:
+                            raise
+                        # A cut reply is not kept, so the worker resumes after its last tool result
+                        # and repeats the step that was cut with a smaller reply.
+                        notice = (
+                            "Your previous response was cut off by the output limit. Continue with "
+                            "one write_file or edit_file call per response."
+                            if registry.get("write_file") is not None
+                            else "Your previous response was cut off by the output limit. Return a "
+                            "shorter valid JSON object."
+                        )
+                        last_content = messages[-1].get("content")
+                        if isinstance(last_content, list):
+                            last_content.append({"type": "text", "text": notice})
+                        elif isinstance(last_content, str):
+                            messages[-1]["content"] = last_content + " " + notice
+                        else:
+                            messages.append({"role": "user", "content": notice})
+        finally:
+            # The agent loop records each response in usage even when the turn later raises.
+            for name, value in usage.items():
+                self.usage[name] = self.usage.get(name, 0) + value
         logger.info(
             "Compile worker finished: task={} stage={} worker={} iterations={} tool_calls={} "
             "input_tokens={} output_tokens={} seconds={:.1f}",
