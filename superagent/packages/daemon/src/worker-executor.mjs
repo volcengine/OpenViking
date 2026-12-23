@@ -217,7 +217,9 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
         ...(shellTimeoutS ? ['--shell-tool-timeout', `${shellTimeoutS}s`] : []),
         ...codexTaskInputHookArgs(),
         '-c', `developer_instructions=${JSON.stringify(policy)}`,
-        '-c', 'features.plugins=false', '-c', 'features.tool_suggest=false', '-c', 'features.apps=false',
+        // The owner's own plugins and connectors load as in the terminal; offers
+        // to install more need a person.
+        '-c', 'features.tool_suggest=false',
         ...codexIsolationArgs(configFile(process.env)),
         '-c', `mcp_servers.personal_agent.command=${JSON.stringify(tools.command)}`,
         '-c', `mcp_servers.personal_agent.args=${JSON.stringify(tools.args)}`,
