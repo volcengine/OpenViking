@@ -38,11 +38,6 @@ async def _list_user_tasks(tracker, ctx, *, before=None, limit, **filters):
     if filters.get("task_type") in FULL_DUMP_TASK_TYPES:
         return []
     visible: list[TaskRecord] = []
-    if limit is None:
-        tasks = await tracker.list_tasks(
-            account_id=ctx.account_id, user_id=ctx.user.user_id, limit=None, **filters
-        )
-        return [task for task in tasks if task.task_type not in FULL_DUMP_TASK_TYPES]
     while len(visible) < limit:
         page = await tracker.list_tasks(
             account_id=ctx.account_id,
@@ -138,14 +133,16 @@ async def summarize_tasks(
     Uses the completed-task retention window, independently of list limits,
     resource folding and status filters. Internal tasks are excluded.
     """
-    tasks = await _list_visible_tasks(_ctx, task_type=task_type)
     until = time.time()
     since = until - TaskTracker.TTL_COMPLETED
-    completed = failed = 0
-    for task in tasks:
-        if since <= task.updated_at <= until:
-            completed += task.status == TaskStatus.COMPLETED
-            failed += task.status == TaskStatus.FAILED
+    root_scope = _ctx.role == Role.ROOT
+    completed, failed = await get_task_tracker().count_task_outcomes(
+        since=since,
+        until=until,
+        owner=None if root_scope else (_ctx.account_id, _ctx.user.user_id),
+        task_type=task_type,
+        exclude_task_types=() if root_scope else FULL_DUMP_TASK_TYPES,
+    )
     total = completed + failed
     return Response(
         status="ok",
@@ -307,19 +304,6 @@ async def list_tasks(
                 "next_cursor": encode_cursor(items[-1], scope) if more else None,
             },
         )
-    tasks = await _list_visible_tasks(_ctx, task_type, status, resource_id, include_internal, limit)
-    return Response(status="ok", result=[_list_item(t) for t in tasks])
-
-
-async def _list_visible_tasks(
-    _ctx: RequestContext,
-    task_type: Optional[str] = None,
-    status: Optional[str] = None,
-    resource_id: Optional[str] = None,
-    include_internal: bool = False,
-    limit: Optional[int] = None,
-) -> list[TaskRecord]:
-    tracker = get_task_tracker()
     if _ctx.role == Role.ROOT:
         system_tasks = await tracker.list_tasks(
             task_type=task_type,
@@ -339,9 +323,7 @@ async def _list_visible_tasks(
         )
         tasks_by_id = {task.task_id: task for task in cached_tasks}
         tasks_by_id.update({task.task_id: task for task in system_tasks})
-        tasks = sorted(tasks_by_id.values(), key=lambda task: task.created_at, reverse=True)
-        if limit is not None:
-            tasks = tasks[:limit]
+        tasks = sorted(tasks_by_id.values(), key=lambda task: task.created_at, reverse=True)[:limit]
     else:
         tasks = await _list_user_tasks(
             tracker,
@@ -352,4 +334,4 @@ async def _list_visible_tasks(
             limit=limit,
             include_internal=include_internal,
         )
-    return tasks
+    return Response(status="ok", result=[_list_item(t) for t in tasks])

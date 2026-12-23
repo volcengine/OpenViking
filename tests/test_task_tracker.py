@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, create_autospec
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import event
 from starlette.requests import Request
 
 from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
@@ -1787,8 +1788,57 @@ async def test_task_summary_counts_retained_attempts_in_one_window(monkeypatch, 
         assert empty.json()["result"]["success_rate"] is None
 
 
+async def test_task_summary_file_root_counts_cold_system_and_cached_tasks_once(monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(task_routes.time, "time", lambda: now)
+    agfs = _FakeAgfs()
+    writer = FileTaskWorkStore(agfs)
+    system = _owner_kwargs(SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID)
+    user = _owner_kwargs()
+    for task_id, task_type, status, owner, meta in (
+        ("system-warm", "session_commit", TaskStatus.COMPLETED, system, {}),
+        ("system-cold", "session_commit", TaskStatus.COMPLETED, system, {}),
+        ("user-warm", "session_commit", TaskStatus.FAILED, user, {}),
+        ("user-cold", "session_commit", TaskStatus.FAILED, user, {}),
+        ("user-full", "pack_backup_full", TaskStatus.COMPLETED, user, {}),
+        ("user-internal", "session_commit", TaskStatus.COMPLETED, user, {"internal": True}),
+    ):
+        await writer.create(
+            TaskRecord(
+                task_id=task_id,
+                task_type=task_type,
+                status=status,
+                created_at=now - 60,
+                updated_at=now,
+                meta=meta,
+                **owner,
+            )
+        )
+    store = FileTaskWorkStore(agfs)
+    assert await store.get_task("system-warm", **system) is not None
+    assert await store.get_task("user-warm", **user) is not None
+    set_task_tracker(TaskTracker(store=store))
+    app = FastAPI()
+    app.include_router(task_routes.router)
+    role = Role.ROOT
+    app.dependency_overrides[task_routes.get_request_context] = lambda: RequestContext(
+        user=UserIdentifier("acme", "alice"), role=role
+    )
+
+    def forbid_hydration(*args, **kwargs):
+        pytest.fail("summary hydrated a file-backed task")
+
+    monkeypatch.setattr("openviking.service.task.store_file._task_from_payload", forbid_hydration)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        root = (await client.get("/api/v1/tasks/summary")).json()["result"]
+        assert (root["completed"], root["failed"]) == (2, 1)
+        role = Role.ADMIN
+        admin = (await client.get("/api/v1/tasks/summary")).json()["result"]
+        assert (admin["completed"], admin["failed"]) == (0, 2)
+
+
 @pytest.mark.parametrize("role", [Role.USER, Role.ADMIN, Role.ROOT])
-async def test_task_summary_sqlite_store_handles_over_200_records(tmp_path, monkeypatch, role):
+async def test_task_summary_sqlite_aggregates_without_loading_task_history(tmp_path, monkeypatch, role):
     now = time.time()
     monkeypatch.setattr(task_routes.time, "time", lambda: now)
     store = SQLiteTaskWorkStore(params={"path": str(tmp_path / "tasks.db")})
@@ -1818,7 +1868,7 @@ async def test_task_summary_sqlite_store_handles_over_200_records(tmp_path, monk
                 task_id="sql-fail-recent",
                 task_type="session_commit",
                 status=TaskStatus.FAILED,
-                created_at=now - 300,
+                created_at=now - 172800,
                 updated_at=now - 60,
                 **owner,
             )
@@ -1843,22 +1893,66 @@ async def test_task_summary_sqlite_store_handles_over_200_records(tmp_path, monk
                 **_owner_kwargs("acme", "bob"),
             )
         )
-        app = FastAPI()
-        app.include_router(task_routes.router)
-        app.dependency_overrides[task_routes.get_request_context] = lambda: ctx
+        for task_id, task_type, status, meta in (
+            ("sql-internal", "session_commit", TaskStatus.FAILED, {"internal": True}),
+            ("sql-active", "session_commit", TaskStatus.RUNNING, {}),
+            ("sql-cancelled", "session_commit", TaskStatus.CANCELLED, {}),
+            ("sql-full-dump", "pack_backup_full", TaskStatus.COMPLETED, {}),
+        ):
+            await store.create(
+                TaskRecord(
+                    task_id=task_id,
+                    task_type=task_type,
+                    status=status,
+                    updated_at=now,
+                    meta=meta,
+                    **owner,
+                )
+            )
+        statements = []
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                store, "_task_from_row", lambda *args: pytest.fail("summary hydrated a task row")
+            )
+            engine = store._engine
+            assert engine is not None
+
+            def capture_statement(conn, cursor, statement, parameters, context, executemany):
+                statements.append(" ".join(statement.lower().split()))
+
+            event.listen(engine.sync_engine, "before_cursor_execute", capture_statement)
+            try:
+                app = FastAPI()
+                app.include_router(task_routes.router)
+                app.dependency_overrides[task_routes.get_request_context] = lambda: ctx
+                async with AsyncClient(
+                    transport=ASGITransport(app=app), base_url="http://test"
+                ) as client:
+                    response = await client.get("/api/v1/tasks/summary?task_type=session_commit")
+            finally:
+                event.remove(engine.sync_engine, "before_cursor_execute", capture_statement)
+
+        assert len(statements) == 1
+        statement = statements[0]
+        for clause in ("count(", ".status in (", ".updated_at >=", ".updated_at <=", "group by"):
+            assert clause in statement
+        assert ".processing_seconds" not in statement
+        assert ".created_at" not in statement
+        assert response.status_code == 200
+        expected_failed = 2 if role == Role.ROOT else 1
+        expected_total = 210 + expected_failed
+        assert response.json()["result"] == {
+            "window_seconds": 86400,
+            "since": now - 86400,
+            "until": now,
+            "completed": 210,
+            "failed": expected_failed,
+            "total": expected_total,
+            "success_rate": pytest.approx(210 / expected_total * 100),
+        }
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            response = await client.get("/api/v1/tasks/summary?task_type=session_commit")
-            assert response.status_code == 200
-            expected_failed = 2 if role == Role.ROOT else 1
-            expected_total = 210 + expected_failed
-            assert response.json()["result"] == {
-                "window_seconds": 86400,
-                "since": now - 86400,
-                "until": now,
-                "completed": 210,
-                "failed": expected_failed,
-                "total": expected_total,
-                "success_rate": pytest.approx(210 / expected_total * 100),
-            }
+            unfiltered = (await client.get("/api/v1/tasks/summary")).json()["result"]
+            assert unfiltered["completed"] == (211 if role == Role.ROOT else 210)
+            assert unfiltered["failed"] == expected_failed
     finally:
         await store.close()
