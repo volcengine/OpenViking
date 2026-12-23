@@ -61,6 +61,17 @@ check('the stand-in answers a query with the planted note, and its log says what
     const ovw = await (await fetch(`${ov.url}/api/v1/content/overview?uri=${encodeURIComponent(uri)}`)).json();
     assert.match(ovw.result, /Chapter 1: Rollout/, 'overview endpoint serves planted L1 outline');
 
+    ov.state.keywordsUnavailable = true;
+    const kwRes = await fetch(`${ov.url}/api/v1/search/search`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: 'Perseus', search_type: 'keywords' }),
+    });
+    const kwJson = await kwRes.json();
+    assert.equal(kwRes.status, 400, 'keywordsUnavailable returns HTTP 400');
+    assert.equal(kwJson.error?.code, 'INVALID_ARGUMENT', 'keywordsUnavailable includes INVALID_ARGUMENT code like real OpenViking');
+    ov.state.keywordsUnavailable = false;
+
     const read = await (await fetch(`${ov.url}/api/v1/content/read?uri=${encodeURIComponent(uri)}&limit=-1`)).json();
     assert.match(read.result, /O1C-PERSEUS-4242/, 'the note still reads whole');
     assert.ok(CORE_OV_TOOLS.includes('openviking_find'), 'the Core\'s tool names are the ones the cases look for');

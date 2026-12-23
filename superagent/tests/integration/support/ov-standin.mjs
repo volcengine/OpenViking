@@ -83,7 +83,7 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
       response.writeHead(status, { 'content-type': 'application/json' });
       response.end(JSON.stringify(status < 400
         ? { status: 'ok', result, ...extra }
-        : { status: 'error', error: { message: String(result) } }));
+        : { status: 'error', error: { ...(extra.errorCode ? { code: extra.errorCode } : {}), message: String(result) } }));
     };
     if (state.down) return reply(503, 'unavailable');
 
@@ -163,7 +163,11 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
     // it; it ranks nothing and is not how a real server answers.
     if (route === 'POST /api/v1/search/find' || route === 'POST /api/v1/search/search') {
       if (route === 'POST /api/v1/search/search' && body?.search_type === 'keywords' && state.keywordsUnavailable) {
-        return reply(400, 'Keyword search is not supported by the configured vector backend, or full-text indexing is not enabled for the content field.');
+        return reply(
+          400,
+          'Keyword search is not supported by the configured vector backend, or full-text indexing is not enabled for the content field.',
+          { errorCode: 'INVALID_ARGUMENT' },
+        );
       }
       const hits = { memories: [], resources: [], skills: [] };
       for (const [uri, text] of state.files) {
