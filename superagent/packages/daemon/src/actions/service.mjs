@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { createHash, randomUUID } from 'node:crypto';
-import path from 'node:path';
 import { conversationKeyFor, eventIdentity, normalizeEvent } from '../event.mjs';
 import { editCard, registerCard } from '../card-messages.mjs';
 import {
@@ -2753,10 +2752,7 @@ export class ActionService {
   // their own. The tools are not deliveries: no decision, no outbox.
   ovToolClient() {
     this.ovTools ??= new OVToolClient({
-      configPath: this.config.openVikingConfigPath,
-      timeoutMs: this.config.openVikingToolTimeoutMs ?? 20_000,
-      watchHealthStatePath: this.config.dataDir ? path.join(this.config.dataDir, 'ov-watch-health.json') : null,
-      logger: this.logger,
+      configPath: this.config.openVikingConfigPath, timeoutMs: this.config.openVikingToolTimeoutMs ?? 20_000,
     });
     return this.ovTools;
   }

@@ -19,7 +19,6 @@ import path from 'node:path';
 import { unzipSync } from 'fflate';
 import { parse as parseYaml } from 'yaml';
 import { OVConnection, OVUnavailableError, readOVConfig } from './ov-connection.mjs';
-import { OVInboxOrganizer } from './ov-inbox-organizer.mjs';
 import { OV_PREFERENCES, OWNER_DIRECTORY, directoryPerson, findPersonDirectory, topicFile } from './ov-person.mjs';
 import { SKILLS_ROOT, skillDefinitionUri, validSkills } from './ov-skills.mjs';
 import { readWorkspaceFile } from './workspace-file.mjs';
@@ -36,7 +35,6 @@ export const OV_MAX_CRAWL_PAGES = 50;
 export const OV_MAX_FEISHU_DEPTH = 10;
 export const OV_MAX_FEISHU_NODES = 200;
 export const OV_MAX_WATCHES_PER_INSTANCE = 50;
-export const OV_WATCH_MAX_CONSECUTIVE_FAILURES = 3;
 
 // People's preferences, one directory per person, one file per topic.
 export { OV_PREFERENCES } from './ov-person.mjs';
@@ -340,53 +338,14 @@ export class OVToolClient {
   // it. `uploadMaxBytes` bounds one add_resource file.
   constructor({ configPath, fetch: fetchImpl = globalThis.fetch, timeoutMs = 20_000,
     readTimeoutMs = Math.floor(timeoutMs / 2), uploadMaxBytes = UPLOAD_MAX_BYTES,
-    defaultDailyWatch = true, autoOrganizeInbox = true, watchHealthStatePath = null, logger = null } = {}) {
+    defaultDailyWatch = true } = {}) {
     this.configPath = configPath;
     this.fetchImpl = fetchImpl;
     this.timeoutMs = timeoutMs;
     this.readTimeoutMs = readTimeoutMs;
     this.uploadMaxBytes = uploadMaxBytes;
     this.defaultDailyWatch = defaultDailyWatch;
-    this.autoOrganizeInbox = autoOrganizeInbox;
-    this.watchHealthStatePath = trimmed(watchHealthStatePath) || null;
-    this.logger = logger;
     this.connection = null;
-    this._watchFailureStreaks = new Map();
-    this._loadWatchHealthState();
-    this.inboxOrganizer = autoOrganizeInbox ? new OVInboxOrganizer(this, { logger }) : null;
-  }
-
-  _loadWatchHealthState() {
-    if (!this.watchHealthStatePath) return;
-    try {
-      if (!fs.existsSync(this.watchHealthStatePath)) return;
-      const raw = JSON.parse(fs.readFileSync(this.watchHealthStatePath, 'utf8'));
-      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-        for (const [id, entry] of Object.entries(raw)) {
-          if (entry && typeof entry === 'object' && Number.isFinite(Number(entry.count))) {
-            this._watchFailureStreaks.set(id, {
-              count: Math.max(0, Math.floor(Number(entry.count))),
-              lastExecTime: String(entry.lastExecTime ?? ''),
-            });
-          }
-        }
-      }
-    } catch {
-      // Ignore corrupt or unreadable state file; start fresh.
-    }
-  }
-
-  _saveWatchHealthState() {
-    if (!this.watchHealthStatePath) return;
-    try {
-      fs.mkdirSync(path.dirname(this.watchHealthStatePath), { recursive: true });
-      const payload = Object.fromEntries(this._watchFailureStreaks.entries());
-      const tmp = `${this.watchHealthStatePath}.tmp.${process.pid}`;
-      fs.writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-      fs.renameSync(tmp, this.watchHealthStatePath);
-    } catch (error) {
-      this.logger?.warn?.('ov_watch_health_state_save_failed', { error: String(error?.message ?? error) });
-    }
   }
 
   // The instance's connection, built once. A missing or broken config is an
@@ -763,9 +722,6 @@ export class OVToolClient {
     const rootUri = trimmed(result?.root_uri) || null;
     const taskId = trimmed(result?.task_id) || null;
     const where = trimmed(target.to ?? target.parent) || OV_DEFAULT_PARENT;
-    if (inInbox && this.autoOrganizeInbox && this.inboxOrganizer) {
-      this.inboxOrganizer.notifyInboxIngest({ taskId, rootUri });
-    }
     const watchNote = effectiveWatchInterval > 0
       ? ` Watch enabled (every ${effectiveWatchInterval} min).`
       : existingWatch
@@ -941,14 +897,6 @@ export class OVToolClient {
     } catch (error) {
       throw toolError(error);
     }
-    if (is_active === true) {
-      const updatedId = updated?.task_id ?? id;
-      if (updatedId && this._watchFailureStreaks.has(updatedId)) {
-        const prev = this._watchFailureStreaks.get(updatedId);
-        this._watchFailureStreaks.set(updatedId, { count: 0, lastExecTime: prev?.lastExecTime ?? '' });
-        this._saveWatchHealthState();
-      }
-    }
     return {
       text: `Watch ${updated?.task_id ?? id} updated (active=${updated?.is_active}, interval=${updated?.watch_interval}m).`,
       data: updated,
@@ -979,111 +927,7 @@ export class OVToolClient {
     } catch (error) {
       throw toolError(error);
     }
-    if (this._watchFailureStreaks.delete(result?.task_id ?? id)) {
-      this._saveWatchHealthState();
-    }
     return { text: `Watch ${result?.task_id ?? id} deleted (stored knowledge preserved).`, data: result };
-  }
-
-  // Track consecutive watch execution failures and auto-pause any active watch
-  // that reaches OV_WATCH_MAX_CONSECUTIVE_FAILURES (default 3).
-  async checkWatchHealth({ maxConsecutiveFailures = OV_WATCH_MAX_CONSECUTIVE_FAILURES } = {}) {
-    const { data } = await this.listWatches({ active_only: false });
-    const autoPaused = [];
-    const seenIds = new Set();
-    let changed = false;
-    for (const watch of data.tasks) {
-      const id = watch?.task_id;
-      if (!id) continue;
-      seenIds.add(id);
-      const status = String(watch.last_status ?? '').toLowerCase();
-      const execTime = String(watch.last_execution_time ?? '');
-      const prev = this._watchFailureStreaks.get(id) ?? { count: 0, lastExecTime: '' };
-      if (status === 'completed') {
-        if (prev.count !== 0 || prev.lastExecTime !== execTime) {
-          this._watchFailureStreaks.set(id, { count: 0, lastExecTime: execTime });
-          changed = true;
-        }
-      } else if (status === 'failed' && execTime && execTime !== prev.lastExecTime) {
-        const count = prev.count + 1;
-        this._watchFailureStreaks.set(id, { count, lastExecTime: execTime });
-        changed = true;
-        if (count >= maxConsecutiveFailures && watch.is_active) {
-          try {
-            await this.updateWatch({ task_id: id, is_active: false });
-            autoPaused.push({ task_id: id, to_uri: watch.to_uri, consecutive_failures: count, last_error: watch.last_error ?? null });
-          } catch (error) {
-            this.logger?.warn?.('ov_watch_auto_pause_failed', { taskId: id, error: String(error?.message ?? error) });
-          }
-        }
-      }
-    }
-    for (const id of [...this._watchFailureStreaks.keys()]) {
-      if (!seenIds.has(id)) {
-        this._watchFailureStreaks.delete(id);
-        changed = true;
-      }
-    }
-    if (changed) this._saveWatchHealthState();
-    return { checked: data.tasks.length, autoPaused };
-  }
-
-  // Fallback helper for OVInboxOrganizer when an older OV server does not
-  // automatically rewrite watch target URIs during fs/mv. Preserves all
-  // original watch configuration fields.
-  async rebindWatchTarget({
-    path: sourcePath,
-    to,
-    watch_interval,
-    is_active = true,
-    reason = '',
-    instruction,
-    tags,
-    tag_mode,
-    ignore_dirs,
-    include,
-    exclude,
-    preserve_structure,
-    args,
-  } = {}) {
-    const body = {
-      path: sourcePath,
-      to: normalizeOVUri(to),
-      watch_interval,
-      reason: String(reason ?? ''),
-      wait: false,
-      create_parent: true,
-      ...(trimmed(instruction) ? { instruction: trimmed(instruction) } : {}),
-      ...(Array.isArray(tags) && tags.length ? { tags } : {}),
-      ...(trimmed(tag_mode) ? { tag_mode: trimmed(tag_mode) } : {}),
-      ...(trimmed(ignore_dirs) ? { ignore_dirs: trimmed(ignore_dirs) } : {}),
-      ...(trimmed(include) ? { include: trimmed(include) } : {}),
-      ...(trimmed(exclude) ? { exclude: trimmed(exclude) } : {}),
-      ...(typeof preserve_structure === 'boolean' ? { preserve_structure } : {}),
-      ...(args && typeof args === 'object' && Object.keys(args).length ? { args } : {}),
-    };
-    const result = (await this.call('/api/v1/resources', body)).result;
-    if (is_active === false) {
-      await this.updateWatch({ to_uri: to, is_active: false }).catch(() => {});
-    }
-    return result;
-  }
-
-  async listInboxForOrganize() {
-    const data = await this.call(
-      `/api/v1/fs/ls?uri=${encodeURIComponent(OV_DEFAULT_PARENT)}&recursive=false&output=agent&include_abstract=true&include_overview=true&include_tags=true&node_limit=200`,
-      undefined, this.readTimeoutMs,
-    );
-    return Array.isArray(data?.result) ? data.result : [];
-  }
-
-  async listDirectoryForOrganize(uri) {
-    const target = normalizeOVUri(uri);
-    const data = await this.call(
-      `/api/v1/fs/ls?uri=${encodeURIComponent(target)}&recursive=false&output=agent&node_limit=500`,
-      undefined, this.readTimeoutMs,
-    );
-    return Array.isArray(data?.result) ? data.result : [];
   }
 
   async tree({ uri, level_limit = 3, node_limit = 200, include_abstract = true, include_overview = false } = {}) {
@@ -1096,29 +940,6 @@ export class OVToolClient {
     );
     const entries = Array.isArray(data?.result) ? data.result : [];
     return { text: `Tree under ${target} (${entries.length} entries).`, data: { uri: target, entries, has_more: Boolean(data?.has_more) } };
-  }
-
-  async mkdir({ uri, description } = {}) {
-    const target = normalizeOVUri(uri);
-    const reserved = reservedTarget(target);
-    if (reserved) throw ovError('openviking_reserved_target', `${reserved}/ is kept by the daemon`);
-    const result = (await this.call('/api/v1/fs/mkdir', {
-      uri: target,
-      ...(trimmed(description) ? { description: trimmed(description) } : {}),
-    })).result;
-    return { text: `Created directory ${target}.`, data: result };
-  }
-
-  async mv({ from_uri, to_uri } = {}) {
-    const from = normalizeOVUri(from_uri);
-    const to = normalizeOVUri(to_uri);
-    const reservedFrom = reservedTarget(from, { replaces: true });
-    const reservedTo = reservedTarget(to, { replaces: true });
-    if (reservedFrom || reservedTo) {
-      throw ovError('openviking_reserved_target', `${reservedFrom || reservedTo}/ is kept by the daemon`);
-    }
-    const result = (await this.call('/api/v1/fs/mv', { from_uri: from, to_uri: to })).result;
-    return { text: `Moved ${from} -> ${to}.`, data: result };
   }
 
   async addSkill({ data, git_url, file_path, skills, workspace } = {}) {

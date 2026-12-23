@@ -716,25 +716,6 @@ export class PersonalAgentDaemon {
       }, 5_000);
       this.ovSyncTimer.unref();
       this.maintenanceTimer.unref();
-      this.ovWatchHealthTimer = setInterval(() => {
-        if (this.shuttingDown || this.ovWatchHealthBusy) return;
-        const ovTools = this.config.openVikingConfigPath && this.actions?.ovToolClient ? this.actions.ovToolClient() : null;
-        if (!ovTools) return;
-        this.ovWatchHealthBusy = true;
-        void ovTools.checkWatchHealth()
-          .then(({ autoPaused }) => {
-            if (autoPaused?.length) {
-              this.logger.warn('ov_watch_auto_paused', { count: autoPaused.length, tasks: autoPaused.map((w) => w.task_id) });
-              this.recordSystemActivity('ov.watch_auto_paused', {
-                summary: `已自动暂停连续失败的 Watch：${autoPaused.map((w) => w.task_id).join(', ')}`,
-                status: 'FAILED',
-              });
-            }
-          })
-          .catch((error) => this.logger.warn('ov_watch_health_check_failed', { error: safeError(error) }))
-          .finally(() => { this.ovWatchHealthBusy = false; });
-      }, 5 * 60_000);
-      this.ovWatchHealthTimer.unref();
       this.logger.info('daemon_ready', {
         address: this.config.httpEnabled ? `http://${this.config.host}:${this.config.port}` : 'disabled',
       });
@@ -1237,8 +1218,6 @@ export class PersonalAgentDaemon {
       try { await this.ownerNotices?.stop(); } catch {}
       this.failurePolicy?.stop();
       if (this.ovSyncTimer) clearInterval(this.ovSyncTimer);
-      if (this.ovWatchHealthTimer) clearInterval(this.ovWatchHealthTimer);
-      this.actions?.ovTools?.inboxOrganizer?.close?.();
       if (this.profileCheckTimer) clearInterval(this.profileCheckTimer);
       this.profileCheckTimer = null;
       this.larkMessageEdits?.stop();

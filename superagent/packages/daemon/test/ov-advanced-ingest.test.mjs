@@ -13,20 +13,18 @@ import {
   OV_MAX_WATCHES_PER_INSTANCE,
   OVToolClient,
 } from '../src/ov-tools.mjs';
-import { OVInboxOrganizer, clusterInboxItems, resolveUniqueLeaf, sanitizeTopicSegment } from '../src/ov-inbox-organizer.mjs';
-import { executeOVCommand, executeOVResourcesCommand, executeOVTasksCommand, executeWatchCommand } from '../src/ov-commands.mjs';
+import { executeOVCommand, executeOVTasksCommand, executeWatchCommand } from '../src/ov-commands.mjs';
 import { parseCommand } from '../src/commands.mjs';
 import { createConsoleRouter, CONSOLE_ROUTER_HEADER, CONSOLE_ROUTER_TOKEN } from '../src/console-router.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { normalizeEvent } from '../src/event.mjs';
 import { Store } from '../src/store.mjs';
 
-function makeFakeOVServer(t, { rewriteWatchOnMv = true } = {}) {
+function makeFakeOVServer(t) {
   const state = {
     requests: [],
     tasks: new Map(),
     watches: new Map(),
-    inbox: new Map(),
     dirs: new Set(['viking://user/owner/resources/inbox']),
     nextTask: 1,
     nextWatch: 1,
@@ -135,42 +133,8 @@ function makeFakeOVServer(t, { rewriteWatchOnMv = true } = {}) {
         return send(200, { status: 'ok', result: { task_id: id, to_uri: w.to_uri, deleted: true } });
       }
       if (req.method === 'GET' && url.pathname === '/api/v1/fs/tree') {
-        const entries = [
-          ...[...state.dirs].map((uri) => ({ uri, isDir: true, abstract: uri.endsWith('/pending-dir') ? '' : 'dir summary' })),
-          ...[...state.inbox.values()].map((item) => ({ ...item, isDir: true })),
-        ];
+        const entries = [...state.dirs].map((uri) => ({ uri, isDir: true, abstract: uri.endsWith('/pending-dir') ? '' : 'dir summary' }));
         return send(200, { status: 'ok', result: entries, has_more: false });
-      }
-      if (req.method === 'GET' && url.pathname === '/api/v1/fs/ls') {
-        const uri = url.searchParams.get('uri');
-        if (uri === OV_DEFAULT_PARENT || uri === 'viking://user/owner/resources/inbox') {
-          return send(200, { status: 'ok', result: [...state.inbox.values()], has_more: false });
-        }
-        if (uri === 'viking://~/resources' || uri === 'viking://user/owner/resources') {
-          const children = [...state.dirs]
-            .filter((d) => /^viking:\/\/user\/owner\/resources\/[^/]+$/.test(d))
-            .map((d) => ({ uri: d, name: d.split('/').pop(), isDir: true }));
-          return send(200, { status: 'ok', result: children, has_more: false });
-        }
-        const norm = String(uri ?? '').replace(/^viking:\/\/~\//, 'viking://user/owner/').replace(/\/+$/, '');
-        const existingChildren = [...(state.categoryChildren?.get(norm) ?? [])].map((name) => ({ uri: `${norm}/${name}`, name }));
-        return send(200, { status: 'ok', result: existingChildren, has_more: false });
-      }
-      if (req.method === 'POST' && url.pathname === '/api/v1/fs/mkdir') {
-        const norm = body.uri.replace(/^viking:\/\/~\//, 'viking://user/owner/');
-        state.dirs.add(norm);
-        return send(200, { status: 'ok', result: { uri: norm } });
-      }
-      if (req.method === 'POST' && url.pathname === '/api/v1/fs/mv') {
-        const from = body.from_uri.replace(/^viking:\/\/~\//, 'viking://user/owner/');
-        const to = body.to_uri.replace(/^viking:\/\/~\//, 'viking://user/owner/');
-        state.inbox.delete(from);
-        if (rewriteWatchOnMv) {
-          for (const w of state.watches.values()) {
-            if (w.to_uri === from) w.to_uri = to;
-          }
-        }
-        return send(200, { status: 'ok', result: { from, to } });
       }
       return send(404, { status: 'error', error: { code: 'NOT_FOUND', message: 'unknown route' } });
     });
@@ -193,7 +157,7 @@ function makeFakeOVServer(t, { rewriteWatchOnMv = true } = {}) {
 describe('Advanced OpenViking ingest, watch, tasks, and guardrails', () => {
   it('defaults remote URLs to daily Watch (1440m), allows watch_interval=0 opt-out, and forwards advanced options', async (t) => {
     const ov = await makeFakeOVServer(t);
-    const client = new OVToolClient({ configPath: ov.configPath, autoOrganizeInbox: false });
+    const client = new OVToolClient({ configPath: ov.configPath });
 
     const wiki = await client.addResource({
       url: 'https://example.feishu.cn/wiki/abc123',
@@ -231,7 +195,7 @@ describe('Advanced OpenViking ingest, watch, tasks, and guardrails', () => {
 
   it('blocks unlimited crawling, static file watch, embedded credentials, and reserved targets', async (t) => {
     const ov = await makeFakeOVServer(t);
-    const client = new OVToolClient({ configPath: ov.configPath, autoOrganizeInbox: false });
+    const client = new OVToolClient({ configPath: ov.configPath });
     const file = path.join(ov.dir, 'notes.md');
     fs.writeFileSync(file, '# Static');
 
@@ -252,7 +216,7 @@ describe('Advanced OpenViking ingest, watch, tasks, and guardrails', () => {
 
   it('enforces Watch count limit and avoids duplicate Watch for the same source', async (t) => {
     const ov = await makeFakeOVServer(t);
-    const client = new OVToolClient({ configPath: ov.configPath, autoOrganizeInbox: false });
+    const client = new OVToolClient({ configPath: ov.configPath });
 
     const first = await client.addResource({ url: 'https://example.com/dup', to: 'viking://~/resources/dup' });
     assert.equal(first.data.watch_enabled, true);
@@ -276,9 +240,9 @@ describe('Advanced OpenViking ingest, watch, tasks, and guardrails', () => {
     );
   });
 
-  it('sanitizes taskStatus errors and auto-pauses watches after 3 consecutive failures', async (t) => {
+  it('sanitizes taskStatus errors', async (t) => {
     const ov = await makeFakeOVServer(t);
-    const client = new OVToolClient({ configPath: ov.configPath, autoOrganizeInbox: false });
+    const client = new OVToolClient({ configPath: ov.configPath });
 
     ov.state.tasks.set('t-fail', {
       task_id: 't-fail',
@@ -291,31 +255,11 @@ describe('Advanced OpenViking ingest, watch, tasks, and guardrails', () => {
     assert.ok(!st.data.error.includes('internal.corp'));
     assert.ok(!st.data.error.includes('/home/user/private'));
     assert.ok(st.data.error.includes('[URL]') && st.data.error.includes('[PATH]'));
-
-    // Auto-pause after 3 consecutive failures
-    ov.state.watches.set('w-flaky', {
-      task_id: 'w-flaky',
-      path: 'https://example.com/404',
-      to_uri: 'viking://user/owner/resources/flaky',
-      watch_interval: 1440,
-      is_active: true,
-      last_status: 'failed',
-      last_execution_time: '2026-12-23T01:00:00Z',
-      last_error: '404 Not Found',
-    });
-    assert.equal((await client.checkWatchHealth()).autoPaused.length, 0);
-    ov.state.watches.get('w-flaky').last_execution_time = '2026-12-23T02:00:00Z';
-    assert.equal((await client.checkWatchHealth()).autoPaused.length, 0);
-    ov.state.watches.get('w-flaky').last_execution_time = '2026-12-23T03:00:00Z';
-    const third = await client.checkWatchHealth();
-    assert.equal(third.autoPaused.length, 1);
-    assert.equal(third.autoPaused[0].task_id, 'w-flaky');
-    assert.equal(ov.state.watches.get('w-flaky').is_active, false);
   });
 
   it('supports /watch and /ov-tasks owner private-chat commands and blocks groups/non-owners', async (t) => {
     const ov = await makeFakeOVServer(t);
-    const client = new OVToolClient({ configPath: ov.configPath, autoOrganizeInbox: false });
+    const client = new OVToolClient({ configPath: ov.configPath });
     await client.addResource({ url: 'https://example.com/doc', to: 'viking://~/resources/doc' });
     const watchId = [...ov.state.watches.keys()][0];
     const taskId = [...ov.state.tasks.keys()][0];
@@ -351,7 +295,7 @@ describe('Advanced OpenViking ingest, watch, tasks, and guardrails', () => {
 
   it('exposes Console Router routes for OV watches and tasks', async (t) => {
     const ov = await makeFakeOVServer(t);
-    const client = new OVToolClient({ configPath: ov.configPath, autoOrganizeInbox: false });
+    const client = new OVToolClient({ configPath: ov.configPath });
     await client.addResource({ url: 'https://example.com/c1', to: 'viking://~/resources/c1' });
     const watchId = [...ov.state.watches.keys()][0];
     const taskId = [...ov.state.tasks.keys()][0];
@@ -468,228 +412,6 @@ describe('Advanced OpenViking ingest, watch, tasks, and guardrails', () => {
   });
 });
 
-describe('Lightweight inbox auto-organizer', () => {
-  it('skips when fewer than 3 items exist, clusters 3-5 same-topic items, leaves unrelated items, and preserves Watch', async (t) => {
-    assert.equal(sanitizeTopicSegment('memories'), null);
-    assert.equal(sanitizeTopicSegment('skills'), null);
-    assert.equal(sanitizeTopicSegment('inbox'), null);
-    assert.equal(sanitizeTopicSegment('k8s'), 'k8s');
-
-    const ov = await makeFakeOVServer(t, { rewriteWatchOnMv: true });
-    const client = new OVToolClient({ configPath: ov.configPath, autoOrganizeInbox: false });
-    const organizer = new OVInboxOrganizer(client, { debounceMs: 10 });
-
-    // Only 2 items -> skipped!
-    ov.state.inbox.set('viking://user/owner/resources/inbox/k8s-deploy', {
-      uri: 'viking://user/owner/resources/inbox/k8s-deploy', name: 'k8s-deploy', abstract: 'Kubernetes deployment guide',
-    });
-    ov.state.inbox.set('viking://user/owner/resources/inbox/k8s-service', {
-      uri: 'viking://user/owner/resources/inbox/k8s-service', name: 'k8s-service', abstract: 'Kubernetes service networking',
-    });
-    const below = await organizer.scanAndOrganize();
-    assert.equal(below.skipped, true);
-    assert.equal(below.reason, 'below_threshold');
-    assert.equal(ov.state.inbox.size, 2);
-
-    // Add 3rd k8s item (with Watch!) + 1 unrelated cooking item
-    ov.state.inbox.set('viking://user/owner/resources/inbox/k8s-ingress', {
-      uri: 'viking://user/owner/resources/inbox/k8s-ingress', name: 'k8s-ingress', abstract: 'Kubernetes ingress controller',
-    });
-    ov.state.inbox.set('viking://user/owner/resources/inbox/cooking-pasta', {
-      uri: 'viking://user/owner/resources/inbox/cooking-pasta', name: 'cooking-pasta', abstract: 'Italian pasta recipe',
-    });
-    ov.state.watches.set('w-k8s', {
-      task_id: 'w-k8s',
-      path: 'https://example.com/k8s-ingress',
-      to_uri: 'viking://user/owner/resources/inbox/k8s-ingress',
-      watch_interval: 1440,
-      is_active: true,
-    });
-
-    const organized = await organizer.scanAndOrganize();
-    assert.equal(organized.skipped, false);
-    assert.equal(organized.moved.length, 3);
-    assert.ok(ov.state.dirs.has('viking://user/owner/resources/k8s'));
-    // Unrelated item stays in inbox
-    assert.equal(ov.state.inbox.size, 1);
-    assert.ok(ov.state.inbox.has('viking://user/owner/resources/inbox/cooking-pasta'));
-    // Watch target was updated to the new category directory!
-    assert.equal(ov.state.watches.get('w-k8s').to_uri, 'viking://user/owner/resources/k8s/k8s-ingress');
-  });
-
-  it('falls back to recreating Watch if server fs/mv does not rewrite Watch target URI', async (t) => {
-    const ov = await makeFakeOVServer(t, { rewriteWatchOnMv: false });
-    const client = new OVToolClient({ configPath: ov.configPath, autoOrganizeInbox: false });
-    const organizer = new OVInboxOrganizer(client, { debounceMs: 10 });
-
-    for (const name of ['redis-cluster', 'redis-sentinel', 'redis-persistence']) {
-      ov.state.inbox.set(`viking://user/owner/resources/inbox/${name}`, {
-        uri: `viking://user/owner/resources/inbox/${name}`, name, abstract: `Redis guide for ${name}`,
-      });
-    }
-    ov.state.watches.set('w-redis', {
-      task_id: 'w-redis',
-      path: 'https://example.com/redis-cluster',
-      to_uri: 'viking://user/owner/resources/inbox/redis-cluster',
-      watch_interval: 720,
-      is_active: true,
-    });
-
-    const res = await organizer.scanAndOrganize();
-    assert.equal(res.moved.length, 3);
-    assert.equal(ov.state.watches.has('w-redis'), false);
-    const rebound = [...ov.state.watches.values()].find((w) => w.path === 'https://example.com/redis-cluster');
-    assert.ok(rebound);
-    assert.equal(rebound.to_uri, 'viking://user/owner/resources/redis/redis-cluster');
-    assert.equal(rebound.watch_interval, 720);
-  });
-
-  it('never touches items outside viking://~/resources/inbox', () => {
-    const clusters = clusterInboxItems([
-      { uri: 'viking://user/owner/memories/k8s-1', name: 'k8s-1', abstract: 'k8s' },
-      { uri: 'viking://user/owner/skills/k8s-2', name: 'k8s-2', abstract: 'k8s' },
-      { uri: 'viking://user/owner/resources/emails/k8s-3', name: 'k8s-3', abstract: 'k8s' },
-    ]);
-    assert.deepEqual(clusters, []);
-  });
-
-  it('clusters unseparated Chinese titles and folds leftovers into existing topics (P2 #11)', () => {
-    const zh = clusterInboxItems([
-      { uri: 'viking://user/owner/resources/inbox/联邦学习原理', name: '联邦学习原理', abstract: '联邦学习基础' },
-      { uri: 'viking://user/owner/resources/inbox/联邦学习应用', name: '联邦学习应用', abstract: '联邦学习实践' },
-      { uri: 'viking://user/owner/resources/inbox/联邦学习架构', name: '联邦学习架构', abstract: '联邦学习系统' },
-    ]);
-    assert.equal(zh.length, 1);
-    assert.equal(zh[0].topic, '联邦学习');
-    assert.equal(zh[0].items.length, 3);
-
-    // 7 items of same topic (> maxClusterSize 5) should not strand the remaining 2 items
-    const seven = Array.from({ length: 7 }, (_, i) => ({
-      uri: `viking://user/owner/resources/inbox/k8s-doc-${i + 1}`,
-      name: `k8s-doc-${i + 1}`,
-      abstract: 'k8s guide',
-    }));
-    const grouped = clusterInboxItems(seven);
-    assert.equal(grouped.length, 1);
-    assert.equal(grouped[0].topic, 'k8s');
-    assert.equal(grouped[0].items.length, 7);
-
-    // 1 item matching an already-existing category directory gets folded in, while unrelated stays out
-    const existing = clusterInboxItems(
-      [
-        { uri: 'viking://user/owner/resources/inbox/k8s-extra', name: 'k8s-extra', abstract: 'k8s extra' },
-        { uri: 'viking://user/owner/resources/inbox/random-note', name: 'random-note', abstract: 'random' },
-      ],
-      { existingTopics: new Set(['k8s']) },
-    );
-    assert.equal(existing.length, 1);
-    assert.equal(existing[0].topic, 'k8s');
-    assert.equal(existing[0].items.length, 1);
-
-    // Not-ready placeholders and non-topic k=v tags (like team=infra) must NOT cause false clustering
-    const noFalseCluster = clusterInboxItems([
-      { uri: 'viking://user/owner/resources/inbox/alpha', name: 'alpha', tags: ['team=infra'], abstract: '[.abstract.md is not ready]', overview: '[Directory overview is not ready]' },
-      { uri: 'viking://user/owner/resources/inbox/beta', name: 'beta', tags: ['team=infra'], abstract: '[Directory abstract is not ready]', overview: '[Directory overview is not ready]' },
-      { uri: 'viking://user/owner/resources/inbox/gamma', name: 'gamma', tags: ['team=infra'], abstract: '[.abstract.md is not ready]', overview: '[Directory overview is not ready]' },
-    ]);
-    assert.deepEqual(noFalseCluster, []);
-  });
-
-  it('auto-suffixes colliding target names and preserves old watch if rebind fails (P1 #4, #5, #6)', async (t) => {
-    const existing = new Set(['README', 'notes.md']);
-    assert.equal(resolveUniqueLeaf('README', existing), 'README-2');
-    assert.equal(resolveUniqueLeaf('README', existing), 'README-3');
-    assert.equal(resolveUniqueLeaf('notes.md', existing), 'notes-2.md');
-
-    const calls = [];
-    const fakeClient = {
-      listInboxForOrganize: async () => [
-        { uri: 'viking://user/owner/resources/inbox/k8s-a', name: 'k8s-a', abstract: 'k8s a' },
-        { uri: 'viking://user/owner/resources/inbox/k8s-b', name: 'k8s-b', abstract: 'k8s b' },
-        { uri: 'viking://user/owner/resources/inbox/k8s-c', name: 'k8s-c', abstract: 'k8s c' },
-      ],
-      listDirectoryForOrganize: async (uri) => {
-        if (uri.endsWith('/resources')) {
-          return [
-            { name: 'OpenViking', isDir: true },
-            { name: 'not-a-dir.md', isDir: false },
-          ];
-        }
-        return uri.endsWith('/k8s') ? [{ name: 'k8s-a', isDir: true }] : [];
-      },
-      listTasks: async () => ({ data: { tasks: [] } }),
-      listWatches: async () => ({
-        data: {
-          tasks: [{
-            task_id: 'w-keep',
-            path: 'https://example.com/k8s-a',
-            to_uri: 'viking://user/owner/resources/inbox/k8s-a',
-            watch_interval: 1440,
-            is_active: true,
-            instruction: 'keep summary',
-            processor_kwargs: {
-              tags: ['topic=k8s'],
-              tag_mode: 'append',
-              ignore_dirs: 'dist',
-              depth: 1,
-              max_pages: 10,
-            },
-          }],
-        },
-      }),
-      mkdir: async () => ({}),
-      mv: async ({ from_uri, to_uri }) => {
-        calls.push({ op: 'mv', from_uri, to_uri });
-        // Simulate transient HTTP 409 lock on first attempt for k8s-b
-        if (from_uri.endsWith('k8s-b') && calls.filter((c) => c.op === 'mv' && c.from_uri === from_uri).length === 1) {
-          throw Object.assign(new Error('resource locked'), { code: 'openviking_conflict', httpStatus: 409 });
-        }
-        return {};
-      },
-      rebindWatchTarget: async (payload) => {
-        calls.push({ op: 'rebind', payload });
-        throw new Error('rebind network failure');
-      },
-      deleteWatch: async (payload) => {
-        calls.push({ op: 'deleteWatch', payload });
-      },
-    };
-
-    const organizer = new OVInboxOrganizer(fakeClient, { mvRetryDelayMs: 5, mvMaxRetries: 2 });
-    const res = await organizer.scanAndOrganize();
-    assert.equal(res.moved.length, 3);
-    // k8s-a collided with existing k8s-a -> moved to k8s-a-2
-    assert.equal(res.moved.find((m) => m.from.endsWith('k8s-a')).to, 'viking://user/owner/resources/k8s/k8s-a-2');
-    // k8s-b retried on HTTP 409 lock and succeeded
-    assert.equal(calls.filter((c) => c.op === 'mv' && c.from_uri.endsWith('k8s-b')).length, 2);
-    // rebindWatchTarget received preserved config fields from processor_kwargs
-    const rebindCall = calls.find((c) => c.op === 'rebind');
-    assert.deepEqual(rebindCall.payload.tags, ['topic=k8s']);
-    assert.equal(rebindCall.payload.tag_mode, 'append');
-    assert.equal(rebindCall.payload.ignore_dirs, 'dist');
-    assert.equal(rebindCall.payload.instruction, 'keep summary');
-    assert.deepEqual(rebindCall.payload.args, { depth: 1, max_pages: 10 });
-    // Because rebindWatchTarget failed, deleteWatch was NEVER called (no watch loss!)
-    assert.equal(calls.filter((c) => c.op === 'deleteWatch').length, 0);
-
-    // Existing mixed-case directory (OpenViking/) is preserved instead of creating lowercase openviking/
-    const caseMoves = [];
-    const caseOrganizer = new OVInboxOrganizer({
-      listInboxForOrganize: async () => [
-        { uri: 'viking://user/owner/resources/inbox/openviking-guide', name: 'openviking-guide', abstract: 'OpenViking guide' },
-      ],
-      listDirectoryForOrganize: async (uri) => (uri.endsWith('/resources') ? [{ name: 'OpenViking', isDir: true }, { name: 'README.md', isDir: false }] : []),
-      listTasks: async () => ({ data: { tasks: [] } }),
-      listWatches: async () => ({ data: { tasks: [] } }),
-      mkdir: async () => ({}),
-      mv: async ({ from_uri, to_uri }) => { caseMoves.push({ from_uri, to_uri }); return {}; },
-    });
-    const caseRes = await caseOrganizer.scanAndOrganize();
-    assert.equal(caseRes.moved.length, 1);
-    assert.equal(caseMoves[0].to_uri, 'viking://user/owner/resources/OpenViking/openviking-guide');
-  });
-});
-
 describe('PR #9792 Round 1 review fixes & /ov resources', () => {
   it('blocks external-chat workers and mixed-batch router turns from openviking_task_status (P0 #1)', async (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-p0-'));
@@ -756,32 +478,9 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
     );
   });
 
-  it('persists watch failure streaks across restarts and parses/redacts execution_events (P1 #2, #3)', async (t) => {
+  it('parses and redacts taskStatus execution_events (P1 #3)', async (t) => {
     const ov = await makeFakeOVServer(t);
-    const stateFile = path.join(os.tmpdir(), `ov-watch-health-${Date.now()}.json`);
-    t.after(() => fs.rmSync(stateFile, { force: true }));
-
-    ov.state.watches.set('w-persist', {
-      task_id: 'w-persist',
-      path: 'https://example.com/flaky',
-      to_uri: 'viking://user/owner/resources/inbox/flaky',
-      watch_interval: 60,
-      is_active: true,
-      last_status: 'failed',
-      last_execution_time: '2026-12-23T01:00:00Z',
-    });
-
-    const c1 = new OVToolClient({ configPath: ov.configPath, autoOrganizeInbox: false, watchHealthStatePath: stateFile });
-    assert.equal((await c1.checkWatchHealth()).autoPaused.length, 0);
-    ov.state.watches.get('w-persist').last_execution_time = '2026-12-23T02:00:00Z';
-    assert.equal((await c1.checkWatchHealth()).autoPaused.length, 0);
-
-    // Simulate daemon restart with a brand new OVToolClient instance reading the persisted file
-    const c2 = new OVToolClient({ configPath: ov.configPath, autoOrganizeInbox: false, watchHealthStatePath: stateFile });
-    ov.state.watches.get('w-persist').last_execution_time = '2026-12-23T03:00:00Z';
-    const r3 = await c2.checkWatchHealth();
-    assert.equal(r3.autoPaused.length, 1);
-    assert.equal(ov.state.watches.get('w-persist').is_active, false);
+    const client = new OVToolClient({ configPath: ov.configPath });
 
     // Verify execution_events parsing & error redaction (P1 #3)
     ov.state.tasks.set('task-ev', {
@@ -798,7 +497,7 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
         started_mid_task: false,
       },
     });
-    const st = await c2.taskStatus({ task_id: 'task-ev', include_events: true });
+    const st = await client.taskStatus({ task_id: 'task-ev', include_events: true });
     assert.equal(st.data.execution_events.items.length, 2);
     assert.equal(st.data.execution_events.dropped_count, 1);
     assert.ok(!st.data.execution_events.items[1].error.includes('internal.corp'));
@@ -808,7 +507,7 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
 
   it('scopes duplicate Watch check when parent is explicit and reports existing watch (P2 #7)', async (t) => {
     const ov = await makeFakeOVServer(t);
-    const client = new OVToolClient({ configPath: ov.configPath, autoOrganizeInbox: false });
+    const client = new OVToolClient({ configPath: ov.configPath });
 
     const first = await client.addResource({ url: 'https://example.com/docs', parent: 'viking://~/resources/team-a' });
     assert.equal(first.data.watch_enabled, true);
@@ -860,7 +559,7 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
     assert.equal(parseCommand('/ov resources').name, 'ov');
 
     const ov = await makeFakeOVServer(t);
-    const client = new OVToolClient({ configPath: ov.configPath, autoOrganizeInbox: false });
+    const client = new OVToolClient({ configPath: ov.configPath });
     ov.state.dirs.add('viking://user/owner/resources/k8s');
     ov.state.dirs.add('viking://user/owner/resources/pending-dir');
     ov.state.watches.set('w1', {

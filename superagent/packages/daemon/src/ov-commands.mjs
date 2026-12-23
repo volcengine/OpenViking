@@ -278,7 +278,6 @@ export async function executeWatchCommand(parsed, { event, connectors, ovTools }
 
   try {
     if (sub === 'list' || sub === 'ls') {
-      const health = await ovTools.checkWatchHealth().catch(() => ({ autoPaused: [] }));
       const { data } = await ovTools.listWatches({ active_only: false });
       const tasks = data.tasks ?? [];
       if (!tasks.length) {
@@ -294,19 +293,16 @@ export async function executeWatchCommand(parsed, { event, connectors, ovTools }
       }
       const activeCount = tasks.filter((t) => t.is_active).length;
       const lines = tasks.map(formatWatchLine);
-      const autoPauseNote = health.autoPaused?.length
-        ? `\n\n已自动暂停连续失败达到上限的监控：${health.autoPaused.map((x) => x.task_id).join(', ')}`
-        : '';
-      const text = `OpenViking 定时同步（共 ${tasks.length} 个，运行中 ${activeCount} 个）：\n${lines.join('\n')}${autoPauseNote}`;
+      const text = `OpenViking 定时同步（共 ${tasks.length} 个，运行中 ${activeCount} 个）：\n${lines.join('\n')}`;
       return {
         ok: true,
         text,
         card: commandCard({
           title: 'OpenViking Watch',
-          template: health.autoPaused?.length ? TONE.attention : TONE.neutral,
+          template: TONE.neutral,
           elements: [
             factStrip([['总数', String(tasks.length)], ['运行中', String(activeCount)]]),
-            markdown(lines.join('\n') + autoPauseNote),
+            markdown(lines.join('\n')),
             note('删除监控不会删除已入库的知识内容'),
           ],
         }),
