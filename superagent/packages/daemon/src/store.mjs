@@ -17,6 +17,10 @@ import { migrateCardMessages, acceptCardAnswer } from './card-messages.mjs';
 import { migrateApprovals, pruneApprovals } from './approvals.mjs';
 import { normalizeEvent, eventIdentity } from './event.mjs';
 
+// A first upgrade can have years of traces to retire. Commit one batch at
+// a time so new messages can be processed while the backlog drains.
+export const ACTIVITY_PRUNE_BATCH = 1_000;
+
 function number(value) {
   return typeof value === 'bigint' ? Number(value) : value;
 }
@@ -1802,6 +1806,17 @@ export class Store {
       WHERE remote_message_id = ? AND connector = ? ORDER BY id DESC LIMIT 1`).get(messageId, connector) ?? null;
   }
 
+  pruneActivitiesBefore(cutoff) {
+    // Use the activity's own timestamp. A reply can outlive its inbound row.
+    return number(this.db.prepare(`
+      DELETE FROM activities WHERE id IN (
+        SELECT id FROM activities WHERE occurred_at_ms < ?
+          AND (kind <> 'system.subscriber_started' OR status IS NOT 'RUNNING')
+        ORDER BY occurred_at_ms, id LIMIT ?
+      )
+    `).run(cutoff, ACTIVITY_PRUNE_BATCH).changes);
+  }
+
   prune(retentionMs, now = Date.now()) {
     const cutoff = now - retentionMs;
     const removed = this.transaction(() => {
@@ -1820,6 +1835,7 @@ export class Store {
         WHERE NOT EXISTS (SELECT 1 FROM connector_events WHERE connector_events.conv_key = conversations.conv_key)
       `).run();
       return {
+        activities: this.pruneActivitiesBefore(cutoff),
         inbound: number(inbound.changes),
         meetingEvents: meeting.events,
         meetingSessions: meeting.sessions,
