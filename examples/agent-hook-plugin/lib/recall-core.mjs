@@ -138,7 +138,10 @@ export function buildContextSearchBody(cfg = {}, options = {}) {
   };
   const limitConfigured = cfg.recallLimitConfigured === true;
   const maxTokensConfigured = cfg.recallMaxTokensConfigured === true;
-  if (limitConfigured) body.quotas = codingQuotas(limit);
+  // A partial map can intentionally select a single category. Do not fill
+  // the other buckets from the coding weights when a limit is also set.
+  if (cfg.recallQuotas) body.quotas = { ...cfg.recallQuotas };
+  else if (limitConfigured) body.quotas = codingQuotas(limit);
   if (maxTokensConfigured) body.max_tokens = maxTokens;
   if (cfg.recallPeerScope === "actor") body.peer_scope = "actor";
   const decayProtection = String(cfg.recallEventsDecayProtection ?? "").trim();

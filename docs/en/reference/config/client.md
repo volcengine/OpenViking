@@ -297,7 +297,7 @@ Higher-layer scalars replace lower ones. Lists union across layers; a leading `"
       <td>string: pin the peer explicitly; takes precedence over <code>peer.source</code></td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="5"><code>recall</code></td>
+      <td class="ov-group" rowspan="6"><code>recall</code></td>
       <td class="ov-key"><code>enabled</code></td>
       <td>boolean: enable or disable recall</td>
     </tr>
@@ -312,6 +312,10 @@ Higher-layer scalars replace lower ones. Lists union across layers; a leading `"
     <tr>
       <td class="ov-key"><code>max_items</code></td>
       <td>integer (<code>1</code>–<code>50</code>): maximum recalled items</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>quotas</code></td>
+      <td>Automatic <code>mode="context"</code> only. Set <code>plugin.recallQuotas</code> in <code>ovcli.conf</code> or <code>recall.quotas</code> in the workspace, e.g. <code>{"preferences": 3, "resources": 0}</code>. This overrides the <code>max_items</code> split. Counts must be nonnegative integers and are capped at 50 per category. Use zero to disable a category that a server profile might otherwise keep. Legacy <code>/recall</code> and raw search fallbacks do not apply these quotas. Explicit MCP searches are unchanged.</td>
     </tr>
     <tr>
       <td class="ov-key"><code>score_threshold</code></td>
