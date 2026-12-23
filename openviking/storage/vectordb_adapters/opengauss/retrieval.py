@@ -333,12 +333,13 @@ class OpenGaussRetrievalMixin:
         postings = _quote_identifier(self._sparse_posting_table_name())
         placeholders = ", ".join(["%s"] * len(ids))
         cursor.execute(
-            f"UPDATE {postings} SET weight = current_entries.weight FROM ("
+            "WITH current_entries AS MATERIALIZED ("
             f'SELECT c."id" AS id, e.key AS term, (e.value::text)::double precision AS weight '
             f"FROM {table} c, jsonb_each(c.sparse_vector) e "
             f'WHERE c.sparse_vector IS NOT NULL AND c."id" IN ({placeholders}) '
             "AND (e.value::text)::double precision > 0"
-            f") AS current_entries WHERE {postings}.id = current_entries.id "
+            f") UPDATE {postings} SET weight = current_entries.weight FROM current_entries "
+            f"WHERE {postings}.id = current_entries.id "
             f"AND {postings}.term = current_entries.term "
             f"AND {postings}.weight IS DISTINCT FROM current_entries.weight",
             ids,
