@@ -203,7 +203,7 @@ export function executionFacts(reader,source,selected,{start,end}) {
             if (i.task!==r.task || i.round!==r.round || !(Math.abs(a.at-i.handed_back_at_ms)<=1000)) continue;
             const returned = events.get('H'+i.id);
             if (returned) Object.assign(returned,{activity:a.id,
-              text:r.scoped ? maskText(a.summary?.replace(/^t\d+ handed back \d+:\s*/,''),350) : undefined});
+              text:r.scoped ? maskText(a.summary?.replace(/^t\d+ handed back \d+:\s*/,''),Infinity) : undefined});
           }
         } else {
           const type = {'task.turn_started':'work','task.turn_completed':'workEnd','task.runtime_switched':'runtime',

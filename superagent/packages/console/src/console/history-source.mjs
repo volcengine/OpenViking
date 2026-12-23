@@ -39,15 +39,6 @@ function linkedInputs(reader,seed,start,end) {
     'ORDER BY m.seq',seed.seq,end,end,seed.chat_id,seed.connector_instance,seed.tenant_key,start);
 }
 
-// Long requests often put the actual questions after the reference document.
-// Sanitize before taking excerpts. Router reads still use their own snapshots.
-function reviewText(row,limit) {
-  if (!limit) return maskText(messageText(row,4000),1000);
-  const text=maskText(messageText(row,Infinity),Infinity);
-  const head=Math.floor(limit/3);
-  return text.length<=limit ? text : text.slice(0,head)+' …[中间内容已省略]… '+text.slice(head-limit);
-}
-
 function readMessages(reader,{seqs,start,end}) {
   const cols = fields(reader,'connector_events');
   if (!['seq','chat_id','chat_type','tenant_key','connector_instance','scope_key','message_id','thread_id','sender_id','parent_id','conv_key','event_id']
@@ -108,7 +99,7 @@ function readMessages(reader,{seqs,start,end}) {
     m.actor = BOT_SENDERS.has(m.sender_type) ? 'bot' : m.sender_type === 'user' && m.sender_id ?
       'u'+idFor(actors,key(m.connector_instance,m.tenant_key,m.sender_id)) : 'unknown';
     m.id = 'M'+m.seq;
-    m.text = reviewText(m,seqs.includes(m.seq)?3000:0);
+    m.text = maskText(messageText(m,Infinity),Infinity);
     if (!m.text || m.text===omit) continue;
     bySeq.set(m.seq,m);
     index(byEvent,m.event_id,m);
@@ -301,13 +292,6 @@ export function prepareHistory(reader,options) {
   source.batches=routerInputs(reader,source,options);
   const {bySeq,links,groups} = source;
   const {initial,context}=prepareDialogue(source,seqs);
-  // The instruction can be at the end of an earlier document too. Bound
-  // the total text repeated in every part, without changing Router snapshots.
-  const contextChars=Math.min(3000,Math.floor(8000/Math.max(1,context.length)));
-  for (const seq of context) {
-    const m=bySeq.get(seq);
-    if (m.text.endsWith('…')) m.text=reviewText(m,contextChars);
-  }
   const earlierAt=earlierContextAt(reader,source,[...seqs,...context],options);
   const selected = new Set(initial);
   // Freeze the local lookups for a later model request. Extra rows are not
