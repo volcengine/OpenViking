@@ -222,7 +222,9 @@ flowchart TD
 
 **外发边界。** [方舟接入点 ID 和 API Key](../packages/console/console/quality-settings.js) 保存在当前标签页的会话存储中，刷新后保留。点「清除设置」或退出登录即可移除。密钥在启动任务分析时提交，不写入分析文件。[方舟请求](../packages/console/src/console/history-ark.mjs)包含对话和执行记录，决策审查还会包含所选消息附带的偏好和召回正文。原话中的姓名、提及、链接和路径会保留。启动前核对数据使用权限、发送范围和费用。
 
-任务历程在展示和发送评测请求前，只把可识别的密码和 API Key 值替换成 `[REDACTED]`。例如 `ARK_API_KEY` 的值和单独出现的[新版方舟密钥](https://docs.volcengine.com/docs/ark/quick-start-beginner?lang=zh)会被遮盖。旧版密钥与普通 UUID 外形相同，只在密钥字段或 `Bearer` 等鉴权上下文中识别。打开旧报告时也会过滤显示内容，原文件保持不变。
+活动写库、任务历程预览和方舟评测请求共用[凭据过滤规则](../packages/daemon/src/logger.mjs)。消息、偏好和召回正文中可识别的密码、API Key、访问令牌、Cookie、云服务 AK/SK 和 PEM 私钥会替换成 `[REDACTED]`。单独出现的[新版方舟密钥](https://docs.volcengine.com/docs/ark/quick-start-beginner?lang=zh)可以识别。旧版密钥与普通 UUID 外形相同，需要 `ARK_API_KEY`、`Bearer` 等上下文。打开旧报告时也会过滤显示内容，原文件保持不变。
+
+工具参数是 JSON 时，先解码，再遮盖字段和命令中的凭据。比如 `--password "abc def"` 会变成 `--password "[REDACTED]"`，仍可解析同一条记录中的 `covers` 和 `decision_id`，核对动作处理了哪些输入。
 
 ### 用同一份数据复现实验
 

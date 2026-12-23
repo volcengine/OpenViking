@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
+import { activityPayload } from '../src/activity.mjs';
 import { startHttpApi } from '../src/http-api.mjs';
 import { Store } from '../src/store.mjs';
 import { chatEvent } from './event-fixture.mjs';
@@ -134,6 +135,25 @@ describe('activity store', { concurrency: false }, () => {
       const { metadata } = store.listActivities({ limit: 1 }).activities[0];
       assert.equal(metadata.input, prefix + '\nARK_API_KEY=[REDACTED]\n密码：[REDACTED]，[REDACTED]\nsender preference ' + id);
       assert.equal(metadata.output, prefix.slice(0, 4000) + '…');
+    }
+  });
+
+  it('keeps tool JSON and covers intact when a command contains quoted credentials', () => {
+    const args = {
+      command: 'run --password "abc def" --api-key "key with \\"quotes\\"" --next',
+      nested: [{ command: 'export SECRET_ACCESS_KEY="another value" && run' }],
+      argv: ['run', '--password', 'argv value', '--next'],
+      covers: ['evt-1','evt-2'], decision_id: 'evt-2',
+    };
+    for (const kind of ['agent.tool_called','task.tool_called']) {
+      store.recordActivity({ eventKey: kind, kind, metadata: { input: activityPayload({ ...args, 令牌:'hidden' }) } });
+      const { input } = store.listActivities({ limit: 1 }).activities[0].metadata;
+      assert.doesNotMatch(input, /abc def|key with|another value|argv value|hidden/);
+      assert.deepEqual(JSON.parse(input), {
+        ...args, command: 'run --password "[REDACTED]" --api-key "[REDACTED]" --next',
+        nested: [{ command: 'export SECRET_ACCESS_KEY="[REDACTED]" && run' }],
+        argv: ['run', '--password', '[REDACTED]', '--next'],
+      });
     }
   });
 

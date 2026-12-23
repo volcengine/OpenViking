@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { redactSensitive } from './logger.mjs';
+import { CREDENTIAL_KEY, redactSensitive } from './logger.mjs';
 
 const DEFINITIONS = Object.freeze({
   'message.received': { category: 'message', severity: 'info', priority: 55, title: '收到消息' },
@@ -60,7 +60,7 @@ const DEFINITIONS = Object.freeze({
   'system.stopped': { category: 'system', severity: 'info', priority: 15, title: '守护进程已停止' },
 });
 
-const SENSITIVE_KEY = /(?:authorization|api[_-]?key|token|secret|credential|password|cookie|session|idempotency|raw)/i;
+const sensitiveKey = key => CREDENTIAL_KEY.test(key) || /(?:session|idempotency|raw)/i.test(key);
 // Token counts, not credentials.
 const COUNT_KEY = /^(?:input|cachedInput|output|reasoning)Tokens$/;
 
@@ -107,7 +107,7 @@ function cleanMetadataValue(value, depth = 0, kind) {
   if (typeof value === 'object') {
     const cleaned = {};
     for (const [key, child] of Object.entries(value).slice(0, 50)) {
-      if (child === undefined || (SENSITIVE_KEY.test(key) && !COUNT_KEY.test(key))) continue;
+      if (child === undefined || (sensitiveKey(key) && !COUNT_KEY.test(key))) continue;
       cleaned[key] = isActivityEvidence(kind, key, child)
         ? cleanActivityText(child, Infinity)
         : cleanMetadataValue(child, depth + 1);
@@ -127,7 +127,7 @@ export function activityPayload(value) {
     return value.map(block => block.text ?? '[' + block.type + ']').join('\n');
   }
   try {
-    return JSON.stringify(value, (key, child) => (key && SENSITIVE_KEY.test(key) ? undefined : child));
+    return JSON.stringify(value, (key, child) => (key && sensitiveKey(key) ? undefined : child));
   } catch {
     return String(value);
   }

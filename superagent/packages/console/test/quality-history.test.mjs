@@ -1746,15 +1746,17 @@ test('transport is non-streaming, fixed destination and opt-out of storage, with
   await assert.rejects(denied('research',{}),{message:'http_403'});
 });
 
-test('history masks only password and API key values, retaining adjacent evidence', () => {
+test('history masks credential values and retains adjacent evidence', () => {
   const context = 'my@example.org ou_12345789 /Users/me/notes 11.22.33.44 @someone\n' +
-    'token=42 cookie=example secret=word Bearer xxxxxx API_KEY_ID=resource password_hint=hint\n'+
-    '如何修改密码？API Key 是什么？apikey_id_1234567890 notpassword=abc';
+    'inputTokens=42 API_KEY_ID=resource password_hint=hint\n'+
+    '如何修改密码？API Key 是什么？apikey_id_1234567890 username=abc';
   assert.equal(maskText(context),context);
+  assert.equal(maskText('token=42 cookie=example secret=word Bearer xxxxxx'),
+    'token=[REDACTED] cookie=[REDACTED] secret=[REDACTED] Bearer [REDACTED]');
   assert.equal(maskText('密码：例子，口令=1234。API Key: sample；APIKEY=another'),
     '密码：[REDACTED]，口令=[REDACTED]。API Key: [REDACTED]；APIKEY=[REDACTED]');
-  const json=JSON.stringify({password:'a "quoted" value',apiKey:'a,b&c',token:'unchanged'});
-  assert.deepEqual(JSON.parse(maskText(json)),{password:'[REDACTED]',apiKey:'[REDACTED]',token:'unchanged'});
+  const json=JSON.stringify({password:'a "quoted" value',apiKey:'a,b&c',token:'example',inputTokens:42});
+  assert.deepEqual(JSON.parse(maskText(json)),{password:'[REDACTED]',apiKey:'[REDACTED]',token:'[REDACTED]',inputTokens:42});
   assert.equal(maskText("export ARK_API_KEY='a b'\nDB_PASSWORD=example"),
     "export ARK_API_KEY='[REDACTED]'\nDB_PASSWORD=[REDACTED]");
   assert.equal(maskText('API-Key: Bearer example --password a&b --api-key example'),
@@ -1780,24 +1782,37 @@ test('history distinguishes current Ark keys and legacy credentials from IDs', (
 test('history masks credentials before preview, Ark requests and persistence',async t=>{
   const {db,line,call,done,packets,historyDir}=await serverFixture(t,simulate);
   const id='00000000-1111-2222-3333-444444444444';
-  const request='@Alice 密码：password-canary，见 https://example.org/a';
+  const request='@Alice 密码：password-canary，见 https://example.org/a Bearer bearer-canary ghp_canary1234567890 '+
+    'AKLTcanary1234567890 app_secret=app-canary access_token=token-canary xoxb-canary-1234567890';
+  const recall=[
+    '记录 ark-'+id+'-suffix.canary_1-2 保留召回',
+    'SecretAccessKey=key-canary',
+    'Cookie: session=sid-canary; csrf=csrf-canary',
+    '密钥：key-canary 令牌=token-canary',
+    '-----BEGIN PRIVATE KEY-----\npem-canary\n-----END PRIVATE KEY-----',
+  ].join('\n');
   const input=line(1,request)+'\n[daemon preferences message_id=msg1: preferences]\n'+
     '<memory who="sender" type="preferences">\nARK_API_KEY='+id+' 保留偏好\n</memory>\n'+
     '[daemon recall event=evt1: recall]\n<memory type="facts" uri="viking://~/a">\n'+
-    '记录 ark-'+id+'-suffix.canary_1-2 保留召回\n</memory>';
+    recall+'\n</memory>';
   db.prepare('UPDATE connector_events SET content=? WHERE seq=1').run(request);
   db.prepare('UPDATE activities SET detail_json=? WHERE id=1').run(JSON.stringify({input,inboundSeqs:[1]}));
   const p=await call('prepare',{days:7,seqs:[1]});
-  assert.equal(p.messages.find(m=>m.seq===1).text,'@Alice 密码：[REDACTED]，见 https://example.org/a');
-  const memory=['ARK_API_KEY=[REDACTED] 保留偏好','记录 [REDACTED] 保留召回'];
+  const visible='@Alice 密码：[REDACTED]，见 https://example.org/a Bearer [REDACTED] [REDACTED] '+
+    '[REDACTED] app_secret=[REDACTED] access_token=[REDACTED] [REDACTED]';
+  assert.equal(p.messages.find(m=>m.seq===1).text,visible);
+  const memory=['ARK_API_KEY=[REDACTED] 保留偏好','记录 [REDACTED] 保留召回\n'+
+    'SecretAccessKey=[REDACTED]\nCookie: [REDACTED]\n密钥：[REDACTED] 令牌=[REDACTED]\n[REDACTED]'];
   assert.deepEqual(p.rows.find(e=>e.id==='A1').direct[0].memory.map(m=>m.text),memory);
   await call('start',{id:p.id,ep,key:'test-key',confirm:true});
   const job=await done();
   assert.equal(job.state,'done');
   const review=packets.find(i=>i.action && i.records.some(r=>r.memory));
+  assert.equal(review.records.find(r=>r.memory).text,visible);
   assert.deepEqual(review.records.find(r=>r.memory).memory.map(m=>m.text),memory);
   const file=join(historyDir,readdirSync(historyDir)[0],job.saved+'.json');
-  for (const item of [p,packets,readFileSync(file,'utf8')]) {
+  const reopened=await call('open',{id:job.saved});
+  for (const item of [p,packets,readFileSync(file,'utf8'),reopened]) {
     assert.doesNotMatch(JSON.stringify(item),/canary|00000000-1111/);
   }
   assert.equal(db.prepare('SELECT content FROM connector_events WHERE seq=1').get().content,request);
@@ -1810,14 +1825,14 @@ test('listing and opening a legacy study masks credentials without changing the 
   const {saved}=await done();
   const file=join(historyDir,readdirSync(historyDir)[0],saved+'.json');
   const old=JSON.parse(readFileSync(file,'utf8'));
-  old.goals[0].name='@Alice 密码：legacy-example';
-  old.goals[0].rows[0].text='apiKey=old-example';
+  old.goals[0].name='@Alice 密码：legacy-example Bearer legacy-example';
+  old.goals[0].rows[0].text='apiKey=old-example SecretAccessKey=old-example';
   const raw=JSON.stringify(old);
   writeFileSync(file,raw);
   const list=await call('list',{days:7});
-  assert.equal(list.items[0].goals[0].name,'@Alice 密码：[REDACTED]');
+  assert.equal(list.items[0].goals[0].name,'@Alice 密码：[REDACTED] Bearer [REDACTED]');
   const study=await call('open',{id:saved});
-  assert.equal(study.goals[0].rows[0].text,'apiKey=[REDACTED]');
+  assert.equal(study.goals[0].rows[0].text,'apiKey=[REDACTED] SecretAccessKey=[REDACTED]');
   assert.equal(readFileSync(file,'utf8'),raw);
 });
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { createHash } from 'node:crypto';
-import { redactPasswordsAndApiKeys } from '../../../daemon/src/logger.mjs';
+import { redactSensitive } from '../../../daemon/src/logger.mjs';
 import { clip } from './instance.mjs';
 import { addressedTo } from './quality-facts.mjs';
 import { messageMemoryExcerpts } from '../../console/router-input-sections.js';
@@ -15,7 +15,7 @@ export const omit = '[敏感片段已省略]';
 
 export function maskText(value, limit = 300) {
   const s = String(value ?? '');
-  return clip(redactPasswordsAndApiKeys(s).trim(),limit);
+  return clip(redactSensitive(s).trim(),limit);
 }
 
 // Only visible text, never hidden card action values, drafts
