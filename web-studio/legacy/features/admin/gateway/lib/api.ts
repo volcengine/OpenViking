@@ -561,7 +561,7 @@ export function toGatewayError(error: unknown): GatewayError {
   )
 }
 
-const BASE_PATH = '/gateway/admin'
+const BASE_PATH = '/context/admin'
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE'
 
@@ -633,7 +633,7 @@ async function send<T>(
 
 /**
  * Gateway address for clients; also the layout's availability probe. A 404
- * means the OpenViking server has no OpenViking Gateway management at all.
+ * means the OpenViking server has no OpenViking Context API management at all.
  */
 export async function getConnectionInfo(
   connection: GatewayConnection,

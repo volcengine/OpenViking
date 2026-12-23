@@ -7,8 +7,13 @@ import type { FilePreviewAction } from './action-types.js';
 import type { FilePreviewLabels } from './types.js';
 import { useFilePreviewCommands } from './file-preview-command-state.js';
 import { PreviewMenuItem } from './file-preview-menu-item.js';
+import {
+  focusBoundaryMenuItem,
+  getMenuBoundaryDirection,
+} from './menu-navigation.js';
 
-const ENABLED_MENUITEM = 'button[role="menuitem"]:not(:disabled)';
+const ENABLED_MENUITEM =
+  'button[role="menuitem"]:not(:disabled):not([aria-disabled="true"])';
 
 /** The preview owns commands and pending state; Dropdown owns menu interaction. */
 export function FilePreviewMenu({
@@ -38,20 +43,21 @@ export function FilePreviewMenu({
   }>();
   if (disabled && open) setOpen(false);
   const isOpen = !disabled && open;
+  const focusBoundaryItem = (direction: 'first' | 'last') => {
+    if (!focusBoundaryMenuItem(menuRef.current, ENABLED_MENUITEM, direction)) {
+      return false;
+    }
+    focusOnOpenRef.current = false;
+    return true;
+  };
   useEffect(() => {
     setReady(isOpen);
+    if (!isOpen) focusOnOpenRef.current = false;
   }, [isOpen]);
   useEffect(() => {
     if (!isOpen || !focusOnOpenRef.current) return;
-    const items =
-      menuRef.current?.querySelectorAll<HTMLButtonElement>(ENABLED_MENUITEM);
-    const target =
-      focusOnOpenRef.current === 'last'
-        ? items?.[items.length - 1]
-        : items?.[0];
-    if (target) {
+    if (!focusBoundaryItem(focusOnOpenRef.current) && ready) {
       focusOnOpenRef.current = false;
-      target.focus();
     }
   }, [isOpen, ready]);
   useEffect(() => {
@@ -170,14 +176,20 @@ export function FilePreviewMenu({
         aria-busy={pending}
         aria-expanded={isOpen}
         onKeyDown={(event) => {
-          if (
-            (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
-            !disabled
-          ) {
-            event.preventDefault();
-            focusOnOpenRef.current = event.key === 'ArrowUp' ? 'last' : 'first';
-            setOpen(true);
+          const direction = getMenuBoundaryDirection(event.key);
+          if (!direction || disabled) return;
+          event.preventDefault();
+          if (isOpen) {
+            if (ready) {
+              focusBoundaryItem(direction);
+              focusOnOpenRef.current = false;
+            } else if (!focusBoundaryItem(direction)) {
+              focusOnOpenRef.current = direction;
+            }
+            return;
           }
+          focusOnOpenRef.current = direction;
+          setOpen(true);
         }}
       >
         <MoreIcon width={16} height={16} aria-hidden="true" />
