@@ -97,6 +97,8 @@ class SkillLoader:
         }
         if "metadata" in meta:
             skill["metadata"] = meta["metadata"]
+        if "compile" in meta:
+            skill["compile"] = meta["compile"]
         return skill
 
     @classmethod
@@ -129,6 +131,10 @@ class SkillLoader:
             frontmatter["tags"] = tags
         if "metadata" in skill_dict:
             frontmatter["metadata"] = skill_dict["metadata"]
+        # A Skill declares how the compile pipeline runs it in this block; installing the
+        # Skill must not drop it.
+        if "compile" in skill_dict:
+            frontmatter["compile"] = skill_dict["compile"]
 
         yaml_str = yaml.dump(frontmatter, allow_unicode=True, sort_keys=False)
 
