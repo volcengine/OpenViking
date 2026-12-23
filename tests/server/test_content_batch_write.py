@@ -496,11 +496,6 @@ async def test_batch_snapshots_tagged_files_once(service, monkeypatch):
     ctx = RequestContext(user=service.user, role=Role.USER)
     root = "viking://resources/batch-tagged"
     await service.viking_fs.write_file(f"{root}/seed.md", "seed", ctx=ctx)
-    monkeypatch.setattr(
-        service.fs,
-        "_directory_has_compile_tag",
-        AsyncMock(return_value=True),
-    )
     commit = AsyncMock(return_value={"result": "created", "commit_oid": "a" * 40})
     monkeypatch.setattr(service.viking_fs, "commit", commit)
     ops = [{"uri": f"{root}/{i}.md", "content": "changed"} for i in range(100)]

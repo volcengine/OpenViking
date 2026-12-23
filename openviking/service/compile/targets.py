@@ -1074,14 +1074,10 @@ class CompileLifecycle:
         """Reclaim snapshots left by terminal one-off Compile tasks."""
         by_account: dict[str, list[DeletedTask]] = {}
         for task in tasks:
-            if task.task_type == "compile" and (
-                task.start_snapshot or task.finish_snapshot
-            ):
+            if task.task_type == "compile" and (task.start_snapshot or task.finish_snapshot):
                 by_account.setdefault(task.account_id, []).append(task)
         for account_id, items in by_account.items():
-            keep_oids = await self._snapshot_cleanup.account_keep(
-                account_id, fresh=True
-            )
+            keep_oids = await self._snapshot_cleanup.account_keep(account_id, fresh=True)
             for task in items:
                 run = {
                     "task_id": task.task_id,
@@ -1141,6 +1137,11 @@ class CompileLifecycle:
                     self._cleanup_scan = None
                     break
                 account_id, owner_user_id, compile_name, task_id = scope
+                keep_ids, config_keep_oids = await self._snapshot_cleanup.config_keep_for(
+                    account_id, owner_user_id, compile_name, cutoff
+                )
+                if task_id in keep_ids:
+                    continue
                 async with self._lock_run(*scope):
                     run = await self.get_run(*scope)
                     if run is None:
@@ -1151,13 +1152,6 @@ class CompileLifecycle:
                         or not self._snapshot_cleanup.valid_finished_at(finished)
                         or finished >= cutoff
                     ):
-                        continue
-                    keep_ids, config_keep_oids = (
-                        await self._snapshot_cleanup.config_keep_for(
-                            account_id, owner_user_id, compile_name, cutoff
-                        )
-                    )
-                    if task_id in keep_ids:
                         continue
                     if self._snapshot_cleanup.touches_skill(run.get("params") or {}):
                         continue
@@ -1171,9 +1165,7 @@ class CompileLifecycle:
                         )
                     if task is not None and task.task_type == "compile" and not task.is_terminal():
                         continue
-                    account_oids = await self._snapshot_cleanup.account_keep(
-                        account_id
-                    )
+                    account_oids = await self._snapshot_cleanup.account_keep(account_id)
                     if not await self._snapshot_cleanup.delete_run_snapshots(
                         account_id,
                         owner_user_id,
@@ -1429,7 +1421,13 @@ class CompileLifecycle:
         for uri in from_dirs:
             if classify_uri(uri).is_system:
                 raise InvalidArgumentError("Compile source must not be in the system namespace")
-            info = await self._fs.stat(uri, ctx=ctx, extra_fields=("count",))
+        stats = await asyncio.gather(
+            *(self._fs.stat(uri, ctx=ctx, extra_fields=("count",)) for uri in from_dirs),
+            return_exceptions=True,
+        )
+        for uri, info in zip(from_dirs, stats, strict=True):
+            if isinstance(info, BaseException):
+                raise info
             if not info.get("isDir"):
                 raise InvalidArgumentError(f"Compile source must be a directory: {uri}")
             count = info.get("count")
@@ -1437,15 +1435,21 @@ class CompileLifecycle:
             # actor-peer view or a transient vector-store error). Fail open.
             if count is None or count > 0:
                 return False
-            # A zero count can also mean files exist but are not indexed yet, so
-            # confirm against the filesystem before treating the source as empty.
-            try:
-                if await self._source_has_files(uri, ctx):
-                    return False
-            except Exception as exc:
+        # A zero count can also mean files exist but are not indexed yet, so
+        # confirm against the filesystem before treating the source as empty.
+        has_files = await asyncio.gather(
+            *(self._source_has_files(uri, ctx) for uri in from_dirs),
+            return_exceptions=True,
+        )
+        for uri, found in zip(from_dirs, has_files, strict=True):
+            if isinstance(found, Exception):
                 logger.info(
-                    "Failed to confirm empty Compile source %s: %s", uri, type(exc).__name__
+                    "Failed to confirm empty Compile source %s: %s", uri, type(found).__name__
                 )
+                return False
+            if isinstance(found, BaseException):
+                raise found
+            if found:
                 return False
         return True
 

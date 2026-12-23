@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from urllib.parse import unquote, urlsplit
@@ -70,6 +70,7 @@ RULE_OPERATIONS = frozenset(
 )
 MAX_SOURCE_CHARS = 128_000
 MAX_SOURCE_FILES = 128
+_RULE_IO_CONCURRENCY = 16
 MAX_SCENARIO_CHARS_FOR_JUDGE = 16_000
 MAX_SCENARIOS_PER_MATCHER_BATCH = 20
 DEFAULT_COMPILER_CONTEXT_WINDOW = 16_384
@@ -440,6 +441,17 @@ class _RelevantRules:
     scenario_selection: dict[str, Any] | None = None
 
 
+@dataclass
+class _RuleReadCache:
+    """Request-scoped read cache shared across read-only planning batches in one compile."""
+
+    scenario_uris: set[str] | None = None
+    missing_root: bool = False
+    scenarios: dict[str, StoredScenario] = field(default_factory=dict)
+    dir_rule_uris: dict[str, list[str]] = field(default_factory=dict)
+    rules: dict[str, StoredRule | None] = field(default_factory=dict)
+
+
 _RULE_APPLICATION_GUIDANCE = """# Applicable OpenViking Rules
 
 These Rules are behavioral constraints.
@@ -724,6 +736,8 @@ class RuleService:
         accumulated_writes: dict[str, str] = {}
         operations: list[dict[str, Any]] = []
         plan_reasons: list[str] = []
+        read_cache = _RuleReadCache() if len(batches) > 1 else None
+        find_kwargs: dict[str, Any] = {"read_cache": read_cache} if read_cache is not None else {}
         for batch_instruction, batch_source in batches:
             query = "\n\n".join(part for part in (batch_instruction, batch_source[:24_000]) if part)
             matches = await self._find_relevant_rules(
@@ -735,6 +749,7 @@ class RuleService:
                 allowed_statuses=COMPILER_RULE_STATUSES,
                 strict_rule_loading=False,
                 filter_scenarios_with_jev=False,
+                **find_kwargs,
             )
             recalled_scenarios = matches.scenarios
             recalled_rules = [rule for rule, _ in matches.selected]
@@ -1072,20 +1087,26 @@ class RuleService:
 
         failures: list[dict[str, str]] = []
         deleted: list[str] = []
-        for rule in eligible:
-            try:
-                await fs.rm(rule.uri, ctx, wait=True)
-            except Exception as exc:  # noqa: BLE001 - continue cleanup for independent rules
-                logger.debug(
-                    "Archived rule cleanup failed",
-                    extra={
-                        "target_id": safe_uri_for_log(rule.uri),
-                        "error_type": type(exc).__name__,
-                    },
-                )
-                failures.append({"uri": rule.uri, "error": str(exc)})
-            else:
-                deleted.append(rule.uri)
+        for start in range(0, len(eligible), _RULE_IO_CONCURRENCY):
+            batch = eligible[start : start + _RULE_IO_CONCURRENCY]
+            results = await asyncio.gather(
+                *(fs.rm(rule.uri, ctx, wait=False) for rule in batch),
+                return_exceptions=True,
+            )
+            for rule, result in zip(batch, results, strict=True):
+                if isinstance(result, Exception):
+                    logger.debug(
+                        "Archived rule cleanup failed",
+                        extra={
+                            "target_id": safe_uri_for_log(rule.uri),
+                            "error_type": type(result).__name__,
+                        },
+                    )
+                    failures.append({"uri": rule.uri, "error": str(result)})
+                elif isinstance(result, BaseException):
+                    raise result
+                else:
+                    deleted.append(rule.uri)
         if invalid_timestamps or failures:
             logger.info(
                 "Archived rule cleanup completed with skipped or failed entries",
@@ -1108,13 +1129,16 @@ class RuleService:
         filter_scenarios_with_jev: bool,
         scenario_limit: int | None = DEFAULT_RULE_SCENARIO_LIMIT,
         scenario_score_threshold: float | None = DEFAULT_RULE_SCENARIO_SCORE_THRESHOLD,
+        read_cache: _RuleReadCache | None = None,
     ) -> _RelevantRules:
+        cache_kwargs: dict[str, Any] = {"read_cache": read_cache} if read_cache is not None else {}
         try:
             scenarios = await self._recall_scenarios(
                 query,
                 ctx=ctx,
                 limit=scenario_limit,
                 score_threshold=scenario_score_threshold,
+                **cache_kwargs,
             )
             scenario_selection = None
             if filter_scenarios_with_jev and scenarios:
@@ -1126,6 +1150,7 @@ class RuleService:
                     scenarios,
                     ctx,
                     strict=strict_rule_loading,
+                    **cache_kwargs,
                 )
                 if scenarios
                 else []
@@ -1314,29 +1339,41 @@ class RuleService:
             uri,
             ctx,
             recursive=True,
-            simple=True,
+            simple=False,
+            output="original",
             node_limit=MAX_SOURCE_FILES,
             level_limit=12,
         )
+        file_uris: list[str] = []
+        for entry in page.entries:
+            if isinstance(entry, dict) and entry.get("isDir"):
+                continue
+            child_uri = entry if isinstance(entry, str) else str(entry.get("uri") or "")
+            if child_uri:
+                file_uris.append(child_uri)
         chunks: list[str] = []
         used = 0
-        for entry in page.entries:
-            child_uri = entry if isinstance(entry, str) else str(entry.get("uri") or "")
-            if not child_uri or used >= limit:
-                continue
-            try:
-                child_stat = await fs.stat(child_uri, ctx)
-                if child_stat.get("isDir"):
+        for start in range(0, len(file_uris), _RULE_IO_CONCURRENCY):
+            if used >= limit:
+                break
+            batch = file_uris[start : start + _RULE_IO_CONCURRENCY]
+            results = await asyncio.gather(
+                *(fs.read_visible(child_uri, ctx) for child_uri in batch),
+                return_exceptions=True,
+            )
+            for child_uri, content in zip(batch, results, strict=True):
+                if used >= limit:
+                    break
+                if isinstance(content, (NotFoundError, UnicodeError)):
                     continue
-                content = await fs.read_visible(child_uri, ctx)
-            except (NotFoundError, UnicodeError):
-                continue
-            if not content.strip():
-                continue
-            chunk = f"## Source: {child_uri}\n{content}"
-            chunk = chunk[: limit - used]
-            chunks.append(chunk)
-            used += len(chunk)
+                if isinstance(content, BaseException):
+                    raise content
+                if not content.strip():
+                    continue
+                chunk = f"## Source: {child_uri}\n{content}"
+                chunk = chunk[: limit - used]
+                chunks.append(chunk)
+                used += len(chunk)
         return "\n\n".join(chunks)
 
     async def _recall_scenarios(
@@ -1346,22 +1383,35 @@ class RuleService:
         ctx: RequestContext,
         limit: int | None,
         score_threshold: float | None,
+        read_cache: _RuleReadCache | None = None,
     ) -> list[StoredScenario]:
         fs, _, search = self._dependencies()
         root = canonical_rules_root(ctx)
-        await fs.stat(root, ctx)
-        page = await fs.glob("*/abstract.md", ctx=ctx, uri=root)
-        scenario_uris = {
-            item if isinstance(item, str) else str(item.get("uri") or "")
-            for item in page.get("matches", [])
-        }
-        scenario_uris = {
-            uri
-            for uri in scenario_uris
-            if uri.startswith(f"{root}/")
-            and uri[len(root) + 1 :].count("/") == 1
-            and uri.endswith("/abstract.md")
-        }
+        if read_cache is not None and read_cache.missing_root:
+            raise NotFoundError(root, "directory")
+        if read_cache is not None and read_cache.scenario_uris is not None:
+            scenario_uris = read_cache.scenario_uris
+        else:
+            try:
+                await fs.stat(root, ctx)
+            except NotFoundError:
+                if read_cache is not None:
+                    read_cache.missing_root = True
+                raise
+            page = await fs.glob("*/abstract.md", ctx=ctx, uri=root)
+            scenario_uris = {
+                item if isinstance(item, str) else str(item.get("uri") or "")
+                for item in page.get("matches", [])
+            }
+            scenario_uris = {
+                uri
+                for uri in scenario_uris
+                if uri.startswith(f"{root}/")
+                and uri[len(root) + 1 :].count("/") == 1
+                and uri.endswith("/abstract.md")
+            }
+            if read_cache is not None:
+                read_cache.scenario_uris = scenario_uris
         if not scenario_uris:
             return []
         limit = len(scenario_uris) if limit is None else min(limit, len(scenario_uris))
@@ -1394,14 +1444,31 @@ class RuleService:
             uri = context.get("uri") if isinstance(context, dict) else getattr(context, "uri", None)
             if isinstance(uri, str) and uri in scenario_uris and uri not in uris:
                 uris.append(uri)
-        loaded = await asyncio.gather(
-            *(self._load_scenario(uri, ctx) for uri in uris),
-            return_exceptions=True,
+        missing_uris = (
+            [uri for uri in uris if uri not in read_cache.scenarios]
+            if read_cache is not None
+            else uris
         )
+        loaded = (
+            await asyncio.gather(
+                *(self._load_scenario(uri, ctx) for uri in missing_uris),
+                return_exceptions=True,
+            )
+            if missing_uris
+            else []
+        )
+        for item in loaded:
+            if isinstance(item, BaseException) and not isinstance(item, Exception):
+                raise item
         failures = [str(item) for item in loaded if isinstance(item, Exception)]
         if failures:
             raise ProcessingError("Unreadable recalled Scenario: " + "; ".join(failures))
-        return [scenario for scenario in loaded if isinstance(scenario, StoredScenario)]
+        if read_cache is None:
+            return [scenario for scenario in loaded if isinstance(scenario, StoredScenario)]
+        for uri, scenario in zip(missing_uris, loaded, strict=True):
+            if isinstance(scenario, StoredScenario):
+                read_cache.scenarios[uri] = scenario
+        return [read_cache.scenarios[uri] for uri in uris if uri in read_cache.scenarios]
 
     async def _filter_unrelated_scenarios_with_jev(
         self,
@@ -1593,31 +1660,54 @@ class RuleService:
         ctx: RequestContext,
         *,
         strict: bool = False,
+        read_cache: _RuleReadCache | None = None,
     ) -> list[StoredRule]:
         fs, _, _ = self._dependencies()
-        uris: list[str] = []
-        for scenario in scenarios:
-            directory = scenario.uri.rsplit("/", 1)[0]
-            try:
-                page = await fs.glob("*.md", ctx=ctx, uri=directory)
-            except Exception as exc:
-                raise ProcessingError(f"Cannot list Scenario rules at {directory}: {exc}") from exc
-            for item in page.get("matches", []):
-                uri = item if isinstance(item, str) else str(item.get("uri") or "")
-                if (
-                    uri.startswith(f"{directory}/")
-                    and "/" not in uri[len(directory) + 1 :]
-                    and not uri.endswith("/abstract.md")
-                    and uri not in uris
-                ):
-                    uris.append(uri)
-        loaded = await asyncio.gather(
-            *(self._load_rule(uri, ctx) for uri in uris),
-            return_exceptions=True,
+        directories = list(dict.fromkeys(scenario.uri.rsplit("/", 1)[0] for scenario in scenarios))
+        dir_uris = read_cache.dir_rule_uris if read_cache is not None else {}
+        uncached_dirs = [directory for directory in directories if directory not in dir_uris]
+        if uncached_dirs:
+            glob_results = await asyncio.gather(
+                *(fs.glob("*.md", ctx=ctx, uri=directory) for directory in uncached_dirs),
+                return_exceptions=True,
+            )
+            for directory, page in zip(uncached_dirs, glob_results, strict=True):
+                if isinstance(page, Exception):
+                    raise ProcessingError(
+                        f"Cannot list Scenario rules at {directory}: {page}"
+                    ) from page
+                if isinstance(page, BaseException):
+                    raise page
+                matched: list[str] = []
+                for item in page.get("matches", []):
+                    uri = item if isinstance(item, str) else str(item.get("uri") or "")
+                    if (
+                        uri.startswith(f"{directory}/")
+                        and "/" not in uri[len(directory) + 1 :]
+                        and not uri.endswith("/abstract.md")
+                        and uri not in matched
+                    ):
+                        matched.append(uri)
+                dir_uris[directory] = matched
+
+        uris = list(dict.fromkeys(uri for directory in directories for uri in dir_uris[directory]))
+        missing_uris = (
+            [uri for uri in uris if uri not in read_cache.rules] if read_cache is not None else uris
         )
+        loaded = (
+            await asyncio.gather(
+                *(self._load_rule(uri, ctx) for uri in missing_uris),
+                return_exceptions=True,
+            )
+            if missing_uris
+            else []
+        )
+        for item in loaded:
+            if isinstance(item, BaseException) and not isinstance(item, Exception):
+                raise item
         failures = [
             f"{uri}: {type(item).__name__}: {item}"
-            for uri, item in zip(uris, loaded, strict=True)
+            for uri, item in zip(missing_uris, loaded, strict=True)
             if isinstance(item, Exception)
         ]
         if failures and strict:
@@ -1630,7 +1720,11 @@ class RuleService:
                 "Unreadable rule documents ignored",
                 extra={"total": len(loaded), "skipped": len(failures)},
             )
-        return [rule for rule in loaded if isinstance(rule, StoredRule)]
+        if read_cache is None:
+            return [rule for rule in loaded if isinstance(rule, StoredRule)]
+        for uri, item in zip(missing_uris, loaded, strict=True):
+            read_cache.rules[uri] = item if isinstance(item, StoredRule) else None
+        return [rule for uri in uris if (rule := read_cache.rules.get(uri)) is not None]
 
     async def _default_vlm(self, ctx: RequestContext) -> Any:
         if self._vlm_resolver is None:
