@@ -1,7 +1,6 @@
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard'
-import '@openviking/react/components/experience-dashboard/style.css'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { ChevronRightIcon, FileTextIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -43,7 +42,7 @@ export function AgentExperienceList({
   onOpenFile: (uri: string) => void
   standalone?: boolean
 }) {
-  const { t, i18n } = useTranslation('agentExperiencePage')
+  const { t } = useTranslation('agentExperiencePage')
   const { identityScopeKey } = useAppConnection()
   const [keyword, setKeyword] = useState('')
   const [search, setSearch] = useState('')
@@ -73,12 +72,16 @@ export function AgentExperienceList({
           })
         : fetchExperiences({
             experiencesUri: directoryUri,
-            page: page + 1,
+            page,
             pageSize: PAGE_SIZE,
             signal,
           }),
     staleTime: 30_000,
   })
+
+  const items = query.data?.items ?? []
+  const hasMore = Boolean(query.data?.hasMore)
+  const showPagination = page > 0 || hasMore
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -108,33 +111,79 @@ export function AgentExperienceList({
           {t('refresh')}
         </Button>
       </div>
-      <ExperienceDashboard
-        uri={directoryUri}
-        kind="directory"
-        locale={i18n.language.startsWith('zh') ? 'zh-CN' : 'en-US'}
-        data={{ experiences: query.data?.items }}
-        states={{
-          list: {
-            loading: query.isPending,
-            error: query.error,
-            onRetry: () => void query.refetch(),
-          },
-        }}
-        page={page}
-        pageSize={PAGE_SIZE}
-        startIndex={page * PAGE_SIZE}
-        hasMore={query.data?.hasMore}
-        onPageChange={setPage}
-        onOpenUri={onOpenFile}
-        labels={
-          search
-            ? {
-                allExperiences: t('searchPlaceholder'),
-                empty: t('searchNoResults'),
-              }
-            : undefined
-        }
-      />
+      <div className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4">
+        {query.isPending ? (
+          <p
+            role="status"
+            className="py-6 text-center text-sm text-muted-foreground"
+          >
+            {t('detail.loading')}
+          </p>
+        ) : query.isError ? (
+          <div
+            role="alert"
+            className="flex flex-col items-center gap-2 py-6 text-sm text-destructive"
+          >
+            <span>{query.error.message || t('detail.loadFailed')}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void query.refetch()}
+            >
+              {t('detail.retry')}
+            </Button>
+          </div>
+        ) : items.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            {search ? t('searchNoResults') : t('detail.emptyList')}
+          </p>
+        ) : (
+          <div className="flex flex-col divide-y">
+            {items.map((item) => (
+              <button
+                key={item.uri}
+                type="button"
+                className="flex w-full items-center gap-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/50"
+                onClick={() => onOpenFile(item.uri)}
+              >
+                <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate font-medium">
+                  {item.name}
+                </span>
+                {item.modTime ? (
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {item.modTime}
+                  </span>
+                ) : null}
+                <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            ))}
+          </div>
+        )}
+        {showPagination ? (
+          <div className="flex items-center justify-end gap-2 border-t pt-3">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page === 0}
+              onClick={() => setPage((current) => Math.max(0, current - 1))}
+            >
+              {t('detail.previousPage')}
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              {t('detail.pageLabel', { page: page + 1 })}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!hasMore || query.isFetching}
+              onClick={() => setPage((current) => current + 1)}
+            >
+              {t('detail.nextPage')}
+            </Button>
+          </div>
+        ) : null}
+      </div>
     </div>
   )
 }

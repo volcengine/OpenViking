@@ -121,7 +121,7 @@ def _install_session_commit_queue_fallback(service: OpenVikingService, monkeypat
             )
             while True:
                 phase1 = await queued_session._read_phase1_meta(msg.archive_uri)
-                if phase1.get("status") == "ready" or await queued_session._archive_file_exists(
+                if phase1.get("status") == "ready" or await queued_session._archives.file_exists(
                     msg.archive_uri,
                     ".failed.json",
                 ):

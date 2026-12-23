@@ -21,7 +21,7 @@ export function AclPrincipalPicker({
   canAdd,
   text,
   onTypeChange,
-  onLevelChange,
+  onActiveLevelChange,
   onCancel,
   onAdd,
 }: {
@@ -35,7 +35,10 @@ export function AclPrincipalPicker({
   canAdd: boolean;
   text: AclText;
   onTypeChange: (_type: PrincipalType) => void;
-  onLevelChange: (_principal: string, _level?: FileBrowserAclLevel) => void;
+  onActiveLevelChange: (
+    _principal: string,
+    _level?: FileBrowserAclLevel,
+  ) => void;
   onCancel: () => void;
   onAdd: () => void;
 }) {
@@ -57,7 +60,7 @@ export function AclPrincipalPicker({
             principal={principal}
             level={pending[principal]}
             text={text}
-            onChange={(level) => onLevelChange(principal, level)}
+            onChange={(level) => onActiveLevelChange(principal, level)}
           />
         ))}
         {directory.loading && !candidates.length ? (

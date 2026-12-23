@@ -13,7 +13,29 @@ from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import InvalidArgumentError
 
 if TYPE_CHECKING:
+    from openviking.server.account_stores.redis_sql import RedisSQLAccountStore
     from openviking.server.api_keys.key_mgr import APIKeyManager
+
+
+REDIS_ACCOUNT_PROVIDERS = {"redis_mysql", "redis_postgres"}
+
+
+def redis_account_store_class(provider: str) -> type[RedisSQLAccountStore]:
+    if provider == "redis_mysql":
+        try:
+            from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
+        except ImportError:
+            raise RuntimeError("Redis MySQL account storage requires openviking[mysql]") from None
+        return RedisMySQLAccountStore
+    if provider == "redis_postgres":
+        try:
+            from openviking.server.account_stores.redis_postgres import RedisPostgresAccountStore
+        except ImportError:
+            raise RuntimeError(
+                "Redis PostgreSQL account storage requires openviking[postgres]"
+            ) from None
+        return RedisPostgresAccountStore
+    raise InvalidArgumentError(f"Unknown Redis account store provider '{provider}'")
 
 
 def build_api_key_manager(
@@ -68,7 +90,10 @@ def build_account_store(
         return account_store
 
     provider = account_store_provider.strip().lower()
-    if provider in {"mysql", "redis_mysql", "postgres", "sqlite"} and service_name is None:
+    if (
+        provider in (REDIS_ACCOUNT_PROVIDERS | {"mysql", "postgres", "sqlite"})
+        and service_name is None
+    ):
         raise InvalidArgumentError(
             f"service_name is required for the {provider} account store provider"
         )
@@ -124,17 +149,12 @@ def build_account_store(
             params=account_store_params,
             bootstrap_default_account=bootstrap_default_account,
         )
-    if provider == "redis_mysql":
-        try:
-            from openviking.server.account_stores.redis_mysql import (
-                RedisMySQLAccountStore,
-            )
-        except ImportError:
-            raise RuntimeError("Redis MySQL account storage requires openviking[mysql]") from None
+    if provider in REDIS_ACCOUNT_PROVIDERS:
         if viking_fs is None:
-            raise InvalidArgumentError("redis_mysql account storage requires VikingFS")
-        cache_instance = RedisMySQLAccountStore.cache_instance_from_params(account_store_params)
-        return RedisMySQLAccountStore(
+            raise InvalidArgumentError(f"{provider} account storage requires VikingFS")
+        store_class = redis_account_store_class(provider)
+        cache_instance = store_class.cache_instance_from_params(account_store_params)
+        return store_class(
             service_name=service_name,
             params=account_store_params,
             cache_runtime=viking_fs.agfs.cache_runtime(cache_instance),
@@ -142,5 +162,5 @@ def build_account_store(
         )
     raise InvalidArgumentError(
         f"Unknown account store provider '{account_store_provider}'. "
-        "Available providers: file, mysql, redis_mysql, postgres, sqlite, http"
+        "Available providers: file, mysql, redis_mysql, postgres, redis_postgres, sqlite, http"
     )

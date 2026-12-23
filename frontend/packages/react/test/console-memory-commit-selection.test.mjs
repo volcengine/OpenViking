@@ -38,12 +38,15 @@ test('checks the latest reply when returning to a session with an older local su
     getTask: async (id) => ({ id, status: 'completed' }),
   };
   function Host() {
-    view = useConversation({ chatOptions: { service, taskService } }, () => {});
+    view = useConversation(
+      { chatOptions: { service }, tasks: { service: taskService } },
+      () => {},
+    );
     return null;
   }
   const host = await mount(createElement(Host));
   const select = async (id) => {
-    await act(async () => view.sessions.onSelect(id));
+    await act(async () => view.sessions.onActiveChange(id));
     await settle();
   };
   const action = () => view.messages.at(-1)?.actions?.[0];
@@ -97,13 +100,16 @@ test('a restored running commit only blocks submission of the reply it covers', 
     getTask: async (id) => ({ id, status: 'running' }),
   };
   function Host() {
-    view = useConversation({ chatOptions: { service, taskService } }, () => {});
+    view = useConversation(
+      { chatOptions: { service }, tasks: { service: taskService } },
+      () => {},
+    );
     return null;
   }
   const host = await mount(createElement(Host));
   const action = () => view.messages.at(-1)?.actions?.[0];
   try {
-    await act(async () => view.sessions.onSelect('demo'));
+    await act(async () => view.sessions.onActiveChange('demo'));
     await settle();
     assert.equal(action()?.messageId, 'old-reply');
     assert.equal(action()?.action.status, 'submitted');

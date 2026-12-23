@@ -34,8 +34,8 @@ export function observeRequestErrors(
     }
   };
   return inheritClientConfiguration(client, {
-    get baseURL() {
-      return client.baseURL;
+    get baseUrl() {
+      return client.baseUrl;
     },
     request: (spec) => run(spec, () => client.request(spec)),
     requestEnvelope: (spec) => run(spec, () => client.requestEnvelope(spec)),
@@ -59,8 +59,8 @@ export function observeRequestErrors(
 /** Queries/messages/tasks with their own persistent error presentation use this adapter. */
 export function localRequestErrors(client: OvClient): OvClient {
   return inheritClientConfiguration(client, {
-    get baseURL() {
-      return client.baseURL;
+    get baseUrl() {
+      return client.baseUrl;
     },
     request: (spec) => client.request({ ...spec, [local]: true } as Spec),
     requestEnvelope: (spec) =>

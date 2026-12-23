@@ -1,27 +1,36 @@
+import type { Ref } from 'react';
 import { Empty } from '@arco-design/web-react';
-import { forwardRef, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 
 import Documents from '../../../../icons/svg/empty/documents.svg?react';
 import Chart from '../../../../icons/svg/empty/chart.svg?react';
 import Conversation from '../../../../icons/svg/empty/conversation.svg?react';
 import Crash from '../../../../icons/svg/empty/crash.svg?react';
 import Folder from '../../../../icons/svg/empty/folder.svg?react';
+import Forbidden from '../../../../icons/svg/empty/forbidden.svg?react';
+import LoadFailed from '../../../../icons/svg/empty/load-failed.svg?react';
+import NetworkError from '../../../../icons/svg/empty/network-error.svg?react';
 import People from '../../../../icons/svg/empty/people.svg?react';
+import Unavailable from '../../../../icons/svg/empty/unavailable.svg?react';
 import Search from '../../../../icons/svg/file-browser/search-empty.svg?react';
 import Tray from '../../../../icons/svg/console/history-empty.svg?react';
 
-const illustrations = {
+export const EMPTY_ILLUSTRATIONS = {
   chart: Chart,
   documents: Documents,
   conversation: Conversation,
   crash: Crash,
   folder: Folder,
+  forbidden: Forbidden,
+  'load-failed': LoadFailed,
+  'network-error': NetworkError,
   people: People,
   search: Search,
   tray: Tray,
+  unavailable: Unavailable,
 };
 
-export type EmptyIllustration = keyof typeof illustrations;
+export type EmptyIllustration = keyof typeof EMPTY_ILLUSTRATIONS;
 
 /**
  * 空态：插画在上、文案在下，整体居中。`compact` 用在浮层、树和卡片这类小区域。
@@ -30,30 +39,25 @@ export type EmptyIllustration = keyof typeof illustrations;
  * `compact` fits popovers, trees and cards. A failure passes `role="alert"` so it is
  * announced at once, and `action` holds its recovery control.
  */
-export const IllustratedEmpty = forwardRef<
-  HTMLDivElement,
-  {
-    illustration: EmptyIllustration;
-    title: ReactNode;
-    description?: ReactNode;
-    action?: ReactNode;
-    role?: 'status' | 'alert';
-    size?: 'default' | 'compact';
-    className?: string;
-  }
->(function IllustratedEmpty(
-  {
-    illustration,
-    title,
-    description,
-    action,
-    role = 'status',
-    size = 'default',
-    className,
-  },
+export const IllustratedEmpty = function IllustratedEmpty({
   ref,
-) {
-  const Art = illustrations[illustration];
+  illustration,
+  title,
+  description,
+  action,
+  role = 'status',
+  size = 'default',
+  className,
+}: {
+  illustration: EmptyIllustration;
+  title: ReactNode;
+  description?: ReactNode;
+  action?: ReactNode;
+  role?: 'status' | 'alert';
+  size?: 'default' | 'compact';
+  className?: string;
+} & { ref?: Ref<HTMLDivElement> }) {
+  const Art = EMPTY_ILLUSTRATIONS[illustration];
   return (
     <div
       ref={ref}
@@ -79,4 +83,4 @@ export const IllustratedEmpty = forwardRef<
       {action}
     </div>
   );
-});
+};

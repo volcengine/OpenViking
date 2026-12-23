@@ -17,6 +17,31 @@ from openviking.storage.vectordb_adapters.opengauss.connection import (
 from openviking_cli.utils.config.vectordb_config import PgvectorConfig
 
 
+@pytest.mark.parametrize(
+    "maximum, write, size, expected",
+    [
+        (1, 0, None, 64),
+        (32, 0, None, 64),
+        (33, 0, None, 64),
+        (35, 2, None, 64),
+        (4, 2, 128, 128),
+        (256, 0, 0, 64),
+        (256, 0, 1, 1),
+    ],
+)
+def test_async_pool_size_is_independent(maximum, write, size, expected):
+    config = PgvectorConfig(
+        connection_pool_max_size=maximum,
+        connection_pool_write_size=write,
+        **({} if size is None else {"async_read_pool_size": size}),
+    )
+    assert config.async_read_pool_size == expected
+    assert (
+        PgvectorConfig.model_validate(config.model_dump(exclude_unset=True)).async_read_pool_size
+        == expected
+    )
+
+
 class _SingleConnectionPool:
     def __init__(self):
         self.connection = Mock(closed=False)
@@ -175,11 +200,15 @@ def test_read_decorator_restores_scope_after_error(router):
 @pytest.mark.parametrize(
     "minimum,maximum,reserved,expected",
     [
+        (None, 32, 0, [(32, 32)]),
+        (None, 64, 0, [(32, 64)]),
+        (None, 10, 2, [(8, 8), (2, 2)]),
+        (None, 2, 0, [(2, 2)]),
         (1, 10, 0, [(1, 10)]),
         (1, 10, 2, [(1, 8), (1, 2)]),
         (10, 10, 2, [(8, 8), (2, 2)]),
         (5, 10, 2, [(4, 8), (1, 2)]),
-        (1, 10, 9, [(1, 1), (1, 9)]),
+        (1, 10, 8, [(1, 2), (1, 8)]),
     ],
 )
 def test_pool_budget_and_catalog_use_write_pool(monkeypatch, minimum, maximum, reserved, expected):
@@ -197,9 +226,12 @@ def test_pool_budget_and_catalog_use_write_pool(monkeypatch, minimum, maximum, r
         pgvector_adapter.PgvectorCollectionAdapter
     )
     adapter._config = PgvectorConfig(
-        connection_pool_min_size=minimum,
+        **({"connection_pool_min_size": minimum} if minimum is not None else {}),
         connection_pool_max_size=maximum,
         connection_pool_write_size=reserved,
+    )
+    assert ("connection_pool_min_size" in adapter._config.model_dump(exclude_unset=True)) == (
+        minimum is not None
     )
     adapter._connect()
     try:

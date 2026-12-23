@@ -181,7 +181,7 @@ class ICollection(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def fetch_data(self, primary_keys: List[Any]):
+    def fetch_data(self, primary_keys: List[Any], output_fields: Optional[List[str]] = None):
         raise NotImplementedError
 
     @abstractmethod

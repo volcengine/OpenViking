@@ -15,6 +15,7 @@ class CrawledPage:
     html: Optional[str] = None
     source: str = "scrapy_static"
     error: Optional[str] = None
+    error_code: Optional[str] = None
 
 
 @dataclass

@@ -16,7 +16,7 @@ from uuid import uuid4
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from openviking.core.namespace import classify_uri
+from openviking.core.namespace import canonical_rules_root, classify_uri
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.models.vlm.llm import parse_json_from_response
 from openviking.observability.log_safety import safe_uri_for_log
@@ -97,7 +97,7 @@ def _validate_text_source(source: AddResourceRequest) -> None:
         extension = _media_extension(value)
         if extension:
             raise InvalidArgumentError(
-                "rules/compile only supports text sources that can be parsed into readable "
+                "Rule compilation only supports text sources that can be parsed into readable "
                 f"text; multimodal {extension} sources are not supported"
             )
 
@@ -117,10 +117,6 @@ def _parse_timestamp(value: str) -> datetime | None:
 def _slug(value: str, fallback: str) -> str:
     normalized = re.sub(r"[^a-z0-9]+", "-", value.strip().lower()).strip("-")
     return (normalized[:64].rstrip("-") or fallback).strip("-")
-
-
-def _rules_root(ctx: RequestContext) -> str:
-    return f"viking://user/{ctx.user.user_id}/memories/rules"
 
 
 def _parse_markdown(content: str) -> tuple[dict[str, Any], str]:
@@ -564,12 +560,26 @@ class RuleService:
 
     async def create_compile(
         self,
-        request: RuleCompileRequest,
         *,
+        instruction: str | None,
+        sources: list[str | dict[str, Any]],
         ctx: RequestContext,
     ) -> TaskRecord:
+        """Validate instructions and sources before queuing the user's rule task."""
+        try:
+            request = RuleCompileRequest.model_validate(
+                {
+                    "instruction": instruction,
+                    "sources": [
+                        {"resource_uri": source} if isinstance(source, str) else source
+                        for source in sources
+                    ],
+                }
+            )
+        except ValidationError as exc:
+            raise InvalidArgumentError("; ".join(error["msg"] for error in exc.errors())) from exc
         self._dependencies()
-        root = _rules_root(ctx)
+        root = canonical_rules_root(ctx)
         tracker = get_task_tracker()
         task = await tracker.create(
             self.task_type,
@@ -803,7 +813,7 @@ class RuleService:
             # Task created by batch_write never receives its work and stays pending.
             with detach_task_context():
                 write_result = await fs.batch_write(
-                    root_uri=_rules_root(ctx),
+                    root_uri=canonical_rules_root(ctx),
                     operations=[
                         {"uri": uri, "content": content, "mode": "upsert"}
                         for uri, content in accumulated_writes.items()
@@ -814,7 +824,7 @@ class RuleService:
         else:
             write_result = {"created": [], "updated": [], "unchanged": []}
         return {
-            "rules_root": _rules_root(ctx),
+            "rules_root": canonical_rules_root(ctx),
             "source_uris": source_uris,
             "plan_reason": "\n".join(plan_reasons),
             "batch_count": len(batches),
@@ -1004,7 +1014,7 @@ class RuleService:
         now: datetime | None,
     ) -> dict[str, Any]:
         fs, _, _ = self._dependencies()
-        root = _rules_root(ctx)
+        root = canonical_rules_root(ctx)
         try:
             result = await fs.glob(
                 "*/*.md",
@@ -1168,7 +1178,7 @@ class RuleService:
 
     async def _ensure_rule_directories(self, ctx: RequestContext) -> None:
         fs, _, _ = self._dependencies()
-        root = _rules_root(ctx)
+        root = canonical_rules_root(ctx)
         for uri, description in (
             (root, "Durable rules compiled from explicit user or agent instructions."),
         ):
@@ -1274,7 +1284,7 @@ class RuleService:
             text = await self._read_source(uri, ctx, max(remaining, 1))
             if not text.strip():
                 raise InvalidArgumentError(
-                    "rules/compile only supports sources that contain readable text after "
+                    "Rule compilation only supports sources that contain readable text after "
                     f"resource parsing: {uri}"
                 )
             if remaining <= 0:
@@ -1338,7 +1348,7 @@ class RuleService:
         score_threshold: float | None,
     ) -> list[StoredScenario]:
         fs, _, search = self._dependencies()
-        root = _rules_root(ctx)
+        root = canonical_rules_root(ctx)
         await fs.stat(root, ctx)
         page = await fs.glob("*/abstract.md", ctx=ctx, uri=root)
         scenario_uris = {
@@ -1549,7 +1559,7 @@ class RuleService:
         if metadata.get("schema") != SCENARIO_SCHEMA:
             raise ValueError(f"unsupported rule scenario schema at {uri}")
         scenario = StoredScenario.model_validate({**metadata, "uri": uri, "content": content})
-        if uri != f"{_rules_root(ctx)}/{scenario.scenario_id}/abstract.md":
+        if uri != f"{canonical_rules_root(ctx)}/{scenario.scenario_id}/abstract.md":
             raise ValueError(f"scenario_id does not match its directory at {uri}")
         return scenario
 
@@ -1561,7 +1571,7 @@ class RuleService:
             raise ValueError(f"unsupported rule schema at {uri}")
         if (
             uri
-            != f"{_rules_root(ctx)}/{metadata.get('scenario_id')}/{metadata.get('atomic_id')}.md"
+            != f"{canonical_rules_root(ctx)}/{metadata.get('scenario_id')}/{metadata.get('atomic_id')}.md"
         ):
             raise ValueError(f"Rule identity does not match its Scenario directory at {uri}")
         record_data = {
@@ -1998,7 +2008,7 @@ existing_rules:
         ctx: RequestContext,
     ) -> dict[str, Any]:
         fs, _, _ = self._dependencies()
-        root = _rules_root(ctx)
+        root = canonical_rules_root(ctx)
         scenarios = {scenario.scenario_id: scenario for scenario in existing_scenarios}
         rules = {rule.atomic_id: rule for rule in existing_rules}
         writes: dict[str, str] = {}

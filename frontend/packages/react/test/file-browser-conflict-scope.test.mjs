@@ -31,7 +31,7 @@ for (const [field, header] of [
     );
     const render = (value) =>
       field === 'resourceId'
-        ? tree(fetch, null, { requestOptions: { resourceId: value } })
+        ? tree(fetch, null, {}, { resourceId: value })
         : tree(fetch, null, {}, { [field]: value });
     const view = await mount(render('before'));
     try {

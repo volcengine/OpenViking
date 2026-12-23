@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Internal, credential-free logical dump of every registered account.
 
-The directory contains existing account/data OVPack bundles and a final inventory.
+The directory contains one data OVPack bundle per account and a final inventory.
+Account identities, settings and MCP documents are recorded in the manifest.
 This is a maintenance operation: quiesce
 writes for a consistent snapshot, and keep the dump immutable during restore.
 Deployment configuration, authentication keys, watch control files and derived
@@ -26,12 +27,14 @@ from pathlib import Path
 from openviking.config.scope import ConfigScope
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task.tracker_concurrency import run_to_completion
-from openviking.storage.ovpack.accounts import AccountRestore, capture_account_snapshot
+from openviking.storage.ovpack.accounts import (
+    AccountRestore,
+    capture_account_snapshot,
+    validate_account_snapshot,
+)
 from openviking.storage.ovpack.acl import validate_acl_snapshots
-from openviking.storage.ovpack.domains import read_archive_account
 from openviking.storage.ovpack.format import OVPACK_BACKUP_NAME, OVPACK_PART_KIND, sha256_file
 from openviking.storage.ovpack.manifest import parse_bundle_manifest, read_manifest
-from openviking.storage.ovpack.operations import backup_ovpack_bundle
 from openviking.storage.ovpack.policy import OVPACK_SCOPES
 from openviking_cli.exceptions import (
     FailedPreconditionError,
@@ -42,6 +45,7 @@ from openviking_cli.session.user_id import UserIdentifier
 
 _MANIFEST = "full-dump.json"
 _KIND = "openviking.full-dump"
+_VERSION = 2
 
 
 async def _disk(function, *args, **kwargs):
@@ -62,8 +66,28 @@ def _read_json(path):
         raise InvalidArgumentError(f"Invalid full dump JSON: {Path(path).name}") from exc
 
 
+def read_full_dump_manifest(path):
+    """Validate the manifest header before resolving any data bundles."""
+    manifest = _read_json(path)
+    if (
+        not isinstance(manifest, dict)
+        or set(manifest) != {"kind", "version", "accounts", "files"}
+        or manifest["kind"] != _KIND
+        or not isinstance(manifest["accounts"], list)
+    ):
+        raise InvalidArgumentError("Invalid full dump manifest")
+    if type(manifest["version"]) is not int or manifest["version"] != _VERSION:
+        raise InvalidArgumentError(
+            f"Unsupported full dump version; this OpenViking requires version {_VERSION}"
+        )
+    return manifest
+
+
 def _write_json(path, value):
-    Path(path).write_text(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2))
+    Path(path).write_text(
+        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+        encoding="utf-8",
+    )
 
 
 def _inventory(root):
@@ -194,15 +218,6 @@ class FullDump:
                     account_id, [user["user_id"] for user in snapshot["users"]]
                 )
                 account_dir = f"accounts/{account_id}"
-                await backup_ovpack_bundle(
-                    None,
-                    account_ctx,
-                    backup_type="account",
-                    account_snapshot=snapshot,
-                    max_part_size=max_part_size or self.pack.default_part_size_bytes,
-                    on_part_ready=on_part_ready,
-                    output_dir=str(staging / account_dir / "account"),
-                )
                 mounts = await self.pack.snapshot_full_dump_mounts(account_ctx)
                 data_bundle = await self.pack.backup_ovpack_bundle(
                     account_ctx,
@@ -223,12 +238,19 @@ class FullDump:
                     self.pack.account_manager, account_ctx
                 ):
                     raise FailedPreconditionError("Account identities changed during full dump")
-                records.append({"account_id": account_id, "settings": settings, "mcps": mcps})
+                records.append(
+                    {
+                        "account_id": account_id,
+                        "settings": settings,
+                        "mcps": mcps,
+                        "account": snapshot,
+                    }
+                )
             if account_ids != await self._accounts():
                 raise FailedPreconditionError("Account registry changed during full dump")
             manifest = {
                 "kind": _KIND,
-                "version": 1,
+                "version": _VERSION,
                 "accounts": records,
                 "files": await _disk(_inventory, staging),
             }
@@ -282,16 +304,7 @@ class FullDump:
                 raise InvalidArgumentError("Missing or unsafe full dump file")
             return path
 
-        manifest = await _disk(_read_json, manifest_path)
-        if (
-            not isinstance(manifest, dict)
-            or set(manifest) != {"kind", "version", "accounts", "files"}
-            or manifest["kind"] != _KIND
-            or type(manifest["version"]) is not int
-            or manifest["version"] != 1
-            or not isinstance(manifest["accounts"], list)
-        ):
-            raise InvalidArgumentError("Invalid full dump manifest")
+        manifest = await _disk(read_full_dump_manifest, manifest_path)
         inventory = manifest["files"]
         if file_paths is not None and (
             not isinstance(inventory, dict) or file_paths.keys() != inventory.keys()
@@ -312,6 +325,7 @@ class FullDump:
                         "account_id",
                         "settings",
                         "mcps",
+                        "account",
                     }:
                         raise InvalidArgumentError("Invalid full dump account")
                     account_id = record["account_id"]
@@ -325,49 +339,31 @@ class FullDump:
                         )
                     seen.add(account_id)
                     self._validate_settings(record["settings"])
-                    bundles = {}
-                    for domain in ("account", "data"):
-                        directory = f"accounts/{account_id}/{domain}"
-                        relative = f"{directory}/manifest.json"
-                        required_files.add(relative)
-                        if relative not in manifest["files"]:
-                            raise InvalidArgumentError("Full dump bundle is absent from inventory")
-                        bundle = parse_bundle_manifest(await _disk(file_path(relative).read_bytes))
-                        if (
-                            bundle.get("type", "data") != domain
-                            or bundle["root"]["name"] != OVPACK_BACKUP_NAME
-                        ):
-                            raise InvalidArgumentError("Unexpected full dump bundle domain")
-                        if domain == "data" and bundle.get("scopes") != list(OVPACK_SCOPES):
-                            raise InvalidArgumentError(
-                                "Full dump data bundle must cover all scopes"
-                            )
-                        verified_parts = {}
-                        for part in bundle["parts"]:
-                            part_path = f"{directory}/{part['filename']}"
-                            required_files.add(part_path)
-                            if part_path not in manifest["files"]:
-                                raise InvalidArgumentError(
-                                    "Full dump part is absent from inventory"
-                                )
-                            verified_parts[part["part_index"]] = manifest["files"][part_path]
-                        bundles[domain] = await stack.enter_async_context(
-                            self.pack.prepare_full_dump_bundle(
-                                bundle, partial(bundle_part, directory, bundle), verified_parts
-                            )
-                        )
-                        if domain == "account":
-                            paths, _, archives, _ = bundles[domain]
-                            snapshot = await _disk(
-                                read_archive_account,
-                                [
-                                    (paths[index], bundle["root"]["name"], part)
-                                    for index, part, _, _ in archives
-                                ],
-                                expected=bundle.get("account"),
-                            )
+                    snapshot = validate_account_snapshot(record["account"])
                     if snapshot["account_id"] != account_id:
                         raise InvalidArgumentError("Full dump account identity mismatch")
+                    directory = f"accounts/{account_id}/data"
+                    relative = f"{directory}/manifest.json"
+                    required_files.add(relative)
+                    if relative not in manifest["files"]:
+                        raise InvalidArgumentError("Full dump bundle is absent from inventory")
+                    bundle = parse_bundle_manifest(await _disk(file_path(relative).read_bytes))
+                    if bundle["root"]["name"] != OVPACK_BACKUP_NAME:
+                        raise InvalidArgumentError("Invalid full dump bundle root")
+                    if bundle.get("scopes") != list(OVPACK_SCOPES):
+                        raise InvalidArgumentError("Full dump data bundle must cover all scopes")
+                    verified_parts = {}
+                    for part in bundle["parts"]:
+                        part_path = f"{directory}/{part['filename']}"
+                        required_files.add(part_path)
+                        if part_path not in manifest["files"]:
+                            raise InvalidArgumentError("Full dump part is absent from inventory")
+                        verified_parts[part["part_index"]] = manifest["files"][part_path]
+                    data_prepared = await stack.enter_async_context(
+                        self.pack.prepare_full_dump_bundle(
+                            bundle, partial(bundle_part, directory, bundle), verified_parts
+                        )
+                    )
                     mcps = record["mcps"]
                     self.mcp.validate_registry_snapshot(
                         mcps, [user["user_id"] for user in snapshot["users"]]
@@ -380,7 +376,7 @@ class FullDump:
                         raise InvalidArgumentError(
                             "New full dump account requires an administrator"
                         )
-                    data_archives = bundles["data"][2]
+                    data_archives = data_prepared[2]
                     acl_flags = set()
                     for _, part, _, _ in data_archives:
                         metadata = part.get("acl")
@@ -432,7 +428,7 @@ class FullDump:
                             state is None,
                             acl_flags == {True},
                             bundle,
-                            bundles["data"],
+                            data_prepared,
                         )
                     )
                 if required_files != set(manifest["files"]):

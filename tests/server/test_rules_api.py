@@ -7,21 +7,66 @@ from openviking.service.rule.service import RULE_SCHEMA, SCENARIO_SCHEMA
 from openviking_cli.utils.config.vlm_config import VLMConfig
 from tests.server.test_api_resources import _wait_task_terminal
 
+RULES_ROOT = "viking://~/memories/rules"
+
 
 @pytest.mark.asyncio
-async def test_rule_routes_reject_empty_inputs(client):
-    compile_response = await client.post("/api/v1/rules/compile", json={})
-    assert compile_response.status_code == 400, compile_response.text
-    compile_error = compile_response.json()["error"]
-    assert compile_error["code"] == "INVALID_ARGUMENT"
-    assert "instruction" in compile_error["message"]
-    assert "source" in compile_error["message"]
+async def test_rule_routes_reject_invalid_inputs(client):
+    legacy_response = await client.post("/api/v1/rules/compile", json={})
+    assert legacy_response.status_code == 404, legacy_response.text
+    response = await client.post("/api/v1/compile", json={"to": RULES_ROOT})
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_ARGUMENT"
+    assert "instruction" in error["message"] and "source" in error["message"]
+
+    skill = "viking://agent/skills/wiki"
+    inputs = {"skill": skill, "from": ["viking://resources/a"]}
+    response = await client.post(
+        "/api/v1/compile", json={"to": "viking://resources/wiki", "from": inputs["from"]}
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["details"]["validation_errors"][0]["loc"] == ["body", "skill"]
+
+    object_source = {"skill": skill, "from": [{"path": "https://example.com/rules.md"}]}
+    for body in (
+        {"to": RULES_ROOT, **inputs},
+        {"to": RULES_ROOT, "skill": "memory"},
+        {"to": RULES_ROOT, "instruction": "x", "args": {"loop_turn": 1}},
+        {"to": RULES_ROOT, "from": ["  "]},
+        {"to": RULES_ROOT, "from": [{"path": ""}]},
+        {"to": f"{RULES_ROOT}/team", **inputs},
+        {"to": "viking://user/other/memories/rules", "instruction": "x"},
+        {"to": "viking://user/bad id/memories/rules"},
+        {"to": "viking://user/{calendar:bad}/memories/rules"},
+        {"to": "viking://user/memories/memories/rules"},
+        {"to": "viking://user/bad id/memories/rules", **object_source},
+        {"to": "viking://user/{calendar:bad}/memories/rules", **object_source},
+        {"to": "viking://resources/wiki", **object_source},
+    ):
+        rejected = await client.post("/api/v1/compile", json=body)
+        assert rejected.status_code == 400, (body, rejected.text)
 
     search_response = await client.post("/api/v1/rules/search", json={"task_context": " "})
     assert search_response.status_code == 400, search_response.text
     search_error = search_response.json()["error"]
     assert search_error["code"] == "INVALID_ARGUMENT"
     assert "task_context" in search_error["message"]
+
+
+@pytest.mark.asyncio
+async def test_rule_compile_rejects_idempotency_key_before_submission(client):
+    response = await client.post(
+        "/api/v1/compile",
+        json={"to": RULES_ROOT, "instruction": "Confirm deletion."},
+        headers={"Idempotency-Key": "rule-compile-retry-123"},
+    )
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_ARGUMENT"
+    assert "Idempotency-Key" in error["message"]
+    tasks = await client.get("/api/v1/tasks", params={"task_type": "rule_compile"})
+    assert tasks.json()["result"] == []
 
 
 @pytest.mark.asyncio
@@ -72,16 +117,24 @@ async def test_rule_compile_route_runs_with_real_task_tracker(client, app, monke
     monkeypatch.setattr(VLMConfig, "get_completion_async", complete_rule_plan)
 
     response = await client.post(
-        "/api/v1/rules/compile",
-        json={"sources": [{"temp_file_id": upload_id, "wait": False, "internal_task": False}]},
+        "/api/v1/compile",
+        json={
+            "to": RULES_ROOT,
+            "from": [{"temp_file_id": upload_id, "wait": False, "internal_task": False}],
+        },
     )
     assert response.status_code == 202, response.text
-    task_id = response.json()["result"]["task_id"]
+    assert "deprecation" not in response.headers
+    accepted = response.json()["result"]
+    assert accepted["task_type"] == "rule_compile"
+    task_id = accepted["task_id"]
+    assert task_id.startswith("rul_")
     task = await _wait_task_terminal(client, task_id)
     assert task["status"] == "completed", task
     assert task["stage"] == "completed"
-    assert task["result"]["plan_reason"] == plan_reason
-    [root] = task["result"]["source_uris"]
+    result = task["result"]
+    assert result["plan_reason"] == plan_reason
+    [root] = result["source_uris"]
     read = await client.get("/api/v1/content/read", params={"uri": f"{root}/guidelines.md"})
     assert read.status_code == 200, read.text
     assert read.json()["result"].strip() == content
@@ -103,7 +156,6 @@ async def test_rule_compile_route_runs_with_real_task_tracker(client, app, monke
         "writing_rules",
     ]
 
-    result = task["result"]
     [operation] = result["operations"]
     assert operation["operation"] == "NEW"
     assert operation["atomic_id"] == "confirm-delete"

@@ -50,6 +50,7 @@ from openviking.parse.parsers.media.constants import (
     VIDEO_EXTENSIONS,
 )
 from openviking.parse.temp import get_parser_download_temp_dir
+from openviking.server.dependencies import get_server_config
 from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.internal_names import WEBDAV_RESERVED_FILENAMES, is_storage_internal_name
 from openviking.storage.viking_fs import get_viking_fs
@@ -58,6 +59,7 @@ from openviking.utils.path_safety import (
     normalize_storage_path_segments,
     sanitize_relative_viking_path,
 )
+from openviking.utils.resource_account import get_resource_account
 from openviking.utils.zip_safe import (
     iter_safe_zip_members,
     normalize_zip_filenames,
@@ -555,7 +557,29 @@ class UnderstandingAPI(BaseParser):
             "Authorization": f"Bearer {self._api_key}",
             "x-kb-env": "snake",
         }
-        resource_id = os.environ.get("OV_RESOURCE_ID", "").strip()
+        server_config = get_server_config()
+        resource_id_source = "environment"
+        resource_id_env = "OV_RESOURCE_ID"
+        reporter = getattr(server_config, "usage_reporter", None)
+        if reporter is not None:
+            # Attribution applies even when usage event reporting is disabled.
+            for sink in reporter.sinks:
+                if sink.type == "file_log":
+                    resource_id_source = sink.config.get("resource_id_source", "environment")
+                    resource_id_env = sink.config.get("resource_id_env", "OV_RESOURCE_ID")
+                    break
+        if resource_id_source == "account":
+            # Only explicit resource ownership may attribute this request.
+            # A Task's ambient owner cannot repair a missing resource binding.
+            resource_id = (get_resource_account() or "").strip()
+            if not resource_id:
+                raise ValueError("account_id is required when resource_id_source is account")
+        elif resource_id_source == "environment":
+            if not isinstance(resource_id_env, str):
+                raise ValueError("resource_id_env must be a string")
+            resource_id = os.environ.get(resource_id_env, "").strip()
+        else:
+            raise ValueError("resource_id_source must be environment or account")
         if resource_id:
             headers["X-OpenViking-Resource-Id"] = resource_id
         if extra:
@@ -645,6 +669,38 @@ class UnderstandingAPI(BaseParser):
         body = rsp.json()
         self._raise_if_error(body, context=context)
         return body
+
+    def _read_responses_api(
+        self, rsp: httpx.Response, *, response_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Report finalized usage while preserving the existing response error handling."""
+        body = None
+        response_error = False
+        try:
+            body = self._read_api_response(rsp, context="responses api error")
+            return body
+        except (httpx.HTTPStatusError, RuntimeError):
+            response_error = True
+            # A failed task may return usage together with its HTTP or business error.
+            try:
+                body = rsp.json()
+            except ValueError:
+                pass
+            raise
+        finally:
+            if isinstance(body, dict) and (
+                response_error or body.get("status") in ("completed", "failed")
+            ):
+                usage_response_id = response_id or body.get("id")
+                if isinstance(usage_response_id, str) and usage_response_id.strip():
+                    try:
+                        from openviking.observability.reporting.runtime import (
+                            report_understanding_usage,
+                        )
+
+                        report_understanding_usage(usage_response_id, body)
+                    except Exception:
+                        logger.info("Dashboard Understanding usage could not be reported")
 
     async def _create_file(
         self,
@@ -759,7 +815,7 @@ class UnderstandingAPI(BaseParser):
                     content=self._json_bytes(payload),
                     headers=self._auth_headers({"Content-Type": "application/json;charset=UTF-8"}),
                 )
-            result = self._read_api_response(rsp, context="responses api error")
+            result = self._read_responses_api(rsp)
             status = "ok" if result.get("id") else "error"
             model_name = str(result.get("model") or "unknown")
             return result
@@ -769,7 +825,6 @@ class UnderstandingAPI(BaseParser):
                 {
                     "provider": "understanding_api",
                     "model_name": model_name,
-                    "usage_purpose": "resource_parse",
                     "status": status,
                     "error_code": "OK" if status == "ok" else "ERROR",
                     "duration_seconds": time.monotonic() - started,
@@ -847,7 +902,7 @@ class UnderstandingAPI(BaseParser):
                     f"{self._api_base}/responses/{response_id}",
                     headers=self._auth_headers(),
                 )
-                body = self._read_api_response(rsp, context="responses api error")
+                body = self._read_responses_api(rsp, response_id=response_id)
                 status = body.get("status")
                 if status != last_status:
                     logger.info(
@@ -856,11 +911,6 @@ class UnderstandingAPI(BaseParser):
                     )
                     last_status = status
                 if status == "completed":
-                    from openviking.observability.reporting.runtime import (
-                        report_understanding_usage,
-                    )
-
-                    report_understanding_usage(response_id, body)
                     return body
                 if status == "failed":
                     raise RuntimeError(f"understanding failed: {self._error_message(body)}")

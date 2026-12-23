@@ -35,9 +35,11 @@ export default function FilePreviewEditing() {
   return (
     <>
       <div className="ov-demo-preview-actions__controls">
-        <label>
+        <div className="ov-demo-field">
           {text.file}
           <Select
+            aria-label={text.file}
+            style={{ width: 180, maxWidth: '100%' }}
             value={fileName}
             onChange={(value) => {
               if (typeof value !== 'string') return;
@@ -51,17 +53,16 @@ export default function FilePreviewEditing() {
               </Select.Option>
             ))}
           </Select>
-        </label>
+        </div>
         <Checkbox checked={fail} onChange={(next) => setFail(next)}>
           {' '}
           {text.fail}
         </Checkbox>
       </div>
       <p>{text.hint}</p>
-      <div style={{ height: 360 }}>
+      <div style={{ height: 800 }}>
         <FilePreview
           key={file.fileName}
-          locale={locale}
           tabs={[
             {
               key: file.fileName,

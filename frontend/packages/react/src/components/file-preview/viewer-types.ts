@@ -64,17 +64,17 @@ export type DownloadReason =
   | '3d-worker-unavailable'
   | 'webgl-unavailable';
 
-export interface DownloadSlotProps {
+export interface FilePreviewDownloadFallbackSlotProps {
   description?: string;
-  onRetry?: () => void;
   reason: DownloadReason;
   fileName?: string;
   fileType?: string;
   fileSize?: number;
+  onRetry?: () => void;
   onDownload: () => void;
 }
 
-export interface ConfirmSlotProps {
+export interface FilePreviewConfirmFallbackSlotProps {
   admission: {
     mode: 'confirm';
     description?: string;
