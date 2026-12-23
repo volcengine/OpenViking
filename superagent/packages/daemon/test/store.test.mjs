@@ -498,20 +498,16 @@ describe('Store', () => {
     });
   });
 
-  it('applies the same retention boundary to inbound messages and activity, by event time', () => {
-    store.ingest(event('old', 'old body'), null, 8_999);
-    store.ingest(event('boundary'), null, 9_000);
-    store.recordActivity({
-      eventKey: 'backdated', kind: 'agent.steered', occurredAtMs: 1_000,
-      metadata: { input: 'x'.repeat(50_000) },
-    }, 10_000);
+  it('prunes old inbound but keeps the append-only activity ledger', () => {
+    store.ingest(event('old', 'old body'), null, 1_000);
+    const before = store.listActivities({ limit: 100 }).activities;
     const removed = store.prune(1_000, 10_000);
-    assert.equal(removed.inbound, 1);
-    assert.equal(removed.activities, 2);
-    assert.equal(store.stats().activities, 1);
-    assert.equal(store.listActivities().activities[0].createdAtMs, 9_000);
-    assert.equal(store.prune(1_000, 10_000).activities, 0);
-    assert.equal(store.prune(1_000, 10_001).activities, 1);
+    assert.ok(removed.inbound > 0);
+    assert.equal(store.stats().activities, before.length);
+    assert.deepEqual(
+      store.listActivities({ limit: 100 }).activities.map((item) => item.id),
+      before.map((item) => item.id),
+    );
   });
 });
 

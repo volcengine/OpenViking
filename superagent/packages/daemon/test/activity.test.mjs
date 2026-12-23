@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 import { startHttpApi } from '../src/http-api.mjs';
-import { ACTIVITY_PRUNE_BATCH, Store } from '../src/store.mjs';
+import { Store } from '../src/store.mjs';
 import { chatEvent } from './event-fixture.mjs';
 
 const projectDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -181,12 +181,8 @@ describe('activity store', { concurrency: false }, () => {
     assert.equal(JSON.stringify(rows).includes('oc-shared-private-source'), false);
 
     const sourceRef = mainActivity.sourceRef;
-    store.recordActivity({
-      eventKey: 'recent-reply', kind: 'delivery.sent', inboundSeq: mainResult.inbound.seq,
-    }, now + 10);
     const removed = store.prune(1, now + 10);
     assert.ok(removed.inbound > 0);
-    assert.equal(removed.activities, rows.length);
     assert.equal(
       byInbound(mainResult.inbound.seq, store.listActivities({ limit: 20 }).activities).sourceRef,
       sourceRef,
@@ -354,53 +350,18 @@ describe('activity store', { concurrency: false }, () => {
     assert.equal(new Set(seen).size, oldIds.length);
   });
 
-  it('keeps a running subscriber until it closes, then expires its historical marker', () => {
-    store.recordActivity({ eventKey: 'listener', kind: 'system.subscriber_started', status: 'RUNNING' }, 100);
-    assert.equal(store.prune(1_000, 10_000).activities, 0);
-    store.closeRunningSubscriberActivities();
-    assert.equal(store.prune(1_000, 10_000).activities, 1);
-  });
-
-  it('yields between activity cleanup batches and reports their combined count once', async () => {
-    const entries = [];
-    const daemon = {
-      store, logger: quietLogger, config: { retentionMs: 86_400_000 },
-      recordSystemActivity(kind, event) { entries.push([kind, event.metadata.removed.activities]); },
-    };
-    const expired = ACTIVITY_PRUNE_BATCH * 2 + 3;
-    store.transaction(() => {
-      for (let i = 0; i < expired; i++) {
-        store.recordActivity({ eventKey: 'old-' + i, kind: 'agent.thinking' }, 100);
-      }
-    });
-    PersonalAgentDaemon.prototype.runMaintenance.call(daemon);
-    assert.equal(store.stats().activities, expired - ACTIVITY_PRUNE_BATCH);
-    // An overlapping run cannot start a second sweep.
-    PersonalAgentDaemon.prototype.runMaintenance.call(daemon);
-    assert.equal(store.stats().activities, expired - ACTIVITY_PRUNE_BATCH);
-    store.recordActivity({ eventKey: 'new', kind: 'system.ready' });
-    await new Promise(setImmediate);
-    assert.equal(store.stats().activities, 4);
-    await new Promise(setImmediate);
-    assert.deepEqual(entries, [['system.maintenance', expired]]);
-    assert.equal(store.stats().activities, 1);
-    assert.equal(store.listActivities().activities[0].kind, 'system.ready');
-  });
-
-  it('does not touch the store after shutdown starts between cleanup batches', async () => {
-    const daemon = {
-      store: {
-        prune: () => ({ activities: ACTIVITY_PRUNE_BATCH }),
-        pruneActivitiesBefore: () => assert.fail('accessed the closing store'),
-      },
-      logger: { warn: () => assert.fail('unexpected cleanup failure') },
-      config: { retentionMs: 86_400_000 },
-      recordSystemActivity() { assert.fail('reported an incomplete sweep'); },
-    };
-    PersonalAgentDaemon.prototype.runMaintenance.call(daemon);
-    daemon.shuttingDown = true;
-    await new Promise(setImmediate);
-    assert.equal(daemon.activityPrune, null);
+  it('keeps the append-only activity history when inbound rows are pruned', () => {
+    const { inbound } = store.ingest(event('old', 'old body'), null, 1_000);
+    const input = 'a'.repeat(6_000) + '\nsender preference';
+    store.recordActivity({
+      eventKey: 'old-turn', kind: 'agent.turn_started', inboundSeq: inbound.seq, metadata: { input },
+    }, 1_001);
+    const before = store.listActivities({ limit: 100 }).activities;
+    assert.equal(before.find((row) => row.kind === 'agent.turn_started').metadata.input, input);
+    const removed = store.prune(1_000, 10_000);
+    assert.ok(removed.inbound > 0);
+    assert.equal(store.stats().activities, before.length);
+    assert.deepEqual(store.listActivities({ limit: 100 }).activities, before);
   });
 
   it('lists cognition epochs as selectable activity sessions without native ids', () => {

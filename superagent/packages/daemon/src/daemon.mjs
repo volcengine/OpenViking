@@ -5,7 +5,7 @@ import { closeDshHost } from './dsh-host/manager.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { ACTIVITY_PRUNE_BATCH, Store } from './store.mjs';
+import { Store } from './store.mjs';
 import { ProcessRegistry } from './process-utils.mjs';
 import { AgentRuntime } from './agent-runtime.mjs';
 import { Harness } from './harness.mjs';
@@ -119,7 +119,6 @@ export class PersonalAgentDaemon {
     this.cardEditWaitMs = 1000;
     this.shutdownPromise = null;
     this.maintenanceTimer = null;
-    this.activityPrune = null;
     this.runId = randomUUID();
     this.activitySequence = 0;
     this.ovClient = ovClient;
@@ -1120,42 +1119,22 @@ export class PersonalAgentDaemon {
   }
 
   runMaintenance() {
-    if (!this.store || this.shuttingDown || this.activityPrune) return;
-    const now = Date.now();
-    const cutoff = now - this.config.retentionMs;
-    const removed = this.store.prune(this.config.retentionMs, now);
+    if (!this.store) return;
+    const removed = this.store.prune(this.config.retentionMs);
     try {
       removed.larkMedia = pruneLarkMedia(this.config.tempDir, this.config.retentionMs);
     } catch (error) {
       this.logger.warn('lark_media_prune_failed', { error: safeError(error) });
     }
-    this.chatNames?.refresh();
-
-    // Keep the original cutoff and emit one maintenance entry for the run.
-    const finish = (batch) => {
-      if (batch === ACTIVITY_PRUNE_BATCH) {
-        this.activityPrune = setImmediate(() => {
-          this.activityPrune = null;
-          if (this.shuttingDown || !this.store) return;
-          try {
-            const count = this.store.pruneActivitiesBefore(cutoff);
-            removed.activities += count;
-            finish(count);
-          } catch (error) {
-            this.logger.warn('activity_prune_failed', { error: safeError(error) });
-          }
-        });
-        return;
-      }
-      if (!Object.values(removed).some((count) => count > 0)) return;
+    if (Object.values(removed).some((count) => count > 0)) {
       this.logger.info('state_maintenance_completed', { removed });
       this.recordSystemActivity('system.maintenance', {
         summary: '历史运行状态清理完成',
         status: 'COMPLETED',
         metadata: { removed },
       });
-    };
-    finish(removed.activities);
+    }
+    this.chatNames?.refresh();
   }
 
   // One Connector down while another still serves is `degraded`, and still
@@ -1228,7 +1207,6 @@ export class PersonalAgentDaemon {
         metadata: { reason: safeError(reason), exitCode },
       }, 'stopping');
       if (this.maintenanceTimer) clearInterval(this.maintenanceTimer);
-      if (this.activityPrune) clearImmediate(this.activityPrune);
       this.onboarding?.stop();
       // Before the actions close: a notice being sent finishes first.
       try { await this.ownerNotices?.stop(); } catch {}
