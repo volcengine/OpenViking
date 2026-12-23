@@ -739,3 +739,13 @@ async def test_summary_failure_status_switches_without_waiting_for_body(running_
         "reason": "upstream_error",
         "kind": "summary",
     }
+
+
+async def test_upstream_id_header_encodes_ids_a_header_cannot_carry(running_gateway):
+    # An upstream ID is any string its creator put in the management route's path.
+    app, client, _, _, _, _ = running_gateway
+    upstreams = app.state.config.default_upstreams
+    upstreams["方舟\r\nx: 1"] = upstreams["a"].model_copy(update={"priority": 9})
+    response = await client.post(CHAT, headers=AUTH, json=BODY)
+    assert response.status_code == 200, response.text
+    assert response.headers["x-openviking-upstream-id"] == "%E6%96%B9%E8%88%9F%0D%0Ax:%201"

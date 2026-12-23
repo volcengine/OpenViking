@@ -8,6 +8,7 @@ import re
 import time
 import uuid
 from typing import NamedTuple
+from urllib.parse import quote
 
 import orjson
 from fastapi import HTTPException
@@ -313,7 +314,8 @@ class RequestRecord:
         if degradations := self.metrics.get("degradations"):
             headers["X-OpenViking-Degraded"] = ",".join(degradations)
         if not (error or self.refused) and (upstream := self.metrics.get("upstream_id")):
-            headers["X-OpenViking-Upstream-Id"] = upstream
+            # A saved upstream ID is any string; the IDs a host delivers need no encoding.
+            headers["X-OpenViking-Upstream-Id"] = quote(upstream, safe=":")
         if error:
             reason = self.metrics["error_reason"]
             headers.update(

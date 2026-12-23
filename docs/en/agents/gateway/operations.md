@@ -137,7 +137,7 @@ For a headless per-key proxy behind a fronting service: `management_api: false`,
 | Direction | Key headers | Behavior |
 | --- | --- | --- |
 | **Host → Gateway** | `Authorization: Bearer`, `X-OpenViking-Upstream-URL`, `X-OpenViking-Upstream-Key`, `X-OpenViking-Request-Id`; with `trusted_host_headers: true` also `X-OpenViking-Resource-Id`, `X-OpenViking-Request-Source`, `X-OpenViking-Probe` | All `X-OpenViking-*` headers stripped before upstream |
-| **Gateway → Host** | `X-OpenViking-Request-Id`, `X-OpenViking-Degraded`, `X-OpenViking-Error-Reason`, `X-OpenViking-Error-Origin`, `X-OpenViking-Upstream-Attempted`, `X-OpenViking-Upstream-Id` (the upstream that answered) | Retry elsewhere **only** when `Upstream-Attempted: 0`; non-2xx without `Error-Reason` came from provider |
+| **Gateway → Host** | `X-OpenViking-Request-Id`, `X-OpenViking-Degraded`, `X-OpenViking-Error-Reason`, `X-OpenViking-Error-Origin`, `X-OpenViking-Upstream-Attempted`, `X-OpenViking-Upstream-Id` (the upstream that answered, percent-encoded) | Retry elsewhere **only** when `Upstream-Attempted: 0`; non-2xx without `Error-Reason` came from provider |
 
 With `trusted_host_headers: true`, `X-OpenViking-Resource-Id` also separates OpenViking circuits, tool lists, and seal caches, so several OpenViking servers can sit behind one gateway, and `X-OpenViking-Probe: true` makes a request a plain model call that adds and saves nothing. The gateway cannot tell who set these headers: admit only the host by network policy, and have the host overwrite or remove the client's copies.
 

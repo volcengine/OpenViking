@@ -137,7 +137,7 @@ config:
 | 方向 | 关键请求/响应头 | 说明 |
 | --- | --- | --- |
 | **前置 → 网关** | `Authorization: Bearer`、`X-OpenViking-Upstream-URL`、`X-OpenViking-Upstream-Key`、`X-OpenViking-Request-Id`；开启 `trusted_host_headers: true` 时还有 `X-OpenViking-Resource-Id`、`X-OpenViking-Request-Source`、`X-OpenViking-Probe` | 转发上游前自动剥离全部 `X-OpenViking-*` |
-| **网关 → 前置** | `X-OpenViking-Request-Id`、`X-OpenViking-Degraded`、`X-OpenViking-Error-Reason`、`X-OpenViking-Error-Origin`、`X-OpenViking-Upstream-Attempted`、`X-OpenViking-Upstream-Id`（作出响应的上游） | **仅** `Upstream-Attempted: 0` 可安全重试；无 `Error-Reason` 的非 2xx 来自服务商 |
+| **网关 → 前置** | `X-OpenViking-Request-Id`、`X-OpenViking-Degraded`、`X-OpenViking-Error-Reason`、`X-OpenViking-Error-Origin`、`X-OpenViking-Upstream-Attempted`、`X-OpenViking-Upstream-Id`（作出响应的上游，百分号编码） | **仅** `Upstream-Attempted: 0` 可安全重试；无 `Error-Reason` 的非 2xx 来自服务商 |
 
 开启 `trusted_host_headers: true` 后，`X-OpenViking-Resource-Id` 还用于隔离 OpenViking 熔断、工具列表与封存缓存，一个网关可服务多个 OpenViking；`X-OpenViking-Probe: true` 使请求成为普通模型调用，不添加也不保存任何内容。网关无法分辨这些请求头由谁设置：须用网络策略只放行前置服务，并由前置服务覆盖或删除客户端发来的同名请求头。
 
