@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1142" viewBox="0 0 1500 1142" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
 <rect x="0" y="0" width="1500" height="1142" rx="20" fill="#FFFFFF"/>
 <text x="40" y="46" font-size="26" font-weight="700" fill="#1F2329" text-anchor="start">一个新 token 走完一轮：模型厂商看到引用，工具拿到真值</text>
-<text x="40" y="75" font-size="15" font-weight="400" fill="#646A73" text-anchor="start">封存层是 OpenViking 网关，它调用 OpenViking 的封存接口和识别规则</text>
+<text x="40" y="75" font-size="15" font-weight="400" fill="#646A73" text-anchor="start">封存层是 OpenViking 上下文 API，它调用 OpenViking 的封存接口和识别规则</text>
 <rect x="40" y="96" width="1420" height="160" rx="0" fill="#F5F9FF" stroke="none" stroke-width="0"/>
 <text x="105" y="168.5" font-size="17" font-weight="700" fill="#3370FF" text-anchor="middle">你和你的工具</text>
 <text x="105" y="194.5" font-size="14" font-weight="400" fill="#646A73" text-anchor="middle">用的是真值</text>
 <rect x="40" y="256" width="1420" height="144" rx="0" fill="#F7F3FF" stroke="none" stroke-width="0"/>
 <text x="105" y="311" font-size="17" font-weight="700" fill="#7F3BF5" text-anchor="middle">封存层</text>
 <text x="105" y="337" font-size="14" font-weight="400" fill="#646A73" text-anchor="middle">OpenViking</text>
-<text x="105" y="356" font-size="14" font-weight="400" fill="#646A73" text-anchor="middle">网关</text>
+<text x="105" y="356" font-size="14" font-weight="400" fill="#646A73" text-anchor="middle">上下文 API</text>
 <rect x="40" y="400" width="1420" height="176" rx="0" fill="#F1EBFF" stroke="none" stroke-width="0"/>
 <text x="105" y="452" font-size="17" font-weight="700" fill="#6425D0" text-anchor="middle">OpenViking</text>
 <text x="105" y="478" font-size="14" font-weight="400" fill="#646A73" text-anchor="middle">Privacy 保险箱，</text>

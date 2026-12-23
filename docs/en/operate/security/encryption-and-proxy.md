@@ -115,7 +115,7 @@ Restart the server and read the same URI back via the API to verify the deployme
 
 ## Public Access, Reverse Proxy, and TLS
 
-OpenViking serves REST API, MCP, OAuth, `.well-known/*`, Web Studio (`/studio`), and embedded Gateway (`/gateway`) on port `1933`. Public HTTPS is mandatory for OAuth 2.1 MCP clients (Claude.ai, Claude Desktop, ChatGPT, Cursor) and strongly recommended for all remote deployments.
+OpenViking serves REST API, MCP, OAuth, `.well-known/*`, Web Studio (`/studio`), and embedded Context API (`/context`) on port `1933`. Public HTTPS is mandatory for OAuth 2.1 MCP clients (Claude.ai, Claude Desktop, ChatGPT, Cursor) and strongly recommended for all remote deployments.
 
 ### 1. Enforce Authentication Before Exposing Any Route
 
@@ -139,7 +139,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
    OPENVIKING_PUBLIC_BASE_URL=https://ov.your-domain.com
    OV_ACME_EMAIL=admin@your-domain.com
    ```
-2. Add the HTTPS block to `Caddyfile` (automatically covers `/studio`, `/mcp`, and `/gateway`):
+2. Add the HTTPS block to `Caddyfile` (automatically covers `/studio`, `/mcp`, and `/context`):
    ```caddyfile
    {$OPENVIKING_PUBLIC_BASE_URL} {
        reverse_proxy openviking:{$OPENVIKING_SERVER_PORT:1933}
@@ -190,7 +190,7 @@ Behind a reverse proxy, set `OPENVIKING_PUBLIC_BASE_URL="https://ov.your-domain.
 
 - **OAuth origin / `WWW-Authenticate`:** `OPENVIKING_PUBLIC_BASE_URL` → `oauth.issuer` → `X-Forwarded-Proto` + `X-Forwarded-Host` → `Host`. (The authorization server issuer fixes at startup as env var → `oauth.issuer` → `http://127.0.0.1:1933`; keep `oauth.issuer` aligned if set.)
 - **MCP upload URLs:** `OPENVIKING_PUBLIC_BASE_URL` → `server.public_base_url` → forwarded headers → `Host` → listen address.
-- **Legacy `:1934`:** Only kept for older Compose bookmarks; port `1933` now serves all APIs including `/gateway`. Remove `1934` mappings on new deployments.
+- **Legacy `:1934`:** Only kept for older Compose bookmarks; port `1933` now serves all APIs including `/context`. Remove `1934` mappings on new deployments.
 
 ### 5. TLS Cryptography and Post-Quantum Readiness
 

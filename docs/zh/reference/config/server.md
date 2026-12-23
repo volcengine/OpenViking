@@ -365,7 +365,7 @@ openviking-server --config /path/to/ov.conf
       <td class="ov-group" rowspan="3"><code>cache.instances</code><br><small>须含 default</small></td>
       <td class="ov-key"><code>provider</code></td>
       <td class="ov-def">—</td>
-      <td><code>"redis"</code> 或 <code>"dynamic"</code>（<code>pathlock</code> / <code>expiry</code> / <code>redis_mysql</code> 仅支持 <code>"redis"</code>）</td>
+      <td><code>"redis"</code> 或 <code>"dynamic"</code>（<code>pathlock</code> / <code>expiry</code> / <code>redis_mysql</code> / <code>redis_postgres</code> 仅支持 <code>"redis"</code>）</td>
     </tr>
     <tr>
       <td class="ov-key"><code>params.mode</code> / <code>endpoints</code></td>
@@ -503,6 +503,24 @@ openviking-server --config /path/to/ov.conf
 </table>
 
 > 认证模式与账号表 SQL 见[身份认证](../../operate/security/authentication.md)；多副本与拆分角色部署见[自建服务部署](../../operate/deployment/self-hosted.md)。
+
+### PostgreSQL 账号存储的 Redis 缓存
+
+安装 `openviking[postgres]`，并在 PostgreSQL 执行 `openviking/server/account_stores/sql/postgres/init.sql`。按下例配置 `server.account_store`，省略 `storage.meta_store`。在 `cache.instances` 中定义对应名称的缓存实例，provider 设为 `"redis"`。
+
+```json
+{
+  "provider": "redis_postgres",
+  "params": {
+    "postgres": {"host": "127.0.0.1", "port": 5432, "user": "openviking", "database": "openviking"},
+    "cache": {"instance": "accountstore"}
+  }
+}
+```
+
+`redis_postgres` 和 `redis_mysql` 的账号缓存默认在写入 Redis 60 秒后过期。可用正整数 `params.cache.ttl_seconds` 覆盖默认值。如果之前依赖缓存实例的 `default_ttl_seconds` 设置 `redis_mysql` 的 TTL，请在 `params.cache.ttl_seconds` 中填入同一个值以保留原行为。
+
+数据库仍是权威数据源。所有账号写入方应使用相同的 provider、服务名和 Redis 实例，确保写入后各副本的旧缓存失效。如果 Redis 失效操作失败，已有缓存可能在过期前继续返回旧数据。
 
 ## 检索、记忆与解析器（`retrieval` / `grep` / `memory` / `parsers`）
 

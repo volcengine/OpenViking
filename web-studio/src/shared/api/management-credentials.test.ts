@@ -88,7 +88,7 @@ it.each([
   ['POST', '/api/v1/admin/restart'],
   ['GET', '/api/v1/admin/accounts/team/bot/connections'],
   ['GET', '/api/v1/admin/bot/capabilities'],
-  ['GET', '/gateway/admin/access'],
+  ['GET', '/context/admin/access'],
   ['GET', '/api/v1/admin/accounts/team/users'],
   ['GET', '/api/v1/admin/accounts/team/users?include_credentials=true'],
 ])('keeps Root for %s %s', async (method, url) => {
@@ -221,7 +221,7 @@ it.each(['overview', 'logs', 'tools', 'upstreams', 'policies', 'keys'])(
   'uses Admin for gateway %s in the selected account',
   async (resource) => {
     await createAdminClient(connection).get({
-      url: `/gateway/admin/${resource}`,
+      url: `/context/admin/${resource}`,
       query: { account_id: 'team' },
     })
     expect(key()).toBe('team-admin')
@@ -229,7 +229,7 @@ it.each(['overview', 'logs', 'tools', 'upstreams', 'policies', 'keys'])(
 )
 it('preserves gateway management authorization while selecting the Account Admin credential', async () => {
   await createAdminClient(connection).post({
-    url: '/gateway/admin/upstreams/import-vlm',
+    url: '/context/admin/upstreams/import-vlm',
     query: { account_id: 'team' },
     headers: { 'X-OpenViking-Gateway-Management-Key': 'gateway-manager' },
   })
@@ -243,7 +243,7 @@ it.each(['access', 'upstreams/import-vlm', 'account/data'])(
   async (resource) => {
     await createAdminClient(connection).request({
       method: 'POST',
-      url: `/gateway/admin/${resource}`,
+      url: `/context/admin/${resource}`,
       query: { account_id: 'team' },
     })
     expect(key()).toBe('root-key')
@@ -251,7 +251,7 @@ it.each(['access', 'upstreams/import-vlm', 'account/data'])(
 )
 it('uses Root when issuing a gateway key requires reading another user credential', async () => {
   await createAdminClient(connection).post({
-    url: '/gateway/admin/keys',
+    url: '/context/admin/keys',
     query: { account_id: 'team' },
     body: { user_id: 'alice' },
   })

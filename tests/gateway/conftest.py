@@ -530,10 +530,10 @@ async def serve_gateway(tmp_path, gateway_backend, gateway_config):
     )
     app.state.test_backend = override
     async with app.router.lifespan_context(app):
-        # Requests arrive as the hosts mount the gateway: below root_path /gateway.
+        # Requests arrive as the hosts mount the gateway: below root_path /context.
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app, root_path="/gateway"),
-            base_url="http://gateway/gateway",
+            transport=httpx.ASGITransport(app=app, root_path="/context"),
+            base_url="http://gateway/context",
         ) as client:
             admin = {"X-API-Key": "admin-key"}
             minted = None
