@@ -29,7 +29,7 @@ from openviking_cli.utils.config.vectordb_config import (
 from .catalog import (
     _try_make_metadata_table_distributed,
 )
-from .connection import read_operation
+from .connection import autocommit_read_operation, read_operation
 from .fulltext import OpenGaussFulltextMixin
 from .metadata import BUILD_KEYS, SEARCH_KEYS, migrate_persisted_index_meta
 from .retrieval import (
@@ -155,7 +155,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         self._distributed = distributed
         # Serialize writes and schema changes. Scalar/fetch/aggregate reads use
         # independent pooled transactions so scans do not hold this lock.
-        self._lock = threading.RLock()
+        self._lock = self._make_lock(conn)
         self._field_names = {
             _validate_identifier(
                 field.get("FieldName") or field.get("field_name") or field.get("name", ""),
@@ -192,8 +192,15 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
     # Internal helpers
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _make_lock(conn):
+        return threading.RLock()
+
     def _cursor(self):
         return self._conn.cursor()
+
+    def _upsert_lock(self, records):
+        return self._lock
 
     def _execute(self, sql: str, params=None, fetch: bool = False):
         with self._lock:
@@ -907,7 +914,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 self._conn.commit()
             except Exception as error:
                 self._conn.rollback()
-                if getattr(error, "pgcode", None) != "23505":
+                if (getattr(error, "pgcode", None) or getattr(error, "sqlstate", None)) != "23505":
                     raise
                 retry_cursor = self._cursor()
                 try:
@@ -1344,7 +1351,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             items.append(SearchItemResult(id=record_id, fields=record, score=similarity))
         return SearchResult(data=items)
 
-    @read_operation
+    @autocommit_read_operation
     def search_by_scalar(
         self,
         index_name: str,
@@ -1396,7 +1403,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             items.append(SearchItemResult(id=record_id, fields=record, score=score_float))
         return SearchResult(data=items)
 
-    @read_operation
+    @autocommit_read_operation
     def search_by_random(
         self,
         index_name: str,
@@ -1550,7 +1557,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         used by this snapshot. Destructive external DDL fails at commit and rolls
         back through the usual upsert error path.
         """
-        column_types = self._get_column_types()
+        column_types = self._upsert_column_types(data_list)
         # The type query includes every physical column; avoid a second catalog round trip.
         all_columns = frozenset(column_types)
         return _PreparedUpsert(
@@ -1559,6 +1566,12 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             column_types,
             self._prepare_upsert_records(data_list, all_columns, column_types),
         )
+
+    def _upsert_column_types(self, data_list):
+        return self._get_column_types()
+
+    def _execute_first_upsert_update(self, cursor, statement, params, prepared, table):
+        cursor.execute(statement, params)
 
     def _prepare_upsert_records(self, data_list, all_columns, column_types):
         import uuid
@@ -1657,10 +1670,12 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         maintain_sparse = "sparse_vector" in prepared.all_columns and not self._distributed
         sparse_ids: list[str] = []
         table_identifier = _quote_identifier(self._name, kind="openGauss collection name")
-        with self._lock:
+        with self._upsert_lock(prepared_records):
             cursor = self._cursor()
             try:
-                for record_id, column_names, placeholders, values in prepared_records:
+                for index, (record_id, column_names, placeholders, values) in enumerate(
+                    prepared_records
+                ):
                     update_columns = [
                         column_name for column_name in column_names if column_name != "id"
                     ]
@@ -1681,19 +1696,15 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                         if column_name != "id"
                     ] + [record_id]
 
-                    if not update_set:
-                        cursor.execute(
-                            f'UPDATE {table_identifier} SET "id" = "id" WHERE "id" = %s',
-                            [record_id],
+                    assignments = update_set or '"id" = "id"'
+                    statement = f'UPDATE {table_identifier} SET {assignments} WHERE "id" = %s'
+                    if index == 0:
+                        self._execute_first_upsert_update(
+                            cursor, statement, update_values, prepared, table_identifier
                         )
-                        updated = cursor.rowcount
                     else:
-                        cursor.execute(
-                            f"UPDATE {table_identifier} SET {update_set} "
-                            f"WHERE {_quote_identifier('id')} = %s",
-                            update_values,
-                        )
-                        updated = cursor.rowcount
+                        cursor.execute(statement, update_values)
+                    updated = cursor.rowcount
                     if updated == 0:
                         columns_sql = ", ".join(
                             _quote_identifier(column_name) for column_name in column_names
@@ -1709,7 +1720,9 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                         except Exception as error:
                             # Only a unique race is recoverable inside this transaction.
                             # A disconnected cursor must not obscure the original failure.
-                            if getattr(error, "pgcode", None) != "23505":
+                            if (
+                                getattr(error, "pgcode", None) or getattr(error, "sqlstate", None)
+                            ) != "23505":
                                 raise
                             cursor.execute("ROLLBACK TO SAVEPOINT ov_upsert_insert")
                             if update_set:
@@ -1857,7 +1870,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             finally:
                 cursor.close()
 
-    @read_operation
+    @autocommit_read_operation
     def fetch_data(
         self, primary_keys: List[Any], output_fields: Optional[List[str]] = None
     ) -> FetchDataInCollectionResult:
@@ -1922,7 +1935,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             finally:
                 cursor.close()
 
-    @read_operation
+    @autocommit_read_operation
     def aggregate_data(
         self,
         index_name: str,
