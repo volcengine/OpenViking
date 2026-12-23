@@ -1,15 +1,12 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 import asyncio
-import contextvars
-import random
 import time
 import weakref
 from abc import ABC, abstractmethod
-from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from threading import Lock
-from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, TypeVar, Union
+from typing import Any, Awaitable, Callable, Dict, List, Optional, TypeVar, Union
 
 from openviking.models.model_error import model_error_kind
 from openviking.telemetry import get_current_telemetry
@@ -23,96 +20,6 @@ from openviking_cli.utils import get_logger
 
 T = TypeVar("T")
 logger = get_logger(__name__)
-
-
-@dataclass
-class _SharedQueryEmbedding:
-    task: "asyncio.Task[EmbedResult]"
-    waiters: int = 0
-
-
-class QueryEmbeddingCache(dict[Any, _SharedQueryEmbedding]):
-    """Own in-flight query work for one request and track its waiters."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._pending_tasks: set[asyncio.Task] = set()
-
-    async def run(
-        self,
-        key: Any,
-        factory: Callable[[], Awaitable["EmbedResult"]],
-    ) -> "EmbedResult":
-        entry = self.get(key)
-        if entry is None:
-            entry = _SharedQueryEmbedding(asyncio.create_task(factory()))
-            self[key] = entry
-            entry.task.add_done_callback(lambda done: self._discard_unsuccessful(key, entry, done))
-
-        entry.waiters += 1
-        try:
-            return await asyncio.shield(entry.task)
-        finally:
-            entry.waiters -= 1
-            if entry.waiters == 0 and not entry.task.done():
-                if self.get(key) is entry:
-                    self.pop(key, None)
-                self._pending_tasks.add(entry.task)
-                entry.task.cancel()
-
-    def _discard_unsuccessful(
-        self,
-        key: Any,
-        entry: _SharedQueryEmbedding,
-        done: "asyncio.Task[EmbedResult]",
-    ) -> None:
-        self._pending_tasks.discard(done)
-        if (done.cancelled() or done.exception() is not None) and self.get(key) is entry:
-            self.pop(key, None)
-
-    async def close(self) -> None:
-        pending = {entry.task for entry in self.values() if not entry.task.done()} | {
-            task for task in self._pending_tasks if not task.done()
-        }
-        for task in pending:
-            task.cancel()
-        if pending:
-            await asyncio.gather(*pending, return_exceptions=True)
-        self.clear()
-        self._pending_tasks.clear()
-
-
-# Request handlers install one cache around the fan-out that issues sibling
-# finds. Context copying gives every child task the same cache instance.
-query_embed_cache_var: contextvars.ContextVar[Optional[QueryEmbeddingCache]] = (
-    contextvars.ContextVar("ov_query_embed_cache", default=None)
-)
-
-
-@asynccontextmanager
-async def query_embed_cache_scope() -> AsyncIterator[None]:
-    """Install and clean up the request-scoped query embedding cache."""
-    cache = QueryEmbeddingCache()
-    token = query_embed_cache_var.set(cache)
-    try:
-        yield
-    finally:
-        await cache.close()
-        query_embed_cache_var.reset(token)
-
-
-def _query_cache_key(embedder: "EmbedderBase", embedding_input: "EmbeddingInput") -> tuple:
-    """Stable cache key for a prepared embedding input and its embedder.
-
-    Keyed by embedder identity rather than ``model_name`` so two embedder
-    instances that happen to share a name (e.g. a future dense/sparse pair)
-    never serve each other's vectors. The embedder is a long-lived process
-    singleton, so its id stays stable for the lifetime of the request scope.
-    """
-    if isinstance(embedding_input, str):
-        return (id(embedder), embedding_input)
-    return (id(embedder), repr(embedding_input))
-
 
 # A multimodal embedding input is a list of content parts, e.g.
 # [{"type": "text", "text": "..."}, {"type": "image_url", "image_url": {"url": "..."}}]
@@ -166,44 +73,35 @@ def extract_text_from_content(content: "EmbeddingInput") -> str:
 async def embed_compat(
     embedder: "EmbedderBase", content: "EmbeddingInput", *, is_query: bool = False
 ) -> "EmbedResult":
-    from contextlib import nullcontext
+    """Prepare input and invoke the embedder's async-compatible entrypoint."""
+    from contextlib import ExitStack
 
-    from openviking.observability.reporting.facts import bind_embedding_purpose
-
-    with bind_embedding_purpose("search_query") if is_query else nullcontext():
-        return await _embed_compat_impl(embedder, content, is_query=is_query)
-
-
-async def _embed_compat_impl(
-    embedder: "EmbedderBase", content: "EmbeddingInput", *, is_query: bool = False
-) -> "EmbedResult":
-    """Prepare input, then call the embedder's async-compatible entrypoint.
-
-    Accepts either a plain text string or a multimodal input (a list of content
-    parts). ``prepare_embedding_input`` downgrades multimodal inputs to text for
-    embedders that do not support images, so all embedders can be called the same
-    way.
-    """
     from openviking.config.embedding import AccountBoundEmbedder
+    from openviking.observability.reporting.facts import bind_embedding_purpose
+    from openviking.observability.reporting.token_sources import (
+        bind_dashboard_token_source_type,
+        get_dashboard_token_source_type,
+    )
     from openviking.telemetry import bind_telemetry_stage
+    from openviking_cli.exceptions import InvalidArgumentError
 
-    if isinstance(embedder, AccountBoundEmbedder):
+    with ExitStack() as stack:
         if is_query:
-            key = await embedder.query_embedding_cache_key(content)
-            return await _embed_from_request_cache(
-                key,
-                lambda: embedder.embed_compatible(content, is_query=True),
+            has_image = isinstance(content, list) and any(
+                isinstance(part, dict) and part.get("type") == "image_url" for part in content
             )
-        return await embedder.embed_compatible(content, is_query=is_query)
-    stage = "embed_query" if is_query else "embed_resource"
-    embedding_input = embedder.prepare_embedding_input(content)
-    if is_query:
-        return await _embed_from_request_cache(
-            _query_cache_key(embedder, embedding_input),
-            lambda: _embed_with_stage(embedder, embedding_input, stage),
+            if has_image and not await embedder_supports_multimodal(embedder):
+                raise InvalidArgumentError("Image search requires a multimodal embedding model.")
+            stack.enter_context(bind_embedding_purpose("search_query"))
+            stack.enter_context(get_current_telemetry().measure("search.embed_query"))
+            if get_dashboard_token_source_type() is None:
+                stack.enter_context(bind_dashboard_token_source_type("semantic_search"))
+        if isinstance(embedder, AccountBoundEmbedder):
+            return await embedder.embed_async(content, is_query=is_query)
+        stack.enter_context(bind_telemetry_stage("embed_query" if is_query else "embed_resource"))
+        return await embedder.embed_async(
+            embedder.prepare_embedding_input(content), is_query=is_query
         )
-    with bind_telemetry_stage(stage):
-        return await embedder.embed_async(embedding_input, is_query=is_query)
 
 
 async def embedder_supports_multimodal(embedder: Any) -> bool:
@@ -217,25 +115,6 @@ async def embedder_supports_multimodal(embedder: Any) -> bool:
     if isinstance(embedder, AccountBoundEmbedder):
         return await embedder.supports_multimodal_async()
     return bool(getattr(embedder, "supports_multimodal", False))
-
-
-async def _embed_from_request_cache(
-    key: Any, factory: Callable[[], Awaitable["EmbedResult"]]
-) -> "EmbedResult":
-    """Run a query embed directly or through the current request cache."""
-    cache = query_embed_cache_var.get()
-    if cache is None:
-        return await factory()
-    return await cache.run(key, factory)
-
-
-async def _embed_with_stage(
-    embedder: "EmbedderBase", embedding_input: "EmbeddingInput", stage: str
-) -> "EmbedResult":
-    from openviking.telemetry import bind_telemetry_stage
-
-    with bind_telemetry_stage(stage):
-        return await embedder.embed_async(embedding_input, is_query=True)
 
 
 def truncate_and_normalize(embedding: List[float], dimension: Optional[int]) -> List[float]:
@@ -363,10 +242,6 @@ class EmbedderBase(ABC):
         """
         pass
 
-    def embed_query(self, text: str) -> EmbedResult:
-        """Embed query text with explicit retrieval-side semantics."""
-        return self.embed(text, is_query=True)
-
     async def embed_async(self, content: "EmbeddingInput", is_query: bool = False) -> EmbedResult:
         """Async embed text or multimodal content.
 
@@ -375,9 +250,6 @@ class EmbedderBase(ABC):
         third-party embedders that only implement the sync interface.
         """
         return self.embed(content, is_query=is_query)
-
-    async def embed_query_async(self, text: str) -> EmbedResult:
-        return await self.embed_async(text, is_query=True)
 
     def close(self):
         """Release resources, subclasses can override as needed"""
@@ -739,71 +611,6 @@ class CompositeHybridEmbedder(HybridEmbedderBase):
     def close(self):
         self.dense_embedder.close()
         self.sparse_embedder.close()
-
-
-def exponential_backoff_retry(
-    func: Callable[[], T],
-    max_wait: float = 10.0,
-    base_delay: float = 0.5,
-    max_delay: float = 2.0,
-    jitter: bool = True,
-    is_retryable: Optional[Callable[[Exception], bool]] = None,
-    logger=None,
-) -> T:
-    """
-    指数退避重试函数
-
-    Args:
-        func: 要执行的函数
-        max_wait: 最大总等待时间（秒）
-        base_delay: 基础延迟时间（秒）
-        max_delay: 单次最大延迟时间（秒）
-        jitter: 是否添加随机抖动
-        is_retryable: 判断异常是否可重试的函数
-        logger: 日志记录器
-
-    Returns:
-        函数执行结果
-
-    Raises:
-        最后一次尝试的异常
-    """
-    start_time = time.time()
-    attempt = 0
-
-    while True:
-        try:
-            return func()
-        except Exception as e:
-            attempt += 1
-            elapsed = time.time() - start_time
-
-            if elapsed >= max_wait:
-                # The caller decides whether this exhausted retry is a final failure.
-                raise
-
-            if is_retryable and not is_retryable(e):
-                raise
-
-            delay = min(base_delay * (2 ** (attempt - 1)), max_delay)
-
-            if jitter:
-                delay = delay * (0.5 + random.random())
-
-            remaining_time = max_wait - elapsed
-            delay = min(delay, remaining_time)
-
-            if logger:
-                logger.info(
-                    "retry operation=embed attempt=%d delay=%.2fs elapsed_seconds=%.2f error_type=%s",
-                    attempt,
-                    delay,
-                    elapsed,
-                    type(e).__name__,
-                    extra={"operation": "embed", "error_type": type(e).__name__},
-                )
-
-            time.sleep(delay)
 
 
 class FailoverEmbedder(EmbedderBase):

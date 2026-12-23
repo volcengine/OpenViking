@@ -21,7 +21,6 @@ from openviking.core.namespace_constants import SYSTEM_EXAMPLE_SKILLS_ROOT
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.skill_loader import SkillLoader, validate_skill_format
 from openviking.core.uri_validation import validate_request_viking_uri
-from openviking.models.embedder.base import query_embed_cache_scope
 from openviking.retrieve.skill_results import skill_root_uri
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
@@ -620,66 +619,35 @@ async def find_skills(
         user_root = f"{canonical_user_root(_ctx)}/skills"
         agent_root = "viking://agent/skills"
 
-        # Both finds embed the same query text, so wrap the fan-out in the
-        # request-scoped cache to reuse the first in-flight embed.
-        async with query_embed_cache_scope():
-            user_execution, agent_execution = await asyncio.gather(
-                run_operation(
-                    operation="skills.find",
-                    telemetry=request.telemetry,
-                    fn=lambda: service.search.find_skills(
-                        query=request.query,
-                        ctx=_ctx,
-                        target_uri=user_root,
-                        limit=request.limit,
-                        score_threshold=request.score_threshold,
-                        level=request.level,
-                    ),
-                ),
-                run_operation(
-                    operation="skills.find",
-                    telemetry=request.telemetry,
-                    fn=lambda: service.search.find_skills(
-                        query=request.query,
-                        ctx=_ctx,
-                        target_uri=agent_root,
-                        limit=request.limit,
-                        score_threshold=request.score_threshold,
-                        level=request.level,
-                    ),
-                ),
-            )
-
-        user_result = user_execution.result
-        user_result_dict = (
-            user_result.to_dict() if hasattr(user_result, "to_dict") else dict(user_result or {})
+        execution = await run_operation(
+            operation="skills.find",
+            telemetry=request.telemetry,
+            fn=lambda: service.search.find_skills(
+                query=request.query,
+                ctx=_ctx,
+                target_uri=[user_root, agent_root],
+                limit=request.limit,
+                score_threshold=request.score_threshold,
+                level=request.level,
+            ),
         )
-        user_hits = [
+        result = execution.result
+        result_dict = result.to_dict() if hasattr(result, "to_dict") else dict(result or {})
+        hits = [
             await _skill_summary_from_hit(hit, service, _ctx)
-            for hit in user_result_dict.get("skills", [])
+            for hit in result_dict.get("skills", [])
         ]
-
-        agent_result = agent_execution.result
-        agent_result_dict = (
-            agent_result.to_dict() if hasattr(agent_result, "to_dict") else dict(agent_result or {})
-        )
-        agent_hits = [
-            await _skill_summary_from_hit(hit, service, _ctx)
-            for hit in agent_result_dict.get("skills", [])
-        ]
-
-        merged_hits = [*user_hits, *agent_hits]
-        merged_hits.sort(key=lambda hit: (-hit.get("score", 0), hit["root_uri"]))
-        merged_hits = merged_hits[: request.limit]
+        hits.sort(key=lambda hit: (-hit.get("score", 0), hit["root_uri"]))
+        hits = hits[: request.limit]
 
         return Response(
             status="ok",
             result={
                 "root_uris": [user_root, agent_root],
-                "skills": merged_hits,
-                "total": len(merged_hits),
+                "skills": hits,
+                "total": len(hits),
             },
-            telemetry=user_execution.telemetry,
+            telemetry=execution.telemetry,
         ).model_dump(exclude_none=True)
 
 

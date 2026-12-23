@@ -294,8 +294,7 @@ class MemoryReadTool(MemoryTool):
                 "uri": {
                     "type": "string",
                     "description": (
-                        "Memory URI to read. e.g., current user: "
-                        "'viking://~/memories/profile.md'"
+                        "Memory URI to read. e.g., current user: 'viking://~/memories/profile.md'"
                     ),
                 },
                 "offset": {
@@ -408,12 +407,14 @@ class MemorySearchTool(MemoryTool):
                 target_uri = ctx.default_search_uris
             limit = kwargs.get("limit", 10)
             request_ctx = ctx.request_ctx if ctx else None
+            from openviking.service.search.service import SearchService
+
             # 多搜索 10 个，过滤抽象文件后再截断
-            search_result = await ctx.viking_fs.search(
+            search_result = await SearchService(ctx.viking_fs, max_retries=None).search(
                 query,
+                ctx=request_ctx,
                 target_uri=target_uri,
                 limit=limit + 10,
-                ctx=request_ctx,
             )
             return optimize_search_result(search_result.to_dict(), limit=limit)
         except Exception as e:
@@ -456,8 +457,7 @@ class MemoryLsTool(MemoryTool):
                 "uri": {
                     "type": "string",
                     "description": (
-                        "Directory URI to list. e.g., current user: "
-                        "'viking://~/memories'"
+                        "Directory URI to list. e.g., current user: 'viking://~/memories'"
                     ),
                 },
                 "recursive": {
