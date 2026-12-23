@@ -30,4 +30,14 @@ test('installation checks each existing instance with its pinned OV config', asy
     return { usable: checked.length === 1, reason: 'offline' };
   } }), /b.*offline/);
   assert.deepEqual(checked, ['a', 'b'].map((id) => path.join(home, id, 'ov.json')));
+  // Every instance is checked, and each one that fails gets a line of its own
+  // with how to change its connection.
+  await assert.rejects(checkInstallationOV({ env: { HOME: home, OV_SUPERAGENT_CONFIG: manifest }, detect: async () => ({ usable: false, reason: 'offline' }) }),
+    (error) => {
+      const lines = error.message.split('\n');
+      assert.equal(lines.length, 2);
+      assert.match(lines[0], /^实例 a 的 OpenViking 不可用：offline。.*ovsa setup/);
+      assert.match(lines[1], /^实例 b 的 OpenViking 不可用：offline。/);
+      return true;
+    });
 });

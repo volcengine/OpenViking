@@ -16,8 +16,9 @@
 #   irm https://openviking.ai/superagent/install.ps1 | iex
 #   irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 # The channel is published to the TOS bucket and to GitHub Releases: both are
-# asked for the latest version at once, the first to answer serves the package,
-# and the other serves the same version when that download fails.
+# asked for the latest version at once and the first to answer names it, both
+# start downloading that package for a few seconds and the faster one serves
+# it, and the other serves the same version when that download fails.
 # Options: -File <zip>, -Version <version>, -DownloadBase <url>,
 # -Destination <dir>, -Lang <zh|en>, -NoSetup.
 # OV_SUPERAGENT_VERSION and OV_SUPERAGENT_DOWNLOAD_BASE also work with irm | iex.
@@ -26,7 +27,8 @@
 # Environment: OV_SUPERAGENT_LANG picks the language, NO_COLOR turns the colours off,
 # OV_SUPERAGENT_HOME overrides the installer destination for tests only,
 # OV_SUPERAGENT_GITHUB_BASE overrides the GitHub Releases location,
-# OV_SUPERAGENT_SOURCE (tos or github) names the source to try first,
+# OV_SUPERAGENT_SOURCE (tos or github) names the source to ask first for the
+# latest version and to prefer when both are equally fast,
 # OV_SUPERAGENT_RESOLVE_URL overrides the version query that counts the install
 # (empty skips it); DO_NOT_TRACK (any value but empty or 0) skips it too.
 [CmdletBinding()]
@@ -746,6 +748,81 @@ function Test-Checksum([string]$archive) {
     return ((Get-Sha256 $archive) -ieq $expected)
 }
 
+# Which source serves this package fastest, measured on the package itself.
+# The latest version is a few bytes, so the source that answers it first is
+# only the one with the shortest round trip, which may still deliver 100 MB
+# slowly. Every source downloads the first $ProbeBytes of the package at once,
+# for at most $ProbeSeconds; the speed counts from the first byte. Returns the
+# sources fastest first, each with its speed in bytes per second (-1: it
+# served nothing; it stays a fallback), equal speeds in the order given. Any
+# trouble measuring leaves the order as it was.
+$ProbeBytes = 8MB
+$ProbeSeconds = 5
+function Measure-Sources($sources, [string]$version, [string]$name) {
+    $measure = {
+        param([string]$url, [int]$bytes, [int]$seconds)
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $result = @{ Got = 0; First = $null; Total = 0.0 }
+        try {
+            $request = [Net.HttpWebRequest]::Create($url)
+            $request.AddRange(0, $bytes - 1)
+            $request.Timeout = $seconds * 1000
+            $request.ReadWriteTimeout = $seconds * 1000
+            $response = $request.GetResponse()
+            try {
+                $stream = $response.GetResponseStream()
+                $buffer = New-Object byte[] 65536
+                while ($result.Got -lt $bytes -and $clock.Elapsed.TotalSeconds -lt $seconds) {
+                    $read = $stream.Read($buffer, 0, $buffer.Length)
+                    if ($read -le 0) { break }
+                    if ($null -eq $result.First) { $result.First = $clock.Elapsed.TotalSeconds }
+                    $result.Got += $read
+                }
+            } finally { $response.Close() }
+        } catch {}
+        $result.Total = $clock.Elapsed.TotalSeconds
+        return $result
+    }
+    $runs = @()
+    $ranked = @()
+    try {
+        foreach ($source in $sources) {
+            $shell = [PowerShell]::Create()
+            [void]$shell.AddScript($measure).AddArgument("$($source.Prefix)$version/$name").AddArgument($ProbeBytes).AddArgument($ProbeSeconds)
+            $runs += @{ Source = $source; Shell = $shell; Handle = $shell.BeginInvoke() }
+        }
+        # Short waits, so Ctrl+C is not held up; a read the time-outs did not
+        # end is left behind.
+        $deadline = [DateTime]::UtcNow.AddSeconds(2 * $ProbeSeconds + 2)
+        foreach ($run in $runs) {
+            while (-not $run.Handle.IsCompleted -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+            $speed = -1
+            if ($run.Handle.IsCompleted) {
+                $result = @($run.Shell.EndInvoke($run.Handle))[0]
+                if ($result -and $result.Got -gt 0 -and $null -ne $result.First) {
+                    $speed = [long]($result.Got / [Math]::Max($result.Total - $result.First, 0.001))
+                }
+            }
+            # Stable: a source moves ahead only of slower ones.
+            $at = $ranked.Count
+            while ($at -gt 0 -and $ranked[$at - 1].Speed -lt $speed) { $at-- }
+            $entry = @{ Source = $run.Source; Speed = $speed }
+            $ranked = @($ranked | Select-Object -First $at) + @($entry) + @($ranked | Select-Object -Skip $at)
+        }
+    } catch {
+        return ,@($sources | ForEach-Object { @{ Source = $_; Speed = -1 } })
+    } finally {
+        foreach ($run in $runs) { if ($run.Handle.IsCompleted) { $run.Shell.Dispose() } else { [void]$run.Shell.BeginStop($null, $null) } }
+    }
+    return ,$ranked
+}
+# A speed in bytes per second, as people read it.
+function Format-Speed([long]$speed) {
+    if ($speed -lt 0) { return (M '测速失败' 'failed') }
+    if ($speed -ge 104858) { return ('{0:0.0} MB/s' -f ($speed / 1MB)) }
+    return ('{0} KB/s' -f [long]($speed / 1KB))
+}
+
 # Resolve a version once, then use its versioned objects, never the mutable ZIP
 # alias. A missing checksum is fatal for downloads, optional only for local files.
 # The checksum and the package always come from one source; when either fails
@@ -770,7 +847,7 @@ function Download-Package {
         }
         if ($latest.Version) {
             $Version = $latest.Version
-            # The source that answered first serves the download.
+            # The source that answered first leads, until the speed test.
             $sources = @($latest.Source) + @($sources | Where-Object { $_.Name -ne $latest.Source.Name })
         } elseif ($latest.Invalid -or $invalid) {
             # A source answered, but not with a version: refused, as before.
@@ -790,6 +867,13 @@ function Download-Package {
     $InstallerState.DownloadDir = Join-Path ([IO.Path]::GetTempPath()) ('superagent-download-' + [guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($InstallerState.DownloadDir)
     $target = Join-Path $InstallerState.DownloadDir $name
+    if ($sources.Count -gt 1) {
+        # The faster source serves the package, not the first to answer.
+        $measured = Measure-Sources $sources $Version $name
+        $sources = @($measured | ForEach-Object { $_.Source })
+        $speeds = @($measured | ForEach-Object { "$(([uri]$_.Source.Prefix).Authority) $(Format-Speed $_.Speed)" })
+        Ok ((M '测速  ' 'Speed   ') + ($speeds -join ' · '))
+    }
     Note (M "下载 OpenViking SuperAgent $Version" "Downloading OpenViking SuperAgent $Version")
     for ($i = 0; $i -lt $sources.Count; $i++) {
         $base = $sources[$i].Prefix + $Version

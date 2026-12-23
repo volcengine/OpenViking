@@ -18,14 +18,18 @@
 # --lang <zh|en>.
 # Downloads: every release is published to two places, the TOS bucket in Beijing
 # and GitHub Releases. Without --version, both are asked for `latest` at once and
-# the first to answer serves the install; the checksum and the archive always
-# come from one place, and when either fails (missing, network, SHA-256
-# mismatch) the same version is fetched from the other place instead.
+# the first to answer names the version. Either way both then download the
+# first 8 MB of that version's archive at once, for at most 5 seconds, and the
+# faster one serves the install. The checksum and the archive always come from
+# one place, and when either fails (missing, network, SHA-256 mismatch, or
+# slower than half of what the other place measured, for 10 seconds) the same
+# version is fetched from the other place instead.
 # Environment: OV_SUPERAGENT_DOWNLOAD_BASE overrides where releases are downloaded from
 # (that location only, unless OV_SUPERAGENT_GITHUB_BASE is set as well);
 # OV_SUPERAGENT_GITHUB_BASE overrides the GitHub Releases location (empty skips it);
 # OV_SUPERAGENT_SOURCE (tos or github, set by the bootstrap) names the place to
-# try first, without a race; OV_SUPERAGENT_LANG picks the language; NO_COLOR turns the colours off;
+# ask for `latest` first, without a race, and to prefer when both are equally fast;
+# OV_SUPERAGENT_LANG picks the language; NO_COLOR turns the colours off;
 # OV_SUPERAGENT_RESOLVE_URL overrides the version query that counts the install
 # (empty skips it); DO_NOT_TRACK (any value but empty or 0) skips it too.
 # Native Termux: LARK_CLI_BIN may select an absolute executable instead of PATH.
@@ -218,26 +222,47 @@ sail() { # bytes total tick first
   printf '\r%s[2K  %s%s%s\\____/%s%s%s  %s\n' "$ESC" "$SEA" "$(waves "$at" "$3")" "$HULL" "$GRAY" "$(dots $((LANE - at)))" "$RESET" "$status" >&2
 }
 
-# Downloads $1 to $2, drawing the boat while it runs.
-download() {
-  if [ "$FANCY" = 0 ]; then fetch "$1" "$2"; return; fi
-  total=$(size_of "$1")
-  fetch "$1" "$2" &
+# Downloads $1 to $2, drawing the boat while it runs. With $3, a speed in
+# bytes per second, the download is given up when any SLOW_SECONDS of it
+# bring fewer than that many bytes a second; SLOW says so.
+SLOW_SECONDS=10
+download() { # url file [minimum speed]
+  floor=${3:-0}
+  SLOW=0
+  if [ "$FANCY" = 0 ] && [ "$floor" = 0 ]; then fetch "$1" "$2"; return; fi
+  total=0
+  [ "$FANCY" = 0 ] || total=$(size_of "$1")
+  # curl itself, not a subshell around it, so that giving up stops it.
+  curl -fsSL --retry 3 -o "$2" "$1" &
   BUSY=$!
   tick=0
-  printf '%s[?25l' "$ESC" >&2
-  sail 0 "$total" 0 1
+  mark=0
+  since=$(date +%s)
+  if [ "$FANCY" = 1 ]; then printf '%s[?25l' "$ESC" >&2; sail 0 "$total" 0 1; fi
   while kill -0 "$BUSY" 2>/dev/null; do
     sleep 0.1
     tick=$((tick + 1))
     got=0
     [ ! -f "$2" ] || got=$(wc -c < "$2" | tr -d ' ')
-    sail "$got" "$total" "$tick" 0
+    [ "$FANCY" = 0 ] || sail "$got" "$total" "$tick" 0
+    [ "$floor" -gt 0 ] && [ $((tick % 10)) = 0 ] || continue
+    now=$(date +%s)
+    # A retry starts the file again, and the measured stretch with it.
+    if [ "$got" -lt "$mark" ]; then mark=$got; since=$now; continue; fi
+    [ $((now - since)) -ge "$SLOW_SECONDS" ] || continue
+    if [ $((got - mark)) -lt $((floor * (now - since))) ]; then
+      SLOW=1
+      kill "$BUSY" 2>/dev/null || true
+      break
+    fi
+    mark=$got
+    since=$now
   done
   status=0
   wait "$BUSY" || status=$?
   BUSY=""
-  printf '%s[3A\r%s[J%s[?25h' "$ESC" "$ESC" "$ESC" >&2
+  [ "$FANCY" = 0 ] || printf '%s[3A\r%s[J%s[?25h' "$ESC" "$ESC" "$ESC" >&2
+  [ "$SLOW" = 0 ] || status=1
   return "$status"
 }
 
@@ -323,7 +348,8 @@ race_latest() {
   return 1
 }
 # Fetches the checksum and the archive of $VERSION from one source and checks
-# one against the other. On failure FAILED says what went wrong.
+# one against the other; $2, when set, is the slowest speed accepted for the
+# archive (download). On failure FAILED says what went wrong.
 VERIFIED=0
 from_source() {
   dir=$(release_url "$1" "$VERSION")
@@ -334,8 +360,12 @@ from_source() {
   fi
   EXPECTED=$(cut -d' ' -f1 < "$TMP/sha256")
   STARTED=$(date +%s)
-  if ! download "$dir/$NAME" "$TMP/$NAME"; then
-    FAILED=$(m "下载失败：${NAME}" "download failed: ${NAME}")
+  if ! download "$dir/$NAME" "$TMP/$NAME" "${2:-0}"; then
+    if [ "$SLOW" = 1 ]; then
+      FAILED=$(m "下载太慢：${SLOW_SECONDS} 秒里不到 $(per_second "$2")" "download too slow: under $(per_second "$2") for ${SLOW_SECONDS}s")
+    else
+      FAILED=$(m "下载失败：${NAME}" "download failed: ${NAME}")
+    fi
     return 1
   fi
   ok "$(m '下载' 'Download')  ${GRAY}$(mb "$(wc -c < "$TMP/$NAME" | tr -d ' ')") MB · $(($(date +%s) - STARTED))s · $(host_of "$dir")${RESET}"
@@ -344,6 +374,63 @@ from_source() {
     return 1
   fi
   VERIFIED=1
+}
+
+# Which source serves this archive fastest, measured on the archive itself.
+# `latest` is a few bytes, so the source that answers it first is only the
+# one with the shortest round trip, which may still deliver 100 MB slowly.
+# Every source downloads the first PROBE_BYTES of the archive at once, for at
+# most PROBE_SECONDS, into $TMP/probe.<source>: HTTP status, bytes, seconds to
+# the first byte, seconds in all.
+PROBE_BYTES=8388608
+PROBE_SECONDS=5
+probe_sources() {
+  for src in $SOURCES; do
+    curl -sL -r "0-$((PROBE_BYTES - 1))" -m "$PROBE_SECONDS" -o /dev/null \
+      -w '%{http_code} %{size_download} %{time_starttransfer} %{time_total}' \
+      "$(release_url "$src" "$VERSION")/$NAME" >"$TMP/probe.$src" 2>/dev/null &
+    set_job "$src" $!
+  done
+  for src in $SOURCES; do
+    wait "$(job_of "$src")" 2>/dev/null || true
+    set_job "$src" ""
+  done
+}
+# A speed in bytes per second, as people read it.
+per_second() { if [ "$1" -ge 104858 ]; then printf '%s MB/s' "$(mb "$1")"; else printf '%d KB/s' $(($1 / 1024)); fi; }
+# Orders SOURCES by the speed measured after the first byte, fastest first,
+# and keeps the speeds in $TMP/ranked. A source that served nothing goes last
+# but stays a fallback, and equal speeds keep the order SOURCES had.
+rank_sources() {
+  ranked=$(for src in $SOURCES; do printf '%s %s\n' "$src" "$(cat "$TMP/probe.$src" 2>/dev/null || true)"; done | awk '
+    {
+      got = $3 + 0; secs = $5 - $4
+      rate = ($2 == "200" || $2 == "206") && got > 0 ? int(got / (secs > 0.001 ? secs : 0.001)) : -1
+      n++; name[n] = $1; speed[n] = rate
+      for (i = n; i > 1 && speed[i] > speed[i - 1]; i--) {
+        s = name[i]; name[i] = name[i - 1]; name[i - 1] = s
+        s = speed[i]; speed[i] = speed[i - 1]; speed[i - 1] = s
+      }
+    }
+    END { for (i = 1; i <= n; i++) printf "%s %d\n", name[i], speed[i] }')
+  printf '%s\n' "$ranked" > "$TMP/ranked"
+  SOURCES=""
+  measured=""
+  while read -r src rate; do
+    SOURCES="${SOURCES:+$SOURCES }$src"
+    if [ "$rate" -ge 0 ]; then speed=$(per_second "$rate"); else speed=$(m '测速失败' 'failed'); fi
+    measured="${measured:+$measured · }$(host_of "$(release_url "$src" "$VERSION")") ${speed}"
+  done <<EOF
+$ranked
+EOF
+  ok "$(m '测速' 'Speed   ')  ${GRAY}${measured}${RESET}"
+}
+# The slowest the archive may come from $1 before the next source takes over:
+# half of what the next source measured. 0 (no limit) for the last source,
+# when the next one measured nothing, or without a speed test.
+floor_after() {
+  [ -f "$TMP/ranked" ] || { echo 0; return; }
+  awk -v src="$1" 'found { limit = ($2 > 0) ? int($2 / 2) : 0; print limit; done = 1; exit } $1 == src { found = 1 } END { if (!done) print 0 }' "$TMP/ranked"
 }
 
 header() {
@@ -397,10 +484,16 @@ else
   case "$VERSION" in ''|*[!0-9A-Za-z._-]*) die "$(m "版本号无效：${VERSION}" "invalid version: ${VERSION}")" ;; esac
   NAME="superagent-$VERSION-$PLATFORM.tar.gz"
   header "$VERSION"
+  case "$SOURCES" in
+    *" "*)
+      spin "$(m '测速' 'Measuring download speed')" probe_sources
+      rank_sources
+      ;;
+  esac
   FAILED=""
   for src in $SOURCES; do
     FAILED=""
-    from_source "$src" && break
+    from_source "$src" "$(floor_after "$src")" && break
     [ "$src" = "${SOURCES##* }" ] || note "$(m "$(host_of "$(release_url "$src" "$VERSION")")：${FAILED}；改从另一个下载源获取" "$(host_of "$(release_url "$src" "$VERSION")"): ${FAILED}; trying the other download source")"
   done
   [ -z "$FAILED" ] || die "$FAILED"
@@ -553,15 +646,19 @@ fi
 
 CONFIG_FILE="${OV_SUPERAGENT_CONFIG:-$OV_SUPERAGENT_HOME/config.json}"
 if [ ! -f "$CONFIG_FILE" ] && [ "$RUN_SETUP" = 1 ] && [ -t 1 ] && { : </dev/tty; } 2>/dev/null; then SETUP_NEXT=1; else SETUP_NEXT=0; fi
-# Setup, when it runs next, asks for OpenViking itself. Otherwise nobody is
-# asked: each instance's own connection, or for a first install the default
-# one, must work before the release is switched.
+# Setup, when it runs next, asks for OpenViking itself. Otherwise each
+# instance's own connection, or for a first install the default one, is
+# checked. A release installs and starts without OpenViking, and an instance's
+# connection is changed in setup, so one that fails does not stop the install:
+# it is reported at the end with how to change it.
+OV_PROBLEM=""
 if [ "$SETUP_NEXT" = 0 ]; then
-  if ! OV_SUPERAGENT_LANG="$UI_LANG" "$PENDING/$DIR/node/bin/node" "$PENDING/$DIR/packages/cli/src/check-ov.mjs"; then
-    rm -rf "$PENDING"
-    die "$(m 'OpenViking 检查未通过，未切换安装版本' 'OpenViking check failed; the installed release was not changed')"
+  if OV_SUPERAGENT_LANG="$UI_LANG" "$PENDING/$DIR/node/bin/node" "$PENDING/$DIR/packages/cli/src/check-ov.mjs" 2>"$TMP/ov-check"; then
+    ok "$(m 'OpenViking 已就绪' 'OpenViking is ready')"
+  else
+    OV_PROBLEM=$(cat "$TMP/ov-check")
+    [ -n "$OV_PROBLEM" ] || OV_PROBLEM=$(m 'OpenViking 检查没有完成' 'the OpenViking check did not finish')
   fi
-  ok "$(m 'OpenViking 已就绪' 'OpenViking is ready')"
 fi
 
 # Do not disable a working legacy service until all staged checks succeeded
@@ -629,17 +726,25 @@ kill "$LEASE" 2>/dev/null || true
 LEASE=""
 rmdir "$LOCK" 2>/dev/null || true
 LOCK=""
+# What the OpenViking check found, line by line, under one warning.
+report_ov() {
+  [ -n "$OV_PROBLEM" ] || return 0
+  warn "$(m 'OpenViking 检查未通过（不影响安装）：' 'the OpenViking check failed (the install is not affected):')"
+  printf '%s\n' "$OV_PROBLEM" | while IFS= read -r line; do [ -z "$line" ] || note "$line"; done
+}
 # Instances live in the config; without one this machine still needs setup,
 # however often the installer has run.
 if [ -f "$CONFIG_FILE" ]; then
   if [ "$CHANGED" = 1 ] && [ -n "$PREVIOUS" ]; then
     note "$(m "运行中的实例还在旧版本上：执行 ${BOLD}ovsa restart${RESET} 换到 ${VERSION}" "running instances are on the old release: ${BOLD}ovsa restart${RESET} moves them to ${VERSION}")"
   fi
+  report_ov
 elif [ "$SETUP_NEXT" = 1 ]; then
   cleanup
   trap - EXIT INT TERM
   if [ -n "$LANG_FLAG" ]; then exec "$OV_SUPERAGENT_HOME/bin/ov-superagent" setup --lang "$LANG_FLAG" </dev/tty; fi
   exec "$OV_SUPERAGENT_HOME/bin/ov-superagent" setup </dev/tty
 else
+  report_ov
   note "$(m '下一步：运行' 'next: run') $(short "$OV_SUPERAGENT_HOME/bin/ovsa") setup"
 fi

@@ -172,7 +172,7 @@ async function handleRequest(message) {
     }
     write(resultMessage(message.id, result));
   } catch (error) {
-    write(resultMessage(message.id, null, safeError(error)));
+    write(resultMessage(message.id, null, error ?? 'connector request failed'));
   }
 }
 

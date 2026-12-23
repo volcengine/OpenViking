@@ -6,19 +6,24 @@
 // file keeps what can be decided before a session exists (setup probes,
 // availability, configuration) away from the transport.
 
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
 
-import { findExecutable } from './platform/index.mjs';
+import { findExecutable, spawn as spawnProcess, spawnDetached, terminateProcessTree } from './platform/index.mjs';
 import { turnFailure as runtimeFailure } from './runtime-input.mjs';
 import { isOpenViking } from './ov-isolation.mjs';
 
 const execFile = promisify(execFileCallback);
 
 export const QODER_RUNTIME_ID = 'qoder';
+// Daemon protocol and client version shared by the live driver and one-shot
+// model discovery (measured on qoderclicn 1.1.104 / 1.1.112).
+export const QODER_DAEMON_PROTOCOL_VERSION = 2;
+export const QODER_SDK_CLIENT_VERSION = '1.0.61';
 
 // Explicit opt-in only; never discover or rewrite the owner's config files.
 export function qoderAdditionalMcpServers(config = {}) {
@@ -157,17 +162,208 @@ export function qoderModelEntries(models, currentModel = '') {
   return (Array.isArray(models) ? models : []).map((model) => {
     const id = String(model?.value ?? model?.id ?? model?.key ?? '');
     if (!id) return null;
+    const displayName = model?.displayName ?? model?.display_name ?? undefined;
     const thinking = model?.thinking_config?.enabled?.efforts
       ?? model?.thinkingConfig?.enabled?.efforts
       ?? {};
     return {
       id,
-      name: model?.displayName ?? model?.display_name ?? undefined,
+      ...(displayName ? { displayName } : {}),
       resolvedModel: model?.serverModel?.key ?? undefined,
       efforts: Object.keys(thinking ?? {}),
       isDefault: Boolean(model?.isDefault ?? model?.is_default ?? (currentModel && id === currentModel)),
     };
   }).filter(Boolean);
+}
+
+// Discover Qoder's account model catalogue without starting a router session
+// or persisting a transcript. `daemon.get_models` answers immediately on
+// builds that populate it at daemon init; otherwise an ephemeral session
+// (`--no-session-persistence`) triggers `available_models_update` / session
+// `initialize` and is closed before exit.
+export async function discoverQoderModels(config = {}, {
+  env = process.env,
+  timeoutMs = 15_000,
+  spawnImpl = spawnProcess,
+} = {}) {
+  const bin = qoderCliBin(config, env) || String(config.qoderBin ?? '').trim();
+  if (!bin) return [];
+  const childEnv = {
+    ...env,
+    ...qoderLaunchEnv(config, env),
+    QODER_AGENT_SDK_DAEMON: '1',
+    QODER_AGENT_SDK_ENTRYPOINT: 'sdk-ts',
+    QODER_AGENT_SDK_VERSION: QODER_SDK_CLIENT_VERSION,
+  };
+  delete childEnv.NODE_OPTIONS;
+
+  return await new Promise((resolve, reject) => {
+    let child;
+    try {
+      child = spawnImpl(bin, ['--sdk'], {
+        cwd: config.workspace || os.homedir(),
+        env: childEnv,
+        shell: false,
+        detached: spawnDetached,
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'ignore'],
+      });
+    } catch (error) {
+      reject(error);
+      return;
+    }
+
+    let settled = false;
+    let buffer = '';
+    let activeSessionId = null;
+    let discovered = null;
+    let closing = false;
+    const ephemeralSessionId = randomUUID();
+
+    const finish = (error, result = []) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { child.stdin?.end(); } catch { /* ignore */ }
+      try { terminateProcessTree(child); } catch {
+        try { child.kill(); } catch { /* ignore */ }
+      }
+      if (error) reject(error);
+      else resolve(result);
+    };
+
+    const send = (frame) => {
+      if (settled) return;
+      child.stdin.write(`${JSON.stringify(frame)}\n`);
+    };
+
+    const closeAndResolve = (entries) => {
+      if (activeSessionId && !closing) {
+        closing = true;
+        discovered = entries;
+        try {
+          send({
+            type: 'control_request',
+            request_id: 'sdk_daemon_close',
+            session_id: activeSessionId,
+            request: { type: 'daemon.close_session' },
+          });
+        } catch {
+          finish(null, entries);
+        }
+        return;
+      }
+      finish(null, entries);
+    };
+
+    const handleMessage = (message) => {
+      if (settled || !message || typeof message !== 'object') return;
+      if (message.type === 'system' && message.subtype === 'available_models_update') {
+        const list = message.models ?? message.available_models ?? message.availableModels ?? message.data?.models;
+        if (Array.isArray(list) && list.length > 0) discovered = qoderModelEntries(list);
+        return;
+      }
+      if (message.type !== 'control_response') return;
+      const response = message.response ?? {};
+      const requestId = response.request_id;
+      if (requestId === 'sdk_daemon_close') {
+        finish(null, discovered ?? []);
+        return;
+      }
+      if (response.subtype === 'error') {
+        finish(new Error(response.error || 'Qoder model discovery failed'));
+        return;
+      }
+      const payload = response.response ?? {};
+      if (requestId === 'sdk_daemon_init') {
+        send({ type: 'control_request', request_id: 'sdk_daemon_models_1', request: { type: 'daemon.get_models' } });
+      } else if (requestId === 'sdk_daemon_models_1') {
+        if (Array.isArray(payload.models) && payload.models.length > 0) {
+          closeAndResolve(qoderModelEntries(payload.models));
+        } else {
+          send({
+            type: 'control_request',
+            request_id: 'sdk_daemon_open',
+            request: {
+              type: 'daemon.open_session',
+              cwd: config.workspace || os.homedir(),
+              worker_args: [
+                '--print',
+                '--output-format', 'stream-json',
+                '--input-format', 'stream-json',
+                '--no-session-persistence',
+                '--setting-sources', '',
+                '--disable-builtin-skills',
+                '--session-id', ephemeralSessionId,
+              ],
+            },
+          });
+        }
+      } else if (requestId === 'sdk_daemon_open') {
+        activeSessionId = message.session_id ?? payload.session_id ?? ephemeralSessionId;
+        send({
+          type: 'control_request',
+          request_id: 'sdk_session_init',
+          session_id: activeSessionId,
+          request: {
+            type: 'initialize',
+            modelPolicyProvider: false,
+            supportsCatalogReadyInitialize: true,
+            supportsAvailableModelsUpdate: true,
+          },
+        });
+      } else if (requestId === 'sdk_session_init') {
+        if (Array.isArray(payload.models) && payload.models.length > 0) {
+          closeAndResolve(qoderModelEntries(payload.models));
+        } else if (discovered?.length) {
+          closeAndResolve(discovered);
+        } else {
+          send({ type: 'control_request', request_id: 'sdk_daemon_models_2', request: { type: 'daemon.get_models' } });
+        }
+      } else if (requestId === 'sdk_daemon_models_2') {
+        closeAndResolve(Array.isArray(payload.models) && payload.models.length > 0 ? qoderModelEntries(payload.models) : (discovered ?? []));
+      }
+    };
+
+    const timer = setTimeout(() => {
+      finish(discovered?.length ? null : new Error('Qoder model discovery timed out'), discovered ?? []);
+    }, timeoutMs);
+    timer.unref?.();
+
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk;
+      let newline;
+      while ((newline = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, newline).trim();
+        buffer = buffer.slice(newline + 1);
+        if (!line) continue;
+        try {
+          handleMessage(JSON.parse(line));
+        } catch { /* ignore non-JSON output */ }
+      }
+    });
+    child.once('error', (error) => finish(error));
+    child.once('exit', () => {
+      if (!settled) finish(null, discovered ?? []);
+    });
+
+    try {
+      send({
+        type: 'control_request',
+        request_id: 'sdk_daemon_init',
+        request: {
+          type: 'daemon.initialize',
+          daemon_protocol_version: QODER_DAEMON_PROTOCOL_VERSION,
+          sdk_version: QODER_SDK_CLIENT_VERSION,
+          capabilities: ['multi_session_v2'],
+          auth: qoderAuthPayload(config, env),
+        },
+      });
+    } catch (error) {
+      finish(error);
+    }
+  });
 }
 
 // Router and one-shot workers interpret Qoder result errors identically.

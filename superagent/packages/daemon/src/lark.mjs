@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { larkTimestampMs } from './lark-time.mjs';
 import { spawnDetached } from './platform/index.mjs';
 
 import { spawn } from './platform/index.mjs';
@@ -44,6 +45,11 @@ const IMAGE_TYPES = {
 export const LARK_STICKER_KEY = /^[A-Za-z0-9_-]{8,}$/;
 export const isLarkStickerKey = (key) => LARK_STICKER_KEY.test(key) && !/^(?:img|file)_/.test(key);
 const MAX_CHAT_PAGES = 10;
+// lark-cli attaches each listed message's thread replies (up to 500 a page)
+// and its reactions. A 50-message page of a busy group came to about a million
+// characters, mostly replies that cleanMessage drops. Parse the whole JSON
+// before cleanMessage limits the content of each message returned to the model.
+const MESSAGE_PAGE_STDOUT_LIMIT = 4_000_000;
 
 // A downloaded sticker's image type from its magic bytes (lark-cli reports
 // only saved_path/size_bytes), or null.
@@ -90,13 +96,26 @@ function oneLineLabel(value, max = 200) {
   return String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+// lark-cli prints a message's create_time as "YYYY-MM-DD HH:mm" in this host's
+// local time (Go's time.Local, which reads the same TZ as Node) and drops the
+// zone. Restore the zone as UTC so it compares with the start and end the
+// model passes. Any other shape passes through as given.
+function larkMessageTime(value) {
+  const text = String(value ?? '');
+  const match = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(text);
+  if (!match) return text;
+  const [year, month, day, hour, minute] = match.slice(1).map(Number);
+  const local = new Date(year, month - 1, day, hour, minute);
+  return Number.isNaN(local.getTime()) ? text : `${local.toISOString().slice(0, 16)}Z`;
+}
+
 function cleanMessage(message) {
   const content = typeof message?.content === 'string' ? message.content : JSON.stringify(message?.content ?? '');
   return {
     message_id: String(message?.message_id ?? ''),
     chat_id: String(message?.chat_id ?? ''),
     msg_type: String(message?.msg_type ?? 'unknown').slice(0, 80),
-    create_time: String(message?.create_time ?? ''),
+    create_time: larkMessageTime(message?.create_time),
     sender: {
       id: String(message?.sender?.id ?? message?.sender?.sender_id ?? '').slice(0, 200),
       name: oneLineLabel(message?.sender?.name),
@@ -334,14 +353,31 @@ export class LarkClient {
     return this.cli(['im', ...args], label, options);
   }
 
-  async cli(args, label, { cwd = this.config.projectDir, timeoutMs = this.config.sendTimeoutMs } = {}) {
+  async cli(args, label, { cwd = this.config.projectDir, timeoutMs = this.config.sendTimeoutMs, messagePage = false } = {}) {
     const result = await this.registry.run(this.config.larkCliBin, ['--profile', this.profile, ...args], {
-      cwd, timeoutMs,
+      cwd, timeoutMs, stdoutLimit: messagePage ? MESSAGE_PAGE_STDOUT_LIMIT : undefined,
     });
     if (result.timedOut) throw new Error(`lark-cli ${label} timed out after ${timeoutMs}ms`);
+    if (messagePage && result.stdoutTruncated && result.code === 0) {
+      throw new Error(`lark-cli ${label} exceeded the output limit. Retry with a smaller limit.`);
+    }
     let parsed = null;
     try { parsed = JSON.parse(result.stdout); } catch {}
     if (result.code !== 0 || parsed?.ok === false) {
+      // lark-cli writes API errors to stderr on non-zero exit. Only a
+      // structured rejection of the reply itself proves it wasn't sent.
+      const reply = (args[0] === 'im' && args[1] === '+messages-reply')
+        || (args[0] === 'api' && args[1] === 'POST' && args[2]?.endsWith('/reply'));
+      if (reply) {
+        let failure = parsed;
+        if (!failure) {
+          try { failure = JSON.parse(result.stderr); } catch {}
+        }
+        if (failure?.ok === false && String(failure.error?.code) === '230011') {
+          throw Object.assign(new Error('Lark rejected the reply (230011): the original message was withdrawn.'),
+            { code: 'message_recalled' });
+        }
+      }
       const detail = parsed?.error?.message || result.stderr.trim() || result.stdout.trim() || `exit ${result.code}`;
       throw new Error(`lark-cli ${label} failed: ${redactSensitive(detail).slice(-2_000)}`);
     }
@@ -405,6 +441,7 @@ export class LarkClient {
         return await this.im([...target, '--video', `./${path.basename(content.path)}`,
           '--video-cover', `./${path.relative(dir, cover).split(path.sep).join('/')}`, ...suffix], 'send video', { cwd: dir });
       } catch (error) {
+        if (error.code === 'message_recalled') throw error;
         throw new Error(`${error.message}; if it keeps failing, upload the video to Drive and send the link instead`);
       }
     } finally {
@@ -479,6 +516,7 @@ export class LarkClient {
     try {
       return await this.im([...target, '--audio', audio, ...suffix], 'send voice message', { cwd: dir });
     } catch (error) {
+      if (error.code === 'message_recalled') throw error;
       throw new Error(`${error.message}; Lark shows a voice message only for Ogg Opus (.opus, or Ogg Opus .ogg), `
         + 'so convert the audio to .opus and retry; to send the bytes unchanged, attach them in a document instead');
     }
@@ -682,11 +720,12 @@ export class LarkClient {
     return { chats: matched.slice(0, limit), has_more: hasMore || matched.length > limit };
   }
 
-  async listChatMessages({ chat_id: chatId, limit = 20, as = 'bot', cursor }) {
+  async listChatMessages({ chat_id: chatId, start, end, limit = 20, as = 'bot', cursor }) {
     const data = await this.im([
       '+chat-messages-list', '--as', as, '--chat-id', chatId, '--sort', 'desc', '--page-size', String(limit), '--format', 'json',
+      ...(start ? ['--start', start] : []), ...(end ? ['--end', end] : []),
       ...(cursor ? ['--page-token', cursor] : []),
-    ], 'list chat messages');
+    ], 'list chat messages', { messagePage: true });
     return { messages: messageList(data), has_more: Boolean(data.has_more),
       next_cursor: data.has_more && typeof data.page_token === 'string' ? data.page_token : '' };
   }
@@ -701,7 +740,7 @@ export class LarkClient {
     const messages = Array.isArray(data.items) ? data.items : [];
     return messages.filter((message) => message.updated === true && !message.deleted
       && message.msg_type === 'text' && typeof message.body?.content === 'string').map((message) => ({
-      id: message.message_id, chatId: message.chat_id, updatedAt: Number(message.update_time),
+      id: message.message_id, chatId: message.chat_id, updatedAt: larkTimestampMs(message.update_time, null),
       text: humanizeContent('text', message.body.content), mentions: normalizeMentions(message.mentions),
     }));
   }
@@ -725,11 +764,12 @@ export class LarkClient {
 
   // As the owner by default; as the bot, the search covers only the chats it
   // has joined (needs the app's own search:message).
-  async searchMessages({ query, chat_id: chatId, start, end, limit = 20, as = 'user' }) {
+  async searchMessages({ query, sender_id: senderId, chat_id: chatId, start, end, limit = 20, as = 'user' }) {
     const data = await this.im([
-      '+messages-search', '--as', as, '--query', query, '--page-size', String(limit), '--format', 'json',
+      '+messages-search', '--as', as, '--page-size', String(limit), '--format', 'json',
+      ...(query?.trim() ? ['--query', query] : []), ...(senderId ? ['--sender', senderId] : []),
       ...(chatId ? ['--chat-id', chatId] : []), ...(start ? ['--start', start] : []), ...(end ? ['--end', end] : []),
-    ], 'search messages');
+    ], 'search messages', { messagePage: true });
     return { messages: messageList(data).slice(0, limit), has_more: Boolean(data.has_more) };
   }
 
@@ -737,7 +777,7 @@ export class LarkClient {
     const data = await this.im([
       '+threads-messages-list', '--as', as, '--thread', threadId, '--order', 'asc', '--page-size', String(limit), '--format', 'json',
       ...(cursor ? ['--page-token', cursor] : []),
-    ], 'list thread messages');
+    ], 'list thread messages', { messagePage: true });
     return { messages: messageList(data), has_more: Boolean(data.has_more),
       next_cursor: data.has_more && typeof data.page_token === 'string' ? data.page_token : '' };
   }

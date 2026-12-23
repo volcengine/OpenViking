@@ -65,7 +65,7 @@ function machine(t, { userspace = 'glibc', arch = process.arch === 'arm64' ? 'aa
     fs.writeFileSync(path.join(directory, 'bin', 'pm2'), '#!/bin/sh\nROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)\nexec "$ROOT/node/bin/node" "$ROOT/node_modules/pm2/bin/pm2" "$@"\n', { mode: 0o755 });
     fs.writeFileSync(path.join(directory, 'node', 'bin', 'node'), `#!/bin/sh
 echo bundled >> '${root}/bundled-node-calls'
-case "$1" in */check-ov.mjs) exit ${ovWorks ? 0 : 1} ;; esac
+case "$1" in */check-ov.mjs) ${ovWorks ? 'exit 0' : "echo '实例 primary 的 OpenViking 不可用：offline' >&2; exit 1"} ;; esac
 exit ${nodeWorks ? 0 : 1}
 `, { mode: 0o755 });
     fs.writeFileSync(path.join(directory, 'packages', 'cli', 'bin', 'ov-superagent.mjs'), '');
@@ -237,7 +237,6 @@ posixTest('native Termux preserves checksum, deployment lock, runtime and OV act
   const next = m.archive('0.6.0', { platform: 'linux-arm64' });
   for (const [env, message] of [
     [{ TEST_NODE_STATUS: '1' }, /运行不了这个版本/],
-    [{ TEST_OV_STATUS: '1' }, /OpenViking 检查未通过/],
     [{ TEST_PI_STATUS: '1' }, /check-pi\.mjs failed/],
   ]) {
     const failed = m.install('--file', next, env);
@@ -391,18 +390,25 @@ posixTest('takes over a lock not renewed for 5 minutes, whether a directory or a
   }
 });
 
-posixTest('an unavailable OV blocks even --no-setup and preserves the active installation', (t) => {
+posixTest('an unavailable OV is reported at the end and does not stop the install', (t) => {
   const m = machine(t);
-  const missing = m.install('--file', m.archive('0.5.0', { ovWorks: false }));
-  assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /OpenViking 检查未通过/);
-  assert.equal(fs.existsSync(path.join(m.superagent, 'current')), false);
-  assert.equal(fs.existsSync(path.join(m.superagent, 'bin', 'vika')), false);
-  assert.equal(m.install('--file', m.archive('0.5.0')).status, 0);
-  const active = fs.realpathSync(path.join(m.superagent, 'current'));
-  assert.notEqual(m.install('--file', m.archive('0.6.0', { ovWorks: false })).status, 0);
-  assert.equal(fs.realpathSync(path.join(m.superagent, 'current')), active);
-  assert.deepEqual(fs.readdirSync(path.join(m.superagent, 'releases')), ['0.5.0']);
+  const first = m.install('--file', m.archive('0.5.0', { ovWorks: false }));
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(path.basename(fs.realpathSync(path.join(m.superagent, 'current'))), '0.5.0');
+  assert.match(first.stderr, /OpenViking 检查未通过（不影响安装）：\n实例 primary 的 OpenViking 不可用：offline\n下一步：运行 ~\/\.ov-superagent\/bin\/ovsa setup\n$/);
+  // An upgrade of a machine with instances: installed, then the warning comes last.
+  fs.writeFileSync(path.join(m.superagent, 'config.json'), '{}');
+  const upgrade = m.install('--lang', 'en', '--file', m.archive('0.6.0', { ovWorks: false }));
+  assert.equal(upgrade.status, 0, upgrade.stderr);
+  assert.equal(path.basename(fs.realpathSync(path.join(m.superagent, 'current'))), '0.6.0');
+  assert.match(upgrade.stderr, /ovsa restart moves them to 0\.6\.0\nthe OpenViking check failed \(the install is not affected\):\n实例 primary 的 OpenViking 不可用：offline\n$/);
+  assert.doesNotMatch(upgrade.stderr, /OpenViking is ready/);
+  // A check that fails without a word is still reported (native Termux runs it with its own Node).
+  const termux = machine(t, { userspace: 'bionic', arch: 'aarch64' });
+  const silent = termux.install('--file', termux.archive('0.5.0', { platform: 'linux-arm64' }), { TEST_OV_STATUS: '1' });
+  assert.equal(silent.status, 0, silent.stderr);
+  assert.ok(fs.existsSync(path.join(termux.superagent, 'current')));
+  assert.match(silent.stderr, /OpenViking 检查未通过（不影响安装）：\nOpenViking 检查没有完成\n/);
 });
 
 // A curl fixture serving releases from releases.invalid (TOS) and
@@ -413,25 +419,48 @@ posixTest('an unavailable OV blocks even --no-setup and preserves the active ins
 // host, TEST_TOS_BADSUM / TEST_GH_BADSUM serve a wrong checksum and
 // TEST_TOS_ONLY / TEST_GH_ONLY name the only version that host has. The version
 // query to resolve.invalid is recorded without its output path and answers
-// TEST_RESOLVE_BODY with exit status TEST_RESOLVE_STATUS.
+// TEST_RESOLVE_BODY with exit status TEST_RESOLVE_STATUS. A speed probe (the
+// first bytes of an archive) is recorded with its range and time limit and
+// reports TEST_TOS_SPEED / TEST_GH_SPEED bytes (default 1 MiB) received in the
+// second after the first byte; TEST_PROBE_DOWN fails every probe.
+// TEST_TOS_STALL / TEST_GH_STALL make that host's archive download stop after
+// its first byte, as a download that has slowed to nothing.
 function onlineReleases(m, versions) {
   const archives = Object.fromEntries(versions.map(version => [version, m.archive(version)]));
   const resolves = path.join(m.root, 'resolves');
   const downloads = path.join(m.root, 'downloads');
+  const probes = path.join(m.root, 'probes');
+  const sources = [['https://releases.invalid/releases', 'TOS'], ['https://github.invalid/dl/openviking-superagent@', 'GH']];
+  const directory = (prefix, host, version) => (host === 'TOS' ? `${prefix}/${version}` : `${prefix}${version}`);
+  const has = (host, version) => `{ [ -z "\${TEST_${host}_ONLY:-}" ] || [ "$TEST_${host}_ONLY" = '${version}' ]; }`;
   const served = versions.map(version => {
     const name = path.basename(archives[version]);
-    return [['https://releases.invalid/releases', 'TOS'], ['https://github.invalid/dl/openviking-superagent@', 'GH']].map(([prefix, host]) => {
-      const directory = host === 'TOS' ? `${prefix}/${version}` : `${prefix}${version}`;
-      const has = `{ [ -z "\${TEST_${host}_ONLY:-}" ] || [ "$TEST_${host}_ONLY" = '${version}' ]; } || exit 22`;
-      return `  ${directory}/${name}.sha256) ${has}; if [ -n "\${TEST_${host}_BADSUM:-}" ]; then printf '%s  ${name}\\n' ${'0'.repeat(64)} > "$5"; else cp '${archives[version]}.sha256' "$5"; fi ;;
-  ${directory}/${name}) ${has}; cp '${archives[version]}' "$5" ;;`;
-    }).join('\n');
+    return sources.map(([prefix, host]) => `  ${directory(prefix, host, version)}/${name}.sha256) ${has(host, version)} || exit 22; if [ -n "\${TEST_${host}_BADSUM:-}" ]; then printf '%s  ${name}\\n' ${'0'.repeat(64)} > "$5"; else cp '${archives[version]}.sha256' "$5"; fi ;;
+  ${directory(prefix, host, version)}/${name}) ${has(host, version)} || exit 22; [ -z "\${TEST_${host}_STALL:-}" ] || { printf x > "$5"; sleep 30 </dev/null >/dev/null 2>&1; exit 0; }; cp '${archives[version]}' "$5" ;;`).join('\n');
+  }).join('\n');
+  // Without -f a missing file is a 404 with its body, and curl exits 0.
+  const measured = versions.map(version => {
+    const name = path.basename(archives[version]);
+    return sources.map(([prefix, host]) => `  ${directory(prefix, host, version)}/${name}) ${has(host, version)} || { printf '404 9 0.100000 0.100000'; exit 0; }; printf '206 %s 0.100000 1.100000' "\${TEST_${host}_SPEED:-1048576}" ;;`).join('\n');
   }).join('\n');
   fs.writeFileSync(path.join(m.bin, 'curl'), `#!${SH}
 if [ "$1" = -fsS ]; then
   printf '[%s]' "$1" "$2" "$3" "$4" "$6" "$7" "$8" >> '${resolves}'; echo >> '${resolves}'
   [ "\${TEST_RESOLVE_STATUS:-0}" = 0 ] || exit "$TEST_RESOLVE_STATUS"
   printf '%s' "\${TEST_RESOLVE_BODY:-}" > "$5"; exit 0
+fi
+if [ "$1" = -sL ] && [ "$2" = -r ] && [ "$4" = -m ] && [ "$6" = -o ] && [ "$7" = /dev/null ] && [ "$8" = -w ]; then
+  printf '%s %s %s\\n' "$3" "$5" "\${10}" >> '${probes}'
+  [ -z "\${TEST_PROBE_DOWN:-}" ] || { printf '000 0 0.000000 0.001000'; exit 7; }
+  case "\${10}" in
+    https://releases.invalid/*) [ -z "\${TEST_TOS_DOWN:-}" ] || { printf '000 0 0.000000 0.001000'; exit 7; } ;;
+    https://github.invalid/*) [ -z "\${TEST_GH_DOWN:-}" ] || { printf '000 0 0.000000 0.001000'; exit 7; } ;;
+  esac
+  case "\${10}" in
+${measured}
+    *) exit 92 ;;
+  esac
+  exit 0
 fi
 [ "$1" = -fsSL ] && [ "$2" = --retry ] && [ "$3" = 3 ] && [ "$4" = -o ] || exit 91
 printf '%s\\n' "$6" >> '${downloads}'
@@ -448,7 +477,7 @@ ${served}
 esac
 `, { mode: 0o755 });
   const lines = file => fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n') : [];
-  return { archives, resolves: () => lines(resolves), downloads: () => lines(downloads) };
+  return { archives, resolves: () => lines(resolves), downloads: () => lines(downloads), probes: () => lines(probes) };
 }
 const ONLINE = { OV_SUPERAGENT_DOWNLOAD_BASE: 'https://releases.invalid', OV_SUPERAGENT_RESOLVE_URL: 'https://resolve.invalid/superagent.json' };
 const SYSTEM = process.platform === 'darwin' ? 'darwin' : 'linux';
@@ -512,7 +541,7 @@ const GH_LATEST = 'https://github.invalid/dl/openviking-superagent-latest/latest
 const archivesFrom = (online, host) => online.downloads().filter(url => url.startsWith(host) && !url.endsWith('/latest'));
 const fileName = version => `superagent-${version}-${PLATFORM}.tar.gz`;
 
-posixTest('both sources are asked for latest at once and the first to answer serves the whole download', (t) => {
+posixTest('both sources are asked for latest at once and, at equal speed, the first to answer serves the whole download', (t) => {
   const m = machine(t);
   const online = onlineReleases(m, ['0.7.0']);
   // TOS answers first; the slow GitHub read is stopped, not waited for.
@@ -527,7 +556,7 @@ posixTest('both sources are asked for latest at once and the first to answer ser
     `https://releases.invalid/releases/0.7.0/${fileName('0.7.0')}`,
   ]);
   assert.deepEqual(archivesFrom(online, 'https://github.invalid'), []);
-  assert.match(tos.stderr, /Download .* releases\.invalid/);
+  assert.match(tos.stderr, /Speed +releases\.invalid 1\.0 MB\/s · github\.invalid 1\.0 MB\/s\nDownload .* releases\.invalid/);
 
   // GitHub answers first: checksum and archive both come from GitHub Releases.
   const second = machine(t);
@@ -611,16 +640,89 @@ posixTest('the source the bootstrap names is asked first and alone, and the othe
   assert.equal(fallback.status, 0, fallback.stderr);
   assert.equal(archivesFrom(backup, 'https://releases.invalid').length, 2);
 
-  // A requested version is fetched from TOS first, then from GitHub.
+  // A requested version is measured on both too: TOS does not have it, so
+  // GitHub serves it without a failed try on TOS first.
   const third = machine(t);
   const pinned = onlineReleases(third, ['0.5.0']);
   const asked = third.install('--version', '0.5.0', { ...DUAL, TEST_TOS_ONLY: '0.4.0' });
   assert.equal(asked.status, 0, asked.stderr);
+  assert.equal(pinned.probes().length, 2);
   assert.deepEqual(pinned.downloads(), [
-    `https://releases.invalid/releases/0.5.0/${fileName('0.5.0')}.sha256`,
     `https://github.invalid/dl/openviking-superagent@0.5.0/${fileName('0.5.0')}.sha256`,
     `https://github.invalid/dl/openviking-superagent@0.5.0/${fileName('0.5.0')}`,
   ]);
+  assert.match(asked.stderr, /测速 +github\.invalid 1\.0 MB\/s · releases\.invalid 测速失败/);
+});
+
+posixTest('the source that downloads the archive faster serves it, whichever answered latest first', (t) => {
+  const tosArchive = `https://releases.invalid/releases/0.7.0/${fileName('0.7.0')}`;
+  const ghArchive = `https://github.invalid/dl/openviking-superagent@0.7.0/${fileName('0.7.0')}`;
+  // TOS answers latest first, but GitHub delivers the archive four times as fast.
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  const github = m.install('--lang', 'en', { ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_GH_DELAY: '1', TEST_TOS_SPEED: '1048576', TEST_GH_SPEED: '4194304' });
+  assert.equal(github.status, 0, github.stderr);
+  assert.equal(installed(m), '0.7.0');
+  // Both archives are probed, from their first byte, for a few seconds at most.
+  assert.deepEqual(online.probes().sort(), [`0-8388607 5 ${ghArchive}`, `0-8388607 5 ${tosArchive}`]);
+  assert.deepEqual(archivesFrom(online, 'https://github.invalid'), [`${ghArchive}.sha256`, ghArchive]);
+  assert.deepEqual(archivesFrom(online, 'https://releases.invalid'), []);
+  assert.match(github.stderr, /Speed +github\.invalid 4\.0 MB\/s · releases\.invalid 1\.0 MB\/s\n/);
+  assert.match(github.stderr, /Download .* github\.invalid/);
+
+  // GitHub answers latest first, TOS is faster.
+  const second = machine(t);
+  const tos = onlineReleases(second, ['0.7.0']);
+  const result = second.install({ ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_TOS_DELAY: '1', TEST_TOS_SPEED: '3145728', TEST_GH_SPEED: '524288' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(archivesFrom(tos, 'https://releases.invalid'), [`${tosArchive}.sha256`, tosArchive]);
+  assert.deepEqual(archivesFrom(tos, 'https://github.invalid'), []);
+
+  // The bootstrap's source is still asked for latest alone, but the faster
+  // source serves the archive.
+  const third = machine(t);
+  const preferred = onlineReleases(third, ['0.7.0']);
+  const named = third.install({ ...DUAL, OV_SUPERAGENT_SOURCE: 'github', TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_TOS_SPEED: '2097152' });
+  assert.equal(named.status, 0, named.stderr);
+  assert.deepEqual(preferred.downloads(), [GH_LATEST, `${tosArchive}.sha256`, tosArchive]);
+
+  // The faster source failing its checksum still falls back to the slower one.
+  const fourth = machine(t);
+  const backup = onlineReleases(fourth, ['0.7.0']);
+  const fallback = fourth.install('--lang', 'en', { ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_GH_SPEED: '4194304', TEST_GH_BADSUM: '1' });
+  assert.equal(fallback.status, 0, fallback.stderr);
+  assert.match(fallback.stderr, /github\.invalid: the package failed verification \(SHA-256 mismatch\); trying the other download source/);
+  assert.deepEqual(archivesFrom(backup, 'https://releases.invalid'), [`${tosArchive}.sha256`, tosArchive]);
+});
+
+posixTest('a download that slows below half the other source\'s measured speed hands over to it', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  const started = Date.now();
+  const result = m.install('--lang', 'en', { ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_GH_SPEED: '4194304', TEST_TOS_SPEED: '1048576', TEST_GH_STALL: '1' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(installed(m), '0.7.0');
+  assert.match(result.stderr, /github\.invalid: download too slow: under 0\.5 MB\/s for 10s; trying the other download source\nDownload .* releases\.invalid/);
+  assert.ok(Date.now() - started < 20_000, 'given up after about ten seconds');
+  assert.equal(archivesFrom(online, 'https://releases.invalid').length, 2);
+});
+
+posixTest('a speed test that measures nothing leaves the order as it was, and one source is never measured', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  const result = m.install('--lang', 'en', { ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_GH_DELAY: '1', TEST_PROBE_DOWN: '1' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(online.probes().length, 2);
+  assert.match(result.stderr, /Speed +releases\.invalid failed · github\.invalid failed/);
+  assert.equal(archivesFrom(online, 'https://releases.invalid').length, 2);
+  assert.deepEqual(archivesFrom(online, 'https://github.invalid'), []);
+
+  const single = machine(t);
+  const alone = onlineReleases(single, ['0.7.0']);
+  const tosOnly = single.install({ ...ONLINE, OV_SUPERAGENT_RESOLVE_URL: '', TEST_LATEST: '0.7.0' });
+  assert.equal(tosOnly.status, 0, tosOnly.stderr);
+  assert.deepEqual(alone.probes(), []);
+  assert.doesNotMatch(tosOnly.stderr, /测速/);
 });
 
 posixTest('any source\'s latest is authoritative; the resolver version is used only when both fail', (t) => {
@@ -763,7 +865,7 @@ printf '%s\\n' "$*" >> '${calls}'
   assert.match(locked.stderr, /另一个安装或升级正在进行/);
   untouched();
   fs.rmdirSync(path.join(m.superagent, 'deploy.lock'));
-  for (const gate of ['TEST_NODE_STATUS', 'TEST_PI_STATUS', 'TEST_OV_STATUS']) {
+  for (const gate of ['TEST_NODE_STATUS', 'TEST_PI_STATUS']) {
     const failed = m.install('--file', archive, { SVDIR: serviceRoot, [gate]: '1' });
     assert.notEqual(failed.status, 0, gate);
     untouched();

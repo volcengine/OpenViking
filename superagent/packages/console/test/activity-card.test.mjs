@@ -458,11 +458,13 @@ test('Activity decision cards center bodyless headers without legacy .reaction o
   assert.match(roundViewSection, /journeyLink\(round\.seq,\s*round\.at\)/);
   assert.doesNotMatch(css, /\.review-action-btn/);
 
-  // Sidebar places Background tasks directly below Activity and above Sessions.
+  // Sidebar places Background tasks directly below Activity and above Sessions,
+  // and keeps Task Journey out of the top-level sidebar (opened as a drawer with deep links preserved).
   const html = await readFile(new URL('../console/index.html', import.meta.url), 'utf8');
-  for (const key of ['router-review','task-history','quality']) {
+  for (const key of ['router-review', 'quality']) {
     assert.equal(html.split('data-page="' + key + '"').length, 2);
   }
+  assert.equal(html.includes('data-page="task-history"'), false, 'Task Journey should not occupy a standalone top-level sidebar tab');
   const idxActivity = html.indexOf('data-page="activity"');
   const idxTasks = html.indexOf('data-page="tasks"');
   const idxSessions = html.indexOf('data-page="router-review"');

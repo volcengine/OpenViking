@@ -138,13 +138,17 @@ function agyServer(result) {
   `;
 }
 
-test('Antigravity probe needs the agent name and the append capability', async (t) => {
-  const good = fixture(t, agyServer({
-    agentInfo: { name: 'Antigravity ACP Server', version: '1.5.3' },
-    agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } },
-  }));
+test('Antigravity probe needs the agent name, the append capability and agy 1.5.26 or newer', async (t) => {
+  const append = { _meta: { antigravity: { systemPrompt: { append: true } } } };
+  const good = fixture(t, agyServer({ agentInfo: { name: 'Antigravity ACP Server', version: '1.5.26' }, agentCapabilities: append }));
   assert.equal((await probeAgyAcp(good.bin, good.options)).compatible, true);
   await Promise.all(good.closed);
+
+  const eager = fixture(t, agyServer({ agentInfo: { name: 'Antigravity ACP Server', version: '1.5.25' }, agentCapabilities: append }));
+  const tooOld = await probeAgyAcp(eager.bin, eager.options);
+  assert.equal(tooOld.compatible, false);
+  assert.match(tooOld.reason, /agy 1\.5\.25 is too old; .*1\.5\.26 or newer/);
+  await Promise.all(eager.closed);
 
   const other = fixture(t, agyServer({ agentInfo: { name: 'OpenCode' } }));
   const refused = await probeAgyAcp(other.bin, other.options);

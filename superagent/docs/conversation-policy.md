@@ -13,7 +13,9 @@ configured connectors, scheduler and enabled capabilities. These selections are
 not repeated for each message. Runtime switches rebuild the applicable policy;
 `/new` reloads SOUL and rebuilds the backend when its effective text or URI changes.
 
-The only editable document is `SOUL.md`. It has two visible parts:
+An optional [worker profile](scheduler.md#worker-profiles) adds role guidance and skill references to the selected worker. It cannot override the fixed policy.
+
+The editable conversation document is `SOUL.md`. It has two visible parts:
 
 - `Identity and purpose`: who the agent is, why it exists, whom it serves, what
   it takes responsibility for, its participation stance and voice.

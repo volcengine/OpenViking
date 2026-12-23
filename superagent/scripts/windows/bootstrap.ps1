@@ -34,8 +34,9 @@
 #      SuperAgent installer for Windows.
 #   3. Runs it with your arguments (-Version, -Lang, -NoSetup, ...; see its
 #      header), with OV_SUPERAGENT_SOURCE=tos or github naming where the copy
-#      came from: the installer tries that place first and falls back to the
-#      other. The variable is restored afterwards.
+#      came from: the installer asks that place for the latest version first,
+#      then downloads from whichever place it measures faster and falls back to
+#      the other. The variable is restored afterwards.
 # It sends nothing else. The installer's header lists the version query it
 # makes and how DO_NOT_TRACK turns it off.
 # ASCII only and no BOM: through irm | iex a BOM would become a token.

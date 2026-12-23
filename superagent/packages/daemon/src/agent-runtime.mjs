@@ -50,6 +50,27 @@ function selectorNamesModel(value) {
   return !isDirectRuntimeAlias(raw);
 }
 
+const CONFIGURED_MODEL_KEY = 'configured_model';
+const LEGACY_DSH_CONFIGURED_MODEL_KEY = 'dsh_configured_model';
+
+function normalizeConfiguredSelector(value) {
+  if (!selectorNamesModel(value)) return '';
+  const target = resolveRuntimeModelTarget(String(value).trim());
+  return target.model ? `${target.runtime}:${target.model}` : '';
+}
+
+function readStoredConfiguredModel(store) {
+  const storedRaw = store.getSetting?.(CONFIGURED_MODEL_KEY);
+  const raw = storedRaw !== null && storedRaw !== undefined
+    ? storedRaw
+    : (store.getSetting?.(LEGACY_DSH_CONFIGURED_MODEL_KEY) ?? '');
+  return {
+    storedRaw,
+    raw,
+    normalized: normalizeConfiguredSelector(raw),
+  };
+}
+
 // The provider route a model id is on. The first slash splits it: a route name
 // cannot contain one while a model id may (dsh's `openrouter/deepseek/deepseek-chat`).
 function routeOf(model) {
@@ -189,18 +210,47 @@ export class AgentRuntime {
       && resolveRuntimeModelTarget(initialSelector).runtime !== this.config.primaryRuntime
       ? `${this.config.primaryRuntime}:` : initialSelector || (this.config.primaryRuntime ? `${this.config.primaryRuntime}:` : '');
     const freshTarget = resolveRuntimeModelTarget(configuredSelector);
-    // Apply an explicitly changed managed DSH model once, after setup/console
-    // saved it. Ordinary restarts keep later /model choices from SQLite.
-    const changedDshModel = this.config.dshVersion && freshTarget.runtime === 'dsh'
-      && selectorNamesModel(configuredSelector)
-      && this.store.getSetting('dsh_configured_model') !== configuredSelector;
-    const commitDshModel = () => {
-      if (changedDshModel) this.store.transaction(() => {
-        this.store.setSetting('dsh_model', freshTarget.model);
-        this.store.setSetting('dsh_configured_model', configuredSelector);
-      });
-    };
+    // Apply an explicitly changed configured model once for any runtime, after
+    // setup/console or the manifest saved it. Ordinary restarts keep later
+    // /model choices from SQLite.
+    const {
+      storedRaw: storedConfiguredRaw,
+      raw: previousConfiguredRaw,
+      normalized: previousConfiguredModel,
+    } = readStoredConfiguredModel(this.store);
+    const explicitConfiguredModel = selectorNamesModel(configuredSelector);
+    const normalizedConfiguredModel = explicitConfiguredModel
+      ? normalizeConfiguredSelector(configuredSelector)
+      : '';
     const freshCognition = this.store.hasCognitionRuntime?.() === false;
+    // An existing instance with no record yet (the first start after upgrading,
+    // or DSH set up by `ovsa setup`, which never wrote dsh_configured_model)
+    // cannot tell an edited manifest from an unchanged one. A model the runtime
+    // already has stays and the selector is only recorded: re-applying the
+    // manifest would undo a /model choice, or bring back a model the owner left
+    // because it stopped serving. A runtime with no stored model, or a changed
+    // runtime, still takes the configured one.
+    const baselineOnly = explicitConfiguredModel && !freshCognition
+      && storedConfiguredRaw == null && !previousConfiguredRaw
+      && freshTarget.runtime === persistedRuntime
+      && Boolean(this.store.getSetting?.(`${freshTarget.runtime}_model`));
+    const changedConfiguredModel = Boolean(normalizedConfiguredModel)
+      && previousConfiguredModel !== normalizedConfiguredModel
+      && !baselineOnly;
+    const commitConfiguredModel = () => {
+      if (changedConfiguredModel) {
+        const write = () => {
+          this.store.setSetting?.(`${freshTarget.runtime}_model`, freshTarget.model);
+          this.store.setSetting?.(CONFIGURED_MODEL_KEY, normalizedConfiguredModel);
+        };
+        if (this.store.transaction) this.store.transaction(write);
+        else write();
+      } else if (explicitConfiguredModel && storedConfiguredRaw == null && (previousConfiguredRaw || baselineOnly)) {
+        this.store.setSetting?.(CONFIGURED_MODEL_KEY, normalizedConfiguredModel);
+      } else if (!explicitConfiguredModel && previousConfiguredRaw) {
+        this.store.setSetting?.(CONFIGURED_MODEL_KEY, '');
+      }
+    };
     this.runtime = freshCognition ? freshTarget.runtime : persistedRuntime;
     // A daemon generation must never inherit the previous process's authority.
     // If that process crashed with a detached MCP sidecar still alive, rotating
@@ -211,8 +261,8 @@ export class AgentRuntime {
       // Reuse the same staged handoff as /runtime. There is no old backend in
       // this daemon generation, and the fresh token above has already fenced a
       // sidecar that may have survived the previous process.
-      await this._selectRuntime(freshTarget.runtime, changedDshModel ? freshTarget.model : undefined, { persistPreference: false });
-      commitDshModel();
+      await this._selectRuntime(freshTarget.runtime, changedConfiguredModel ? freshTarget.model : undefined, { persistPreference: false });
+      commitConfiguredModel();
       return;
     }
     this.backend = this._instantiate(this.runtime, {
@@ -220,12 +270,12 @@ export class AgentRuntime {
       // route to that runtime's own default, so startup may adopt a servable one
       // when the default serves nothing. A manifest that names a model keeps it:
       // start then fails loudly instead of running something else.
-      allowModelFallback: !selectorNamesModel(configuredSelector),
+      allowModelFallback: !explicitConfiguredModel,
       ...(freshCognition ? { initialModel: freshTarget.model } : {}),
-      ...(changedDshModel ? { model: freshTarget.model } : {}),
+      ...(changedConfiguredModel ? { model: freshTarget.model } : {}),
     });
     await this.backend.start();
-    commitDshModel();
+    commitConfiguredModel();
     this._authorityChanged(cognition);
   }
 
@@ -812,7 +862,6 @@ export class AgentRuntime {
     const initial = resolveRuntimeModelTarget(this.config.initialModel || '');
     const model = canonicalRuntimeModel(definition.id, requestedModel
       ?? this.store.getSetting?.(`${definition.id}_model`)
-      ?? (this.config[`${definition.id}Model`] || undefined)
       ?? (initial.runtime === definition.id ? initial.model : definition.defaultModel));
     return this._hardSwitch({ runtime: definition.id, model, canonical: model || definition.canonicalDefault,
       allowModelFallback: allowModelFallback || requestedModel === undefined, persistPreference, resumeInterrupted });
@@ -983,6 +1032,17 @@ export class AgentRuntime {
 
       // Commit is the authority hand-off. The target sidecar was unable to send
       // during catch-up; after this transaction the old sidecar is unable to send.
+      // Clear configured_model atomically inside the same transaction only when
+      // persisting a switch away from the tracked runtime (leaving a manual
+      // /runtime switch back to the primary runtime after failover intact).
+      const trackedConfigured = target.persistPreference !== false
+        ? readStoredConfiguredModel(this.store)
+        : null;
+      const clearConfiguredModel = Boolean(
+        trackedConfigured?.raw
+        && (!trackedConfigured.normalized
+          || resolveRuntimeModelTarget(trackedConfigured.normalized).runtime !== target.runtime),
+      );
       this.store.commitRuntimeSwitch({
         runtime: target.runtime,
         authorityToken,
@@ -1001,6 +1061,7 @@ export class AgentRuntime {
         // A runtime with no effort override commits '' (the transports' own
         // spelling for it); writing the null would store the string "null".
         effort: effort === undefined ? undefined : (effort ?? ''),
+        ...(clearConfiguredModel ? { configuredModel: '' } : {}),
         expectedRuntime: cognition.runtime,
         expectedAuthorityToken: cognition.authorityToken,
       });

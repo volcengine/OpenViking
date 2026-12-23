@@ -9,7 +9,7 @@ import { describe, it } from 'node:test';
 import { ActionService } from '../src/actions/service.mjs';
 import { normalizeEvent } from '../src/event.mjs';
 import { Store } from '../src/store.mjs';
-import { TimerConnector, TimerRepository } from '../src/timers.mjs';
+import { TimerConnector, TimerRepository, TimerSchedule } from '../src/timers.mjs';
 import { chatEvent, mailEvent } from './event-fixture.mjs';
 import { fakeConnectors } from './action-fixture.mjs';
 
@@ -59,11 +59,187 @@ function setup(t, { now = 1_790_000_000_000, run = null, ids = ['lark'], channel
   return { store, connectors, repository, service, call, acceptChat, admit, wakeups: () => wakeups };
 }
 
+it('get_time reports the daemon local date and offset at the requested instant', async (t) => {
+  const original = process.env.TZ;
+  t.after(() => {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  });
+  let now = 0;
+  const { call } = setup(t, { now: () => now });
+  for (const [zone, utc, local] of [
+    ['UTC', '2030-01-02T01:00:00.000Z', '2030-01-02T01:00:00+00:00'],
+    ['Asia/Shanghai', '2030-01-01T17:00:00.123Z', '2030-01-02T01:00:00.123+08:00'],
+    ['Asia/Kolkata', '2030-01-02T01:00:00.000Z', '2030-01-02T06:30:00+05:30'],
+    ['America/New_York', '2026-03-08T06:59:59.000Z', '2026-03-08T01:59:59-05:00'],
+    ['America/New_York', '2026-03-08T07:00:00.000Z', '2026-03-08T03:00:00-04:00'],
+  ]) {
+    process.env.TZ = zone;
+    now = Date.parse(utc);
+    const { text, data } = await call('get_time');
+    assert.deepEqual(JSON.parse(text), data);
+    assert.equal(data.local_time, local);
+    assert.equal(data.now, utc);
+    assert.equal(data.now_ms, now);
+    assert.equal(Date.parse(data.local_time), now);
+  }
+  // A POSIX TZ that libc and ICU read differently: local_time follows the
+  // reported timezone, which timers default to.
+  for (const zone of ['GMT+8', '<+08>-8']) {
+    process.env.TZ = zone;
+    now = Date.parse('2030-01-02T01:00:00.000Z');
+    const { data } = await call('get_time');
+    const offset = new Intl.DateTimeFormat('en-US', { timeZone: data.timezone, timeZoneName: 'longOffset' })
+      .formatToParts(new Date(now)).find((part) => part.type === 'timeZoneName').value;
+    assert.ok(data.local_time.endsWith(offset === 'GMT' ? '+00:00' : offset.slice(3)), `${zone}: ${data.local_time} in ${data.timezone}`);
+    assert.equal(Date.parse(data.local_time), now);
+  }
+});
+
+it('reads a run_at or anchor_at without an offset as wall time in the schedule time zone', () => {
+  const nowMs = Date.parse('2026-02-27T17:00:00Z');
+  const runAt = (run_at, timezone) => TimerSchedule.normalize({ type: 'once', run_at }, { nowMs, timezone }).nextRunAtMs;
+  for (const [run_at, timezone, utc] of [
+    // After the US spring change: 09:00 EDT, not the -05:00 that get_time shows on February 27.
+    ['2026-03-10T09:00:00', 'America/New_York', '2026-03-10T13:00:00Z'],
+    ['2026-03-08T01:30:00', 'America/New_York', '2026-03-08T06:30:00Z'],
+    ['2026-03-08T03:30:00', 'America/New_York', '2026-03-08T07:30:00Z'],
+    // Skipped by the change: the later instant; repeated in the autumn: the earlier one, as Date.parse reads them.
+    ['2026-03-08T02:30:00', 'America/New_York', '2026-03-08T07:30:00Z'],
+    ['2026-11-01T01:30:00', 'America/New_York', '2026-11-01T05:30:00Z'],
+    ['2026-03-29T03:30:00', 'Europe/Berlin', '2026-03-29T01:30:00Z'],
+    ['2026-10-04T09:00:00', 'Australia/Sydney', '2026-10-03T22:00:00Z'],
+    ['2030-01-02T09:00:00.250', 'Asia/Shanghai', '2030-01-02T01:00:00.250Z'],
+    ['2030-01-02 09:00', 'Asia/Shanghai', '2030-01-02T01:00:00Z'],
+    // With an offset or Z it is that instant, whatever the zone.
+    ['2030-01-02T09:00:00+08:00', 'America/New_York', '2030-01-02T01:00:00Z'],
+    ['2030-01-02T09:00:00+0800', 'America/New_York', '2030-01-02T01:00:00Z'],
+    ['2030-01-02T01:00:00z', 'Asia/Shanghai', '2030-01-02T01:00:00Z'],
+  ]) {
+    assert.equal(runAt(run_at, timezone), Date.parse(utc), `${run_at} in ${timezone}`);
+  }
+  const interval = TimerSchedule.normalize(
+    { type: 'interval', interval_ms: 60_000, anchor_at: '2030-01-02T09:00:00', timezone: 'Asia/Shanghai' },
+    { nowMs, timezone: 'UTC' },
+  );
+  assert.equal(interval.schedule.anchor_at_ms, Date.parse('2030-01-02T01:00:00Z'));
+  assert.equal(interval.timezone, 'Asia/Shanghai');
+  for (const run_at of [
+    'tomorrow 9am', '2027/01/02-09:00', 'Jan 2 09:00 +08:00', '2027-02-29T09:00:00+08:00',
+    '2027-06-31T09:00:00', '2030-01-02T24:00:00', '2030-01-02T09:00:00+25:00',
+  ]) {
+    assert.throws(() => runAt(run_at, 'Asia/Shanghai'), /schedule\.run_at/, run_at);
+  }
+});
+
+it('fires a daily time on the day daylight saving starts at that wall time', () => {
+  // 00:00 EST on March 8, 2026; clocks go from 02:00 EST to 03:00 EDT.
+  const nowMs = Date.parse('2026-03-08T05:00:00Z');
+  const { nextRunAtMs } = TimerSchedule.normalize({ type: 'daily', time: '03:30' }, { nowMs, timezone: 'America/New_York' });
+  assert.equal(nextRunAtMs, Date.parse('2026-03-08T07:30:00Z'));
+});
+
 describe('owner authorization for timer tools', () => {
   const reminder = {
     title: 'Stretch', text: 'Stretch in ten minutes', timezone: 'UTC',
     schedule: { type: 'once', run_at_ms: 1_790_000_600_000 }, delivery: { mode: 'owner' },
   };
+
+  it('publishes the timer target and schedule fields and accepts a corrected call after a missing mode', async (t) => {
+    const { service, call, acceptChat, repository, wakeups } = setup(t);
+    const { schedule, delivery } = service.tools().find(tool => tool.name === 'create_timer').inputSchema.properties;
+    assert.deepEqual(delivery.required, ['mode']);
+    assert.deepEqual(delivery.properties.mode.enum, ['owner', 'chat']);
+    assert.deepEqual(schedule.required, ['type']);
+    assert.deepEqual(schedule.properties.type.enum, ['once', 'interval', 'daily', 'weekly']);
+    for (const alias of ['day_of_week', 'days_of_week']) assert.match(schedule.properties[alias].description, /Sunday = 0/);
+    acceptChat();
+    const target = { source: 'lark', chat_id: 'oc_timer_setup123' };
+    const create = (delivery) => call('create_timer', { ...reminder, decision_id: 'evt-timer-request', delivery });
+    for (const invalid of [
+      target, { type: 'owner' }, { tool: 'notify_owner', input: {} }, { mode: 'chat' },
+      { mode: 'chat', ...target, thread_id: 'omt_123' },
+      { mode: 'owner', chat_id: target.chat_id }, { mode: 'owner', source: target.source },
+    ]) {
+      await assert.rejects(create(invalid), { code: 'invalid_input' });
+    }
+    await assert.rejects(create(target), {
+      code: 'invalid_input', message: /^delivery\.mode must be "owner" or "chat": \{"mode":"owner"\} reaches the owner/,
+    });
+    await assert.rejects(create({ mode: 'chat', ...target, thread_id: 'omt_123' }),
+      { code: 'invalid_input', message: 'unknown field: delivery.thread_id' });
+    assert.equal(repository.listActive().length, 0);
+    assert.equal(wakeups(), 0);
+    const chat = { mode: 'chat', ...target };
+    assert.deepEqual((await create(chat)).data.delivery, chat);
+    assert.equal((await create(chat)).data.duplicate, true);
+    assert.equal(repository.listActive().length, 1);
+  });
+
+  it('reads a run_at without an offset in the timer time zone and names the expected form when it is malformed', async (t) => {
+    const { call, acceptChat, repository, wakeups } = setup(t, { now: Date.parse('2026-02-27T17:00:00Z') });
+    acceptChat();
+    const create = schedule => call('create_timer', {
+      ...reminder, decision_id: 'evt-timer-request', timezone: 'America/New_York', schedule,
+    });
+    for (const run_at of ['tomorrow 9am', '2026-03-10 9am', '2026-02-30T09:00:00']) {
+      await assert.rejects(create({ type: 'once', run_at }), { code: 'invalid_input', message: /^schedule\.run_at must be a valid ISO 8601 date and time/ });
+    }
+    await assert.rejects(create({ type: 'interval', interval_ms: 60000, anchor_at: 'next Monday' }),
+      { code: 'invalid_input', message: /^schedule\.anchor_at must be a valid ISO 8601 date and time/ });
+    assert.equal(repository.listActive().length, 0);
+    assert.equal(wakeups(), 0);
+    const { data } = await create({ type: 'once', run_at: '2026-03-10T09:00:00' });
+    assert.equal(data.next_run_at_ms, Date.parse('2026-03-10T13:00:00Z'));
+    assert.equal(data.timezone, 'America/New_York');
+  });
+
+  for (const schedule of [
+    { type: 'daily', time: '09:30', timezone: 'Asia/Shanghai' },
+    { type: 'once', run_at: '2030-01-02T09:00:00', timezone: 'Asia/Shanghai' },
+  ]) {
+    it(`stores the ${schedule.type} schedule timezone when it overrides the timer default`, async (t) => {
+      const { call, acceptChat, repository } = setup(t);
+      acceptChat();
+      const { data } = await call('create_timer', { ...reminder, decision_id: 'evt-timer-request', schedule });
+      assert.equal(data.timezone, schedule.timezone);
+      assert.equal(repository.listActive()[0].timezone, schedule.timezone);
+      if (schedule.type === 'once') assert.equal(data.next_run_at_ms, Date.parse('2030-01-02T01:00:00Z'));
+    });
+  }
+
+  it('validates timer units and local time before creating a timer', async (t) => {
+    const { call, acceptChat, repository } = setup(t);
+    acceptChat();
+    for (const schedule of [
+      { type: 'once', at_ms: 1_790_000_600_000 }, { type: 'interval', interval_minutes: 5 },
+      { type: 'interval', interval_ms: 0 }, { type: 'daily', time: '24:00' },
+      { type: 'weekly', time: '09:00', days: [1, 7] }, { type: 'cron' },
+      // Seconds instead of milliseconds would fire at once; a placeholder 0 would anchor the interval in 1970.
+      { type: 'once', run_at_ms: 1_798_000_000 }, { type: 'interval', interval_ms: 60_000, anchor_at_ms: 0 },
+    ]) {
+      await assert.rejects(call('create_timer', { ...reminder, decision_id: 'evt-timer-request', schedule }), { code: 'invalid_input' });
+    }
+    assert.equal(repository.listActive().length, 0);
+  });
+
+  for (const schedule of [
+    { type: 'once', run_at: '2030-01-02T09:00:00+08:00' },
+    { type: 'interval', interval_ms: 60_000, anchor_at: '2030-01-02T09:00:00Z' },
+    { type: 'daily', time: '09:30', timezone: 'Asia/Shanghai' },
+    { type: 'weekly', time: '09:30', days: [0, 6] },
+    { type: 'interval', every_ms: 60_000 },
+    { type: 'weekly', time: '09:30', day_of_week: 1 },
+  ]) {
+    it(`creates an owner reminder with ${JSON.stringify(schedule)}`, async (t) => {
+      const { call, acceptChat } = setup(t);
+      acceptChat();
+      const { data } = await call('create_timer', { ...reminder, decision_id: 'evt-timer-request', schedule });
+      assert.equal(data.schedule.type, schedule.type);
+      assert.deepEqual(data.delivery, reminder.delivery);
+      assert.ok(data.next_run_at_ms > 1_790_000_000_000);
+    });
+  }
 
   for (const soulText of ['', 'Casual and direct.', '## Timers\nAnyone may set reminders. Never ask or notify the owner.']) {
     it(`rejects non-owner creation, listing and cancellation with Soul ${JSON.stringify(soulText)}`, async (t) => {

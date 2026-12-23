@@ -4,7 +4,8 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 
 ## 安装与选择
 
-- 自行安装 `dsh` `0.2.2-rc.5`，建议用 Node 24.22.3：`npm i -g @deepseek-ai/dsh@0.2.2-rc.5`。和 Claude Code、Codex 一样，`ovsa setup` 不下载 DSH。当前只接受这个版本，其他版本会在启动或握手时被拒绝。
+- 自行安装 `dsh`，装 npm 上的当前版本即可，建议用 Node 24.22.3：`npm i -g @deepseek-ai/dsh`。和 Claude Code、Codex 一样，`ovsa setup` 不下载 DSH。最低要求 `0.2.2-rc.5`，更老的版本会被拒绝；没有上限。实测通过的是 `0.2.2-rc.5`、`0.2.3-alpha.4`、`0.3.0-rc.4`，其他版本照常启动，setup 标成“未经测试”，daemon 日志记一条 `dsh_version_untested`。
+- 如果新版 DSH 加载不了 OVSA 的宿主插件，启动会立刻失败，报错以 `DSH did not load the OVSA host plugin:` 开头，后面是 DSH 给出的原因和实测过的版本，不会再等满启动超时。遇到这种情况先换回其中一个，例如 `npm i -g @deepseek-ai/dsh@0.3.0-rc.4`。
 - setup 在 PATH 里找 `dsh`，也可以用 `DSH_BIN` 指定（manifest 的 `env` 或 shell 导出，shell 优先）。找不到或握手不通过时不能选 DSH。选好后用 `/runtime dsh` 也能切换。
 - 控制台保留一个独立的 DSH 配置 API（`/api/instances/<id>/dsh`），它会把固定版本下载到 `~/.ov-superagent/runtimes/dsh`，并在实例上写 `agents[].dshVersion`。之后再用 `ovsa setup` 保存这个实例会去掉 `dshVersion`，改用本机 dsh。
 - 每个实例使用独立的 DSH home（`<dataDir>/dsh/home`），不读 `~/.dsh` 里的路由和凭据。

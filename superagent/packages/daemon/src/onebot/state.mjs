@@ -107,6 +107,13 @@ export class OneBotState {
       .map((row) => ({ id: row.user_id, name: row.name }));
   }
 
+  // The other person of every private chat they have written in: the
+  // friends known where the implementation has no friend list.
+  correspondents() {
+    return this.db.prepare("SELECT user_id, name FROM people WHERE chat = 'private:' || user_id").all()
+      .map((row) => ({ id: row.user_id, name: row.name }));
+  }
+
   // Messages this connector sent: the account's own messages also come back
   // as events, and only these are the agent's echo.
   recordSent(chat, mid) {
@@ -115,6 +122,11 @@ export class OneBotState {
 
   isSent(chat, mid) {
     return Boolean(this.db.prepare('SELECT 1 FROM sent WHERE chat = ? AND mid = ?').get(chat, String(mid)));
+  }
+
+  // The agent's newest message in a chat.
+  lastSent(chat) {
+    return this.db.prepare('SELECT mid FROM sent WHERE chat = ? ORDER BY saved_at DESC, rowid DESC LIMIT 1').get(chat)?.mid ?? null;
   }
 
   // Lines wait here until the Core has them: OneBot does not replay what

@@ -10,11 +10,17 @@ export function periodText({start,end},time) {
   return at(start)+' – '+at(end-1);
 }
 
-export function datePicker(h,range,data,historyPage=false) {
+export function datePicker(h,range,data,options=false) {
+  const opts = typeof options === 'object' && options !== null ? options : { historyPage: Boolean(options) };
+  const historyPage = Boolean(opts.historyPage);
+  const popoverId = opts.popoverId || 'qa-dates';
+  const readQuery = opts.currentQuery || (() => new URLSearchParams(location.hash.split('?')[1]));
   const custom = typeof range === 'object';
   // Read the latest filters when applying. Both views edit them in-place.
   const select = next => {
-    location.hash = switchRange(next,new URLSearchParams(location.hash.split('?')[1]),historyPage);
+    const href = switchRange(next,readQuery(),historyPage);
+    if (opts.onSelect) opts.onSelect(href);
+    else location.hash = href;
   };
   const preset = n => h('button',{type:'button',class:range === n && 'active',
     'aria-pressed':String(range === n),onclick:()=>select(n)},t("{0} 天",n));
@@ -36,14 +42,14 @@ export function datePicker(h,range,data,historyPage=false) {
       outside(from) || outside(to) ? t("日期超出可用范围") : '';
     apply.disabled = !from.validity.valid || !to.validity.valid || !!reversed;
   };
-  const form = h('form',{id:'qa-dates',class:'qa-dates',popover:'auto','aria-label':t("自定义日期"),
+  const form = h('form',{id:popoverId,class:'qa-dates',popover:'auto','aria-label':t("自定义日期"),
     onbeforetoggle:event => {
       if (event.newState !== 'open') return;
       form.reset();
       validate();
       const rect = bar.getBoundingClientRect();
       form.style.setProperty('--qa-top',rect.bottom+6+'px');
-      form.style.setProperty('--qa-right',window.innerWidth-rect.right+'px');
+      form.style.setProperty('--qa-right',Math.max(8,window.innerWidth-rect.right)+'px');
     },
     oninput:validate,
     onsubmit:event => {

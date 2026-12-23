@@ -40,6 +40,26 @@ const read = (name) => fs.readFileSync(path.join(DEFAULT_PROMPT_DIR, name), 'utf
 const role = (name) => rolePresetText(name);
 
 describe('conversation policy assemble', () => {
+  it('gives router and worker the same total Skill pagination limit', () => {
+    for (const policy of [assembleConversationPolicy({}), assembleWorkerPolicy({})]) {
+      assert.match(policy, /at most three pages in total, including the first page/);
+      assert.match(policy, /`offset=0`, `limit=200`/);
+      assert.match(policy, /`openviking_download`/);
+      // Where Skills show: apart from general lookups, in a block a find or an input ends with.
+      assert.match(policy, /General lookups leave them out; `context_type: "skill"` searches them/);
+      assert.match(policy, /at the end of an `openviking_find` result or of a turn's input/);
+    }
+    // Whoever does work with a set form itself looks for a Skill first.
+    for (const policy of [assembleConversationPolicy({}), assembleWorkerPolicy({})]) {
+      assert.match(policy, /set form or procedure yourself .*check for a Skill: .*look once with `openviking_find` and `context_type: "skill"`/);
+    }
+    // A workers router does not: work a Skill fits is a task, with the Skill in its leads.
+    const router = assembleConversationPolicy({ scheduler: 'workers' });
+    assert.match(router, /OpenViking Skills are for workers\. .*the input is a task: put that Skill's name and SKILL\.md URI in `leads`\. Do not read, download or follow a Skill yourself/);
+    assert.doesNotMatch(assembleConversationPolicy({}), /OpenViking Skills are for workers/);
+    assert.doesNotMatch(assembleWorkerPolicy({ scheduler: 'workers' }), /OpenViking Skills are for workers/);
+  });
+
   it('assembles one Core for every connector set, with a section per connector in use', () => {
     const order = ['## Lark', '## Slack', '## Weixin', '## Telegram', '## QQ', '## OneBot', '## Email'];
     for (const connectors of [['lark'], ['weixin'], ['telegram', 'email'], ['slack'], ['qq'], ['qq', 'email'], ['slack', 'qq'], ['onebot'],
@@ -82,7 +102,12 @@ describe('conversation policy assemble', () => {
       assert.match(text, /On `source=onebot`, `sender=bot` lines appear in groups only, and every one was sent from this same account/);
       assert.match(text, /`owner=1` still marks the owner's/);
       assert.match(text, /plain text: no Markdown/);
-      assert.match(text, /`mention_user_ids` is not available/);
+      assert.match(text, /`user_id=` is the sender's QQ number as the connector authenticated it/);
+      assert.match(text, /a QQ number is not internal metadata/);
+      assert.match(text, /`mention_user_ids` takes the QQ numbers of members of that group/);
+      assert.match(text, /QQ would reach a non-friend only through a temporary session/);
+      assert.match(text, /`face_<id>` for the QQ face/);
+      assert.doesNotMatch(text, /`mention_user_ids` is not available|newest page only|Quote-reply with `reply_message` only when/);
       assert.ok(text.indexOf('## OneBot') < text.indexOf('## Role'));
     }
     assert.doesNotMatch(assembleConversationPolicy({ connectors: ['qq'] }), /^## OneBot$/m);

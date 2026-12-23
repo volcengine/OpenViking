@@ -15,7 +15,16 @@ import { DSH_HOME_SHARED, dshAgentsHomePath, dshHomePath, dshHostHome } from './
 
 const RUNTIME = getRuntimeDefinition('dsh');
 export const DSH_BRIDGE_PATH = fileURLToPath(new URL('./dsh-bridge.mjs', import.meta.url));
-const DSH_SUPPORTED = Object.freeze(['0.2.2-rc.5', '0.2.3-alpha.4']);
+// The oldest DSH the shared host was adapted to and tested on; older releases
+// are refused. There is no upper bound: a newer DSH that breaks the host plugin
+// is reported at start with DSH's own reason (see dsh-host/manager.mjs), so
+// the version number does not have to predict it.
+const DSH_MINIMUM = '0.2.2-rc.5';
+// Releases the live DSH suites (OV_SUPERAGENT_REQUIRE_DSH=1) passed on. Any
+// other release at or above the minimum starts with a warning.
+export const DSH_TESTED = Object.freeze(['0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.4']);
+// What setup and the docs tell people to run: npm's current release, not a pin.
+export const DSH_INSTALL_COMMAND = 'npm i -g @deepseek-ai/dsh';
 // The full set DSH understands for a route (`llm-pi-ai/src/catalog.ts`); which
 // of them a model offers is answered per model by `superagent/llm/model/info`.
 export const DSH_EFFORTS = RUNTIME?.efforts
@@ -148,7 +157,9 @@ function numeric(value, version) {
 export function dshVersionText(stdout, stderr = '') {
   const direct = String(stdout ?? '').trim();
   if (direct) return direct;
-  return String(stderr ?? '').match(/\b0\.2\.\d+(?:-[\w.]+)?\b/)?.[0] ?? '';
+  // Any 0.x release, but never the tail of a longer dotted number such as a
+  // Chromium version, which the launcher may log beside it.
+  return String(stderr ?? '').match(/(?<![\w.])0\.\d+\.\d+(?:-[\w.]+)?\b/)?.[0] ?? '';
 }
 
 export function parseDshVersion(value) {
@@ -192,10 +203,14 @@ export function compareDshVersions(left, right) {
 
 export function assertSupportedDshVersion(value) {
   const version = parseDshVersion(value);
-  if (!DSH_SUPPORTED.includes(version.raw)) {
-    throw new Error(`unsupported DSH version ${version.raw}; tested versions: ${DSH_SUPPORTED.join(', ')}`);
+  if (compareDshVersions(version, DSH_MINIMUM) < 0) {
+    throw new Error(`unsupported DSH version ${version.raw}; requires ${DSH_MINIMUM} or newer (${DSH_INSTALL_COMMAND})`);
   }
   return version.raw;
+}
+
+export function isTestedDshVersion(value) {
+  return DSH_TESTED.includes(String(value ?? '').trim());
 }
 
 export function assertDshNodeVersion(value = process.versions.node) {

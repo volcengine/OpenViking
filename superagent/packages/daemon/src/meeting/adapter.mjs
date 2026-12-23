@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { larkTimestampMs } from '../lark-time.mjs';
 import { opaqueRef, redactSensitive } from '../logger.mjs';
 import {
   firstText,
@@ -12,7 +13,6 @@ import {
   pullEnvelope,
   semanticFragments,
   textValue,
-  timestampMs,
 } from './events.mjs';
 
 const safe = (error) => redactSensitive(error instanceof Error ? error.message : String(error));
@@ -125,7 +125,7 @@ export class MeetingAdapter {
       const sequence = Number.isSafeInteger(sequenceNumber) && sequenceNumber >= 0
         ? sequenceNumber
         : event.sequence;
-      const itemAtMs = timestampMs(namedValue(item, new Set([
+      const itemAtMs = larkTimestampMs(namedValue(item, new Set([
         'event_time',
         'create_time',
         'timestamp',
@@ -290,7 +290,7 @@ export class MeetingAdapter {
           'activity_event_type',
           'activity_type',
         ]) ?? 'recovered_activity';
-        const at = timestampMs(namedValue(item, new Set([
+        const at = larkTimestampMs(namedValue(item, new Set([
           'occurred_at_ms',
           'event_time',
           'create_time',

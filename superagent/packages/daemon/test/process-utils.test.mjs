@@ -213,6 +213,18 @@ test('Windows runtime PATH preserves inherited mixed-case Path before adding CLI
   assert.equal(original.Path, 'C:\\Git\\bin;C:\\Node');
 });
 
+test('ProcessRegistry flags only truncated stdout and keeps the default tail', async () => {
+  const { ProcessRegistry } = await import('../src/process-utils.mjs');
+  const registry = new ProcessRegistry();
+  const run = n => registry.run(process.execPath, ['-e', `process.stdout.write('a' + 'b'.repeat(${n}))`]);
+  const full = await run(199_999);
+  assert.equal(full.stdoutTruncated, false);
+  assert.equal(full.stdout.length, 200_000);
+  const truncated = await run(200_000);
+  assert.equal(truncated.stdoutTruncated, true);
+  assert.equal(truncated.stdout, 'b'.repeat(200_000));
+});
+
 test('ProcessRegistry honors a caller disabling process detachment', { skip: process.platform === 'win32' }, async () => {
   const { ProcessRegistry } = await import('../src/process-utils.mjs');
   const logger = { debug() {}, info() {}, warn() {}, error() {} };

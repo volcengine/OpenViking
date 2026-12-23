@@ -5,7 +5,7 @@ import { WEIXIN_CHANNEL_VERSION } from '../weixin/api.mjs';
 import { TELEGRAM_VERSION } from '../telegram/api.mjs';
 import { QQ_VERSION } from '../qq/api.mjs';
 import { SLACK_VERSION } from '../slack/api.mjs';
-import { ONEBOT_VERSION } from '../onebot/api.mjs';
+import { ONEBOT_MEDIA_MS, ONEBOT_VERSION } from '../onebot/api.mjs';
 import { connectorManifest } from './protocol.mjs';
 import { DOC_COMMENT_CONVERSATION, MAX_COMMENT_CHARS } from '../lark-doc-comments.mjs';
 
@@ -80,7 +80,9 @@ const MANIFESTS = Object.freeze({
       'message.react': {},
       'message.retract': {},
     },
-    queries: ['message.media', 'chat.list', 'chat.messages'], auth_schema: EMPTY_SCHEMA, config_schema: EMPTY_SCHEMA,
+    queries: ['message.media', 'chat.list', 'chat.messages', 'chat.members.list'],
+    operation_timeouts_ms: { 'message.media': ONEBOT_MEDIA_MS },
+    auth_schema: EMPTY_SCHEMA, config_schema: EMPTY_SCHEMA,
   }),
   lark: connectorManifest({
     name: 'lark',

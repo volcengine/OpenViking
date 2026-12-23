@@ -50,7 +50,8 @@ describe('TAT meeting adapter', () => {
     const parsed = envelope('vc.bot.meeting_invited_v1', 'evt-invite', {
       meeting: { id: '734000000000000001', meeting_no: '123456789' },
       call_id: 'call-123',
-    });
+    }, '1700000000123987');
+    assert.equal(parsed.createTimeMs, 1_700_000_000_123);
     assert.equal(parsed.meetingNumber, '123456789');
     assert.equal(parsed.callId, 'call-123');
     assert.equal(parsed.meetingId, '734000000000000001');

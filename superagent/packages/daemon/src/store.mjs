@@ -409,6 +409,25 @@ export class Store {
     if (!decisionColumns.has('covered_by')) this.db.exec('ALTER TABLE decisions ADD COLUMN covered_by TEXT');
     const eventColumns = new Set(this.db.prepare('PRAGMA table_info(connector_events)').all().map(({ name }) => name));
     if (!eventColumns.has('listen')) this.db.exec('ALTER TABLE connector_events ADD COLUMN listen TEXT');
+    // Repair both copies of the normalized event once, including ignored clicks
+    // that never entered the journal. Leave delivery and sync positions intact.
+    this.transaction(() => {
+      const marker = this.db.prepare("INSERT OR IGNORE INTO meta(key, value) VALUES ('lark_card_time_ms_v1', '1')").run();
+      if (!marker.changes) return;
+      this.db.exec(`
+        UPDATE connector_events
+        SET create_time_ms = create_time_ms / 1000,
+            event_json = json_set(event_json, '$.occurred_at', create_time_ms / 1000)
+        WHERE create_time_ms > 1e14 AND source = 'lark' AND kind = 'message.action';
+
+        UPDATE cognition_journal
+        SET at_ms = at_ms / 1000,
+            detail_json = json_set(detail_json, '$.event.occurred_at', at_ms / 1000)
+        WHERE at_ms > 1e14 AND kind = 'inbound'
+          AND json_extract(detail_json, '$.source') = 'lark'
+          AND json_extract(detail_json, '$.event.kind') = 'message.action';
+      `);
+    });
     migrateMeetingStore(this.db);
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS activities_source
@@ -1059,6 +1078,7 @@ export class Store {
     sessionReady = true,
     model = '',
     effort,
+    configuredModel,
     nativeSessionId = null,
     expectedRuntime,
     expectedAuthorityToken,
@@ -1081,6 +1101,7 @@ export class Store {
       this.setNativeSessionId(sessionId, runtime, nativeSessionId);
       this.setMetaStatement.run(`setting:${runtime}_model`, String(model));
       if (effort !== undefined) this.setSetting(`${runtime}_effort`, effort);
+      if (configuredModel !== undefined) this.setSetting('configured_model', configuredModel);
       return { runtime, epoch, authorityToken };
     });
   }
@@ -1478,7 +1499,7 @@ export class Store {
         WHERE dedupe_key = ?`).run(status === 'SENT' ? 'COMMITTED' : status, remoteMessageId, `outbox:${id}`);
       this.recordActivity({
         eventKey: `outbox:${id}:${number(row.attempt_count)}:${status.toLowerCase()}`,
-        kind: status === 'SENT' ? 'delivery.sent' : 'delivery.uncertain',
+        kind: `delivery.${status.toLowerCase()}`,
         conversationKey: row.conv_key, inboundSeq: row.inbound_seq === null ? null : number(row.inbound_seq),
         outboxId: id, status, summary: status === 'SENT' ? row.summary : String(error ?? ''), occurredAtMs: now,
         metadata: { connector: row.connector, action: row.action, attempt: number(row.attempt_count) },
@@ -1788,7 +1809,7 @@ export class Store {
       `).run(cutoff);
       const meeting = this.meetings.prune(cutoff);
       const outbox = this.db.prepare(`
-        DELETE FROM outbox WHERE updated_at_ms < ? AND status IN ('SENT', 'UNCERTAIN')
+        DELETE FROM outbox WHERE updated_at_ms < ? AND status IN ('SENT', 'UNCERTAIN', 'FAILED')
       `).run(cutoff);
       const approvals = pruneApprovals(this.db, cutoff);
       const decisions = this.db.prepare('DELETE FROM decisions WHERE decided_at_ms < ?').run(cutoff);

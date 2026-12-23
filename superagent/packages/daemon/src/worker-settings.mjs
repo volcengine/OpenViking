@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // Which runtime, model and effort the workers scheduler's tasks run on, apart
-// from the router's (/runtime card, worker-settings-actions.mjs). A setting left unset
+// from the router's (/worker card, worker-settings-actions.mjs). A setting left unset
 // follows the router, as workers did before they had settings of their own.
 //
 // A task takes its runtime, model and effort when it starts, or reopens for a
@@ -102,27 +102,35 @@ export class WorkerSettings {
   // Slots (tasks.mjs): how many worker turns run at once, plus how many more
   // only a follow-up to an existing task may take. A count the owner has not
   // set is the instance's (OV_SUPERAGENT_WORKER_SLOTS, ..._RESERVED_SLOTS).
+  slotOverrides() {
+    const number = (key) => {
+      const value = Number.parseInt(this.read(key), 10);
+      return Number.isInteger(value) ? value : null;
+    };
+    return { slots: number('slots'), reservedSlots: number('reserved_slots') };
+  }
+
   limits(fallback = {}) {
-    return { slots: this.number('slots', fallback.slots), reservedSlots: this.number('reserved_slots', fallback.reservedSlots) };
+    const overrides = this.slotOverrides();
+    return {
+      slots: overrides.slots ?? fallback.slots,
+      reservedSlots: overrides.reservedSlots ?? fallback.reservedSlots,
+    };
   }
 
-  number(key, fallback) {
-    const value = Number.parseInt(this.read(key), 10);
-    return Number.isInteger(value) ? value : fallback;
-  }
-
-  // Persisted per-instance slot overrides. Without `reservedSlots` that count stays as it is
-  // (the owner's, or the instance's); an invalid value changes nothing.
+  // Persisted per-instance slot overrides. `null` clears that count back to
+  // the instance default, `undefined` leaves it as it is; an invalid value
+  // changes nothing.
   setSlots(slots, reservedSlots) {
-    if (!Number.isInteger(slots) || slots < 1 || slots > MAX_WORKER_SLOTS) {
+    if (slots !== undefined && slots !== null && (!Number.isInteger(slots) || slots < 1 || slots > MAX_WORKER_SLOTS)) {
       return { ok: false, text: `槽位数要是 1 到 ${MAX_WORKER_SLOTS} 的整数` };
     }
-    if (reservedSlots !== undefined && (!Number.isInteger(reservedSlots) || reservedSlots < 0 || reservedSlots > MAX_WORKER_SLOTS)) {
+    if (reservedSlots !== undefined && reservedSlots !== null && (!Number.isInteger(reservedSlots) || reservedSlots < 0 || reservedSlots > MAX_WORKER_SLOTS)) {
       return { ok: false, text: `跟进预留要是 0 到 ${MAX_WORKER_SLOTS} 的整数` };
     }
     this.together(() => {
-      this.write('slots', String(slots));
-      if (reservedSlots !== undefined) this.write('reserved_slots', String(reservedSlots));
+      if (slots !== undefined) this.write('slots', slots === null ? '' : String(slots));
+      if (reservedSlots !== undefined) this.write('reserved_slots', reservedSlots === null ? '' : String(reservedSlots));
     });
     return { ok: true };
   }
@@ -164,6 +172,16 @@ export class WorkerSettings {
     const value = this.read('fallback');
     if (value === 'off') return null;
     if (isWorkerRuntime(value)) return value;
+    return this.defaultFallback();
+  }
+
+  // The stored fallback choice: '', 'off', or a worker runtime.
+  fallbackValue() {
+    return this.read('fallback');
+  }
+
+  // The fallback the router's config gives when no choice is stored.
+  defaultFallback() {
     return isWorkerRuntime(this.config.fallbackRuntime) ? this.config.fallbackRuntime : null;
   }
 
@@ -264,9 +282,46 @@ export class WorkerSettings {
   }
 
   // agents[].taskWorkerChoice: whether task_create may ask a task's own
-  // runtime, model and effort (actions/service.mjs). The daemon's config has
-  // it on unless the manifest turns it off (config.mjs).
-  taskChoice() {
+  // runtime, model and effort (actions/service.mjs). The /worker card may
+  // persist an explicit 'on' / 'off' override in SQLite; unset follows
+  // config.json (on unless the manifest turns it off, config.mjs).
+  defaultTaskChoice() {
     return this.config.taskWorkerChoice === true;
+  }
+
+  // The stored override: '', 'on', or 'off'.
+  taskChoiceValue() {
+    const value = this.read('task_choice');
+    return value === 'on' || value === 'off' ? value : '';
+  }
+
+  // 'on', 'off', or 'config' (the manifest default).
+  taskChoiceSource() {
+    return this.taskChoiceValue() || 'config';
+  }
+
+  taskChoice() {
+    const value = this.taskChoiceValue();
+    if (value === 'on') return true;
+    if (value === 'off') return false;
+    return this.defaultTaskChoice();
+  }
+
+  // null or '': back to the manifest default; true/'on' or false/'off':
+  // persisted per-instance override.
+  setTaskChoice(value) {
+    if (value === null || value === '') {
+      this.write('task_choice', '');
+      return;
+    }
+    if (value === true || value === 'on') {
+      this.write('task_choice', 'on');
+      return;
+    }
+    if (value === false || value === 'off') {
+      this.write('task_choice', 'off');
+      return;
+    }
+    throw new Error(`invalid task choice: ${value}`);
   }
 }

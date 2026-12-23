@@ -36,9 +36,47 @@ export function readMetadataTag(value) {
   return decodeURIComponent(value);
 }
 
+// Connectors whose platform ids and file names are plain facts everyone in
+// the chat can see (a QQ number, a file's name), so the line carries them.
+const PLAIN_FACTS = new Set(['onebot']);
+export const plainFacts = (source) => PLAIN_FACTS.has(source);
+
+// A person's platform id beside the name they chose: the name is a label
+// anyone can change, the id is what the Connector authenticated.
+export function userIdTag(source, senderType, senderId, key = 'user_id') {
+  return PLAIN_FACTS.has(source) && senderId && !BOT_SENDERS.has(senderType) ? ` ${key}=${metadataTag(senderId)}` : '';
+}
+
+function replyToUserIdTag(source, replyTo) {
+  return replyTo?.kind === 'user' ? userIdTag(source, replyTo.senderType, replyTo.senderId, 'reply_to_user_id') : '';
+}
+
+// Whom the @s in the text call, in text order. A OneBot chat's tenant is the
+// account itself, already told apart by mention=me.
+function mentionedUserIdsTag(message) {
+  if (!PLAIN_FACTS.has(message.source)) return '';
+  const ids = [...new Set((message.mentions ?? []).map((mention) => mention?.id)
+    .filter((id) => typeof id === 'string' && id && id !== message.tenantKey))];
+  return ids.length ? ` mentioned_user_ids=${ids.map((id) => metadataTag(id).replaceAll(',', '%2C')).join(',')}` : '';
+}
+
+const ATTACHMENT_NAME_CHARS = 200;
+
+function attachmentMarker(item, plain) {
+  const fields = [`type=${metadataTag(item.type)}`, `id=${metadataTag(item.id)}`];
+  if (plain && typeof item.name === 'string') {
+    // Control characters would become spaces on the line and split the tag.
+    const name = [...item.name.replace(/[\u0000-\u001f\u007f]/g, ' ')].slice(0, ATTACHMENT_NAME_CHARS).join('');
+    if (name.trim()) fields.push(`name=${metadataTag(name)}`);
+  }
+  if (plain && Number.isSafeInteger(item.size) && item.size >= 0) fields.push(`size=${item.size}`);
+  return `[attachment ${fields.join(' ')}]`;
+}
+
 function eventContent(event) {
+  const plain = PLAIN_FACTS.has(event.source);
   return [event.title, event.content,
-    ...(event.attachments ?? []).map((item) => `[attachment type=${metadataTag(item.type)} id=${metadataTag(item.id)}]`),
+    ...(event.attachments ?? []).map((item) => attachmentMarker(item, plain)),
   ].filter(Boolean).join('\n');
 }
 
@@ -57,10 +95,57 @@ export function formatEventLine(event) {
   return `[${fields.join(' ')}] ${oneLine(eventContent(event))}`;
 }
 
-export function deliveryItem({ text, seq = null, receiptId }) {
-  return receiptId === null || receiptId === undefined
+const SKILL_OPEN = '<openviking_skills>';
+const SKILL_CLOSE = '</openviking_skills>';
+const SKILL_TURN_MAX_BYTES = 3_200;
+const SKILL_NOTE = /^- (?:Descriptions omitted to fit the Skill budget|\d+ more Skill\(s\) not shown)$/;
+
+function skillLineKey(line) {
+  const uri = /\bviking:\/\/\S+\/SKILL\.md\b/.exec(line);
+  return uri ? uri[0] : line;
+}
+
+function parseSkillBlock(block) {
+  const text = typeof block === 'string' ? block.trim() : '';
+  if (!text) return [];
+  const inner = text.startsWith(SKILL_OPEN) && text.endsWith(SKILL_CLOSE)
+    ? text.slice(SKILL_OPEN.length, -SKILL_CLOSE.length).trim()
+    : text;
+  if (!inner) return [];
+  return inner.split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !SKILL_NOTE.test(line))
+    .map((line) => ({ key: skillLineKey(line), line }));
+}
+
+export function composeTurnSkills(items, { seen = null } = {}) {
+  const lines = items.map((item) => String(item.text));
+  const known = new Set(seen ?? []);
+  const added = [];
+  const addedKeys = [];
+  const render = (entries) => `${SKILL_OPEN}\n${entries.join('\n')}\n${SKILL_CLOSE}`;
+  for (const item of items) {
+    for (const entry of parseSkillBlock(item.skills)) {
+      if (known.has(entry.key)) continue;
+      if (Buffer.byteLength(render([...added, entry.line]), 'utf8') > SKILL_TURN_MAX_BYTES) continue;
+      known.add(entry.key);
+      added.push(entry.line);
+      addedKeys.push(entry.key);
+    }
+  }
+  if (added.length) lines.push(render(added));
+  return { text: lines.join('\n'), skillKeys: addedKeys };
+}
+
+export function withTurnSkills(items, options = {}) {
+  return composeTurnSkills(items, options).text;
+}
+
+export function deliveryItem({ text, seq = null, receiptId, skills = null }) {
+  const item = receiptId === null || receiptId === undefined
     ? { text, seq }
     : { text, seq, receiptId };
+  return typeof skills === 'string' && skills.trim() ? { ...item, skills: skills.trim() } : item;
 }
 
 export function receiptIds(items) {
@@ -232,7 +317,7 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
       ? 'me'
       : replyTo.kind === 'user'
         ? fromLabel(replyTo.chatId ?? message.chatId, replyTo.senderId, resolveName, message.source, replyTo.senderName)
-        : metadataTag(replyTo.id ?? 'unknown')}${quote ? ` quote=${quote}` : ''}`
+        : metadataTag(replyTo.id ?? 'unknown')}${replyToUserIdTag(message.source, replyTo)}${quote ? ` quote=${quote}` : ''}`
     : '';
   const bots = authenticated?.botsSinceHuman;
   const botsTag = Number.isSafeInteger(bots) && bots > 0 ? ` bots_since_human=${bots}` : '';
@@ -242,8 +327,10 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
     + ` message_id=${metadataTag(message.messageId)} event=${metadataTag(message.eventId)}`
     + (message.messageType === 'card_action' ? ` card=${message.parentId}` : '')
     + (['recall', 'reaction'].includes(message.messageType) ? ` target=${metadataTag(message.parentId)}` : '')
-    + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}${ownerTag}`
-    + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${idleTag}${undecidedTag}] ${renderInboundContent(message)}`;
+    + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}`
+    + `${userIdTag(message.source, message.senderType, message.senderId)}${ownerTag}`
+    + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${mentionedUserIdsTag(message)}`
+    + `${idleTag}${undecidedTag}] ${renderInboundContent(message)}`;
   const edit = larkEditNotice(message);
   return edit ? `${edit} ${line}` : line;
 }
@@ -306,15 +393,19 @@ function contextLine(store, item, isOwner) {
   try {
     message = item.metadata?.event ? normalizeEvent(item.metadata.event) : null;
   } catch { /* an older row: its text and sender still do */ }
-  if (!message) return `- ${time} from=${fromLabel(item.chatId, item.actor)}: ${clipped(item.text)}`;
+  if (!message) {
+    const userId = item.actor === 'unknown' ? '' : userIdTag(item.metadata?.source, item.metadata?.event?.actor?.type, item.actor);
+    return `- ${time} from=${fromLabel(item.chatId, item.actor)}${userId}: ${clipped(item.text)}`;
+  }
   const replyTo = resolveReplyTarget(store, message);
   const replyTag = replyTo?.kind === 'me'
     ? ' reply_to=me'
     : replyTo?.kind === 'user'
       ? ` reply_to=${fromLabel(replyTo.chatId ?? message.chatId, replyTo.senderId, null, message.source, replyTo.senderName)}`
+        + replyToUserIdTag(message.source, replyTo)
       : '';
   return `- ${time} from=${fromLabel(message.chatId, message.senderId, null, message.source, message.senderName)}`
-    + `${isOwner(message) ? ' owner=1' : ''}${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${replyTag}`
+    + `${userIdTag(message.source, message.senderType, message.senderId)}${isOwner(message) ? ' owner=1' : ''}${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${replyTag}`
     + `${message.messageId ? ` message_id=${metadataTag(message.messageId)}` : ''}`
     + `: ${clipped(quotedContent(message))}`;
 }
@@ -338,6 +429,8 @@ export function resolveReplyTarget(store, message) {
     // Without the text the model could not tell which of someone's messages
     // was quoted.
     const { message: quoted, ...user } = author;
+    // A bot's message is quoted like anyone's, but its id is not a person's.
+    if (BOT_SENDERS.has(quoted?.senderType)) user.senderType = quoted.senderType;
     return quoted && message.messageType !== 'reaction' ? { ...user, text: quotedContent(quoted) } : user;
   }
   return author ?? { kind: 'unknown', id: parentId };

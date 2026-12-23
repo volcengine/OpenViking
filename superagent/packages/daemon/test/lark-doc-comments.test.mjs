@@ -54,7 +54,10 @@ describe('document comment events', () => {
   it('reads the ids of a comment notice, enveloped or flattened, and refuses one without them', () => {
     assert.equal(isDocCommentEvent(notice()), true);
     assert.equal(isDocCommentEvent({ header: { event_type: 'im.message.receive_v1' } }), false);
-    const parsed = parseCommentNotice(notice());
+    const raw = notice();
+    raw.header.create_time = '1700000000123987';
+    const parsed = parseCommentNotice(raw);
+    assert.equal(parsed.createTimeMs, 1_700_000_000_123);
     assert.deepEqual({ ...parsed, createTimeMs: typeof parsed.createTimeMs }, {
       eventId: '5e3702a84e847582be8db7fb73283c02', createTimeMs: 'number', tenantKey: '2ca1d211f64f6438',
       fileType: 'docx', fileToken: TOKEN, commentId: '7618859513273112345', replyId: '7618859513273119999',

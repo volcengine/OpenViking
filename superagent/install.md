@@ -17,7 +17,7 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 | TraeX | Install and sign in to a version supporting `app-server` |
 | Pi | Bundled; reuses model configuration from `~/.pi/agent`. Without existing configuration, run `ovsa pi` after installation and use `/login` |
 | OpenCode | Install and sign in to **1.x**, version 1.15.7 or later; this release does not support 2.x |
-| Antigravity | Install the `agy` CLI and sign in; tested with 1.5.21. Input sent mid-turn needs 1.5.20 or later; older versions take it when the turn ends |
+| Antigravity | Install the `agy` CLI and sign in; 1.5.26 or later (older versions drop tools past their prompt budget and are refused; run `agy update`), no upper bound |
 | GitHub Copilot | Install the `copilot` CLI and run `copilot login`; it runs as a headless server (protocol 3 or later, tested with 1.0.117) and needs a signed-in GitHub account, bring-your-own-key is not read |
 | Factory Droid | Install `droid` and sign in, or set `FACTORY_API_KEY`; tested with 1.23.0 |
 | Qoder | Install and sign in to the `qoderclicn` CLI (`qodercli` for Qoder Global); tested with 1.1.104 |
@@ -25,9 +25,9 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 
 See [runtime configuration](docs/installation-reference.md#prerequisites) for models, version detection, and environment variables. Do not put API keys in `config.json` or commit them to a repository.
 
-DeepSeek Harness has no separate sign-in. Install `dsh` 0.2.2-rc.5 yourself (`npm i -g @deepseek-ai/dsh@0.2.2-rc.5`); setup finds it on PATH or through `DSH_BIN` and does not download it. Model routes and keys live in the instance's own DSH home and are managed with `ovsa dsh model`. See [DSH runtime](docs/dsh-runtime.md).
+DeepSeek Harness has no separate sign-in. Install `dsh` yourself (`npm i -g @deepseek-ai/dsh`; 0.2.2-rc.5 or newer); setup finds it on PATH or through `DSH_BIN` and does not download it. Model routes and keys live in the instance's own DSH home and are managed with `ovsa dsh model`. See [DSH runtime](docs/dsh-runtime.md).
 
-Qoder runs on the Qoder CLI's own daemon protocol rather than a terminal harness: OpenViking SuperAgent starts `qoderclicn --sdk` and drives it over NDJSON, so no SDK package is installed with the release. The CLI is not bundled either — install it and sign in once, or set `QODERCN_PERSONAL_ACCESS_TOKEN` (Global: `QODER_PERSONAL_ACCESS_TOKEN`) for an unattended host. `QODER_BIN` names the executable, `QODERCN_CONFIG_DIR` (Global: `QODER_CONFIG_DIR`) pins the CLI's config home, `OV_SUPERAGENT_QODER_SITE=global` selects Qoder Global, and `OV_SUPERAGENT_QODER_MODEL` or `/model` selects from the live catalogue. See [Qoder runtime](docs/qoder-runtime.md).
+Qoder runs on the Qoder CLI's own daemon protocol rather than a terminal harness: OpenViking SuperAgent starts `qoderclicn --sdk` and drives it over NDJSON, so no SDK package is installed with the release. The CLI is not bundled either — install it and sign in once, or set `QODERCN_PERSONAL_ACCESS_TOKEN` (Global: `QODER_PERSONAL_ACCESS_TOKEN`) for an unattended host. `QODER_BIN` names the executable, `QODERCN_CONFIG_DIR` (Global: `QODER_CONFIG_DIR`) pins the CLI's config home, `OV_SUPERAGENT_QODER_SITE=global` selects Qoder Global, and `"model": "qoder:<id>"` in the instance or `/model` selects from the live catalogue. See [Qoder runtime](docs/qoder-runtime.md).
 
 ## Install
 
@@ -51,7 +51,7 @@ irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 
 This downloads the latest Windows x64 preview. No separate ZIP or setup wrapper is needed. See [installer options](docs/installation-reference.md#one-command-installation) to pin a Windows version.
 
-Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers download from whichever answers first and fall back to the other. Both installers verify the downloaded archive, install it under `~/.ov-superagent/releases/`, and open `ovsa setup` on a first interactive installation. Follow the same setup steps below on either platform. If your shell cannot find `ovsa`, reopen the terminal. On macOS / Linux you can also use `~/.ov-superagent/bin/ovsa`; on Windows the launcher is `bin\ovsa.cmd` under the OpenViking SuperAgent home (`$env:HOME` when set, otherwise `$env:USERPROFILE`).
+Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers measure how fast each serves the package, download from the faster one, and fall back to the other. Both installers verify the downloaded archive, install it under `~/.ov-superagent/releases/`, and open `ovsa setup` on a first interactive installation. Follow the same setup steps below on either platform. If your shell cannot find `ovsa`, reopen the terminal. On macOS / Linux you can also use `~/.ov-superagent/bin/ovsa`; on Windows the launcher is `bin\ovsa.cmd` under the OpenViking SuperAgent home (`$env:HOME` when set, otherwise `$env:USERPROFILE`).
 
 ```bash
 ovsa setup

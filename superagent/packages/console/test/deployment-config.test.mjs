@@ -168,7 +168,7 @@ test('preserves Qoder site, CLI overrides and config homes across managed daemon
   const settings = {
     OV_SUPERAGENT_QODER_SITE: 'global', QODER_BIN: '/opt/qoder/bin/qodercli',
     QODERCLI_PATH: '/opt/qoder/alternate', QODER_CONFIG_DIR: '/srv/qoder/global',
-    QODERCN_CONFIG_DIR: '/srv/qoder/cn', OV_SUPERAGENT_QODER_MODEL: 'auto',
+    QODERCN_CONFIG_DIR: '/srv/qoder/cn',
     OV_SUPERAGENT_QODER_MCP_CONFIG: '/srv/qoder/mcp.json',
   };
   Object.assign(value.env, settings);
@@ -185,6 +185,60 @@ test('preserves Qoder site, CLI overrides and config homes across managed daemon
     assert.equal(resolvedDeploymentDaemonEnv(deployment, overrides).QODER_BIN, '/custom/qoderclicn');
     assert.equal(deploymentDaemonEnvOverrides(overrides).OV_SUPERAGENT_QODER_SITE, 'cn');
   });
+});
+
+test('folds a retired per-runtime model variable into the model of an instance on that runtime', () => {
+  const value = validManifest();
+  value.agents[0].model = 'agy';
+  value.agents[1].model = 'qcn:';
+  value.agents[2].model = 'codex:';
+  Object.assign(value.env, {
+    OV_SUPERAGENT_AGY_MODEL: 'gemini-3.8-flash-high',
+    OV_SUPERAGENT_QODER_MODEL: 'auto',
+    // No instance runs Claude; config.example.json used to carry an empty one.
+    OV_SUPERAGENT_CLAUDE_MODEL: 'opus',
+    OV_SUPERAGENT_PI_MODEL: '',
+  });
+  withManifest(value, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.deepEqual(deployment.agents.map((agent) => agent.model), ['agy:gemini-3.8-flash-high', 'qcn:auto', 'codex:']);
+    assert.deepEqual(deployment.migratedFields.map(({ field, key, to }) => [field, key, to]), [
+      ['agents[0].model', 'OV_SUPERAGENT_AGY_MODEL', 'agy:gemini-3.8-flash-high'],
+      ['agents[1].model', 'OV_SUPERAGENT_QODER_MODEL', 'qcn:auto'],
+    ]);
+    assert.deepEqual([...deployment.ignoredFields].sort(), ['env.OV_SUPERAGENT_CLAUDE_MODEL', 'env.OV_SUPERAGENT_PI_MODEL']);
+    // The daemon reads the model only from OV_SUPERAGENT_MODEL now.
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, {}).OV_SUPERAGENT_AGY_MODEL, undefined);
+    const env = {};
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_MODEL, 'agy:gemini-3.8-flash-high');
+  });
+  // A model that already names one, or a primaryRuntime that picks another
+  // runtime, is left as it is.
+  value.agents[0].model = 'agy:gemini-3.8-flash-low';
+  value.agents[1].model = 'qoder';
+  value.agents[1].primaryRuntime = 'codex';
+  withManifest(value, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.deepEqual(deployment.agents.map((agent) => agent.model), ['agy:gemini-3.8-flash-low', 'qoder', 'codex:']);
+    assert.deepEqual(deployment.migratedFields, []);
+    assert.deepEqual([...deployment.ignoredFields].sort(), [
+      'env.OV_SUPERAGENT_AGY_MODEL', 'env.OV_SUPERAGENT_CLAUDE_MODEL', 'env.OV_SUPERAGENT_PI_MODEL', 'env.OV_SUPERAGENT_QODER_MODEL',
+    ]);
+  });
+});
+
+test('the retired model variables recognise the runtime spellings the catalogue does', async () => {
+  const { RUNTIME_ALIASES, getRuntimeDefinition } = await import('../../daemon/src/runtime-catalog.mjs');
+  const { RETIRED_MODEL_RUNTIME_ALIASES, RETIRED_RUNTIME_MODEL_ENV } = require('../../../deployment-config.cjs');
+  assert.deepEqual(Object.keys(RETIRED_MODEL_RUNTIME_ALIASES), Object.keys(RETIRED_RUNTIME_MODEL_ENV));
+  for (const [runtime, aliases] of Object.entries(RETIRED_MODEL_RUNTIME_ALIASES)) {
+    const qualifiers = Object.keys(RUNTIME_ALIASES).filter((alias) => RUNTIME_ALIASES[alias] === runtime);
+    assert.deepEqual([...aliases].sort(), qualifiers.sort(), runtime);
+    // Every spelling also names the runtime alone, except `claude`.
+    const direct = getRuntimeDefinition(runtime).directAliases;
+    assert.deepEqual([...direct].sort(), runtime === 'claude' ? [] : [...aliases].sort(), runtime);
+  }
 });
 
 test('loads Qoder tokens from secrets.env on restart and keeps them out of manifest env', () => {
@@ -564,9 +618,10 @@ test('connects mailboxes only together with the email connector, each account fi
 });
 
 
-test('OV memory is the daemon\'s; per-line search is opt-in; any OV plugin that loads stays inert; no Lark profile for Weixin', () => {
+test('OV memory is the daemon\'s; per-line search and Skill push are opt-in; any OV plugin that loads stays inert; no Lark profile for Weixin', () => {
   const manifest = validManifest();
   manifest.agents[1].ovAutoRecall = true;
+  manifest.agents[1].ovSkillRecall = true;
   // Retired options: ignored, never an error.
   manifest.agents[1].ovRecallScope = 'actor';
   manifest.agents[1].ovRemember = true;
@@ -582,11 +637,13 @@ test('OV memory is the daemon\'s; per-line search is opt-in; any OV plugin that 
     };
     const deployment = loadDeploymentManifest(env);
     assert.equal(selectDeploymentAgent(deployment, 'alpha').ovAutoRecall, false);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').ovSkillRecall, false);
     applyDeploymentAgentEnv(env, deployment, 'alpha');
     assert.equal(env.OPENVIKING_CLI_CONFIG_FILE, '/srv/superagent/ov/alpha.json');
     assert.equal(env.OPENVIKING_MEMORY_ENABLED, '0');
     assert.equal(env.OPENVIKING_AUTO_RECALL, '0');
     assert.equal(env.OV_SUPERAGENT_OV_AUTO_RECALL, 'false');
+    assert.equal(env.OV_SUPERAGENT_OV_SKILL_RECALL, 'false');
     assert.equal(env.OV_SUPERAGENT_OV_RECALL_SCOPE, undefined);
     assert.equal(env.OV_SUPERAGENT_OV_REMEMBER, undefined);
     // OpenViking SuperAgent owns OV: a plugin that loads anyway writes and recalls nothing.
@@ -608,6 +665,7 @@ test('OV memory is the daemon\'s; per-line search is opt-in; any OV plugin that 
     // Search on: the daemon searches (ov-recall.mjs); the plugins' own stays off.
     assert.equal(env.OPENVIKING_AUTO_RECALL, '0');
     assert.equal(env.OV_SUPERAGENT_OV_AUTO_RECALL, 'true');
+    assert.equal(env.OV_SUPERAGENT_OV_SKILL_RECALL, 'true');
     assert.equal(selectDeploymentAgent(deployment, 'beta').ovRecallScope, undefined);
     assert.equal(env.OPENVIKING_PENDING_DIR, '/srv/superagent/data/beta/openviking/pending');
     assert.equal(env.LARKSUITE_CLI_PROFILE, 'cli_beta');
@@ -747,6 +805,28 @@ test('the scheduler is workers unless an instance picks legacy or the inbox, and
   });
 });
 
+test('worker profiles are validated and scoped to one instance', () => {
+  const manifest = validManifest();
+  const profile = { id: 'dev', runtime: 'claude', model: 'opus', description: 'Implement features', effort: 'high' };
+  manifest.agents[1].workerProfiles = [profile];
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath };
+    const deployment = loadDeploymentManifest(env);
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.deepEqual(JSON.parse(env.OV_SUPERAGENT_WORKER_PROFILES_JSON), [profile]);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_WORKER_PROFILES_JSON, '[]');
+  });
+  for (const invalid of [[profile, profile], [{ ...profile, runtime: 'opencode' }], [{ ...profile, id: 'bad id' }],
+    [{ ...profile, effort: 'ultra' }], [{ ...profile, model: '--help' }], [{ ...profile, runtime: 'codex' }],
+    [{ ...profile, skills: ['../etc'] }], [{ ...profile, instruction: 'typo' }]]) {
+    manifest.agents[1].workerProfiles = invalid;
+    withManifest(manifest, (manifestPath) => {
+      assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[1\]\.workerProfiles/);
+    });
+  }
+});
+
 test('a task chooses its own worker unless the instance turns it off, always pinned in the daemon env', () => {
   const manifest = validManifest();
   manifest.agents[1].taskWorkerChoice = false;
@@ -763,6 +843,30 @@ test('a task chooses its own worker unless the instance turns it off, always pin
   broken.agents[0].taskWorkerChoice = 'on';
   withManifest(broken, (manifestPath) => {
     assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.taskWorkerChoice must be a boolean/);
+  });
+});
+
+test('mid-task updates are off unless the instance turns them on, always pinned in the daemon env', () => {
+  const manifest = validManifest();
+  manifest.agents[1].taskProgress = true;
+  // The variables of an earlier preview of it are no instance env.
+  manifest.env.OV_SUPERAGENT_TASK_PROGRESS_ENABLED = 'true';
+  manifest.env.OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS = '60000';
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_TASK_PROGRESS_ENABLED: 'true' };
+    const deployment = loadDeploymentManifest(env);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').taskProgress, false);
+    applyDeploymentDaemonEnv(env, deployment);
+    assert.equal(env.OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS, undefined);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_TASK_PROGRESS_ENABLED, 'false', 'neither the shell nor the manifest env leaks in');
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_TASK_PROGRESS_ENABLED, 'true');
+  });
+  const broken = validManifest();
+  broken.agents[0].taskProgress = 'on';
+  withManifest(broken, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.taskProgress must be a boolean/);
   });
 });
 
@@ -957,6 +1061,11 @@ test('rejects missing and invalid manifest fields instead of guessing', () => {
       name: 'recall must be a JSON boolean',
       mutate: (manifest) => { manifest.agents[0].ovAutoRecall = 'true'; },
       error: /agents\[0\]\.ovAutoRecall must be a boolean/,
+    },
+    {
+      name: 'Skill recall must be a JSON boolean',
+      mutate: (manifest) => { manifest.agents[0].ovSkillRecall = 'true'; },
+      error: /agents\[0\]\.ovSkillRecall must be a boolean/,
     },
     {
       name: 'missing daemon env',

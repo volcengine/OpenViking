@@ -84,6 +84,34 @@ const AGY_TURN = [
 ];
 
 describe('WorkerExecutor', () => {
+  it('passes discovered Skills in the worker user input, not the system policy', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.piBin = fakeCli(dir, 'pi', [
+      { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } },
+      { type: 'agent_settled' },
+    ]);
+    const asked = [];
+    const executor = new WorkerExecutor({
+      config,
+      skills: async (_task, query) => {
+        asked.push(query);
+        return '<openviking_skills>\n- test-skill: test viking://~/skills/test-skill/SKILL.md\n</openviking_skills>';
+      },
+    });
+    // Pushed with the brief that starts the work, searched by what it asks.
+    await executor.start({ task: task(), prompt: 'Use the report workflow', skillQuery: 'Quarterly report\nwrite it', authority: 'x' }).done;
+    const argv = calls(dir, 'pi')[0].argv;
+    assert.match(argv.at(-1), /Use the report workflow[\s\S]*<openviking_skills>\n- test-skill: test viking:\/\/~\/skills\/test-skill\/SKILL\.md\n<\/openviking_skills>$/);
+    assert.deepEqual(asked, ['Quarterly report\nwrite it']);
+    const policy = fs.readFileSync(path.join(config.dataDir, 'workers', 't1', 'worker-policy.md'), 'utf8');
+    assert.doesNotMatch(policy, /test-skill: test/);
+    assert.match(policy, /openviking_download/);
+    // A turn without a query (one that goes on with a round) pushes nothing.
+    await executor.start({ task: task(), prompt: 'Continue your task.', authority: 'x' }).done;
+    assert.doesNotMatch(calls(dir, 'pi')[1].argv.at(-1), /openviking_skills/);
+    assert.equal(asked.length, 1);
+  });
+
   it('reads the remaining CLI output after process exit before completing a turn', async (t) => {
     const { config, task } = setup(t);
     config.piBin = 'fake-pi';
@@ -152,6 +180,36 @@ describe('WorkerExecutor', () => {
     const policy = fs.readFileSync(arg('--append-system-prompt'), 'utf8');
     assert.match(policy, /\n## Shell execution[\s\S]*- Search file contents with .*rg.* rather than `grep -r`/);
     assert.match(policy, /A shell command without a `timeout` of its own is stopped after 5 minutes, and none runs longer than 60/);
+  });
+
+  it('applies only the selected role and skills, invalidating incompatible resumes and forks', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.piBin = fakeCli(dir, 'pi', [{ type: 'agent_settled' }]);
+    config.workerProfiles = [
+      { id: 'dev', description: 'Implementation', instructions: 'Private developer role' },
+      { id: 'data', description: 'Analyze data', instructions: 'Check denominators.', skills: ['/local/data/SKILL.md'] },
+    ];
+    const executor = new WorkerExecutor({ config });
+    const run = (fields, fork) => executor.start({ task: task(fields), prompt: 'Do work', authority: 'token', fork }).done;
+    const sessionId = 'aaaaaaaa-0000-4000-8000-000000000003';
+    cachePolicy(config, 't3', 'pi');
+    fs.writeFileSync(path.join(config.dataDir, 'workers', 't3', `2026-11-16T09-00-00-000Z_${sessionId}.jsonl`), '{}\n');
+    await run({ worker_profile: 'data' }, { taskId: 't3', runtime: 'pi', sessionId });
+    assert.ok(!calls(dir, 'pi')[0].argv.includes('--fork'));
+    const policy = fs.readFileSync(path.join(config.dataDir, 'workers/t1/worker-policy.md'), 'utf8');
+    assert.match(policy, /Worker profile: data/);
+    assert.ok(policy.includes('Check denominators.') && policy.includes('/local/data/SKILL.md'));
+    assert.doesNotMatch(policy, /Private developer role/);
+    assert.ok(policy.includes('task_report'));
+    config.workerProfiles[1].instructions = 'New instructions';
+    const changed = await run({ worker_profile: 'data', native_session: 'existing' });
+    assert.equal(changed.policyChanged, true);
+    assert.match((await run({ worker_profile: 'removed' })).error, /no longer configured/);
+    // Still configured, but left out at startup for a file it cannot read.
+    config.unavailableWorkerProfiles = [{ id: 'sql', reason: 'missing skill sql-review' }];
+    assert.equal((await run({ worker_profile: 'sql' })).error,
+      'Worker profile sql cannot be used here: missing skill sql-review. Restore the file and restart, or start a new task.');
+    assert.equal(calls(dir, 'pi').length, 1);
   });
 
   it('keeps Soul out of Worker and rebuilds a native session when the fixed local policy changes', async (t) => {
@@ -384,11 +442,19 @@ describe('WorkerExecutor', () => {
       { type: 'item.completed', item: { type: 'agent_message', text: 'done it' } },
       { type: 'turn.completed', usage: { input_tokens: 10, cached_input_tokens: 4, output_tokens: 2 } },
     ]);
-    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'codex', model: 'gpt-6-astra', effort: 'high' }) });
-    const first = await executor.start({ task: task({ runtime: 'codex' }), prompt: 'first', authority: 'tok' }).done;
+    const sessions = [];
+    const liveSessions = [];
+    const onSession = (id) => liveSessions.push(id);
+    const executor = new WorkerExecutor({
+      config, settings: () => ({ runtime: 'codex', model: 'gpt-6-astra', effort: 'high' }),
+      onAgentSession: (runtime, sessionId) => sessions.push([runtime, sessionId]),
+    });
+    const first = await executor.start({ task: task({ runtime: 'codex' }), prompt: 'first', authority: 'tok', onSession }).done;
     assert.equal(first.nativeSession, 'th_123');
     assert.equal(first.text, 'done it');
-    await executor.start({ task: task({ runtime: 'codex', native_session: 'th_123', turns: 2 }), prompt: 'second', authority: 'tok' }).done;
+    await executor.start({ task: task({ runtime: 'codex', native_session: 'th_123', turns: 2 }), prompt: 'second', authority: 'tok', onSession }).done;
+    assert.deepEqual(sessions, [['codex', 'th_123'], ['codex', 'th_123']]);
+    assert.deepEqual(liveSessions, ['th_123']);
     const [one, two] = calls(dir, 'codex');
     assert.deepEqual(one.argv.slice(0, 3), ['exec', '--json', '--skip-git-repo-check']);
     assert.ok(!one.argv.includes('resume'));
@@ -446,14 +512,32 @@ describe('WorkerExecutor', () => {
   it('runs Claude Code with --print, resuming its session after the first turn', async (t) => {
     const { dir, config, task } = setup(t);
     config.claudeBin = fakeCli(dir, 'claude', [
-      { type: 'assistant', message: { content: [{ type: 'text', text: 'thinking aloud' }] } },
-      { type: 'result', result: '结果在这里', is_error: false, usage: { input_tokens: 7, cache_read_input_tokens: 3, output_tokens: 1 } },
+      { type: 'assistant', message: { id: 'msg_test', model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'thinking aloud' }] } },
+      { type: 'result', result: '结果在这里', is_error: false,
+        usage: { input_tokens: 7, cache_read_input_tokens: 3, cache_creation_input_tokens: 2, output_tokens: 1 } },
     ]);
-    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'claude', model: 'sonnet', effort: 'medium' }) });
+    const usage = [];
+    const sessions = [];
+    const executor = new WorkerExecutor({
+      config, settings: () => ({ runtime: 'claude', model: 'sonnet', effort: 'medium' }),
+      onAgentSession: (runtime, id) => sessions.push([runtime, id]),
+      onAgentUsage: (runtime, sample) => usage.push([runtime, sample]),
+    });
     const first = await executor.start({ task: task({ runtime: 'claude' }), prompt: 'one', authority: 'tok' }).done;
     assert.equal(first.text, '结果在这里');
-    assert.deepEqual(first.usage, { inputTokens: 10, cachedInputTokens: 3, outputTokens: 1 });
+    assert.deepEqual(first.usage, { inputTokens: 12, cachedInputTokens: 3, outputTokens: 1 });
     await executor.start({ task: task({ runtime: 'claude', native_session: task().session_id, turns: 2 }), prompt: 'two', authority: 'tok' }).done;
+    const sample = { requests: 1, input: 12, cachedInput: 3, output: 1, model: 'claude-sonnet-5-5', partial: false };
+    assert.deepEqual(usage, [['claude', sample], ['claude', sample]]);
+    assert.deepEqual(sessions, [['claude', task().session_id], ['claude', task().session_id]]);
+    // Usage is only observed: a failing collector cannot change or hold the turn.
+    const failing = new WorkerExecutor({
+      config, settings: () => ({ runtime: 'claude', model: 'sonnet', effort: 'medium' }),
+      onAgentUsage: () => { throw new Error('collector failed'); },
+    });
+    const observed = await failing.start({ task: task({ runtime: 'claude' }), prompt: 'three', authority: 'tok' }).done;
+    assert.equal(observed.text, '结果在这里');
+    assert.equal(observed.error, null);
     const [one, two] = calls(dir, 'claude');
     const arg = (call, flag) => call.argv[call.argv.indexOf(flag) + 1];
     assert.equal(arg(one, '--session-id'), task().session_id);
