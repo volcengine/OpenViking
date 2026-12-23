@@ -99,3 +99,14 @@ test("win32 over an OpenViking Helper install: its marketplace and hooks go, for
   assert.match(toml, /\[marketplaces\.openviking-plugins-local\]\r\nsource_type = "local"\r\n/u);
   assert.equal(ensureCodexConfigText(toml, ID), toml, "a re-run changes nothing");
 });
+
+test("validate: codex lists only our marketplace, trae-cli has no --marketplace", async () => {
+  const { ctx } = codexApp();
+  for (const [bin, expected] of [["codex", "plugin list --marketplace openviking"], ["trae-cli", "plugin list"]]) {
+    const seen = [];
+    const runCli = async (_bin, args) => { seen.push(args.join(" ")); return { status: 0, stdout: `${ID}  installed, enabled\n` }; };
+    const result = await codex.validate({ ...ctx, hasCli: () => true, runCli }, selection(ctx.platform, "codex", { bin }));
+    assert.deepEqual(seen, [expected]);
+    assert.deepEqual(result, { level: "ok", agentFatal: false, problems: [] });
+  }
+});
