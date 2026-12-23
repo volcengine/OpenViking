@@ -1,6 +1,6 @@
 import type { SenderInstance } from '@openviking/agentic-ui/sender';
 import type { RefObject } from 'react';
-import type { VikingBotComposerProps } from './types.js';
+import type { ComposerViewProps } from './types.js';
 import { toPlainText, toRichText } from './composer-text.js';
 
 export function submitComposerDraft({
@@ -11,19 +11,20 @@ export function submitComposerDraft({
   senderRef,
   attachments,
   references,
-}: Pick<VikingBotComposerProps, 'onSend' | 'value' | 'references'> & {
+}: Pick<ComposerViewProps, 'onSend' | 'references'> & {
+  value: string;
   locked: boolean;
   canSubmit: boolean;
   senderRef: RefObject<SenderInstance | null>;
-  attachments: NonNullable<VikingBotComposerProps['attachments']>;
+  attachments: NonNullable<ComposerViewProps['attachments']>;
 }) {
   if (!onSend || locked || !canSubmit) return;
   const text = toPlainText(
     senderRef.current?.getValue() ?? toRichText(value),
   ).trim();
-  onSend({
+  void onSend({
     text,
     attachments,
-    ...(references ? { references: references.selected } : {}),
+    ...(references ? { references: references.value } : {}),
   });
 }

@@ -9,6 +9,8 @@ import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -16,7 +18,7 @@ import pytest
 from openviking.parse.accessors.http_accessor import URLTypeDetector
 from openviking.server.identity import RequestContext, Role
 from openviking.server.temp_upload_store import TempUploadStore
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.task.tracker import get_task_tracker
 from openviking.utils.network_guard import ensure_public_remote_target
 from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
@@ -24,8 +26,9 @@ from tests.server.ovpack_test_helpers import build_ovpack_bytes
 
 
 def _allow_admin_api_in_dev_mode(client: httpx.AsyncClient) -> None:
-    # Admin routes require the app to have an API key manager, even in dev-mode tests.
-    client._transport.app.state.api_key_manager = object()
+    client._transport.app.state.api_key_manager = SimpleNamespace(
+        get_account=AsyncMock(return_value={"user_count": 1})
+    )
 
 
 async def test_add_skill_accepts_temp_uploaded_non_skill_filename(
@@ -216,7 +219,7 @@ async def test_ovpack_http_round_trip(
                     return task
                 await asyncio.sleep(0.05)
 
-    monkeypatch.setattr("openviking.service.pack_tasks._CHUNK_SIZE", 512)
+    monkeypatch.setattr("openviking.service.pack.tasks._CHUNK_SIZE", 512)
     exported = await wait_for_task(
         await client.post("/api/v1/pack/export", json={"uri": root, "wait": False})
     )
@@ -380,26 +383,15 @@ async def test_import_ovpack_conflict_returns_structured_conflict(
     assert body["error"]["details"]["resource"] == "viking://resources/imported/pkg"
 
 
-async def test_import_ovpack_rejects_direct_file_path_field(client: httpx.AsyncClient):
+@pytest.mark.parametrize(
+    "field,value",
+    [("file_path", "/tmp/demo.ovpack"), ("temp_path", "upload_pack.ovpack")],
+    ids=["direct-file-path", "legacy-temp-path"],
+)
+async def test_import_ovpack_rejects_legacy_path_fields(client: httpx.AsyncClient, field, value):
     resp = await client.post(
         "/api/v1/pack/import",
-        json={
-            "file_path": "/tmp/demo.ovpack",
-            "parent": "viking://resources/imported",
-        },
-    )
-    assert resp.status_code == 400
-    body = resp.json()
-    assert body["error"]["code"] == "INVALID_ARGUMENT"
-
-
-async def test_import_ovpack_rejects_legacy_temp_path_field(client: httpx.AsyncClient):
-    resp = await client.post(
-        "/api/v1/pack/import",
-        json={
-            "temp_path": "upload_pack.ovpack",
-            "parent": "viking://resources/imported",
-        },
+        json={field: value, "parent": "viking://resources/imported"},
     )
     assert resp.status_code == 400
     body = resp.json()

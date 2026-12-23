@@ -38,7 +38,7 @@ for (const language of ['en', 'zh']) {
       apiKey,
       installerTemplates: catalog.labels,
       installerCommand: catalog.installerCommand,
-      isEnterprise: false,
+      enterprise: false,
     };
 
     for (const markdown of [hermes.markdown, current]) {

@@ -18,7 +18,7 @@ from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
 from openviking.server.telemetry import run_operation
 from openviking.server.temp_upload_store import TempUploadStore
-from openviking.service.skill_sources import describe_skill_sources, resolve_skill_source
+from openviking.service.skill.sources import describe_skill_sources, resolve_skill_source
 from openviking.telemetry import TelemetryRequest
 
 

@@ -85,6 +85,7 @@ async def test_content_write_stat_skips_directory_vector_count(ctx):
     fake_fs.stat_raw.assert_awaited_once_with(
         "viking://resources/demo",
         ctx=ctx,
+        refresh=False,
     )
 
 

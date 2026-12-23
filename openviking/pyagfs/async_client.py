@@ -5,17 +5,26 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import weakref
 from collections.abc import Iterator
 from threading import Lock
-from typing import Any, BinaryIO, Dict, List, Union
+from typing import Any, BinaryIO, Callable, ClassVar, Dict, List, Tuple, Union
 
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.errors import InvalidPathLockRequestError
 
 from .leader import LeaderCandidate, leader_candidate
 from .protocols import AGFSSyncClientProtocol, CacheRuntimeHandleProtocol
 
 _SYSTEM_ACCOUNT_ID = "_system"
+_MutationObserver = Callable[[str, Tuple[str, ...]], None]
+_MutationObserverEntry = tuple[
+    weakref.ReferenceType[Any],
+    weakref.ReferenceType[Any] | None,
+    _MutationObserver,
+]
+_logger = logging.getLogger(__name__)
 
 
 def fs_ctx_from_agfs_path(path: str) -> Dict[str, str]:
@@ -91,10 +100,81 @@ class AsyncAGFSClient:
     without occupying that shared executor.
     """
 
+    _mutation_observers: ClassVar[dict[int, list[_MutationObserverEntry]]] = {}
+    _mutation_observers_lock: ClassVar[Lock] = Lock()
+
     def __init__(self, client: AGFSSyncClientProtocol):
         self._client = client
         self._cache_runtimes: dict[str, CacheRuntimeHandleProtocol] = {}
         self._cache_runtime_lock = Lock()
+
+    def add_mutation_observer(self, observer: _MutationObserver) -> None:
+        """Observe mutations through wrappers sharing this underlying AGFS client.
+
+        Bound methods are stored as weak references to both the owner and this
+        adapter. The unbound function stays strongly referenced, so a temporary
+        bound-method object cannot be collected immediately after registration.
+        """
+        owner = getattr(observer, "__self__", None)
+        function = getattr(observer, "__func__", observer)
+        owner_ref = weakref.ref(owner) if owner is not None else None
+        wrapper_ref = weakref.ref(self)
+        client_id = id(self._client)
+        with self._mutation_observers_lock:
+            observers = self._mutation_observers.setdefault(client_id, [])
+            live: list[_MutationObserverEntry] = []
+            for entry in observers:
+                existing_wrapper = entry[0]()
+                existing_owner = entry[1]() if entry[1] is not None else None
+                if existing_wrapper is None or (entry[1] is not None and existing_owner is None):
+                    continue
+                live.append(entry)
+                if existing_wrapper._client is not self._client or entry[2] is not function:
+                    continue
+                if (owner is None and entry[1] is None) or (
+                    owner is not None and existing_owner is owner
+                ):
+                    self._mutation_observers[client_id] = live
+                    return
+            live.append((wrapper_ref, owner_ref, function))
+            self._mutation_observers[client_id] = live
+
+    @classmethod
+    def _notify_mutation(cls, client: AGFSSyncClientProtocol, operation: str, *paths: str) -> None:
+        """Notify cache observers without letting observer failures affect I/O."""
+        client_id = id(client)
+        with cls._mutation_observers_lock:
+            entries = list(cls._mutation_observers.get(client_id, ()))
+            if not entries:
+                return
+            live: list[_MutationObserverEntry] = []
+            callbacks: list[_MutationObserver] = []
+            changed = False
+            for entry in entries:
+                wrapper = entry[0]()
+                owner = entry[1]() if entry[1] is not None else None
+                if wrapper is None or wrapper._client is not client:
+                    changed = True
+                    continue
+                if entry[1] is not None and owner is None:
+                    changed = True
+                    continue
+                live.append(entry)
+                callback = entry[2].__get__(owner) if owner is not None else entry[2]
+                callbacks.append(callback)
+            # Keep the registry mutation and callback snapshot under one lock;
+            # otherwise a concurrent registration can be overwritten by this
+            # notification's stale list.
+            if changed:
+                if live:
+                    cls._mutation_observers[client_id] = live
+                else:
+                    cls._mutation_observers.pop(client_id, None)
+        for callback in callbacks:
+            try:
+                callback(operation, tuple(paths))
+            except Exception as exc:
+                _logger.debug("AGFS mutation observer failed: %s", type(exc).__name__)
 
     def cache_runtime(self, instance: str = "default") -> CacheRuntimeHandleProtocol:
         """Return the configured cache Runtime selected by instance.
@@ -225,9 +305,12 @@ class AsyncAGFSClient:
         2. If automatic PathLock is disabled, the caller must assess the possible data conflict risk.
         """
         ctx = _fs_ctx_with_auto_pathlock(path, fs_ctx, auto_pathlock)
-        if max_retries == 3:
-            return await self.run("write", path, data, ctx=ctx)
-        return await self.run("write", path, data, max_retries=max_retries, ctx=ctx)
+        try:
+            if max_retries == 3:
+                return await self.run("write", path, data, ctx=ctx)
+            return await self.run("write", path, data, max_retries=max_retries, ctx=ctx)
+        finally:
+            self._notify_mutation(self._client, "write", path)
 
     async def mkdir(
         self, path: str, mode: str = "755", *, fs_ctx: Dict[str, str] | None = None
@@ -264,12 +347,16 @@ class AsyncAGFSClient:
             kwargs["recursive"] = recursive
         if not force:
             kwargs["force"] = force
-        return await self.run(
-            "rm",
-            path,
-            **kwargs,
-            ctx=_fs_ctx_with_auto_pathlock(path, fs_ctx, auto_pathlock),
-        )
+        try:
+            return await self.run(
+                "rm",
+                path,
+                **kwargs,
+                ctx=_fs_ctx_with_auto_pathlock(path, fs_ctx, auto_pathlock),
+            )
+        finally:
+            operation = "rm_tree" if recursive else "rm_file"
+            self._notify_mutation(self._client, operation, path)
 
     async def stat(
         self,
@@ -309,12 +396,15 @@ class AsyncAGFSClient:
         2. If automatic PathLock is disabled, the caller must assess the possible data conflict risk.
         """
         ensure_same_encryption_account(old_path, new_path)
-        return await self.run(
-            "mv",
-            old_path,
-            new_path,
-            ctx=_fs_ctx_with_auto_pathlock(old_path, fs_ctx, auto_pathlock),
-        )
+        try:
+            return await self.run(
+                "mv",
+                old_path,
+                new_path,
+                ctx=_fs_ctx_with_auto_pathlock(old_path, fs_ctx, auto_pathlock),
+            )
+        finally:
+            self._notify_mutation(self._client, "mv", old_path, new_path)
 
     async def cp(
         self,
@@ -333,34 +423,41 @@ class AsyncAGFSClient:
         """
         from .helpers import cp
 
-        return await run_to_completion(
-            lambda: asyncio.to_thread(
-                cp,
-                self._client,
-                src_path,
-                dst_path,
-                recursive=recursive,
-                stream=True,
-                fs_ctx=_fs_ctx_with_auto_pathlock(src_path, fs_ctx, auto_pathlock),
-                allow_same_mount_fast_path=allow_same_mount_fast_path,
+        try:
+            return await run_to_completion(
+                lambda: asyncio.to_thread(
+                    cp,
+                    self._client,
+                    src_path,
+                    dst_path,
+                    recursive=recursive,
+                    stream=True,
+                    fs_ctx=_fs_ctx_with_auto_pathlock(src_path, fs_ctx, auto_pathlock),
+                    allow_same_mount_fast_path=allow_same_mount_fast_path,
+                )
             )
-        )
+        finally:
+            operation = "cp_tree" if recursive else "cp_file"
+            self._notify_mutation(self._client, operation, dst_path)
 
     async def _copy_file(self, src_path: str, dst_path: str, *, fs_ctx: Dict[str, str]) -> None:
         """Copy a prevalidated file under a lease after its parent is prepared."""
         from .helpers import _copy_file
 
-        await run_to_completion(
-            lambda: asyncio.to_thread(
-                _copy_file,
-                self._client,
-                src_path,
-                dst_path,
-                stream=True,
-                fs_ctx=_fs_ctx_with_auto_pathlock(src_path, fs_ctx, True),
-                parent_prepared=True,
+        try:
+            await run_to_completion(
+                lambda: asyncio.to_thread(
+                    _copy_file,
+                    self._client,
+                    src_path,
+                    dst_path,
+                    stream=True,
+                    fs_ctx=_fs_ctx_with_auto_pathlock(src_path, fs_ctx, True),
+                    parent_prepared=True,
+                )
             )
-        )
+        finally:
+            self._notify_mutation(self._client, "_copy_file", dst_path)
 
     async def grep(self, **kwargs: Any) -> Dict[str, Any]:
         if "ctx" not in kwargs or kwargs["ctx"] is None:

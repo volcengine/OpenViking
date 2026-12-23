@@ -21,6 +21,8 @@ type responseEnvelope struct {
 	Error     *ErrorInfo      `json:"error,omitempty"`
 	Telemetry json.RawMessage `json:"telemetry,omitempty"`
 	Profile   []string        `json:"profile,omitempty"`
+
+	Meta ReadMeta `json:"meta"`
 }
 
 func (c *Client) newRequest(ctx context.Context, method, path string, query url.Values, body io.Reader) (*http.Request, error) {

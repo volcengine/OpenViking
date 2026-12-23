@@ -85,6 +85,23 @@ def test_read_only_profile_offers_only_tools_marked_read_only():
     assert len(select_tools(catalog, Policy().model_dump())) == 4
 
 
+@pytest.mark.parametrize(
+    "disabled,expected",
+    [
+        (["forget"], ["read"]),
+        (["rm"], ["mv", "read"]),
+        (["mv"], ["forget", "rm", "read"]),
+        (["rm", "mv"], ["read"]),
+    ],
+)
+def test_legacy_delete_exclusions_also_cover_moves(disabled, expected):
+    catalog = [mcp_tool(name, {}) for name in ("forget", "rm", "mv", "read")]
+    selected = select_tools(catalog, {"disabled_tools": disabled})
+    assert [tool["function"]["name"] for tool in selected] == [
+        f"openviking_{name}" for name in expected
+    ]
+
+
 def test_file_bytes_and_extracted_text():
     name, data = attachment_bytes(
         {
@@ -426,17 +443,12 @@ async def test_real_stateless_fastmcp_transport(json_response):
 
     import aiohttp
     import uvicorn
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server import MCPServer
     from mcp.server.transport_security import TransportSecuritySettings
 
     from openviking_gateway.client import VikingClient
 
-    mcp = FastMCP(
-        "gateway-test",
-        stateless_http=True,
-        json_response=json_response,
-        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
-    )
+    mcp = MCPServer("gateway-test")
 
     @mcp.tool()
     async def find(query: str) -> str:
@@ -447,7 +459,15 @@ async def test_real_stateless_fastmcp_transport(json_response):
     listener.listen()
     port = listener.getsockname()[1]
     server = uvicorn.Server(
-        uvicorn.Config(mcp.streamable_http_app(), access_log=False, log_level="error")
+        uvicorn.Config(
+            mcp.streamable_http_app(
+                stateless_http=True,
+                json_response=json_response,
+                transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+            ),
+            access_log=False,
+            log_level="error",
+        )
     )
     task = asyncio.create_task(server.serve(sockets=[listener]))
     try:

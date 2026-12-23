@@ -10,7 +10,7 @@
     "check:api": "node scripts/check-api-reference.mjs",
     "test:theme": "node --experimental-strip-types --test .vitepress/theme/*.test.ts",
     "test:search": "node --experimental-strip-types --test .vitepress/theme/openviking-search-*.test.ts",
-    "check:docs": "node scripts/check-docs-consistency.mjs"
+    "check:docs": "node scripts/check-docs-consistency.mjs && node scripts/check-providers.mjs"
   },
   "devDependencies": {
     "markdown-it-task-lists": "^2.1.1",

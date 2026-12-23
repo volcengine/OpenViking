@@ -49,7 +49,9 @@ test('a selected destination missing at submit time needs a writable parent and 
 });
 
 test('the save picker creates and selects a child after rechecking its parent', async () => {
-  await initHitlI18n('en');
+  await initHitlI18n('en', {
+    console_hitl_create_directory_exists: 'Duplicate folder fixture',
+  });
   const readOnly = 'viking://resources/read-only';
   const parent = 'viking://resources/output';
   const destination = `${parent}/team-wiki`;
@@ -114,7 +116,7 @@ test('the save picker creates and selects a child after rechecking its parent', 
     await input(name, 'existing');
     await click(create);
     await settle();
-    assert.match(form.textContent, /A directory with this name already exists/);
+    assert.match(form.textContent, /Duplicate folder fixture/);
     await input(name, 'team-wiki');
     await click(create);
     await settle();

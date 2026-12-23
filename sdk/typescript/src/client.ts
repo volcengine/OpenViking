@@ -47,6 +47,8 @@ import type {
   MountMCPToolOptions,
   ObserverFormat,
   PreflightAssetOptions,
+  ReadOptions,
+  ReadResult,
   ReindexOptions,
   RequestOptions,
   ResolveAssetsOptions,
@@ -651,7 +653,7 @@ export class OpenVikingClient {
       body: mergeExtra(body, options.extra),
     });
   }
-  /** Search file contents by pattern. */
+  /** Search file contents. Matches include size in complete plaintext bytes, or null if unknown. */
   grep(
     uri: string | readonly string[],
     pattern: string,
@@ -773,7 +775,7 @@ export class OpenVikingClient {
     });
   }
   /** Create a directory. */
-  mkdir(uri: string, description?: string, acl?: AclSpec): Promise<void> {
+  mkdir(uri: string, description?: string, acl?: AclSpec): Promise<JsonObject> {
     return this.request("POST", "/api/v1/fs/mkdir", {
       body: compact({ uri: normalizeURI(uri), description, acl }),
     });
@@ -807,7 +809,7 @@ export class OpenVikingClient {
       query: { uri: normalizeURI(uri) },
     });
   }
-  /** Remove a resource or directory. */
+  /** Remove a resource or directory and return the server result, including task_id when present. */
   remove(
     uri: string,
     options: {
@@ -816,7 +818,7 @@ export class OpenVikingClient {
       /** @deprecated Accepted for compatibility and ignored. */
       timeout?: number;
     } = {},
-  ): Promise<void> {
+  ): Promise<JsonObject> {
     return this.request("DELETE", "/api/v1/fs", {
       query: {
         uri: normalizeURI(uri),
@@ -826,16 +828,55 @@ export class OpenVikingClient {
     });
   }
   /** Move a URI. */
-  move(fromUri: string, toUri: string): Promise<void> {
+  move(fromUri: string, toUri: string): Promise<JsonObject> {
     return this.request("POST", "/api/v1/fs/mv", {
       body: { from_uri: normalizeURI(fromUri), to_uri: normalizeURI(toUri) },
     });
   }
-  /** Read text content. */
-  read(uri: string, offset = 0, limit = -1): Promise<string> {
-    return this.request("GET", "/api/v1/content/read", {
-      query: { uri: normalizeURI(uri), offset, limit },
-    });
+  /** Read text; withMeta: true also returns metadata including timestampVersion. */
+  read(
+    uri: string,
+    offset?: number,
+    limit?: number,
+    options?: ReadOptions & { withMeta?: false },
+  ): Promise<string>;
+  read(
+    uri: string,
+    offset: number | undefined,
+    limit: number | undefined,
+    options: ReadOptions & { withMeta: true },
+  ): Promise<ReadResult>;
+  read(
+    uri: string,
+    offset: number | undefined,
+    limit: number | undefined,
+    options: ReadOptions,
+  ): Promise<string | ReadResult>;
+  async read(
+    uri: string,
+    offset = 0,
+    limit = -1,
+    options: ReadOptions = {},
+  ): Promise<string | ReadResult> {
+    const query = {
+      uri: normalizeURI(uri),
+      offset,
+      limit,
+      ...(options.withMeta ? { with_meta: true } : {}),
+    };
+    if (!options.withMeta)
+      return this.request("GET", "/api/v1/content/read", { query });
+    const envelope = await this.transport.requestEnvelope<string>(
+      "GET",
+      "/api/v1/content/read",
+      {
+        query,
+      },
+    );
+    return {
+      content: envelope.result!,
+      meta: { timestampVersion: envelope.meta?.timestamp_version ?? null },
+    };
   }
   /** Download raw stored bytes. */
   downloadBytes(uri: string): Promise<Uint8Array> {
@@ -853,7 +894,7 @@ export class OpenVikingClient {
       },
     );
   }
-  /** Read L0 abstract content. */
+  /** Read a directory's L0 summary or a file's stored index abstract. */
   abstract(uri: string): Promise<string> {
     return this.request("GET", "/api/v1/content/abstract", {
       query: { uri: normalizeURI(uri) },
@@ -887,6 +928,7 @@ export class OpenVikingClient {
       telemetry: options.telemetry,
       resolve_conflicts: options.resolveConflicts,
       defer_processing: options.deferProcessing,
+      expected_timestamp_version: options.expectedTimestampVersion,
     });
     return this.request("POST", "/api/v1/content/write", {
       body: mergeExtra(body, options.extra),
@@ -907,6 +949,7 @@ export class OpenVikingClient {
           content_base64: operation.contentBase64,
           mode: operation.mode,
           expected_sha256: operation.expectedSha256,
+          expected_timestamp_version: operation.expectedTimestampVersion,
           if_absent: operation.ifAbsent,
           resolve_conflicts: operation.resolveConflicts,
           tags: operation.tags,
@@ -923,21 +966,6 @@ export class OpenVikingClient {
     });
     return this.request("POST", "/api/v1/content/batch-write", {
       body: mergeExtra(body, options.extra),
-    });
-  }
-  /** Index uri; use fallbackAbstract only when both summaries are absent. */
-  ensureDirectoryIndex(
-    uri: string,
-    fallbackAbstract: string,
-    options: WaitOptions = {},
-  ): Promise<JsonObject> {
-    return this.request("POST", "/api/v1/content/ensure_directory_index", {
-      body: compact({
-        uri: normalizeURI(uri),
-        fallback_abstract: fallbackAbstract,
-        wait: options.wait ?? true,
-        telemetry: options.telemetry,
-      }),
     });
   }
   /** Set retrieval tags. */
@@ -1060,7 +1088,7 @@ export class OpenVikingClient {
     }
   }
   /** Delete a session. */
-  deleteSession(sessionId: string): Promise<void> {
+  deleteSession(sessionId: string): Promise<JsonObject> {
     return this.request("DELETE", `/api/v1/sessions/${pathPart(sessionId)}`);
   }
   /** Assemble session context within a token budget. */

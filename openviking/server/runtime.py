@@ -63,20 +63,12 @@ class ServerRuntime:
         self._stack = AsyncExitStack()
         self._mcp_stack = AsyncExitStack()
 
-    def _mount_ttl_routes(self) -> None:
-        if "api" in self.config.roles and self.service.ttl_adapter is not None:
-            from openviking.ttl.internal import router
-
-            self.app.include_router(router)
-
     async def wire(self) -> None:
         """Wire host account capabilities and whole deletion before recovery."""
         await initialize_auth_plugin(self.app, self.service, self.config)
         self.service.wire_runtime(self.app.state.api_key_manager)
-        self.app.state.ttl_adapter = self.service.ttl_adapter
-        self._mount_ttl_routes()
         await self.service.apply_agent_evolution_config()
-        from openviking.service.deletion import setup_deletion
+        from openviking.service.deletion.service import setup_deletion
 
         self.app.state.deletion_service = await setup_deletion(
             service=self.service,
@@ -93,6 +85,7 @@ class ServerRuntime:
         app, service, config, stack = self.app, self.service, self.config, self._stack
         service.configure_runtime(config)
         service.pack_tasks.upload_store = TempUploadStore.build(app.state.config)
+        service.pack_tasks.full_dump_config = app.state.config.pack
         set_service(service)
         await service.initialize()
         if config.with_bot:

@@ -264,7 +264,7 @@ def _create_connection_pool(
     max_size: int,
 ):
     psycopg2 = _import_psycopg2()
-    return psycopg2.pool.ThreadedConnectionPool(
+    pool = psycopg2.pool.ThreadedConnectionPool(
         minconn=min_size,
         maxconn=max_size,
         host=host,
@@ -275,6 +275,9 @@ def _create_connection_pool(
         options="-c client_encoding=UTF8 -c search_path=public",
         connect_timeout=10,
     )
+    # Retain connections grown beyond a configured lower startup minimum.
+    pool.minconn = pool.maxconn
+    return pool
 
 
 def _import_psycopg2():

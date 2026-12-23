@@ -1,8 +1,11 @@
+import { Tabs } from '@arco-design/web-react';
+import { cloneElement, isValidElement, useId, useState } from 'react';
+import type { ReactElement } from 'react';
+import { tabDomId } from './use-file-preview-ids.js';
 import { mediaKind } from './media-kind.js';
 import { hasPreviewSource, levelToFileTab } from './file-preview-source.js';
 import type { Locale } from '../../shared/locale.js';
 import type { MarkdownAdapterOptions } from '@openviking/agentic-ui/file-viewer/adapters/markdown';
-import { useId, useState } from 'react';
 
 import type {
   ViewerHandle,
@@ -18,7 +21,6 @@ import {
 } from './file-preview-transition.js';
 import { LoadingState } from './file-preview-state.js';
 import type { useFilePreviewEditing } from './use-file-preview-editing.js';
-import { Tabs } from '@arco-design/web-react';
 import type {
   FilePreviewActions,
   FilePreviewDirectoryTab,
@@ -81,13 +83,17 @@ export function FilePreviewDirectoryBody({
   // The level is owned by the outer component, because copy-content follows it; this
   // only supplies the uncontrolled default.
   const [internalKey, setInternalKey] = useState(
-    () => tab.defaultLevelKey ?? tab.levels[0].key,
+    () => tab.defaultActiveLevelKey ?? tab.levels[0].key,
   );
-  const activeKey = tab.activeLevelKey ?? internalKey;
+  const requestedKey = tab.activeLevelKey ?? internalKey;
+  const activeKey =
+    tab.levels.find((level) => level.key === requestedKey)?.key ??
+    tab.levels[0].key;
   const fileTab =
     levelToFileTab(tab, activeKey) ?? levelToFileTab(tab, tab.levels[0].key);
   const tabsId = useId();
   const changeLevel = (key: string) => {
+    if (key === activeKey) return;
     if (tab.activeLevelKey === undefined) {
       setInternalKey(key);
     }
@@ -110,10 +116,10 @@ export function FilePreviewDirectoryBody({
       canOpenParent={Boolean(tab.operations?.openParent)}
       breadcrumbPending={Boolean(
         tab.loading ||
-        tab.slots?.breadcrumbPending ||
+        tab.breadcrumbPending ||
         (viewModesPending &&
           !actions.canSwitchView &&
-          toolbar?.viewSwitch !== false &&
+          !toolbar?.excludedActions?.includes('viewSwitch') &&
           tab.slots?.actions === undefined &&
           hasPreviewSource(fileTab.source) &&
           !mediaKind(fileTab.source)),
@@ -149,16 +155,22 @@ export function FilePreviewDirectoryBody({
       {/* Sibling switching: underlined tabs between the header and the body. */}
       {tab.levels.length > 1 ? (
         <Tabs
-          aria-label={text.viewSwitch}
-          className="ov-file-preview__levels"
+          type="line"
+          headerPadding={false}
           activeTab={activeKey}
+          className="ov-file-preview__levels"
+          aria-label={text.viewSwitch}
+          renderTabTitle={(node, info) =>
+            isValidElement(node)
+              ? cloneElement(node as ReactElement<{ id?: string }>, {
+                  id: tabDomId(tabsId, String(info.key)),
+                })
+              : node
+          }
           onChange={changeLevel}
         >
-          {tab.levels.map((item) => (
-            <Tabs.TabPane
-              key={item.key}
-              title={<span id={`${tabsId}-${item.key}`}>{item.label}</span>}
-            />
+          {tab.levels.map((level) => (
+            <Tabs.TabPane key={level.key} title={level.label} />
           ))}
         </Tabs>
       ) : null}
@@ -166,7 +178,7 @@ export function FilePreviewDirectoryBody({
         className="ov-file-preview__body"
         role={tab.levels.length > 1 ? 'tabpanel' : undefined}
         aria-labelledby={
-          tab.levels.length > 1 ? `${tabsId}-${activeKey}` : undefined
+          tab.levels.length > 1 ? tabDomId(tabsId, activeKey) : undefined
         }
       >
         <FilePreviewTransition

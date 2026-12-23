@@ -1,32 +1,12 @@
 [
   {
     "group": "render",
-    "name": "file_browser_action_bar_render_error",
-    "owner": "FileBrowserActionBar",
-    "profile": "RenderFault",
-    "region": null,
-    "zh": "最近的库内错误边界捕获 FileBrowserActionBar 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
-    "en": "The nearest library boundary catches a render failure in the region owned by FileBrowserActionBar; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
-    "ts": "RenderFault"
-  },
-  {
-    "group": "render",
     "name": "file_tree_render_error",
     "owner": "FileTree",
     "profile": "RenderFault",
     "region": null,
     "zh": "最近的库内错误边界捕获 FileTree 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
     "en": "The nearest library boundary catches a render failure in the region owned by FileTree; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
-    "ts": "RenderFault"
-  },
-  {
-    "group": "render",
-    "name": "context_picker_render_error",
-    "owner": "ContextPicker",
-    "profile": "RenderFault",
-    "region": null,
-    "zh": "最近的库内错误边界捕获 ContextPicker 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
-    "en": "The nearest library boundary catches a render failure in the region owned by ContextPicker; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
     "ts": "RenderFault"
   },
   {
@@ -51,26 +31,6 @@
   },
   {
     "group": "render",
-    "name": "scope_switcher_render_error",
-    "owner": "ScopeSwitcher",
-    "profile": "RenderFault",
-    "region": null,
-    "zh": "最近的库内错误边界捕获 ScopeSwitcher 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
-    "en": "The nearest library boundary catches a render failure in the region owned by ScopeSwitcher; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
-    "ts": "RenderFault"
-  },
-  {
-    "group": "render",
-    "name": "scope_selector_render_error",
-    "owner": "ScopeSelector",
-    "profile": "RenderFault",
-    "region": null,
-    "zh": "最近的库内错误边界捕获 ScopeSelector 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
-    "en": "The nearest library boundary catches a render failure in the region owned by ScopeSelector; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
-    "ts": "RenderFault"
-  },
-  {
-    "group": "render",
     "name": "agent_connect_render_error",
     "owner": "AgentConnect",
     "profile": "RenderFault",
@@ -87,96 +47,6 @@
     "region": null,
     "zh": "最近的库内错误边界捕获 VikingBot 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
     "en": "The nearest library boundary catches a render failure in the region owned by VikingBot; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
-    "ts": "RenderFault"
-  },
-  {
-    "group": "render",
-    "name": "directory_tour_render_error",
-    "owner": "DirectoryTour",
-    "profile": "RenderFault",
-    "region": null,
-    "zh": "最近的库内错误边界捕获 DirectoryTour 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
-    "en": "The nearest library boundary catches a render failure in the region owned by DirectoryTour; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
-    "ts": "RenderFault"
-  },
-  {
-    "group": "render",
-    "name": "wiki_dashboard_render_error",
-    "owner": "WikiDashboard",
-    "profile": "RenderFault",
-    "region": null,
-    "zh": "最近的库内错误边界捕获 WikiDashboard 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
-    "en": "The nearest library boundary catches a render failure in the region owned by WikiDashboard; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
-    "ts": "RenderFault"
-  },
-  {
-    "group": "render",
-    "name": "experience_dashboard_render_error",
-    "owner": "ExperienceDashboard",
-    "profile": "RenderFault",
-    "region": null,
-    "zh": "最近的库内错误边界捕获 ExperienceDashboard 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
-    "en": "The nearest library boundary catches a render failure in the region owned by ExperienceDashboard; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
-    "ts": "RenderFault"
-  },
-  {
-    "group": "render",
-    "name": "email_login_form_render_error",
-    "owner": "EmailLoginForm",
-    "profile": "RenderFault",
-    "region": null,
-    "zh": "最近的库内错误边界捕获 EmailLoginForm 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
-    "en": "The nearest library boundary catches a render failure in the region owned by EmailLoginForm; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
-    "ts": "RenderFault"
-  },
-  {
-    "group": "render",
-    "name": "api_key_login_form_render_error",
-    "owner": "ApiKeyLoginForm",
-    "profile": "RenderFault",
-    "region": null,
-    "zh": "最近的库内错误边界捕获 ApiKeyLoginForm 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
-    "en": "The nearest library boundary catches a render failure in the region owned by ApiKeyLoginForm; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
-    "ts": "RenderFault"
-  },
-  {
-    "group": "render",
-    "name": "password_reset_request_form_render_error",
-    "owner": "PasswordResetRequestForm",
-    "profile": "RenderFault",
-    "region": null,
-    "zh": "最近的库内错误边界捕获 PasswordResetRequestForm 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
-    "en": "The nearest library boundary catches a render failure in the region owned by PasswordResetRequestForm; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
-    "ts": "RenderFault"
-  },
-  {
-    "group": "render",
-    "name": "password_setup_form_render_error",
-    "owner": "PasswordSetupForm",
-    "profile": "RenderFault",
-    "region": null,
-    "zh": "最近的库内错误边界捕获 PasswordSetupForm 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
-    "en": "The nearest library boundary catches a render failure in the region owned by PasswordSetupForm; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
-    "ts": "RenderFault"
-  },
-  {
-    "group": "render",
-    "name": "login_method_selector_render_error",
-    "owner": "LoginMethodSelector",
-    "profile": "RenderFault",
-    "region": null,
-    "zh": "最近的库内错误边界捕获 LoginMethodSelector 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
-    "en": "The nearest library boundary catches a render failure in the region owned by LoginMethodSelector; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
-    "ts": "RenderFault"
-  },
-  {
-    "group": "render",
-    "name": "invitation_confirmation_render_error",
-    "owner": "InvitationConfirmation",
-    "profile": "RenderFault",
-    "region": null,
-    "zh": "最近的库内错误边界捕获 InvitationConfirmation 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。",
-    "en": "The nearest library boundary catches a render failure in the region owned by InvitationConfirmation; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.",
     "ts": "RenderFault"
   },
   {

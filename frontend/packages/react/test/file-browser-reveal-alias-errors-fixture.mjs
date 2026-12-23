@@ -43,12 +43,11 @@ async function browser(lookup, requestOptions) {
   const view = await mount(
     h(
       OpenVikingProvider,
-      { fetch },
+      { fetch, ...requestOptions },
       h(FileBrowser, {
         ref: handle,
         rootUri: root,
-        dashboardKinds: [],
-        requestOptions,
+        slots: { dashboard: null },
       }),
     ),
   );

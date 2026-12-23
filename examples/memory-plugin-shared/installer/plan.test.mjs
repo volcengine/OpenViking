@@ -55,7 +55,7 @@ test("Windows: the default-connection notice shows the PowerShell re-run command
   ctx.state.connection = { url: "http://127.0.0.1:1933", key: "", account: "", user: "", curUrl: "", curKey: "", curAccount: "", curUser: "" };
   ctx.state.installCommand = installCommand(ctx.platform, "https://openviking.ai");
   warnDefaultConnection(ctx, run);
-  assert.match(text(), /& \(\[scriptblock\]::Create\(\(irm https:\/\/docs\.openviking\.ai\/dl\/memory-plugin-shared\/install\.ps1\)\)\) --yes --harness cursor,cli --url <server-url> --api-key <api-key>/u);
+  assert.match(text(), /& \(\[scriptblock\]::Create\(\(irm https:\/\/openviking\.ai\/install\.ps1\)\)\) --yes --harness cursor,cli --url <server-url> --api-key <api-key>/u);
 });
 
 test("Windows: the summary says Windows (Beta); a Node.js the launcher just installed asks for new terminals before Not done", () => {

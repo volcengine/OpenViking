@@ -175,9 +175,20 @@ async def read_body(request, model, prepare=None, *, error_detail=validation_det
 
 
 def request_credential(request):
-    return request.headers.get("x-api-key") or request.headers.get(
-        "authorization", ""
-    ).removeprefix("Bearer ")
+    """The key in ``X-API-Key`` or a Bearer ``Authorization``; two different keys fail.
+
+    A front end may authorize a request by one of the headers while the gateway reads
+    the other, so the request must not name two keys.
+    """
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    bearer = token.strip() if scheme.lower() == "bearer" else ""
+    key = request.headers.get("x-api-key")
+    if key and bearer and key != bearer:
+        raise GatewayError(
+            "credential_conflict",
+            "X-API-Key and Authorization carry different keys; send one key.",
+        )
+    return key or bearer
 
 
 @dataclass
@@ -621,19 +632,22 @@ def register_management(app):
 
 def register_host_checks(app):
     """Register the trusted host's stateless checks for unsaved upstreams."""
+    host_router = APIRouter(prefix="/host/upstreams")
 
     def invalid_check(error):
         return host_validation_detail(error, HostUpstreamCheck, "body")
 
-    @app.post("/host/upstreams/test")
+    @host_router.post("/test")
     async def test(request: Request):
         check = await read_body(request, HostUpstreamCheck, error_detail=invalid_check)
         return await check_upstream(app, check.upstream.model_dump(), check.model, host=True)
 
-    @app.post("/host/upstreams/models")
+    @host_router.post("/models")
     async def models(request: Request):
         check = await read_body(request, HostUpstreamCheck, error_detail=invalid_check)
         return await list_upstream_models(app, check.upstream.model_dump(), host=True)
+
+    app.include_router(host_router)
 
 
 def check_credential_reason(error, host):

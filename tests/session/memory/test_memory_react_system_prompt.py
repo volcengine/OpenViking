@@ -51,7 +51,7 @@ class TestProviderInstruction:
             in instruction
         )
         assert (
-            "ONLY read URIs that are explicitly listed in ls/search tool results, returned by previous tool calls"
+            "ONLY read URIs that are explicitly listed in ls/search tool results or returned by previous tool calls."
             in instruction
         )
 
@@ -88,6 +88,8 @@ class TestProviderInstruction:
         assert "attribute each fact to the speaker whose" in instruction
         assert "follow each enabled memory type's own schema rules" in instruction
         assert "Do not infer ownership from neighboring messages" in instruction
+        assert "Distinguish the speaker from the person described" in instruction
+        assert "Do not save the assistant's own traits, plans or preferences" in instruction
         assert "Facts already stored in pre-fetched or explicitly read memories" in instruction
         assert "remain valid sources for" in instruction
         assert "maintenance and may be preserved" in instruction
@@ -107,7 +109,6 @@ class TestProviderInstruction:
         instruction = provider.instruction()
 
         assert "Resource URI Handling" not in instruction
-        assert "Affected memory URIs" not in instruction
 
     def test_instruction_includes_resource_uri_handling_for_user_scoped_resource_uri(self):
         provider = SessionExtractContextProvider(
@@ -130,9 +131,7 @@ class TestProviderInstruction:
         assert "Resource URI Handling" in instruction
         assert "viking://user/{user_id}/resources/..." in instruction
         assert "viking://user/{user_id}/peers/{peer_id}/resources/..." in instruction
-        assert (
-            "system-generated `## Resource Deletion` block's `Affected memory URIs`" in instruction
-        )
+        assert "Preserve resource references as markdown links" in instruction
 
 
 class TestSessionConversationToolFiltering:

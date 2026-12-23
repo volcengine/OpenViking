@@ -174,18 +174,20 @@ func (c *Client) Attrs(ctx context.Context, uri string) (map[string]any, error) 
 	return result, err
 }
 
-// Mkdir creates a directory.
-func (c *Client) Mkdir(ctx context.Context, uri string, description string, acl ...ACLSpec) error {
+// Mkdir creates a directory and returns the server result.
+func (c *Client) Mkdir(ctx context.Context, uri string, description string, acl ...ACLSpec) (map[string]any, error) {
 	payload := map[string]any{"uri": NormalizeURI(uri)}
 	setString(payload, "description", description)
 	if len(acl) > 0 {
 		payload["acl"] = acl[0]
 	}
-	return c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mkdir", nil, payload, nil)
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mkdir", nil, payload, &result)
+	return result, err
 }
 
-// Remove deletes a URI.
-func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) error {
+// Remove deletes a URI and returns the server result, including task_id when present.
+func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) (map[string]any, error) {
 	if opts == nil {
 		opts = &RemoveOptions{}
 	}
@@ -193,15 +195,19 @@ func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) er
 	query.Set("uri", NormalizeURI(uri))
 	queryBool(query, "recursive", opts.Recursive)
 	queryBool(query, "wait", opts.Wait)
-	return c.doJSON(ctx, http.MethodDelete, "/api/v1/fs", query, nil, nil)
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodDelete, "/api/v1/fs", query, nil, &result)
+	return result, err
 }
 
-// Move moves a URI to another URI.
-func (c *Client) Move(ctx context.Context, fromURI, toURI string) error {
-	return c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mv", nil, map[string]any{
+// Move moves a URI to another URI and returns the server result.
+func (c *Client) Move(ctx context.Context, fromURI, toURI string) (map[string]any, error) {
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mv", nil, map[string]any{
 		"from_uri": NormalizeURI(fromURI),
 		"to_uri":   NormalizeURI(toURI),
-	}, nil)
+	}, &result)
+	return result, err
 }
 
 // Read reads file content.
@@ -213,6 +219,30 @@ func (c *Client) Read(ctx context.Context, uri string, offset int, limit int) (s
 	var result string
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/content/read", query, nil, &result)
 	return result, err
+}
+
+// ReadResult contains text and stored metadata, including a timestamp version or nil.
+type ReadResult struct {
+	Content string   `json:"content"`
+	Meta    ReadMeta `json:"meta"`
+}
+
+// ReadMeta contains the stored timestamp version, or nil when unavailable.
+type ReadMeta struct {
+	TimestampVersion *int64 `json:"timestamp_version"`
+}
+
+// ReadMeta reads current content with stored metadata, including its timestamp version.
+func (c *Client) ReadMeta(ctx context.Context, uri string, offset int, limit int) (*ReadResult, error) {
+	query := url.Values{"uri": {NormalizeURI(uri)}, "with_meta": {"true"}}
+	queryInt(query, "offset", offset)
+	queryInt(query, "limit", limit)
+	var content string
+	env, err := c.doJSONEnvelope(ctx, http.MethodGet, "/api/v1/content/read", query, nil, &content)
+	if err != nil {
+		return nil, err
+	}
+	return &ReadResult{Content: content, Meta: env.Meta}, nil
 }
 
 // DownloadBytes downloads raw stored bytes.
@@ -248,7 +278,7 @@ func (c *Client) DownloadBytes(ctx context.Context, uri string) ([]byte, error) 
 	return data, nil
 }
 
-// Abstract reads L0 abstract content.
+// Abstract reads a directory's L0 summary or a file's stored index abstract.
 func (c *Client) Abstract(ctx context.Context, uri string) (string, error) {
 	query := url.Values{"uri": []string{NormalizeURI(uri)}}
 	var result string
@@ -281,6 +311,9 @@ func (c *Client) Write(ctx context.Context, uri string, content string, opts *Wr
 	}
 	if opts.UseSnapshot {
 		payload["use_snapshot"] = true
+	}
+	if opts.ExpectedTimestampVersion != nil {
+		payload["expected_timestamp_version"] = *opts.ExpectedTimestampVersion
 	}
 	setAny(payload, "telemetry", opts.Telemetry)
 	setString(payload, "processing_mode", opts.ProcessingMode)
@@ -346,28 +379,6 @@ func (c *Client) BatchWrite(
 	}
 	var result map[string]any
 	err := c.doJSON(ctx, http.MethodPost, "/api/v1/content/batch-write", nil, payload, &result)
-	return result, err
-}
-
-// EnsureDirectoryIndex preserves summaries and uses fallbackAbstract only when both are absent.
-// Return readable levels, or queued task metadata when Wait is false.
-func (c *Client) EnsureDirectoryIndex(
-	ctx context.Context,
-	uri string,
-	fallbackAbstract string,
-	opts *EnsureDirectoryIndexOptions,
-) (map[string]any, error) {
-	payload := map[string]any{
-		"uri":               NormalizeURI(uri),
-		"fallback_abstract": fallbackAbstract,
-		"wait":              true,
-	}
-	if opts != nil {
-		payload["wait"] = boolValue(opts.Wait, true)
-		setAny(payload, "telemetry", opts.Telemetry)
-	}
-	var result map[string]any
-	err := c.doJSON(ctx, http.MethodPost, "/api/v1/content/ensure_directory_index", nil, payload, &result)
 	return result, err
 }
 

@@ -17,6 +17,16 @@ run in Magpie's Bun host. Unknown origins on older hosts are skipped.
 magpie plugin add @openviking/magpie-plugin
 ```
 
+To update or remove it:
+
+```sh
+magpie plugin update
+magpie plugin rm @openviking/magpie-plugin
+```
+
+`magpie plugin update` updates every npm-installed plugin; plugins added from a
+path are skipped.
+
 For a source checkout, generate the shared modules first:
 
 ```sh
@@ -28,7 +38,7 @@ magpie plugin add ./examples/magpie-memory-plugin
 npm installations may receive different tool prefixes from Magpie. Installing
 the whole OpenViking repository does not select this package's subdirectory.
 The OpenViking service needs MCP and session auto-commit policy support
-(OpenViking 0.4.14 or newer). OV Gateway does not need to be enabled.
+(OpenViking 0.4.14 or newer). OpenViking Context API does not need to be enabled.
 
 ## Connection and switches
 
@@ -160,7 +170,7 @@ request cannot recover a reply that was never observed.
 
 ## Native-plugin ownership and Library tools
 
-Like OV Gateway, Magpie yields automatic recall and capture when it sees a
+Like OpenViking Context API, Magpie yields automatic recall and capture when it sees a
 complete, nonempty native plugin envelope: `openviking-context`,
 `relevant-memories`, `relevant-memory` or `memory-context`. The names come from
 the shared library. Magpie's own `source="magpie-recall"` envelope is excluded,
@@ -194,13 +204,17 @@ Discovery is bounded by the configured timeout (and 15 seconds total), and
 failure leaves hooks and model management available. Reload the plugin after
 the server becomes available to populate the fixed catalog.
 
-`find`, `read`, `rule_search` and `remember` retain their base names with server
-parameters; `status` and `ls` become `health` and `list`. Other server tools,
+`find`, `read` and `remember` retain their base names with server
+parameters. `ls` becomes `list`. Other server tools,
 including writes, appear automatically. Magpie adds installation-dependent
 prefixes. `session_history` requires the session argument explicitly. Calls
 recheck global enable and `mcpEnabled` immediately. MCP authentication/session
 recovery is provided by the shared proxy. Results, including media content
 blocks, are returned through Magpie's JSON/text tool result interface.
+
+Rule checks require a Python SDK or trusted HTTP client already authorized for
+the same server and user (`POST /api/v1/rules/search`). Built-in MCP alone
+cannot check Rules.
 
 Enabling the Library server delegates the configured file identity to callers
 Magpie permits. Server ACLs remain authoritative; tool arguments cannot change

@@ -1,34 +1,32 @@
-import { useLang } from '@rspress/core/runtime';
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { VikingBotComposer } from '@openviking/react/components/viking-bot';
 import type { VikingBotAttachment } from '@openviking/react/components/viking-bot';
 import '@openviking/react/components/viking-bot/style.css';
 
 export default function VikingBotAttachmentLimit() {
-  const locale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
+  const sequence = useRef(0);
   const [value, setValue] = useState('');
   const [attachments, setAttachments] = useState<VikingBotAttachment[]>([]);
 
   return (
     <div>
       <VikingBotComposer
-        locale={locale}
         value={value}
-        onValueChange={setValue}
-        attachments={attachments}
-        onFilesAdded={(files) =>
-          setAttachments((items) => [
-            ...items,
-            ...files.map((file) => ({
-              key: crypto.randomUUID(),
-              name: file.name,
-              status: 'ready' as const,
-            })),
-          ])
-        }
-        onAttachmentRemove={({ key }) =>
-          setAttachments((items) => items.filter((item) => item.key !== key))
-        }
+        onChange={setValue}
+        files={{
+          items: attachments,
+          onAddFiles: (files) =>
+            setAttachments((items) => [
+              ...items,
+              ...files.map((file) => ({
+                key: String(++sequence.current),
+                name: file.name,
+                status: 'ready' as const,
+              })),
+            ]),
+          onRemove: ({ key }) =>
+            setAttachments((items) => items.filter((item) => item.key !== key)),
+        }}
         onSend={() => {
           setValue('');
           setAttachments([]);

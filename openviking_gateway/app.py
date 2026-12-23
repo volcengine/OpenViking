@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Gateway ASGI app and the small API its hosts use.
 
-Hosts mount ``create_app`` at ``MOUNT_PATH`` and call ``seed_defaults``,
+Hosts mount ``create_app`` at ``MOUNT_PATHS`` and call ``seed_defaults``,
 ``import_vlm_objects`` and ``delete_data``; ``standalone`` and the OpenViking server add
 their own routes and startup checks.
 """
@@ -294,10 +294,10 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
         if not credential:
             raise invalid
         if call:
-            # From here on, this resource's or account's circuit applies.
-            call.circuit = call.resource or credential.get(
-                "openviking_account", credential["account"]
-            )
+            # From here on, this resource's or tenant's circuit applies. Under key-partitioned
+            # tenancy independent backends may all report the same OpenViking account, so the
+            # gateway's own partition keeps one tenant's outage from skipping another's calls.
+            call.circuit = call.resource or credential["account"]
         if reason := app.state.viking.unavailable_reason:
             # Like recall, skip the check while OV is down instead of waiting for its timeout.
             record.metrics["revocation_reason"] = reason

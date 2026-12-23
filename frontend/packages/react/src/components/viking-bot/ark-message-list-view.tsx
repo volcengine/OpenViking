@@ -1,5 +1,7 @@
 import { useRenderErrors } from './labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
+import { I18nProvider } from '@openviking/agentic-ui/i18n';
+import { getI18nLocale } from '../../i18n/instance.js';
 import { ChatMessageList } from '@openviking/agentic-ui/message-list';
 import type { Locale } from '../../shared/locale.js';
 
@@ -47,13 +49,12 @@ export function VikingBotMessageListView({
   messages,
   className,
   streaming,
-  footer,
   listKey,
   debugContext,
   onOpenUri,
   onCopy,
   onMessageAction,
-  renderMessage,
+  renderItem,
   locale,
   labels: overrides,
 }: VikingBotMessageListProps & { locale: Locale }) {
@@ -87,68 +88,71 @@ export function VikingBotMessageListView({
     <div
       className={['ov-viking-bot__list', className].filter(Boolean).join(' ')}
     >
-      <ChatMessageList<VikingBotRenderItem, string>
-        listKey={listKey ?? 'viking-bot'}
-        items={items}
-        getItemKey={(item) => item.id}
-        estimateItemSize={estimateSize}
-        initialTarget={INITIAL_TARGET}
-        followOutput={isStreaming ? 'smooth' : false}
-        run={
-          lastUser
-            ? {
-                anchorItemKey: lastUser.id,
-                runKey: lastUser.id,
-                status: isStreaming ? 'running' : 'complete',
-              }
-            : null
-        }
-        scrollToLatestButton={false}
-        turnAnchor={TURN_ANCHOR}
-        atEndThreshold={AT_END_THRESHOLD}
-        scrollerStyle={SCROLLER_STYLE}
-        shortContentAlign="start"
-        overscan={600}
-        renderItem={({ item }) => (
-          <ErrorBoundary
-            message={errors.message}
-            locale={locale}
-            resetKeys={[listKey, item.id]}
-          >
-            {item.streaming ? (
-              <VikingBotStreamingRow
-                streaming={item.streaming}
-                labels={labels}
-                onOpenUri={onOpenUri}
-              />
-            ) : item.message ? (
-              <VikingBotMessageRow
-                message={item.message}
-                debugSource={JSON.stringify([
-                  debugContext?.sessionId ?? listKey,
-                  item.id,
-                ])}
-                debugText={() =>
-                  createMessageDebugText({
-                    message: item.message!,
-                    messages,
-                    context: debugContext,
-                    isStreaming,
-                  })
+      <I18nProvider locale={getI18nLocale() === 'en-US' ? 'en' : 'zh-CN'}>
+        <ChatMessageList<VikingBotRenderItem, string>
+          listKey={listKey ?? 'viking-bot'}
+          items={items}
+          ariaBusy={isStreaming}
+          ariaLive="polite"
+          getItemKey={(item) => item.id}
+          estimateItemSize={estimateSize}
+          initialTarget={INITIAL_TARGET}
+          followOutput={isStreaming ? 'smooth' : false}
+          run={
+            lastUser
+              ? {
+                  anchorItemKey: lastUser.id,
+                  runKey: lastUser.id,
+                  status: isStreaming ? 'running' : 'complete',
                 }
-                labels={labels}
-                onOpenUri={onOpenUri}
-                onCopy={onCopy}
-                onMessageAction={onMessageAction}
-                renderMessage={renderMessage}
-                showTime={timed.has(item.id)}
-                locale={locale}
-              />
-            ) : null}
-          </ErrorBoundary>
-        )}
-      />
-      {footer ? <div className="ov-viking-bot__footer">{footer}</div> : null}
+              : null
+          }
+          scrollToLatestButton={false}
+          turnAnchor={TURN_ANCHOR}
+          atEndThreshold={AT_END_THRESHOLD}
+          scrollerStyle={SCROLLER_STYLE}
+          shortContentAlign="start"
+          overscan={600}
+          renderItem={({ item }) => (
+            <ErrorBoundary
+              message={errors.message}
+
+              resetKeys={[listKey, item.id]}
+            >
+              {item.streaming ? (
+                <VikingBotStreamingRow
+                  streaming={item.streaming}
+                  labels={labels}
+                  onOpenUri={onOpenUri}
+                />
+              ) : item.message ? (
+                <VikingBotMessageRow
+                  message={item.message}
+                  debugSource={JSON.stringify([
+                    debugContext?.sessionId ?? listKey,
+                    item.id,
+                  ])}
+                  debugText={() =>
+                    createMessageDebugText({
+                      message: item.message!,
+                      messages,
+                      context: debugContext,
+                      isStreaming,
+                    })
+                  }
+                  labels={labels}
+                  onOpenUri={onOpenUri}
+                  onCopy={onCopy}
+                  onMessageAction={onMessageAction}
+                  renderItem={renderItem}
+                  showTime={timed.has(item.id)}
+                  locale={locale}
+                />
+              ) : null}
+            </ErrorBoundary>
+          )}
+        />
+      </I18nProvider>
     </div>
   );
 }

@@ -1,28 +1,27 @@
-import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
 import type { DirectorySummaryLabels } from './file-browser-labels.js';
-import type { ReactNode } from 'react';
 import type { OvRequestOptions } from '../../client/index.js';
 import type { FilePreviewTab } from '../../components/file-preview/index.js';
 import type {
   FileTreeEntryRow,
   FileTreeRow,
 } from '../../components/file-tree/index.js';
-import type { Locale } from '../../shared/locale.js';
 import type { Workflow } from '../../shared/monitoring/workflow.js';
 import type { FileBrowserDashboard } from './dashboard-model.js';
-import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
+import type { ExperienceDataSource } from '../experience-dashboard/experience-data-source.js';
 import type { FileBrowserOpenResourceOptions } from './resource-navigation-types.js';
 import type {
   FileBrowserDashboardLabels,
   FileBrowserExpansionSnapshot,
   FileBrowserLabels,
-  FileBrowserProps,
 } from './types.js';
 import type { WikiSaveFeedback } from './use-wiki-save-feedback.js';
 
 /** View data and operations for the composed FileBrowser. */
 export interface FileBrowserApi {
-  confirmNavigation: (uri: string) => boolean | Promise<boolean>;
+  confirmNavigation: (
+    uri: string,
+    mode?: 'tab' | 'dashboard',
+  ) => { allowed: boolean | Promise<boolean>; current: () => boolean };
   treeMonitoring: readonly Workflow<'file_browser_directory_load'>[];
   previewMonitoring?: Workflow<'file_browser_preview_load'>;
   wikiSaveFeedback?: WikiSaveFeedback;
@@ -70,6 +69,7 @@ export interface FileBrowserApi {
    * from "nothing selected" when a resource is selected.
    */
   previewError: Error | null;
+  fileReadFailed: boolean;
   /** 当前资源的预览页签，没有选中时为 `null`。Preview tabs of the current resource, `null` when nothing is selected. */
   previewTabs: readonly FilePreviewTab[] | null;
   /** 当前预览页签 key。Active preview tab key. */
@@ -89,8 +89,13 @@ export interface FileBrowserActions {
   openResource: (
     uri: string,
     options?: FileBrowserOpenResourceOptions,
+    onSelected?: (target: string) => void,
   ) => Promise<boolean>;
-  reveal: (uri: string, preserveExpansion?: boolean) => Promise<boolean>;
+  reveal: (
+    uri: string,
+    preserveExpansion?: boolean,
+    initial?: boolean,
+  ) => Promise<boolean>;
   cancelReveal: () => void;
   openUri: (uri: string) => Promise<void>;
   openDashboard: (uri: string) => void;
@@ -111,19 +116,18 @@ export interface FileBrowserActions {
 /** Internal options for the composed FileBrowser loader. */
 export interface UseFileBrowserOptions {
   rootUri: string;
-  acl?: FileBrowserProps['acl'];
+  acl?: boolean | import('./acl-types.js').FileBrowserAclOptions;
   readOnly?: boolean;
   aclLabels?: FileBrowserLabels['acl'];
-  hideDeniedEntries?: boolean;
+  filterDeniedEntries?: boolean;
   accessLabels?: Pick<FileBrowserLabels, 'accessDenied' | 'traverseOnly'>;
-  /** Built-in copy; inherits the Provider locale, otherwise en-US. */
-  locale?: Locale;
   dashboardLabels?: FileBrowserDashboardLabels;
   dashboardKinds?: readonly FileBrowserDashboard['kind'][];
   /** Overrides individual requests for the built-in experience dashboard. */
-  experienceDataSource?: FileBrowserExperienceDataSource;
-  experienceDashboardSlots?: ExperienceDashboardProps['slots'];
-  renderDashboard?: (dashboard: FileBrowserDashboard) => ReactNode;
+  experienceDataSource?: ExperienceDataSource;
+  renderDashboard?: NonNullable<
+    import('./types.js').FileBrowserProps['slots']
+  >['dashboard'];
   /**
    * 宿主是否受控地持有当前资源。受控时 `currentUri` 就是唯一事实；非受控时
    * `currentUri` 只是初始值，之后的选中由模块自己记在 `pendingUri` 里。
@@ -152,14 +156,15 @@ export interface UseFileBrowserOptions {
   /** 字符数文案；省略时跟随语言。Character count copy; follows the resolved locale. */
   formatCharacterCount?: (count: number) => string;
   /** 首次加载后自动展开到的路径。Path to expand to after the first load. */
-  defaultExpandedUri?: string;
-  defaultExpandedUris?: readonly string[];
+  defaultExpandedPathUri?: string;
   defaultExpansionSnapshot?: FileBrowserExpansionSnapshot;
-  onExpandedUrisChange?: (uris: readonly string[]) => void;
   onExpansionSnapshotChange?: (snapshot: FileBrowserExpansionSnapshot) => void;
   currentUri: string | null;
   requestOptions?: OvRequestOptions;
-  onUriChange: (uri: string | null) => void;
-  confirmLeave?: () => boolean | Promise<boolean>;
+  onUriChange: (uri: string | null, row?: FileTreeEntryRow) => void;
+  confirmLeave?: (
+    current: () => boolean,
+    tab: boolean,
+  ) => boolean | Promise<boolean>;
   onSelect?: (row: FileTreeEntryRow) => void;
 }

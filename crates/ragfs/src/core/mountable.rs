@@ -880,6 +880,16 @@ impl FileSystem for ArcFileSystem {
         self.0.read_internal_dir(path).await
     }
 
+    /// Forward the grep path, pattern, and options to the wrapped filesystem.
+    async fn grep(
+        &self,
+        path: &str,
+        pattern: &str,
+        options: GrepOptions<'_>,
+    ) -> Result<GrepResult> {
+        self.0.grep(path, pattern, options).await
+    }
+
     async fn stat(&self, path: &str) -> Result<FileInfo> {
         self.0.stat(path).await
     }
@@ -1471,7 +1481,12 @@ mod tests {
         ) -> Result<GrepResult> {
             let mut out = GrepResult::new();
             // Encode the received rel_path into the match so the test can assert routing worked.
-            out.add_match(path.to_string(), 1, pattern.to_string());
+            out.add_match(
+                path.to_string(),
+                pattern.len() as u64,
+                1,
+                pattern.to_string(),
+            );
             Ok(out)
         }
 
@@ -2259,6 +2274,23 @@ mod tests {
         assert_eq!(result.matches.len(), 1);
         assert_eq!(result.matches[0].file, "/a.txt");
         assert_eq!(result.matches[0].line, 1);
+        assert_eq!(result.matches[0].content, "foo");
+    }
+
+    /// Verify a cache miss uses the mounted plugin's grep implementation.
+    #[cfg(feature = "cache")]
+    #[tokio::test]
+    async fn test_cached_grep_routes_to_plugin() {
+        let mfs =
+            MountableFS::with_cache_runtime(crate::cache_runtime::CacheRuntime::memory(), "grep");
+        mfs.register_plugin(MockPlugin::new("mock")).await;
+        mfs.mount(test_config("mock", "/mock")).await.unwrap();
+
+        let result = mfs
+            .grep("/mock/a.txt", "foo", GrepOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(result.count, 1);
         assert_eq!(result.matches[0].content, "foo");
     }
 

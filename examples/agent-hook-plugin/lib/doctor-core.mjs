@@ -70,7 +70,8 @@ export function hasInstallerHook(text) {
 /**
  * The `.mjs` scripts the hook commands in a parsed hooks file name: a
  * single-quoted path (POSIX and the Windows PowerShell literal), a
- * `$env:USERPROFILE/...` path, and a plain absolute path in an `args` list.
+ * `$env:USERPROFILE/...` path, a double-quoted `%USERPROFILE%/...` or drive
+ * path (the cmd.exe form), and a plain absolute path in an `args` list.
  */
 export function hookScriptPaths(data, { home = userHome() } = {}) {
   const found = new Set();
@@ -79,6 +80,8 @@ export function hookScriptPaths(data, { home = userHome() } = {}) {
       // A PowerShell literal writes a quote as two (`''`, or a doubled U+2018..U+201B).
       for (const match of value.matchAll(/'((?:[^']|'')*?\.mjs)'(?!')/gu)) found.add(match[1].replace(/(['\u2018-\u201B])\1/gu, "$1"));
       for (const match of value.matchAll(/\$env:USERPROFILE([\\/][^"]*?\.mjs)/giu)) found.add(`${home}${match[1]}`);
+      // cmd.exe form: "%USERPROFILE%/….mjs" or "<drive>:/….mjs".
+      for (const match of value.matchAll(/"(%USERPROFILE%|[A-Za-z]:)([\\/][^"]*?\.mjs)"/giu)) found.add(`${match[1].startsWith("%") ? home : match[1]}${match[2]}`);
       if (inArgs && /^(?:[A-Za-z]:)?[\\/].*\.mjs$/u.test(value)) found.add(value);
     } else if (Array.isArray(value)) value.forEach((item) => visit(item, inArgs));
     else if (value && typeof value === "object") {
@@ -94,13 +97,10 @@ export function unsetEnvHint(name, platform = process.platform) {
   return platform === "win32" ? `Remove-Item Env:${name}` : `unset ${name}`;
 }
 
-/** Where the release process publishes the Windows launcher, install.ps1. */
-export const WINDOWS_LAUNCHER_URL = "https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1";
-
 /** The one-line installer for a harness: install.ps1 on Windows, install.sh elsewhere. */
 export function installHint(harness, platform = process.platform) {
   return platform === "win32"
-    ? `& ([scriptblock]::Create((irm ${WINDOWS_LAUNCHER_URL}))) --harness ${harness}`
+    ? `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --harness ${harness}`
     : `curl -fsSL https://openviking.ai/install | bash -s -- --harness ${harness}`;
 }
 
@@ -1408,10 +1408,12 @@ export function reportToggles(report, cfg, { harness = "" } = {}, toggles = []) 
 
 /**
  * Where the hooks log, and what the environment does to them. `extra` adds the
- * host's own reading of the OPENVIKING_* vars it found.
+ * host's own reading of the OPENVIKING_* vars it found; `debugHint` replaces the
+ * OPENVIKING_DEBUG advice for a host whose hooks do not inherit its environment.
  */
-export function sweepEnv(report, cfg, { launcherHint = "the harness" } = {}, extra) {
-  report.info(`debug log ${cfg.debug ? "on" : "off"} → ${homeShort(cfg.debugLogPath)}${cfg.debug ? "" : ` (set OPENVIKING_DEBUG=1 in ${launcherHint}'s environment to record hook errors)`}`);
+export function sweepEnv(report, cfg, { launcherHint = "the harness", debugHint } = {}, extra) {
+  const turnOn = debugHint || `set OPENVIKING_DEBUG=1 in ${launcherHint}'s environment`;
+  report.info(`debug log ${cfg.debug ? "on" : "off"} → ${homeShort(cfg.debugLogPath)}${cfg.debug ? "" : ` (${turnOn} to record hook errors)`}`);
 
   const env = collectEnv();
   if (env.openviking.length) {

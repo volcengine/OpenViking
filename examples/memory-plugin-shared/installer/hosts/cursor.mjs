@@ -1,4 +1,4 @@
-// The steps every config-driven hook host shares (Cursor, TRAE, TRAE CN, ZCode, GitHub Copilot): they differ only
+// The steps every config-driven hook host shares (Cursor, TRAE, TRAE CN, ZCode, GitHub Copilot, MiniMax Code): they differ only
 // in where the hook and MCP files live, the session-start event name and a few extras, which createConfigHost takes.
 
 import * as hostJsonConfig from "../../lib/install/host-json-config.mjs";

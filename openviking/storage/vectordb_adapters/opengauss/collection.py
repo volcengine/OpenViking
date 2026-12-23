@@ -312,7 +312,11 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
 
     def _get_all_columns(self) -> List[str]:
         """Return all non-system column names of the collection table."""
-        _, rows = self._query_rows(
+        _, rows = self._query_rows(*self._all_columns_query())
+        return [row[0] for row in rows]
+
+    def _all_columns_query(self):
+        return (
             """
             SELECT column_name
             FROM information_schema.columns
@@ -322,7 +326,6 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             """,
             (self._name,),
         )
-        return [row[0] for row in rows] if rows else []
 
     def _get_column_types(self) -> Dict[str, str]:
         """Return column name to data type mapping."""
@@ -389,8 +392,21 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             columns = self._get_all_columns()
         return _UNSTORED_FIELDS - set(columns)
 
-    def _select_output_columns(self, output_fields: Optional[List[str]]) -> str:
-        """Build the projection; None and [] both retain the all-fields contract."""
+    def _select_output_columns(
+        self,
+        output_fields: Optional[List[str]],
+        *,
+        physical_columns=None,
+        probe_unstored=True,
+    ) -> str:
+        """Build the projection; None and [] both retain the all-fields contract.
+
+        ``physical_columns`` may be supplied from a cached catalog snapshot to
+        preserve ``_ov_content_empty`` projection without a per-query catalog
+        read. With ``probe_unstored=False`` and no supplied columns, callers on
+        a hot path project declared fields directly and surface the database's
+        missing-column error instead of substituting NULL.
+        """
         _validate_output_fields(output_fields)
         if not output_fields:
             return "*"
@@ -398,10 +414,16 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         unknown_fields = sorted(set(output_fields) - allowed_fields)
         if unknown_fields:
             raise ValueError(f"Unknown openGauss output fields: {unknown_fields}")
-        physical_columns = (
-            set(self._get_all_columns()) if _UNSTORED_FIELDS.intersection(output_fields) else set()
-        )
-        unstored_fields = self._unstored_fields(physical_columns)
+        if probe_unstored:
+            if physical_columns is None:
+                physical_columns = (
+                    set(self._get_all_columns())
+                    if _UNSTORED_FIELDS.intersection(output_fields)
+                    else set()
+                )
+            unstored_fields = self._unstored_fields(physical_columns)
+        else:
+            unstored_fields = frozenset()
         cols = [_quote_identifier("id")]
         for field in output_fields:
             if field == "id":
@@ -414,7 +436,11 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 cols.append(f"NULL AS {quoted}")
             else:
                 cols.append(quoted)
-        if "content" in output_fields and "_ov_content_empty" in physical_columns:
+        if (
+            "content" in output_fields
+            and physical_columns is not None
+            and "_ov_content_empty" in physical_columns
+        ):
             cols.append('"_ov_content_empty"')
         return ", ".join(cols)
 
@@ -1830,13 +1856,20 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 cursor.close()
 
     @read_operation
-    def fetch_data(self, primary_keys: List[Any]) -> FetchDataInCollectionResult:
+    def fetch_data(
+        self, primary_keys: List[Any], output_fields: Optional[List[str]] = None
+    ) -> FetchDataInCollectionResult:
         if not primary_keys:
             return FetchDataInCollectionResult(items=[], ids_not_exist=[])
 
         str_keys = [str(k) for k in primary_keys]
+        select_cols = (
+            _quote_identifier("id")
+            if output_fields is not None and len(output_fields) == 0
+            else self._select_output_columns(output_fields)
+        )
         placeholders = ", ".join(["%s"] * len(str_keys))
-        sql = f'SELECT * FROM "{self._name}" WHERE id IN ({placeholders})'
+        sql = f'SELECT {select_cols} FROM "{self._name}" WHERE id IN ({placeholders})'
 
         try:
             col_names, rows = self._query_rows(sql, str_keys)

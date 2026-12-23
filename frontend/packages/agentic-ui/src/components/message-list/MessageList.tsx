@@ -4,17 +4,8 @@
  */
 "use client";
 
-import {
-  forwardRef,
-  useEffect,
-  useImperativeHandle,
-  useMemo,
-  useRef,
-  type ForwardedRef,
-  type Key,
-  type ReactElement,
-  type RefAttributes,
-} from "react";
+import type { Ref } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, type Key } from "react";
 
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMemoizedFn } from "ahooks";
@@ -98,19 +89,17 @@ function MessageListRuntime<TItem, TKey extends Key>({
 }: CoreRuntimeProps<TItem, TKey>) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const slotMeasurements = useCoreSlotMeasurements();
-  const onVirtualizerChangeRef = useRef<
-    (instance: CoreListVirtualizer) => void
-  >(() => undefined);
+  const onVirtualizerChangeRef = useRef<(instance: CoreListVirtualizer) => void>(
+    () => undefined,
+  );
   const publishRef = useRef<(force?: boolean) => void>(() => undefined);
-  const syncUserGeometryRef = useRef<
-    (activity: MessageListScrollActivity) => void
-  >(() => undefined);
-  const previousLocationRef = useRef<MessageListScrollLocation | undefined>(
+  const syncUserGeometryRef = useRef<(activity: MessageListScrollActivity) => void>(
+    () => undefined,
+  );
+  const previousLocationRef = useRef<MessageListScrollLocation | undefined>(undefined);
+  const previousSnapshotRef = useRef<MessageListViewportSnapshot<TKey> | undefined>(
     undefined,
   );
-  const previousSnapshotRef = useRef<
-    MessageListViewportSnapshot<TKey> | undefined
-  >(undefined);
   const layoutAnchorRef = useRef<MessageListViewportSnapshot<TKey> | undefined>(
     undefined,
   );
@@ -138,18 +127,14 @@ function MessageListRuntime<TItem, TKey extends Key>({
   const insetsRef = useRef<CoreViewportInsets>(insets);
   insetsRef.current = insets;
 
-  const { getVirtualItemKey, itemIndexByKey } = useCoreItemKeys(
-    items,
-    getItemKey,
-  );
+  const { getVirtualItemKey, itemIndexByKey } = useCoreItemKeys(items, getItemKey);
   const currentKeys = useMemo(
     () => new Set<TKey>(itemIndexByKey.keys()),
     [itemIndexByKey],
   );
   const restoredState = useCoreRestoredState(listKey, initialState, stateStore);
   const initialMeasurements = useMemo(
-    () =>
-      createCoreInitialMeasurements(restoredState, layoutKey, itemIndexByKey),
+    () => createCoreInitialMeasurements(restoredState, layoutKey, itemIndexByKey),
     [itemIndexByKey, layoutKey, restoredState],
   );
 
@@ -195,10 +180,7 @@ function MessageListRuntime<TItem, TKey extends Key>({
     useFlushSync: false,
     onChange: (instance) => onVirtualizerChangeRef.current(instance),
   });
-  const { getItemRef, itemElementsRef } = useCoreItemRefs(
-    virtualizer,
-    itemIndexByKey,
-  );
+  const { getItemRef, itemElementsRef } = useCoreItemRefs(virtualizer, itemIndexByKey);
 
   const controller = useCoreScrollController<TKey>({
     virtualizer,
@@ -251,10 +233,7 @@ function MessageListRuntime<TItem, TKey extends Key>({
         insetsRef.current,
         activity,
       );
-      if (
-        force ||
-        !areCoreLocationsEqual(previousLocationRef.current, location)
-      ) {
+      if (force || !areCoreLocationsEqual(previousLocationRef.current, location)) {
         previousLocationRef.current = location;
         onScrollLocationChange(location);
       }
@@ -266,10 +245,7 @@ function MessageListRuntime<TItem, TKey extends Key>({
         insetsRef.current,
         itemElementsRef.current,
       );
-      if (
-        force ||
-        !areCoreSnapshotsEqual(previousSnapshotRef.current, snapshot)
-      ) {
+      if (force || !areCoreSnapshotsEqual(previousSnapshotRef.current, snapshot)) {
         previousSnapshotRef.current = snapshot;
         onViewportSnapshotChange(snapshot);
       }
@@ -373,10 +349,8 @@ function MessageListRuntime<TItem, TKey extends Key>({
   );
 
   const slotsReady =
-    (!hasCoreSlot(slots?.header) ||
-      slotMeasurements.header.size !== undefined) &&
-    (!hasCoreSlot(slots?.footer) ||
-      slotMeasurements.footer.size !== undefined) &&
+    (!hasCoreSlot(slots?.header) || slotMeasurements.header.size !== undefined) &&
+    (!hasCoreSlot(slots?.footer) || slotMeasurements.footer.size !== undefined) &&
     (!hasCoreSlot(slots?.stickyHeader) ||
       slotMeasurements.stickyHeader.size !== undefined) &&
     (!hasCoreSlot(slots?.stickyFooter) ||
@@ -428,9 +402,7 @@ function MessageListRuntime<TItem, TKey extends Key>({
       return;
     }
     if (!wasActive) {
-      const frameId = window.requestAnimationFrame(() =>
-        publishVirtualizerState(true),
-      );
+      const frameId = window.requestAnimationFrame(() => publishVirtualizerState(true));
       return () => window.cancelAnimationFrame(frameId);
     }
   }, [active, controller, persistence, publishVirtualizerState]);
@@ -475,10 +447,10 @@ function MessageListRuntime<TItem, TKey extends Key>({
   );
 }
 
-function MessageListWithRef<TItem, TKey extends Key>(
-  props: MessageListProps<TItem, TKey>,
-  ref: ForwardedRef<MessageListHandle<TKey>>,
-) {
+function MessageListWithRef<TItem, TKey extends Key>({
+  ref,
+  ...props
+}: MessageListProps<TItem, TKey> & { ref?: Ref<MessageListHandle<TKey>> }) {
   const lifecycle = useCoreListLifecycle(props.listKey);
 
   return (
@@ -491,12 +463,7 @@ function MessageListWithRef<TItem, TKey extends Key>(
   );
 }
 /** Controlled, headless, dynamically measured message virtualization. */
-const VirtualMessageList = forwardRef(MessageListWithRef) as <
-  TItem,
-  TKey extends Key,
->(
-  props: MessageListProps<TItem, TKey> & RefAttributes<MessageListHandle<TKey>>,
-) => ReactElement;
+const VirtualMessageList = MessageListWithRef;
 
 export const MessageList = Object.assign(VirtualMessageList, {
   Simple: SimpleMessageList,
