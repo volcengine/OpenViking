@@ -20,7 +20,7 @@ import http from 'node:http';
 // the names a case may see the model call, and the only OpenViking tools a
 // session is meant to have (U4, U4C).
 export const CORE_OV_TOOLS = ['openviking_find', 'openviking_search', 'openviking_read', 'openviking_list',
-  'openviking_add_resource', 'openviking_remember', 'openviking_write', 'read_openviking_session_context'];
+  'openviking_add_resource', 'openviking_remember', 'openviking_write', 'openviking_memory_admin', 'read_openviking_session_context'];
 
 // The words of a query that are worth matching on, and whether a stored text
 // holds one of them. Five characters or more, so "the" and "code" match
@@ -39,6 +39,8 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
     user,
     files: new Map(),      // canonical viking:// uri -> text
     sessions: new Map(),   // session id -> { uri, messages: [], commits }
+    snapshots: [],         // [{ oid, message, committed_at, files: Map<uri, text> }]
+    tasks: new Map(),      // task_id -> { task_id, task_type, status, result?, error? }
     requests: [],          // { at, route, status, uri? }
     down: false,           // true: every route answers 503
     quarantine: new Set(), // texts no file may hold: such a write is answered and dropped
@@ -185,6 +187,107 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
         session.commits += 1;
         return reply(200, { status: 'completed', archived: true });
       }
+    }
+
+    // Snapshots (commit / log / diff-paths / diff / restore).
+    const snapshotByRef = (ref) => {
+      if (!ref || ref === 'main') return state.snapshots[0] ?? null;
+      return state.snapshots.find((item) => item.oid === ref || item.oid.startsWith(ref)) ?? null;
+    };
+    const scopedEntries = (fileMap, prefixes) => {
+      const normalized = (prefixes ?? []).map((p) => canonical(p).replace(/\/+$/, ''));
+      const out = new Map();
+      for (const [k, v] of fileMap.entries()) {
+        if (!normalized.length || normalized.some((p) => k === p || k.startsWith(`${p}/`))) out.set(k, v);
+      }
+      return out;
+    };
+    if (route === 'POST /api/v1/snapshot/commit') {
+      const prev = state.snapshots[0];
+      const current = new Map(state.files);
+      const changed = [];
+      const allKeys = new Set([...current.keys(), ...(prev ? prev.files.keys() : [])]);
+      for (const key of allKeys) {
+        if (current.get(key) !== prev?.files.get(key)) changed.push(key);
+      }
+      if (prev && changed.length === 0) {
+        return reply(200, { result: 'noop', commit_oid: prev.oid, ignored: 0 });
+      }
+      const oid = `${(state.snapshots.length + 1).toString(16).padStart(8, '0')}${'a'.repeat(32)}`;
+      state.snapshots.unshift({ oid, message: String(body?.message ?? ''), committed_at: new Date().toISOString(), files: current });
+      return reply(200, { result: 'created', commit_oid: oid, changed, ignored: 0 });
+    }
+    if (route === 'GET /api/v1/snapshot/log') {
+      const limit = Math.max(1, Math.min(500, Number(url.searchParams.get('limit') ?? 20)));
+      return reply(200, state.snapshots.slice(0, limit).map(({ oid, message, committed_at }) => ({ oid, message, committed_at })));
+    }
+    if (route === 'GET /api/v1/snapshot/diff-paths') {
+      const fromSnap = url.searchParams.get('from') ? snapshotByRef(url.searchParams.get('from')) : null;
+      const toSnap = snapshotByRef(url.searchParams.get('to'));
+      if (!toSnap) return reply(404, 'snapshot not found');
+      const paths = url.searchParams.getAll('paths');
+      const before = scopedEntries(fromSnap?.files ?? new Map(), paths);
+      const after = scopedEntries(toSnap.files, paths);
+      const keys = [...new Set([...before.keys(), ...after.keys()])].sort();
+      const changes = [];
+      for (const key of keys) {
+        if (!before.has(key) && after.has(key)) changes.push({ uri: key, status: 'A' });
+        else if (before.has(key) && !after.has(key)) changes.push({ uri: key, status: 'D' });
+        else if (before.get(key) !== after.get(key)) changes.push({ uri: key, status: 'M' });
+      }
+      return reply(200, { changes, offset: 0, limit: 100, total: changes.length, has_more: false, next_offset: null });
+    }
+    if (route === 'GET /api/v1/snapshot/diff') {
+      const fileUri = canonical(url.searchParams.get('path'));
+      const fromSnap = url.searchParams.get('from') ? snapshotByRef(url.searchParams.get('from')) : null;
+      const toSnap = snapshotByRef(url.searchParams.get('to'));
+      if (!toSnap) return reply(404, 'snapshot not found');
+      const before = fromSnap?.files.get(fileUri) ?? '';
+      const after = toSnap.files.get(fileUri) ?? '';
+      const diff = before === after ? '' : `--- ${fileUri}\n+++ ${fileUri}\n-${before}\n+${after}\n`;
+      return reply(200, { path: fileUri, from: fromSnap?.oid ?? null, to: toSnap.oid, diff });
+    }
+    if (route === 'POST /api/v1/snapshot/restore') {
+      const snap = snapshotByRef(body?.source_commit);
+      if (!snap) return reply(404, 'snapshot not found');
+      const projectDir = canonical(body?.project_dir || `viking://user/${user}/memories`).replace(/\/+$/, '');
+      const targetFiles = scopedEntries(snap.files, [projectDir]);
+      const currentFiles = scopedEntries(state.files, [projectDir]);
+      const written_paths = [];
+      const deleted_paths = [];
+      for (const [key, val] of targetFiles.entries()) {
+        if (currentFiles.get(key) !== val) written_paths.push(key);
+      }
+      for (const key of currentFiles.keys()) {
+        if (!targetFiles.has(key)) deleted_paths.push(key);
+      }
+      if (body?.dry_run) {
+        return reply(200, { result: written_paths.length || deleted_paths.length ? 'dry_run' : 'noop', written_paths, deleted_paths });
+      }
+      for (const key of deleted_paths) state.files.delete(key);
+      for (const key of written_paths) state.files.set(key, targetFiles.get(key));
+      const oid = `${(state.snapshots.length + 1).toString(16).padStart(8, '0')}${'b'.repeat(32)}`;
+      state.snapshots.unshift({ oid, message: String(body?.message ?? 'restore'), committed_at: new Date().toISOString(), files: new Map(state.files) });
+      const task_id = `reindex_${state.tasks.size + 1}`;
+      state.tasks.set(task_id, { task_id, task_type: 'snapshot_restore_reindex', status: 'completed', stage: 'done', result: { written: written_paths.length, deleted: deleted_paths.length } });
+      return reply(200, { result: 'applied', commit_oid: oid, written_paths, deleted_paths, task_id });
+    }
+
+    // Memory compile + background tasks.
+    if (route === 'POST /api/v1/compile') {
+      const target = canonical(body?.to || '').replace(/\/+$/, '');
+      const task_id = `cmp_${state.tasks.size + 1}`;
+      state.tasks.set(task_id, {
+        task_id, task_type: 'compile', status: 'completed', stage: 'done',
+        result: { to: target, skill: body?.skill ?? 'memory', adds: [], updates: [], deletes: [], total_adds: 0, total_updates: 0, total_deletes: 0, errors: [] },
+      });
+      return reply(202, { task_id, status: 'pending' });
+    }
+    const taskMatch = /^\/api\/v1\/tasks\/([^/]+)$/.exec(url.pathname);
+    if (request.method === 'GET' && taskMatch) {
+      const task = state.tasks.get(decodeURIComponent(taskMatch[1]));
+      if (!task) return reply(404, 'task not found');
+      return reply(200, task);
     }
     return reply(404, `no route ${route}`);
   });

@@ -986,6 +986,83 @@ export const TOOLS = [
     annotations: WRITE,
   },
   {
+    // Consolidated owner-P2P-only memory consolidation and snapshot admin tool.
+    // Strictly gated in ActionService to authenticated owner direct chats (p2p);
+    // blocked in all group chats, doc comments, timers, and for non-owners.
+    name: 'openviking_memory_admin',
+    openviking: true,
+    timeoutMs: 300_000,
+    title: 'Consolidate long-term memory or manage memory snapshots (owner direct chat only)',
+    description: 'Owner direct-chat (p2p) only; blocked in all group chats and for non-owners. Consolidate long-term memory or manage snapshots under viking://~/memories. Actions: "compile" consolidates memory with automatic fail-closed pre/post snapshots (default scope excludes preferences/ and only compiles existing profile/entities/events; pass scope="preferences" only when the owner explicitly asks to compile preferences); "snapshot_commit" creates a manual snapshot; "snapshot_log" lists recent snapshots; "snapshot_diff" shows changed files or a single-file diff; "snapshot_restore" previews changes in plain text when confirm is false/omitted, and executes restore + waits for reindex only when confirm is true after explicit owner confirmation; "task_status" checks a background compile/reindex task.',
+    inputSchema: schema({
+      action: {
+        type: 'string',
+        enum: ['compile', 'snapshot_commit', 'snapshot_log', 'snapshot_diff', 'snapshot_restore', 'task_status'],
+        description: 'Operation to perform.',
+      },
+      scope: {
+        type: 'string',
+        enum: ['default', 'profile', 'entities', 'events', 'preferences'],
+        default: 'default',
+        description: 'For action="compile": memory subset to consolidate. "default" compiles existing profile/entities/events and excludes preferences/. Pass "preferences" only when explicitly requested.',
+      },
+      target: {
+        type: 'string',
+        ...VIKING_URI,
+        description: 'Optional directory URI under viking://~/memories.',
+      },
+      instruction: {
+        type: 'string',
+        maxLength: 1000,
+        description: 'Optional consolidation instruction for action="compile".',
+      },
+      message: {
+        type: 'string',
+        maxLength: 500,
+        description: 'Optional commit/restore note for action="snapshot_commit" or "snapshot_restore".',
+      },
+      limit: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 50,
+        default: 10,
+        description: 'Max snapshot entries for action="snapshot_log".',
+      },
+      snapshot_id: {
+        type: 'string',
+        pattern: '^[A-Za-z0-9._/-]{1,128}$',
+        description: 'Target snapshot commit OID/ref for action="snapshot_restore".',
+      },
+      from_snapshot: {
+        type: 'string',
+        pattern: '^[A-Za-z0-9._/-]{1,128}$',
+        description: 'Base snapshot OID/ref for action="snapshot_diff".',
+      },
+      to_snapshot: {
+        type: 'string',
+        pattern: '^[A-Za-z0-9._/-]{1,128}$',
+        description: 'Target snapshot OID/ref for action="snapshot_diff" (defaults to latest).',
+      },
+      path: {
+        type: 'string',
+        ...VIKING_URI,
+        description: 'Optional file URI under viking://~/memories for single-file diff in action="snapshot_diff".',
+      },
+      confirm: {
+        type: 'boolean',
+        default: false,
+        description: 'For action="snapshot_restore": false/omitted runs a dry-run preview; pass true only after the owner explicitly confirms the preview in plain text.',
+      },
+      task_id: {
+        type: 'string',
+        pattern: '^[A-Za-z0-9:._-]{1,128}$',
+        description: 'Background task ID for action="task_status".',
+      },
+      ...OWNER_FIELDS,
+    }, ['action', 'decision_id']),
+    annotations: WRITE,
+  },
+  {
     // The owner's listen.json, which decides which group lines wake the
     // agent; the Core checks that the owner sent decision_id.
     name: 'listen_set',

@@ -12,6 +12,7 @@ import { meetingFolder, meetingNotesRoot, meetingReadTarget } from '../meeting/n
 import { meetingContextLines } from '../meeting/index.mjs';
 import { OVUnavailableError } from '../ov-connection.mjs';
 import { OVSessionClient } from '../ov-session-context.mjs';
+import { OVCompileSnapshotClient } from '../ov-compile-snapshot.mjs';
 import { OVHistoryReader } from './ov-history.mjs';
 import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
@@ -100,6 +101,7 @@ const HANDLERS = {
   openviking_manage_skill: 'openvikingManageSkill',
   openviking_remember: 'openvikingRemember',
   openviking_write: 'openvikingWrite',
+  openviking_memory_admin: 'openvikingMemoryAdmin',
   listen_set: 'listenSet',
   onboarding_scan: 'onboardingScan',
   onboarding_finish: 'onboardingFinish',
@@ -207,7 +209,8 @@ function changesState(tool, result, input = null) {
   if (tool?.name === 'finish_timer_occurrence' || (tool?.name === 'timer' && input?.action === 'finish')) return result?.data?.completed === true;
   if (tool?.name === 'timer') return input?.action === 'create' || input?.action === 'cancel';
   if (tool?.openviking) return Boolean(result?.data?.task_id || result?.data?.root_uri
-    || result?.data?.stored || result?.data?.removed || result?.data?.downloaded);
+    || result?.data?.stored || result?.data?.removed || result?.data?.downloaded
+    || result?.data?.compiled || result?.data?.restored || result?.data?.commit_oid);
   return Boolean(tool?.action) || STATE_TOOLS.has(tool?.name);
 }
 
@@ -289,6 +292,7 @@ export class ActionService {
     meetingEnabled = false,
     ovClient = null,
     ovTools = null,
+    ovCompileSnapshot = null,
     timers = null,
     listen = null,
     onboarding = null,
@@ -308,7 +312,7 @@ export class ActionService {
     logger,
   }) {
     Object.assign(this, {
-      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, onboarding, clock, hasTurnInput, onTimersChanged, onPreferencesChanged, onSkillsChanged,
+      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, ovCompileSnapshot, timers, listen, onboarding, clock, hasTurnInput, onTimersChanged, onPreferencesChanged, onSkillsChanged,
       skillSection, onSoulChanged, onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
     });
     // Loop guard: no-progress outcomes in the current turn, cleared
@@ -840,7 +844,7 @@ export class ActionService {
     if (tool.connector) return this.connectors.manifests().some(([, manifest]) => manifest.name === tool.connector);
     if (tool.meeting) return this.meetingEnabled;
     if (tool.meetingNotes) return Boolean(this.config.meetingNotes);
-    if (tool.openviking) return Boolean(this.ovTools || this.ovClient || this.config.openVikingConfigPath);
+    if (tool.openviking) return Boolean(this.ovTools || this.ovCompileSnapshot || this.ovClient || this.config.openVikingConfigPath);
     if (tool.timer) return Boolean(this.timers);
     if (tool.listen) return Boolean(this.listen);
     // onboarding_scan only where onboarding has a reading (Onboarding.reads).
@@ -2836,6 +2840,13 @@ export class ActionService {
     return this.ovTools;
   }
 
+  ovCompileSnapshotClient() {
+    this.ovCompileSnapshot ??= new OVCompileSnapshotClient(this.config.openVikingConfigPath, {
+      timeoutMs: this.config.openVikingToolTimeoutMs ?? 30_000,
+    });
+    return this.ovCompileSnapshot;
+  }
+
   // Reads re-check authority after the remote answer, like the other remote
   // reads: a runtime retired mid-call must not consume the result.
   //
@@ -2963,6 +2974,65 @@ export class ActionService {
     }
     caller.trace.invoked = true;
     return await this.ovToolClient().write({ uri: input.uri, content: input.content, mode: input.mode });
+  }
+
+  // Consolidated owner-P2P-only memory compile & snapshot admin tool.
+  // Strictly gated to authenticated owner direct chats (p2p). Harmless
+  // cross-action optional fields are silently ignored per action, while
+  // security boundaries (non-owner, non-p2p, non-memory URIs) are hard-rejected.
+  async openvikingMemoryAdmin(input, caller) {
+    const { row, check } = this.ownerOrTimerDecision(input, caller);
+    if (check) {
+      throw blocked('owner_required', `Memory compile and snapshot operations require an authenticated owner message in a direct private chat. ${NO_ACTION}`);
+    }
+    const event = normalizeEvent(JSON.parse(row.event_json));
+    if (event.chatType !== 'p2p' || event.senderType !== 'user' || !this.isOwnerEvent(event)) {
+      throw blocked('p2p_required', `Memory compile and snapshot operations are only allowed in a direct private chat (p2p) with the owner; blocked in group chats, document comments, and for non-owners. ${NO_ACTION}`);
+    }
+    const client = this.ovCompileSnapshotClient();
+    caller.trace.invoked = true;
+    switch (input.action) {
+      case 'compile':
+        return await client.compileMemory({
+          scope: input.scope ?? 'default',
+          target: input.target ?? null,
+          instruction: input.instruction ?? '',
+        });
+      case 'snapshot_commit':
+        return await client.snapshotCommit({
+          target: input.target ?? undefined,
+          message: input.message ?? '',
+        });
+      case 'snapshot_log':
+        return await client.snapshotLog({
+          target: input.target ?? undefined,
+          limit: input.limit ?? 10,
+        });
+      case 'snapshot_diff':
+        return await client.snapshotDiff({
+          fromSnapshot: input.from_snapshot ?? null,
+          toSnapshot: input.to_snapshot ?? null,
+          path: input.path ?? null,
+          target: input.target ?? undefined,
+        });
+      case 'snapshot_restore':
+        if (!String(input.snapshot_id ?? '').trim()) {
+          throw blocked('invalid_input', 'snapshot_id is required when action is snapshot_restore');
+        }
+        return await client.snapshotRestore({
+          snapshotId: input.snapshot_id,
+          target: input.target ?? undefined,
+          confirm: input.confirm === true,
+          message: input.message ?? '',
+        });
+      case 'task_status':
+        if (!String(input.task_id ?? '').trim()) {
+          throw blocked('invalid_input', 'task_id is required when action is task_status');
+        }
+        return await client.taskStatus({ taskId: input.task_id });
+      default:
+        throw blocked('invalid_input', `Unsupported action: ${input.action}`);
+    }
   }
 
   // What wakes the agent in a group (listen.json). Only the owner may change

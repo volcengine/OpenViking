@@ -153,9 +153,20 @@ export class OVConnection {
     if (!response.ok || data?.status !== 'ok') {
       const reason = diagnostic(data?.error, key);
       const message = `OpenViking request failed (HTTP ${response.status})${reason ? ': ' + reason : ''}`;
+      const ovCode = typeof data?.error?.code === 'string' ? data.error.code : null;
+      const ovDetails = ovCode === 'RESTORE_WRITEBACK_PARTIAL' && data?.error?.details && typeof data.error.details === 'object'
+        ? {
+          written_paths: Array.isArray(data.error.details.written_paths) ? data.error.details.written_paths : [],
+          deleted_paths: Array.isArray(data.error.details.deleted_paths) ? data.error.details.deleted_paths : [],
+          failed_writes: Array.isArray(data.error.details.failed_writes) ? data.error.details.failed_writes : [],
+          failed_deletes: Array.isArray(data.error.details.failed_deletes) ? data.error.details.failed_deletes : [],
+          task_id: typeof data.error.details.task_id === 'string' ? data.error.details.task_id : null,
+          commit_oid: typeof data.error.details.commit_oid === 'string' ? data.error.details.commit_oid : null,
+        }
+        : null;
       const keywordsUnavailable = response.status === 400 && route === '/api/v1/search/search'
-        && data?.error?.code === 'INVALID_ARGUMENT' && data.error.message === KEYWORDS_UNAVAILABLE;
-      throw Object.assign(new OVUnavailableError(message, response.status), { keywordsUnavailable });
+        && ovCode === 'INVALID_ARGUMENT' && data.error.message === KEYWORDS_UNAVAILABLE;
+      throw Object.assign(new OVUnavailableError(message, response.status), { keywordsUnavailable, ovCode, ovDetails });
     }
     Object.defineProperty(data, OV_HTTP_STATUS, { value: response.status });
     return data;
