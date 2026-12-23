@@ -69,9 +69,11 @@ def test_anthropic_base_rejects_v1_suffix(base):
         "https://user:pass@example.test/v1",
     ],
 )
-def test_base_url_rejects_other_placeholders_fragments_and_credentials(base):
+def test_urls_reject_other_placeholders_fragments_and_credentials(base):
     with pytest.raises(ValidationError):
         Upstream(name="test", protocol="chat", base_url=base)
+    with pytest.raises(ValidationError):
+        Upstream(name="test", protocol="chat", base_url="https://example.test/v1", models_url=base)
 
 
 def test_base_url_keeps_query_and_strips_path_slash():

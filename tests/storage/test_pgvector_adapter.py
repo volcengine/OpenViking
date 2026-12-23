@@ -389,8 +389,23 @@ def test_sparse_hybrid_and_atomic_batch(adapter):
     seed(adapter)
     assert adapter.query(sparse_query_vector={"hello": 1})[0]["id"] == "a"
     assert adapter.query(query_vector=[1, 0, 0], sparse_query_vector={"hello": 1})[0]["id"] == "a"
-    adapter.upsert({"id": "a", "sparse_vector": {"new": 2}})
+    adapter.upsert(
+        [
+            {"id": "a", "sparse_vector": {"new": 2, "hello": 0}},
+            {"id": "b", "content": "keep postings"},
+            {"id": "c", "sparse_vector": {}},
+        ]
+    )
     assert [r["id"] for r in adapter.query(sparse_query_vector={"hello": 1})] == ["b"]
+    assert [r["id"] for r in adapter.query(sparse_query_vector={"new": 1})] == ["a"]
+    assert adapter.query(sparse_query_vector={"other": 1}) == []
+    adapter.update_data(
+        [
+            {"id": "a", "sparse_vector": {"new": 1}},
+            {"id": "b", "sparse_vector": {"hello": 1, "new": 1.5}},
+        ]
+    )
+    assert [r["id"] for r in adapter.query(sparse_query_vector={"new": 1})] == ["b", "a"]
     with pytest.raises(ValueError):
         adapter.upsert([{"id": "good", "vector": [1, 0, 0]}, {"id": "bad", "vector": [1, 0]}])
     assert adapter.get(["good"]) == []

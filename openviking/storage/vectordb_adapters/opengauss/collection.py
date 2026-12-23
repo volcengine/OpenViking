@@ -1668,6 +1668,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                     )
                 )
         maintain_sparse = "sparse_vector" in prepared.all_columns and not self._distributed
+        sparse_ids: list[str] = []
         table_identifier = _quote_identifier(self._name, kind="openGauss collection name")
         with self._upsert_lock(prepared_records):
             cursor = self._cursor()
@@ -1740,10 +1741,10 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                                     f"openGauss concurrent upsert recovery failed for {record_id!r}"
                                 ) from error
                         cursor.execute("RELEASE SAVEPOINT ov_upsert_insert")
-                if maintain_sparse:
-                    self._sync_sparse_postings_on_cursor(
-                        cursor, [row[0] for row in prepared_records]
-                    )
+                    if maintain_sparse and "sparse_vector" in column_names:
+                        sparse_ids.append(record_id)
+                if sparse_ids:
+                    self._sync_sparse_postings_on_cursor(cursor, sparse_ids)
                 self._conn.commit()
             except Exception:
                 try:
@@ -1784,6 +1785,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         maintain_sparse = "sparse_vector" in all_columns and not self._distributed
         column_types = self._get_column_types()
         prepared_updates: list[tuple[str, list[str], list[Any]]] = []
+        sparse_ids: list[str] = []
 
         for record_index, record in enumerate(data_list):
             record = self._content_write_record(record, all_columns)
@@ -1829,6 +1831,8 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                     assignments.append(f"{_quote_identifier(field_name)} = %s")
                 values.append(field_value)
             prepared_updates.append((primary_key, assignments, values))
+            if maintain_sparse and "sparse_vector" in record:
+                sparse_ids.append(primary_key)
 
         table_identifier = _quote_identifier(
             self._name,
@@ -1856,10 +1860,8 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                         missing_ids.append(primary_key)
                 if missing_ids:
                     raise ValueError(f"record not found for primary key(s): {missing_ids}")
-                if maintain_sparse:
-                    self._sync_sparse_postings_on_cursor(
-                        cursor, [row[0] for row in prepared_updates]
-                    )
+                if sparse_ids:
+                    self._sync_sparse_postings_on_cursor(cursor, sparse_ids)
                 self._conn.commit()
                 return [primary_key for primary_key, _, _ in prepared_updates]
             except Exception:

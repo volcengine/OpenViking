@@ -625,7 +625,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
     </tr>
     <tr>
       <td class="ov-key"><code>vendor</code></td>
-      <td>服务商</td>
+      <td>服务商类型</td>
       <td class="ov-def"><code>"generic"</code></td>
       <td><code>ark</code>、<code>byteplus</code>、<code>openai</code>、<code>anthropic</code>、<code>deepseek</code>、<code>generic</code></td>
     </tr>
@@ -646,6 +646,12 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
       <td>拼接协议接口路径</td>
       <td class="ov-def"><code>true</code></td>
       <td>自动拼接协议路径；关闭时直接请求 <code>base_url</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>models_url</code></td>
+      <td>模型列表地址</td>
+      <td class="ov-def"><code>null</code></td>
+      <td>模型列表的完整地址，用于拉取模型和连通性测试，沿用相同凭据；未设置时由 <code>base_url</code> 推导。Studio 会为需要它的服务商自动填写，修改 <code>base_url</code> 时重置</td>
     </tr>
   </tbody>
 </table>
