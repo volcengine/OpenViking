@@ -118,7 +118,8 @@ pub(crate) enum CompileCommands {
     /// Compile rules into viking://~/memories/rules from an instruction, sources, or both
     #[group(required = true, multiple = true)]
     Rules {
-        /// Source file or directory. Repeat the flag or separate URIs with commas
+        /// Existing text resource URI (file or directory), e.g. viking://resources/standards.
+        /// Repeat the flag or separate URIs with commas.
         #[arg(long = "from", value_delimiter = ',', value_name = "uri")]
         from_uris: Vec<String>,
         /// Rule text or instructions for updating the current user's rules
