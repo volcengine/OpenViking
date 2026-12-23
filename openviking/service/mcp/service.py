@@ -871,18 +871,18 @@ class MCPService:
         """Classify a mount using the local tool definition, without contacting its server."""
         if current is None:
             return {"status": "REMOVED", "reason": "Tool is no longer provided by the MCP server"}
-        if row.input_revision == current["input_revision"]:
-            return {
-                "status": "VALID",
-                "reason": "Tool input revision matches the mounted definition",
-            }
         try:
             arguments = json.loads(row.args_json)
             if not isinstance(arguments, dict):
                 raise ValueError("mounted arguments are not a JSON object")
             self._validate_tool_arguments(current, arguments)
         except (InvalidArgumentError, RuntimeError, ValueError) as exc:
-            return {"status": "INVALID", "reason": f"Tool input revision changed; {exc}"}
+            return {"status": "INVALID", "reason": str(exc)}
+        if row.input_revision == current["input_revision"]:
+            return {
+                "status": "VALID",
+                "reason": "Tool input revision matches the mounted definition",
+            }
         return {
             "status": "REVIEW",
             "reason": (
@@ -1819,7 +1819,7 @@ class MCPService:
             if uri in tools or uri in errors:
                 continue
             try:
-                tools[uri] = await self._read_tool_document(uri, row.mcp_name, row.tool_name, ctx)
+                tools[uri] = await self._tool(uri, ctx)
             except NotFoundError:
                 tools[uri] = None
             except (OpenVikingError, RuntimeError, OSError) as exc:
@@ -1874,7 +1874,7 @@ class MCPService:
         return result
 
     @staticmethod
-    def _parse_live_context_node(content: str) -> tuple[str, dict[str, Any], int] | None:
+    def _parse_live_context_metadata(content: str) -> dict[str, Any] | None:
         lines = content.splitlines()
         if not lines or lines[0] != "---":
             return None
@@ -1885,6 +1885,12 @@ class MCPService:
             return None
         if not isinstance(metadata, dict) or metadata.get("type") != "OpenViking Live Context":
             return None
+        return metadata
+
+    @staticmethod
+    def _parse_live_context_invocation(
+        metadata: dict[str, Any],
+    ) -> tuple[str, dict[str, Any], int] | None:
         extension = metadata.get("x-openviking")
         if not isinstance(extension, dict) or extension.get("type") != "mcp":
             return None
@@ -1904,6 +1910,13 @@ class MCPService:
                 "x-openviking.timeout_seconds"
             )
         return tool_uri, arguments, timeout_seconds
+
+    @staticmethod
+    def _parse_live_context_node(content: str) -> tuple[str, dict[str, Any], int] | None:
+        metadata = MCPService._parse_live_context_metadata(content)
+        if metadata is None:
+            return None
+        return MCPService._parse_live_context_invocation(metadata)
 
     async def invoke_live_context(
         self,

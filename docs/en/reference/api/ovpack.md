@@ -12,6 +12,8 @@ Package, migrate, back up, and restore OpenViking data with `.ovpack` archives, 
 
 ## OVPack Transfer
 
+Live context files are exported unchanged without invoking MCP tools. Single-file and multi-part imports validate node structure and rebuild mount records at destination paths, preserving content. Missing MCPs, missing tools, or invalid arguments produce warnings without blocking import; inspect availability with `ov mcps mounts`. Execution still validates dependencies and arguments strictly. MCP registrations and credentials are not migrated, and tool URIs are not rewritten. Failed file writes or cancellation during record updates restore previous mount records; completed writes remain. See [live context migration](../../features/ovpack.md#migrate-live-context-nodes).
+
 ### Export OVPack
 
 `POST /api/v1/pack/export` · Auth: `USER / ADMIN / ROOT` (URI ACL applies)

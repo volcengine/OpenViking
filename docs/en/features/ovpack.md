@@ -46,6 +46,17 @@ OPENVIKING_CLI_CONFIG_FILE=./ov-b.conf ov find "key takeaway" --uri viking://res
 
 Import structured trees into their matching parent (e.g. `viking://user/alice/memories` → `viking://user/alice/`) to avoid duplicated path segments.
 
+## Migrate Live Context Nodes
+
+`ov export` preserves live context frontmatter and body unchanged, without invoking MCP tools or exporting the mount database.
+Tool URIs are not rewritten, and MCP registrations and credentials are not migrated. Register the referenced MCPs in the target environment before executing nodes.
+
+Single-file and multi-part `ov import` validate live node file structure and rebuild mount records at the actual destination paths, preserving node content.
+Missing MCPs, missing tools, or invalid arguments produce warnings identifying the node and tool, while import continues. Inspect availability with `ov mcps mounts`: incompatible arguments show as `INVALID`, and missing MCPs or tools show as `REMOVED`. Execution still validates tools and arguments strictly. Corrupt archives, unsafe paths, malformed node structure, and file write failures still stop import.
+
+`--on-conflict skip` leaves existing targets and their mount records unchanged. Overwrite removes records for nodes replaced by ordinary files or deleted from the target.
+Failed file writes restore their previous mount records; completed files and records remain. Resolve the failure and retry with overwrite.
+
 ## Dense Vector Snapshots and Consistency Checks
 
 Exports omit vectors by default so the target recomputes them. When both sides share an **identical dense-only embedding config** (provider, model, dimensions, and parameters), pass `--include-vectors` to skip recomputation (unsupported on hybrid indexes):

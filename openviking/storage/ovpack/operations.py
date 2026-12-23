@@ -11,7 +11,7 @@ import tempfile
 import time
 import uuid
 import zipfile
-from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, nullcontext
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Iterable, Optional
@@ -67,6 +67,7 @@ from openviking.storage.ovpack.format import (
     sha256_hex,
     strip_uri_trailing_slash,
 )
+from openviking.storage.ovpack.import_files import ImportFiles
 from openviking.storage.ovpack.index import (
     StreamingIndexWriter,
     build_base_manifest,
@@ -1532,6 +1533,7 @@ async def _write_import_members(
     import_ctx: RequestContext,
     lease_ref: dict[str, Any] | None = None,
     changes=None,
+    import_files: ImportFiles | None = None,
 ) -> list[dict[str, Any]]:
     written_entries: list[dict[str, Any]] = []
     lock_options = {"lease_ref": lease_ref} if lease_ref else {}
@@ -1554,15 +1556,16 @@ async def _write_import_members(
             continue
 
         target_file_uri = join_uri(root_uri, rel_path)
-        if changes is None or rel_path not in changes.keep:
-            data = _read_zip_member(zf, safe_zip_path)
-            if changes is None:
-                await viking_fs.write_file_bytes(
-                    target_file_uri, data, ctx=import_ctx, **lock_options
-                )
-            else:
-                await changes.write(rel_path, data)
-            del data
+        async with import_files.writing(target_file_uri) if import_files else nullcontext():
+            if changes is None or rel_path not in changes.keep:
+                data = _read_zip_member(zf, safe_zip_path)
+                if changes is None:
+                    await viking_fs.write_file_bytes(
+                        target_file_uri, data, ctx=import_ctx, **lock_options
+                    )
+                else:
+                    await changes.write(rel_path, data)
+                del data
         written_entries.append(
             {
                 "rel_path": rel_path,
@@ -1674,6 +1677,7 @@ async def import_ovpack(
     vector_store=None,
     vector_config_resolver=None,
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+    import_files: ImportFiles | None = None,
 ) -> str:
     """Import a single .ovpack file to the specified parent path."""
     if not os.path.exists(file_path):
@@ -1726,6 +1730,11 @@ async def import_ovpack(
                 ctx=ctx,
             )
 
+        if import_files is not None:
+            for _, path, kind, rel in members:
+                if kind not in {"manifest", "internal", "directory"}:
+                    await import_files.validate(join_uri(root_uri, rel), _read_zip_member(zf, path))
+
         if parent != "viking://" and not target_exists:
             await _ensure_parent_exists(viking_fs, parent, ctx)
 
@@ -1739,8 +1748,18 @@ async def import_ovpack(
             on_write=on_write,
         ) as changes:
             await _write_import_members(
-                zf, viking_fs, root_uri, members, import_ctx, changes=changes
+                zf,
+                viking_fs,
+                root_uri,
+                members,
+                import_ctx,
+                changes=changes,
+                import_files=import_files,
             )
+            if import_files is not None:
+                if changes is not None:
+                    await changes.finish()
+                await import_files.finish(root_uri)
             if not is_session_uri(root_uri) and vector_action == "restore":
                 await restore_vector_snapshot_from_zip(
                     zf, base_name, vector_store, root_uri, manifest, manifest_entries, import_ctx
@@ -2049,6 +2068,7 @@ async def import_ovpack_bundle(
     vector_store=None,
     vector_config_resolver=None,
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+    import_files: ImportFiles | None = None,
 ) -> str:
     """Import a multi-part OVPack v3 bundle to the specified parent path."""
     if os.path.isdir(manifest_path):
@@ -2109,6 +2129,15 @@ async def import_ovpack_bundle(
                 package_embedding=bundle_manifest.get("embedding"),
             )
 
+        if import_files is not None:
+            for part_index, _, _, members in archives:
+                with zipfile.ZipFile(paths[part_index], "r") as zf:
+                    for _, path, kind, rel in members:
+                        if kind not in {"manifest", "internal", "directory"}:
+                            await import_files.validate(
+                                join_uri(root_uri, rel), _read_zip_member(zf, path)
+                            )
+
         if parent != "viking://" and not target_exists:
             await _ensure_parent_exists(viking_fs, parent, ctx)
         pending_vectorization = []
@@ -2124,7 +2153,13 @@ async def import_ovpack_bundle(
             for part_index, part_manifest, manifest_entries, members in archives:
                 with zipfile.ZipFile(paths[part_index], "r") as zf:
                     written_entries = await _write_import_members(
-                        zf, viking_fs, root_uri, members, import_ctx, changes=changes
+                        zf,
+                        viking_fs,
+                        root_uri,
+                        members,
+                        import_ctx,
+                        changes=changes,
+                        import_files=import_files,
                     )
                     if not is_session_uri(root_uri):
                         if vector_action == "restore":
@@ -2142,8 +2177,10 @@ async def import_ovpack_bundle(
                             pending_vectorization.append((part_index, index_map, written_entries))
 
             # Submit recomputation only after all bundle files have been applied.
-            if pending_vectorization and changes is not None:
+            if changes is not None and (import_files is not None or pending_vectorization):
                 await changes.finish()
+            if import_files is not None:
+                await import_files.finish(root_uri)
             for part_index, index_map, written_entries in pending_vectorization:
                 await _enqueue_direct_vectorization(
                     viking_fs,
