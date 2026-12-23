@@ -11,8 +11,8 @@ import {
   OVCompileSnapshotClient,
   assertDocumentTargetUri,
   assertMemoryUri,
-  parseCompileCommandArgs,
-  parseSnapshotCommandArgs,
+  ovHelpText,
+  parseOvCommandArgs,
   resolveCompileTargets,
 } from '../src/ov-compile-snapshot.mjs';
 import { executeCommand, parseCommand } from '../src/commands.mjs';
@@ -58,12 +58,15 @@ async function startMockOV(handler) {
   };
 }
 
-describe('compile & snapshot slash commands', () => {
-  it('registers /compile and /snapshot without breaking existing unambiguous prefixes', () => {
-    assert.deepEqual(parseCommand('/c'), { name: 'compile', arg: '' });
-    assert.deepEqual(parseCommand('/compile memory'), { name: 'compile', arg: 'memory' });
-    assert.deepEqual(parseCommand('/sn'), { name: 'snapshot', arg: '' });
-    assert.deepEqual(parseCommand('/snapshot log 5'), { name: 'snapshot', arg: 'log 5' });
+describe('read-only /ov memory slash command (compile/snapshot removed)', () => {
+  it('registers /ov without /compile or /snapshot and preserves existing unambiguous prefixes', () => {
+    assert.deepEqual(parseCommand('/ov memory'), { name: 'ov', arg: 'memory' });
+    assert.deepEqual(parseCommand('/o mem'), { name: 'ov', arg: 'mem' });
+    // /compile and /snapshot slash commands are removed (NL-only via openviking_memory_admin):
+    assert.equal(parseCommand('/compile').name, null);
+    assert.deepEqual(parseCommand('/compile').matches, []);
+    assert.equal(parseCommand('/snapshot').name, null);
+    assert.deepEqual(parseCommand('/snapshot').matches, []);
     // Existing prefixes remain unchanged and unambiguous:
     assert.deepEqual(parseCommand('/st'), { name: 'status', arg: '' });
     assert.deepEqual(parseCommand('/sk'), { name: 'skills', arg: '' });
@@ -76,52 +79,78 @@ describe('compile & snapshot slash commands', () => {
     assert.deepEqual(parseCommand('/w'), { name: 'worker', arg: '' });
   });
 
-  it('blocks /compile and /snapshot in group publicView', async () => {
+  it('blocks /ov in group publicView', async () => {
     const fakeRuntime = { async snapshot() { return { runtime: 'codex', session: {}, capabilities: {} }; } };
-    const compileRes = await executeCommand({ name: 'compile', arg: '' }, fakeRuntime, { publicView: true });
-    const snapshotRes = await executeCommand({ name: 'snapshot', arg: '' }, fakeRuntime, { publicView: true });
-    assert.equal(compileRes.ok, false);
-    assert.match(compileRes.text, /群里只能用/);
-    assert.equal(snapshotRes.ok, false);
-    assert.match(snapshotRes.text, /群里只能用/);
+    const ovRes = await executeCommand({ name: 'ov', arg: 'memory' }, fakeRuntime, { publicView: true });
+    assert.equal(ovRes.ok, false);
+    assert.match(ovRes.text, /群里只能用/);
   });
 
-  it('parses /compile and /snapshot arguments deterministically', () => {
-    assert.deepEqual(parseCompileCommandArgs(''), { subcommand: 'compile', scope: 'default', target: null, instruction: '' });
-    assert.deepEqual(parseCompileCommandArgs('合并重复项目进展'), {
-      subcommand: 'compile', scope: 'default', target: null, instruction: '合并重复项目进展',
-    });
-    assert.deepEqual(parseCompileCommandArgs('memory preferences 清理过期偏好'), {
-      subcommand: 'compile', scope: 'preferences', target: null, instruction: '清理过期偏好',
-    });
-    assert.deepEqual(parseCompileCommandArgs('status cmp_123'), { subcommand: 'status', taskId: 'cmp_123' });
-    assert.deepEqual(parseCompileCommandArgs('capabilities'), { subcommand: 'capabilities' });
-    assert.deepEqual(
-      parseCompileCommandArgs('run --from viking://~/resources/inbox --to viking://~/resources/wiki --skill viking://~/skills/wiki --instruction 生成项目文档'),
-      {
-        subcommand: 'document',
-        from: ['viking://~/resources/inbox'],
-        target: 'viking://~/resources/wiki',
-        skill: 'viking://~/skills/wiki',
-        instruction: '生成项目文档',
-      },
-    );
+  it('parses /ov read-only arguments and rejects write/unknown subcommands', () => {
+    assert.deepEqual(parseOvCommandArgs(''), { subcommand: 'help' });
+    assert.deepEqual(parseOvCommandArgs('help'), { subcommand: 'help' });
+    assert.deepEqual(parseOvCommandArgs('memory'), { subcommand: 'memory', category: null });
+    assert.deepEqual(parseOvCommandArgs('mem'), { subcommand: 'memory', category: null });
+    assert.deepEqual(parseOvCommandArgs('memory entities'), { subcommand: 'memory', category: 'entities' });
+    assert.deepEqual(parseOvCommandArgs('memory preferences'), { subcommand: 'memory', category: 'preferences' });
+    assert.throws(() => parseOvCommandArgs('compile'), /未知子命令/);
+    assert.throws(() => parseOvCommandArgs('snapshot'), /未知子命令/);
+    assert.throws(() => parseOvCommandArgs('memory invalid_dir'), /不支持的记忆子目录/);
+    assert.match(ovHelpText(), /\/ov memory/);
+    assert.match(ovHelpText(), /自然语言/);
+  });
 
-    assert.deepEqual(parseSnapshotCommandArgs(''), { subcommand: 'log', target: 'viking://~/memories', limit: 10 });
-    assert.deepEqual(parseSnapshotCommandArgs('log 5'), { subcommand: 'log', target: 'viking://~/memories', limit: 5 });
-    assert.deepEqual(parseSnapshotCommandArgs('commit 整理前备份'), {
-      subcommand: 'commit', target: 'viking://~/memories', message: '整理前备份',
+  it('inspects memories/ directory tree + recent snapshots strictly read-only', async () => {
+    const ov = await startMockOV(async (req) => {
+      if (req.path === '/api/v1/fs/tree') {
+        const uri = req.search.get('uri') || '';
+        if (uri.endsWith('/profile')) return { status: 404, error: { code: 'NOT_FOUND', message: 'missing' } };
+        if (uri.endsWith('/entities')) {
+          return {
+            result: [
+              { uri: 'viking://~/memories/entities/.abstract.md', isDir: false },
+              { uri: 'viking://~/memories/entities/项目/atlas.md', isDir: false },
+            ],
+          };
+        }
+        if (uri.endsWith('/events')) {
+          return { result: [{ uri: 'viking://~/memories/events/e1.md', isDir: false }] };
+        }
+        if (uri.endsWith('/preferences')) {
+          return { result: [{ uri: 'viking://~/memories/preferences/owner/style.md', isDir: false }] };
+        }
+        return { result: [] };
+      }
+      if (req.path === '/api/v1/snapshot/log') {
+        return {
+          result: [
+            { oid: 'aaaa1111222233334444', message: 'Pre-compile backup', committed_at: '2026-12-23T08:00:00Z' },
+          ],
+        };
+      }
+      throw new Error(`unexpected write or unknown call: ${req.method} ${req.path}`);
     });
-    assert.deepEqual(parseSnapshotCommandArgs('diff aaa111 bbb222 viking://~/memories/events/e1.md'), {
-      subcommand: 'diff', fromSnapshot: 'aaa111', toSnapshot: 'bbb222',
-      path: 'viking://~/memories/events/e1.md', target: 'viking://~/memories',
-    });
-    assert.deepEqual(parseSnapshotCommandArgs('restore aaa111'), {
-      subcommand: 'restore', snapshotId: 'aaa111', target: 'viking://~/memories', confirm: false,
-    });
-    assert.deepEqual(parseSnapshotCommandArgs('restore aaa111 --confirm'), {
-      subcommand: 'restore', snapshotId: 'aaa111', target: 'viking://~/memories', confirm: true,
-    });
+    const { dir, file } = makeTempOVConfig(ov.url);
+    try {
+      const client = new OVCompileSnapshotClient(file, { pollIntervalMs: 5 });
+      const res = await client.inspectMemoryDirectory();
+      assert.equal(res.data.total_files, 3);
+      assert.deepEqual(res.data.categories.map((c) => [c.name, c.count]), [
+        ['profile', 0],
+        ['entities', 1],
+        ['events', 1],
+        ['preferences', 1],
+      ]);
+      assert.equal(res.data.snapshots.length, 1);
+      assert.match(res.text, /项目\/atlas\.md/);
+      assert.match(res.text, /owner\/style\.md/);
+      assert.match(res.text, /aaaa111122/);
+      assert.doesNotMatch(res.text, /\.abstract\.md/);
+      assert.equal(ov.requests.some((r) => r.method !== 'GET'), false);
+    } finally {
+      await ov.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -284,7 +313,8 @@ describe('OVCompileSnapshotClient guardrails', () => {
       assert.equal(res.data.total_updates, 2);
       assert.equal(res.data.total_deletes, 2);
       assert.match(res.text, /已排除 preferences/);
-      assert.match(res.text, /\/snapshot restore 1111111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/);
+      assert.match(res.text, /1111111111/);
+      assert.doesNotMatch(res.text, /\/snapshot restore/);
     } finally {
       await ov.close();
       fs.rmSync(dir, { recursive: true, force: true });

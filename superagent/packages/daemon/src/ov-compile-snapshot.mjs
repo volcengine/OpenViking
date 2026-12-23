@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// OpenViking memory consolidation (/compile) and git-style snapshot (/snapshot)
-// orchestration shared by the owner-P2P slash commands and the owner-P2P
-// `openviking_memory_admin` MCP tool.
+// OpenViking memory consolidation, git-style snapshot/restore, and read-only
+// `/ov memory` directory inspection. Write operations (compile/snapshot/restore)
+// are triggered strictly via natural language through the owner-P2P
+// `openviking_memory_admin` MCP tool; `/ov memory` is read-only.
 //
 // Guardrails:
 // 1. Default compile scope strictly excludes `preferences/`: it targets only
@@ -186,10 +187,10 @@ export function resolveCompileTargets({ scope = 'default', target = null } = {})
   };
 }
 
-// Parse `/compile ...` command arguments deterministically.
-export function parseCompileCommandArgs(arg = '') {
+// Parse `/ov ...` read-only command arguments deterministically.
+export function parseOvCommandArgs(arg = '') {
   const raw = trimmed(arg);
-  if (!raw) return { subcommand: 'compile', scope: 'default', target: null, instruction: '' };
+  if (!raw) return { subcommand: 'help' };
   const tokens = raw.split(/\s+/);
   const head = tokens[0].toLowerCase();
   const rest = raw.slice(tokens[0].length).trim();
@@ -197,150 +198,29 @@ export function parseCompileCommandArgs(arg = '') {
   if (head === 'help' || head === '-h' || head === '--help') {
     return { subcommand: 'help' };
   }
-  if (head === 'status') {
-    if (!rest) throw adminError('invalid_input', '用法：/compile status <任务ID>');
-    const taskId = rest.split(/\s+/)[0];
-    return { subcommand: 'status', taskId };
-  }
-  if (head === 'capabilities' || head === 'caps') {
-    return { subcommand: 'capabilities' };
-  }
-  if (head === 'run' || head === 'doc' || head === 'document') {
-    const parts = rest ? rest.split(/\s+/) : [];
-    const from = [];
-    let target = '';
-    let skill = '';
-    const instrParts = [];
-    for (let i = 0; i < parts.length; i += 1) {
-      const tok = parts[i];
-      if (tok === '--from' && parts[i + 1]) {
-        from.push(parts[++i]);
-      } else if (tok === '--to' && parts[i + 1]) {
-        target = parts[++i];
-      } else if (tok === '--skill' && parts[i + 1]) {
-        skill = parts[++i];
-      } else if ((tok === '--instruction' || tok === '--reason') && parts[i + 1]) {
-        instrParts.push(...parts.slice(i + 1));
-        break;
-      } else if (tok.startsWith('--')) {
-        throw adminError('invalid_input', `未知参数 ${tok}。用法：/compile run --from <源URI> --to <目标URI> --skill <Skill URI> [--instruction <说明>]`);
-      } else {
-        instrParts.push(tok);
-      }
+  if (head === 'memory' || head === 'memories' || head === 'mem' || head === 'm') {
+    if (!rest) return { subcommand: 'memory', category: null };
+    const category = rest.split(/\s+/)[0].toLowerCase();
+    if (!ALLOWED_MEMORY_TYPES.includes(category)) {
+      throw adminError(
+        'invalid_input',
+        `不支持的记忆子目录 "${category}"，可选：${ALLOWED_MEMORY_TYPES.join('、')}。`,
+      );
     }
-    if (!from.length || !target || !skill) {
-      throw adminError('invalid_input', '用法：/compile run --from <源URI> [--from <源URI2>] --to <目标URI> --skill <Skill URI> [--instruction <说明>]');
-    }
-    return { subcommand: 'document', from, target, skill, instruction: instrParts.join(' ').trim() };
-  }
-  if (head === 'memory') {
-    if (!rest) return { subcommand: 'compile', scope: 'default', target: null, instruction: '' };
-    const subTokens = rest.split(/\s+/);
-    const second = subTokens[0];
-    const secondLower = second.toLowerCase();
-    const afterSecond = rest.slice(second.length).trim();
-    if (ALLOWED_MEMORY_TYPES.includes(secondLower)) {
-      return { subcommand: 'compile', scope: secondLower, target: null, instruction: afterSecond };
-    }
-    if (second.startsWith('viking://')) {
-      return { subcommand: 'compile', scope: 'default', target: second, instruction: afterSecond };
-    }
-    return { subcommand: 'compile', scope: 'default', target: null, instruction: rest };
-  }
-  if (ALLOWED_MEMORY_TYPES.includes(head)) {
-    return { subcommand: 'compile', scope: head, target: null, instruction: rest };
-  }
-  if (tokens[0].startsWith('viking://')) {
-    return { subcommand: 'compile', scope: 'default', target: tokens[0], instruction: rest };
-  }
-  return { subcommand: 'compile', scope: 'default', target: null, instruction: raw };
-}
-
-// Parse `/snapshot ...` command arguments deterministically.
-export function parseSnapshotCommandArgs(arg = '') {
-  const raw = trimmed(arg);
-  if (!raw) return { subcommand: 'log', target: MEMORIES_ROOT, limit: 10 };
-  const tokens = raw.split(/\s+/);
-  const head = tokens[0].toLowerCase();
-  const rest = raw.slice(tokens[0].length).trim();
-
-  if (head === 'help' || head === '-h' || head === '--help') {
-    return { subcommand: 'help' };
-  }
-  if (head === 'log') {
-    let target = MEMORIES_ROOT;
-    let limit = 10;
-    for (const token of rest ? rest.split(/\s+/) : []) {
-      if (token.startsWith('viking://')) target = token;
-      else if (/^\d+$/.test(token)) limit = Math.max(1, Math.min(50, Number(token)));
-    }
-    return { subcommand: 'log', target, limit };
-  }
-  if (head === 'commit') {
-    let target = MEMORIES_ROOT;
-    let message = rest;
-    if (rest.startsWith('viking://')) {
-      const first = rest.split(/\s+/)[0];
-      target = first;
-      message = rest.slice(first.length).trim();
-    }
-    return { subcommand: 'commit', target, message };
-  }
-  if (head === 'diff') {
-    const parts = rest ? rest.split(/\s+/) : [];
-    let fromSnapshot = null;
-    let toSnapshot = null;
-    let filePath = null;
-    for (const part of parts) {
-      if (part.startsWith('viking://')) {
-        filePath = part;
-      } else if (!fromSnapshot) {
-        fromSnapshot = part;
-      } else if (!toSnapshot) {
-        toSnapshot = part;
-      }
-    }
-    return { subcommand: 'diff', fromSnapshot, toSnapshot, path: filePath, target: MEMORIES_ROOT };
-  }
-  if (head === 'restore') {
-    const parts = rest ? rest.split(/\s+/) : [];
-    let confirm = false;
-    let snapshotId = null;
-    let target = MEMORIES_ROOT;
-    for (const part of parts) {
-      if (part === '--confirm' || part === 'confirm') confirm = true;
-      else if (part.startsWith('viking://')) target = part;
-      else if (!snapshotId) snapshotId = part;
-    }
-    if (!snapshotId) {
-      throw adminError('invalid_input', '用法：/snapshot restore <快照ID> [目录URI] [--confirm]');
-    }
-    return { subcommand: 'restore', snapshotId, target, confirm };
+    return { subcommand: 'memory', category };
   }
   throw adminError(
     'invalid_input',
-    `未知子命令 "${tokens[0]}"。可用：/snapshot log、/snapshot commit [说明]、/snapshot diff [快照A] [快照B] [文件URI]、/snapshot restore <快照ID> [--confirm]。`,
+    `未知子命令 "${tokens[0]}"。当前仅支持只读命令 /ov memory [${ALLOWED_MEMORY_TYPES.join('|')}]；记忆整理、快照与回滚请在私聊直接用自然语言触发。`,
   );
 }
 
-export function compileHelpText() {
+export function ovHelpText() {
   return [
-    '/compile 用法（仅限 owner 私聊）：',
-    '- /compile [整理要求] — 整理默认记忆目录（profile/entities/events，默认排除 preferences），自动打前后快照',
-    '- /compile memory [profile|entities|events|preferences] [整理要求] — 整理指定记忆目录（仅显式指定 preferences 时才整理偏好）',
-    '- /compile run --from <源URI> --to <目标URI> --skill <Skill URI> [--instruction <说明>] — 文档/资源编译整理（需服务端开启外部 Compile Runtime 或本地 --with-bot）',
-    '- /compile capabilities — 查看当前实例是否已启用文档/资源编译能力',
-    '- /compile status <任务ID> — 查询整理或重索引任务进度',
-  ].join('\n');
-}
-
-export function snapshotHelpText() {
-  return [
-    '/snapshot 用法（仅限 owner 私聊）：',
-    '- /snapshot 或 /snapshot log [条数] — 查看最近记忆快照历史',
-    '- /snapshot commit [说明] — 手动为记忆库打一个快照',
-    '- /snapshot diff [快照A] [快照B] [文件URI] — 查看两次快照变更的文件清单或单文件正文差异',
-    '- /snapshot restore <快照ID> [--confirm] — 不带 --confirm 先预览影响清单；确认后加 --confirm 执行回滚并等待索引同步',
+    '/ov 用法（仅限 owner 私聊，只读）：',
+    '- /ov memory — 查看长期记忆目录结构（profile/entities/events/preferences）与最近快照',
+    '- /ov memory <profile|entities|events|preferences> — 查看指定记忆子目录的文件清单',
+    '记忆整理、文档编译、手动快照、查差异与回滚请直接在私聊用自然语言告诉 Agent。',
   ].join('\n');
 }
 
@@ -390,28 +270,117 @@ export class OVCompileSnapshotClient {
     }
   }
 
-  async hasMemoryFiles(dirUri) {
+  async listRealFiles(dirUri) {
     const encoded = encodeURIComponent(dirUri);
+    const extract = (entries) => entries
+      .filter((entry) => isRealMemoryFile(entry))
+      .map((entry) => {
+        const raw = trimmed(entry.uri ?? entry.rel_path ?? entry.path ?? entry.name ?? '');
+        const prefix = `${dirUri.replace(/\/+$/, '')}/`;
+        if (raw.startsWith(prefix)) return raw.slice(prefix.length);
+        const marker = `/${dirUri.split('/').pop()}/`;
+        const idx = raw.indexOf(marker);
+        return idx >= 0 ? raw.slice(idx + marker.length) : raw;
+      })
+      .filter(Boolean)
+      .sort();
     try {
       const response = await this.conn().json(`/api/v1/fs/tree?uri=${encoded}`, undefined, {
         timeoutMs: this.timeoutMs,
       });
       const entries = Array.isArray(response?.result) ? response.result : [];
-      return entries.some((entry) => isRealMemoryFile(entry));
+      return extract(entries);
     } catch (error) {
-      if (error?.httpStatus === 404) return false;
+      if (error?.httpStatus === 404) return [];
       // Fallback to recursive ls if tree is unavailable on a server build.
       try {
         const response = await this.conn().json(`/api/v1/fs/ls?uri=${encoded}&recursive=true`, undefined, {
           timeoutMs: this.timeoutMs,
         });
         const entries = Array.isArray(response?.result) ? response.result : [];
-        return entries.some((entry) => isRealMemoryFile(entry));
+        return extract(entries);
       } catch (lsError) {
-        if (lsError?.httpStatus === 404) return false;
+        if (lsError?.httpStatus === 404) return [];
         throw mapOVError(lsError, '检查记忆目录失败');
       }
     }
+  }
+
+  async hasMemoryFiles(dirUri) {
+    return (await this.listRealFiles(dirUri)).length > 0;
+  }
+
+  // Read-only inspection for `/ov memory [profile|entities|events|preferences]`.
+  async inspectMemoryDirectory({ category = null, snapshotLimit = 5 } = {}) {
+    const cleanCategory = trimmed(category).toLowerCase() || null;
+    if (cleanCategory && !ALLOWED_MEMORY_TYPES.includes(cleanCategory)) {
+      throw adminError(
+        'invalid_input',
+        `不支持的记忆子目录 "${cleanCategory}"，可选：${ALLOWED_MEMORY_TYPES.join('、')}。`,
+      );
+    }
+    const types = cleanCategory ? [cleanCategory] : [...ALLOWED_MEMORY_TYPES];
+    const perCategoryLimit = cleanCategory ? 50 : 15;
+    const categories = [];
+    let totalFiles = 0;
+
+    for (const type of types) {
+      const dirUri = `${MEMORIES_ROOT}/${type}`;
+      const files = await this.listRealFiles(dirUri);
+      totalFiles += files.length;
+      categories.push({ name: type, uri: dirUri, count: files.length, files });
+    }
+
+    let snapshots = [];
+    let snapshotNote = '';
+    try {
+      const log = await this.snapshotLog({ target: MEMORIES_ROOT, limit: snapshotLimit });
+      snapshots = log.data?.entries ?? [];
+    } catch {
+      snapshotNote = '（最近快照暂不可用）';
+    }
+
+    const lines = [
+      cleanCategory
+        ? `长期记忆目录 ${MEMORIES_ROOT}/${cleanCategory}（共 ${totalFiles} 个文件）：`
+        : `长期记忆目录 ${MEMORIES_ROOT}（共 ${totalFiles} 个文件）：`,
+    ];
+    for (const cat of categories) {
+      lines.push(`\n${cat.name}/（${cat.count} 个文件）`);
+      if (!cat.files.length) {
+        lines.push('  （空）');
+      } else {
+        for (const rel of cat.files.slice(0, perCategoryLimit)) {
+          lines.push(`  - ${rel}`);
+        }
+        if (cat.files.length > perCategoryLimit) {
+          lines.push(`  …（共 ${cat.files.length} 个文件，可用 /ov memory ${cat.name} 查看更多）`);
+        }
+      }
+    }
+
+    lines.push('\n最近快照：');
+    if (snapshotNote) {
+      lines.push(`  ${snapshotNote}`);
+    } else if (!snapshots.length) {
+      lines.push('  （暂无快照记录）');
+    } else {
+      for (const entry of snapshots) {
+        lines.push(`  ${formatCommitLine(entry)}`);
+      }
+    }
+    lines.push('\n提示：记忆整理、打快照、查差异与回滚请直接在私聊用自然语言告诉 Agent。');
+
+    return {
+      text: lines.join('\n'),
+      data: {
+        root: MEMORIES_ROOT,
+        category: cleanCategory,
+        total_files: totalFiles,
+        categories,
+        snapshots,
+      },
+    };
   }
 
   async latestBaselineOid(paths) {
@@ -535,7 +504,7 @@ export class OVCompileSnapshotClient {
           const mapped = mapOVError(error, `提交记忆整理任务失败（${dir}）`);
           throw adminError(
             mapped.code ?? 'compile_failed',
-            `记忆整理在 ${dir} 阶段失败：${mapped.message}\n整理前基线快照：${shortOid(preOid)}（${preOid}），如需回滚请执行 /snapshot restore ${preOid}`,
+            `记忆整理在 ${dir} 阶段失败：${mapped.message}\n整理前基线快照：${shortOid(preOid)}（${preOid}），如需回滚请直接让我回滚到该快照。`,
             { pre_oid: preOid },
           );
         }
@@ -559,7 +528,7 @@ export class OVCompileSnapshotClient {
             text: [
               `记忆整理仍在后台运行（超时未等待结束）。`,
               `目录：${dir}`,
-              `任务 ID：${taskId}（可用 /compile status ${taskId} 查询进度）`,
+              `任务 ID：${taskId}（可让我帮你查询该任务进度）`,
               `整理前基线快照：${shortOid(preOid)}（${preOid}）`,
             ].join('\n'),
             data: {
@@ -579,7 +548,7 @@ export class OVCompileSnapshotClient {
           const errText = trimmed(task?.error ?? task?.message ?? '') || `status=${status}`;
           throw adminError(
             'compile_failed',
-            `记忆整理在 ${dir} 执行失败（${errText}）。\n整理前基线快照：${shortOid(preOid)}（${preOid}），如需回滚请执行 /snapshot restore ${preOid}`,
+            `记忆整理在 ${dir} 执行失败（${errText}）。\n整理前基线快照：${shortOid(preOid)}（${preOid}），如需回滚请直接让我回滚到该快照。`,
             { pre_oid: preOid, task_id: taskId },
           );
         }
@@ -622,9 +591,10 @@ export class OVCompileSnapshotClient {
       if (postOid) lines.push(`整理后快照：${shortOid(postOid)}（${postOid}）`);
       if (postWarning) lines.push(`注意：${postWarning}`);
       if (postOid && postOid !== preOid) {
-        lines.push(`查看变更：/snapshot diff ${preOid} ${postOid}`);
+        lines.push(`如需查看变更或回滚，可直接让我对比 ${shortOid(preOid)}..${shortOid(postOid)} 或回滚到 ${shortOid(preOid)}。`);
+      } else {
+        lines.push(`如需回滚到整理前，可直接让我回滚到快照 ${shortOid(preOid)}（${preOid}）。`);
       }
-      lines.push(`如需回滚到整理前：/snapshot restore ${preOid}`);
 
       return {
         text: lines.join('\n'),
@@ -789,7 +759,7 @@ export class OVCompileSnapshotClient {
         const errText = trimmed(task?.error ?? task?.message ?? '') || `status=${status}`;
         throw adminError(
           'compile_failed',
-          `文档编译执行失败（${errText}）。${preOid ? `\n编译前基线快照：${shortOid(preOid)}（${preOid}），如需回滚请执行 /snapshot restore ${preOid} ${targetUri}` : ''}`,
+          `文档编译执行失败（${errText}）。${preOid ? `\n编译前基线快照：${shortOid(preOid)}（${preOid}），如需回滚请直接让我回滚 ${targetUri} 到该快照。` : ''}`,
           { task_id: taskId, ...(preOid ? { pre_oid: preOid } : {}) },
         );
       }
@@ -815,7 +785,7 @@ export class OVCompileSnapshotClient {
         ...(preOid ? [`编译前快照：${shortOid(preOid)}（${preOid}${preNoop ? '，复用无变更基线' : ''}）`] : ['编译前快照：无（新建目标目录）']),
         ...(postOid ? [`编译后快照：${shortOid(postOid)}（${postOid}）`] : []),
         ...(postWarning ? [`注意：${postWarning}`] : []),
-        ...(preOid ? [`如需回滚到编译前：/snapshot restore ${preOid} ${targetUri}`] : []),
+        ...(preOid ? [`如需回滚到编译前，可直接让我回滚 ${targetUri} 到快照 ${shortOid(preOid)}（${preOid}）。`] : []),
       ];
       return {
         text: lines.join('\n'),
@@ -1025,7 +995,7 @@ export class OVCompileSnapshotClient {
       if (toDelete.length) {
         lines.push('将删除：', ...formatPathList(toDelete));
       }
-      lines.push(`请回复“确认”继续执行回滚，或运行：/snapshot restore ${cleanId}${projectDir !== MEMORIES_ROOT ? ` ${projectDir}` : ''} --confirm`);
+      lines.push('请回复“确认”继续执行回滚。');
       return {
         text: lines.join('\n'),
         data: {
@@ -1059,7 +1029,7 @@ export class OVCompileSnapshotClient {
             `快照回滚部分失败（RESTORE_WRITEBACK_PARTIAL）：Git 快照指针已前移，但部分文件回写失败。`,
             ...(failedWrites.length ? [`回写失败文件（${failedWrites.length}）：`, ...formatPathList(failedWrites)] : []),
             ...(failedDeletes.length ? [`删除失败文件（${failedDeletes.length}）：`, ...formatPathList(failedDeletes)] : []),
-            ...(reindexTaskId ? [`后台重索引任务 ID：${reindexTaskId}（可用 /compile status ${reindexTaskId} 查询）`] : []),
+            ...(reindexTaskId ? [`后台重索引任务 ID：${reindexTaskId}（可让我帮你查询任务进度）`] : []),
           ];
           return {
             text: lines.join('\n'),
@@ -1104,7 +1074,7 @@ export class OVCompileSnapshotClient {
         });
         if (polled.timedOut) {
           reindexState = 'pending';
-          reindexNote = `文件已回滚，但后台检索重索引仍在运行（任务 ID：${reindexTaskId}，可用 /compile status ${reindexTaskId} 查询）。`;
+          reindexNote = `文件已回滚，但后台检索重索引仍在运行（任务 ID：${reindexTaskId}，可让我帮你查询任务进度）。`;
         } else {
           const status = trimmed(polled.task?.status).toLowerCase();
           if (status === 'completed') {

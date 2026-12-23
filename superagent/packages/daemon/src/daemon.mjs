@@ -53,10 +53,8 @@ import { isProgressOnlyTurn, TaskProgress } from './extensions/task-progress.mjs
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import {
   OVCompileSnapshotClient,
-  compileHelpText,
-  parseCompileCommandArgs,
-  parseSnapshotCommandArgs,
-  snapshotHelpText,
+  ovHelpText,
+  parseOvCommandArgs,
 } from './ov-compile-snapshot.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
@@ -825,8 +823,7 @@ export class PersonalAgentDaemon {
             availability: this.runtimesAvailableHere(), defaults: this.workerDefaults?.() ?? null });
         },
         skills: () => this.executeSkillsCommand(event),
-        compile: (parsed) => this.executeCompileCommand(parsed, event),
-        snapshot: (parsed) => this.executeSnapshotCommand(parsed, event),
+        ov: (parsed) => this.executeOvCommand(parsed, event),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks), listenStatusText(listen)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
         runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime], this.config),
@@ -1074,92 +1071,27 @@ export class PersonalAgentDaemon {
     }
   }
 
-  async executeCompileCommand(command, event) {
+  async executeOvCommand(command, event) {
     if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !this.connectors?.isOwner(event)) {
-      return { ok: false, text: '仅限已绑定的 owner 在私聊中使用 /compile。' };
+      return { ok: false, text: '仅限已绑定的 owner 在私聊中使用 /ov。' };
     }
     if (!this.ovCompileSnapshot) {
-      return { ok: false, text: '当前实例未配置 OpenViking，无法执行记忆整理。' };
+      return { ok: false, text: '当前实例未配置 OpenViking，无法查看记忆目录。' };
     }
     try {
-      const parsed = parseCompileCommandArgs(command?.arg ?? '');
+      const parsed = parseOvCommandArgs(command?.arg ?? '');
       if (parsed.subcommand === 'help') {
-        return { ok: true, text: compileHelpText() };
+        return { ok: true, text: ovHelpText() };
       }
-      if (parsed.subcommand === 'status') {
-        const result = await this.ovCompileSnapshot.taskStatus({ taskId: parsed.taskId });
-        return { ok: true, text: result.text };
-      }
-      if (parsed.subcommand === 'capabilities') {
-        const result = await this.ovCompileSnapshot.compileCapabilities();
-        return { ok: true, text: result.text };
-      }
-      if (parsed.subcommand === 'document') {
-        const result = await this.ovCompileSnapshot.compileDocument({
-          from: parsed.from,
-          target: parsed.target,
-          skill: parsed.skill,
-          instruction: parsed.instruction,
+      if (parsed.subcommand === 'memory') {
+        const result = await this.ovCompileSnapshot.inspectMemoryDirectory({
+          category: parsed.category,
         });
-        return { ok: !result.data?.unsupported, text: result.text };
+        return { ok: true, text: result.text };
       }
-      const result = await this.ovCompileSnapshot.compileMemory({
-        scope: parsed.scope,
-        target: parsed.target,
-        instruction: parsed.instruction,
-      });
-      return { ok: true, text: result.text };
+      return { ok: false, text: ovHelpText() };
     } catch (error) {
-      return { ok: false, text: `记忆整理失败：${safeError(error)}` };
-    }
-  }
-
-  async executeSnapshotCommand(command, event) {
-    if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !this.connectors?.isOwner(event)) {
-      return { ok: false, text: '仅限已绑定的 owner 在私聊中使用 /snapshot。' };
-    }
-    if (!this.ovCompileSnapshot) {
-      return { ok: false, text: '当前实例未配置 OpenViking，无法操作记忆快照。' };
-    }
-    try {
-      const parsed = parseSnapshotCommandArgs(command?.arg ?? '');
-      if (parsed.subcommand === 'help') {
-        return { ok: true, text: snapshotHelpText() };
-      }
-      if (parsed.subcommand === 'log') {
-        const result = await this.ovCompileSnapshot.snapshotLog({
-          target: parsed.target,
-          limit: parsed.limit,
-        });
-        return { ok: true, text: result.text };
-      }
-      if (parsed.subcommand === 'commit') {
-        const result = await this.ovCompileSnapshot.snapshotCommit({
-          target: parsed.target,
-          message: parsed.message,
-        });
-        return { ok: true, text: result.text };
-      }
-      if (parsed.subcommand === 'diff') {
-        const result = await this.ovCompileSnapshot.snapshotDiff({
-          fromSnapshot: parsed.fromSnapshot,
-          toSnapshot: parsed.toSnapshot,
-          path: parsed.path,
-          target: parsed.target,
-        });
-        return { ok: true, text: result.text };
-      }
-      if (parsed.subcommand === 'restore') {
-        const result = await this.ovCompileSnapshot.snapshotRestore({
-          snapshotId: parsed.snapshotId,
-          target: parsed.target,
-          confirm: parsed.confirm,
-        });
-        return { ok: !result.data?.partial, text: result.text };
-      }
-      return { ok: false, text: snapshotHelpText() };
-    } catch (error) {
-      return { ok: false, text: `快照操作失败：${safeError(error)}` };
+      return { ok: false, text: `查看记忆目录失败：${safeError(error)}` };
     }
   }
 
