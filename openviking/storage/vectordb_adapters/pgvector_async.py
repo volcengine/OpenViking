@@ -14,8 +14,6 @@ import json
 import logging
 import time
 
-from psycopg_pool import AsyncConnectionPool
-
 from openviking.observability.log_safety import short_hash
 from openviking.storage.errors import CollectionNotFoundError
 from openviking.storage.sql_runtime import SQLRuntime
@@ -78,6 +76,12 @@ class AsyncDenseReader:
                 self._init_lock = asyncio.Lock()
             async with self._init_lock:
                 if self.pool is None:
+                    try:
+                        from psycopg_pool import AsyncConnectionPool
+                    except ImportError as error:
+                        raise ImportError(
+                            'Install the PostgreSQL async pool: pip install "openviking[pgvector]"'
+                        ) from error
                     pool = AsyncConnectionPool(
                         self.conninfo,
                         kwargs=self.kwargs,
@@ -140,6 +144,14 @@ class AsyncDenseReader:
                     (_quote_identifier(name), name),
                 )
             snapshot = await cur.fetchone()
+            physical_columns = frozenset()
+            if snapshot is not None:
+                await cur.execute(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = %s",
+                    (name,),
+                )
+                physical_columns = frozenset(row[0] for row in await cur.fetchall())
         if snapshot is None:
             raise CollectionNotFoundError(f"Collection {name} does not exist")
 
@@ -148,6 +160,7 @@ class AsyncDenseReader:
         collection = _DenseQueryCollection(
             None, name, meta, meta["_dim"], self.adapter._distance_metric
         )
+        collection._cached_physical_columns = physical_columns
         self.adapter._configure_pgvector_retrieval(collection)
         index_meta = (
             collection._normalized_index_meta(index, json.loads(snapshot[2]))
@@ -176,7 +189,11 @@ class AsyncDenseReader:
                 return []
             # Explicit fields are projected as requested. A table that lacks one
             # fails with the database's own error instead of a NULL placeholder.
-            projection = collection._select_output_columns(fields, probe_unstored=False)
+            projection = collection._select_output_columns(
+                fields,
+                probe_unstored=False,
+                physical_columns=collection._cached_physical_columns,
+            )
             metric, sql, params = collection._dense_search_sql(
                 index, kwargs["query_vector"], limit, offset, filters, fields, projection=projection
             )
@@ -241,7 +258,7 @@ class AsyncDenseReader:
         # confirm that ANN ordering is unavailable.
         logger.error(
             "pgvector HNSW index is missing or invalid collection=%s index=%s "
-            "physical_index=%s; dense searches fall back to a sequential scan",
+            "physical_index=%s; native dense searches fall back to a sequential scan",
             short_hash(collection._name),
             short_hash(index_name),
             short_hash(str(physical)),

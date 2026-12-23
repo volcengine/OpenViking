@@ -238,6 +238,21 @@ async def test_dense_missing_content_projection_raises(dense_config):
         await facade.call("close")
 
 
+async def test_dense_content_projection_matches_sync_for_omitted_content(dense_config):
+    config, owner = dense_config
+    owner.upsert({"id": "b", "vector": [0, 1, 0]})
+    facade = _AsyncVectorAdapter(create_collection_adapter(config))
+    query = {"query_vector": [1, 0, 0], "output_fields": ["id", "content"]}
+    try:
+        expected = {row["id"]: row["content"] for row in owner.query(**query)}
+        actual = {row["id"]: row["content"] for row in await facade.call("query", **query)}
+        assert expected["a"] == "first"
+        assert expected["b"] == ""
+        assert actual == expected
+    finally:
+        await facade.call("close")
+
+
 async def test_dense_search_survives_missing_hnsw_index(dense_config):
     import psycopg
     from psycopg import sql
@@ -245,6 +260,8 @@ async def test_dense_search_survives_missing_hnsw_index(dense_config):
     config, owner = dense_config
     if config.pgvector.index_type != "hnsw":
         pytest.skip("flat collections do not own an HNSW index")
+    if config.pgvector.search_implementation == "enhanced":
+        pytest.skip("enhanced dense search requires the physical HNSW index")
     collection = owner.get_collection()._Collection__collection
     physical = collection._indexes["default"]["_pg_index_name"]
     facade = _AsyncVectorAdapter(create_collection_adapter(config))
@@ -253,8 +270,30 @@ async def test_dense_search_survives_missing_hnsw_index(dense_config):
         assert [row["id"] for row in await facade.call("query", **query)] == ["a"]
         with psycopg.connect(os.environ[config.pgvector.dsn_env], autocommit=True) as conn:
             conn.execute(sql.SQL("DROP INDEX IF EXISTS {}").format(sql.Identifier(physical)))
-        # Missing ANN indexes must not fail the query; PostgreSQL may seq scan.
+        # Native searches do not reference the physical index; PostgreSQL may seq scan.
         assert [row["id"] for row in await facade.call("query", **query)] == ["a"]
+    finally:
+        await facade.call("close")
+
+
+async def test_enhanced_search_fails_fast_when_hnsw_index_missing(dense_config):
+    import psycopg
+    from psycopg import sql
+
+    config, owner = dense_config
+    if config.pgvector.search_implementation != "enhanced":
+        pytest.skip("only enhanced dense search references the physical HNSW index")
+    collection = owner.get_collection()._Collection__collection
+    physical = collection._indexes["default"]["_pg_index_name"]
+    facade = _AsyncVectorAdapter(create_collection_adapter(config))
+    query = {"query_vector": [1, 0, 0], "output_fields": ["id"]}
+    try:
+        assert [row["id"] for row in await facade.call("query", **query)] == ["a"]
+        with psycopg.connect(os.environ[config.pgvector.dsn_env], autocommit=True) as conn:
+            conn.execute(sql.SQL("DROP INDEX IF EXISTS {}").format(sql.Identifier(physical)))
+        # ov_filtered_knn resolves the physical index via regclass and fails fast.
+        with pytest.raises(psycopg.errors.UndefinedTable):
+            await facade.call("query", **query)
     finally:
         await facade.call("close")
 
@@ -266,6 +305,8 @@ async def test_missing_hnsw_index_alerts_once_per_collection(dense_config, monke
     config, owner = dense_config
     if config.pgvector.index_type != "hnsw":
         pytest.skip("flat collections do not own an HNSW index")
+    if config.pgvector.search_implementation == "enhanced":
+        pytest.skip("enhanced dense search requires the physical HNSW index")
     collection = owner.get_collection()._Collection__collection
     physical = collection._indexes["default"]["_pg_index_name"]
     with psycopg.connect(os.environ[config.pgvector.dsn_env], autocommit=True) as conn:
@@ -322,6 +363,14 @@ def test_projection_without_catalog_probe(monkeypatch):
     assert (
         collection._select_output_columns(["id", "content"], probe_unstored=False)
         == '"id", "content"'
+    )
+    assert (
+        collection._select_output_columns(
+            ["id", "content"],
+            probe_unstored=False,
+            physical_columns={"id", "content", "_ov_content_empty"},
+        )
+        == '"id", "content", "_ov_content_empty"'
     )
 
 

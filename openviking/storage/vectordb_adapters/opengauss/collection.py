@@ -401,9 +401,11 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
     ) -> str:
         """Build the projection; None and [] both retain the all-fields contract.
 
-        ``probe_unstored=False`` skips catalog reads for declared-but-unstored
-        fields, so callers on a hot path project them directly and surface the
-        database's missing-column error instead of substituting NULL.
+        ``physical_columns`` may be supplied from a cached catalog snapshot to
+        preserve ``_ov_content_empty`` projection without a per-query catalog
+        read. With ``probe_unstored=False`` and no supplied columns, callers on
+        a hot path project declared fields directly and surface the database's
+        missing-column error instead of substituting NULL.
         """
         _validate_output_fields(output_fields)
         if not output_fields:
@@ -435,8 +437,8 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             else:
                 cols.append(quoted)
         if (
-            probe_unstored
-            and "content" in output_fields
+            "content" in output_fields
+            and physical_columns is not None
             and "_ov_content_empty" in physical_columns
         ):
             cols.append('"_ov_content_empty"')
