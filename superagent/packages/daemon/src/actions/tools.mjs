@@ -694,7 +694,7 @@ export const TOOLS = [
     title: 'Add an OpenViking resource',
     description: 'Store a remote URL (web page/site, Git repo, Feishu doc/Wiki) or one workspace file the owner explicitly asked to keep. Asynchronous: returns a task_id immediately; reply to the owner right away instead of polling or sleeping — only check later with openviking_task_status if asked, and never resubmit blindly. Remote URLs enable daily Watch (1440 min) by default unless watch_interval=0; static file uploads never enable Watch. Without to/parent it lands in the private inbox (viking://~/resources/inbox), not the shared area. Requires an authenticated owner request in a non-external chat (pass decision_id).',
     inputSchema: schema({
-      url: { type: 'string', maxLength: 4096, pattern: '^https?://\\S+$', description: 'Remote http(s) address (web page/site, Git repo, Feishu doc/Wiki); must not contain embedded credentials.' },
+      url: { type: 'string', maxLength: 4096, pattern: '^https?://\\S+$', description: 'Remote http(s) address (web page/site, Git repo, Feishu doc/Wiki). URLs with embedded username/password or sensitive query params (token, api_key, etc.) are blocked by default.' },
       file_path: { type: 'string', maxLength: 1024, description: 'One workspace file, relative to the workspace; uploaded as a static snapshot (Watch is not allowed).' },
       to: { type: 'string', ...VIKING_URI, description: 'Exact target uri including the leaf name; syncs what an existing target holds. Exclusive with parent.' },
       parent: { type: 'string', ...VIKING_URI, description: 'Directory to store under; the leaf name comes from the source, collisions get a suffix. Exclusive with to.' },
@@ -711,6 +711,7 @@ export const TOOLS = [
       crawl_depth: { type: 'integer', minimum: 0, maximum: 3, description: 'Max crawl depth for multi-page websites (0-3; unlimited is forbidden).' },
       crawl_max_pages: { type: 'integer', minimum: 1, maximum: 50, description: 'Max pages to crawl for multi-page websites (1-50; unlimited is forbidden).' },
       watch_interval: { type: 'number', minimum: 0, maximum: 43200, description: 'Watch refresh interval in minutes (1-43200). Omit for default daily (1440) on remote URLs; pass 0 to disable Watch.' },
+      allow_embedded_credentials: { type: 'boolean', description: 'Allow saving a URL that contains embedded username/password or sensitive query params. Default false (blocked by default); ONLY set true after warning the owner what credential is present and the owner explicitly insists on saving it anyway.' },
       ...OWNER_FIELDS,
     }, ['decision_id']),
     annotations: WRITE,

@@ -54,6 +54,21 @@ const SKILL_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 const SKILL_MAX_FILES = 512;
 const SKILL_CACHE = '.openviking-skills';
 const SKILL_NAME = /^[A-Za-z0-9_-]+$/;
+const SENSITIVE_URL_QUERY_KEY = /^(?:access_token|api_?key|auth(?:_?token)?|bearer|client_secret|passwd|password|private_token|secret(?:_?key)?|token)$/i;
+
+function detectUrlCredentials(parsedUrl) {
+  const findings = [];
+  if (parsedUrl.username || parsedUrl.password) findings.push('embedded username/password');
+  const seenKeys = new Set();
+  for (const key of parsedUrl.searchParams.keys()) {
+    const normalized = key.toLowerCase();
+    if (SENSITIVE_URL_QUERY_KEY.test(key) && !seenKeys.has(normalized)) {
+      seenKeys.add(normalized);
+      findings.push(`query parameter "${key}"`);
+    }
+  }
+  return findings;
+}
 
 const trimmed = (value) => (typeof value === 'string' ? value.trim() : '');
 
@@ -553,7 +568,7 @@ export class OVToolClient {
     url, file_path, to, parent, description, workspace,
     tags, tag_mode, ignore_dirs, include, exclude, preserve_structure,
     feishu_recursive, feishu_max_depth, feishu_max_nodes,
-    crawl_depth, crawl_max_pages, watch_interval,
+    crawl_depth, crawl_max_pages, watch_interval, allow_embedded_credentials = false,
   } = {}) {
     if (Boolean(url) === Boolean(file_path)) throw ovError('invalid_input', 'Pass exactly one of url or file_path');
     if (to && parent) throw ovError('invalid_input', 'Pass at most one of to or parent');
@@ -640,10 +655,15 @@ export class OVToolClient {
       effectiveWatchInterval = this.defaultDailyWatch ? OV_DEFAULT_WATCH_INTERVAL_MINUTES : 0;
     }
 
+    if (allow_embedded_credentials !== undefined && typeof allow_embedded_credentials !== 'boolean') {
+      throw ovError('invalid_input', 'allow_embedded_credentials must be a boolean');
+    }
+
     const reason = trimmed(description);
     const target = to ? { to } : parent ? { parent } : { parent: OV_DEFAULT_PARENT };
     const inInbox = !to && normalizeOVUri(target.parent) === OV_DEFAULT_PARENT;
     let source;
+    let embeddedCredentialsAllowed = false;
     if (file_path) {
       const file = readWorkspaceFile(String(file_path), workspace, this.uploadMaxBytes);
       let upload;
@@ -662,8 +682,16 @@ export class OVToolClient {
       try { parsedUrl = new URL(value); } catch {
         throw ovError('invalid_input', 'url must be a valid http(s) address');
       }
-      if (parsedUrl.username || parsedUrl.password) {
-        throw ovError('invalid_input', 'url must not include embedded credentials');
+      const credFindings = detectUrlCredentials(parsedUrl);
+      if (credFindings.length) {
+        if (!allow_embedded_credentials) {
+          const what = credFindings.join(' and ');
+          throw ovError(
+            'invalid_input',
+            `url contains embedded credentials (${what}); blocked by default to avoid storing secrets in OpenViking. Warn the owner that the URL contains ${what} and cannot be saved by default; only retry with allow_embedded_credentials=true if the owner explicitly insists on saving it anyway.`,
+          );
+        }
+        embeddedCredentialsAllowed = true;
       }
       source = { path: value };
     }
@@ -740,6 +768,7 @@ export class OVToolClient {
         watch_enabled: effectiveWatchInterval > 0,
         ...(existingWatch ? { existing_watch_id: existingWatch.task_id ?? null } : {}),
         ...(watchLimitDegraded ? { watch_limit_degraded: true } : {}),
+        ...(embeddedCredentialsAllowed ? { embedded_credentials_allowed: true } : {}),
         in_inbox: inInbox,
       },
     };

@@ -204,7 +204,18 @@ describe('Advanced OpenViking ingest, watch, tasks, and guardrails', () => {
     await assert.rejects(() => client.addResource({ url: 'https://example.com', crawl_depth: 4 }), /between 0 and 3/);
     await assert.rejects(() => client.addResource({ url: 'https://example.com', crawl_max_pages: 51 }), /between 1 and 50/);
     await assert.rejects(() => client.addResource({ file_path: 'notes.md', workspace: ov.dir, watch_interval: 60 }), /cannot be enabled for static file uploads/);
-    await assert.rejects(() => client.addResource({ url: 'https://user:secret@example.com/repo' }), /embedded credentials/);
+    await assert.rejects(() => client.addResource({ url: 'https://user:secret@example.com/repo' }), /embedded username\/password/);
+    await assert.rejects(
+      () => client.addResource({ url: 'https://example.com/repo?token=tok_secret_123&api_key=key_456' }),
+      (err) => /query parameter "token"/.test(err.message) && /query parameter "api_key"/.test(err.message) && !err.message.includes('tok_secret_123') && !err.message.includes('key_456'),
+    );
+    // Explicit owner override allows saving URLs with credentials when the owner insists
+    const forcedCred = await client.addResource({ url: 'https://user:secret@example.com/repo', allow_embedded_credentials: true, watch_interval: 0 });
+    assert.equal(forcedCred.data.embedded_credentials_allowed, true);
+    assert.ok(forcedCred.data.task_id);
+    const forcedQueryCred = await client.addResource({ url: 'https://example.com/repo?token=tok_secret_123', allow_embedded_credentials: true, watch_interval: 0 });
+    assert.equal(forcedQueryCred.data.embedded_credentials_allowed, true);
+    assert.ok(forcedQueryCred.data.task_id);
     await assert.rejects(() => client.addResource({ url: 'https://example.com', to: 'viking://~/memories/hack' }), (err) => err.code === 'openviking_reserved_target');
     await assert.rejects(() => client.addResource({ url: 'https://example.com', parent: 'viking://~/skills' }), (err) => err.code === 'openviking_reserved_target');
 
