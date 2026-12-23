@@ -264,13 +264,13 @@ function numericVersionPart(value, version) {
 export function dshVersionText(stdout, stderr = '') {
   const direct = String(stdout ?? '').trim();
   if (direct) return direct;
-  return String(stderr ?? '').match(/\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\b/)?.[0] ?? '';
+  return String(stderr ?? '').match(/(?<![\w.])0\.\d+\.\d+(?:-[\w.]+)?\b/)?.[0] ?? '';
 }
 
 export function parseDshVersion(value) {
   const raw = String(value ?? '').trim();
   const match = SEMVER.exec(raw);
-  if (!match) throw new Error(`invalid DSH version: ${raw || '(empty)'}; expected semver such as 0.2.2-rc.1`);
+  if (!match) throw new Error(`invalid DSH version: ${raw || '(empty)'}; expected semver such as 0.3.0-rc.1`);
   return Object.freeze({
     raw,
     major: numericVersionPart(match[1], raw),
@@ -309,8 +309,8 @@ export function compareDshVersions(left, right) {
 
 export function assertSupportedDshVersion(value) {
   const version = parseDshVersion(value);
-  if (!DSH_SUPPORTED_VERSIONS.includes(version.raw)) {
-    throw new Error(`unsupported DSH version ${version.raw}; tested versions: ${DSH_SUPPORTED_VERSIONS.join(', ')}`);
+  if (compareDshVersions(version, DSH_MINIMUM) < 0) {
+    throw new Error(`unsupported DSH version ${version.raw}; requires ${DSH_MINIMUM} or newer (${DSH_INSTALL_COMMAND})`);
   }
   return version.raw;
 }
@@ -362,8 +362,12 @@ export function isDshConnectionLost(error) {
     || DSH_CONNECTION_LOST_MESSAGE.test(String(error?.message ?? ''));
 }
 
+// The bridge owns the one case stock reports without a code (`unknown SDK
+// session:`): it answers `SESSION_NOT_FOUND`, so a caller reads the code first
+// and keeps the text regex only for the stock messages that never carry one.
 export function isDshSessionLost(error) {
-  return DSH_SESSION_LOST_MESSAGE.test(String(error?.message ?? ''));
+  return dshErrorCode(error) === DSH_ERROR_CODES.sessionNotFound
+    || DSH_SESSION_LOST_MESSAGE.test(String(error?.message ?? ''));
 }
 
 export function dshExitCode(error) {

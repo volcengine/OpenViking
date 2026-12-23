@@ -35,7 +35,6 @@ export function dshWorkerSpec({ config, task, policy, authority }) {
   });
 }
 
-
 // The worker turns of one data directory, run as leases on its shared client.
 export class DshWorkerPool {
   /** @param options.client - a running `DshSessionClient` (SPEC §5.3). */
@@ -338,8 +337,18 @@ export class DshWorkerPool {
     } catch (error) {
       if (cancellation.requested) { await cancellation.promise; return finish('stopped'); }
       const lost = isDshConnectionLost(error);
-      return finish(`dsh ${lost ? 'connection lost' : 'turn failed'}: ${error?.message ?? String(error)}`,
-        { nativeSession: state.nativeSession ?? lease.sessionId, ...(lost ? { connectionLost: true } : {}) });
+      // The session the lease was resumed onto is gone (the bridge answers
+      // `unknown SDK session:` as SESSION_NOT_FOUND): the task starts a new
+      // session from its record instead of failing for good.
+      const sessionLost = !lost && isDshSessionLost(error);
+      return finish(
+        `dsh ${lost ? 'connection lost' : sessionLost ? 'session lost' : 'turn failed'}: ${error?.message ?? String(error)}`,
+        {
+          nativeSession: state.nativeSession ?? lease.sessionId,
+          ...(lost ? { connectionLost: true } : {}),
+          ...(sessionLost ? { sessionLost: true } : {}),
+        },
+      );
     }
   }
 }
