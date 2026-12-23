@@ -69,6 +69,25 @@ pub async fn run(
     Ok(())
 }
 
+/// Submit resource URIs and/or instructions to the authenticated user's rules library.
+/// Print the accepted task in the requested format and propagate submission errors.
+pub async fn rules(
+    client: &HttpClient,
+    from_uris: Vec<String>,
+    instruction: Option<String>,
+    format: OutputFormat,
+    compact: bool,
+) -> Result<()> {
+    let sources: Vec<_> = from_uris
+        .iter()
+        .map(|uri| serde_json::json!({"resource_uri": uri.trim()}))
+        .collect();
+    let body = serde_json::json!({"sources": sources, "instruction": instruction});
+    let accepted = client.post("/api/v1/rules/compile", &body).await?;
+    render_accepted(&accepted, "viking://~/memories/rules", format, compact);
+    Ok(())
+}
+
 /// Queue a named run with the client's identity and print its task ID.
 pub async fn run_saved(
     client: &HttpClient,

@@ -74,7 +74,7 @@ fn run(args: &[&str], responses: Vec<(u16, Value)>) -> (Output, Vec<Request>) {
     fs::write(
         &config,
         json!({
-            "url": "${OPENVIKING_URL}", "api_key": "${OPENVIKING_API_KEY}",
+            "url": format!("http://{addr}"), "api_key": "placeholder#test#id",
             "account": "acme", "user": "alice", "timeout": 5, "echo_command": true
         })
         .to_string(),
@@ -86,8 +86,6 @@ fn run(args: &[&str], responses: Vec<(u16, Value)>) -> (Output, Vec<Request>) {
         .env("USERPROFILE", dir.path())
         .env("OPENVIKING_CLI_CONFIG_FILE", config)
         .env("OPENVIKING_LANG", "en")
-        .env("OPENVIKING_URL", format!("http://{addr}"))
-        .env("OPENVIKING_API_KEY", "placeholder#test#id")
         .env("NO_COLOR", "1")
         .env("NO_PROXY", "127.0.0.1")
         .args(args)
@@ -362,6 +360,21 @@ fn named_execution_uses_idempotency_header_and_preserves_runtime_arguments() {
 }
 
 #[test]
+fn rules_shortcut_forwards_inputs_to_the_rules_root() {
+    let source = "viking://resources/standards";
+    let text = "Require tests";
+    let args = ["compile", "rules", "--from", source, "--instruction", text];
+    let task = json!({"task_id":"rul_1a","status":"pending"});
+    let (output, requests) = run(&args, vec![ok(&task)]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(requests[0].path, "/api/v1/rules/compile");
+    assert_eq!(
+        requests[0].body,
+        json!({"sources":[{"resource_uri":source}],"instruction":text})
+    );
+}
+
+#[test]
 fn compile_diagnostics_do_not_echo_private_arguments() {
     for private in [
         vec!["--args", r#"{"api_key":"private-fixture"}"#],
@@ -382,6 +395,8 @@ fn invalid_invocations_never_send_requests() {
         "compile --compile-name wiki --idempotency-key short",
         "compile --idempotency-key 1234567890123456",
         "compile --skill memory --idempotency-key 1234567890123456",
+        "compile rules",
+        "compile rules --instruction x --to viking://~/memories/rules",
         "compile get",
         "compile get -weekly",
         "compile update wiki",

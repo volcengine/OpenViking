@@ -731,6 +731,19 @@ pub(super) async fn dispatch(
                     args,
                     None,
                 ),
+                Some(CompileCommands::Rules {
+                    from_uris,
+                    instruction,
+                }) => {
+                    return commands::compile::rules(
+                        &client,
+                        from_uris,
+                        instruction,
+                        ctx.output_format,
+                        ctx.compact,
+                    )
+                    .await;
+                }
             };
             commands::compile::run(
                 &client,

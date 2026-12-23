@@ -1,6 +1,6 @@
 # Rules (Beta)
 
-The Rules API compiles user-provided mandatory constraints into durable Rules and retrieves applicable rules using task context. The current interfaces are the Python HTTP SDK and HTTP API; there are no dedicated CLI, TypeScript SDK, or Go SDK methods. VikingBot includes a [rule search tool (Beta)](../guides/17-vikingbot.md).
+The Rules API compiles user-provided mandatory constraints into durable Rules and retrieves applicable rules using task context. The Python HTTP SDK and HTTP API support compilation and search. To compile rules with the CLI, use `ov compile rules [--instruction <text>] [--from <uri,...>]`. Supply an instruction, existing resource URIs, or both. VikingBot includes a [rule search tool (Beta)](../guides/17-vikingbot.md).
 
 Compilation and search use the authenticated user's library at `viking://user/<user_id>/memories/rules/`. See [Rules (Beta)](../concepts/17-rule-scenarios.md) for concepts and [Rule validation (Beta)](../workflows/02-rule-validation.md) for the complete workflow.
 

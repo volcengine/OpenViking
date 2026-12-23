@@ -1,6 +1,6 @@
 # 规则（Beta）
 
-规则 API 将用户提供的强约束编译为持久 Rule，并按任务上下文召回适用规则。当前提供 Python HTTP SDK 和 HTTP 接口；没有对应的专用 CLI、TypeScript SDK 或 Go SDK 方法。VikingBot 提供[规则搜索工具（Beta）](../guides/17-vikingbot.md)。
+规则 API 将用户提供的强约束编译为持久 Rule，并按任务上下文召回适用规则。Python HTTP SDK 和 HTTP 接口支持编译和搜索。使用 CLI 编译规则时，运行 `ov compile rules [--instruction <text>] [--from <uri,...>]`，至少提供一项指令或已有资源 URI。VikingBot 提供[规则搜索工具（Beta）](../guides/17-vikingbot.md)。
 
 编译和搜索使用当前认证用户的规则库 `viking://user/<user_id>/memories/rules/`。规则概念见[规则（Beta）](../concepts/17-rule-scenarios.md)，完整操作流程见[规则校验（Beta）](../workflows/02-rule-validation.md)。
 
