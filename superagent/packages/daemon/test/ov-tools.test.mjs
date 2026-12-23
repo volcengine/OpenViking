@@ -284,7 +284,7 @@ describe('OpenViking tool client', () => {
     const added = await client(ov).addResource({ url: 'https://example.com/post', description: 'worth keeping' });
     const request = requests(ov, 'POST /api/v1/resources').at(-1);
     assert.deepEqual(request.body, {
-      path: 'https://example.com/post', parent: OV_DEFAULT_PARENT, reason: 'worth keeping', wait: false, create_parent: true,
+      path: 'https://example.com/post', parent: OV_DEFAULT_PARENT, reason: 'worth keeping', wait: false, create_parent: true, watch_interval: 1440,
     });
     assert.equal(added.data.task_id, 'task-1');
     // The server answers with the canonical form of the private home alias.

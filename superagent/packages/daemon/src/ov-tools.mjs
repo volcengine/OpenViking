@@ -19,13 +19,24 @@ import path from 'node:path';
 import { unzipSync } from 'fflate';
 import { parse as parseYaml } from 'yaml';
 import { OVConnection, OVUnavailableError, readOVConfig } from './ov-connection.mjs';
+import { OVInboxOrganizer } from './ov-inbox-organizer.mjs';
 import { OV_PREFERENCES, OWNER_DIRECTORY, directoryPerson, findPersonDirectory, topicFile } from './ov-person.mjs';
 import { SKILLS_ROOT, skillDefinitionUri, validSkills } from './ov-skills.mjs';
 import { readWorkspaceFile } from './workspace-file.mjs';
+import { redactSensitive } from './logger.mjs';
 
 // Where add_resource lands when the caller names no target: the instance's
 // private inbox, never the account-shared viking://resources/ root.
 export const OV_DEFAULT_PARENT = 'viking://~/resources/inbox';
+export const OV_DEFAULT_WATCH_INTERVAL_MINUTES = 1440;
+export const OV_MIN_WATCH_INTERVAL_MINUTES = 1;
+export const OV_MAX_WATCH_INTERVAL_MINUTES = 43_200;
+export const OV_MAX_CRAWL_DEPTH = 3;
+export const OV_MAX_CRAWL_PAGES = 50;
+export const OV_MAX_FEISHU_DEPTH = 10;
+export const OV_MAX_FEISHU_NODES = 200;
+export const OV_MAX_WATCHES_PER_INSTANCE = 50;
+export const OV_WATCH_MAX_CONSECUTIVE_FAILURES = 3;
 
 // People's preferences, one directory per person, one file per topic.
 export { OV_PREFERENCES } from './ov-person.mjs';
@@ -316,13 +327,19 @@ export class OVToolClient {
   // `timeoutMs` bounds one request; the faster read/list paths get half of
   // it. `uploadMaxBytes` bounds one add_resource file.
   constructor({ configPath, fetch: fetchImpl = globalThis.fetch, timeoutMs = 20_000,
-    readTimeoutMs = Math.floor(timeoutMs / 2), uploadMaxBytes = UPLOAD_MAX_BYTES } = {}) {
+    readTimeoutMs = Math.floor(timeoutMs / 2), uploadMaxBytes = UPLOAD_MAX_BYTES,
+    defaultDailyWatch = true, autoOrganizeInbox = true, logger = null } = {}) {
     this.configPath = configPath;
     this.fetchImpl = fetchImpl;
     this.timeoutMs = timeoutMs;
     this.readTimeoutMs = readTimeoutMs;
     this.uploadMaxBytes = uploadMaxBytes;
+    this.defaultDailyWatch = defaultDailyWatch;
+    this.autoOrganizeInbox = autoOrganizeInbox;
+    this.logger = logger;
     this.connection = null;
+    this._watchFailureStreaks = new Map();
+    this.inboxOrganizer = autoOrganizeInbox ? new OVInboxOrganizer(this, { logger }) : null;
   }
 
   // The instance's connection, built once. A missing or broken config is an
@@ -523,9 +540,15 @@ export class OVToolClient {
   }
 
   // Add one resource the user asked to keep: a remote URL the server fetches
-  // itself, or one workspace file uploaded first. Asynchronous: the task lands
-  // in the background and the caller gets its ids, never a wait.
-  async addResource({ url, file_path, to, parent, description, workspace } = {}) {
+  // itself (defaulting to daily Watch unless watch_interval=0), or one workspace
+  // file uploaded as a static snapshot (Watch is never allowed). Asynchronous:
+  // the task lands in the background and the caller gets its ids, never a wait.
+  async addResource({
+    url, file_path, to, parent, description, workspace,
+    tags, tag_mode, ignore_dirs, include, exclude, preserve_structure,
+    feishu_recursive, feishu_max_depth, feishu_max_nodes,
+    crawl_depth, crawl_max_pages, watch_interval,
+  } = {}) {
     if (Boolean(url) === Boolean(file_path)) throw ovError('invalid_input', 'Pass exactly one of url or file_path');
     if (to && parent) throw ovError('invalid_input', 'Pass at most one of to or parent');
     if (to) to = normalizeOVUri(to);
@@ -534,8 +557,79 @@ export class OVToolClient {
     if (reserved) {
       throw ovError('openviking_reserved_target', `${reserved}/ is kept by the daemon; store resources elsewhere, such as under ${OV_DEFAULT_PARENT}`);
     }
+
+    // Validate tags
+    let normalizedTags;
+    if (tags !== undefined) {
+      if (!Array.isArray(tags) || tags.length > 20) {
+        throw ovError('invalid_input', 'tags must be an array of at most 20 strings');
+      }
+      normalizedTags = tags.map((t) => trimmed(t)).filter(Boolean);
+      if (normalizedTags.length !== tags.length || normalizedTags.some((t) => t.length > 64)) {
+        throw ovError('invalid_input', 'Each tag must be a non-empty string of at most 64 characters');
+      }
+    }
+    if (tag_mode !== undefined && !['replace', 'append'].includes(tag_mode)) {
+      throw ovError('invalid_input', 'tag_mode must be replace or append');
+    }
+
+    // Guardrails for recursive web crawl and Feishu Wiki recursion
+    const args = {};
+    if (crawl_depth !== undefined) {
+      if (!Number.isInteger(crawl_depth) || crawl_depth < 0 || crawl_depth > OV_MAX_CRAWL_DEPTH) {
+        throw ovError('invalid_input', `crawl_depth must be an integer between 0 and ${OV_MAX_CRAWL_DEPTH} (unlimited crawling is not allowed)`);
+      }
+      args.depth = crawl_depth;
+    }
+    if (crawl_max_pages !== undefined) {
+      if (!Number.isInteger(crawl_max_pages) || crawl_max_pages < 1 || crawl_max_pages > OV_MAX_CRAWL_PAGES) {
+        throw ovError('invalid_input', `crawl_max_pages must be an integer between 1 and ${OV_MAX_CRAWL_PAGES} (unlimited crawling is not allowed)`);
+      }
+      args.max_pages = crawl_max_pages;
+    }
+    if (feishu_recursive !== undefined) {
+      if (typeof feishu_recursive !== 'boolean') {
+        throw ovError('invalid_input', 'feishu_recursive must be a boolean');
+      }
+      if (feishu_recursive) {
+        args.feishu_recursive = true;
+        args.feishu_max_depth = feishu_max_depth ?? 5;
+        args.feishu_max_nodes = feishu_max_nodes ?? 100;
+      }
+    }
+    if (feishu_max_depth !== undefined) {
+      if (!Number.isInteger(feishu_max_depth) || feishu_max_depth < 1 || feishu_max_depth > OV_MAX_FEISHU_DEPTH) {
+        throw ovError('invalid_input', `feishu_max_depth must be an integer between 1 and ${OV_MAX_FEISHU_DEPTH}`);
+      }
+      args.feishu_max_depth = feishu_max_depth;
+    }
+    if (feishu_max_nodes !== undefined) {
+      if (!Number.isInteger(feishu_max_nodes) || feishu_max_nodes < 1 || feishu_max_nodes > OV_MAX_FEISHU_NODES) {
+        throw ovError('invalid_input', `feishu_max_nodes must be an integer between 1 and ${OV_MAX_FEISHU_NODES}`);
+      }
+      args.feishu_max_nodes = feishu_max_nodes;
+    }
+
+    // Validate watch_interval & apply default daily Watch for dynamic remote URLs
+    let effectiveWatchInterval = 0;
+    if (file_path) {
+      if (watch_interval !== undefined && watch_interval !== null && Number(watch_interval) > 0) {
+        throw ovError('invalid_input', 'watch_interval cannot be enabled for static file uploads');
+      }
+      effectiveWatchInterval = 0;
+    } else if (watch_interval !== undefined && watch_interval !== null) {
+      const num = Number(watch_interval);
+      if (!Number.isFinite(num) || num < 0 || (num > 0 && (num < OV_MIN_WATCH_INTERVAL_MINUTES || num > OV_MAX_WATCH_INTERVAL_MINUTES))) {
+        throw ovError('invalid_input', `watch_interval must be 0 (disabled) or between ${OV_MIN_WATCH_INTERVAL_MINUTES} and ${OV_MAX_WATCH_INTERVAL_MINUTES} minutes`);
+      }
+      effectiveWatchInterval = num;
+    } else {
+      effectiveWatchInterval = this.defaultDailyWatch ? OV_DEFAULT_WATCH_INTERVAL_MINUTES : 0;
+    }
+
     const reason = trimmed(description);
     const target = to ? { to } : parent ? { parent } : { parent: OV_DEFAULT_PARENT };
+    const inInbox = !to && normalizeOVUri(target.parent) === OV_DEFAULT_PARENT;
     let source;
     if (file_path) {
       const file = readWorkspaceFile(String(file_path), workspace, this.uploadMaxBytes);
@@ -551,18 +645,295 @@ export class OVToolClient {
     } else {
       const value = String(url);
       if (!/^https?:\/\//i.test(value) || value.length > URL_MAX_CHARS) throw ovError('invalid_input', 'url must be an http(s) address');
+      let parsedUrl;
+      try { parsedUrl = new URL(value); } catch {
+        throw ovError('invalid_input', 'url must be a valid http(s) address');
+      }
+      if (parsedUrl.username || parsedUrl.password) {
+        throw ovError('invalid_input', 'url must not include embedded credentials');
+      }
       source = { path: value };
     }
-    const result = (await this.call('/api/v1/resources',
-      { ...source, ...target, reason, wait: false, create_parent: true })).result;
+
+    // Best-effort watch quota & duplicate check when enabling Watch
+    if (effectiveWatchInterval > 0) {
+      try {
+        const existing = await this.listWatches({ active_only: false });
+        const watches = existing?.data?.tasks ?? [];
+        const normTarget = (v) => String(v ?? '').trim().replace(/\/+$/, '').replace(/^viking:\/\/user\/[^/]+\//, 'viking://~/');
+        const duplicate = watches.find((w) => w.path === source.path && (to ? normTarget(w.to_uri) === normTarget(to) : true));
+        if (duplicate) {
+          effectiveWatchInterval = 0;
+        } else if (watches.length >= OV_MAX_WATCHES_PER_INSTANCE) {
+          throw ovError('openviking_limit_exceeded', `Watch limit reached (${OV_MAX_WATCHES_PER_INSTANCE}); delete an unused Watch before adding another`);
+        }
+      } catch (error) {
+        if (error?.code === 'openviking_limit_exceeded') throw error;
+        // If watches API is unavailable or watch scheduler is disabled, fall through and let server decide.
+      }
+    }
+
+    const body = {
+      ...source,
+      ...target,
+      reason,
+      wait: false,
+      create_parent: true,
+      ...(effectiveWatchInterval > 0 ? { watch_interval: effectiveWatchInterval } : {}),
+      ...(normalizedTags?.length ? { tags: normalizedTags } : {}),
+      ...(tag_mode ? { tag_mode } : {}),
+      ...(trimmed(ignore_dirs) ? { ignore_dirs: trimmed(ignore_dirs) } : {}),
+      ...(trimmed(include) ? { include: trimmed(include) } : {}),
+      ...(trimmed(exclude) ? { exclude: trimmed(exclude) } : {}),
+      ...(typeof preserve_structure === 'boolean' ? { preserve_structure } : {}),
+      ...(Object.keys(args).length ? { args } : {}),
+    };
+
+    const result = (await this.call('/api/v1/resources', body)).result;
     const rootUri = trimmed(result?.root_uri) || null;
     const taskId = trimmed(result?.task_id) || null;
     const where = trimmed(target.to ?? target.parent) || OV_DEFAULT_PARENT;
+    if (inInbox && this.autoOrganizeInbox && this.inboxOrganizer) {
+      this.inboxOrganizer.notifyInboxIngest({ taskId, rootUri });
+    }
+    const watchNote = effectiveWatchInterval > 0
+      ? ` Watch enabled (every ${effectiveWatchInterval} min).`
+      : '';
     return {
-      text: `Resource accepted${rootUri ? `: ${rootUri}` : ''} (processing in the background${taskId ? `, task_id=${taskId}` : ''}). `
-        + 'Look for it with openviking_list and openviking_read shortly.',
-      data: { task_id: taskId, root_uri: rootUri, target: where },
+      text: `Resource accepted${rootUri ? `: ${rootUri}` : ''} (processing in the background${taskId ? `, task_id=${taskId}` : ''}).${watchNote} `
+        + 'Check progress with openviking_task_status, or inspect later with openviking_list and openviking_read.',
+      data: {
+        task_id: taskId,
+        root_uri: rootUri,
+        target: where,
+        watch_interval: effectiveWatchInterval,
+        watch_enabled: effectiveWatchInterval > 0,
+        in_inbox: inInbox,
+      },
     };
+  }
+
+  // Read-only background task status lookup for the model (openviking_task_status).
+  async taskStatus({ task_id, include_events = false } = {}) {
+    const id = trimmed(task_id);
+    if (!id || id.length > 128 || /[\s/\\?#\u0000-\u001f\u007f]/.test(id)) {
+      throw ovError('invalid_input', 'task_id must be a valid task identifier');
+    }
+    const task = (await this.call(
+      `/api/v1/tasks/${encodeURIComponent(id)}?include_events=${include_events ? 'true' : 'false'}`,
+      undefined, this.readTimeoutMs,
+    )).result;
+    const status = String(task?.status ?? 'unknown');
+    const taskType = String(task?.task_type ?? 'task');
+    const rawError = trimmed(task?.error);
+    const safeErr = rawError
+      ? redactSensitive(rawError.replace(/https?:\/\/[^\s"'<>]+/gi, '[URL]').replace(/\/(?:home|data\d*|Users|tmp|var|etc)\/[^\s"'<>]+/g, '[PATH]')).slice(0, 400)
+      : null;
+    const rootUri = trimmed(task?.result?.root_uri) || null;
+    const parts = [`Task ${id} (${taskType}): ${status}`];
+    if (rootUri) parts.push(`target=${rootUri}`);
+    if (safeErr) parts.push(`error=${safeErr}`);
+    return {
+      text: parts.join(' | '),
+      data: {
+        task_id: id,
+        task_type: taskType,
+        status,
+        resource_id: task?.resource_id ?? null,
+        root_uri: rootUri,
+        error: safeErr,
+        created_at: task?.created_at ?? null,
+        updated_at: task?.updated_at ?? null,
+        finished_at: task?.finished_at ?? null,
+        ...(include_events && Array.isArray(task?.events) ? { events: task.events } : {}),
+      },
+    };
+  }
+
+  async listTasks({ status, task_type, limit = 20 } = {}) {
+    const params = new URLSearchParams();
+    if (trimmed(status)) params.set('status', trimmed(status));
+    if (trimmed(task_type)) params.set('task_type', trimmed(task_type));
+    params.set('limit', String(Math.max(1, Math.min(200, Number(limit) || 20))));
+    const data = (await this.call(`/api/v1/tasks?${params.toString()}`, undefined, this.readTimeoutMs)).result;
+    const tasks = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : [];
+    return { text: `Found ${tasks.length} OpenViking task(s).`, data: { tasks, total: tasks.length } };
+  }
+
+  async cancelTask({ task_id } = {}) {
+    const id = trimmed(task_id);
+    if (!id || id.length > 128 || /[\s/\\?#\u0000-\u001f\u007f]/.test(id)) {
+      throw ovError('invalid_input', 'task_id must be a valid task identifier');
+    }
+    const task = (await this.call(`/api/v1/tasks/${encodeURIComponent(id)}/cancel`, {}, this.timeoutMs)).result;
+    return {
+      text: `Task ${id} cancellation requested (status=${task?.status ?? 'cancelling'}).`,
+      data: { task_id: id, status: task?.status ?? 'cancelling', task },
+    };
+  }
+
+  async listWatches({ active_only = false } = {}) {
+    const data = (await this.call(
+      `/api/v1/watches?active_only=${active_only ? 'true' : 'false'}`,
+      undefined, this.readTimeoutMs,
+    )).result;
+    const tasks = Array.isArray(data?.tasks) ? data.tasks : [];
+    return { text: `Found ${tasks.length} watch task(s).`, data: { tasks, total: Number(data?.total ?? tasks.length) } };
+  }
+
+  async getWatch({ task_id, to_uri } = {}) {
+    const id = trimmed(task_id);
+    const uri = to_uri ? normalizeOVUri(to_uri) : '';
+    if (!id && !uri) throw ovError('invalid_input', 'Pass task_id or to_uri');
+    const route = id
+      ? `/api/v1/watches/${encodeURIComponent(id)}`
+      : `/api/v1/watches?to_uri=${encodeURIComponent(uri)}`;
+    const task = (await this.call(route, undefined, this.readTimeoutMs)).result;
+    return { text: `Watch ${task?.task_id ?? id}: active=${task?.is_active}, interval=${task?.watch_interval}m`, data: task };
+  }
+
+  async updateWatch({ task_id, to_uri, watch_interval, is_active, reason, instruction } = {}) {
+    const id = trimmed(task_id);
+    const uri = to_uri ? normalizeOVUri(to_uri) : '';
+    if (!id && !uri) throw ovError('invalid_input', 'Pass task_id or to_uri');
+    const body = {};
+    if (watch_interval !== undefined) {
+      const num = Number(watch_interval);
+      if (!Number.isFinite(num) || num < OV_MIN_WATCH_INTERVAL_MINUTES || num > OV_MAX_WATCH_INTERVAL_MINUTES) {
+        throw ovError('invalid_input', `watch_interval must be between ${OV_MIN_WATCH_INTERVAL_MINUTES} and ${OV_MAX_WATCH_INTERVAL_MINUTES} minutes`);
+      }
+      body.watch_interval = num;
+    }
+    if (is_active !== undefined) body.is_active = Boolean(is_active);
+    if (reason !== undefined) body.reason = String(reason);
+    if (instruction !== undefined) body.instruction = String(instruction);
+    const route = id
+      ? `/api/v1/watches/${encodeURIComponent(id)}`
+      : `/api/v1/watches?to_uri=${encodeURIComponent(uri)}`;
+    let updated;
+    try {
+      updated = (await this.conn().patch(route, body, { timeoutMs: this.timeoutMs })).result;
+    } catch (error) {
+      throw toolError(error);
+    }
+    return {
+      text: `Watch ${updated?.task_id ?? id} updated (active=${updated?.is_active}, interval=${updated?.watch_interval}m).`,
+      data: updated,
+    };
+  }
+
+  async triggerWatch({ task_id, to_uri } = {}) {
+    const id = trimmed(task_id);
+    const uri = to_uri ? normalizeOVUri(to_uri) : '';
+    if (!id && !uri) throw ovError('invalid_input', 'Pass task_id or to_uri');
+    const route = id
+      ? `/api/v1/watches/${encodeURIComponent(id)}/trigger`
+      : `/api/v1/watches/trigger?to_uri=${encodeURIComponent(uri)}`;
+    const result = (await this.call(route, {}, this.timeoutMs)).result;
+    return { text: `Watch ${result?.task_id ?? id} triggered.`, data: result };
+  }
+
+  async deleteWatch({ task_id, to_uri } = {}) {
+    const id = trimmed(task_id);
+    const uri = to_uri ? normalizeOVUri(to_uri) : '';
+    if (!id && !uri) throw ovError('invalid_input', 'Pass task_id or to_uri');
+    const route = id
+      ? `/api/v1/watches/${encodeURIComponent(id)}`
+      : `/api/v1/watches?to_uri=${encodeURIComponent(uri)}`;
+    let result;
+    try {
+      result = (await this.conn().delete(route, { timeoutMs: this.timeoutMs })).result;
+    } catch (error) {
+      throw toolError(error);
+    }
+    this._watchFailureStreaks.delete(result?.task_id ?? id);
+    return { text: `Watch ${result?.task_id ?? id} deleted (stored knowledge preserved).`, data: result };
+  }
+
+  // Track consecutive watch execution failures and auto-pause any active watch
+  // that reaches OV_WATCH_MAX_CONSECUTIVE_FAILURES (default 3).
+  async checkWatchHealth({ maxConsecutiveFailures = OV_WATCH_MAX_CONSECUTIVE_FAILURES } = {}) {
+    const { data } = await this.listWatches({ active_only: false });
+    const autoPaused = [];
+    for (const watch of data.tasks) {
+      const id = watch?.task_id;
+      if (!id) continue;
+      const status = String(watch.last_status ?? '').toLowerCase();
+      const execTime = String(watch.last_execution_time ?? '');
+      const prev = this._watchFailureStreaks.get(id) ?? { count: 0, lastExecTime: '' };
+      if (status === 'completed') {
+        this._watchFailureStreaks.set(id, { count: 0, lastExecTime: execTime });
+      } else if (status === 'failed' && execTime && execTime !== prev.lastExecTime) {
+        const count = prev.count + 1;
+        this._watchFailureStreaks.set(id, { count, lastExecTime: execTime });
+        if (count >= maxConsecutiveFailures && watch.is_active) {
+          try {
+            await this.updateWatch({ task_id: id, is_active: false });
+            autoPaused.push({ task_id: id, to_uri: watch.to_uri, consecutive_failures: count, last_error: watch.last_error ?? null });
+          } catch (error) {
+            this.logger?.warn?.('ov_watch_auto_pause_failed', { taskId: id, error: String(error?.message ?? error) });
+          }
+        }
+      }
+    }
+    return { checked: data.tasks.length, autoPaused };
+  }
+
+  // Fallback helper for OVInboxOrganizer when an older OV server does not
+  // automatically rewrite watch target URIs during fs/mv.
+  async rebindWatchTarget({ path: sourcePath, to, watch_interval, is_active = true, reason = '' } = {}) {
+    return (await this.call('/api/v1/resources', {
+      path: sourcePath,
+      to: normalizeOVUri(to),
+      watch_interval,
+      is_active,
+      reason,
+      wait: false,
+      create_parent: true,
+    })).result;
+  }
+
+  async listInboxForOrganize() {
+    const data = await this.call(
+      `/api/v1/fs/ls?uri=${encodeURIComponent(OV_DEFAULT_PARENT)}&recursive=false&output=agent&include_abstract=true&include_overview=true&include_tags=true&node_limit=200`,
+      undefined, this.readTimeoutMs,
+    );
+    return Array.isArray(data?.result) ? data.result : [];
+  }
+
+  async tree({ uri, level_limit = 3, node_limit = 200, include_abstract = true, include_overview = false } = {}) {
+    const target = normalizeOVUri(uri);
+    const data = await this.call(
+      `/api/v1/fs/tree?uri=${encodeURIComponent(target)}&output=agent&level_limit=${Math.max(1, Math.min(10, Number(level_limit) || 3))}`
+      + `&node_limit=${Math.max(1, Math.min(1000, Number(node_limit) || 200))}`
+      + `&include_abstract=${include_abstract ? 'true' : 'false'}&include_overview=${include_overview ? 'true' : 'false'}`,
+      undefined, this.readTimeoutMs,
+    );
+    const entries = Array.isArray(data?.result) ? data.result : [];
+    return { text: `Tree under ${target} (${entries.length} entries).`, data: { uri: target, entries, has_more: Boolean(data?.has_more) } };
+  }
+
+  async mkdir({ uri, description } = {}) {
+    const target = normalizeOVUri(uri);
+    const reserved = reservedTarget(target);
+    if (reserved) throw ovError('openviking_reserved_target', `${reserved}/ is kept by the daemon`);
+    const result = (await this.call('/api/v1/fs/mkdir', {
+      uri: target,
+      ...(trimmed(description) ? { description: trimmed(description) } : {}),
+    })).result;
+    return { text: `Created directory ${target}.`, data: result };
+  }
+
+  async mv({ from_uri, to_uri } = {}) {
+    const from = normalizeOVUri(from_uri);
+    const to = normalizeOVUri(to_uri);
+    const reservedFrom = reservedTarget(from, { replaces: true });
+    const reservedTo = reservedTarget(to, { replaces: true });
+    if (reservedFrom || reservedTo) {
+      throw ovError('openviking_reserved_target', `${reservedFrom || reservedTo}/ is kept by the daemon`);
+    }
+    const result = (await this.call('/api/v1/fs/mv', { from_uri: from, to_uri: to })).result;
+    return { text: `Moved ${from} -> ${to}.`, data: result };
   }
 
   async addSkill({ data, git_url, file_path, skills, workspace } = {}) {

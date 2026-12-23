@@ -34,6 +34,7 @@ import { ChatNameTracker } from './chat-names.mjs';
 import { FailurePolicy } from './notices.mjs';
 import { DecisionPolicy } from './decisions.mjs';
 import { startHttpApi } from './http-api.mjs';
+import { executeOVTasksCommand, executeWatchCommand } from './ov-commands.mjs';
 import { createConsoleRouter } from './console-router.mjs';
 import { resolveRouterModel } from './runtime-catalog.mjs';
 import { InstanceLock } from './lock.mjs';
@@ -659,6 +660,7 @@ export class PersonalAgentDaemon {
             }),
             logger: this.logger,
             tasks: this.tasks,
+            ovTools: this.actions?.ovToolClient ? (() => { try { return this.actions.ovToolClient(); } catch { return null; } })() : null,
           });
         } catch (error) {
           this.logger.warn('console_router_control_unavailable', { error: safeError(error) });
@@ -811,6 +813,14 @@ export class PersonalAgentDaemon {
             availability: this.runtimesAvailableHere(), defaults: this.workerDefaults?.() ?? null });
         },
         skills: () => this.executeSkillsCommand(event),
+        watch: (parsed) => executeWatchCommand(parsed, {
+          event, connectors: this.connectors,
+          ovTools: this.actions?.ovToolClient ? (() => { try { return this.actions.ovToolClient(); } catch { return null; } })() : null,
+        }),
+        ovTasks: (parsed) => executeOVTasksCommand(parsed, {
+          event, connectors: this.connectors,
+          ovTools: this.actions?.ovToolClient ? (() => { try { return this.actions.ovToolClient(); } catch { return null; } })() : null,
+        }),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks), listenStatusText(listen)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
         runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime], this.config),

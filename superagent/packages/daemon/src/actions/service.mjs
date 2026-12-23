@@ -93,6 +93,7 @@ const HANDLERS = {
   openviking_list: 'openvikingList',
   openviking_download: 'openvikingDownload',
   openviking_add_resource: 'openvikingAddResource',
+  openviking_task_status: 'openvikingTaskStatus',
   openviking_manage_skill: 'openvikingManageSkill',
   openviking_remember: 'openvikingRemember',
   openviking_write: 'openvikingWrite',
@@ -2790,8 +2791,33 @@ export class ActionService {
   // a write the server took must not be reported failed because the runtime
   // was retired while it landed. Neither is ever retried automatically.
   async openvikingAddResource(input, caller) {
+    const { row, check } = this.ownerOrTimerDecision(input, caller);
+    if (check) {
+      throw blocked('owner_required', 'Adding an OpenViking resource requires an authenticated owner request.');
+    }
+    const event = normalizeEvent(JSON.parse(row.event_json));
+    if (event.external) {
+      throw blocked('external_chat_forbidden', 'Adding OpenViking resources is not allowed in external chats.');
+    }
     caller.trace.invoked = true;
     return await this.ovToolClient().addResource({ ...input, workspace: this.config.workspace });
+  }
+
+  async openvikingTaskStatus(input, caller) {
+    // External chats must not inspect internal OpenViking background tasks.
+    const recent = this.store?.db
+      ? this.store.db.prepare('SELECT seq, event_json FROM connector_events ORDER BY seq DESC LIMIT 20').all()
+        .filter((row) => this.hasTurnInput(row.seq))
+      : [];
+    if (recent.length > 0 && recent.every((row) => {
+      try { return Boolean(normalizeEvent(JSON.parse(row.event_json)).external); } catch { return false; }
+    })) {
+      throw blocked('external_chat_forbidden', 'Checking internal OpenViking background tasks is not allowed in external chats.');
+    }
+    caller.trace.invoked = true;
+    const result = await this.ovToolClient().taskStatus(input);
+    this.assertAuthority(caller.authority);
+    return result;
   }
 
   async openvikingManageSkill(input, caller) {

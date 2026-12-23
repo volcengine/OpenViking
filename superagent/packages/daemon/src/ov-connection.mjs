@@ -83,6 +83,13 @@ export class OVConnection {
     }, timeoutMs);
   }
 
+  async patch(route, body, { timeoutMs = this.timeoutMs } = {}) {
+    return this.send(route, {
+      method: 'PATCH', headers: this.headers,
+      body: JSON.stringify(body ?? {}),
+    }, timeoutMs);
+  }
+
   async delete(route, { timeoutMs = this.timeoutMs } = {}) {
     const { 'Content-Type': _json, ...headers } = this.headers;
     return this.send(route, { method: 'DELETE', headers }, timeoutMs);
