@@ -949,7 +949,7 @@ export class ActionService {
             throw new Error(actionEnum ? `action must be one of ${actionEnum.join(', ')}` : 'action is required');
           }
           const rule = tool.actionRules[effectiveInput.action];
-          if (rule && effectiveInput.as === 'bot' && !rule.allowed?.includes('as')) {
+          if (tool.identityInput && rule && effectiveInput.as === 'bot' && !rule.allowed?.includes('as')) {
             const { as: _ignored, ...rest } = effectiveInput;
             effectiveInput = rest;
           }

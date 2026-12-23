@@ -692,6 +692,24 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
       /as is not allowed for messages action="search"/,
     );
 
+    // Non-identity tools (task / timer) must still reject unexpected as="bot".
+    await assert.rejects(
+      () => service.call('task', {
+        action: 'stop',
+        task_id: 't1',
+        as: 'bot',
+      }, { authority: TOKEN }),
+      /as is not allowed for task action="stop"/,
+    );
+    await assert.rejects(
+      () => service.call('timer', {
+        action: 'list',
+        decision_id: 'e1',
+        as: 'bot',
+      }, { authority: TOKEN }),
+      /as is not allowed for timer action="list"/,
+    );
+
     // Full TOOLS catalog sweep (including conditional tools like listen_set, onboarding_*).
     for (const tool of TOOLS) {
       if (tool.compact === 'legacy') continue;
