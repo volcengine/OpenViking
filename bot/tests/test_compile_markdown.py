@@ -35,6 +35,7 @@ from vikingbot.compile.ops.shuffle import Shuffle, top_candidates_with_scores
 from vikingbot.compile.page_plan import SourcePlan, TopicCluster
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.pipeline_agent import (
+    InvalidDraft,
     StoredPageTool,
     resolve_output_citations,
     worker_tools,
@@ -1713,7 +1714,7 @@ async def test_http_agent_runner_refuses_what_publication_would_refuse(pipeline)
     output = f"{COMPILE_DRAFT_ROOT}/a1/output"
     pipeline.runner = http_runner(pipeline, [{**COMPLETED, "files": {"topic.md": "# T\n[[s9]]\n"}}])
 
-    with pytest.raises(ValueError, match="Unknown source markers"):
+    with pytest.raises(InvalidDraft, match="topic.md: Unknown source markers"):
         await pipeline.run_agent(output_job(pipeline))
     assert not await pipeline.files.sandbox.list_files(output, max_entries=None)
 

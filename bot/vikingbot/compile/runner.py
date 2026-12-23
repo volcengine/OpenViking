@@ -11,7 +11,7 @@ import httpx
 from vikingbot.agent.tools.filesystem import ReadFileTool
 from vikingbot.agent.tools.registry import ToolRegistry
 from vikingbot.compile.models import TURN_CUT_BY_OUTPUT_LIMIT, AgentReply
-from vikingbot.compile.pipeline_agent import StoredPageTool, worker_tools
+from vikingbot.compile.pipeline_agent import InvalidDraft, StoredPageTool, worker_tools
 from vikingbot.compile.renderer import validate_relative_file_path
 
 REQUEST_TIMEOUT_SECONDS = 60.0
@@ -167,8 +167,14 @@ class HttpAgentRunner:
             )
         tool = StoredPageTool(None, sandbox, self.pipeline.target, sources=job.cite)
         for relative, content in files.items():
-            path = f"{job.output}/{validate_relative_file_path(relative)}"
-            await sandbox.write_file_bytes(path, tool.stored(path, content.encode("utf-8")))
+            try:
+                path = f"{job.output}/{validate_relative_file_path(relative)}"
+                stored = tool.stored(path, content.encode("utf-8"))
+            except ValueError as exc:
+                # A returned file the pipeline would refuse gets the same fresh-draft retry as a
+                # badly written one, with the reason attached.
+                raise InvalidDraft(f"{relative}: {exc}") from exc
+            await sandbox.write_file_bytes(path, stored)
         return AgentReply(text=text, usage=usage)
 
     def _request(self, job, written):
