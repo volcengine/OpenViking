@@ -31,23 +31,47 @@ def _wait(runtime, operation):
     return run_async(runtime.run(lambda: operation))
 
 
+class _LoopLock:
+    """SQLRuntime 空闲后可能重启；锁与创建它的循环共用生命周期。"""
+
+    def __init__(self):
+        self.loop = None
+        self.lock = None
+
+    def current(self):
+        loop = asyncio.get_running_loop()
+        if self.loop is not loop:
+            self.loop = loop
+            self.lock = asyncio.Lock()
+        return self.lock
+
+
 class OperationLock:
     """Reentrant per synchronous call stack, including across async I/O."""
 
     def __init__(self, runtime):
         self.runtime = runtime
-        self.lock = asyncio.Lock()
+        self.lock = _LoopLock()
         self.owner = None
         self.depth = 0
 
     async def take(self, owner):
         if owner is not self.owner:
-            await self.lock.acquire()
+            await self.lock.current().acquire()
             self.owner = owner
         self.depth += 1
 
     def acquire(self):
-        _wait(self.runtime, self.take(getcurrent()))
+        owner = getcurrent()
+        if self.runtime.in_runtime_loop():
+            _wait(self.runtime, self.take(owner))
+        else:
+            # 同步调用的加锁和解锁是两个 runtime 操作；期间即使建池失败也要保活。
+            async def acquire():
+                await self.take(owner)
+                await self.runtime.acquire()
+
+            _wait(self.runtime, acquire())
         return True
 
     def __enter__(self):
@@ -63,7 +87,7 @@ class OperationLock:
         self.depth -= 1
         if not self.depth:
             self.owner = None
-            self.lock.release()
+            self.lock.current().release()
 
     def release(self):
         owner = getcurrent()
@@ -73,6 +97,7 @@ class OperationLock:
 
             async def release():
                 self.drop(owner)
+                await self.runtime.release()
 
             _wait(self.runtime, release())
 
@@ -198,18 +223,16 @@ class AsyncOperations:
         self._make_async_read_pool = make_async_read_pool
         self.write, self.read = make_pools()
         self.async_read: AsyncConnectionPool | None = None
-        self._async_read_lock = None
-        self._async_read_loop = None
+        self._async_read_lock = _LoopLock()
         self._lease: ContextVar[_Lease | None] = ContextVar("pgvector_transaction", default=None)
         self._reading = ContextVar("pgvector_read", default=False)
         self._autocommit_read = ContextVar("pgvector_autocommit_read", default=False)
         self._initialize = initialize
         self._initializing_task = None
-        self._lock = asyncio.Lock()
+        self._lock = _LoopLock()
         self._opened = False
         self._closed = False
         self._retry = False
-        self._loop = None
 
     @property
     def pools(self):
@@ -219,15 +242,11 @@ class AsyncOperations:
         """Return the shared autocommit pool used by dense queries and stateless reads."""
         if not self._opened:
             await self.open()
-        loop = asyncio.get_running_loop()
-        if self.async_read is not None and self._async_read_loop is loop:
+        if self.async_read is not None:
             if self._closed:
                 raise RuntimeError("pgvector adapter is closed")
             return self.async_read
-        if self._async_read_loop is not loop:
-            self._async_read_loop = loop
-            self._async_read_lock = asyncio.Lock()
-        async with self._async_read_lock:
+        async with self._async_read_lock.current():
             if self._closed:
                 raise RuntimeError("pgvector adapter is closed")
             if self.async_read is None:
@@ -249,15 +268,11 @@ class AsyncOperations:
     async def open(self):
         # After a failed cold start the last lease may release the runtime.
         # A retry can therefore run on a newly created event loop.
-        loop = asyncio.get_running_loop()
-        if self._opened and self._loop is loop:
+        if self._opened:
             if self._closed:
                 raise RuntimeError("pgvector adapter is closed")
             return
-        if self._loop is not loop:
-            self._loop = loop
-            self._lock = asyncio.Lock()
-        async with self._lock:
+        async with self._lock.current():
             if self._closed:
                 raise RuntimeError("pgvector adapter is closed")
             if self._opened:
@@ -383,7 +398,7 @@ class AsyncOperations:
             await self.runtime.release()
 
     async def aclose(self):
-        async with self._lock:
+        async with self._lock.current():
             if self._closed:
                 return
             self._closed = True

@@ -778,6 +778,9 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         from sqlalchemy.util.concurrency import greenlet_spawn
 
         async def write():
+            count = 1 if isinstance(data, dict) else len(data)
+            if count == 1:
+                return await greenlet_spawn(self.upsert, data)
             collection = await greenlet_spawn(self.get_collection)
             batches = self._normalized_upsert_batches(data)
 
@@ -786,7 +789,6 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
                 return batch, collection.prepare_upsert_data(batch)
 
             ids = []
-            count = 1 if isinstance(data, dict) else len(data)
             while len(ids) < count:
                 batch, encoded = await asyncio.to_thread(prepare)
                 try:

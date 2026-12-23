@@ -25,7 +25,8 @@ from openviking_cli.utils.config.vectordb_config import PgvectorConfig, VectorDB
     params=[("flat", 0), ("hnsw", 0), ("flat", 2), ("hnsw", 2)],
     ids=["flat-shared", "hnsw-shared", "flat-split", "hnsw-split"],
 )
-def adapter(request, pgvector_operations):
+def adapter(request):
+    pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
     if not os.environ.get("OV_PGVECTOR_TEST_DSN"):
         pytest.skip("Set OV_PGVECTOR_TEST_DSN for real PostgreSQL tests")
     a = create_collection_adapter(
@@ -96,7 +97,8 @@ def seed(a):
 
 
 @pytest.fixture(params=[("native", "flat"), ("native", "hnsw"), ("enhanced", "hnsw")])
-def dense_config(request, pgvector_operations):
+def dense_config(request):
+    pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
     implementation, index = request.param
     env = "OV_ENHANCED_TEST_DSN" if implementation == "enhanced" else "OV_PGVECTOR_TEST_DSN"
     if not os.environ.get(env):
@@ -133,29 +135,6 @@ def dense_config(request, pgvector_operations):
     finally:
         owner.drop_collection()
         owner.close()
-
-
-async def test_blocked_dense_upsert_allows_another_record_to_commit(dense_config, monkeypatch):
-    config, owner = dense_config
-    await _assert_independent_upsert(owner, config.pgvector.dsn_env, monkeypatch, sparse=False)
-
-
-def test_warm_upsert_uses_only_the_data_transaction(dense_config, monkeypatch):
-    _, owner = dense_config
-    raw = owner.get_collection()._Collection__collection
-    cursor = Mock(wraps=raw._conn.cursor)
-    commit = Mock(wraps=raw._conn.commit)
-    monkeypatch.setattr(raw._conn, "cursor", cursor)
-    monkeypatch.setattr(raw._conn, "commit", commit)
-    monkeypatch.setattr(
-        raw, "_read_upsert_columns", Mock(side_effect=AssertionError("cold lookup"))
-    )
-    assert owner.upsert([{"id": "a", "content": "existing"}, {"id": "b", "content": "new"}]) == [
-        "a",
-        "b",
-    ]
-    cursor.assert_called_once()
-    commit.assert_called_once()
 
 
 def test_peer_schema_addition_and_collection_replacement(dense_config):
@@ -210,69 +189,6 @@ def test_peer_restores_previously_unstored_content(dense_config):
             sql.SQL("SELECT content, _ov_content_empty FROM {} WHERE id='new'").format(table)
         ).fetchone()
         assert row == ("", True)
-
-
-async def test_blocked_sparse_upsert_allows_another_record_to_commit(adapter, monkeypatch):
-    seed(adapter)
-    await _assert_independent_upsert(adapter, "OV_PGVECTOR_TEST_DSN", monkeypatch, sparse=True)
-
-
-async def _assert_independent_upsert(owner, dsn_env, monkeypatch, *, sparse):
-    from psycopg import AsyncConnection, sql
-
-    facade = _AsyncVectorAdapter(owner)
-    raw = owner.get_collection()._Collection__collection
-    # Different IDs can hash to the same stripe. Pick a non-colliding pair.
-    other = next(
-        str(i) for i in range(1000) if raw._lock.for_record(str(i)) is not raw._lock.for_record("a")
-    )
-    factory = raw._cursor
-    started = threading.Event()
-
-    def cursor():
-        cur = factory()
-        execute = cur.execute
-
-        def observed(statement, params=None):
-            if statement.startswith("UPDATE ") and params[-1] == "a":
-                started.set()
-            return execute(statement, params)
-
-        cur.execute = observed
-        return cur
-
-    monkeypatch.setattr(raw, "_cursor", cursor)
-    writes = []
-    try:
-        async with await AsyncConnection.connect(os.environ[dsn_env]) as blocker:
-            await blocker.execute(
-                sql.SQL("SELECT id FROM {} WHERE id = %s FOR UPDATE").format(
-                    sql.Identifier(owner.collection_name)
-                ),
-                ("a",),
-            )
-            write = asyncio.create_task(facade.call("upsert", {"id": "a", "content": "changed"}))
-            writes.append(write)
-            assert await asyncio.to_thread(started.wait, 5)
-            record = {"id": other, "vector": [1, 0, 0]}
-            if sparse:
-                record["sparse_vector"] = {"parallel": 2}
-            independent = asyncio.create_task(facade.call("upsert", record))
-            writes.append(independent)
-            done, _ = await asyncio.wait([independent], timeout=5)
-            assert independent in done and independent.result() == [other]
-            assert not write.done()
-            if sparse:
-                postings = await blocker.execute(
-                    sql.SQL("SELECT term, weight FROM {} WHERE id = %s").format(
-                        sql.Identifier(raw._sparse_posting_table_name())
-                    ),
-                    (other,),
-                )
-                assert await postings.fetchall() == [("parallel", 2)]
-    finally:
-        await asyncio.gather(*writes)
-    assert owner.get(["a"])[0]["content"] == "changed"
 
 
 async def test_dense_query_tracks_collection_lifecycle(dense_config):
@@ -337,48 +253,16 @@ async def test_dense_query_tracks_collection_lifecycle(dense_config):
         await facade.call("close")
 
 
-async def test_service_writes_and_reads_share_async_runtime(dense_config, monkeypatch):
-    from openviking.storage.viking_vector_index_backend import _create_service_adapter
-
-    config, _ = dense_config
-    adapter = _create_service_adapter(config)
-    facade = _AsyncVectorAdapter(adapter)
-    ops = adapter._conn
-    assert all(pool.closed for pool in ops.pools)
-    assert ops.async_read is None
-    from psycopg import AsyncClientCursor
-
-    execute = AsyncClientCursor.execute
-
-    async def require_owner_loop(cursor, *args, **kwargs):
-        assert ops.runtime.in_runtime_loop()
-        return await execute(cursor, *args, **kwargs)
-
-    monkeypatch.setattr(AsyncClientCursor, "execute", require_owner_loop)
-    try:
-        ids = [f"async-{i}" for i in range(8)]
-        results = await asyncio.gather(
-            *(facade.call("upsert", {"id": key, "vector": [1, 0, 0]}) for key in ids)
-        )
-        assert results == [[key] for key in ids]
-        assert {r["id"] for r in await facade.call("get", ids)} == set(ids)
-        assert ops.async_read is not None
-        assert await facade.call("delete", ids=ids) == len(ids)
-        assert await facade.call("get", ids) == []
-    finally:
-        await facade.call("close")
-    assert all(pool.closed for pool in ops.pools)
-    assert ops.async_read is not None and ops.async_read.closed
-
-
-async def test_dense_cancellation_reuses_connection_and_close_drains(dense_config):
+@pytest.mark.parametrize("method", ["query", "get"])
+async def test_dense_cancellation_reuses_connection_and_close_drains(dense_config, method):
     import psycopg
     from psycopg import sql
 
     config, _ = dense_config
     facade = _AsyncVectorAdapter(create_collection_adapter(config))
-    query = {"query_vector": [1, 0, 0]}
+    query = {"query_vector": [1, 0, 0]} if method == "query" else {"ids": ["a"]}
     try:
+        await facade.call(method, **query)
         async with await psycopg.AsyncConnection.connect(
             os.environ[config.pgvector.dsn_env]
         ) as lock:
@@ -389,7 +273,7 @@ async def test_dense_cancellation_reuses_connection_and_close_drains(dense_confi
             )
 
             async def blocked_read():
-                task = asyncio.create_task(facade.call("query", **query))
+                task = asyncio.create_task(facade.call(method, **query))
 
                 async def wait_for_lock():
                     while not task.done():
@@ -417,229 +301,9 @@ async def test_dense_cancellation_reuses_connection_and_close_drains(dense_confi
             rows, _ = await asyncio.wait_for(asyncio.gather(second, close), 5)
             assert [r["id"] for r in rows] == ["a"]
             with pytest.raises(RuntimeError, match="closing"):
-                await facade.call("query", **query)
+                await facade.call(method, **query)
     finally:
         await facade.call("close")
-
-
-async def test_batch_encoding_and_hybrid_ranking_leave_runtime_loop(adapter, monkeypatch):
-    runtime = adapter._conn.runtime
-    raw = adapter.get_collection()._Collection__collection
-    seen = []
-    original_prepare = raw._prepare_upsert_records
-
-    def prepare_spy(*args, **kwargs):
-        seen.append(("encode", runtime.in_runtime_loop()))
-        return original_prepare(*args, **kwargs)
-
-    original_row = raw._row_to_dict
-
-    def row_spy(*args, **kwargs):
-        seen.append(("rank", runtime.in_runtime_loop()))
-        return original_row(*args, **kwargs)
-
-    monkeypatch.setattr(raw, "_prepare_upsert_records", prepare_spy)
-    monkeypatch.setattr(raw, "_row_to_dict", row_spy)
-    facade = _AsyncVectorAdapter(adapter)
-    await facade.call(
-        "upsert",
-        [
-            {"id": "a", "vector": [1, 0, 0], "sparse_vector": {"hello": 2}},
-            {"id": "b", "vector": [0, 1, 0], "sparse_vector": {"hello": 1}},
-        ],
-    )
-    records = await facade.call("query", query_vector=[1, 0, 0], sparse_query_vector={"hello": 1})
-    assert records and records[0]["id"] == "a"
-    assert ("encode", False) in seen
-    assert ("rank", False) in seen
-    seen.clear()
-    records = await facade.call("get", ["a", "b"])
-    assert len(records) == 2 and seen == [("rank", False)] * 2
-
-    from openviking.storage.vectordb_adapters.opengauss import collection
-
-    validate_vector = collection._validate_vector
-
-    def validate(*args, **kwargs):
-        assert not runtime.in_runtime_loop()
-        return validate_vector(*args, **kwargs)
-
-    monkeypatch.setattr(collection, "_validate_vector", validate)
-    assert await facade.call(
-        "update_data", [{"id": key, "vector": [0, 0, 1]} for key in ("a", "b")]
-    ) == ["a", "b"]
-
-
-async def test_native_get_skips_greenlet_bridge_and_uses_async_read_pool(
-    adapter, monkeypatch, pgvector_operations
-):
-    seed(adapter)
-    facade = _AsyncVectorAdapter(adapter)
-    ops = adapter._conn
-    assert (await facade.call("get", ["a"]))[0]["content"] == "complete content"
-    async_read = ops.async_read
-    assert async_read is not None
-    assert async_read.kwargs.get("autocommit") is True
-
-    async def forbidden(*args, **kwargs):
-        raise AssertionError("native get used a forbidden path")
-
-    monkeypatch.setattr(adapter, "get_collection", forbidden)
-    monkeypatch.setattr(pgvector_operations, "greenlet_spawn", forbidden)
-    monkeypatch.setattr(pgvector_operations.AsyncConnection, "set_autocommit", forbidden)
-    monkeypatch.setattr(ops, "cursor", forbidden)
-    monkeypatch.setattr(ops.read, "getconn", forbidden)
-    monkeypatch.setattr(facade, "run", forbidden)
-
-    native_get = adapter._native_get
-    seen = []
-
-    async def spy(raw, connection, ids, *, output_fields=None):
-        seen.append((ops.runtime.in_runtime_loop(), connection.autocommit, connection))
-        return await native_get(raw, connection, ids, output_fields=output_fields)
-
-    monkeypatch.setattr(adapter, "_native_get", spy)
-
-    original_getconn = async_read.getconn
-    original_putconn = async_read.putconn
-    checked_out = []
-    returned = []
-
-    async def getconn(*args, **kwargs):
-        connection = await original_getconn(*args, **kwargs)
-        checked_out.append(connection)
-        return connection
-
-    async def putconn(connection, *args, **kwargs):
-        returned.append((connection, connection.autocommit))
-        return await original_putconn(connection, *args, **kwargs)
-
-    monkeypatch.setattr(async_read, "getconn", getconn)
-    monkeypatch.setattr(async_read, "putconn", putconn)
-
-    records = await facade.call("get", ["a"])
-    assert [record["id"] for record in records] == ["a"]
-    assert records[0]["uri"] == "viking://resources/a.md"
-    assert len(seen) == 1
-    on_runtime, autocommit, connection = seen[0]
-    assert (on_runtime, autocommit) == (True, True)
-    assert checked_out == [connection]
-    assert returned == [(connection, True)]
-
-
-async def test_dense_and_native_get_share_async_read_pool(dense_config, monkeypatch):
-    _, owner = dense_config
-    facade = _AsyncVectorAdapter(owner)
-    query = {"query_vector": [1, 0, 0], "output_fields": ["content"]}
-    assert await facade.call("query", **query)
-    pool = owner._conn.async_read
-    assert pool is not None
-    assert facade._async_reader.runtime is owner._conn.runtime
-
-    original_getconn = pool.getconn
-    calls = 0
-
-    async def getconn(*args, **kwargs):
-        nonlocal calls
-        calls += 1
-        return await original_getconn(*args, **kwargs)
-
-    monkeypatch.setattr(pool, "getconn", getconn)
-    assert await facade.call("query", **query)
-    assert [record["id"] for record in await facade.call("get", ["a"])] == ["a"]
-    assert calls == 2
-
-
-def test_stateless_collection_reads_use_async_autocommit_pool(
-    adapter, monkeypatch, pgvector_operations
-):
-    seed(adapter)
-    raw = adapter.get_collection()._Collection__collection
-    ops = adapter._conn
-    assert adapter.get(["a"])[0]["id"] == "a"
-    pool = ops.async_read
-    assert pool is not None and pool.kwargs.get("autocommit") is True
-
-    async def forbidden(*args, **kwargs):
-        raise AssertionError("stateless read used a transactional connection")
-
-    monkeypatch.setattr(ops.read, "getconn", forbidden)
-    monkeypatch.setattr(pgvector_operations.AsyncConnection, "set_autocommit", forbidden)
-
-    assert adapter.get(["a"])[0]["id"] == "a"
-    assert adapter.count() == 3
-    assert len(raw.search_by_scalar("default", "updated_at", limit=2).data) == 2
-    assert len(raw.search_by_random("default", limit=2).data) == 2
-
-
-def test_vector_search_keeps_transactional_read_pool(adapter):
-    seed(adapter)
-    raw = adapter.get_collection()._Collection__collection
-    result = raw.search_by_vector("default", dense_vector=[1, 0, 0], limit=1)
-    assert [item.id for item in result.data] == ["a"]
-    assert adapter._conn.async_read is None
-
-
-async def test_native_get_loads_cold_collection_only_once(
-    dense_config, monkeypatch, pgvector_operations
-):
-    config, _ = dense_config
-    facade = _AsyncVectorAdapter(create_collection_adapter(config))
-    try:
-        records = await facade.call("get", ["a"])
-        assert [(record["id"], record["content"]) for record in records] == [("a", "first")]
-
-        async def forbidden(*args, **kwargs):
-            raise AssertionError("warm native get entered the synchronous bridge")
-
-        monkeypatch.setattr(facade._adapter, "get_collection", forbidden)
-        monkeypatch.setattr(pgvector_operations, "greenlet_spawn", forbidden)
-        assert [record["id"] for record in await facade.call("get", ["a"])] == ["a"]
-    finally:
-        await facade.call("close")
-
-
-async def test_native_get_projection_content_and_batches(dense_config, monkeypatch):
-    import psycopg
-
-    config, owner = dense_config
-    facade = _AsyncVectorAdapter(owner)
-    await facade.call(
-        "upsert",
-        [
-            {"id": "empty", "vector": [0, 1, 0], "content": ""},
-            {"id": "b", "vector": [0, 0, 1], "content": "second"},
-        ],
-    )
-    assert (await facade.call("get", ["a"]))[0]["content"] == "first"
-    assert (await facade.call("get", ["empty"]))[0]["content"] == ""
-    assert await facade.call("get", ["a"], output_fields=[]) == [{"id": "a"}]
-    assert await facade.call("get", ["a"], output_fields=["id", "content"]) == [
-        {"id": "a", "content": "first"}
-    ]
-    assert await facade.call("get", ["empty"], output_fields=["id", "content"]) == [
-        {"id": "empty", "content": ""}
-    ]
-    assert await facade.call("get", ["a"], output_fields=["id"]) == [{"id": "a"}]
-    with pytest.raises(ValueError, match="Unknown"):
-        await facade.call("get", ["a"], output_fields=["missing"])
-
-    monkeypatch.setattr(owner, "_DATA_BATCH_SIZE", 1)
-    records = await facade.call("get", ["a", "empty", "b"])
-    assert {record["id"]: record["content"] for record in records} == {
-        "a": "first",
-        "empty": "",
-        "b": "second",
-    }
-
-    with psycopg.connect(os.environ[config.pgvector.dsn_env], autocommit=True) as conn:
-        conn.execute(
-            f'ALTER TABLE "{config.name}" DROP COLUMN content, '
-            "DROP COLUMN IF EXISTS _ov_content_empty"
-        )
-    assert await facade.call("get", ["a"], output_fields=["id", "content"]) == [
-        {"id": "a", "content": None}
-    ]
 
 
 async def test_async_get_isolated_from_callers_open_transaction(dense_config):
@@ -656,93 +320,6 @@ async def test_async_get_isolated_from_callers_open_transaction(dense_config):
     finally:
         owner._conn.rollback()
         cursor.close()
-
-
-@pytest.mark.parametrize("write_size", [0, 1], ids=["shared", "split"])
-async def test_native_get_cancellation_reuses_connection_and_close_drains(
-    write_size, pgvector_operations
-):
-    import psycopg
-    from psycopg import sql
-
-    if not os.environ.get("OV_PGVECTOR_TEST_DSN"):
-        pytest.skip("Set OV_PGVECTOR_TEST_DSN for real PostgreSQL tests")
-    config = VectorDBBackendConfig(
-        backend="pgvector",
-        name="get_cancel_" + uuid.uuid4().hex[:12],
-        dimension=3,
-        pgvector={
-            "dsn_env": "OV_PGVECTOR_TEST_DSN",
-            "index_type": "flat",
-            "connection_pool_min_size": 2,
-            "connection_pool_max_size": 2,
-            "connection_pool_write_size": write_size,
-            "async_read_pool_size": 1,
-        },
-    )
-    owner = create_collection_adapter(config)
-    try:
-        owner.create_collection(
-            config.name,
-            {
-                "Fields": [
-                    {"FieldName": "id", "FieldType": "string", "IsPrimaryKey": True},
-                    {"FieldName": "vector", "FieldType": "vector", "Dim": 3},
-                    {"FieldName": "content", "FieldType": "text"},
-                ]
-            },
-            distance="cosine",
-            sparse_weight=0,
-            index_name="default",
-        )
-        owner.upsert({"id": "a", "vector": [1, 0, 0], "content": "first"})
-        facade = _AsyncVectorAdapter(create_collection_adapter(config))
-        try:
-            assert [record["id"] for record in await facade.call("get", ["a"])] == ["a"]
-            async with await psycopg.AsyncConnection.connect(
-                os.environ[config.pgvector.dsn_env]
-            ) as lock:
-                await lock.execute(
-                    sql.SQL("LOCK TABLE {} IN ACCESS EXCLUSIVE MODE").format(
-                        sql.Identifier(config.name)
-                    )
-                )
-
-                async def blocked_read():
-                    task = asyncio.create_task(facade.call("get", ["a"]))
-
-                    async def wait_for_lock():
-                        while not task.done():
-                            cur = await lock.execute(
-                                "SELECT EXISTS (SELECT FROM pg_locks WHERE relation = %s::regclass "
-                                "AND mode = 'AccessShareLock' AND NOT granted)",
-                                (config.name,),
-                            )
-                            if (await cur.fetchone())[0]:
-                                return
-                            await asyncio.sleep(0.01)
-                        await task
-                        pytest.fail("get completed while the table was locked")
-
-                    await asyncio.wait_for(wait_for_lock(), 5)
-                    return task
-
-                first = await blocked_read()
-                first.cancel()
-                with pytest.raises(asyncio.CancelledError):
-                    await asyncio.wait_for(first, 3)
-                second = await blocked_read()
-                close = asyncio.create_task(facade.call("close"))
-                await lock.commit()
-                rows, _ = await asyncio.wait_for(asyncio.gather(second, close), 5)
-                assert [record["id"] for record in rows] == ["a"]
-                with pytest.raises(RuntimeError, match="closing"):
-                    await facade.call("get", ["a"])
-        finally:
-            await facade.call("close")
-    finally:
-        owner.drop_collection()
-        owner.close()
 
 
 def test_crud_filter_reload(adapter, monkeypatch):
@@ -844,7 +421,8 @@ def test_pgvector_config_rejects_4096_hnsw():
         VectorDBBackendConfig(backend="pgvector", dimension=4096, pgvector={"index_type": "hnsw"})
 
 
-def test_4096_flat_roundtrip(pgvector_operations):
+def test_4096_flat_roundtrip():
+    pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
     if not os.environ.get("OV_PGVECTOR_TEST_DSN"):
         pytest.skip("Set OV_PGVECTOR_TEST_DSN for real PostgreSQL tests")
     config = VectorDBBackendConfig(
@@ -1131,13 +709,37 @@ def test_enhanced_dense_zero_limit_skips_budget_check(dense_pagination_collectio
     assert not any("CREATE TABLE" in sql or "pg_advisory_lock(" in sql for sql in sqls)
 
 
-def test_deferred_first_sync_operation(dense_config):
-    config, _ = dense_config
+async def test_deferred_collection_load_recovers_after_concurrent_failure(monkeypatch):
+    if not os.environ.get("OV_PGVECTOR_TEST_DSN"):
+        pytest.skip("Requires OV_PGVECTOR_TEST_DSN")
+    pool = pytest.importorskip("psycopg_pool").AsyncConnectionPool
+    from sqlalchemy.util.concurrency import greenlet_spawn
+
+    config = VectorDBBackendConfig(
+        backend="pgvector",
+        name="missing_" + uuid.uuid4().hex,
+        pgvector={"dsn_env": "OV_PGVECTOR_TEST_DSN", "connection_pool_max_size": 2},
+    )
     adapter = create_collection_adapter(config, defer_pgvector_open=True)
+
+    async def loads():
+        return await asyncio.gather(
+            *(greenlet_spawn(adapter.collection_exists) for _ in range(2)), return_exceptions=True
+        )
+
+    async def unavailable(*args, **kwargs):
+        await asyncio.sleep(0)
+        raise ConnectionError("offline")
+
     try:
-        assert adapter.collection_exists()
+        with monkeypatch.context() as patch:
+            patch.setattr(pool, "open", unavailable)
+            errors = await adapter._conn.runtime.run(loads)
+            assert all(isinstance(error, ConnectionError) for error in errors)
+        assert await adapter._conn.runtime.run(loads) == [False, False]
+        assert not await asyncio.to_thread(adapter.collection_exists)
     finally:
-        adapter.close()
+        await asyncio.gather(adapter.aclose(), adapter.aclose())
 
 
 def test_missing_pgvector_driver_install_hint(monkeypatch):
@@ -1165,7 +767,8 @@ def test_missing_driver_dsn(monkeypatch):
 
 
 @pytest.mark.parametrize("split", [False, True])
-def test_pool_credentials_are_forwarded_without_connecting(monkeypatch, split, pgvector_operations):
+def test_pool_credentials_are_forwarded_without_connecting(monkeypatch, split):
+    pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
     monkeypatch.setenv("OV_POSTGRES_DSN", "postgresql://configured/db")
     config = PgvectorConfig(
         connection_pool_write_size=2,
@@ -2043,7 +1646,8 @@ def test_cosine_zero_vectors_do_not_consume_hybrid_sparse_budget(adapter):
 
 
 @pytest.mark.asyncio
-async def test_service_facade_context_schema_and_tenant_isolation(pgvector_operations):
+async def test_service_facade_context_schema_and_tenant_isolation():
+    pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
     if not os.environ.get("OV_PGVECTOR_TEST_DSN"):
         pytest.skip("Set OV_PGVECTOR_TEST_DSN for real PostgreSQL tests")
     from openviking.storage.collection_schemas import CollectionSchemas

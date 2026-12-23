@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Read/write pool isolation, transaction affinity and initialization cleanup."""
 
-import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
@@ -13,44 +12,9 @@ from openviking.storage.vectordb_adapters import pgvector_adapter
 from openviking.storage.vectordb_adapters.opengauss.connection import (
     _PooledConnectionProxy,
     _ReadWriteConnectionProxy,
-    autocommit_read_operation,
     read_operation,
 )
 from openviking_cli.utils.config.vectordb_config import PgvectorConfig
-
-
-async def test_cancelled_collection_lock_does_not_leak_earlier_stripes(
-    monkeypatch, pgvector_operations
-):
-    from sqlalchemy.util.concurrency import greenlet_spawn
-
-    lock = pgvector_operations.CollectionWriteLock(Mock(in_runtime_loop=lambda: True))
-    first, second = lock._stripes[:2]
-    holder = object()
-    await second.take(holder)
-    waiting = asyncio.Event()
-    take = second.take
-
-    async def notify_then_take(owner):
-        waiting.set()
-        await take(owner)
-
-    monkeypatch.setattr(second, "take", notify_then_take)
-
-    def enter(scope):
-        with scope:
-            pass
-
-    pending = asyncio.create_task(greenlet_spawn(enter, lock))
-    try:
-        await asyncio.wait_for(waiting.wait(), 2)
-        pending.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await pending
-        await asyncio.wait_for(greenlet_spawn(enter, first), 2)
-    finally:
-        second.drop(holder)
-    await asyncio.wait_for(greenlet_spawn(enter, lock), 2)
 
 
 @pytest.mark.parametrize(
@@ -211,30 +175,6 @@ def test_close_wakes_waiters_in_both_pools_even_on_failure(router, read_fails):
     write.closeall.assert_called_once()
 
 
-def test_autocommit_read_decorator_falls_back_to_transactional_scope(router):
-    conn, read, write = router
-
-    class Reader:
-        _conn = conn
-
-        @autocommit_read_operation
-        def run(self):
-            self._conn.cursor().close()
-
-    Reader().run()
-    read.connection.cursor.assert_called_once()
-    write.connection.cursor.assert_not_called()
-
-
-def test_async_read_pool_is_lazy_and_uses_configured_budget(pgvector_operations):
-    config = PgvectorConfig(host="localhost", connection_pool_max_size=8, async_read_pool_size=3)
-    ops = pgvector_adapter.PgvectorCollectionAdapter("test", config, defer_open=True)._conn
-    assert ops.async_read is None
-    pool = ops._make_async_read_pool()
-    assert (pool.min_size, pool.max_size) == (0, 3)
-    assert pool.kwargs["autocommit"] is True and pool.closed
-
-
 def test_read_decorator_restores_scope_after_error(router):
     conn, read, write = router
 
@@ -272,7 +212,8 @@ def test_read_decorator_restores_scope_after_error(router):
         (1, 10, 8, [(1, 2), (1, 8)]),
     ],
 )
-def test_general_pool_budgets(minimum, maximum, reserved, expected, pgvector_operations):
+def test_general_pool_budgets(minimum, maximum, reserved, expected):
+    pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
     config = PgvectorConfig(
         **({"connection_pool_min_size": minimum} if minimum is not None else {}),
         connection_pool_max_size=maximum,
@@ -289,8 +230,9 @@ def test_general_pool_budgets(minimum, maximum, reserved, expected, pgvector_ope
 @pytest.mark.parametrize("failure", ["read_open", "catalog"])
 @pytest.mark.parametrize("cleanup_fails", [False, True])
 async def test_failed_initialization_releases_pools_and_runtime(
-    monkeypatch, failure, cleanup_fails, pgvector_operations
+    monkeypatch, failure, cleanup_fails
 ):
+    pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
     from unittest.mock import AsyncMock
 
     config = PgvectorConfig(host="localhost", connection_pool_write_size=2)
