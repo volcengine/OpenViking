@@ -118,13 +118,12 @@ test('the console advertises and runs an allowed host command with its arguments
     },
     {
       commandOptions: {
-        hostCommandGroups: [{ key: 'custom', label: 'Custom commands' }],
         hostCommands: [
           {
             name: 'custom fields',
             description: 'Read example fields',
             usage: 'ov custom fields <name>',
-            group: 'custom',
+            group: 'core',
             async execute(args, signal) {
               seen = { args, signal };
               return { variant: 'text', text: 'Example fields' };
@@ -136,7 +135,6 @@ test('the console advertises and runs an allowed host command with its arguments
   );
   try {
     await host.execute('ov help');
-    assert.match(host.records.at(-1).textContent, /Custom commands/);
     assert.match(host.records.at(-1).textContent, /custom fields/);
     await host.execute('/custom fields "quoted name"');
     assert.equal(seen.args, '"quoted name"');

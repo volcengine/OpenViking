@@ -1,4 +1,4 @@
-import { Button, Divider } from '@arco-design/web-react';
+import { Button, Divider, Drawer } from '@arco-design/web-react';
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { useTrack } from '../../shared/analytics/use-track.js';
 import {
@@ -8,7 +8,6 @@ import {
 
 import { getI18nLocale } from '../../i18n/instance.js';
 import { useI18nRevision } from '../../shared/locale-context.js';
-import { Drawer } from '../../shared/primitives/drawer/index.js';
 import { useId, useRef, useState } from 'react';
 import { ConnectAgentIcon, ImportIcon } from '../../icons/index.js';
 import { ImportResourcesButton } from './import-resources-button.js';
@@ -17,31 +16,23 @@ import { resolveFileBrowserActionBarLabels } from './labels.js';
 import { AgentConnect } from '../agent-connect/index.js';
 import type { FileBrowserActionBarProps } from './types.js';
 
-export type {
-  FileBrowserActionBarLabels,
-  FileBrowserActionBarProps,
-} from './types.js';
-
 /**
  * 文件浏览操作栏：连接 Agent 与导入资源。
  *
- * 传入 agentConnect 时内置右侧接入抽屉，回调仍可单独用于宿主自定义接入。
+ * 传入 agentConnect 时内置右侧接入抽屉，也可通过插槽渲染自定义接入。
  * 没有可见操作时不渲染操作栏，导入操作支持宿主包装默认按钮。
  *
  * The file browser action bar: connect an agent, import resources.
  *
- * agentConnect enables the right-side drawer; callbacks also support host-owned flows.
+ * agentConnect enables the right-side drawer; a slot supplies a host-owned entry.
  * Nothing renders without visible actions; hosts can wrap the default import button.
  */
 function FileBrowserActionBarView({
-  locale: _locale,
   agentConnect,
-  agentConnectOpen,
-  onAgentConnectOpenChange,
-  onConnectAgent,
-  onConnectAgentIntent,
+  connectAgent: ConnectAgent,
   onImportResources,
-  renderImportResources,
+  importDisabled = false,
+  importResources: ImportResources,
   labels,
   className,
   ...rest
@@ -51,29 +42,48 @@ function FileBrowserActionBarView({
   const connectExposure = useExposure('file_browser_connect_agent_show');
   const triggerRef = useRef<HTMLButtonElement>(null);
   const drawerId = useId();
-  const [internalDrawerOpen, setInternalDrawerOpen] = useState(false);
-  const drawerOpen = agentConnectOpen ?? internalDrawerOpen;
+  const [drawerOpen, requestDrawerOpen] = useState(false);
   const drawerExposure = useOpenExposure(
     'file_browser_agent_connect_drawer_show',
     drawerOpen,
   );
-  const requestDrawerOpen = (open: boolean) => {
-    if (open === drawerOpen) {
-      return;
-    }
-    if (agentConnectOpen === undefined) {
-      setInternalDrawerOpen(open);
-    }
-    onAgentConnectOpenChange?.(open);
-  };
   const text = resolveFileBrowserActionBarLabels(labels);
-  const showConnect = Boolean(agentConnect || onConnectAgent);
+  const showConnect = Boolean(agentConnect || ConnectAgent);
+  const connectButton = (
+    <Button
+      ref={(node) => {
+        triggerRef.current = node instanceof HTMLButtonElement ? node : null;
+        connectExposure?.(triggerRef.current);
+      }}
+      htmlType="button"
+      type="text"
+      className="ov-file-browser-action-bar__action ov-inline-button"
+      aria-haspopup={agentConnect ? 'dialog' : undefined}
+      aria-controls={agentConnect ? drawerId : undefined}
+      aria-expanded={agentConnect ? drawerOpen : undefined}
+      onClick={() => {
+        track('file_browser_connect_agent_click');
+        if (agentConnect) {
+          requestDrawerOpen(true);
+        }
+      }}
+    >
+      <span className="ov-file-browser-action-bar__icon" aria-hidden="true">
+        <ConnectAgentIcon />
+      </span>
+      <span className="ov-file-browser-action-bar__label">
+        {text.connectAgent}
+      </span>
+    </Button>
+  );
   const importButton = (
     <ImportResourcesButton
+      disabled={importDisabled}
       htmlType="button"
       type="text"
       className="ov-file-browser-action-bar__action ov-inline-button"
       onClick={() => {
+        if (importDisabled) return;
         track('file_browser_import_resources_click');
         onImportResources?.();
       }}
@@ -86,11 +96,11 @@ function FileBrowserActionBarView({
       </span>
     </ImportResourcesButton>
   );
-  const importEntry = renderImportResources
-    ? renderImportResources(importButton)
-    : onImportResources
-      ? importButton
-      : null;
+  const importEntry = ImportResources ? (
+    <ImportResources trigger={importButton} disabled={importDisabled} />
+  ) : ImportResources === undefined && onImportResources ? (
+    importButton
+  ) : null;
   const showImport =
     importEntry !== null &&
     importEntry !== undefined &&
@@ -106,36 +116,10 @@ function FileBrowserActionBarView({
         .filter(Boolean)
         .join(' ')}
     >
-      {showConnect ? (
-        <Button
-          ref={(node) => {
-            triggerRef.current =
-              node instanceof HTMLButtonElement ? node : null;
-            connectExposure?.(triggerRef.current);
-          }}
-          htmlType="button"
-          type="text"
-          className="ov-file-browser-action-bar__action ov-inline-button"
-          aria-haspopup={agentConnect ? 'dialog' : undefined}
-          aria-controls={agentConnect ? drawerId : undefined}
-          aria-expanded={agentConnect ? drawerOpen : undefined}
-          onMouseEnter={onConnectAgentIntent}
-          onFocus={onConnectAgentIntent}
-          onClick={() => {
-            track('file_browser_connect_agent_click');
-            if (agentConnect) {
-              requestDrawerOpen(true);
-            }
-            onConnectAgent?.();
-          }}
-        >
-          <span className="ov-file-browser-action-bar__icon" aria-hidden="true">
-            <ConnectAgentIcon />
-          </span>
-          <span className="ov-file-browser-action-bar__label">
-            {text.connectAgent}
-          </span>
-        </Button>
+      {ConnectAgent && !agentConnect ? (
+        <ConnectAgent trigger={connectButton} />
+      ) : showConnect ? (
+        connectButton
       ) : null}
       {/* 分隔线只在两个操作都在时出现：一个操作没有相邻项可分隔。 */}
       {/* The divider appears only when both entries are present: a single entry has
@@ -148,16 +132,24 @@ function FileBrowserActionBarView({
       ) : null}
       {agentConnect ? (
         <Drawer
-          id={drawerId}
-          open={drawerOpen}
+          visible={drawerOpen}
           title={text.connectAgent}
-          closeLabel={text.close}
-          triggerRef={triggerRef}
-          lang={getI18nLocale()}
-          className="ov-file-browser-action-bar__drawer"
-          onClose={() => requestDrawerOpen(false)}
+          width="min(1000px, 100vw)"
+          footer={null}
+          unmountOnExit
+          escToExit
+          maskClosable
+          wrapClassName="ov-file-browser-action-bar__drawer"
+          bodyStyle={{ display: 'flex', flexDirection: 'column', padding: 0 }}
+          onCancel={() => requestDrawerOpen(false)}
+          afterClose={() => triggerRef.current?.focus()}
         >
-          <div ref={drawerExposure}>
+          <div
+            id={drawerId}
+            ref={drawerExposure}
+            lang={getI18nLocale()}
+            className="ov-file-browser-action-bar__drawer-body"
+          >
             <AgentConnect {...agentConnect} />
           </div>
         </Drawer>

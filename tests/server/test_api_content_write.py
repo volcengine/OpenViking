@@ -186,7 +186,7 @@ async def test_single_write_bypasses_tasks_and_queues(
     from unittest.mock import AsyncMock, Mock
 
     from openviking.server.identity import RequestContext, Role
-    from openviking.service.task_tracker import TaskTracker
+    from openviking.service.task.tracker import TaskTracker
     from openviking.storage.queuefs.queue_manager import QueueManager
 
     create_task = AsyncMock(side_effect=AssertionError("unexpected task registration"))
@@ -196,6 +196,10 @@ async def test_single_write_bypasses_tasks_and_queues(
     parent_refresh = AsyncMock()
     monkeypatch.setattr(
         "openviking.storage.content_write.enqueue_directory_refresh", parent_refresh
+    )
+    ensure_parents = AsyncMock()
+    monkeypatch.setattr(
+        "openviking.storage.content_write.ensure_resource_parent_directories", ensure_parents
     )
     uri = "viking://resources/inline/example.md"
     content = "An inline write about a blue telescope."
@@ -223,11 +227,13 @@ async def test_single_write_bypasses_tasks_and_queues(
     if defer_processing:
         assert not record
         parent_refresh.assert_not_awaited()
+        ensure_parents.assert_not_awaited()
     else:
         assert record["abstract"]
         parent = uri.rsplit("/", 1)[0]
         parent_refresh.assert_awaited_once()
         assert parent_refresh.await_args.args == (parent, 1)
+        ensure_parents.assert_awaited_once()
     create_task.assert_not_awaited()
     get_queue.assert_not_called()
 
@@ -388,14 +394,14 @@ async def test_api_create_overwrites_the_same_file_and_updates_persisted_tags(cl
         (
             {"mode": "create", "tags": ["Team=Search"]},
             "first version",
-            {"team=search"},
+            {"Team=Search"},
         ),
         (
             {"mode": "create", "tags": ["env=prod"], "tag_mode": "append"},
             "replacement",
-            {"env=prod", "team=search"},
+            {"env=prod", "Team=Search"},
         ),
-        ({"mode": "replace"}, "plain replace", {"env=prod", "team=search"}),
+        ({"mode": "replace"}, "plain replace", {"env=prod", "Team=Search"}),
         ({"mode": "append", "tag_mode": "clear"}, "\naddition", set()),
     ):
         written = await client.post(

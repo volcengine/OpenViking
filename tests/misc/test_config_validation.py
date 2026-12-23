@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Test if config validators work correctly"""
 
+import json
 import sys
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -28,7 +30,11 @@ from openviking_cli.utils.config.open_viking_config import (
     is_valid_openviking_config,
 )
 from openviking_cli.utils.config.storage_config import StorageConfig
-from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig, VolcengineConfig
+from openviking_cli.utils.config.vectordb_config import (
+    PgvectorConfig,
+    VectorDBBackendConfig,
+    VolcengineConfig,
+)
 from openviking_cli.utils.config.vlm_config import VLMConfig
 
 
@@ -116,7 +122,8 @@ def test_agfs_validation():
         print(f"   Fail: {e}")
 
 
-def test_agfs_local_to_nas_enables_parallel_grep_plugin_param(tmp_path):
+def test_agfs_local_to_nas_enables_parallel_plugin_params(tmp_path):
+    """Verify NAS mounts enable both parallel plugin options."""
     config = AGFSConfig(backend="local_to_nas")
 
     plugins = _generate_plugin_config(config, tmp_path)
@@ -124,9 +131,11 @@ def test_agfs_local_to_nas_enables_parallel_grep_plugin_param(tmp_path):
     localfs_config = plugins["localfs"]["config"]
     assert localfs_config["local_dir"] == str(tmp_path / "viking")
     assert localfs_config["parallel_grep"] is True
+    assert localfs_config["parallel_stat"] is True
 
 
-def test_agfs_local_backend_keeps_parallel_grep_disabled_by_default(tmp_path):
+def test_agfs_local_backend_keeps_parallel_plugin_params_disabled_by_default(tmp_path):
+    """Verify local mounts leave both parallel plugin options disabled."""
     config = AGFSConfig(backend="local")
 
     plugins = _generate_plugin_config(config, tmp_path)
@@ -134,6 +143,7 @@ def test_agfs_local_backend_keeps_parallel_grep_disabled_by_default(tmp_path):
     localfs_config = plugins["localfs"]["config"]
     assert localfs_config["local_dir"] == str(tmp_path / "viking")
     assert "parallel_grep" not in localfs_config
+    assert "parallel_stat" not in localfs_config
 
 
 def test_agfs_s3_normalize_encoding_chars_defaults_to_target_set():
@@ -1374,6 +1384,52 @@ def test_opengauss_l1_requires_hnsw():
         )
 
 
+def test_pgvector_split_field_defaults_prefer_sslmode():
+    config = PgvectorConfig(dsn_env="OV_POSTGRES_DSN")
+    assert config.host == "127.0.0.1"
+    assert config.port == 5432
+    assert config.user == "postgres"
+    assert config.password == ""
+    assert config.db_name == "openviking"
+    assert config.sslmode == "prefer"
+
+
+def test_pgvector_split_fields_with_default_dsn_env_succeeds():
+    config = PgvectorConfig(host="pg.example.com", password="p@ss:w/rd")
+    assert config.host == "pg.example.com"
+    assert config.dsn_env == "OV_POSTGRES_DSN"
+    assert "dsn_env" not in config.model_fields_set
+    assert "host" in config.model_fields_set
+
+
+def test_pgvector_dsn_env_only_succeeds():
+    config = PgvectorConfig(dsn_env="MY_PG_DSN")
+    assert config.dsn_env == "MY_PG_DSN"
+
+
+@pytest.mark.parametrize(
+    "mode", ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"]
+)
+def test_pgvector_sslmode_is_accepted(mode):
+    config = PgvectorConfig(host="pg.example.com", sslmode=mode)
+    assert config.sslmode == mode
+
+
+def test_pgvector_sslmode_rejects_unknown_value():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="Invalid PostgreSQL sslmode"):
+        PgvectorConfig(host="pg.example.com", sslmode="reqire-typo")
+
+
+def test_pgvector_split_fields_and_explicit_dsn_env_are_mutually_exclusive():
+    with pytest.raises(ValueError, match="'host'.*cannot both be configured") as caught:
+        PgvectorConfig(dsn_env="MY_PG_DSN", host="pg.example.com")
+    assert "dsn_env" in str(caught.value)
+    with pytest.raises(ValueError, match="'host'.*'sslmode'.*cannot both be configured"):
+        PgvectorConfig(dsn_env="MY_PG_DSN", host="pg.example.com", sslmode="require")
+
+
 def test_vectordb_volcengine_api_key_auth_requires_host_or_region():
     try:
         VectorDBBackendConfig(
@@ -1575,10 +1631,215 @@ def _mysql_watch_store_config(watch_params):
     }
 
 
-def test_watch_store_defaults_to_file_and_rejects_unknown_providers():
+def test_watch_store_defaults_to_file_and_rejects_unknown_providers(tmp_path):
+    from openviking.server.config import load_server_config
+
     assert OpenVikingConfig.from_dict({}).storage.watch_store.provider == "file"
-    with pytest.raises(ValueError, match="'file', 'mysql', 'postgres' or 'sqlite'"):
+    with pytest.raises(ValueError, match=r"watch_store\.provider must be"):
         OpenVikingConfig.from_dict({"storage": {"watch_store": {"provider": "unknown"}}})
+
+    key = "a" * 43 + "="
+    data = {
+        "storage": {
+            "meta_store": {
+                "provider": "http",
+                "params": {
+                    "base_url": "https://store.internal",
+                    "token": "service",
+                    "encryption_key": key,
+                },
+            },
+            "agfs": {"coordination": {"provider": "memory"}},
+        },
+        "server": {
+            "account_store": {"bootstrap_default_account": False, "params": {"read_only": True}}
+        },
+    }
+    config = OpenVikingConfig.from_dict(data)
+    serialized = config.to_dict()
+    assert not {"task_store", "watch_store", "compile_store"} & serialized["storage"].keys()
+    storage = OpenVikingConfig.from_dict(serialized).storage
+    assert storage.build_watch_store(service_name="test", viking_fs=None).provider == "http"
+    assert storage.build_compile_store("test") is not None
+    path = tmp_path / "ov.conf"
+    path.write_text(json.dumps(data))
+    account = load_server_config(str(path)).account_store
+    assert account.provider == "http"
+    assert account.params["credential_encryption_key"].get_secret_value() == key
+    assert account.params["read_only"] and not account.bootstrap_default_account
+
+    data["server"]["account_store"]["provider"] = "file"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="only account policy"):
+        load_server_config(str(path))
+    data["storage"]["task_store"] = {"provider": "file"}
+    with pytest.raises(ValueError, match="cannot be combined"):
+        OpenVikingConfig.from_dict(data)
+
+
+def _sqlite_meta_params():
+    return {"encryption_key": "a" * 43 + "="}
+
+
+def test_sqlite_meta_store_paths_policy_and_secret_serialization(tmp_path):
+    from openviking.server.config import load_server_config
+
+    params = {**_sqlite_meta_params(), "busy_timeout_ms": 7200}
+    data = {
+        "storage": {
+            "workspace": str(tmp_path),
+            "meta_store": {"provider": " SQLite ", "params": params},
+        },
+        "server": {
+            "account_store": {"bootstrap_default_account": False, "params": {"read_only": False}}
+        },
+    }
+    config = OpenVikingConfig.from_dict(data)
+    assert config.storage.agfs.coordination.provider == "memory"
+    serialized = config.to_dict()
+    assert not {"task_store", "watch_store", "compile_store"} & serialized["storage"].keys()
+    assert OpenVikingConfig.from_dict(serialized).storage.meta_store.params == (
+        config.storage.meta_store.params
+    )
+    assert "a" * 43 not in config.model_dump_json()
+    assert "a" * 43 not in repr(config)
+    path = tmp_path / "ov.conf"
+    path.write_text(json.dumps(data))
+    account = load_server_config(str(path)).account_store
+    assert account.provider == "sqlite" and not account.bootstrap_default_account
+    assert account.params == {
+        "path": str(tmp_path / "_system/accounts.db"),
+        "busy_timeout_ms": 7200,
+    }
+    data["server"]["account_store"]["params"]["read_only"] = True
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="does not support account read_only"):
+        load_server_config(str(path))
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"encryption_key": "invalid-private-key"},
+        {**_sqlite_meta_params(), "busy_timeout_ms": 0},
+        {**_sqlite_meta_params(), "busy_timeout_ms": True},
+        {**_sqlite_meta_params(), "directory": "/tmp/metadata"},
+        {**_sqlite_meta_params(), "account": {"credential_storage": "encrypted"}},
+        {**_sqlite_meta_params(), "token": "http-only"},
+    ],
+)
+def test_sqlite_meta_store_rejects_invalid_parameters(params, tmp_path):
+    from openviking.server.config import load_server_config
+
+    data = {
+        "storage": {
+            "meta_store": {"provider": "sqlite", "params": params}
+        }
+    }
+    path = tmp_path / "ov.conf"
+    path.write_text(json.dumps(data))
+    for parse in (lambda: OpenVikingConfig.from_dict(data), lambda: load_server_config(str(path))):
+        with pytest.raises(ValueError) as error:
+            parse()
+        if "encryption_key" in params:
+            assert params["encryption_key"] not in str(error.value)
+
+
+def test_sqlite_meta_store_rejects_separate_backends(tmp_path):
+    with pytest.raises(ValueError, match="cannot be combined"):
+        StorageConfig(
+            workspace=str(tmp_path),
+            meta_store={"provider": "sqlite", "params": _sqlite_meta_params()},
+            task_store={"provider": "sqlite"},
+        )
+
+
+@pytest.mark.parametrize("initial_unified", [False, True])
+async def test_sqlite_meta_store_reuses_independent_data_after_reopen(tmp_path, initial_unified):
+    from openviking.server.config import load_server_config
+    from openviking.server.store_assembly import build_api_key_manager
+    from openviking.service.compile.targets import CompileLifecycle, new_record
+    from tests.resource.test_watch_store import create
+
+    @asynccontextmanager
+    async def build(unified):
+        storage_data = {"workspace": str(tmp_path)}
+        if unified:
+            storage_data["meta_store"] = {"provider": "sqlite", "params": _sqlite_meta_params()}
+            account_data = {"bootstrap_default_account": False}
+        else:
+            storage_data.update(
+                {
+                    "task_store": {"provider": "sqlite"},
+                    "watch_store": {
+                        "provider": "sqlite",
+                        "params": {
+                            "credential_encryption_key": _sqlite_meta_params()["encryption_key"]
+                        },
+                    },
+                    "compile_store": {"provider": "sqlite"},
+                }
+            )
+            account_data = {"provider": "sqlite", "bootstrap_default_account": False}
+        path = tmp_path / "ov.conf"
+        path.write_text(
+            json.dumps(
+                {
+                    "storage": storage_data,
+                    "server": {"account_store": account_data},
+                }
+            )
+        )
+        storage = OpenVikingConfig.from_dict({"storage": storage_data}).storage
+        account = load_server_config(str(path)).account_store
+        manager = build_api_key_manager(
+            "root",
+            None,
+            service_name="meta-test",
+            workspace=tmp_path,
+            account_store_provider=account.provider,
+            account_store_params=account.params,
+            bootstrap_default_account=account.bootstrap_default_account,
+        )
+        tracker = storage.build_task_tracker(None, service_name="meta-test")
+        watch = storage.build_watch_store(service_name="meta-test", viking_fs=None)
+        compile_store = storage.build_compile_store("meta-test")
+        stores = [manager, tracker, watch, compile_store]
+        async with AsyncExitStack() as stack:
+            for store in stores:
+                stack.push_async_callback(store.close)
+            await manager.load()
+            await tracker.load()
+            await watch.initialize()
+            await compile_store.load()
+            yield stores
+
+    async with build(initial_unified) as (manager, tracker, watch, compile_store):
+        assert await manager.list_accounts() == []
+        key = await manager.create_account("acme", "alice")
+        task = await tracker.create("compile", account_id="acme", user_id="alice")
+        watched = await create(watch, auth_state={"token": "watch-secret"})
+        record = new_record(
+            {
+                "from": ["viking://resources/source"],
+                "to": "viking://resources/output",
+                "skill": "viking://system/compile/example-skills/llm-wiki",
+            }
+        )
+        await compile_store.create_config("acme", "alice", "wiki", record)
+    async with build(not initial_unified) as (manager, tracker, watch, compile_store):
+        assert (await manager.resolve_identity(key)).user_id == "alice"
+        assert (await tracker.get(task.task_id, "acme", "alice")).task_id == task.task_id
+        assert (await watch.get_task(watched.task_id)).auth_state == {"token": "watch-secret"}
+        persisted = await CompileLifecycle(compile_store, None).get_config("acme", "alice", "wiki")
+        assert persisted["from"] == record["from"]
+        assert {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*.db")} == {
+            "_system/accounts.db",
+            "task_store/tasks.db",
+            "_system/watch/watch.db",
+            "compile_store/compile.db",
+        }
 
 
 def test_mysql_watch_store_requires_credential_encryption_key():
@@ -1633,6 +1894,11 @@ def test_legacy_watch_cache_selects_coordination_and_activates_shared_runtime(
         data["storage"]["watch_store"]["provider"] = store_provider
     if leader_provider is not None:
         data["watch_leader_provider"] = leader_provider
+    if leader_provider != "cache":
+        with pytest.raises(ValueError, match="watch_leader_provider|coordination.provider"):
+            OpenVikingConfig.from_dict(data)
+        data.pop("watch_leader_provider", None)
+        data["storage"]["agfs"] = {"coordination": {"provider": "cache"}}
     with pytest.raises(ValueError, match="top-level cache"):
         OpenVikingConfig.from_dict(data)
     data["cache"] = _redis_cache()
@@ -1658,6 +1924,10 @@ def test_explicit_coordination_provider_overrides_legacy_watch_cache(
     data["storage"]["agfs"] = {"coordination": coordination}
     if provider == "cache":
         data["cache"] = _redis_cache()
+    if leader_provider == "auto":
+        with pytest.raises(ValueError, match="watch_leader_provider"):
+            OpenVikingConfig.from_dict(data)
+        return
     config = OpenVikingConfig.from_dict(data)
     assert config.storage.agfs.coordination.provider == provider
 
@@ -1670,6 +1940,10 @@ def test_legacy_watch_local_selection_keeps_default_coordination(provider, store
         else {}
     )
     data["watch_leader_provider"] = provider
+    if provider == "auto":
+        with pytest.raises(ValueError, match="watch_leader_provider"):
+            OpenVikingConfig.from_dict(data)
+        return
     config = OpenVikingConfig.from_dict(data)
     assert config.storage.agfs.coordination.provider == "memory"
 
@@ -1919,54 +2193,6 @@ def test_expiry_uses_named_redis_runtime_without_cachefs(tmp_path):
     assert binding.to_binding_dict()["cache"]["runtime_enabled"] is True
 
 
-def test_directory_ttl_required_runtime_enables_binding_without_cachefs(tmp_path):
-    """Enable CacheRuntime when Directory TTL is the only cache consumer."""
-    config = OpenVikingConfig.from_dict(
-        {
-            "storage": {"workspace": str(tmp_path), "agfs": {}},
-            "cache": {
-                "instances": {
-                    "default": {"provider": "redis", "params": {}},
-                    "ttl": {"provider": "redis", "params": {}},
-                }
-            },
-        }
-    )
-
-    binding, _ = build_runtime_ragfs_binding_config(
-        config,
-        required_cache_instances={"Directory TTL": "ttl"},
-    )
-
-    assert binding.to_binding_dict()["cache"]["runtime_enabled"] is True
-
-
-def test_directory_ttl_rejects_non_redis_required_runtime(tmp_path):
-    """Reject a dynamic Runtime selected for Redis-scripted Directory TTL."""
-    config = OpenVikingConfig.from_dict(
-        {
-            "storage": {"workspace": str(tmp_path), "agfs": {}},
-            "cache": {
-                "instances": {
-                    "default": {"provider": "redis", "params": {}},
-                    "ttl": {
-                        "provider": "dynamic",
-                        "params": {"library": "/tmp/openviking-cache-provider.dylib"},
-                    },
-                }
-            },
-        }
-    )
-
-    binding, _ = build_runtime_ragfs_binding_config(
-        config,
-        required_cache_instances={"Directory TTL": "ttl"},
-    )
-
-    with pytest.raises(ValueError, match="Directory TTL requires cache instance 'ttl'"):
-        binding.to_binding_dict()
-
-
 def test_expiry_rejects_legacy_redis_configuration():
     with pytest.raises(ValueError, match="redis"):
         OpenVikingConfig.from_dict({"expiry": {"redis": {"endpoints": ["redis://localhost:6379"]}}})
@@ -2001,7 +2227,7 @@ def test_expiry_sqlite_configuration_and_backend_selection(tmp_path):
     assert not config.uses_redis_expiry()
 
 
-def test_compile_and_ttl_only_sqlite_expiry_defaults_are_resolved(tmp_path):
+def test_compile_only_and_explicit_sqlite_expiry_defaults_are_resolved(tmp_path):
     compile_config = OpenVikingConfig.from_dict(
         {
             "service_name": "compile",
@@ -2017,16 +2243,16 @@ def test_compile_and_ttl_only_sqlite_expiry_defaults_are_resolved(tmp_path):
         tmp_path / "compile" / "_system" / "expiry" / "expiry.db"
     )
 
-    ttl_config = OpenVikingConfig.from_dict(
+    expiry_config = OpenVikingConfig.from_dict(
         {
-            "service_name": "ttl",
-            "storage": {"workspace": str(tmp_path / "ttl")},
+            "service_name": "expiry",
+            "storage": {"workspace": str(tmp_path / "expiry")},
             "expiry": {"sqlite": {}},
         }
     )
-    assert ttl_config.expiry.service_name == "ttl"
-    assert ttl_config.expiry.sqlite.path == str(
-        tmp_path / "ttl" / "_system" / "expiry" / "expiry.db"
+    assert expiry_config.expiry.service_name == "expiry"
+    assert expiry_config.expiry.sqlite.path == str(
+        tmp_path / "expiry" / "_system" / "expiry" / "expiry.db"
     )
 
 

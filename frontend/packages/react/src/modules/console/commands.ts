@@ -90,7 +90,7 @@ export async function executeCommand(
   if (!matched) throw new ConsoleCommandError('unknownCommand');
   const { spec } = matched;
   if (
-    (spec.admin && !commandOptions?.allowAdminCommands) ||
+    (spec.admin && !commandOptions?.adminCommandsEnabled) ||
     commandOptions?.allowCommand?.(spec.name) === false
   ) {
     throw new ConsoleCommandError('unavailableCommand', spec.name);
@@ -138,7 +138,7 @@ export async function executeCommand(
   }
   const execution: CommandExecution = {
     signal: options.signal,
-    files: commandOptions?.files ?? browserCommandFiles,
+    files: browserCommandFiles,
     choosePackFile: commandOptions?.choosePackFile,
     onPackImported: commandOptions?.onPackImported,
     request: <T>(spec: OvRequestSpec) => {

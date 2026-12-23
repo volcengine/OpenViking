@@ -57,15 +57,11 @@ const COMMAND_GROUPS = {
 
 export function consoleCommandGroups(
   _locale: Locale,
-  options?: ConsoleCommandOptions,
 ): readonly CommandConsoleCommandGroup[] {
   const labels = resolveConsoleLocale().commandGroups;
-  return [
-    ...(Object.keys(COMMAND_GROUPS) as (keyof typeof COMMAND_GROUPS)[]).map(
-      (key) => ({ key, label: labels[key] }),
-    ),
-    ...(options?.hostCommandGroups ?? []),
-  ];
+  return (Object.keys(COMMAND_GROUPS) as (keyof typeof COMMAND_GROUPS)[]).map(
+    (key) => ({ key, label: labels[key] }),
+  );
 }
 
 export function consoleCommands(
@@ -80,7 +76,7 @@ export function consoleCommands(
   const catalog = new Map<string, CommandConsoleCommandDefinition>(
     COMMAND_SPECS.filter(
       (spec) =>
-        (!spec.admin || options?.allowAdminCommands) &&
+        (!spec.admin || options?.adminCommandsEnabled) &&
         options?.allowCommand?.(spec.name) !== false,
     ).map((spec) => {
       const guide = guides[spec.name];
@@ -184,7 +180,7 @@ export function createCommandHelp(
   const commands = consoleCommands(locale, options);
   return {
     variant: 'command-help',
-    sections: consoleCommandGroups(locale, options)
+    sections: consoleCommandGroups(locale)
       .filter(({ key }) => commands.some((command) => command.group === key))
       .map(({ key, label }) => ({
         key,

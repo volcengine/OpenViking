@@ -6,10 +6,7 @@ import pytest
 from openviking.session.memory.dataclass import MemoryFile
 from openviking.session.memory.utils.resource_refs import (
     contains_resource_uri,
-    content_references_resource,
-    extract_resource_uris,
     sync_memory_resource_refs,
-    unlink_resource_references_from_memory,
 )
 
 
@@ -24,22 +21,13 @@ def test_resource_refs_preserve_literal_filenames(name, encoded, bare):
     content = f"Source {uri}" if bare else f"[Source]({root}{encoded}#intro)"
     mf = MemoryFile(content=content, extra_fields={})
 
-    assert extract_resource_uris(content) == [uri]
     assert sync_memory_resource_refs(mf, source="compile")
     assert mf.extra_fields["resource_refs"][0]["resource_uri"] == uri
     assert f"]({root}{encoded}" in mf.content
     assert not sync_memory_resource_refs(mf, source="compile")
-    assert extract_resource_uris(mf.content) == [uri]
-    assert content_references_resource(mf.content, uri)
-    for other in {"a#one.md", "a%23one.md", "a#two.md", "a"} - {name}:
-        assert not content_references_resource(mf.content, root + other)
-        assert not unlink_resource_references_from_memory(mf, root + other)
-    assert unlink_resource_references_from_memory(mf, uri)
-    assert mf.content == "Source"
-    assert "resource_refs" not in mf.extra_fields
 
 
-def test_extract_resource_uris_stops_at_common_sentence_delimiters():
+def test_sync_memory_resource_refs_stops_at_common_sentence_delimiters():
     cases = [
         (
             "看了 viking://resources/images/foo.jpeg，觉得不错",
@@ -80,10 +68,12 @@ def test_extract_resource_uris_stops_at_common_sentence_delimiters():
     ]
 
     for content, expected in cases:
-        assert extract_resource_uris(content) == [expected]
+        mf = MemoryFile(content=content, extra_fields={})
+        assert sync_memory_resource_refs(mf, source="session.commit")
+        assert [ref["resource_uri"] for ref in mf.extra_fields["resource_refs"]] == [expected]
 
 
-def test_extract_resource_uris_does_not_match_resource_prefix_words():
+def test_sync_memory_resource_refs_does_not_match_resource_prefix_words():
     cases = [
         "viking://resources2/images/foo",
         "viking://resources-old/images/foo",
@@ -95,7 +85,8 @@ def test_extract_resource_uris_does_not_match_resource_prefix_words():
 
     for content in cases:
         assert not contains_resource_uri(content)
-        assert extract_resource_uris(content) == []
+        mf = MemoryFile(content=content, extra_fields={})
+        assert not sync_memory_resource_refs(mf, source="session.commit")
 
 
 def test_sync_memory_resource_refs_keeps_bare_uri_clean_before_chinese_punctuation():
@@ -179,39 +170,3 @@ def test_sync_memory_resource_refs_preserves_markdown_line_structure(content, ex
     assert sync_memory_resource_refs(mf, source="session.commit")
     assert mf.content == expected
     assert mf.extra_fields["resource_refs"][0]["resource_uri"] == "viking://resources/a"
-
-
-def test_unlink_resource_references_preserves_visible_markdown_text():
-    resource_uri = "viking://resources/images/2026/06/12/yueqian_jpeg"
-    child_uri = f"{resource_uri}/child.jpeg"
-    mf = MemoryFile(
-        content=(f"用户保存了[越前龙马照片]({resource_uri})。\n用户也保存了[子图]({child_uri})。"),
-        extra_fields={
-            "resource_refs": [
-                {"resource_uri": resource_uri, "source": "content.write"},
-                {"resource_uri": child_uri, "source": "content.write"},
-            ]
-        },
-    )
-
-    changed = unlink_resource_references_from_memory(mf, resource_uri, recursive=False)
-
-    assert changed is True
-    assert mf.content == f"用户保存了越前龙马照片。\n用户也保存了[子图]({child_uri})。"
-    assert mf.extra_fields["resource_refs"] == [
-        {"resource_uri": child_uri, "source": "content.write"}
-    ]
-
-
-def test_unlink_resource_references_removes_bare_uri_but_keeps_sentence():
-    resource_uri = "viking://resources/images/2026/06/12/yueqian_jpeg"
-    mf = MemoryFile(
-        content=f"用户保存了越前龙马照片 {resource_uri}。",
-        extra_fields={"resource_refs": [{"resource_uri": resource_uri}]},
-    )
-
-    changed = unlink_resource_references_from_memory(mf, resource_uri)
-
-    assert changed is True
-    assert mf.content == "用户保存了越前龙马照片。"
-    assert "resource_refs" not in mf.extra_fields

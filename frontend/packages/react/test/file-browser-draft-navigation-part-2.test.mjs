@@ -91,14 +91,16 @@ test('a host Wiki draft remains mounted when a cross-file selection is cancelled
   const view = await mount(
     tree(fetch, current, {
       ref,
-      onUriChange: (uri) => uriChanges.push(uri),
-      renderDashboard: () => 'Custom dashboard draft',
-      confirmResourceLeave: () =>
-        guard
-          ? new Promise((resolve) => {
-              resolveLeave = resolve;
-            })
-          : true,
+      onNavigate: ({ uri: uri }) => uriChanges.push(uri),
+      slots: { dashboard: () => 'Custom dashboard draft' },
+      editing: {
+        confirmLeave: () =>
+          guard
+            ? new Promise((resolve) => {
+                resolveLeave = resolve;
+              })
+            : true,
+      },
     }),
   );
   try {

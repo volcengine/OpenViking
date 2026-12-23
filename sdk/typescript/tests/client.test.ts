@@ -18,6 +18,7 @@ import {
   OpenVikingError,
   normalizeURI,
   type AddResourceOptions,
+  type JsonObject,
 } from "../src/index.js";
 
 const ok = (result: unknown) =>
@@ -27,6 +28,44 @@ const ok = (result: unknown) =>
   });
 
 describe("OpenVikingClient", () => {
+  it.each([
+    {
+      method: "remove",
+      expected: {
+        uri: "viking://resources/docs",
+        task_id: "delete-1",
+        queue_status: "queued",
+      },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.remove("resources/docs", { recursive: true, wait: false }),
+    },
+    {
+      method: "mkdir",
+      expected: { uri: "viking://resources/docs" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.mkdir("resources/docs"),
+    },
+    {
+      method: "move",
+      expected: { from: "viking://resources/a", to: "viking://resources/b" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.move("resources/a", "resources/b"),
+    },
+    {
+      method: "deleteSession",
+      expected: { session_id: "session-1" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.deleteSession("session-1"),
+    },
+  ])("$method returns the server result", async ({ expected, call }) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok(expected));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    const result: JsonObject = await call(client);
+    expect(result).toEqual(expected);
+  });
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
@@ -910,22 +949,11 @@ describe("OpenVikingClient", () => {
         uri: "viking://resources/docs",
         include_vectors: true,
       });
-      for (const [options, vectors, expected] of [
-        [{}, undefined, {}],
-        [{ type: "data" }, false, { include_vectors: false }],
-        [{ type: "account" }, undefined, { type: "account" }],
-        [
-          { type: "account" },
-          false,
-          { type: "account", include_vectors: false },
-        ],
-      ] as const) {
-        fetcher.mockResolvedValueOnce(new Response("backup"));
-        await client.backupOVPack(output, vectors, options);
-        expect(JSON.parse(String(fetcher.mock.lastCall?.[1]?.body))).toEqual(
-          expected,
-        );
-      }
+      fetcher.mockResolvedValueOnce(new Response("backup"));
+      await client.backupOVPack(output);
+      expect(JSON.parse(String(fetcher.mock.lastCall?.[1]?.body))).toEqual({
+        include_vectors: false,
+      });
 
       // Multi-part bundle export + auto-detected bundle import.
       const bundleDir = join(directory, "docs-bundle");
@@ -1187,24 +1215,6 @@ describe("OpenVikingClient", () => {
       await expect(client.restoreOVPack(directory)).rejects.toThrow(
         "expected an OVPack file",
       );
-      await expect(
-        client.exportOVPack("resources", directory, false, { type: "data" }),
-      ).rejects.toThrow("not export");
-      await expect(
-        client.importOVPack("missing.ovpack", "resources", { type: "data" }),
-      ).rejects.toThrow("not import");
-      await expect(
-        client.backupOVPack(directory, true, { type: "account" }),
-      ).rejects.toThrow("type account");
-      await expect(
-        client.backupOVPack(directory, undefined, { type: "full" }),
-      ).rejects.toThrow("full is not implemented");
-      await expect(
-        client.restoreOVPack("missing.ovpack", {
-          type: "account",
-          onConflict: "fail",
-        }),
-      ).rejects.toThrow("type account");
       expect(fetcher).not.toHaveBeenCalled();
     } finally {
       await rm(directory, { recursive: true, force: true });

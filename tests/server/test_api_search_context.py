@@ -139,7 +139,13 @@ async def test_coding_purpose_searches_all_domains_and_actor_resource(
     )
 
     assert response.status_code == 200
-    targets = [call["target_uri"] for call in calls]
+    targets = [
+        target
+        for call in calls
+        for target in (
+            call["target_uri"] if isinstance(call["target_uri"], list) else [call["target_uri"]]
+        )
+    ]
     assert any(target.endswith("/memories/events") for target in targets)
     assert any(target.endswith("/memories/entities") for target in targets)
     assert any(target.endswith("/memories/preferences") for target in targets)

@@ -17,7 +17,7 @@ for (const outcome of ['success', 'error']) {
         signal = init.signal;
         return new Promise((resolve) => (finish = resolve));
       },
-      { modes: ['command'], commandOptions: { allowAdminCommands: true } },
+      { modes: ['command'], commandOptions: { adminCommandsEnabled: true } },
     );
     try {
       await host.execute('ov health');
@@ -44,7 +44,7 @@ for (const outcome of ['success', 'error']) {
       await host.render({
         modes: ['command'],
         locale: 'zh-CN',
-        commandOptions: { allowAdminCommands: true },
+        commandOptions: { adminCommandsEnabled: true },
       });
       assert.equal(
         host.records[0]
@@ -86,7 +86,7 @@ for (const outcome of ['success', 'error']) {
       assert.equal(host.records[1].dataset.status, 'success');
       await host.render({
         modes: ['command'],
-        commandOptions: { allowAdminCommands: false },
+        commandOptions: { adminCommandsEnabled: false },
       });
       assert.equal(host.records.length, 2);
       await host.execute('ov backup sample.ovpack');

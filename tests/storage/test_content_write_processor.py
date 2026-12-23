@@ -4,10 +4,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service import fs_service as fs_module
-from openviking.service.fs_service import FSService
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker, set_task_tracker
+from openviking.service.filesystem.service import FSService
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker, set_task_tracker
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.queuefs import compile_target_tag_processor as tag_module
 from openviking.storage.queuefs.content_write_msg import ContentWriteMsg
@@ -23,9 +22,8 @@ def _ctx() -> RequestContext:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["content_write", "ensure_directory_index"])
-async def test_content_write_processor_recovers_checkpoint(monkeypatch, operation):
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+async def test_content_write_processor_recovers_checkpoint():
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     set_task_tracker(tracker)
     ctx = _ctx()
     task = await tracker.create(
@@ -45,28 +43,17 @@ async def test_content_write_processor_recovers_checkpoint(monkeypatch, operatio
     msg = ContentWriteMsg(
         task_id=task.task_id,
         _task_work_id="root-work-1",
-        operation=operation,
+        operation="content_write",
         resource_id="viking://resources/output",
         result={"overview_status": "queued", "vector_status": "queued"},
-        refresh={"kind": "none", "indexed_levels": [0]},
+        refresh={"kind": "none"},
         account_id=ctx.account_id,
         user_id=ctx.user.user_id,
         role="user",
     )
-    fs = fs_module.FSService()
-    records = AsyncMock(side_effect=[[], [{"level": 0}], [{"level": 0}]])
-    monkeypatch.setattr(fs, "_directory_index_records", records)
-    monkeypatch.setattr(
-        "openviking.server.dependencies.get_service", lambda: SimpleNamespace(fs=fs)
-    )
-    monkeypatch.setattr(fs_module, "_DIRECTORY_INDEX_VISIBILITY_POLL_SECONDS", 0)
-    processor = ContentWriteProcessor(
-        SimpleNamespace(
-            _async_agfs=SimpleNamespace(), stat_raw=AsyncMock(return_value={"isDir": True})
-        )
-    )
+    processor = ContentWriteProcessor(SimpleNamespace(_async_agfs=SimpleNamespace()))
     processor._execute_refresh = AsyncMock(
-        return_value={"overview_status": "queued", "vector_status": "skipped"}
+        return_value=({"overview_status": "skipped", "vector_status": "skipped"}, False)
     )
     data = {"data": msg.to_dict()}
 
@@ -85,9 +72,7 @@ async def test_content_write_processor_recovers_checkpoint(monkeypatch, operatio
         assert restored is not None
         assert restored.result is not None
         assert restored.result["overview_status"] == "skipped"
-        assert restored.result["vector_status"] == (
-            "complete" if operation == "ensure_directory_index" else "skipped"
-        )
+        assert restored.result["vector_status"] == "skipped"
         assert processor._execute_refresh.await_count == 1
     finally:
         set_task_tracker(None)

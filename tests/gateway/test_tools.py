@@ -70,6 +70,23 @@ def test_tools_default_to_all_and_only_raw_disabled_names_are_excluded():
     assert "attachment_index" not in str(MCP_TOOLS)
 
 
+@pytest.mark.parametrize(
+    "disabled,expected",
+    [
+        (["forget"], ["read"]),
+        (["rm"], ["mv", "read"]),
+        (["mv"], ["forget", "rm", "read"]),
+        (["rm", "mv"], ["read"]),
+    ],
+)
+def test_legacy_delete_exclusions_also_cover_moves(disabled, expected):
+    catalog = [mcp_tool(name, {}) for name in ("forget", "rm", "mv", "read")]
+    selected = select_tools(catalog, {"disabled_tools": disabled})
+    assert [tool["function"]["name"] for tool in selected] == [
+        f"openviking_{name}" for name in expected
+    ]
+
+
 def test_file_bytes_and_extracted_text():
     name, data = attachment_bytes(
         {

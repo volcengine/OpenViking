@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Locale } from '../locale.js';
 
 import { CheckIcon, CopyIcon } from '../../icons/index.js';
+import { writeTextToClipboard } from '../clipboard.js';
 import { COPY_FEEDBACK_MS } from '../path-copy-button/use-copy-feedback.js';
 import { readErrorDiagnostics } from './error-diagnostics.js';
 
@@ -80,7 +81,7 @@ export function CopyError({
     }
     let copied = false;
     try {
-      await navigator.clipboard.writeText(
+      await writeTextToClipboard(
         parts.filter((part) => part.trim()).join('\n'),
       );
       copied = true;

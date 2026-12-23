@@ -50,7 +50,7 @@ const props = {
   records: [],
   value: 'host read ',
   commands,
-  onValueChange() {},
+  onChange() {},
 };
 
 test('inline completion derives namespace tokens and command suffixes from host inputText', () => {

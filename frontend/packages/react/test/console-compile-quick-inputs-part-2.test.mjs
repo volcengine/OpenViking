@@ -30,7 +30,7 @@ test('English compile shortcuts replace exact legacy drafts after mounting', asy
           conversation: {
             draft,
             onDraftChange: (value) => changes.push(value),
-            references: { rows: [], selected: [reference], onChange() {} },
+            references: { rows: [], value: [reference], onChange() {} },
           },
         },
         () =>

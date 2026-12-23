@@ -14,17 +14,18 @@ const { initI18n } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'ui-i18n.js'))
 );
 const fetch = async () => ok([]);
-const interaction = {
-  requestKey: 'name',
-  request: { kind: 'text', question: 'Wiki name', multiline: false },
-};
 const frame = (mode, conversation) =>
   h(
     OpenVikingProvider,
     { fetch },
     h(Console, {
       mode,
-      conversation: { messages: [], composer: false, ...conversation },
+      onModeChange() {},
+      conversation: {
+        messages: [],
+        slots: { composer: false },
+        ...conversation,
+      },
     }),
   );
 const click = async (node) =>
@@ -46,7 +47,7 @@ test('the command panel mounts on its first visit and keeps its draft when hidde
   try {
     const panel = host.container.querySelector('[id$="-command"]');
     assert.ok(panel);
-    assert.equal(panel.querySelector('textarea'), null);
+    assert.ok(!panel.querySelector('textarea'));
 
     await host.render(frame('command', {}));
     const input = panel.querySelector('textarea');
@@ -65,15 +66,16 @@ test('the command panel mounts on its first visit and keeps its draft when hidde
 });
 
 test('a controlled Console removes a host body portal while conversation is inactive', async () => {
-  const conversation = { interaction, interactionSlot: h(BodyPortal) };
+  const conversation = {
+    interaction: {
+      request: { kind: 'custom', slots: { content: BodyPortal } },
+    },
+  };
   const host = await mount(frame('conversation', conversation));
   try {
     assert.ok(document.querySelector('[aria-label="Portaled clarification"]'));
     await host.render(frame('command', conversation));
-    assert.equal(
-      document.querySelector('[aria-label="Portaled clarification"]'),
-      null,
-    );
+    assert.ok(!document.querySelector('[aria-label="Portaled clarification"]'));
     const terminal = host.container.querySelector('textarea');
     await act(async () => terminal.focus());
     await settle();
@@ -135,10 +137,7 @@ test('inactive Skill upload releases its focus and body lock while its inline an
     assert.ok(document.querySelector('.ov-viking-bot__compile-skill-upload'));
     assert.equal(document.body.style.overflow, 'hidden');
     await host.render(frame('command', conversation));
-    assert.equal(
-      document.querySelector('.ov-viking-bot__compile-skill-upload'),
-      null,
-    );
+    assert.ok(!document.querySelector('.ov-viking-bot__compile-skill-upload'));
     assert.equal(document.body.style.overflow, initialOverflow);
     const terminal = host.container.querySelector('textarea');
     await act(async () => terminal.focus());

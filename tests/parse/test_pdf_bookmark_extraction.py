@@ -19,6 +19,7 @@ import pytest
 from pdfminer.pdftypes import PDFObjRef
 from pdfminer.psparser import LIT
 
+from openviking.parse.parsers.markdown import MarkdownParser
 from openviking.parse.parsers.pdf import PDFParser
 
 
@@ -285,16 +286,32 @@ class TestConvertLocalBookmarks:
     @pytest.mark.asyncio
     async def test_convert_local_keeps_multiline_cells_in_one_table_row(self):
         parser = PDFParser()
-        page = _FakePage("Product Quantity")
+        # Include Kangxi (U+2F00..U+2FD5) and Radical Supplement (U+2E80..U+2EF3) code points
+        # alongside non-radical text (full-width, ligature, superscript, unmapped U+2E80) that
+        # whole-text NFKC would alter.
+        raw_heading = "\u2f00、\u2f45案 \u2ed4\u2f3e Agent 介绍"
+        page = _FakePage(
+            "Product Quantity \u2f83\u2f30 的 \u2f45案 \u2ed4禁 \u2ed3\u2eda ＡＢＣ ﬁ x² \u2e80"
+        )
         fake_pdf = SimpleNamespace(pages=[page])
         fake_pdfplumber = SimpleNamespace(open=lambda _path: nullcontext(fake_pdf))
 
         with (
             patch("openviking.parse.parsers.pdf.lazy_import", return_value=fake_pdfplumber),
             patch.object(
+                parser,
+                "_extract_bookmarks",
+                return_value=[{"level": 1, "title": raw_heading, "page_num": 1}],
+            ),
+            patch.object(
                 page,
                 "extract_tables",
-                return_value=[[["Product\nname", "Quantity"], ["Widget | kit\nSecond line", "3"]]],
+                return_value=[
+                    [
+                        ["Product\nname", "说明 \u2f42字"],
+                        ["Widget | kit\n\u2f45案 评审", "\u2ed4禁 3"],
+                    ]
+                ],
             ),
         ):
             markdown, meta = await parser._convert_local(
@@ -302,9 +319,16 @@ class TestConvertLocalBookmarks:
             )
 
         assert meta["tables_extracted"] == 1
+        folded_heading = next(
+            line.removeprefix("# ") for line in markdown.splitlines() if line.startswith("# ")
+        )
+        assert folded_heading == "一、方案 门戶 Agent 介绍"
+        assert MarkdownParser()._sanitize_for_path(folded_heading) == "一方案_门戶_Agent_介绍"
+        assert "自己 的 方案 门禁 长页 ＡＢＣ ﬁ x² \u2e80" in markdown
         assert (
-            "| Product<br>name | Quantity |\n| --- | --- |\n| Widget \\| kit<br>Second line | 3 |"
+            "| Product<br>name | 说明 文字 |\n| --- | --- |\n| Widget \\| kit<br>方案 评审 | 门禁 3 |"
         ) in markdown
+        assert not any(0x2E81 <= ord(ch) <= 0x2FDF for ch in markdown)
 
     @pytest.mark.asyncio
     async def test_convert_local_skips_unresolved_bookmarks(self):

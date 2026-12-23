@@ -63,19 +63,13 @@ test('undefined preview tab copy inherits outer or language defaults, while empt
 
 test('ScopeCascade uses the shared language for default level names', async () => {
   await initI18n();
-  const level = {
-    getSnapshot: () => ({
-      options: [],
-      enabled: true,
-      loading: false,
-      error: null,
-      scopeKey: '',
-    }),
-    subscribe: () => () => {},
-  };
   const html = render(ScopeCascade, {
     locale: 'zh-CN',
-    controller: { levels: [level, level, level] },
+    loaders: {
+      loadLibraries: async () => [],
+      loadSpaces: async () => [],
+      loadUsers: async () => [],
+    },
   });
   assert.match(html, /知识库/);
   assert.match(html, /数据空间/);

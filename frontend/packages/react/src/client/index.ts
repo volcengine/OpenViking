@@ -9,9 +9,9 @@ export type {
 export { OvClientError, isOvClientError } from './errors.js';
 export { OV_PATHS, OV_PATH_BUILDERS, type OvPath } from './paths.js';
 export {
+  isRequestErrorReported,
   markRequestErrorReported,
   OpenVikingProvider,
-  useOvClient,
   type OpenVikingProviderProps,
 } from './provider.js';
 export type {

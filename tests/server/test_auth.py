@@ -23,8 +23,8 @@ from openviking.server.dependencies import set_service
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking.server.models import ERROR_CODE_TO_HTTP_STATUS, ErrorInfo, Response
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import (
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import (
     TaskTracker,
     get_task_tracker,
     set_task_tracker,
@@ -75,7 +75,7 @@ class _FakeAgfs:
 
 
 def _set_fake_task_tracker():
-    set_task_tracker(TaskTracker(store=PersistentTaskStore(_FakeAgfs())))
+    set_task_tracker(TaskTracker(store=FileTaskWorkStore(_FakeAgfs())))
 
 
 ROOT_KEY = "root-secret-key-for-testing-only-1234567890abcdef"
@@ -992,7 +992,7 @@ def test_validate_trusted_mode_requires_root_key_on_every_host():
 
 
 async def test_trusted_mode_admin_api_treats_partial_identity_as_target():
-    """Trusted Admin paths treat account/user values as resource targets."""
+    """Trusted Admin paths treat partial headers as targets; control probes preserve or require full tenant identity."""
     request = _make_request(
         "/api/v1/admin/accounts",
         headers={"X-OpenViking-Account": "acme"},
@@ -1005,6 +1005,34 @@ async def test_trusted_mode_admin_api_treats_partial_identity_as_target():
     assert identity.role == Role.ROOT
     assert identity.account_id == "acme"
     assert identity.user_id == "trusted"
+
+    tenant = {
+        "X-OpenViking-Account": "acme",
+        "X-OpenViking-User": "alice",
+        "X-OpenViking-Role": "admin",
+    }
+    for path, hdrs, expected in (
+        ("/api/v1/tasks", {}, (Role.ROOT, "trusted", "trusted")),
+        ("/api/v1/tasks/t1", {}, (Role.ROOT, "trusted", "trusted")),
+        ("/api/v1/pack/download/t1", {}, (Role.ROOT, "trusted", "trusted")),
+        ("/api/v1/tasks/t1", tenant, (Role.ADMIN, "acme", "alice")),
+    ):
+        res = await resolve_identity(
+            _make_request(path, headers=hdrs, auth_mode="trusted"),
+            x_api_key=ROOT_KEY,
+            x_openviking_account=hdrs.get("X-OpenViking-Account"),
+            x_openviking_user=hdrs.get("X-OpenViking-User"),
+        )
+        assert (res.role, res.account_id, res.user_id) == expected
+
+    with pytest.raises(InvalidArgumentError, match="must include"):
+        await resolve_identity(
+            _make_request(
+                "/api/v1/tasks/t1", headers={"X-OpenViking-Account": "acme"}, auth_mode="trusted"
+            ),
+            x_api_key=ROOT_KEY,
+            x_openviking_account="acme",
+        )
 
 
 async def test_trusted_mode_root_key_can_target_account_without_caller_identity():

@@ -18,14 +18,21 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from openviking.core.context import ContextType
+from openviking.core.index_metadata import (
+    FileInfo,
+    IndexMetadata,
+    deserialize_index_metadata,
+    file_size_from_metadata,
+    merge_index_metadata,
+)
 from openviking.models.embedder.base import embed_compat
 from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import make_work_error, resolve_work_errors_code
-from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import get_task_context
+from openviking.service.task.domain import make_work_error, resolve_work_errors_code
+from openviking.service.task.tracker_concurrency import run_to_completion
+from openviking.service.task.work_index import get_task_context
 from openviking.storage.acl import (
     ACL_GRANT_FIELDS,
     ACL_MODE_FIELD,
@@ -42,7 +49,6 @@ from openviking.storage.errors import (
 from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.queuefs.embedding_msg import (
     EmbeddingMsg,
-    IncompleteInitialRecordError,
     missing_initial_record_fields,
 )
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
@@ -57,7 +63,6 @@ from openviking.telemetry import bind_ingestion_source_type, bind_telemetry, res
 from openviking.utils.circuit_breaker import CircuitBreakerOpen
 from openviking.utils.log_correlation import log_correlation
 from openviking.utils.tags import merge_search_tags
-from openviking.utils.time_utils import get_current_timestamp
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import get_logger
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
@@ -626,9 +631,14 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         embedding_msg: EmbeddingMsg,
         ctx: RequestContext,
     ) -> str:
+        from openviking.storage.viking_vector_index_backend import VIKINGDB_CONTENT_MAX_SIZE
         from openviking.utils.embedding_utils import materialize_record_content
 
         inserted_data = embedding_msg.context_data
+        preloaded = inserted_data.pop("_materialized_content", None)
+        message_is_full = bool(inserted_data.pop("_message_is_full_content", False))
+        if preloaded is None and message_is_full and isinstance(embedding_msg.message, str):
+            preloaded = embedding_msg.message[:VIKINGDB_CONTENT_MAX_SIZE]
         return await materialize_record_content(
             uri=inserted_data.get("uri"),
             context_type=inserted_data.get("context_type"),
@@ -638,7 +648,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                 if isinstance(embedding_msg.message, str)
                 else inserted_data.get("abstract", "")
             ),
-            preloaded=inserted_data.pop("_materialized_content", None),
+            preloaded=preloaded,
             ctx=ctx,
         )
 
@@ -654,38 +664,17 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             )
             return {"deleted_count": deleted_count}
 
-        record_id = embedding_msg.record_ids[0]
         field_patch = embedding_msg.field_patch
         assert field_patch is not None
         # UPDATE_FIELDS is a read-modify-write patch.  The exact read happens at
         # execution time so append semantics use the latest stored tags rather
         # than the inventory snapshot that produced the durable plan.
-        existing_records = await self._vikingdb.get_strict([record_id], ctx=ctx)
-        if existing_records:
-            existing = dict(existing_records[0])
-            resolved = field_patch.resolve(existing)
-            changed_fields = {
-                field: resolved.get(field)
-                for field in field_patch.values
-                if resolved.get(field) != existing.get(field)
-            }
-            if not changed_fields:
-                return {"id": record_id, "status": "skipped"}
-            changed_fields["updated_at"] = get_current_timestamp()
-            updated_record = {**existing, **changed_fields, "id": record_id}
-            written_id = await self._vikingdb.upsert(updated_record, ctx=ctx)
-            if not written_id:
-                raise RuntimeError(f"failed to update vector record: {record_id}")
-            return {"id": record_id, **changed_fields}
-
-        initial_record = field_patch.apply({**field_patch.seed_fields, "id": record_id})
-        missing_fields = missing_initial_record_fields(initial_record)
-        if missing_fields:
-            raise IncompleteInitialRecordError(record_id, missing_fields)
-        created_id = await self._vikingdb.upsert(initial_record, ctx=ctx)
-        if not created_id:
-            raise RuntimeError(f"failed to create missing vector record: {record_id}")
-        return {"id": record_id, "status": "created"}
+        return (
+            await self._vikingdb.apply_update_fields(
+                [(embedding_msg.record_ids[0], field_patch)],
+                ctx=ctx,
+            )
+        )[0]
 
     async def on_dequeue(self, data: Optional[Dict[str, Any]]) -> ProcessResult:
         """Process dequeued message and add embedding vector(s)."""
@@ -931,6 +920,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
 
                 # Write to vector database
                 try:
+                    preserve_file_size = inserted_data.pop("_preserve_file_size", False)
                     raw_upsert_options = inserted_data.pop("_upsert_options", {})
                     extracted_memory_type = raw_upsert_options.pop("extracted_memory_type", None)
                     # Reuse the actual vector-store ID when a semantic plan
@@ -951,6 +941,8 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             ctx,
                         )
                     inserted_data.pop("_materialized_content", None)
+                    inserted_data.pop("_message_is_full_content", None)
+                    existing_records = []
                     if embedding_msg.action is IndexAction.MERGE:
                         field_patch = embedding_msg.field_patch
                         merge_fields = dict(field_patch.values) if field_patch is not None else {}
@@ -996,6 +988,25 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                                     f"record_id={inserted_data.get('id')} "
                                     f"missing_fields={missing_fields}"
                                 )
+                    elif preserve_file_size:
+                        existing_records = await self._vikingdb.get_strict(
+                            [inserted_data["id"]], ctx=ctx
+                        )
+                    if preserve_file_size and existing_records:
+                        # A failed stat must not clear a known size, including
+                        # when UPSERT replaces the complete stored record.
+                        previous = existing_records[0].get("description")
+                        description = merge_index_metadata(
+                            previous, inserted_data.get("description")
+                        )
+                        if deserialize_index_metadata(description):
+                            size = file_size_from_metadata(previous)
+                            if size is not None:
+                                description = merge_index_metadata(
+                                    description,
+                                    IndexMetadata(file_info=FileInfo(size=size)).model_dump_json(),
+                                )
+                            inserted_data["description"] = description
                     upsert_options = normalize_upsert_options(
                         {**raw_upsert_options, "partial_update": False}
                     )

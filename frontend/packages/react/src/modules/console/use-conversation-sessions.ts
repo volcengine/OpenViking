@@ -1,7 +1,12 @@
-import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
+import {
+  useEffect,
+  useCallback,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import { withSessionDebugContext } from '../../components/viking-bot/message-debug.js';
 import type { VikingBotMessage } from '../../components/viking-bot/model.js';
-import type { Locale } from '../../shared/locale.js';
 import type {
   UseVikingBotChatOptions,
   UseVikingBotSessionsOptions,
@@ -27,9 +32,7 @@ export function useConversationSessions({
   chat,
   options,
   conversation,
-  chatOptions,
   enabled,
-  locale,
   messages,
   clearUploads,
   clearReferences,
@@ -39,18 +42,21 @@ export function useConversationSessions({
   /** The conversation's own options: the chat hook and the session list each read a part. */
   options: UseVikingBotChatOptions & UseVikingBotSessionsOptions;
   conversation: ConsoleProps['conversation'];
-  chatOptions?: ConsoleChatOptions;
   enabled: boolean;
-  locale: Locale;
   messages: readonly VikingBotMessage[];
   clearUploads: () => void;
   clearReferences: () => void;
   setDraft: Dispatch<SetStateAction<string>>;
 }) {
   const hostSessions = conversation?.sessions;
+  const { service } = options;
+  const canRead =
+    !service || Boolean(service.loadMessages || service.watchMessages);
+  const historyEnabled =
+    canRead && Boolean(hostSessions || !service || service.listSessions);
   const sessions = useVikingBotSessions({
     ...options,
-    enabled: enabled && !hostSessions,
+    enabled: enabled && !hostSessions && historyEnabled,
   });
   const sessionScope = useSessionActionScope(sessions.refresh, hostSessions);
   const submission = useRef(0);
@@ -64,20 +70,22 @@ export function useConversationSessions({
   const { activeId, select, switching } = useSessionSelection({
     chat,
     host: hostSessions,
+    canRead,
     enabled,
     resetInput,
   });
   const memoryCommit = useMemoryCommit({
+    hasHostActions: Boolean(conversation?.onMessageAction),
     chat,
     messages,
-    enabled: enabled && chatOptions?.memoryCommit !== false,
+    enabled,
     switching,
-    locale,
+
     options,
   });
   const debugContext = withSessionDebugContext(
     conversation?.debugContext,
-    enabled ? chat.sessionId : hostSessions?.currentId,
+    enabled ? chat.sessionId : hostSessions?.activeKey,
   );
   return {
     submission,
@@ -89,6 +97,7 @@ export function useConversationSessions({
     refreshSessions: sessions.refresh,
     /** The session controls, assembled for the caller's props. */
     sessionProps: conversationSessions({
+      historyEnabled,
       host: hostSessions,
       sessions,
       scopeKey: sessionScope,
@@ -103,4 +112,22 @@ export function useConversationSessions({
       scopeKey: sessionScope,
     },
   };
+}
+
+export function useSessionStateNotification(
+  onSessionStateChange: ConsoleChatOptions['onSessionStateChange'],
+  sessionId: string | undefined,
+  enabled: boolean,
+  busy: boolean,
+) {
+  // The host can sync an external composer handoff store, including when a reply
+  // creates a session or ends asynchronously. Report after commit, without a
+  // retained subscription or any pending work to clean up.
+  useEffect(() => {
+    onSessionStateChange?.({
+      id: enabled ? sessionId : undefined,
+      ready: enabled,
+      busy: enabled && busy,
+    });
+  }, [busy, enabled, onSessionStateChange, sessionId]);
 }

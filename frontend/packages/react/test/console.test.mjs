@@ -19,8 +19,8 @@ test('Console uses native requests, validates before sending and resubmits after
           )
         : ok('example content');
     },
-    { requestOptions: { userId: 'local' } },
-    { accountId: 'account', userId: 'inherited' },
+    {},
+    { accountId: 'account', userId: 'local' },
   );
   try {
     assert.equal(calls.length, 0);
@@ -88,10 +88,10 @@ test('Console isolates instances and ignores late responses after cancellation, 
     assert.equal(host.input.disabled, false);
     await act(() => pending[0].resolve(ok({ stale: true })));
     assert.equal(host.records[0].dataset.status, 'error');
-    await host.render({
-      scopeKey: 'new',
-      requestOptions: { signal: new AbortController().signal },
-    });
+    await host.render(
+      { scopeKey: 'new' },
+      { signal: new AbortController().signal },
+    );
     assert.equal(host.records.length, 0);
     await host.execute('ov status');
     await host.render({ scopeKey: 'next' }, {});
@@ -163,28 +163,22 @@ test('Console reports controlled mode intent and supports quick actions, keyboar
   }
 });
 
-test('Console forwards only explicit terminal copy overrides to CommandConsole', async () => {
-  const title = () =>
-    host0.container.querySelector('.ov-command-console__empty-title')
-      .textContent;
-  const host0 = await mount(async () => ok({ state: 'ready' }));
+test('terminal title follows the application language without replacing the draft', async () => {
+  const { initI18n } = await import('@openviking/react/i18n');
+  const host = await mount(async () => ok({ state: 'ready' }));
   try {
+    const title = () =>
+      host.container.querySelector('.ov-command-console__empty-title')
+        ?.textContent;
     assert.equal(title(), 'OpenViking CLI');
-
-    await host0.render({ labels: { commandTitle: 'Custom CLI' } });
-    assert.equal(title(), 'Custom CLI');
-
-    await host0.render({
-      labels: {
-        commandTitle: 'Legacy',
-        commandConsole: { emptyTitle: 'CommandConsole wins' },
-      },
+    const input = host.input;
+    await act(async () => {
+      await initI18n('zh');
     });
-    assert.equal(title(), 'CommandConsole wins');
-
-    await host0.render({ labels: { commandTitle: '' } });
-    assert.equal(title(), '');
+    assert.ok(host.input === input);
+    assert.ok(title());
   } finally {
-    await host0.dispose();
+    await host.dispose();
+    await initI18n('en');
   }
 });
