@@ -692,7 +692,7 @@ export const TOOLS = [
     name: 'openviking_add_resource',
     openviking: true,
     title: 'Add an OpenViking resource',
-    description: 'Store a remote URL (web page/site, Git repo, Feishu doc/Wiki) or one workspace file the owner explicitly asked to keep. Asynchronous: returns a task_id immediately; check progress with openviking_task_status instead of resubmitting. Remote URLs enable daily Watch (1440 min) by default unless watch_interval=0; static file uploads never enable Watch. Without to/parent it lands in the private inbox (viking://~/resources/inbox), not the shared area. Requires an authenticated owner request in a non-external chat (pass decision_id).',
+    description: 'Store a remote URL (web page/site, Git repo, Feishu doc/Wiki) or one workspace file the owner explicitly asked to keep. Asynchronous: returns a task_id immediately; reply to the owner right away instead of polling or sleeping — only check later with openviking_task_status if asked, and never resubmit blindly. Remote URLs enable daily Watch (1440 min) by default unless watch_interval=0; static file uploads never enable Watch. Without to/parent it lands in the private inbox (viking://~/resources/inbox), not the shared area. Requires an authenticated owner request in a non-external chat (pass decision_id).',
     inputSchema: schema({
       url: { type: 'string', maxLength: 4096, pattern: '^https?://\\S+$', description: 'Remote http(s) address (web page/site, Git repo, Feishu doc/Wiki); must not contain embedded credentials.' },
       file_path: { type: 'string', maxLength: 1024, description: 'One workspace file, relative to the workspace; uploaded as a static snapshot (Watch is not allowed).' },
@@ -720,7 +720,7 @@ export const TOOLS = [
     workerShared: true,
     openviking: true,
     title: 'Check OpenViking background task status',
-    description: 'Read-only status check for an OpenViking background task (such as resource ingestion returned by openviking_add_resource). Reports pending, running, cancelling, completed, failed (with sanitized reason), or cancelled.',
+    description: 'Read-only one-shot status check for an OpenViking background task (such as resource ingestion returned by openviking_add_resource). Reports pending, running, cancelling, completed, failed (with sanitized reason), or cancelled. Do not poll in a loop or sleep after openviking_add_resource.',
     inputSchema: schema({
       task_id: { type: 'string', minLength: 1, maxLength: 128, description: 'The task_id returned by an OpenViking background operation.' },
       include_events: { type: 'boolean', default: false, description: 'Include recent execution events when available.' },

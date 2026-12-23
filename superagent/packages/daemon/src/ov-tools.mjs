@@ -775,7 +775,7 @@ export class OVToolClient {
           : '';
     return {
       text: `Resource accepted${rootUri ? `: ${rootUri}` : ''} (processing in the background${taskId ? `, task_id=${taskId}` : ''}).${watchNote} `
-        + 'Check progress with openviking_task_status, or inspect later with openviking_list and openviking_read.',
+        + 'Reply to the owner now without polling or sleeping; only call openviking_task_status later if asked to check progress, or inspect later with openviking_list and openviking_read.',
       data: {
         task_id: taskId,
         root_uri: rootUri,
