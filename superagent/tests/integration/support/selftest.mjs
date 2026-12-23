@@ -50,6 +50,16 @@ check('the stand-in answers a query with the planted note, and its log says what
     assert.deepEqual(ov.state.requests.filter((item) => item.route.includes('/search/')).map((item) => item.found.length), [1, 0, 0],
       'the request log says what each query was answered with');
     assert.equal((await post('/api/v1/search/grep', { pattern: 'O1C-PERSEUS-4242' })).result.matches.length, 1, 'grep finds the line');
+    const grepHit = (await post('/api/v1/search/grep', { uri: 'viking://resources/it', pattern: 'o1c-perseus-\\d+', case_insensitive: true })).result.matches;
+    assert.equal(grepHit.length, 1, 'grep supports uri scoping, regex and case_insensitive');
+    assert.equal(grepHit[0].line, 2);
+    assert.match(grepHit[0].content, /O1C-PERSEUS-4242/);
+    ov.state.files.set('viking://user/probe/resources/releases/deploy-alpha.yaml', 'env: alpha\n');
+    const globHit = (await post('/api/v1/search/glob', { uri: 'viking://~/', pattern: '**/deploy-*.yaml' })).result.matches;
+    assert.deepEqual(globHit, ['viking://user/probe/resources/releases/deploy-alpha.yaml'], 'glob matches wildcard paths');
+    ov.state.overviews.set(uri, '# Perseus Overview\n- Chapter 1: Rollout\n');
+    const ovw = await (await fetch(`${ov.url}/api/v1/content/overview?uri=${encodeURIComponent(uri)}`)).json();
+    assert.match(ovw.result, /Chapter 1: Rollout/, 'overview endpoint serves planted L1 outline');
 
     const read = await (await fetch(`${ov.url}/api/v1/content/read?uri=${encodeURIComponent(uri)}&limit=-1`)).json();
     assert.match(read.result, /O1C-PERSEUS-4242/, 'the note still reads whole');

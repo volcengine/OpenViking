@@ -905,6 +905,8 @@ export class ActionService {
       workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
       supportedActions,
       compact: isCompactTools(this.config),
+      ovExtendedSearch: this.config.ovExtendedSearch !== false,
+      ovLayeredRead: this.config.ovLayeredRead !== false,
     });
   }
 
@@ -2831,7 +2833,10 @@ export class ActionService {
   // their own. The tools are not deliveries: no decision, no outbox.
   ovToolClient() {
     this.ovTools ??= new OVToolClient({
-      configPath: this.config.openVikingConfigPath, timeoutMs: this.config.openVikingToolTimeoutMs ?? 20_000,
+      configPath: this.config.openVikingConfigPath,
+      timeoutMs: this.config.openVikingToolTimeoutMs ?? 20_000,
+      extendedSearch: this.config.ovExtendedSearch !== false,
+      layeredRead: this.config.ovLayeredRead !== false,
     });
     return this.ovTools;
   }

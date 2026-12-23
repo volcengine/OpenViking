@@ -32,6 +32,7 @@ export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} }
   const state = {
     files: new Map(), uploads: new Map(), tasks: new Map(), requests: [], down: false, slowParse: new Set(slowParse),
     errors: new Map(), searchResult: { memories: [], resources: [], skills: [], total: 0 },
+    abstracts: new Map(), overviews: new Map(),
     listings: new Map(), sessions: new Map(), skills: [],
   };
   let next = 0;
@@ -69,6 +70,67 @@ export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} }
     }
     if (route === 'POST /api/v1/search/find' || route === 'POST /api/v1/search/search') {
       return reply(200, state.searchResult);
+    }
+    if (route === 'POST /api/v1/search/grep') {
+      if (state.grepResult) return reply(200, state.grepResult);
+      const root = canonical(body?.uri ?? 'viking://~/').replace(/\/$/, '');
+      const excluded = body?.exclude_uri ? canonical(body.exclude_uri).replace(/\/$/, '') : null;
+      const flags = body?.case_insensitive ? 'i' : '';
+      let re;
+      try { re = new RegExp(String(body?.pattern ?? ''), flags); } catch (error) {
+        return reply(400, `Invalid grep pattern: ${error.message}`);
+      }
+      const limit = Number(body?.node_limit ?? 256);
+      const matches = [];
+      let filesScanned = 0;
+      let limitReached = false;
+      for (const [fileUri, text] of state.files) {
+        if (fileUri !== root && !fileUri.startsWith(`${root}/`)) continue;
+        if (excluded && (fileUri === excluded || fileUri.startsWith(`${excluded}/`))) continue;
+        filesScanned += 1;
+        const lines = String(text).split('\n');
+        for (let index = 0; index < lines.length; index += 1) {
+          if (re.test(lines[index])) {
+            matches.push({ uri: fileUri, line: index + 1, content: lines[index] });
+            if (limit > 0 && matches.length >= limit) {
+              limitReached = true;
+              break;
+            }
+          }
+        }
+        if (limitReached) break;
+      }
+      return reply(200, { matches, count: matches.length, match_count: matches.length, files_scanned: filesScanned, limit_reached: limitReached });
+    }
+    if (route === 'POST /api/v1/search/glob') {
+      if (state.globResult) return reply(200, state.globResult);
+      const root = canonical(body?.uri ?? 'viking://~/').replace(/\/$/, '');
+      const limit = Number(body?.node_limit ?? 256);
+      const pattern = String(body?.pattern ?? '');
+      const globToRegex = (glob) => {
+        let out = '^';
+        for (let i = 0; i < glob.length; i += 1) {
+          if (glob[i] === '*' && glob[i + 1] === '*') {
+            if (glob[i + 2] === '/') { out += '(?:.*/)?'; i += 2; }
+            else { out += '.*'; i += 1; }
+          } else if (glob[i] === '*') out += '[^/]*';
+          else if (glob[i] === '?') out += '[^/]';
+          else if (/[.+^${}()|[\]\\]/.test(glob[i])) out += `\\${glob[i]}`;
+          else out += glob[i];
+        }
+        return new RegExp(`${out}$`);
+      };
+      const re = globToRegex(pattern);
+      const matches = [];
+      for (const fileUri of state.files.keys()) {
+        if (!fileUri.startsWith(`${root}/`)) continue;
+        const rel = fileUri.slice(root.length + 1);
+        if (re.test(rel)) {
+          matches.push(fileUri);
+          if (limit > 0 && matches.length >= limit) break;
+        }
+      }
+      return reply(200, { matches, count: matches.length });
     }
     if (route === 'GET /api/v1/fs/ls') {
       const listing = state.listings.get(uri);
@@ -186,8 +248,24 @@ export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} }
       return reply(404, 'not found');
     }
     if (route === 'GET /api/v1/fs/tree') {
-      return reply(200, [...state.files.keys()].filter((key) => key.startsWith(`${uri}/`))
-        .map((key) => ({ uri: key, isDir: false, rel_path: key.slice(uri.length + 1) })));
+      const wantAbstract = url.searchParams.get('include_abstract') === 'true' || url.searchParams.get('output') === 'agent';
+      const prefix = uri === 'viking://' ? 'viking://' : `${uri}/`;
+      const entries = [...state.files.keys()].filter((key) => key.startsWith(prefix))
+        .map((key) => ({
+          uri: key,
+          isDir: false,
+          rel_path: key.slice(prefix.length),
+          ...(wantAbstract && state.abstracts.has(key) ? { abstract: state.abstracts.get(key) } : {}),
+        }));
+      return reply(200, entries, { has_more: false });
+    }
+    if (route === 'GET /api/v1/content/abstract') {
+      if (!state.abstracts.has(uri)) return reply(404, 'not found');
+      return reply(200, state.abstracts.get(uri));
+    }
+    if (route === 'GET /api/v1/content/overview') {
+      if (!state.overviews.has(uri)) return reply(404, 'not found');
+      return reply(200, state.overviews.get(uri));
     }
     if (route === 'GET /api/v1/content/read') {
       if (!state.files.has(uri)) return reply(404, 'not found');

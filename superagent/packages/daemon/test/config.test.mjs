@@ -335,6 +335,32 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_OV_SKILL_RECALL must be a boolean/);
     setEnv('OV_SUPERAGENT_OV_SKILL_RECALL', undefined);
   });
+  it('enables extended OpenViking search (grep/glob) unless the instance turns it off', () => {
+    setEnv('OV_SUPERAGENT_OV_EXTENDED_SEARCH', undefined);
+    assert.equal(getConfig().ovExtendedSearch, true);
+    setEnv('OV_SUPERAGENT_OV_EXTENDED_SEARCH', 'false');
+    assert.equal(getConfig().ovExtendedSearch, false);
+    setEnv('OV_SUPERAGENT_OV_EXTENDED_SEARCH', '0');
+    assert.equal(getConfig().ovExtendedSearch, false);
+    setEnv('OV_SUPERAGENT_OV_EXTENDED_SEARCH', 'true');
+    assert.equal(getConfig().ovExtendedSearch, true);
+    setEnv('OV_SUPERAGENT_OV_EXTENDED_SEARCH', 'maybe');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_OV_EXTENDED_SEARCH must be a boolean/);
+    setEnv('OV_SUPERAGENT_OV_EXTENDED_SEARCH', undefined);
+  });
+  it('enables layered OpenViking read/list unless the instance turns it off', () => {
+    setEnv('OV_SUPERAGENT_OV_LAYERED_READ', undefined);
+    assert.equal(getConfig().ovLayeredRead, true);
+    setEnv('OV_SUPERAGENT_OV_LAYERED_READ', 'false');
+    assert.equal(getConfig().ovLayeredRead, false);
+    setEnv('OV_SUPERAGENT_OV_LAYERED_READ', '0');
+    assert.equal(getConfig().ovLayeredRead, false);
+    setEnv('OV_SUPERAGENT_OV_LAYERED_READ', 'true');
+    assert.equal(getConfig().ovLayeredRead, true);
+    setEnv('OV_SUPERAGENT_OV_LAYERED_READ', 'invalid');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_OV_LAYERED_READ must be a boolean/);
+    setEnv('OV_SUPERAGENT_OV_LAYERED_READ', undefined);
+  });
   it('reads Lark messages with the owner\'s visibility unless the instance keeps to the bot\'s chats', () => {
     setEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', undefined);
     assert.equal(getConfig().larkMessageAccess, 'owner');

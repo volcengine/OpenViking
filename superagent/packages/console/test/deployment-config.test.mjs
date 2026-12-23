@@ -860,6 +860,62 @@ test('a task chooses its own worker unless the instance turns it off, always pin
   });
 });
 
+test('extended OpenViking search (grep/glob) defaults on, supports env or per-agent rollback, and pins in daemon env', () => {
+  const manifest = validManifest();
+  manifest.agents[1].ovExtendedSearch = false;
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_OV_EXTENDED_SEARCH: 'false' };
+    const deployment = loadDeploymentManifest(env);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').ovExtendedSearch, true);
+    assert.equal(selectDeploymentAgent(deployment, 'beta').ovExtendedSearch, false);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_OV_EXTENDED_SEARCH, 'true', 'neither the shell nor another instance leaks in');
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_OV_EXTENDED_SEARCH, 'false');
+  });
+  const envDisabled = validManifest();
+  envDisabled.env.OV_SUPERAGENT_OV_EXTENDED_SEARCH = 'false';
+  envDisabled.agents[1].ovExtendedSearch = true;
+  withManifest(envDisabled, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').ovExtendedSearch, false);
+    assert.equal(selectDeploymentAgent(deployment, 'beta').ovExtendedSearch, true);
+  });
+  const broken = validManifest();
+  broken.agents[0].ovExtendedSearch = 'no';
+  withManifest(broken, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.ovExtendedSearch must be a boolean/);
+  });
+});
+
+test('layered OpenViking read/list defaults on, supports env or per-agent rollback, and pins in daemon env', () => {
+  const manifest = validManifest();
+  manifest.agents[1].ovLayeredRead = false;
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_OV_LAYERED_READ: 'false' };
+    const deployment = loadDeploymentManifest(env);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').ovLayeredRead, true);
+    assert.equal(selectDeploymentAgent(deployment, 'beta').ovLayeredRead, false);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_OV_LAYERED_READ, 'true');
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_OV_LAYERED_READ, 'false');
+  });
+  const envDisabled = validManifest();
+  envDisabled.env.OV_SUPERAGENT_OV_LAYERED_READ = 'false';
+  envDisabled.agents[1].ovLayeredRead = true;
+  withManifest(envDisabled, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').ovLayeredRead, false);
+    assert.equal(selectDeploymentAgent(deployment, 'beta').ovLayeredRead, true);
+  });
+  const broken = validManifest();
+  broken.agents[0].ovLayeredRead = 'no';
+  withManifest(broken, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.ovLayeredRead must be a boolean/);
+  });
+});
+
 test('mid-task updates are off unless the instance turns them on, always pinned in the daemon env', () => {
   const manifest = validManifest();
   manifest.agents[1].taskProgress = true;

@@ -38,13 +38,29 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
   const state = {
     user,
     files: new Map(),      // canonical viking:// uri -> text
+    abstracts: new Map(),  // canonical viking:// uri -> L0 abstract text
+    overviews: new Map(),  // canonical viking:// uri -> L1 overview text
     sessions: new Map(),   // session id -> { uri, messages: [], commits }
     requests: [],          // { at, route, status, uri? }
     down: false,           // true: every route answers 503
+    keywordsUnavailable: false, // true: search_type=keywords answers 400 like a backend without full-text index
     quarantine: new Set(), // texts no file may hold: such a write is answered and dropped
     dropped: [],           // { uri, text } of those writes
   };
   const canonical = (uri) => (uri == null ? uri : String(uri).replace(/^viking:\/\/~(?=\/|$)/, `viking://user/${user}`));
+  const globToRegex = (glob) => {
+    let out = '^';
+    for (let i = 0; i < glob.length; i += 1) {
+      if (glob[i] === '*' && glob[i + 1] === '*') {
+        if (glob[i + 2] === '/') { out += '(?:.*/)?'; i += 2; }
+        else { out += '.*'; i += 1; }
+      } else if (glob[i] === '*') out += '[^/]*';
+      else if (glob[i] === '?') out += '[^/]';
+      else if (/[.+^${}()|[\]\\]/.test(glob[i])) out += `\\${glob[i]}`;
+      else out += glob[i];
+    }
+    return new RegExp(`${out}$`);
+  };
 
   const server = http.createServer(async (request, response) => {
     const chunks = [];
@@ -86,6 +102,14 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
       const offset = Number(url.searchParams.get('offset') ?? 0);
       return reply(200, text.split('\n').slice(offset, offset + Number(limit)).join('\n'));
     }
+    if (route === 'GET /api/v1/content/abstract') {
+      if (!state.abstracts.has(uri)) return reply(404, 'not found');
+      return reply(200, state.abstracts.get(uri));
+    }
+    if (route === 'GET /api/v1/content/overview') {
+      if (!state.overviews.has(uri)) return reply(404, 'not found');
+      return reply(200, state.overviews.get(uri));
+    }
     if (route === 'POST /api/v1/content/write') {
       const target = canonical(body?.uri);
       if (body?.mode === 'create' && state.files.has(target)) return reply(409, 'already exists');
@@ -107,6 +131,7 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
       return reply(404, 'not found');
     }
     if (route === 'GET /api/v1/fs/ls') {
+      const wantAbstract = url.searchParams.get('include_abstract') === 'true' || url.searchParams.get('output') === 'agent';
       const children = new Map();
       for (const key of state.files.keys()) {
         if (!key.startsWith(`${uri}/`)) continue;
@@ -114,11 +139,21 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
         children.set(`${uri}/${first}`, rest.length > 0);
       }
       if (!children.size) return /\/memories\/preferences(?:\/|$)/.test(uri ?? '') ? reply(404, 'not found') : reply(200, [], { has_more: false });
-      return reply(200, [...children].map(([child, isDir]) => ({ uri: child, isDir })), { has_more: false });
+      return reply(200, [...children].map(([child, isDir]) => ({
+        uri: child,
+        isDir,
+        ...(wantAbstract && state.abstracts.has(child) ? { abstract: state.abstracts.get(child) } : {}),
+      })), { has_more: false });
     }
     if (route === 'GET /api/v1/fs/tree') {
+      const wantAbstract = url.searchParams.get('include_abstract') === 'true' || url.searchParams.get('output') === 'agent';
       return reply(200, [...state.files.keys()].filter((key) => key.startsWith(`${uri}/`))
-        .map((key) => ({ uri: key, isDir: false, rel_path: key.slice(uri.length + 1) })));
+        .map((key) => ({
+          uri: key,
+          isDir: false,
+          rel_path: key.slice(uri.length + 1),
+          ...(wantAbstract && state.abstracts.has(key) ? { abstract: state.abstracts.get(key) } : {}),
+        })), { has_more: false });
     }
 
     // Retrieval. Nothing is indexed here, so a query is matched on its own
@@ -127,6 +162,9 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
     // something only OpenViking knows and see whether the model went and got
     // it; it ranks nothing and is not how a real server answers.
     if (route === 'POST /api/v1/search/find' || route === 'POST /api/v1/search/search') {
+      if (route === 'POST /api/v1/search/search' && body?.search_type === 'keywords' && state.keywordsUnavailable) {
+        return reply(400, 'Keyword search is not supported by the configured vector backend, or full-text indexing is not enabled for the content field.');
+      }
       const hits = { memories: [], resources: [], skills: [] };
       for (const [uri, text] of state.files) {
         if (!matchesQuery(body?.query, uri, text)) continue;
@@ -138,15 +176,54 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
     }
     if (route === 'POST /api/v1/search/grep') {
       const pattern = String(body?.pattern ?? body?.query ?? '');
+      const root = body?.uri ? canonical(body.uri).replace(/\/$/, '') : null;
+      const excluded = body?.exclude_uri ? canonical(body.exclude_uri).replace(/\/$/, '') : null;
+      const limit = Number(body?.node_limit ?? 256);
       const matches = [];
+      let filesScanned = 0;
+      let limitReached = false;
       if (pattern) {
-        for (const [uri, text] of state.files) {
-          text.split('\n').forEach((line, index) => {
-            if (line.includes(pattern)) matches.push({ uri, line_number: index + 1, line });
-          });
+        let re;
+        try { re = new RegExp(pattern, body?.case_insensitive ? 'i' : ''); } catch (error) {
+          return reply(400, `Invalid grep pattern: ${error.message}`);
+        }
+        for (const [fileUri, text] of state.files) {
+          if (root && fileUri !== root && !fileUri.startsWith(`${root}/`)) continue;
+          if (excluded && (fileUri === excluded || fileUri.startsWith(`${excluded}/`))) continue;
+          filesScanned += 1;
+          const lines = String(text).split('\n');
+          for (let index = 0; index < lines.length; index += 1) {
+            if (re.test(lines[index])) {
+              matches.push({ uri: fileUri, line: index + 1, content: lines[index] });
+              if (limit > 0 && matches.length >= limit) {
+                limitReached = true;
+                break;
+              }
+            }
+          }
+          if (limitReached) break;
         }
       }
-      return reply(200, { matches });
+      const found = [...new Set(matches.map((item) => item.uri))];
+      return reply(200, { matches, count: matches.length, match_count: matches.length, files_scanned: filesScanned, limit_reached: limitReached }, {}, { found });
+    }
+    if (route === 'POST /api/v1/search/glob') {
+      const pattern = String(body?.pattern ?? '');
+      const root = canonical(body?.uri ?? 'viking://~/').replace(/\/$/, '');
+      const limit = Number(body?.node_limit ?? 256);
+      const matches = [];
+      if (pattern) {
+        const re = globToRegex(pattern);
+        for (const fileUri of state.files.keys()) {
+          if (!fileUri.startsWith(`${root}/`)) continue;
+          const rel = fileUri.slice(root.length + 1);
+          if (re.test(rel)) {
+            matches.push(fileUri);
+            if (limit > 0 && matches.length >= limit) break;
+          }
+        }
+      }
+      return reply(200, { matches, count: matches.length }, {}, { found: matches });
     }
 
     // Sessions: the journal the Core mirrors, and the history a fresh native

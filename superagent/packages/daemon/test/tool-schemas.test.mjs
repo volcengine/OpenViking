@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { TOOLS, validateInput } from '../src/actions/tools.mjs';
+import { TOOLS, toolDefinition, validateInput } from '../src/actions/tools.mjs';
 
 // Go's regexp limit: agy compiles every advertised pattern with it and refuses
 // the whole toolbox, failing every turn, if one does not compile.
@@ -34,7 +34,12 @@ const tool = (name) => TOOLS.find((entry) => entry.name === name);
 
 describe('Core tool schemas', () => {
   it('advertise only patterns that compile as Go RE2', () => {
-    const patterns = TOOLS.flatMap((entry) => schemaPatterns(entry.inputSchema, entry.name));
+    const definitions = [
+      ...TOOLS,
+      ...TOOLS.map((entry) => toolDefinition(entry, { ovExtendedSearch: true, ovLayeredRead: true })),
+      ...TOOLS.map((entry) => toolDefinition(entry, { ovExtendedSearch: false, ovLayeredRead: false })),
+    ];
+    const patterns = definitions.flatMap((entry) => schemaPatterns(entry.inputSchema, entry.name));
     assert.ok(patterns.length > 20, 'the walk reaches the tool schemas');
     const broken = patterns.filter(({ pattern }) => re2Problem(pattern))
       .map(({ at, pattern }) => `${at}: ${pattern} has ${re2Problem(pattern)}`);

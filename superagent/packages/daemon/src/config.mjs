@@ -340,6 +340,14 @@ export function getConfig() {
     // a round. Without it, Skills still show where the work looks things up
     // (an openviking_find).
     ovSkillRecall: boolEnv('OV_SUPERAGENT_OV_SKILL_RECALL', false),
+    // Per-instance switch (agents[].ovExtendedSearch, default true): exposes
+    // search_type=grep|glob and case_insensitive on openviking_search. Off,
+    // openviking_search reverts to the original semantic|keywords enum.
+    ovExtendedSearch: boolEnv('OV_SUPERAGENT_OV_EXTENDED_SEARCH', true),
+    // Per-instance switch (agents[].ovLayeredRead, default true): exposes
+    // optional level=l0|l1|l2|meta on openviking_read and view=ls|tree +
+    // include_abstract on openviking_list. Off, both tools keep original schemas.
+    ovLayeredRead: boolEnv('OV_SUPERAGENT_OV_LAYERED_READ', true),
     // One OpenViking tool request, bounded for the model-facing tools (the
     // faster read/list paths get half of it).
     openVikingToolTimeoutMs: intEnv('OV_SUPERAGENT_OV_TOOL_TIMEOUT_MS', 20_000, { min: 1_000, max: 120_000 }),

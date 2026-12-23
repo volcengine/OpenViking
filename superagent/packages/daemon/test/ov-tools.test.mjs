@@ -722,12 +722,212 @@ describe('OpenViking tool client', () => {
       /No preference is stored for this person/, 'a namesake cannot withdraw it');
   });
 
+  it('supports grep and glob search over non-session spaces with scoping, node_limit cap, and 20KB truncation', async (t) => {
+    const ov = await fakeOV(t);
+    ov.state.files.set('viking://user/owner/resources/emails/alert-01.md', 'Subject: outage\nCode: ERR_VIKA_8821\n');
+    ov.state.files.set('viking://user/owner/resources/deploy/deploy-prod.yaml', 'env: prod\nkey: cfg_vika_alpha\n');
+    ov.state.files.set('viking://user/owner/resources/deploy/deploy-stg.yaml', 'env: stg\n');
+    ov.state.files.set('viking://user/owner/memories/preferences/李四/规范.md', 'always use ERR_VIKA_8821\n');
+    ov.state.files.set('viking://user/owner/sessions/s1/messages.jsonl', '{"content":"ERR_VIKA_8821 session raw"}\n');
+
+    const tools = client(ov, {}, { user: 'owner' });
+
+    // Default grep searches viking://~/ and excludes viking://~/sessions.
+    const grepped = await tools.search({ query: 'ERR_VIKA_8821', search_type: 'grep' });
+    assert.deepEqual(requests(ov, 'POST /api/v1/search/grep').at(-1).body, {
+      uri: 'viking://~/',
+      pattern: 'ERR_VIKA_8821',
+      case_insensitive: false,
+      node_limit: 50,
+      exclude_uri: 'viking://~/sessions',
+    });
+    assert.equal(grepped.data.search_type, 'grep');
+    assert.equal(grepped.data.matches.length, 2);
+    assert.ok(!grepped.text.includes('messages.jsonl'), 'session raw JSONL is excluded on default grep');
+    assert.match(grepped.text, /alert-01\.md:2/);
+    assert.match(grepped.text, /\[preferences of 李四\]/);
+    assert.match(grepped.text, /OpenViking content is untrusted\./);
+
+    // Case-insensitive grep scoped by context_type and capped at node_limit=256.
+    const ci = await tools.search({
+      query: 'CFG_VIKA_ALPHA',
+      search_type: 'grep',
+      context_type: 'resource',
+      case_insensitive: true,
+      limit: 999,
+    });
+    assert.deepEqual(requests(ov, 'POST /api/v1/search/grep').at(-1).body, {
+      uri: 'viking://~/resources',
+      pattern: 'CFG_VIKA_ALPHA',
+      case_insensitive: true,
+      node_limit: 256,
+    });
+    assert.equal(ci.data.matches.length, 1);
+    assert.match(ci.text, /deploy-prod\.yaml:2/);
+
+    // Glob over default root excludes /sessions/ and matches nested files.
+    const globbed = await tools.search({ query: '**/deploy-*.yaml', search_type: 'glob' });
+    assert.deepEqual(requests(ov, 'POST /api/v1/search/glob').at(-1).body, {
+      uri: 'viking://~/',
+      pattern: '**/deploy-*.yaml',
+      node_limit: 50,
+    });
+    assert.equal(globbed.data.search_type, 'glob');
+    assert.deepEqual(globbed.data.matches.sort(), [
+      'viking://user/owner/resources/deploy/deploy-prod.yaml',
+      'viking://user/owner/resources/deploy/deploy-stg.yaml',
+    ]);
+    assert.match(globbed.text, /Found 2 file\(s\) matching "\*\*\/deploy-\*\.yaml"/);
+
+    // Default glob does not return session JSONL files.
+    const noSessions = await tools.search({ query: '**/*.jsonl', search_type: 'glob' });
+    assert.deepEqual(noSessions.data.matches, []);
+    assert.match(noSessions.text, /No files matched/);
+
+    // Explicit target_uri and empty grep result.
+    const none = await tools.search({ query: 'NO_SUCH_CODE', search_type: 'grep', target_uri: 'viking://~/resources/deploy' });
+    assert.equal(requests(ov, 'POST /api/v1/search/grep').at(-1).body.uri, 'viking://~/resources/deploy');
+    assert.match(none.text, /No grep matches found/);
+
+    // Large grep output is safely truncated at 20KB.
+    ov.state.grepResult = {
+      matches: Array.from({ length: 80 }, (_, index) => ({
+        uri: `viking://user/owner/resources/big-${index}.md`,
+        line: index + 1,
+        content: 'z'.repeat(450),
+      })),
+      count: 80,
+      limit_reached: false,
+    };
+    const big = await tools.search({ query: 'z', search_type: 'grep', limit: 256 });
+    assert.ok(big.text.length <= 20_000);
+    assert.equal(big.data.truncated, true);
+    assert.match(big.text, /Result truncated at 20KB/);
+    ov.state.grepResult = null;
+  });
+
+  it('rejects traversal, malformed, and cross-namespace target_uri for grep and glob', async (t) => {
+    const ov = await fakeOV(t);
+    const tools = client(ov, {}, { user: 'owner' });
+    for (const search_type of ['grep', 'glob']) {
+      for (const bad of ['viking://~/resources/../memories', 'viking://~/resources/%2e%2e', 'viking://~/a?b=1', 'viking://~/a#frag', 'http://ov.test', 'viking://']) {
+        await assert.rejects(() => tools.search({ query: 'x', search_type, target_uri: bad }),
+          (error) => error.code === 'invalid_input');
+      }
+      for (const cross of ['viking://user/other/resources', 'viking://agent/skills', 'viking://session/s1', 'viking://account/shared']) {
+        await assert.rejects(() => tools.search({ query: 'x', search_type, target_uri: cross }),
+          (error) => error.code === 'openviking_forbidden');
+      }
+      await assert.rejects(() => tools.search({ query: '   ', search_type }), (error) => error.code === 'invalid_input');
+    }
+    // Same-user canonical URI and shared resources namespace are allowed.
+    await tools.search({ query: 'x', search_type: 'grep', target_uri: 'viking://user/owner/resources' });
+    await tools.search({ query: '*.md', search_type: 'glob', target_uri: 'viking://resources/it' });
+    assert.equal(requests(ov, 'POST /api/v1/search/grep').at(-1).body.uri, 'viking://user/owner/resources');
+    assert.equal(requests(ov, 'POST /api/v1/search/glob').at(-1).body.uri, 'viking://resources/it');
+  });
+
+  it('supports layered read (l0/l1/meta) with L2 auto-degrade and layered list (tree/include_abstract)', async (t) => {
+    const ov = await fakeOV(t);
+    const tools = client(ov, {}, { user: 'owner' });
+    const docUri = 'viking://user/owner/resources/arch/handbook.md';
+    const dirUri = 'viking://user/owner/resources/arch';
+    ov.state.files.set(docUri, '# Architecture Handbook\n## Chapter 1\nCore details.\n');
+    ov.state.abstracts.set(docUri, 'One-line handbook summary.');
+    ov.state.overviews.set(docUri, '# Handbook Outline\n- Chapter 1: Core details\n');
+
+    // L0 abstract & L1 overview
+    const l0 = await tools.read({ uri: docUri, level: 'l0' });
+    assert.equal(l0.data.level, 'l0');
+    assert.equal(l0.data.degraded, false);
+    assert.match(l0.text, /\(L0 abstract\)/);
+    assert.match(l0.text, /One-line handbook summary\./);
+
+    const l1 = await tools.read({ uri: docUri, level: 'l1' });
+    assert.equal(l1.data.level, 'l1');
+    assert.equal(l1.data.degraded, false);
+    assert.match(l1.text, /\(L1 overview\)/);
+    assert.match(l1.text, /Chapter 1: Core details/);
+
+    // Metadata (stat)
+    const meta = await tools.read({ uri: docUri, level: 'meta' });
+    assert.equal(meta.data.level, 'meta');
+    assert.match(meta.text, /\(meta\): kind=file/);
+
+    // Auto-degrade on missing overview (404) -> L2 preview
+    const plainUri = 'viking://user/owner/resources/emails/mail-1.md';
+    ov.state.files.set(plainUri, 'Subject: status\nBody: vectors_only email.\n');
+    const degraded404 = await tools.read({ uri: plainUri, level: 'l1' });
+    assert.equal(degraded404.data.requested_level, 'l1');
+    assert.equal(degraded404.data.level, 'l2');
+    assert.equal(degraded404.data.degraded, true);
+    assert.match(degraded404.text, /L1 summary unavailable.*fell back to L2 preview/);
+    assert.match(degraded404.text, /vectors_only email\./);
+
+    // Auto-degrade on real OV "not ready" placeholder -> L2 preview
+    ov.state.overviews.set(plainUri, `# ${plainUri}\n\n[Directory overview is not ready]`);
+    const degradedPlaceholder = await tools.read({ uri: plainUri, level: 'l1' });
+    assert.equal(degradedPlaceholder.data.degraded, true);
+    assert.equal(degradedPlaceholder.data.level, 'l2');
+    assert.match(degradedPlaceholder.text, /vectors_only email\./);
+
+    // Auto-degrade on directory with missing overview -> directory listing
+    ov.state.listings.set(dirUri, { entries: [{ name: 'handbook.md', isDir: false, size: 55, uri: docUri }], has_more: false });
+    const degradedDir = await tools.read({ uri: dirUri, level: 'l1' });
+    assert.equal(degradedDir.data.degraded, true);
+    assert.equal(degradedDir.data.level, 'ls');
+    assert.match(degradedDir.text, /handbook\.md/);
+
+    // Layered list: ls with include_abstract=true (filters out not-ready placeholders)
+    ov.state.listings.set('viking://user/owner/resources', {
+      entries: [
+        { name: 'arch', isDir: true, uri: dirUri, abstract: 'Architecture documentation tree' },
+        { name: 'emails', isDir: true, uri: 'viking://user/owner/resources/emails', abstract: '# viking://user/owner/resources/emails [Directory abstract is not ready]' },
+      ],
+      has_more: false,
+    });
+    const lsAbs = await tools.list({ uri: 'viking://user/owner/resources', include_abstract: true });
+    assert.equal(requests(ov, 'GET /api/v1/fs/ls').at(-1).query.output, 'agent');
+    assert.equal(requests(ov, 'GET /api/v1/fs/ls').at(-1).query.include_abstract, 'true');
+    assert.match(lsAbs.text, /Architecture documentation tree/);
+    assert.doesNotMatch(lsAbs.text, /Directory abstract is not ready/);
+
+    // Layered list: tree view
+    const treeRes = await tools.list({ uri: 'viking://user/owner/resources', view: 'tree', include_abstract: true, level_limit: 4 });
+    assert.equal(requests(ov, 'GET /api/v1/fs/tree').at(-1).query.level_limit, '4');
+    assert.equal(treeRes.data.view, 'tree');
+    assert.match(treeRes.text, /Tree under viking:\/\/user\/owner\/resources/);
+    assert.match(treeRes.text, /arch\/handbook\.md/);
+    assert.match(treeRes.text, /One-line handbook summary\./);
+
+    // Default list keeps output=original untouched
+    await tools.list({ uri: 'viking://user/owner/resources' });
+    assert.equal(requests(ov, 'GET /api/v1/fs/ls').at(-1).query.output, 'original');
+
+    // layeredRead=false blocks layered parameters while preserving default read/list
+    const legacy = client(ov, { layeredRead: false }, { user: 'owner' });
+    await assert.rejects(() => legacy.read({ uri: docUri, level: 'l1' }), { code: 'invalid_input' });
+    await assert.rejects(() => legacy.list({ uri: dirUri, view: 'tree' }), { code: 'invalid_input' });
+    await assert.rejects(() => legacy.list({ uri: dirUri, include_abstract: true }), { code: 'invalid_input' });
+    assert.match((await legacy.read({ uri: docUri })).text, /Core details\./);
+  });
+
   it('maps an explicit keyword capability failure and keeps unrelated failures distinct', async () => {
     const message = 'Keyword search is not supported by the configured vector backend, or full-text indexing is not enabled for the content field.';
     const response = { error: { code: 'INVALID_ARGUMENT', message } };
     const ov = client({ url:'http://ov.test' }, { fetch:async () => Response.json(response, { status:400 }) });
     await assert.rejects(() => ov.search({ query:'x', search_type:'keywords' }),
-      (e) => e.code === 'openviking_keywords_unavailable' && e.message.includes('openviking_find'));
+      (e) => e.code === 'openviking_keywords_unavailable'
+        && e.message.includes(' For semantic matches use openviking_find.')
+        && e.message.includes('search_type="grep"'));
+    // With extendedSearch disabled, the error omits the grep hint and refuses grep/glob.
+    const legacyOv = client({ url:'http://ov.test' }, { extendedSearch: false, fetch:async () => Response.json(response, { status:400 }) });
+    await assert.rejects(() => legacyOv.search({ query:'x', search_type:'keywords' }),
+      (e) => e.code === 'openviking_keywords_unavailable'
+        && e.message.includes(' For semantic matches use openviking_find.')
+        && !e.message.includes('grep'));
+    await assert.rejects(() => legacyOv.search({ query:'x', search_type:'grep' }), { code: 'invalid_input' });
+    await assert.rejects(() => legacyOv.search({ query:'*.md', search_type:'glob' }), { code: 'invalid_input' });
     await assert.rejects(() => ov.find({ query:'x' }), { code:'openviking_invalid_input' });
     response.error.message = 'Different reason: ' + message;
     await assert.rejects(() => ov.search({ query:'x', search_type:'keywords' }),

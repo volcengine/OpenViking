@@ -35,6 +35,8 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_IGNORED_SENDER_IDS',
   'OV_SUPERAGENT_SEND_TIMEOUT_MS',
   'OV_SUPERAGENT_OV_TOOL_TIMEOUT_MS',
+  'OV_SUPERAGENT_OV_EXTENDED_SEARCH',
+  'OV_SUPERAGENT_OV_LAYERED_READ',
   'OV_SUPERAGENT_SHUTDOWN_TIMEOUT_MS',
   'OV_SUPERAGENT_MAX_REPLY_CHARS',
   'OV_SUPERAGENT_MAX_EVENT_BYTES',
@@ -138,6 +140,8 @@ const AGENT_FIELDS = Object.freeze([
   'ovConfig',
   'ovAutoRecall',
   'ovSkillRecall',
+  'ovExtendedSearch',
+  'ovLayeredRead',
   'soulUri',
   'groupAddressedOnly',
   'scheduler',
@@ -437,7 +441,7 @@ function manifestExternalConnectors(value, label, ignored) {
   });
 }
 
-function parseAgent(value, index, ignored) {
+function parseAgent(value, index, ignored, daemonEnv = {}) {
   const label = `agents[${index}]`;
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(`${label} must be an object`);
@@ -532,6 +536,21 @@ function parseAgent(value, index, ignored) {
   if (value.ovSkillRecall !== undefined && typeof value.ovSkillRecall !== 'boolean') {
     throw new Error(`${label}.ovSkillRecall must be a boolean`);
   }
+  if (value.ovExtendedSearch !== undefined && typeof value.ovExtendedSearch !== 'boolean') {
+    throw new Error(`${label}.ovExtendedSearch must be a boolean`);
+  }
+  if (value.ovLayeredRead !== undefined && typeof value.ovLayeredRead !== 'boolean') {
+    throw new Error(`${label}.ovLayeredRead must be a boolean`);
+  }
+  const parseEnvBool = (key) => {
+    if (daemonEnv[key] === undefined) return undefined;
+    const raw = daemonEnv[key].toLowerCase();
+    if (['1', 'true', 'yes', 'on'].includes(raw)) return true;
+    if (['0', 'false', 'no', 'off'].includes(raw)) return false;
+    throw new Error(`deployment manifest env.${key} must be a boolean`);
+  };
+  const envExtendedSearch = parseEnvBool('OV_SUPERAGENT_OV_EXTENDED_SEARCH');
+  const envLayeredRead = parseEnvBool('OV_SUPERAGENT_OV_LAYERED_READ');
   if (value.soulUri != null && (typeof value.soulUri !== 'string'
     || !(SOUL_URI.test(value.soulUri) || path.isAbsolute(value.soulUri)))) {
     throw new Error(`${label}.soulUri must be a viking:// address or an absolute file path`);
@@ -602,6 +621,8 @@ function parseAgent(value, index, ignored) {
     ovConfig: manifestAbsolutePath(value.ovConfig, `${label}.ovConfig`),
     ovAutoRecall: value.ovAutoRecall ?? false,
     ovSkillRecall: value.ovSkillRecall ?? false,
+    ovExtendedSearch: value.ovExtendedSearch ?? envExtendedSearch ?? true,
+    ovLayeredRead: value.ovLayeredRead ?? envLayeredRead ?? true,
     soulUri: value.soulUri ?? null,
     scheduler: value.scheduler ?? 'workers',
     // Whether the router may ask a task's own worker runtime, model and
@@ -791,7 +812,7 @@ function loadDeploymentManifest(env) {
   const daemonEnv = parseDaemonEnv(value.env, ignored);
   const migrated = [];
   const agents = value.agents.map((agent, index) => {
-    const parsed = parseAgent(agent, index, ignored);
+    const parsed = parseAgent(agent, index, ignored, daemonEnv);
     const fold = foldRetiredRuntimeModel(parsed.model, parsed.primaryRuntime, value.env);
     if (!fold) return parsed;
     migrated.push(Object.freeze({ field: `agents[${index}].model`, key: fold.key, from: parsed.model, to: fold.model }));
@@ -930,6 +951,8 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   Object.assign(env, openVikingAgentEnv(agent));
   // Always set, so neither the shell nor another instance's value leaks in.
   env.OV_SUPERAGENT_OV_AUTO_RECALL = agent.ovAutoRecall ? 'true' : 'false';
+  env.OV_SUPERAGENT_OV_EXTENDED_SEARCH = agent.ovExtendedSearch ? 'true' : 'false';
+  env.OV_SUPERAGENT_OV_LAYERED_READ = agent.ovLayeredRead ? 'true' : 'false';
   // TODO(2027-03-01): Remove no later than this date, with the field: it only seeds listen.json's "*".
   env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;

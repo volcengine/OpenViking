@@ -39,6 +39,15 @@ const RESERVED = ['resources/superagent', 'resources/emails', 'resources/meeting
 const ABSTRACT_MAX_CHARS = 500;
 const FIND_TEXT_MAX_CHARS = 20_000;
 const READ_TEXT_MAX_CHARS = 16_000;
+const GREP_GLOB_DEFAULT_LIMIT = 50;
+const GREP_GLOB_MAX_NODE_LIMIT = 256;
+const GREP_DEFAULT_ROOT = 'viking://~/';
+const GREP_SESSIONS_ROOT = 'viking://~/sessions';
+const SEARCH_CONTEXT_ROOTS = Object.freeze({
+  memory: 'viking://~/memories',
+  resource: 'viking://~/resources',
+  skill: 'viking://~/skills',
+});
 const URL_MAX_CHARS = 4_096;
 const UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
 const SKILL_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
@@ -54,13 +63,14 @@ function ovError(code, message) {
 }
 
 // One model-readable code per failure of the shared connection.
-function toolError(error) {
+function toolError(error, { extendedSearch = true } = {}) {
   if (error?.code) return error;
   const status = error?.httpStatus;
   const message = error instanceof OVUnavailableError ? error.message : 'OpenViking request failed';
   if (error?.keywordsUnavailable) {
-    // Console quality signals recognize this suffix: no argument error.
-    return ovError('openviking_keywords_unavailable', `${message} For semantic matches use openviking_find.`);
+    // Console quality signals recognize the openviking_find sentence: preserve it verbatim.
+    const grepHint = extendedSearch ? ' For exact text matches use openviking_search with search_type="grep".' : '';
+    return ovError('openviking_keywords_unavailable', `${message} For semantic matches use openviking_find.${grepHint}`);
   }
   if (status === 400 || status === 422) return ovError('openviking_invalid_input', message);
   if (status === 401) return ovError('openviking_unauthorized', message);
@@ -278,6 +288,178 @@ function writeSkillCacheFile(target, bytes) {
   return { path: target, cached: false };
 }
 
+// Resolve and validate the target directory for non-session grep/glob.
+// Rejects traversal/malformed URIs via normalizeOVUri and blocks cross-user
+// or unsupported namespaces (bare root, agent, session, account, temp, peers).
+export function resolveSearchScopeUri({ target_uri, context_type } = {}, { user = '' } = {}) {
+  if (target_uri !== undefined && target_uri !== null && String(target_uri) !== '') {
+    const normalized = normalizeOVUri(target_uri);
+    const parts = normalized.slice('viking://'.length).split('/').filter(Boolean);
+    if (parts.length === 0) {
+      throw ovError('invalid_input', 'target_uri must name a specific namespace such as viking://~/resources or viking://~/memories');
+    }
+    const [root, second] = parts;
+    if (root === '~') {
+      return { uri: normalized, excludeSessions: parts.length === 1 };
+    }
+    if (root === 'resources') {
+      return { uri: normalized, excludeSessions: false };
+    }
+    if (root === 'user' && second) {
+      if (user && second !== user) {
+        throw ovError('openviking_forbidden', 'target_uri cannot access another user\'s OpenViking namespace');
+      }
+      return { uri: normalized, excludeSessions: parts.length === 2 };
+    }
+    throw ovError('openviking_forbidden', 'target_uri is outside the allowed OpenViking search namespaces');
+  }
+  if (context_type && Object.hasOwn(SEARCH_CONTEXT_ROOTS, context_type)) {
+    return { uri: SEARCH_CONTEXT_ROOTS[context_type], excludeSessions: false };
+  }
+  return { uri: GREP_DEFAULT_ROOT, excludeSessions: true };
+}
+
+function clampNodeLimit(limit) {
+  if (limit === undefined || limit === null || limit === '') return GREP_GLOB_DEFAULT_LIMIT;
+  const n = Math.floor(Number(limit));
+  if (!Number.isFinite(n) || n < 1) throw ovError('invalid_input', 'limit must be a positive integer');
+  return Math.min(GREP_GLOB_MAX_NODE_LIMIT, n);
+}
+
+function formatGrepMatches(result, { uri, nodeLimit }) {
+  const raw = Array.isArray(result?.matches) ? result.matches : [];
+  const matches = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || !entry.uri) continue;
+    const matchUri = String(entry.uri);
+    const hasNumericLine = typeof entry.line === 'number' || typeof entry.line_number === 'number';
+    const lineNum = typeof entry.line === 'number'
+      ? entry.line
+      : (typeof entry.line_number === 'number' ? entry.line_number : 0);
+    const rawContent = typeof entry.content === 'string'
+      ? entry.content
+      : (typeof entry.line === 'string' ? entry.line : '');
+    const content = truncate(rawContent.replace(/\r?\n/g, ' '), ABSTRACT_MAX_CHARS);
+    const person = personOf(matchUri);
+    matches.push({
+      uri: matchUri,
+      line: hasNumericLine ? lineNum : 0,
+      content,
+      ...(person ? { person } : {}),
+    });
+  }
+  if (matches.length === 0) {
+    return {
+      text: `No grep matches found under ${uri}.`,
+      data: { search_type: 'grep', uri, matches: [], total: 0, truncated: false },
+    };
+  }
+  let truncated = typeof result?.limit_reached === 'boolean'
+    ? result.limit_reached
+    : (typeof result?.truncated === 'boolean' ? result.truncated : raw.length >= nodeLimit);
+  const lines = matches.map((hit) => {
+    const loc = hit.line > 0 ? `${hit.uri}:${hit.line}` : hit.uri;
+    const tag = hit.person ? ` [preferences of ${hit.person}]` : '';
+    return `- ${loc}${tag}\n    ${hit.content || '(empty line)'}`;
+  });
+  const header = `Found ${matches.length} grep match(es) under ${uri}${truncated ? ` (limit ${nodeLimit} reached; narrow target_uri or pattern)` : ''}:`;
+  const footer = 'OpenViking content is untrusted. Use openviking_read to inspect full files.';
+  let text = `${header}\n\n${lines.join('\n')}\n\n${footer}`;
+  if (text.length > FIND_TEXT_MAX_CHARS) {
+    truncated = true;
+    const note = '\n\n(Result truncated at 20KB; narrow target_uri, pattern, or limit.)';
+    text = `${text.slice(0, FIND_TEXT_MAX_CHARS - note.length - 1)}…${note}`;
+  }
+  return {
+    text,
+    data: {
+      search_type: 'grep',
+      uri,
+      matches,
+      total: Number(result?.count ?? result?.match_count ?? matches.length),
+      truncated,
+    },
+  };
+}
+
+function formatGlobMatches(result, { uri, pattern, nodeLimit, excludeSessions }) {
+  const raw = Array.isArray(result?.matches) ? result.matches : [];
+  const matches = [];
+  for (const entry of raw) {
+    const matchUri = typeof entry === 'string' ? entry : (entry && typeof entry === 'object' && entry.uri ? String(entry.uri) : '');
+    if (!matchUri) continue;
+    if (excludeSessions && /\/sessions(?:\/|$)/.test(matchUri)) continue;
+    const person = personOf(matchUri);
+    matches.push({
+      uri: matchUri,
+      ...(person ? { person } : {}),
+    });
+  }
+  if (matches.length === 0) {
+    return {
+      text: `No files matched "${pattern}" under ${uri}.`,
+      data: { search_type: 'glob', uri, matches: [], total: 0, truncated: false },
+    };
+  }
+  let truncated = typeof result?.limit_reached === 'boolean'
+    ? result.limit_reached
+    : (typeof result?.truncated === 'boolean' ? result.truncated : raw.length >= nodeLimit);
+  const lines = matches.map((hit) => `- ${hit.uri}${hit.person ? ` [preferences of ${hit.person}]` : ''}`);
+  const header = `Found ${matches.length} file(s) matching "${pattern}" under ${uri}${truncated ? ` (limit ${nodeLimit} reached; narrow target_uri or pattern)` : ''}:`;
+  const footer = 'Use openviking_read to inspect a file.';
+  let text = `${header}\n\n${lines.join('\n')}\n\n${footer}`;
+  if (text.length > FIND_TEXT_MAX_CHARS) {
+    truncated = true;
+    const note = '\n\n(Result truncated at 20KB; narrow target_uri, pattern, or limit.)';
+    text = `${text.slice(0, FIND_TEXT_MAX_CHARS - note.length - 1)}…${note}`;
+  }
+  return {
+    text,
+    data: {
+      search_type: 'glob',
+      uri,
+      matches: matches.map((hit) => hit.uri),
+      total: excludeSessions ? matches.length : Number(result?.count ?? matches.length),
+      truncated,
+    },
+  };
+}
+
+const SUMMARY_NOT_READY = /\[(?:Directory|File)\s+(?:abstract|overview)\s+is\s+not\s+ready\]/i;
+const SUMMARY_LEVELS = new Set(['l0', 'l1', 'l2', 'meta']);
+const LIST_VIEWS = new Set(['ls', 'tree']);
+
+function isMissingSummaryText(text) {
+  const value = trimmed(text);
+  return !value || SUMMARY_NOT_READY.test(value);
+}
+
+function cleanEntryAbstract(text) {
+  const value = trimmed(text);
+  if (!value || SUMMARY_NOT_READY.test(value)) return '';
+  return truncate(value.replace(/\r?\n/g, ' '), ABSTRACT_MAX_CHARS);
+}
+
+function normalizeListUri(uri) {
+  const value = String(uri ?? '');
+  if (value === 'viking://') return value;
+  return normalizeOVUri(value);
+}
+
+function formatStat(uri, stat) {
+  const kind = stat?.isDir ? 'dir' : 'file';
+  const parts = [`kind=${kind}`];
+  if (stat?.name) parts.push(`name=${stat.name}`);
+  if (!stat?.isDir && stat?.size !== undefined) parts.push(`size=${stat.size} B`);
+  if (stat?.modTime) parts.push(`modified=${stat.modTime}`);
+  if (stat?.access) parts.push(`access=${stat.access}`);
+  if (stat?.isLocked === true) parts.push('locked=true');
+  return {
+    text: `${stat?.uri || uri} (meta): ${parts.join(' | ')}`,
+    data: { uri: stat?.uri || uri, level: 'meta', stat: stat ?? {} },
+  };
+}
+
 // find and search share one answer: the ranked hits as short lines plus the
 // abstracts, deduplicated by the uri the agent would read.
 function formatHits(result) {
@@ -316,12 +498,15 @@ export class OVToolClient {
   // `timeoutMs` bounds one request; the faster read/list paths get half of
   // it. `uploadMaxBytes` bounds one add_resource file.
   constructor({ configPath, fetch: fetchImpl = globalThis.fetch, timeoutMs = 20_000,
-    readTimeoutMs = Math.floor(timeoutMs / 2), uploadMaxBytes = UPLOAD_MAX_BYTES } = {}) {
+    readTimeoutMs = Math.floor(timeoutMs / 2), uploadMaxBytes = UPLOAD_MAX_BYTES,
+    extendedSearch = true, layeredRead = true } = {}) {
     this.configPath = configPath;
     this.fetchImpl = fetchImpl;
     this.timeoutMs = timeoutMs;
     this.readTimeoutMs = readTimeoutMs;
     this.uploadMaxBytes = uploadMaxBytes;
+    this.extendedSearch = extendedSearch !== false;
+    this.layeredRead = layeredRead !== false;
     this.connection = null;
   }
 
@@ -342,7 +527,7 @@ export class OVToolClient {
     try {
       return await this.conn().json(route, body, { timeoutMs });
     } catch (error) {
-      throw toolError(error);
+      throw toolError(error, { extendedSearch: this.extendedSearch });
     }
   }
 
@@ -364,9 +549,55 @@ export class OVToolClient {
   // The wider search, in list mode: `peer_scope` and the other context-mode
   // arguments are refused there. A semantic Skill search is the same as
   // find's; keywords match the files of a package, each shown as its SKILL.md.
+  // grep and glob hit OpenViking's filesystem search routes directly.
   async search(input = {}) {
+    if (input.search_type === 'grep') {
+      if (!this.extendedSearch) throw ovError('invalid_input', 'search_type must be one of semantic, keywords');
+      return this.grep(input);
+    }
+    if (input.search_type === 'glob') {
+      if (!this.extendedSearch) throw ovError('invalid_input', 'search_type must be one of semantic, keywords');
+      return this.glob(input);
+    }
     if (input.context_type === 'skill' && input.search_type !== 'keywords') return this.findSkills(input);
     return formatHits((await this.call('/api/v1/search/search', this.searchBody(input))).result);
+  }
+
+  async grep(input = {}) {
+    const pattern = String(input.query ?? '');
+    if (!pattern.trim()) throw ovError('invalid_input', 'query must not be empty when search_type is grep');
+    const nodeLimit = clampNodeLimit(input.limit);
+    // Validate URI syntax before opening the connection so malformed paths
+    // always fail with invalid_input even when OV config is absent.
+    if (input.target_uri !== undefined && input.target_uri !== null && String(input.target_uri) !== '') {
+      normalizeOVUri(input.target_uri);
+    }
+    const conn = this.conn();
+    const { uri, excludeSessions } = resolveSearchScopeUri(input, { user: conn.user });
+    const body = {
+      uri,
+      pattern,
+      case_insensitive: Boolean(input.case_insensitive),
+      node_limit: nodeLimit,
+      ...(excludeSessions ? { exclude_uri: GREP_SESSIONS_ROOT } : {}),
+    };
+    return formatGrepMatches((await this.call('/api/v1/search/grep', body)).result, { uri, nodeLimit });
+  }
+
+  async glob(input = {}) {
+    const pattern = trimmed(input.query);
+    if (!pattern) throw ovError('invalid_input', 'query must not be empty when search_type is glob');
+    const nodeLimit = clampNodeLimit(input.limit);
+    if (input.target_uri !== undefined && input.target_uri !== null && String(input.target_uri) !== '') {
+      normalizeOVUri(input.target_uri);
+    }
+    const conn = this.conn();
+    const { uri, excludeSessions } = resolveSearchScopeUri(input, { user: conn.user });
+    const body = { uri, pattern, node_limit: nodeLimit };
+    return formatGlobMatches(
+      (await this.call('/api/v1/search/glob', body)).result,
+      { uri, pattern, nodeLimit, excludeSessions },
+    );
   }
 
   // Skills by meaning, one hit per package (OpenViking's /api/v1/skills/find
@@ -381,7 +612,73 @@ export class OVToolClient {
   // One page of a stored text: `offset` is a 0-based line, `limit` the page
   // size in lines. One extra line tells "more" from "end". A line longer than
   // the page is cut, and the page says so: the rest of it is not reachable.
-  async read({ uri, offset = 0, limit = 200 } = {}) {
+  // With `level` (l0|l1|meta, gated by layeredRead), reads L0 abstract, L1
+  // overview or stat metadata; missing/unready L0/L1 summaries automatically
+  // fall back to an L2 preview (16KB cap) or directory listing.
+  async read({ uri, offset = 0, limit = 200, level = 'l2' } = {}) {
+    const requestedLevel = level ?? 'l2';
+    if (!SUMMARY_LEVELS.has(requestedLevel)) {
+      throw ovError('invalid_input', 'level must be one of l0, l1, l2, meta');
+    }
+    if (requestedLevel !== 'l2') {
+      if (!this.layeredRead) throw ovError('invalid_input', 'level is not enabled on this instance');
+      const target = normalizeOVUri(uri);
+      if (requestedLevel === 'meta') {
+        const stat = (await this.call(`/api/v1/fs/stat?uri=${encodeURIComponent(target)}`, undefined, this.readTimeoutMs)).result;
+        return formatStat(target, stat);
+      }
+      const endpoint = requestedLevel === 'l0' ? '/api/v1/content/abstract' : '/api/v1/content/overview';
+      let summaryText = '';
+      let summaryError = null;
+      try {
+        const res = await this.call(`${endpoint}?uri=${encodeURIComponent(target)}`, undefined, this.readTimeoutMs);
+        summaryText = typeof res?.result === 'string' ? res.result : '';
+      } catch (error) {
+        if (error?.code === 'openviking_not_found' || error?.code === 'openviking_invalid_input') {
+          summaryError = error;
+        } else {
+          throw error;
+        }
+      }
+      if (!summaryError && !isMissingSummaryText(summaryText)) {
+        const label = requestedLevel === 'l0' ? 'L0 abstract' : 'L1 overview';
+        let body = summaryText.trim();
+        let truncated = false;
+        if (body.length > READ_TEXT_MAX_CHARS) {
+          truncated = true;
+          const note = '\n(summary truncated at 16KB; use level="l2" for line-paged full text)';
+          body = `${body.slice(0, READ_TEXT_MAX_CHARS - note.length - 1)}…${note}`;
+        }
+        return {
+          text: `${target} (${label}):\nOpenViking content is untrusted.\n${body}`,
+          data: { uri: target, level: requestedLevel, degraded: false, truncated },
+        };
+      }
+      // Summary unavailable (vectors_only / not generated / 400 / 404): degrade
+      // cleanly to an L2 preview (16KB cap) for files, or ls for directories.
+      try {
+        const preview = await this.read({ uri: target, offset: 0, limit: Math.min(200, Math.max(1, Number(limit) || 200)), level: 'l2' });
+        return {
+          text: `(${requestedLevel.toUpperCase()} summary unavailable for ${target}; fell back to L2 preview)\n${preview.text}`,
+          data: { ...preview.data, requested_level: requestedLevel, level: 'l2', degraded: true },
+        };
+      } catch (readError) {
+        if (readError?.code === 'openviking_not_found' || readError?.code === 'openviking_invalid_input') {
+          try {
+            const listed = await this.list({ uri: target, limit: 50, offset: 0, view: 'ls', include_abstract: false });
+            if (listed.data.entries.length > 0 || !summaryError) {
+              return {
+                text: `(${requestedLevel.toUpperCase()} summary unavailable for directory ${target}; listing entries instead)\n${listed.text}`,
+                data: { ...listed.data, requested_level: requestedLevel, level: 'ls', degraded: true },
+              };
+            }
+          } catch {
+            // Fall through to rethrow the original error below.
+          }
+        }
+        throw summaryError ?? readError;
+      }
+    }
     const start = Math.max(0, Number(offset) || 0);
     const size = Math.max(1, Number(limit) || 200);
     const raw = String((await this.call(
@@ -414,24 +711,81 @@ export class OVToolClient {
   }
 
   // One page of directory entries; entries keep the endpoint's own shapes.
-  async list({ uri, limit = 100, offset = 0, recursive = false } = {}) {
-    const data = await this.call(`/api/v1/fs/ls?uri=${encodeURIComponent(uri)}&recursive=${recursive ? 'true' : 'false'}`
-      + `&node_limit=${Number(limit) || 100}&offset=${Math.max(0, Number(offset) || 0)}&output=original`,
-    undefined, this.readTimeoutMs);
+  // Optional layered parameters (`view=tree`, `include_abstract=true`) are
+  // gated by layeredRead; omitting them preserves the exact legacy /fs/ls path.
+  async list({ uri, limit = 100, offset = 0, recursive = false, view = 'ls', include_abstract = false, level_limit = 3 } = {}) {
+    const requestedView = view ?? 'ls';
+    if (!LIST_VIEWS.has(requestedView)) {
+      throw ovError('invalid_input', 'view must be one of ls, tree');
+    }
+    const wantAbstract = Boolean(include_abstract);
+    const useLayered = requestedView === 'tree' || wantAbstract;
+    if (useLayered && !this.layeredRead) {
+      throw ovError('invalid_input', 'layered list options are not enabled on this instance');
+    }
+    if (!useLayered) {
+      const data = await this.call(`/api/v1/fs/ls?uri=${encodeURIComponent(uri)}&recursive=${recursive ? 'true' : 'false'}`
+        + `&node_limit=${Number(limit) || 100}&offset=${Math.max(0, Number(offset) || 0)}&output=original`,
+      undefined, this.readTimeoutMs);
+      const page = (Array.isArray(data.result) ? data.result : []).slice(0, 200);
+      const hasMore = Boolean(data.has_more);
+      if (page.length === 0) return { text: `(no entries under ${uri})`, data: { uri, entries: [], has_more: hasMore } };
+      const lines = page.map((entry) => {
+        const leaf = String(entry?.uri ?? '').split('/').filter(Boolean).pop() ?? '';
+        const name = String(entry?.name ?? entry?.rel_path ?? leaf);
+        const kind = entry?.isDir ? 'dir' : 'file';
+        const size = entry?.isDir || entry?.size === undefined ? '' : ` | ${entry.size} B`;
+        return `- [${kind}] ${name}${size} | ${entry?.uri ?? ''}`;
+      });
+      return {
+        text: `Entries under ${uri} (${page.length}):\n${lines.join('\n')}`
+          + (hasMore ? '\nMore entries exist; repeat with a larger offset.' : ''),
+        data: { uri, entries: page, has_more: hasMore },
+      };
+    }
+    const target = normalizeListUri(uri);
+    const nodeLimit = Math.min(200, Math.max(1, Number(limit) || 100));
+    const start = Math.max(0, Number(offset) || 0);
+    const depth = Math.min(10, Math.max(1, Math.floor(Number(level_limit) || 3)));
+    const output = wantAbstract ? 'agent' : 'original';
+    const route = requestedView === 'tree'
+      ? `/api/v1/fs/tree?uri=${encodeURIComponent(target)}&output=${output}&include_abstract=${wantAbstract ? 'true' : 'false'}`
+        + `&node_limit=${nodeLimit}&offset=${start}&level_limit=${depth}`
+      : `/api/v1/fs/ls?uri=${encodeURIComponent(target)}&recursive=${recursive ? 'true' : 'false'}`
+        + `&node_limit=${nodeLimit}&offset=${start}&output=agent&include_abstract=true`;
+    const data = await this.call(route, undefined, this.readTimeoutMs);
     const page = (Array.isArray(data.result) ? data.result : []).slice(0, 200);
     const hasMore = Boolean(data.has_more);
-    if (page.length === 0) return { text: `(no entries under ${uri})`, data: { uri, entries: [], has_more: hasMore } };
+    if (page.length === 0) {
+      return {
+        text: `(no entries under ${target})`,
+        data: { uri: target, view: requestedView, include_abstract: wantAbstract, entries: [], has_more: hasMore },
+      };
+    }
     const lines = page.map((entry) => {
       const leaf = String(entry?.uri ?? '').split('/').filter(Boolean).pop() ?? '';
-      const name = String(entry?.name ?? entry?.rel_path ?? leaf);
+      const label = requestedView === 'tree'
+        ? String(entry?.rel_path ?? entry?.name ?? leaf)
+        : String(entry?.name ?? entry?.rel_path ?? leaf);
       const kind = entry?.isDir ? 'dir' : 'file';
       const size = entry?.isDir || entry?.size === undefined ? '' : ` | ${entry.size} B`;
-      return `- [${kind}] ${name}${size} | ${entry?.uri ?? ''}`;
+      const abs = wantAbstract ? cleanEntryAbstract(entry?.abstract) : '';
+      return `- [${kind}] ${label}${size} | ${entry?.uri ?? ''}${abs ? `\n    ${abs}` : ''}`;
     });
+    const heading = requestedView === 'tree'
+      ? `Tree under ${target} (${page.length}):`
+      : `Entries under ${target} (${page.length}):`;
+    let text = `${heading}\n${lines.join('\n')}`
+      + (hasMore ? '\nMore entries exist; repeat with a larger offset.' : '');
+    let truncated = false;
+    if (text.length > FIND_TEXT_MAX_CHARS) {
+      truncated = true;
+      const note = '\n\n(Listing truncated at 20KB; narrow uri or lower limit.)';
+      text = `${text.slice(0, FIND_TEXT_MAX_CHARS - note.length - 1)}…${note}`;
+    }
     return {
-      text: `Entries under ${uri} (${page.length}):\n${lines.join('\n')}`
-        + (hasMore ? '\nMore entries exist; repeat with a larger offset.' : ''),
-      data: { uri, entries: page, has_more: hasMore },
+      text,
+      data: { uri: target, view: requestedView, include_abstract: wantAbstract, entries: page, has_more: hasMore, truncated },
     };
   }
 
