@@ -5,11 +5,12 @@
 // call must identify the affected task. Never join by title or proximity.
 export function routingReceipt(tool, taskId, output) {
   if (typeof output !== 'string') return null;
-  if (tool === 'task_create') {
+  if (tool === 'task_create' || tool === 'task') {
     const created = /^Created (t\d+)[:,]/.exec(output);
-    return created ? { id: created[1], relation: 'create', round: 1 } : null;
+    if (created) return { id: created[1], relation: 'create', round: 1 };
+    if (tool === 'task_create') return null;
   }
-  if (tool !== 'task_route') return null;
+  if (tool !== 'task_route' && tool !== 'task') return null;
   const reopened = /^Reopened (t\d+) for round (\d+):/.exec(output);
   if (reopened && reopened[1] === taskId) return { id: taskId, relation: 'reopen', round: Number(reopened[2]) };
   const routed = /^Routed \d+ input\(s\) to (t\d+) as /.exec(output);

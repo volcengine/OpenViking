@@ -6,14 +6,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
+import { agentToolEnv, startActionApi, stopActionApi } from '../src/actions/api.mjs';
 import { createMcpHandler } from '../src/actions/mcp.mjs';
 import { ActionService } from '../src/actions/service.mjs';
-import { LEGACY_CONSOLIDATED_TOOLS } from '../src/actions/tools.mjs';
+import { LEGACY_CONSOLIDATED_TOOLS, TOOLS, toolDefinition } from '../src/actions/tools.mjs';
 import { assembleConversationPolicy, assembleWorkerPolicy } from '../src/conversation-policy.mjs';
 import { normalizeEvent } from '../src/event.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
+import { Onboarding } from '../src/onboarding.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
+import { sanitizeRuntimeEnv } from '../src/runtime/child-env.mjs';
 import { RouterToolBudget } from '../src/router-tool-budget.mjs';
 import { routerToolHookOutput } from '../src/router-tool-hook.mjs';
 import { Store } from '../src/store.mjs';
@@ -466,6 +468,7 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
     const listResp = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
     const names = listResp.result.tools.map((tool) => tool.name);
     assert.ok(!names.includes('timer'), 'readonly MCP must withhold timer');
+    assert.ok(!names.includes('task'), 'readonly MCP must withhold task');
     assert.ok(names.includes('chats'));
     assert.ok(names.includes('messages'));
     assert.ok(names.includes('get_time'));
@@ -477,6 +480,13 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
     });
     assert.equal(callResp.result.isError, true);
     assert.match(callResp.result.content[0].text, /cannot call timer/);
+
+    const taskResp = await handle({
+      jsonrpc: '2.0', id: 3, method: 'tools/call',
+      params: { name: 'task', arguments: { action: 'stop', task_id: 't1' } },
+    });
+    assert.equal(taskResp.result.isError, true);
+    assert.match(taskResp.result.content[0].text, /cannot call task/);
   });
 
   it('prompts, policies, and router tool budget have zero stale legacy tool names in compact mode', async () => {
@@ -495,6 +505,8 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
       assert.match(routerPolicy, /timer\(action="create"\)/);
       assert.match(routerPolicy, /timer\(action="finish"\)/);
       assert.match(routerPolicy, /result_delivery/);
+      assert.match(routerPolicy, /result_delivery\.tool: "send_message"/);
+      assert.doesNotMatch(routerPolicy, /\bdelivery\.tool: "send_message"/);
       assert.match(routerPolicy, /task\(action="create"\)/);
       assert.match(routerPolicy, /task\(action="route"\)/);
       assert.match(routerPolicy, /task\(action="stop"\)/);
@@ -545,5 +557,195 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
       if (prevEnv === undefined) delete process.env.OV_SUPERAGENT_COMPACT_TOOLS;
       else process.env.OV_SUPERAGENT_COMPACT_TOOLS = prevEnv;
     }
+
+    // Passing config.compactTools works even without env var set.
+    const hookByConfig = await routerToolHookOutput(
+      { hook_event_name: 'PreToolUse', tool_name: 'bash' },
+      async () => { throw new Error('down'); },
+      { config: { compactTools: true } },
+    );
+    assert.match(hookByConfig.hookSpecificOutput.permissionDecisionReason, /task\(action="create"\)/);
+
+    // agentToolEnv + sanitizeRuntimeEnv propagates PERSONAL_AGENT_COMPACT_TOOLS=1 to child runtimes.
+    const childEnvCompact = sanitizeRuntimeEnv(
+      { OV_SUPERAGENT_COMPACT_TOOLS: '1' },
+      '',
+      agentToolEnv({ actionSocketPath: '/tmp/test.sock', compactTools: true }, 'tok'),
+      { compactTools: true },
+    );
+    assert.equal(childEnvCompact.OV_SUPERAGENT_COMPACT_TOOLS, undefined);
+    assert.equal(childEnvCompact.PERSONAL_AGENT_COMPACT_TOOLS, '1');
+  });
+
+  it('onboarding scanNote rewrites scan guides in compact mode without mutating legacy mode', (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-compact-onboard-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const store = new Store(path.join(dir, 'store.db'));
+    t.after(() => store.close());
+
+    for (const [role, expectedFile] of [
+      ['colleague', 'onboarding-scan.compact.md'],
+      ['qa', 'onboarding-qa-scan.compact.md'],
+    ]) {
+      const subDir = path.join(dir, role);
+      fs.mkdirSync(subDir, { recursive: true });
+      const subStore = new Store(path.join(subDir, 'store.db'));
+      t.after(() => subStore.close());
+      fs.writeFileSync(path.join(subDir, 'onboarding.json'), JSON.stringify({ role }));
+      const onboarding = new Onboarding({
+        store: subStore,
+        config: { dataDir: subDir, compactTools: true, channel: 'lark', scheduler: 'workers', openVikingConfigPath: '/tmp/ov.conf' },
+      });
+      onboarding.init();
+      const note = onboarding.scanNote('重点看项目 A', { subject: 'OpenViking' });
+      const expectedPath = path.join(subDir, expectedFile);
+      assert.ok(note.includes(expectedPath), `scanNote should point to rendered compact guide: ${note}`);
+      const guideText = fs.readFileSync(expectedPath, 'utf8');
+      assert.deepEqual(guideText.match(LEGACY_RE) ?? [], [], `${expectedFile} must have zero legacy tool names`);
+      assert.match(guideText, /messages\(action="chat"\)/);
+      assert.match(guideText, /messages\(action="search"\)/);
+    }
+
+    // Legacy mode still points to the original bundled guide without creating a compact copy.
+    const legacyDir = path.join(dir, 'legacy');
+    fs.mkdirSync(legacyDir, { recursive: true });
+    const legacyStore = new Store(path.join(legacyDir, 'store.db'));
+    t.after(() => legacyStore.close());
+    fs.writeFileSync(path.join(legacyDir, 'onboarding.json'), JSON.stringify({ role: 'colleague' }));
+    const legacy = new Onboarding({
+      store: legacyStore,
+      config: { dataDir: legacyDir, compactTools: false, channel: 'lark', scheduler: 'workers', openVikingConfigPath: '/tmp/ov.conf' },
+    });
+    legacy.init();
+    assert.match(legacy.scanNote(''), /onboarding-scan\.md\./);
+  });
+
+  it('pruned chats/messages trim removed actions from top-level descriptions and properties', (t) => {
+    // Lark only: chats has only ["list"], so "members" and chat_id must be pruned.
+    const larkOnly = setup(t, { compactTools: true, connectors: ['lark'] });
+    const larkChats = larkOnly.service.tools().find((tool) => tool.name === 'chats');
+    assert.deepEqual(larkChats.inputSchema.properties.action.enum, ['list']);
+    assert.match(larkChats.description, /action="list"/);
+    assert.doesNotMatch(larkChats.description, /action="members"/);
+    assert.equal(larkChats.inputSchema.properties.chat_id, undefined);
+    assert.equal(larkChats.inputSchema.properties.as.default, undefined);
+
+    // OneBot only: messages has only ["chat"], so "thread"/"search" and their fields must be pruned.
+    const onebotOnly = setup(t, { compactTools: true, connectors: ['onebot'] });
+    const onebotMessages = onebotOnly.service.tools().find((tool) => tool.name === 'messages');
+    assert.deepEqual(onebotMessages.inputSchema.properties.action.enum, ['chat']);
+    assert.match(onebotMessages.description, /action="chat"/);
+    assert.doesNotMatch(onebotMessages.description, /action="thread"/);
+    assert.doesNotMatch(onebotMessages.description, /action="search"/);
+    assert.equal(onebotMessages.inputSchema.properties.thread_id, undefined);
+    assert.equal(onebotMessages.inputSchema.properties.query, undefined);
+    assert.equal(onebotMessages.inputSchema.properties.sender_id, undefined);
+    assert.equal(onebotMessages.inputSchema.properties.as.default, undefined);
+    assert.equal(onebotMessages.inputSchema.properties.limit.default, undefined);
+  });
+
+  it('validates action rules before top-level inputNotes, ignores benign as="bot" on members/search, and sweeps full TOOLS catalog', async (t) => {
+    const { service } = setup(t, { compactTools: true, connectors: ['lark', 'slack'] });
+
+    // Passing delivery on timer(action="finish") must point to result_delivery, not TIMER_NOTES delivery.mode.
+    await assert.rejects(
+      () => service.call('timer', {
+        action: 'finish',
+        occurrence_id: 'tm_abc:1700000000000',
+        delivery: { tool: 'send_message', input: { chat_id: 'oc_1', markdown: 'hi', decision_id: 'e1' } },
+      }, { authority: TOKEN }),
+      /delivery is not allowed for timer action="finish"; use result_delivery instead/,
+    );
+
+    // Benign as="bot" on chats(members) and messages(search) is accepted; as="user" is still rejected.
+    const membersOk = await service.call('chats', {
+      action: 'members',
+      source: 'slack',
+      chat_id: 'C123',
+      as: 'bot',
+    }, { authority: TOKEN });
+    assert.match(membersOk.text, /Alice/);
+
+    await assert.rejects(
+      () => service.call('chats', {
+        action: 'members',
+        source: 'slack',
+        chat_id: 'C123',
+        as: 'user',
+      }, { authority: TOKEN }),
+      /as is not allowed for chats action="members"/,
+    );
+
+    const searchOk = await service.call('messages', {
+      action: 'search',
+      query: 'hello',
+      as: 'bot',
+    }, { authority: TOKEN });
+    assert.match(searchOk.text, /om_s1/);
+
+    await assert.rejects(
+      () => service.call('messages', {
+        action: 'search',
+        query: 'hello',
+        as: 'user',
+      }, { authority: TOKEN }),
+      /as is not allowed for messages action="search"/,
+    );
+
+    // Full TOOLS catalog sweep (including conditional tools like listen_set, onboarding_*).
+    for (const tool of TOOLS) {
+      if (tool.compact === 'legacy') continue;
+      for (const larkMessageAccess of ['owner', 'bot']) {
+        const rendered = JSON.stringify(toolDefinition(tool, {
+          compact: true,
+          larkMessageAccess,
+          workers: true,
+          taskProgress: true,
+        }));
+        assert.deepEqual(
+          rendered.match(LEGACY_RE) ?? [],
+          [],
+          `Compact toolDefinition(${tool.name}, ${larkMessageAccess}) must have zero stale legacy tool names`,
+        );
+      }
+    }
+  });
+
+  it('timer finish validation error names result_delivery in compact mode and TimerConnector respects config.compactTools', async (t) => {
+    const { service, store, timers, clock, setNow, inbound } = setup(t, { compactTools: true });
+    const ownerMsg = inbound({ text: 'set reminder' });
+    await service.call('timer', {
+      action: 'create',
+      title: 'Check',
+      text: 'Ping',
+      schedule: { type: 'once', run_at: '2026-12-22T18:00:00+08:00' },
+      delivery: { mode: 'owner' },
+      decision_id: ownerMsg.eventId,
+    }, { authority: TOKEN });
+    const emitted = [];
+    const connector = new TimerConnector({
+      repository: timers,
+      submitEvent: (ev) => { emitted.push(ev); },
+      now: clock,
+      config: { compactTools: true },
+      autoStart: false,
+    });
+    t.after(() => connector.stop());
+    setNow(Date.parse('2026-12-22T10:05:00Z'));
+    await connector.fireDueOnce();
+    assert.equal(emitted.length, 1);
+    assert.match(emitted[0].content.text, /result_delivery/);
+    assert.doesNotMatch(emitted[0].content.text, /\bfinish_timer_occurrence\b/);
+
+    // Compact finish without result_delivery or reason names result_delivery in the error.
+    const dueEv = emitted[0];
+    store.ingest(normalizeEvent(dueEv));
+    await assert.rejects(
+      () => service.call('timer', {
+        action: 'finish',
+        occurrence_id: dueEv.data.timer.occurrence_id,
+      }, { authority: TOKEN }),
+      /reason is required when no result_delivery is needed/,
+    );
   });
 });

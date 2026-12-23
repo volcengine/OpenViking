@@ -259,7 +259,9 @@ export function createReviewCasePage({ h, errorText, select, channelLabel }) {
       const point = result.decisionPoint;
       if (point.tool?.tool) {
         const tools = { stay_silent:t("不回复"), reply_message:t("回复消息"), send_message:t("发送消息"),
-          notify_owner:t("通知负责人"), task_create:t("新建 Worker"), task_route:decisions[point.selected] || t("路由到 Worker") };
+          notify_owner:t("通知负责人"), task_create:t("新建 Worker"),
+          task_route:decisions[point.selected] || t("路由到 Worker"),
+          task:point.selected === 'create' ? t("新建 Worker") : (decisions[point.selected] || t("路由到 Worker")) };
         return tools[point.tool.tool] || point.tool.tool;
       }
       if (point.selected === 'unsettled') {
@@ -326,7 +328,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel }) {
           add(call.at, t("Router 调用 {0}", call.tool), t("活动 #") + call.id, 'router',
             toolExecution(call, paired, thinking, anchor.seq));
         }
-      } else if (point.tool && !(targets.length && ['task_route', 'task_create'].includes(point.tool.tool))
+      } else if (point.tool && !(targets.length && ['task_route', 'task_create', 'task'].includes(point.tool.tool))
         && !(point.tool.tool === 'stay_silent' && point.ledger?.outcome === 'silent')) {
         add(point.tool.at, t("Router · {0}", actionLabel(result)), null, 'router');
       }

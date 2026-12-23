@@ -8,6 +8,7 @@ import path from 'node:path';
 import { redactSensitive, safeError } from '../logger.mjs';
 import { parseUniqueJson } from '../unique-json.mjs';
 import { agentCliCommands } from '../agent-clis.mjs';
+import { isCompactTools } from './tools.mjs';
 
 const MAX_BODY_BYTES = 300_000;
 export const AUTHORITY_HEADER = 'x-agent-authority';
@@ -130,6 +131,7 @@ export function agentToolEnv(config, authority) {
   const dwsEnabled = agentCliCommands(config).some(({ name }) => name === 'dws');
   return {
     socketPath: config.actionSocketPath, authority,
+    compactTools: isCompactTools(config),
     // The native CLI uses the same instance as the agent's tool endpoint.
     ...(dwsEnabled ? { dws: {
       configDir: config.dwsAuthMode === 'shared' ? undefined : config.dwsConfigDir,

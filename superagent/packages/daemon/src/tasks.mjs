@@ -885,7 +885,7 @@ export class TaskManager {
     if (!task) throw new Error(`no task ${taskId}`);
     const ended = ENDED.has(task.status);
     if (task.status === 'stopped') {
-      const createCall = isCompactTools() ? 'task(action="create")' : 'task_create';
+      const createCall = isCompactTools(this.config) ? 'task(action="create")' : 'task_create';
       throw Object.assign(new Error(`${taskId} was stopped. Work on it again is a new task: ${createCall} with follows=${taskId}`), { code: 'task_ended' });
     }
     if (ended && role !== 'owner') {

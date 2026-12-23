@@ -46,6 +46,7 @@ export function sanitizeAgentChildEnv(environment, {
   if (actions) {
     safeEnv.PERSONAL_AGENT_SOCKET = actions.socketPath;
     safeEnv.PERSONAL_AGENT_AUTHORITY = actions.authority ?? '';
+    if (actions.compactTools) safeEnv.PERSONAL_AGENT_COMPACT_TOOLS = '1';
   }
   // Runtimes launch in the user's workspace, outside the release/checkout.
   // Prefer configured binaries to global installs without exposing credentials.

@@ -937,9 +937,26 @@ export class ActionService {
       if (unchosen.length) {
         throw blocked('worker_choice_off', `Not created: this agent does not let a task choose its worker's ${unchosen.join(', ')}. Create the task without ${unchosen.length > 1 ? 'them' : 'it'}, and tell the person their choice is not applied here. ${NO_ACTION}`);
       }
+      let effectiveInput = input;
       try {
-        validateInput(this.definition(tool, { accepting: true }).inputSchema, input, 'input', this.inputNotes(tool));
-        validateActionInput(tool, input);
+        const schemaDef = this.definition(tool, { accepting: true }).inputSchema;
+        if (tool.actionRules) {
+          if (!effectiveInput || typeof effectiveInput !== 'object' || Array.isArray(effectiveInput)) {
+            throw new Error('input must be an object');
+          }
+          const actionEnum = schemaDef.properties?.action?.enum;
+          if (typeof effectiveInput.action !== 'string' || (actionEnum && !actionEnum.includes(effectiveInput.action))) {
+            throw new Error(actionEnum ? `action must be one of ${actionEnum.join(', ')}` : 'action is required');
+          }
+          const rule = tool.actionRules[effectiveInput.action];
+          if (rule && effectiveInput.as === 'bot' && !rule.allowed?.includes('as')) {
+            const { as: _ignored, ...rest } = effectiveInput;
+            effectiveInput = rest;
+          }
+          validateActionInput(tool, effectiveInput);
+        }
+        const notes = !tool.actionRules || effectiveInput.action === 'create' ? this.inputNotes(tool) : null;
+        validateInput(schemaDef, effectiveInput, 'input', notes);
       } catch (error) { throw blocked('invalid_input', error.message); }
       this.assertAuthority(authority);
       if (caller.task) trace.task = caller.task;
@@ -949,7 +966,7 @@ export class ActionService {
           throw blocked('timer_unavailable', 'Timer state is temporarily unavailable. Try again after OpenViking recovers.');
         }
       }
-      const taskIds = Array.isArray(input.task_ids) ? [...new Set(input.task_ids)] : [];
+      const taskIds = Array.isArray(effectiveInput.task_ids) ? [...new Set(effectiveInput.task_ids)] : [];
       caller.taskIds = taskIds;
       if (taskIds.length && this.tasks && name !== 'stay_silent') {
         const working = this.tasks.working(taskIds);
@@ -957,7 +974,7 @@ export class ActionService {
           throw blocked('task_working', `Delivery blocked: ${working.join(', ')} got new input from the requester's side after that report, and its worker is working on it again; its next [task report] replaces this one. Do not relay the old report. ${NO_ACTION}`);
         }
       }
-      let result = await this[HANDLERS[name]](input, caller);
+      let result = await this[HANDLERS[name]](effectiveInput, caller);
       // A delivery settles reports as it enters the outbox (settleDecision).
       if (this.tasks && silence) {
         const settled = this.tasks.settleReports({ taskIds, seqs: caller.covers.map((row) => row.seq),
@@ -2744,12 +2761,14 @@ export class ActionService {
         throw blocked('invalid_input', 'Use ordinary delivery tools for interim updates or questions with choices.');
       }
       const decision = this.resolveDecision(input.delivery.input, caller);
+      const deliveryField = isCompactTools(this.config) ? 'result_delivery' : 'delivery';
       if (!this.isTimerReminder(decision)
         || JSON.parse(decision.event_json).data?.timer?.occurrence_id !== input.occurrence_id) {
-        throw blocked('invalid_input', 'The delivery decision_id must belong to this timer occurrence.');
+        throw blocked('invalid_input', `The ${deliveryField} decision_id must belong to this timer occurrence.`);
       }
     } else if (!input.reason?.trim()) {
-      throw blocked('invalid_input', 'reason is required when no delivery is needed.');
+      const deliveryField = isCompactTools(this.config) ? 'result_delivery' : 'delivery';
+      throw blocked('invalid_input', `reason is required when no ${deliveryField} is needed.`);
     }
     if (check.status === 'completed') {
       return {

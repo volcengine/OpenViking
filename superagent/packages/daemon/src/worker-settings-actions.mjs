@@ -140,7 +140,7 @@ function limitsCommand(settings, tasks, value) {
 
 function taskChoiceCommand(settings, arg) {
   const lowered = arg.toLowerCase();
-  const createTool = isCompactTools() ? 'task(action="create")' : 'task_create';
+  const createTool = isCompactTools(settings?.config) ? 'task(action="create")' : 'task_create';
   if (FOLLOW.has(lowered)) {
     settings.setTaskChoice(null);
     const on = settings.taskChoice();

@@ -139,6 +139,10 @@ const COMPACT_PROMPT_REWRITES = [
     /Finish it using `finish_timer_occurrence`: pass the existing delivery tool and input for the final result, with exactly that target and the timer's `event=` as `decision_id`\. The daemon sends first and completes only after success\. When the task's conditions require no message, omit delivery and explain why in reason\./g,
     'Finish it using `timer(action="finish")`: pass `result_delivery` with the existing delivery tool and input for the final result, with exactly that target and the timer\'s `event=` as `decision_id`. The daemon sends first and completes only after success. When the task\'s conditions require no message, omit `result_delivery` and explain why in `reason`.',
   ],
+  [
+    /call `finish_timer_occurrence` with `delivery\.tool: "send_message"`/g,
+    'call `timer(action="finish")` with `result_delivery.tool: "send_message"`',
+  ],
   [/`create_timer`, `list_timers`, `cancel_timer`, and `openviking_write`/g, '`timer` (`action="create"`, `"list"`, `"cancel"`) and `openviking_write`'],
   [/\bcreate_timer\b/g, 'timer(action="create")'],
   [/\blist_timers\b/g, 'timer(action="list")'],
