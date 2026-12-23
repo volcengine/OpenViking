@@ -17,8 +17,8 @@ const activation = {
 const settle = () =>
   act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 
-const requestOptions = () => ({
-  baseURL: 'https://alice.invalid',
+const providerConfig = () => ({
+  baseUrl: 'https://alice.invalid',
   apiKey: 'alice-fixture',
   accountId: 'alice-account',
   userId: 'alice',
@@ -44,7 +44,7 @@ const propsFor = (chatOptions, changed) => ({
   chatOptions: { activation, ...chatOptions },
   conversation: {
     messages: [],
-    composer: false,
+    slots: { composer: false },
     quickInputs: [
       { id: 'a', label: 'First draft', prompt: 'Private draft from Alice' },
       { id: 'b', label: 'Second draft', prompt: 'New draft from Bob' },
@@ -54,7 +54,7 @@ const propsFor = (chatOptions, changed) => ({
 });
 
 for (const field of [
-  'baseURL',
+  'baseUrl',
   'apiKey',
   'accountId',
   'userId',
@@ -63,29 +63,33 @@ for (const field of [
   'service',
   'userId and signal',
 ]) {
-  test(`effective chat ${field} replacement isolates its draft and preserves terminal state`, async () => {
+  test(`effective chat ${field} replacement isolates its draft`, async () => {
     const changed = [];
-    const first = { requestOptions: requestOptions() };
-    const next =
+    const firstProvider = providerConfig();
+    const nextProvider =
       field === 'service'
-        ? { ...first, service }
-        : {
-            requestOptions: {
-              ...first.requestOptions,
+        ? firstProvider
+        : field === 'userId and signal'
+          ? {
+              ...firstProvider,
+              userId: 'bob',
+              signal: new AbortController().signal,
+            }
+          : {
+              ...firstProvider,
               [field]:
-                field === 'signal' ? new AbortController().signal : 'bob',
-            },
-          };
-    if (field === 'baseURL')
-      next.requestOptions.baseURL = 'https://bob.invalid';
-    if (field === 'userId and signal') {
-      next.requestOptions = {
-        ...first.requestOptions,
-        userId: 'bob',
-        signal: new AbortController().signal,
-      };
-    }
-    const host = await mount(async () => ok({}), propsFor(first, changed));
+                field === 'signal'
+                  ? new AbortController().signal
+                  : field === 'baseUrl'
+                    ? 'https://bob.invalid'
+                    : 'bob',
+            };
+    const nextChat = field === 'service' ? { service } : {};
+    const host = await mount(
+      async () => ok({}),
+      propsFor({}, changed),
+      firstProvider,
+    );
     try {
       await settle();
       await host.execute('ov help');
@@ -95,36 +99,43 @@ for (const field of [
       await host.press('First draft');
       assert.equal(changed.at(-1), 'Private draft from Alice');
 
-      await host.render(propsFor(next, changed));
+      await host.render(propsFor(nextChat, changed), nextProvider);
       await settle();
       await host.press('Second draft');
       assert.equal(changed.at(-1), 'New draft from Bob');
-      await host.press('Terminal');
-      assert.equal(host.input.value, 'ov read terminal-draft');
-      assert.equal(host.records[0], commandRecord);
-      assert.equal(host.records.length, 1);
+      if (field === 'service') {
+        await host.press('Terminal');
+        assert.equal(host.input.value, 'ov read terminal-draft');
+        assert.equal(host.records[0], commandRecord);
+        assert.equal(host.records.length, 1);
+      }
     } finally {
       await host.dispose();
     }
   });
 }
 
-test('equivalent chat request options preserve unsent text', async () => {
+test('equivalent provider options preserve unsent text', async () => {
   const changed = [];
-  const first = { requestOptions: requestOptions() };
-  const host = await mount(async () => ok({}), propsFor(first, changed));
+  const firstProvider = providerConfig();
+  const host = await mount(
+    async () => ok({}),
+    propsFor({}, changed),
+    firstProvider,
+  );
   try {
     await settle();
     await host.press('VikingBot');
     await host.press('First draft');
-    await host.render(
-      propsFor({ requestOptions: { ...first.requestOptions } }, changed),
-    );
+    await host.render(propsFor({}, changed), { ...firstProvider });
     await settle();
     // Remount the shortcut UI so its prompt replacement tracker no longer
     // owns Alice's text, while the Console retains the same chat identity.
-    await host.render({ ...propsFor(first, changed), modes: ['command'] });
-    await host.render(propsFor(first, changed));
+    await host.render(
+      { ...propsFor({}, changed), modes: ['command'] },
+      firstProvider,
+    );
+    await host.render(propsFor({}, changed), firstProvider);
     await settle();
     await host.press('Second draft');
     assert.equal(

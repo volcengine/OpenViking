@@ -1,13 +1,13 @@
 ---
 name: add-rules
-description: Compile durable constraints into OpenViking Rules with rules/compile. Use when the user asks to add rules or import a policy. Do not use for preferences, facts, or rule search.
+description: Compile durable constraints into OpenViking Rules with the compile API targeting the rules directory. Use when the user asks to add rules or import a policy. Do not use for preferences, facts, or rule search.
 ---
 
 # Add Rules
 
 ## Goal
 
-Use `POST /api/v1/rules/compile` to compile user-authorized durable constraints into
+Use `POST /api/v1/compile` with `to: viking://~/memories/rules` to compile user-authorized durable constraints into
 OpenViking Rules, then verify the task result and saved Rules.
 
 ## Workflow
@@ -15,15 +15,24 @@ OpenViking Rules, then verify the task result and saved Rules.
 1. Identify the user's rule text or policy sources and the intended OpenViking connection.
    Use the same instance and identity for upload, compilation, task polling, and verification.
 2. Choose exactly one invocation mode for the entire workflow:
+   - **CLI mode** works for inline instructions and existing Resource URIs.
    - **Python SDK mode**: use when the Agent runs in Python and the OpenViking SDK is
      available. Use SDK methods for source upload, compilation, task polling, and reading.
    - **HTTP mode**: use for other languages or general-purpose Agents. Use HTTP endpoints
      for source upload, compilation, task polling, and reading.
-   Do not mix SDK calls and direct HTTP calls within one compilation workflow.
-3. Build a request with top-level `instruction` and `sources`; at least one must be non-empty.
+3. Provide rule text, sources, or both. Omit `skill`, `args`, `compile_name`, and `Idempotency-Key`.
    Preserve the source's obligations, applicability conditions, exceptions, thresholds,
    and identifiers without inventing policy.
 4. Continue only with the selected mode and use its exact parameter shape:
+
+   **CLI mode**
+
+   ```sh
+   ov compile --to viking://~/memories/rules --from viking://resources/team-policy
+   ```
+
+   Repeat `--from` for more resources or use `--instruction` for inline rules.
+   Poll with `ov task status "$task_id"` and read saved files with `ov read "$uri"`.
 
    **Python SDK mode**
 
@@ -50,22 +59,23 @@ OpenViking Rules, then verify the task result and saved Rules.
 
    **HTTP mode**
 
-   HTTP has no `options` wrapper. Put `instruction` and `sources` directly in the JSON
-   body. Use `resource_uri` for an existing Resource, `path` for a remote text source,
-   or `temp_file_id` returned by `POST /api/v1/resources/temp_upload` for local content.
+   Put `to`, `instruction`, and `from` directly in the JSON body. An existing Resource
+   can be a `viking://` URI string or a `{"resource_uri": "..."}` object. Use `path` for
+   a remote URL or `temp_file_id` from `POST /api/v1/resources/temp_upload` for local content.
 
    ```json
    {
+     "to": "viking://~/memories/rules",
      "instruction": "Compile the supplied policy into durable Rules.",
-     "sources": [
-       {"resource_uri": "viking://resources/team-policy"},
+     "from": [
+       "viking://resources/team-policy",
        {"path": "https://example.org/policy.md"},
        {"temp_file_id": "tmp_xxx", "source_name": "policy.md"}
      ]
    }
    ```
 
-   Submit this body to `POST /api/v1/rules/compile`. Never send a client-local path to
+   Submit this body to `POST /api/v1/compile`. Never send a client-local path to
    that endpoint. Poll `GET /api/v1/tasks/{task_id}` and read saved content through
    `GET /api/v1/content/read?uri=...&raw=true`.
 

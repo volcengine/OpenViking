@@ -25,7 +25,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple, Union
 from urllib.parse import quote, unquote
 
 import yaml
@@ -58,18 +58,60 @@ KNOWN_EXTENSIONS.update(CODE_EXTENSIONS)
 KNOWN_EXTENSIONS.update(DOCUMENTATION_EXTENSIONS)
 KNOWN_EXTENSIONS.update(IGNORE_EXTENSIONS)
 
-# Markdown link/image in one pass: optional leading "!" marks images.
-# Scope (per spec, YAGNI): only inline [..](..)/![..](..) are handled. Reference-style
-# links, HTML, and links inside fenced/indented code blocks are NOT excluded — a
-# code-block link to an existing relative .md could be rewritten. Acceptable for now.
-# NOTE: `[^)]+` stops at the first ")", so a target whose filename literally
-# contains ")" is captured truncated; it then fails the on-disk existence check
-# and is left unchanged (conservative). Such filenames are unsupported.
-_MD_LINK_RE = re.compile(r"(!?)\[([^\]]*)\]\(([^)]+)\)")
 # Keep the original query and fragment spelling while resolving the local path.
 _MD_DESTINATION_RE = re.compile(r"([^#?\r\n]*)(\?[^#\r\n]*)?(#[^\r\n]*)?")
+# Inline `(dest[ "title"])` (group 1) with fallback for untitled paths with spaces (group 2).
+_MD_TARGET_RE = re.compile(
+    r"\([ \t]*(<[^<>\r\n]*>|(?:[^\s()\\]|\\.|\([^\s()\\]*\))+)"
+    r"""(?:[ \t]+(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'))?[ \t]*\)"""
+    r"|\(([^)\r\n]+)\)"
+)
 # Extensions whose targets become directories on ingest (see _rewrite_single_link).
 _MD_DIR_EXTS = {".md", ".markdown", ".mdown", ".mkd"}
+
+
+def _iter_markdown_link_targets(
+    content: str, protected: List[Tuple[int, int]]
+) -> Iterator[Tuple[bool, int, int]]:
+    """Yield non-overlapping (is_image, dest_start, dest_end) spans in order."""
+    n, p_idx, last_link_end, i = len(content), 0, -1, 0
+    openers: List[Tuple[int, bool]] = []
+    while i < n:
+        while p_idx < len(protected) and protected[p_idx][1] <= i:
+            p_idx += 1
+        if p_idx < len(protected) and protected[p_idx][0] <= i:
+            p_start, p_end = protected[p_idx]
+            if "\n" in content[p_start:p_end]:
+                openers.clear()
+            i = p_end
+            continue
+        ch = content[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+        elif ch == "!" and i + 1 < n and content[i + 1] == "[":
+            openers.append((i, True))
+            i += 2
+        elif ch == "[":
+            openers.append((i, False))
+            i += 1
+        elif ch == "]" and openers:
+            open_pos, is_image = openers.pop()
+            match = (
+                _MD_TARGET_RE.match(content, i + 1)
+                if (is_image or last_link_end <= open_pos)
+                else None
+            )
+            if match is not None:
+                if is_image:
+                    yield True, match.start() + 1, match.end() - 1
+                else:
+                    yield False, *match.span(1 if match.group(1) is not None else 2)
+                    last_link_end = match.end()
+                i = match.end()
+            else:
+                i += 1
+        else:
+            i += 1
 
 
 def _smart_stem(path_or_name: str | Path) -> str:
@@ -1226,19 +1268,17 @@ class MarkdownParser(BaseParser):
         out: List[str] = []
         last = 0
         protected = _protected_ranges(content)
-        for match in _MD_LINK_RE.finditer(content):
-            bang, text, link = match.group(1), match.group(2), match.group(3)
-            if not bang and any(start <= match.start() < end for start, end in protected):
+        for is_image, dest_start, dest_end in _iter_markdown_link_targets(content, protected):
+            link = content[dest_start:dest_end]
+            if is_image and await self._ingest_will_handle_image(link, rewrite_ctx):
                 continue
-            out.append(content[last : match.start()])
-            if bang and await self._ingest_will_handle_image(link, rewrite_ctx):
-                new_link = link
-            else:
-                new_link = await self._rewrite_single_link(
-                    link, src_dir, import_root_abs, source_new_dir, rewrite_ctx
-                )
-            out.append(f"{bang}[{text}]({new_link})")
-            last = match.end()
+            new_link = await self._rewrite_single_link(
+                link, src_dir, import_root_abs, source_new_dir, rewrite_ctx
+            )
+            if new_link != link:
+                out.append(content[last:dest_start])
+                out.append(new_link)
+                last = dest_end
         out.append(content[last:])
         rewritten = "".join(out)
 

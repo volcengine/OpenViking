@@ -53,7 +53,7 @@ test('a rejected fetch becomes OvClientError with NETWORK_ERROR', async () => {
   const fetch = async () => {
     throw new TypeError('Failed to fetch');
   };
-  const client = createOvClient({ baseURL: 'https://ov.test', fetch });
+  const client = createOvClient({ baseUrl: 'https://ov.test', fetch });
 
   await assert.rejects(
     () => client.request({ method: 'GET', path: OV_PATHS.fsLs }),
@@ -73,7 +73,7 @@ test('an aborted request keeps its AbortError', async () => {
     controller.abort();
     throw abort;
   };
-  const client = createOvClient({ baseURL: 'https://ov.test', fetch });
+  const client = createOvClient({ baseUrl: 'https://ov.test', fetch });
 
   await assert.rejects(
     () =>

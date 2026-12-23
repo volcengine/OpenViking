@@ -194,6 +194,23 @@ def test_json_protocol_preserves_stable_parser_and_empty_contract():
     )
 
 
+def test_json_format_retry_reports_the_parser_error():
+    context = _context([_preference_schema()])
+    protocol = create_extraction_output_protocol("json")
+
+    operations, error = protocol.parse('{"memory_operations": [{"type": "edit"}]}', context)
+
+    assert operations is None
+    assert error == "No expected fields found; got fields: memory_operations"
+    retry = protocol.render_format_retry(error)
+    assert error in retry
+    assert "Parser error: No expected fields found; got fields: memory_operations." in retry
+
+    plain = protocol.render_format_retry(None)
+    assert "Parser error" not in plain
+    assert "Your previous output could not be parsed as valid JSON. Please" in plain
+
+
 def test_python_contract_and_bindings_expose_only_selected_schema_fields():
     uri = "viking://user/alice/memories/preferences/editor.md"
     body = 'Use Vim\n  Keep "quotes", tabs\tand 中文; literal \\n.'
@@ -290,6 +307,21 @@ def test_python_contract_renders_builtin_field_descriptions_like_json(
     assert (
         next(field.description for field in schema.fields if field.name == field_name) == original
     )
+
+
+@pytest.mark.parametrize("output_format", ["python", "json"])
+@pytest.mark.parametrize("memory_type", ["preferences", "profile"])
+def test_extraction_guidance_is_scoped_to_enabled_memory_type(output_format, memory_type):
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(builtin_memory_templates_dir() / f"{memory_type}.yaml"))
+    context = _context([registry.get(memory_type)])
+
+    contract = create_extraction_output_protocol(output_format).render_contract(context)
+
+    assert ("Never infer a preference or habit from a one-off command" in contract) == (
+        memory_type == "preferences"
+    )
+    assert ("Omit uncertain self-descriptions" in contract) == (memory_type == "profile")
 
 
 def test_python_field_description_keeps_dsl_patch_instructions():

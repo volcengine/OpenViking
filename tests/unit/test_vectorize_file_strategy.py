@@ -1000,6 +1000,26 @@ async def test_vectorize_content_only_reads_embedding_input(monkeypatch):
     assert fs.read_file_calls == 1
     assert fs.read_file_bytes_calls == 0
 
+    queue.items.clear()
+    monkeypatch.setattr(
+        embedding_utils,
+        "get_openviking_config",
+        lambda: types.SimpleNamespace(
+            embedding=types.SimpleNamespace(text_source="summary_first", max_input_tokens=1000)
+        ),
+    )
+    await embedding_utils.vectorize_file(
+        file_path="viking://user/default/resources/README",
+        summary_dict={"name": "README", "summary": "summary for embedding"},
+        parent_uri="viking://user/default/resources",
+        ctx=DummyReq(),
+        use_content=True,
+    )
+    assert len(queue.items) == 1
+    assert queue.items[0].message == "README content"
+    assert fs.read_file_calls == 2
+    assert fs.read_file_bytes_calls == 0
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(

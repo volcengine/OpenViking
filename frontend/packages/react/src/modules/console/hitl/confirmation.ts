@@ -1,8 +1,7 @@
 import type { OvClient, OvRequestOptions } from '../../../client/types.js';
-import type {
-  VikingBotConfirmationRow,
-  VikingBotInteractionAnswer,
-} from '../../../components/viking-bot/index.js';
+import type { VikingBotConfirmationRow } from '../../../components/viking-bot/confirmation/types.js';
+import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/interaction/types.js';
+
 import { resolveInteractionLabels } from '../../../components/viking-bot/interaction/labels.js';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
 import { isSystemUri } from '../../../shared/resource-uri.js';
@@ -58,7 +57,7 @@ export function wikiConfirmation(
     let answer: VikingBotInteractionAnswer | undefined;
     let display: string | undefined;
     if (cardType === 'compile_name' && request.kind === 'text') {
-      const name = request.initialValue;
+      const name = request.defaultValue;
       if (name && validCompileName(normalizeCompileName(name)))
         answer = { kind: 'text', value: name };
     } else if (cardType === 'compile_source' && request.kind === 'text') {
@@ -102,15 +101,15 @@ export function wikiConfirmation(
             : formatCompileUriLabel(uri);
       }
     } else if (cardType === 'compile_target' && request.kind === 'text') {
-      const uri = parseCompileUri(request.initialValue ?? '');
+      const uri = parseCompileUri(request.defaultValue ?? '');
       if (uri && !compileTargetError(uri)) {
         target = uri;
         answer = { kind: 'text', value: uri };
       }
     } else if (cardType === 'compile_instruction' && request.kind === 'text') {
-      answer = { kind: 'text', value: request.initialValue ?? '' };
+      answer = { kind: 'text', value: request.defaultValue ?? '' };
     } else if (cardType === 'compile_schedule' && request.kind === 'schedule') {
-      const value = request.initialValue;
+      const value = request.defaultValue;
       const interaction = resolveInteractionLabels();
       answer = { kind: 'schedule', value };
       display =

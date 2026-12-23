@@ -34,6 +34,7 @@ CODEBUDDY_VERSION="$(read_version 'agent-hook-plugin/hosts/codebuddy/plugin.json
 QODER_VERSION="$(read_version 'agent-hook-plugin/hosts/qoder/plugin.json')"
 ANTIGRAVITY_VERSION="$(read_version 'agent-hook-plugin/plugin.json')"
 COPILOT_VERSION="$(read_version 'agent-hook-plugin/hosts/copilot/openviking.integration.json')"
+MCODE_VERSION="$(read_version 'agent-hook-plugin/hosts/mcode/openviking.integration.json')"
 OPENCODE_VERSION="$(read_version 'opencode-plugin/package.json')"
 PI_VERSION="$(read_version 'pi-coding-agent-extension/package.json')"
 DSH_VERSION="$(read_version 'dsh-memory-plugin/package.json')"
@@ -51,6 +52,7 @@ jq -n \
   --arg qoder "${QODER_VERSION}" \
   --arg antigravity "${ANTIGRAVITY_VERSION}" \
   --arg copilot "${COPILOT_VERSION}" \
+  --arg mcode "${MCODE_VERSION}" \
   --arg opencode "${OPENCODE_VERSION}" \
   --arg pi "${PI_VERSION}" \
   --arg dsh "${DSH_VERSION}" \
@@ -67,6 +69,7 @@ jq -n \
     qoder: $qoder,
     antigravity: $antigravity,
     copilot: $copilot,
+    mcode: $mcode,
     opencode: $opencode,
     pi: $pi,
     dsh: $dsh

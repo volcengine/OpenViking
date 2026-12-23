@@ -1,15 +1,8 @@
 export type RemoteResourceKind =
-  | 'unknown'
-  | 'feishu'
-  | 'git'
-  | 'webFeed'
-  | 'webPage'
-  | 'remoteFile'
-  | 'tos'
+  'unknown' | 'feishu' | 'git' | 'webFeed' | 'webPage' | 'remoteFile' | 'tos'
 
 export type RemoteResourceTypeSelection =
-  | 'auto'
-  | Exclude<RemoteResourceKind, 'unknown' | 'webFeed'>
+  'auto' | Exclude<RemoteResourceKind, 'unknown' | 'webFeed'>
 
 const FEISHU_HOST_SUFFIXES = ['feishu.cn', 'larksuite.com', 'larkoffice.com']
 const FEISHU_PATH_PREFIXES = ['docx', 'wiki', 'sheets', 'base']
@@ -89,7 +82,9 @@ function looksLikeWebFeed(url: URL): boolean {
 
 function looksLikeRemoteFile(url: URL): boolean {
   const filename = url.pathname.toLowerCase().split('/').pop() ?? ''
-  const extension = filename.includes('.') ? filename.split('.').pop() : ''
+  const extension = filename.includes('.')
+    ? filename.slice(filename.lastIndexOf('.') + 1)
+    : ''
   return REMOTE_FILE_EXTENSIONS.has(extension)
 }
 

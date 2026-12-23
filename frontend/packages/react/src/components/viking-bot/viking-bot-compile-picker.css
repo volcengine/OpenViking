@@ -132,8 +132,7 @@
 .ov-viking-bot__compile-skill-upload .ov-context-picker__content {
   gap: 24px;
 }
-.ov-viking-bot__compile-skill-upload-field
-  > .arco-select.arco-input-inner-wrapper {
+.ov-viking-bot__compile-skill-upload-field > .arco-select {
   width: 100%;
 }
 .ov-viking-bot__compile-skill-directory {
@@ -144,11 +143,6 @@
 }
 .ov-viking-bot__compile-skill-directory > svg {
   flex-shrink: 0;
-}
-.ov-viking-bot__compile-skill-directory > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .ov-viking-bot__compile-skill-upload-footer {
   justify-content: flex-end;

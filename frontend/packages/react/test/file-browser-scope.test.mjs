@@ -51,7 +51,7 @@ test('a scope switch drops the previous account’s expansion', async () => {
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch, accountId: 'A' },
+      { baseUrl: 'https://ov.test', fetch, accountId: 'A' },
       createElement(Probe, { uri: DIR_A, notify() {} }),
     ),
   );
@@ -59,7 +59,7 @@ test('a scope switch drops the previous account’s expansion', async () => {
   await tree.render(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch, accountId: 'B' },
+      { baseUrl: 'https://ov.test', fetch, accountId: 'B' },
       createElement(Probe, { uri: DIR_A, notify() {} }),
     ),
   );
@@ -70,7 +70,7 @@ test('a scope switch drops the previous account’s expansion', async () => {
   await tree.render(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch, accountId: 'B' },
+      { baseUrl: 'https://ov.test', fetch, accountId: 'B' },
       createElement(Probe, { uri: DIR_A, notify() {} }),
     ),
   );
@@ -97,7 +97,7 @@ test('an inline onUriChange does not reload the preview forever', async () => {
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: FILE_B, notify: () => {} }),
     ),
   );
@@ -109,7 +109,7 @@ test('an inline onUriChange does not reload the preview forever', async () => {
     await tree.render(
       createElement(
         OpenVikingProvider,
-        { baseURL: 'https://ov.test', fetch },
+        { baseUrl: 'https://ov.test', fetch },
         createElement(Probe, { uri: FILE_B, notify: () => {} }),
       ),
     );
@@ -144,7 +144,7 @@ test('a slow listing does not overwrite a newer selection', async () => {
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, {
         uri: null,
         notify: (uri) => notified.push(uri),
@@ -162,7 +162,7 @@ test('a slow listing does not overwrite a newer selection', async () => {
   await tree.render(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, {
         uri: null,
         notify: (uri) => notified.push(uri),

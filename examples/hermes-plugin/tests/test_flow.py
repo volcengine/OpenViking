@@ -69,7 +69,7 @@ print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': 
     assert {key: env[key] for key in runtime} == runtime
     assert env["HERMES_HOME"] == str(home)
     assert json.loads(env["OPENVIKING_EXTRA_HEADERS"]) == {"X-Gateway-Token": "resolved-profile-token"}
-    assert env["OPENVIKING_INTEGRATION_VERSION"] == "3.0.4"
+    assert env["OPENVIKING_INTEGRATION_VERSION"] == "3.0.5"
     assert env["OPENVIKING_API_KEY"] == "profile-key"
     assert "OPENVIKING_PEER_ID" not in env and "OV_HOOK_WORKER" not in env
     assert env["OPENVIKING_RECALL_TIMEOUT_MS"] == "4000"

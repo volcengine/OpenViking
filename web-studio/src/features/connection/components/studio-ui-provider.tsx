@@ -29,7 +29,7 @@ export function StudioUiProvider({ children }: { children: ReactNode }) {
 
   return (
     <ConfigProvider locale={locale === 'zh-CN' ? zhCN : enUS}>
-      <OpenVikingProvider locale={locale}>{children}</OpenVikingProvider>
+      <OpenVikingProvider>{children}</OpenVikingProvider>
     </ConfigProvider>
   )
 }

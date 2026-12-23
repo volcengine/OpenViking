@@ -158,6 +158,7 @@ async def account_embedding_provider(monkeypatch):
     )
     base = OpenVikingConfig.from_dict(
         {
+            "vlm": {"provider": "openai", "model": "test", "api_key": "test-key"},
             "embedding": {
                 "dense": {
                     "model": "fake-multimodal",
@@ -166,7 +167,7 @@ async def account_embedding_provider(monkeypatch):
                     "api_key": "cluster-key",
                     "input": "multimodal",
                 }
-            }
+            },
         }
     )
     set_openviking_config(base)
@@ -188,6 +189,102 @@ def _image_query():
         embedding_input=[{"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}}],
         image_query=True,
     )
+
+
+@pytest.mark.asyncio
+async def test_embedding_cache_follows_cluster_publication_during_refresh(
+    account_embedding_provider, monkeypatch
+):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from openviking_cli.utils.config import get_openviking_config
+
+    manager, provider, clients = account_embedding_provider
+    resolve = provider._resolver.resolve
+    captured, resume = asyncio.Event(), asyncio.Event()
+
+    async def paused(account_id):
+        result = await resolve(account_id)
+        captured.set()
+        await resume.wait()
+        return result
+
+    calls = AsyncMock(side_effect=paused)
+    monkeypatch.setattr(provider._resolver, "resolve", calls)
+    pending = asyncio.create_task(provider.supports_multimodal("acc"))
+    try:
+        await asyncio.wait_for(captured.wait(), 2)
+        cluster = get_openviking_config()
+        dense = cluster.embedding.dense.model_copy(update={"input": "text"})
+        embedding = cluster.embedding.model_copy(update={"dense": dense})
+        await manager.replace_base_config(cluster.model_copy(update={"embedding": embedding}))
+    finally:
+        resume.set()
+    assert not await asyncio.wait_for(pending, 2)
+    assert calls.await_count == 2 and len(clients) == 1
+
+    # Warm callers must make progress even while the refresh lock is occupied.
+    async with provider._account_locks.acquire("acc"):
+        assert not await asyncio.wait_for(provider.supports_multimodal("acc"), 2)
+    assert calls.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_cluster_update_during_embedder_creation_retires_unpublished_client(
+    account_embedding_provider, monkeypatch
+):
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+
+    from openviking_cli.utils.config import get_openviking_config
+    from openviking_cli.utils.config.embedding_config import EmbeddingConfig
+
+    manager, provider, clients = account_embedding_provider
+    cluster = get_openviking_config()
+    dense = cluster.embedding.dense.model_copy(update={"input": "text"})
+    new_cluster = cluster.model_copy(
+        update={"embedding": cluster.embedding.model_copy(update={"dense": dense})}
+    )
+    create = EmbeddingConfig.get_embedder
+    with ThreadPoolExecutor(max_workers=1) as executor:
+
+        def update_during_create(config):
+            client = create(config)
+            if len(clients) == 1:
+                executor.submit(asyncio.run, manager.replace_base_config(new_cluster)).result(3)
+            return client
+
+        monkeypatch.setattr(EmbeddingConfig, "get_embedder", update_during_create)
+        assert not await provider.supports_multimodal("acc")
+    assert [client.closed for client in clients] == [True, False]
+
+
+@pytest.mark.asyncio
+async def test_embedding_borrow_rechecks_binding_after_cluster_storage_change(
+    account_embedding_provider, monkeypatch
+):
+    from openviking_cli.utils.config import get_openviking_config
+
+    manager, provider, clients = account_embedding_provider
+    lookup = provider._resource_for
+    old = await lookup("acc")
+
+    async def lookup_then_invalidate(account_id):
+        resource = await lookup(account_id)
+        if resource is old:
+            cluster = get_openviking_config()
+            storage = cluster.storage.model_copy(update={"workspace": "changed-workspace"})
+            await manager.replace_base_config(cluster.model_copy(update={"storage": storage}))
+        return resource
+
+    monkeypatch.setattr(provider, "_resource_for", lookup_then_invalidate)
+    borrowed = await provider._borrow("acc")
+    try:
+        assert borrowed is not old
+        assert [client.closed for client in clients] == [True, False]
+    finally:
+        borrowed.release()
 
 
 @pytest.mark.asyncio

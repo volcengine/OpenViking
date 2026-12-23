@@ -1262,9 +1262,7 @@ async def test_add_resource_routes_git_repo_to_connector(
         auth_config=None,
         extra_params=None,
     )
-    assert (
-        tracker.create.await_args.kwargs["meta"]["request"]["reason"] == "track quarterly reports"
-    )
+    assert tracker.create.await_args.kwargs["meta"]["request"]["reason"] == ""
     record_import.assert_called_once_with(
         pipeline="connector",
         source_type="repository",
@@ -2179,16 +2177,8 @@ async def test_tos_connector_forwards_tags_and_mode(monkeypatch, connector_confi
 
 
 @pytest.mark.asyncio
-async def test_connector_finalization_links_reason_memory_on_success(monkeypatch, ctx, service):
-    tracker = _task_tracker()
-    _use_tracker(monkeypatch, tracker)
-    memory_links = SimpleNamespace(
-        on_resource_added=AsyncMock(return_value={"status": "accepted", "task_id": "memory-1"})
-    )
-    provider = ConnectorDelegate(
-        viking_fs=service._viking_fs,
-        resource_memory_link_service=memory_links,
-    )
+async def test_connector_finalization_ignores_stored_reason(ctx, service):
+    provider = ConnectorDelegate(viking_fs=service._viking_fs)
     task = TaskRecord(
         task_id="task-1",
         task_type="connector_import",
@@ -2212,10 +2202,7 @@ async def test_connector_finalization_links_reason_memory_on_success(monkeypatch
 
     outcome = await provider.on_finish(task, ExternalTaskSnapshot(status="completed"))
 
-    assert outcome.result["memory_linking"]["task_id"] == "memory-1"
-    link_kwargs = memory_links.on_resource_added.await_args.kwargs
-    assert link_kwargs["reason"] == "track quarterly reports"
-    assert link_kwargs["resource_uri"] == "viking://resources/imports"
+    assert outcome.result == {}
 
 
 @pytest.mark.asyncio
@@ -2328,10 +2315,7 @@ async def test_connector_completion_is_ignored_after_its_task_is_ended(
     service = admission_watch_service.service
     tracker = admission_watch_service.tracker
     owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
-    memory_links = SimpleNamespace(on_resource_added=AsyncMock(return_value={"status": "accepted"}))
-    provider = ConnectorDelegate(
-        viking_fs=service._viking_fs, resource_memory_link_service=memory_links
-    )
+    provider = ConnectorDelegate(viking_fs=service._viking_fs)
     apply_acl = AsyncMock()
     monkeypatch.setattr(service._viking_fs, "set_acl", apply_acl)
     external_tasks = ExternalTaskService()
@@ -2385,12 +2369,10 @@ async def test_connector_completion_is_ignored_after_its_task_is_ended(
     current = await tracker.get(record.task_id, **owner)
     if cleanup == "none":
         apply_acl.assert_awaited_once()
-        memory_links.on_resource_added.assert_awaited_once()
         assert current.status == TaskStatus.COMPLETED
         assert current.result["connector_states"] == {"cursor": "late"}
     else:
         apply_acl.assert_not_awaited()
-        memory_links.on_resource_added.assert_not_awaited()
         if cleanup == "task-deleted":
             assert current is None
         else:

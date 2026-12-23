@@ -80,88 +80,6 @@ def contains_resource_uri(content: str) -> bool:
     return bool(_RESOURCE_URI_RE.search(content or ""))
 
 
-def content_references_resource(
-    content: str,
-    resource_uri: str,
-    *,
-    recursive: bool = False,
-) -> bool:
-    """Return whether visible memory content references a resource URI."""
-    return any(
-        resource_ref_matches(uri, resource_uri, recursive=recursive)
-        for uri in extract_resource_uris(content)
-    )
-
-
-def extract_resource_uris(content: str) -> List[str]:
-    """Extract literal storage URIs, decoding Markdown destinations only."""
-    refs, markdown_spans = _extract_markdown_resource_refs(content, ())
-    uris = [ref["resource_uri"] for ref in refs]
-    for match in _RESOURCE_URI_RE.finditer(content or ""):
-        if _overlaps_spans(match.start(), match.end(), markdown_spans):
-            continue
-        uri = _trim_resource_uri(match.group(0))
-        if uri:
-            uris.append(uri)
-    return list(dict.fromkeys(uris))
-
-
-def unlink_resource_references_from_memory(
-    mf: MemoryFile,
-    resource_uri: str,
-    *,
-    recursive: bool = False,
-) -> bool:
-    """Remove stale resource link targets while preserving visible memory text."""
-    before_content = mf.content
-    before_refs = _coerce_resource_refs(mf.extra_fields.get("resource_refs"))
-
-    mf.content = unlink_resource_references_from_content(
-        mf.content,
-        resource_uri,
-        recursive=recursive,
-    )
-    refs = [
-        ref
-        for ref in before_refs
-        if not resource_ref_matches(ref.get("resource_uri"), resource_uri, recursive=recursive)
-    ]
-    if refs:
-        mf.extra_fields["resource_refs"] = refs
-    else:
-        mf.extra_fields.pop("resource_refs", None)
-
-    return before_content != mf.content or before_refs != refs
-
-
-def unlink_resource_references_from_content(
-    content: str,
-    resource_uri: str,
-    *,
-    recursive: bool = False,
-) -> str:
-    """Turn matching resource links into plain text and remove bare resource URIs."""
-    text = content or ""
-    text = _unlink_matching_markdown_resource_links(text, resource_uri, recursive=recursive)
-    text = _remove_matching_bare_resource_uris(text, resource_uri, recursive=recursive)
-    return _normalize_unlinked_reference_text(text)
-
-
-def resource_ref_matches(
-    ref_uri: Any,
-    target_uri: str,
-    *,
-    recursive: bool,
-) -> bool:
-    if not isinstance(ref_uri, str) or not ref_uri:
-        return False
-    normalized_ref = _trim_resource_uri(ref_uri).rstrip("/")
-    normalized_target = _trim_resource_uri(target_uri).rstrip("/")
-    if normalized_ref == normalized_target:
-        return True
-    return recursive and normalized_ref.startswith(normalized_target + "/")
-
-
 def _protected_code_spans(content: str) -> List[tuple[int, int]]:
     spans = [(match.start(), match.end()) for match in _CODE_BLOCK_RE.finditer(content or "")]
     spans.extend((match.start(), match.end()) for match in _INLINE_CODE_RE.finditer(content or ""))
@@ -189,45 +107,6 @@ def _extract_markdown_resource_refs(
             }
         )
     return refs, link_spans
-
-
-def _unlink_matching_markdown_resource_links(
-    content: str,
-    resource_uri: str,
-    *,
-    recursive: bool,
-) -> str:
-    def replacement(match: re.Match[str]) -> str:
-        label = match.group(1).strip()
-        linked_uri = LinkRenderer.normalize_markdown_target(match.group(2))
-        if resource_ref_matches(linked_uri, resource_uri, recursive=recursive):
-            return label
-        return match.group(0)
-
-    return _MARKDOWN_RESOURCE_LINK_RE.sub(replacement, content or "")
-
-
-def _remove_matching_bare_resource_uris(
-    content: str,
-    resource_uri: str,
-    *,
-    recursive: bool,
-) -> str:
-    text = content or ""
-    # Surviving Markdown destinations are encoded URLs, not bare storage URIs.
-    markdown_spans = [
-        (match.start(), match.end()) for match in _MARKDOWN_RESOURCE_LINK_RE.finditer(text)
-    ]
-    for match in reversed(list(_RESOURCE_URI_RE.finditer(text))):
-        if _overlaps_spans(match.start(), match.end(), markdown_spans):
-            continue
-        matched_uri = _trim_resource_uri(match.group(0))
-        if not resource_ref_matches(matched_uri, resource_uri, recursive=recursive):
-            continue
-        start = match.start()
-        end = start + len(matched_uri)
-        text = text[:start] + text[end:]
-    return text
 
 
 def _linkify_bare_resource_uris(
@@ -388,13 +267,6 @@ def _coerce_resource_refs(value: Any) -> List[Dict[str, Any]]:
 
 def _trim_resource_uri(resource_uri: str) -> str:
     return (resource_uri or "").rstrip(_TRAILING_URI_PUNCTUATION)
-
-
-def _normalize_unlinked_reference_text(content: str) -> str:
-    text = re.sub(r"[ \t]+([，。；：！？,.!?;:])", r"\1", content)
-    text = re.sub(r"[ \t]{2,}", " ", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
 
 
 def _overlaps_spans(
