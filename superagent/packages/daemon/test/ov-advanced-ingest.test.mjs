@@ -13,7 +13,7 @@ import {
   OV_MAX_WATCHES_PER_INSTANCE,
   OVToolClient,
 } from '../src/ov-tools.mjs';
-import { executeOVCommand, executeOVTasksCommand, executeWatchCommand } from '../src/ov-commands.mjs';
+import { executeOVCommand } from '../src/ov-commands.mjs';
 import { parseCommand } from '../src/commands.mjs';
 import { createConsoleRouter, CONSOLE_ROUTER_HEADER, CONSOLE_ROUTER_TOKEN } from '../src/console-router.mjs';
 import { ActionService } from '../src/actions/service.mjs';
@@ -306,40 +306,21 @@ describe('Advanced OpenViking ingest, watch, tasks, and guardrails', () => {
     assert.ok(st.data.error.includes('[URL]') && st.data.error.includes('[PATH]'));
   });
 
-  it('supports /watch and /ov-tasks owner private-chat commands and blocks groups/non-owners', async (t) => {
+  it('restricts /ov resources to owner private chats and rejects unsupported subcommands', async (t) => {
     const ov = await makeFakeOVServer(t);
     const client = new OVToolClient({ configPath: ov.configPath });
     await client.addResource({ url: 'https://example.com/doc', to: 'viking://~/resources/doc' });
-    const watchId = [...ov.state.watches.keys()][0];
-    const taskId = [...ov.state.tasks.keys()][0];
 
     const ownerP2P = { chatType: 'p2p', senderType: 'user', senderId: 'ou_owner' };
     const groupEvent = { chatType: 'group', senderType: 'user', senderId: 'ou_owner' };
     const nonOwnerP2P = { chatType: 'p2p', senderType: 'user', senderId: 'ou_other' };
     const connectors = { isOwner: (e) => e.senderId === 'ou_owner' };
 
-    assert.equal((await executeWatchCommand({ arg: 'list' }, { event: groupEvent, connectors, ovTools: client })).ok, false);
-    assert.equal((await executeWatchCommand({ arg: 'list' }, { event: nonOwnerP2P, connectors, ovTools: client })).ok, false);
-    assert.equal((await executeOVTasksCommand({ arg: 'list' }, { event: nonOwnerP2P, connectors, ovTools: client })).ok, false);
-
-    // Watch lifecycle: list -> pause -> resume -> interval -> trigger -> delete
-    assert.match((await executeWatchCommand({ arg: 'list' }, { event: ownerP2P, connectors, ovTools: client })).text, new RegExp(watchId));
-    assert.equal((await executeWatchCommand({ arg: `pause ${watchId}` }, { event: ownerP2P, connectors, ovTools: client })).ok, true);
-    assert.equal(ov.state.watches.get(watchId).is_active, false);
-    assert.equal((await executeWatchCommand({ arg: `resume ${watchId}` }, { event: ownerP2P, connectors, ovTools: client })).ok, true);
-    assert.equal(ov.state.watches.get(watchId).is_active, true);
-    assert.equal((await executeWatchCommand({ arg: `interval ${watchId} 120` }, { event: ownerP2P, connectors, ovTools: client })).ok, true);
-    assert.equal(ov.state.watches.get(watchId).watch_interval, 120);
-    assert.equal((await executeWatchCommand({ arg: `trigger ${watchId}` }, { event: ownerP2P, connectors, ovTools: client })).ok, true);
-    assert.equal(ov.state.watches.get(watchId).last_status, 'completed');
-    assert.equal((await executeWatchCommand({ arg: `delete ${watchId}` }, { event: ownerP2P, connectors, ovTools: client })).ok, true);
-    assert.equal(ov.state.watches.size, 0);
-
-    // OV tasks lifecycle: list -> show -> cancel
-    assert.match((await executeOVTasksCommand({ arg: 'list' }, { event: ownerP2P, connectors, ovTools: client })).text, new RegExp(taskId));
-    assert.match((await executeOVTasksCommand({ arg: `show ${taskId}` }, { event: ownerP2P, connectors, ovTools: client })).text, /completed/);
-    assert.equal((await executeOVTasksCommand({ arg: `cancel ${taskId}` }, { event: ownerP2P, connectors, ovTools: client })).ok, true);
-    assert.equal(ov.state.tasks.get(taskId).status, 'cancelled');
+    assert.equal((await executeOVCommand({ arg: 'resources' }, { event: groupEvent, connectors, ovTools: client })).ok, false);
+    assert.equal((await executeOVCommand({ arg: 'resources' }, { event: nonOwnerP2P, connectors, ovTools: client })).ok, false);
+    assert.equal((await executeOVCommand({ arg: 'resources' }, { event: ownerP2P, connectors, ovTools: client })).ok, true);
+    assert.equal((await executeOVCommand({ arg: 'watch list' }, { event: ownerP2P, connectors, ovTools: client })).ok, false);
+    assert.equal((await executeOVCommand({ arg: 'tasks list' }, { event: ownerP2P, connectors, ovTools: client })).ok, false);
   });
 
   it('exposes Console Router routes for OV watches and tasks', async (t) => {
@@ -631,14 +612,6 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
     assert.ok(resView.text.includes('正在排队/处理中（1 条）'));
     assert.ok(resView.text.includes('近期失败（1 条）'));
     assert.ok(!resView.text.includes('secret.internal'));
-
-    const watchView = await executeOVCommand({ name: 'ov', arg: 'watch list' }, { event: ownerEvent, connectors, ovTools: client });
-    assert.equal(watchView.ok, true);
-    assert.ok(watchView.text.includes('w1'));
-
-    const tasksView = await executeOVCommand({ name: 'ov', arg: 'tasks list' }, { event: ownerEvent, connectors, ovTools: client });
-    assert.equal(tasksView.ok, true);
-    assert.ok(tasksView.text.includes('t-run'));
 
     // ConsoleRouter lazy ovTools getter (P2 #9) and invalid percent-encoding -> 400 (P2 #10)
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-console-lazy-'));

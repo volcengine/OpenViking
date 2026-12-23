@@ -1,10 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// Owner-only private-chat slash commands under `/ov`:
-// - `/ov resources [path]` : browse viking://~/resources/ tree + Watch badges + in-progress / L0-L1 pending / recent failed items
-// - `/ov watch ...`        : list/pause/resume/interval/trigger/delete Watches
-// - `/ov tasks ...`        : list/show/cancel OpenViking background tasks
+// Owner-only private-chat slash command under `/ov`:
+// - `/ov resources [path]` : browse viking://~/resources/ tree + tags + Watch badges + in-progress / L0-L1 pending / recent failed items
 
 import { TONE, commandCard, factStrip, markdown, note } from './command-cards.mjs';
 import { redactSensitive, safeError } from './logger.mjs';
@@ -14,37 +12,11 @@ const DEFAULT_RESOURCES_URI = 'viking://~/resources';
 
 const OV_USAGE = [
   '用法：',
-  '- `/ov resources [子路径|viking://...]`：查看知识库目录树、Watch 标注、排队/处理中、L0/L1 未就绪与近期失败条目',
-  '- `/ov watch [list|pause|resume|interval|trigger|delete ...]`：管理定时同步（Watch）',
-  '- `/ov tasks [list|show|cancel ...]`：查看或取消 OpenViking 后台任务',
-].join('\n');
-
-const WATCH_USAGE = [
-  '用法：',
-  '- `/ov watch` 或 `/ov watch list`：查看所有定时同步（Watch）列表',
-  '- `/ov watch pause <task_id|viking://...>`：暂停监控（保留原周期）',
-  '- `/ov watch resume <task_id|viking://...>`：恢复监控',
-  '- `/ov watch interval <task_id|viking://...> <分钟数>`：修改同步周期（1–43200）',
-  '- `/ov watch trigger <task_id|viking://...>`：立即触发一次刷新',
-  '- `/ov watch delete <task_id|viking://...>`：删除监控（不删除已入库知识）',
-].join('\n');
-
-const OV_TASKS_USAGE = [
-  '用法：',
-  '- `/ov tasks` 或 `/ov tasks list [status]`：查看 OpenViking 后台任务（可选状态：pending/running/completed/failed/cancelled）',
-  '- `/ov tasks show <task_id>`：查看单个任务详情与执行事件',
-  '- `/ov tasks cancel <task_id>`：取消运行中/排队中的后台任务',
+  '- `/ov resources [子路径|viking://...]`：查看知识库目录树、标签、Watch 标注、排队/处理中、L0/L1 未就绪与近期失败条目',
 ].join('\n');
 
 function isOwnerPrivate(event, connectors) {
   return event?.chatType === 'p2p' && event.senderType === 'user' && Boolean(connectors?.isOwner(event));
-}
-
-function targetSelector(token) {
-  const value = String(token ?? '').trim();
-  if (!value) return null;
-  if (value.startsWith('viking://')) return { to_uri: value };
-  return { task_id: value };
 }
 
 function normResourceUri(uri) {
@@ -64,15 +36,6 @@ function sanitizeDisplayError(raw, maxLen = 80) {
   ).slice(0, maxLen);
 }
 
-function formatWatchLine(w) {
-  const state = w.is_active ? '运行中' : '已暂停';
-  const interval = w.watch_interval ? `${w.watch_interval}m` : '-';
-  const lastStatus = w.last_status || '未执行';
-  const lastExec = w.last_execution_time ? String(w.last_execution_time).slice(0, 19).replace('T', ' ') : '-';
-  const err = w.last_error ? ` | 错误: ${sanitizeDisplayError(w.last_error, 80)}` : '';
-  return `- \`${w.task_id}\` [${state}] 每 ${interval} | ${w.to_uri || '-'} | 上次: ${lastStatus} (${lastExec})${err}`;
-}
-
 export async function executeOVCommand(parsed, ctx = {}) {
   if (!isOwnerPrivate(ctx.event, ctx.connectors)) {
     return { ok: false, text: OWNER_P2P_ONLY };
@@ -85,7 +48,7 @@ export async function executeOVCommand(parsed, ctx = {}) {
   if (!rawArg) {
     return {
       ok: true,
-      text: `OpenViking 知识库与任务管理：\n${OV_USAGE}`,
+      text: `OpenViking 知识库查看：\n${OV_USAGE}`,
       card: commandCard({
         title: 'OpenViking (/ov)',
         template: TONE.neutral,
@@ -99,16 +62,10 @@ export async function executeOVCommand(parsed, ctx = {}) {
   const rest = spaceIdx === -1 ? '' : rawArg.slice(spaceIdx).trim();
 
   if (sub === 'help' || sub === '?') {
-    return { ok: true, text: `OpenViking 知识库与任务管理：\n${OV_USAGE}` };
+    return { ok: true, text: `OpenViking 知识库查看：\n${OV_USAGE}` };
   }
   if (sub === 'resources' || sub === 'resource' || sub === 'res' || sub === 'tree' || sub === 'ls') {
     return executeOVResourcesCommand({ name: 'ov', arg: rest }, ctx);
-  }
-  if (sub === 'watch' || sub === 'watches') {
-    return executeWatchCommand({ name: 'ov', arg: rest }, ctx);
-  }
-  if (sub === 'tasks' || sub === 'task') {
-    return executeOVTasksCommand({ name: 'ov', arg: rest }, ctx);
   }
 
   return { ok: false, text: `未知的 /ov 子命令：${sub}\n${OV_USAGE}` };
@@ -257,171 +214,11 @@ export async function executeOVResourcesCommand(parsed, { event, connectors, ovT
             ['近期失败', String(failedTasks.length)],
           ]),
           markdown(text),
-          note('管理定时同步：/ov watch ｜ 查任务详情：/ov tasks show <task_id>'),
+          note('可传子路径缩小范围：/ov resources <子路径>'),
         ],
       }),
     };
   } catch (error) {
     return { ok: false, text: `/ov resources 执行失败：${safeError(error)}` };
-  }
-}
-
-export async function executeWatchCommand(parsed, { event, connectors, ovTools } = {}) {
-  if (!isOwnerPrivate(event, connectors)) {
-    return { ok: false, text: OWNER_P2P_ONLY };
-  }
-  if (!ovTools) {
-    return { ok: false, text: '当前实例未配置 OpenViking，不支持 /ov watch。' };
-  }
-
-  const arg = String(parsed?.arg ?? '').trim();
-  const parts = arg ? arg.split(/\s+/) : [];
-  const sub = (parts[0] || 'list').toLowerCase();
-
-  try {
-    if (sub === 'list' || sub === 'ls') {
-      const { data } = await ovTools.listWatches({ active_only: false });
-      const tasks = data.tasks ?? [];
-      if (!tasks.length) {
-        return {
-          ok: true,
-          text: '当前没有配置任何 OpenViking 定时同步（Watch）。',
-          card: commandCard({
-            title: 'OpenViking Watch',
-            template: TONE.neutral,
-            elements: [factStrip([['监控数', '0']]), markdown('当前没有定时同步任务。\n\n' + WATCH_USAGE)],
-          }),
-        };
-      }
-      const activeCount = tasks.filter((t) => t.is_active).length;
-      const lines = tasks.map(formatWatchLine);
-      const text = `OpenViking 定时同步（共 ${tasks.length} 个，运行中 ${activeCount} 个）：\n${lines.join('\n')}`;
-      return {
-        ok: true,
-        text,
-        card: commandCard({
-          title: 'OpenViking Watch',
-          template: TONE.neutral,
-          elements: [
-            factStrip([['总数', String(tasks.length)], ['运行中', String(activeCount)]]),
-            markdown(lines.join('\n')),
-            note('删除监控不会删除已入库的知识内容'),
-          ],
-        }),
-      };
-    }
-
-    if (sub === 'pause' || sub === 'resume') {
-      const sel = targetSelector(parts[1]);
-      if (!sel) return { ok: false, text: `缺少目标 task_id 或 viking:// 路径。\n${WATCH_USAGE}` };
-      const is_active = sub === 'resume';
-      const res = await ovTools.updateWatch({ ...sel, is_active });
-      const w = res.data;
-      const label = is_active ? '已恢复' : '已暂停';
-      return {
-        ok: true,
-        text: `${label} Watch \`${w?.task_id ?? parts[1]}\`（目标：${w?.to_uri ?? '-'}，周期：${w?.watch_interval ?? '-'} 分钟）。`,
-      };
-    }
-
-    if (sub === 'interval') {
-      const sel = targetSelector(parts[1]);
-      const minutes = Number(parts[2]);
-      if (!sel || !Number.isFinite(minutes) || minutes <= 0) {
-        return { ok: false, text: `用法：/ov watch interval <task_id|viking://...> <分钟数>\n${WATCH_USAGE}` };
-      }
-      const res = await ovTools.updateWatch({ ...sel, watch_interval: minutes });
-      const w = res.data;
-      return {
-        ok: true,
-        text: `已更新 Watch \`${w?.task_id ?? parts[1]}\` 同步周期为 ${w?.watch_interval ?? minutes} 分钟。`,
-      };
-    }
-
-    if (sub === 'trigger' || sub === 'run') {
-      const sel = targetSelector(parts[1]);
-      if (!sel) return { ok: false, text: `缺少目标 task_id 或 viking:// 路径。\n${WATCH_USAGE}` };
-      const res = await ovTools.triggerWatch(sel);
-      return {
-        ok: true,
-        text: `已触发 Watch \`${res.data?.task_id ?? parts[1]}\` 立即刷新（目标：${res.data?.to_uri ?? '-'}）。`,
-      };
-    }
-
-    if (sub === 'delete' || sub === 'rm' || sub === 'remove') {
-      const sel = targetSelector(parts[1]);
-      if (!sel) return { ok: false, text: `缺少目标 task_id 或 viking:// 路径。\n${WATCH_USAGE}` };
-      const res = await ovTools.deleteWatch(sel);
-      return {
-        ok: true,
-        text: `已删除 Watch \`${res.data?.task_id ?? parts[1]}\`（已入库的知识文件保留，不受影响）。`,
-      };
-    }
-
-    return { ok: false, text: `未知的 /ov watch 子命令：${sub}\n${WATCH_USAGE}` };
-  } catch (error) {
-    return { ok: false, text: `/ov watch 执行失败：${safeError(error)}` };
-  }
-}
-
-export async function executeOVTasksCommand(parsed, { event, connectors, ovTools } = {}) {
-  if (!isOwnerPrivate(event, connectors)) {
-    return { ok: false, text: OWNER_P2P_ONLY };
-  }
-  if (!ovTools) {
-    return { ok: false, text: '当前实例未配置 OpenViking，不支持 /ov tasks。' };
-  }
-
-  const arg = String(parsed?.arg ?? '').trim();
-  const parts = arg ? arg.split(/\s+/) : [];
-  const sub = (parts[0] || 'list').toLowerCase();
-
-  try {
-    if (sub === 'list' || sub === 'ls' || ['pending', 'running', 'cancelling', 'completed', 'failed', 'cancelled'].includes(sub)) {
-      const status = ['list', 'ls'].includes(sub) ? (parts[1] || undefined) : sub;
-      const { data } = await ovTools.listTasks({ status, limit: 20 });
-      const tasks = data.tasks ?? [];
-      if (!tasks.length) {
-        return {
-          ok: true,
-          text: status ? `没有状态为 ${status} 的 OpenViking 后台任务。` : '当前没有 OpenViking 后台任务记录。',
-        };
-      }
-      const lines = tasks.map((t) => {
-        const err = t.error ? ` | 错误: ${sanitizeDisplayError(t.error, 80)}` : '';
-        return `- \`${t.task_id}\` [${t.status}] ${t.task_type || 'task'} | ${t.resource_id || t.result?.root_uri || '-'}${err}`;
-      });
-      return {
-        ok: true,
-        text: `OpenViking 后台任务（${tasks.length} 条${status ? `，状态=${status}` : ''}）：\n${lines.join('\n')}`,
-        card: commandCard({
-          title: 'OpenViking 后台任务',
-          template: TONE.neutral,
-          elements: [
-            factStrip([['数量', String(tasks.length)], ['筛选', status || '全部']]),
-            markdown(lines.join('\n')),
-            note('取消任务：/ov tasks cancel <task_id>'),
-          ],
-        }),
-      };
-    }
-
-    if (sub === 'show' || sub === 'status' || sub === 'get') {
-      const id = parts[1];
-      if (!id) return { ok: false, text: `缺少 task_id。\n${OV_TASKS_USAGE}` };
-      const res = await ovTools.taskStatus({ task_id: id, include_events: true });
-      return { ok: true, text: res.text };
-    }
-
-    if (sub === 'cancel' || sub === 'stop') {
-      const id = parts[1];
-      if (!id) return { ok: false, text: `缺少 task_id。\n${OV_TASKS_USAGE}` };
-      const res = await ovTools.cancelTask({ task_id: id });
-      return { ok: true, text: `已请求取消 OpenViking 后台任务 \`${id}\`（当前状态：${res.data.status}）。` };
-    }
-
-    return { ok: false, text: `未知的 /ov tasks 子命令：${sub}\n${OV_TASKS_USAGE}` };
-  } catch (error) {
-    return { ok: false, text: `/ov tasks 执行失败：${safeError(error)}` };
   }
 }
