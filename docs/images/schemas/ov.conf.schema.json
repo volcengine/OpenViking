@@ -3446,8 +3446,7 @@
       "description": "PostgreSQL + pgvector. Supports split-field connection parameters or a DSN environment variable.",
       "properties": {
         "async_read_pool_size": {
-          "default": 64,
-          "description": "Maximum async read-only connections per adapter, independent of the general-purpose pool budget. Shared by dense queries and stateless reads such as point get. Zero selects the default of 64.",
+          "description": "Maximum async read-only connections per adapter, independent of the general-purpose pool budget. Shared by dense queries and stateless reads such as point get. Defaults to the number of CPU cores; zero selects that default.",
           "minimum": 0,
           "title": "Async Read Pool Size",
           "type": "integer"
@@ -3460,8 +3459,7 @@
           "type": "integer"
         },
         "connection_pool_max_size": {
-          "default": 64,
-          "description": "Maximum general-purpose async connections per adapter, including reserved writes.",
+          "description": "Maximum general-purpose async connections per adapter, including reserved writes. Defaults to the number of CPU cores.",
           "minimum": 1,
           "title": "Connection Pool Max Size",
           "type": "integer"

@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+import os
 from typing import Any, Dict, Literal, Optional
 
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
@@ -11,6 +12,11 @@ COLLECTION_NAME = "context"
 DEFAULT_PROJECT_NAME = "default"
 DEFAULT_INDEX_NAME = "default"
 logger = get_logger(__name__)
+
+
+def _default_pgvector_pool_size() -> int:
+    """Default per-pool pgvector connection budget based on available CPU cores."""
+    return max(1, os.cpu_count() or 1)
 
 
 class VolcengineConfig(BaseModel):
@@ -440,16 +446,20 @@ class PgvectorConfig(BaseModel):
     index_type: Literal["flat", "hnsw"] = "flat"
     connection_pool_min_size: int = Field(default=32, ge=1)
     connection_pool_max_size: int = Field(
-        default=64,
+        default_factory=_default_pgvector_pool_size,
         ge=1,
-        description="Maximum general-purpose async connections per adapter, including reserved writes.",
+        description=(
+            "Maximum general-purpose async connections per adapter, including reserved writes. "
+            "Defaults to the number of CPU cores."
+        ),
     )
     async_read_pool_size: int = Field(
-        default=64,
+        default_factory=_default_pgvector_pool_size,
         ge=0,
         description=(
             "Maximum async read-only connections per adapter, independent of the general-purpose pool budget. "
-            "Shared by dense queries and stateless reads such as point get. Zero selects the default of 64."
+            "Shared by dense queries and stateless reads such as point get. Defaults to the number of CPU cores; "
+            "zero selects that default."
         ),
     )
     connection_pool_write_size: int = Field(
@@ -494,7 +504,7 @@ class PgvectorConfig(BaseModel):
                 "pgvector write pool size must be less than the general-purpose maximum"
             )
         if self.async_read_pool_size == 0:
-            self.async_read_pool_size = 64
+            self.async_read_pool_size = _default_pgvector_pool_size()
         if self.ef_construction < 2 * self.m:
             raise ValueError("pgvector ef_construction must be at least twice m")
         return self
