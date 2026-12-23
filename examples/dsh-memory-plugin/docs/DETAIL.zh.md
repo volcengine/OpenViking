@@ -4,6 +4,7 @@
 
 - **召回**：每个带有你输入的步骤开始前，把相关的记忆和技能加入对话。
 - **捕获**：把你的消息和助手的回复发送到 OpenViking，并提交为记忆。
+- **图片**随用户消息一起发送，纯图片消息也支持。离线重试时图片可能暂存到本地队列。文字过滤器无法遮盖图片中的信息。只想同步文字时，在 `ovcli.conf` 里将 `plugin.dsh.captureImages` 设为 `false`。图片的保存和理解取决于服务端及其视觉模型。
 - **工具与技能**：模型可以使用 OpenViking 工具（`mcp__openviking__search`、`read`、`remember`、`add_skill` 等），以及 `openviking-memory`、`openviking-skills`、`ov-experience-memory` 三个技能。
 - **URI 保护**：文件工具指向 `viking://` 路径时会被拦下，并提示改用对应的 OpenViking 工具；`bash` 或 `pwsh` 命令里带 `viking://` URI 时照常执行，只给模型附一条提示。
 

@@ -99,6 +99,8 @@ export interface Turn {
   createdAt?: string;
   /** The host message, when the turn has tool calls or results beside its text. */
   payload?: { role: string; content: unknown };
+  /** Resolve a user image block to a data URL after capture filters accept the turn. */
+  readImage?(block: any): Promise<string>;
 }
 
 export interface Decoded {

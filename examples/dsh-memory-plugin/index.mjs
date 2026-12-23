@@ -221,11 +221,15 @@ export function apply(ctx, input = {}) {
       : decision;
   }, { prepend: true });
 
+  const readImage = async ({ attachment }) => {
+    const { ref, data } = await ctx.get("attachments").readImage(attachment);
+    return `data:${ref.mediaType};base64,${Buffer.from(data).toString("base64")}`;
+  };
   ctx.on("session/event", (session, event) => {
     if (unsupported || policyFor(session) !== "normal") return;
     const kind = event?.type === "compaction/start" ? "compaction/start"
       : CAPTURED_EVENTS.has(event?.type) ? "session/event" : "";
-    if (kind) run(kind, session, { event });
+    if (kind) run(kind, session, { event, readImage });
   });
 
   ctx.on("session/flush", async session => {

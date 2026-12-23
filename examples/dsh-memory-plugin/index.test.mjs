@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { apply } from "./index.mjs";
+import { listPending } from "./shared/pending-queue.mjs";
 
 const INPUT = { endpoint: "http://127.0.0.1:1933", workspacePeer: false };
 const message = text => ({ role: "user", content: [{ type: "text", text }], source: { kind: "user" } });
@@ -14,7 +15,7 @@ const effectCtx = () => {
   return { disposers, effect(execute) { disposers.push(execute()); return async () => {}; } };
 };
 
-function setup(t, input = {}) {
+function setup(t, input = {}, attachments) {
   const root = mkdtempSync(join(tmpdir(), "dsh-plugin-"));
   const saved = { ...process.env };
   for (const key of Object.keys(process.env)) if (key.startsWith("OPENVIKING_")) delete process.env[key];
@@ -51,7 +52,7 @@ function setup(t, input = {}) {
     tools: { register() {}, getAll: () => [{ name: "mcp__openviking__search" }, { name: "mcp__openviking__remember" }] },
     plugin() {},
     provide: (key, val) => { if (key === "openvikingMemory") provided = val; },
-    get: key => (key === "openvikingMemory" ? provided : undefined),
+    get: key => (key === "openvikingMemory" ? provided : key === "attachments" ? attachments : undefined),
     set: (key, val) => { if (key === "openvikingMemory") provided = val; },
     on: (name, handler) => handlers.set(name, handler),
   }, { ...INPUT, ...input });
@@ -109,6 +110,109 @@ test("a session runs through the flow: profile at startup, recall per prompt, or
   onEvent(agent.session, { type: "user/message", data: message("third") });
   await Promise.all(agent.ctx.disposers.map(dispose => dispose()));
   assert.equal(requests.filter(r => r.path === "/api/v1/sessions/dsh-s1/commit").length, 2);
+});
+
+const image = attachmentId => ({ type: "image", attachment: { attachmentId } });
+const imageEvent = (...content) => ({ type: "user/message", data: { ...message(""), content } });
+const captured = requests => requests.filter(r => r.path.endsWith("/messages/batch")).flatMap(r => r.body.messages);
+
+test("capture preserves text, multiple images and image-only turns in session order", async t => {
+  const { handlers, requests } = setup(t, { captureAssistantTurns: false }, {
+    async readImage({ attachmentId }) {
+      return { ref: { mediaType: "image/png" }, data: Uint8Array.of(attachmentId) };
+    },
+  });
+  const { session } = agentFor("photos");
+  const first = { type: "text", text: "first" };
+  const second = { type: "text", text: "second" };
+  const send = handlers.get("session/event");
+  send(session, { ...imageEvent(first, image(1), second, image(2)), time: 1000 });
+  send(session, imageEvent(image(3)));
+  send(session, imageEvent(first));
+  send(session, { type: "compaction/start" });
+  await handlers.get("session/flush")(session);
+  const writes = captured(requests);
+  const png = data => ({ type: "image_url", image_url: { url: `data:image/png;base64,${data}` } });
+  assert.deepEqual(writes.map(m => m.parts), [[first, png("AQ=="), second, png("Ag==")], [png("Aw==")], [first]]);
+  assert.equal(writes[0].created_at, "1970-01-01T00:00:01.000Z");
+  assert.ok(requests.at(-1).path.endsWith("/commit"));
+});
+
+test("a missing attachment drops only that image, never its text or other images", async t => {
+  const { handlers, requests } = setup(t, {}, {
+    async readImage({ attachmentId }) {
+      if (attachmentId === "gone") throw new Error("not found");
+      return { ref: { mediaType: "image/jpeg" }, data: Uint8Array.of(255) };
+    },
+  });
+  const { session } = agentFor("missing");
+  const text = { type: "text", text: "keep" };
+  handlers.get("session/event")(session, imageEvent(image("gone"), text, image("ok")));
+  handlers.get("session/event")(session, imageEvent(image("gone")));
+  await handlers.get("session/flush")(session);
+  assert.deepEqual(captured(requests).map(m => m.parts), [
+    [text, { type: "image_url", image_url: { url: "data:image/jpeg;base64,/w==" } }],
+  ]);
+});
+
+test("a retryable failure queues the image bytes without the DSH attachment reference", async t => {
+  const { handlers } = setup(t, {}, {
+    async readImage() { return { ref: { mediaType: "image/webp" }, data: Uint8Array.of(1) }; },
+  });
+  const { session } = agentFor("offline");
+  globalThis.fetch = async () => new Response("unavailable", { status: 503 });
+  handlers.get("session/event")(session, imageEvent(image("attachment-123")));
+  await handlers.get("session/flush")(session);
+  const pending = await listPending();
+  assert.equal(pending.length, 1);
+  assert.deepEqual(pending[0].entry.payload.parts, [
+    { type: "image_url", image_url: { url: "data:image/webp;base64,AQ==" } },
+  ]);
+});
+
+test("only user images from accepted turns are read", async t => {
+  const reads = [];
+  const { handlers, requests, service } = setup(t, { captureFilters: ["d/^private/"], captureMode: "keyword" }, {
+    async readImage(ref) { reads.push(ref); },
+  });
+  const { session } = agentFor("private");
+  const send = handlers.get("session/event");
+  const event = imageEvent({ type: "text", text: "remember this" }, image("secret"));
+  send(session, imageEvent({ type: "text", text: "private remember" }, image("filtered")));
+  send(session, imageEvent(image("no keyword")));
+  for (const kind of ["tool", "plugin:other"]) {
+    send(session, { ...event, data: { ...event.data, source: { kind } } });
+  }
+  service.setSessionPolicy(session.id, "read-only");
+  send(session, event);
+  await handlers.get("session/flush")(session);
+  assert.deepEqual(reads, []);
+  assert.ok(!JSON.stringify(requests).includes("secret"));
+});
+
+test("captureImages false keeps the text and never opens the attachment", async t => {
+  const reads = [];
+  const { handlers, requests } = setup(t, { captureImages: false }, {
+    async readImage(ref) { reads.push(ref); },
+  });
+  const { session } = agentFor("text-only");
+  const text = { type: "text", text: "caption" };
+  handlers.get("session/event")(session, imageEvent(text, image("local")));
+  await handlers.get("session/flush")(session);
+  assert.deepEqual(reads, []);
+  assert.deepEqual(captured(requests).map(m => m.parts), [[text]]);
+});
+
+test("image-only turns cannot bypass a required caption", async t => {
+  const reads = [];
+  const { handlers, requests } = setup(t, { captureFilters: ["k/^approved/"] }, {
+    async readImage(ref) { reads.push(ref); },
+  });
+  const { session } = agentFor("approval");
+  handlers.get("session/event")(session, imageEvent(image("private")));
+  await handlers.get("session/flush")(session);
+  assert.deepEqual(reads, []);
+  assert.deepEqual(captured(requests), []);
 });
 
 test("an older DSH gets one unsupported line and nothing else", async t => {
