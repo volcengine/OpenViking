@@ -16,7 +16,7 @@ Array order is display order, for providers and for plans.
 | `id` | yes | Stable kebab-case id |
 | `family` | yes | Shared by the `cn` and `intl` entries of one company |
 | `region` | yes | `cn` (mainland China site) or `intl` (international site) |
-| `name.en`, `name.zh` | yes | Display names |
+| `name.en`, `name.zh` | yes | Display names, different for each entry |
 | `website`, `docs_url`, `api_key_url` | yes | Product page, API docs, and the page where a user creates a key |
 | `icon`, `icon_dark` | `icon` only | File names under `icons/`; `icon_dark` exists when the mark is unreadable on a dark background |
 | `vendor` | yes | Context API upstream `vendor`: `generic`, `anthropic`, `openai`, `deepseek`, `ark`, or `byteplus` |

@@ -55,7 +55,9 @@ import {
   derivedModelsUrl,
   findPreset,
   localizedName,
+  presetKeyPage,
   presetModelsUrl,
+  presetName,
   presetProtocols,
   switchPreset,
   switchProtocol,
@@ -238,6 +240,7 @@ export function UpstreamForm({
   // endpoint from no choice yet, so what the admin picked is kept here.
   const [preset, setPreset] = React.useState(() => findPreset(draft))
   const [custom, setCustom] = React.useState(Boolean(stored) && !preset)
+  const chosen = Boolean(preset) || custom
   const language = i18n.resolvedLanguage
   const plans = preset?.provider.plans ?? []
   const addressChanged = destinationChanged(draft, stored)
@@ -248,12 +251,28 @@ export function UpstreamForm({
   const defaultModelsUrl = usesDefaultUrl
     ? presetModelsUrl(preset, draft.protocol)
     : null
+  const planMarked = Boolean(preset?.plan.coding_plan) && draft.coding_plan
   const keyStored = Boolean(stored?.has_api_key)
   const keyInUrl = draft.base_url.includes(KEY_PLACEHOLDER)
 
   /** Batched into one render, so no render pairs a preset with old values. */
   function choosePreset(next: Preset | undefined) {
-    onFill(switchPreset(draft, preset, next, stored))
+    const name = draft.name.trim()
+    onFill({
+      ...switchPreset(draft, preset, next, stored),
+      ...(!stored && (!name || name === presetName(preset, language))
+        ? { name: presetName(next, language) }
+        : {}),
+      // Secrets typed for one provider or plan must not go to the next.
+      ...(chosen && presetKeyPage(preset) !== presetKeyPage(next)
+        ? {
+            api_key: '',
+            headers: Object.fromEntries(
+              Object.keys(draft.headers).map((header) => [header, '']),
+            ),
+          }
+        : {}),
+    })
     setPreset(next)
     setCustom(!next)
   }
@@ -268,7 +287,14 @@ export function UpstreamForm({
     onFill(withBaseUrl(draft, url, draft.protocol, preset, stored))
   }
 
-  // Decided by the catalog for its providers, so shown under Advanced there.
+  const modelsUrlDefault =
+    !readOnly && defaultModelsUrl && draft.models_url !== defaultModelsUrl ? (
+      <UseUrlButton
+        label={t('upstreams.form.modelsUrl.useDefault')}
+        url={defaultModelsUrl}
+        onClick={() => onChange('models_url', defaultModelsUrl)}
+      />
+    ) : null
   const vendorField = (
     <SettingField
       label={t('upstreams.form.vendor.label')}
@@ -303,52 +329,45 @@ export function UpstreamForm({
       </Select>
     </SettingField>
   )
-  const endpointDetails = (
-    <>
-      <ToggleRow
-        id="upstream-append-endpoint-path"
-        label={t('upstreams.form.appendEndpointPath.label')}
-        description={t('upstreams.form.appendEndpointPath.description')}
-        checked={draft.append_endpoint_path}
-        onCheckedChange={(enabled) => onChange('append_endpoint_path', enabled)}
-      />
-      <SettingField
-        label={t('upstreams.form.modelsUrl.label')}
-        htmlFor="upstream-models-url"
-        description={t('upstreams.form.modelsUrl.description')}
-        error={error('models_url')}
-      >
-        <div className="grid gap-1.5">
-          <Input
-            {...PLAIN_INPUT_PROPS}
-            id="upstream-models-url"
-            type="url"
-            inputMode="url"
-            value={draft.models_url ?? ''}
-            placeholder={
-              draft.append_endpoint_path && isValidBaseUrl(draft.base_url)
-                ? derivedModelsUrl(draft.base_url, draft.protocol)
-                : undefined
-            }
-            aria-invalid={Boolean(error('models_url'))}
-            className="font-mono"
-            onChange={(event) =>
-              onChange('models_url', event.target.value || null)
-            }
-            onBlur={() => onBlur('models_url')}
-          />
-          {!readOnly &&
-          defaultModelsUrl &&
-          draft.models_url !== defaultModelsUrl ? (
-            <UseUrlButton
-              label={t('upstreams.form.modelsUrl.useDefault')}
-              url={defaultModelsUrl}
-              onClick={() => onChange('models_url', defaultModelsUrl)}
-            />
-          ) : null}
-        </div>
-      </SettingField>
-    </>
+  // Azure and other complete URLs need it, so Custom shows it by the base URL.
+  const appendPathField = (
+    <ToggleRow
+      id="upstream-append-endpoint-path"
+      label={t('upstreams.form.appendEndpointPath.label')}
+      description={t('upstreams.form.appendEndpointPath.description')}
+      checked={draft.append_endpoint_path}
+      onCheckedChange={(enabled) => onChange('append_endpoint_path', enabled)}
+    />
+  )
+  const modelsUrlField = (
+    <SettingField
+      label={t('upstreams.form.modelsUrl.label')}
+      htmlFor="upstream-models-url"
+      description={t('upstreams.form.modelsUrl.description')}
+      error={error('models_url')}
+    >
+      <div className="grid gap-1.5">
+        <Input
+          {...PLAIN_INPUT_PROPS}
+          id="upstream-models-url"
+          type="url"
+          inputMode="url"
+          value={draft.models_url ?? ''}
+          placeholder={
+            draft.append_endpoint_path && isValidBaseUrl(draft.base_url)
+              ? derivedModelsUrl(draft.base_url, draft.protocol)
+              : undefined
+          }
+          aria-invalid={Boolean(error('models_url'))}
+          className="font-mono"
+          onChange={(event) =>
+            onChange('models_url', event.target.value || null)
+          }
+          onBlur={() => onBlur('models_url')}
+        />
+        {modelsUrlDefault}
+      </div>
+    </SettingField>
   )
   const keyHeaderField = (
     <SettingField
@@ -389,31 +408,16 @@ export function UpstreamForm({
         description={t('upstreams.sections.endpoint.description')}
         docs="endpoint"
         advanced={
-          preset ? (
+          chosen ? (
             <>
-              {endpointDetails}
+              {custom ? null : appendPathField}
+              {modelsUrlField}
               {vendorField}
             </>
           ) : undefined
         }
         advancedInvalid={Boolean(error('models_url'))}
       >
-        <SettingField
-          label={t('upstreams.form.name.label')}
-          htmlFor="upstream-name"
-          description={t('upstreams.form.name.description')}
-          error={error('name')}
-        >
-          <Input
-            id="upstream-name"
-            value={draft.name}
-            placeholder={t('upstreams.form.name.placeholder')}
-            aria-invalid={Boolean(error('name'))}
-            className="sm:max-w-md"
-            onChange={(event) => onChange('name', event.target.value)}
-            onBlur={() => onBlur('name')}
-          />
-        </SettingField>
         <SettingField
           label={t('upstreams.form.provider.label')}
           htmlFor="upstream-provider"
@@ -424,7 +428,7 @@ export function UpstreamForm({
               >
                 {t('upstreams.form.provider.docs')}
               </ExternalTextLink>
-            ) : (
+            ) : custom ? undefined : (
               t('upstreams.form.provider.description')
             )
           }
@@ -435,12 +439,11 @@ export function UpstreamForm({
             onChange={chooseProvider}
           />
         </SettingField>
-        {custom ? vendorField : null}
         {preset && plans.length > 1 ? (
           <SettingField
             label={t('upstreams.form.plan.label')}
             description={t(
-              preset.plan.coding_plan
+              draft.coding_plan && !draft.allow_coding_plan
                 ? 'upstreams.form.plan.codingPlan'
                 : 'upstreams.form.plan.description',
             )}
@@ -465,110 +468,138 @@ export function UpstreamForm({
             </RadioGroup>
           </SettingField>
         ) : null}
-        <SettingField
-          label={t('upstreams.form.protocol.label')}
-          description={t('upstreams.form.protocol.description')}
-        >
-          {/* Base UI sets the Tab stop from the checked card only on mount,
-              so remount when a preset may have switched the protocol. */}
-          <RadioGroup
-            key={`${preset?.provider.id}:${preset?.plan.id}`}
-            value={draft.protocol}
-            aria-label={t('upstreams.form.protocol.label')}
-            className="grid gap-2 md:grid-cols-3"
-            onValueChange={(value) => {
-              const protocol = PROTOCOLS.find((item) => item === value)
-              if (protocol)
-                onFill(switchProtocol(draft, preset, protocol, stored))
-            }}
-          >
-            {presetProtocols(preset).map((protocol) => (
-              <ChoiceCard
-                key={protocol}
-                value={protocol}
-                title={protocolLabel(t, protocol)}
-                description={t(`upstreams.form.protocol.options.${protocol}`)}
-                detail={PROTOCOL_PATHS[protocol]}
-              />
-            ))}
-          </RadioGroup>
-        </SettingField>
-        <SettingField
-          label={t('upstreams.form.baseUrl.label')}
-          htmlFor="upstream-base-url"
-          description={t(
-            preset && usesDefaultUrl
-              ? 'upstreams.form.baseUrl.presetDescription'
-              : 'upstreams.form.baseUrl.description',
-          )}
-          error={error('base_url')}
-        >
-          <div className="grid gap-1.5">
-            <Input
-              {...PLAIN_INPUT_PROPS}
-              id="upstream-base-url"
-              type="url"
-              inputMode="url"
-              value={draft.base_url}
-              placeholder={defaultUrl || BASE_URL_EXAMPLE}
-              aria-invalid={Boolean(error('base_url'))}
-              className="font-mono"
-              onChange={(event) => changeBaseUrl(event.target.value)}
-              onBlur={() => onBlur('base_url')}
-            />
-            {preview ? (
-              <p
-                aria-live="polite"
-                className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+        {chosen ? (
+          <>
+            <SettingField
+              label={t('upstreams.form.protocol.label')}
+              description={t('upstreams.form.protocol.description')}
+            >
+              {/* Base UI sets the Tab stop from the checked card only on mount,
+                  so remount when a preset may have switched the protocol. */}
+              <RadioGroup
+                key={`${preset?.provider.id}:${preset?.plan.id}`}
+                value={draft.protocol}
+                aria-label={t('upstreams.form.protocol.label')}
+                className="grid gap-2 md:grid-cols-3"
+                onValueChange={(value) => {
+                  const protocol = PROTOCOLS.find((item) => item === value)
+                  if (protocol)
+                    onFill(switchProtocol(draft, preset, protocol, stored))
+                }}
               >
-                <CornerDownRightIcon className="size-3.5 shrink-0" />
-                <span className="shrink-0">
-                  {t('upstreams.form.baseUrl.preview')}
-                </span>
-                <code
-                  className="min-w-0 truncate font-mono text-foreground/80"
-                  title={preview}
-                >
-                  {preview}
-                </code>
-              </p>
-            ) : null}
-            {correction && !readOnly ? (
-              <Notice
-                tone="warning"
-                action={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => changeBaseUrl(correction.url)}
-                  >
-                    {t(
-                      correction.reason === 'anthropicVersion'
-                        ? 'upstreams.form.baseUrl.removeVersion'
-                        : 'upstreams.form.baseUrl.correctPath',
-                      { url: correction.url },
+                {presetProtocols(preset).map((protocol) => (
+                  <ChoiceCard
+                    key={protocol}
+                    value={protocol}
+                    title={protocolLabel(t, protocol)}
+                    description={t(
+                      `upstreams.form.protocol.options.${protocol}`,
                     )}
-                  </Button>
-                }
-              >
-                <p>{t(`upstreams.form.baseUrl.${correction.reason}`)}</p>
-              </Notice>
-            ) : null}
-            {/* The correction button already offers the default address. */}
-            {!readOnly &&
-            defaultUrl &&
-            !usesDefaultUrl &&
-            correction?.url !== defaultUrl ? (
-              <UseUrlButton
-                label={t('upstreams.form.baseUrl.useDefault')}
-                url={defaultUrl}
-                onClick={() => changeBaseUrl(defaultUrl)}
-              />
-            ) : null}
-          </div>
+                    detail={PROTOCOL_PATHS[protocol]}
+                  />
+                ))}
+              </RadioGroup>
+            </SettingField>
+            <SettingField
+              label={t('upstreams.form.baseUrl.label')}
+              htmlFor="upstream-base-url"
+              description={t(
+                !preset
+                  ? 'upstreams.form.baseUrl.description'
+                  : usesDefaultUrl
+                    ? 'upstreams.form.baseUrl.presetDescription'
+                    : 'upstreams.form.baseUrl.otherDescription',
+              )}
+              error={error('base_url')}
+            >
+              <div className="grid gap-1.5">
+                <Input
+                  {...PLAIN_INPUT_PROPS}
+                  id="upstream-base-url"
+                  type="url"
+                  inputMode="url"
+                  value={draft.base_url}
+                  placeholder={defaultUrl || BASE_URL_EXAMPLE}
+                  aria-invalid={Boolean(error('base_url'))}
+                  className="font-mono"
+                  onChange={(event) => changeBaseUrl(event.target.value)}
+                  onBlur={() => onBlur('base_url')}
+                />
+                {preview ? (
+                  <p
+                    aria-live="polite"
+                    className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+                  >
+                    <CornerDownRightIcon className="size-3.5 shrink-0" />
+                    <span className="shrink-0">
+                      {t('upstreams.form.baseUrl.preview')}
+                    </span>
+                    <code
+                      className="min-w-0 truncate font-mono text-foreground/80"
+                      title={preview}
+                    >
+                      {preview}
+                    </code>
+                  </p>
+                ) : null}
+                {correction && !readOnly ? (
+                  <Notice
+                    tone="warning"
+                    action={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => changeBaseUrl(correction.url)}
+                      >
+                        {t(
+                          correction.reason === 'anthropicVersion'
+                            ? 'upstreams.form.baseUrl.removeVersion'
+                            : 'upstreams.form.baseUrl.correctPath',
+                          { url: correction.url },
+                        )}
+                      </Button>
+                    }
+                  >
+                    <p>{t(`upstreams.form.baseUrl.${correction.reason}`)}</p>
+                  </Notice>
+                ) : null}
+                {/* The correction button already offers the default address. */}
+                {!readOnly &&
+                defaultUrl &&
+                !usesDefaultUrl &&
+                correction?.url !== defaultUrl ? (
+                  <UseUrlButton
+                    label={t('upstreams.form.baseUrl.useDefault')}
+                    url={defaultUrl}
+                    onClick={() => {
+                      changeBaseUrl(defaultUrl)
+                      // A catalog address is a base, never a complete request URL.
+                      onFill({ append_endpoint_path: true })
+                    }}
+                  />
+                ) : null}
+              </div>
+            </SettingField>
+            {custom ? appendPathField : null}
+          </>
+        ) : null}
+        <SettingField
+          label={t('upstreams.form.name.label')}
+          htmlFor="upstream-name"
+          description={t('upstreams.form.name.description')}
+          error={error('name')}
+        >
+          <Input
+            id="upstream-name"
+            value={draft.name}
+            placeholder={t('upstreams.form.name.placeholder')}
+            aria-invalid={Boolean(error('name'))}
+            className="sm:max-w-md"
+            onChange={(event) => onChange('name', event.target.value)}
+            onBlur={() => onBlur('name')}
+          />
         </SettingField>
-        {custom ? endpointDetails : null}
       </SettingSection>
 
       <SettingSection
@@ -650,12 +681,7 @@ export function UpstreamForm({
                     {preset ? (
                       <>
                         {' '}
-                        <ExternalTextLink
-                          href={
-                            preset.plan.api_key_url ??
-                            preset.provider.api_key_url
-                          }
-                        >
+                        <ExternalTextLink href={presetKeyPage(preset)!}>
                           {t('upstreams.form.apiKey.get')}
                         </ExternalTextLink>
                       </>
@@ -703,18 +729,30 @@ export function UpstreamForm({
               />
             </SettingField>
             <div className="grid gap-3">
-              <CheckRow
-                checked={draft.coding_plan}
-                label={t('upstreams.form.codingPlan.label')}
-                description={t('upstreams.form.codingPlan.description')}
-                onCheckedChange={(checked) => {
-                  onChange('coding_plan', checked)
-                  if (!checked) onChange('allow_coding_plan', false)
-                }}
-              />
+              {/* The chosen plan already says so; only consent is left. */}
+              {planMarked ? null : (
+                <CheckRow
+                  checked={draft.coding_plan}
+                  label={t('upstreams.form.codingPlan.label')}
+                  description={t('upstreams.form.codingPlan.description')}
+                  onCheckedChange={(checked) => {
+                    onChange('coding_plan', checked)
+                    if (!checked) onChange('allow_coding_plan', false)
+                  }}
+                />
+              )}
               {draft.coding_plan ? (
-                <Notice tone="warning" className="ml-7">
-                  <p>{t('upstreams.form.codingPlan.warning')}</p>
+                <Notice
+                  tone="warning"
+                  className={planMarked ? undefined : 'ml-7'}
+                >
+                  <p>
+                    {t(
+                      planMarked
+                        ? 'upstreams.form.codingPlan.planWarning'
+                        : 'upstreams.form.codingPlan.warning',
+                    )}
+                  </p>
                   <div className="mt-2">
                     <CheckRow
                       checked={draft.allow_coding_plan}
@@ -760,6 +798,8 @@ export function UpstreamForm({
               onChange={(models) => onChange('models', models)}
             />
           ) : null}
+          {/* Saved before models_url existed, so the fetch above finds no list. */}
+          {stored && !draft.models_url ? modelsUrlDefault : null}
         </SettingField>
         <SettingField
           label={t('upstreams.form.aliases.label')}

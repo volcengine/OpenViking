@@ -294,7 +294,7 @@ describe('UpstreamsPage', () => {
     ).toBeNull()
 
     const blocked = rowOf('Ark')
-    expect(blocked.getByText('enums.vendor.ark')).toBeTruthy()
+    expect(blocked.getByText('upstreams.form.provider.custom')).toBeTruthy()
     expect(blocked.getByText('upstreams.credentials.keyMissing')).toBeTruthy()
     expect(blocked.getByText('upstreams.credentials.blocked')).toBeTruthy()
     expect(blocked.getByText('upstreams.notUsed')).toBeTruthy()
@@ -979,6 +979,7 @@ describe('UpstreamEditor', () => {
       target: { value: '  DeepSeek  ' },
     })
     expect(screen.getByText('upstreams.editor.missing')).toBeTruthy()
+    await chooseCustom()
     const baseUrl = screen.getByLabelText('upstreams.form.baseUrl.label')
     fireEvent.change(baseUrl, { target: { value: 'api.deepseek.com' } })
     fireEvent.blur(baseUrl)
@@ -1074,7 +1075,7 @@ describe('UpstreamEditor', () => {
   it('fills in a multi-plan provider and saves it', async () => {
     renderAt('/admin/gateway/upstreams/new')
     await screen.findByText('upstreams.editor.newTitle')
-    expect(screen.queryByText('upstreams.form.vendor.label')).toBeNull()
+    expect(screen.queryByText('upstreams.form.baseUrl.label')).toBeNull()
     await chooseProvider('Alibaba Cloud Bailian')
     await waitFor(() =>
       expect(baseUrlInput().value).toBe(
@@ -1097,13 +1098,17 @@ describe('UpstreamEditor', () => {
     expect(hrefsOf('upstreams.form.apiKey.get')).toEqual([plan.api_key_url])
     expect(hrefsOf('upstreams.form.provider.docs')).toEqual([plan.docs_url])
 
-    enterText('upstreams.form.name.label', 'Bailian')
+    // The plan marks itself, which leaves only the consent.
+    expect(screen.queryByText('upstreams.form.codingPlan.label')).toBeNull()
+    expect(screen.getByText('upstreams.form.codingPlan.allow')).toBeTruthy()
+
     enterText('upstreams.form.apiKey.label', 'sk-test')
     fireEvent.click(
       screen.getByRole('button', { name: 'upstreams.editor.create' }),
     )
     await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
     expect(lastSavedBody()).toMatchObject({
+      name: 'Alibaba Cloud Bailian Coding Plan',
       vendor: 'generic',
       protocol: 'anthropic',
       base_url: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
@@ -1123,11 +1128,19 @@ describe('UpstreamEditor', () => {
     expect(screen.queryByText('upstreams.form.plan.label')).toBeNull()
     expect(screen.queryByText('enums.protocol.anthropic')).toBeNull()
     expect(useDefaultButton()).toBeNull()
+    enterText('upstreams.form.apiKey.label', 'sk-openai')
 
     await chooseCustom()
     await waitFor(() => expect(baseUrlInput().value).toBe(''))
     for (const protocol of ['anthropic', 'chat', 'responses'])
       expect(protocolRadio(protocol)).toBeTruthy()
+    // One provider's key never follows to the next.
+    expect(
+      screen.getByLabelText<HTMLInputElement>('upstreams.form.apiKey.label', {
+        exact: false,
+      }).value,
+    ).toBe('')
+    openEndpointDetails()
     expect(
       screen.getByRole('combobox', { name: 'upstreams.form.vendor.label' }),
     ).toBeTruthy()
@@ -1159,14 +1172,14 @@ describe('UpstreamEditor', () => {
         .getByRole('radio', { name: 'GLM Coding Plan' })
         .getAttribute('aria-checked'),
     ).toBe('true')
-    // Saved before models_url existed: offered, not filled in.
-    openEndpointDetails()
-    expect(modelsUrlInput().value).toBe('')
+    // Saved before models_url existed: offered by the fetch, not filled in.
     expect(
       screen.getByRole('button', {
         name: /upstreams\.form\.modelsUrl\.useDefault/,
       }),
     ).toBeTruthy()
+    openEndpointDetails()
+    expect(modelsUrlInput().value).toBe('')
 
     enterText('upstreams.form.name.label', 'GLM')
     fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
@@ -1183,6 +1196,7 @@ describe('UpstreamEditor', () => {
     ])
     renderAt('/admin/gateway/upstreams/u1')
     await screen.findByLabelText('upstreams.form.name.label')
+    openEndpointDetails()
     fireEvent.change(modelsUrlInput(), {
       target: { value: 'https://lists.example.com/models' },
     })
@@ -1234,7 +1248,11 @@ describe('UpstreamEditor', () => {
 
   it('keeps a base URL the admin entered and offers the default', async () => {
     api.listUpstreams.mockResolvedValue([
-      { ...openai, base_url: 'https://proxy.example.com/v1' },
+      {
+        ...openai,
+        base_url: 'https://proxy.example.com/v1',
+        append_endpoint_path: false,
+      },
     ])
     renderAt('/admin/gateway/upstreams/u1')
     await screen.findByLabelText('upstreams.form.name.label')

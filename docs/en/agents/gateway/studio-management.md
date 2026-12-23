@@ -42,9 +42,9 @@ Each upstream speaks one API (Anthropic Messages, Chat Completions, or Responses
 
 ### Add and configure an upstream {#add-an-upstream}
 
-Pick a **Provider** from the [provider catalog](https://github.com/volcengine/OpenViking/blob/main/docs/images/providers/README.md), then a **Plan** if it has several and a **Protocol**. Studio fills in the Base URL and, where the provider keeps it elsewhere, the model list URL; then paste the key from the linked API-key page. Choose **Custom** for a proxy, a self-hosted model, or a provider not listed, and enter the address yourself.
+Pick a **Provider**, then a **Plan** if it has several and a **Protocol**. Studio fills in the Base URL, a name and, where the provider keeps it elsewhere, the model list URL; then paste the key from the linked API-key page. Choose **Custom** for a proxy, a self-hosted model, or a provider not listed, and enter the address yourself. To add a provider to the list, see the [provider catalog](https://github.com/volcengine/OpenViking/blob/main/docs/images/providers/README.md).
 
-The provider also sets its family (under **Advanced settings**; chosen directly for Custom), which decides special handling:
+The provider also sets its family (under **Advanced settings**, where you can choose it for Custom), which decides special handling:
 
 | Provider family | Special behavior |
 | --- | --- |
@@ -54,7 +54,7 @@ The provider also sets its family (under **Advanced settings**; chosen directly 
 
 Key rules:
 - **Path joining**: Chat appends `/chat/completions`, Responses `/responses` (never auto-adds `/v1`), Anthropic `/v1/messages` (rejects trailing `/v1`). Disable **Append protocol endpoint path** for full URLs (e.g., legacy Azure deployments).
-- **Credentials**: keys and extra headers are write-only; **editing Base URL, or setting a new Model list URL, clears stored keys and headers**, and a new Base URL resets the Model list URL. The key is sent as `Bearer`, plus `x-api-key` for Anthropic Messages, unless you change **Send the key as**. Put `{api_key}` in URLs instead of raw keys.
+- **Credentials**: keys and extra headers are write-only; **editing Base URL, or setting a new Model list URL, clears stored keys and headers**, and changing the provider or Base URL resets the Model list URL. The key is sent as `Bearer`, plus `x-api-key` for Anthropic Messages, unless you change **Send the key as**. Put `{api_key}` in URLs instead of raw keys.
 - **Coding Plan / subscriptions**: coding plans are marked for you (mark other subscription keys yourself); explicitly check **Allow this plan through the gateway** (else `403 coding_plan_disabled`). Claude subscription tokens (`sk-ant-oat…`) are always rejected.
 
 ### Models, aliases, and price estimates {#models-and-prices}

@@ -42,9 +42,9 @@ description: 在 Studio 中管理 OpenViking 上下文 API：权限解锁、上�
 
 ### 添加与配置上游 {#add-an-upstream}
 
-在[服务商目录](https://github.com/volcengine/OpenViking/blob/main/docs/images/providers/README.md)里选**服务商**，有多个套餐时再选**套餐**，然后选**协议**。Studio 会填好 Base URL；模型列表不在该地址下的服务商，还会填好模型列表地址。最后从表单里的链接获取 API Key 并粘贴。代理、自建模型或未列出的服务商请选**自定义**，自行填写地址。
+先选**服务商**，有多个套餐时再选**套餐**，然后选**协议**。Studio 会填好 Base URL 和名称；模型列表不在该地址下的服务商，还会填好模型列表地址。最后从表单里的链接获取 API Key 并粘贴。代理、自建模型或未列出的服务商请选**自定义**，自行填写地址。要把新的服务商加进列表，见[服务商目录说明](https://github.com/volcengine/OpenViking/blob/main/docs/images/providers/README.md)。
 
-服务商还会决定服务商类型（在**高级设置**里，选自定义时直接选择），不同类型的特殊处理如下：
+服务商还会决定服务商类型（在**高级设置**里，选自定义时可自行选择），不同类型的特殊处理如下：
 
 | 服务商类型 | 特殊行为 |
 | --- | --- |
@@ -54,7 +54,7 @@ description: 在 Studio 中管理 OpenViking 上下文 API：权限解锁、上�
 
 关键规则：
 - **路径拼接**：Chat 拼 `/chat/completions`、Responses 拼 `/responses`（不自动补 `/v1`）、Anthropic 拼 `/v1/messages`（拒绝以 `/v1` 结尾）。已是完整地址（如旧 Azure 部署 URL）则关闭**拼接协议接口路径**。
-- **凭据与安全**：API Key 与额外请求头只写不读；**改 Base URL 或填写新的模型列表地址会清空已存密钥与请求头**；改 Base URL 还会重置模型列表地址。密钥默认以 Bearer 发送，Anthropic Messages 同时发 `x-api-key`，可用**密钥发送方式**修改。需放进 URL 的密钥写 `{api_key}` 占位符，切勿明文写入 URL。
+- **凭据与安全**：API Key 与额外请求头只写不读；**改 Base URL 或填写新的模型列表地址会清空已存密钥与请求头**；切换服务商或改 Base URL 还会重置模型列表地址。密钥默认以 Bearer 发送，Anthropic Messages 同时发 `x-api-key`，可用**密钥发送方式**修改。需放进 URL 的密钥写 `{api_key}` 占位符，切勿明文写入 URL。
 - **Coding Plan / 订阅密钥**：选 Coding Plan 类套餐时自动标识（其他订阅密钥须自行勾选），仍须手动勾选**允许通过网关使用这个套餐**（否则返 `403 coding_plan_disabled`）；始终拒绝 Claude 订阅令牌（`sk-ant-oat…`）。
 
 ### 模型、别名与费用估算 {#models-and-prices}

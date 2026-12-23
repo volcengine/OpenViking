@@ -46,7 +46,10 @@ import {
   LoadingState,
 } from '#/features/admin/gateway/components/empty-state'
 import { Notice } from '#/features/admin/gateway/components/notice'
-import { ProviderName } from '#/features/admin/gateway/components/provider-picker'
+import {
+  CustomName,
+  ProviderName,
+} from '#/features/admin/gateway/components/provider-picker'
 import { SectionHeader } from '#/features/admin/gateway/components/section-header'
 import {
   EmptyValue,
@@ -72,7 +75,6 @@ import { hostFromUrl } from '#/features/admin/gateway/lib/format'
 import {
   authModeLabel,
   gatewayErrorMessage,
-  vendorLabel,
 } from '#/features/admin/gateway/lib/localize'
 import { findPreset } from '#/features/admin/gateway/lib/provider-catalog'
 import { NEW_ID } from '#/features/admin/gateway/lib/search'
@@ -318,9 +320,6 @@ export function UpstreamsPage() {
             </TableHead>
             <TableHead className={DESKTOP_ONLY}>
               {t('upstreams.columns.protocol')}
-            </TableHead>
-            <TableHead className={DESKTOP_ONLY}>
-              {t('upstreams.columns.provider')}
             </TableHead>
             <TableHead className={DESKTOP_ONLY}>
               {t('upstreams.columns.models')}
@@ -613,26 +612,17 @@ function UpstreamRow({
             >
               {hostFromUrl(upstream.base_url)}
             </span>
-            <span className="mt-0.5 flex flex-wrap items-center gap-2 md:hidden">
-              <ProtocolBadge protocol={upstream.protocol} />
-              {provider ? (
-                <ProviderName provider={provider} className="text-xs" />
-              ) : null}
+            <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs">
+              <span className="md:hidden">
+                <ProtocolBadge protocol={upstream.protocol} />
+              </span>
+              {provider ? <ProviderName provider={provider} /> : <CustomName />}
             </span>
           </div>
         </div>
       </TableCell>
       <TableCell className={DESKTOP_ONLY}>
         <ProtocolBadge protocol={upstream.protocol} />
-      </TableCell>
-      <TableCell className={cn(DESKTOP_ONLY, 'text-sm')}>
-        {provider ? (
-          <ProviderName provider={provider} className="max-w-40" />
-        ) : upstream.vendor === 'generic' ? (
-          <EmptyValue />
-        ) : (
-          vendorLabel(t, upstream.vendor)
-        )}
       </TableCell>
       <TableCell className={DESKTOP_ONLY}>
         <ModelsSummary upstream={upstream} shadowing={shadowing} />

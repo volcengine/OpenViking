@@ -66,6 +66,24 @@ export function localizedName(name: LocalizedName, language?: string): string {
   return isChinese(language) ? name.zh : name.en
 }
 
+/** Name offered for a new upstream; the default plan goes without saying. */
+export function presetName(
+  preset: Preset | undefined,
+  language?: string,
+): string {
+  if (!preset) return ''
+  const { provider, plan } = preset
+  const name = localizedName(provider.name, language)
+  return plan === provider.plans[0]
+    ? name
+    : `${name} ${localizedName(plan.name, language)}`
+}
+
+/** The page where the preset's API key comes from. */
+export function presetKeyPage(preset?: Preset): string | undefined {
+  return preset?.plan.api_key_url ?? preset?.provider.api_key_url
+}
+
 /** Both regions in catalog order, the one nearer to the reader first. */
 export function providerGroups(
   language?: string,
@@ -219,6 +237,8 @@ export function switchPreset(
 ): Partial<UpstreamInput> {
   const protocol = protocolAfterSwitch(draft.protocol, previous, next)
   return {
+    // Beside a base URL that stays, the list may still be the old provider's.
+    models_url: null,
     ...switchEndpoint(draft, previous, next, protocol, stored),
     vendor: next?.provider.vendor ?? UPSTREAM_DEFAULTS.vendor,
     key_header: presetKeyHeader(next, protocol),

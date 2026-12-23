@@ -95,7 +95,7 @@ it('uses the key header of the protocol', () => {
   )
 })
 
-it('keeps a typed base URL and drops a model list with the base URL it was for', () => {
+it('keeps a typed base URL but no model list from another provider or address', () => {
   const kimi = preset('moonshot-cn')
   const proxied = {
     ...UPSTREAM_DEFAULTS,
@@ -104,7 +104,7 @@ it('keeps a typed base URL and drops a model list with the base URL it was for',
   }
   const switched = switchPreset(proxied, undefined, kimi)
   expect(switched).not.toHaveProperty('base_url')
-  expect(switched).not.toHaveProperty('models_url')
+  expect(switched.models_url).toBeNull()
 
   // A list typed for one provider never follows to the next one.
   const draft = {

@@ -47,7 +47,6 @@ const upstreams = {
   columns: {
     name: 'Name',
     protocol: 'Protocol',
-    provider: 'Provider',
     models: 'Models',
     credentials: 'Credentials',
     usedBy: 'Used by',
@@ -255,7 +254,7 @@ const upstreams = {
     },
     plan: {
       label: 'Plan',
-      description: 'Each plan has its own address and API key.',
+      description: 'Choose the plan your API key belongs to.',
       codingPlan:
         'Subscription plan: the gateway rejects its requests until you allow the plan under Credentials.',
     },
@@ -277,6 +276,8 @@ const upstreams = {
         "Use base_url from the provider's SDK documentation. The gateway appends /chat/completions, /responses or /v1/messages. Add separate upstreams when a provider uses different base URLs for different protocols. The URL may include a query; write the key as {api_key}.",
       presetDescription:
         'Filled in for this provider, plan and protocol. Change it only to go through a proxy.',
+      otherDescription:
+        "Not this provider's default address. Keep it only to go through a proxy.",
       preview: 'Requests go to',
       missingPath:
         'This provider needs a path in base_url. A domain alone sends requests to the wrong address.',
@@ -289,7 +290,7 @@ const upstreams = {
     modelsUrl: {
       label: 'Model list URL',
       description:
-        'Used by Fetch models and the connection test, with the same API key. Leave empty to use the list under the Base URL. Changing the Base URL resets it.',
+        'Used by Fetch models and the connection test, with the same API key. Leave empty to use the list under the Base URL. Changing the provider or Base URL resets it.',
       useDefault: 'Use provider list',
     },
     appendEndpointPath: {
@@ -323,7 +324,7 @@ const upstreams = {
       stored: 'Key stored',
       description: 'Stored encrypted and never shown again.',
       addressChanged:
-        'The address has changed. Enter the API key again. The stored API key will not be sent to the new address.',
+        'The Base URL or model list URL has changed. Enter the API key again. The stored API key will not be sent to the new address.',
       storedDescription:
         'Stored encrypted. Leave blank to keep it, or paste a new key to replace it.',
     },
@@ -335,7 +336,7 @@ const upstreams = {
       value: 'Value',
       add: 'Add header',
       addressChanged:
-        "The address changed, so enter the header values again. Values stored for the old address aren't sent to the new one.",
+        "The Base URL or model list URL changed, so enter the header values again. Values stored for the old address aren't sent to the new one.",
     },
     codingPlan: {
       label: 'This key is a Coding Plan or subscription key',
@@ -343,6 +344,8 @@ const upstreams = {
         "Subscription keys are usually licensed for the provider's own tools only.",
       warning:
         'By default the gateway rejects every request to this upstream. Use a model API key instead, or, if your plan permits use outside the provider’s tools, turn on the option below.',
+      planWarning:
+        'The gateway rejects requests to subscription plans by default.',
       allow: 'Allow this plan through the gateway',
       allowDescription:
         'Some Coding Plans only authorize use in the provider’s own tools. Check that your plan permits this before enabling it, or the provider may restrict your account.',

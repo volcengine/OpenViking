@@ -65,12 +65,13 @@ export function ProviderName({
   )
 }
 
-function CustomName() {
+/** Stands in for `ProviderName` when the endpoint is not in the catalog. */
+export function CustomName({ className }: { className?: string }) {
   const { t } = useTranslation('gateway')
   return (
-    <span className="flex min-w-0 items-center gap-2">
+    <span className={cn('flex min-w-0 items-center gap-2', className)}>
       <span className="flex size-5 shrink-0 items-center justify-center">
-        <SlidersHorizontalIcon className="text-muted-foreground" />
+        <SlidersHorizontalIcon className="size-4 text-muted-foreground" />
       </span>
       {t('upstreams.form.provider.custom')}
     </span>
@@ -103,13 +104,7 @@ export function ProviderPicker({
       <SelectTrigger id={id} className="w-full sm:w-96">
         <SelectValue>
           {selected ? (
-            <>
-              <ProviderName provider={selected} />
-              {/* A company's two sites can share one name. */}
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {t(`upstreams.form.provider.regions.${selected.region}`)}
-              </span>
-            </>
+            <ProviderName provider={selected} />
           ) : value ? (
             <CustomName />
           ) : (
