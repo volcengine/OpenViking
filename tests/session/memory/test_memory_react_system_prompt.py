@@ -463,6 +463,64 @@ class TestSessionConversationToolFiltering:
         assert "Image URI Handling" in instruction
         assert "viking://buckets/user/{user_id}/memory/..." in instruction
 
+    async def test_prepare_extraction_messages_sends_undecodable_bucket_image_and_falls_back(
+        self, tmp_path
+    ):
+        class FailingVisionVLM:
+            def __init__(self):
+                self.messages = None
+
+            def is_available(self):
+                return True
+
+            async def get_vision_completion_async(self, **kwargs):
+                self.messages = kwargs.get("messages")
+                raise ValueError("unsupported image format")
+
+        vfs = local_viking_fs(tmp_path / "agfs")
+        ctx = RequestContext(
+            user=UserIdentifier("account-a", "alice"),
+            role=Role.USER,
+        )
+        bucket_uri = (
+            "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.heic"
+        )
+        image_bytes = b"\x00\x00\x00\x18ftypheic" + b"heic-data"
+        await vfs.write_file_bytes(bucket_uri, image_bytes, ctx=ctx)
+        messages = [
+            Message(
+                id="m1",
+                role="user",
+                parts=[
+                    TextPart("Please remember this image."),
+                    ImagePart(url=bucket_uri),
+                ],
+            )
+        ]
+        fake_vlm = FailingVisionVLM()
+        provider = SessionExtractContextProvider(
+            messages=messages,
+            vlm_config=fake_vlm,
+            output_language_override="en",
+            ctx=ctx,
+            viking_fs=vfs,
+        )
+
+        await provider.prepare_extraction_messages()
+        prompt_message = provider._build_conversation_message()
+
+        image_items = [
+            item
+            for item in fake_vlm.messages[0]["content"]
+            if item.get("type") == "image_url"
+        ]
+        assert len(image_items) == 1
+        assert image_items[0]["image_url"]["url"].startswith("data:image/heic;base64,")
+        assert base64.b64encode(image_bytes).decode("ascii") in image_items[0]["image_url"]["url"]
+        assert f"[Image]({bucket_uri})" in prompt_message["content"]
+        assert "Please remember this image." in prompt_message["content"]
+        assert "[Image description]" not in prompt_message["content"]
+
     async def test_prepare_extraction_messages_keeps_bucket_link_without_vlm(self, tmp_path):
         vfs = local_viking_fs(tmp_path / "agfs")
         ctx = RequestContext(

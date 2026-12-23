@@ -22,8 +22,8 @@ DIRECTORY_TASK_RESOURCE_ID = "directory_task"
 DAY_MS = 86_400_000
 MAX_ERROR_SAMPLES = 20
 
-# Shared calendar-directory regexes used by both CalendarCleanup and
-# TempBucketCleanup when walking ``YYYY/MM/DD`` day buckets.
+# Shared calendar-directory regexes used by calendar and bucket cleanup
+# handlers when walking ``YYYY/MM/DD`` day buckets.
 YEAR_RE = re.compile(r"^\d{4}$")
 MONTH_RE = re.compile(r"^\d{2}$")
 DAY_RE = re.compile(r"^\d{2}$")

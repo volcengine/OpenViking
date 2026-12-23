@@ -1,6 +1,8 @@
 import base64
 import io
+import struct
 
+import pytest
 from PIL import Image
 
 from openviking.models.embedder.base import DenseEmbedderBase, EmbedResult
@@ -69,3 +71,129 @@ def test_model_image_input_downsamples_jpeg_incompatible_modes():
     with Image.open(io.BytesIO(base64.b64decode(encoded))) as img:
         assert img.mode == "RGB"
         assert max(img.size) <= 64
+
+
+def _decode_data_uri(data_uri: str) -> tuple[str, bytes]:
+    header, encoded = data_uri.split(";base64,", 1)
+    return header.removeprefix("data:"), base64.b64decode(encoded)
+
+
+@pytest.mark.parametrize(
+    ("fmt", "suffix", "mime"),
+    [
+        ("PNG", "png", "image/png"),
+        ("JPEG", "jpg", "image/jpeg"),
+        ("GIF", "gif", "image/gif"),
+        ("WEBP", "webp", "image/webp"),
+    ],
+)
+def test_model_image_input_keeps_universal_formats_unchanged(fmt, suffix, mime):
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), color=(255, 0, 0)).save(buf, format=fmt)
+    data = buf.getvalue()
+
+    data_uri = image_bytes_to_model_data_uri(data, f"sample.{suffix}")
+
+    got_mime, model_bytes = _decode_data_uri(data_uri)
+    assert got_mime == mime
+    assert model_bytes == data
+
+
+@pytest.mark.parametrize(
+    ("fmt", "suffix"),
+    [
+        ("BMP", "bmp"),
+        ("TIFF", "tiff"),
+        ("ICO", "ico"),
+        ("SGI", "sgi"),
+        ("JPEG2000", "jp2"),
+        ("AVIF", "avif"),
+    ],
+)
+def test_model_image_input_converts_non_universal_formats_to_png(fmt, suffix):
+    buf = io.BytesIO()
+    Image.new("RGBA", (32, 32), color=(10, 20, 30, 128)).save(buf, format=fmt)
+    data = buf.getvalue()
+
+    data_uri = image_bytes_to_model_data_uri(data, f"sample.{suffix}")
+
+    mime, model_bytes = _decode_data_uri(data_uri)
+    assert mime == "image/png"
+    with Image.open(io.BytesIO(model_bytes)) as img:
+        assert img.format == "PNG"
+        assert img.size == (32, 32)
+
+
+def test_model_image_input_detects_format_from_bytes_not_file_name():
+    width = height = 2
+    row_size = ((width * 3 + 3) // 4) * 4
+    pixels = (b"\xff\x00\x00" * width).ljust(row_size, b"\x00") * height
+    dib = struct.pack("<IiiHHIIiiII", 40, width, height, 1, 24, 0, len(pixels), 0, 0, 0, 0)
+    dib += pixels
+
+    data_uri = image_bytes_to_model_data_uri(dib, "mislabeled.png")
+
+    mime, model_bytes = _decode_data_uri(data_uri)
+    assert mime == "image/png"
+    assert model_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_model_image_input_downsamples_large_non_universal_format():
+    buf = io.BytesIO()
+    Image.new("RGB", (80, 220), color=(255, 0, 0)).save(buf, format="BMP")
+
+    data_uri = image_bytes_to_model_data_uri(
+        buf.getvalue(),
+        "large.bmp",
+        config=ImageConfig(
+            preview_max_dimension=64,
+            max_file_size_mb=100.0,
+            large_image_threshold_dimension=100,
+        ),
+    )
+
+    mime, model_bytes = _decode_data_uri(data_uri)
+    assert mime == "image/jpeg"
+    with Image.open(io.BytesIO(model_bytes)) as img:
+        assert img.format == "JPEG"
+        assert max(img.size) <= 64
+
+
+def test_model_image_input_converts_svg_to_png(monkeypatch):
+    png_buf = io.BytesIO()
+    Image.new("RGB", (8, 8), color=(0, 255, 0)).save(png_buf, format="PNG")
+    converted_png = png_buf.getvalue()
+    import openviking.parse.parsers.media.utils as media_utils
+
+    monkeypatch.setattr(media_utils, "_convert_svg_to_png", lambda data: converted_png)
+
+    data_uri = image_bytes_to_model_data_uri(
+        b"<svg xmlns='http://www.w3.org/2000/svg'></svg>", "sample.svg"
+    )
+
+    mime, model_bytes = _decode_data_uri(data_uri)
+    assert mime == "image/png"
+    assert model_bytes == converted_png
+
+
+def test_model_image_input_keeps_svg_when_conversion_unavailable(monkeypatch):
+    import openviking.parse.parsers.media.utils as media_utils
+
+    monkeypatch.setattr(media_utils, "_convert_svg_to_png", lambda data: None)
+    svg = b"<svg xmlns='http://www.w3.org/2000/svg'></svg>"
+
+    data_uri = image_bytes_to_model_data_uri(svg, "sample.svg")
+
+    mime, model_bytes = _decode_data_uri(data_uri)
+    assert mime == "image/svg+xml"
+    assert model_bytes == svg
+
+
+def test_model_image_input_keeps_undecodable_heic_bytes():
+    data = b"\x00\x00\x00\x18ftypheic" + b"heic-data"
+
+    data_uri = image_bytes_to_model_data_uri(data, "sample.heic")
+
+    mime, model_bytes = _decode_data_uri(data_uri)
+    assert mime == "image/heic"
+    assert model_bytes == data

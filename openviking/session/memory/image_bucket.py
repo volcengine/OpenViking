@@ -41,6 +41,18 @@ _IMAGE_EXT_BY_MIME = {
     "image/jpeg": "jpg",
     "image/gif": "gif",
     "image/webp": "webp",
+    "image/bmp": "bmp",
+    "image/tiff": "tiff",
+    "image/ico": "ico",
+    "image/x-icon": "ico",
+    "image/vnd.microsoft.icon": "ico",
+    "image/icns": "icns",
+    "image/sgi": "sgi",
+    "image/jp2": "jp2",
+    "image/heic": "heic",
+    "image/heif": "heif",
+    "image/avif": "avif",
+    "image/svg+xml": "svg",
 }
 _MEMORY_BUCKET_IMAGE_URI_RE = re.compile(
     r"viking://buckets/user/[a-zA-Z0-9_.@-]+/memory/"

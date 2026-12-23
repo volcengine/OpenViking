@@ -14,6 +14,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.session.memory.image_bucket import (
     contains_memory_bucket_image_uri,
     is_memory_bucket_image_uri,
+    memory_bucket_image_uri,
     persist_message_images,
 )
 from openviking_cli.session.user_id import UserIdentifier
@@ -41,6 +42,35 @@ def test_memory_bucket_uri_helpers():
     assert not is_memory_bucket_image_uri("viking://buckets/temp/alice/2026/12/21/a.png")
     assert contains_memory_bucket_image_uri(f"See [Image]({uri}).")
     assert not contains_memory_bucket_image_uri("viking://user/alice/resources/image.png")
+
+
+@pytest.mark.parametrize(
+    ("data", "ext"),
+    [
+        (b"\x89PNG\r\n\x1a\n" + b"png-data", "png"),
+        (b"\xff\xd8\xff\xe0" + b"jpeg-data", "jpg"),
+        (b"GIF89a" + b"gif-data", "gif"),
+        (b"RIFF\x00\x00\x00\x00WEBP" + b"webp-data", "webp"),
+        (b"BM" + b"bmp-data", "bmp"),
+        (b"II*\x00" + b"tiff-data", "tiff"),
+        (b"\x00\x00\x01\x00" + b"ico-data", "ico"),
+        (b"icns" + b"icns-data", "icns"),
+        (b"\x01\xda" + b"sgi-data", "sgi"),
+        (b"\x00\x00\x00\x0cjP  " + b"jp2-data", "jp2"),
+        (b"\x00\x00\x00\x18ftypheic" + b"heic-data", "heic"),
+        (b"\x00\x00\x00\x18ftypheif" + b"heif-data", "heif"),
+        (b"\x00\x00\x00\x18ftypavif" + b"avif-data", "avif"),
+        (b"<svg xmlns='http://www.w3.org/2000/svg'></svg>", "svg"),
+    ],
+)
+def test_memory_bucket_image_uri_uses_detected_extension(data, ext):
+    uri = memory_bucket_image_uri(
+        _ctx(),
+        created_at="2026-12-21T08:00:00Z",
+        data=data,
+    )
+
+    assert uri.endswith(f"/{hashlib.sha256(data).hexdigest()[:16]}.{ext}")
 
 
 @pytest.mark.asyncio
