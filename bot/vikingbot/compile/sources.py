@@ -16,6 +16,7 @@ from openviking.utils.compile_recovery import source_set_digest
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.models import CompileFailure, CompileLimits
+from vikingbot.compile.rate_limit import retry_rate_limited
 
 _HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+\S")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -67,7 +68,9 @@ async def read_source(client, uri) -> str | CompileSourceRange:
     """Keep text reads intact and use stored VLM abstracts for image sources."""
     if get_media_type(urlsplit(uri).path, None) == "image":
         try:
-            abstract = await client.read_content(uri, level="abstract", raise_on_error=True)
+            abstract = await retry_rate_limited(
+                lambda: client.read_content(uri, level="abstract", raise_on_error=True)
+            )
         except NotFoundError as exc:
             if exc.details.get("type") != "index":
                 raise
@@ -92,7 +95,7 @@ async def read_source(client, uri) -> str | CompileSourceRange:
             representation=IMAGE_ABSTRACT_REPRESENTATION,
         )
     try:
-        text = await client.read_raw(uri)
+        text = await retry_rate_limited(lambda: client.read_raw(uri))
     except InvalidArgumentError as exc:
         if not is_binary_read_error(exc):
             raise
