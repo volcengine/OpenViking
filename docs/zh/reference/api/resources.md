@@ -142,7 +142,7 @@ curl -X POST http://localhost:1933/api/v1/resources \
 }
 ```
 
-**返回字段**：`status`（原生导入为 `"success"`，Connector 导入为 `"accepted"`，非严格首次导入部分成功为 `"partial"` 并附带 `import_complete: false` 与 `failed_files`）、`root_uri`（直达外部 Understanding 解析出标题前可能省略）、`task_id`。`wait=false` 时 `"success"` 或 `"accepted"` 均不代表处理完成，须轮询 `GET /api/v1/tasks/{task_id}`（见[系统与任务 API](system-and-ops.md)）至 `completed` 并处理 `failed`/`cancelled`（Git 导入阶段含 `queued`、`fetching`、`parsing`、`finalizing`、`processing_queue`）。常见错误：`400 INVALID_ARGUMENT`/`INVALID_URI`、`403 PERMISSION_DENIED`、`409 CONFLICT`。
+**返回字段**：`status`（原生导入为 `"success"`，Connector 导入为 `"accepted"`，非严格首次导入部分成功为 `"partial"` 并附带 `import_complete: false` 与 `failed_files`）、`root_uri`（目标需在后台确定时，提交响应省略该字段）、`task_id`。不创建 Watch 的飞书导入关闭预检、未传 `to` 且来源名称尚未知时，会在后台读取来源后确定目标；不使用 Understanding 的导入也适用。最终 `root_uri` 从已完成任务的结果中获取。`wait=false` 时 `"success"` 或 `"accepted"` 均不代表处理完成，须轮询 `GET /api/v1/tasks/{task_id}`（见[系统与任务 API](system-and-ops.md)）至 `completed` 并处理 `failed`/`cancelled`（Git 导入阶段含 `queued`、`fetching`、`parsing`、`finalizing`、`processing_queue`）。常见错误：`400 INVALID_ARGUMENT`/`INVALID_URI`、`403 PERMISSION_DENIED`、`409 CONFLICT`。
 
 **SDK**：Python `client.add_resource(path, to=..., parent=..., wait=..., options=...)` · TypeScript `client.addResource(source, options)` · Go `client.AddResource(ctx, path, opts)`（SDK 自动上传本地文件与目录）。
 
