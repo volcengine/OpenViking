@@ -103,14 +103,28 @@ For remote connections, set the url to the remote server address (for example, t
 
 ## Environment Setup with uv
 
+The commands below pin a tested toolchain: uv 0.14.0 and OpenViking 0.5.10. Replace those versions only with a release you have validated for the target server.
+
 ### Step 1: Install uv (if not already installed)
 
 ```bash
-# macOS/Linux
-curl -LsSf https://astral.sh/uv/install.sh | sh
+# macOS/Linux: download the versioned installer first
+UV_VERSION=0.14.0
+UV_INSTALLER="/tmp/uv-${UV_VERSION}-install.sh"
+curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" -o "${UV_INSTALLER}"
+
+# Verify the installer checksum (Linux)
+echo "1cf969be5fcc047c827961e3d01261692caa370a456a3c422cdb1e8baed247f3  ${UV_INSTALLER}" | sha256sum -c -
+# On macOS, use: shasum -a 256 -c -
+
+# Inspect the installer before running it
+less "${UV_INSTALLER}"
+
+sh "${UV_INSTALLER}"
+rm -f "${UV_INSTALLER}"
 
 # Verify installation
-uv --version
+uv --version  # expected: uv 0.14.0
 ```
 
 ### Step 2: Create Virtual Environment
@@ -129,12 +143,13 @@ uv venv --python 3.12 ov-venv
 # Activate the virtual environment
 source ~/.openviking/ov-venv/bin/activate
 
-# Install or upgrade to latest openviking
-uv pip install --upgrade openviking --force-reinstall
+# Install or upgrade to an explicit, tested OpenViking release
+OPENVIKING_VERSION=0.5.10
+uv pip install "openviking==${OPENVIKING_VERSION}"
 
 # Verify installation
 which openviking-server
-openviking-server --version
+openviking-server --version  # expected: openviking-server 0.5.10
 openviking-server --help
 ```
 
