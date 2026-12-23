@@ -70,6 +70,32 @@ function detectUrlCredentials(parsedUrl) {
   return findings;
 }
 
+// OpenViking requires strict single-'=' k=v retrieval tags; normalize harmless
+// plain topic words ("k8s" -> "topic=k8s") and trim spaces around '='.
+function normalizeTags(tags) {
+  if (tags === undefined) return undefined;
+  if (!Array.isArray(tags) || tags.length > 20) {
+    throw ovError('invalid_input', 'tags must be an array of at most 20 strings');
+  }
+  const normalized = [];
+  for (const raw of tags) {
+    const t = trimmed(raw);
+    if (!t || t.length > 64) {
+      throw ovError('invalid_input', 'Each tag must be a non-empty string of at most 64 characters');
+    }
+    if (!t.includes('=')) {
+      normalized.push(`topic=${t}`);
+      continue;
+    }
+    const parts = t.split('=');
+    if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) {
+      throw ovError('invalid_input', `Each tag must use strict "key=value" format (got "${t}")`);
+    }
+    normalized.push(`${parts[0].trim()}=${parts[1].trim()}`);
+  }
+  return normalized;
+}
+
 const trimmed = (value) => (typeof value === 'string' ? value.trim() : '');
 
 // A refusal the model can act on; `code` is what logs and activities record.
@@ -323,10 +349,12 @@ function formatHits(result) {
     for (const entry of result?.[category] ?? []) {
       if (!entry?.uri) continue;
       const uri = hitTypeUri(type, String(entry.uri));
+      const entryTags = Array.isArray(entry.tags) ? entry.tags.filter(Boolean) : Array.isArray(entry.search_tags) ? entry.search_tags.filter(Boolean) : [];
       const hit = {
         type, uri,
         score: Number(entry.score ?? 0),
         abstract: truncate(trimmed(entry.abstract) || trimmed(entry.overview), ABSTRACT_MAX_CHARS),
+        ...(entryTags.length ? { tags: entryTags } : {}),
         ...(personOf(uri) ? { person: personOf(uri) } : {}),
       };
       const previous = seen.get(uri);
@@ -339,7 +367,7 @@ function formatHits(result) {
     }
   }
   if (hits.length === 0) return { text: 'No matching context found.', data: { hits: [], total: 0 } };
-  const lines = hits.map((hit) => `- [${hit.type}${hit.person ? `, preferences of ${hit.person}` : ''}, ranking score=${hit.score}] ${hit.uri}\n    ${hit.abstract || '(no abstract)'}`);
+  const lines = hits.map((hit) => `- [${hit.type}${hit.person ? `, preferences of ${hit.person}` : ''}, ranking score=${hit.score}] ${hit.uri}${hit.tags?.length ? ` [tags: ${hit.tags.join(', ')}]` : ''}\n    ${hit.abstract || '(no abstract)'}`);
   let text = `Found ${hits.length} item(s):\n\n${lines.join('\n')}\n\nUse openviking_read to expand a URI.`;
   if (text.length > FIND_TEXT_MAX_CHARS) {
     const note = '\n\n(Result truncated; narrow the query or lower the limit.)';
@@ -384,13 +412,15 @@ export class OVToolClient {
     }
   }
 
-  searchBody({ query, limit, target_uri, context_type, min_score, search_type } = {}) {
+  searchBody({ query, limit, target_uri, context_type, min_score, search_type, tags } = {}) {
     const body = { query: String(query ?? ''), limit: Number(limit ?? 10) };
     if (target_uri) body.target_uri = String(target_uri);
     if (context_type) body.context_type = String(context_type);
     else if (!target_uri) body.context_type = [...GENERAL_CONTEXT_TYPES];
     if (min_score !== undefined) body.score_threshold = Number(min_score);
     if (search_type) body.search_type = String(search_type);
+    const normalizedTags = normalizeTags(tags);
+    if (normalizedTags?.length) body.tags = normalizedTags;
     return body;
   }
 
@@ -452,9 +482,13 @@ export class OVToolClient {
   }
 
   // One page of directory entries; entries keep the endpoint's own shapes.
-  async list({ uri, limit = 100, offset = 0, recursive = false } = {}) {
+  async list({ uri, limit = 100, offset = 0, recursive = false, tags } = {}) {
+    const normalizedTags = normalizeTags(tags);
+    const tagQuery = normalizedTags?.length
+      ? normalizedTags.map((t) => `&tags=${encodeURIComponent(t)}`).join('')
+      : '';
     const data = await this.call(`/api/v1/fs/ls?uri=${encodeURIComponent(uri)}&recursive=${recursive ? 'true' : 'false'}`
-      + `&node_limit=${Number(limit) || 100}&offset=${Math.max(0, Number(offset) || 0)}&output=original`,
+      + `&node_limit=${Number(limit) || 100}&offset=${Math.max(0, Number(offset) || 0)}&output=original&include_tags=true${tagQuery}`,
     undefined, this.readTimeoutMs);
     const page = (Array.isArray(data.result) ? data.result : []).slice(0, 200);
     const hasMore = Boolean(data.has_more);
@@ -464,7 +498,8 @@ export class OVToolClient {
       const name = String(entry?.name ?? entry?.rel_path ?? leaf);
       const kind = entry?.isDir ? 'dir' : 'file';
       const size = entry?.isDir || entry?.size === undefined ? '' : ` | ${entry.size} B`;
-      return `- [${kind}] ${name}${size} | ${entry?.uri ?? ''}`;
+      const entryTags = Array.isArray(entry?.tags) && entry.tags.length ? ` | tags: ${entry.tags.join(', ')}` : '';
+      return `- [${kind}] ${name}${size} | ${entry?.uri ?? ''}${entryTags}`;
     });
     return {
       text: `Entries under ${uri} (${page.length}):\n${lines.join('\n')}`
@@ -566,7 +601,7 @@ export class OVToolClient {
   // the task lands in the background and the caller gets its ids, never a wait.
   async addResource({
     url, file_path, to, parent, description, workspace,
-    tags, tag_mode, ignore_dirs, include, exclude, preserve_structure,
+    tags, tag_mode, ignore_dirs, include, exclude,
     feishu_recursive, feishu_max_depth, feishu_max_nodes,
     crawl_depth, crawl_max_pages, watch_interval, allow_embedded_credentials = false,
   } = {}) {
@@ -579,31 +614,7 @@ export class OVToolClient {
       throw ovError('openviking_reserved_target', `${reserved}/ is kept by the daemon; store resources elsewhere, such as under ${OV_DEFAULT_PARENT}`);
     }
 
-    // Validate & normalize tags (OpenViking requires strict single-'=' k=v format;
-    // normalize harmless plain topic words like "k8s" -> "topic=k8s" and trim spaces
-    // around '=' so weaker models don't trip on formatting retries)
-    let normalizedTags;
-    if (tags !== undefined) {
-      if (!Array.isArray(tags) || tags.length > 20) {
-        throw ovError('invalid_input', 'tags must be an array of at most 20 strings');
-      }
-      normalizedTags = [];
-      for (const raw of tags) {
-        const t = trimmed(raw);
-        if (!t || t.length > 64) {
-          throw ovError('invalid_input', 'Each tag must be a non-empty string of at most 64 characters');
-        }
-        if (!t.includes('=')) {
-          normalizedTags.push(`topic=${t}`);
-          continue;
-        }
-        const parts = t.split('=');
-        if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) {
-          throw ovError('invalid_input', `Each tag must use strict "key=value" format (got "${t}")`);
-        }
-        normalizedTags.push(`${parts[0].trim()}=${parts[1].trim()}`);
-      }
-    }
+    const normalizedTags = normalizeTags(tags);
     if (tag_mode !== undefined && !['replace', 'append'].includes(tag_mode)) {
       throw ovError('invalid_input', 'tag_mode must be replace or append');
     }
@@ -742,7 +753,6 @@ export class OVToolClient {
       ...(trimmed(ignore_dirs) ? { ignore_dirs: trimmed(ignore_dirs) } : {}),
       ...(trimmed(include) ? { include: trimmed(include) } : {}),
       ...(trimmed(exclude) ? { exclude: trimmed(exclude) } : {}),
-      ...(typeof preserve_structure === 'boolean' ? { preserve_structure } : {}),
       ...(Object.keys(args).length ? { args } : {}),
     };
 
@@ -959,12 +969,13 @@ export class OVToolClient {
     return { text: `Watch ${result?.task_id ?? id} deleted (stored knowledge preserved).`, data: result };
   }
 
-  async tree({ uri, level_limit = 3, node_limit = 200, include_abstract = true, include_overview = false } = {}) {
+  async tree({ uri, level_limit = 3, node_limit = 200, include_abstract = true, include_overview = false, include_tags = true } = {}) {
     const target = normalizeOVUri(uri);
     const data = await this.call(
       `/api/v1/fs/tree?uri=${encodeURIComponent(target)}&output=agent&level_limit=${Math.max(1, Math.min(10, Number(level_limit) || 3))}`
       + `&node_limit=${Math.max(1, Math.min(1000, Number(node_limit) || 200))}`
-      + `&include_abstract=${include_abstract ? 'true' : 'false'}&include_overview=${include_overview ? 'true' : 'false'}`,
+      + `&include_abstract=${include_abstract ? 'true' : 'false'}&include_overview=${include_overview ? 'true' : 'false'}`
+      + `&include_tags=${include_tags ? 'true' : 'false'}`,
       undefined, this.readTimeoutMs,
     );
     const entries = Array.isArray(data?.result) ? data.result : [];

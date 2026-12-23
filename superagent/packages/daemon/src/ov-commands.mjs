@@ -132,7 +132,7 @@ export async function executeOVResourcesCommand(parsed, { event, connectors, ovT
 
   try {
     const [treeRes, watchesRes, tasksRes] = await Promise.all([
-      ovTools.tree({ uri: targetUri, level_limit: 4, node_limit: 200, include_abstract: true, include_overview: false })
+      ovTools.tree({ uri: targetUri, level_limit: 4, node_limit: 200, include_abstract: true, include_overview: false, include_tags: true })
         .catch((err) => {
           if (err?.code === 'openviking_not_found' || err?.httpStatus === 404) {
             return { data: { uri: targetUri, entries: [], has_more: false } };
@@ -194,12 +194,14 @@ export async function executeOVResourcesCommand(parsed, { event, connectors, ovT
       const abstractReady = Boolean(rawAbstract) && !/\[[^\]]*is\s+not\s+ready\]/i.test(rawAbstract);
       const hasAbstract = abstractReady || dotAbstractParents.has(entry._norm);
       const isInProgress = activeTargetUris.has(entry._norm);
+      const entryTags = Array.isArray(entry.tags) ? entry.tags.filter(Boolean) : [];
+      const tagsBadge = entryTags.length ? ` [tags: ${entryTags.join(', ')}]` : '';
       const readyBadge = isInProgress ? ' [处理中]' : (isDir && !hasAbstract ? ' [L0/L1未就绪]' : '');
       if (isDir && !hasAbstract) {
         notReadyItems.push(entry._norm);
       }
       if (treeLines.length < 60) {
-        treeLines.push(`${indent}- ${entry._leaf}${isDir ? '/' : ''}${watchBadge}${readyBadge}`);
+        treeLines.push(`${indent}- ${entry._leaf}${isDir ? '/' : ''}${tagsBadge}${watchBadge}${readyBadge}`);
       }
     }
     if (sorted.length > 60) {

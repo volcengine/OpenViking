@@ -133,8 +133,33 @@ function makeFakeOVServer(t) {
         return send(200, { status: 'ok', result: { task_id: id, to_uri: w.to_uri, deleted: true } });
       }
       if (req.method === 'GET' && url.pathname === '/api/v1/fs/tree') {
-        const entries = [...state.dirs].map((uri) => ({ uri, isDir: true, abstract: uri.endsWith('/pending-dir') ? '' : 'dir summary' }));
+        const entries = [...state.dirs].map((uri) => ({
+          uri,
+          isDir: true,
+          abstract: uri.endsWith('/pending-dir') ? '' : 'dir summary',
+          ...(uri.endsWith('/k8s') ? { tags: ['topic=k8s', 'team=infra'] } : {}),
+        }));
         return send(200, { status: 'ok', result: entries, has_more: false });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/v1/fs/ls') {
+        const reqTags = url.searchParams.getAll('tags');
+        const allEntries = [
+          { uri: 'viking://user/owner/resources/k8s', name: 'k8s', isDir: true, tags: ['topic=k8s', 'team=infra'] },
+          { uri: 'viking://user/owner/resources/docs', name: 'docs', isDir: true, tags: ['topic=docs'] },
+        ];
+        const filtered = reqTags.length
+          ? allEntries.filter((e) => reqTags.every((t) => (e.tags ?? []).includes(t)))
+          : allEntries;
+        return send(200, { status: 'ok', result: filtered, has_more: false });
+      }
+      if (req.method === 'POST' && (url.pathname === '/api/v1/search/find' || url.pathname === '/api/v1/search/search')) {
+        return send(200, {
+          status: 'ok',
+          result: {
+            resources: [{ uri: 'viking://user/owner/resources/k8s/arch.md', score: 0.91, abstract: 'K8s arch', tags: ['topic=k8s'] }],
+            total: 1,
+          },
+        });
       }
       return send(404, { status: 'error', error: { code: 'NOT_FOUND', message: 'unknown route' } });
     });
@@ -180,7 +205,6 @@ describe('Advanced OpenViking ingest, watch, tasks, and guardrails', () => {
       ignore_dirs: 'node_modules,dist',
       include: '*.md',
       exclude: '*.lock',
-      preserve_structure: true,
       watch_interval: 0,
     });
     assert.equal(repo.data.watch_interval, 0);
@@ -190,7 +214,21 @@ describe('Advanced OpenViking ingest, watch, tasks, and guardrails', () => {
     assert.equal(req2.body.ignore_dirs, 'node_modules,dist');
     assert.equal(req2.body.include, '*.md');
     assert.equal(req2.body.exclude, '*.lock');
-    assert.equal(req2.body.preserve_structure, true);
+
+    // Tag read & filter round-trip on find, search, and list
+    const found = await client.find({ query: 'architecture', tags: ['k8s', 'team = infra'] });
+    const findReq = ov.state.requests.filter((r) => r.path === '/api/v1/search/find').at(-1);
+    assert.deepEqual(findReq.body.tags, ['topic=k8s', 'team=infra']);
+    assert.ok(found.text.includes('[tags: topic=k8s]'));
+
+    const searched = await client.search({ query: 'arch', search_type: 'keywords', tags: ['k8s'] });
+    const searchReq = ov.state.requests.filter((r) => r.path === '/api/v1/search/search').at(-1);
+    assert.deepEqual(searchReq.body.tags, ['topic=k8s']);
+    assert.ok(searched.text.includes('[tags: topic=k8s]'));
+
+    const listed = await client.list({ uri: 'viking://~/resources', tags: ['k8s'] });
+    assert.equal(listed.data.entries.length, 1);
+    assert.ok(listed.text.includes('tags: topic=k8s, team=infra'));
   });
 
   it('blocks unlimited crawling, static file watch, embedded credentials, and reserved targets', async (t) => {
@@ -588,7 +626,7 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
 
     const resView = await executeOVCommand({ name: 'ov', arg: 'resources' }, { event: ownerEvent, connectors, ovTools: client });
     assert.equal(resView.ok, true);
-    assert.ok(resView.text.includes('k8s/ [Watch: 运行中 1440m]'));
+    assert.ok(resView.text.includes('k8s/ [tags: topic=k8s, team=infra] [Watch: 运行中 1440m]'));
     assert.ok(resView.text.includes('pending-dir/ [L0/L1未就绪]'));
     assert.ok(resView.text.includes('正在排队/处理中（1 条）'));
     assert.ok(resView.text.includes('近期失败（1 条）'));
