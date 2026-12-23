@@ -366,6 +366,9 @@ export function cleanSessionInputText(rawText, fallback = '') {
 
 export function renderInlineCode(h, text) {
   const value = String(text ?? '');
+  // Large transcripts still show the complete text without creating a DOM
+  // node per inline code span or spreading a huge argument list.
+  if (value.length > 64 * 1024) return [value];
   const parts = [];
   const pattern = /`([^`\n]+)`/g;
   let last = 0;
@@ -392,18 +395,22 @@ function renderToolGroup(h, entry, { renderHighlightedJson }) {
     const { category, label, displayName } = classifyToolCall(call.name, call.args);
     const { summary, title } = summarizeToolCall(call.name, call.args);
     const showRawName = displayName && displayName !== summary;
-    const argsView = renderHighlightedJson(h, call.args);
-    return h('details', { class: 'sess-tool-item' },
+    const detail = h('div', { class: 'sess-tool-detail' },
+      h('div', { class: 'sess-tool-detail-head' },
+        h('span', { class: 'mono' }, displayName),
+        call.truncated ? h('span', { class: 'sess-tool-trunc' }, t("截断预览")) : null));
+    let rendered = false;
+    return h('details', { class: 'sess-tool-item', ontoggle: ({ currentTarget }) => {
+      if (!currentTarget.open || rendered) return;
+      detail.append(renderHighlightedJson(h, call.args));
+      rendered = true;
+    } },
       h('summary', { class: 'sess-tool-row' },
         h('span', { class: `sess-tool-pill tone-${category}` }, label),
         h('span', { class: 'sess-tool-target', title }, summary),
         showRawName ? h('span', { class: 'sess-tool-name mono', title: displayName }, displayName) : null,
         chevronSvg('sess-chevron sess-item-chevron')),
-      h('div', { class: 'sess-tool-detail' },
-        h('div', { class: 'sess-tool-detail-head' },
-          h('span', { class: 'mono' }, displayName),
-          call.truncated ? h('span', { class: 'sess-tool-trunc' }, t("截断预览")) : null),
-        argsView));
+      detail);
   });
 
   const listEl = h('div', { class: 'sess-tool-list' }, ...itemDetails);
@@ -458,4 +465,48 @@ export function renderSessionEntries(h, data, { task = null, renderHighlightedJs
         h('span', { class: 'sess-role-tag is-worker' }, entry.role === 'worker' ? 'Worker' : entry.role)),
       h('div', { class: 'sess-msg-body' }, ...renderInlineCode(h, entry.text)));
   }));
+}
+
+// Keep the old nodes (including open tool arguments) when loading an earlier
+// page. A refresh replaces the whole view, so an old request cannot overwrite it.
+export function renderSessionTranscript(h, data, options) {
+  let cursor = data.nextBefore;
+  const list = renderSessionEntries(h, data, options);
+  const more = h('button', { class: 'history-link', type: 'button', onclick: loadOlder }, t("加载更早的记录"));
+  const control = h('div', { class: 'conv-more', hidden: !cursor }, more);
+  const notice = h('div', { class: 'banner bad', role: 'status', hidden: true });
+  const gap = h('div', { class: 'note-box', hidden: !data.oversized }, t("有单条会话记录超过 16 MiB，已跳过。"));
+
+  async function loadOlder() {
+    if (!cursor || more.disabled) return;
+    more.disabled = true;
+    more.textContent = t("加载中…");
+    notice.hidden = true;
+    try {
+      const page = await options.fetchOlder(cursor);
+      const earlier = renderSessionEntries(h, page, options);
+      const anchor = list.firstElementChild;
+      const top = anchor?.getBoundingClientRect().top;
+      list.prepend(...earlier.children);
+      cursor = page.nextBefore;
+      control.hidden = !cursor;
+      if (page.oversized) gap.hidden = false;
+      if (anchor) {
+        const body = list.closest('.task-drawer-body');
+        const scroll = body && body.scrollHeight > body.clientHeight ? body : list.closest('.task-drawer');
+        if (scroll) scroll.scrollTop += anchor.getBoundingClientRect().top - top;
+      }
+    } catch (error) {
+      notice.hidden = false;
+      if (error.code === 'session_changed') {
+        control.hidden = true;
+        notice.textContent = t("会话文件已变更，请刷新后重新加载。");
+      } else notice.textContent = options.errorText(error);
+    } finally {
+      more.disabled = false;
+      more.textContent = t("加载更早的记录");
+    }
+  }
+
+  return h('div', { class: 'task-session-pane' }, control, notice, gap, list);
 }

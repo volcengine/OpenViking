@@ -1784,6 +1784,20 @@ test('console reads active agy worker sessions via last_session before native_se
       { role: 'worker', text: 'Tests are passing.' },
     ]);
 
+    const route = '/api/instances/alpha/tasks/t244/session';
+    const file = path.join(logsDir, 'transcript_full.jsonl');
+    const events = Array.from({ length: 200 }, (_, i) =>
+      JSON.stringify({ type: 'PLANNER_RESPONSE', content: 'step ' + i }));
+    fs.appendFileSync(file, events.join('\n') + '\n');
+    const { body: page } = await get(route);
+    assert.equal(page.entries.length, 200);
+    assert.equal(page.entries[0].text, 'step 0');
+    const older = route + '?before=' + encodeURIComponent(page.nextBefore);
+    const { body: first } = await get(older);
+    assert.deepEqual(first.entries, session.body.entries);
+    assert.equal(first.nextBefore, null);
+    assert.equal((await get(route + '?before=invalid')).status, 409);
+
     // Old databases can retain the previous runtime's session after a handover.
     const moved = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
     moved.exec("CREATE TABLE task_handovers(task_id TEXT, turn INTEGER)");
@@ -1791,6 +1805,9 @@ test('console reads active agy worker sessions via last_session before native_se
     moved.exec("UPDATE tasks SET runtime = 'claude' WHERE id = 't244'");
     moved.close();
     assert.equal((await get('/api/instances/alpha/tasks/t244')).body.hasSession, false);
+    const stale = await get(older);
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.error, 'session_changed');
     assert.equal((await get('/api/instances/alpha/tasks/t244/session')).body.state, 'none');
   });
 });

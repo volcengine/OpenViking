@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { recentTranscript } from '../../daemon/src/worker-transcript.mjs';
+import { transcriptPage } from '../src/console/transcript-page.mjs';
+import { createConsoleClient } from '../console/client.js';
 import { renderHighlightedJson } from '../console/activity-inspector.js';
 import { setLanguage } from '../console/i18n.js';
 import {
@@ -15,6 +17,7 @@ import {
   parseLegacyToolEntry,
   renderInlineCode,
   renderSessionEntries,
+  renderSessionTranscript,
   shortenPath,
   summarizeCategoryCounts,
   summarizeToolCall,
@@ -51,8 +54,17 @@ function createFakeDom() {
       if (!this.listeners.has(type)) this.listeners.set(type, []);
       this.listeners.get(type).push(fn);
     }
+    get firstElementChild() { return this.children[0]; }
+    getBoundingClientRect() { return { top: 0 }; }
+    closest() { return null; }
+    prepend(...nodes) { this.children.unshift(...nodes); }
+    set open(value) {
+      this._open = value;
+      for (const fn of this.listeners.get('toggle') ?? []) fn({ currentTarget: this });
+    }
+    get open() { return this._open; }
     click() {
-      for (const fn of this.listeners.get('click') ?? []) fn({ currentTarget: this });
+      return Promise.all((this.listeners.get('click') ?? []).map(fn => fn({ currentTarget: this })));
     }
     querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
     querySelectorAll(selector) {
@@ -288,10 +300,12 @@ test('renderSessionEntries collapses tool groups by default, supports toggle-all
     assert.match(items[0].querySelector('summary.sess-tool-row').allText(), /编辑.*activitySessionsStore\.test\.ts/);
     assert.match(items[1].querySelector('summary.sess-tool-row').allText(), /命令.*emo run test --filter ov-desktop/);
 
-    // Syntax-highlighted JSON spans exist inside tool detail.
-    const jsonBlocks = groups[0].querySelectorAll('pre.act-json-block');
-    assert.equal(jsonBlocks.length, 2);
-    assert.ok(jsonBlocks[0].querySelectorAll('span.jk').length > 0);
+    // Collapsed rows do not pay the cost of highlighting their arguments.
+    assert.equal(groups[0].querySelectorAll('pre.act-json-block').length, 0);
+    items[0].open = true;
+    assert.equal(groups[0].querySelectorAll('pre.act-json-block').length, 1);
+    assert.ok(items[0].querySelectorAll('span.jk').length > 0);
+    items[0].open = false;
 
     // Expand / collapse all button toggles all child tool items.
     const toggleBtn = groups[0].querySelector('button.sess-tool-toggle');
@@ -299,6 +313,7 @@ test('renderSessionEntries collapses tool groups by default, supports toggle-all
     toggleBtn.click();
     assert.equal(items[0].open, true);
     assert.equal(items[1].open, true);
+    assert.equal(groups[0].querySelectorAll('pre.act-json-block').length, 2);
     toggleBtn.click();
     assert.equal(items[0].open, false);
     assert.equal(items[1].open, false);
@@ -315,4 +330,155 @@ test('renderSessionEntries collapses tool groups by default, supports toggle-all
   } finally {
     dom.restore();
   }
+});
+
+function transcriptFixture(t, content) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-page-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'test.jsonl');
+  fs.writeFileSync(file, content);
+  return file;
+}
+
+const piLine = (content) => JSON.stringify({ type: 'message', message: { role: 'assistant', content } });
+
+test('Worker pages resume inside a single multi-message line and ignore later appends', t => {
+  const items = Array.from({ length: 406 }, (_, i) => ({ type: 'text', text: '第'+i+'条🚀'.repeat(150) }));
+  const file = transcriptFixture(t, 'malformed\r\n'+piLine(items)+'\r\n');
+  const latest = transcriptPage(file, 'pi');
+  assert.equal(latest.entries.length, 200);
+  fs.appendFileSync(file, piLine([{ type:'text', text:'later' }]));
+  const middle = transcriptPage(file, 'pi', latest.nextBefore);
+  assert.equal(middle.entries.length, 200);
+  const first = transcriptPage(file, 'pi', middle.nextBefore);
+  assert.equal(first.nextBefore, null);
+  const entries = [...first.entries, ...middle.entries, ...latest.entries];
+  assert.equal(entries.length, items.length);
+  assert.ok(entries.every((entry, i) => entry.text === items[i].text));
+  assert.equal(transcriptPage(file, 'pi').entries.at(-1).text, 'later');
+  assert.throws(() => transcriptPage(file, 'pi', 'malformed'), { code: 'session_changed' });
+  assert.throws(() => transcriptPage(file, 'codex', latest.nextBefore), { code: 'session_changed' });
+  fs.renameSync(file, file+'.old');
+  fs.copyFileSync(file+'.old', file);
+  assert.throws(() => transcriptPage(file, 'pi', latest.nextBefore), { code: 'session_changed' });
+});
+
+test('the drawer reads beyond 2 MiB, exposes every call, and leaves the handover tail bounded', t => {
+  const raw = '文'.repeat(750000);
+  const calls = Array.from({ length: 52 }, (_, i) => ({ type: 'toolCall', name: 'write_file', arguments: { i, data: i ? 'x' : raw } }));
+  const file = transcriptFixture(t, [piLine([{ type: 'text', text: 'first' }]), piLine(calls),
+    piLine([{ type: 'text', text: 'last' }])].join('\n'));
+  const page = transcriptPage(file, 'pi');
+  assert.equal(page.nextBefore, null);
+  assert.equal(page.entries[0].text, 'first');
+  assert.equal(page.entries[1].totalCalls, 52);
+  assert.equal(page.entries[1].omittedCalls, 0);
+  assert.equal(page.entries[1].calls.length, 52);
+  assert.ok(page.entries[1].calls[0].args.data === raw);
+  assert.equal(page.entries[1].calls.at(-1).args.i, 51);
+  assert.deepEqual(recentTranscript(file, 'pi'), [{ role:'worker', text:'last' }]);
+});
+
+test('a record spanning the 16 MiB page boundary reappears whole, including UTF-8 text', t => {
+  const large = '🚀'.repeat(2200000);
+  const file = transcriptFixture(t, [piLine([{ type:'text',text:'start' }]),
+    piLine([{ type:'text',text:large+'1' }]), piLine([{ type:'text',text:large+'2' }])].join('\n'));
+  const tail = transcriptPage(file, 'pi');
+  assert.equal(tail.oversized, false);
+  assert.equal(tail.entries.length, 1);
+  assert.ok(tail.entries[0].text === large+'2');
+  const first = transcriptPage(file, 'pi', tail.nextBefore);
+  assert.equal(first.nextBefore, null);
+  assert.equal(first.oversized, false);
+  assert.equal(first.entries.length, 2);
+  assert.equal(first.entries[0].text, 'start');
+  assert.ok(first.entries[1].text === large+'1');
+});
+
+test('a single line larger than the scan window signals the gap and never strands older messages', t => {
+  const file = transcriptFixture(t, [piLine([{ type:'text',text:'start' }]),
+    piLine([{ type:'text',text:'a'.repeat(17*1024*1024) }]), piLine([{ type:'text',text:'last' }])].join('\n'));
+  const tail = transcriptPage(file, 'pi');
+  assert.equal(tail.entries[0].text, 'last');
+  const gap = transcriptPage(file, 'pi', tail.nextBefore);
+  assert.equal(gap.oversized, true);
+  assert.notEqual(gap.nextBefore, tail.nextBefore);
+  const first = transcriptPage(file, 'pi', gap.nextBefore);
+  assert.equal(first.entries[0].text, 'start');
+  assert.equal(first.nextBefore, null);
+});
+
+test('the client forwards the cursor only for earlier pages, including remote sources', async () => {
+  const requests = [];
+  const client = createConsoleClient({ source: 'fixture', fetch: async url => {
+    requests.push(url);
+    return Response.json({ state:'ok', entries:[] });
+  } }).instance('primary');
+  await client.taskSession('t10');
+  await client.taskSession('t10',{ before:'abcdef:10:2' });
+  const base = '/api/sources/fixture/instances/primary/tasks/t10/session';
+  assert.deepEqual(requests, [base,base+'?before=abcdef%3A10%3A2']);
+});
+
+test('the drawer retries the same cursor, prepends earlier rows once and keeps expanded tools', async () => {
+  setLanguage('zh');
+  const dom = createFakeDom();
+  try {
+    let attempts = 0;
+    const data = { nextBefore:'cursor', entries:[{ role:'tool', calls:[{ name:'read', args:{ file:'x' } }] }] };
+    const view = renderSessionTranscript(dom.h, data, { renderHighlightedJson, errorText: e => e.message,
+      fetchOlder: async cursor => {
+        assert.equal(cursor, 'cursor');
+        if (!attempts++) throw new Error('load failed');
+        return { entries:[{ role:'worker', text:'older' }], nextBefore:null };
+      } });
+    const group = view.querySelector('details.sess-tool-group');
+    group.open = true;
+    const more = view.querySelector('button.history-link');
+    await more.click();
+    assert.match(view.allText(), /load failed/);
+    assert.equal(more.disabled, false);
+    await Promise.all([more.click(), more.click()]);
+    assert.equal(attempts, 2);
+    assert.equal(view.querySelector('div.conv-more').hidden, true);
+    assert.equal(view.querySelector('div.banner.bad').hidden, true);
+    const list = view.querySelector('div.sess-list');
+    assert.match(list.children[0].allText(), /older/);
+    assert.equal(list.children[1], group);
+    assert.equal(group.open, true);
+    assert.equal(list.children.length, 2);
+  } finally { dom.restore(); }
+});
+
+test('many calls in one record can be expanded across multiple pages in order',t=>{
+  const calls=Array.from({length:412},(_,i)=>({type:'toolCall',name:'query',arguments:{index:i}}));
+  const file=transcriptFixture(t,piLine(calls));
+  const indices=[];
+  let before;
+  for (const count of [200,200,12]) {
+    const page=transcriptPage(file,'pi',before);
+    assert.equal(page.entries.length,1);
+    const [group]=page.entries;
+    assert.equal(group.totalCalls,count);
+    assert.equal(group.omittedCalls,0);
+    indices.unshift(...group.calls.map(c=>c.args.index));
+    before=page.nextBefore;
+  }
+  assert.equal(before,null);
+  assert.deepEqual(indices,calls.map(c=>c.arguments.index));
+});
+
+test('a session page fits the remote JSON limit even when rendering expands tool summaries',t=>{
+  const bytes=16*1024*1024;
+  const calls=[0,1].map(i=>({name:'edit',args:{i,data:'a'.repeat(bytes/2-128)}}));
+  const line=JSON.stringify({type:'PLANNER_RESPONSE',tool_calls:calls});
+  assert.ok(line.length<bytes);
+  const file=transcriptFixture(t,line);
+  const page=transcriptPage(file,'agy');
+  assert.ok(page.nextBefore && !page.oversized);
+  assert.ok(Buffer.byteLength(JSON.stringify(page))<=bytes);
+  assert.equal(page.entries[0].calls[0].args.i,1);
+  const first=transcriptPage(file,'agy',page.nextBefore);
+  assert.equal(first.entries[0].calls[0].args.i,0);
+  assert.equal(first.nextBefore,null);
 });

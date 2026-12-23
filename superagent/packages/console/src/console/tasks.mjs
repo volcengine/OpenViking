@@ -4,7 +4,7 @@
 // Tasks: what the worker scheduler keeps about each one, and the worker
 // session its runtime still holds.
 
-import { recentTranscript } from '../../../daemon/src/worker-transcript.mjs';
+import { transcriptPage } from './transcript-page.mjs';
 import { sessionFile } from '../../../daemon/src/worker-executor.mjs';
 import { clip, marks, parseJson, withDatabase } from './instance.mjs';
 
@@ -158,7 +158,7 @@ function taskSessionId(reader, task) {
 }
 
 // A task's worker session, as far as its runtime's session file still holds it.
-export function readTaskSession(agent, taskId, { env = agent.sessionEnv ?? process.env } = {}) {
+export function readTaskSession(agent, taskId, { env = agent.sessionEnv ?? process.env, before } = {}) {
   const session = withDatabase(agent, (reader) => {
     const task = reader.has('tasks') && reader.get('SELECT * FROM tasks WHERE id = ?', taskId);
     return task ? { runtime: task.runtime, sessionId: taskSessionId(reader, task) } : null;
@@ -168,21 +168,12 @@ export function readTaskSession(agent, taskId, { env = agent.sessionEnv ?? proce
   if (!sessionId) return { runtime, state: 'none', entries: [] };
   const file = sessionFile({ dataDir: agent.dataDir, qoderSite: env.OV_SUPERAGENT_QODER_SITE }, env, runtime, taskId, sessionId);
   if (!file) return { runtime, state: 'missing', entries: [] };
-  const entries = recentTranscript(file, runtime, {
-    // The reader already bounds file IO to the session tail. Keep the
-    // underlying text for expanded entries, not just the handover preview.
-    entries: 40,
-    entryChars: Infinity,
-    toolChars: 160,
-    inputChars: Infinity,
-    chars: Infinity,
-    structured: true,
-    toolLimit: 20,
-    toolArgChars: Infinity,
-  });
-  return {
-    runtime,
-    state: entries.length ? 'ok' : 'unsupported',
-    entries,
-  };
+  try {
+    const page = transcriptPage(file, runtime, before);
+    const available = page.entries.length || page.nextBefore || page.oversized || before;
+    return { runtime, state: available ? 'ok' : 'unsupported', ...page };
+  } catch (err) {
+    if (['ENOENT', 'EACCES', 'EPERM'].includes(err.code)) return { runtime, state: 'missing', entries: [] };
+    throw err;
+  }
 }

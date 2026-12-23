@@ -17,7 +17,7 @@ import { avatarInitial } from './session-feed.js';
 import { historyBannerTarget } from './conversation-history.js';
 import { CONVERSATION_POLL_MS, createConversationAutoRefresh } from './conversation-refresh.js';
 import { TASKS_POLL_MS, createTasksAutoRefresh } from './tasks-refresh.js';
-import { renderSessionEntries } from './session-transcript.js';
+import { renderSessionTranscript } from './session-transcript.js';
 import { storage } from './storage.js';
 import { localized, language, setLanguage, t } from './i18n.js';
 import { AVATAR_DECODE_WAIT_MS, AVATAR_WAIT_MS, createAvatarCache, waitBriefly } from './avatar-cache.js';
@@ -2097,9 +2097,10 @@ function taskOverview(task) {
 async function loadSession(task, pane) {
   pane.dataset.loaded = '1';
   pane.replaceChildren(h('div', { class: 'task-card' }, h('div', { class: 'skeleton' })));
+  const instance = api();
   let data;
   try {
-    data = await api().taskSession(task.id);
+    data = await instance.taskSession(task.id);
   } catch (error) {
     delete pane.dataset.loaded;
     pane.replaceChildren(
@@ -2122,10 +2123,10 @@ async function loadSession(task, pane) {
     pane.replaceChildren(head, h('div', { class: 'note-box' }, notice));
     return;
   }
-  pane.replaceChildren(
-    head,
-    h('div', { class: 'muted small-line' }, t("最近的会话片段")),
-    renderSessionEntries(h, data, { task, renderHighlightedJson }));
+  pane.replaceChildren(head, renderSessionTranscript(h, data, {
+    task, renderHighlightedJson, errorText,
+    fetchOlder: (before) => instance.taskSession(task.id, { before }),
+  }));
 }
 
 // ---------------------------------------------------------------- Instance settings

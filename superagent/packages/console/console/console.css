@@ -6836,6 +6836,7 @@ html.kbd-nav .task-artifact-link:focus-visible {
   gap: 10px;
   min-width: 0;
 }
+.task-session-pane > [hidden] { display: none; }
 .task-session-head {
   display: flex;
   align-items: center;

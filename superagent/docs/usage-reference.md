@@ -535,6 +535,8 @@ In **活动轨迹**, **消息与决策** is selected by default (with filters, p
 
 The Memory page also lists preference and recall excerpts found in recorded model inputs. Each entry opens the excerpt or jumps to the original model input in the activity trace. Instance Logs can load older lines while preserving the current reading position.
 
+Open a task under **后台任务 → Session 对话** to inspect its Worker session. The Console scans up to 16 MiB per page and shows up to 200 inputs, Worker messages and individual tool calls in chronological order. Neighboring calls share a collapsible group. Use **加载更早的记录** to read further back. A single record too large for a page is flagged and skipped. If the session file changes, refresh to start from the new file.
+
 ### Remote Console sources
 
 On macOS or Linux, use **管理远程来源** next to the source selector to add or remove connections. The Console stores them in `console-sources.json` next to its deployment `config.json` (by default under `~/.ov-superagent`). Set `OV_SUPERAGENT_CONSOLE_SOURCES_FILE` for a different location. You can also edit the file and reload the page to refresh the choices.

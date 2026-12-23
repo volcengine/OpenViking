@@ -103,7 +103,8 @@ export function renderHighlightedJson(h, raw) {
     }
   }
   const pre = h('pre', { class: 'act-json-block' });
-  if (!isJson) {
+  // Keep large arguments readable without a DOM node for every JSON token.
+  if (!isJson || formatted.length > 64 * 1024) {
     pre.textContent = formatted;
     return pre;
   }

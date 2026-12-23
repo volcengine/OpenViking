@@ -82,7 +82,12 @@ const ROUTES = [
   }],
   ['tasks', ({ agent, writable }) => ({ ...readTasks(agent), writable })],
   ['tasks/:task', ({ agent, params, writable }) => ({ ...found(readTask(agent, params[0]), 'task_not_found'), writable })],
-  ['tasks/:task/session', ({ agent, params, env }) => found(readTaskSession(agent, params[0], { env: agent.sessionEnv ?? env }), 'task_not_found')],
+  ['tasks/:task/session', ({ agent, params, env, query }) => {
+    const before = query.get('before');
+    const page = found(readTaskSession(agent, params[0], { env: agent.sessionEnv ?? env, before }), 'task_not_found');
+    if (before != null && page.state !== 'ok') throw new ApiError(409, 'session_changed');
+    return page;
+  }],
   ['review-inbox', ({ agent, query }) => {
     const { connector, chat, thread } = Object.fromEntries(query);
     if ((chat != null && connector == null) || (thread != null && chat == null)

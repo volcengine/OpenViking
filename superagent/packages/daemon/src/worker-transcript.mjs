@@ -196,10 +196,24 @@ const READERS = {
 };
 READERS.qoder = READERS.claude;
 
+// The console pages through the same records that handover reads from the
+// tail. One runtime event can contain more than one message or tool call.
+export function transcriptLine(runtime, line) {
+  if (!Object.hasOwn(READERS, runtime)) return [];
+  try { return READERS[runtime](JSON.parse(line)); } catch { return []; }
+}
+
 // The last entries of a session file: inputs and the worker's own words, each
 // clipped, and between them its tool calls, one line each, gathered into one
 // entry. Empty when the file cannot be read or its runtime is unknown.
-export function recentTranscript(file, runtime, {
+export function recentTranscript(file, runtime, options) {
+  if (!file || !Object.hasOwn(READERS, runtime)) return [];
+  let lines;
+  try { lines = tailLines(file); } catch { return []; }
+  return formatTranscript(lines.map((line) => transcriptLine(runtime, line)), options);
+}
+
+export function formatTranscript(batches, {
   entries: limit = HANDOVER_ENTRIES,
   entryChars = HANDOVER_ENTRY_CHARS,
   toolChars = HANDOVER_TOOL_CHARS,
@@ -209,15 +223,9 @@ export function recentTranscript(file, runtime, {
   toolLimit = 20,
   toolArgChars = 4_000,
 } = {}) {
-  const reader = READERS[runtime];
-  if (!file || !reader) return [];
-  let lines;
-  try { lines = tailLines(file); } catch { return []; }
   const entries = [];
-  for (const line of lines) {
-    let event;
-    try { event = JSON.parse(line); } catch { continue; }
-    for (const entry of reader(event)) {
+  for (const batch of batches) {
+    for (const entry of batch) {
       const last = entries.at(-1);
       if (entry.role === 'tool') {
         const text = clip(entry.text, toolChars);
@@ -282,7 +290,7 @@ export function recentTranscript(file, runtime, {
       args: clipStructuredArgs(item.args, toolArgChars),
     }));
     const omittedCalls = Math.max(0, totalCalls - calls.length);
-    const weight = text.length + calls.reduce((sum, item) => sum + item.name.length + Math.min(400, JSON.stringify(item.args).length), 0);
+    const weight = chars === Infinity ? 0 : text.length + calls.reduce((sum, item) => sum + item.name.length + Math.min(400, JSON.stringify(item.args).length), 0);
     if (total + weight > chars && shown.length > 0) break;
     total += weight;
     shown.unshift({ role: 'tool', text, totalCalls, omittedCalls, toolCounts, calls });
