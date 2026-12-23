@@ -15,6 +15,7 @@ import {
   scopesFingerprint,
   SESSION_POLL_MS,
 } from './session-feed.js';
+import { createSessionCanvas } from './session-canvas.js';
 
 const displayTime = (at, options) => new Date(at).toLocaleString(language === 'zh' ? 'zh-CN' : 'en', options);
 const groupKey = (scope) => JSON.stringify([scope.connector, scope.chat]);
@@ -32,6 +33,9 @@ const ICON_PATHS = {
   close: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
   check: '<polyline points="20 6 9 17 4 12"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  timeline: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.2"/><circle cx="4" cy="12" r="1.2"/><circle cx="4" cy="18" r="1.2"/>',
+  swimlane: '<line x1="3" y1="6" x2="21" y2="6"/><rect x="4" y="10" width="9" height="4" rx="1.5"/><rect x="11" y="16" width="9" height="4" rx="1.5"/>',
+  canvas: '<rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/><path d="M10 7h4M10 7c2 0 2 10 4 10"/>',
 };
 
 function icon(name, cls = 'conv-ico') {
@@ -267,7 +271,10 @@ function buildCaseMilestones(result) {
 export function routerReviewView({
   h, instance, sourceId, errorText, alive, createSelect,
   reviewLookup,
-  initialScope, initialChannel = '', initialMessage, onScopeChange, channelLabel,
+  initialScope, initialChannel = '', initialMessage, initialMode = 'timeline', initialFocusTask = null,
+  onScopeChange, channelLabel,
+  onOpenTask = null,
+  activityInspector = null,
   taskLink,
   buildTrace = null,
   shortTool = (name) => String(name ?? '').split('__').at(-1),
@@ -349,6 +356,12 @@ export function routerReviewView({
     },
   }, icon('filter'), h('span', {}, t("筛选与定位")), filterBadgeDot);
 
+  const viewToggle = h('div', {
+    class: 'seg-pill conv-view-toggle',
+    role: 'tablist',
+    'aria-label': t("会话视图模式"),
+  });
+
   const drawerToggle = h('button', {
     type: 'button',
     class: 'conv-head-btn conv-drawer-toggle',
@@ -416,7 +429,27 @@ export function routerReviewView({
   const streamFooterLeft = h('span', { class: 'conv-stream-foot-hint' }, t("只读回看视图 · 点击消息下方“查看决策”展开路由与执行详情"));
   const streamFooterRight = h('span', { class: 'conv-stream-foot-right num' });
   const streamFooter = h('footer', { class: 'conv-stream-foot' }, streamFooterLeft, streamFooterRight);
-  const feedInner = h('div', { class: 'conv-feed-wrap' }, feedViewport, floatingLatest, streamFooter);
+  const sessionCanvas = createSessionCanvas({
+    h,
+    createSelect,
+    makeAvatar: (label, opts) => makeAvatar(label, opts),
+    runtimeLabel,
+    initialStyle: initialMode === 'causal' ? 'causal' : 'gantt',
+    hideStyleSwitcher: true,
+    onSelectMessage: (item) => openHandlerFor(item)(),
+    onSelectTask: (taskId, triggerEl) => {
+      if (onOpenTask) {
+        hideReview(false);
+        onOpenTask(taskId, triggerEl);
+      } else {
+        location.hash = `#/tasks/${encodeURIComponent(taskId)}`;
+      }
+    },
+    onLoadOlder: () => {
+      if (feedCursor && !locating) void loadMessages();
+    },
+  });
+  const feedInner = h('div', { class: 'conv-feed-wrap' }, feedViewport, sessionCanvas.el, floatingLatest, streamFooter);
 
   // ==================== Column 3: Integrated Decision Drawer ====================
   const scrim = h('div', { class: 'conv-review-scrim', hidden: true, onclick: () => hideReview(true) });
@@ -464,9 +497,17 @@ export function routerReviewView({
   let scopedCatalog = false;
   const entries = new Map();
   const bySeq = new Map();
+  const flowTasks = new Map();
   const discoveredPeerNames = new Map();
   let scope, feedCursor;
   let focusMessage;
+  let viewMode = (initialMode === 'causal' || initialMode === 'gantt')
+    ? initialMode
+    : initialMode === 'canvas'
+      ? (sessionCanvas.getCanvasStyle() === 'causal' ? 'causal' : 'gantt')
+      : 'timeline';
+  const isCanvasMode = () => viewMode === 'gantt' || viewMode === 'causal';
+  let focusTaskId = initialFocusTask || null;
   let generation = 0;
   let activeKey = null;
   let activeItem = null;
@@ -506,6 +547,10 @@ export function routerReviewView({
   });
 
   function updateFloatingLatest() {
+    if (isCanvasMode()) {
+      floatingLatest.hidden = true;
+      return;
+    }
     const distance = feedViewport.scrollHeight - feedViewport.scrollTop - feedViewport.clientHeight;
     scrolledAway = distance > 160;
     floatingLatest.hidden = !(isHistoricalJump || scrolledAway);
@@ -571,6 +616,7 @@ export function routerReviewView({
       clearInterval(pollTimer);
       pollTimer = null;
     }
+    sessionCanvas.destroy();
     document.removeEventListener('keydown', onDocumentKeydown);
     document.removeEventListener('click', onDocumentClick);
     document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -667,6 +713,7 @@ export function routerReviewView({
     applyRowSelection(activeKey, false);
     activeKey = key;
     applyRowSelection(activeKey, true);
+    sessionCanvas.setSelection(activeKey, focusTaskId);
   }
 
   function setLocationStatus(text) {
@@ -1572,12 +1619,85 @@ export function routerReviewView({
     h('div', { class: 'conv-msg-content' }, meta, card));
   }
 
-  function renderMessages() {
-    const rows = [...entries.values()].filter((item) => {
+  function filteredEntries() {
+    return [...entries.values()].filter((item) => {
       if (messageFilterValue === 'bot') return isBot(item);
       if (messageFilterValue === 'worker') return (isBot(item) ? bySeq.get(item.inboundSeq) : item)?.workers?.length > 0;
       return true;
     });
+  }
+
+  function renderViewToggle() {
+    const modes = [
+      ['timeline', t("时间轴"), 'timeline'],
+      ['causal', t("画布"), 'canvas'],
+      ['gantt', t("泳道图"), 'swimlane'],
+    ];
+    viewToggle.replaceChildren(...modes.map(([id, label, icoName]) => h('button', {
+      type: 'button',
+      role: 'tab',
+      class: `conv-view-btn${viewMode === id ? ' active' : ''}`,
+      'aria-selected': String(viewMode === id),
+      'data-view-mode': id,
+      onclick: () => setViewMode(id),
+    }, icon(icoName, 'conv-ico-xs'), h('span', {}, label))));
+  }
+
+  function syncViewModeDisplay({ resetFrame = false } = {}) {
+    const isCanvas = isCanvasMode();
+    if (isCanvas) {
+      sessionCanvas.setCanvasStyle(viewMode);
+    }
+    feedViewport.hidden = isCanvas;
+    sessionCanvas.setVisible(isCanvas);
+    workspace.classList.toggle('is-canvas-mode', isCanvas);
+    streamFooterLeft.textContent = viewMode === 'gantt'
+      ? t("泳道图 · 上方为触发消息与 AI 汇回，下方为派生 Worker 执行泳道，点击任意气泡或泳道查看详情")
+      : viewMode === 'causal'
+        ? t("画布 · 拖拽平移，点击消息查看 Router 决策，点击 Worker 查看任务详情")
+        : t("只读回看视图 · 点击消息下方“查看决策”展开路由与执行详情");
+    renderViewToggle();
+    if (isCanvas) {
+      renderCanvas({ resetFrame });
+    }
+    updateFloatingLatest();
+  }
+
+  function setViewMode(nextMode) {
+    const normalized = nextMode === 'causal'
+      ? 'causal'
+      : (nextMode === 'gantt' || nextMode === 'canvas')
+        ? 'gantt'
+        : 'timeline';
+    if (viewMode === normalized) return;
+    viewMode = normalized;
+    onScopeChange?.(scope, selectedChannel, focusMessage, viewMode, focusTaskId);
+    syncViewModeDisplay({ resetFrame: true });
+    if (viewMode === 'timeline') {
+      scroll.latest();
+    }
+  }
+
+  function renderCanvas({ resetFrame = false } = {}) {
+    const rows = filteredEntries();
+    sessionCanvas.render({
+      rows,
+      tasks: flowTasks,
+      person,
+      isBot,
+      dayOf: (at) => formatDayDivider(at),
+      isP2p: scope?.chatType === 'p2p',
+      activeKey,
+      focusTaskId,
+      hasOlder: feedCursor != null,
+      loadingOlder: feedMore.disabled,
+      emptyText: entries.size ? t("已加载消息中没有匹配项。") : t("暂无消息"),
+      resetFrame,
+    });
+  }
+
+  function renderMessages({ resetCanvasFrame = false } = {}) {
+    const rows = filteredEntries();
 
     const units = groupFeedEntries(rows, {
       person,
@@ -1593,6 +1713,9 @@ export function routerReviewView({
 
     if (!rows.length) {
       feed.append(empty(entries.size ? t("已加载消息中没有匹配项。") : t("暂无消息")));
+    }
+    if (isCanvasMode()) {
+      renderCanvas({ resetFrame: resetCanvasFrame });
     }
     updateStreamFooter();
   }
@@ -1676,6 +1799,7 @@ export function routerReviewView({
     if (cursor != null) loadedOlder = true;
     feedMore.disabled = true;
     feedMoreText.textContent = t("加载中…");
+    if (isCanvasMode()) sessionCanvas.setOlderState(feedCursor != null, true);
     feedError.textContent = '';
     syncLocator();
     feed.setAttribute('aria-busy', 'true');
@@ -1702,13 +1826,17 @@ export function routerReviewView({
       const current = [...entries];
       entries.clear();
       for (const [key, item] of [...older, ...current]) entries.set(key, item);
-      if (cursor == null) lastFlowFp = flowFingerprint(page.entries);
+      if (page.tasks && typeof page.tasks === 'object') {
+        for (const [id, task] of Object.entries(page.tasks)) flowTasks.set(id, task);
+      }
+      if (cursor == null) lastFlowFp = flowFingerprint(page.entries, page.tasks);
       lastSyncAt = Date.now();
       feedCursor = page.next;
+      feedMore.disabled = false;
       feedMore.hidden = feedCursor == null;
       loadOlderBar.hidden = feedMore.hidden;
       feedMoreText.textContent = feedMoreLabel;
-      renderMessages();
+      renderMessages({ resetCanvasFrame: cursor == null });
       if (target && bySeq.has(target.seq)) {
         const targetEl = rowFor(entryKey(bySeq.get(target.seq)));
         if (targetEl) {
@@ -1736,6 +1864,7 @@ export function routerReviewView({
     } finally {
       if (token === generation) {
         feedMore.disabled = false;
+        if (isCanvasMode()) sessionCanvas.setOlderState(feedCursor != null, false);
         feed.removeAttribute('aria-busy');
         syncLocator();
       }
@@ -1748,6 +1877,7 @@ export function routerReviewView({
     if (typeof document !== 'undefined' && document.hidden) return false;
     if (!scope || loadedOlder || isHistoricalJump || locating || feedMore.disabled) return false;
     if (!evidence.hidden || !filterPanel.hidden) return false;
+    if (document.getElementById('drawer') && !document.getElementById('drawer').hidden) return false;
     if (document.getElementById('system-dialog')?.open) return false;
     return true;
   }
@@ -1792,12 +1922,13 @@ export function routerReviewView({
         }
       }
 
-      const nextFp = flowFingerprint(flowPage.entries);
+      const nextFp = flowFingerprint(flowPage.entries, flowPage.tasks);
       if (nextFp !== lastFlowFp) {
         lastFlowFp = nextFp;
         const position = scroll.capture();
         entries.clear();
         bySeq.clear();
+        flowTasks.clear();
         for (const item of flowPage.entries) {
           entries.set(entryKey(item), item);
           if (!isBot(item)) {
@@ -1806,6 +1937,9 @@ export function routerReviewView({
               discoveredPeerNames.set(groupKey(scope), item.sender);
             }
           }
+        }
+        if (flowPage.tasks && typeof flowPage.tasks === 'object') {
+          for (const [id, task] of Object.entries(flowPage.tasks)) flowTasks.set(id, task);
         }
         feedCursor = flowPage.next;
         feedMore.hidden = feedCursor == null;
@@ -2083,7 +2217,7 @@ export function routerReviewView({
     updateMainHeader();
   }
 
-  function chooseScope(item, view = 'all', message = null) {
+  function chooseScope(item, view = 'all', message = null, taskId = null) {
     setLocatedRow(null);
     hideReview();
     locatorRun += 1;
@@ -2095,15 +2229,17 @@ export function routerReviewView({
     setLocationStatus('');
     scope = item ? { ...item, view, thread: view === 'thread' ? item.thread : null } : null;
     focusMessage = scope ? message : null;
+    focusTaskId = scope ? taskId : null;
     feedCursor = null;
     lastFlowFp = '';
     generation += 1;
     entries.clear();
     bySeq.clear();
+    flowTasks.clear();
     messageFilterValue = 'all';
     syncLocator();
     renderScopeOptions();
-    onScopeChange?.(scope, selectedChannel, focusMessage);
+    onScopeChange?.(scope, selectedChannel, focusMessage, viewMode, focusTaskId);
     messageFilterSection.hidden = !scope;
     locator.hidden = !scope;
     feedError.textContent = '';
@@ -2114,6 +2250,9 @@ export function routerReviewView({
     feed.removeAttribute('aria-busy');
     if (scope) {
       feed.replaceChildren(empty(t("正在读取所选会话…")));
+      if (isCanvasMode()) {
+        sessionCanvas.render({ rows: [], tasks: flowTasks, person, isBot, dayOf: (at) => formatDayDivider(at), emptyText: t("正在读取所选会话…"), resetFrame: true });
+      }
       void loadMessages();
     }
   }
@@ -2207,7 +2346,7 @@ export function routerReviewView({
       chooseScope(visibleChannelGroups()[0]?.[1][0]);
     } else {
       renderScopeOptions();
-      onScopeChange?.(scope, selectedChannel, focusMessage);
+      onScopeChange?.(scope, selectedChannel, focusMessage, viewMode, focusTaskId);
     }
     renderCatalogStatus();
     if (scopedCatalog && selectedChannel && catalogFor(selectedChannel).next === undefined) void loadScopes();
@@ -2245,7 +2384,7 @@ export function routerReviewView({
       h('div', { class: 'conv-main-head-text' },
         h('div', { class: 'conv-main-title-row' }, mainTitle, mainChannelPill),
         mainMeta)),
-    h('div', { class: 'conv-main-head-actions' }, filterToggle, drawerToggle, filterPanel));
+    h('div', { class: 'conv-main-head-actions' }, viewToggle, filterToggle, drawerToggle, filterPanel));
 
   const mainPane = h('div', { class: 'conv-main' },
     mainHead,
@@ -2257,12 +2396,13 @@ export function routerReviewView({
 
   syncFilterIndicator();
   updateMainHeader();
+  syncViewModeDisplay();
 
   if (initialChannel) channels.set(initialChannel, null);
   if (initialScope) {
     channels.set(initialScope.connector, null);
     groups.set(groupKey(initialScope), [initialScope]);
-    chooseScope(initialScope, initialScope.view, initialMessage);
+    chooseScope(initialScope, initialScope.view, initialMessage, initialFocusTask);
   } else if (selectedChannel) {
     chooseScope(null);
   } else {

@@ -13,7 +13,8 @@ import { createTaskHistoryDrawer, shouldInterceptTaskHistoryClick } from './task
 import { createActivityInspector, renderHighlightedJson } from './activity-inspector.js';
 import { clipPreviewText, parseInboundContent, resolveDecisionPresentation, splitReplySegments } from './activity-card.js';
 import { formatTaskModelSummary, parseTaskInput, resolveTimelineStepMeta } from './task-detail.js';
-import { avatarInitial } from './session-feed.js';
+import { avatarInitial, avatarTone } from './session-feed.js';
+import { buildActivityCanvasEntries, createSessionCanvas } from './session-canvas.js';
 import { historyBannerTarget } from './conversation-history.js';
 import { CONVERSATION_POLL_MS, createConversationAutoRefresh } from './conversation-refresh.js';
 import { TASKS_POLL_MS, createTasksAutoRefresh } from './tasks-refresh.js';
@@ -86,6 +87,7 @@ const PAGE_FOOT_HINTS = localized(() => ({
   openviking: [t("点击任意记录“查看详情”展开完整召回片段与输入证据"), t("OpenViking 实时同步")],
   settings: [t("点“修改实例”或在终端运行 ovsa setup 修改实例配置。"), t("行内修改即时生效")],
   activity: [t("点击卡片底栏“决策依据”或“执行轨迹”展开右侧审查抽屉"), t("实时同步")],
+  'activity-canvas': [t("全局画布 · 拖拽平移，点击消息查看 Router 决策与轨迹，点击 Worker 查看任务详情"), t("实时同步")],
   'activity-events': [t("点击回合展开详细推理与工具调用步骤"), t("实时同步")],
 }));
 
@@ -675,15 +677,25 @@ function readReviewSelection() {
   const view = thread ? 'thread' : query.get('scope') === 'main' ? 'main' : 'all';
   const message = query.get('message');
   const at = query.get('at');
+  const rawMode = query.get('mode');
+  const rawCanvas = query.get('canvas');
+  const mode = rawMode === 'causal' || (rawMode === 'canvas' && rawCanvas === 'causal')
+    ? 'causal'
+    : (rawMode === 'gantt' || rawMode === 'canvas')
+      ? 'gantt'
+      : 'timeline';
+  const task = query.get('focusTask') ?? query.get('task');
   return {
     initialScope: connector && chat ? { connector, chat, thread, view } : null,
     initialChannel: query.get('channel') || '',
     initialMessage: connector && chat && /^[1-9]\d{0,15}$/.test(message || '') && /^[1-9]\d{0,15}$/.test(at || '')
       && Number.isSafeInteger(Number(message)) && Number.isSafeInteger(Number(at)) ? { seq: Number(message), at: Number(at) } : null,
+    initialMode: mode,
+    initialFocusTask: task && /^t\d{1,6}$/.test(task) ? task : null,
   };
 }
 
-function reviewSelectionHref(scope, channel, message) {
+function reviewSelectionHref(scope, channel, message, mode = 'timeline', focusTask = null) {
   const query = new URLSearchParams();
   if (scope) {
     query.set('connector', scope.connector);
@@ -696,11 +708,19 @@ function reviewSelectionHref(scope, channel, message) {
     query.set('message', message.seq);
     query.set('at', message.at);
   }
+  if (mode === 'causal') {
+    query.set('mode', 'canvas');
+    query.set('canvas', 'causal');
+  } else if (mode === 'gantt' || mode === 'canvas') {
+    query.set('mode', 'canvas');
+    query.set('canvas', 'gantt');
+  }
+  if (focusTask && /^t\d{1,6}$/.test(focusTask)) query.set('focusTask', focusTask);
   return '#/router-review' + (query.size ? '?' + query : '');
 }
 
-function writeReviewSelection(scope, channel, message, task) {
-  const hash = withTask(reviewSelectionHref(scope, channel, message), task);
+function writeReviewSelection(scope, channel, message, mode = 'timeline', focusTask = null, task = null) {
+  const hash = withTask(reviewSelectionHref(scope, channel, message, mode, focusTask), task);
   if (location.hash !== hash) history.replaceState(history.state, '', hash);
 }
 
@@ -1920,6 +1940,20 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
     }
 
     const showEvidenceLink = !sourceState.activityOnly;
+    const canvasHref = showEvidenceLink && task.origin?.connector && task.origin?.chat
+      ? reviewSelectionHref(
+        {
+          connector: task.origin.connector,
+          chat: task.origin.chat,
+          thread: task.origin.thread || null,
+          view: task.origin.thread ? 'thread' : 'all',
+        },
+        '',
+        task.origin.seq && task.origin.at ? { seq: task.origin.seq, at: task.origin.at } : null,
+        'canvas',
+        task.id,
+      )
+      : null;
     const showFooter = footMetaParts.length > 0 || showEvidenceLink;
 
     headId.textContent = task.id;
@@ -1941,6 +1975,13 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
           h('div', { class: 'task-drawer-foot-meta num' }, footMetaParts.join(' · ')),
           showEvidenceLink
             ? h('div', { class: 'task-drawer-foot-actions' },
+              canvasHref ? h('a', {
+                class: 'btn small task-canvas-link',
+                href: canvasHref,
+                onclick: () => closeDrawer(false),
+              },
+              h('span', {}, t("在画布中定位")),
+              h('span', { class: 'task-link-arrow', 'aria-hidden': 'true' }, '›')) : null,
               h('a', { class: 'btn small task-evidence-link', href: reviewHref('task', task.id) },
                 svgIcon(ICON_ROUTER, 'task-foot-ico'),
                 h('span', {}, t("任务历程")),
@@ -3700,37 +3741,89 @@ function isActivityEventsView() {
   if (!supportsConversationView()) return true;
   const sub = state.path[0];
   if (sub === 'events') return true;
-  if (sub === 'conversation') return false;
+  if (sub === 'canvas' || sub === 'conversation') return false;
   if (sub && /^\d+$/.test(sub)) return true;
   const rawInput = new URLSearchParams(location.hash.split('?')[1]).get('input');
   return /^[1-9]\d{0,15}$/.test(rawInput ?? '');
 }
 
-function syncActivityTabs(nav) {
-  if (!nav) return;
+function isActivityCanvasView() {
+  return supportsConversationView() && state.path[0] === 'canvas';
+}
+
+function readActivityCanvasStyle() {
+  const query = new URLSearchParams(location.hash.split('?')[1] || '');
+  const param = query.get('canvas');
+  if (param === 'causal' || param === 'gantt') return param;
+  const saved = storage.getItem('superagent-console-canvas-style-v2');
+  return saved === 'causal' ? 'causal' : 'gantt';
+}
+
+function activityFootKey() {
+  if (isActivityEventsView()) return 'activity-events';
+  if (isActivityCanvasView()) return 'activity-canvas';
+  return 'activity';
+}
+
+function syncActivityTabs(bar, canvasStyleOverride = null) {
+  if (!bar) return;
   const events = isActivityEventsView();
-  const selected = events ? 'events' : 'messages';
+  const canvas = isActivityCanvasView();
+  const topSelected = events ? 'events' : 'messages';
   const focusSeq = messageSeqFromPath(state.path[events ? 0 : 1]);
-  for (const link of nav.querySelectorAll('a[data-activity-tab]')) {
-    const active = link.dataset.activityTab === selected;
-    link.href = link.dataset.activityTab === 'messages' ? conversationHref(focusSeq)
-      : focusSeq == null ? '#/activity/events' : `#/activity/${focusSeq}`;
+  for (const link of bar.querySelectorAll('a[data-activity-tab]')) {
+    const active = link.dataset.activityTab === topSelected;
+    if (link.dataset.activityTab === 'messages') {
+      link.href = conversationHref(focusSeq);
+    } else {
+      link.href = focusSeq == null ? '#/activity/events' : `#/activity/${focusSeq}`;
+    }
     link.classList.toggle('active', active);
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
+  }
+  const msgNav = bar.querySelector('.activity-msg-views');
+  if (msgNav) {
+    msgNav.hidden = events;
+    const activeCanvasStyle = canvasStyleOverride || readActivityCanvasStyle();
+    const msgSelected = canvas ? activeCanvasStyle : 'list';
+    for (const link of msgNav.querySelectorAll('a[data-activity-view]')) {
+      const id = link.dataset.activityView;
+      const active = !events && id === msgSelected;
+      if (id === 'list') link.href = conversationHref(focusSeq);
+      else link.href = `#/activity/canvas?canvas=${id}`;
+      link.classList.toggle('active', active);
+      if (active) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
   }
 }
 
 function activityViewSwitch() {
   if (!supportsConversationView()) return null;
-  const nav = h('nav', { class: 'seg-pill activity-views', 'aria-label': t("活动轨迹视图") },
+  const primary = h('nav', { class: 'seg-pill activity-views', 'aria-label': t("活动轨迹视图") },
     [['messages', t("消息与决策")], ['events', t("实时事件")]]
       .map(([id, label]) => h('a', {
         'data-activity-tab': id,
         'data-label': label,
       }, label)));
-  syncActivityTabs(nav);
-  return nav;
+  const msgViews = h('nav', { class: 'seg-pill activity-msg-views', 'aria-label': t("消息与决策展示形态") },
+    [['list', t("列表")], ['causal', t("画布")], ['gantt', t("泳道图")]]
+      .map(([id, label]) => h('a', {
+        'data-activity-view': id,
+        'data-label': label,
+        onclick: (event) => {
+          if (id === 'list') return;
+          const shell = main.querySelector('[data-activity-shell]');
+          if (shell?._switchActivityCanvasStyle) {
+            event.preventDefault();
+            shell._switchActivityCanvasStyle(id);
+          }
+        },
+      }, label)));
+  const bar = h('div', { class: 'activity-workspace-bar' }, primary, msgViews);
+  syncActivityTabs(bar);
+  return bar;
 }
 
 function ensureActivityShell(title) {
@@ -3743,7 +3836,9 @@ function ensureActivityShell(title) {
       Boolean(existing.querySelector('.activity-views')) === wantTabs) {
     const heading = existing.querySelector('.page-head h1');
     if (heading && heading.textContent !== title) heading.textContent = title;
-    syncActivityTabs(existing.querySelector('.activity-views'));
+    const ws = existing.querySelector('.page-workspace');
+    if (ws) ws.dataset.activityMode = isActivityCanvasView() ? 'canvas' : isActivityEventsView() ? 'events' : 'messages';
+    syncActivityTabs(existing.querySelector('.activity-workspace-bar'));
     const body = existing.querySelector('.activity-body');
     body.setAttribute('aria-busy', 'true');
     clearTimeout(existing._busyTimer);
@@ -3753,15 +3848,19 @@ function ensureActivityShell(title) {
     return existing;
   }
   const head = pageHead(title, [instanceName()], h('div', { class: 'head-actions' }));
-  const tabs = activityViewSwitch();
+  const tabsBar = activityViewSwitch();
   const body = h('div', { class: 'activity-body' }, h('div', { class: 'skeleton' }));
-  const [footLeft, footRight] = PAGE_FOOT_HINTS[isActivityEventsView() ? 'activity-events' : 'activity'];
-  const workspace = h('div', { class: 'page-workspace', 'data-view-page': 'activity' },
-    tabs ? h('div', { class: 'activity-workspace-bar' }, tabs) : null,
-    h('div', { class: 'page-workspace-body' }, body),
-    h('footer', { class: 'page-workspace-foot' },
-      h('span', { class: 'page-workspace-foot-left' }, footLeft),
-      h('span', { class: 'page-workspace-foot-right num' }, footRight)));
+  const [footLeft, footRight] = PAGE_FOOT_HINTS[activityFootKey()];
+  const workspace = h('div', {
+    class: 'page-workspace',
+    'data-view-page': 'activity',
+    'data-activity-mode': isActivityCanvasView() ? 'canvas' : isActivityEventsView() ? 'events' : 'messages',
+  },
+  tabsBar,
+  h('div', { class: 'page-workspace-body' }, body),
+  h('footer', { class: 'page-workspace-foot' },
+    h('span', { class: 'page-workspace-foot-left' }, footLeft),
+    h('span', { class: 'page-workspace-foot-right num' }, footRight)));
   const shell = h('div', {
     class: 'activity-shell',
     'data-activity-shell': '',
@@ -3775,11 +3874,14 @@ function ensureActivityShell(title) {
 
 function showActivity(title, sub, actions, ...nodes) {
   const shell = ensureActivityShell(title);
+  shell._switchActivityCanvasStyle = null;
   clearTimeout(shell._busyTimer);
   const head = shell.querySelector('.page-head');
   if (head) head.replaceWith(pageHead(title, sub, actions));
-  syncActivityTabs(shell.querySelector('.activity-views'));
-  const [footLeft, footRight] = PAGE_FOOT_HINTS[isActivityEventsView() ? 'activity-events' : 'activity'];
+  const ws = shell.querySelector('.page-workspace');
+  if (ws) ws.dataset.activityMode = isActivityCanvasView() ? 'canvas' : isActivityEventsView() ? 'events' : 'messages';
+  syncActivityTabs(shell.querySelector('.activity-workspace-bar'));
+  const [footLeft, footRight] = PAGE_FOOT_HINTS[activityFootKey()];
   const leftEl = shell.querySelector('.page-workspace-foot-left');
   const rightEl = shell.querySelector('.page-workspace-foot-right');
   if (leftEl) leftEl.textContent = footLeft;
@@ -3788,12 +3890,258 @@ function showActivity(title, sub, actions, ...nodes) {
   body.removeAttribute('aria-busy');
   body.classList.remove('is-loading');
   body.replaceChildren(...nodes.flat(Infinity).filter((node) => node != null && node !== false));
+  return shell;
 }
 
 function renderActivity(seq) {
-  return isActivityEventsView()
-    ? renderActivityEvents(seq)
-    : renderConversation(seq);
+  if (isActivityEventsView()) return renderActivityEvents(seq);
+  if (isActivityCanvasView()) return renderActivityCanvas(seq);
+  return renderConversation(seq);
+}
+
+async function renderActivityCanvas(seq) {
+  const title = t("活动轨迹");
+  const apiInstance = api();
+  let initialEtag = null;
+  const snapshot = await apiInstance.conversationSnapshot();
+  if (seq !== state.seq) return;
+  initialEtag = snapshot.etag;
+  const data = snapshot.data;
+
+  const rounds = [...(data.rounds ?? [])];
+  const tasksMap = new Map(Object.entries(data.tasks ?? {}));
+  let currentEpoch = data.currentEpoch;
+  let routerRuntime = data.router?.runtime ?? null;
+  let cursor = data.nextBefore;
+  let loadedOlder = false;
+  let loadingOlder = false;
+  let filter = 'all';
+  activityInspector.invalidateCache();
+
+  const headMeta = h('span', { class: 'conv-head-meta' });
+  const filterTabs = h('div', { class: 'pill-tabs', role: 'tablist', 'aria-label': t("筛选活动画布") });
+  const toolbarRight = h('div', { class: 'activity-canvas-meta' });
+  const notice = h('div', { class: 'banner bad', role: 'status', hidden: true });
+
+  const makeCanvasAvatar = (label, { chatType = null, peerName = null, seed = label, kind = null } = {}) => {
+    const initial = avatarInitial(label, { chatType, peerName });
+    const tone = avatarTone(seed, kind || (chatType === 'p2p' ? 'p2p' : 'group'));
+    return h('div', { class: 'conv-avatar-wrap size-xs', 'aria-hidden': 'true' },
+      h('div', { class: `conv-avatar-circle ${tone}` }, initial));
+  };
+
+  const resolveSourceBadge = (round) => {
+    const [name] = chatTitle(round);
+    const kind = round.sourceType === 'group'
+      ? 'group'
+      : round.sourceType === 'p2p'
+        ? 'p2p'
+        : round.sourceType === 'timer'
+          ? 'timer'
+          : 'other';
+    return { label: name, kind };
+  };
+
+  const isActiveDecisionRound = (round) => {
+    if (round.tasks?.length || round.workerLinks?.length) return true;
+    return !['silent', 'covered'].includes(round.decision);
+  };
+
+  const filteredRounds = () => rounds.filter((round) => {
+    if (filter === 'active') return isActiveDecisionRound(round);
+    if (filter === 'p2p') return round.sourceType === 'p2p';
+    if (filter === 'group') return round.sourceType === 'group';
+    if (filter === 'timer') return round.sourceType === 'timer';
+    return true;
+  });
+
+  function drawHeadAndToolbar() {
+    const parts = [h('span', {}, t("{0} 轮", rounds.length))];
+    if (currentEpoch != null) parts.push(h('span', { class: 'sep' }), h('span', { class: 'num' }, `Epoch ${currentEpoch}`));
+    headMeta.replaceChildren(...parts);
+
+    const activeCount = rounds.filter(isActiveDecisionRound).length;
+    const p2pCount = rounds.filter((r) => r.sourceType === 'p2p').length;
+    const groupCount = rounds.filter((r) => r.sourceType === 'group').length;
+    const timerCount = rounds.filter((r) => r.sourceType === 'timer').length;
+    const items = [
+      ['all', t("全部"), rounds.length],
+      ['active', t("仅看回复与 Worker"), activeCount],
+      ...(p2pCount ? [['p2p', t("私聊"), p2pCount]] : []),
+      ...(groupCount ? [['group', t("群聊"), groupCount]] : []),
+      ...(timerCount ? [['timer', t("定时任务"), timerCount]] : []),
+    ];
+    if (filter !== 'all' && !items.some(([id]) => id === filter)) filter = 'all';
+
+    filterTabs.replaceChildren(...items.map(([id, label, count]) => h('button', {
+      type: 'button',
+      role: 'tab',
+      class: `pill-tab${filter === id ? ' active' : ''}`,
+      'aria-selected': String(filter === id),
+      'data-activity-canvas-filter': id,
+      onclick: () => {
+        if (filter === id) return;
+        filter = id;
+        drawCanvas({ resetFrame: true });
+      },
+    }, label, h('span', { class: 'tab-count num' }, count))));
+
+    const metaBits = [
+      canvas.summaryEl,
+      routerRuntime ? runtimeChip(routerRuntime) : null,
+    ].filter(Boolean);
+    toolbarRight.replaceChildren(...metaBits);
+  }
+
+  function openRoundInspector(item) {
+    const round = item?.activityRound;
+    if (!round || round.seq == null) return;
+    const navRounds = filteredRounds().filter((r) => r.seq != null).reverse();
+    activityInspector.openActivityDrawer({
+      round,
+      rounds: navRounds.length ? navRounds : [round],
+      initialTab: 'basis',
+      onStateChange: () => {
+        if (seq !== state.seq) return;
+        const active = activityInspector.getActiveDrawer();
+        canvas.setSelection(active?.seq != null ? `connector_events:${active.seq}` : null, null);
+      },
+      onReviewChange: () => {
+        if (seq === state.seq) drawCanvas();
+      },
+      onClose: () => {
+        if (seq === state.seq) canvas.setSelection(null, null);
+      },
+    });
+    canvas.setSelection(`connector_events:${round.seq}`, null);
+  }
+
+  async function loadOlder() {
+    if (!cursor || loadingOlder || seq !== state.seq) return;
+    loadingOlder = true;
+    notice.hidden = true;
+    canvas.setOlderState(Boolean(cursor), true);
+    try {
+      const page = await apiInstance.conversation({ before: cursor });
+      if (seq !== state.seq) return;
+      if (page.rounds?.length) {
+        rounds.unshift(...page.rounds);
+        loadedOlder = true;
+      }
+      if (page.tasks && typeof page.tasks === 'object') {
+        for (const [id, task] of Object.entries(page.tasks)) tasksMap.set(id, task);
+      }
+      cursor = page.nextBefore;
+      drawCanvas({ resetFrame: false });
+    } catch (error) {
+      if (seq !== state.seq) return;
+      if (error?.status === 401) showLogin();
+      else {
+        notice.textContent = errorText(error);
+        notice.hidden = false;
+      }
+    } finally {
+      loadingOlder = false;
+      if (seq === state.seq) canvas.setOlderState(Boolean(cursor), false);
+    }
+  }
+
+  const canvas = createSessionCanvas({
+    h,
+    createSelect,
+    makeAvatar: makeCanvasAvatar,
+    runtimeLabel,
+    initialStyle: readActivityCanvasStyle(),
+    hideStyleBar: true,
+    onSelectMessage: (item) => openRoundInspector(item),
+    onSelectTask: (taskId, triggerEl) => openTask(taskId, triggerEl),
+    onLoadOlder: () => { void loadOlder(); },
+  });
+  canvas.setVisible(true);
+
+  function drawCanvas({ resetFrame = false } = {}) {
+    drawHeadAndToolbar();
+    const visibleRounds = filteredRounds();
+    const entries = buildActivityCanvasEntries(visibleRounds, { resolveSource: resolveSourceBadge });
+    const activeDrawer = activityInspector.getActiveDrawer();
+    canvas.render({
+      rows: entries,
+      tasks: tasksMap,
+      person: (item) => item?.sender || t("发言者未知"),
+      isBot: (item) => item?.source === 'outbox',
+      dayOf: (at) => dayLabel(at),
+      isP2p: false,
+      globalMode: true,
+      activeKey: activeDrawer?.seq != null ? `connector_events:${activeDrawer.seq}` : null,
+      hasOlder: Boolean(cursor),
+      loadingOlder,
+      emptyText: filter === 'active'
+        ? t("当前已加载范围内没有回复或派生 Worker，可加载更早消息或切换至“全部”。")
+        : t("当前筛选下暂无活动记录"),
+      resetFrame,
+    });
+  }
+
+  const toolbarLeft = h('div', { class: 'activity-canvas-toolbar-left' },
+    filterTabs,
+    canvas.taskFilterEl,
+    canvas.taskFilterClearEl);
+
+  const canvasPanel = h('section', { class: 'panel activity-canvas-panel' },
+    h('div', { class: 'activity-canvas-toolbar' }, toolbarLeft, toolbarRight),
+    notice,
+    canvas.el);
+
+  const shell = showActivity(
+    title,
+    [instanceName(), headMeta],
+    h('div', { class: 'head-actions' }, refreshButton(() => render())),
+    canvasPanel);
+  shell._switchActivityCanvasStyle = (nextStyle) => {
+    const normalized = nextStyle === 'causal' ? 'causal' : 'gantt';
+    canvas.setCanvasStyle(normalized);
+    const nextHash = `#/activity/canvas?canvas=${normalized}`;
+    if (location.hash !== nextHash) history.replaceState(history.state, '', nextHash);
+    syncActivityTabs(shell.querySelector('.activity-workspace-bar'), normalized);
+  };
+  syncActivityTabs(shell.querySelector('.activity-workspace-bar'), canvas.getCanvasStyle());
+  drawCanvas({ resetFrame: true });
+
+  clearPageRefresh();
+  const reviewModalEl = document.getElementById('review-modal');
+  const autoRefresh = createConversationAutoRefresh({
+    intervalMs: CONVERSATION_POLL_MS,
+    initialEtag,
+    initialData: data,
+    canPoll: () => seq === state.seq
+      && !document.hidden
+      && drawer.hidden
+      && !reviewModalEl?.open
+      && !settingsDialog?.open
+      && !loadedOlder
+      && !loadingOlder,
+    fetchSnapshot: ({ ifNoneMatch }) => apiInstance.conversationSnapshot({ ifNoneMatch }),
+    onUpdate: (nextData) => {
+      if (seq !== state.seq) return;
+      rounds.splice(0, rounds.length, ...(nextData.rounds ?? []));
+      tasksMap.clear();
+      if (nextData.tasks && typeof nextData.tasks === 'object') {
+        for (const [id, task] of Object.entries(nextData.tasks)) tasksMap.set(id, task);
+      }
+      currentEpoch = nextData.currentEpoch;
+      routerRuntime = nextData.router?.runtime ?? routerRuntime;
+      cursor = nextData.nextBefore;
+      activityInspector.invalidateCache();
+      notice.hidden = true;
+      drawCanvas({ resetFrame: false });
+    },
+    onUnauthorized: () => showLogin(),
+  });
+  autoRefresh.start();
+  state.cleanup = () => {
+    autoRefresh.stop();
+    canvas.destroy();
+  };
 }
 
 async function renderActivityEvents(seq) {
@@ -4147,7 +4495,10 @@ async function renderRouterReview(seq) {
     taskLink:item=>item && (fromTask(item) || journeyHref(item.seq,item.knownAt)),
     reviewLookup:()=>reviewLookup(h,openReviewCase),
     ...selection,channelLabel:reviewChannelLabel,
-    onScopeChange:(scope,channel,message)=>writeReviewSelection(scope,channel,message,fromTask(message)),
+    onScopeChange: (scope, channel, message, mode, focusTask) =>
+      writeReviewSelection(scope, channel, message, mode, focusTask, fromTask(message)),
+    onOpenTask: (taskId, triggerEl) => openTask(taskId, triggerEl),
+    activityInspector,
     buildTrace,
     shortTool,
     duration,

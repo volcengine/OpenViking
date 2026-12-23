@@ -54,13 +54,23 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
       FROM activities WHERE inbound_seq BETWEEN ? AND ? AND kind != 'message.received'
       ORDER BY id`, minSeq, maxSeq + BATCH_SEQ_SLACK) : [];
     const outboxIds = related.map((row) => row.outbox_id).filter((id) => id != null);
-    const outbox = new Map(reader.all(`SELECT id, action, payload_json FROM outbox WHERE id IN (${marks(outboxIds)})`, ...outboxIds)
-      .map((row) => [row.id, row]));
+    const outboxCols = reader.has('outbox')
+      ? new Set(reader.all('PRAGMA table_info(outbox)').map(({ name }) => name))
+      : new Set();
+    const outboxChatSql = outboxCols.has('chat_id') ? 'chat_id' : 'NULL AS chat_id';
+    const outbox = new Map(outboxIds.length
+      ? reader.all(`SELECT id, action, ${outboxChatSql}, payload_json FROM outbox WHERE id IN (${marks(outboxIds)})`, ...outboxIds)
+        .map((row) => [row.id, row])
+      : []);
     const senders = senderNames(reader, page);
     const details = new Map(related.map((row) => [row.id, parseJson(row.detail_json, {})]));
-    const taskIds = [...new Set(related.filter((row) => row.kind === 'task.created' || row.kind === 'task.reopened')
-      .map((row) => details.get(row.id).task).filter((id) => typeof id === 'string'))];
-    const tasks = new Map(taskIds.length
+    const { linksBySeq, reportsByOutbox, taskMetaById, chatNames } = readConversationTopology(reader, seqs, outboxIds, outbox, related, details);
+    const taskIds = [...new Set([
+      ...related.filter((row) => row.kind === 'task.created' || row.kind === 'task.reopened')
+        .map((row) => details.get(row.id).task).filter((id) => typeof id === 'string'),
+      ...Object.keys(taskMetaById),
+    ])];
+    const tasks = new Map(taskIds.length && reader.has('tasks')
       ? reader.all(`SELECT id, title, status, runtime FROM tasks WHERE id IN (${marks(taskIds)})`, ...taskIds).map((row) => [row.id, row])
       : []);
     // Every row under each seq it is about; the first turn that took a seq up
@@ -110,10 +120,25 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
           const existing = row.outbox_id != null ? replies.find((reply) => reply.outboxId === row.outbox_id) : null;
           const action = box?.action ?? detail.action ?? null;
           const payload = parseJson(box?.payload_json ?? '', {});
+          const targetChatId = box?.chat_id ?? null;
+          const isCrossChat = Boolean(
+            action === 'notify_owner'
+            || (targetChatId && message.chat_id && targetChatId !== message.chat_id),
+          );
+          const reportTasks = row.outbox_id != null ? (reportsByOutbox.get(row.outbox_id) ?? []) : [];
           const entry = {
             outboxId: row.outbox_id,
             state: DELIVERY_STATES[row.kind],
             action,
+            chatId: targetChatId,
+            ...(isCrossChat ? {
+              crossChat: {
+                chatId: targetChatId,
+                name: (targetChatId && chatNames.get(targetChatId)) || null,
+                notifyOwner: action === 'notify_owner',
+              },
+            } : {}),
+            ...(reportTasks.length ? { reportTasks } : {}),
             text: action === 'message.react' ? '' : clip(outboxText(payload) || (row.kind === 'delivery.silent' ? '' : row.summary)),
             reaction: action === 'message.react' ? String(payload?.emoji_type ?? row.summary ?? '').replace(/^\[reaction |\]$/g, '') : null,
             reason: row.kind === 'delivery.silent' ? row.summary : null,
@@ -138,6 +163,13 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
             handed.push({ id: task.id, title: task.title, status: task.status, runtime: task.runtime, reopened: row.kind === 'task.reopened' });
           }
           steps.push({ kind: 'task', label: `${row.title} ${row.summary}`.trim(), at: row.occurred_at_ms });
+        }
+      }
+      const workerLinks = linksBySeq.get(message.inbound_seq) ?? [];
+      for (const link of workerLinks) {
+        if (tasks.has(link.id) && !handed.some((task) => task.id === link.id)) {
+          const task = tasks.get(link.id);
+          handed.push({ id: task.id, title: task.title, status: task.status, runtime: task.runtime, reopened: link.relation === 'reopen' });
         }
       }
       const decided = decisions.get(message.inbound_seq) ?? null;
@@ -175,6 +207,7 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
         group: coveredBy != null ? `seq:${coveredBy}` : batchOf.get(message.inbound_seq) ?? null,
         epoch,
         tasks: handed,
+        ...(workerLinks.length ? { workerLinks } : {}),
         started,
         text: clip(withMentions(message.content || message.summary, message.mentions_json)),
         messageType: message.message_type,
@@ -196,12 +229,190 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
     const currentEpoch = currentEpochOf(reader, router);
     return {
       rounds,
+      tasks: taskMetaById,
       nextBefore: more && page.length ? page[0].id : null,
       router,
       currentEpoch,
       context: context && (context.epoch == null || currentEpoch == null || context.epoch === currentEpoch) ? context : null,
     };
   });
+}
+
+function readConversationTopology(reader, seqs, outboxIds, outboxMap, related, details) {
+  const linksBySeq = new Map();
+  const reportsByOutbox = new Map();
+  const referencedTaskIds = new Set();
+  const chatNames = new Map();
+
+  for (const row of related) {
+    if (row.kind === 'task.created' || row.kind === 'task.reopened') {
+      const id = details.get(row.id)?.task;
+      if (typeof id === 'string') referencedTaskIds.add(id);
+    }
+  }
+
+  const outboxChats = [...new Set([...outboxMap.values()].map((b) => b.chat_id).filter(Boolean))];
+  if (outboxChats.length && reader.has('chat_sources')) {
+    for (const row of reader.all(`SELECT chat_id, name FROM chat_sources WHERE chat_id IN (${marks(outboxChats)})`, ...outboxChats)) {
+      if (row.name) chatNames.set(row.chat_id, row.name);
+    }
+  }
+
+  const hasTasks = reader.has('tasks') && reader.has('task_inputs') && reader.has('task_rounds');
+  if (!hasTasks) {
+    return { linksBySeq, reportsByOutbox, taskMetaById: {}, chatNames };
+  }
+
+  const taskCols = new Set(reader.all('PRAGMA table_info(tasks)').map(({ name }) => name));
+  const inputCols = new Set(reader.all('PRAGMA table_info(task_inputs)').map(({ name }) => name));
+  const roundCols = new Set(reader.all('PRAGMA table_info(task_rounds)').map(({ name }) => name));
+
+  if (seqs.length) {
+    const seqMarks = marks(seqs);
+    const pairSelects = [];
+    const pairParams = [];
+    if (inputCols.has('seq')) {
+      const roundCol = inputCols.has('round') ? 'i.round' : '1';
+      const handedCol = inputCols.has('handed_back_at_ms') ? 'i.handed_back_at_ms' : 'NULL';
+      pairSelects.push(`SELECT seq, task_id, ${roundCol} AS round, role, ${handedCol} AS handed_back_at_ms FROM task_inputs i WHERE i.seq IN (${seqMarks})`);
+      pairParams.push(...seqs);
+    }
+    if (roundCols.has('origin_seq')) {
+      pairSelects.push(`SELECT origin_seq AS seq, task_id, round, 'owner' AS role, NULL AS handed_back_at_ms FROM task_rounds WHERE origin_seq IN (${seqMarks})`);
+      pairParams.push(...seqs);
+    }
+    if (taskCols.has('origin_seq')) {
+      pairSelects.push(`SELECT origin_seq AS seq, id AS task_id, 1 AS round, 'owner' AS role, NULL AS handed_back_at_ms FROM tasks WHERE origin_seq IN (${seqMarks})`);
+      pairParams.push(...seqs);
+    }
+
+    if (pairSelects.length) {
+      const taskOriginSql = taskCols.has('origin_seq') ? 't.origin_seq' : 'NULL';
+      const roundOriginSql = roundCols.has('origin_seq') ? 'r.origin_seq' : 'NULL';
+      const linkRows = reader.all(`
+        WITH pairs AS (
+          ${pairSelects.join('\n          UNION ALL\n          ')}
+        ),
+        grouped AS (
+          SELECT p.seq, p.task_id AS id, MIN(p.round) AS round,
+            MAX(CASE WHEN p.role = 'owner' THEN 1 ELSE 0 END) AS hasOwner,
+            MAX(CASE WHEN p.role = 'context' THEN 1 ELSE 0 END) AS hasContext,
+            MAX(CASE WHEN p.handed_back_at_ms IS NOT NULL THEN 1 ELSE 0 END) AS handedBack
+          FROM pairs p
+          GROUP BY p.seq, p.task_id
+        )
+        SELECT g.seq, g.id, g.round, g.hasOwner, g.hasContext, g.handedBack,
+          ${taskOriginSql} AS taskOriginSeq,
+          ${roundOriginSql} AS roundOriginSeq
+        FROM grouped g
+        JOIN tasks t ON t.id = g.id
+        LEFT JOIN task_rounds r ON r.task_id = g.id AND r.round = g.round
+        ORDER BY g.seq, g.id
+      `, ...pairParams);
+
+      for (const row of linkRows) {
+        referencedTaskIds.add(row.id);
+        const round = Number(row.round) || 1;
+        const relation = row.taskOriginSeq === row.seq && round === 1
+          ? 'create'
+          : row.roundOriginSeq === row.seq && round > 1
+            ? 'reopen'
+            : 'route';
+        const role = row.hasOwner ? 'owner' : row.hasContext ? 'context' : 'owner';
+        if (!linksBySeq.has(row.seq)) linksBySeq.set(row.seq, []);
+        linksBySeq.get(row.seq).push({
+          id: row.id,
+          relation,
+          round,
+          role,
+          handedBack: Boolean(row.handedBack),
+        });
+      }
+    }
+  }
+
+  if (outboxIds.length && reader.has('task_reports') && reader.has('task_report_deliveries')) {
+    const delivCols = new Set(reader.all('PRAGMA table_info(task_report_deliveries)').map(({ name }) => name));
+    if (delivCols.has('outbox_id')) {
+      const reportCols = new Set(reader.all('PRAGMA table_info(task_reports)').map(({ name }) => name));
+      const reportRoundSql = reportCols.has('round') ? 'r.round' : '1';
+      const reportRows = reader.all(`
+        SELECT d.outbox_id AS outboxId, r.task_id AS id, ${reportRoundSql} AS round, r.state
+        FROM task_report_deliveries d
+        JOIN task_reports r ON r.id = d.report_id
+        WHERE d.outbox_id IN (${marks(outboxIds)})
+        ORDER BY r.id
+      `, ...outboxIds);
+      for (const row of reportRows) {
+        referencedTaskIds.add(row.id);
+        if (!reportsByOutbox.has(row.outboxId)) reportsByOutbox.set(row.outboxId, []);
+        const list = reportsByOutbox.get(row.outboxId);
+        if (!list.some((item) => item.id === row.id && item.round === (Number(row.round) || 1))) {
+          list.push({
+            id: row.id,
+            round: Number(row.round) || 1,
+            state: row.state || 'done',
+          });
+        }
+      }
+    }
+  }
+
+  const taskMetaById = {};
+  if (referencedTaskIds.size) {
+    const originSql = taskCols.has('origin_seq') ? 'origin_seq' : 'NULL AS origin_seq';
+    const parentSql = taskCols.has('parent_id') ? 'parent_id' : 'NULL AS parent_id';
+    const roundSql = taskCols.has('round') ? 'round' : '1 AS round';
+    const modelSql = taskCols.has('model') ? 'model' : 'NULL AS model';
+    const effortSql = taskCols.has('effort') ? 'effort' : 'NULL AS effort';
+    const ids = [...referencedTaskIds];
+    const rows = reader.all(`
+      SELECT id, title, status, ${originSql}, ${parentSql}, runtime, ${modelSql}, ${effortSql},
+        requester_name, summary, draft, question, turns, ${roundSql}, created_at_ms, updated_at_ms, ended_at_ms
+      FROM tasks WHERE id IN (${marks(ids)})
+    `, ...ids);
+    const roundOriginSelect = roundCols.has('origin_seq') ? 'origin_seq' : 'NULL AS origin_seq';
+    const roundRows = reader.all(`
+      SELECT task_id, round, ${roundOriginSelect}, opened_at_ms, ended_at_ms, outcome
+      FROM task_rounds
+      WHERE task_id IN (${marks(ids)})
+      ORDER BY task_id, round
+    `, ...ids);
+    const roundSpansByTask = new Map();
+    for (const r of roundRows) {
+      if (!roundSpansByTask.has(r.task_id)) roundSpansByTask.set(r.task_id, []);
+      roundSpansByTask.get(r.task_id).push({
+        round: Number(r.round) || 1,
+        originSeq: r.origin_seq ?? null,
+        openedAt: r.opened_at_ms ?? null,
+        endedAt: r.ended_at_ms ?? null,
+        outcome: r.outcome ?? null,
+      });
+    }
+    for (const row of rows) {
+      taskMetaById[row.id] = {
+        id: row.id,
+        title: row.title,
+        status: row.status,
+        originSeq: row.origin_seq ?? null,
+        parentId: row.parent_id ?? null,
+        runtime: row.runtime ?? null,
+        model: row.model || null,
+        effort: row.effort || null,
+        requester: row.requester_name ?? null,
+        summary: clip(row.summary || row.draft, 160),
+        question: clip(row.question, 160),
+        turns: Number(row.turns) || 0,
+        rounds: Number(row.round) || 1,
+        roundSpans: roundSpansByTask.get(row.id) ?? [],
+        createdAt: row.created_at_ms ?? null,
+        updatedAt: row.updated_at_ms ?? null,
+        endedAt: row.ended_at_ms ?? null,
+      };
+    }
+  }
+
+  return { linksBySeq, reportsByOutbox, taskMetaById, chatNames };
 }
 
 // Who sent each message, as the router was told: its input lines carry
