@@ -349,7 +349,7 @@ describe('TaskManager', () => {
     tasks.route('t1', [row({ content: '再补个测试' })], 'owner');
     tasks.stop('t1', 'Alice said stop');
     assert.equal(tasks.rounds('t1').at(-1).outcome, 'stopped');
-    assert.throws(() => tasks.route('t1', [row()], 'owner'), (error) => error.code === 'task_ended' && /t1 was stopped\. Work on it again is a new task: task_create with follows=t1/.test(error.message));
+    assert.throws(() => tasks.route('t1', [row()], 'owner'), (error) => error.code === 'task_ended' && /t1 was stopped\. Work on it again is a new task: task\(action="create"\) with follows=t1/.test(error.message));
   });
 
   it('ends a round its worker reports blocked, and takes the task up again when what blocked it is cleared', async (t) => {

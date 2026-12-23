@@ -368,7 +368,7 @@ function fakeCodexSource(dir, { behavior, failBlob, workerProfile }) {
               .then(() => fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'progress-sent', text: id }) + '\\n'));
           } else if (/TASK/.test(text)) {
             const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
-            work = callTool(endpoint, 'task_create', { trigger_ids: [decision], title: 'mock task', worker_profile: ${JSON.stringify(workerProfile)} });
+            work = callTool(endpoint, 'task', { action: 'create', trigger_ids: [decision], title: 'mock task', worker_profile: ${JSON.stringify(workerProfile)} });
           }
           work.catch(logError).then(() => complete(turnId));
         } else if (BEHAVIOR === 'inbox' || BEHAVIOR === 'inbox-loop') {

@@ -31,12 +31,19 @@ import { CONTENT_PROPERTIES } from './content.mjs';
 // them is refused like any unknown field.
 
 // Feature gate for MCP tool consolidation (Groups 2/3/4: 13 -> 5).
-// Reads config.compactTools when explicitly boolean, else env OV_SUPERAGENT_COMPACT_TOOLS=1
-// (or PERSONAL_AGENT_COMPACT_TOOLS=1 propagated to sanitized runtime child processes).
+// Reads config.compactTools when explicitly boolean, else env OV_SUPERAGENT_COMPACT_TOOLS
+// (or PERSONAL_AGENT_COMPACT_TOOLS propagated to sanitized runtime child processes).
+// Defaults to enabled unless explicitly set to 0/false/no/off.
+function parseCompactEnv(value) {
+  if (value === undefined || value === '') return null;
+  return !['0', 'false', 'no', 'off'].includes(String(value).trim().toLowerCase());
+}
+
 export function isCompactTools(config = null) {
   if (typeof config?.compactTools === 'boolean') return config.compactTools;
-  return process.env.OV_SUPERAGENT_COMPACT_TOOLS === '1'
-    || process.env.PERSONAL_AGENT_COMPACT_TOOLS === '1';
+  const envFlag = parseCompactEnv(process.env.OV_SUPERAGENT_COMPACT_TOOLS)
+    ?? parseCompactEnv(process.env.PERSONAL_AGENT_COMPACT_TOOLS);
+  return envFlag ?? true;
 }
 
 export const LEGACY_CONSOLIDATED_TOOLS = Object.freeze([

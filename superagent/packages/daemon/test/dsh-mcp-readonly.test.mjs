@@ -38,13 +38,14 @@ const mcpPath = fileURLToPath(new URL('../src/actions/mcp.mjs', import.meta.url)
 // test instead of silently widening what a scoped child agent can do.
 const DEFAULT_WRITE_TOOLS = [
   'send_message', 'notify_owner', 'reply_message', 'react_to_message', 'retract_message',
-  'stay_silent', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'read_meeting_inbox',
-  'listen_set',
+  'stay_silent', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'timer',
+  'task', 'task_create', 'task_route', 'task_stop',
+  'read_meeting_inbox', 'listen_set', 'send_task_progress',
 ];
 
 // Read tools every lark-only instance offers; none of them may be withheld.
 const READ_TOOLS = [
-  'list_chats', 'list_chat_messages', 'search_messages', 'list_thread_messages',
+  'chats', 'messages',
   'get_message_media', 'read_openviking_session_context',
 ];
 
@@ -91,7 +92,7 @@ describe('the read-only MCP instance a DSH child agent gets', () => {
     const full = await listed();
     // The list is real before the boundary is applied to it.
     assert.ok(full.includes('send_message'), full.join(', '));
-    assert.ok(full.includes('list_chats'), full.join(', '));
+    assert.ok(full.includes('chats'), full.join(', '));
 
     const readonly = await listed({ readOnly: true });
     // Exactly the default delivery tools that exist are gone, nothing else.
@@ -129,12 +130,12 @@ describe('the read-only MCP instance a DSH child agent gets', () => {
 
   it('withholds the caller\'s own list instead of a fixed one when writeTools is given', async (t) => {
     const { listed, call } = await serve(t);
-    const readonly = await listed({ readOnly: true, writeTools: ['list_chats'] });
-    assert.ok(readonly.includes('list_chats') === false, 'the named tool must be withheld');
+    const readonly = await listed({ readOnly: true, writeTools: ['chats'] });
+    assert.ok(readonly.includes('chats') === false, 'the named tool must be withheld');
     assert.ok(readonly.includes('send_message'), 'an unnamed tool must stay listed');
-    const refused = await call({ readOnly: true, writeTools: ['list_chats'] }, 5, 'list_chats', {});
+    const refused = await call({ readOnly: true, writeTools: ['chats'] }, 5, 'chats', { action: 'list' });
     assert.equal(refused.result.isError, true);
-    assert.match(refused.result.content[0].text, /cannot call list_chats/);
+    assert.match(refused.result.content[0].text, /cannot call chats/);
   });
 
   it('honours a custom writeTools list even when readOnly is off', async (t) => {
@@ -178,16 +179,16 @@ describe('the read-only MCP instance a DSH child agent gets', () => {
     const names = readonly.responses[0].result.tools.map((tool) => tool.name);
     assert.equal(names.includes('send_message'), false);
     assert.equal(names.includes('reply_message'), false);
-    assert.ok(names.includes('list_chats'));
+    assert.ok(names.includes('chats'));
 
     // A bare `--readonly` must not swallow the next option as its value, and
     // --write-tools replaces the withheld names.
-    const custom = await run(['--readonly', '--write-tools', 'list_chats,send_message'], [{ method: 'tools/list' }]);
+    const custom = await run(['--readonly', '--write-tools', 'chats,send_message'], [{ method: 'tools/list' }]);
     assert.equal(custom.code, 0, custom.stderr);
     assert.deepEqual(custom.responses.map((response) => response.error).filter(Boolean), [],
       'the adapter answered tools/list with an error');
     const customNames = custom.responses[0].result.tools.map((tool) => tool.name);
-    assert.equal(customNames.includes('list_chats'), false);
+    assert.equal(customNames.includes('chats'), false);
     assert.equal(customNames.includes('send_message'), false);
     assert.ok(customNames.includes('reply_message'), 'an unnamed delivery tool stays listed');
   });

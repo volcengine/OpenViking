@@ -566,7 +566,7 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
     );
     assert.match(hookByConfig.hookSpecificOutput.permissionDecisionReason, /task\(action="create"\)/);
 
-    // agentToolEnv + sanitizeRuntimeEnv propagates PERSONAL_AGENT_COMPACT_TOOLS=1 to child runtimes.
+    // agentToolEnv + sanitizeRuntimeEnv propagates PERSONAL_AGENT_COMPACT_TOOLS=1/0 to child runtimes.
     const childEnvCompact = sanitizeRuntimeEnv(
       { OV_SUPERAGENT_COMPACT_TOOLS: '1' },
       '',
@@ -575,6 +575,49 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
     );
     assert.equal(childEnvCompact.OV_SUPERAGENT_COMPACT_TOOLS, undefined);
     assert.equal(childEnvCompact.PERSONAL_AGENT_COMPACT_TOOLS, '1');
+
+    const childEnvLegacy = sanitizeRuntimeEnv(
+      { OV_SUPERAGENT_COMPACT_TOOLS: '0' },
+      '',
+      agentToolEnv({ actionSocketPath: '/tmp/test.sock', compactTools: false }, 'tok'),
+      { compactTools: false },
+    );
+    assert.equal(childEnvLegacy.OV_SUPERAGENT_COMPACT_TOOLS, undefined);
+    assert.equal(childEnvLegacy.PERSONAL_AGENT_COMPACT_TOOLS, '0');
+
+    // Default is ON when unset, and explicit 0/false/off/no disables it.
+    const prevCompact = process.env.OV_SUPERAGENT_COMPACT_TOOLS;
+    const prevChild = process.env.PERSONAL_AGENT_COMPACT_TOOLS;
+    try {
+      delete process.env.OV_SUPERAGENT_COMPACT_TOOLS;
+      delete process.env.PERSONAL_AGENT_COMPACT_TOOLS;
+      const hookDefault = await routerToolHookOutput(
+        { hook_event_name: 'PreToolUse', tool_name: 'bash' },
+        async () => { throw new Error('down'); },
+      );
+      assert.match(hookDefault.hookSpecificOutput.permissionDecisionReason, /task\(action="create"\)/);
+
+      for (const off of ['0', 'false', 'off', 'no']) {
+        process.env.OV_SUPERAGENT_COMPACT_TOOLS = off;
+        const hookOff = await routerToolHookOutput(
+          { hook_event_name: 'PreToolUse', tool_name: 'bash' },
+          async () => { throw new Error('down'); },
+        );
+        assert.match(hookOff.hookSpecificOutput.permissionDecisionReason, /\btask_create\b/, `off=${off}`);
+      }
+      delete process.env.OV_SUPERAGENT_COMPACT_TOOLS;
+      process.env.PERSONAL_AGENT_COMPACT_TOOLS = '0';
+      const hookChildOff = await routerToolHookOutput(
+        { hook_event_name: 'PreToolUse', tool_name: 'bash' },
+        async () => { throw new Error('down'); },
+      );
+      assert.match(hookChildOff.hookSpecificOutput.permissionDecisionReason, /\btask_create\b/);
+    } finally {
+      if (prevCompact === undefined) delete process.env.OV_SUPERAGENT_COMPACT_TOOLS;
+      else process.env.OV_SUPERAGENT_COMPACT_TOOLS = prevCompact;
+      if (prevChild === undefined) delete process.env.PERSONAL_AGENT_COMPACT_TOOLS;
+      else process.env.PERSONAL_AGENT_COMPACT_TOOLS = prevChild;
+    }
   });
 
   it('onboarding scanNote rewrites scan guides in compact mode without mutating legacy mode', (t) => {
