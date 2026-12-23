@@ -46,6 +46,7 @@ import {
   LoadingState,
 } from '#legacy/features/admin/gateway/components/empty-state'
 import { Notice } from '#legacy/features/admin/gateway/components/notice'
+import { ProviderName } from '#legacy/features/admin/gateway/components/provider-picker'
 import { SectionHeader } from '#legacy/features/admin/gateway/components/section-header'
 import {
   EmptyValue,
@@ -73,6 +74,7 @@ import {
   gatewayErrorMessage,
   vendorLabel,
 } from '#legacy/features/admin/gateway/lib/localize'
+import { findPreset } from '#legacy/features/admin/gateway/lib/provider-catalog'
 import { NEW_ID } from '#legacy/features/admin/gateway/lib/search'
 import {
   mayShadow,
@@ -92,7 +94,7 @@ const VISIBLE_MODELS = 3
 
 /**
  * Columns left out below `md`, so a row keeps its name, switch and actions on
- * screen; the name cell then shows the protocol under the host instead.
+ * screen; the name cell then shows protocol and provider under the host.
  */
 const DESKTOP_ONLY = 'hidden md:table-cell'
 
@@ -583,6 +585,7 @@ function UpstreamRow({
   onDelete,
 }: UpstreamRowProps) {
   const { t } = useTranslation('gateway')
+  const provider = findPreset(upstream)?.provider
   const editLink = (
     <Link
       to="/admin/gateway/upstreams/$upstreamId"
@@ -610,10 +613,12 @@ function UpstreamRow({
             >
               {hostFromUrl(upstream.base_url)}
             </span>
-            <ProtocolBadge
-              protocol={upstream.protocol}
-              className="mt-0.5 md:hidden"
-            />
+            <span className="mt-0.5 flex flex-wrap items-center gap-2 md:hidden">
+              <ProtocolBadge protocol={upstream.protocol} />
+              {provider ? (
+                <ProviderName provider={provider} className="text-xs" />
+              ) : null}
+            </span>
           </div>
         </div>
       </TableCell>
@@ -621,7 +626,9 @@ function UpstreamRow({
         <ProtocolBadge protocol={upstream.protocol} />
       </TableCell>
       <TableCell className={cn(DESKTOP_ONLY, 'text-sm')}>
-        {upstream.vendor === 'generic' ? (
+        {provider ? (
+          <ProviderName provider={provider} className="max-w-40" />
+        ) : upstream.vendor === 'generic' ? (
           <EmptyValue />
         ) : (
           vendorLabel(t, upstream.vendor)

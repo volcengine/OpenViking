@@ -235,8 +235,6 @@ const common = {
     headerValue: 'Enter a value for “{{name}}”',
     aliasTarget: 'Enter the upstream model for “{{name}}”',
     contextWindow: 'The window for “{{name}}” must be at least {{min}} tokens',
-    protocolUnsupported:
-      '$t(enums.vendor.{{vendor}}) does not offer $t(enums.protocol.{{protocol}}). Pick another protocol, or set the provider to $t(enums.vendor.generic).',
   },
   units: {
     bytes: 'bytes',

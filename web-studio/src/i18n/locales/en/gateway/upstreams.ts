@@ -237,29 +237,46 @@ const upstreams = {
       label: 'Protocol',
       description:
         'Clients must call the gateway with this same API; the gateway does not convert between protocols.',
-      unsupported: 'Not offered by {{vendor}}',
       options: {
         anthropic: 'Claude Code and Anthropic SDKs',
         chat: 'Most chat clients and SDKs',
         responses: 'Codex CLI; full history only',
       },
     },
-    vendor: {
+    provider: {
       label: 'Provider',
+      placeholder: 'Choose a provider',
       description:
-        'Limits the protocols below to the ones this provider offers. For a provider not listed here, or a compatible proxy such as LiteLLM, choose Generic.',
+        'Fills in the address for you. Choose Custom for a self-hosted model or a proxy such as LiteLLM.',
+      docs: 'API docs',
+      custom: 'Custom',
+      customHint: 'Proxy, self-hosted, or not listed',
+      regions: { cn: 'Mainland China', intl: 'International' },
+    },
+    plan: {
+      label: 'Plan',
+      description: 'Each plan has its own address and API key.',
+      codingPlan:
+        'Subscription plan: the gateway rejects its requests until you allow the plan under Credentials.',
+    },
+    vendor: {
+      label: 'Provider family',
+      description:
+        'Decides how the gateway handles reasoning and prompt caching. Choose Generic unless this endpoint serves one of the listed providers.',
       hints: {
         deepseek:
           'With tools present, DeepSeek needs the reasoning of every earlier reply. The gateway restores what clients drop, so OpenViking tools work; if you turn that off below, they are only offered when a request turns thinking off.',
-        ark: 'For Chat and Responses use https://ark.cn-beijing.volces.com/api/v3; for Anthropic use https://ark.cn-beijing.volces.com/api/compatible. Coding Plan paths are /api/coding/v3 and /api/coding respectively. The gateway keeps each conversation’s prompt_cache_key stable for cache hits.',
+        ark: 'The gateway keeps each conversation’s prompt_cache_key stable for cache hits.',
         byteplus:
-          'For Chat and Responses use https://ark.ap-southeast.bytepluses.com/api/v3; for Anthropic use https://ark.ap-southeast.bytepluses.com/api/compatible. Coding Plan paths are /api/coding/v3 and /api/coding respectively. The gateway keeps each conversation’s prompt_cache_key stable for cache hits.',
+          'The gateway keeps each conversation’s prompt_cache_key stable for cache hits.',
       },
     },
     baseUrl: {
       label: 'Base URL',
       description:
         "Use base_url from the provider's SDK documentation. The gateway appends /chat/completions, /responses or /v1/messages. Add separate upstreams when a provider uses different base URLs for different protocols. The URL may include a query; write the key as {api_key}.",
+      presetDescription:
+        'Filled in for this provider, plan and protocol. Change it only to go through a proxy.',
       preview: 'Requests go to',
       missingPath:
         'This provider needs a path in base_url. A domain alone sends requests to the wrong address.',
@@ -268,6 +285,12 @@ const upstreams = {
       removeVersion: 'Remove /v1',
       correctPath: 'Use {{url}}',
       useDefault: 'Use default',
+    },
+    modelsUrl: {
+      label: 'Model list URL',
+      description:
+        'Used by Fetch models and the connection test, with the same API key. Leave empty to use the list under the Base URL. Changing the Base URL resets it.',
+      useDefault: 'Use provider list',
     },
     appendEndpointPath: {
       label: 'Append protocol endpoint path',
@@ -296,6 +319,7 @@ const upstreams = {
     apiKey: {
       label: 'API key',
       placeholder: 'Paste the provider API key',
+      get: 'Get an API key',
       stored: 'Key stored',
       description: 'Stored encrypted and never shown again.',
       addressChanged:

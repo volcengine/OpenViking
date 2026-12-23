@@ -1,6 +1,6 @@
 # Provider catalog
 
-`providers.v1.json` lists the model providers you can use as an OpenViking Context API upstream: their API addresses, key pages, and icons. Product UIs load it at runtime. It is published with the docs site:
+`providers.v1.json` lists the model providers you can use as an OpenViking Context API upstream: their API addresses, key pages, and icons. OpenViking Studio bundles it at build time; other product UIs load it at runtime. It is published with the docs site:
 
 - Catalog: `https://docs.openviking.net/providers/providers.v1.json`
 - Icons: `https://docs.openviking.net/providers/icons/<file>`
@@ -24,7 +24,7 @@ Array order is display order, for providers and for plans.
 | `plans[].name.en`, `plans[].name.zh` | yes | Display names |
 | `plans[].coding_plan` | yes | `true` for subscriptions the vendor restricts to coding tools |
 | `plans[].docs_url`, `plans[].api_key_url` | no | Override the provider's links for this plan |
-| `plans[].protocols` | yes | The protocols the plan serves: `chat` (OpenAI Chat Completions), `responses` (OpenAI Responses), `anthropic` (Anthropic Messages) |
+| `plans[].protocols` | yes | The protocols the plan serves: `chat` (OpenAI Chat Completions), `responses` (OpenAI Responses), `anthropic` (Anthropic Messages); the first is the default |
 | `protocols.*.base_url`, `endpoint`, `models_url` | yes | See below |
 | `protocols.*.key_header` | no | `authorization`, `x-api-key`, or `api-key`; present only when the upstream needs something other than the Context API default |
 

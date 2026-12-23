@@ -5,11 +5,10 @@ import {
   KeyRoundIcon,
   RouteIcon,
 } from 'lucide-react'
-import type * as React from 'react'
+import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { PLAIN_INPUT_PROPS } from '#/shared/lib/form-input'
-import { cn } from '#/shared/lib/utils'
 import { Button } from '#/shared/ui/button'
 import { Checkbox } from '#/shared/ui/checkbox'
 import { Input } from '#/shared/ui/input'
@@ -22,10 +21,15 @@ import {
   SelectValue,
 } from '#/shared/ui/select'
 
+import { ExternalTextLink } from '#/features/admin/gateway/components/docs-link'
 import { KeyValueEditor } from '#/features/admin/gateway/components/key-value-editor'
 import { Notice } from '#/features/admin/gateway/components/notice'
 import { NumberInput } from '#/features/admin/gateway/components/number-input'
 import { PriceEditor } from '#/features/admin/gateway/components/price-editor'
+import {
+  CUSTOM_PROVIDER,
+  ProviderPicker,
+} from '#/features/admin/gateway/components/provider-picker'
 import { useReadOnly } from '#/features/admin/gateway/components/read-only'
 import { SettingField } from '#/features/admin/gateway/components/setting-field'
 import { SettingSection } from '#/features/admin/gateway/components/setting-section'
@@ -36,7 +40,6 @@ import { FetchModels } from '#/features/admin/gateway/components/upstreams-actio
 import type {
   AuthMode,
   KeyHeader,
-  Protocol,
   Upstream,
   UpstreamInput,
   Vendor,
@@ -46,6 +49,18 @@ import {
   protocolLabel,
   vendorLabel,
 } from '#/features/admin/gateway/lib/localize'
+import type { Preset } from '#/features/admin/gateway/lib/provider-catalog'
+import {
+  PROVIDERS,
+  derivedModelsUrl,
+  findPreset,
+  localizedName,
+  presetModelsUrl,
+  presetProtocols,
+  switchPreset,
+  switchProtocol,
+  withBaseUrl,
+} from '#/features/admin/gateway/lib/provider-catalog'
 import {
   ARK_VENDORS,
   KEY_HEADERS,
@@ -55,21 +70,18 @@ import {
   UPSTREAM_DEFAULTS,
   UPSTREAM_KEY_HEADER,
   VENDORS,
-  baseUrlAfterSwitch,
-  baseUrlChanged,
   baseUrlCorrection,
-  defaultBaseUrl,
+  destinationChanged,
   endpointPreview,
-  protocolFor,
+  isValidBaseUrl,
   replayReasoningSetting,
   replaysReasoning,
-  supportsProtocol,
-  usesDefaultBaseUrl,
+  sameBaseUrl,
 } from '#/features/admin/gateway/lib/upstream-schema'
 
 export type UpstreamField = keyof UpstreamInput
 
-/** Base URL placeholder for providers without a default, such as Generic. */
+/** Base URL placeholder for a custom endpoint. */
 const BASE_URL_EXAMPLE = 'https://api.example.com/v1'
 
 /** Translation key under `upstreams.form.keyHeader` of each header option. */
@@ -79,7 +91,7 @@ const KEY_HEADER_LABELS: Record<KeyHeader, string> = {
   'x-api-key': 'xApiKey',
 }
 
-/** Providers with a hint of their own under `upstreams.form.vendor.hints`. */
+/** Provider families with a hint of their own under `upstreams.form.vendor.hints`. */
 const VENDOR_HINTS: Vendor[] = ['deepseek', 'ark', 'byteplus']
 
 const AUTH_MODES: AuthMode[] = ['managed', 'passthrough']
@@ -89,6 +101,7 @@ export const UPSTREAM_FIELD_LABELS: Partial<Record<UpstreamField, string>> = {
   name: 'name',
   protocol: 'protocol',
   base_url: 'baseUrl',
+  models_url: 'modelsUrl',
   api_key: 'apiKey',
   headers: 'headers',
   aliases: 'aliases',
@@ -108,13 +121,10 @@ export type UpstreamFormProps = {
     value: UpstreamInput[TField],
   ) => void
   /**
-   * Sets a value the form fills in itself, such as a provider's default base
-   * URL, without marking the field as visited.
+   * Sets values the form fills in itself, such as a provider's base URL,
+   * without marking the fields as visited.
    */
-  onFill: <TField extends UpstreamField>(
-    field: TField,
-    value: UpstreamInput[TField],
-  ) => void
+  onFill: (values: Partial<UpstreamInput>) => void
   /** Marks a field as visited so its validation message shows. */
   onBlur: (field: UpstreamField) => void
   /** Translated validation message for a field, once it should be shown. */
@@ -127,52 +137,56 @@ function ChoiceCard({
   title,
   description,
   detail,
-  unavailable,
 }: {
   value: string
   title: React.ReactNode
-  description: React.ReactNode
+  description?: React.ReactNode
   /** Monospace line under the description, e.g. an API path. */
   detail?: string
-  /** Why the option can't be picked; disables it and replaces `detail`. */
-  unavailable?: string
 }) {
   const readOnly = useReadOnly()
   return (
-    <label
-      className={cn(
-        'flex items-start gap-3 rounded-lg border p-3 transition-colors has-data-checked:border-primary/40 has-data-checked:bg-primary/[0.04] dark:has-data-checked:bg-primary/[0.08]',
-        unavailable
-          ? 'cursor-not-allowed bg-muted/30'
-          : 'cursor-pointer hover:bg-muted/30',
-      )}
-    >
+    <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/30 has-data-checked:border-primary/40 has-data-checked:bg-primary/[0.04] dark:has-data-checked:bg-primary/[0.08]">
       <RadioGroupItem
         value={value}
-        disabled={readOnly || Boolean(unavailable)}
+        disabled={readOnly}
         className="mt-0.5 data-disabled:opacity-50"
       />
       <span className="grid min-w-0 gap-1">
-        <span
-          className={cn(
-            'text-sm font-medium',
-            unavailable && 'text-muted-foreground',
-          )}
-        >
-          {title}
-        </span>
-        <span className="text-xs leading-5 text-muted-foreground">
-          {description}
-        </span>
-        {unavailable ? (
-          <span className="text-xs text-muted-foreground">{unavailable}</span>
-        ) : detail ? (
+        <span className="text-sm font-medium">{title}</span>
+        {description ? (
+          <span className="text-xs leading-5 text-muted-foreground">
+            {description}
+          </span>
+        ) : null}
+        {detail ? (
           <code className="truncate font-mono text-[11px] text-muted-foreground">
             {detail}
           </code>
         ) : null}
       </span>
     </label>
+  )
+}
+
+/** Offers the catalog's address in place of the one in the field above. */
+function UseUrlButton({
+  label,
+  url,
+  onClick,
+}: {
+  label: string
+  url: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className="flex max-w-full min-w-0 gap-1 justify-self-start text-xs font-medium whitespace-nowrap text-foreground underline underline-offset-4"
+      onClick={onClick}
+    >
+      {label} <code className="min-w-0 truncate font-mono">{url}</code>
+    </button>
   )
 }
 
@@ -220,31 +234,152 @@ export function UpstreamForm({
   const { t, i18n } = useTranslation('gateway')
   const readOnly = useReadOnly()
   const correction = baseUrlCorrection(draft)
-  const addressChanged = baseUrlChanged(draft, stored)
+  // The stored fields can't tell plans at one address apart, nor a custom
+  // endpoint from no choice yet, so what the admin picked is kept here.
+  const [preset, setPreset] = React.useState(() => findPreset(draft))
+  const [custom, setCustom] = React.useState(Boolean(stored) && !preset)
+  const language = i18n.resolvedLanguage
+  const plans = preset?.provider.plans ?? []
+  const addressChanged = destinationChanged(draft, stored)
   const headersCleared = addressChanged && Boolean(stored?.header_names?.length)
   const preview = endpointPreview(draft)
-  const defaultUrl = defaultBaseUrl(draft.vendor, draft.protocol)
+  const defaultUrl = preset?.plan.protocols[draft.protocol]?.base_url
+  const usesDefaultUrl = sameBaseUrl(draft.base_url, defaultUrl ?? '')
+  const defaultModelsUrl = usesDefaultUrl
+    ? presetModelsUrl(preset, draft.protocol)
+    : null
   const keyStored = Boolean(stored?.has_api_key)
   const keyInUrl = draft.base_url.includes(KEY_PLACEHOLDER)
-  const vendorHint = VENDOR_HINTS.includes(draft.vendor)
-    ? t(`upstreams.form.vendor.hints.${draft.vendor}`)
-    : t('upstreams.form.vendor.description')
 
-  /**
-   * Applies a provider or protocol choice. The calls are batched into one
-   * render, so no render pairs a provider with a protocol it doesn't offer or
-   * with the previous provider's default URL. The URL is filled in, not
-   * entered, so clearing it for Generic shows no error until the admin edits it.
-   */
-  function switchEndpoint(vendor: Vendor, protocol: Protocol) {
-    if (vendor !== draft.vendor) onChange('vendor', vendor)
-    if (protocol !== draft.protocol) onChange('protocol', protocol)
-    if (vendor !== 'generic' && draft.key_header !== 'authorization') {
-      onChange('key_header', 'authorization')
-    }
-    const baseUrl = baseUrlAfterSwitch(draft, vendor, protocol)
-    if (baseUrl !== draft.base_url) onFill('base_url', baseUrl)
+  /** Batched into one render, so no render pairs a preset with old values. */
+  function choosePreset(next: Preset | undefined) {
+    onFill(switchPreset(draft, preset, next, stored))
+    setPreset(next)
+    setCustom(!next)
   }
+
+  function chooseProvider(id: string) {
+    const provider = PROVIDERS.find((item) => item.id === id)
+    choosePreset(provider && { provider, plan: provider.plans[0] })
+  }
+
+  function changeBaseUrl(url: string) {
+    onChange('base_url', url)
+    onFill(withBaseUrl(draft, url, draft.protocol, preset, stored))
+  }
+
+  // Decided by the catalog for its providers, so shown under Advanced there.
+  const vendorField = (
+    <SettingField
+      label={t('upstreams.form.vendor.label')}
+      htmlFor="upstream-vendor"
+      description={t(
+        VENDOR_HINTS.includes(draft.vendor)
+          ? `upstreams.form.vendor.hints.${draft.vendor}`
+          : 'upstreams.form.vendor.description',
+      )}
+    >
+      <Select
+        value={draft.vendor}
+        onValueChange={(value) => {
+          const vendor = VENDORS.find((item) => item === value)
+          if (!vendor) return
+          onChange('vendor', vendor)
+          // The header can only be chosen for Generic.
+          if (custom && vendor !== 'generic')
+            onChange('key_header', UPSTREAM_DEFAULTS.key_header)
+        }}
+      >
+        <SelectTrigger id="upstream-vendor" className="w-full sm:w-72">
+          <SelectValue>{vendorLabel(t, draft.vendor)}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {VENDORS.map((vendor) => (
+            <SelectItem key={vendor} value={vendor}>
+              {vendorLabel(t, vendor)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </SettingField>
+  )
+  const endpointDetails = (
+    <>
+      <ToggleRow
+        id="upstream-append-endpoint-path"
+        label={t('upstreams.form.appendEndpointPath.label')}
+        description={t('upstreams.form.appendEndpointPath.description')}
+        checked={draft.append_endpoint_path}
+        onCheckedChange={(enabled) => onChange('append_endpoint_path', enabled)}
+      />
+      <SettingField
+        label={t('upstreams.form.modelsUrl.label')}
+        htmlFor="upstream-models-url"
+        description={t('upstreams.form.modelsUrl.description')}
+        error={error('models_url')}
+      >
+        <div className="grid gap-1.5">
+          <Input
+            {...PLAIN_INPUT_PROPS}
+            id="upstream-models-url"
+            type="url"
+            inputMode="url"
+            value={draft.models_url ?? ''}
+            placeholder={
+              draft.append_endpoint_path && isValidBaseUrl(draft.base_url)
+                ? derivedModelsUrl(draft.base_url, draft.protocol)
+                : undefined
+            }
+            aria-invalid={Boolean(error('models_url'))}
+            className="font-mono"
+            onChange={(event) =>
+              onChange('models_url', event.target.value || null)
+            }
+            onBlur={() => onBlur('models_url')}
+          />
+          {!readOnly &&
+          defaultModelsUrl &&
+          draft.models_url !== defaultModelsUrl ? (
+            <UseUrlButton
+              label={t('upstreams.form.modelsUrl.useDefault')}
+              url={defaultModelsUrl}
+              onClick={() => onChange('models_url', defaultModelsUrl)}
+            />
+          ) : null}
+        </div>
+      </SettingField>
+    </>
+  )
+  const keyHeaderField = (
+    <SettingField
+      label={t('upstreams.form.keyHeader.label')}
+      htmlFor="upstream-key-header"
+    >
+      <Select
+        value={draft.key_header}
+        disabled={keyInUrl}
+        onValueChange={(value) => {
+          const header = KEY_HEADERS.find((item) => item === value)
+          if (header) onChange('key_header', header)
+        }}
+      >
+        <SelectTrigger id="upstream-key-header" className="w-full sm:w-96">
+          <SelectValue>
+            {t(
+              `upstreams.form.keyHeader.${keyInUrl ? 'inUrl' : KEY_HEADER_LABELS[draft.key_header]}`,
+            )}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {KEY_HEADERS.map((header) => (
+            <SelectItem key={header} value={header}>
+              {t(`upstreams.form.keyHeader.${KEY_HEADER_LABELS[header]}`)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </SettingField>
+  )
 
   return (
     <div className="grid gap-5">
@@ -253,6 +388,15 @@ export function UpstreamForm({
         title={t('upstreams.sections.endpoint.title')}
         description={t('upstreams.sections.endpoint.description')}
         docs="endpoint"
+        advanced={
+          preset ? (
+            <>
+              {endpointDetails}
+              {vendorField}
+            </>
+          ) : undefined
+        }
+        advancedInvalid={Boolean(error('models_url'))}
       >
         <SettingField
           label={t('upstreams.form.name.label')}
@@ -271,62 +415,80 @@ export function UpstreamForm({
           />
         </SettingField>
         <SettingField
-          label={t('upstreams.form.vendor.label')}
-          htmlFor="upstream-vendor"
-          description={vendorHint}
+          label={t('upstreams.form.provider.label')}
+          htmlFor="upstream-provider"
+          description={
+            preset ? (
+              <ExternalTextLink
+                href={preset.plan.docs_url ?? preset.provider.docs_url}
+              >
+                {t('upstreams.form.provider.docs')}
+              </ExternalTextLink>
+            ) : (
+              t('upstreams.form.provider.description')
+            )
+          }
         >
-          <Select
-            value={draft.vendor}
-            onValueChange={(value) => {
-              const vendor = VENDORS.find((item) => item === value)
-              if (!vendor) return
-              switchEndpoint(vendor, protocolFor(vendor, draft.protocol))
-            }}
-          >
-            <SelectTrigger id="upstream-vendor" className="w-full sm:w-72">
-              <SelectValue>{vendorLabel(t, draft.vendor)}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {VENDORS.map((vendor) => (
-                <SelectItem key={vendor} value={vendor}>
-                  {vendorLabel(t, vendor)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <ProviderPicker
+            id="upstream-provider"
+            value={preset?.provider.id ?? (custom ? CUSTOM_PROVIDER : null)}
+            onChange={chooseProvider}
+          />
         </SettingField>
+        {custom ? vendorField : null}
+        {preset && plans.length > 1 ? (
+          <SettingField
+            label={t('upstreams.form.plan.label')}
+            description={t(
+              preset.plan.coding_plan
+                ? 'upstreams.form.plan.codingPlan'
+                : 'upstreams.form.plan.description',
+            )}
+          >
+            <RadioGroup
+              key={preset.provider.id}
+              value={preset.plan.id}
+              aria-label={t('upstreams.form.plan.label')}
+              className="grid gap-2 sm:grid-cols-3"
+              onValueChange={(value) => {
+                const plan = plans.find((item) => item.id === value)
+                if (plan) choosePreset({ provider: preset.provider, plan })
+              }}
+            >
+              {plans.map((plan) => (
+                <ChoiceCard
+                  key={plan.id}
+                  value={plan.id}
+                  title={localizedName(plan.name, language)}
+                />
+              ))}
+            </RadioGroup>
+          </SettingField>
+        ) : null}
         <SettingField
           label={t('upstreams.form.protocol.label')}
           description={t('upstreams.form.protocol.description')}
-          error={error('protocol')}
         >
           {/* Base UI sets the Tab stop from the checked card only on mount,
-              so remount when the provider may have switched the protocol. */}
+              so remount when a preset may have switched the protocol. */}
           <RadioGroup
-            key={draft.vendor}
+            key={`${preset?.provider.id}:${preset?.plan.id}`}
             value={draft.protocol}
             aria-label={t('upstreams.form.protocol.label')}
-            aria-invalid={Boolean(error('protocol'))}
             className="grid gap-2 md:grid-cols-3"
             onValueChange={(value) => {
               const protocol = PROTOCOLS.find((item) => item === value)
-              if (protocol) switchEndpoint(draft.vendor, protocol)
+              if (protocol)
+                onFill(switchProtocol(draft, preset, protocol, stored))
             }}
           >
-            {PROTOCOLS.map((protocol) => (
+            {presetProtocols(preset).map((protocol) => (
               <ChoiceCard
                 key={protocol}
                 value={protocol}
                 title={protocolLabel(t, protocol)}
                 description={t(`upstreams.form.protocol.options.${protocol}`)}
                 detail={PROTOCOL_PATHS[protocol]}
-                unavailable={
-                  supportsProtocol(draft.vendor, protocol)
-                    ? undefined
-                    : t('upstreams.form.protocol.unsupported', {
-                        vendor: vendorLabel(t, draft.vendor),
-                      })
-                }
               />
             ))}
           </RadioGroup>
@@ -334,7 +496,11 @@ export function UpstreamForm({
         <SettingField
           label={t('upstreams.form.baseUrl.label')}
           htmlFor="upstream-base-url"
-          description={t('upstreams.form.baseUrl.description')}
+          description={t(
+            preset && usesDefaultUrl
+              ? 'upstreams.form.baseUrl.presetDescription'
+              : 'upstreams.form.baseUrl.description',
+          )}
           error={error('base_url')}
         >
           <div className="grid gap-1.5">
@@ -347,7 +513,7 @@ export function UpstreamForm({
               placeholder={defaultUrl || BASE_URL_EXAMPLE}
               aria-invalid={Boolean(error('base_url'))}
               className="font-mono"
-              onChange={(event) => onChange('base_url', event.target.value)}
+              onChange={(event) => changeBaseUrl(event.target.value)}
               onBlur={() => onBlur('base_url')}
             />
             {preview ? (
@@ -375,7 +541,7 @@ export function UpstreamForm({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => onChange('base_url', correction.url)}
+                    onClick={() => changeBaseUrl(correction.url)}
                   >
                     {t(
                       correction.reason === 'anthropicVersion'
@@ -392,28 +558,17 @@ export function UpstreamForm({
             {/* The correction button already offers the default address. */}
             {!readOnly &&
             defaultUrl &&
-            !usesDefaultBaseUrl(draft) &&
+            !usesDefaultUrl &&
             correction?.url !== defaultUrl ? (
-              <button
-                type="button"
-                className="flex max-w-full min-w-0 gap-1 justify-self-start text-xs font-medium whitespace-nowrap text-foreground underline underline-offset-4"
-                onClick={() => onChange('base_url', defaultUrl)}
-              >
-                {t('upstreams.form.baseUrl.useDefault')}{' '}
-                <code className="min-w-0 truncate font-mono">{defaultUrl}</code>
-              </button>
+              <UseUrlButton
+                label={t('upstreams.form.baseUrl.useDefault')}
+                url={defaultUrl}
+                onClick={() => changeBaseUrl(defaultUrl)}
+              />
             ) : null}
           </div>
         </SettingField>
-        <ToggleRow
-          id="upstream-append-endpoint-path"
-          label={t('upstreams.form.appendEndpointPath.label')}
-          description={t('upstreams.form.appendEndpointPath.description')}
-          checked={draft.append_endpoint_path}
-          onCheckedChange={(enabled) =>
-            onChange('append_endpoint_path', enabled)
-          }
-        />
+        {custom ? endpointDetails : null}
       </SettingSection>
 
       <SettingSection
@@ -421,6 +576,7 @@ export function UpstreamForm({
         title={t('upstreams.sections.credentials.title')}
         description={t('upstreams.sections.credentials.description')}
         docs="credentials"
+        advanced={preset && !readOnly ? keyHeaderField : undefined}
       >
         {readOnly ? (
           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -468,41 +624,7 @@ export function UpstreamForm({
                 ))}
               </RadioGroup>
             </SettingField>
-            {draft.vendor === 'generic' ? (
-              <SettingField
-                label={t('upstreams.form.keyHeader.label')}
-                htmlFor="upstream-key-header"
-              >
-                <Select
-                  value={draft.key_header}
-                  disabled={keyInUrl}
-                  onValueChange={(value) => {
-                    const header = KEY_HEADERS.find((item) => item === value)
-                    if (header) onChange('key_header', header)
-                  }}
-                >
-                  <SelectTrigger
-                    id="upstream-key-header"
-                    className="w-full sm:w-96"
-                  >
-                    <SelectValue>
-                      {t(
-                        `upstreams.form.keyHeader.${keyInUrl ? 'inUrl' : KEY_HEADER_LABELS[draft.key_header]}`,
-                      )}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {KEY_HEADERS.map((header) => (
-                      <SelectItem key={header} value={header}>
-                        {t(
-                          `upstreams.form.keyHeader.${KEY_HEADER_LABELS[header]}`,
-                        )}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </SettingField>
-            ) : null}
+            {custom && draft.vendor === 'generic' ? keyHeaderField : null}
             {draft.auth_mode === 'managed' ? (
               <SettingField
                 label={
@@ -516,13 +638,30 @@ export function UpstreamForm({
                   </>
                 }
                 htmlFor="upstream-api-key"
-                description={t(
-                  addressChanged && !draft.api_key.trim()
-                    ? 'upstreams.form.apiKey.addressChanged'
-                    : keyStored
-                      ? 'upstreams.form.apiKey.storedDescription'
-                      : 'upstreams.form.apiKey.description',
-                )}
+                description={
+                  <>
+                    {t(
+                      addressChanged && !draft.api_key.trim()
+                        ? 'upstreams.form.apiKey.addressChanged'
+                        : keyStored
+                          ? 'upstreams.form.apiKey.storedDescription'
+                          : 'upstreams.form.apiKey.description',
+                    )}
+                    {preset ? (
+                      <>
+                        {' '}
+                        <ExternalTextLink
+                          href={
+                            preset.plan.api_key_url ??
+                            preset.provider.api_key_url
+                          }
+                        >
+                          {t('upstreams.form.apiKey.get')}
+                        </ExternalTextLink>
+                      </>
+                    ) : null}
+                  </>
+                }
                 error={error('api_key')}
               >
                 <Input

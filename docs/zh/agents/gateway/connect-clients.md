@@ -74,7 +74,7 @@ wire_api = "responses"
 env_key = "OPENVIKING_GATEWAY_KEY"
 ```
 
-Codex 探测 WebSocket 遇 HTTP 426 后自动回退 HTTP。用 ChatGPT 订阅可将 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 配为*通用* **Responses** 上游。
+Codex 探测 WebSocket 遇 HTTP 426 后自动回退 HTTP。用 ChatGPT 订阅可将 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 配为*自定义* **Responses** 上游。
 
 ### 聊天客户端与 SDK {#chat-clients-and-sdks}
 
