@@ -19,12 +19,14 @@ import { ActionService } from '../src/actions/service.mjs';
 import { normalizeEvent } from '../src/event.mjs';
 import { Store } from '../src/store.mjs';
 
-function makeFakeOVServer(t) {
+function makeFakeOVServer(t, { user = 'owner' } = {}) {
   const state = {
     requests: [],
     tasks: new Map(),
     watches: new Map(),
     dirs: new Set(['viking://user/owner/resources/inbox']),
+    missingUris: new Set(),
+    tagsByUri: new Map(),
     nextTask: 1,
     nextWatch: 1,
   };
@@ -54,7 +56,7 @@ function makeFakeOVServer(t) {
           : `${(body.parent || OV_DEFAULT_PARENT).replace(/^viking:\/\/~\//, 'viking://user/owner/')}/${leaf}`;
         state.tasks.set(id, {
           task_id: id,
-          task_type: 'resource_ingest',
+          task_type: 'add_resource',
           status: 'completed',
           resource_id: targetUri,
           result: { root_uri: targetUri },
@@ -73,6 +75,12 @@ function makeFakeOVServer(t) {
             last_execution_time: null,
             last_error: null,
           });
+        } else if (body.to) {
+          // Real OV backend semantics (resource_service.py:517-522):
+          // re-ingesting an explicit `to` with watch_interval=0 deactivates any existing Watch on `to`.
+          for (const w of state.watches.values()) {
+            if (w.to_uri === targetUri) w.is_active = false;
+          }
         }
         return send(200, { status: 'ok', result: { task_id: id, root_uri: targetUri } });
       }
@@ -91,8 +99,10 @@ function makeFakeOVServer(t) {
       }
       if (req.method === 'GET' && url.pathname === '/api/v1/tasks') {
         const statusFilter = url.searchParams.get('status');
+        const typeFilter = url.searchParams.get('task_type');
         let items = [...state.tasks.values()];
         if (statusFilter) items = items.filter((item) => item.status === statusFilter);
+        if (typeFilter) items = items.filter((item) => item.task_type === typeFilter);
         return send(200, { status: 'ok', result: items });
       }
       if (req.method === 'GET' && url.pathname === '/api/v1/watches') {
@@ -141,11 +151,17 @@ function makeFakeOVServer(t) {
         return send(200, { status: 'ok', result: entries, has_more: false });
       }
       if (req.method === 'GET' && url.pathname === '/api/v1/fs/ls') {
+        const targetUri = String(url.searchParams.get('uri') || '');
+        if (/^viking:\/\/system(?:\/|$)/i.test(targetUri) && url.searchParams.get('include_tags') === 'true') {
+          return send(400, { status: 'error', error: { code: 'INVALID_ARGUMENT', message: 'tags are not supported for namespace: system' } });
+        }
         const reqTags = url.searchParams.getAll('tags');
-        const allEntries = [
-          { uri: 'viking://user/owner/resources/k8s', name: 'k8s', isDir: true, tags: ['topic=k8s', 'team=infra'] },
-          { uri: 'viking://user/owner/resources/docs', name: 'docs', isDir: true, tags: ['topic=docs'] },
-        ];
+        const allEntries = /^viking:\/\/system(?:\/|$)/i.test(targetUri)
+          ? [{ uri: 'viking://system/info.md', name: 'info.md', isDir: false }]
+          : [
+            { uri: 'viking://user/owner/resources/k8s', name: 'k8s', isDir: true, tags: ['topic=k8s', 'team=infra'] },
+            { uri: 'viking://user/owner/resources/docs', name: 'docs', isDir: true, tags: ['topic=docs'] },
+          ];
         const filtered = reqTags.length
           ? allEntries.filter((e) => reqTags.every((t) => (e.tags ?? []).includes(t)))
           : allEntries;
@@ -159,6 +175,18 @@ function makeFakeOVServer(t) {
             total: 1,
           },
         });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/v1/fs/stat') {
+        const uri = String(url.searchParams.get('uri') || '').replace(/^viking:\/\/~\//, 'viking://user/owner/');
+        if (state.missingUris.has(uri)) {
+          return send(404, { status: 'error', error: { code: 'NOT_FOUND', message: 'Not found' } });
+        }
+        return send(200, { status: 'ok', result: { uri, isDir: true } });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/v1/fs/attrs/set_tags') {
+        const uri = String(body.uri || '').replace(/^viking:\/\/~\//, 'viking://user/owner/');
+        state.tagsByUri.set(uri, body.tags || []);
+        return send(200, { status: 'ok', result: { uri, tags: body.tags || [] } });
       }
       if (req.method === 'POST' && url.pathname === '/api/v1/fs/mkdir') {
         const norm = body.uri.replace(/^viking:\/\/~\//, 'viking://user/owner/');
@@ -181,7 +209,7 @@ function makeFakeOVServer(t) {
     server.listen(0, '127.0.0.1', () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-adv-'));
       const configPath = path.join(dir, 'ov.conf');
-      fs.writeFileSync(configPath, JSON.stringify({ url: `http://127.0.0.1:${server.address().port}` }));
+      fs.writeFileSync(configPath, JSON.stringify({ url: `http://127.0.0.1:${server.address().port}`, ...(user ? { user } : {}) }));
       t.after(() => {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });
@@ -281,10 +309,12 @@ describe('Advanced OpenViking ingest, watch, tasks, and guardrails', () => {
 
     const first = await client.addResource({ url: 'https://example.com/dup', to: 'viking://~/resources/dup' });
     assert.equal(first.data.watch_enabled, true);
-    // Re-importing same source skips creating duplicate watch
+    // Re-importing same source on exact `to` triggers existing active Watch instead of creating a duplicate or deactivating it
     const second = await client.addResource({ url: 'https://example.com/dup', to: 'viking://~/resources/dup' });
-    assert.equal(second.data.watch_enabled, false);
+    assert.equal(second.data.watch_enabled, true);
+    assert.equal(second.data.watch_triggered, true);
     assert.equal(ov.state.watches.size, 1);
+    assert.equal([...ov.state.watches.values()][0].is_active, true);
 
     // Fill up to OV_MAX_WATCHES_PER_INSTANCE
     for (let i = 2; i <= OV_MAX_WATCHES_PER_INSTANCE; i++) {
@@ -558,8 +588,14 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
       watch_interval: 1440,
       is_active: true,
     });
-    ov.state.tasks.set('t-run', { task_id: 't-run', status: 'running', task_type: 'resource_ingest', resource_id: 'viking://user/owner/resources/inbox/new-doc' });
-    ov.state.tasks.set('t-fail', { task_id: 't-fail', status: 'failed', task_type: 'resource_ingest', resource_id: 'viking://user/owner/resources/inbox/bad', error: 'timeout https://secret.internal/x' });
+    ov.state.tasks.set('t-run', { task_id: 't-run', status: 'running', task_type: 'add_resource', resource_id: 'viking://user/owner/resources/inbox/new-doc' });
+    ov.state.tasks.set('t-fail', { task_id: 't-fail', status: 'failed', task_type: 'add_resource', resource_id: 'viking://user/owner/resources/inbox/bad', error: 'timeout https://secret.internal/x ssh://git@priv/repo /opt/secret/key' });
+    // Non-resource tasks (session_commit / compile) must NOT leak into /ov resources
+    ov.state.tasks.set('t-sess', { task_id: 't-sess', status: 'running', task_type: 'session_commit', resource_id: 'session-1' });
+    ov.state.tasks.set('t-comp', { task_id: 't-comp', status: 'failed', task_type: 'compile', resource_id: 'compile-1', error: 'compile error' });
+    // An in-progress directory without abstract should show [处理中] and NOT be duplicated in L0/L1 未就绪
+    ov.state.dirs.add('viking://user/owner/resources/pending-inprog');
+    ov.state.tasks.set('t-run-dir', { task_id: 't-run-dir', status: 'running', task_type: 'add_resource', resource_id: 'viking://user/owner/resources/pending-inprog' });
 
     const ownerEvent = { chatType: 'p2p', senderType: 'user', senderId: 'ou_owner' };
     const connectors = { isOwner: () => true };
@@ -568,12 +604,16 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
     assert.equal(resView.ok, true);
     assert.ok(resView.text.includes('k8s/ [tags: topic=k8s, team=infra] [Watch: 运行中 1440m]'));
     assert.ok(resView.text.includes('pending-dir/ [L0/L1未就绪]'));
-    assert.ok(resView.text.includes('正在排队/处理中（1 条）'));
+    assert.ok(resView.text.includes('正在排队/处理中（2 条）'));
     assert.ok(resView.text.includes('近期失败（1 条）'));
+    assert.ok(!resView.text.includes('session_commit'));
+    assert.ok(!resView.text.includes('compile-1'));
     assert.ok(!resView.text.includes('secret.internal'));
+    assert.ok(!resView.text.includes('git@priv'));
+    assert.ok(!resView.text.includes('/opt/secret'));
   });
 
-  it('supports moving resources via openviking_write(move_from) with auto-mkdir and blocks reserved/non-owner/external moves', async (t) => {
+  it('supports moving resources via openviking_write(move_from) with auto-mkdir and blocks reserved/non-owner/external/overlap/cross-user/missing moves', async (t) => {
     const ov = await makeFakeOVServer(t);
     const client = new OVToolClient({ configPath: ov.configPath });
     ov.state.watches.set('w-mv', {
@@ -592,8 +632,266 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
     assert.ok(ov.state.dirs.has('viking://user/owner/resources/k8s'));
     assert.equal(ov.state.watches.get('w-mv').to_uri, 'viking://user/owner/resources/k8s/k8s-arch');
 
+    // Moving back into inbox/ creates inbox parent if needed
+    ov.state.dirs.delete('viking://user/owner/resources/inbox');
+    const back = await client.moveResource({
+      from_uri: 'viking://~/resources/k8s/k8s-arch',
+      to_uri: 'viking://~/resources/inbox/k8s-arch',
+    });
+    assert.equal(back.data.to_uri, 'viking://~/resources/inbox/k8s-arch');
+    assert.ok(ov.state.dirs.has('viking://user/owner/resources/inbox'));
+
+    // Subtree overlap must be rejected BEFORE any mkdir/mv
+    const mkdirBeforeOverlap = ov.state.requests.filter((r) => r.path === '/api/v1/fs/mkdir').length;
+    await assert.rejects(
+      () => client.moveResource({ from_uri: 'viking://~/resources/k8s', to_uri: 'viking://~/resources/k8s/sub/k8s' }),
+      (err) => err.code === 'invalid_input',
+    );
+    await assert.rejects(
+      () => client.moveResource({ from_uri: 'viking://~/resources/k8s/sub', to_uri: 'viking://~/resources/k8s' }),
+      (err) => err.code === 'invalid_input',
+    );
+    assert.equal(ov.state.requests.filter((r) => r.path === '/api/v1/fs/mkdir').length, mkdirBeforeOverlap);
+
+    // Missing source (404 from fs/stat) must fail BEFORE mkdir so no orphan dir is created
+    ov.state.missingUris.add('viking://user/owner/resources/inbox/missing-doc');
+    await assert.rejects(
+      () => client.moveResource({ from_uri: 'viking://~/resources/inbox/missing-doc', to_uri: 'viking://~/resources/orphan-dir/missing-doc' }),
+      (err) => err.code === 'openviking_not_found',
+    );
+    assert.ok(!ov.state.dirs.has('viking://user/owner/resources/orphan-dir'));
+
+    // Cross-user URI rejected when configured user is known
+    await assert.rejects(
+      () => client.moveResource({ from_uri: 'viking://user/other/resources/inbox/a', to_uri: 'viking://~/resources/k8s/a' }),
+      (err) => err.code === 'invalid_input',
+    );
+
     await assert.rejects(() => client.moveResource({ from_uri: 'viking://~/resources/inbox', to_uri: 'viking://~/resources/archive' }), (err) => err.code === 'invalid_input');
     await assert.rejects(() => client.moveResource({ from_uri: 'viking://~/memories/a', to_uri: 'viking://~/resources/k8s/a' }), (err) => err.code === 'openviking_reserved_target');
     await assert.rejects(() => client.moveResource({ from_uri: 'viking://~/resources/inbox/a', to_uri: 'viking://~/skills/a' }), (err) => err.code === 'openviking_reserved_target');
+  });
+
+  it('preserves active Watch on exact `to` re-import via trigger + set_tags instead of deactivating it (P1-1)', async (t) => {
+    const ov = await makeFakeOVServer(t);
+    const client = new OVToolClient({ configPath: ov.configPath });
+
+    // 1. Initial ingest creates active Watch on exact `to`
+    const first = await client.addResource({
+      url: 'https://example.com/k8s-guide',
+      to: 'viking://~/resources/k8s/guide',
+      tags: ['topic=k8s'],
+    });
+    assert.equal(first.data.watch_enabled, true);
+    const watch = [...ov.state.watches.values()][0];
+    assert.equal(watch.is_active, true);
+
+    // 2. Re-importing same `to` without watch_interval=0 triggers existing Watch & updates tags; MUST NOT deactivate Watch
+    const resReqsBefore = ov.state.requests.filter((r) => r.path === '/api/v1/resources').length;
+    const second = await client.addResource({
+      url: 'https://example.com/k8s-guide',
+      to: 'viking://~/resources/k8s/guide',
+      tags: ['topic=k8s', 'project=ov'],
+      tag_mode: 'append',
+    });
+    assert.equal(second.data.watch_enabled, true);
+    assert.equal(second.data.watch_triggered, true);
+    assert.equal(second.data.tags_updated, true);
+    assert.equal(second.data.existing_watch_id, watch.task_id);
+    assert.equal(ov.state.watches.get(watch.task_id).is_active, true);
+    assert.equal(ov.state.requests.filter((r) => r.path === '/api/v1/resources').length, resReqsBefore);
+    assert.deepEqual(ov.state.tagsByUri.get('viking://user/owner/resources/k8s/guide'), ['topic=k8s', 'project=ov']);
+
+    // 3. Explicit watch_interval=0 DOES re-ingest and deactivates the Watch (proving fake server matches real OV)
+    const cancel = await client.addResource({
+      url: 'https://example.com/k8s-guide',
+      to: 'viking://~/resources/k8s/guide',
+      watch_interval: 0,
+    });
+    assert.equal(cancel.data.watch_enabled, false);
+    assert.equal(ov.state.watches.get(watch.task_id).is_active, false);
+  });
+
+  it('rejects duplicate tag keys including multiple plain words (P1-2)', async (t) => {
+    const ov = await makeFakeOVServer(t);
+    const client = new OVToolClient({ configPath: ov.configPath });
+
+    await assert.rejects(
+      () => client.addResource({ url: 'https://example.com/dup-plain', tags: ['k8s', 'networking'], watch_interval: 0 }),
+      (err) => err.code === 'invalid_input' && /Duplicate tag key "topic"/i.test(err.message),
+    );
+    await assert.rejects(
+      () => client.find({ query: 'k8s', tags: ['topic=a', 'Topic=b'] }),
+      (err) => err.code === 'invalid_input' && /Duplicate tag key "topic"/i.test(err.message),
+    );
+    await assert.rejects(
+      () => client.list({ uri: 'viking://~/resources', tags: ['k8s', 'topic=net'] }),
+      (err) => err.code === 'invalid_input' && /Duplicate tag key "topic"/i.test(err.message),
+    );
+
+    // Distinct keys (including 1 plain word + explicit key) succeed
+    const ok = await client.addResource({ url: 'https://example.com/ok-tags', tags: ['k8s', 'project=ov'], watch_interval: 0 });
+    assert.ok(ok.data.task_id);
+    const lastReq = ov.state.requests.filter((r) => r.path === '/api/v1/resources').at(-1);
+    assert.deepEqual(lastReq.body.tags, ['topic=k8s', 'project=ov']);
+  });
+
+  it('blocks URL fragment & cloud/signing credentials and defaults allow_embedded_credentials to watch_interval=0 (P2-2)', async (t) => {
+    const ov = await makeFakeOVServer(t);
+    const client = new OVToolClient({ configPath: ov.configPath });
+
+    for (const badUrl of [
+      'https://spa.example.com/callback#access_token=tok123',
+      'https://spa.example.com/#/auth?token=tok456',
+      'https://s3.example.com/obj?X-Amz-Credential=AKIA&X-Amz-Signature=deadbeef',
+      'https://example.com/dl?sig=abc123',
+      'https://github.com/org/repo?gh_token=ghp_xxx',
+      'https://example.com/auth?refresh_token=r1&id_token=i1',
+      'https://example.com/api?session_token=s1',
+      'https://example.com/api?x-api-key=k1',
+    ]) {
+      await assert.rejects(
+        () => client.addResource({ url: badUrl }),
+        (err) => err.code === 'invalid_input',
+        `Expected credential block for ${badUrl}`,
+      );
+    }
+
+    // Allowed override without explicit watch_interval defaults to one-off snapshot (watch_interval=0)
+    const snap = await client.addResource({
+      url: 'https://spa.example.com/callback#access_token=tok123',
+      allow_embedded_credentials: true,
+    });
+    assert.equal(snap.data.embedded_credentials_allowed, true);
+    assert.equal(snap.data.watch_enabled, false);
+    assert.equal(snap.data.watch_interval, 0);
+
+    // Explicit watch_interval > 0 with allow_embedded_credentials=true still honors owner request
+    const watched = await client.addResource({
+      url: 'https://spa.example.com/callback2#token=tok999',
+      allow_embedded_credentials: true,
+      watch_interval: 60,
+    });
+    assert.equal(watched.data.watch_enabled, true);
+    assert.equal(watched.data.watch_interval, 60);
+  });
+
+  it('redacts non-HTTP git URLs and extra server paths in taskStatus, and fails closed on malformed Router events (P2-3)', async (t) => {
+    const ov = await makeFakeOVServer(t);
+    const client = new OVToolClient({ configPath: ov.configPath });
+
+    ov.state.tasks.set('task-git-err', {
+      task_id: 'task-git-err',
+      task_type: 'add_resource',
+      status: 'failed',
+      error: 'git clone failed for ssh://git@corp.internal/org/repo.git and git@github.com:priv/repo.git at file:///opt/ov/cache and /srv/data/key /root/.ssh/id_rsa /mnt/vol/x /app/secret',
+    });
+    const st = await client.taskStatus({ task_id: 'task-git-err' });
+    assert.ok(!st.data.error.includes('corp.internal'));
+    assert.ok(!st.data.error.includes('priv/repo'));
+    assert.ok(!st.data.error.includes('/opt/ov'));
+    assert.ok(!st.data.error.includes('/srv/data'));
+    assert.ok(!st.data.error.includes('/root/.ssh'));
+    assert.ok(!st.data.error.includes('/mnt/vol'));
+    assert.ok(!st.data.error.includes('/app/secret'));
+  });
+
+  it('omits include_tags on viking://system namespace to avoid OV 400 regression', async (t) => {
+    const ov = await makeFakeOVServer(t);
+    const client = new OVToolClient({ configPath: ov.configPath });
+
+    const sysList = await client.list({ uri: 'viking://system/info' });
+    assert.equal(sysList.data.entries.length, 1);
+    const sysReq = ov.state.requests.filter((r) => r.path === '/api/v1/fs/ls').at(-1);
+    assert.equal(sysReq.query.include_tags, undefined);
+
+    const resList = await client.list({ uri: 'viking://~/resources' });
+    assert.equal(resList.data.entries.length, 2);
+    const resReq = ov.state.requests.filter((r) => r.path === '/api/v1/fs/ls').at(-1);
+    assert.equal(resReq.query.include_tags, 'true');
+  });
+
+  it('enforces ActionService owner, external-chat, timer, and move_from/content mutual-exclusion rules on openviking_write', async (t) => {
+    const ov = await makeFakeOVServer(t);
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-mv-auth-'));
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const store = new Store(path.join(tmp, 'state.db'));
+    t.after(() => store.close());
+    const authority = 'auth-mv-1';
+    store.initializeCognition('pi', authority);
+
+    const ingest = (id, actorId, chatType, external) => {
+      const ev = normalizeEvent({
+        connector: 'lark',
+        instance: 'lark',
+        id,
+        kind: 'message.created',
+        occurred_at: Date.now(),
+        subject: { type: 'message', id },
+        actor: { id: actorId, type: 'user', name: actorId },
+        content: { text: 'move' },
+        conversation: { id: `chat_${id}`, type: chatType, external },
+        message: { id, type: 'text', mentions: [] },
+      });
+      const r = store.ingest(ev).inbound;
+      return store.db.prepare('SELECT seq, event_id FROM connector_events WHERE seq = ?').get(r.seq);
+    };
+    const ownerP2p = ingest('ev_owner', 'ou_owner', 'p2p', false);
+    const guestP2p = ingest('ev_guest', 'ou_guest', 'p2p', false);
+    const ownerExt = ingest('ev_ext', 'ou_owner', 'group', true);
+
+    const service = new ActionService({
+      config: { workspace: tmp, dataDir: tmp, openVikingConfigPath: ov.configPath, connectors: ['lark'] },
+      store,
+      logger: { info() {}, warn() {}, error() {}, debug() {} },
+      connectors: { isOwner: (ev) => ev?.actor?.id === 'ou_owner', owner: () => ({ id: 'ou_owner', name: 'Owner' }), manifests: () => [] },
+      hasTurnInput: () => true,
+    });
+
+    // Happy path: owner in internal chat moves resource
+    const ok = await service.call('openviking_write', {
+      move_from: 'viking://~/resources/inbox/doc1',
+      uri: 'viking://~/resources/k8s/doc1',
+      decision_id: ownerP2p.event_id,
+    }, { authority });
+    assert.equal(ok.data.to_uri, 'viking://~/resources/k8s/doc1');
+
+    // Non-owner rejected
+    await assert.rejects(
+      () => service.call('openviking_write', {
+        move_from: 'viking://~/resources/inbox/doc1',
+        uri: 'viking://~/resources/k8s/doc1',
+        decision_id: guestP2p.event_id,
+      }, { authority }),
+      (err) => err.code === 'owner_required',
+    );
+
+    // External chat rejected even for owner
+    await assert.rejects(
+      () => service.call('openviking_write', {
+        move_from: 'viking://~/resources/inbox/doc1',
+        uri: 'viking://~/resources/k8s/doc1',
+        decision_id: ownerExt.event_id,
+      }, { authority }),
+      (err) => err.code === 'external_chat_forbidden',
+    );
+
+    // Mutual exclusion: both move_from and content rejected; neither rejected
+    await assert.rejects(
+      () => service.call('openviking_write', {
+        move_from: 'viking://~/resources/inbox/doc1',
+        uri: 'viking://~/resources/k8s/doc1',
+        content: 'conflict',
+        decision_id: ownerP2p.event_id,
+      }, { authority }),
+      (err) => err.code === 'invalid_input',
+    );
+    await assert.rejects(
+      () => service.call('openviking_write', {
+        uri: 'viking://~/resources/k8s/doc1',
+        decision_id: ownerP2p.event_id,
+      }, { authority }),
+      (err) => err.code === 'invalid_input',
+    );
   });
 });

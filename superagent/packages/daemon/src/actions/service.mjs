@@ -2837,7 +2837,7 @@ export class ActionService {
           .filter((row) => this.hasTurnInput(row.seq))
         : [];
       if (recent.some((row) => {
-        try { return Boolean(normalizeEvent(JSON.parse(row.event_json)).external); } catch { return false; }
+        try { return Boolean(normalizeEvent(JSON.parse(row.event_json)).external); } catch { return true; }
       })) {
         throw blocked('external_chat_forbidden', 'Checking internal OpenViking background tasks is not allowed in external chats.');
       }

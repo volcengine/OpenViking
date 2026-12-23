@@ -54,44 +54,76 @@ const SKILL_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 const SKILL_MAX_FILES = 512;
 const SKILL_CACHE = '.openviking-skills';
 const SKILL_NAME = /^[A-Za-z0-9_-]+$/;
-const SENSITIVE_URL_QUERY_KEY = /^(?:access_token|api_?key|auth(?:_?token)?|bearer|client_secret|passwd|password|private_token|secret(?:_?key)?|token)$/i;
+const SENSITIVE_URL_QUERY_KEY = /^(?:access_token|api_?key|auth(?:_?token)?|bearer|client_secret|gh_token|github_token|id_token|passwd|password|private_token|refresh_token|secret(?:_?key)?|session_token|sig(?:nature)?|token|x-amz-(?:credential|security-token|signature)|x-api-key)$/i;
 
 function detectUrlCredentials(parsedUrl) {
   const findings = [];
   if (parsedUrl.username || parsedUrl.password) findings.push('embedded username/password');
-  const seenKeys = new Set();
+  const seenQueryKeys = new Set();
   for (const key of parsedUrl.searchParams.keys()) {
     const normalized = key.toLowerCase();
-    if (SENSITIVE_URL_QUERY_KEY.test(key) && !seenKeys.has(normalized)) {
-      seenKeys.add(normalized);
+    if (SENSITIVE_URL_QUERY_KEY.test(key) && !seenQueryKeys.has(normalized)) {
+      seenQueryKeys.add(normalized);
       findings.push(`query parameter "${key}"`);
+    }
+  }
+  const rawHash = parsedUrl.hash ? parsedUrl.hash.slice(1) : '';
+  if (rawHash && rawHash.includes('=')) {
+    const seenHashKeys = new Set();
+    const hashCandidates = [rawHash];
+    const qIdx = rawHash.indexOf('?');
+    if (qIdx !== -1) hashCandidates.push(rawHash.slice(qIdx + 1));
+    for (const candidate of hashCandidates) {
+      for (const key of new URLSearchParams(candidate).keys()) {
+        const normalized = key.toLowerCase();
+        if (SENSITIVE_URL_QUERY_KEY.test(key) && !seenHashKeys.has(normalized)) {
+          seenHashKeys.add(normalized);
+          findings.push(`fragment parameter "${key}"`);
+        }
+      }
     }
   }
   return findings;
 }
 
-// OpenViking requires strict single-'=' k=v retrieval tags; normalize harmless
-// plain topic words ("k8s" -> "topic=k8s") and trim spaces around '='.
+// OpenViking requires strict single-'=' k=v retrieval tags with unique keys
+// (backend deduplicates by key via OrderedDict). Normalize at most one plain
+// topic word ("k8s" -> "topic=k8s") and reject duplicate keys explicitly.
 function normalizeTags(tags) {
   if (tags === undefined) return undefined;
   if (!Array.isArray(tags) || tags.length > 20) {
     throw ovError('invalid_input', 'tags must be an array of at most 20 strings');
   }
   const normalized = [];
+  const seenKeys = new Map();
   for (const raw of tags) {
     const t = trimmed(raw);
     if (!t || t.length > 64) {
       throw ovError('invalid_input', 'Each tag must be a non-empty string of at most 64 characters');
     }
+    let key;
+    let value;
     if (!t.includes('=')) {
-      normalized.push(`topic=${t}`);
-      continue;
+      key = 'topic';
+      value = t;
+    } else {
+      const parts = t.split('=');
+      if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) {
+        throw ovError('invalid_input', `Each tag must use strict "key=value" format (got "${t}")`);
+      }
+      key = parts[0].trim();
+      value = parts[1].trim();
     }
-    const parts = t.split('=');
-    if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) {
-      throw ovError('invalid_input', `Each tag must use strict "key=value" format (got "${t}")`);
+    const keyLower = key.toLowerCase();
+    if (seenKeys.has(keyLower)) {
+      throw ovError(
+        'invalid_input',
+        `Duplicate tag key "${keyLower}" (${seenKeys.get(keyLower)} vs ${key}=${value}): OpenViking keeps only one value per tag key (plain words without "=" all map to "topic="). Use distinct keys such as ["topic=k8s", "project=ov"].`,
+      );
     }
-    normalized.push(`${parts[0].trim()}=${parts[1].trim()}`);
+    const formatted = `${key}=${value}`;
+    seenKeys.set(keyLower, formatted);
+    normalized.push(formatted);
   }
   return normalized;
 }
@@ -108,16 +140,26 @@ function sanitizeTaskError(raw, maxLen = 400) {
   if (!value) return null;
   return redactSensitive(
     value
-      .replace(/https?:\/\/[^\s"'<>]+/gi, '[URL]')
-      .replace(/\/(?:home|data\d*|Users|tmp|var|etc)\/[^\s"'<>]+/g, '[PATH]'),
+      .replace(/(?:https?|ssh|file):\/\/[^\s"'<>]+/gi, '[URL]')
+      .replace(/\bgit@[^\s"'<>]+/gi, '[URL]')
+      .replace(/\/(?:home|data\d*|Users|tmp|var|etc|opt|srv|root|mnt|app)\/[^\s"'<>]+/g, '[PATH]'),
   ).slice(0, maxLen);
 }
 
-function isMovableResourceUri(uri) {
-  const match = /^viking:\/\/(?:~|user\/[^/]+)\/resources\/(.+)$/.exec(uri);
+function isMovableResourceUri(uri, configuredUser = '') {
+  const match = /^viking:\/\/(~|user\/([^/]+))\/resources\/(.+)$/.exec(uri);
   if (!match) return false;
-  const rel = match[1].replace(/\/+$/, '');
+  if (match[2] && configuredUser && match[2] !== configuredUser) return false;
+  const rel = match[3].replace(/\/+$/, '');
   return Boolean(rel) && rel !== 'inbox';
+}
+
+function isCreatableResourceParentUri(uri, configuredUser = '') {
+  const match = /^viking:\/\/(~|user\/([^/]+))\/resources\/(.+)$/.exec(uri);
+  if (!match) return false;
+  if (match[2] && configuredUser && match[2] !== configuredUser) return false;
+  const rel = match[3].replace(/\/+$/, '');
+  return Boolean(rel);
 }
 
 // One model-readable code per failure of the shared connection.
@@ -494,8 +536,12 @@ export class OVToolClient {
     const tagQuery = normalizedTags?.length
       ? normalizedTags.map((t) => `&tags=${encodeURIComponent(t)}`).join('')
       : '';
+    // OpenViking's viking://system namespace is FILE_ONLY (supports_tags=False)
+    // and rejects include_tags=true with HTTP 400; omit it unless tags were requested.
+    const isSystemNs = /^viking:\/\/system(?:\/|$)/i.test(String(uri ?? '').trim());
+    const includeTagsParam = (!isSystemNs || normalizedTags?.length) ? '&include_tags=true' : '';
     const data = await this.call(`/api/v1/fs/ls?uri=${encodeURIComponent(uri)}&recursive=${recursive ? 'true' : 'false'}`
-      + `&node_limit=${Number(limit) || 100}&offset=${Math.max(0, Number(offset) || 0)}&output=original&include_tags=true${tagQuery}`,
+      + `&node_limit=${Number(limit) || 100}&offset=${Math.max(0, Number(offset) || 0)}&output=original${includeTagsParam}${tagQuery}`,
     undefined, this.readTimeoutMs);
     const page = (Array.isArray(data.result) ? data.result : []).slice(0, 200);
     const hasMore = Boolean(data.has_more);
@@ -710,6 +756,11 @@ export class OVToolClient {
           );
         }
         embeddedCredentialsAllowed = true;
+        // Avoid persisting a credential-bearing URL into the Watch table unless
+        // the owner explicitly requested a positive watch_interval.
+        if (!explicitWatchRequested) {
+          effectiveWatchInterval = 0;
+        }
       }
       source = { path: value };
     }
@@ -733,6 +784,41 @@ export class OVToolClient {
           return true;
         });
         if (duplicate) {
+          // On exact `to` with an active Watch, re-submitting POST /api/v1/resources
+          // with watch_interval=0 triggers OV's `_handle_watch_task_cancellation`
+          // and silently deactivates the Watch. Update tags (if any) and trigger
+          // the existing Watch directly instead.
+          if (to && duplicate.is_active !== false && duplicate.task_id) {
+            const targetUri = trimmed(duplicate.to_uri) || to;
+            let tagsUpdated = false;
+            if (normalizedTags?.length) {
+              await this.call('/api/v1/fs/attrs/set_tags', {
+                uri: targetUri,
+                tags: normalizedTags,
+                mode: tag_mode || 'replace',
+                recursive: true,
+              });
+              tagsUpdated = true;
+            }
+            await this.call(`/api/v1/watches/${encodeURIComponent(duplicate.task_id)}/trigger`, {});
+            const tagNote = tagsUpdated ? ' Tags updated.' : '';
+            return {
+              text: `Existing active Watch (${duplicate.task_id} -> ${targetUri}) already monitors this source; triggered an immediate refresh instead of re-ingesting with watch_interval=0 (which would deactivate the Watch).${tagNote} `
+                + 'Reply to the owner now without polling or sleeping; inspect later with openviking_list and openviking_read.',
+              data: {
+                task_id: null,
+                root_uri: targetUri,
+                target: targetUri,
+                watch_interval: Number(duplicate.watch_interval ?? effectiveWatchInterval),
+                watch_enabled: true,
+                existing_watch_id: duplicate.task_id,
+                watch_triggered: true,
+                ...(tagsUpdated ? { tags_updated: true } : {}),
+                ...(embeddedCredentialsAllowed ? { embedded_credentials_allowed: true } : {}),
+                in_inbox: false,
+              },
+            };
+          }
           existingWatch = duplicate;
           effectiveWatchInterval = 0;
         } else if (watches.length >= OV_MAX_WATCHES_PER_INSTANCE) {
@@ -770,10 +856,12 @@ export class OVToolClient {
     const watchNote = effectiveWatchInterval > 0
       ? ` Watch enabled (every ${effectiveWatchInterval} min).`
       : existingWatch
-        ? ` Existing Watch (${existingWatch.task_id}${existingWatch.to_uri ? ` -> ${existingWatch.to_uri}` : ''}) already monitors this source; skipped creating a duplicate Watch.`
+        ? ` Existing ${existingWatch.is_active === false ? 'paused ' : ''}Watch (${existingWatch.task_id}${existingWatch.to_uri ? ` -> ${existingWatch.to_uri}` : ''}) already monitors this source; skipped creating a duplicate Watch.`
         : watchLimitDegraded
           ? ` Watch limit (${OV_MAX_WATCHES_PER_INSTANCE}) reached; ingested without auto-enabling Watch.`
-          : '';
+          : embeddedCredentialsAllowed && !explicitWatchRequested
+            ? ' Saved as a one-off snapshot (Watch not auto-enabled for URLs carrying embedded credentials).'
+            : '';
     return {
       text: `Resource accepted${rootUri ? `: ${rootUri}` : ''} (processing in the background${taskId ? `, task_id=${taskId}` : ''}).${watchNote} `
         + 'Reply to the owner now without polling or sleeping; only call openviking_task_status later if asked to check progress, or inspect later with openviking_list and openviking_read.',
@@ -898,11 +986,12 @@ export class OVToolClient {
 
   async tree({ uri, level_limit = 3, node_limit = 200, include_abstract = true, include_overview = false, include_tags = true } = {}) {
     const target = normalizeOVUri(uri);
+    const isSystemNs = target === 'viking://system' || target.startsWith('viking://system/');
     const data = await this.call(
       `/api/v1/fs/tree?uri=${encodeURIComponent(target)}&output=agent&level_limit=${Math.max(1, Math.min(10, Number(level_limit) || 3))}`
       + `&node_limit=${Math.max(1, Math.min(1000, Number(node_limit) || 200))}`
       + `&include_abstract=${include_abstract ? 'true' : 'false'}&include_overview=${include_overview ? 'true' : 'false'}`
-      + `&include_tags=${include_tags ? 'true' : 'false'}`,
+      + (include_tags && !isSystemNs ? '&include_tags=true' : ''),
       undefined, this.readTimeoutMs,
     );
     const entries = Array.isArray(data?.result) ? data.result : [];
@@ -916,16 +1005,22 @@ export class OVToolClient {
     const from = normalizeOVUri(from_uri);
     const to = normalizeOVUri(to_uri);
     if (from === to) throw ovError('invalid_input', 'from_uri and to_uri must differ');
+    if (to.startsWith(`${from}/`) || from.startsWith(`${to}/`)) {
+      throw ovError('invalid_input', 'Cannot move a resource into or out of its own subtree');
+    }
     const reservedFrom = reservedTarget(from, { replaces: true });
     const reservedTo = reservedTarget(to, { replaces: true });
     if (reservedFrom || reservedTo) {
       throw ovError('openviking_reserved_target', `${reservedFrom || reservedTo}/ is kept by the daemon and cannot be moved`);
     }
-    if (!isMovableResourceUri(from) || !isMovableResourceUri(to)) {
-      throw ovError('invalid_input', 'Moving resources is restricted to items under viking://~/resources/ (and cannot move the inbox root itself)');
+    let configuredUser = '';
+    try { configuredUser = this.conn().user || ''; } catch { /* surfaced on API call */ }
+    if (!isMovableResourceUri(from, configuredUser) || !isMovableResourceUri(to, configuredUser)) {
+      throw ovError('invalid_input', 'Moving resources is restricted to items under your own viking://~/resources/ (and cannot move the inbox root itself)');
     }
+    await this.call(`/api/v1/fs/stat?uri=${encodeURIComponent(from)}`, undefined, this.readTimeoutMs);
     const parentUri = to.slice(0, to.lastIndexOf('/'));
-    if (isMovableResourceUri(parentUri)) {
+    if (isCreatableResourceParentUri(parentUri, configuredUser) && !reservedTarget(parentUri, { replaces: true })) {
       await this.call('/api/v1/fs/mkdir', { uri: parentUri }).catch((err) => {
         if (err?.code !== 'openviking_conflict' && err?.httpStatus !== 409) throw err;
       });

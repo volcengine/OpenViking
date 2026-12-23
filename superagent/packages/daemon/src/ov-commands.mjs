@@ -31,9 +31,17 @@ function sanitizeDisplayError(raw, maxLen = 80) {
   if (!text) return '';
   return redactSensitive(
     text
-      .replace(/https?:\/\/[^\s"'<>]+/gi, '[URL]')
-      .replace(/\/(?:home|data\d*|Users|tmp|var|etc)\/[^\s"'<>]+/g, '[PATH]'),
+      .replace(/(?:https?|ssh|file):\/\/[^\s"'<>]+/gi, '[URL]')
+      .replace(/\bgit@[^\s"'<>]+/gi, '[URL]')
+      .replace(/\/(?:home|data\d*|Users|tmp|var|etc|opt|srv|root|mnt|app)\/[^\s"'<>]+/g, '[PATH]'),
   ).slice(0, maxLen);
+}
+
+function sanitizeResourceLabel(raw, maxLen = 120) {
+  const text = String(raw ?? '').trim();
+  if (!text) return '-';
+  if (text.startsWith('viking://')) return text.slice(0, maxLen);
+  return sanitizeDisplayError(text, maxLen) || '-';
 }
 
 export async function executeOVCommand(parsed, ctx = {}) {
@@ -97,7 +105,7 @@ export async function executeOVResourcesCommand(parsed, { event, connectors, ovT
           throw err;
         }),
       ovTools.listWatches({ active_only: false }).catch(() => ({ data: { tasks: [] } })),
-      ovTools.listTasks({ limit: 50 }).catch(() => ({ data: { tasks: [] } })),
+      ovTools.listTasks({ task_type: 'add_resource', limit: 50 }).catch(() => ({ data: { tasks: [] } })),
     ]);
 
     const entries = Array.isArray(treeRes?.data?.entries) ? treeRes.data.entries : [];
@@ -128,8 +136,9 @@ export async function executeOVResourcesCommand(parsed, { event, connectors, ovT
       visibleEntries.push({ ...entry, _norm: norm, _leaf: leaf });
     }
 
-    const activeTasks = tasks.filter((t) => ['pending', 'running', 'cancelling'].includes(String(t?.status ?? '').toLowerCase()));
-    const failedTasks = tasks.filter((t) => String(t?.status ?? '').toLowerCase() === 'failed').slice(0, 5);
+    const resourceTasks = tasks.filter((t) => !t?.task_type || String(t.task_type).toLowerCase() === 'add_resource');
+    const activeTasks = resourceTasks.filter((t) => ['pending', 'running', 'cancelling'].includes(String(t?.status ?? '').toLowerCase()));
+    const failedTasks = resourceTasks.filter((t) => String(t?.status ?? '').toLowerCase() === 'failed').slice(0, 5);
     const activeTargetUris = new Set(
       activeTasks.flatMap((t) => [t?.resource_id, t?.result?.root_uri]).map(normResourceUri).filter(Boolean),
     );
@@ -154,7 +163,7 @@ export async function executeOVResourcesCommand(parsed, { event, connectors, ovT
       const entryTags = Array.isArray(entry.tags) ? entry.tags.filter(Boolean) : [];
       const tagsBadge = entryTags.length ? ` [tags: ${entryTags.join(', ')}]` : '';
       const readyBadge = isInProgress ? ' [处理中]' : (isDir && !hasAbstract ? ' [L0/L1未就绪]' : '');
-      if (isDir && !hasAbstract) {
+      if (isDir && !hasAbstract && !isInProgress) {
         notReadyItems.push(entry._norm);
       }
       if (treeLines.length < 60) {
@@ -174,7 +183,7 @@ export async function executeOVResourcesCommand(parsed, { event, connectors, ovT
 
     if (activeTasks.length) {
       const lines = activeTasks.slice(0, 8).map((t) =>
-        `- \`${t.task_id}\` [${t.status}] ${t.task_type || 'task'} | ${t.resource_id || t.result?.root_uri || '-'}`,
+        `- \`${t.task_id}\` [${t.status}] ${t.task_type || 'task'} | ${sanitizeResourceLabel(t.resource_id || t.result?.root_uri)}`,
       );
       sections.push(`正在排队/处理中（${activeTasks.length} 条）：\n${lines.join('\n')}`);
     } else {
@@ -191,7 +200,7 @@ export async function executeOVResourcesCommand(parsed, { event, connectors, ovT
     if (failedTasks.length) {
       const lines = failedTasks.map((t) => {
         const err = sanitizeDisplayError(t.error, 80);
-        return `- \`${t.task_id}\` [failed] ${t.resource_id || t.task_type || '-'}${err ? ` | ${err}` : ''}`;
+        return `- \`${t.task_id}\` [failed] ${sanitizeResourceLabel(t.resource_id || t.task_type)}${err ? ` | ${err}` : ''}`;
       });
       sections.push(`近期失败（${failedTasks.length} 条）：\n${lines.join('\n')}`);
     } else {

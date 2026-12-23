@@ -818,7 +818,7 @@ describe('OpenViking tool client', () => {
     const source = 'https://ov.test/file?signature=private';
     const error = { code: 'UNAVAILABLE', message: `Source URL returned HTTP 503: ${source}`, details: { source } };
     const ov = client({ url: 'http://ov.test' }, { fetch: async () => Response.json({ error }, { status: 503 }) });
-    await assert.rejects(ov.addResource({ url: source }), {
+    await assert.rejects(ov.addResource({ url: source, allow_embedded_credentials: true }), {
       code: 'openviking_unavailable', message: 'OpenViking request failed (HTTP 503): UNAVAILABLE: Source URL returned HTTP 503: [URL]',
     });
   });
