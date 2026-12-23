@@ -20,7 +20,7 @@ from psycopg import AsyncClientCursor, AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 from sqlalchemy.util.concurrency import await_only, greenlet_spawn
 
-from openviking_cli.utils.async_utils import run_async
+from openviking_cli.utils.async_utils import cpu_offload_context, run_async
 
 logger = logging.getLogger(__name__)
 
@@ -287,7 +287,12 @@ class AsyncOperations:
             autocommit = self._autocommit_read.set(False)
             try:
                 await self.open()
-                return await greenlet_spawn(func, *args, **kwargs)
+
+                def invoke_with_offload():
+                    with cpu_offload_context():
+                        return func(*args, **kwargs)
+
+                return await greenlet_spawn(invoke_with_offload)
             finally:
                 self._autocommit_read.reset(autocommit)
                 self._reading.reset(role)

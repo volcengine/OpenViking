@@ -394,6 +394,38 @@ async def test_dense_cancellation_reuses_connection_and_close_drains(dense_confi
         await facade.call("close")
 
 
+async def test_batch_encoding_and_hybrid_ranking_leave_runtime_loop(adapter, monkeypatch):
+    runtime = adapter._conn.runtime
+    raw = adapter.get_collection()._Collection__collection
+    seen = []
+    original_prepare = raw._prepare_upsert_records
+
+    def prepare_spy(*args, **kwargs):
+        seen.append(("encode", runtime.in_runtime_loop()))
+        return original_prepare(*args, **kwargs)
+
+    original_row = raw._row_to_dict
+
+    def row_spy(*args, **kwargs):
+        seen.append(("rank", runtime.in_runtime_loop()))
+        return original_row(*args, **kwargs)
+
+    monkeypatch.setattr(raw, "_prepare_upsert_records", prepare_spy)
+    monkeypatch.setattr(raw, "_row_to_dict", row_spy)
+    facade = _AsyncVectorAdapter(adapter)
+    await facade.call(
+        "upsert",
+        [
+            {"id": "a", "vector": [1, 0, 0], "sparse_vector": {"hello": 2}},
+            {"id": "b", "vector": [0, 1, 0], "sparse_vector": {"hello": 1}},
+        ],
+    )
+    records = await facade.call("query", query_vector=[1, 0, 0], sparse_query_vector={"hello": 1})
+    assert records and records[0]["id"] == "a"
+    assert ("encode", False) in seen
+    assert ("rank", False) in seen
+
+
 async def test_native_get_skips_greenlet_bridge_and_uses_async_read_pool(adapter, monkeypatch):
     seed(adapter)
     facade = _AsyncVectorAdapter(adapter)

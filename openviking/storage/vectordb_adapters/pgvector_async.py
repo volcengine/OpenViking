@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 from openviking.storage.errors import CollectionNotFoundError
@@ -145,7 +146,14 @@ class AsyncDenseReader:
                 await cur.execute(sql, params)
                 columns = [desc.name for desc in cur.description]
                 rows = await cur.fetchall()
-        return self.adapter._query_records(collection._dense_result(index, metric, columns, rows))
+
+        def finalize():
+            result = collection._dense_result(index, metric, columns, rows)
+            return self.adapter._query_records(result)
+
+        if len(rows) > 64:
+            return await asyncio.to_thread(finalize)
+        return finalize()
 
     async def close(self):
         # The adapter owns the shared async read pool and closes it.

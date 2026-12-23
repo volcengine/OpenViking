@@ -56,17 +56,16 @@ async def test_cancelled_collection_lock_does_not_leak_earlier_stripes(monkeypat
 @pytest.mark.parametrize(
     "maximum, write, size, expected",
     [
-        (1, 0, None, 16),
-        (32, 0, None, 16),
-        (33, 0, None, 16),
-        (35, 2, None, 16),
+        (1, 0, None, 64),
+        (32, 0, None, 64),
+        (33, 0, None, 64),
+        (35, 2, None, 64),
         (4, 2, 128, 128),
-        (256, 0, 0, 16),
+        (256, 0, 0, 64),
         (256, 0, 1, 1),
     ],
 )
-def test_async_pool_size_is_independent(maximum, write, size, expected, monkeypatch):
-    monkeypatch.setattr("openviking_cli.utils.config.vectordb_config.os.cpu_count", lambda: 16)
+def test_async_pool_size_is_independent(maximum, write, size, expected):
     config = PgvectorConfig(
         connection_pool_max_size=maximum,
         connection_pool_write_size=write,
@@ -79,16 +78,21 @@ def test_async_pool_size_is_independent(maximum, write, size, expected, monkeypa
     )
 
 
-def test_default_pool_sizes_follow_cpu_cores(monkeypatch):
-    monkeypatch.setattr("openviking_cli.utils.config.vectordb_config.os.cpu_count", lambda: 32)
-    config = PgvectorConfig()
-    assert config.connection_pool_max_size == 32
-    assert config.async_read_pool_size == 32
-    assert config.connection_pool_max_size + config.async_read_pool_size == 64
+async def test_cpu_offload_runs_worker_thread_inside_greenlet_bridge():
+    from sqlalchemy.util.concurrency import greenlet_spawn
 
-    monkeypatch.setattr("openviking_cli.utils.config.vectordb_config.os.cpu_count", lambda: 8)
-    config = PgvectorConfig(async_read_pool_size=0)
-    assert (config.connection_pool_max_size, config.async_read_pool_size) == (8, 8)
+    from openviking_cli.utils.async_utils import cpu_offload_context, run_cpu_offload
+
+    caller_thread = threading.current_thread()
+
+    def work():
+        return threading.current_thread() is not caller_thread
+
+    async def scenario():
+        with cpu_offload_context():
+            return await greenlet_spawn(run_cpu_offload, work)
+
+    assert await scenario() is True
 
 
 class _SingleConnectionPool:

@@ -22,6 +22,7 @@ from openviking_cli.exceptions import (
     ResourceExhaustedError,
     UnimplementedError,
 )
+from openviking_cli.utils.async_utils import run_cpu_offload
 
 from .sql import (
     _DISTANCE_OP,
@@ -216,6 +217,49 @@ def time_decay_factor(value: Any, spec) -> float:
         return 1.0
     elapsed = max(0.0, abs(spec.origin_ms - timestamp) - spec.offset_ms)
     return math.exp(math.log(spec.decay) * elapsed / spec.scale_ms)
+
+
+def _build_ranked_result(
+    rows,
+    columns,
+    *,
+    metric,
+    has_dense,
+    has_sparse,
+    alpha,
+    spec,
+    return_detail_info,
+    limit,
+    offset,
+    row_to_dict,
+) -> SearchResult:
+    items = []
+    for row in rows:
+        # Ranking columns are positional so same-named schema fields survive.
+        record = row_to_dict(row[:-3], columns[:-3])
+        dense_distance, sparse_score, timestamp = row[-3:]
+        sparse_score = float(sparse_score)
+        if not math.isfinite(sparse_score):
+            raise ValueError("openGauss sparse dot product must be finite")
+        dense_score = _distance_to_similarity(metric, dense_distance) if has_dense else 0.0
+        if has_dense and (dense_distance is None or not math.isfinite(float(dense_distance))):
+            raise ValueError("openGauss dense candidate distance must be finite")
+        origin_score = (
+            (1 - alpha) * dense_score + alpha * sparse_score
+            if has_dense and has_sparse
+            else dense_score
+            if has_dense
+            else sparse_score
+        )
+        factor = _time_decay_factor(timestamp, spec) if spec is not None else None
+        score = origin_score * factor if factor is not None else origin_score
+        item = SearchItemResult(id=record.pop("id"), fields=record, score=score)
+        if return_detail_info and spec is not None:
+            item.origin_score = origin_score
+            item.addition_score = factor
+        items.append(item)
+    items.sort(key=lambda item: (-item.score, str(item.id)))
+    return SearchResult(data=items[offset : offset + limit])
 
 
 class OpenGaussRetrievalMixin:
@@ -620,30 +664,17 @@ class OpenGaussRetrievalMixin:
             raise
         finally:
             cursor.close()
-        items = []
-        for row in rows:
-            # Ranking columns are positional so same-named schema fields survive.
-            record = self._row_to_dict(row[:-3], columns[:-3])
-            dense_distance, sparse_score, timestamp = row[-3:]
-            sparse_score = float(sparse_score)
-            if not math.isfinite(sparse_score):
-                raise ValueError("openGauss sparse dot product must be finite")
-            dense_score = _distance_to_similarity(metric, dense_distance) if has_dense else 0.0
-            if has_dense and (dense_distance is None or not math.isfinite(float(dense_distance))):
-                raise ValueError("openGauss dense candidate distance must be finite")
-            origin_score = (
-                (1 - alpha) * dense_score + alpha * sparse_score
-                if has_dense and has_sparse
-                else dense_score
-                if has_dense
-                else sparse_score
-            )
-            factor = _time_decay_factor(timestamp, spec) if spec is not None else None
-            score = origin_score * factor if factor is not None else origin_score
-            item = SearchItemResult(id=record.pop("id"), fields=record, score=score)
-            if return_detail_info and spec is not None:
-                item.origin_score = origin_score
-                item.addition_score = factor
-            items.append(item)
-        items.sort(key=lambda item: (-item.score, str(item.id)))
-        return SearchResult(data=items[offset : offset + limit])
+        return run_cpu_offload(
+            _build_ranked_result,
+            rows,
+            columns,
+            metric=metric,
+            has_dense=has_dense,
+            has_sparse=has_sparse,
+            alpha=alpha,
+            spec=spec,
+            return_detail_info=return_detail_info,
+            limit=limit,
+            offset=offset,
+            row_to_dict=self._row_to_dict,
+        )
