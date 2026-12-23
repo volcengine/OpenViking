@@ -15,7 +15,6 @@ import {
 } from '../src/ov-tools.mjs';
 import { executeOVCommand } from '../src/ov-commands.mjs';
 import { parseCommand } from '../src/commands.mjs';
-import { createConsoleRouter, CONSOLE_ROUTER_HEADER, CONSOLE_ROUTER_TOKEN } from '../src/console-router.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { normalizeEvent } from '../src/event.mjs';
 import { Store } from '../src/store.mjs';
@@ -323,59 +322,6 @@ describe('Advanced OpenViking ingest, watch, tasks, and guardrails', () => {
     assert.equal((await executeOVCommand({ arg: 'tasks list' }, { event: ownerP2P, connectors, ovTools: client })).ok, false);
   });
 
-  it('exposes Console Router routes for OV watches and tasks', async (t) => {
-    const ov = await makeFakeOVServer(t);
-    const client = new OVToolClient({ configPath: ov.configPath });
-    await client.addResource({ url: 'https://example.com/c1', to: 'viking://~/resources/c1' });
-    const watchId = [...ov.state.watches.keys()][0];
-    const taskId = [...ov.state.tasks.keys()][0];
-
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-console-'));
-    t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-    const handle = createConsoleRouter({
-      config: { dataDir, scheduler: 'workers' },
-      runtime: { snapshot: async () => ({ runtime: 'agy', revision: 1, models: [] }) },
-      available: () => ({}),
-      ready: () => true,
-      record: () => {},
-      logger: { warn: () => {} },
-      ovTools: client,
-    });
-    const token = fs.readFileSync(path.join(dataDir, CONSOLE_ROUTER_TOKEN), 'utf8').trim();
-    const call = async (method, urlPath, bodyObj) => {
-      const payload = bodyObj ? JSON.stringify(bodyObj) : '';
-      const req = {
-        method,
-        headers: { [CONSOLE_ROUTER_HEADER]: token, ...(bodyObj ? { 'content-type': 'application/json' } : {}) },
-        socket: { remoteAddress: '127.0.0.1' },
-        async *[Symbol.asyncIterator]() { if (payload) yield Buffer.from(payload); },
-      };
-      return handle(req, new URL(`http://127.0.0.1${urlPath}`));
-    };
-
-    const listW = await call('GET', '/api/console/ov/watches');
-    assert.equal(listW.status, 200);
-    assert.equal(listW.body.tasks.length, 1);
-
-    const pauseW = await call('PATCH', `/api/console/ov/watches/${watchId}`, { is_active: false });
-    assert.equal(pauseW.status, 200);
-    assert.equal(pauseW.body.watch.is_active, false);
-
-    const trigW = await call('POST', `/api/console/ov/watches/${watchId}/trigger`);
-    assert.equal(trigW.status, 200);
-
-    const delW = await call('DELETE', `/api/console/ov/watches/${watchId}`);
-    assert.equal(delW.status, 200);
-
-    const listT = await call('GET', '/api/console/ov/tasks');
-    assert.equal(listT.status, 200);
-    assert.equal(listT.body.tasks.length, 1);
-
-    const cancelT = await call('POST', `/api/console/ov/tasks/${taskId}/cancel`);
-    assert.equal(cancelT.status, 200);
-    assert.equal(cancelT.body.status, 'cancelled');
-  });
-
   it('rejects non-owner and external-chat resource ingestion & task status in ActionService', async (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-auth-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -612,30 +558,5 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
     assert.ok(resView.text.includes('正在排队/处理中（1 条）'));
     assert.ok(resView.text.includes('近期失败（1 条）'));
     assert.ok(!resView.text.includes('secret.internal'));
-
-    // ConsoleRouter lazy ovTools getter (P2 #9) and invalid percent-encoding -> 400 (P2 #10)
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-console-lazy-'));
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    let lazyClient = null;
-    const handle = createConsoleRouter({
-      config: { dataDir: dir },
-      runtime: { snapshot: async () => ({ runtime: 'agy', model: 'm', revision: 1 }) },
-      available: () => ({}),
-      ready: () => true,
-      record: () => {},
-      logger: { warn() {}, info() {} },
-      ovTools: () => lazyClient,
-    });
-    const token = fs.readFileSync(path.join(dir, CONSOLE_ROUTER_TOKEN), 'utf8').trim();
-    const call = (method, urlPath) => handle(
-      { method, headers: { [CONSOLE_ROUTER_HEADER]: token }, socket: { remoteAddress: '127.0.0.1' }, async *[Symbol.asyncIterator]() {} },
-      new URL(`http://127.0.0.1${urlPath}`),
-    );
-    assert.equal((await call('GET', '/api/console/ov/watches')).status, 409);
-    lazyClient = client;
-    assert.equal((await call('GET', '/api/console/ov/watches')).status, 200);
-    const badEncode = await call('POST', '/api/console/ov/watches/%ZZ/trigger');
-    assert.equal(badEncode.status, 400);
-    assert.equal(badEncode.body.error, 'invalid_input');
   });
 });

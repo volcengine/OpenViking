@@ -660,7 +660,6 @@ export class PersonalAgentDaemon {
             }),
             logger: this.logger,
             tasks: this.tasks,
-            ovTools: () => (this.config.openVikingConfigPath && this.actions?.ovToolClient ? this.actions.ovToolClient() : null),
           });
         } catch (error) {
           this.logger.warn('console_router_control_unavailable', { error: safeError(error) });

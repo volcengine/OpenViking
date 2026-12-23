@@ -880,18 +880,6 @@ export class OVToolClient {
     return { text: `Found ${tasks.length} OpenViking task(s).`, data: { tasks, total: tasks.length } };
   }
 
-  async cancelTask({ task_id } = {}) {
-    const id = trimmed(task_id);
-    if (!id || id.length > 128 || /[\s/\\?#\u0000-\u001f\u007f]/.test(id)) {
-      throw ovError('invalid_input', 'task_id must be a valid task identifier');
-    }
-    const task = (await this.call(`/api/v1/tasks/${encodeURIComponent(id)}/cancel`, {}, this.timeoutMs)).result;
-    return {
-      text: `Task ${id} cancellation requested (status=${task?.status ?? 'cancelling'}).`,
-      data: { task_id: id, status: task?.status ?? 'cancelling', task },
-    };
-  }
-
   async listWatches({ active_only = false } = {}) {
     const data = (await this.call(
       `/api/v1/watches?active_only=${active_only ? 'true' : 'false'}`,
@@ -899,74 +887,6 @@ export class OVToolClient {
     )).result;
     const tasks = Array.isArray(data?.tasks) ? data.tasks : [];
     return { text: `Found ${tasks.length} watch task(s).`, data: { tasks, total: Number(data?.total ?? tasks.length) } };
-  }
-
-  async getWatch({ task_id, to_uri } = {}) {
-    const id = trimmed(task_id);
-    const uri = to_uri ? normalizeOVUri(to_uri) : '';
-    if (!id && !uri) throw ovError('invalid_input', 'Pass task_id or to_uri');
-    const route = id
-      ? `/api/v1/watches/${encodeURIComponent(id)}`
-      : `/api/v1/watches?to_uri=${encodeURIComponent(uri)}`;
-    const task = (await this.call(route, undefined, this.readTimeoutMs)).result;
-    return { text: `Watch ${task?.task_id ?? id}: active=${task?.is_active}, interval=${task?.watch_interval}m`, data: task };
-  }
-
-  async updateWatch({ task_id, to_uri, watch_interval, is_active, reason, instruction } = {}) {
-    const id = trimmed(task_id);
-    const uri = to_uri ? normalizeOVUri(to_uri) : '';
-    if (!id && !uri) throw ovError('invalid_input', 'Pass task_id or to_uri');
-    const body = {};
-    if (watch_interval !== undefined) {
-      const num = Number(watch_interval);
-      if (!Number.isFinite(num) || num < OV_MIN_WATCH_INTERVAL_MINUTES || num > OV_MAX_WATCH_INTERVAL_MINUTES) {
-        throw ovError('invalid_input', `watch_interval must be between ${OV_MIN_WATCH_INTERVAL_MINUTES} and ${OV_MAX_WATCH_INTERVAL_MINUTES} minutes`);
-      }
-      body.watch_interval = num;
-    }
-    if (is_active !== undefined) body.is_active = Boolean(is_active);
-    if (reason !== undefined) body.reason = String(reason);
-    if (instruction !== undefined) body.instruction = String(instruction);
-    const route = id
-      ? `/api/v1/watches/${encodeURIComponent(id)}`
-      : `/api/v1/watches?to_uri=${encodeURIComponent(uri)}`;
-    let updated;
-    try {
-      updated = (await this.conn().patch(route, body, { timeoutMs: this.timeoutMs })).result;
-    } catch (error) {
-      throw toolError(error);
-    }
-    return {
-      text: `Watch ${updated?.task_id ?? id} updated (active=${updated?.is_active}, interval=${updated?.watch_interval}m).`,
-      data: updated,
-    };
-  }
-
-  async triggerWatch({ task_id, to_uri } = {}) {
-    const id = trimmed(task_id);
-    const uri = to_uri ? normalizeOVUri(to_uri) : '';
-    if (!id && !uri) throw ovError('invalid_input', 'Pass task_id or to_uri');
-    const route = id
-      ? `/api/v1/watches/${encodeURIComponent(id)}/trigger`
-      : `/api/v1/watches/trigger?to_uri=${encodeURIComponent(uri)}`;
-    const result = (await this.call(route, {}, this.timeoutMs)).result;
-    return { text: `Watch ${result?.task_id ?? id} triggered.`, data: result };
-  }
-
-  async deleteWatch({ task_id, to_uri } = {}) {
-    const id = trimmed(task_id);
-    const uri = to_uri ? normalizeOVUri(to_uri) : '';
-    if (!id && !uri) throw ovError('invalid_input', 'Pass task_id or to_uri');
-    const route = id
-      ? `/api/v1/watches/${encodeURIComponent(id)}`
-      : `/api/v1/watches?to_uri=${encodeURIComponent(uri)}`;
-    let result;
-    try {
-      result = (await this.conn().delete(route, { timeoutMs: this.timeoutMs })).result;
-    } catch (error) {
-      throw toolError(error);
-    }
-    return { text: `Watch ${result?.task_id ?? id} deleted (stored knowledge preserved).`, data: result };
   }
 
   async tree({ uri, level_limit = 3, node_limit = 200, include_abstract = true, include_overview = false, include_tags = true } = {}) {
