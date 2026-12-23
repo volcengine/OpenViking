@@ -19,6 +19,7 @@ from openviking.utils.image_input import (
     encode_image_png,
     flatten_image_for_jpeg,
     image_conversion_slot,
+    image_exceeds_decode_budget,
     is_animated_or_high_bit_depth,
 )
 from openviking.utils.media_limits import is_large_image_by_size
@@ -47,26 +48,34 @@ _UNIVERSAL_IMAGE_FORMATS = {"PNG", "JPEG", "GIF", "WEBP"}
 def _prepare_decodable_image(
     content: bytes,
     image_config: ImageConfig,
+    *,
+    allow_oversized_resize: bool = False,
 ) -> tuple[bytes, str | None] | None:
     try:
-        with Image.open(io.BytesIO(content)) as img:
+        img = Image.open(io.BytesIO(content))
+    except (UnidentifiedImageError, OSError, ValueError):
+        return None
+    with img:
+        width, height = img.size
+        if not allow_oversized_resize:
             check_image_decode_budget(img)
-            width, height = img.size
-            is_large = is_large_image_by_size(
-                file_size_bytes=len(content),
-                width=width,
-                height=height,
-                config=image_config,
-            )
-            if not is_large and (img.format or "").upper() in _UNIVERSAL_IMAGE_FORMATS:
+        is_large = is_large_image_by_size(
+            file_size_bytes=len(content),
+            width=width,
+            height=height,
+            config=image_config,
+        ) or (allow_oversized_resize and image_exceeds_decode_budget(img))
+        if not is_large and (img.format or "").upper() in _UNIVERSAL_IMAGE_FORMATS:
+            return content, None
+        if is_animated_or_high_bit_depth(img):
+            if is_large and not allow_oversized_resize:
+                raise ValueError(
+                    "Animated or high-bit-depth image exceeds the "
+                    f"{image_config.preview_max_dimension} pixel long-edge limit"
+                )
+            if not is_large:
                 return content, None
-            if is_animated_or_high_bit_depth(img):
-                if is_large:
-                    raise ValueError(
-                        "Animated or high-bit-depth image exceeds the "
-                        f"{image_config.preview_max_dimension} pixel long-edge limit"
-                    )
-                return content, None
+        try:
             with image_conversion_slot():
                 if is_large:
                     return (
@@ -77,23 +86,31 @@ def _prepare_decodable_image(
                         "image/jpeg",
                     )
                 return encode_image_png(img), "image/png"
-    except (UnidentifiedImageError, OSError):
-        return None
+        except (UnidentifiedImageError, OSError, ValueError):
+            return None
 
 
 def _prepare_image_bytes_for_model(
     data: bytes | bytearray | memoryview,
     config: ImageConfig | None = None,
+    *,
+    allow_oversized_resize: bool = False,
 ) -> tuple[bytes, str | None]:
     """Return model-ready image bytes and the output MIME type when converted.
 
     Universal formats stay byte-identical unless they exceed the large-image
     limits. Other decodable formats are normalized to PNG (or JPEG when large)
-    for the model request only; stored bytes are never modified.
+    for the model request only; stored bytes are never modified. Callers that
+    downsample semantic-summary inputs opt into oversized resizing so a single
+    huge photo cannot abort a whole directory summary.
     """
     content = bytes(data)
     image_config = config or ImageConfig()
-    prepared = _prepare_decodable_image(content, image_config)
+    prepared = _prepare_decodable_image(
+        content,
+        image_config,
+        allow_oversized_resize=allow_oversized_resize,
+    )
     return prepared if prepared is not None else (content, None)
 
 
@@ -101,8 +118,12 @@ def prepare_image_bytes_for_model(
     data: bytes | bytearray | memoryview,
     config: ImageConfig | None = None,
 ) -> bytes:
-    """Prepare model-ready image bytes without changing stored originals."""
-    model_bytes, _ = _prepare_image_bytes_for_model(data, config=config)
+    """Prepare summary model inputs, downsampling oversized images safely."""
+    model_bytes, _ = _prepare_image_bytes_for_model(
+        data,
+        config=config,
+        allow_oversized_resize=True,
+    )
     return model_bytes
 
 

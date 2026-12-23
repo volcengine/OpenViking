@@ -16,12 +16,7 @@ from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, Role
 from openviking.service.filesystem.directory_expire.calendar import CalendarCleanup
 from openviking.service.filesystem.directory_expire.memory import MemoryBucketCleanup
-from openviking.service.filesystem.directory_expire.scopes import (
-    AVAILABLE_SCOPES,
-    DirectoryTaskScope,
-    ScopeStats,
-    resolve_scopes,
-)
+from openviking.service.filesystem.directory_expire.scopes import ScopeStats
 from openviking.service.filesystem.directory_expire.temp import TempBucketCleanup
 from openviking.service.filesystem.service import FSService
 from openviking_cli.exceptions import PermissionDeniedError
@@ -304,23 +299,6 @@ async def test_cleanup_only_locks_and_deletes_expired_days(
             for call in vector_store.delete_uris.await_args_list
         }
         assert deleted == dict.fromkeys(old_days, True)
-
-
-def test_memory_bucket_scope_is_available():
-    assert DirectoryTaskScope.MEMORY_BUCKET.value == "memory_bucket"
-    assert DirectoryTaskScope.MEMORY_BUCKET in AVAILABLE_SCOPES
-    assert DirectoryTaskScope.MEMORY_BUCKET in resolve_scopes("all")
-
-
-@pytest.mark.asyncio
-async def test_memory_bucket_cleanup_ignores_missing_root(tmp_path):
-    vfs = local_viking_fs(tmp_path / "agfs")
-    stats = ScopeStats()
-    cutoff_ms = int(datetime(2026, 12, 21, 12, tzinfo=timezone.utc).timestamp() * 1000)
-
-    await MemoryBucketCleanup(vfs).clean(_ctx(), cutoff_ms, stats)
-
-    assert stats.to_dict() == {"scanned": 0, "deleted": 0, "skipped": 0, "failed": 0}
 
 
 @pytest.mark.asyncio

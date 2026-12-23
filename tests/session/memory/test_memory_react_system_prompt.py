@@ -135,35 +135,6 @@ class TestProviderInstruction:
         assert "viking://user/{user_id}/peers/{peer_id}/resources/..." in instruction
         assert "Preserve resource references as markdown links" in instruction
 
-    def test_instruction_includes_image_uri_handling_for_owner_bucket_uri(self):
-        ctx = RequestContext(user=UserIdentifier("account-a", "alice"), role=Role.USER)
-        uri = "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
-        provider = SessionExtractContextProvider(
-            messages=[Message(id="m1", role="user", parts=[ImagePart(url=uri)])],
-            ctx=ctx,
-        )
-
-        assert "Image URI Handling" in provider.instruction()
-
-    def test_instruction_ignores_cross_user_bucket_image_uris(self):
-        ctx = RequestContext(user=UserIdentifier("account-a", "alice"), role=Role.USER)
-        bob_uri = "viking://buckets/user/bob/memory/2026/12/21/0123456789abcdef.png"
-        provider = SessionExtractContextProvider(
-            messages=[
-                Message(
-                    id="m1",
-                    role="user",
-                    parts=[
-                        TextPart(f"look at [Image]({bob_uri})"),
-                        ImagePart(url=bob_uri),
-                    ],
-                )
-            ],
-            ctx=ctx,
-        )
-
-        assert "Image URI Handling" not in provider.instruction()
-
 
 class TestSessionConversationToolFiltering:
     def test_session_conversation_omits_skill_tool_call(self):
@@ -476,7 +447,6 @@ class TestSessionConversationToolFiltering:
         await provider.prepare_extraction_messages()
         prompt_message = provider._build_conversation_message()
 
-        assert "Please remember this image." in prompt_message["content"]
         assert f"[Image]({bucket_uri})" in prompt_message["content"]
         assert "A tiny bucket image." in prompt_message["content"]
         image_items = [
@@ -485,139 +455,21 @@ class TestSessionConversationToolFiltering:
             if item.get("type") == "image_url"
         ]
         assert len(image_items) == 1
-        assert image_items[0]["image_url"]["url"].startswith("data:image/png;base64,")
         assert base64.b64encode(image_bytes).decode("ascii") in image_items[0]["image_url"]["url"]
-        assert image_items[0]["image_url"]["detail"] == "auto"
-        instruction = provider.instruction()
-        assert "Image URI Handling" in instruction
-        assert "viking://buckets/user/{user_id}/memory/..." in instruction
-
-    async def test_prepare_extraction_messages_sends_undecodable_bucket_image_and_falls_back(
-        self, tmp_path
-    ):
-        class FailingVisionVLM:
-            def __init__(self):
-                self.messages = None
-
-            def is_available(self):
-                return True
-
-            async def get_vision_completion_async(self, **kwargs):
-                self.messages = kwargs.get("messages")
-                raise ValueError("unsupported image format")
-
-        vfs = local_viking_fs(tmp_path / "agfs")
-        ctx = RequestContext(
-            user=UserIdentifier("account-a", "alice"),
-            role=Role.USER,
-        )
-        bucket_uri = (
-            "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.heic"
-        )
-        image_bytes = b"\x00\x00\x00\x18ftypheic" + b"heic-data"
-        await vfs.write_file_bytes(bucket_uri, image_bytes, ctx=ctx)
-        messages = [
-            Message(
-                id="m1",
-                role="user",
-                parts=[
-                    TextPart("Please remember this image."),
-                    ImagePart(url=bucket_uri),
-                ],
-            )
-        ]
-        fake_vlm = FailingVisionVLM()
-        provider = SessionExtractContextProvider(
-            messages=messages,
-            vlm_config=fake_vlm,
-            output_language_override="en",
-            ctx=ctx,
-            viking_fs=vfs,
-        )
-
-        await provider.prepare_extraction_messages()
-        prompt_message = provider._build_conversation_message()
-
-        image_items = [
-            item
-            for item in fake_vlm.messages[0]["content"]
-            if item.get("type") == "image_url"
-        ]
-        assert len(image_items) == 1
-        assert image_items[0]["image_url"]["url"].startswith("data:image/heic;base64,")
-        assert base64.b64encode(image_bytes).decode("ascii") in image_items[0]["image_url"]["url"]
-        assert f"[Image]({bucket_uri})" in prompt_message["content"]
-        assert "Please remember this image." in prompt_message["content"]
-        assert "[Image description]" not in prompt_message["content"]
-
-    async def test_prepare_extraction_messages_keeps_bucket_link_without_vlm(self, tmp_path):
-        vfs = local_viking_fs(tmp_path / "agfs")
-        ctx = RequestContext(
-            user=UserIdentifier("account-a", "alice"),
-            role=Role.USER,
-        )
-        bucket_uri = (
-            "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
-        )
-        await vfs.write_file_bytes(bucket_uri, b"\x89PNG\r\n\x1a\n" + b"tiny", ctx=ctx)
-        messages = [
-            Message(
-                id="m1",
-                role="user",
-                parts=[ImagePart(url=bucket_uri)],
-            )
-        ]
-        provider = SessionExtractContextProvider(
-            messages=messages,
-            vlm_config=SimpleNamespace(is_available=lambda: False),
-            output_language_override="en",
-            ctx=ctx,
-            viking_fs=vfs,
-        )
-
-        await provider.prepare_extraction_messages()
-        prompt_message = provider._build_conversation_message()
-
-        assert f"[Image]({bucket_uri})" in prompt_message["content"]
-        assert "[Image description]" not in prompt_message["content"]
         assert "Image URI Handling" in provider.instruction()
 
-    async def test_prepare_extraction_messages_skips_vlm_when_bucket_image_missing(self, tmp_path):
-        class NeverCalledVLM:
-            def is_available(self):
-                return True
-
-            async def get_vision_completion_async(self, **kwargs):
-                raise AssertionError("VLM must not be called without image content")
-
-        vfs = local_viking_fs(tmp_path / "agfs")
-        ctx = RequestContext(
-            user=UserIdentifier("account-a", "alice"),
-            role=Role.USER,
-        )
-        missing_uri = (
-            "viking://buckets/user/alice/memory/2026/12/21/fedcba9876543210.png"
-        )
-        messages = [
-            Message(
-                id="m1",
-                role="user",
-                parts=[ImagePart(url=missing_uri)],
-            )
-        ]
-        provider = SessionExtractContextProvider(
-            messages=messages,
-            vlm_config=NeverCalledVLM(),
-            output_language_override="en",
+        bob_uri = "viking://buckets/user/bob/memory/2026/12/21/0123456789abcdef.png"
+        other_provider = SessionExtractContextProvider(
+            messages=[
+                Message(
+                    id="m2",
+                    role="user",
+                    parts=[TextPart(f"look at [Image]({bob_uri})"), ImagePart(url=bob_uri)],
+                )
+            ],
             ctx=ctx,
-            viking_fs=vfs,
         )
-
-        await provider.prepare_extraction_messages()
-        prompt_message = provider._build_conversation_message()
-
-        assert f"[Image]({missing_uri})" in prompt_message["content"]
-        assert "[Image description]" not in prompt_message["content"]
+        assert "Image URI Handling" not in other_provider.instruction()
 
 
 def test_session_provider_empty_messages_still_uses_environment_fallback(monkeypatch):

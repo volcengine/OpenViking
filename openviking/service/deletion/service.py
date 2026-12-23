@@ -94,7 +94,10 @@ class DeletionService:
         creation_guard = (
             self._creation_blocked if self._require_registered_identity else self._is_deleting
         )
-        self._service.viking_fs.set_deletion_guard(creation_guard)
+        # File writes only need the deletion fence. Checking registered identity
+        # here would add a get_user lookup to every non-ROOT write on the hot path;
+        # missing-identity rejection stays at creation boundaries instead.
+        self._service.viking_fs.set_deletion_guard(self._is_deleting)
         get_task_tracker().set_deletion_guard(creation_guard)
         compile_service = getattr(self._service, "compile", None)
         lifecycle = getattr(compile_service, "lifecycle", None)
@@ -429,6 +432,13 @@ class DeletionService:
             if watches is not None:
                 await run_to_completion(lambda: watches.delete_tasks(account_id, user_id))
             await run_to_completion(lambda: self._cancel_tasks(account_id, user_id))
+            await run_to_completion(
+                lambda: tracker.delete_tasks(
+                    account_id,
+                    user_id,
+                    allow_active_types={"user_delete"} if user_id is None else (),
+                )
+            )
 
             vectors = self._service.viking_fs.vector_store
             if vectors is not None:
@@ -471,13 +481,6 @@ class DeletionService:
             compile_cleanup = getattr(self._service, "compile_config_cleanup", None)
             if compile_cleanup is not None:
                 await run_to_completion(lambda: compile_cleanup(account_id, user_id))
-            await run_to_completion(
-                lambda: tracker.delete_tasks(
-                    account_id,
-                    user_id,
-                    allow_active_types={"user_delete"} if user_id is None else (),
-                )
-            )
             deleted = await run_to_completion(
                 lambda: self._manager.finish_deletion(account_id, user_id, task_id)
             )

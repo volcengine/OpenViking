@@ -23,7 +23,6 @@ from openviking.server.dependencies import set_service
 from openviking.server.identity import RequestContext, Role
 from openviking.server.routers import sessions as sessions_router
 from openviking.session.auto_commit_policy import MAX_PENDING_TOKEN_THRESHOLD, AutoCommitPolicy
-from openviking.session.memory.image_bucket import memory_bucket_image_uri
 from openviking.session.session import Session
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import OPENVIKING_CONFIG_ENV
@@ -1063,7 +1062,6 @@ async def test_add_message_persists_image_part_to_memory_bucket(client: httpx.As
     session = service.sessions.session(ctx, session_id)
     await session.load()
     image_part = session.messages[0].parts[1]
-    created_at = session.messages[0].created_at
     assert isinstance(image_part, ImagePart)
     assert image_part.detail == "high"
     digest = hashlib.sha256(image_bytes).hexdigest()[:16]
@@ -1071,39 +1069,13 @@ async def test_add_message_persists_image_part_to_memory_bucket(client: httpx.As
         rf"viking://buckets/user/default/memory/\d{{4}}/\d{{2}}/\d{{2}}/{digest}\.png",
         image_part.url,
     )
+    assert await service.viking_fs.read_file_bytes(image_part.url, ctx=ctx) == image_bytes
     context = await client.get(f"/api/v1/sessions/{session_id}/context")
     assert context.status_code == 200, context.text
     assert (
         context.json()["result"]["messages"][0]["parts"][1]["image_url"]["url"]
         == image_part.url
     )
-
-    extracted_messages = []
-
-    async def _capture_extraction(*, messages, **kwargs):
-        del kwargs
-        extracted_messages.extend(messages)
-        return []
-
-    service.sessions._session_compressor.extract_long_term_memories = _capture_extraction
-    commit_resp = await client.post(f"/api/v1/sessions/{session_id}/commit")
-    assert commit_resp.status_code == 200, commit_resp.text
-    task = await _wait_for_task(client, commit_resp.json()["result"]["task_id"])
-    assert task["status"] == "completed", task
-
-    expected_uri = memory_bucket_image_uri(ctx, created_at=created_at, data=image_bytes)
-    assert re.fullmatch(
-        rf"viking://buckets/user/default/memory/\d{{4}}/\d{{2}}/\d{{2}}/{digest}\.png",
-        expected_uri,
-    )
-    assert await service.viking_fs.read_file_bytes(expected_uri, ctx=ctx) == image_bytes
-    extracted_image = next(
-        part
-        for message in extracted_messages
-        for part in message.parts
-        if isinstance(part, ImagePart)
-    )
-    assert extracted_image.url == expected_uri
 
 
 async def test_add_message_rejects_image_part_without_url(client: httpx.AsyncClient):

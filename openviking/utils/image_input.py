@@ -25,9 +25,14 @@ MAX_IMAGE_INPUT_DECODE_PIXELS = 24_000_000
 _COMPRESSION_SLOTS = BoundedSemaphore(1)
 
 
+def image_exceeds_decode_budget(image: PillowImage) -> bool:
+    """Return whether the image exceeds the shared decode budget."""
+    return image.width * image.height > MAX_IMAGE_INPUT_DECODE_PIXELS
+
+
 def check_image_decode_budget(image: PillowImage) -> None:
     """Reject images whose pixel count exceeds the shared decode budget."""
-    if image.width * image.height > MAX_IMAGE_INPUT_DECODE_PIXELS:
+    if image_exceeds_decode_budget(image):
         raise ValueError("Image exceeds the 24 million pixel decode budget")
 
 
