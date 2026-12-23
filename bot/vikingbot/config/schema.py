@@ -748,6 +748,9 @@ class OpenVikingConfig(BaseModel):
     mode: str = "remote"
     api_key_type: Literal["root", "user"] | None = None
     server_url: str = ""
+    # Headers added to every request sent to the OpenViking server, such as a credential that a
+    # gateway in front of the server requires.
+    extra_headers: dict[str, str] = Field(default_factory=dict)
     # User API key when api_key_type=user; root API key when api_key_type=root.
     api_key: str = ""
     # Deprecated compatibility field. Use api_key with api_key_type=root instead.

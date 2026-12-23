@@ -104,6 +104,8 @@ class VikingClient:
         if self._is_root_key_mode():
             remote_client_kwargs["account"] = openviking_config.account_id
             remote_client_kwargs["user"] = openviking_config.admin_user_id
+        if getattr(openviking_config, "extra_headers", None):
+            remote_client_kwargs["extra_headers"] = dict(openviking_config.extra_headers)
 
         self._apply_actor_peer_scope(remote_client_kwargs)
         self.client = ov.AsyncHTTPClient(**remote_client_kwargs)
@@ -181,6 +183,8 @@ class VikingClient:
         if self.admin_user_id:
             remote_client_kwargs["user"] = self.admin_user_id
 
+        if getattr(self.openviking_config, "extra_headers", None):
+            remote_client_kwargs["extra_headers"] = dict(self.openviking_config.extra_headers)
         self._apply_actor_peer_scope(remote_client_kwargs)
         self.client = ov.AsyncHTTPClient(**remote_client_kwargs)
 
