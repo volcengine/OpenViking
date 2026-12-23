@@ -311,6 +311,141 @@ def test_crud_filter_reload(adapter, monkeypatch):
     assert row[ACL_GRANT_FIELDS[0]] == ["current"] and row[ACL_GRANT_FIELDS[1]] == [EMPTY_ACL_GRANT]
 
 
+def test_partial_sparse_writes_and_overlay(adapter):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    table = raw._name
+    postings = raw._sparse_posting_table_name()
+    raw._execute(f"""UPDATE "{table}" SET sparse_vector = '[]'::jsonb WHERE id = 'a'""")
+    raw.update_data([{"id": "a", "content": "updated"}, {"id": "c", "sparse_vector": {}}])
+    raw.upsert_data([{"id": "a"}, {"id": "b", "sparse_vector": {"new": 2}}, {"id": "d"}])
+    assert raw._execute(f'SELECT id, term, weight FROM "{postings}" ORDER BY id', fetch=True) == [
+        ("a", "hello", 2),
+        ("b", "new", 2),
+    ]
+    raw.upsert_prepared_data(raw.prepare_upsert_data([{"id": "a"}]), fields={"sparse_vector": None})
+    with pytest.raises(ValueError, match="record not found"):
+        raw.update_data([{"id": "b", "sparse_vector": {}}, {"id": "missing"}])
+    assert adapter.get(["b"])[0]["sparse_vector"] == {"new": 2}
+    assert raw._execute(f'SELECT id FROM "{postings}"', fetch=True) == [("b",)]
+
+
+def test_sparse_incremental_postings_only_rewrite_changes(adapter, monkeypatch):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    table = raw._name
+    postings = raw._sparse_posting_table_name()
+
+    def snapshot():
+        return {
+            (row[0], row[1]): (row[2], row[3])
+            for row in raw._execute(
+                f'SELECT id, term, weight, xmin::text FROM "{postings}"', fetch=True
+            )
+        }
+
+    sparse = {"keep": 2, "change": 3, "drop": 4}
+    raw.update_data([{"id": "a", "sparse_vector": sparse}])
+    before = snapshot()
+    assert {term for row_id, term in before if row_id == "a"} == {"keep", "change", "drop"}
+
+    writes = []
+    for name in (
+        "_delete_stale_sparse_postings_on_cursor",
+        "_update_sparse_postings_on_cursor",
+        "_insert_sparse_postings_on_cursor",
+    ):
+        original = getattr(raw, name)
+
+        def tracked(cursor, ids=None, _name=name, _original=original):
+            writes.append(_name)
+            return _original(cursor, ids)
+
+        monkeypatch.setattr(raw, name, tracked)
+
+    raw.update_data([{"id": "a", "sparse_vector": sparse}])
+    assert snapshot() == before
+    assert writes == []
+
+    raw.update_data([{"id": "a", "sparse_vector": {"keep": 2, "change": 5, "add": 7, "drop": 0}}])
+    after = snapshot()
+    assert set(after) == {
+        ("a", "keep"),
+        ("a", "change"),
+        ("a", "add"),
+        ("b", "hello"),
+        ("c", "other"),
+    }
+    assert after[("a", "keep")] == before[("a", "keep")]
+    assert after[("a", "change")][0] == 5
+    assert after[("a", "change")][1] != before[("a", "change")][1]
+    assert after[("a", "add")][0] == 7
+    assert after[("b", "hello")] == before[("b", "hello")]
+    assert after[("c", "other")] == before[("c", "other")]
+
+    # 直接 SQL 改了基表但没维护 postings 时，下一次显式写入仍要按实际 postings 做 diff。
+    raw._execute(f"""UPDATE "{table}" SET sparse_vector = '{{"stale": 9}}'::jsonb WHERE id = 'b'""")
+    raw.update_data([{"id": "b", "sparse_vector": {"stale": 9}}])
+    repaired = snapshot()
+    assert {term for row_id, term in repaired if row_id == "b"} == {"stale"}
+    assert repaired[("b", "stale")][0] == 9
+
+    raw.upsert_data(
+        [
+            {"id": "dup", "sparse_vector": {"first": 1}},
+            {"id": "dup", "sparse_vector": {"second": 2}},
+        ]
+    )
+    assert {term for row_id, term in snapshot() if row_id == "dup"} == {"second"}
+
+    raw._execute(
+        f"""UPDATE "{table}" SET sparse_vector = '{{"rebuilt": 4}}'::jsonb WHERE id = 'c'"""
+    )
+    raw.create_sparse_index()
+    rebuilt = snapshot()
+    assert rebuilt[("c", "rebuilt")][0] == 4
+    assert ("c", "other") not in rebuilt
+
+
+def test_sparse_delete_keeps_postings_for_reinserted_row(adapter):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    postings = raw._sparse_posting_table_name()
+    cursor = raw._cursor()
+    try:
+        raw._delete_sparse_postings_on_cursor(cursor, ["b", "missing"])
+        raw._conn.commit()
+    finally:
+        cursor.close()
+    assert raw._execute(f'SELECT id, term FROM "{postings}" WHERE id = %s', ("b",), fetch=True) == [
+        ("b", "hello")
+    ]
+
+
+def test_sparse_readiness_checked_only_for_explicit_writes(adapter, monkeypatch):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    cursor = raw._cursor()
+    try:
+        raw._persist_sparse_state_on_cursor(cursor, {"sparse_ready": False})
+        raw._conn.commit()
+    finally:
+        cursor.close()
+    raw.upsert_data([{"id": "a", "content": "allowed"}])
+    raw.update_data([{"id": "a", "content": "still allowed"}])
+    with pytest.raises(RuntimeError, match="enabled sparse postings are not ready"):
+        raw.update_data([{"id": "a", "content": "rollback", "sparse_vector": {}}])
+    assert adapter.get(["a"])[0]["content"] == "still allowed"
+
+    raw.create_sparse_index()
+    # 模拟在回填前打开、仍持有旧元数据的 handle。
+    monkeypatch.setattr(raw, "_meta", {**raw._meta, "_sparse_index": {}})
+    raw.update_data([{"id": "a", "sparse_vector": {"after_backfill": 1}}])
+    assert raw._execute(
+        f'SELECT term FROM "{raw._sparse_posting_table_name()}" WHERE id = %s', ("a",), fetch=True
+    ) == [("after_backfill",)]
+
+
 def test_sparse_hybrid_and_atomic_batch(adapter):
     seed(adapter)
     assert adapter.query(sparse_query_vector={"hello": 1})[0]["id"] == "a"

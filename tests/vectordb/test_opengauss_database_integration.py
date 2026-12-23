@@ -1,3 +1,4 @@
+import json
 import os
 import uuid
 from urllib.parse import unquote, urlparse
@@ -5,10 +6,101 @@ from urllib.parse import unquote, urlparse
 import psycopg2
 import pytest
 
+from openviking.storage.vectordb_adapters.opengauss.retrieval import OpenGaussRetrievalMixin
 from openviking.storage.vectordb_adapters.opengauss_adapter import OpenGaussCollectionAdapter
 from openviking_cli.utils.config.vectordb_config import OpenGaussConfig
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize("dsn_env", ["OPENVIKING_OPENGAUSS_STANDALONE_DSN", "OV_PGVECTOR_TEST_DSN"])
+def test_sparse_storage_validation_priority_and_scope(dsn_env):
+    dsn = os.getenv(dsn_env)
+    if not dsn:
+        pytest.skip(f"{dsn_env} is not configured")
+    if dsn_env == "OV_PGVECTOR_TEST_DSN":
+        import psycopg as driver
+    else:
+        driver = psycopg2
+    collection = OpenGaussRetrievalMixin()
+    collection._name = "sparse_validation"
+    connection = driver.connect(dsn)
+    try:
+        with connection.cursor() as cur:
+            cur.execute("CREATE TEMP TABLE sparse_validation (id text, sparse_vector jsonb)")
+            at_limit = {str(i): 1 for i in range(4096)}
+            cur.executemany(
+                "INSERT INTO sparse_validation VALUES (%s, %s::jsonb)",
+                [
+                    ("null", None),
+                    ("empty", "{}"),
+                    ("limit", json.dumps({**at_limit, "z": 0})),
+                    ("type", "[]"),
+                    ("weight", '{"t":"bad"}'),
+                    ("negative", '{"t":-1}'),
+                    ("term", '{"":1}'),
+                    ("bytes", json.dumps({"界" * 86: 1})),
+                    ("large", json.dumps({**at_limit, "z": 1})),
+                ],
+            )
+            validate = collection._validate_sparse_storage_on_cursor
+            validate(cur, ["null", "empty", "limit"])
+            with pytest.raises(ValueError, match="must be a JSON object or SQL NULL"):
+                validate(cur)
+            for key in ["weight", "negative", "term", "bytes"]:
+                with pytest.raises(ValueError, match="terms/weights are invalid"):
+                    validate(cur, ["large", key])
+            with pytest.raises(ValueError, match="exceeds 4096 nonzeros"):
+                validate(cur, ["large"])
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize("dsn_env", ["OPENVIKING_OPENGAUSS_STANDALONE_DSN", "OV_PGVECTOR_TEST_DSN"])
+def test_sparse_incremental_postings_helpers_on_real_database(dsn_env):
+    dsn = os.getenv(dsn_env)
+    if not dsn:
+        pytest.skip(f"{dsn_env} is not configured")
+    if dsn_env == "OV_PGVECTOR_TEST_DSN":
+        import psycopg as driver
+    else:
+        driver = psycopg2
+    collection = OpenGaussRetrievalMixin()
+    collection._name = "sparse_incremental"
+    postings = collection._sparse_posting_table_name()
+    connection = driver.connect(dsn)
+    try:
+        with connection.cursor() as cur:
+            cur.execute("CREATE TEMP TABLE sparse_incremental (id text, sparse_vector jsonb)")
+            cur.execute(
+                f'CREATE TEMP TABLE "{postings}" ('
+                "id text, term text, weight double precision, PRIMARY KEY (id, term))"
+            )
+            cur.executemany(
+                "INSERT INTO sparse_incremental VALUES (%s, %s::jsonb)",
+                [
+                    ("a", json.dumps({"keep": 2, "change": 3, "drop": 4})),
+                    ("b", json.dumps({"keep": 1})),
+                ],
+            )
+            collection._insert_sparse_postings_on_cursor(cur, ["a", "b"])
+            cur.execute(
+                "UPDATE sparse_incremental SET sparse_vector = %s::jsonb WHERE id = %s",
+                (json.dumps({"keep": 2, "change": 5, "add": 7, "drop": 0}), "a"),
+            )
+            collection._delete_stale_sparse_postings_on_cursor(cur, ["a"])
+            collection._update_sparse_postings_on_cursor(cur, ["a"])
+            collection._insert_sparse_postings_on_cursor(cur, ["a"])
+            cur.execute(f'SELECT id, term, weight FROM "{postings}" ORDER BY id, term')
+            assert cur.fetchall() == [
+                ("a", "add", 7.0),
+                ("a", "change", 5.0),
+                ("a", "keep", 2.0),
+                ("b", "keep", 1.0),
+            ]
+            connection.commit()
+    finally:
+        connection.close()
 
 
 def _adapter_from_dsn(index_type: str, mode: str) -> OpenGaussCollectionAdapter:
