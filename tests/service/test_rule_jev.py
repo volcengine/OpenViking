@@ -234,6 +234,38 @@ def test_rule_jev_sends_rule_state_and_clause_criteria(mock_client_class):
     client.close()
 
 
+@pytest.mark.parametrize("fail_second", [False, True])
+@patch("openviking.service.rule.jev.httpx.Client")
+def test_rule_jev_respects_question_limit_across_mixed_rules(mock_client_class, fail_second):
+    def respond(url, *, json):
+        questions = json["questions"]
+        request = httpx.Request("POST", url)
+        if len(questions) > 64 or (fail_second and "exception_32" in questions):
+            return httpx.Response(400, request=request)
+        answers = {}
+        for key, question in questions.items():
+            index = question["instructions"]["rule_index"]
+            name = json["state"]["rules"][index]["name"]
+            score = int(name) / 100 if key.startswith("applies_when_") else 0.1
+            answers[key] = {"type": "noul", "noul": score}
+        return httpx.Response(200, json={"answers": answers}, request=request)
+
+    mock_client_class.return_value.post.side_effect = respond
+    client = RuleJevClient.from_config(JevConfig(provider="typesafe", api_key="key"))
+    assert client is not None
+    rules = [
+        RuleJevInput(str(i), "Deploy", "Production", "Testing" if i else "") for i in range(33)
+    ]
+
+    scores = client.judge_rules("Deploy configuration.", rules)
+
+    if fail_second:
+        assert scores is None
+    else:
+        assert scores == [RuleJevScore(i / 100, 0.1 if i else 0.0) for i in range(33)]
+    client.close()
+
+
 @patch("openviking.service.rule.jev.httpx.Client")
 def test_rule_jev_rejects_missing_expected_answer(mock_client_class):
     response = MagicMock()
