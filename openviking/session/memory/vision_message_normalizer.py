@@ -87,31 +87,41 @@ def _make_bucket_image_loader(
     viking_fs: Any,
     ctx: Any,
     logger: Any = None,
+    cache_urls: Optional[set[str]] = None,
 ) -> Optional[ImageUrlLoader]:
     if viking_fs is None or ctx is None:
         return None
 
+    cache: Dict[str, Optional[str]] = {}
+
     async def _load(part: ImagePart) -> Optional[str]:
+        url = str(part.url)
+        if cache_urls and url in cache_urls and url in cache:
+            return cache[url]
         try:
             data = await viking_fs.read_file_bytes(
-                part.url,
+                url,
                 ctx=ctx,
                 max_bytes=MAX_IMAGE_INPUT_DOWNLOAD_BYTES,
             )
             if not data:
-                return None
-            file_name = str(part.url).rstrip("/").rsplit("/", 1)[-1]
-            return await asyncio.to_thread(image_bytes_to_model_data_uri, data, file_name)
+                result = None
+            else:
+                file_name = url.rstrip("/").rsplit("/", 1)[-1]
+                result = await asyncio.to_thread(image_bytes_to_model_data_uri, data, file_name)
         except Exception as exc:
             if logger is not None:
                 logger.info(
                     "bucket image load failed; omitting from vision input image_hash=%s "
                     "error_type=%s",
-                    short_hash(str(part.url)),
+                    short_hash(url),
                     type(exc).__name__,
                     extra={"degraded": True, "error_type": type(exc).__name__},
                 )
-            return None
+            result = None
+        if cache_urls and url in cache_urls:
+            cache[url] = result
+        return result
 
     return _load
 
@@ -188,8 +198,18 @@ async def replace_image_parts_with_descriptions(
     viking_fs: Any = None,
     ctx: Any = None,
 ) -> List[Message]:
-    image_loader = _make_bucket_image_loader(viking_fs, ctx, logger=logger)
     user_id = getattr(getattr(ctx, "user", None), "user_id", None)
+    bucket_uri_counts: Dict[str, int] = {}
+    for message in messages:
+        for part in getattr(message, "parts", []) or []:
+            if isinstance(part, ImagePart) and is_memory_bucket_image_uri(
+                part.url, user_id=user_id
+            ):
+                bucket_uri_counts[part.url] = bucket_uri_counts.get(part.url, 0) + 1
+    duplicate_urls = {url for url, count in bucket_uri_counts.items() if count > 1}
+    image_loader = _make_bucket_image_loader(
+        viking_fs, ctx, logger=logger, cache_urls=duplicate_urls
+    )
     prepared_messages: List[Message] = []
     for message in messages:
         if not message_has_image_part(message):

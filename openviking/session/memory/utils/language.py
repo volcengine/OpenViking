@@ -31,6 +31,7 @@ _URI_LANGUAGE_NOISE_RE = re.compile(
     r"\b(?:(?:viking|https?)://|(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}/)"
     r"[^\s<>\]\)\"'`]+"
 )
+_IMAGE_PLACEHOLDER_LANGUAGE_NOISE_RE = re.compile(r"\[Image\]\([^)]*\)")
 
 _LATIN_STOPWORDS = {
     "en": set(
@@ -418,8 +419,9 @@ def resolve_output_language_from_text(
 
 
 def strip_language_detection_noise(text: str) -> str:
-    """Remove URIs and bare domain paths that should not affect output language."""
-    return _URI_LANGUAGE_NOISE_RE.sub(" ", text or "")
+    """Remove URIs, image placeholders, and bare domain paths from language detection."""
+    text = _IMAGE_PLACEHOLDER_LANGUAGE_NOISE_RE.sub(" ", text or "")
+    return _URI_LANGUAGE_NOISE_RE.sub(" ", text)
 
 
 def resolve_output_language(

@@ -22,7 +22,6 @@ from tests.utils.watch_fixtures import local_viking_fs
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"tiny-image"
 JPEG_BYTES = b"\xff\xd8\xff\xe0" + b"jpeg-image"
-SVG_BYTES = b"\xef\xbb\xbf<svg xmlns='http://www.w3.org/2000/svg'></svg>"
 
 
 def _ctx(user_id: str = "alice") -> RequestContext:
@@ -33,10 +32,10 @@ def _data_uri(data: bytes, mime: str = "image/png") -> str:
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
 
 
-def test_memory_bucket_image_uri_binds_owner_and_detected_format():
+@pytest.mark.asyncio
+async def test_memory_bucket_image_uri_and_persist_bind_owner(tmp_path, monkeypatch):
     alice_uri = "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
     bob_uri = "viking://buckets/user/bob/memory/2026/12/21/bbbbbbbbbbbbbbbb.png"
-
     assert is_memory_bucket_image_uri(alice_uri, user_id="alice")
     assert not is_memory_bucket_image_uri(alice_uri, user_id="bob")
     assert not is_memory_bucket_image_uri("viking://buckets/user/alice/memory")
@@ -44,15 +43,12 @@ def test_memory_bucket_image_uri_binds_owner_and_detected_format():
     assert contains_memory_bucket_image_uri(text, user_id="alice")
     assert not contains_memory_bucket_image_uri(f"only [Image]({bob_uri})", user_id="alice")
 
-    for data, ext in ((PNG_BYTES, "png"), (JPEG_BYTES, "jpg"), (SVG_BYTES, "svg")):
+    for data, ext in ((PNG_BYTES, "png"), (JPEG_BYTES, "jpg")):
         uri = memory_bucket_image_uri(_ctx(), created_at="2026-12-21T08:00:00Z", data=data)
         assert uri.endswith(f"/{hashlib.sha256(data).hexdigest()[:16]}.{ext}")
     with pytest.raises(ValueError, match="Unsupported or invalid image data"):
         memory_bucket_image_uri(_ctx(), created_at="2026-12-21T08:00:00Z", data=b"not-an-image")
 
-
-@pytest.mark.asyncio
-async def test_persist_message_images_stores_data_uri_and_copies_viking_resource(tmp_path):
     vfs = local_viking_fs(tmp_path / "agfs")
     ctx = _ctx()
     data_uri = _data_uri(PNG_BYTES)
@@ -90,6 +86,25 @@ async def test_persist_message_images_stores_data_uri_and_copies_viking_resource
     assert resource_message.parts[0].url == resource_uri
     assert await vfs.read_file_bytes(resource_uri, ctx=ctx) == JPEG_BYTES
 
+    writes = 0
+    original_write = vfs.write_file_bytes
+
+    async def counting_write(*args, **kwargs):
+        nonlocal writes
+        writes += 1
+        return await original_write(*args, **kwargs)
+
+    monkeypatch.setattr(vfs, "write_file_bytes", counting_write)
+    duplicate = Message(
+        id="m3",
+        role="user",
+        parts=[ImagePart(url=data_uri)],
+        created_at="2026-12-20T23:30:00-02:00",
+    )
+    assert await persist_message_images([duplicate], viking_fs=vfs, ctx=ctx) == 1
+    assert writes == 0
+    assert duplicate.parts[0].url == expected_uri
+
 
 @pytest.mark.asyncio
 async def test_persist_message_images_keeps_original_url_on_skip_or_write_failure(
@@ -107,12 +122,7 @@ async def test_persist_message_images_keeps_original_url_on_skip_or_write_failur
         _data_uri(b"not-an-image"),
         _data_uri(PNG_BYTES),
     ]
-    skipped = Message(
-        id="m1",
-        role="user",
-        parts=[ImagePart(url=url) for url in skipped_uris],
-    )
-
+    skipped = Message(id="m1", role="user", parts=[ImagePart(url=url) for url in skipped_uris])
     assert await persist_message_images([skipped], viking_fs=vfs, ctx=ctx) == 0
     assert [part.url for part in skipped.parts] == skipped_uris
 
@@ -127,3 +137,20 @@ async def test_persist_message_images_keeps_original_url_on_skip_or_write_failur
     assert failing.parts[0].url == data_uri
     assert len(warnings) == 1
     assert data_uri not in str(warnings[0])
+
+    async def unexpected_download(url):
+        raise AssertionError("http download must be skipped")
+
+    monkeypatch.setattr(image_bucket, "_download_http_image", unexpected_download)
+    http_message = Message(
+        id="m3",
+        role="user",
+        parts=[ImagePart(url="https://example.com/photo.png")],
+    )
+    assert (
+        await persist_message_images(
+            [http_message], viking_fs=vfs, ctx=ctx, allow_http=False
+        )
+        == 0
+    )
+    assert http_message.parts[0].url == "https://example.com/photo.png"

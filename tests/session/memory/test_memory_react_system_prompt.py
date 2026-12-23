@@ -472,8 +472,27 @@ class TestSessionConversationToolFiltering:
         assert "Image URI Handling" not in other_provider.instruction()
 
 
-def test_session_provider_empty_messages_still_uses_environment_fallback(monkeypatch):
+async def test_session_provider_empty_messages_still_uses_environment_fallback(monkeypatch):
     monkeypatch.setenv("TZ", "Asia/Shanghai")
     provider = SessionExtractContextProvider(messages=[])
-
     assert provider.get_output_language() == "zh-CN"
+
+    class FakeVisionVLM:
+        def is_available(self):
+            return True
+
+        async def get_vision_completion_async(self, **kwargs):
+            return "A photo of a cat on a sofa."
+
+    image_provider = SessionExtractContextProvider(
+        messages=[
+            Message(
+                id="m1",
+                role="user",
+                parts=[ImagePart(url="https://example.com/cat.png")],
+            )
+        ],
+        vlm_config=FakeVisionVLM(),
+    )
+    await image_provider.prepare_extraction_messages()
+    assert image_provider.get_output_language() == "zh-CN"

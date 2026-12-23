@@ -78,7 +78,9 @@ def _decode_data_uri(data_uri: str) -> tuple[str, bytes]:
     return header.removeprefix("data:"), base64.b64decode(encoded)
 
 
-def test_model_image_input_normalizes_formats_and_downscales():
+def test_model_image_input_normalizes_formats_and_enforces_budgets(monkeypatch):
+    import openviking.utils.image_input as image_input
+
     png = io.BytesIO()
     Image.new("RGB", (8, 8), color=(255, 0, 0)).save(png, format="PNG")
     png_data = png.getvalue()
@@ -111,21 +113,12 @@ def test_model_image_input_normalizes_formats_and_downscales():
     with Image.open(io.BytesIO(model_bytes)) as img:
         assert max(img.size) <= 64
 
-
-def test_model_image_input_decode_budget_and_high_bit_depth(monkeypatch):
-    import openviking.utils.image_input as image_input
-
     with monkeypatch.context() as m:
         m.setattr(image_input, "MAX_IMAGE_INPUT_DECODE_PIXELS", 1)
-        small_png = io.BytesIO()
-        Image.new("RGB", (8, 8), color=(255, 0, 0)).save(small_png, format="PNG")
         with pytest.raises(ValueError, match="pixel decode budget"):
-            image_bytes_to_model_data_uri(small_png.getvalue(), "sample.png")
-
-        large_png = io.BytesIO()
-        Image.new("RGB", (80, 80), color=(255, 0, 0)).save(large_png, format="PNG")
+            image_bytes_to_model_data_uri(png_data, "sample.png")
         prepared = prepare_image_bytes_for_model(
-            large_png.getvalue(),
+            large.getvalue(),
             config=ImageConfig(
                 preview_max_dimension=32,
                 max_file_size_mb=100.0,
@@ -145,11 +138,11 @@ def test_model_image_input_decode_budget_and_high_bit_depth(monkeypatch):
     assert mime == "image/tiff"
     assert model_bytes == small_data
 
-    large = io.BytesIO()
-    Image.new("I;16", (80, 80), color=32768).save(large, format="TIFF")
+    high_bit_depth = io.BytesIO()
+    Image.new("I;16", (80, 80), color=32768).save(high_bit_depth, format="TIFF")
     with pytest.raises(ValueError, match="Animated or high-bit-depth"):
         image_bytes_to_model_data_uri(
-            large.getvalue(),
+            high_bit_depth.getvalue(),
             "large.tiff",
             config=ImageConfig(
                 preview_max_dimension=32,

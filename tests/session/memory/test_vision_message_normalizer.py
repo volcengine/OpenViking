@@ -56,3 +56,20 @@ async def test_owner_binding_skips_cross_user_bucket_images():
     assert texts == ["remember this"]
     assert not any(isinstance(part, ImagePart) for part in prepared[0].parts)
     assert not vlm.called
+
+    class CountingVFS:
+        reads = 0
+
+        async def read_file_bytes(self, uri, **kwargs):
+            self.reads += 1
+            return b"\x89PNG\r\n\x1a\n" + b"tiny"
+
+    vfs = CountingVFS()
+    duplicates = [
+        Message(id="d1", role="user", parts=[ImagePart(url=ALICE_URI)]),
+        Message(id="d2", role="user", parts=[ImagePart(url=ALICE_URI)]),
+    ]
+    await replace_image_parts_with_descriptions(
+        duplicates, get_vlm=lambda: vlm, viking_fs=vfs, ctx=_ctx("alice")
+    )
+    assert vfs.reads == 1

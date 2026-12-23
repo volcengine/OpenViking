@@ -176,12 +176,24 @@ async def _download_http_image(url: str) -> bytes:
             return b"".join(chunks)
 
 
+async def _bucket_image_exists(
+    viking_fs: "VikingFS", uri: str, ctx: "RequestContext"
+) -> bool:
+    try:
+        return await viking_fs.exists(uri, ctx=ctx)
+    except Exception:
+        # Existence checks are an optimization; fall back to the idempotent write.
+        return False
+
+
 async def _store_image_part(
     part: ImagePart,
     *,
     message: Message,
     viking_fs: "VikingFS",
     ctx: "RequestContext",
+    known_targets: Optional[set[str]] = None,
+    allow_http: bool = True,
 ) -> Optional[str]:
     url = (part.url or "").strip()
     if not url:
@@ -195,6 +207,8 @@ async def _store_image_part(
     elif is_data_image_uri(url):
         data = await asyncio.to_thread(_decode_data_image_uri, url)
     elif is_http_url(url):
+        if not allow_http:
+            return None
         data = await _download_http_image(url)
     else:
         return None
@@ -203,7 +217,12 @@ async def _store_image_part(
     target_uri = await asyncio.to_thread(
         memory_bucket_image_uri, ctx, created_at=message.created_at, data=data
     )
-    await viking_fs.write_file_bytes(target_uri, data, ctx=ctx)
+    if known_targets is not None and target_uri in known_targets:
+        return target_uri
+    if not await _bucket_image_exists(viking_fs, target_uri, ctx):
+        await viking_fs.write_file_bytes(target_uri, data, ctx=ctx)
+    if known_targets is not None:
+        known_targets.add(target_uri)
     return target_uri
 
 
@@ -228,22 +247,35 @@ async def persist_message_images(
     viking_fs: Optional["VikingFS"],
     ctx: Optional["RequestContext"],
     logger: Any = None,
+    allow_http: bool = True,
 ) -> int:
     """Store message image parts in the user's memory bucket and rewrite their URLs."""
     if viking_fs is None or ctx is None:
         return 0
     stored = 0
+    known_targets: set[str] = set()
+    failed_sources: set[str] = set()
     for message in messages:
         parts = getattr(message, "parts", None) or []
         replacement_parts: Optional[List[Any]] = None
         for index, part in enumerate(parts):
             if not isinstance(part, ImagePart):
                 continue
+            source_url = (part.url or "").strip()
+            if source_url and source_url in failed_sources:
+                continue
             try:
                 target_uri = await _store_image_part(
-                    part, message=message, viking_fs=viking_fs, ctx=ctx
+                    part,
+                    message=message,
+                    viking_fs=viking_fs,
+                    ctx=ctx,
+                    known_targets=known_targets,
+                    allow_http=allow_http,
                 )
             except Exception as exc:
+                if source_url:
+                    failed_sources.add(source_url)
                 _log_persist_failure(logger, message, part.url or "", exc)
                 continue
             if not target_uri or target_uri == part.url:

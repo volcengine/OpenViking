@@ -171,7 +171,6 @@ class SessionExtractContextProvider(ExtractContextProvider):
                 ctx=self._ctx,
             )
             self._extract_context = None
-            self._output_language = self._detect_language()
         self._vision_messages_prepared = True
 
     def _get_vision_vlm(self):

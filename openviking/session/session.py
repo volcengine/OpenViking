@@ -2656,11 +2656,14 @@ class Session:
                         else ""
                     )
                     extraction_messages = await self._tool_outputs.hydrate_for_extraction(messages)
+                    # HTTP images were already attempted at add time; do not
+                    # re-download failed external URLs during extraction.
                     await persist_message_images(
                         extraction_messages,
                         viking_fs=self._viking_fs,
                         ctx=self.ctx,
                         logger=logger,
+                        allow_http=False,
                     )
                     usage_events_extracted = len(
                         await self._run_usage_reporting(
