@@ -67,11 +67,12 @@ async def test_default_scope_searches_other_peers_with_an_open_context(
     monkeypatch.setattr(service.fs, "read_visible", observe_read)
     payload = {
         "query": "peer memory",
+        "mode": "context",
         "quotas": {"events": 3, "entities": 0, "preferences": 0, "experiences": 0},
-        "max_chars": 5000,
+        "max_tokens": 1250,
     }
     headers = {"X-OpenViking-Actor-Peer": "current"}
-    response = await client.post("/api/v1/search/recall", headers=headers, json=payload)
+    response = await client.post("/api/v1/search/search", headers=headers, json=payload)
 
     assert response.status_code == 200
     result = response.json()["result"]
@@ -95,7 +96,7 @@ async def test_default_scope_searches_other_peers_with_an_open_context(
     calls.clear()
     read_calls.clear()
     restricted = await client.post(
-        "/api/v1/search/recall", headers=headers, json={**payload, "peer_scope": "actor"}
+        "/api/v1/search/search", headers=headers, json={**payload, "peer_scope": "actor"}
     )
     assert restricted.status_code == 200, restricted.text
     entries = restricted.json()["result"]["entries"]
