@@ -1,5 +1,6 @@
 import { createTraceDebug } from './trace-debug.js';
 import { timelineScroll } from './timeline-scroll.js';
+import { lazyDetails, rememberOpen } from './disclosure.js';
 import { inputSections, inputSummary, messageMemoryExcerpts, readableText, routerInputView } from './router-input.js';
 import { routerFeedback } from './router-feedback.js';
 import { qualityView, ruleLabels } from './quality.js';
@@ -3530,11 +3531,8 @@ function looseIssue(item) {
   return /warn|error/.test(item.row.severity) || /fail|uncertain|blocked|missing/.test(item.row.kind);
 }
 
-function traceDetails(key, openKeys, summary, ...body) {
-  const el = h('details', { class: 'trace-step-body' }, h('summary', {}, summary), ...body);
-  el.open = openKeys.has(key);
-  el.addEventListener('toggle', () => { if (el.open) openKeys.add(key); else openKeys.delete(key); });
-  return el;
+function traceDetails(key, openKeys, summary, render) {
+  return lazyDetails(h, { class: 'trace-step-body', ...rememberOpen(openKeys, key) }, h('summary', {}, summary), render);
 }
 
 function stepView(step, openKeys) {
@@ -3545,7 +3543,7 @@ function stepView(step, openKeys) {
       : step.missingResult ? h('span', { class: 'chip warn' }, t("未找到工具返回"))
       : step.failed ? h('span', { class: 'chip bad' }, step.exitCode ? `exit ${step.exitCode}` : t("失败"))
         : h('span', { class: 'muted num' }, duration(step.durationMs));
-    const body = [
+    const body = () => [
       step.input ? h('div', { class: 'trace-io' }, h('span', { class: 'trace-io-label' }, t("输入")), h('pre', {}, pretty(step.input))) : null,
       step.output ? h('div', { class: 'trace-io' }, h('span', { class: 'trace-io-label' }, t("输出")), h('pre', {}, pretty(step.output))) : null,
       step.error ? h('div', { class: 'trace-io bad' }, h('span', { class: 'trace-io-label' }, t("错误")), h('pre', {}, String(step.error))) : null,
@@ -3553,7 +3551,7 @@ function stepView(step, openKeys) {
     const head = h('span', { class: 'trace-head' }, h('span', { class: 'trace-tag tool' }, t("工具")), h('b', { class: 'trace-name' }, name),
       h('span', { class: 'trace-preview' }, toolPreview(step.input)), status);
     return h('div', { class: `trace-step ${step.failed ? 'failed' : ''}`, 'data-event-id': step.row.id }, at,
-      body.length ? traceDetails(step.key, openKeys, head, ...body) : h('div', { class: 'trace-step-body flat' }, head));
+      (step.input || step.output || step.error) ? traceDetails(step.key, openKeys, head, body) : h('div', { class: 'trace-step-body flat' }, head));
   }
   if (step.type === 'delivery') {
     const tone = step.state === 'sent' ? 'ok' : step.state === 'silent' ? 'ok' : 'warn';
@@ -3572,13 +3570,13 @@ function stepView(step, openKeys) {
     const summary = parts ? inputSummary(parts) : step.text;
     return h('div', { class: `trace-step ${cls}`, 'data-event-id': step.row.id, 'data-input-id': parts ? step.row.id : null }, at, traceDetails(step.key, openKeys,
       h('span', { class: 'trace-head' }, h('span', { class: `trace-tag ${handback ? 'info' : cls}` }, label), h('span', { class: 'trace-preview' }, oneLine(summary, 160))),
-      parts ? routerInputView(h, parts, step.text) : h('pre', {}, step.text)));
+      () => parts ? routerInputView(h, parts, step.text, openKeys, step.key) : h('pre', {}, step.text)));
   }
   const row = step.row;
   return h('div', { class: 'trace-step event' }, at, traceDetails(step.key, openKeys,
     h('span', { class: 'trace-head' }, h('span', { class: `trace-tag ${/warn|error/.test(row.severity) ? 'warn' : ''}` },
       EVENT_TITLE[row.kind] ?? row.title ?? row.kind), h('span', { class: 'trace-preview' }, oneLine(row.summary, 200))),
-    h('pre', {}, pretty(row))));
+    () => h('pre', {}, pretty(row))));
 }
 
 function chatLabel(chat) {
@@ -3619,6 +3617,19 @@ function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
       : !turn.end ? h('span', { class: 'chip' }, t("记录不全"))
       : h('span', { class: `chip ${failed ? 'bad' : issue ? 'warn' : 'ok'}` }, failed ? t("失败") : `${issue ? t("有异常 · ") : ''}${duration(meta.durationMs ?? (turn.endAt - turn.at))}`),
     !focus && !sourceState.activityOnly && seq != null ? h('a', { class: 'trace-focus', href: `#/activity/${seq}`, title: t("单独查看这一轮"), onclick: (e) => e.stopPropagation() }, '↗') : null);
+  const turnKey = `turn:${turn.key}`;
+  const isOpen = focus || awaitingEnd ? !openKeys.has(`closed:${turnKey}`) : (openKeys.has(turnKey) || (defaultOpen && !openKeys.has(`closed:${turnKey}`)));
+  return lazyDetails(h, {
+    class: `trace-turn ${awaitingEnd ? 'running' : ''} ${issue ? 'issue' : ''}`.trim(), 'data-key': turn.key, 'data-timeline-key': turn.key,
+    open: isOpen,
+    ontoggle: ({ currentTarget }) => {
+      if (currentTarget.open) { openKeys.add(turnKey); openKeys.delete(`closed:${turnKey}`); }
+      else { openKeys.delete(turnKey); openKeys.add(`closed:${turnKey}`); }
+    },
+  }, summary, () => turnBody(turn, openKeys, seq, awaitingEnd));
+}
+
+function turnBody(turn, openKeys, seq, awaitingEnd) {
   const messages = turn.messages.map((row) => h('div', { class: 'trace-msg' },
     h('span', { class: 'when num' }, clock(row.at)), h('span', { class: 'trace-tag in' }, t("收到")),
     h('div', { class: 'trace-text trace-incoming' },
@@ -3646,27 +3657,17 @@ function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
     h('h3', {}, label), children);
   const metadata = traceDetails('meta-' + turn.key, openKeys,
     h('span', { class: 'trace-meta-label' }, t("回合元数据")),
-    h('pre', {}, pretty({ firstId: turn.firstId, lastId: turn.lastId, inboundSeq: seq,
+    () => h('pre', {}, pretty({ firstId: turn.firstId, lastId: turn.lastId, inboundSeq: seq,
       status: turn.end?.status, start: turn.start?.detail, end: turn.end?.detail })));
   metadata.classList.add('trace-turn-meta');
-  const turnKey = `turn:${turn.key}`;
-  const isOpen = focus || awaitingEnd ? !openKeys.has(`closed:${turnKey}`) : (openKeys.has(turnKey) || (defaultOpen && !openKeys.has(`closed:${turnKey}`)));
-  const el = h('details', { class: `trace-turn ${awaitingEnd ? 'running' : ''} ${issue ? 'issue' : ''}`.trim(), 'data-key': turn.key, 'data-timeline-key': turn.key },
-    summary,
-    h('div', { class: 'trace-turn-body' },
-      turn.implicit || !turn.start ? h('div', { class: 'muted trace-partial' }, t("这一轮的开头不在已加载的范围里。")) : null,
-      (startInputs.length || !process.some((step) => step.steered)) ? group(t("输入"), 'in', startInputs.length ? startInputs
-        : h('p', { class: 'muted' }, t("没有记录输入"))) : null,
-      process.length ? group(t("过程"), 'process', process.map((step) => stepView(step, openKeys))) : null,
-      group(t("输出与投递"), 'out', output.length ? output.map((step) => stepView(step, openKeys))
-        : h('p', { class: 'muted' }, awaitingEnd ? t("等待结果…") : t("没有记录投递结果"))),
-      metadata));
-  el.open = isOpen;
-  el.addEventListener('toggle', () => {
-    if (el.open) { openKeys.add(turnKey); openKeys.delete(`closed:${turnKey}`); }
-    else { openKeys.delete(turnKey); openKeys.add(`closed:${turnKey}`); }
-  });
-  return el;
+  return h('div', { class: 'trace-turn-body' },
+    turn.implicit || !turn.start ? h('div', { class: 'muted trace-partial' }, t("这一轮的开头不在已加载的范围里。")) : null,
+    (startInputs.length || !process.some((step) => step.steered)) ? group(t("输入"), 'in', startInputs.length ? startInputs
+      : h('p', { class: 'muted' }, t("没有记录输入"))) : null,
+    process.length ? group(t("过程"), 'process', process.map((step) => stepView(step, openKeys))) : null,
+    group(t("输出与投递"), 'out', output.length ? output.map((step) => stepView(step, openKeys))
+      : h('p', { class: 'muted' }, awaitingEnd ? t("等待结果…") : t("没有记录投递结果"))),
+    metadata);
 }
 
 function isIgnoredLoose(item) {
@@ -3691,10 +3692,10 @@ function looseView(item, openKeys) {
       h('div',{class:'trace-text trace-incoming'},
         linkMessageBody(longText(row.summary || row.kind,220,3),row.inboundSeq,row.at),
         journeyLink(row.inboundSeq,row.at,true),
-        traceDetails('raw-'+row.id,openKeys,t("原始记录"),h('pre',{},pretty(row)))) :
+        traceDetails('raw-' + row.id, openKeys, t("原始记录"), () => h('pre', {}, pretty(row)))) :
     traceDetails('raw-' + row.id, openKeys, h('span', { class: 'trace-preview' }, reaction || oneLine(row.summary, 220) || row.kind),
-      reaction && row.inboundSeq && h('a', { class: 'link', href: reviewHref('seq', row.inboundSeq) }, t("查看表情详情")),
-      h('pre', {}, pretty(row))));
+      () => [reaction && row.inboundSeq && h('a', { class: 'link', href: reviewHref('seq', row.inboundSeq) }, t("查看表情详情")),
+        h('pre', {}, pretty(row))]));
 }
 
 function isActivityEventsView() {
@@ -3819,7 +3820,7 @@ async function renderActivityEvents(seq) {
   const maxId = () => Math.max(0, ...rows.keys());
 
   const list = h('div', { class: 'trace-list', 'aria-label': t("实时事件") });
-  const scroll = timelineScroll(list, { loadOlder });
+  const scroll = timelineScroll(list, { loadOlder, preserveDetails: true });
   const hideBtn = h('button', { class: 'btn small', type: 'button', onclick: () => { hideIgnored = !hideIgnored; draw(); } }, t("隐藏忽略项"));
   const search = h('input', { type: 'search', placeholder: t("筛选命令、群聊或事件…"),
     'aria-label': t("筛选命令、群聊或事件…"),
@@ -3914,7 +3915,8 @@ async function renderActivityEvents(seq) {
   async function loadOlder() {
     if (!nextBefore || loadingOlder || focused || seq !== state.seq) return;
     loadingOlder = true;
-    draw();
+    more.disabled = true;
+    more.textContent = t("加载中…");
     try {
       const page = await instance.activity({ before: nextBefore });
       if (seq !== state.seq) return;

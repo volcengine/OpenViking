@@ -3,6 +3,7 @@
 
 import { language, localized, t } from './i18n.js';
 import { inputSections, routerInputView, memoryEvidence, messageMemoryExcerpts } from './router-input.js';
+import { lazyDetails } from './disclosure.js';
 import { timelineScroll } from './timeline-scroll.js';
 
 const decisions = localized(() => ({
@@ -174,8 +175,8 @@ export function createReviewCasePage({ h, errorText, select, channelLabel }) {
           record.memoryMarkers?.recall && chip(t("输入片段含自动召回块")),
           record.summary?.text && h('p', {}, record.summary.text),
           record.input?.text && ['agent.turn_started', 'agent.steered'].includes(record.kind)
-            ? h('details', { class: 'review-disclosure prompt-entry' }, h('summary', {}, t("模型输入"), record.input.clipped && (' · ' + t("仅显示留存的部分正文。"))),
-              routerInputView(h, inputSections(record.input.text), record.input.text))
+            ? lazyDetails(h, { class: 'review-disclosure prompt-entry' }, h('summary', {}, t("模型输入"), record.input.clipped && (' · ' + t("仅显示留存的部分正文。"))),
+              () => routerInputView(h, inputSections(record.input.text), record.input.text))
             : detail(t("记录的输入"), record.input),
           detail(t("记录的工具返回"), record.output))));
     }

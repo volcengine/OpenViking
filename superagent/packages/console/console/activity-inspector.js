@@ -3,7 +3,8 @@
 
 import { resolveDeliveryTone } from './activity-card.js';
 import { language, localized, t } from './i18n.js';
-import { inputSections, readableText, routerInputView } from './router-input.js';
+import { inputSections, isMemorySection, readableText, routerInputView, visibleBody } from './router-input.js';
+import { lazyDetails } from './disclosure.js';
 
 const CACHE_LIMIT = 64;
 
@@ -746,25 +747,24 @@ export function createActivityInspector({
               (record.input?.clipped || record.output?.clipped) ? h('span', { class: 'chip warn' }, t("有截断")) : null),
             h('div', { class: 'act-fragment-body' },
               sections ? [
-                ...sections.map((sec, idx) => {
-                  const body = (sec.kind === 'preferences' || sec.kind === 'recall')
-                    ? sec.body.replace(/^<memory [^>]*>\s*$/gm, '').replace(/^<\/memory>\s*$/gm, '').trim()
-                    : sec.body;
-                  return h('details', { class: 'act-prompt-block', open: idx === 0 || sec.kind === 'preferences' },
-                    h('summary', {},
-                      h('span', {}, SECTION_LABELS[sec.kind] || sec.kind),
-                      h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
-                    h('div', { class: 'act-prompt-content' },
-                      body ? readableText(h, body) : h('pre', {}, sec.metadata || '')));
-                }),
-                h('details', { class: 'act-prompt-block' },
+                ...sections.map((sec, idx) => lazyDetails(h, {
+                  class: 'act-prompt-block', 'data-kind': sec.kind, open: idx === 0 && !isMemorySection(sec),
+                }, h('summary', {},
+                  h('span', {}, SECTION_LABELS[sec.kind] || sec.kind),
+                  h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
+                () => {
+                  const body = visibleBody(sec);
+                  return h('div', { class: 'act-prompt-content' },
+                    body ? readableText(h, body) : h('pre', {}, sec.metadata || ''));
+                })),
+                lazyDetails(h, { class: 'act-prompt-block' },
                   h('summary', {}, h('span', {}, t("原始输入")), h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
-                  h('div', { class: 'act-prompt-content' }, h('pre', {}, record.input.text))),
+                  () => h('div', { class: 'act-prompt-content' }, h('pre', {}, record.input.text))),
               ] : [
                 record.summary?.text ? h('p', { class: 'act-ev-note' }, record.summary.text) : null,
-                record.input?.text ? h('details', { class: 'act-prompt-block' },
+                record.input?.text ? lazyDetails(h, { class: 'act-prompt-block' },
                   h('summary', {}, h('span', {}, t("记录的输入")), h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
-                  h('div', { class: 'act-prompt-content' }, renderHighlightedJson(h, record.input.text))) : null,
+                  () => h('div', { class: 'act-prompt-content' }, renderHighlightedJson(h, record.input.text))) : null,
                 record.output?.text ? h('details', { class: 'act-prompt-block', open: true },
                   h('summary', {}, h('span', {}, t("记录的工具返回")), h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
                   h('div', { class: 'act-prompt-content' }, renderHighlightedJson(h, record.output.text))) : null,
@@ -938,13 +938,12 @@ export function createActivityInspector({
               h('span', { class: 'act-trace-step-right num' }, atStr)));
         }
         if (step.type === 'input') {
-          const parts = inputSections(step.text);
-          return h('details', { class: 'act-trace-step' },
+          return lazyDetails(h, { class: 'act-trace-step' },
             h('summary', {},
               h('span', { class: 'chip' }, step.steered ? t("追加输入") : t("模型输入")),
               h('span', { class: 'act-trace-title' }, `${t("活动 #")}${step.row.id}`),
               h('span', { class: 'act-trace-step-right num' }, atStr)),
-            h('div', { class: 'act-trace-step-body' }, routerInputView(h, parts, step.text)));
+            () => h('div', { class: 'act-trace-step-body' }, routerInputView(h, inputSections(step.text), step.text)));
         }
         if (step.type === 'think') {
           const firstLine = String(step.text || '').split('\n')[0].slice(0, 72);

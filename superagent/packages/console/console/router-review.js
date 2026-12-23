@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { language, localized, t } from './i18n.js';
-import { inputSections, readableText, routerInputView } from './router-input.js';
+import { inputSections, readableText, routerInputView, visibleBody } from './router-input.js';
+import { lazyDetails } from './disclosure.js';
 import { timelineScroll } from './timeline-scroll.js';
 import { renderHighlightedJson } from './activity-inspector.js';
 import {
@@ -1068,14 +1069,11 @@ export function routerReviewView({
             h('span', { class: 'chip' }, rec.tool || rec.kind),
             h('span', { class: 'num muted' }, `${t("活动 #")}${rec.id} · ${formatClock(rec.at, true)}`)),
           sections
-            ? sections.map((sec) => {
-              const cleaned = (sec.kind === 'preferences' || sec.kind === 'recall')
-                ? sec.body.replace(/^<memory [^>]*>\s*$/gm, '').replace(/^<\/memory>\s*$/gm, '').trim()
-                : sec.body;
-              return h('details', { class: 'conv-nested-details' },
-                h('summary', {}, SECTION_LABELS[sec.kind] || sec.kind),
-                cleaned ? readableText(h, cleaned) : h('pre', { class: 'conv-code-block' }, sec.metadata || ''));
-            })
+            ? sections.map((sec) => lazyDetails(h, { class: 'conv-nested-details', 'data-kind': sec.kind },
+              h('summary', {}, SECTION_LABELS[sec.kind] || sec.kind), () => {
+                const body = visibleBody(sec);
+                return body ? readableText(h, body) : h('pre', { class: 'conv-code-block' }, sec.metadata || '');
+              }))
             : (rec.output?.text
               ? renderHighlightedJson(h, rec.output.text)
               : rec.input?.text

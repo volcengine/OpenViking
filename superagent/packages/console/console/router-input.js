@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { t } from './i18n.js';
+import { lazyDetails, rememberOpen } from './disclosure.js';
 
 export { inputSections, messageMemoryExcerpts } from './router-input-sections.js';
 
@@ -43,28 +44,39 @@ export function readableText(h, value) {
   return h('div', { class: 'prompt-prose' }, groups);
 }
 
-function visibleBody(section) {
-  if (section.kind !== 'preferences' && section.kind !== 'recall') return section.body;
+export function isMemorySection(section) {
+  return section.kind === 'preferences' || section.kind === 'recall';
+}
+
+export function visibleBody(section) {
+  if (!isMemorySection(section)) return section.body;
   return section.body.replace(/^<memory [^>]*>\s*$/gm, '').replace(/^<\/memory>\s*$/gm, '').trim();
 }
 
-export function routerInputView(h, sections, original) {
+export function routerInputView(h, sections, original, openKeys, stepKey) {
   const labels = {
     input: t("输入正文"), message: t("收到的消息"), context: t("补充上下文"),
     preferences: t("附带偏好"), recall: t("自动召回"),
     handback: t("Worker 退回消息"), report: t("Worker 报告"),
   };
+  const persist = key => rememberOpen(openKeys, stepKey + ':' + key);
+  const scrollKey = key => stepKey && stepKey + ':' + key;
+  const raw = (label, key, text) => lazyDetails(h, { class: 'prompt-raw', ...persist(key) },
+    h('summary', {}, label), () => h('pre', { 'data-scroll-key': scrollKey(key) }, text));
   return h('div', { class: 'prompt-sections' },
-    sections.map((section) => {
-      const text = visibleBody(section);
-      return h('section', { class: 'prompt-section', 'data-kind': section.kind },
-        h('header', {}, h('h4', {}, labels[section.kind])),
-        text && readableText(h, text),
-        section.metadata && h('details', { class: 'prompt-raw' },
-          h('summary', {}, t("原始标记")), h('pre', {}, section.metadata)));
+    sections.map((section, index) => {
+      const title = labels[section.kind];
+      const attrs = { class: 'prompt-section', 'data-kind': section.kind };
+      const marker = () => section.metadata && raw(t("原始标记"), 'marker-' + index, section.metadata);
+      if (isMemorySection(section)) {
+        return lazyDetails(h, { ...attrs, ...persist('memory-' + index) },
+          h('summary', {}, title), () => h('div', { class: 'prompt-memory-body', 'data-scroll-key': scrollKey('memory-' + index) },
+            readableText(h, visibleBody(section)), marker()));
+      }
+      return h('section', attrs, h('header', {}, h('h4', {}, title)),
+        section.body && readableText(h, section.body), marker());
     }),
-    h('details', { class: 'prompt-raw' },
-      h('summary', {}, t("原始输入")), h('pre', {}, original)));
+    raw(t("原始输入"), 'raw', original));
 }
 
 export function inputSummary(sections) {
