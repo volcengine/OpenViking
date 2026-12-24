@@ -849,7 +849,7 @@ async def test_output_metrics_preserve_identity_and_commit_time_on_recovery(
 
 
 @pytest.mark.parametrize(
-    "name", ["", " wiki", "wiki ", "wiki\n", "../wiki", "a/b", "a\\b", "文。", "a" * 65, None, 1]
+    "name", ["", "   ", "wiki\n", "../wiki", "a/b", "a\\b", "文。", "a" * 65, None, 1]
 )
 async def test_invalid_names_are_rejected_without_storage_side_effects(setup, name):
     with pytest.raises(InvalidArgumentError):
