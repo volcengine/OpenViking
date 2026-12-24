@@ -21,10 +21,8 @@ import zipfile
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List, NoReturn, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, NoReturn, Optional, Tuple, Union
 from urllib.parse import parse_qs, quote, unquote, urlparse, urlunparse
-
-from lark_oapi.core.cache import ICache
 
 from openviking.observability.log_safety import safe_log_fields, safe_path_for_log, safe_uri_for_log
 from openviking.parse.base import format_table_to_markdown
@@ -38,6 +36,9 @@ from openviking_cli.utils.logger import get_logger
 from .base import DataAccessor, LocalResource, SourceType
 from .feishu_session import FeishuAccessContext, FeishuApiSession, normalize_lark_file
 from .mime_types import get_preferred_extension
+
+if TYPE_CHECKING:
+    from lark_oapi.core.cache import ICache
 
 logger = get_logger(__name__)
 
@@ -227,6 +228,7 @@ def _raise_from_lark_response(
     operation: str,
     resource: str | None = None,
     required_scope: str | None = None,
+    default_code: str = "INVALID_ARGUMENT",
 ) -> NoReturn:
     code = getattr(response, "code", None)
     msg = getattr(response, "msg", None) or "Feishu API request failed"
@@ -266,7 +268,7 @@ def _raise_from_lark_response(
         elif code == _FEISHU_LEGACY_DOC_LOGIN_REQUIRED:
             public_code = "UNAUTHENTICATED"
         else:
-            public_code = error_code_from_http_status(http_status)
+            public_code = error_code_from_http_status(http_status, default=default_code)
         message = f"Feishu {operation} failed: code={code}, msg={msg}"
 
     raise OpenVikingError(message, code=public_code, details=details)
@@ -441,7 +443,7 @@ class FeishuAccessor(DataAccessor):
         self,
         session: Optional[FeishuApiSession] = None,
         *,
-        tenant_token_cache: Optional[ICache] = None,
+        tenant_token_cache: Optional["ICache"] = None,
     ):
         """Initialize a shared selector or a request-scoped worker."""
         self._session = session
@@ -1631,14 +1633,15 @@ class FeishuAccessor(DataAccessor):
         max_bytes: int = _DEFAULT_MAX_DOWNLOAD_BYTES,
     ) -> Tuple[bytes, Optional[str], Optional[str]]:
         """Export native Slides as PPTX for both ordinary file backends."""
+        # The first client import loads the SDK, including the request types below.
+        client = await asyncio.to_thread(self._get_client, use_user_token=bool(feishu_access_token))
+
         from lark_oapi.api.drive.v1 import (
             CreateExportTaskRequest,
             DownloadExportTaskRequest,
             ExportTask,
             GetExportTaskRequest,
         )
-
-        client = self._get_client(use_user_token=bool(feishu_access_token))
 
         async def call(method, request, operation):
             response = await asyncio.to_thread(self._call_api, method, request, feishu_access_token)
@@ -1940,6 +1943,8 @@ class FeishuAccessor(DataAccessor):
         return RequestOption.builder().user_access_token(feishu_access_token).build()
 
     def _call_api(self, method, request, feishu_access_token: Optional[str] = None):
+        from lark_oapi.core.exception import NoAuthorizationException, ObtainAccessTokenException
+
         option = self._user_request_option(feishu_access_token)
         if option is None and self._require_session().tenant_access_token:
             from lark_oapi.core.model import RequestOption
@@ -1949,10 +1954,17 @@ class FeishuAccessor(DataAccessor):
                 .tenant_access_token(self._require_session().tenant_access_token)
                 .build()
             )
-        if option is not None:
-            return method(request, option)
-        with self._require_session().tenant_token_cache_scope():
-            return method(request)
+        try:
+            if option is not None:
+                return method(request, option)
+            with self._require_session().tenant_token_cache_scope():
+                return method(request)
+        except (NoAuthorizationException, ObtainAccessTokenException) as exc:
+            _raise_from_lark_response(
+                exc,
+                operation="obtain access token",
+                default_code="UNAUTHENTICATED",
+            )
 
     @classmethod
     def _raw_feishu_error(cls, raw_resp: Any) -> Optional[Tuple[int, str]]:
@@ -2023,18 +2035,26 @@ class FeishuAccessor(DataAccessor):
         return raw
 
     def _raw_request_option(self, client, request, feishu_access_token):
+        from lark_oapi.core.exception import NoAuthorizationException, ObtainAccessTokenException
         from lark_oapi.core.model import RequestOption
         from lark_oapi.core.token import verify
 
         option = self._user_request_option(feishu_access_token) or RequestOption()
-        if feishu_access_token:
-            verify(client._config, request, option)
-        elif self._require_session().tenant_access_token:
-            option.tenant_access_token = self._require_session().tenant_access_token
-            verify(client._config, request, option)
-        else:
-            with self._require_session().tenant_token_cache_scope():
+        try:
+            if feishu_access_token:
                 verify(client._config, request, option)
+            elif self._require_session().tenant_access_token:
+                option.tenant_access_token = self._require_session().tenant_access_token
+                verify(client._config, request, option)
+            else:
+                with self._require_session().tenant_token_cache_scope():
+                    verify(client._config, request, option)
+        except (NoAuthorizationException, ObtainAccessTokenException) as exc:
+            _raise_from_lark_response(
+                exc,
+                operation="obtain access token",
+                default_code="UNAUTHENTICATED",
+            )
         return option
 
     async def _download_export_file(self, client, request, feishu_access_token, *, max_bytes: int):

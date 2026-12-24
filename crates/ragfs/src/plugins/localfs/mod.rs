@@ -30,12 +30,13 @@ use crate::core::types::{
     GrepResult, PluginConfig, WriteFlag,
 };
 
-const SERIAL_METADATA_THRESHOLD: usize = 4;
+const SERIAL_METADATA_THRESHOLD: usize = 64;
+const METADATA_CHUNK_SIZE: usize = 64;
 const METADATA_IO_BUDGET: usize = 64;
 static METADATA_IO: LazyLock<Arc<Semaphore>> =
     LazyLock::new(|| Arc::new(Semaphore::new(METADATA_IO_BUDGET)));
 
-/// Hold completed small listings or entries awaiting parallel metadata reads.
+/// Hold completed listings or entries awaiting parallel metadata reads.
 enum DirectoryListing {
     Ready(Vec<FileInfo>),
     Pending(Vec<io::Result<fs::DirEntry>>),
@@ -111,6 +112,8 @@ pub struct LocalFileSystem {
     base_path: PathBuf,
     /// Grep directories with a parallel walk (for NAS-backed mounts).
     parallel_grep: bool,
+    /// Read listing metadata in parallel for NAS-backed mounts.
+    parallel_stat: bool,
 }
 
 impl LocalFileSystem {
@@ -147,6 +150,7 @@ impl LocalFileSystem {
         Ok(Self {
             base_path: canonical,
             parallel_grep: false,
+            parallel_stat: false,
         })
     }
 
@@ -158,6 +162,12 @@ impl LocalFileSystem {
     /// with the shared grep concurrency window.
     pub fn with_parallel_grep(mut self, enabled: bool) -> Self {
         self.parallel_grep = enabled;
+        self
+    }
+
+    /// Set bounded listing metadata reads using `enabled` and return this mount.
+    pub fn with_parallel_stat(mut self, enabled: bool) -> Self {
+        self.parallel_stat = enabled;
         self
     }
 
@@ -1173,6 +1183,7 @@ impl FileSystem for LocalFileSystem {
     ) -> Result<Vec<FileInfo>> {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
+        let parallel_metadata = self.parallel_stat;
 
         let listing = Self::run_metadata_io(move || {
             let entries = fs::read_dir(&local_path).map_err(|error| {
@@ -1189,7 +1200,7 @@ impl FileSystem for LocalFileSystem {
                 }
             })?;
             let entries: Vec<_> = entries.collect();
-            if entries.len() > SERIAL_METADATA_THRESHOLD {
+            if parallel_metadata && entries.len() > SERIAL_METADATA_THRESHOLD {
                 return Ok(DirectoryListing::Pending(entries));
             }
 
@@ -1208,12 +1219,31 @@ impl FileSystem for LocalFileSystem {
         let entries = match listing {
             DirectoryListing::Ready(files) => files,
             DirectoryListing::Pending(entries) => {
-                let window = entries.len().min(default_grep_concurrency());
-                futures::stream::iter(entries)
-                    .map(|entry| async move {
-                        let entry = entry
-                            .map_err(|e| Error::plugin(format!("failed to read entry: {}", e)))?;
-                        Self::run_metadata_io(move || Self::read_entry_info(entry)).await
+                let mut source = entries.into_iter();
+                let mut chunks: Vec<Vec<_>> = Vec::new();
+                loop {
+                    let chunk: Vec<_> = source.by_ref().take(METADATA_CHUNK_SIZE).collect();
+                    if chunk.is_empty() {
+                        break;
+                    }
+                    chunks.push(chunk);
+                }
+                let window = chunks.len().min(default_grep_concurrency());
+                futures::stream::iter(chunks)
+                    .map(|chunk| async move {
+                        Self::run_metadata_io(move || {
+                            let mut files = Vec::with_capacity(chunk.len());
+                            for entry in chunk {
+                                let entry = entry.map_err(|e| {
+                                    Error::plugin(format!("failed to read entry: {}", e))
+                                })?;
+                                if let Some(info) = Self::read_entry_info(entry)? {
+                                    files.push(info);
+                                }
+                            }
+                            Ok(files)
+                        })
+                        .await
                     })
                     .buffered(window)
                     .try_collect::<Vec<_>>().await?
@@ -1560,11 +1590,18 @@ mod tests {
         .unwrap());
     }
 
-    /// Verify listing results, path errors, and entries removed after enumeration.
+    /// Verify listing results in both modes, path errors, and removed entries.
     #[tokio::test]
     async fn test_listing_skips_entry_removed_after_readdir() {
-        for count in [0, 1, 4, 5, 8, 17, 65] {
+        for (stat, grep, count) in
+            [(false, false), (false, true), (true, false), (true, true)]
+                .into_iter()
+                .flat_map(|(stat, grep)| {
+                    [0, 1, 4, 5, 8, 17, 65].map(|count| (stat, grep, count))
+                })
+        {
             let (dir, fs) = localfs();
+            let fs = fs.with_parallel_grep(grep).with_parallel_stat(stat);
             for index in (0..count).rev() {
                 if index == 0 {
                     std::fs::create_dir(dir.path().join("directory")).unwrap();
@@ -2411,6 +2448,12 @@ impl LocalFSPlugin {
                     "false",
                     "Grep directories with a parallel walk. Intended for locally-mounted NAS volumes where per-file I/O latency dominates",
                 ),
+                ConfigParameter::optional(
+                    "parallel_stat",
+                    "bool",
+                    "false",
+                    "Read directory entry metadata in parallel for NAS-backed mounts",
+                ),
             ],
         }
     }
@@ -2444,7 +2487,7 @@ CONFIGURATION:
     [plugins.localfs.config]
     local_dir = "/path/to/local/directory"
 
-  NAS-backed mount (parallel directory grep):
+  NAS-backed mount (parallel metadata reads and directory grep):
   [plugins.localfs]
   enabled = true
   path = "/local"
@@ -2452,6 +2495,7 @@ CONFIGURATION:
     [plugins.localfs.config]
     local_dir = "/mnt/nas/openviking"
     parallel_grep = true
+    parallel_stat = true
 
   Multiple local mounts:
   [plugins.localfs_home]
@@ -2515,12 +2559,12 @@ VERSION: 1.0.0
             )));
         }
 
-        // Validate parallel_grep type when present
-        if let Some(value) = config.params.get("parallel_grep") {
-            if !matches!(value, ConfigValue::Bool(_)) {
-                return Err(Error::config(
-                    "invalid parallel_grep: expected bool".to_string(),
-                ));
+        // Validate parallel options when present.
+        for name in ["parallel_grep", "parallel_stat"] {
+            if let Some(value) = config.params.get(name) {
+                if !matches!(value, ConfigValue::Bool(_)) {
+                    return Err(Error::config(format!("invalid {name}: expected bool")));
+                }
             }
         }
 
@@ -2547,7 +2591,15 @@ VERSION: 1.0.0
             })
             .unwrap_or(false);
 
-        let fs = LocalFileSystem::new(local_dir)?.with_parallel_grep(parallel_grep);
+        let parallel_stat = config
+            .params
+            .get("parallel_stat")
+            .and_then(ConfigValue::as_bool)
+            .unwrap_or(false);
+
+        let fs = LocalFileSystem::new(local_dir)?
+            .with_parallel_grep(parallel_grep)
+            .with_parallel_stat(parallel_stat);
         Ok(Box::new(fs))
     }
 

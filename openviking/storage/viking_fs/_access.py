@@ -1053,7 +1053,7 @@ class _AccessMixin:
         raise ValueError(f"AGFS path must start with '/local/': {path!r}")
 
     def _looks_like_legacy_temp_leaf(self, value: str) -> bool:
-        return bool(re.match(r"^\d{8}_[0-9a-f]{6}$", value or ""))
+        return bool(re.match(r"^\d{8}_(?:[0-9a-f]{6}|[0-9a-f]{16})$", value or ""))
 
     def _is_legacy_temp_uri_parts(self, parts: List[str]) -> bool:
         if len(parts) < 2 or parts[0] != "temp" or not self._looks_like_legacy_temp_leaf(parts[1]):

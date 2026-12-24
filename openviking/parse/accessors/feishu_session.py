@@ -4,10 +4,9 @@
 
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from typing import Any, Generator, Optional
+from functools import cached_property
+from typing import TYPE_CHECKING, Any, Generator, Optional
 from urllib.parse import urlparse
-
-from lark_oapi.core.cache import ICache
 
 from openviking_cli.utils.config.parser_config import FeishuConfig
 
@@ -16,9 +15,11 @@ from .feishu_auth import (
     get_feishu_tenant_token,
     resolve_feishu_app_credentials,
 )
-from .feishu_token import (
-    resolve_feishu_tenant_token_cache,
-)
+
+if TYPE_CHECKING:
+    from lark_oapi.core.cache import ICache
+
+    from .feishu_token import FeishuTenantTokenCache
 
 
 def normalize_lark_file(options: dict[str, Any]) -> Optional[dict[str, str]]:
@@ -87,14 +88,20 @@ class FeishuApiSession:
         self,
         context: FeishuAccessContext,
         *,
-        tenant_token_cache: ICache | None = None,
+        tenant_token_cache: Optional["ICache"] = None,
         tenant_access_token: Optional[str] = None,
     ):
         self.context = context
         self.tenant_access_token = tenant_access_token
         self._clients: dict[bool, Any] = {}
-        self._tenant_token_cache = resolve_feishu_tenant_token_cache(tenant_token_cache)
+        self._cache_backend = tenant_token_cache
         self._credentials = context.credentials
+
+    @cached_property
+    def _tenant_token_cache(self) -> "FeishuTenantTokenCache":
+        from .feishu_token import resolve_feishu_tenant_token_cache
+
+        return resolve_feishu_tenant_token_cache(self._cache_backend)
 
     def application_credentials(self) -> FeishuAppCredentials:
         if self._credentials is None:

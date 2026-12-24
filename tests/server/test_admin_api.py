@@ -2867,6 +2867,24 @@ async def test_create_duplicate_account_fails(admin_client: httpx.AsyncClient):
 # ---- User CRUD ----
 
 
+async def test_provisioning_with_automatic_privacy(admin_app, admin_client: httpx.AsyncClient):
+    """Provisioning writes of a new user sanitize under the workspace lease they already hold."""
+    admin_app.state.config.user_config_defaults = UserConfig(privacy={"mode": "auto"})
+    acct = _uid()
+    created = await admin_client.post(
+        "/api/v1/admin/accounts",
+        json={"account_id": acct, "admin_user_id": "alice"},
+        headers=root_headers(),
+    )
+    assert created.status_code == 200, created.text
+    registered = await admin_client.post(
+        f"/api/v1/admin/accounts/{acct}/users",
+        json={"user_id": "bob", "role": "user"},
+        headers=root_headers(),
+    )
+    assert registered.status_code == 200, registered.text
+
+
 @pytest.mark.parametrize("caller", ["root", "admin"])
 async def test_register_user(admin_client: httpx.AsyncClient, caller):
     """ROOT and account ADMIN can issue a key for a regular account user."""
