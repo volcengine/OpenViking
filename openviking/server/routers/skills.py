@@ -21,7 +21,6 @@ from openviking.core.namespace_constants import SYSTEM_EXAMPLE_SKILLS_ROOT
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.skill_loader import SkillLoader, validate_skill_format
 from openviking.core.uri_validation import validate_request_viking_uri
-from openviking.models.embedder.base import query_embed_cache_scope
 from openviking.retrieve.skill_results import skill_root_uri
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
@@ -155,17 +154,22 @@ async def _list_skills_from_root(
     except NotFoundError:
         return []
 
-    results: list[Dict[str, Any]] = []
-    for entry in entries:
-        if not (isinstance(entry, dict) and entry.get("isDir", False)):
-            continue
+    dir_entries = [
+        entry for entry in entries if isinstance(entry, dict) and entry.get("isDir", False)
+    ]
+    if not dir_entries:
+        return []
+
+    async def _build_summary(entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if not await _entry_looks_like_skill(service, ctx, entry):
-            continue
+            return None
         summary = _skill_summary_from_entry(entry)
         history = await read_skill_history(service.fs, ctx, summary["root_uri"])
         summary.update(skill_history_summary(history))
-        results.append(summary)
-    return results
+        return summary
+
+    summaries = await asyncio.gather(*(_build_summary(entry) for entry in dir_entries))
+    return [summary for summary in summaries if summary is not None]
 
 
 async def _entry_looks_like_skill(service, ctx: RequestContext, entry: Dict[str, Any]) -> bool:
@@ -323,41 +327,15 @@ async def _list_skill_files(
     node_limit: int = 10000,
     level_limit: int = 10,
 ) -> list[Dict[str, Any]]:
-    entries: list[Dict[str, Any]] = []
-    queue: list[tuple[str, int]] = [(root_uri, 0)]
-    visited_dirs = {root_uri.rstrip("/")}
-
-    while queue and len(entries) < node_limit:
-        current_uri, depth = queue.pop(0)
-        child_limit = max(node_limit - len(entries), 0)
-        if child_limit <= 0:
-            break
-        page = await service.fs.ls(
-            current_uri,
-            ctx=ctx,
-            output="agent",
-            abs_limit=1024,
-            show_all_hidden=True,
-            node_limit=child_limit,
-        )
-        children = page.entries
-        for entry in children:
-            if not isinstance(entry, dict):
-                continue
-            entry_uri = entry.get("uri", "")
-            if not entry_uri:
-                continue
-            entries.append(entry)
-            if len(entries) >= node_limit:
-                break
-            if not entry.get("isDir", False) or depth + 1 >= level_limit:
-                continue
-            normalized_uri = entry_uri.rstrip("/")
-            if normalized_uri in visited_dirs:
-                continue
-            visited_dirs.add(normalized_uri)
-            queue.append((entry_uri, depth + 1))
-    return entries
+    page = await service.fs.tree(
+        root_uri,
+        ctx=ctx,
+        output="original",
+        show_all_hidden=True,
+        node_limit=node_limit,
+        level_limit=level_limit,
+    )
+    return [entry for entry in page.entries if isinstance(entry, dict) and entry.get("uri")]
 
 
 async def _skill_manifest_with_integrity(
@@ -369,6 +347,7 @@ async def _skill_manifest_with_integrity(
     max_entries: int = _SKILL_INTEGRITY_MAX_ENTRIES,
     max_file_bytes: int = _SKILL_INTEGRITY_MAX_FILE_BYTES,
     max_total_bytes: int = _SKILL_INTEGRITY_MAX_TOTAL_BYTES,
+    prefetched_bytes: Optional[Dict[str, bytes]] = None,
 ) -> tuple[list[Dict[str, Any]], str | None]:
     """Build a Skill manifest, optionally content-addressed for remote consumers."""
     entries = await _list_skill_files(
@@ -417,7 +396,11 @@ async def _skill_manifest_with_integrity(
             declared_size = entry.get("size")
             if declared_size is not None and int(declared_size) > max_file_bytes:
                 raise ResourceExhaustedError(f"Skill file exceeds integrity size limit: {path}")
-            data = await service.fs.read_file_bytes(uri, ctx=ctx)
+            data = (
+                prefetched_bytes[uri]
+                if prefetched_bytes is not None and uri in prefetched_bytes
+                else await service.fs.read_file_bytes(uri, ctx=ctx)
+            )
             if len(data) > max_file_bytes:
                 raise ResourceExhaustedError(f"Skill file exceeds integrity size limit: {path}")
             item["size"] = len(data)
@@ -493,47 +476,68 @@ async def _read_skill_detail(
     async def read_fields() -> Dict[str, Any]:
         # System examples are file-only: their metadata lives in SKILL.md.
         system_example = root_uri.startswith(f"{SYSTEM_EXAMPLE_SKILLS_ROOT}/")
-        abstract = "" if system_example else await service.fs.abstract(root_uri, ctx=ctx)
-        meta = _parse_abstract_meta(abstract)
         show_content = (
             level == 2
             or include_content is True
             or (level is None and include_content is not False)
         )
+        skill_md_uri = _skill_md_uri(root_uri)
+        tasks: Dict[str, Any] = {
+            "history": read_skill_history(service.fs, ctx, root_uri),
+        }
+        if not system_example:
+            tasks["abstract"] = service.fs.abstract(root_uri, ctx=ctx)
+            if level is None or level == 1:
+                tasks["overview"] = service.fs.overview(root_uri, ctx=ctx)
+        if show_content:
+            tasks["content"] = service.fs.read(skill_md_uri, ctx=ctx)
+            if include_integrity:
+                tasks["visible_content"] = service.fs.read_visible(skill_md_uri, ctx=ctx)
+                tasks["stored_content"] = service.fs.read_file_bytes(skill_md_uri, ctx=ctx)
+        if include_source:
+            tasks["source"] = read_skill_source_metadata(service, ctx, root_uri)
+
+        fetched = dict(zip(tasks, await asyncio.gather(*tasks.values()), strict=True))
+        abstract = "" if system_example else fetched["abstract"]
+        meta = _parse_abstract_meta(abstract)
         content = (
-            await service.fs.read(_skill_md_uri(root_uri), ctx=ctx)
-            if show_content or not meta
-            else ""
+            fetched["content"]
+            if show_content
+            else (await service.fs.read(skill_md_uri, ctx=ctx) if not meta else "")
         )
         # The package definition is already committed while L0 is being built.
         result = _skill_summary_from_meta(skill_name, root_uri, meta or SkillLoader.parse(content))
         if not system_example and (level is None or level == 0):
             result["abstract"] = abstract
         if not system_example and (level is None or level == 1):
-            result["overview"] = await service.fs.overview(root_uri, ctx=ctx)
+            result["overview"] = fetched["overview"]
         if show_content:
             result["content"] = content
             result["content_sha256"] = hashlib.sha256(content.encode("utf-8")).hexdigest()
             if include_integrity:
-                visible_content = await service.fs.read_visible(_skill_md_uri(root_uri), ctx=ctx)
                 result["visible_content_sha256"] = hashlib.sha256(
-                    visible_content.encode("utf-8")
+                    fetched["visible_content"].encode("utf-8")
                 ).hexdigest()
-                stored_content = await service.fs.read_file_bytes(_skill_md_uri(root_uri), ctx=ctx)
-                result["stored_content_sha256"] = hashlib.sha256(stored_content).hexdigest()
+                result["stored_content_sha256"] = hashlib.sha256(
+                    fetched["stored_content"]
+                ).hexdigest()
         if include_files:
+            prefetched = (
+                {skill_md_uri: fetched["stored_content"]} if "stored_content" in fetched else None
+            )
             files, revision = await _skill_manifest_with_integrity(
                 service,
                 ctx,
                 root_uri,
                 include_integrity=include_integrity,
+                prefetched_bytes=prefetched,
             )
             result["files"] = files
             if revision is not None:
                 result["revision"] = revision
         if include_source:
-            result["source"] = await read_skill_source_metadata(service, ctx, root_uri)
-        history = await read_skill_history(service.fs, ctx, root_uri)
+            result["source"] = fetched["source"]
+        history = fetched["history"]
         result.update(skill_history_summary(history))
         result["history"] = (history or {}).get("events", [])
         return result
@@ -562,10 +566,12 @@ async def list_skills(
             status="ok", result={"root_uri": resolved_uri, "skills": skills, "total": len(skills)}
         )
     else:
-        user_skills = await _list_skills_from_root(
-            service, _ctx, f"{canonical_user_root(_ctx)}/skills", limit
+        user_root = f"{canonical_user_root(_ctx)}/skills"
+        agent_root = "viking://agent/skills"
+        user_skills, agent_skills = await asyncio.gather(
+            _list_skills_from_root(service, _ctx, user_root, limit),
+            _list_skills_from_root(service, _ctx, agent_root, limit),
         )
-        agent_skills = await _list_skills_from_root(service, _ctx, "viking://agent/skills", limit)
         # Intentionally concatenate without deduplication: when the same skill
         # name exists in both the user-private and the account-shared agent
         # scope, both entries should be visible so the caller can tell them
@@ -574,7 +580,7 @@ async def list_skills(
         return Response(
             status="ok",
             result={
-                "root_uris": [f"{canonical_user_root(_ctx)}/skills", "viking://agent/skills"],
+                "root_uris": [user_root, agent_root],
                 "skills": merged_skills,
                 "total": len(merged_skills),
             },
@@ -593,94 +599,46 @@ async def find_skills(
         resolved_uri = validate_request_viking_uri(
             resolve_path_variables(target_uri), _ctx, field_name="target_uri"
         )
-        execution = await run_operation(
-            operation="skills.find",
-            telemetry=request.telemetry,
-            fn=lambda: service.search.find_skills(
-                query=request.query,
-                ctx=_ctx,
-                target_uri=resolved_uri,
-                limit=request.limit,
-                score_threshold=request.score_threshold,
-                level=request.level,
-            ),
-        )
-        result = execution.result
-        result_dict = result.to_dict() if hasattr(result, "to_dict") else dict(result or {})
-        hits = [
-            await _skill_summary_from_hit(hit, service, _ctx)
-            for hit in result_dict.get("skills", [])
-        ]
-        return Response(
-            status="ok",
-            result={"root_uri": resolved_uri, "skills": hits, "total": len(hits)},
-            telemetry=execution.telemetry,
-        ).model_dump(exclude_none=True)
+        search_target: str | list[str] = resolved_uri
+        root_payload: Dict[str, Any] = {"root_uri": resolved_uri}
     else:
         user_root = f"{canonical_user_root(_ctx)}/skills"
         agent_root = "viking://agent/skills"
+        search_target = [user_root, agent_root]
+        root_payload = {"root_uris": [user_root, agent_root]}
 
-        # Both finds embed the same query text, so wrap the fan-out in the
-        # request-scoped cache to reuse the first in-flight embed.
-        async with query_embed_cache_scope():
-            user_execution, agent_execution = await asyncio.gather(
-                run_operation(
-                    operation="skills.find",
-                    telemetry=request.telemetry,
-                    fn=lambda: service.search.find_skills(
-                        query=request.query,
-                        ctx=_ctx,
-                        target_uri=user_root,
-                        limit=request.limit,
-                        score_threshold=request.score_threshold,
-                        level=request.level,
-                    ),
-                ),
-                run_operation(
-                    operation="skills.find",
-                    telemetry=request.telemetry,
-                    fn=lambda: service.search.find_skills(
-                        query=request.query,
-                        ctx=_ctx,
-                        target_uri=agent_root,
-                        limit=request.limit,
-                        score_threshold=request.score_threshold,
-                        level=request.level,
-                    ),
-                ),
-            )
-
-        user_result = user_execution.result
-        user_result_dict = (
-            user_result.to_dict() if hasattr(user_result, "to_dict") else dict(user_result or {})
+    execution = await run_operation(
+        operation="skills.find",
+        telemetry=request.telemetry,
+        fn=lambda: service.search.find_skills(
+            query=request.query,
+            ctx=_ctx,
+            target_uri=search_target,
+            limit=request.limit,
+            score_threshold=request.score_threshold,
+            level=request.level,
+        ),
+    )
+    result = execution.result
+    result_dict = result.to_dict() if hasattr(result, "to_dict") else dict(result or {})
+    raw_hits = list(result_dict.get("skills", []))
+    if not target_uri:
+        raw_hits.sort(
+            key=lambda hit: (-hit.get("score", 0), _skill_root_from_hit_uri(hit.get("uri", "")))
         )
-        user_hits = [
-            await _skill_summary_from_hit(hit, service, _ctx)
-            for hit in user_result_dict.get("skills", [])
-        ]
-
-        agent_result = agent_execution.result
-        agent_result_dict = (
-            agent_result.to_dict() if hasattr(agent_result, "to_dict") else dict(agent_result or {})
+        raw_hits = raw_hits[: request.limit]
+    hits = (
+        list(
+            await asyncio.gather(*(_skill_summary_from_hit(hit, service, _ctx) for hit in raw_hits))
         )
-        agent_hits = [
-            await _skill_summary_from_hit(hit, service, _ctx)
-            for hit in agent_result_dict.get("skills", [])
-        ]
-
-        merged_hits = [*user_hits, *agent_hits]
-        merged_hits.sort(key=lambda hit: (-hit.get("score", 0), hit["root_uri"]))
-        merged_hits = merged_hits[: request.limit]
-
-        return Response(
-            status="ok",
-            result={
-                "root_uris": [user_root, agent_root],
-                "skills": merged_hits,
-                "total": len(merged_hits),
-            },
-            telemetry=user_execution.telemetry,
-        ).model_dump(exclude_none=True)
+        if raw_hits
+        else []
+    )
+    return Response(
+        status="ok",
+        result={**root_payload, "skills": hits, "total": len(hits)},
+        telemetry=execution.telemetry,
+    ).model_dump(exclude_none=True)
 
 
 @router.post("/validate")

@@ -181,6 +181,18 @@ def agent_loop(pipeline):
     return pipeline.loop, pipeline.session_key, pipeline.loop.sandbox_manager
 
 
+async def test_existing_target_paths_stops_after_a_partial_page(pipeline):
+    uri = f"{pipeline.target}/topic.md"
+    pipeline.client.list_resources.return_value = [{"uri": uri}]
+
+    paths = await pipeline.existing_target_paths()
+
+    assert paths == {"topic.md": uri}
+    pipeline.client.list_resources.assert_awaited_once_with(
+        pipeline.target, recursive=True, node_limit=500, offset=0
+    )
+
+
 def test_plan_selects_optional_routing_and_has_no_record_configuration():
     assert [n.op for n in parse_plan(MAP_ONLY, contract())] == ["map", "finalize"]
     assert [n.op for n in parse_plan(MERGE, contract(True))] == [

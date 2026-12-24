@@ -47,3 +47,16 @@ async def test_request_observation_preserves_gateway_outcome(tmp_path, gateway_b
             assert logged.get("main_send_us") == facts.get("main_send_us")
             assert "private prompt" not in json.dumps(logged)
             assert not {"session", "credential_id", "upstream_calls"}.intersection(logged)
+
+
+async def test_host_routed_request_preserves_forwarding_metrics(host_gateway):
+    _, client, *_ = host_gateway
+    response = await client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": "Bearer user-key", HEADER: "1"},
+        json={"model": "model", "messages": [{"role": "user", "content": "Hello"}]},
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["x-openviking-upstream-id"] == "chat"
+    facts = json.loads(base64.urlsafe_b64decode(response.headers[HEADER]))
+    assert facts["forwarded"] is True and facts["main_send_us"] > 0

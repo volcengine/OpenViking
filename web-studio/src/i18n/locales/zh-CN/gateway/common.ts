@@ -1,13 +1,11 @@
 const common = {
-  title: 'OpenViking 网关',
+  title: 'OpenViking 上下文 API',
+  renameNote:
+    '原名 OpenViking 网关。只是改名：网关密钥、`openviking-gateway` 命令和 `gateway` 配置都不变。',
   description:
     '让任何使用 API Key 的模型客户端都能用上 OpenViking 记忆。把客户端指向网关后，网关会为每条新消息补充相关记忆，并把对话保存回 OpenViking。',
-  beta: {
-    label: 'Beta',
-    hint: '测试版：OpenViking 网关仍在完善，后续版本可能调整设置和接口。',
-  },
   tabs: {
-    label: 'OpenViking 网关分区',
+    label: 'OpenViking 上下文 API 分区',
     overview: '概览',
     upstreams: '上游',
     profiles: '上下文配置',
@@ -100,7 +98,7 @@ const common = {
     notEnabled: {
       title: '这台 OpenViking 没有开启网关',
       description:
-        '运行 openviking-server init 并选择 Update gateway；也可以在 ov.conf 中加入下面的配置，然后重启 OpenViking。',
+        '运行 openviking-server init 并选择 Update Context API；也可以在 ov.conf 中加入下面的配置，然后重启 OpenViking。',
     },
     contact: '请联系部署 OpenViking 的人开启网关。',
     trusted: {
@@ -114,7 +112,7 @@ const common = {
         '确认 OpenViking 正在运行，并检查网关的 openviking_url（gateway.conf 或 OPENVIKING_GATEWAY_OPENVIKING_URL）是否指向它，然后重试。',
     },
     failed: {
-      title: '无法加载 OpenViking 网关',
+      title: '无法加载 OpenViking 上下文 API',
     },
     fixLabel: '需要修改的配置',
     terminal: '终端',
@@ -219,8 +217,6 @@ const common = {
     headerValue: '请填写“{{name}}”的取值',
     aliasTarget: '请填写“{{name}}”对应的上游模型',
     contextWindow: '“{{name}}”的上下文窗口至少为 {{min}} Token',
-    protocolUnsupported:
-      '$t(enums.vendor.{{vendor}}) 不提供 $t(enums.protocol.{{protocol}}) 接口。请换一种协议，或者把服务商改成“$t(enums.vendor.generic)”。',
   },
   units: {
     bytes: '字节',

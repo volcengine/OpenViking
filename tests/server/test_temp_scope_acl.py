@@ -61,6 +61,30 @@ async def test_temp_scope_isolated_between_users_in_same_account(viking_fs):
 
 
 @pytest.mark.asyncio
+async def test_user_bucket_isolated_between_users_in_same_account(viking_fs):
+    alice_ctx = RequestContext(
+        user=UserIdentifier(account_id="acct1", user_id="alice"),
+        role=Role.USER,
+    )
+    bob_ctx = RequestContext(
+        user=UserIdentifier(account_id="acct1", user_id="bob"),
+        role=Role.USER,
+    )
+    image_uri = (
+        "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
+    )
+
+    await viking_fs.write_file_bytes(image_uri, b"alice image", ctx=alice_ctx)
+
+    assert await viking_fs.read_file_bytes(image_uri, ctx=alice_ctx) == b"alice image"
+    assert (await viking_fs.stat_raw("viking://buckets/user", ctx=bob_ctx))["isDir"]
+    with pytest.raises(PermissionDeniedError):
+        await viking_fs.read_file_bytes(image_uri, ctx=bob_ctx)
+    with pytest.raises(PermissionDeniedError):
+        await viking_fs.write_file_bytes(image_uri, b"tampered", ctx=bob_ctx)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("role", [Role.USER, Role.ADMIN])
 async def test_bucket_roots_reject_non_root_writes_before_bootstrap(viking_fs, role):
     user = UserIdentifier(account_id="existing-account", user_id="alice")
