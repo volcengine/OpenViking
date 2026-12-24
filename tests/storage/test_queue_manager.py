@@ -404,3 +404,94 @@ async def test_bootstrap_restores_task_owner_from_cross_user_child_work(transpor
 
     assert await manager.prepare_task_tracking(Tracker()) == ["restored"]
     assert restored_work == [("task", "work", "Test", "account", "task-owner")]
+
+
+@pytest.mark.parametrize("max_concurrent", [1, 2])
+def test_queue_worker_backs_off_when_idle_and_wakes_immediately_on_notify(max_concurrent: int):
+    import time
+
+    manager = QueueManager(agfs=object())
+    manager._poll_interval = 0.02
+    manager._max_idle_poll_interval = 0.8
+    stop_event = threading.Event()
+    polls = 0
+    first_poll = threading.Event()
+    delivered = threading.Event()
+    pending_items: list[dict] = []
+
+    class FakeQueue:
+        name = f"IdleBackoff_{max_concurrent}"
+
+        def has_dequeue_handler(self) -> bool:
+            return True
+
+        async def size(self) -> int:
+            nonlocal polls
+            polls += 1
+            first_poll.set()
+            return len(pending_items)
+
+        async def dequeue(self):
+            if pending_items:
+                item = pending_items.pop(0)
+                delivered.set()
+                return item
+            return None
+
+        async def dequeue_raw(self):
+            nonlocal polls
+            polls += 1
+            first_poll.set()
+            if pending_items:
+                return pending_items.pop(0)
+            return None
+
+        async def process_dequeued(self, data):
+            delivered.set()
+            return ProcessResult(status="ok")
+
+        async def settle_dequeued(self, data, result):
+            return None
+
+    queue = FakeQueue()
+    worker = threading.Thread(
+        target=manager._queue_worker_loop,
+        args=(queue, stop_event, max_concurrent),
+        daemon=True,
+    )
+    worker.start()
+    try:
+        assert first_poll.wait(timeout=1.0)
+        # Let idle backoff engage across ~0.35s: constant 0.02s polling would do ~17 polls;
+        # exponential backoff (0.02 -> 0.04 -> 0.08 -> 0.16 -> 0.32) does far fewer.
+        time.sleep(0.35)
+        assert polls <= 8
+
+        # Enqueue notification should wake the backed-off worker immediately (<0.15s vs 0.8s cap).
+        pending_items.append({"id": "msg-1"})
+        t0 = time.monotonic()
+        manager.notify_queue(queue.name)
+        assert delivered.wait(timeout=0.3)
+        assert time.monotonic() - t0 < 0.25
+    finally:
+        stop_event.set()
+        manager.notify_queue(queue.name)
+        worker.join(timeout=1.0)
+        assert not worker.is_alive()
+
+
+@pytest.mark.asyncio
+async def test_wakeup_middleware_notifies_queue_on_enqueue():
+    from openviking.storage.queuefs.queue_manager import _WakeupQueueMiddleware
+    from openviking.storage.queuefs.queue_middleware import EnqueueContext
+
+    notified: list[str] = []
+    middleware = _WakeupQueueMiddleware(notified.append)
+    ctx = EnqueueContext(queue="Embedding", payload={"k": "v"})
+
+    async def call_next(_ctx):
+        return "msg-123"
+
+    msg_id = await middleware.enqueue(ctx, call_next)
+    assert msg_id == "msg-123"
+    assert notified == ["Embedding"]
