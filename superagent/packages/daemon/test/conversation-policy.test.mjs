@@ -178,7 +178,10 @@ describe('conversation policy assemble', () => {
     for (const policy of [router, worker]) {
       assert.match(policy, /standing preferences about which materials may be shared with whom/);
       assert.match(policy, /source, actual contents and intended audience/);
-      assert.match(policy, /Without a trusted audience tag, assume the group may include outsiders/);
+      assert.match(policy, /`external=false` identifies an internal group/);
+      assert.match(policy, /If the audience is unknown,[^\n]*withhold configurations and raw logs/);
+      assert.match(policy, /Other authorized material may be shared without confirming membership/);
+      assert.doesNotMatch(policy, /share only public material until its audience is verified/);
       assert.match(policy, /including the existence of another conversation, say only that some content was omitted/);
       assert.doesNotMatch(policy, /experiment configurations|evaluation traces|experiment platform/i);
       assert.match(policy, /Redact protected content and share the rest when possible/);
