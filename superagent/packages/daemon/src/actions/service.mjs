@@ -2699,6 +2699,11 @@ export class ActionService {
         return this.timerResult(timer, { duplicate });
       }
       return this.timerResult(await this.timers.create(definition));
+    } catch (error) {
+      if (check || !this.timers.needsRefresh) throw error;
+      const listHint = isCompactTools(this.config) ? 'timer with action="list"' : 'list_timers';
+      throw blocked(error.code ?? 'timer_unavailable',
+        `Timer creation could not be confirmed. It may already exist. Check ${listHint} before creating another timer. Storage error: ${safeError(error)}`);
     } finally {
       this.onTimersChanged?.();
     }
