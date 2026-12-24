@@ -1956,6 +1956,8 @@ class SQLTaskWorkStore(TaskWorkStore):
     async def get_task_statuses(
         self,
         items: Sequence[tuple[str, str, str]],
+        *,
+        bypass_cache: bool = False,
     ) -> dict[tuple[str, str, str], TaskStatus]:
         requested = set(items)
         if not requested:

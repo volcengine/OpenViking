@@ -21,6 +21,7 @@ from openviking.observability.log_safety import short_hash
 from openviking.server.identity import RequestContext, Role
 from openviking.service.compile.targets import CompileStore, validate_compile_name
 from openviking.service.external_task.service import submission_task_id
+from openviking.service.task.domain import TERMINAL_TASK_STATUSES
 from openviking.service.task.tracker import get_task_tracker
 from openviking_cli.exceptions import (
     FailedPreconditionError,
@@ -246,10 +247,9 @@ class CompileScheduler:
             self._compile.task_id_prefix,
             _schedule_key(owner_user_id, compile_name, previous),
         )
-        task = await get_task_tracker().get_durable_task(
-            task_id, account_id=account_id, user_id=owner_user_id
-        )
-        return task is not None and not task.is_terminal()
+        key = (task_id, account_id, owner_user_id)
+        status = (await get_task_tracker().get_task_statuses([key], bypass_cache=True)).get(key)
+        return status is not None and status not in TERMINAL_TASK_STATUSES
 
     async def trigger_if_due(
         self,
@@ -261,6 +261,7 @@ class CompileScheduler:
         """Submit or skip the latest due slot under the configuration lock.
 
         Skips advance only the next slot so consecutive checks track the same active task.
+        A changed or re-enabled schedule does not wait for the previous task to finish.
         A failed lookup or submission leaves the slot due for retry.
         """
         from openviking.service.compile.service import CompileRequest

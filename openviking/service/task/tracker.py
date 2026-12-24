@@ -983,14 +983,14 @@ class TaskTracker:
         return await self._store.get_durable_task(task_id, account_id=account_id, user_id=user_id)
 
     async def get_task_statuses(
-        self, items: Sequence[tuple[str, str, str]]
+        self, items: Sequence[tuple[str, str, str]], *, bypass_cache: bool = False
     ) -> dict[tuple[str, str, str], TaskStatus]:
         unique_items = list(dict.fromkeys(items))
         for _, account_id, user_id in unique_items:
             self._validate_owner(account_id, user_id)
         if not unique_items:
             return {}
-        return await self._store.get_task_statuses(unique_items)
+        return await self._store.get_task_statuses(unique_items, bypass_cache=bypass_cache)
 
     async def get_task_auth(self, task_id: str, *, account_id: str, user_id: str) -> Dict[str, Any]:
         self._validate_owner(account_id, user_id)
