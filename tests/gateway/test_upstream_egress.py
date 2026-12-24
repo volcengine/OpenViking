@@ -205,6 +205,16 @@ async def test_public_refuses_plain_http_and_private_literals_when_saving(public
     assert await public.app.state.management.get("tenant", "upstreams", "new") is None
 
 
+async def test_public_checks_models_url_when_saving(public):
+    payload = upstream("https://models.example.com/v1")
+    payload["models_url"] = "https://169.254.169.254/models"
+    response = await public.client.put("/admin/upstreams/new", headers=ADMIN, json=payload)
+    assert response.status_code == 422, response.text
+    assert response.json()["reason"] == "upstream_address_blocked"
+    assert "models_url" in response.json()["detail"]
+    assert await public.app.state.management.get("tenant", "upstreams", "new") is None
+
+
 async def test_public_saves_https_host_names_and_global_literals(public):
     for base_url in ["https://models.example.com/v1", "https://8.8.8.8/v1"]:
         response = await public.client.put(
@@ -275,9 +285,14 @@ async def test_any_is_the_default_and_shares_the_openviking_session(running_gate
 
 def test_public_validates_default_upstreams_at_startup():
     upstream = {"name": "d", "protocol": "chat", "api_key": "k"}
-    for base_url in ["http://models.example.com/v1", "https://192.168.0.10/v1"]:
+    public_url = "https://models.example.com/v1"
+    for changes in [
+        {"base_url": "http://models.example.com/v1"},
+        {"base_url": "https://192.168.0.10/v1"},
+        {"base_url": public_url, "models_url": "https://192.168.0.10/models"},
+    ]:
         settings = {
-            "default_upstreams": {"d": {**upstream, "base_url": base_url}},
+            "default_upstreams": {"d": {**upstream, **changes}},
             "upstream_egress_exempt_hosts": ["models.example.com"],
         }
         GatewayConfig.model_validate(settings)
@@ -286,7 +301,7 @@ def test_public_validates_default_upstreams_at_startup():
     GatewayConfig.model_validate(
         {
             "upstream_egress": "public",
-            "default_upstreams": {"d": {**upstream, "base_url": "https://models.example.com/v1"}},
+            "default_upstreams": {"d": {**upstream, "base_url": public_url}},
         }
     )
 

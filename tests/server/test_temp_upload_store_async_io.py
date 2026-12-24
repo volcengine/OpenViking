@@ -15,6 +15,7 @@ from openviking.server import temp_upload_store
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, Role
 from openviking.service.filesystem.directory_expire.calendar import CalendarCleanup
+from openviking.service.filesystem.directory_expire.memory import MemoryBucketCleanup
 from openviking.service.filesystem.directory_expire.scopes import ScopeStats
 from openviking.service.filesystem.directory_expire.temp import TempBucketCleanup
 from openviking.service.filesystem.service import FSService
@@ -204,7 +205,7 @@ async def test_temp_cleanup_deletes_whole_expired_day(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("scope", ["events", "temp"])
+@pytest.mark.parametrize("scope", ["events", "temp", "memory_bucket"])
 @pytest.mark.parametrize(
     ("cutoff", "expired_days", "retained_days", "future_month"),
     [
@@ -243,9 +244,12 @@ async def test_cleanup_only_locks_and_deletes_expired_days(
     if scope == "events":
         root = "viking://user/alice/memories/events"
         cleanup = CalendarCleanup(FSService(viking_fs=vfs), page_size=1)
-    else:
+    elif scope == "temp":
         root = "viking://buckets/temp/alice"
         cleanup = TempBucketCleanup(vfs)
+    else:
+        root = "viking://buckets/user/alice/memory"
+        cleanup = MemoryBucketCleanup(vfs)
 
     old_days = [f"{root}/{day}" for day in expired_days]
     live_days = [f"{root}/{day}" for day in retained_days]
@@ -287,7 +291,7 @@ async def test_cleanup_only_locks_and_deletes_expired_days(
     for period in ("2020", "2020/03", future_month, *(day[:7] for day in expired_days)):
         assert await vfs.exists(f"{root}/{period}", ctx=ctx)
 
-    if scope == "temp":
+    if scope in {"temp", "memory_bucket"}:
         vector_store.delete_uris.assert_not_awaited()
     else:
         deleted = {

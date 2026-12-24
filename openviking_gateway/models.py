@@ -5,7 +5,15 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from aiohttp.helpers import is_ip_address
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from openviking.core.peer_id import normalize_peer_id
 
@@ -38,16 +46,16 @@ def egress_problem(url: str) -> str | None:
     and again on connecting."""
     parsed = urlsplit(url)
     if parsed.scheme != "https":
-        return "base_url must use https"
+        return "must use https"
     host = parsed.hostname or ""
     try:
         if not routable(host):
-            return "base_url must not name a private, loopback or reserved address"
+            return "must not name a private, loopback or reserved address"
     except ValueError:
         # The HTTP client connects to short and decimal IPv4 forms (127.1, 2130706433)
         # without a lookup; a host name is checked against its DNS answer on connecting.
         if is_ip_address(host):
-            return "base_url must not name a private, loopback or reserved address"
+            return "must not name a private, loopback or reserved address"
     return None
 
 
@@ -164,6 +172,8 @@ class Upstream(BaseModel):
     protocol: ProtocolName
     base_url: str
     append_endpoint_path: bool = True
+    # Full address of the model list; None derives it from base_url.
+    models_url: str | None = None
     api_key: str = ""
     key_header: Literal["authorization", "api-key", "x-api-key"] = "authorization"
     auth_mode: Literal["managed", "passthrough"] = "managed"
@@ -201,9 +211,11 @@ class Upstream(BaseModel):
             raise ValueError("model context windows must be at least 1024 tokens")
         return value
 
-    @field_validator("base_url")
+    @field_validator("base_url", "models_url")
     @classmethod
-    def validate_url(cls, value: str) -> str:
+    def validate_url(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is None:
+            return None
         parsed = urlsplit(value)
         if (
             parsed.scheme not in {"http", "https"}
@@ -215,7 +227,11 @@ class Upstream(BaseModel):
             raise ValueError("expected an HTTP(S) upstream URL without credentials or fragment")
         rest = value.replace(KEY_PLACEHOLDER, "")
         if "{" in rest or "}" in rest or "{" in parsed.netloc:
-            raise ValueError("base_url may only use the {api_key} placeholder, outside the host")
+            raise ValueError(
+                f"{info.field_name} may only use the {KEY_PLACEHOLDER} placeholder, outside the host"
+            )
+        if info.field_name == "models_url":
+            return value
         base, mark, query = value.partition("?")
         return base.rstrip("/") + mark + query
 
@@ -230,6 +246,13 @@ class Upstream(BaseModel):
                 "Anthropic base_url must not end in /v1; the gateway appends /v1/messages"
             )
         return self
+
+    def egress_problem(self) -> str | None:
+        """Why upstream_egress "public" refuses an address the upstream names, or None."""
+        for field in ("base_url", "models_url"):
+            if (url := getattr(self, field)) and (problem := egress_problem(url)):
+                return f"{field} {problem}"
+        return None
 
     @field_validator("headers")
     @classmethod
@@ -255,11 +278,11 @@ class DraftHostUpstream(Upstream):
     auth_mode: Literal["managed"] = "managed"
     api_key: str = Field(min_length=1, max_length=1024, pattern=r"^[!-~]+$", repr=False)
 
-    @field_validator("base_url")
+    @field_validator("base_url", "models_url")
     @classmethod
-    def validate_ascii_url(cls, value: str) -> str:
-        if not value.isascii():
-            raise ValueError("base_url must be ASCII")
+    def validate_ascii_url(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is not None and not value.isascii():
+            raise ValueError(f"{info.field_name} must be ASCII")
         return value
 
 

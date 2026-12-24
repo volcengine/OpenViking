@@ -315,6 +315,7 @@ curl "http://127.0.0.1:1933/context/admin/upstreams?account_id=team" \
     "protocol": "chat",
     "base_url": "https://api.openai.com/v1",
     "append_endpoint_path": true,
+    "models_url": null,
     "key_header": "authorization",
     "auth_mode": "managed",
     "models": ["gpt-4o-mini"],
@@ -369,6 +370,7 @@ curl "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=team" \
   "protocol": "chat",
   "base_url": "https://api.openai.com/v1",
   "append_endpoint_path": true,
+  "models_url": null,
   "key_header": "authorization",
   "auth_mode": "managed",
   "models": ["gpt-4o-mini"],
@@ -400,6 +402,7 @@ curl "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=team" \
 | `name` | Body | string | 是 | `—` | 显示名称 |
 | `protocol` | Body | string | 是 | `—` | `"chat"`、`"anthropic"` 或 `"responses"` |
 | `base_url` | Body | string | 是 | `—` | HTTP(S) 服务商地址（Anthropic 开启 `append_endpoint_path` 时不可以 `/v1` 结尾） |
+| `models_url` | Body | string | 否 | `null` | 模型列表的完整地址，用于列表不在 `base_url` 下的服务商；未设置时由 `base_url` 推导。设置新值与修改 `base_url` 一样，会清除已存的 `api_key` 与 `headers`，须重新提交 |
 | `api_key` | Body | string | 否 | `""` | 服务商 API Key（只写） |
 | `headers` | Body | object | 否 | `{}` | 附加请求头（只写） |
 | `models` / `aliases` | Body | array / object | 否 | `[]` / `{}` | 模型列表与别名映射 |
@@ -426,6 +429,7 @@ curl -X PUT "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=tea
   "protocol": "chat",
   "base_url": "https://api.openai.com/v1",
   "append_endpoint_path": true,
+  "models_url": null,
   "key_header": "authorization",
   "auth_mode": "managed",
   "models": [],
@@ -477,7 +481,7 @@ curl -X DELETE "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=
 
 `POST /context/admin/upstreams/{identifier}/test` · 权限：`写权限（已配管理密钥时须携带）`
 
-执行连通性测试（`{}`，请求 `GET /v1/models`）或轻量非流式生成测试（`{"model": "<名称>"}`，解析别名并附加允许的 OpenViking 工具）。超时取 `min(upstream_timeout_seconds, 60s)`。
+执行连通性测试（`{}`，请求 `GET /v1/models`，设置了 `models_url` 时请求该地址）或轻量非流式生成测试（`{"model": "<名称>"}`，解析别名并附加允许的 OpenViking 工具）。超时取 `min(upstream_timeout_seconds, 60s)`。
 
 **请求参数**
 
@@ -515,7 +519,7 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/test" \
 
 `POST /context/admin/upstreams/{identifier}/models` · 权限：`写权限（已配管理密钥时须携带）`
 
-向已保存上游发起单次不翻页的模型列表 `GET`（Chat/Responses 追加 `/models`；Anthropic 追加 `/v1/models?limit=1000` 并默认附 `anthropic-version: 2023-06-01`；响应体上限 1 MiB，超时取 `min(upstream_timeout_seconds, 60s)`），不修改已存配置。
+向已保存上游发起单次不翻页的模型列表 `GET`（Chat/Responses 追加 `/models`；Anthropic 追加 `/v1/models?limit=1000` 并默认附 `anthropic-version: 2023-06-01`；设置了 `models_url` 时原样使用该地址；响应体上限 1 MiB，超时取 `min(upstream_timeout_seconds, 60s)`），不修改已存配置。
 
 **请求参数**
 
@@ -554,7 +558,7 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/models" \
 
 `POST /context/admin/upstreams/import-vlm` · 权限：`管理密钥（未设时限嵌入部署 Root）`
 
-将嵌入部署的 OpenViking 服务端 VLM 凭据导入目标账号，固定生成 ID `vlm-<credential id>`。重复导入会刷新服务端来源字段（`base_url`、`api_key`、`headers`、`protocol`、`vendor`、`coding_plan`、`append_endpoint_path`、`key_header`），保留网关侧编辑的字段（`name`、`enabled`、`priority`、`models`、`aliases`、`context_windows`、`allow_coding_plan`、`failover`、`prices`、`currency`）。
+将嵌入部署的 OpenViking 服务端 VLM 凭据导入目标账号，固定生成 ID `vlm-<credential id>`。重复导入会刷新服务端来源字段（`base_url`、`api_key`、`headers`、`protocol`、`vendor`、`coding_plan`、`append_endpoint_path`、`key_header`），保留网关侧编辑的字段（`name`、`enabled`、`priority`、`models`、`aliases`、`context_windows`、`allow_coding_plan`、`failover`、`prices`、`currency`）。`models_url` 会重置为 `null`。
 
 **请求参数**
 
@@ -1085,7 +1089,7 @@ curl -X POST "http://127.0.0.1:1935/context/host/upstreams/models" \
 | 404 | `not_found`、`vlm_import_unavailable` | 对象不存在/不可见，或独立网关调用 VLM 导入 |
 | 409 | `in_use`（含 `key_count`）、`user_key_unreadable` | 对象仍被密钥引用，或目标用户密钥仅存哈希需传 `openviking_key` |
 | 422 | `invalid_configuration` | 请求体或 `base_url` 非法（绝不回显凭据） |
-| 422 | `upstream_address_blocked` | `upstream_egress: public` 下 `base_url` 不是 HTTPS 或为非公网 IP |
+| 422 | `upstream_address_blocked` | `upstream_egress: public` 下 `base_url` 或 `models_url` 不是 HTTPS 或为非公网 IP |
 | 503 | `openviking_unavailable`、`openviking_unreachable`、`openviking_timeout`、`openviking_version_mismatch`（含 `required_version`） | OpenViking 不可达、超时，或版本低于独立网关要求 |
 
 ### 模型路由错误

@@ -13,7 +13,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .models import Policy, Upstream, egress_problem
+from .models import Policy, Upstream
 
 logger = logging.getLogger(__name__)
 
@@ -192,7 +192,7 @@ class GatewayConfig(BaseModel):
             raise ValueError("request_log_sink 'file' requires request_log_path")
         if self.upstream_egress == "public":
             for name, upstream in self.default_upstreams.items():
-                if problem := egress_problem(upstream.base_url):
+                if problem := upstream.egress_problem():
                     raise ValueError(f"default_upstreams.{name}: {problem}")
         return self
 

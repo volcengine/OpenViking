@@ -7,7 +7,6 @@ Encapsulates the AGFS binding client, providing file operation interface based o
 Responsibilities:
 - URI conversion (viking:// <-> /local/)
 - L0/L1 reading (.abstract.md, .overview.md)
-- Semantic search (vector retrieval + rerank)
 - Vector sync (sync vector store on rm/mv)
 
 This package is assembled from mixin submodules. The ``VikingFS`` class
@@ -76,7 +75,6 @@ from openviking.storage.viking_fs._base import (
 from openviking.storage.viking_fs._grep import _GrepMixin
 from openviking.storage.viking_fs._ops import _OpsMixin
 from openviking.storage.viking_fs._read_cache import ReadContentCache
-from openviking.storage.viking_fs._semantic import _SemanticMixin
 from openviking.storage.viking_fs._snapshot import _SnapshotMixin
 from openviking.storage.viking_fs._sync import SyncDiff, _SyncMixin
 from openviking.storage.viking_fs._vector import _VectorMixin
@@ -110,7 +108,6 @@ class VikingFS(
     _OpsMixin,
     _SyncMixin,
     _GrepMixin,
-    _SemanticMixin,
     _SnapshotMixin,
     _VectorMixin,
 ):
@@ -118,7 +115,7 @@ class VikingFS(
 
     APIs are divided into two categories:
     - RAGFS basic commands (direct forwarding): read, ls, write, mkdir, rm, mv, grep, stat
-    - VikingFS specific capabilities: abstract, overview, find, search
+    - VikingFS specific capabilities: abstract, overview, write_context
 
     Uses Rust binding mode: Use RAGFSBindingClient to directly use RAGFS implementation
     """

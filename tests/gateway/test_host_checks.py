@@ -57,8 +57,12 @@ async def test_host_checks_contact_only_the_model_provider(host_gateway, caplog)
 @pytest.mark.parametrize("gateway_config", [{"default_upstreams": {}, "upstream_egress": "public"}])
 async def test_host_checks_use_connection_egress_policy(host_gateway):
     _, client, _, _, captured, _ = host_gateway
-    for address in ("https://127.0.0.1", "https://localhost"):
-        upstream = {"protocol": "chat", "base_url": address, "api_key": "example"}
+    for addresses in (
+        {"base_url": "https://127.0.0.1"},
+        {"base_url": "https://localhost"},
+        {"base_url": "https://model.example", "models_url": "https://127.0.0.1/models"},
+    ):
+        upstream = {"protocol": "chat", "api_key": "example", **addresses}
         for operation in ("test", "models"):
             response = await client.post(
                 "/host/upstreams/" + operation, json={"upstream": upstream}

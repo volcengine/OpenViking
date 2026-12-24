@@ -5,6 +5,7 @@ import httpx
 
 from openviking.server.identity import RequestContext, Role
 from openviking_cli.retrieve import ContextType, MatchedContext
+from tests.utils.mock_context import patch_context_search
 
 
 class _FakeFindResult:
@@ -47,30 +48,31 @@ async def test_default_scope_searches_other_peers_with_an_open_context(
 
     async def fake_find(**kwargs):
         calls.append(kwargs)
-        target_uri = kwargs["target_uri"]
-        if _self_memory_target(target_uri):
-            return _FakeFindResult([_memory(f"{target_uri}/global.md", 0.8, "global")])
-        if target_uri.endswith("/peers/current/memories/events"):
-            return _FakeFindResult([_memory(f"{target_uri}/current.md", 0.91, "current")])
-        if target_uri.endswith("/peers"):
-            return _FakeFindResult(
-                [_memory(f"{target_uri}/other/memories/events/other.md", 0.89, "other")]
-            )
-        return _FakeFindResult([])
+        raw = kwargs["target_uri"]
+        hits = []
+        for target_uri in raw if isinstance(raw, list) else [raw]:
+            if _self_memory_target(target_uri):
+                hits.append(_memory(f"{target_uri}/global.md", 0.8, "global"))
+            elif target_uri.endswith("/peers/current/memories/events"):
+                hits.append(_memory(f"{target_uri}/current.md", 0.91, "current"))
+            elif target_uri.endswith("/peers"):
+                hits.append(_memory(f"{target_uri}/other/memories/events/other.md", 0.89, "other"))
+        return _FakeFindResult(hits)
 
     async def observe_read(uri, **kwargs):
         read_calls.append((uri, kwargs["ctx"]))
         return await read_visible(uri, **kwargs)
 
-    monkeypatch.setattr(service.search, "find", fake_find)
+    patch_context_search(monkeypatch, service, find=fake_find)
     monkeypatch.setattr(service.fs, "read_visible", observe_read)
     payload = {
         "query": "peer memory",
+        "mode": "context",
         "quotas": {"events": 3, "entities": 0, "preferences": 0, "experiences": 0},
-        "max_chars": 5000,
+        "max_tokens": 1250,
     }
     headers = {"X-OpenViking-Actor-Peer": "current"}
-    response = await client.post("/api/v1/search/recall", headers=headers, json=payload)
+    response = await client.post("/api/v1/search/search", headers=headers, json=payload)
 
     assert response.status_code == 200
     result = response.json()["result"]
@@ -79,7 +81,12 @@ async def test_default_scope_searches_other_peers_with_an_open_context(
         "self",
         "other_peer",
     ]
-    peer_call = next(call for call in calls if call["target_uri"].endswith("/peers"))
+
+    def _targets(call):
+        t = call["target_uri"]
+        return t if isinstance(t, list) else [t]
+
+    peer_call = next(c for c in calls if any(t.endswith("/peers") for t in _targets(c)))
     assert peer_call["ctx"].actor_peer_id is None
     other_read_ctx = next(ctx for uri, ctx in read_calls if uri.endswith("/other.md"))
     assert other_read_ctx.actor_peer_id is None
@@ -89,10 +96,10 @@ async def test_default_scope_searches_other_peers_with_an_open_context(
     calls.clear()
     read_calls.clear()
     restricted = await client.post(
-        "/api/v1/search/recall", headers=headers, json={**payload, "peer_scope": "actor"}
+        "/api/v1/search/search", headers=headers, json={**payload, "peer_scope": "actor"}
     )
     assert restricted.status_code == 200, restricted.text
     entries = restricted.json()["result"]["entries"]
     assert [entry["origin"] for entry in entries] == ["actor_peer", "self"]
-    assert all(not call["target_uri"].endswith("/peers") for call in calls)
+    assert all(not any(t.endswith("/peers") for t in _targets(c)) for c in calls)
     assert all(not uri.endswith("/other.md") for uri, _ in read_calls)

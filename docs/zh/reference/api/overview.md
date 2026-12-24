@@ -181,7 +181,6 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/v1/search/recall` | 已弃用：`search` 接口 `mode="context"` 之上的轻量预设 |
 | GET | `/api/v1/agent-evolution/experiences/trajectories` | 分页查询消费过指定 Experience 的 Trajectory |
 | GET | `/api/v1/agent-evolution/experiences/outcomes` | 聚合消费过指定 Experience 的 Trajectory 结果分布 |
 

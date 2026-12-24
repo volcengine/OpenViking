@@ -28,7 +28,6 @@ from .models import (
     Policy,
     Upstream,
     UpstreamTestRequest,
-    egress_problem,
     host_validation_detail,
     validation_detail,
 )
@@ -88,14 +87,15 @@ DETAILS = {
 }
 
 
-def blocked_egress(app, base_url):
-    """Why upstream_egress refuses an upstream base_url; empty when it does not."""
-    return app.state.config.upstream_egress == "public" and egress_problem(base_url)
+def blocked_egress(app, upstream):
+    """Why upstream_egress refuses an upstream's addresses; empty when it does not."""
+    return app.state.config.upstream_egress == "public" and upstream.egress_problem()
 
 
 def check_request(upstream, url):
     """Use only the credentials on the upstream being checked."""
-    headers = upstream_headers(upstream, {})
+    # A models_url may differ from base_url in whether it carries the key itself.
+    headers = upstream_headers({**upstream, "base_url": url}, {})
     target = fill_key(url, upstream_key(upstream, {}))
     if upstream["protocol"] == "anthropic" and not any(
         name.lower() == "anthropic-version" for name in headers
@@ -328,17 +328,20 @@ async def import_vlm_objects(app, account_id):
         payload = dict(candidate)
         identifier = payload.pop("id")
         if previous := await management.get(account_id, "upstreams", identifier):
-            kept = {k: v for k, v in previous.items() if k not in {"id", "revision"}}
+            # The imported key must not go to a models_url set in the gateway.
+            dropped = {"id", "revision", "models_url"}
+            kept = {k: v for k, v in previous.items() if k not in dropped}
             payload = {**kept, **{k: payload[k] for k in VLM_SOURCE_FIELDS if k in payload}}
         try:
-            value = Upstream.model_validate(payload).model_dump()
+            upstream = Upstream.model_validate(payload)
         except ValueError:
             # Validation errors can include secrets from the input; never expose them.
             skipped.append({"id": identifier, "reason": "invalid_configuration"})
             continue
-        if blocked_egress(app, value["base_url"]):
+        if blocked_egress(app, upstream):
             skipped.append({"id": identifier, "reason": "upstream_address_blocked"})
             continue
+        value = upstream.model_dump()
         await management.save(account_id, "upstreams", identifier, value)
         row = {"id": identifier, "name": value["name"]}
         (
@@ -475,7 +478,7 @@ def register_management(app):
                 value = await read_body(
                     request, model, lambda payload: keep_upstream_secrets(payload, previous)
                 )
-                if problem := blocked_egress(app, value.base_url):
+                if problem := blocked_egress(app, value):
                     fail(422, "upstream_address_blocked", problem)
             else:
                 value = await read_body(request, model)
@@ -660,12 +663,13 @@ def check_credential_reason(error, host):
 async def check_upstream(app, upstream, model=None, load_tools=None, *, host=False):
     generating = model is not None
     kind = "model" if generating else "connection"
-    if not generating and not upstream.get("append_endpoint_path", True):
-        # An exact endpoint has no model list; only a generation test can reach it.
+    models_url = None if generating else upstream.get("models_url")
+    if not generating and not models_url and not upstream.get("append_endpoint_path", True):
+        # An exact endpoint names no model list; only a generation test can reach it.
         url = upstream_url(upstream, UPSTREAM_TEST_PATHS[upstream["protocol"]])
         return {"ok": False, "reason": "exact_endpoint_untestable", "url": url, "kind": kind}
     path = UPSTREAM_TEST_PATHS[upstream["protocol"]] if generating else "/v1/models"
-    url = upstream_url(upstream, path)
+    url = models_url or upstream_url(upstream, path)
     if generating and upstream.get("coding_plan") and not upstream.get("allow_coding_plan"):
         return {"ok": False, "reason": "coding_plan_blocked", "url": url, "kind": kind}
     try:
@@ -764,12 +768,13 @@ async def check_upstream(app, upstream, model=None, load_tools=None, *, host=Fal
 
 
 async def list_upstream_models(app, upstream, *, host=False):
-    if not upstream.get("append_endpoint_path", True):
+    models_url = upstream.get("models_url")
+    if not models_url and not upstream.get("append_endpoint_path", True):
         url = upstream_url(upstream, UPSTREAM_TEST_PATHS[upstream["protocol"]])
         reason = "exact_endpoint_untestable"
         return {"ok": False, "reason": reason, "url": url, "kind": "models", "models": []}
     query = "limit=1000" if upstream["protocol"] == "anthropic" else ""
-    url = upstream_url(upstream, "/v1/models", query)
+    url = models_url or upstream_url(upstream, "/v1/models", query)
     result = {"ok": False, "url": url, "kind": "models", "models": []}
     try:
         target, headers = check_request(upstream, url)
@@ -833,7 +838,9 @@ def public_object(kind, value, *, read_only=False):
 
 
 def keep_upstream_secrets(payload, previous):
-    """Preserve omitted secrets only while the destination remains unchanged.
+    """Preserve omitted secrets only while the destinations remain unchanged.
+
+    The model list receives them too, so a new ``models_url`` counts as a new destination.
 
     A blank ``api_key`` keeps the stored key. ``headers`` omitted keeps every stored header;
     otherwise the submitted names are the new header set, and a blank value keeps the stored
@@ -845,9 +852,11 @@ def keep_upstream_secrets(payload, previous):
     same_base = str(payload.get("base_url") or "").rstrip("/") == previous.get(
         "base_url", ""
     ).rstrip("/")
+    models_url = payload.get("models_url")
+    unchanged = same_base and (not models_url or models_url == previous.get("models_url"))
     if not payload.get("api_key"):
-        payload["api_key"] = previous.get("api_key", "") if same_base else ""
-    stored = previous.get("headers", {}) if same_base else {}
+        payload["api_key"] = previous.get("api_key", "") if unchanged else ""
+    stored = previous.get("headers", {}) if unchanged else {}
     headers = payload.get("headers")
     if headers is None:
         payload["headers"] = stored

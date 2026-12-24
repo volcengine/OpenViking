@@ -648,7 +648,7 @@ In Studio: **Upstreams** → select an upstream. See [Studio Management](../../a
     </tr>
     <tr>
       <td class="ov-key"><code>vendor</code></td>
-      <td>Provider</td>
+      <td>Provider family</td>
       <td class="ov-def"><code>"generic"</code></td>
       <td><code>ark</code>, <code>byteplus</code>, <code>openai</code>, <code>anthropic</code>, <code>deepseek</code>, <code>generic</code></td>
     </tr>
@@ -669,6 +669,12 @@ In Studio: **Upstreams** → select an upstream. See [Studio Management](../../a
       <td>Append protocol path</td>
       <td class="ov-def"><code>true</code></td>
       <td>Append protocol path; <code>false</code> sends requests directly to <code>base_url</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>models_url</code></td>
+      <td>Model list URL</td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Full model-list URL for fetching models and the connection test, sent with the same credentials; when unset, derived from <code>base_url</code>. Studio fills it in for providers that need it and resets it when <code>base_url</code> changes</td>
     </tr>
   </tbody>
 </table>
