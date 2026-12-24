@@ -200,6 +200,54 @@ describe('listen gate in the harness', () => {
     assert.deepEqual(await wake('a10'), ['a_held', 'a7', 'a8', 'a9', 'a_quiet']);
   });
 
+  it('includes held discussion between pending and wake lines once in the first context block', async (t) => {
+    const { delivered, receive } = setup(t, { listen: { '*': 'mention', keywords: ['发版'] } });
+    const say = (messageId, content) => receive(group({ messageId, content }));
+    await say('start', 'Vika 开始');
+    await say('before', '确认时间');
+    await say('pending', '发版进度');
+    await say('between', '周五上线');
+    await say('wake', 'Vika 哪天？');
+    await say('later', 'Vika 确认？');
+    assert.deepEqual(msgs(delivered), ['start', 'pending', 'wake', 'later']);
+    assert.equal(contextBlocks(delivered), 1);
+    assert.match(delivered[1].text, /daemon context[\s\S]*确认时间[\s\S]*周五上线/);
+    assert.doesNotMatch(delivered[1].text.split('[daemon context')[1], /发版进度|Vika 开始/);
+  });
+
+  it('carries held discussion across routed recalls without adding a block to the recall', async (t) => {
+    const { delivered, receive } = setup(t, { listen: { '*': 'mention' } });
+    const say = (messageId, content) => receive(group({ messageId, content }));
+    await say('start', 'Vika 开始');
+    await say('held', '周五上线');
+    await receive(group({ messageId: 'start', eventId: 'recall:1', kind: 'message.recalled',
+      messageType: 'recall', parentId: 'start', content: '[recalled a message]' }));
+    await say('more', '下午三点');
+    await say('wake', 'Vika 哪天？');
+    await say('later', 'Vika 确认？');
+    assert.deepEqual(msgs(delivered), ['start', 'start', 'wake', 'later']);
+    assert.equal(contextBlocks(delivered), 1);
+    assert.match(delivered[2].text, /daemon context[\s\S]*周五上线[\s\S]*下午三点/);
+    assert.doesNotMatch(delivered[2].text, /Vika 开始/);
+  });
+
+  it('caps deferred and interleaved lines at 20 without counting the batch inputs', async (t) => {
+    const { delivered, receive } = setup(t, { listen: { '*': 'mention', keywords: ['发版'] } });
+    const say = (messageId, content) => receive(group({ messageId, content }));
+    await say('start', 'Vika 开始');
+    await say('first', '明天');
+    await receive(group({ messageId: 'start', eventId: 'recall:1', kind: 'message.recalled',
+      messageType: 'recall', parentId: 'start', content: '[recalled a message]' }));
+    await say('pending', '发版进度');
+    for (let i = 1; i <= 24; i += 1) await say(`h${i}`, `held ${i}`);
+    await say('wake', 'Vika 哪天？');
+    assert.equal(contextBlocks(delivered), 1);
+    const block = delivered.at(-2).text.split('[daemon context')[1];
+    assert.match(block, /the last 20 of the 25 lines/);
+    assert.deepEqual([...block.matchAll(/: held (\d+)/g)].map((m) => Number(m[1])),
+      Array.from({ length: 20 }, (_, i) => i + 5));
+  });
+
   it('stores a held line as context only: no input, journaled, never fencing a reply', async (t) => {
     const { store, delivered, receive, listenOf, time } = setup(t, { listen: { '*': 'mention' } });
     await receive(group({ messageId: 'om_asked', content: '@_user_1 看下', mentions: [{ key: '@_user_1', id: BOT, name: 'Vika' }] }));

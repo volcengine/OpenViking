@@ -248,6 +248,13 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
         status: params.turn?.status ?? params.status,
         error: params.turn?.error ?? params.error,
       });
+    } else if (method === 'thread/compacted' || (method === 'item/completed' && params.item?.type === 'contextCompaction')) {
+      // Older servers send thread/compacted. Some emit both for one compaction.
+      if (turn.id && params.turnId && turn.id !== params.turnId) return;
+      if (params.item?.error || (params.item?.status && params.item.status !== 'completed')) return;
+      if (turn.compactionSignal && turn.compactionSignal !== method) return;
+      turn.compactionSignal = method;
+      host.contextCompacted();
     } else if (method === 'item/started') {
       itemStarted(turn, params.item ?? {});
     } else if (method === 'item/completed') {

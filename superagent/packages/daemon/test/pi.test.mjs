@@ -484,13 +484,16 @@ describe('Pi runtime: turns', () => {
   });
 
   it('records only completed compactions without copying the summary', async () => {
-    const { agent, persistent, store } = harness();
+    let compactions = 0;
+    const { agent, persistent, store } = harness({ agentOptions: { onContextCompacted: () => { compactions += 1; } } });
     await agent.start();
     const child = persistent[0];
     await deliver(agent, 'request', 7);
     child.feed({ type: 'compaction_end', aborted: true });
     child.feed({ type: 'compaction_end', errorMessage: 'failure' });
+    assert.equal(compactions, 0);
     child.feed({ type: 'compaction_end', result: { summary: 'private text' }, aborted: false });
+    assert.equal(compactions, 1);
     child.settle();
     const rows = store.activities.filter((a) => a.kind === 'agent.context_compacted');
     assert.equal(rows.length, 1);

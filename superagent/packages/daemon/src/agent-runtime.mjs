@@ -91,6 +91,7 @@ export class AgentRuntime {
     this.onTurnStopped = options.onTurnStopped ?? null;
     this.onAvailable = options.onAvailable ?? null;
     this.onAuthorityChanged = options.onAuthorityChanged ?? null;
+    this.onContextCompacted = options.onContextCompacted ?? null;
     this.onRuntimeSelected = options.onRuntimeSelected ?? null;
     this.persistRuntimePreference = options.persistRuntimePreference ?? null;
     // Rereads the soul before an explicit session reset or runtime switch.
@@ -171,6 +172,9 @@ export class AgentRuntime {
       onTurnSucceeded: (info) => this._turnEnded('succeeded', info, source.backend),
       onTurnAbandoned: (info) => this._turnEnded('abandoned', info, source.backend),
       onAvailable: () => this._backendAvailable(source.backend),
+      onContextCompacted: () => {
+        if (source.backend === this.backend) this.onContextCompacted?.();
+      },
       authorityToken: cognition.authorityToken,
       cognitionEpoch: cognition.epoch,
       ...overrides,

@@ -336,6 +336,25 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     } finally { await env.stop(); }
   });
 
+  it('restores group history once after compaction and again after a new session', async () => {
+    const env = await startMockEnv({ codex: { behavior: 'compact' } });
+    try {
+      const send = async (messageId) => {
+        env.receive(textMessage({ messageId, chatId: 'oc-group', chatType: 'group', text: '@_user_1 看看', mentions: [toBot] }));
+        await env.waitForCodexInput(new RegExp(messageId));
+        await env.daemon.agentRuntime.whenIdle();
+        return env.codexInput().find((entry) => entry.text.includes(messageId)).text;
+      };
+      await send('om-first');
+      assert.doesNotMatch(await send('om-second'), /daemon context/);
+      assert.equal(env.activities('agent.context_compacted').length, 1);
+      assert.match(await send('om-third'), /daemon context[\s\S]*om-first[\s\S]*om-second/);
+      assert.doesNotMatch(await send('om-fourth'), /daemon context/);
+      await env.daemon.agentRuntime.transition({ kind: 'new-session' });
+      assert.match(await send('om-fifth'), /daemon context[\s\S]*om-fourth/);
+    } finally { await env.stop(); }
+  });
+
   it('batches an idle group burst into a single model turn', async () => {
     // The model decides on the burst, so no reminder shows it again.
     const env = await startMockEnv({ codex: { behavior: 'silent' } });

@@ -158,6 +158,7 @@ export class SessionRuntime {
       onTurnAbandoned: options.onTurnAbandoned,
       onAvailable: options.onAvailable,
       onAgentSession: options.onAgentSession,
+      onContextCompacted: options.onContextCompacted,
       onAgentUsage: options.onAgentUsage,
     };
     this.processOptions = {
@@ -886,9 +887,12 @@ export class SessionRuntime {
       // (text): a whole message of the model's, from a CLI that does not
       // stream it; a note row of its own.
       note: inTurn((text) => this.telemetry.note(text)),
+      contextCompacted: inTurn(() => {
+        if (this.callbacks.onContextCompacted) this._notify('onContextCompacted');
+        this.telemetry.contextCompacted();
+      }),
       // (text): one finished block of the model's reasoning; '' when the CLI
       // only says that there was one.
-      contextCompacted: inTurn(() => this.telemetry.contextCompacted()),
       thinking: inTurn((text) => this.telemetry.thinking(text)),
       // ({ id, name, title, label, server, input }): once, when the call has
       // its input.

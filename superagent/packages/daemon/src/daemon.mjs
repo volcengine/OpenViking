@@ -414,6 +414,8 @@ export class PersonalAgentDaemon {
         },
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         onAvailable: () => { this.harness?.onAvailable(); },
+        onAuthorityChanged: () => this.harness?.contextPadding.reset(),
+        onContextCompacted: () => this.harness?.contextPadding.reset(),
         onAgentSession: ({ runtime, sessionId }) => this.agentInformation.track(runtime, 'primary', sessionId),
         onAgentUsage: ({ runtime, usage }) => this.agentInformation.record(runtime, 'primary', usage),
         onRuntimeSelected: (runtime) => this.failurePolicy?.onRuntimeSelected(runtime),

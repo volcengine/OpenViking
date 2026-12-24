@@ -295,14 +295,17 @@ function fakeCodexSource(dir, { behavior, failBlob, workerProfile }) {
         const turnId = 'turn-' + (++turnSeq);
         turnTexts.set(turnId, text);
         send({ method: 'turn/started', params: { turn: { id: turnId } } });
+        if (BEHAVIOR === 'compact' && turnSeq === 2) {
+          send({ method: 'item/completed', params: { turnId, item: { type: 'contextCompaction', id: 'compact-1' } } });
+        }
         if (BEHAVIOR === 'complete') {
           send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } });
-        } else if (BEHAVIOR === 'silent' || BEHAVIOR === 'reply') {
+        } else if (BEHAVIOR === 'silent' || BEHAVIOR === 'compact' || BEHAVIOR === 'reply') {
           const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
           const target = [...text.matchAll(/ message_id=(\\S+)/g)].at(-1)?.[1];
           const done = () => send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } });
           if (!decision) { done(); return; }
-          const [tool, input] = BEHAVIOR === 'silent' ? ['stay_silent', { decision_id: decision, reason: 'mock' }]
+          const [tool, input] = BEHAVIOR !== 'reply' ? ['stay_silent', { decision_id: decision, reason: 'mock' }]
             : ['reply_message', { decision_id: decision, message_id: target, markdown: 'mock reply' }];
           callTool(actionEndpoint('fake-codex'), tool, input)
             .then(done, (error) => {

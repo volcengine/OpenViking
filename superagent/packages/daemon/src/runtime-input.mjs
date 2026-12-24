@@ -374,7 +374,14 @@ const NOT_SAID = new Set(['reaction', 'recall', 'card_action']);
 // Keep the map ordered by last use so expired scopes can be dropped from the front.
 export class ContextPadding {
   recent = new Map();
+  // Counts of unseen lines survive compaction. No message content is cached.
+  deferred = new Map();
   previous = null;
+
+  reset() {
+    this.recent.clear();
+    this.previous = null;
+  }
 
   next(scope, now = Date.now()) {
     for (const [key, at] of this.recent) {
@@ -390,8 +397,33 @@ export class ContextPadding {
   }
 }
 
+// Read through the last input while earlier batch members are still pending.
+// They are inputs in their own right, so leave room for them and filter them
+// out before applying the history limit. Only the first input carries the block.
+export function batchHistory(store, batch) {
+  if (batch.length < 2) return null;
+  const { event, inbound } = batch.at(-1);
+  const spoken = batch.filter(({ event }) => !NOT_SAID.has(event.messageType));
+  const inputs = new Set(spoken.map(({ inbound }) => inbound.seq));
+  inputs.delete(inbound.seq);
+  const limit = CONTEXT_MAX + inputs.size;
+  try {
+    const { rows, total } = store.catchUp({
+      scopeKey: event.scopeKey, chatId: event.chatId, threadId: event.threadId ?? null,
+      inboundSeq: inbound.seq, limit, min: limit,
+    });
+    const history = rows.filter((row) => !inputs.has(row.inboundSeq));
+    return { rows: history, total: Math.max(0, total - inputs.size), spoken: spoken.length > 0 };
+  } catch {
+    return null;
+  }
+}
+
 export function scopeContext(store, event, inboundSeq, options = {}) {
-  if (event.chatType !== 'group' || !event.chatId || NOT_SAID.has(event.messageType)) return '';
+  if (event.chatType !== 'group' || !event.chatId) {
+    if (options.padding) options.padding.previous = event.scopeKey;
+    return '';
+  }
   // Context only helps: a failure to read it never holds up the line.
   try {
     return contextBlock(store, event, inboundSeq, options);
@@ -400,11 +432,27 @@ export function scopeContext(store, event, inboundSeq, options = {}) {
   }
 }
 
-function contextBlock(store, event, inboundSeq, { min = CONTEXT_COLD_MIN, isOwner = () => false, canList = false, config = null }) {
+function contextBlock(store, event, inboundSeq, {
+  min, isOwner = () => false, canList = false, config = null, batch = null, padding = null,
+}) {
+  const { scopeKey, chatId } = event;
   const threadId = event.threadId ?? null;
-  const { rows, total } = store.catchUp({
-    scopeKey: event.scopeKey, chatId: event.chatId, threadId, inboundSeq, limit: CONTEXT_MAX, min,
+  const spoken = batch?.spoken ?? !NOT_SAID.has(event.messageType);
+  const skipped = padding?.deferred.get(scopeKey) ?? 0;
+  const floor = spoken ? min ?? padding?.next(scopeKey) ?? CONTEXT_COLD_MIN : 0;
+  // A routed recall/reaction moves the Store cursor without displaying history.
+  // Remember only the count and re-read the actual lines on the next message.
+  const history = batch ?? store.catchUp({
+    scopeKey, chatId, threadId, inboundSeq, limit: spoken ? CONTEXT_MAX : 1, min: skipped && spoken ? CONTEXT_MAX : floor,
   });
+  const total = history.total + skipped;
+  if (!spoken) {
+    if (total) padding?.deferred.set(scopeKey, total);
+    return '';
+  }
+  padding?.deferred.delete(scopeKey);
+  const count = Math.min(CONTEXT_MAX, Math.max(floor, total));
+  const rows = count ? history.rows.slice(-count) : [];
   let lines = rows.map((item) => contextLine(store, item, isOwner));
   if (threadId && rows.length < THREAD_ROOT_THRESHOLD && event.threadRootId) {
     const root = store.journalMessage(event.chatId, event.threadRootId);
@@ -419,7 +467,7 @@ function contextBlock(store, event, inboundSeq, { min = CONTEXT_COLD_MIN, isOwne
   const header = total > rows.length
     ? `the last ${lines.length} of the ${total} lines in this ${scope} since your last input from it, oldest first`
       + (canList ? `; ${historyTool} reads the earlier ones` : '')
-    : `the last ${lines.length} lines before it in this ${scope}, oldest first`;
+    : `the last ${lines.length} lines before ${batch ? 'the end of this batch' : 'it'} in this ${scope}, oldest first`;
   return [`[daemon context ${label}: ${header}]`, ...lines].join('\n');
 }
 

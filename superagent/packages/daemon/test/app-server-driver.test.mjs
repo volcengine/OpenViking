@@ -23,7 +23,7 @@ const config = {
 
 const HOST_EVENTS = [
   'modelWorking', 'text', 'note', 'thinking', 'toolCalled', 'toolEnded', 'usage', 'interactionDeclined', 'settingsChanged',
-  'openVikingLoaded', 'fatal',
+  'openVikingLoaded', 'contextCompacted', 'fatal',
 ];
 const LAUNCH = { dir: '/tmp/unused', authorityToken: 'token', systemPrompt: 'POLICY', resume: null, model: '', effort: '' };
 const PARAMS = { model: '', effort: '', systemPrompt: 'POLICY', authorityToken: 'token' };
@@ -284,6 +284,22 @@ describe('app-server driver: a turn', () => {
     assert.deepEqual(names(seen), ['acknowledged']);
     await cli.notify(...completed('turn-1'));
     assert.deepEqual(names(seen), ['acknowledged', 'ended']);
+  });
+
+  it('reports a completed compaction once, ignoring stale turns and failed items', async () => {
+    const { cli, seen } = await liveTurn();
+    seen.length = 0;
+    const params = { threadId: 'th-1', turnId: 'turn-1', item: { type: 'contextCompaction', id: 'c' } };
+    await cli.notify('item/started', params);
+    assert.deepEqual(seen.splice(0), [['modelWorking', false]]);
+    await cli.notify('item/completed', { ...params, turnId: 'old' });
+    for (const status of ['failed', 'cancelled']) {
+      await cli.notify('item/completed', { ...params, item: { ...params.item, status } });
+    }
+    assert.deepEqual(seen, []);
+    await cli.notify('item/completed', params);
+    await cli.notify('thread/compacted', { threadId: 'th-1', turnId: 'turn-1' });
+    assert.deepEqual(seen, [['contextCompacted', undefined]]);
   });
 
   it('reports reasoning, each message, tools with their label and server, and the last call\'s usage', async () => {
