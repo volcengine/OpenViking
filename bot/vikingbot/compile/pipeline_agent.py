@@ -86,11 +86,12 @@ class StoredPageTool(Tool):
     workspace path.
     """
 
-    def __init__(self, tool, sandbox, target, sources=None):
+    def __init__(self, tool, sandbox, target, sources=None, warnings=None):
         self.tool, self.sandbox = tool, sandbox
         self.checks = classify_uri(target).context_type == "resource"
         # Sources the page may cite by marker; None when the worker writes without markers.
         self.sources = sources
+        self.warnings = warnings
         # Consecutive identical rejections of one page; a third drops unanchored conflicts.
         self._rejections: dict[str, tuple[str, int]] = {}
 
@@ -194,6 +195,8 @@ class StoredPageTool(Tool):
                             path,
                             rejection or "page is valid",
                         )
+                        if self.warnings is not None:
+                            self.warnings.append(f"Dropped unanchored conflict records from {path}")
                         failures = 0
                     if rejection:
                         self._rejections[path] = (rejection, failures)
@@ -231,7 +234,13 @@ async def worker_tools(
         if tool is None:
             raise ValueError(f"Compile requires {name}")
         child = CompileChildTool(
-            StoredPageTool(tool, runtime.files.sandbox, runtime.target, sources=sources),
+            StoredPageTool(
+                tool,
+                runtime.files.sandbox,
+                runtime.target,
+                sources=sources,
+                warnings=runtime.warnings,
+            ),
             output_root,
             merge_only=True,
             readonly_paths=readonly_paths,
@@ -288,12 +297,8 @@ _SOURCE_LINK = re.compile(r"(?<=\]\()viking://[^)\r\n]+|viking://[^\s)>\]\"']+")
 
 
 def uses_markers(runtime) -> bool:
-    """Return whether the workers of this compile cite sources with short markers."""
-    return bool(
-        runtime.profile
-        and runtime.profile.cite_markers
-        and classify_uri(runtime.target).context_type == "resource"
-    )
+    """Return whether workers may cite assigned sources with short [[sN]] markers."""
+    return classify_uri(runtime.target).context_type == "resource"
 
 
 def assigned_sources(runtime, inputs, drafts) -> dict[str, citations.Source]:
@@ -476,8 +481,11 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     for index, (document, draft) in enumerate(zip(documents, drafts, strict=True)):
         path = f"inputs/{index}.md"
         if sources is not None:
-            # A merge copies short markers; the Sources list is rebuilt after the merge.
-            draft = citations.strip_sources_section(citations.to_markers(draft, sources))
+            # Compress known source links to short markers; only strip Sources when compressed
+            # so Skills that maintain their own non-viking Sources section keep it intact.
+            compressed = citations.to_markers(draft, sources)
+            if compressed != draft:
+                draft = citations.strip_sources_section(compressed)
         await sandbox.write_file(f"{root}/{path}", draft)
         assignment["documents"].append(
             {
@@ -536,10 +544,20 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         "The document path is for output. If a read fails, check assignment.json. "
         "Use offset and limit to continue reading a large file. "
     )
+    marker_hint = (
+        "When citing an assigned source, you may use its short marker such as [[s1]]; "
+        "the pipeline expands markers into links automatically. "
+        if sources is not None
+        else ""
+    )
     messages = [
         {
             "role": "system",
-            "content": system + "\n" + reading + "assignment.json and assigned inputs/ paths "
+            "content": system
+            + "\n"
+            + reading
+            + marker_hint
+            + "assignment.json and assigned inputs/ paths "
             "are read-only. Use write_file and edit_file for deliverable Markdown, "
             "with paths relative to the publication destination. Write only .md files and "
             "the optional result.json at the root. Never prefix paths with to/. Read and edit your "
@@ -558,34 +576,10 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     final = await runtime.run_agent(
         stage, registry, worker=worker, attempt_id=attempt_id, messages=messages
     )
-    # A page the pipeline would drop for a missing citation is corrected while the worker
-    # still holds the sources in its context.
-    merging = len(documents) > 1
-    for _ in range(2):
-        if final is None:
-            raise WorkerTurnBudget(f"{stage}: worker exhausted its turn budget before completion")
-        if not sources:
-            break
-        problems = await output_problems(runtime, output_root, numbered.values(), merging=merging)
-        if not problems:
-            break
-        messages = runtime.loop.context.add_assistant_message(messages, final, [])
-        messages.append(
-            {
-                "role": "user",
-                "content": " ".join(problems) + " Then finish with a brief completion message.",
-            }
-        )
-        final = await runtime.run_agent(
-            stage, registry, worker=worker, attempt_id=attempt_id, messages=messages
-        )
     if final is None:
         raise WorkerTurnBudget(f"{stage}: worker exhausted its turn budget before completion")
     if sources is not None:
-        # The pages are complete: resolve markers into links and rebuild Sources in-process.
+        # Resolve any [[sN]] markers into links and rebuild Sources in-process; pages without
+        # markers are left untouched.
         await resolve_output_citations(runtime, output_root, sources)
-        # Only resolved citations survive the handoff to the next worker.
-        problems = await output_problems(runtime, output_root, numbered.values(), merging=merging)
-        if problems:
-            raise InvalidDraft(" ".join(problems))
     return output_root, final, target_reader.target_revisions

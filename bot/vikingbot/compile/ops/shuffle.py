@@ -333,6 +333,48 @@ class Shuffle:
             return [Group("all", documents, sorted({h["uri"] for hits in histories for h in hits}))]
         if len(documents) == 1 and not histories[0]:
             return [Group(digest(list(by_id))[:24], documents)]
+        titles, same_path, same_title, same_cluster = [], {}, {}, {}
+        source_plan = getattr(r, "source_plan", None)
+        plan_assignment = source_plan.assignment if source_plan is not None else {}
+        split_clusters = getattr(r, "split_cluster_ids", None) or set()
+        roots = getattr(getattr(r, "request", None), "from_", ()) or ()
+        evidence = getattr(r, "evidence", None) or {}
+        shards = [doc.workspace_path.rsplit("/output/", 1)[0] for doc in documents]
+        for i, doc in enumerate(documents):
+            frontmatter = declared_frontmatter(doc.path, bodies[i].encode("utf-8")) or {}
+            heading = re.search(r"^#\s+([^\n]+)", bodies[i][:1200], re.MULTILINE)
+            title = str(frontmatter.get("title") or (heading[1] if heading else ""))
+            titles.append((title, frontmatter))
+            same_path.setdefault(output_path_key(doc.path), []).append(i)
+            if key := output_title_key(title):
+                same_title.setdefault(key, []).append(i)
+            if plan_assignment and split_clusters:
+                uris = citations.cited_uris(bodies[i]) or {
+                    evidence[ref]["uri"]
+                    for ref in doc.source_refs
+                    if ref in evidence and evidence[ref].get("uri")
+                }
+                for uri in uris:
+                    cluster = plan_assignment.get(document_id(uri, roots))
+                    if cluster is not None and cluster.cluster_id in split_clusters:
+                        same_cluster.setdefault(cluster.cluster_id, []).append(i)
+
+        # Deterministically link drafts that share an output path or normalized title so they
+        # always merge even if semantic routing drops a link or a route batch fails.
+        forced_links = [
+            (documents[group[k]].workspace_path, documents[group[k + 1]].workspace_path)
+            for group in [*same_path.values(), *same_title.values()]
+            for k in range(len(group) - 1)
+        ]
+        # Short-circuit when every draft is already deterministically grouped into one cluster
+        # and there are no historical target candidates to route against.
+        if (
+            forced_links
+            and not any(histories)
+            and len(group_related_documents(list(by_id), forced_links)) == 1
+        ):
+            return [Group(digest(sorted(by_id))[:24], documents)]
+
         stop = Event()
         try:
             try:
@@ -347,34 +389,16 @@ class Shuffle:
                 )
         finally:
             stop.set()
-        titles, same_path, same_title, same_cluster = [], {}, {}, {}
-        source_plan = getattr(r, "source_plan", None)
-        split_clusters = getattr(r, "split_cluster_ids", None) or set()
-        roots = getattr(getattr(r, "request", None), "from_", ()) or ()
-        evidence = getattr(r, "evidence", None) or {}
-        for i, doc in enumerate(documents):
-            frontmatter = declared_frontmatter(doc.path, bodies[i].encode("utf-8")) or {}
-            heading = re.search(r"^#\s+([^\n]+)", bodies[i][:1200], re.MULTILINE)
-            title = str(frontmatter.get("title") or (heading[1] if heading else ""))
-            titles.append((title, frontmatter))
-            same_path.setdefault(output_path_key(doc.path), []).append(i)
-            if key := output_title_key(title):
-                same_title.setdefault(key, []).append(i)
-            if source_plan is not None and split_clusters:
-                uris = citations.cited_uris(bodies[i]) or {
-                    evidence[ref]["uri"]
-                    for ref in doc.source_refs
-                    if ref in evidence and evidence[ref].get("uri")
-                }
-                for uri in uris:
-                    cluster = source_plan.assigned(document_id(uri, roots))
-                    if cluster is not None and cluster.cluster_id in split_clusters:
-                        same_cluster.setdefault(cluster.cluster_id, []).append(i)
-        for indices in [
-            *[list(dict.fromkeys(group)) for group in same_cluster.values()],
-            *same_title.values(),
-            *same_path.values(),
-        ]:
+
+        # For split clusters, inject cross-shard peers first so same-shard siblings do not
+        # crowd out drafts from other shards.
+        for raw_group in same_cluster.values():
+            indices = list(dict.fromkeys(raw_group))
+            for i in indices:
+                cross_shard = [j for j in indices if j != i and shards[j] != shards[i]]
+                peers = cross_shard[:12] if cross_shard else [j for j in indices if j != i][:10]
+                neighbours[i] = list(dict.fromkeys([*peers, *neighbours[i]]))
+        for indices in [*same_title.values(), *same_path.values()]:
             for offset, i in enumerate(indices):
                 peers = indices[max(0, offset - 5) : offset] + indices[offset + 1 : offset + 6]
                 neighbours[i] = list(dict.fromkeys([*peers, *neighbours[i]]))
@@ -486,7 +510,7 @@ class Shuffle:
             for left, right in pairs
             if left not in considered.get(right, ()) or (right, left) in pairs
         ]
-        groups = group_related_documents(list(by_id), mutual)
+        groups = group_related_documents(list(by_id), [*forced_links, *mutual])
         return [
             Group(
                 digest(keys)[:24],

@@ -349,7 +349,7 @@ def render_root_index(pages: dict[str, tuple[str, str, str]], *, by_directory: b
     pages maps the output-relative path of every active page to its declared
     (group, title, description). Each page appears once under its group, with its
     exact title and description, so the index depends on the pages alone. The group
-    is the page's type, or its directory when the Skill declares a directory rule.
+    is the page's directory when pages live in subdirectories, otherwise its type.
     """
     count_pages = len(pages)
     pages_word = "page" if count_pages == 1 else "pages"

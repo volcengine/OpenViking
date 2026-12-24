@@ -233,9 +233,13 @@ def _rewrite_conflicts(tail: str, replace) -> str:
 def resolve(text: str, sources: dict[int, Source]) -> str:
     """Replace ``[[sN]]`` markers in the page body with numbered links and rebuild Sources.
 
-    Markers in trailing ``CONFLICTS_CONTENT`` records are replaced too. Preserves existing
-    citations and numbering on incremental updates.
+    Pages without any ``[[sN]]`` marker or numbered ``viking://`` citation are returned
+    untouched so custom Skills keep their own layout. Markers in trailing
+    ``CONFLICTS_CONTENT`` records are replaced too, preserving existing citations on
+    incremental updates.
     """
+    if not MARKER.search(text) and not _NUMBERED_LINK.search(text):
+        return text
     body, tail = _split_conflict_tail(text)
     body, existing_titles, had_heading = _extract_sources_section(body)
 

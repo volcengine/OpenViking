@@ -27,8 +27,14 @@ from vikingbot.compile.renderer import (
 )
 from vikingbot.compile.results import Document, MergeDecision
 
-_PAGE_LINK = re.compile(r"\]\(<?([a-z0-9_\-./ ]+\.md)(#[^)>]*)?>?\)", re.IGNORECASE)
-_CONFLICT_BLOCK = re.compile(r"(<!--\s*CONFLICTS_CONTENT\b.*?-->)", re.DOTALL)
+_PAGE_LINK = re.compile(
+    r"\]\(<?((?!https?://|viking://|mailto:)[^)\r\n<>?#]+\.md)(#[^)>]*)?>?\)",
+    re.IGNORECASE,
+)
+_PROTECTED_BLOCK = re.compile(
+    r"(<!--\s*CONFLICTS_CONTENT\b.*?-->|```.*?```|`[^`\r\n]+`)",
+    re.DOTALL,
+)
 
 
 def _rejection(uri, draft):
@@ -45,8 +51,15 @@ def _page_entry(target, path, draft):
     if not path.lower().endswith(".md") or not draft.strip():
         return None
     uri = safe_join_viking_uri(target, path)
-    if classify_uri(uri).context_type == "resource" and _rejection(uri, draft):
-        return None
+    if classify_uri(uri).context_type == "resource":
+        try:
+            normalized = normalize_conflict_blocks(
+                repair_conflict_anchors(draft.decode("utf-8"))
+            ).encode("utf-8")
+        except UnicodeDecodeError:
+            normalized = draft
+        if _rejection(uri, normalized):
+            return None
     frontmatter = declared_frontmatter(path, draft) or {}
     text = {name: value for name, value in frontmatter.items() if isinstance(value, str)}
 
@@ -106,14 +119,16 @@ async def relink_documents(runtime, documents) -> None:
         if rel := relative_uri_path(runtime.target, uri):
             known_paths.add(rel)
     relinked = []
+    broken = []
     sandbox = runtime.files.sandbox
     for document in documents:
         text = (await sandbox.read_file_bytes(document.workspace_path)).decode("utf-8")
-        parts = _CONFLICT_BLOCK.split(text)
+        parts = _PROTECTED_BLOCK.split(text)
 
         def rewrite(match, path=document.path) -> str:
             page = _named_page(path, match.group(1), known_paths)
             if page is None:
+                broken.append(f"{path} -> {match.group(1)}")
                 return match.group(0)
             target = posixpath.relpath(page, posixpath.dirname(path)) + (match.group(2) or "")
             if target == match.group(1) + (match.group(2) or ""):
@@ -128,6 +143,11 @@ async def relink_documents(runtime, documents) -> None:
             relinked.append(document.path)
     if relinked:
         logger.info("Links pointed at their pages in: {}", ", ".join(sorted(relinked)))
+    if broken:
+        unique_broken = sorted(dict.fromkeys(broken))
+        warnings = getattr(runtime, "warnings", None)
+        if warnings is not None:
+            warnings.append("Unresolved relative Markdown links: " + ", ".join(unique_broken[:10]))
 
 
 async def add_root_index(runtime, documents):

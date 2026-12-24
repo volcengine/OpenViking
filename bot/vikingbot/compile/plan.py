@@ -5,11 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from vikingbot.compile.models import CompileFailure
 from vikingbot.compile.renderer import (
-    declared_frontmatter,
     is_root_index,
     output_path_key,
     validate_relative_file_path,
@@ -40,8 +38,8 @@ DEFAULT_REDUCE_INSTRUCTIONS = (
 )
 
 DECLARED_ROUTING = (
-    "Group drafts that cover the same subject or belong in the same output file according to "
-    "the Skill. Keep drafts about different subjects apart."
+    "Group drafts that cover the same subject or belong in the same output file. "
+    "Keep drafts about different subjects apart."
 )
 
 DEFAULT_SUMMARY_INSTRUCTIONS = (
@@ -63,38 +61,6 @@ def _validate_summary_paths(paths: list[str]) -> list[str]:
     if len({output_path_key(path) for path in output}) != len(output):
         raise ValueError("Summary paths must be distinct")
     return output
-
-
-class CompileProfile(PlanModel):
-    """Optional pipeline profile declared under ``compile`` in SKILL.md frontmatter."""
-
-    map: list[str] = Field(min_length=1)
-    reduce: list[str] = Field(default_factory=list)
-    root_index: bool = False
-    cite_markers: bool = False
-
-    @field_validator("map", "reduce", mode="before")
-    @classmethod
-    def _list(cls, value):
-        return [value] if isinstance(value, str) else value
-
-    @classmethod
-    def from_skill(cls, skill_text: str) -> CompileProfile | None:
-        """Return the profile declared in a Skill's frontmatter, or None when it declares none."""
-        declared = declared_frontmatter("SKILL.md", skill_text.encode("utf-8")) or {}
-        if not isinstance(declared.get("compile"), dict):
-            return None
-        try:
-            return cls.model_validate(declared["compile"])
-        except ValidationError as exc:
-            raise CompileFailure(
-                "SKILL_INVALID",
-                "Invalid compile profile in the Skill frontmatter: "
-                + "; ".join(
-                    f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
-                ),
-                stage="pipeline",
-            ) from exc
 
 
 class CompileStrategy(PlanModel):

@@ -61,14 +61,10 @@ from vikingbot.compile.pipeline_io import (
     target_markdown,
 )
 from vikingbot.compile.plan import (
-    DECLARED_ROUTING,
     STRATEGY_PROMPT,
-    CompileProfile,
     CompileStrategy,
     Contract,
     PlanProposal,
-    Routing,
-    Transform,
     build_nodes,
     proposal_from_strategy,
 )
@@ -128,7 +124,6 @@ class Pipeline:
         self.skill_runtime: SkillRuntimeContext | None = None
         self.skill_dir: str | None = None
         self.skill_files: list[str] = []
-        self.profile: CompileProfile | None = None
         self.contract: Contract | None = None
         self.timestamp, self.time_unix = None, None
         self.source_plan: SourcePlan | None = None
@@ -181,39 +176,6 @@ class Pipeline:
         if self.skill_runtime is not None:
             runtime, self.skill_runtime = self.skill_runtime, None
             await runtime.close()
-
-    async def declared_plan(self, shard_count: int) -> PlanProposal | None:
-        """Return the stage sequence fixed by the Skill's declared procedures, if it declares any."""
-        profile = self.profile
-        if profile is None or not profile.map:
-            return None
-        await self.prepare_skill()
-
-        async def procedure(paths):
-            """Join the Skill files that hold one stage's worker procedure."""
-            texts = []
-            for path in paths:
-                name = validate_relative_file_path(path)
-                texts.append(await self.files.sandbox.read_file(f"{self.skill_dir}/{name}"))
-            return "\n\n".join(texts)
-
-        merge = (
-            (shard_count > 1 or self.target_has_content)
-            and bool(profile.reduce)
-            and not self.skill_target
-        )
-        contract = Contract(
-            extract=Transform(instructions=await procedure(profile.map)),
-            reduce=Transform(instructions=await procedure(profile.reduce)) if merge else None,
-            routing=Routing(instructions=DECLARED_ROUTING) if merge else None,
-            output_format="files" if self.skill_target else "wiki",
-            root_index=profile.root_index and not self.skill_target,
-        )
-        return PlanProposal(
-            contract=contract,
-            consolidate=merge,
-            against_target=merge and self.target_has_content,
-        )
 
     @property
     def skill_body(self):
@@ -441,12 +403,7 @@ class Pipeline:
             f"Skill files are on disk under {self.skill_dir}: read a Skill-relative "
             "path such as references/checklist.md as "
             f"{self.skill_dir}/references/checklist.md with read_file. Do not look for them "
-            "elsewhere, and never copy one into the output directory. "
-            + (
-                "The stage task below already holds the text of your stage's Skill files.\n"
-                if self.profile and self.profile.map
-                else "\n"
-            )
+            "elsewhere, and never copy one into the output directory.\n"
         )
         if self.skill_files:
             guidance += f"Available Skill files: {', '.join(self.skill_files)}.\n"
@@ -617,7 +574,6 @@ class Pipeline:
             or (sizes is not None and sum(sizes.values()) <= self.limits.shard_chars)
         ):
             return None
-        self.profile = CompileProfile.from_skill(self.skill)
         described = await describe_documents(
             self.client,
             uris,
@@ -756,32 +712,29 @@ class Pipeline:
             if self.source_plan is not None:
                 shards = self.plan_shards(shards)
 
-            self.profile = CompileProfile.from_skill(self.skill)
             if self.target_has_content and not self.existing_target_uris:
                 await self.existing_target_paths()
             if proposal is None:
-                proposal = await self.declared_plan(len(shards))
-                if proposal is None:
-                    if self.skill_target:
-                        strategy = CompileStrategy(routing_mode="independent")
-                    else:
-                        context = {
-                            "skill": self.skill,
-                            "request": {"to": self.target, "instruction": self.request.instruction},
-                            "source_summary": self.summarize_sources(sources),
-                            "target_has_content": self.target_has_content,
-                        }
-                        if self.deleted_sources:
-                            context["deleted_sources"] = self.deleted_sources
-                        strategy = await self.ask(
-                            "plan_strategy", STRATEGY_PROMPT, context, CompileStrategy
-                        )
-                    proposal = proposal_from_strategy(
-                        strategy,
-                        shard_count=len(shards),
-                        target_has_content=self.target_has_content,
-                        skill_target=self.skill_target,
+                if self.skill_target:
+                    strategy = CompileStrategy(routing_mode="independent")
+                else:
+                    context = {
+                        "skill": self.skill,
+                        "request": {"to": self.target, "instruction": self.request.instruction},
+                        "source_summary": self.summarize_sources(sources),
+                        "target_has_content": self.target_has_content,
+                    }
+                    if self.deleted_sources:
+                        context["deleted_sources"] = self.deleted_sources
+                    strategy = await self.ask(
+                        "plan_strategy", STRATEGY_PROMPT, context, CompileStrategy
                     )
+                proposal = proposal_from_strategy(
+                    strategy,
+                    shard_count=len(shards),
+                    target_has_content=self.target_has_content,
+                    skill_target=self.skill_target,
+                )
                 validate(proposal)
                 await self.loop.record(
                     self.session_key,
@@ -858,24 +811,18 @@ class Pipeline:
             await self.close()
 
     def check_citations(self, pages):
-        """Mark every source no finished page cites, and name those sources in the warnings."""
+        """Report unresolved citation markers and worker-declared skipped sources."""
         if classify_uri(self.target).context_type != "resource":
             return
         text = "\n".join(pages)
-        # A Skill that enables marker citations has its markers turned into links in-process;
-        # a marker left in a finished page is then a citation no reader can follow.
-        if self.profile and self.profile.cite_markers and citations.MARKER.search(text):
+        if citations.MARKER.search(text):
             self.failures.append(
                 "Finished pages still cite sources with [[sN]] markers: citation resolution did "
                 "not run on them"
             )
-        known = {metadata["uri"] for metadata in self.evidence.values() if metadata.get("uri")}
-        strict = bool(self.profile and self.profile.cite_markers)
-        cited = citations.resolve_source_links(text, known, self.request.from_, relative=not strict)
         skipped = {}
         for document in self.artifacts:
             skipped.update(skipped_sources(document.manifest))
-        uncited = []
         for ref, metadata in self.evidence.items():
             uri = metadata["uri"]
             if self.status.get(ref) != "prepared" or metadata.get("change_type"):
@@ -884,13 +831,8 @@ class Pipeline:
                 self.warnings.append(
                     f"Source range skipped by a worker: {uri}: {self.skipped_ranges[ref]}"[:400]
                 )
-            elif strict and uri not in skipped and uri not in cited:
-                self.status[ref] = "unreferenced"
-                uncited.append(uri)
         for uri, reason in sorted(skipped.items()):
             self.warnings.append(f"Source skipped by a worker: {uri}: {reason}"[:400])
-        if uncited:
-            self.warnings.append(f"Sources not cited by any page: {', '.join(sorted(uncited))}")
 
     def fully_published(self, source_uris, published, deleted_on_resume=()):
         """Check source coverage, accepting acknowledged outputs deleted before this resume."""
