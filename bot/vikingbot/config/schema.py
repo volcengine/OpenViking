@@ -471,6 +471,12 @@ class CompileConfig(BaseModel):
         strict=True,
         description="Maximum primary records per Shuffle routing request, independent of concurrency.",
     )
+    merge_batch_tokens: int = Field(
+        default=40_000,
+        ge=1,
+        strict=True,
+        description="Maximum estimated draft and historical Markdown tokens per Reduce batch.",
+    )
     shuffle_concurrency: int | None = Field(
         default=None,
         ge=1,
