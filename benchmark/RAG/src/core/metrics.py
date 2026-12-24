@@ -64,6 +64,10 @@ class MetricsCalculator:
         hit_count = 0
         
         for evidence in evidence_list:
+            if re.fullmatch(r"D[0-9]+:[0-9]+", evidence):
+                if re.search(rf"\b{evidence}\b", combined_retrieved):
+                    hit_count += 1
+                continue
             if evidence in combined_retrieved:
                 hit_count += 1
                 continue
