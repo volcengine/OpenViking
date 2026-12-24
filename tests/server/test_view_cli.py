@@ -75,7 +75,7 @@ def test_cli_views(tmp_path, recorder):
         if reject:
             assert proc.returncode != 0
             assert len(requests) == before
-            return
+            return proc.stdout + proc.stderr
         assert len(requests) == before + 1
         if server_error:
             assert proc.returncode != 0
@@ -83,23 +83,30 @@ def test_cli_views(tmp_path, recorder):
         assert proc.returncode == 0, proc.stderr
         return requests[-1]
 
-    (tmp_path / "spec.yaml").write_text("Name: E\nMounts: []\n")
+    (tmp_path / "spec.json").write_text(json.dumps({"Name": "E", "Mounts": []}))
     keys = ("--source-key", "env:SOURCE", "--source-key", "-")
-    path, headers, body = run("view", "create", "-f", "spec.yaml", *keys)
+    path, headers, body = run("view", "create", "-f", "spec.json", *keys)
     assert path == "/api/v1/views" and "X-OpenViking-View" not in headers
     assert body["view"] == {"Name": "E", "Mounts": []}
     assert all(a == b for a, b in zip(body["source_keys"], (first, second), strict=True))
 
-    (tmp_path / "spec.yaml").write_text("Name: E\nMounts:\n  - From: viking://user/work\n")
+    # A definition is JSON only. The error names neither the file's content nor the parser's message.
+    (tmp_path / "spec.yaml").write_text(f"Name: E\nDescription: {first}\nMounts: []\n")
+    assert "Expected a JSON view definition" in run(
+        "view", "create", "-f", "spec.yaml", reject=True
+    )
+
+    mounts = [{"From": "viking://user/work"}]
+    (tmp_path / "spec.json").write_text(json.dumps({"Name": "E", "Mounts": mounts}))
+    rejected = "Mounts[0].To: Mount another user's directory under viking://resources/"
     for status, code, message, visible in [
-        (400, "INVALID_ARGUMENT", "Use Access: ro for external mounts", True),
-        (403, "PERMISSION_DENIED", "External mounts are read-only", True),
-        (422, "INVALID_ARGUMENT", "Use Access: ro for external mounts", False),
-        (400, "INVALID_ARGUMENT", "Use Access: ro for external mounts " + first, False),
+        (400, "INVALID_ARGUMENT", rejected, True),
+        (403, "PERMISSION_DENIED", "Mounts[0].From: Source authorization required", True),
+        (400, "INVALID_ARGUMENT", "Unexpected value " + first, False),
+        (400, "INVALID_ARGUMENT", rejected + first, False),
     ]:
         errors.append((status, code, message))
-        error = run("view", "create", "-f", "spec.yaml", *keys, server_error=True)
-        assert "Access" not in requests[-1][2]["view"]["Mounts"][0]
+        error = run("view", "create", "-f", "spec.json", *keys, server_error=True)
         if visible:
             assert error == {"code": code, "message": message}
         else:

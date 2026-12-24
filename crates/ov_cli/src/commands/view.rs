@@ -26,29 +26,6 @@ pub(crate) fn validate_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-fn definition_error(error: serde_yaml::Error) -> Error {
-    // serde_yaml exposes duplicate keys only in its diagnostic. Never forward
-    // the diagnostic itself: syntax errors can include values from the file.
-    let message = error.to_string();
-    if let Some((_, key)) = message.split_once("duplicate entry with key ") {
-        for field in [
-            "Name",
-            "Description",
-            "Mounts",
-            "From",
-            "To",
-            "Account",
-            "Access",
-        ] {
-            if key.starts_with(&format!("{field:?}")) {
-                return Error::Client(format!("Duplicate view field: {field}"));
-            }
-        }
-        return Error::Client("Duplicate view field".into());
-    }
-    Error::Parse("Expected a YAML or JSON view definition".into())
-}
-
 fn read_key(reference: &str) -> Result<String> {
     let value = if reference == "-" {
         let mut line = String::new();
@@ -76,9 +53,9 @@ pub async fn create(
     compact: bool,
 ) -> Result<()> {
     let data = std::fs::read(file)?;
-    let view: Value = serde_yaml::from_slice(&data)
-        .and_then(serde_yaml::from_value)
-        .map_err(definition_error)?;
+    // Never forward the parser's message: it can quote values from the file.
+    let view: Value = serde_json::from_slice(&data)
+        .map_err(|_| Error::Parse("Expected a JSON view definition".into()))?;
     validate_name(view.get("Name").and_then(Value::as_str).unwrap_or_default())?;
     let keys = source_keys
         .iter()
@@ -89,18 +66,19 @@ pub async fn create(
     if keys.is_empty() {
         return show(response?, output_format, compact);
     }
-    // Only forward known messages. Validation and gateway errors can echo source keys.
+    // Only forward messages that name a mount. Other errors can echo source keys.
     let result = response.map_err(|error| match error {
         Error::Api {
             status: Some(status),
             message,
-            code,
             ..
         } => {
-            let safe = match (status, code.as_deref(), message.as_str()) {
-                (400, Some("INVALID_ARGUMENT"), "Use Access: ro for external mounts")
-                | (403, Some("PERMISSION_DENIED"), "External mounts are read-only") => &message,
-                _ => "View creation failed. Check definition and source authorization.",
+            let safe = if message.starts_with("Mounts[")
+                && !keys.iter().any(|key| message.contains(key))
+            {
+                &message
+            } else {
+                "View creation failed. Check definition and source authorization."
             };
             Error::api_with_status(safe, status)
         }

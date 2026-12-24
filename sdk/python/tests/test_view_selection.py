@@ -87,11 +87,11 @@ def test_bad_view(view, requests):
 @pytest.mark.parametrize(
     "status,code,message,visible",
     [
-        (400, "INVALID_ARGUMENT", "Use Access: ro for external mounts", True),
-        (403, "PERMISSION_DENIED", "External mounts are read-only", True),
-        (400, "INVALID_ARGUMENT", "Use Access: ro for external mounts: secret", False),
-        (422, "INVALID_ARGUMENT", "Use Access: ro for external mounts", False),
-        (403, "OTHER", "External mounts are read-only", False),
+        (400, "INVALID_ARGUMENT", "Mounts[1].From: Field required", True),
+        (403, "PERMISSION_DENIED", "Mounts[0].From: Source authorization required", True),
+        (400, "INVALID_ARGUMENT", "Mounts[1].From: Field required, secret", False),
+        (400, "INVALID_ARGUMENT", "Invalid body", False),
+        (403, "OTHER", "Forbidden", False),
     ],
 )
 async def test_source_key_errors_only_expose_known_messages(

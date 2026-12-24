@@ -77,9 +77,9 @@ pub(crate) enum AclCommands {
 
 #[derive(Subcommand)]
 pub(crate) enum ViewCommands {
-    /// Create or replace a personal view from a YAML or JSON definition
+    /// Create or replace a personal view from a JSON definition
     Create {
-        /// Path to the YAML or JSON view definition file
+        /// Path to the JSON view definition file
         #[arg(short, long, value_name = "path")]
         file: PathBuf,
         /// Read a source key from env:NAME or one stdin line (-). Repeat per source user.

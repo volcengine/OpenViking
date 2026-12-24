@@ -428,7 +428,7 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
         purpose: "Create, list, inspect, or delete personal views.",
         examples: &[
             HelpItem {
-                label: "ov view create -f desk.yaml",
+                label: "ov view create -f desk.json",
                 description: "Create or replace a view from a definition.",
             },
             HelpItem {

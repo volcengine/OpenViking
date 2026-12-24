@@ -1368,15 +1368,16 @@ class AsyncHTTPClient:
             # A validation error or proxy can echo the entire request body.
             if not response.is_success:
                 status = response.status_code
-                code = {400: "INVALID_ARGUMENT", 403: "PERMISSION_DENIED"}.get(status, "UNKNOWN")
+                codes = {400: "INVALID_ARGUMENT", 403: "PERMISSION_DENIED", 404: "NOT_FOUND"}
+                code = codes.get(status, "UNKNOWN")
                 message = f"View creation failed (HTTP {status})"
                 with suppress(ValueError, KeyError, TypeError):
                     error = response.json()["error"]
-                    if error["code"] == code and (status, error["message"]) in (
-                        (400, "Use Access: ro for external mounts"),
-                        (403, "External mounts are read-only"),
+                    # The server names the mount and field. Never repeat a key it may contain.
+                    if error["message"].startswith("Mounts[") and not any(
+                        key in error["message"] for key in keys
                     ):
-                        message = error["message"]
+                        code, message = error["code"], error["message"]
                 self._raise_exception({"code": code, "message": message})
             if any(key in response.text for key in keys) or any(
                 key in str(response.json()) for key in keys
