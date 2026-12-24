@@ -35,11 +35,13 @@ const GUARDED_TOOLS = {
   str_replace_editor: { tool: "the OpenViking MCP tools", example: uri => `${mcp("read")}(uris="${uri}")` },
 };
 
-export function pluginMessage(content, source) {
+export function pluginMessage(content, source, image) {
   // dsh's own constructor: identity, normalization, and any future Message
   // invariants come from the pinned peer instead of a hand-built object.
   return createUserMessage({
-    content: [{ type: "text", text: content }],
+    content: image
+      ? [{ type: "text", text: content + image.hint }, { type: "image", attachment: image.attachment }]
+      : [{ type: "text", text: content }],
     source: { kind: OPENVIKING_PLUGIN_KIND, plugin: OPENVIKING_PLUGIN_SOURCE, ...source },
   });
 }
@@ -101,7 +103,7 @@ const dsh = {
       });
     }
     if (!output.context) return null;
-    return pluginMessage(output.context, { form: event === "agent/created" ? "instructions" : "recall" });
+    return pluginMessage(output.context, { form: event === "agent/created" ? "instructions" : "recall" }, payload.image);
   },
 };
 

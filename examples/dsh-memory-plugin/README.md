@@ -117,6 +117,10 @@ Recall and profile context enter through the `agent/pre-step` waterfall as durab
 
 Recall runs on a pre-step whose entering batch contains user-authored input. The query is built only from those messages: user-role messages with `source.kind` absent or `user`. Messages that DSH or other plugins inject (`time-context`, `plugin:*` notices, this plugin's own blocks) and tool results are excluded, using the same rule capture uses. A batch made only of injected context sends no search request.
 
+### Recalled images
+
+For a model that declares image input, auto-recall attaches at most one image per step. It downloads the first linked image from the memory card owner's OpenViking memory bucket and stores a copy in the DSH session. Only links in the final recalled cards qualify. The model receives the image with the text and can display it inline in its answer without calling an MCP tool. This uses visual tokens. If the image exceeds DSH attachment limits, access fails, or preparation takes longer than three seconds, the text and link are still available.
+
 ### How the tool surface is mounted
 
 `mcp.mjs` mounts `@deepseek-ai/dsh-mcp-client` on `servers/mcp-proxy.mjs`, the same stdio proxy every other OpenViking integration starts, so the model gets the server's full tool set instead of a hand-maintained subset and the transport behaves identically across harnesses. Pointing the bridge straight at the server's `/mcp` endpoint does not work: with `stateless_http=True` the server still answers `GET /mcp` with an idle 200 SSE stream, and once the MCP SDK client opens that standalone stream it stops resolving POST responses, so `tools/list` never returns. The proxy owns the transport itself and is unaffected.

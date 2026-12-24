@@ -1,6 +1,6 @@
 {
   "name": "@openviking/dsh-memory-plugin",
-  "version": "1.0.12",
+  "version": "1.0.14",
   "description": "OpenViking context bundle for DeepSeek Harness",
   "icon": "./icon.svg",
   "type": "module",
@@ -16,6 +16,7 @@
     "config.mjs",
     "decode.mjs",
     "host.mjs",
+    "recall-image.mjs",
     "mcp.mjs",
     "mcp-env.mjs",
     "compressor.mjs",
