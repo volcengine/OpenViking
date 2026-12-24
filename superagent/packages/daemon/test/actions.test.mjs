@@ -1138,21 +1138,13 @@ describe('agent tools', () => {
     await assert.rejects(() => call(tool, { cursor: first.next_cursor, include_past_sessions: false }), /include_past_sessions conflicts/);
   });
 
-  it('merges OV windows before paging and exposes the pinned body and cursor directly to MCP', async (t) => {
+  it('exposes OV page metadata and the unescaped search body through MCP', async (t) => {
     const uri = 'viking://session/s';
-    const live = uri + '/messages.jsonl';
-    const archive = uri + '/history/archive_001/messages.jsonl';
-    const row = (line, content) => ({ line, content });
-    const first = row(2, JSON.stringify({ role: 'user', parts: [{ type: 'text', text: 'say "hello"' }] }));
-    const second = row(4, 'hello {broken');
-    const shared = row(3, '{"unknown":true}');
+    const first = { line: 1, content: JSON.stringify({ role: 'user', text: 'say "hello"' }) };
+    const second = { line: 2, content: 'hello {broken' };
     const matches = [
-      { uri: live, ...row(12, 'hello again') },
-      { uri: live, ...first, after_context: [shared, second] },
-      { uri: live, ...second, before_context: [first, shared], after_context: [row(5, 'hello too'), row(6, 'end')] },
-      { uri: live, ...row(5, 'hello too'), before_context: [shared, second], after_context: [row(6, 'end')] },
-      { uri: live, ...first, before_context: [row(1, 'start')] },
-      { uri: archive, ...second, before_context: [shared], after_context: ['no line'] },
+      { uri, ...first, after_context: [second] },
+      { uri, ...second, before_context: [first] },
     ];
     let reads = 0;
     const state = setup(t, { ovClient: { async grep() { reads++; return { matches }; } } });
@@ -1176,17 +1168,10 @@ describe('agent tools', () => {
       body += fragment;
       if (!page.next_cursor) assert.equal(page.total_chars, body.length);
       else await assert.rejects(state.service.ovHistory.read(null, { cursor: page.next_cursor }, 'other-task'), /expired/);
-      matches.length = 0;
       input = { cursor: page.next_cursor };
     } while (input.cursor);
     assert.equal(reads, 1);
-    assert.deepEqual(JSON.parse(body).matches, [
-      { uri: live, lines: [
-        '  1  start', `* 2  ${first.content}`, `  3  ${shared.content}`, '* 4  hello {broken',
-        '* 5  hello too', '  6  end', '...', '* 12  hello again',
-      ] },
-      { uri: archive, lines: [`  3  ${shared.content}`, '* 4  hello {broken', 'no line'] },
-    ]);
+    assert.equal(body, JSON.stringify({ matches, searched_sessions: 1, failed_sessions: 0, truncated: false }));
   });
 
   it('skips empty OV batches in one tool call with bounded concurrency and keeps partial failures', async (t) => {

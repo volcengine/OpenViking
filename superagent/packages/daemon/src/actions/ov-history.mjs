@@ -31,46 +31,6 @@ async function readSession(client, input, session) {
   return withoutWorkingMemory(await client.context(session.session_id));
 }
 
-// Keep the batch valid JSON for data.text, with one physical line per message
-// for MCP. Preserve file discovery order and sort only within a file.
-function mergeMatches(matches) {
-  const isLine = row => Number.isSafeInteger(row?.line) && row.line > 0 && typeof row.content === 'string';
-  const files = new Map();
-  const fallback = [];
-  for (const match of matches) {
-    const { uri, before_context = [], after_context = [] } = match;
-    if (!uri || !isLine(match)) {
-      fallback.push(match);
-      continue;
-    }
-    if (!files.has(uri)) files.set(uri, { rows: new Map(), unknown: [] });
-    const { rows, unknown } = files.get(uri);
-    for (const row of [...before_context, ...after_context]) {
-      if (!isLine(row)) {
-        unknown.push(row);
-      } else if (!rows.has(row.line)) {
-        rows.set(row.line, row);
-      }
-    }
-    // A hit always takes precedence over a neighboring window's context.
-    rows.set(match.line, { content: match.content, hit: true });
-  }
-
-  const groups = [];
-  for (const [uri, { rows, unknown }] of files) {
-    const lines = [];
-    let previous;
-    for (const [line, row] of [...rows].sort(([a], [b]) => a - b)) {
-      if (previous && line > previous + 1) lines.push('...');
-      lines.push(`${row.hit ? '*' : ' '} ${line}  ${row.content}`);
-      previous = line;
-    }
-    lines.push(...unknown);
-    groups.push({ uri, lines });
-  }
-  return [...groups, ...fallback];
-}
-
 // A cursor pins the original session list and the current batch's serialized
 // result. Reading the next characters never repeats a grep or mixes versions.
 export class OVHistoryReader {
@@ -119,8 +79,7 @@ export class OVHistoryReader {
       }
       if (result.matches.length || i + BATCH >= sessions.length) {
         if (!result.searched_sessions) throw responses[0].reason;
-        result.matches = mergeMatches(result.matches);
-        return { text: JSON.stringify(result, null, 1), sessions: sessions.slice(i) };
+        return { text: JSON.stringify(result), sessions: sessions.slice(i) };
       }
     }
   }
