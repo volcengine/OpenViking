@@ -174,7 +174,7 @@ async function upgradeApp(spec, {
   const previousConfig = previous ? await previousConfigForProcess(previous, release) : null;
   if (previous) {
     try {
-      await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: 30_000, env: pm2Env });
+      await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: stopTimeout, env: pm2Env });
     } catch (error) {
       const deleted = await confirmDeleted(spec.app, { pm2Bin, execFileImpl, pm2Env }).catch(() => false);
       if (!deleted) throw error;

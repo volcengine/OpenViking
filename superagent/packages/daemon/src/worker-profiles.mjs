@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelRuntime } from './runtime-catalog.mjs';
+import { homeDir as platformHome } from './platform/index.mjs';
 
 // The entry of a runtime's model list that `name` names: its id, in any
 // case, or for a provider/model id (Pi) the model part when only one
@@ -85,8 +86,9 @@ export function validateWorkerProfiles(profiles = [], label = 'workerProfiles') 
   return profiles;
 }
 
+const profileHome = () => platformHome(process.env) || os.homedir();
 function expand(file) {
-  return file.startsWith('~/') ? path.join(os.homedir(), file.slice(2)) : file;
+  return file.startsWith('~/') ? path.join(profileHome(), file.slice(2)) : file;
 }
 
 // The list OV_SUPERAGENT_WORKER_PROFILES_JSON holds, in the shape
@@ -115,7 +117,7 @@ function readProfileFiles(profile) {
     }
   }
   const skills = (profile.skills ?? []).map((s) => {
-    const files = NAME.test(s) ? ['.agents', '.codex'].map((root) => path.join(os.homedir(), root, 'skills', s, 'SKILL.md')) : [expand(s)];
+    const files = NAME.test(s) ? ['.agents', '.codex'].map((root) => path.join(profileHome(), root, 'skills', s, 'SKILL.md')) : [expand(s)];
     const file = files.find((candidate) => fs.statSync(candidate, { throwIfNoEntry: false })?.isFile());
     if (!file) throw new Error(`missing skill ${s}`);
     return file;

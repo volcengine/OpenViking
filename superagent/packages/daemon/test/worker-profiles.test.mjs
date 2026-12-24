@@ -10,7 +10,7 @@ import { loadUsableWorkerProfiles, loadWorkerProfiles, validateWorkerProfiles, w
 
 const base = (over = {}) => ({ id: 'dev', description: 'Implement features', runtime: 'claude', ...over });
 
-// os.homedir() reads $HOME on Linux, so a test can point it at a temp dir.
+// Worker profiles resolve ~ through the platform home, so pointing $HOME at a temp dir changes it on every host.
 function home(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-worker-profiles-'));
   const previous = process.env.HOME;
