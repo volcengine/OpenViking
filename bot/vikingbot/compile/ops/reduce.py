@@ -172,7 +172,6 @@ async def run(runtime, node, groups):
                 and group.routed
                 and len(paths) == 1
                 and output_path_key(documents[0].path) not in existing
-                and PurePosixPath(paths[0]).parent == PurePosixPath(documents[0].path).parent
             ):
                 return [replace(documents[0], path=paths[0], target_sha256=None)]
             return documents

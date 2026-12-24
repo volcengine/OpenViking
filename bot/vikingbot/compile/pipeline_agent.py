@@ -191,7 +191,7 @@ class StoredPageTool(Tool):
 
 
 async def worker_tools(
-    runtime, output_root, readonly_paths, data, sources=None, *, bundle=None, bundle_refs=()
+    runtime, output_root, readonly_paths, data, sources=None, *, stage, bundle=None, bundle_refs=()
 ):
     """Return the tools of one worker and its target reader.
 
@@ -246,7 +246,8 @@ async def worker_tools(
         )
     )
     search = runtime.loop.tools.get("openviking_search")
-    if search is not None:
+    # Wiki Map can read known pages. Shuffle owns the search for matching topics.
+    if search is not None and (stage != "map" or runtime.skill_target):
 
         async def search_target(tool_context=None, **arguments):
             arguments["target_uri"] = runtime.target
@@ -525,6 +526,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         readonly_paths,
         data,
         sources,
+        stage=stage,
         bundle=bundle,
         bundle_refs=bundle_refs,
     )
@@ -536,7 +538,9 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         "The bundle contains all assigned Markdown drafts. "
         if bundled_drafts
         else "Read assignment.json with read_file. "
-        "Read assigned inputs once. Use offset and limit to continue reading a large file. "
+        "Read input paths as listed, for example content_file may be inputs/0.md. "
+        "The document path is for output. If a read fails, check assignment.json. "
+        "Use offset and limit to continue reading a large file. "
     )
     messages = [
         {

@@ -42,8 +42,9 @@ p.finalize(files, into=target)
 Shuffle may add against=target to select existing page paths for the same subjects.
 The runtime applies updates to matched pages after draft consolidation.
 Similarity requests joint processing, not mandatory merging.
-Use semantic routing to combine drafts about the same business object or topic, even if
-the Skill also requests a wiki-wide report. Use routing mode all only when the drafts
+Use semantic routing for drafts about the same business object or topic and for matching
+those drafts to existing pages, including when one source is split into multiple shards
+or the Skill also requests a wiki-wide report. Use routing mode all only when the drafts
 must form one topic or deliverable. For a separate whole-wiki report or inventory, define
 contract.summary with its instructions and paths (the exact relative Markdown report
 filenames, using the Skill's names or stable names if unspecified). The runtime writes

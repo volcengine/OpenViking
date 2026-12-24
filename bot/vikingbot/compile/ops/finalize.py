@@ -2,13 +2,13 @@
 
 import asyncio
 
-from openviking.core.namespace import classify_uri, relative_uri_path
+from openviking.core.namespace import classify_uri
 from openviking.utils.path_safety import safe_join_viking_uri
 from openviking_cli.exceptions import OpenVikingError
 from vikingbot.compile import file_ops
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.models import COMPILE_STAGING_ROOT
-from vikingbot.compile.pipeline_io import read_existing
+from vikingbot.compile.pipeline_io import read_existing, target_markdown
 from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
     RenderedBundle,
@@ -51,36 +51,11 @@ def _page_entry(target, path, draft):
     return field("type"), field("title"), field("description")
 
 
-async def _target_pages(runtime):
-    """Return the URIs of the Markdown files under the target."""
-    entries, offset = [], 0
-    while True:
-        batch = await runtime.client.list_resources(
-            runtime.target, recursive=True, node_limit=500, offset=offset
-        )
-        if not batch:
-            break
-        entries.extend(batch)
-        offset += len(batch)
-        if len(batch) < 500:
-            break
-    return [
-        str(entry["uri"])
-        for entry in entries
-        if not entry.get("isDir")
-        and str(entry.get("uri", "")).lower().endswith(".md")
-        and not str(entry.get("uri", "")).rsplit("/", 1)[-1].startswith(".")
-    ]
-
-
 async def _untouched_pages(runtime, replaced):
     """Return path -> entry for pages already in the target that this compile does not replace."""
     touched = set(replaced) | {ROOT_INDEX_PATH}
 
-    async def kept(uri):
-        path = relative_uri_path(runtime.target, uri)
-        if not path or path in touched:
-            return None
+    async def kept(path, uri):
         draft = await read_existing(runtime.client, uri)
         if draft is None:
             return None
@@ -89,11 +64,16 @@ async def _untouched_pages(runtime, replaced):
 
     gate = asyncio.Semaphore(runtime.limits.io_concurrency)
 
-    async def limited(uri):
+    async def limited(path, uri):
         async with gate:
-            return await kept(uri)
+            return await kept(path, uri)
 
-    found = await asyncio.gather(*map(limited, await _target_pages(runtime)))
+    reads = [
+        (path, uri)
+        async for path, uri in target_markdown(runtime.client, runtime.target)
+        if path not in touched
+    ]
+    found = await asyncio.gather(*(limited(path, uri) for path, uri in reads))
     return dict(entry for entry in found if entry is not None)
 
 

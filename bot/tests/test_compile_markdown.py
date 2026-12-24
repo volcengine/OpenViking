@@ -127,6 +127,7 @@ async def pipeline(tmp_path, monkeypatch):
     client = SimpleNamespace(
         stat=AsyncMock(side_effect=NotFoundError("file")),
         list_resources=AsyncMock(return_value=[]),
+        tree=AsyncMock(return_value=[]),
         read_raw=AsyncMock(return_value="source fact"),
         download_bytes=AsyncMock(side_effect=NotFoundError("file")),
         batch_write=AsyncMock(return_value={"created": ["viking://resources/wiki/topic.md"]}),
@@ -183,15 +184,15 @@ def agent_loop(pipeline):
 
 
 async def test_existing_target_paths_stops_after_a_partial_page(pipeline):
-    uri = f"{pipeline.target}/topic.md"
-    pipeline.client.list_resources.return_value = [{"uri": uri}]
+    path = "cloud/app/type/topic.md"
+    uri = f"{pipeline.target}/{path}"
+    pipeline.client.tree.return_value = [{"uri": uri}]
 
     paths = await pipeline.existing_target_paths()
 
-    assert paths == {"topic.md": uri}
-    pipeline.client.list_resources.assert_awaited_once_with(
-        pipeline.target, recursive=True, node_limit=500, offset=0
-    )
+    assert paths == {path: uri}
+    pipeline.client.tree.assert_awaited_once()
+    assert pipeline.client.tree.call_args.kwargs["level_limit"] >= path.count("/") + 1
 
 
 def test_plan_selects_optional_routing_and_has_no_record_configuration():
@@ -609,13 +610,17 @@ async def test_long_page_edit_preserves_frontmatter_and_cross_section_conflict(p
     old += '{"state":"unfixed","match_text":"Unresolved rule."}\n-->\n'
     draft = '---\ntype: topic\ndescription: "New"\n---\n# Renamed\n\n## References\n\nNew source.'
 
-    async def respond(_, prompt, data, schema, validate, *, reader, **kwargs):
-        await reader.execute(None, len(reader.parts))
-        return schema(complete=True, edits=[{"before": "Old source.", "after": "New source."}])
-
-    pipeline.ask = respond
+    read = ToolCallRequest("read", "read_file", {"path": "page.md", "offset": 8}, 0)
+    args = {"path": "page.md", "old_text": "Old source.", "new_text": "New source."}
+    edit = ToolCallRequest("edit", "edit_file", args, 0)
+    stalled = [LLMResponse("", tool_calls=[read])] * 8
+    done = [LLMResponse("", tool_calls=[edit]), LLMResponse("Done")]
+    pipeline.loop.provider.chat = AsyncMock(side_effect=stalled + done)
     updated = await history_op.edit_page(pipeline, Document("a.md", "b.md"), old.encode(), draft)
     assert updated == old.replace("Old source.", "New source.")
+    assert (
+        "prior attempt" in pipeline.loop.provider.chat.await_args.kwargs["messages"][0]["content"]
+    )
 
 
 def compile_service_for_test(pipeline, task):
@@ -1428,7 +1433,7 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
 
     await pipeline.prepare_skill()
     await pipeline.prepare_skill()  # a second call reuses the task's Skill
-    first, reader = await worker_tools(pipeline, "out", {}, {})
+    first, reader = await worker_tools(pipeline, "out", {}, {}, stage="map")
 
     # One activation, one confirmation and one download for the whole task, not per worker.
     assert pipeline.client.get_skill.await_count == 2
@@ -1439,7 +1444,7 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
         == script
     )
     pipeline.exec_enabled = True
-    with_exec, _ = await worker_tools(pipeline, "out", {}, {})
+    with_exec, _ = await worker_tools(pipeline, "out", {}, {}, stage="map")
     assert with_exec.has("exec")
     await pipeline.close()
 

@@ -8,7 +8,9 @@ import json
 import math
 import re
 from array import array
+from collections import defaultdict
 from collections.abc import Sequence
+from pathlib import PurePosixPath
 from threading import Event
 
 import httpx
@@ -357,6 +359,21 @@ class Shuffle:
             if node.against_target
             else [[] for _ in documents]
         )
+        if rule.mode == "semantic" and not r.skill_target:
+            existing = getattr(r, "existing_target_uris", {})
+            named = defaultdict(list)
+            for path, uri in sorted(existing.items()):
+                named[PurePosixPath(path).name].append(uri)
+            for doc, hits in zip(documents, histories, strict=True):
+                path = output_path_key(doc.path)
+                if path in existing:
+                    continue
+                exact_names = [
+                    {"uri": uri, "description": relative_uri_path(r.target, uri)}
+                    for uri in named[PurePosixPath(path).name][:4]
+                ]
+                seen = {match["uri"] for match in exact_names}
+                hits[:] = (exact_names + [hit for hit in hits if hit["uri"] not in seen])[:4]
         by_id = {doc.workspace_path: doc for doc in documents}
         self.inputs_hash = digest(
             [
@@ -374,7 +391,7 @@ class Shuffle:
             saved = json.loads(row["content"])
             members = [path for group in saved for path in group["drafts"]]
             matches = row.get("inputs_hash") == self.inputs_hash
-            if "inputs_hash" not in row and not node.against_target:
+            if "inputs_hash" not in row and not node.against_target and not any(histories):
                 matches = True
             if matches and sorted(members) == sorted(by_id):
                 self.reused = True
