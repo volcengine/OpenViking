@@ -19,8 +19,10 @@ import pytest
 from pdfminer.pdftypes import PDFObjRef
 from pdfminer.psparser import LIT
 
+from openviking.parse.output import LocalParseOutputStore
 from openviking.parse.parsers.markdown import MarkdownParser
 from openviking.parse.parsers.pdf import PDFParser
+from tests.parse.test_parser_config_wiring import write_pdf_streams
 
 
 def _make_page(*, pageid=None, objid=None):
@@ -283,17 +285,16 @@ class TestExtractBookmarks:
 class TestConvertLocalBookmarks:
     """Test bookmark injection behavior in local PDF conversion."""
 
-    def test_local_pdf_prefers_single_glyph_actual_text_for_radicals(self, tmp_path):
-        from tests.parse.test_parser_config_wiring import write_pdf_stream
+    # Reproduce Chromium's radical mappings for 门 and 户.
+    _PORTAL_CMAP = (
+        b"begincmap 1 begincodespacerange <00> <FF> endcodespacerange "
+        b"3 beginbfchar <41> <2ED4> <42> <2F3E> <43> <6587> endbfchar endcmap"
+    )
 
-        # Reproduce Chromium's radical mappings for 门 and 户. Only the first
-        # occurrence of B has an unambiguous single-glyph replacement.
-        cmap = (
-            b"begincmap 1 begincodespacerange <00> <FF> endcodespacerange "
-            b"3 beginbfchar <41> <2ED4> <42> <2F3E> <43> <6587> endbfchar endcmap"
-        )
+    def test_local_pdf_prefers_single_glyph_actual_text_for_radicals(self, tmp_path):
+        # Only the first occurrence of B has an unambiguous single-glyph replacement.
         path = tmp_path / "portal.pdf"
-        write_pdf_stream(
+        write_pdf_streams(
             path,
             b"BT /F1 12 Tf 20 TL 50 750 Td "
             b"/P <</MCID 0>> BDC (A) Tj /Span <</ActualText <FEFF6237>>> BDC (B) Tj EMC EMC "
@@ -302,7 +303,7 @@ class TestConvertLocalBookmarks:
             b"T* /Span <</ActualText <FEFF623795E8>>> BDC (B) Tj EMC "
             b"T* /Span <</ActualText <FEFFD800>>> BDC (B) Tj EMC "
             b"T* /Span <</ActualText <FEFF6237>>> BDC (C) Tj EMC ET",
-            cmap,
+            cmap=self._PORTAL_CMAP,
         )
 
         markdown, _ = PDFParser()._convert_local_sync(path, storage=MagicMock())
@@ -315,6 +316,31 @@ class TestConvertLocalBookmarks:
             "戶",
             "文",
         ]
+
+    @pytest.mark.asyncio
+    async def test_actual_text_restores_font_heading_and_section_filename(self, tmp_path):
+        # Four distinct headings avoid the repeated-header filter. Keep each
+        # section large enough to be saved as its own Markdown file.
+        def page(title: bytes) -> bytes:
+            body = b"T* (additional notes about local pdf parsing and storage) Tj " * 12
+            return b"BT /F1 18 Tf 20 TL 50 750 Td " + title + b" /F1 10 Tf " + body + b"ET"
+
+        path = tmp_path / "guide.pdf"
+        write_pdf_streams(
+            path,
+            page(b"(A) Tj /Span <</ActualText <FEFF6237>>> BDC (B) Tj EMC"),
+            page(b"(Setup) Tj"),
+            page(b"(Notes) Tj"),
+            page(b"(Help) Tj"),
+            cmap=self._PORTAL_CMAP,
+        )
+        store = LocalParseOutputStore(str(tmp_path / "artifacts"))
+        result = await PDFParser().parse(path, parse_output_store=store)
+
+        assert result.meta["heading_source"] == "font_analysis"
+        assert result.artifact_ref is not None
+        section = await store.read_text(result.artifact_ref, "guide/门户.md")
+        assert section.startswith("# 门户\n\n<!-- Page 1 -->\n门户\n")
 
     @pytest.mark.asyncio
     async def test_convert_local_keeps_multiline_cells_in_one_table_row(self):
