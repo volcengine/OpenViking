@@ -83,6 +83,12 @@ test("loadConfig defaults takeover and archive injection off", async () => {
   });
 });
 
+test("showStatus defaults on and accepts a pi-specific opt-out", async () => {
+  await withPluginSection({}, (cfg) => assert.equal(cfg.showStatus, true));
+  await withPluginSection({ showStatus: false }, (cfg) => assert.equal(cfg.showStatus, false));
+  await withPluginSection({ showStatus: true }, (cfg) => assert.equal(cfg.showStatus, true));
+});
+
 test("loadConfig reads the takeover knobs", async () => {
   await withPluginSection({
     takeoverEnabled: false,

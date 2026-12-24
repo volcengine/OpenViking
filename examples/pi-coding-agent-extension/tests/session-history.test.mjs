@@ -60,12 +60,14 @@ after(async () => {
 });
 
 let boots = 0;
-async function boot(branch = [], names = ["find", "session_history"], header = {}) {
+async function boot(branch = [], names = ["find", "session_history"], header = {}, config = {}) {
   await shutdown?.();
+  writeFileSync(join(dir, "ovcli.conf"), JSON.stringify({ plugin: { pi: config } }));
   process.env.OPENVIKING_HOOK_STATE_DIR = join(dir, `state-${boots++}`);
   toolNames = names;
   const handlers = new Map();
   const tools = new Map();
+  const statuses = [];
   await extension({
     on: (event, handler) => handlers.set(event, handler),
     registerTool: (tool) => tools.set(tool.name, tool),
@@ -73,12 +75,13 @@ async function boot(branch = [], names = ["find", "session_history"], header = {
   });
   const ctx = {
     sessionManager: { getSessionId: () => "history-session", getBranch: () => branch, getLeafId: () => branch.at(-1)?.id ?? null, getHeader: () => header },
-    ui: { notify() {}, setStatus() {} },
+    ui: { notify() {}, setStatus(key, value) { statuses.push({ key, value }); } },
     getContextUsage: () => ({ tokens: 0, contextWindow: 262144, percent: 0 }),
   };
   shutdown = () => handlers.get("session_shutdown")({ type: "session_shutdown", reason: "quit" }, ctx);
   return {
     tools,
+    statuses,
     toolCall: (event) => handlers.get("tool_call")(event, ctx),
     turn: async () => (await handlers.get("before_agent_start")(
       { type: "before_agent_start", prompt: "hello", systemPrompt: "BASE" }, ctx))?.systemPrompt ?? "BASE",
@@ -87,6 +90,17 @@ async function boot(branch = [], names = ["find", "session_history"], header = {
 }
 
 const earlier = [{ type: "message", id: "e1", message: { role: "user", content: "earlier", timestamp: 1 } }];
+
+test("showStatus clears RPC status while keeping memory hooks and tools active", async () => {
+  const shown = await boot();
+  await shown.turn();
+  assert.ok(shown.statuses.some(({ key, value }) => key === "openviking" && value?.startsWith("OV")));
+  const hidden = await boot([], undefined, {}, { showStatus: false });
+  await hidden.turn();
+  assert.ok(hidden.tools.has("openviking_session_history"));
+  assert.ok(hidden.statuses.length > 0);
+  assert.ok(hidden.statuses.every(({ key, value }) => key === "openviking" && value === undefined));
+});
 
 test("session_history defaults to this session's OV id", async () => {
   const { toolCall, turn } = await boot();
