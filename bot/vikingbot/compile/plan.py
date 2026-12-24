@@ -9,7 +9,12 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from vikingbot.compile.models import CompileFailure
-from vikingbot.compile.renderer import declared_frontmatter
+from vikingbot.compile.renderer import (
+    declared_frontmatter,
+    is_root_index,
+    output_path_key,
+    validate_relative_file_path,
+)
 
 PLANNING_RULES = """## Available stages and plan syntax
 The runtime binds p, sources, and target (request.to).
@@ -39,9 +44,10 @@ files must be integrated. Similarity requests joint processing, not mandatory me
 Use semantic routing to combine drafts about the same business object or topic, even if
 the Skill also requests a wiki-wide report. Use routing mode all only when the drafts
 must form one topic or deliverable. For a separate whole-wiki report or inventory, define
-contract.summary with its instructions. The runtime writes it once from the consolidated
-page inventory and worker results before publication. Keep those report instructions out
-of extract and reduce; require only per-draft and per-topic work in those stages.
+contract.summary with its instructions and paths (the exact relative Markdown report
+filenames, using the Skill's names or stable names if unspecified). The runtime writes
+the report once from the consolidated page inventory and worker results before publication.
+Keep report instructions out of extract and reduce; require only per-draft and per-topic work.
 Map and Reduce always use file tools and produce Markdown.
 Define reduce and routing only when used. Stage instructions supplement the Skill.
 Set contract.root_index true only when the Skill requires one root index page, such as
@@ -108,6 +114,26 @@ class Transform(PlanModel):
     instructions: str = Field(min_length=1)
 
 
+class SummaryPaths(PlanModel):
+    """Stable relative paths reserved for generated reports."""
+
+    paths: list[str] = Field(default_factory=list)
+
+    @field_validator("paths")
+    @classmethod
+    def validate_paths(cls, paths):
+        output = [validate_relative_file_path(path) for path in paths]
+        if any(not path.lower().endswith(".md") or is_root_index(path) for path in output):
+            raise ValueError("Summary paths must name Markdown reports other than the root index")
+        if len({output_path_key(path) for path in output}) != len(output):
+            raise ValueError("Summary paths must be distinct")
+        return output
+
+
+class Summary(Transform, SummaryPaths):
+    """A regenerated report can replace only its explicitly reserved outputs."""
+
+
 class Routing(PlanModel):
     """Semantic grouping criteria, or one collection for a task requiring global synthesis."""
 
@@ -128,7 +154,7 @@ class Contract(PlanModel):
     extract: Transform
     reduce: Transform | None = None
     routing: Routing | None = None
-    summary: Transform | None = None
+    summary: Summary | None = None
     output_format: Literal["wiki", "files"] = "files"
     root_index: bool = Field(
         default=False,

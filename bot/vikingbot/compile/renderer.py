@@ -41,6 +41,7 @@ class RenderedBundle:
     used_publication_receipt: bool = False
     # Targets changed since the worker's read.
     conflicting_uris: set[str] = field(default_factory=set)
+    strict_revision_uris: set[str] = field(default_factory=set)
     # Deleted outputs count toward task completion only.
     deleted_on_resume: set[str] = field(default_factory=set)
 

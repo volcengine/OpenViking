@@ -238,4 +238,12 @@ async def test_a_large_group_is_merged_in_batches_without_a_source_list():
     runtime.generate = keep_separate
     outputs = await reduce_op.run(runtime, node, [Group("h", drafts)])
     assert [doc.workspace_path for doc in outputs] == [doc.workspace_path for doc in drafts]
-    assert len(stable_calls) == 6 and "within 3 rounds" in runtime.failures[-1]
+    assert len(stable_calls) == 2 and "same output path" in runtime.failures[-1]
+
+    unique = [Document(f"{i}.md", doc.workspace_path) for i, doc in enumerate(drafts)]
+    runtime.existing_target_uris = {doc.path: f"{R}/{doc.path}" for doc in unique}
+    runtime.failures.clear()
+    stable_calls.clear()
+    outputs = await reduce_op.run(runtime, node, [Group("h", unique)])
+    assert await reduce_op.resolve_files(runtime, outputs) == unique
+    assert len(stable_calls) == 2 and not runtime.failures

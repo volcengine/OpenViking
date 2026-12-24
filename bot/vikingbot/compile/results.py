@@ -30,8 +30,10 @@ class Document:
     target_sha256: str | None = None
     # The worker's result.json: carried with its drafts for later stages, never published.
     manifest: dict | None = None
-    # This topic has used all its merge rounds. Publication may rename, but cannot remerge it.
+    # Keep unresolved candidates separate. One can still update its original path.
     preserve_separate: bool = False
+    # A newer target version requires a fresh compile rather than a whole-file conflict merge.
+    strict_revision: bool = False
 
 
 @dataclass

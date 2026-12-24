@@ -189,6 +189,8 @@ async def run(runtime, documents):
         current_sha256 = content_hash(current) if current is not None else None
         if current_sha256 != document.target_sha256:
             bundle.conflicting_uris.add(uri)
+        if document.strict_revision:
+            bundle.strict_revision_uris.add(uri)
         if document.target_sha256 is None:
             operation.update(mode="create", if_absent=True)
         else:
@@ -228,6 +230,8 @@ async def publish(runtime, bundle):
     async def retry(conflict):
         """Merge against the latest target and condition the retry on its hash."""
         uri = conflict["uri"]
+        if uri in bundle.strict_revision_uris:
+            return {"conflicts": [conflict]}
         try:
             current = await runtime.client.download_bytes(uri)
             content = drafts[uri]

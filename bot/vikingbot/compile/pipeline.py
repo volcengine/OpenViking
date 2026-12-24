@@ -418,7 +418,9 @@ class Pipeline:
             "inputs": [d["workspace_path"] for d in data.get("documents", [])],
         }
         if "summary_inventory" in data:
-            fields["dependencies"] = digest([data["summary_inventory"], data["summary_results"]])
+            fields["dependencies"] = digest(
+                [data["summary_inventory"], data["summary_results"], data["summary_paths"]]
+            )
         if data.get("historical_files"):
             # Reduce reads the current historical pages, even with identical Map drafts.
             history = {}

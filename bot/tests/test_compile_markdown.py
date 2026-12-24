@@ -593,6 +593,15 @@ async def test_finalization_checks_unique_paths_and_current_content(pipeline):
     assert [c["uri"] for c in result["conflicts"]] == [uri]
     pipeline.client.batch_write.assert_not_awaited()
 
+    doc.strict_revision = True
+    download.side_effect = None
+    download.return_value = b"Concurrent edit"
+    pipeline.ask = AsyncMock()
+    result = await finalize.publish(pipeline, await finalize.run(pipeline, [doc]))
+    assert [c["uri"] for c in result["conflicts"]] == [uri]
+    pipeline.ask.assert_not_awaited()
+    pipeline.client.batch_write.assert_not_awaited()
+
 
 def compile_service_for_test(pipeline, task):
     async def update(task_id, mutate):

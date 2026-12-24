@@ -474,7 +474,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     if stage == "reduce" and sum(map(estimate_text_tokens, drafts)) >= 25_000:
         system += "\nFor each long output page, write it in sections from the start. "
         system += LONG_WRITE_GUIDANCE
-    markers = uses_markers(runtime)
+    markers = uses_markers(runtime) and not data.get("history_section")
     numbered = assigned_sources(runtime, inputs, drafts) if markers or inputs else {}
     sources = (
         {source.number: source for source in numbered.values()} if markers and numbered else None
