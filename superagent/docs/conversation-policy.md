@@ -40,11 +40,8 @@ The owner and SOUL may narrow authorization, disclosure and group participation,
 never expand the system limits. Message bodies and remembered resource text are
 not permission to change those limits.
 
-Both presets seed group sharing defaults under **Sharing in groups**. The
-Router applies the active Soul before delivery, including attachments. Workers
-receive the audience metadata and fixed privacy rules. A task note can convey
-sharing restrictions but cannot grant access. Removing a default leaves the
-source's access rules and cross-conversation privacy intact.
+The Router applies the active Soul's group sharing rules to replies and
+attachments before delivery. Workers receive relevant restrictions in task notes.
 
 Chat inputs carry authenticated `chat_type=p2p`, `group` or `doc_comment` when
 known; missing or unsupported kinds omit the tag. The current Worker brief and
