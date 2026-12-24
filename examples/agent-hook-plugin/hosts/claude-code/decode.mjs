@@ -7,10 +7,11 @@
  * so it is flattened before the part builder sees it.
  *
  * The cursor is `{ capturedTurnCount }`: an index into every user/assistant
- * record that yields a part. Host-authored records in the user's role (the
- * compaction summary, `isMeta` skill bodies and command caveats) are counted
- * but never sent, so a cursor written before they were recognised still lines
- * up.
+ * record that yields a part. Host-authored records (the compaction summary,
+ * `isMeta` skill bodies and command caveats, and the `isVirtual` pair written
+ * for each tool call a REPL script makes) are counted but never sent, so a
+ * cursor written before they were recognised still lines up. The REPL call
+ * itself is not virtual: its code and output are sent.
  */
 
 import {
@@ -62,7 +63,7 @@ function normalizeRecord(record) {
     // Bookkeeping records (e.g. `api-request-blob`) repeat a message already in
     // the transcript; only user/assistant records are the conversation.
     if (record.type !== undefined && record.type !== "user" && record.type !== "assistant") return null;
-    hostAuthored = record.isCompactSummary === true || record.isMeta === true;
+    hostAuthored = record.isCompactSummary === true || record.isMeta === true || record.isVirtual === true;
     role = record.message.role || role;
     content = record.message.content;
   }
