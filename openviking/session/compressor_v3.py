@@ -493,6 +493,8 @@ class SessionCompressorV3:
         allowed_peer_ids: Optional[set[str]] = None,
         event_search_tags: Optional[List[str]] = None,
         peer_memory_enabled: bool = True,
+        *,
+        previous_memory_diff: dict[str, Any] | None = None,
     ):
         if not agent_evolution_enabled:
             effective_types = (
@@ -518,6 +520,7 @@ class SessionCompressorV3:
                     strict_extract_errors=strict_extract_errors,
                     agent_evolution_enabled=agent_evolution_enabled,
                     allowed_memory_types=allowed_memory_types,
+                    previous_memory_diff=previous_memory_diff,
                 )
 
             result = await self._extract_user_memories(
@@ -576,6 +579,7 @@ class SessionCompressorV3:
                 archive_uri=archive_uri or "",
                 ctx=ctx,
                 memory_diffs=[
+                    previous_memory_diff,
                     getattr(result, "memory_diff", None),
                     train_result.get("memory_diff"),
                 ],
@@ -604,6 +608,7 @@ class SessionCompressorV3:
         strict_extract_errors: bool,
         agent_evolution_enabled: bool,
         allowed_memory_types: Optional[set[str]],
+        previous_memory_diff: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         if ctx is None:
             logger.info("no RequestContext provided, skipping training case fast path")
@@ -638,6 +643,7 @@ class SessionCompressorV3:
             archive_uri=archive_uri,
             ctx=ctx,
             memory_diffs=[
+                previous_memory_diff,
                 _applied_memory_diff(case_write),
                 train_result.get("memory_diff"),
             ],
