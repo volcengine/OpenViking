@@ -1,6 +1,6 @@
 ## Step 1: Install
 
-1. Install the OpenViking plugin:
+1. Install the OpenViking plugin (requires OpenClaw 2026.8.1 or later):
 
    ```bash
    openclaw plugins install clawhub:@openviking/openclaw-plugin
@@ -18,7 +18,7 @@
    openclaw openviking setup --base-url {{OPENVIKING_BASE_URL}} --api-key "$OPENVIKING_API_KEY"
    ```
 
-3. Configure `peer_role`: `peer_role` identifies the type of conversation participant. It is not a permission role. `assistant` represents agents, tools, or models; `sender` represents message senders (the legacy value `person` remains an alias). After the setup above, `peer_role` defaults to `none`. To change `peer_role`, run:
+3. Configure `peer_role`: `peer_role` selects whose context a conversation is associated with. It is not a permission role. The default, `sender`, separates context by message sender; `assistant` separates it by agent; `none` does not separate it. To change it, run:
 
    ```bash
    openclaw openviking setup --reconfigure
@@ -47,7 +47,7 @@
      mode:      remote
      baseUrl:   `https://api.vikingdb.cn-beijing.volces.com/openviking`
      apiKey:    set
-     peer_role: none
+     peer_role: sender
      accountId: not set
      userId:    not set
      slot:      active
@@ -61,8 +61,9 @@
 |---|---|
 | Plugin not active | Re-run Install, then `openclaw gateway restart` |
 | 401 / 403 | Refresh credentials |
+| Old tools or commands such as `/ov-search` are missing after an upgrade | Use the `openviking__*` tools, such as `openviking__search` and `openviking__remember`. See the [upgrade notes](https://docs.openviking.net/en/agents/openclaw#upgrade-notes) |
 
 ## Reference
 
-- Docs on Manual Settings: [OpenClaw](https://docs.openviking.net/en/agent-integrations/03-openclaw)
+- Docs on Manual Settings: [OpenClaw](https://docs.openviking.net/en/agents/openclaw)
 - Code: [examples/openclaw-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/openclaw-plugin)

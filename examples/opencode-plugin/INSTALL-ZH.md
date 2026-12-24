@@ -1,38 +1,11 @@
 # 安装 OpenViking OpenCode 统一插件
 
-这个插件新增了一个面向 OpenCode 的统一 OpenViking 插件：
+这个插件新增了一个面向 OpenCode 2.0.15+ 的统一 OpenViking 插件：
 
 - 面向 memory、resources 和 code context 的 OpenViking MCP 工具
 - 持久上下文、session 同步、生命周期边界 commit、自动 recall
 
-这是仓库中唯一继续维护的 OpenCode 插件示例。这个插件不要求 agent 使用 `ov` 命令。模型工具由与其他 OpenViking 插件相同的 stdio MCP proxy 提供。
-
-使用指南：[OpenCode](../../docs/zh/agent-integrations/10-opencode.md)。共同行为（capture 与 commit、recall、会话开场上下文、离线重试、子 agent、压缩）见[能力参考](../../docs/zh/agent-integrations/16-capability-reference.md)。不支持 OpenCode 1.x：插件只会在日志里写一行说明，然后什么都不做。
-
-## 前置条件
-
-需要先准备：
-
-- OpenCode 2.0.15+
-- OpenViking HTTP Server
-- Node.js 18+
-- 如果服务端启用了认证，需要可用的 OpenViking API Key
-
-建议先启动 OpenViking：
-
-```bash
-openviking-server --config ~/.openviking/ov.conf
-```
-
-检查服务：
-
-```bash
-curl http://localhost:1933/health
-```
-
 ## 安装方式一：一键安装（推荐）
-
-OpenCode 与其他 OpenViking 插件共用同一个安装器。它会询问要安装的宿主和 OpenViking 凭据：
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
@@ -44,7 +17,11 @@ Windows 上（Beta）在 PowerShell 中运行：
 irm https://openviking.ai/install.ps1 | iex
 ```
 
+OpenCode 与其他 OpenViking 插件共用同一个安装器。它会询问要安装的宿主和 OpenViking 凭据。
+
 安装器会把插件作为本地文件插件复制到 `~/.config/opencode/plugins/`，把 `openviking` MCP server 条目写进 `~/.config/opencode/opencode.json`，并配置 `~/.openviking/ovcli.conf`。
+
+这是仓库中唯一继续维护的 OpenCode 插件示例。这个插件不要求 agent 使用 `ov` 命令。模型工具由与其他 OpenViking 插件相同的 stdio MCP proxy 提供。
 
 ## 安装方式二：发布包安装
 
@@ -102,6 +79,27 @@ export { OpenVikingPlugin, default } from "./openviking/index.mjs"
 
 如果你使用 npm 包方式安装，也可以将 `examples/opencode-plugin` 作为一个普通 OpenCode 插件包使用。
 
+## 前置条件
+
+- OpenCode 2.0.15+
+- OpenViking HTTP Server
+- Node.js 18+
+- 如果服务端启用了认证，需要可用的 OpenViking API Key
+
+自建服务需先启动 OpenViking：
+
+```bash
+openviking-server --config ~/.openviking/ov.conf
+```
+
+检查服务：
+
+```bash
+curl http://localhost:1933/health
+```
+
+使用指南：[OpenCode](../../docs/zh/agents/opencode.md)。共同行为（capture 与 commit、recall、会话开场上下文、离线重试、子 agent、压缩）见[能力参考](../../docs/zh/agents/plugin-development.md)。不支持 OpenCode 1.x：插件只会在日志里写一行说明，然后什么都不做。
+
 ## 配置
 
 设置写在共享的客户端配置文件 `~/.openviking/ovcli.conf` 里，可以放在共享的 `plugin` 段，或放在 `plugin.opencode` 覆盖段（对 OpenCode 优先生效）：
@@ -122,7 +120,7 @@ export { OpenVikingPlugin, default } from "./openviking/index.mjs"
 }
 ```
 
-`repoContext` 会把已索引的 `viking://resources/` 仓库注入 system prompt；`dataDir` 用来修改运行时文件目录。其他所有设置、解析顺序、身份 header 和 peer 见[客户端配置](../../docs/zh/configuration/02-client.md)。
+`repoContext` 会把已索引的 `viking://resources/` 仓库注入 system prompt；`dataDir` 用来修改运行时文件目录。其他所有设置、解析顺序、身份 header 和 peer 见[客户端配置](../../docs/zh/reference/config/client.md)。
 
 推荐通过环境变量提供 API Key，而不是写进配置文件：
 

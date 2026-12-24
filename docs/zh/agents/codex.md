@@ -6,18 +6,7 @@ description: "为 Codex 提供跨会话上下文。插件通过 hooks 自动召�
 
 为 [Codex](https://developers.openai.com/codex) 提供跨会话上下文。插件通过 hooks 自动召回、捕获和提交对话，通过 MCP 提供检索、读取和记忆管理工具。
 
-源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)（Codex 专属文件在 [hosts/codex](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/codex)） | [博客：动机与效果展示](https://blog.openviking.ai/post/openviking-coding-agent/)
-
 ## 安装
-
-安装脚本会询问要安装的 harness 和 OpenViking 凭据；重复运行是安全的。
-
-连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
-
-- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
-- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
-
-旧版安装器连接 BytePlus 时使用**自定义 URL**。
 
 ::: code-group
 
@@ -32,6 +21,17 @@ irm https://openviking.ai/install.ps1 | iex
 ```
 
 :::
+
+安装脚本会询问要安装的 harness 和 OpenViking 凭据；重复运行是安全的。
+
+连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
+
+- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
+
+服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
+
+安装完成后，新开一个 Codex 会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 操作。它会检查连接，并带你完成首次使用；参见[一键接入](onboarding.md)。
 
 Codex 从随每个 OpenViking 版本发布的 git 仓库安装，保留远程更新能力。在没有 Git 的 Windows 上，它改从下载的安装包安装，需重新运行安装脚本来更新。TraeCode CLI 2.0 直接接受这个 Codex 格式插件：安装脚本询问要安装的 harness 时选择 **TraeCode CLI 2.0**，然后用 `trae-cli` 启动。
 
@@ -60,8 +60,6 @@ hooks 关闭时 MCP 工具仍可用；自动召回和捕获需要 hooks。
    若你的 Codex 版本未默认启用 plugin hooks，在 `~/.codex/config.toml` 中加上 `[features]` → `plugin_hooks = true`。之后可用 `codex plugin marketplace upgrade openviking` 更新。
 
 </details>
-
-安装完成后，新开一个 Codex 会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 操作。它会检查连接，并带你完成首次使用；参见[一键接入](onboarding.md)。
 
 ## 验证
 
@@ -99,3 +97,5 @@ hooks 关闭时 MCP 工具仍可用；自动召回和捕获需要 hooks。
 - [插件 README](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/README_CN.md)
 - [插件设置](../reference/config/client.md#插件配置)
 - [MCP 客户端](mcp.md)
+- [源码：examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)（Codex 专属文件在 [hosts/codex](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/codex)）
+- [博客：动机与效果展示](https://blog.openviking.ai/post/openviking-coding-agent/)

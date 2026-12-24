@@ -39,7 +39,7 @@ OpenViking 通过目录和 URI 保留内容归属与来源。L0 摘要帮助识�
 
 经验保留有效做法、纠正和适用条件。说明它为什么适合当前任务，避免机械照搬；是否启用提取、是否可检索需核对，不能承诺每轮自动产生经验。
 
-知识整理／Compile 适合基于多份材料形成有来源的主题知识或 Wiki，通过 `ov` 命令行的 `ov compile` 执行（安装器的 `cli` 一项装的就是 `ov`），由服务端的 Compile Runtime 运行，结果写回 OpenViking。先检查服务是否支持、来源范围和输出位置，再按用户授权执行；用法见 https://docs.openviking.net/zh/context-compilation/01-overview 。安装插件、导入历史或生成普通摘要都不等于已执行 Compile。
+知识整理／Compile 适合基于多份材料形成有来源的主题知识或 Wiki，通过 `ov` 命令行的 `ov compile` 执行（安装器的 `cli` 一项装的就是 `ov`），由服务端的 Compile Runtime 运行，结果写回 OpenViking。先检查服务是否支持、来源范围和输出位置，再按用户授权执行；用法见 https://docs.openviking.net/zh/features/context-compilation 。安装插件、导入历史或生成普通摘要都不等于已执行 Compile。
 
 ## 团队共享目录与权限
 

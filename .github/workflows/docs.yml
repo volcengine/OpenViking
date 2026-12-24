@@ -9,6 +9,8 @@ on:
       - '.github/workflows/_docs.yml'
       - '.github/workflows/_docs-deploy.yml'
       - '.github/workflows/docs.yml'
+      # check:docs compares the agent cards with the installer's host list.
+      - 'examples/memory-plugin-shared/installer/catalog.mjs'
   push:
     branches: [ main ]
     paths:

@@ -14,11 +14,19 @@ OpenViking integrates with cloud platforms in two ways: connecting clients direc
 
 1. Provision an instance and obtain your **OpenViking API Key** in the [Volcengine OpenViking Console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment) (see [Volcengine Service Docs](https://docs.volcengine.com/docs/84313/2374478) for regions, plans, and quotas).
 2. **Connect `ov` CLI**: install `ov` per [CLI Setup](../../getting-started/cli.md), run `ov config`, add a connection via **OpenViking Managed Service** → **Volcengine**, keep the wizard endpoint, enter your API key, set it active, and verify with `ov health`.
-3. **Connect a coding agent**: for Hermes see [Agent Frameworks](../../agents/overview.md); for other supported agents (Claude Code, Codex, Cursor, etc., macOS/Linux with Node.js 18+ and `curl`), run the universal installer and pick **OpenViking Managed Service** → **Volcengine**:
+3. **Connect a coding agent**: for Hermes see [Agent Frameworks](../../agents/overview.md); for other supported agents (Claude Code, Codex, Cursor, etc., with Node.js 18+, or 22+ on Windows), run the universal installer and pick **OpenViking Managed Service** → **Volcengine**:
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+```
+
+:::
 
 The installer updates the shared `~/.openviking/ovcli.conf`; run `ov config show` before restarting your agent.
 

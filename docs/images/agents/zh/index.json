@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-10-13",
+  "updatedAt": "2026-12-24",
   "cdnBaseUrl": "https://docs.openviking.net/",
   "accessMethods": [
     {
@@ -93,7 +93,7 @@
       "name": "OpenClaw",
       "tags": ["Plugin"],
       "logo": "https://lf3-static.bytednsdoc.com/obj/eden-cn/lm_sth/ljhwZthlaukjlkulzlp/agent_logo/OpenClaw.png",
-      "summary": "Plugin 接入，作为 OpenClaw 的 context engine，支持多 Agent 跨会话记忆与自迭代，通过 npm 安装助手工具一键完成配置",
+      "summary": "Plugin 接入，作为 OpenClaw 的 context engine，支持多 Agent 跨会话记忆与自迭代，通过 openclaw 命令安装和配置",
       "detailPath": "https://docs.openviking.net/agents/zh/openclaw.md"
     },
     {
@@ -163,6 +163,46 @@
       "logo": "https://docs.openviking.net/agents/image/kimi-code/logo.png",
       "summary": "Kimi Code 原生插件，自动召回上下文、捕获对话，并提供 OpenViking MCP 工具",
       "detailPath": "https://docs.openviking.net/agents/zh/kimi-code.md"
+    },
+    {
+      "id": "codebuddy",
+      "name": "CodeBuddy Code",
+      "tags": ["Plugin"],
+      "logo": "https://docs.openviking.net/agents/image/agent-connect/codebuddy.svg",
+      "summary": "CodeBuddy Code 原生插件，自动召回上下文、捕获对话，并提供 OpenViking MCP 工具",
+      "detailPath": "https://docs.openviking.net/agents/zh/codebuddy.md"
+    },
+    {
+      "id": "qoder",
+      "name": "Qoder CLI",
+      "tags": ["Plugin"],
+      "logo": "https://docs.openviking.net/agents/image/agent-connect/qoder.svg",
+      "summary": "Qoder CLI 原生插件，自动召回上下文、捕获对话，并提供 OpenViking MCP 工具",
+      "detailPath": "https://docs.openviking.net/agents/zh/qoder.md"
+    },
+    {
+      "id": "copilot",
+      "name": "GitHub Copilot",
+      "tags": ["Hook", "MCP"],
+      "logo": "https://docs.openviking.net/agents/image/agent-connect/copilot.svg",
+      "summary": "通过生命周期 Hook 和 MCP 工具，为 GitHub Copilot 自动召回上下文并逐轮捕获对话",
+      "detailPath": "https://docs.openviking.net/agents/zh/copilot.md"
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "tags": ["Plugin"],
+      "logo": "https://docs.openviking.net/agents/image/agent-connect/antigravity.svg",
+      "summary": "Antigravity 原生插件，桌面应用和 agy CLI 一次安装都能用，自动召回上下文、捕获对话，并提供 OpenViking MCP 工具",
+      "detailPath": "https://docs.openviking.net/agents/zh/antigravity.md"
+    },
+    {
+      "id": "minimax-code",
+      "name": "MiniMax Code",
+      "tags": ["Hook", "MCP"],
+      "logo": "https://docs.openviking.net/agents/image/agent-connect/minimax-code.svg",
+      "summary": "通过生命周期 Hook 和 MCP 工具，为 MiniMax Code 自动召回上下文并逐轮捕获对话",
+      "detailPath": "https://docs.openviking.net/agents/zh/minimax-code.md"
     }
   ]
 }

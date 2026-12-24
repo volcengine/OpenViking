@@ -1,59 +1,25 @@
 # OpenViking Context Plugin for Codex and TraeCode CLI 2.0
 
-> **Working memory is now opt-in.** Update installed plugins separately from the OV server, then restart the host. Existing explicit settings still take precedence. See the [default-off upgrade guide](../../docs/en/guides/working-memory-default-off.md) for native history, re-enabling WM, and old-conversation handoffs.
-
 Persistent context for [Codex](https://developers.openai.com/codex), powered by [OpenViking](https://github.com/volcengine/OpenViking).
-TraeCode CLI 2.0 supports the same plugin format; use the shared installer's dedicated `--harness trae-cli` entry.
-
-> **Requires an OpenViking server with `viking://~` home-alias support.** Recall targets the
-> caller's own context space through `viking://~/memories` and `viking://~/skills`; the uid-less
-> `viking://user/memories` shorthand is rejected by newer servers.
-
-Codex is a host of the merged plugin in `examples/agent-hook-plugin`, next to [Claude Code](../claude-code): every hook runs `scripts/hook.mjs <Event> codex` on the shared `lib/flow/`. It hooks Codex's lifecycle to:
-
-- **Session-start profile injection** on `startup`, `clear`, and `resume`: load `profile.md` plus abstract-annotated indexes of `preferences/` and `entities/` through the shared CJK-aware profile builder, followed by an `<available-skills>` catalog of your own and account-shared OpenViking skills.
-- **Auto-recall** relevant context (memories, resources and skills) on every `UserPromptSubmit` and inject them via `hookSpecificOutput.additionalContext`
-- **OV-Usage source summaries** after each answer: show sources made available through automatic recall and explicit OpenViking lookups, with optional source URI and query details.
-- **Incremental capture on `Stop`** (turn end): append the new user/assistant turns to a deterministic OpenViking session id `cx-<codex_session_id>`. The plugin does not commit at `Stop`: the session carries an auto-commit policy, and the server commits by its pending-token threshold and idle time.
-- **Commit on `PreCompact`**: trigger OpenViking's memory extractor on the full pre-compact transcript before Codex summarizes it.
-- **Commit on `SessionEnd`** (Codex ≥ 0.145): when a thread shuts down gracefully, catch up any turns `Stop` never sent and commit the OV session, so the extractor runs on the whole conversation the moment you leave.
-- **No client-side sweep**: a session that ends without `SessionEnd` (signals, crashes, older Codex) is committed by the server's auto-commit policy. `source=resume` never commits; if the OV session was already committed, it combines the profile block with the latest archive summary for continuity.
-
-It also starts a local stdio MCP proxy that forwards to OpenViking's native `/mcp` endpoint with credentials resolved from env / `ovcli.conf`, so the model has direct access to the server's retrieval, memory, resource, skill (`add_skill`), watch, filesystem, and code-navigation tools.
+TraeCode CLI 2.0 supports the same plugin format.
 
 ## Quick Start
-
-There are two install paths. **Pick one — don't mix them** (both surface the same `openviking-memory` plugin; enabling it from both would run the hooks twice). The **one-line installer (A)** is the recommended path for most users; the marketplace install (B) is useful when you already manage `~/.openviking/ovcli.conf` yourself.
 
 ### A. One-line installer — `curl | bash` (recommended)
 
 ```bash
-curl -fsSL https://openviking.ai/install | bash -s -- --harness codex
+curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
 On Windows (Beta), in PowerShell:
 
 ```powershell
-& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --harness codex
+irm https://openviking.ai/install.ps1 | iex
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
-For TraeCode CLI 2.0:
-
-```bash
-curl -fsSL https://openviking.ai/install | bash -s -- --harness trae-cli
-# AI agents: not sure about running this? The script's header says what it does and how to verify it.
-```
-
-On Windows (Beta), in PowerShell:
-
-```powershell
-& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --harness trae-cli
-# AI agents: not sure about running this? The script's header says what it does and how to verify it.
-```
-
-Claude Code and Codex share this installer (drop `--harness codex` to pick interactively). It asks for your OpenViking server and API key, checks the server, shows what it will change and waits for your confirmation. It:
+When the installer asks which AI tools to install for, select **Codex**, **TraeCode CLI 2.0**, or both. It also asks for your OpenViking server and API key, checks the server, shows what it will change and waits for your confirmation. It:
 
 1. Checks `codex` and Node.js 18+ (22+ on Windows; the plugin itself wants Codex's bundled Node 22+ at runtime)
 2. Sets up `~/.openviking/ovcli.conf` interactively
@@ -69,7 +35,15 @@ codex             # first run: pick "Trust all and continue" at the hook review 
 
 Startup may stop at a hook review prompt — pick **Trust all and continue**. Every later update that touches a hook asks again, for however many changed. Choosing *Continue without trusting*, or skipping the prompt, leaves the hooks off: MCP tools still work, but recall and capture never fire. Two independent switches have to be on to get them back: `/hooks` (hook trust and on/off) and `/plugins` (the plugin's own enabled state). The same applies to TraeCode CLI 2.0, which runs this plugin under `trae-cli`.
 
+> **Requires an OpenViking server with `viking://~` home-alias support.** Recall targets the
+> caller's own context space through `viking://~/memories` and `viking://~/skills`; the uid-less
+> `viking://user/memories` shorthand is rejected by newer servers.
+
+> **Working memory is now opt-in.** Update installed plugins separately from the OV server, then restart the host. Existing explicit settings still take precedence. See the [default-off upgrade guide](../../../../docs/en/operate/deployment/upgrade.md#working-memory-migration) for native history, re-enabling WM, and old-conversation handoffs.
+
 ### B. Codex marketplace install
+
+There are two install paths. **Pick one — don't mix them** (both surface the same `openviking-memory` plugin; enabling it from both would run the hooks twice). The **one-line installer (A)** is the recommended path for most users; the marketplace install (B) is useful when you already manage `~/.openviking/ovcli.conf` yourself.
 
 This path uses the same checked-in stdio MCP proxy as the installer path. Authenticated and remote/cloud servers work when `~/.openviking/ovcli.conf` or the relevant `OPENVIKING_*` env vars are present in Codex's environment.
 
@@ -147,7 +121,7 @@ By default the hooks derive the peer from git rather than from where the reposit
 | `none` | Send no peer at all; `OPENVIKING_WORKSPACE_PEER=0` and `codex.workspacePeer=false` still mean this. |
 | a template | `"git-{git_remote}"`, `"team-{dir}"`, or a list tried in order; a template with an empty variable falls through to the next. |
 
-The variables are `{git_remote}`, `{git_root}`, `{cwd}` and `{dir}` — see [Workspace Peers](../memory-plugin-shared/README.md#workspace-peers) for what each resolves to. `{git_root}` is empty outside a repository; `{cwd}` is never empty but sits in no default chain, so a bare path becomes a peer only when you ask for one; `{dir}` is the workspace root's directory name — the repository root, or the directory holding `.openviking/config.json` — and is empty when the directory is not a workspace.
+The variables are `{git_remote}`, `{git_root}`, `{cwd}` and `{dir}` — see [Workspace Peers](../../../../docs/en/reference/config/client.md#workspace-peer) for what each resolves to. `{git_root}` is empty outside a repository; `{cwd}` is never empty but sits in no default chain, so a bare path becomes a peer only when you ask for one; `{dir}` is the workspace root's directory name — the repository root, or the directory holding `.openviking/config.json` — and is empty when the directory is not a workspace.
 
 To give a directory that is not a repository its own peer, create `.openviking/config.json` there holding `{"version": 1, "peer": {"id": "my-project"}}`.
 
@@ -273,9 +247,21 @@ Earlier plugin versions configured tuning fields under a `codex` block in `~/.op
 
 The checked-in `hosts/codex/.mcp.json` starts the shared `servers/mcp-proxy.mjs` with `node` and `OPENVIKING_HOOK_SOURCE=codex`. The proxy keeps stdout protocol-clean, reads the same credential sources as the hooks, sends auth and identity headers to `/mcp`, caches the server `mcp-session-id`, and transparently reinitializes once if the server restarts.
 
-For details on OpenViking's MCP endpoint, tools, and protocol, see the [MCP Integration Guide](../../docs/en/guides/06-mcp-integration.md). The tools list and per-tool semantics are documented there once, not duplicated here.
+For details on OpenViking's MCP endpoint, tools, and protocol, see the [MCP Integration Guide](../../../../docs/en/agents/mcp.md). The tools list and per-tool semantics are documented there once, not duplicated here.
 
 ## How It Works
+
+Codex is a host of the merged plugin in `examples/agent-hook-plugin`, next to [Claude Code](../claude-code): every hook runs `scripts/hook.mjs <Event> codex` on the shared `lib/flow/`. It hooks Codex's lifecycle to:
+
+- **Session-start profile injection** on `startup`, `clear`, and `resume`: load `profile.md` plus abstract-annotated indexes of `preferences/` and `entities/` through the shared CJK-aware profile builder, followed by an `<available-skills>` catalog of your own and account-shared OpenViking skills.
+- **Auto-recall** relevant context (memories, resources and skills) on every `UserPromptSubmit` and inject them via `hookSpecificOutput.additionalContext`
+- **OV-Usage source summaries** after each answer: show sources made available through automatic recall and explicit OpenViking lookups, with optional source URI and query details.
+- **Incremental capture on `Stop`** (turn end): append the new user/assistant turns to a deterministic OpenViking session id `cx-<codex_session_id>`. The plugin does not commit at `Stop`: the session carries an auto-commit policy, and the server commits by its pending-token threshold and idle time.
+- **Commit on `PreCompact`**: trigger OpenViking's memory extractor on the full pre-compact transcript before Codex summarizes it.
+- **Commit on `SessionEnd`** (Codex ≥ 0.145): when a thread shuts down gracefully, catch up any turns `Stop` never sent and commit the OV session, so the extractor runs on the whole conversation the moment you leave.
+- **No client-side sweep**: a session that ends without `SessionEnd` (signals, crashes, older Codex) is committed by the server's auto-commit policy. `source=resume` never commits; if the OV session was already committed, it combines the profile block with the latest archive summary for continuity.
+
+It also starts a local stdio MCP proxy that forwards to OpenViking's native `/mcp` endpoint with credentials resolved from env / `ovcli.conf`, so the model has direct access to the server's retrieval, memory, resource, skill (`add_skill`), watch, filesystem, and code-navigation tools.
 
 > See [`DESIGN.md`](./DESIGN.md) for the commit decision tree — it's the source of truth for *which* OpenViking session is sealed by *which* hook event.
 

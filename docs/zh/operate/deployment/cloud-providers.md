@@ -14,11 +14,19 @@ OpenViking 与云平台的配合方式分为两种：直接将客户端连接到
 
 1. 在[火山引擎 OpenViking 控制台](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment)创建实例并获取 **OpenViking API Key**（地域、套餐与配额见[火山引擎官方服务文档](https://docs.volcengine.com/docs/84313/2374478)）。
 2. **连接 `ov` CLI**：按 [CLI 入门](../../getting-started/cli.md) 安装 `ov`，运行 `ov config` 新增连接并选择 **OpenViking 托管服务** → **Volcengine**，保留向导端点、填写 API Key 并设为当前生效配置，随后执行 `ov health` 确认连通。
-3. **连接编码 Agent**：Hermes 用户见 [Agent 框架集成](../../agents/overview.md)；其他受支持 Agent（Claude Code、Codex、Cursor 等，需 macOS/Linux、Node.js 18+ 和 `curl`）运行通用安装器并选择 **OpenViking 托管服务** → **Volcengine** 填入 API Key：
+3. **连接编码 Agent**：Hermes 用户见 [Agent 框架集成](../../agents/overview.md)；其他受支持 Agent（Claude Code、Codex、Cursor 等，需 Node.js 18+，Windows 上为 22+）运行通用安装器并选择 **OpenViking 托管服务** → **Volcengine** 填入 API Key：
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+```
+
+:::
 
 安装器会更新共享的 `~/.openviking/ovcli.conf`，重启 Agent 前可用 `ov config show` 核对当前生效地址。
 

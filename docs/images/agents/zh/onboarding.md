@@ -80,11 +80,17 @@
   3. 其余照常从步骤 1 的「对用户说」开始，第一轮只改两处：安装结果那半句换成「OpenViking 已经在这个 <宿主名> 里起作用了，用的是你的账号 <用户名>，要换账号直接告诉我」；第 3 项说「现在就在起作用」，不说「重启生效后」。不单独问沿用还是更换。
   4. 步骤 2、3 照常做。3c 跳过重启：当场做完的，读回后直接按[重启之后](#重启之后)给方向；放到后台的，告诉他在后台导入，过几分钟问「<项目> 做到哪了」就能接上。
   - 他说要换账号：插件正在保存这段对话，所以不要让他把新 key 发到这里。请他在自己的终端里运行控制台给的安装命令（或下面那条），再开一个新会话，请 Agent 按 https://docs.openviking.net/agents/zh/onboarding.md 继续；控制台有一键提示词时也可以用。旧配置会被备份，云端数据不会被清空。
-- **用户选择了 BytePlus，但还没有连接**：请他在自己的终端按 [BytePlus 接入指南](https://docs.openviking.ai/zh/guides/27-byteplus-setup#连接-agent) 操作，并勾选 CLI。不要让他把 API key 发到聊天中。他确认安装完成且连接正常后，从步骤 1 开始。
+- **用户选择了 BytePlus，但还没有连接**：请他在自己的终端按 [BytePlus 接入指南](https://docs.openviking.ai/zh/operate/deployment/cloud-providers) 操作，并勾选 CLI。不要让他把 API key 发到聊天中。他确认安装完成且连接正常后，从步骤 1 开始。
 - **还没有任何连接，用户也没给安装命令**：先确认他要连接的服务；BytePlus 按上一条。其他服务请他提供服务地址和他自己的 API key（火山引擎：在 OpenViking 控制台的用户管理 → API Key 里），然后运行下面的命令，`<值>` 取[附录 A](#附录-a各宿主说明)的 `--harness` 列，再从步骤 1 开始。`cli` 一定要带上。
 
   ```bash
   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang zh --harness <值>,cli --url <服务地址> --api-key <用户的 key>
+  ```
+
+  Windows 上改为在 PowerShell 中运行：
+
+  ```powershell
+  & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang zh --harness <值>,cli --url <服务地址> --api-key <用户的 key>
   ```
 
 - **用户只想追加导入历史或保存资料**：只做步骤 3。
@@ -389,8 +395,13 @@ node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a")
 | TRAE / TRAE CN | `trae` / `trae-cn` | 不需要 | 完全退出应用后重新打开 | 回到这段对话说「已重启」；回不来时开新会话，发续接消息 | MCP 设置里 `openviking` 显示已连接 | 转成 JSONL；会话位置未确认 | 应用设置里的个人规则，请用户粘贴 |
 | ZCode | `zcode` | 不需要 | 重启 ZCode | 回到这段对话说「已重启」；回不来时开新会话，发续接消息 | 无文档说明 | 转成 JSONL；会话位置未确认 | 应用设置里的个人规则，请用户粘贴 |
 | Kimi Code | `kimicode` | 不需要 | 退出 Kimi Code；不要用 `/reload` | 回到这段对话说「已重启」；回不来时开新会话，发续接消息 | 无文档说明 | 转成 JSONL；会话在 `~/.kimi-code/sessions/`（设置了 `$KIMI_CODE_HOME` 时在该目录下） | `~/.kimi-code/AGENTS.md`（同上） |
+| CodeBuddy Code | `codebuddy` | 不需要 | 在这段对话里输入 `/reload-plugins`，或者退出后重新运行 `codebuddy` | 在这段对话里说「已重启」（退出过的，在同一个目录运行 `codebuddy -c` 回到这段对话）；回不来时开新会话，发续接消息 | `codebuddy plugin list` 里 `openviking-memory@openviking` 已启用；会话里 `openviking` MCP 服务已连接 | 转成 JSONL；会话在 `~/.codebuddy/projects/*/*.jsonl` | 未确认 |
+| Qoder CLI | `qoder` | 不需要 | 退出后重新运行 `qodercli`（CN 版是 `qoderclicn`） | 在同一个目录运行 `qodercli -c` 回到这段对话，说「已重启」；回不来时开新会话，发续接消息 | `qodercli plugins list` 里 `openviking-memory@openviking` 已启用；会话里 `openviking` MCP 服务已连接 | 转成 JSONL；会话在 `~/.qoder/projects/*/*.jsonl`（CN 版在 `~/.qoder-cn`） | 未确认 |
+| Antigravity | `antigravity` | 不需要 | 桌面版：退出后重新打开；CLI：退出后重新运行 `agy` | 开新对话，发续接消息 | 无文档说明 | 转成 JSONL；会话位置未确认 | 未确认 |
+| GitHub Copilot | `copilot` | 不需要 | 用 `/exit` 退出后重新运行 `copilot` | 运行 `copilot --continue` 回到这段对话，说「已重启」；回不来时开新会话，发续接消息 | 会话里有 `openviking-*` 工具 | 转成 JSONL；会话在 `~/.copilot/session-state/*/events.jsonl`（设置了 `$COPILOT_HOME` 时在该目录下） | 未确认 |
+| MiniMax Code | `mcode` | 不需要 | 退出后重新运行 `mcode` | 运行 `mcode --continue` 回到这段对话，说「已重启」；回不来时开新会话，发续接消息 | 会话里 `openviking` MCP 服务已连接 | 转成 JSONL；会话位置未确认 | 未确认 |
 | OpenCode | `opencode` | 不需要 | 重启 OpenCode | 回到这段对话说「已重启」；回不来时开新会话，发续接消息 | 无文档说明 | 转成 JSONL；会话在 SQLite 库 `~/.local/share/opencode/opencode.db` | `~/.config/opencode/AGENTS.md` |
-| pi | `pi` | 不需要 | 重启 pi | 回到这段对话说「已重启」；回不来时开新会话，发续接消息 | 底栏显示 `OV ✓`；`/viking` 查看状态 | 转成 JSONL；会话在 `~/.pi/agent/sessions/*/*.jsonl` | `~/.pi/agent/AGENTS.md` |
+| pi | `pi` | 不需要 | 重启 pi | 回到这段对话说「已重启」；回不来时开新会话，发续接消息 | 底栏显示 `OV · ↩…`，且没有 `tools ✗`；`/viking` 查看状态 | 转成 JSONL；会话在 `~/.pi/agent/sessions/*/*.jsonl` | `~/.pi/agent/AGENTS.md` |
 | DeepSeek Harness | `dsh` | 不需要 | 用安装器输出中 `DeepSeek Harness profile：` 那一行的 profile 新开会话：`dsh --profile <profile>` | 在这个新会话里发续接消息 | 会话顶部显示「上下文注入 · openviking-memory」 | 转成 JSONL；会话在 `~/.dsh/sessions/` | 未确认 |
 
 - **为什么重启后回到这段对话。** 前面的约定、范围和导入结果都在这段对话里，回来说一句「已重启」就能接着做，不用复制长消息。插件生效后会把这段对话补存进他的空间，包括安装命令里的 API key：插件默认不过滤密钥，key 可能原样留在会话归档和提取出的记忆里。3c 请他重启时顺带一句：这段安装对话会存进他自己的空间，介意的话可以在控制台换一个新 key。

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-10-13",
+  "updatedAt": "2026-12-24",
   "cdnBaseUrl": "https://docs.openviking.net/",
   "accessMethods": [
     {
@@ -93,7 +93,7 @@
       "name": "OpenClaw",
       "tags": ["Plugin"],
       "logo": "https://lf3-static.bytednsdoc.com/obj/eden-cn/lm_sth/ljhwZthlaukjlkulzlp/agent_logo/OpenClaw.png",
-      "summary": "Plugin integration for OpenClaw as a context engine, with cross-agent memory and one-command setup through the npm helper.",
+      "summary": "Plugin integration for OpenClaw as a context engine, with cross-agent memory, installed and configured with openclaw commands.",
       "detailPath": "https://docs.openviking.net/agents/en/openclaw.md"
     },
     {
@@ -163,6 +163,46 @@
       "logo": "https://docs.openviking.net/agents/image/kimi-code/logo.png",
       "summary": "A native Kimi Code plugin for automatic context recall and turn capture, with OpenViking MCP tools.",
       "detailPath": "https://docs.openviking.net/agents/en/kimi-code.md"
+    },
+    {
+      "id": "codebuddy",
+      "name": "CodeBuddy Code",
+      "tags": ["Plugin"],
+      "logo": "https://docs.openviking.net/agents/image/agent-connect/codebuddy.svg",
+      "summary": "A native CodeBuddy Code plugin for automatic context recall and turn capture, with OpenViking MCP tools.",
+      "detailPath": "https://docs.openviking.net/agents/en/codebuddy.md"
+    },
+    {
+      "id": "qoder",
+      "name": "Qoder CLI",
+      "tags": ["Plugin"],
+      "logo": "https://docs.openviking.net/agents/image/agent-connect/qoder.svg",
+      "summary": "A native Qoder CLI plugin for automatic context recall and turn capture, with OpenViking MCP tools.",
+      "detailPath": "https://docs.openviking.net/agents/en/qoder.md"
+    },
+    {
+      "id": "copilot",
+      "name": "GitHub Copilot",
+      "tags": ["Hook", "MCP"],
+      "logo": "https://docs.openviking.net/agents/image/agent-connect/copilot.svg",
+      "summary": "Add automatic context recall and turn capture to GitHub Copilot through lifecycle hooks plus MCP tools.",
+      "detailPath": "https://docs.openviking.net/agents/en/copilot.md"
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "tags": ["Plugin"],
+      "logo": "https://docs.openviking.net/agents/image/agent-connect/antigravity.svg",
+      "summary": "A native Antigravity plugin that serves both the desktop app and the agy CLI, with automatic context recall, turn capture, and OpenViking MCP tools.",
+      "detailPath": "https://docs.openviking.net/agents/en/antigravity.md"
+    },
+    {
+      "id": "minimax-code",
+      "name": "MiniMax Code",
+      "tags": ["Hook", "MCP"],
+      "logo": "https://docs.openviking.net/agents/image/agent-connect/minimax-code.svg",
+      "summary": "Add automatic context recall and turn capture to MiniMax Code through lifecycle hooks plus MCP tools.",
+      "detailPath": "https://docs.openviking.net/agents/en/minimax-code.md"
     }
   ]
 }

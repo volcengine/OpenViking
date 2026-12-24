@@ -7,7 +7,7 @@
 ```json
 {
   "mcpServers": {
-    "ov-mcp-server": {
+    "openviking": {
       "url": "{{OPENVIKING_BASE_URL}}/mcp",
       "headers": {
         "Authorization": "Bearer {{OPENVIKING_API_KEY}}"
@@ -23,7 +23,7 @@
 
 ### 步骤 2：安装最新 skills
 
-从 https://github.com/volcengine/OpenViking/tree/main/agent-plugins/skills 获取全部最新 skill 包，安装或更新到客户端支持的位置，保留完整附带文件；已有定制先说明差异再处理。
+从 https://github.com/volcengine/OpenViking/tree/main/agent-plugins/skills 获取全部最新 skill 包，安装或更新到客户端支持的位置，保留完整附带文件；已有定制先说明差异再处理。MCP 不会自动召回或保存上下文，由其中的 `openviking-memory` 指导何时调用工具。`ov-kanban` 和 `ov-live-context-arranger` 还需要 `ov` CLI，`openviking-rule-search` 需要 Python SDK 或已授权的 HTTP 客户端。
 
 ### 步骤 3：测试工具有效性
 

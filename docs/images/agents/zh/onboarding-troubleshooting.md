@@ -12,7 +12,7 @@
 | Codex 里 `curl` 返回退出码 7 或 6 | 多半是沙箱拦住了联网，不是网站挂了。申请在沙箱外运行这条命令。 |
 | 宿主拒绝执行 `curl … \| bash` | 请用户在自己的终端里运行他原始消息中的安装命令，然后从步骤 1 继续。不要把命令贴回给用户，命令里有 key。 |
 | 当前宿主不在 `完成` 里，`未完成` 里也没提到它 | 安装器没检测到当前宿主。只为它重跑一次，`<值>` 取接入引导附录 A 的 `--harness` 列：`curl -fsSL https://openviking.ai/install \| bash -s -- --yes --harness <值>,cli`。已保存的连接会保留，不用再带 key。然后从步骤 1 继续。 |
-| Windows | 安装器只支持 macOS 和 Linux。告诉用户后停止。 |
+| Windows | 支持（Beta）。在 PowerShell 中用 `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node <选项>` 运行安装器，`<选项>` 与接入引导或本页命令里 `bash -s -- --yes` 后面的相同；没有 Node.js 22 或更高版本时，`--install-node` 会装上。引导里的其他命令按 bash 写，换成当前 shell 的等价写法。 |
 | docs.openviking.net 打不开 | 换成 docs.openviking.ai，路径不变。安装器本身会自动尝试两个站点。 |
 | 找不到 `ov` 命令 | 用 `--yes --harness cli` 重跑安装器，已保存的连接会保留。`ov` 已安装但不在 `PATH` 里时，把 `$(npm prefix -g)/bin` 加进 `PATH`；安装器回退到 `~/.local` 时则是 `~/.local/bin`。 |
 | `ov` 提示需要先设置显示语言 | 运行 `ov language zh-CN`（或 `ov language en`）。 |

@@ -28,6 +28,8 @@ business_rules:
     description: 当前语言的目录通过 installerCommand 配置完整安装命令，包括安装地址、语言和选项。SDK 只替换 harness、baseUrl 和 apiKey 占位符，服务地址与密钥在本地转义。
   - id: agent_connect.rule.qoder_codebuddy
     description: 个人版控制台、企业版控制台和协作工作台在豆包工作之后、WorkBuddy 之前依次展示 Qoder 和 CodeBuddy，均标为 Plugin。完整指令按版本提供个人或团队引导和对应宿主的续接说明，安装命令使用当前入口的服务地址和 API Key。
+  - id: agent_connect.rule.copilot_antigravity_minimax
+    description: 主流页签末尾依次展示 GitHub Copilot、Antigravity 和 MiniMax Code，使用官方安装命令。GitHub Copilot 和 Antigravity 标记境外。
 
 states:
   loading: 显示页签、列表及详情的骨架屏。

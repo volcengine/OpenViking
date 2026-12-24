@@ -299,7 +299,7 @@ async function chooseStatusline(ctx, sel) {
   if (wanted === null || !ctx.interactive) return;
   ctx.heading(ctx.t("Claude Code statusline (optional)", "Claude Code 状态栏（可选）"));
   ctx.info(ctx.t("OpenViking can show a one-line server/recall status under the input box.", "OpenViking 可以在输入框下方显示一行服务/召回状态。"));
-  ctx.info(`${ctx.t("Sample:", "示例：")} "OV ✓ │ Fable 5 · ctx 42% │ ↩ 6 mem (0.92) · 50ms │ ✎ 573/20k · 2 arch │ +3 today"`);
+  ctx.info(`${ctx.t("Sample:", "示例：")} "OV ✓ │ Fable 5 · ctx 42% │ ↩ 6 mem · 50ms │ ✎ 573/20k · 2 arch │ +3 today"`);
   const enable = await ctx.ui.menu(ctx.t("Enable the OpenViking statusline?", "启用 OpenViking statusline？"), 1,
     [ctx.t("Enable", "启用"), ctx.t("Skip", "跳过")]);
   if (enable !== 0) {
