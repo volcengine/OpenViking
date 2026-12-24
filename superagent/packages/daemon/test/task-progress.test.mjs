@@ -257,6 +257,47 @@ test('a newer thread input interrupts delivery and reoffers only the outstanding
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
 });
 
+test('restart recovers parts from the journal only for this report and conversation', async (t) => {
+  const s = setup(t, { enabled: false, eventFields: { threadId: null } });
+  const id = await s.start();
+  await s.report({ state: 'done', draft: 'Full result' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  s.inbox.remove(s.inbox.entries.filter((item) => item.meta.kind === 'task.report'));
+  const { reportId } = s.tasks.delivery(s.tasks.get(id));
+  await s.call('send_message', {
+    chat_id: GROUP, decision_id: s.accepted.eventId, task_ids: [id], markdown: 'First part', interim: true,
+  });
+  const row = s.store.db.prepare("SELECT detail_json FROM cognition_journal WHERE kind = 'outbound'").get();
+  assert.deepEqual(JSON.parse(row.detail_json).reportIds, [reportId]);
+  const prior = (metadata, threadId = null) => s.store.appendCognitionJournal({
+    kind: 'outbound', chatId: GROUP, threadId, text: 'Unrelated',
+    metadata: { connectorInstance: 'lark', interim: true, ...metadata },
+  });
+  prior({}); // Older journal entries have no report IDs.
+  prior({ reportIds: [reportId + 1] });
+  prior({ reportIds: [reportId] }, 'another-thread');
+  prior({ reportIds: [reportId], connectorInstance: 'another-instance' });
+
+  const config = s.tasks.config;
+  const file = path.join(config.workspace, 'restart.sqlite3');
+  s.store.db.prepare('VACUUM INTO ?').run(file);
+  const store = new Store(file, logger);
+  const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
+  const tasks = new TaskManager({ config, db: store.db, inbox, executor: s.tasks.executor });
+  try {
+    inbox.restore();
+    tasks.restore();
+    const retry = inbox.entries.find((item) => item.meta.kind === 'task.report');
+    assert.match(retry.item.text, /Already sent:\n\| First part/);
+    assert.doesNotMatch(retry.item.text, /Unrelated/);
+  } finally {
+    tasks.shutdown();
+    inbox.stop();
+    store.close();
+  }
+});
+
 test('an unconfirmed report part is not presented as sent on retry', async (t) => {
   const s = setup(t, { connectorSend: () => { throw new Error('connector timed out'); } });
   const id = await s.start();

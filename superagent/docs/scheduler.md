@@ -768,7 +768,8 @@ On channels supporting interim replies, the router can split a report across
 messages according to the request and SOUL. Earlier text or sticker replies use
 `interim: true` with the same task IDs and reply target. Only the last part
 settles the report. This works even when mid-task progress updates are off.
-Interim parts are linked to their report in the outbox transaction. Reoffers
+Each interim part records its report IDs in the existing outbound journal
+entry (`detail_json.reportIds`) in the outbox transaction. Reoffers
 quote confirmed parts and label uncertain deliveries separately. An identical
 interim part for the same reports and target keeps its idempotency key when
 a newer input changes the decision fence.

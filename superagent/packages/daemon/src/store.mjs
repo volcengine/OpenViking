@@ -1447,7 +1447,7 @@ export class Store {
   // activity. An existing key reports its state instead; an UNCERTAIN one is
   // reclaimed only when the provider honours the idempotency key.
   reserveOutbox({
-    connector, action, idempotencyKey, payload, summary = '', caller, retryUncertain = false, reportIds = [],
+    connector, action, idempotencyKey, payload, summary = '', caller, retryUncertain = false,
     chatId = null, threadId = null, convKey = null, inboundSeq = null, runtimeToken = null, metadata = {},
   }, now = Date.now()) {
     return this.transaction(() => {
@@ -1477,10 +1477,6 @@ export class Store {
           runtimeToken, dedupeKey: `outbox:${id}`,
           metadata: { action, source: connector, connectorInstance: connector, ...metadata },
         });
-      }
-      // Persist the links before sending so a restart can recover partial reports.
-      for (const reportId of reportIds) {
-        this.db.prepare('INSERT OR IGNORE INTO task_report_parts(report_id, outbox_id) VALUES (?, ?)').run(reportId, id);
       }
       this.recordActivity({
         eventKey: `outbox:${id}:${attempt}:queued`, kind: 'delivery.queued', conversationKey: convKey,

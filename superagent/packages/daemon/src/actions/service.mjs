@@ -1749,9 +1749,12 @@ export class ActionService {
     const reportIds = metadata.interim && caller.taskIds?.length && this.tasks
       ? this.tasks.pendingReportIds(caller.taskIds, caller.covers.map((row) => row.seq), scope.convKey) : [];
     // A new inbound changes the freshness fence, but not an identical report part.
-    if (reportIds.length) key = actionKey('report-part', reportIds, connector, scope.convKey, action, input);
+    if (reportIds.length) {
+      key = actionKey('report-part', reportIds, connector, scope.convKey, action, input);
+      metadata = { ...metadata, reportIds };
+    }
     const reservation = this.store.reserveOutbox({
-      connector, action, idempotencyKey: key, payload: input, summary, reportIds,
+      connector, action, idempotencyKey: key, payload: input, summary,
       caller: caller.authority ? 'agent' : 'daemon', retryUncertain: Boolean(spec.idempotent),
       chatId: scope.chatId ?? null, threadId: scope.threadId ?? null, convKey: scope.convKey ?? null,
       inboundSeq, runtimeToken: caller.authority ?? null, metadata,

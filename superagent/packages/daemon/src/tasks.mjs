@@ -185,12 +185,6 @@ const SCHEMA = `
     inbox_id INTEGER,
     created_at_ms INTEGER NOT NULL
   );
-  -- Interim deliveries belong to a specific report, not the whole task.
-  CREATE TABLE IF NOT EXISTS task_report_parts (
-    report_id INTEGER NOT NULL,
-    outbox_id INTEGER NOT NULL,
-    PRIMARY KEY (report_id, outbox_id)
-  );
   -- A task directory's clean-up: pruned_at_ms, its dependency folders were
   -- last deleted; removed_at_ms, the directory itself is gone.
   CREATE TABLE IF NOT EXISTS task_workdirs (
@@ -583,7 +577,7 @@ export class TaskManager {
       ...(question ? [`question waiting: ${oneLine(clip(question, SUMMARY_CHARS))}`] : []),
       ...(JSON.parse(task.artifacts_json).length ? [`artifacts: ${JSON.parse(task.artifacts_json).map(oneLine).join(', ')}`] : []),
       ...(sent ? [`sent ${new Date(sent.at).toISOString().slice(0, 16)}Z as message_id=${metadataTag(sent.messageId ?? '')}: ${oneLine(clip(sent.text, SUMMARY_CHARS))}`] : []),
-      ...parts.map((part) => `${part.status === 'SENT' ? 'Already sent' : 'Delivery unconfirmed'}: ${oneLine(clip(part.summary, SUMMARY_CHARS))}`),
+      ...parts.map((part) => `${part.status === 'COMMITTED' ? 'Already sent' : 'Delivery unconfirmed'}: ${oneLine(clip(part.text, SUMMARY_CHARS))}`),
       ...(showDraft && draft ? [`${parts.length ? 'original draft, check prior parts' : 'draft never sent'}:\n${clip(draft, PARENT_DRAFT_CHARS).split('\n').map((line) => `| ${line}`).join('\n')}`] : []),
       ...(task.model || task.effort ? [`worker: ${[task.runtime, task.model && `model ${task.model}`, task.effort && `effort ${task.effort}`].filter(Boolean).join(', ')}`] : []),
       `turns: ${task.turns}, updated ${new Date(task.updated_at_ms).toISOString().slice(0, 16)}Z`,
@@ -1807,9 +1801,16 @@ export class TaskManager {
   }
 
   reportParts(reportId) {
-    return this.db.prepare(`SELECT o.status, o.summary FROM task_report_parts p
-      JOIN outbox o ON o.id = p.outbox_id WHERE p.report_id = ? AND o.status != 'FAILED'
-      ORDER BY p.outbox_id`).all(reportId);
+    // Narrow the journal by the round's chat, thread and starting input before
+    // checking report IDs. Older entries without reportIds match no report.
+    return this.db.prepare(`SELECT j.status, j.text FROM task_reports r
+      JOIN task_rounds t ON t.task_id = r.task_id AND t.round = r.round
+      JOIN cognition_journal j ON j.chat_id = t.origin_chat AND j.thread_id IS t.origin_thread
+      WHERE r.id = ? AND j.kind = 'outbound' AND j.status IN ('COMMITTED', 'PENDING', 'UNCERTAIN')
+        AND j.seq > COALESCE((SELECT MIN(seq) FROM cognition_journal WHERE inbound_seq = t.origin_seq), 0)
+        AND json_extract(j.detail_json, '$.connectorInstance') = t.origin_instance
+        AND EXISTS (SELECT 1 FROM json_each(j.detail_json, '$.reportIds') WHERE value = r.id)
+      ORDER BY j.seq`).all(reportId);
   }
 
   reportReminder(task, report) {
@@ -1818,7 +1819,7 @@ export class TaskManager {
     if (!parts.length) return [`You were shown this report before and have not answered for ${task.id}: relay it now with ${target}, or, if a reply you already sent covers it, call stay_silent on its origin event= with ${target}.`];
     return [
       `This report is unfinished. Send only the remaining parts with ${target}. Verify uncertain deliveries before retrying. If already complete, call stay_silent with ${target} on its origin event=.`,
-      ...parts.flatMap((part) => [part.status === 'SENT' ? 'Already sent:' : 'Delivery unconfirmed:', quoted(part.summary)]),
+      ...parts.flatMap((part) => [part.status === 'COMMITTED' ? 'Already sent:' : 'Delivery unconfirmed:', quoted(part.text)]),
     ];
   }
 
