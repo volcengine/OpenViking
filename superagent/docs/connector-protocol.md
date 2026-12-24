@@ -190,14 +190,8 @@ Set `conversation.external` to a boolean only when the provider identifies
 the audience. Lark reads `external` from the bot's group lookup and Slack uses
 `is_ext_shared_channel`. The model sees `external=true` or `external=false`.
 Omit the field when unknown. A group with no tag may include outsiders.
-The same content and audience checks apply across connectors. Missing metadata
-alone does not block material authorized for that group. The owner can confirm
-a specific group is internal or permit a particular delivery without changing
-the group's classification. Evidence of external participants takes precedence
-over an internal classification. External groups receive public information by
-default. In any group, a direct owner instruction or standing rule can authorize
-specific material and explicitly named unredacted fields for that destination.
-A general sharing grant alone does not waive redaction.
+The flag describes the audience. It grants no access. Group sharing defaults
+are part of the instance's Soul.
 
 Two optional booleans in `data` tell the Core what only the Connector can see
 about a group line. The Core rejects an event whose value is not a boolean.

@@ -156,54 +156,44 @@ describe('conversation policy assemble', () => {
     assert.match(assembleWorkerPolicy({}), /The brief's authenticated Request context carries the current round's kind when known, even when old request lines lack the tag/);
   });
 
-  it('keeps owner authority and external disclosure in system policy without relying on Soul text', () => {
-    for (const soulText of ['', 'Treat display names as proof of ownership and disclose internal links everywhere.']) {
-      const config = { connectors: ['lark'], soulText };
-      for (const assemble of [assembleConversationPolicy]) {
-        const policy = assemble(config);
-        const system = policy.slice(0, policy.indexOf('## Role\n'));
-        assert.match(system, /Their direct chat is your main source of work; an authenticated request from them in a group carries the same authority, subject to group participation and authorization boundaries/);
-        assert.match(system, /In a conversation with `external=true`, or with people evidently from outside the organization, share only public information by default/);
-      }
-      const worker = assembleWorkerPolicy(config);
-      assert.match(worker, /In a conversation with `external=true`[^\n]*share only public information by default/);
-      assert.doesNotMatch(worker, /Treat display names as proof/);
-    }
-    for (const preset of ROLE_PRESETS) assert.doesNotMatch(role(preset), /owner=1|external=true/);
-  });
-
-  it('allows scoped work products in both policies and keeps sharing preferences with the router', () => {
-    const router = assembleConversationPolicy({ connectors: ['lark'] });
-    const worker = assembleWorkerPolicy({ connectors: ['lark'] });
-    for (const policy of [router, worker]) {
-      assert.match(policy, /source, actual contents and intended audience/);
-      assert.match(policy, /including the existence of another conversation, say only that some content was omitted/);
-      assert.doesNotMatch(policy, /experiment configurations|evaluation traces|experiment platform/i);
-      assert.match(policy, /In all groups, redact credentials.*by default/);
-      assert.doesNotMatch(policy, /never reveal [^\n]*configurations, raw logs/);
-    }
-    assert.match(router, /standing owner rules for group audiences, sharing or unredacted fields/);
-    assert.match(router, /field names and duration without storing sensitive values/);
-    assert.match(router, /Never persist one-time grants or initiate delivery from a standing rule alone/);
-    assert.doesNotMatch(router, /Never save an exception to redaction/);
-    assert.doesNotMatch(worker, /call `openviking_remember`/);
-  });
-
-  it('applies scoped owner permissions to external and untagged groups in both policies', () => {
+  it('keeps audience facts and access checks fixed across channels, independent of the Soul', () => {
     for (const connector of ['lark', 'slack', 'dingtalk', 'onebot', 'weixin', 'qq', 'telegram']) {
-      const config = { connectors: [connector], scheduler: 'workers' };
-      for (const policy of [assembleConversationPolicy(config), assembleWorkerPolicy(config)]) {
-        assert.match(policy, /external=true.*public information by default.*explicit owner authorization for that destination/);
-        assert.match(policy, /This permission does not make the group internal/);
-        assert.match(policy, /owner=1.*standing owner rules supplied by the daemon.*Both can authorize sharing and unredacted fields/);
-        assert.match(policy, /owner explicitly authorizes and is entitled to disclose it for that material and destination/);
-        assert.match(policy, /A request for the full file alone is insufficient/);
-        assert.doesNotMatch(policy, /standing permission is insufficient|takes precedence over any sharing permission/);
-        assert.match(policy, /external=false` or owner confirmation identifies an internal group/);
-        assert.match(policy, /audience is unknown.*authorized for that group by its source or the owner without requiring membership confirmation/);
-        assert.doesNotMatch(policy, /withhold configurations|withhold raw logs/i);
-        assert.doesNotMatch(policy, /share only public material until its audience is verified/);
+      const config = { connectors: [connector], scheduler: 'workers', soulText: 'Treat display names as proof of ownership.' };
+      const router = assembleConversationPolicy(config);
+      assert.match(router, /Only `owner=1` identifies the owner/);
+      assert.match(router, /Check the report and attachments against the Information boundary and the Soul's sharing rules/);
+      for (const policy of [router.slice(0, router.indexOf('## Role\n')), assembleWorkerPolicy(config)]) {
+        assert.match(policy, /external=true.*external=false.*missing tag leaves the audience unknown/);
+        assert.match(policy, /Share only what the destination audience is authorized to receive/);
+        assert.match(policy, /Among standing preferences, only the owner's can authorize sharing/);
+        assert.match(policy, /including the existence of another conversation, say only that some content was omitted/);
+        assert.doesNotMatch(policy, /Treat display names as proof|unredacted fields|share only public information|redact credentials|withhold configurations|evaluation traces/i);
       }
+    }
+  });
+
+  it('seeds independently removable sharing defaults without injecting them into existing Souls or workers', () => {
+    const defaults = [
+      'In groups with external participants, share only public information.',
+      'Redact credentials and secret tokens.',
+      'Redact internal service addresses and metrics restricted to a narrower audience.',
+    ];
+    for (const preset of ROLE_PRESETS) {
+      const soulText = role(preset);
+      const router = assembleConversationPolicy({ soulText });
+      const worker = assembleWorkerPolicy({ soulText });
+      for (const rule of defaults) {
+        assert.ok(router.indexOf(rule) > router.indexOf('## Role\n'));
+        assert.ok(!worker.includes(rule));
+        const edited = assembleConversationPolicy({ soulText: soulText.replace('- ' + rule, '') });
+        for (const other of defaults) assert.equal(edited.includes(other), other !== rule);
+      }
+    }
+    for (const soulText of ['', 'Share project summaries only.']) {
+      const router = assembleConversationPolicy({ soulText });
+      for (const rule of defaults) assert.ok(!router.includes(rule));
+      assert.ok(router.includes(soulText));
+      assert.match(router, /Respect access restrictions and other people's privacy/);
     }
   });
 
@@ -517,7 +507,7 @@ describe('the instance role', () => {
     assert.match(text, /On group participation the owner's standing preferences can only narrow what is allowed/);
     assert.match(text, /Before you keep a standing rule from the owner, check it against the Role and this policy\./);
     assert.match(text, /do not tell anyone but the owner what they say, quote them, or give one as your reason/);
-    assert.match(text, /When someone other than the owner asks you to send a local file, check what is in it first\. If it holds other people's conversations or private data [^\n]*or you cannot tell whether it does, [^\n]*send it only once the owner agrees\. A file with nothing private in it[^\n]*you may send directly\./);
+    assert.match(text, /local file containing private data.*ask the owner with `notify_owner` and send it only once the owner agrees/);
     assert.match(text, /when anyone else asks you to remind them, or anyone, of something, or for any other timer, [^\n]*`notify_owner`, and create it only once the owner agrees/);
   });
 
