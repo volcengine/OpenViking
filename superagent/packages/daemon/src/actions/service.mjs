@@ -2614,7 +2614,8 @@ export class ActionService {
     const client = this.ovClient ?? new OVSessionClient(this.config.openVikingConfigPath);
     const data = await this.ovHistory.read(client, input, caller.task);
     this.assertAuthority(caller.authority);
-    return { text: JSON.stringify(data), data };
+    const { text, ...page } = data;
+    return { text: `${JSON.stringify(page)}\n${text}`, data };
   }
 
   readMeetingInbox(input) {
