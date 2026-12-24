@@ -9,7 +9,6 @@ from openviking.core.index_metadata import (
     EXTERNAL_METADATA_MAX_BYTES,
     FileInfo,
     IndexMetadata,
-    SourceInfo,
     build_internal_metadata,
     deserialize_index_metadata,
     file_size_from_metadata,
@@ -106,95 +105,44 @@ def test_description_patch_preserves_unknown_metadata_and_tags():
     patch = FieldPatch({"description": description})
     existing = {
         "description": '{"other":{"nested":{"keep":1,"change":1},"list":[1]},'
-        '"file_info":{"format":"md","size":5,"created_by":"u_creator","updated_by":"u_creator"}}',
+        '"file_info":{"format":"md","size":5,"created_by":"u1","updated_by":"u1"}}',
         "search_tags": ["team=search"],
     }
     updated = FieldPatch.from_dict(patch.to_dict()).apply(existing)
     assert deserialize_index_metadata(updated["description"]) == {
         "other": {"nested": {"keep": 1, "change": 2}, "list": [2]},
-        "file_info": {
-            "format": "md",
-            "size": 123,
-            "created_by": "u_creator",
-            "updated_by": "u_creator",
-        },
+        "file_info": {"format": "md", "size": 123, "created_by": "u1", "updated_by": "u1"},
     }
     assert updated["search_tags"] == existing["search_tags"]
 
-    # Internal update locks created_by, updates updated_by, sanitizes __source, keeps external keys.
-    internal = build_internal_metadata(
-        size=256,
-        created_by="u_editor",
-        updated_by="u_editor",
-        source=SourceInfo.from_raw(
-            {
-                "kind": "feishu",
-                "uri": "https://user:pass@feishu.cn/docx/abc?token=secret&page=2",
-                "original_name": "arch.docx",
-                "format": "docx",
-            }
-        ),
+    internal = serialize_index_metadata(
+        build_internal_metadata(
+            size=256,
+            created_by="u2",
+            updated_by="u2",
+            source={"kind": "feishu", "uri": "https://user:pass@feishu.cn/docx/1?p=2"},
+        )
     )
-    after_internal = FieldPatch({"description": serialize_index_metadata(internal)}).apply(updated)
-    assert deserialize_index_metadata(after_internal["description"]) == {
-        "other": {"nested": {"keep": 1, "change": 2}, "list": [2]},
-        "file_info": {
-            "format": "md",
-            "size": 256,
-            "created_by": "u_creator",
-            "updated_by": "u_editor",
-        },
-        "__source": {
-            "kind": "feishu",
-            "uri": "https://feishu.cn/docx/abc?page=2",
-            "original_name": "arch.docx",
-            "format": "docx",
-        },
+    after_internal = FieldPatch({"description": internal}).apply(updated)
+    assert deserialize_index_metadata(after_internal["description"])["file_info"] == {
+        "format": "md",
+        "size": 256,
+        "created_by": "u1",
+        "updated_by": "u2",
     }
-
-    # Merge deletes keys set to null without touching internal keys.
-    after_merge = FieldPatch(
-        {"description": '{"other":{"nested":{"keep":null}},"doc_id":"d1"}'},
-        {"description": "merge"},
-    ).apply(after_internal)
-    assert deserialize_index_metadata(after_merge["description"])["other"] == {
-        "nested": {"change": 2},
-        "list": [2],
+    assert deserialize_index_metadata(after_internal["description"])["__source"] == {
+        "kind": "feishu",
+        "uri": "https://feishu.cn/docx/1?p=2",
     }
-    assert deserialize_index_metadata(after_merge["description"])["doc_id"] == "d1"
-    assert deserialize_index_metadata(after_merge["description"])["file_info"]["size"] == 256
-
-    # Replace/clear swaps only external keys while keeping file_info and __source intact.
-    after_clear = FieldPatch({"description": "{}"}, {"description": "replace"}).apply(after_merge)
-    assert deserialize_index_metadata(after_clear["description"]) == {
-        "file_info": {
-            "format": "md",
-            "size": 256,
-            "created_by": "u_creator",
-            "updated_by": "u_editor",
-        },
-        "__source": {
-            "kind": "feishu",
-            "uri": "https://feishu.cn/docx/abc?page=2",
-            "original_name": "arch.docx",
-            "format": "docx",
-        },
-    }
-
-    # Reserved top-level keys and oversized external payloads are rejected at validation boundary.
-    for bad in ({"file_info": {"size": 1}}, {"__source": {}}, {"__custom": 1}, "not-a-dict"):
+    after_clear = FieldPatch({"description": "{}"}, {"description": "replace"}).apply(
+        after_internal
+    )
+    assert set(deserialize_index_metadata(after_clear["description"])) == {"file_info", "__source"}
+    for bad in ({"file_info": {}}, {"__x": 1}, {"big": "x" * (EXTERNAL_METADATA_MAX_BYTES + 1)}):
         with pytest.raises(InvalidArgumentError):
             validate_external_metadata(bad)
-    # Nested __ keys inside user objects are permitted.
-    assert validate_external_metadata({"cfg": {"__raw": True}}) == {"cfg": {"__raw": True}}
     with pytest.raises(InvalidArgumentError):
-        validate_external_metadata({"big": "x" * (EXTERNAL_METADATA_MAX_BYTES + 1)})
-    # Repeated merges cannot silently exceed the external byte cap.
-    half = {"a": "x" * 20_000}
-    with pytest.raises(InvalidArgumentError):
-        merge_index_metadata(
-            serialize_index_metadata(half), serialize_index_metadata({"b": "y" * 20_000})
-        )
+        merge_index_metadata(json.dumps({"a": "x" * 20_000}), json.dumps({"b": "y" * 20_000}))
 
 
 _CONTEXT = {

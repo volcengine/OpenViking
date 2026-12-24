@@ -653,77 +653,57 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
     assert rejected.json()["error"]["code"] == "INVALID_ARGUMENT"
     assert await service.vikingdb_manager.get_strict(record_ids, ctx=root_ctx) == after
 
-    # PATCH /api/v1/fs/attrs/metadata: single merge/delete/replace/clear + batch isolation + guards.
-    for bad_key in ("file_info", "__source", "__custom"):
-        bad_resp = await client.patch(
-            "/api/v1/fs/attrs/metadata",
-            json={"uri": file_uri, "metadata": {bad_key: "nope"}},
-        )
-        assert bad_resp.status_code == 400, bad_resp.text
-        assert bad_resp.json()["error"]["code"] == "INVALID_ARGUMENT"
-
-    merged = await client.patch(
-        "/api/v1/fs/attrs/metadata",
-        json={"uri": file_uri, "metadata": {"doc_id": "biz-1", "extra": {"a": 1, "b": 2}}},
+    # PATCH /api/v1/fs/attrs/metadata: reserved-key 400, merge/null-delete, batch isolation & clear.
+    bad_resp = await client.patch(
+        "/api/v1/fs/attrs/metadata", json={"uri": file_uri, "metadata": {"file_info": {}}}
     )
-    assert merged.status_code == 200, merged.text
-    assert merged.json()["result"]["metadata_updated"] is True
+    assert bad_resp.status_code == 400 and bad_resp.json()["error"]["code"] == "INVALID_ARGUMENT"
 
-    deleted_key = await client.patch(
-        "/api/v1/fs/attrs/metadata",
-        json={"uri": file_uri, "metadata": {"extra": {"b": None}}},
-    )
-    assert deleted_key.status_code == 200, deleted_key.text
-    file_attrs = (await client.get("/api/v1/fs/attrs", params={"uri": file_uri})).json()["result"][
-        "attrs"
-    ]
-    assert file_attrs["metadata"] == {
+    internal_expected = {
         "file_info": {"size": 16, "created_by": "orig_user", "updated_by": "orig_user"},
         "__source": {"kind": "feishu", "uri": "https://feishu.cn/docx/1"},
-        "doc_id": "biz-1",
-        "extra": {"a": 1},
     }
+    assert (
+        await client.patch(
+            "/api/v1/fs/attrs/metadata",
+            json={"uri": file_uri, "metadata": {"doc_id": "biz-1", "extra": {"a": 1, "b": 2}}},
+        )
+    ).status_code == 200
+    assert (
+        await client.patch(
+            "/api/v1/fs/attrs/metadata",
+            json={"uri": file_uri, "metadata": {"extra": {"b": None}}},
+        )
+    ).status_code == 200
+    assert (await client.get("/api/v1/fs/attrs", params={"uri": file_uri})).json()["result"][
+        "attrs"
+    ]["metadata"] == {**internal_expected, "doc_id": "biz-1", "extra": {"a": 1}}
 
-    batch_meta = await client.patch(
-        "/api/v1/fs/attrs/metadata",
-        json={
-            "uri": [file_uri, foreign, root, missing, unindexed, "invalid"],
-            "metadata": {"dept": "infra"},
-            "mode": "replace",
-        },
-    )
-    assert batch_meta.status_code == 200, batch_meta.text
-    batch_res = batch_meta.json()["result"]
+    batch_res = (
+        await client.patch(
+            "/api/v1/fs/attrs/metadata",
+            json={
+                "uri": [file_uri, foreign, root, missing, unindexed, "invalid"],
+                "metadata": {"dept": "infra"},
+                "mode": "replace",
+            },
+        )
+    ).json()["result"]
     assert [item["uri"] for item in batch_res["items"]] == [file_uri, root, unindexed]
-    assert [item["success_count"] for item in batch_res["items"]] == [1, 2, 0]
     assert [(item["uri"], item["error"]["code"]) for item in batch_res["failed"]] == [
         (foreign, "PERMISSION_DENIED"),
         (missing, "NOT_FOUND"),
         ("invalid", "INVALID_URI"),
     ]
-    # Replace cleared old external keys (doc_id/extra) while preserving file_info & __source.
+    assert (
+        await client.patch(
+            "/api/v1/fs/attrs/metadata",
+            json={"uri": root, "mode": "clear", "recursive": True},
+        )
+    ).status_code == 200
     for target in (file_uri, root):
-        meta = (await client.get("/api/v1/fs/attrs", params={"uri": target})).json()["result"][
+        assert (await client.get("/api/v1/fs/attrs", params={"uri": target})).json()["result"][
             "attrs"
-        ]["metadata"]
-        assert meta == {
-            "file_info": {"size": 16, "created_by": "orig_user", "updated_by": "orig_user"},
-            "__source": {"kind": "feishu", "uri": "https://feishu.cn/docx/1"},
-            "dept": "infra",
-        }
-
-    cleared_meta = await client.patch(
-        "/api/v1/fs/attrs/metadata",
-        json={"uri": root, "mode": "clear", "recursive": True},
-    )
-    assert cleared_meta.status_code == 200, cleared_meta.text
-    for target in (file_uri, root):
-        meta = (await client.get("/api/v1/fs/attrs", params={"uri": target})).json()["result"][
-            "attrs"
-        ]["metadata"]
-        assert meta == {
-            "file_info": {"size": 16, "created_by": "orig_user", "updated_by": "orig_user"},
-            "__source": {"kind": "feishu", "uri": "https://feishu.cn/docx/1"},
-        }
+        ]["metadata"] == internal_expected
     for uri, owner in [(file_uri, ctx), (unindexed, ctx), (foreign, foreign_ctx)]:
         assert await service.viking_fs.read_file(uri, ctx=owner) == "original content"

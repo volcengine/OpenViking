@@ -7,11 +7,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Iterable, Mapping, Optional
 
-from openviking.core.index_metadata import validate_external_metadata
+from openviking.core.index_metadata import validate_external_metadata, validate_metadata_mode
 from openviking.storage.acl import AclUpdate
 from openviking.utils.tags import normalize_search_tags
-
-_VALID_METADATA_MODES = frozenset({"replace", "merge", "clear"})
 
 
 @dataclass(frozen=True)
@@ -36,11 +34,6 @@ class IngestOptions:
         """Map request intent to the modes understood by vector backends."""
         return "replace" if mode == "clear" else mode
 
-    @staticmethod
-    def vector_metadata_mode(mode: str) -> str:
-        """Map request metadata mode to the external merge mode."""
-        return "replace" if mode == "clear" else mode
-
     @classmethod
     def _normalize_metadata(
         cls,
@@ -48,14 +41,12 @@ class IngestOptions:
         *,
         mode: str = "replace",
     ) -> tuple[Optional[dict[str, Any]], str]:
-        if mode not in _VALID_METADATA_MODES:
-            raise ValueError(f"metadata_mode must be one of {sorted(_VALID_METADATA_MODES)}")
+        validate_metadata_mode(mode)
         if mode == "clear":
             return {}, "clear"
         if metadata is None:
             return None, "replace"
-        validated = validate_external_metadata(dict(metadata))
-        return validated, mode
+        return validate_external_metadata(dict(metadata)), mode
 
     @classmethod
     def from_search_tags(

@@ -40,7 +40,7 @@ NON_PORTABLE_VECTOR_RECORD_FIELDS = frozenset(
         "acl_inherited_grants",
     }
 )
-_SCALAR_MODES = frozenset({"replace", "append", "merge", "keep"})
+_SCALAR_MODES = frozenset({"replace", "append", "merge"})
 _SCALAR_FIELDS = frozenset({"search_tags", "description"})
 
 # Parser and formal-tree entries use the same compact shape. They are defined
@@ -129,7 +129,7 @@ class RequestIntent:
             intents.append(
                 ScalarIntent(
                     field="description",
-                    mode=IngestOptions.vector_metadata_mode(options.metadata_mode),
+                    mode=IngestOptions.vector_search_tag_mode(options.metadata_mode),
                     value=serialize_index_metadata(options.metadata),
                     target_levels=default_levels,
                 )

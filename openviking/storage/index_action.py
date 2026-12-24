@@ -27,7 +27,7 @@ PATCHABLE_INDEX_FIELDS = frozenset(
         "description",
     }
 )
-_FIELD_MODES = frozenset({"replace", "append", "merge", "keep"})
+_FIELD_MODES = frozenset({"replace", "append", "merge"})
 
 
 class IndexAction(str, Enum):
@@ -76,14 +76,10 @@ class FieldPatch:
         if unsupported_append:
             raise ValueError(f"append is unsupported for fields: {sorted(unsupported_append)}")
         unsupported_desc_mode = {
-            name
-            for name, mode in self.modes.items()
-            if mode in {"merge", "keep"} and name != "description"
+            name for name, mode in self.modes.items() if mode == "merge" and name != "description"
         }
         if unsupported_desc_mode:
-            raise ValueError(
-                f"merge/keep is unsupported for fields: {sorted(unsupported_desc_mode)}"
-            )
+            raise ValueError(f"merge is unsupported for fields: {sorted(unsupported_desc_mode)}")
 
     def resolve(self, existing: Mapping[str, Any]) -> dict[str, Any]:
         """Resolve only patched fields against the latest stored values."""

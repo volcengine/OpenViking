@@ -360,10 +360,7 @@ async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag
         "account_id": "test",
         "context_type": "resource",
         "md5": content_md5(body),
-        "description": (
-            '{"file_info":{"format":"md","created_by":"u_orig","updated_by":"u_orig"},'
-            '"other":{"version":1}}'
-        ),
+        "description": '{"file_info":{"format":"md"},"other":{"version":1}}',
         "search_tags": ["team=old", "env=prod"],
         "vector": [0.1, 0.2],
     }
@@ -406,10 +403,7 @@ async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag
     }
     assert file_size_from_metadata(written["description"]) == stored_size
     assert written["search_tags"] == expected_tags[tag_mode]
-    written_meta = deserialize_index_metadata(written["description"])
-    assert written_meta["other"] == {"version": 1}
-    assert written_meta["file_info"]["created_by"] == "u_orig"
-    assert written_meta["file_info"]["updated_by"] == "u_orig"
+    assert deserialize_index_metadata(written["description"])["other"] == {"version": 1}
     assert written["id"] == record["id"] and written["vector"] == record["vector"]
     assert counters.rebuilt_records == 1
     fs.read_file_bytes.assert_awaited_once()

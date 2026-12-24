@@ -27,7 +27,6 @@ from openviking.core.index_metadata import (
     FileInfo,
     SourceInfo,
     build_internal_metadata,
-    combine_description_patches,
     merge_index_metadata,
     serialize_index_metadata,
 )
@@ -138,23 +137,18 @@ def _apply_description_update(
         values = dict(patch.values) if patch else {}
         modes = dict(patch.modes) if patch else {}
         if "description" in values:
-            combined_desc, combined_mode = combine_description_patches(
-                values["description"],
-                modes.get("description", "merge"),
-                description,
-                external_mode,
+            base_mode = modes.get("description", "merge")
+            values["description"] = merge_index_metadata(
+                values["description"], description, external_mode=external_mode
             )
-            values["description"] = combined_desc
-            if combined_mode == "replace":
-                modes["description"] = "replace"
-            else:
-                modes.pop("description", None)
+            combined_mode = "replace" if "replace" in {base_mode, external_mode} else "merge"
         else:
             values["description"] = description
-            if external_mode == "replace":
-                modes["description"] = "replace"
-            else:
-                modes.pop("description", None)
+            combined_mode = external_mode
+        if combined_mode == "replace":
+            modes["description"] = "replace"
+        else:
+            modes.pop("description", None)
         embedding_msg.payload.field_patch = FieldPatch(
             values,
             modes,
@@ -186,7 +180,7 @@ def _apply_ingest_options(
         _apply_description_update(
             embedding_msg,
             serialize_index_metadata(ingest_options.metadata),
-            external_mode=IngestOptions.vector_metadata_mode(ingest_options.metadata_mode),
+            external_mode=IngestOptions.vector_search_tag_mode(ingest_options.metadata_mode),
         )
     if ingest_options.search_tags is None:
         return
@@ -239,7 +233,7 @@ def _apply_file_info(
     _apply_description_update(
         embedding_msg,
         serialize_index_metadata(internal),
-        external_mode="keep",
+        external_mode="merge",
     )
 
 

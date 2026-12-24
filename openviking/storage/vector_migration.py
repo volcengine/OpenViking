@@ -105,19 +105,17 @@ def rewrite_vector_record(
         if actor_user_id:
             existing_meta = deserialize_index_metadata(payload.get("description"))
             existing_fi = existing_meta.get("file_info")
-            file_info = dict(existing_fi) if isinstance(existing_fi, dict) else {}
-            existing_size = FileInfo.model_validate(file_info).size
-            if existing_size is not None:
-                file_info["size"] = existing_size
-            file_info["created_by"] = actor_user_id
-            file_info["updated_by"] = actor_user_id
-            existing_meta["file_info"] = file_info
+            existing_size = (
+                FileInfo.model_validate(existing_fi).size if isinstance(existing_fi, dict) else None
+            )
+            existing_meta["file_info"] = FileInfo(
+                size=existing_size, created_by=actor_user_id, updated_by=actor_user_id
+            ).model_dump(exclude_none=True)
             payload["description"] = serialize_index_metadata(existing_meta)
     elif actor_user_id:
         payload["description"] = merge_index_metadata(
             payload.get("description"),
             build_internal_metadata(updated_by=actor_user_id),
-            external_mode="keep",
         )
     try:
         level = int(record.get("level", 2))

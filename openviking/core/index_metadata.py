@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 from typing import Any, Mapping
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
@@ -16,14 +16,22 @@ EXTERNAL_METADATA_MAX_BYTES = 32_768
 INDEX_METADATA_MAX_BYTES = 60_000
 RESERVED_INTERNAL_KEYS = frozenset({"file_info"})
 INTERNAL_KEY_PREFIX = "__"
-EXTERNAL_METADATA_MODES = frozenset({"keep", "merge", "replace"})
-
-_SENSITIVE_QUERY_KEYWORDS = ("token", "secret", "password", "passwd", "key", "sig", "auth")
+EXTERNAL_METADATA_MODES = frozenset({"merge", "replace"})
+REQUEST_METADATA_MODES = frozenset({"merge", "replace", "clear"})
 
 
 def is_internal_key(key: str) -> bool:
     """Return whether a top-level metadata key is reserved for internal use."""
     return key in RESERVED_INTERNAL_KEYS or key.startswith(INTERNAL_KEY_PREFIX)
+
+
+def validate_metadata_mode(mode: str) -> str:
+    """Validate an external request metadata_mode ('merge' | 'replace' | 'clear')."""
+    if mode not in REQUEST_METADATA_MODES:
+        raise InvalidArgumentError(
+            f"Invalid metadata mode: {mode}. Supported: merge, replace, clear"
+        )
+    return mode
 
 
 def _normalize_optional_str(value: Any) -> str | None:
@@ -41,18 +49,8 @@ def _sanitize_source_uri(value: Any) -> str | None:
         parts = urlsplit(uri)
     except ValueError:
         return uri
-    netloc = parts.netloc
-    if "@" in netloc:
-        netloc = netloc.rsplit("@", 1)[-1]
-    query = parts.query
-    if query:
-        filtered = [
-            (k, v)
-            for k, v in parse_qsl(query, keep_blank_values=True)
-            if not any(word in k.lower() for word in _SENSITIVE_QUERY_KEYWORDS)
-        ]
-        query = urlencode(filtered)
-    return urlunsplit((parts.scheme, netloc, parts.path, query, ""))
+    netloc = parts.netloc.rsplit("@", 1)[-1] if "@" in parts.netloc else parts.netloc
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
 
 
 class FileInfo(BaseModel):
@@ -69,9 +67,6 @@ class FileInfo(BaseModel):
     @classmethod
     def normalize_actor(cls, value: Any) -> str | None:
         return _normalize_optional_str(value)
-
-    def to_compact_dict(self) -> dict[str, Any]:
-        return self.model_dump(exclude_none=True)
 
 
 class SourceInfo(BaseModel):
@@ -90,15 +85,12 @@ class SourceInfo(BaseModel):
     def normalize_uri(cls, value: Any) -> str | None:
         return _sanitize_source_uri(value)
 
-    def to_compact_dict(self) -> dict[str, Any]:
-        return self.model_dump(exclude_none=True)
-
     @classmethod
     def from_raw(cls, source: "SourceInfo | Mapping[str, Any] | None") -> "SourceInfo | None":
         if source is None:
             return None
         if isinstance(source, cls):
-            return source if source.to_compact_dict() else None
+            return source if source.model_dump(exclude_none=True) else None
         if not isinstance(source, Mapping):
             return None
         info = cls(
@@ -107,7 +99,7 @@ class SourceInfo(BaseModel):
             original_name=source.get("original_name") or source.get("original_filename"),
             format=source.get("format") or source.get("source_format"),
         )
-        return info if info.to_compact_dict() else None
+        return info if info.model_dump(exclude_none=True) else None
 
 
 class IndexMetadata(BaseModel):
@@ -167,12 +159,14 @@ def build_internal_metadata(
 ) -> dict[str, Any]:
     """Build a compact internal metadata dict containing only populated fields."""
     payload: dict[str, Any] = {}
-    file_info = FileInfo(size=size, created_by=created_by, updated_by=updated_by).to_compact_dict()
+    file_info = FileInfo(size=size, created_by=created_by, updated_by=updated_by).model_dump(
+        exclude_none=True
+    )
     if file_info:
         payload["file_info"] = file_info
     source_info = SourceInfo.from_raw(source)
     if source_info is not None:
-        payload["__source"] = source_info.to_compact_dict()
+        payload["__source"] = source_info.model_dump(exclude_none=True)
     return payload
 
 
@@ -208,14 +202,10 @@ def _merge_file_info(existing: Any, incoming: Any) -> dict[str, Any]:
     existing_info = FileInfo.model_validate(existing_dict)
     incoming_info = FileInfo.model_validate(incoming_dict)
 
-    size = incoming_info.size if incoming_info.size is not None else existing_info.size
-    created_by = existing_info.created_by or incoming_info.created_by
-    updated_by = incoming_info.updated_by or existing_info.updated_by
-
     for field_name, field_value in (
-        ("size", size),
-        ("created_by", created_by),
-        ("updated_by", updated_by),
+        ("size", incoming_info.size if incoming_info.size is not None else existing_info.size),
+        ("created_by", existing_info.created_by or incoming_info.created_by),
+        ("updated_by", incoming_info.updated_by or existing_info.updated_by),
     ):
         if field_value is None:
             merged.pop(field_name, None)
@@ -236,7 +226,7 @@ def _merge_internal_partition(existing: dict[str, Any], incoming: dict[str, Any]
         elif key == "__source":
             source_info = SourceInfo.from_raw(value)
             if source_info is not None:
-                result["__source"] = source_info.to_compact_dict()
+                result["__source"] = source_info.model_dump(exclude_none=True)
         elif isinstance(result.get(key), dict) and isinstance(value, dict):
             result[key] = _merge_dicts(result[key], value)
         elif value is not None:
@@ -248,10 +238,7 @@ def _split_metadata(data: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, 
     internal: dict[str, Any] = {}
     external: dict[str, Any] = {}
     for key, value in data.items():
-        if is_internal_key(key):
-            internal[key] = value
-        else:
-            external[key] = value
+        (internal if is_internal_key(key) else external)[key] = value
     return internal, external
 
 
@@ -269,57 +256,25 @@ def merge_index_metadata(
     incoming_internal, incoming_external = _split_metadata(deserialize_index_metadata(incoming))
 
     merged_internal = _merge_internal_partition(existing_internal, incoming_internal)
-    if external_mode == "keep":
-        merged_external = dict(existing_external)
-    elif external_mode == "replace":
-        merged_external = dict(incoming_external)
-    else:
-        merged_external = _merge_external_patch(existing_external, incoming_external)
+    merged_external = (
+        dict(incoming_external)
+        if external_mode == "replace"
+        else _merge_external_patch(existing_external, incoming_external)
+    )
 
-    if external_mode in {"merge", "replace"} and merged_external:
+    if merged_external:
         external_bytes = len(serialize_index_metadata(merged_external).encode("utf-8"))
         if external_bytes > EXTERNAL_METADATA_MAX_BYTES:
             raise InvalidArgumentError(
                 f"metadata exceeds maximum size of {EXTERNAL_METADATA_MAX_BYTES} bytes"
             )
 
-    merged = {**merged_internal, **merged_external}
-    serialized = serialize_index_metadata(merged)
+    serialized = serialize_index_metadata({**merged_internal, **merged_external})
     if len(serialized.encode("utf-8")) > INDEX_METADATA_MAX_BYTES:
         raise InvalidArgumentError(
             f"index metadata exceeds maximum size of {INDEX_METADATA_MAX_BYTES} bytes"
         )
     return serialized
-
-
-def combine_description_patches(
-    base_value: str | Mapping[str, Any] | None,
-    base_mode: str,
-    incoming_value: str | Mapping[str, Any] | None,
-    incoming_mode: str,
-) -> tuple[str, str]:
-    """Coalesce two description patches while preserving external replace/merge intent."""
-    if base_mode not in EXTERNAL_METADATA_MODES or incoming_mode not in EXTERNAL_METADATA_MODES:
-        raise ValueError(f"invalid description patch modes: {base_mode}, {incoming_mode}")
-    base_internal, base_external = _split_metadata(deserialize_index_metadata(base_value))
-    inc_internal, inc_external = _split_metadata(deserialize_index_metadata(incoming_value))
-
-    merged_internal = _merge_internal_partition(base_internal, inc_internal)
-    if incoming_mode == "replace":
-        mode = "replace"
-        merged_external = dict(inc_external)
-    elif incoming_mode == "keep":
-        mode = base_mode
-        merged_external = dict(base_external)
-    elif base_mode == "replace":
-        mode = "replace"
-        merged_external = _merge_external_patch(base_external, inc_external)
-    else:
-        mode = "merge"
-        merged_external = _merge_external_patch(base_external, inc_external)
-
-    combined = {**merged_internal, **merged_external}
-    return serialize_index_metadata(combined), mode
 
 
 def file_size_from_metadata(description: str | None) -> int | None:

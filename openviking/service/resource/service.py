@@ -173,7 +173,6 @@ _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
 )
 _ADD_RESOURCE_TRANSIENT_ARGS = frozenset({"tos_signature", "tos_access"})
 _ADD_RESOURCE_TAG_MODES = frozenset({"replace", "append", "clear"})
-_ADD_RESOURCE_METADATA_MODES = frozenset({"replace", "merge", "clear"})
 _DISPLAY_RESOURCE_CONFIG_FIELDS = frozenset({"resource_name", "resource_tag"})
 
 _INTERNAL_INGESTION_FIELDS = frozenset(
@@ -370,14 +369,15 @@ class ResourceService:
     ) -> None:
         if (tags is not None or tag_mode == "clear") and tag_mode not in _ADD_RESOURCE_TAG_MODES:
             raise InvalidArgumentError(f"unsupported tag mode: {tag_mode}")
-        if (
-            metadata is not None or metadata_mode == "clear"
-        ) and metadata_mode not in _ADD_RESOURCE_METADATA_MODES:
-            raise InvalidArgumentError(f"unsupported metadata mode: {metadata_mode}")
-        if metadata is not None:
-            from openviking.core.index_metadata import validate_external_metadata
+        if metadata is not None or metadata_mode == "clear":
+            from openviking.core.index_metadata import (
+                validate_external_metadata,
+                validate_metadata_mode,
+            )
 
-            validate_external_metadata(metadata)
+            validate_metadata_mode(metadata_mode)
+            if metadata is not None:
+                validate_external_metadata(metadata)
 
     @staticmethod
     def _ensure_single_resource_target(

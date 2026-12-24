@@ -19,7 +19,7 @@ from uuid import uuid4
 
 from openviking.concurrency import bounded_map
 from openviking.core.context import ContextLevel
-from openviking.core.index_metadata import validate_external_metadata
+from openviking.core.index_metadata import validate_external_metadata, validate_metadata_mode
 from openviking.core.namespace import (
     classify_uri,
     context_type_for_uri,
@@ -584,7 +584,7 @@ class ContentWriteCoordinator:
             raise InvalidArgumentError(f"metadata is not supported for namespace: {normalized_uri}")
         if acl is not None and not namespace_policy.supports_acl:
             raise InvalidArgumentError(f"ACL is not supported for namespace: {normalized_uri}")
-        self._validate_metadata_mode(metadata_mode)
+        validate_metadata_mode(metadata_mode)
         content = normalize_account_memory_template_write(normalized_uri, content, mode)
         ingest_options = IngestOptions.from_search_tags(
             tags, mode=tag_mode, metadata=metadata, metadata_mode=metadata_mode
@@ -1311,7 +1311,7 @@ class ContentWriteCoordinator:
             self._validate_tag_mode(tag_mode)
             metadata = raw.get("metadata")
             metadata_mode = raw.get("metadata_mode", "replace")
-            self._validate_metadata_mode(metadata_mode)
+            validate_metadata_mode(metadata_mode)
             if (
                 metadata is not None or metadata_mode == "clear"
             ) and not namespace_policy.supports_tags:
@@ -1531,12 +1531,9 @@ class ContentWriteCoordinator:
         attr_name: str,
         recursive: bool,
         is_noop: bool,
-        apply_flat: Callable[
-            [Any, list[tuple[str, bool, str, str, list[int] | None]]],
+        apply_store: Callable[
+            [Any, Optional[str], Optional[list[int]], Optional[list[tuple[str, Any]]]],
             Awaitable[list[Dict[str, Any]]],
-        ],
-        apply_recursive: Callable[
-            [Any, str, list[Dict[str, Any]]], Awaitable[list[Dict[str, Any]]]
         ],
         build_ok: Callable[[str, list[str], int, str], Dict[str, Any]],
         ctx: RequestContext,
@@ -1650,7 +1647,16 @@ class ContentWriteCoordinator:
             if flat_items:
                 try:
                     store = self._require_tag_store()
-                    updated_records = await apply_flat(store, flat_items)
+                    if len(flat_items) == 1:
+                        _, _, _, vec_uri, levels = flat_items[0]
+                        updated_records = await apply_store(store, vec_uri, levels, None)
+                    else:
+                        updated_records = await apply_store(
+                            store,
+                            None,
+                            None,
+                            [(vec_uri, levels) for _, _, _, vec_uri, levels in flat_items],
+                        )
                 except Exception as exc:
                     for item_uri, _, _, _, _ in flat_items:
                         _fail(item_uri, exc)
@@ -1681,7 +1687,12 @@ class ContentWriteCoordinator:
                     await self._viking_fs._ensure_access_many(
                         [str(t["uri"]) for t in dir_targets], ctx, action=AclAction.WRITE
                     )
-                    updated_records = await apply_recursive(store, dir_uri, dir_targets)
+                    updated_records = await apply_store(
+                        store,
+                        dir_uri.rstrip("/"),
+                        None,
+                        [(str(t["uri"]), t.get("levels")) for t in dir_targets],
+                    )
                     applied = [str(r["uri"]) for r in updated_records if r.get("uri")]
                     matched_set = set(applied)
                     skipped = sum(1 for t in dir_targets if str(t["uri"]) not in matched_set)
@@ -1732,37 +1743,19 @@ class ContentWriteCoordinator:
                 )
             return [], failed
 
-        async def _apply_flat(store, flat_items):
-            if len(flat_items) == 1:
-                _, _, _, vec_uri, levels = flat_items[0]
-                kwargs: Dict[str, Any] = {"mode": storage_mode, "ctx": ctx}
-                if levels is not None:
-                    kwargs["levels"] = levels
-                return await store.update_search_tags(vec_uri, normalized_tags, **kwargs)
-            return await store.update_search_tags(
-                None,
-                normalized_tags,
-                mode=storage_mode,
-                targets=[(vec_uri, levels) for _, _, _, vec_uri, levels in flat_items],
-                ctx=ctx,
-            )
-
-        async def _apply_rec(store, dir_uri, dir_targets):
-            return await store.update_search_tags(
-                dir_uri.rstrip("/"),
-                normalized_tags,
-                mode=storage_mode,
-                targets=[(str(t["uri"]), t.get("levels")) for t in dir_targets],  # type: ignore[misc]
-                ctx=ctx,
-            )
-
         return await self._apply_attr_mutation(
             targets,
             attr_name="tags",
             recursive=recursive,
             is_noop=(mode == "replace" and not normalized_tags),
-            apply_flat=_apply_flat,
-            apply_recursive=_apply_rec,
+            apply_store=lambda store, uri, levels, batch: store.update_search_tags(
+                uri,
+                normalized_tags,
+                mode=storage_mode,
+                ctx=ctx,
+                **({"levels": levels} if levels is not None else {}),
+                **({"targets": batch} if batch is not None else {}),
+            ),
             build_ok=lambda uri, updated, skipped, root: self._build_tags_result(
                 uri=uri,
                 updated_uris=updated,
@@ -1777,13 +1770,6 @@ class ContentWriteCoordinator:
             strict=strict,
         )
 
-    @staticmethod
-    def _validate_metadata_mode(mode: str) -> None:
-        if mode not in {"merge", "replace", "clear"}:
-            raise InvalidArgumentError(
-                f"Invalid metadata mode: {mode}. Supported: merge, replace, clear"
-            )
-
     async def batch_set_metadata(
         self,
         *,
@@ -1796,7 +1782,7 @@ class ContentWriteCoordinator:
         """Validate and update non-indexed external metadata across 1..50 URIs."""
         if not 1 <= len(uris) <= 50:
             raise InvalidArgumentError("uris must contain between 1 and 50 items")
-        self._validate_metadata_mode(mode)
+        validate_metadata_mode(mode)
         if mode == "clear":
             normalized_metadata: dict[str, Any] = {}
             storage_mode = "replace"
@@ -1820,37 +1806,19 @@ class ContentWriteCoordinator:
             except Exception as exc:
                 ordered.setdefault(raw_uri, exc)
 
-        async def _apply_flat(store, flat_items):
-            if len(flat_items) == 1:
-                _, _, _, vec_uri, levels = flat_items[0]
-                kwargs: Dict[str, Any] = {"mode": storage_mode, "ctx": ctx}
-                if levels is not None:
-                    kwargs["levels"] = levels
-                return await store.update_index_metadata(vec_uri, normalized_metadata, **kwargs)
-            return await store.update_index_metadata(
-                None,
-                normalized_metadata,
-                mode=storage_mode,
-                targets=[(vec_uri, levels) for _, _, _, vec_uri, levels in flat_items],
-                ctx=ctx,
-            )
-
-        async def _apply_rec(store, dir_uri, dir_targets):
-            return await store.update_index_metadata(
-                dir_uri.rstrip("/"),
-                normalized_metadata,
-                mode=storage_mode,
-                targets=[(str(t["uri"]), t.get("levels")) for t in dir_targets],  # type: ignore[misc]
-                ctx=ctx,
-            )
-
         items_out, failed_out = await self._apply_attr_mutation(
             list(ordered.items()),
             attr_name="metadata",
             recursive=recursive,
             is_noop=is_noop,
-            apply_flat=_apply_flat,
-            apply_recursive=_apply_rec,
+            apply_store=lambda store, uri, levels, batch: store.update_index_metadata(
+                uri,
+                normalized_metadata,
+                mode=storage_mode,
+                ctx=ctx,
+                **({"levels": levels} if levels is not None else {}),
+                **({"targets": batch} if batch is not None else {}),
+            ),
             build_ok=lambda uri, updated, skipped, root: {
                 "uri": uri,
                 "updated_uris": updated,
