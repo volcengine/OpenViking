@@ -182,7 +182,11 @@ export function substitutePromptPlaceholders(text, config = {}) {
     ?? ''
   ).trim();
   const tools = TOOL_PLACEHOLDERS[isCompactTools(config) ? 'compact' : 'legacy'];
+  // A line that starts with {{EMAIL_APPROVE}} or {{EMAIL_DIRECT}} holds only
+  // under that agents[].emailReply mode; the other mode's lines are dropped.
+  const emailReply = config.emailReply === 'direct' ? 'DIRECT' : 'APPROVE';
   return String(text ?? '')
+    .replace(/^\{\{EMAIL_(APPROVE|DIRECT)\}\}[ \t]?(.*(?:\n|$))/gm, (_, mode, line) => (mode === emailReply ? line : ''))
     .replace(/^\{\{LARK_OWNER_CONSENT\}\}.*(?:\n|$)/gm, (line) => {
       const rule = ownerConsentLimits(config);
       return rule ? line.replace('{{LARK_OWNER_CONSENT}}', () => rule) : '';

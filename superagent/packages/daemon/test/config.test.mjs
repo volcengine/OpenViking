@@ -317,6 +317,15 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_DECISION_REMINDER_DELAY_MS/);
     setEnv('OV_SUPERAGENT_DECISION_REMINDER_DELAY_MS', undefined);
   });
+  it('keeps mail replies on owner approval unless the instance sets direct', () => {
+    setEnv('OV_SUPERAGENT_EMAIL_REPLY', undefined);
+    assert.equal(getConfig().emailReply, 'approve');
+    setEnv('OV_SUPERAGENT_EMAIL_REPLY', 'direct');
+    assert.equal(getConfig().emailReply, 'direct');
+    setEnv('OV_SUPERAGENT_EMAIL_REPLY', 'yes');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_EMAIL_REPLY/);
+    setEnv('OV_SUPERAGENT_EMAIL_REPLY', undefined);
+  });
   it('searches OV per line only on an instance that opts in; preferences need no switch', () => {
     setEnv('OV_SUPERAGENT_OV_AUTO_RECALL', undefined);
     assert.equal(getConfig().ovAutoRecall, false);

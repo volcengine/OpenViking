@@ -49,7 +49,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   owners = { lark: OWNER }, channel = 'lark', profile = undefined,
   larkMessageAccess = 'owner', onNoProgress = null, connectors: given = null, serverFence = false,
   onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, privacyConsent = undefined, listen = false, judge = false, onDelivered = null,
-  taskWorkerChoice = undefined } = {}) {
+  taskWorkerChoice = undefined, emailReply = undefined } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actions-'));
   const workspace = path.join(directory, 'workspace');
   fs.mkdirSync(workspace);
@@ -64,7 +64,8 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
     hasTurnInput: (seq) => seq === currentInput,
     config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile,
       larkMessageAccess, serverFence, ...(privacyConsent !== undefined ? { privacyConsent } : {}), ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
-      ...(scheduler !== undefined ? { scheduler } : {}), ...(taskWorkerChoice !== undefined ? { taskWorkerChoice } : {}) },
+      ...(scheduler !== undefined ? { scheduler } : {}), ...(taskWorkerChoice !== undefined ? { taskWorkerChoice } : {}),
+      ...(emailReply !== undefined ? { emailReply } : {}) },
     store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress, onStaleDecision,
     onDelivered, listen: listenFile,
     logger: { debug() {}, info: record('info'), warn: record('warn'), error: record('error'), child() { return this; } },
@@ -1977,6 +1978,42 @@ describe('owner notices and owner-only actions', () => {
     await assert.rejects(call('reply_message', { message_id: 'mail:1:9', markdown: 'x', decision_id: 'imap:1:9' }),
       (error) => error.code === 'invalid_target' && /no address to reply to/.test(error.message));
     assert.equal(connectors.calls.length, 3);
+  });
+
+  it('sends a mail reply at once, with no card, when the owner turned confirmation off', async (t) => {
+    const { store, call, connectors } = setup(t, { ids: ['lark', 'email'], profile: PROFILE, emailReply: 'direct',
+      run: (connector) => (connector === 'email' ? { sent: true } : { message_id: CARD, chat_id: 'oc_p2p12345678' }) });
+    store.ingest(chatEvent({ messageId: 'om_hello12345678', eventId: 'evt-hello', chatId: 'oc_p2p12345678', senderId: OWNER.id }));
+    store.ingest(mailEvent({ uid: 7 }));
+
+    // The mail event itself may answer: no owner press, no card.
+    const result = await call('reply_message', { message_id: 'mail:1:7', markdown: '周四可以。', decision_id: 'imap:1:7' });
+    assert.match(result.text, /^Mail reply sent to alice@example\.com, subject "Re: 周四开会？"\. It went out as the owner without their confirmation/);
+    assert.deepEqual(connectors.calls.map(({ connector, action, input }) => [connector, action, input.message_id, input.content, input.to]), [
+      ['email', 'message.reply', 'mail:1:7', { type: 'markdown', text: '周四可以。' }, ['alice@example.com']],
+    ]);
+    assert.equal(store.db.prepare('SELECT count(*) AS n FROM lark_cards').get().n, 0);
+
+    // The same reply again is the same delivery: one mail.
+    const again = await call('reply_message', { message_id: 'mail:1:7', markdown: '周四可以。', decision_id: 'imap:1:7' });
+    assert.match(again.text, /already sent earlier/);
+    assert.equal(connectors.calls.length, 1);
+
+    // What a draft refuses, a direct reply refuses too, and nothing goes out.
+    await assert.rejects(call('reply_message', { source: 'email', message_id: 'mail:9:9', markdown: 'x', decision_id: 'evt-hello' }),
+      (error) => error.code === 'invalid_target');
+    await assert.rejects(call('reply_message', { message_id: 'mail:1:7', file_path: 'a.txt', decision_id: 'imap:1:7' }),
+      (error) => error.code === 'invalid_content');
+    store.ingest(mailEvent({ uid: 8, thread: 'gmail:108', reply: { subject: 'Re: x', recipients: 21 } }));
+    store.ingest(mailEvent({ uid: 9, thread: 'gmail:109', reply: { subject: 'Re: x', to: [] } }));
+    await assert.rejects(call('reply_message', { message_id: 'mail:1:8', markdown: 'x', decision_id: 'imap:1:8' }),
+      (error) => error.code === 'unsupported' && /replies to go to 21 addresses/.test(error.message));
+    await assert.rejects(call('reply_message', { message_id: 'mail:1:9', markdown: 'x', decision_id: 'imap:1:9' }),
+      (error) => error.code === 'invalid_target' && /no address to reply to/.test(error.message));
+    // A mail event still reaches no chat: only its own reply, or the owner.
+    await assert.rejects(call('send_message', { chat_id: 'oc_group12345678', markdown: 'x', decision_id: 'imap:1:9' }),
+      (error) => error.code === 'owner_only');
+    assert.equal(connectors.calls.length, 1);
   });
 
   it('answers each mail from the mailbox it arrived in, and the card says which', async (t) => {

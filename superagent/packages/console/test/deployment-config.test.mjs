@@ -605,6 +605,7 @@ test('connects mailboxes only together with the email connector, each account fi
   const mailboxes = [{ id: 'email-gmail', config: '/srv/superagent/secrets/beta-gmail.json' }, { id: 'email-qq', config: '/srv/superagent/secrets/beta-qq.json' }];
   manifest.agents[1].connectors = ['email', 'lark'];
   manifest.agents[1].emailAccounts = mailboxes;
+  manifest.agents[1].emailReply = 'direct';
   withManifest(manifest, (manifestPath) => {
     const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_EMAIL_ACCOUNTS_JSON: '[]' };
     const deployment = loadDeploymentManifest(env);
@@ -613,8 +614,11 @@ test('connects mailboxes only together with the email connector, each account fi
     applyDeploymentAgentEnv(env, deployment, 'beta');
     assert.equal(env.OV_SUPERAGENT_CONNECTORS_JSON, '["email","lark"]');
     assert.deepEqual(JSON.parse(env.OV_SUPERAGENT_EMAIL_ACCOUNTS_JSON), mailboxes);
+    // Opt-in per instance; never inherited from the shell or another instance.
+    assert.equal(env.OV_SUPERAGENT_EMAIL_REPLY, 'direct');
     applyDeploymentAgentEnv(env, deployment, 'gamma');
     assert.equal(env.OV_SUPERAGENT_EMAIL_ACCOUNTS_JSON, undefined);
+    assert.equal(env.OV_SUPERAGENT_EMAIL_REPLY, 'approve');
   });
   for (const [mutate, error] of [
     [(agent) => { agent.connectors = ['lark', 'email']; }, /emailAccounts and the email connector must be configured together/],
@@ -657,6 +661,7 @@ test('OV memory is the daemon\'s; per-line search and Skill push are opt-in; any
     assert.equal(env.OPENVIKING_MEMORY_ENABLED, '0');
     assert.equal(env.OPENVIKING_AUTO_RECALL, '0');
     assert.equal(env.OV_SUPERAGENT_OV_AUTO_RECALL, 'false');
+    assert.equal(env.OV_SUPERAGENT_EMAIL_REPLY, 'approve');
     assert.equal(env.OV_SUPERAGENT_OV_SKILL_RECALL, 'false');
     assert.equal(env.OV_SUPERAGENT_OV_RECALL_SCOPE, undefined);
     assert.equal(env.OV_SUPERAGENT_OV_REMEMBER, undefined);
@@ -1070,6 +1075,11 @@ test('rejects missing and invalid manifest fields instead of guessing', () => {
       name: 'OV configuration is required',
       mutate: (manifest) => { delete manifest.agents[0].ovConfig; },
       error: /agents\[0\]\.ovConfig is required/,
+    },
+    {
+      name: 'mail reply mode needs the email connector',
+      mutate: (manifest) => { manifest.agents[0].emailReply = 'direct'; },
+      error: /agents\[0\]\.emailReply is only used by the email connector/,
     },
     {
       name: 'recall must be a JSON boolean',
