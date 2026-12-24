@@ -178,7 +178,8 @@ describe('conversation policy assemble', () => {
     for (const policy of [router, worker]) {
       assert.match(policy, /standing preferences about which materials may be shared with whom/);
       assert.match(policy, /source, actual contents and intended audience/);
-      assert.doesNotMatch(policy, /missing external tag|Absence of the tag does not prove/i);
+      assert.match(policy, /Without a trusted audience tag, assume the group may include outsiders/);
+      assert.match(policy, /including the existence of another conversation, say only that some content was omitted/);
       assert.doesNotMatch(policy, /experiment configurations|evaluation traces|experiment platform/i);
       assert.match(policy, /Redact protected content and share the rest when possible/);
       assert.doesNotMatch(policy, /never reveal [^\n]*configurations, raw logs/);

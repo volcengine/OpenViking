@@ -22,8 +22,8 @@ function setup(t, { now = Date.now } = {}) {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'task-commands-'));
   t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
   const db = new DatabaseSync(':memory:');
-  db.exec(`CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, message_id TEXT);
-    CREATE TABLE outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT);
+  db.exec(`CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, message_id TEXT, event_json TEXT, chat_id TEXT, connector_instance TEXT, kind TEXT);
+    CREATE TABLE outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT, status TEXT, summary TEXT);
     CREATE TABLE chat_sources (chat_id TEXT PRIMARY KEY, name TEXT);
     INSERT INTO chat_sources VALUES ('oc_group', 'OpenViking 用户群');`);
   const turns = [];

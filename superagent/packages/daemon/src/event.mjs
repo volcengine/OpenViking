@@ -72,8 +72,8 @@ export function normalizeEvent(input) {
     type: identifier(value.conversation.type, 'conversation type', 64),
     tenant_id: optionalId(value.conversation.tenant_id, 'tenant id'),
     thread_id: optionalId(value.conversation.thread_id, 'thread id'),
-    // People from outside the owner's organization are in it.
-    ...(value.conversation.external === true ? { external: true } : {}),
+    // Omission means unknown. Only an explicit boolean can establish the audience.
+    ...(typeof value.conversation.external === 'boolean' ? { external: value.conversation.external } : {}),
   };
   const mentions = value.message?.mentions ?? [];
   if (!Array.isArray(mentions) || mentions.length > 100) throw new Error('invalid mentions');
@@ -120,7 +120,7 @@ export function normalizeEvent(input) {
     rootId: message?.root_id ?? null, parentId: message?.parent_id ?? null,
     threadRootId: message?.thread_root_id ?? null, mentions: message?.mentions ?? [],
     senderId: actor?.id ?? null, senderType: actor?.type ?? null, senderName: actorName,
-    external: conversation?.external === true,
+    external: conversation?.external,
   };
 }
 

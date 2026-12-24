@@ -186,9 +186,10 @@ Chat events additionally carry optional structured fields:
 }
 ```
 
-`conversation.external: true` marks a conversation that includes people from
-outside the owner's organization (a Slack Connect channel); the model sees it as
-`external=true`.
+Set `conversation.external` to a boolean only when the provider identifies
+the audience. Lark reads `external` from the bot's group lookup and Slack uses
+`is_ext_shared_channel`. The model sees `external=true` or `external=false`.
+Omit the field when unknown. A group with no tag may include outsiders.
 
 Two optional booleans in `data` tell the Core what only the Connector can see
 about a group line. The Core rejects an event whose value is not a boolean.

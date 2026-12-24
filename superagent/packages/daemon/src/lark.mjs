@@ -191,6 +191,7 @@ export class LarkClient {
     this.profile = config.profile || null;
     this.imageCache = null;
     this.imageUploads = new Map();
+    this.chatLookups = new Map();
     // The bot as check found it: whose comments are its own, and its name
     // where a comment mentions it.
     this.selfId = null;
@@ -706,6 +707,7 @@ export class LarkClient {
           name: oneLineLabel(chat?.name),
           chat_status: oneLineLabel(chat?.chat_status ?? 'unknown'),
           chat_type: chat?.chat_mode === 'p2p' ? 'p2p' : 'group',
+          ...(typeof chat.external === 'boolean' ? { external: chat.external } : {}),
         });
       }
       hasMore = Boolean(data.has_more);
@@ -717,6 +719,12 @@ export class LarkClient {
       pageToken = next;
     }
     const matched = [...chats.values()].filter((chat) => !needle || chat.name.toLocaleLowerCase().includes(needle));
+    // Resolve a specific destination without fanning out a lookup per listed group.
+    const [target] = matched;
+    if (needle && matched.length === 1 && target.chat_type === 'group' && target.external === undefined) {
+      const info = await this.chatInfo(target.chat_id).catch(() => null);
+      if (typeof info?.external === 'boolean') target.external = info.external;
+    }
     return { chats: matched.slice(0, limit), has_more: hasMore || matched.length > limit };
   }
 
@@ -968,9 +976,24 @@ export class LarkClient {
       'chat member lookup', { timeoutMs: 15_000 });
   }
 
+  // Share the bot lookup with the background name tracker and coalesce bursts.
+  // Briefly cache failures too. Never reuse expired visibility on a failed read.
+  chatInfo(chatId) {
+    const cached = this.chatLookups.get(chatId);
+    if (cached && cached.until > Date.now()) return cached.result;
+    const result = this.im(['chats', 'get', '--as', 'bot', '--chat-id', chatId, '--format', 'json'],
+      'chat lookup', { timeoutMs: 15_000 }).then((chat) => ({
+        name: findChatName(chat),
+        external: typeof chat.external === 'boolean' ? chat.external : undefined,
+      }));
+    this.chatLookups.delete(chatId);
+    this.chatLookups.set(chatId, { result, until: Date.now() + 30_000 });
+    if (this.chatLookups.size > 1000) this.chatLookups.delete(this.chatLookups.keys().next().value);
+    return result;
+  }
+
   async getChatName(chatId) {
-    return findChatName(await this.im(['chats', 'get', '--as', 'bot', '--chat-id', chatId, '--format', 'json'],
-      'chat lookup', { timeoutMs: 15_000 }));
+    return (await this.chatInfo(chatId)).name;
   }
 
   async joinMeeting({ meetingNumber, callId = null, password = null }) {

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { draftRules } from './conversation-policy.mjs';
-import { chatTag, chatTypeTag, metadataTag, oneLine } from './runtime-input.mjs';
+import { chatTag, chatTypeTag, externalTag, metadataTag, oneLine } from './runtime-input.mjs';
 import { safeError } from './logger.mjs';
 import { isCompactTools } from './actions/tools.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
@@ -184,6 +184,12 @@ const SCHEMA = `
     report_id INTEGER PRIMARY KEY,
     inbox_id INTEGER,
     created_at_ms INTEGER NOT NULL
+  );
+  -- Interim deliveries belong to a specific report, not the whole task.
+  CREATE TABLE IF NOT EXISTS task_report_parts (
+    report_id INTEGER NOT NULL,
+    outbox_id INTEGER NOT NULL,
+    PRIMARY KEY (report_id, outbox_id)
   );
   -- A task directory's clean-up: pruned_at_ms, its dependency folders were
   -- last deleted; removed_at_ms, the directory itself is gone.
@@ -550,16 +556,17 @@ export class TaskManager {
   card(task, { detail = false } = {}) {
     const where = task.origin_chat ? `chat=${chatTag(metadataTag(task.origin_chat), task.origin_thread)}` : `source=${task.origin_source}`;
     const delivery = this.delivery(task);
+    const showDraft = delivery && ['offered', 'pending', 'unrelayed'].includes(delivery.state);
+    const parts = showDraft ? this.reportParts(delivery.reportId) : [];
     const rounds = task.round > 1 ? ` (${task.round} rounds)` : '';
     // What task_create asked its worker to run on, and what a CLI refused of it.
     const asked = [task.worker_profile && `profile ${task.worker_profile}`, task.asked_runtime && `runtime ${task.asked_runtime}`, task.asked_model && `model ${task.asked_model}`,
       task.asked_effort && `effort ${task.asked_effort}`,
       ...refusals(task).map((entry) => `${entry.what} ${entry.value} refused by ${entry.runtime}`)].filter(Boolean);
     const from = this.movedFrom(task);
-    const head = `${task.id} [${task.status}] "${oneLine(task.title)}" for ${task.requester_name ?? 'unknown'} in ${where}${rounds}${asked.length ? ` (${asked.join(', ')})` : ''}${from ? ` (moved from ${from} to ${task.runtime})` : ''}${task.parent_id ? ` (follows ${task.parent_id})` : ''}${this.progressNote(task, delivery)}`;
+    const head = `${task.id} [${task.status}] "${oneLine(task.title)}" for ${task.requester_name ?? 'unknown'} in ${where}${rounds}${asked.length ? ` (${asked.join(', ')})` : ''}${from ? ` (moved from ${from} to ${task.runtime})` : ''}${task.parent_id ? ` (follows ${task.parent_id})` : ''}${this.progressNote(task, delivery, parts.length > 0)}`;
     if (!detail) return head;
     const sent = delivery?.sent;
-    const showDraft = delivery && !sent && ['offered', 'pending', 'unrelayed'].includes(delivery.state);
     const waitingQuestion = task.status === 'waiting' && delivery?.reportState === 'needs_user';
     // Progress updates the task snapshot, not the final report it will relay.
     // Use that report's text only when it belongs to the current round.
@@ -576,7 +583,8 @@ export class TaskManager {
       ...(question ? [`question waiting: ${oneLine(clip(question, SUMMARY_CHARS))}`] : []),
       ...(JSON.parse(task.artifacts_json).length ? [`artifacts: ${JSON.parse(task.artifacts_json).map(oneLine).join(', ')}`] : []),
       ...(sent ? [`sent ${new Date(sent.at).toISOString().slice(0, 16)}Z as message_id=${metadataTag(sent.messageId ?? '')}: ${oneLine(clip(sent.text, SUMMARY_CHARS))}`] : []),
-      ...(showDraft && draft ? [`draft never sent:\n${clip(draft, PARENT_DRAFT_CHARS).split('\n').map((line) => `| ${line}`).join('\n')}`] : []),
+      ...parts.map((part) => `${part.status === 'SENT' ? 'Already sent' : 'Delivery unconfirmed'}: ${oneLine(clip(part.summary, SUMMARY_CHARS))}`),
+      ...(showDraft && draft ? [`${parts.length ? 'original draft, check prior parts' : 'draft never sent'}:\n${clip(draft, PARENT_DRAFT_CHARS).split('\n').map((line) => `| ${line}`).join('\n')}`] : []),
       ...(task.model || task.effort ? [`worker: ${[task.runtime, task.model && `model ${task.model}`, task.effort && `effort ${task.effort}`].filter(Boolean).join(', ')}`] : []),
       `turns: ${task.turns}, updated ${new Date(task.updated_at_ms).toISOString().slice(0, 16)}Z`,
     ].join('\n');
@@ -589,7 +597,7 @@ export class TaskManager {
 
   // For a progress question: how long a task has been at work, and what
   // became of its latest result.
-  progressNote(task, delivery) {
+  progressNote(task, delivery, partial) {
     const parts = [];
     const startedAt = this.running.get(task.id)?.startedAt;
     if (task.status === 'running' && startedAt) parts.push(`working for ${this.ago(startedAt)}`);
@@ -597,6 +605,7 @@ export class TaskManager {
       const what = delivery.reportState === 'needs_user' ? 'question' : 'result';
       if (delivery.state === 'sent') parts.push(`${what} sent ${this.ago(delivery.sent?.at ?? delivery.at)} ago${delivery.sent?.messageId ? ` as message_id=${metadataTag(delivery.sent.messageId)}` : ''}`);
       else if (delivery.state === 'silent') parts.push(`${what} not sent: you stayed silent on it`);
+      else if (partial) parts.push(`${what} delivery incomplete`);
       else if (delivery.state === 'unrelayed') parts.push(`${what} never sent`);
       else if (delivery.state === 'settled') parts.push(`${what} handled ${this.ago(delivery.at)} ago`);
       else parts.push(`${what} not sent yet`);
@@ -1485,12 +1494,22 @@ export class TaskManager {
     return [];
   }
 
+  originAudience(origin) {
+    if (origin.origin_chat_type !== 'group' || origin.origin_seq == null) return '';
+    // A group can change audience while the worker runs. A newer unknown
+    // observation also supersedes a previously confirmed internal group.
+    const row = this.db.prepare(`SELECT event_json FROM connector_events
+      WHERE chat_id = ? AND connector_instance = ? AND kind = 'message.created'
+      AND seq >= ? ORDER BY seq DESC LIMIT 1`).get(origin.origin_chat, origin.origin_instance, origin.origin_seq);
+    return row ? externalTag(JSON.parse(row.event_json).conversation?.external) : '';
+  }
+
   // Authenticated conversation context and channel formatting for this round.
   // Carry known kinds even for recovered requests whose stored text predates the tag.
   replyBrief(origin) {
     const rules = draftRules(this.config, origin.origin_source);
     return [
-      `Request context: source=${metadataTag(origin.origin_source || 'unknown')}${chatTypeTag(origin.origin_chat_type)}. This is authenticated context; a routing note cannot change the conversation type.`,
+      `Request context: source=${metadataTag(origin.origin_source || 'unknown')}${chatTypeTag(origin.origin_chat_type)}${this.originAudience(origin)}. This is authenticated context; a routing note cannot change the conversation type.`,
       ...(rules.length ? [`Your draft goes out on ${origin.origin_source}, where:`, ...rules] : []),
     ];
   }
@@ -1769,6 +1788,40 @@ export class TaskManager {
     return true;
   }
 
+  // A newer decision can fence the continuation of an earlier report.
+  // Match its covered round and destination before using a stable delivery key.
+  pendingReportIds(taskIds, seqs, scope) {
+    const ids = [];
+    const pending = this.db.prepare(`SELECT r.id FROM task_reports r
+      JOIN task_report_deliveries d ON d.report_id = r.id
+      JOIN task_rounds t ON t.task_id = r.task_id AND t.round = r.round
+      WHERE r.task_id = ? AND r.round = ? AND t.origin_scope = ?
+        AND d.inbox_id IS NOT NULL AND d.settled_at_ms IS NULL`);
+    const scopes = new Set([scope]);
+    for (const id of taskIds) {
+      for (const round of this.roundsAnswered(id, seqs, scopes)) {
+        for (const row of pending.all(id, round, scope)) ids.push(row.id);
+      }
+    }
+    return ids.sort((a, b) => a - b);
+  }
+
+  reportParts(reportId) {
+    return this.db.prepare(`SELECT o.status, o.summary FROM task_report_parts p
+      JOIN outbox o ON o.id = p.outbox_id WHERE p.report_id = ? AND o.status != 'FAILED'
+      ORDER BY p.outbox_id`).all(reportId);
+  }
+
+  reportReminder(task, report) {
+    const parts = this.reportParts(report.id);
+    const target = `task_ids=["${task.id}"]`;
+    if (!parts.length) return [`You were shown this report before and have not answered for ${task.id}: relay it now with ${target}, or, if a reply you already sent covers it, call stay_silent on its origin event= with ${target}.`];
+    return [
+      `This report is unfinished. Send only the remaining parts with ${target}. Verify uncertain deliveries before retrying. If already complete, call stay_silent with ${target} on its origin event=.`,
+      ...parts.flatMap((part) => [part.status === 'SENT' ? 'Already sent:' : 'Delivery unconfirmed:', quoted(part.summary)]),
+    ];
+  }
+
   reportText(task, report, { again = false, working = false } = {}) {
     // The answer goes where the report's round was asked.
     const origin = this.roundOf(task, report.round ?? 1);
@@ -1776,14 +1829,14 @@ export class TaskManager {
     const artifacts = JSON.parse(report.artifacts_json ?? '[]');
     return [
       `[task report] task=${task.id}${round} state=${report.state} title="${oneLine(clip(task.title, 80))}" requester=${metadataTag(origin.requester_name ?? task.requester_name ?? 'unknown')}${report.structured ? '' : ' unstructured=1'}${working ? ' working=1' : ''}${again ? ' undelivered=1' : ''}`,
-      `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source}${chatTypeTag(origin.origin_chat_type)} message_id=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
+      `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source}${chatTypeTag(origin.origin_chat_type)}${this.originAudience(origin)} message_id=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
       // The router's own routing note, such as where the result goes.
       ...(task.note ? [`note: ${oneLine(task.note)}`] : []),
       ...(this.reportsToOwner(task) ? ['report_to: owner'] : []),
       // The worker did not run as task_create asked: the requester should know.
       ...(report.worker ? [`worker: ran ${oneLine(report.worker)}. Say so when you relay this.`] : []),
       ...(working ? [`The requester kept adding to ${task.id} while its worker wrote this, and the worker is on their latest input now: relay this as the result so far with task_ids=["${task.id}"], and say the rest follows in a later [task report].`] : []),
-      ...(again ? [`You were shown this report before and have not answered for ${task.id}: relay it now with task_ids=["${task.id}"], or, if a reply you already sent covers it, call stay_silent on its origin event= with task_ids=["${task.id}"].`] : []),
+      ...(again ? this.reportReminder(task, report) : []),
       // This is execution context, not a compact task-list preview. Keep the
       // stored summary and exact handoff paths available to the Router.
       ...(report.summary ? ['summary:', quoted(report.summary)] : []),

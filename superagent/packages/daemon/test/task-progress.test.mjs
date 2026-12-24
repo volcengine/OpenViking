@@ -224,6 +224,57 @@ test('a completed report can span replies with progress disabled and settles onl
   assert.deepEqual(s.replies().map(({ input }) => input.content.text), ['Findings', 'Evidence']);
 });
 
+test('a newer thread input interrupts delivery and reoffers only the outstanding work', async (t) => {
+  const s = setup(t, { enabled: false, eventFields: { external: true } });
+  const id = await s.start();
+  assert.match(s.turns[0].prompt, /Request context: .*external=true/);
+  await s.report({ state: 'done', draft: 'Findings and evidence' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  const entry = s.inbox.entries.find((item) => item.meta.kind === 'task.report');
+  assert.match(entry.item.text, /origin: .*external=true/);
+  s.inbox.remove([entry]);
+  const target = {
+    source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
+    decision_id: s.accepted.eventId, covers: [s.accepted.eventId], task_ids: [id],
+  };
+  const first = { ...target, markdown: 'Findings', interim: true };
+  await s.call('reply_message', first);
+  const detail = s.tasks.card(s.tasks.get(id), { detail: true });
+  assert.match(detail, /Already sent: Findings/);
+  assert.doesNotMatch(detail, /draft never sent|result not sent yet/);
+  const next = s.store.ingest(chatEvent({ eventId: 'evt-next', messageId: 'om_next', chatId: GROUP,
+    chatType: 'group', threadId: s.accepted.threadId, createTimeMs: s.time.now() + 1 })).inbound;
+  await assert.rejects(s.call('reply_message', { ...target, markdown: 'Evidence' }), /newer/i);
+  assert.equal(s.tasks.routerTurnEnded({ receiptIds: [entry.item.receiptId] }), 1);
+  const retry = s.inbox.entries.find((item) => item.meta.kind === 'task.report');
+  assert.match(retry.item.text, /Already sent:\n\| Findings/);
+  assert.doesNotMatch(retry.item.text, /have not answered|external=/);
+  const duplicate = await s.call('reply_message', { ...first, decision_id: next.eventId });
+  assert.equal(duplicate.data.duplicate, true);
+  await s.call('reply_message', { ...target, decision_id: next.eventId, markdown: 'Evidence' });
+  assert.deepEqual(s.replies().map(({ input }) => input.content.text), ['Findings', 'Evidence']);
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
+});
+
+test('an unconfirmed report part is not presented as sent on retry', async (t) => {
+  const s = setup(t, { connectorSend: () => { throw new Error('connector timed out'); } });
+  const id = await s.start();
+  await s.report({ state: 'done', draft: 'Results' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  const entry = s.inbox.entries.find((item) => item.meta.kind === 'task.report');
+  s.inbox.remove([entry]);
+  await assert.rejects(s.call('reply_message', {
+    source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
+    decision_id: s.accepted.eventId, task_ids: [id], markdown: 'Part one', interim: true,
+  }), /timed out/);
+  assert.equal(s.tasks.routerTurnEnded({ receiptIds: [entry.item.receiptId], ok: false }), 1);
+  const retry = s.inbox.entries.find((item) => item.meta.kind === 'task.report');
+  assert.match(retry.item.text, /Delivery unconfirmed:\n\| Part one/);
+  assert.doesNotMatch(retry.item.text, /Already sent:/);
+});
+
 test('a later one waits five minutes from the last one handed over, and a newer one replaces the one waiting', async (t) => {
   const s = setup(t);
   const id = await s.start();

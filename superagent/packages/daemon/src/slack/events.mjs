@@ -154,7 +154,7 @@ export function normalizeMessage(payload, { account, instance = 'slack', agentNa
     subject: { type: 'conversation', id: event.channel },
     actor: { id: authorId, type: bot ? 'bot' : 'user', ...(authorName ? { name: authorName } : {}) },
     conversation: { id: event.channel, type: CHANNEL_TYPES[event.channel_type], tenant_id: account.teamId,
-      thread_id: threadTs, ...(payload.is_ext_shared_channel === true ? { external: true } : {}) },
+      thread_id: threadTs, ...(typeof payload.is_ext_shared_channel === 'boolean' ? { external: payload.is_ext_shared_channel } : {}) },
     message: {
       id, type: attached.length ? (attached.every((file) => file.kind === 'image') ? 'image' : 'file') : 'text',
       parent_id: rootId, root_id: rootId, thread_root_id: rootId,
