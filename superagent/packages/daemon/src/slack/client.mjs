@@ -231,7 +231,7 @@ export class SlackClient {
       || page.channels.some(chat => !validChannel(chat?.id))) throw new Error('Slack returned an invalid conversation list');
     const chats = page.channels.filter(chat => !chat.is_im && chat.is_member !== false && !chat.is_archived)
       .map(chat => ({ chat_id: chat.id, name: cleanName(chat.name), chat_status: 'normal',
-        tenant_key: this.account.teamId, external: chat.is_ext_shared === true }))
+        tenant_key: this.account.teamId, ...(typeof chat.is_ext_shared === 'boolean' ? { external: chat.is_ext_shared } : {}) }))
       .filter(chat => (chat.name ?? '').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
     return { chats, ...pagination(page, cursor) };
   }

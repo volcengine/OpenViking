@@ -264,6 +264,12 @@ requests up to two lines before and after it in the same file. Grep keeps live `
 A nonzero `failed_sessions` or `truncated: true` means incomplete results.
 Use a narrower query if OV reaches its 256-hit limit per session.
 
+The first line of each tool response is pagination metadata in JSON. The
+body fragment follows the first newline. Concatenate the fragments within
+each batch to reconstruct the original JSON. Offsets count UTF-16 code units.
+Pages keep surrogate pairs intact, so a page with `max_chars=1` can contain
+two code units for a single character.
+
 Continue with the returned cursor until `next_cursor` is null. Repeating
 options is allowed if they match the initial request, including defaults
 (`include_past_sessions=false`, `list_archives=false`, `max_chars=8000`).

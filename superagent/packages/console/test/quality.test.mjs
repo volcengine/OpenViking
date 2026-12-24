@@ -159,7 +159,7 @@ test('channel, chat and owner notices cannot stand in for the original user resp
     UPDATE outbox SET payload_json='{"message_id":"msg6"}' WHERE id=6;
   `);
   const hits = await check(db,agent);
-  assert.deepEqual(hits('unanswered'),[4,3,2,1]);
+  assert.deepEqual(hits('silentMention'),[4,3,2,1]);
   assert.deepEqual(hits('firstSlow'),[5]);
 });
 
@@ -318,7 +318,43 @@ test('mentions allow coverage, handoff, reactions, supersession and observation 
   for (const seq of [3,4,5,6,8]) add(seq,'agent.steered',null,{input:input(seq,'me')});
   add(6,'delivery.silent','SUPERSEDED',{decisionSeq:6});
   add(2,'agent.steered',null,{input:input(8,'me')});
-  assert.deepEqual((await check(db,agent))('unanswered'),[1]);
+  const hits = await check(db,agent);
+  assert.deepEqual(hits('unanswered'),[]);
+  assert.deepEqual(hits('silentMention'),[1]);
+  assert.deepEqual(hits('sharedMention'),[3]);
+});
+
+test('direct mentions distinguish blocked replies, absent decisions, silence and explicit coverage', async t => {
+  const {db,agent} = fixture(t);
+  db.exec(`
+    ALTER TABLE connector_events ADD COLUMN conv_key;
+    UPDATE connector_events SET conv_key='room';
+    UPDATE activities SET detail_json='{"address":{"mention":"me","replyToBot":false}}';
+    ALTER TABLE decisions ADD COLUMN covered_by;
+    DELETE FROM decisions WHERE seq IN (1,2);
+    UPDATE decisions SET outcome='delivered' WHERE seq IN (4,5);
+    UPDATE decisions SET covered_by='event5' WHERE seq=4;
+    UPDATE connector_events SET kind='message.reaction.created' WHERE seq=7;
+    UPDATE decisions SET covered_by='event7' WHERE seq=6;
+    ALTER TABLE outbox ADD COLUMN caller;
+    INSERT INTO outbox VALUES (1,5,'message.reply','SENT',150,'agent');
+    UPDATE connector_events SET conv_key='other' WHERE seq=2;
+    UPDATE connector_events SET received_at_ms=999999 WHERE seq=8;
+  `);
+  const add=activities(db);
+  for (const seq of [1,3,4,5,8]) add(seq,'delivery.blocked','BLOCKED',{code:'stale_decision',tool:'reply_message',decisionSeq:seq});
+  add(2,'delivery.blocked','BLOCKED',{code:'stale_decision',tool:'react_to_message'});
+  add(5,'agent.turn_completed','completed',{inboundSeqs:[1,2,3,4,5,6]});
+  db.close();
+  const data=await qualityReader({start:0,end:1000000})(agent,1);
+  const flags=seq=>data.rows.find(r=>r.seq===seq)?.flags;
+  assert.deepEqual(flags(1),{blockedReply:{id:101,later:5}});
+  assert.equal(flags(2).unanswered.later,undefined);
+  assert.deepEqual(flags(3),{silentMention:3});
+  assert.deepEqual(flags(4),{sharedMention:{seq:5,decision:'delivered'}});
+  assert.deepEqual(flags(6),{sharedMention:{seq:7,decision:'silent'}});
+  assert.equal(data.counts.speech,5);
+  assert.equal(data.counts.priority,1);
 });
 
 test('tool failures follow call ids across steering, ignore successes, clipped arguments and scores', async (t) => {
@@ -547,7 +583,8 @@ test('OV failures are classified by status or network cause, never by the server
   const {db,agent} = fixture(t);
   const add = activities(db);
   const keywords = '(HTTP 400): INVALID_ARGUMENT: Keyword search is not supported by the configured vector backend, '
-    + 'or full-text indexing is not enabled for the content field. For semantic matches use openviking_find.';
+    + 'or full-text indexing is not enabled for the content field. For semantic matches use openviking_find. '
+    + 'For exact text matches use openviking_search with search_type="grep".';
   const errors = [
     [1,'openviking_search',keywords],
     [2,'openviking_find','(HTTP 500): INTERNAL: value must be a string'],
@@ -569,6 +606,21 @@ test('OV failures are classified by status or network cause, never by the server
   assert.deepEqual(hits('toolDenied'),[6]);
   assert.deepEqual(hits('toolTimeout'),[4]);
   assert.deepEqual(hits('toolUnavailable'),[5,3,2]);
+});
+
+test('consecutive empty grep and glob searches trigger searchEmpty', async (t) => {
+  const {db,agent} = fixture(t);
+  const add = activities(db);
+  for (const [id,output] of [
+    ['g1','No grep matches found under viking://~/.'],
+    ['g2','No files matched "*.yaml" under viking://~/.'],
+  ]) {
+    const info = {runtime:'pi',toolId:id,toolName:'openviking_search'};
+    add(1,'agent.tool_called','RUNNING',info);
+    add(1,'agent.tool_completed','COMPLETED',{...info,output});
+  }
+  const hits = await check(db,agent);
+  assert.deepEqual(hits('searchEmpty'),[1]);
 });
 
 test('first response excludes daemon notices and reactions, feedback requires a direct address', async (t) => {
@@ -652,4 +704,82 @@ test('feedback uses recorded recipients before legacy text and shows gaps in add
   assert.deepEqual(data.coverage.address,{recorded:4,legacy:2,unknown:1});
   assert.deepEqual(data.rows.filter(r=>r.flags.complaint).map(r=>[r.seq,r.addressSource]),
     [[6,'legacy'],[4,'recorded'],[1,'recorded']]);
+});
+
+test('timer validation uses rejected fields, never echoed arguments or unrelated tools', async (t) => {
+  const {db,agent} = fixture(t);
+  const fail = (seq,error,toolName='mcp__personal_agent__create_timer') =>
+    add(seq,'agent.tool_completed','FAILED',{toolId:String(seq),toolName,error});
+  const add = activities(db);
+  fail(1,'delivery must be {mode:"owner"} or {mode:"chat", source, chat_id}');
+  fail(2,'schedule.interval_ms must be a positive integer');
+  fail(3,'Validation failed for tool "create_timer":\n  - delivery.mode: missing\n  - schedule.days[0]: invalid');
+  fail(4,'run_at has an invalid format');
+  fail(5,'mode is required');
+  fail(6,'Invalid arguments\nReceived arguments:\ndelivery.mode: private-query');
+  fail(8,'mode is required','reply_message');
+  const hits = await check(db,agent);
+  assert.deepEqual(hits('timerSchedule'),[4,3,2]);
+  assert.deepEqual(hits('timerDelivery'),[5,3,1]);
+  assert.deepEqual(hits('toolArgs'),[6,5,4,3,2,1]);
+});
+
+test('message query output limits require an explicit CLI signal', async (t) => {
+  const {db,agent} = fixture(t);
+  const add = activities(db);
+  const fail = (seq,toolName,error) => add(seq,'agent.tool_completed','FAILED',{toolId:String(seq),toolName,error});
+  fail(1,'list_chat_messages','lark-cli list chat messages returned invalid JSON');
+  fail(2,'search_messages','lark-cli search messages exceeded the output limit. Retry with a smaller limit.');
+  fail(3,'list_thread_messages','lark-cli list thread messages exceeded the output limit.');
+  fail(4,'reply_message','lark-cli list chat messages returned invalid JSON');
+  fail(5,'search_messages','Invalid arguments: malformed JSON');
+  const hits = await check(db,agent);
+  assert.deepEqual(hits('queryLimit'),[3,2]);
+  assert.deepEqual(hits('queryJson'),[1]);
+});
+
+test('compact failures follow the called operation across steering and require provider evidence', async (t) => {
+  const {db,agent} = fixture(t);
+  const add = activities(db);
+  function fail(seq, name, action, error) {
+    const info = {toolName:'mcp__personal_agent__'+name,toolId:name+seq,runtime:'codex'};
+    const input = {action,query:'private-query'};
+    add(seq,'agent.tool_called','RUNNING',{...info,input:seq%2 ? JSON.stringify(input) : input});
+    add(8,'agent.tool_completed','FAILED',{...info,error});
+  }
+  fail(1,'timer','create','a once schedule needs run_at');
+  fail(2,'timer','create','weekly schedule needs day_of_week or days');
+  fail(3,'timer','create','timezone is invalid');
+  fail(4,'timer','create','delivery.mode must be "owner" or "chat"');
+  fail(5,'timer','finish','delivery.mode is required');
+  fail(6,'timer','list','timezone is invalid');
+  add(8,'agent.tool_completed','FAILED',{toolName:'timer',toolId:'orphan',error:'schedule.type is required'});
+  fail(1,'messages','search','lark-cli search messages exceeded the output limit.');
+  fail(2,'messages','thread','lark-cli list thread messages returned invalid JSON');
+  fail(3,'messages','chat','lark-cli list chat messages exceeded the output limit.');
+  fail(4,'messages','search','lark-cli list chat messages returned invalid JSON');
+  fail(5,'messages','thread','lark-cli list chats returned invalid JSON');
+  add(6,'agent.tool_completed','FAILED',{toolName:'messages',toolId:'result',error:'lark-cli search messages returned invalid JSON'});
+  const hits = await check(db,agent);
+  assert.deepEqual(hits('timerSchedule'),[3,2,1]);
+  assert.deepEqual(hits('timerDelivery'),[4]);
+  assert.deepEqual(hits('queryLimit'),[3,1]);
+  assert.deepEqual(hits('queryJson'),[6,2]);
+});
+
+test('withdrawn replies retain the recorded outcome and require provider evidence', async (t) => {
+  const {db,agent} = fixture(t);
+  db.exec('ALTER TABLE outbox ADD COLUMN connector; ALTER TABLE outbox ADD COLUMN last_error; ALTER TABLE outbox ADD COLUMN created_at_ms');
+  const row = db.prepare('INSERT INTO outbox VALUES (?,?,?, ?,NULL,?,?,300)');
+  const legacy = 'lark-cli send attachment failed: uploading file: private-query {"ok":false,"error":{"code":230011}}';
+  const rejected = 'Lark rejected the reply (230011): the original message was withdrawn.';
+  row.run(1,1,'message.reply','UNCERTAIN','lark',legacy);
+  row.run(2,2,'message.reply','FAILED','lark',rejected);
+  row.run(3,3,'message.reply','FAILED','lark',legacy.replace('230011','400,"message":"230011"'));
+  row.run(4,4,'message.send','FAILED','lark',rejected);
+  row.run(5,5,'message.reply','SENT','lark',legacy);
+  row.run(6,6,'message.reply','FAILED','other',rejected);
+  const hits = await check(db,agent);
+  assert.deepEqual(hits('withdrawnReply'),[2,1]);
+  assert.deepEqual(hits('uncertain'),[1]);
 });

@@ -545,11 +545,11 @@ openviking-server --config /path/to/ov.conf
     "session_commit": { "max_concurrent": 4 },
     "external_task": { "max_concurrent": 10 }
   },
+  "feishu": { "app_id": "${FEISHU_APP_ID}", "app_secret": "${FEISHU_APP_SECRET}", "domain": "https://open.feishu.cn", "max_concurrent": 4 },
   "parsers": {
     "pdf": { "strategy": "auto", "mineru_endpoint": null, "mineru_token": null },
     "code": { "github_domains": ["github.com", "github.example.com"] },
     "directory": { "preserve_structure": true, "max_depth": 10, "max_concurrent": 4 },
-    "feishu": { "app_id": "${FEISHU_APP_ID}", "app_secret": "${FEISHU_APP_SECRET}", "domain": "https://open.feishu.cn" },
     "anydoc": { "enabled": true }
   }
 }

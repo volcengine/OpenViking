@@ -967,7 +967,7 @@ export function createActivityInspector({
               h('div', { class: 'act-trace-prose' }, step.text)));
         }
         if (step.type === 'tool') {
-          const name = shortTool(step.name);
+          const name = shortTool(step.name, step.input);
           const chipTone = step.running ? 'info' : step.missingResult ? 'warn' : step.failed ? 'bad' : 'ok';
           const chipLabel = step.running ? t("运行中") : step.missingResult ? t("未找到工具返回")
             : step.failed ? (step.exitCode ? `exit ${step.exitCode}` : t("失败")) : t("成功");

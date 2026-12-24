@@ -209,6 +209,11 @@ export class MessageInbox {
     this.wakeTimer = null;
   }
 
+  deliveryItems(entries) {
+    return entries.map(({ item, meta }) => meta.kind === 'task.report' && this.prepareReport
+      ? this.prepareReport(item) : item);
+  }
+
   // The runtime is idle: start a turn with the oldest waiting inputs. The rest
   // are noticed at the end of that turn's input, so they are not a surprise.
   wake() {
@@ -221,10 +226,10 @@ export class MessageInbox {
     }
     const taken = this.entries.slice(0, this.wakeBatch);
     const rest = this.entries.slice(taken.length);
-    const items = taken.map((entry) => entry.item);
-    if (rest.length > 0) items.push(this.noticeItem(rest, rest));
     let result;
     try {
+      const items = this.deliveryItems(taken);
+      if (rest.length > 0) items.push(this.noticeItem(rest, rest));
       result = this.runtime.submit(items, { admission: 'claim-if-idle' });
     } catch (error) {
       this.logger?.warn('inbox_wake_failed', { error: safeError(error) });
@@ -290,7 +295,7 @@ export class MessageInbox {
     if (taken.length === 0) return { delivered: 0, waiting: this.entries.length };
     let result;
     try {
-      result = this.runtime.submit(taken.map((entry) => entry.item), { admission: 'enqueue' });
+      result = this.runtime.submit(this.deliveryItems(taken), { admission: 'enqueue' });
     } catch (error) {
       result = { accepted: false, reason: safeError(error) };
     }
@@ -327,7 +332,7 @@ export class MessageInbox {
     this.remove(this.entries.filter(this.isObsolete));
     if (this.stopped || this.entries.length === 0) return 0;
     const taken = [...this.entries];
-    const result = this.runtime.submit(taken.map((entry) => entry.item), { admission: 'enqueue' });
+    const result = this.runtime.submit(this.deliveryItems(taken), { admission: 'enqueue' });
     if (result?.accepted !== true) return 0;
     this.remove(taken);
     this.record('inbox.delivered', taken, { reason: 'drain', waiting: 0 });

@@ -202,6 +202,176 @@ test('the router sends it in its own words as an interim reply to the request; t
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
 });
 
+test('a completed report can span replies with progress disabled and settles only on the last part', async (t) => {
+  const s = setup(t, { enabled: false });
+  const id = await s.start();
+  await s.report({ state: 'done', draft: 'Findings and evidence' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  const target = {
+    source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
+    decision_id: s.accepted.eventId, covers: [s.accepted.eventId], task_ids: [id],
+  };
+  const delivery = () => s.tasks.delivery(s.tasks.get(id)).state;
+  const pending = delivery();
+  assert.notEqual(pending, 'sent');
+  const first = { ...target, markdown: 'Findings', interim: true };
+  await s.call('reply_message', first);
+  assert.equal(delivery(), pending);
+  assert.equal((await s.call('reply_message', first)).data.duplicate, true);
+  await s.call('reply_message', { ...target, markdown: 'Evidence' });
+  assert.equal(delivery(), 'sent');
+  assert.equal((await s.call('reply_message', first)).data.duplicate, true);
+  assert.deepEqual(s.replies().map(({ input }) => input.content.text), ['Findings', 'Evidence']);
+});
+
+test('a newer thread input interrupts delivery and reoffers only the outstanding work', async (t) => {
+  const s = setup(t, { enabled: false, eventFields: { external: true } });
+  const id = await s.start();
+  assert.match(s.turns[0].prompt, /Request context: .*external=true/);
+  await s.report({ state: 'done', draft: 'Findings and evidence' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  const entry = s.inbox.entries.find((item) => item.meta.kind === 'task.report');
+  assert.match(entry.item.text, /origin: .*external=true/);
+  s.inbox.remove([entry]);
+  const target = {
+    source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
+    decision_id: s.accepted.eventId, covers: [s.accepted.eventId], task_ids: [id],
+  };
+  const first = { ...target, markdown: 'Findings', interim: true };
+  await s.call('reply_message', first);
+  const detail = s.tasks.card(s.tasks.get(id), { detail: true });
+  assert.match(detail, /Already sent: Findings/);
+  assert.doesNotMatch(detail, /draft never sent|result not sent yet/);
+  const next = s.store.ingest(chatEvent({ eventId: 'evt-next', messageId: 'om_next', chatId: GROUP,
+    chatType: 'group', threadId: s.accepted.threadId, createTimeMs: s.time.now() + 1 })).inbound;
+  await assert.rejects(s.call('reply_message', { ...target, markdown: 'Evidence' }), /newer/i);
+  assert.equal(s.tasks.routerTurnEnded({ receiptIds: [entry.item.receiptId] }), 1);
+  const retry = s.inbox.entries.find((item) => item.meta.kind === 'task.report');
+  assert.match(retry.item.text, /Already sent:\n\| Findings/);
+  assert.match(retry.item.text, /origin: .*external=true/);
+  assert.doesNotMatch(retry.item.text, /have not answered/);
+  const duplicate = await s.call('reply_message', { ...first, decision_id: next.eventId });
+  assert.equal(duplicate.data.duplicate, true);
+  await s.call('reply_message', { ...target, decision_id: next.eventId, markdown: 'Evidence' });
+  assert.deepEqual(s.replies().map(({ input }) => input.content.text), ['Findings', 'Evidence']);
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
+});
+
+for (const action of ['send_message', 'reply_message']) {
+  test(`${action} refreshes queued reports and rechecks the group across threads before delivery`, async (t) => {
+    const s = setup(t, { enabled: false, eventFields: { external: false, threadId: null } });
+    const id = await s.start();
+    await s.report({ state: 'done', draft: 'Report' });
+    s.turns[0].finish({ text: '' });
+    await settle();
+    assert.match(s.inbox.entries[0].item.text, /origin: .*external=false/);
+    const observe = (n, fields) => s.store.ingest(chatEvent({
+      messageId: 'om_other' + n, chatId: GROUP, chatType: 'group', threadId: 'omt_elsewhere',
+      createTimeMs: s.time.now() + n, ...fields,
+    }));
+    observe(1, { external: true });
+    observe(2, { external: false, tenantKey: 'another' });
+    observe(3, { external: false, connectorInstance: 'another' });
+    observe(4, {});
+    let shown;
+    s.inbox.runtime.submit = ([item]) => { shown = item; return { accepted: true }; };
+    assert.equal(s.inbox.check().delivered, 1);
+    assert.match(shown.text, /origin: .*external=true/);
+    const target = action === 'reply_message' ? { message_id: s.accepted.messageId } : { chat_id: GROUP };
+    const send = (markdown, interim = false) => s.call(action, {
+      ...target, decision_id: s.accepted.eventId, task_ids: [id], markdown, interim,
+    });
+    observe(5, { external: false });
+    await assert.rejects(send('First', true), /audience changed to external=false/);
+    await send('First', true);
+    observe(6, { external: true });
+    await assert.rejects(send('Internal'), /audience changed to external=true/);
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+    await send('Public');
+    assert.deepEqual(s.connectors.calls.map(c => c.input.content.text), ['First', 'Public']);
+  });
+}
+
+test('an interim retry stays idempotent after the report is marked unrelayed', async (t) => {
+  const s = setup(t, { enabled: false });
+  const id = await s.start();
+  await s.report({ state: 'done', draft: 'Report' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  const first = { message_id: s.accepted.messageId, reply_in_thread: true, decision_id: s.accepted.eventId,
+    task_ids: [id], markdown: 'First', interim: true };
+  await s.call('reply_message', first);
+  for (let i = 0; i < 2; i++) {
+    const entry = s.inbox.entries[0];
+    s.inbox.remove([entry]);
+    s.turnEnded([entry.item.receiptId]);
+  }
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'unrelayed');
+  assert.equal((await s.call('reply_message', first)).data.duplicate, true);
+  assert.equal(s.replies().length, 1);
+});
+
+test('restart recovers parts from the journal only for this report and conversation', async (t) => {
+  const s = setup(t, { enabled: false, eventFields: { threadId: null } });
+  const id = await s.start();
+  await s.report({ state: 'done', draft: 'Full result' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  s.inbox.remove(s.inbox.entries.filter((item) => item.meta.kind === 'task.report'));
+  const { reportId } = s.tasks.delivery(s.tasks.get(id));
+  await s.call('send_message', {
+    chat_id: GROUP, decision_id: s.accepted.eventId, task_ids: [id], markdown: 'First part', interim: true,
+  });
+  const row = s.store.db.prepare("SELECT detail_json FROM cognition_journal WHERE kind = 'outbound'").get();
+  assert.deepEqual(JSON.parse(row.detail_json).reportIds, [reportId]);
+  const prior = (metadata, threadId = null) => s.store.appendCognitionJournal({
+    kind: 'outbound', chatId: GROUP, threadId, text: 'Unrelated',
+    metadata: { connectorInstance: 'lark', interim: true, ...metadata },
+  });
+  prior({}); // Older journal entries have no report IDs.
+  prior({ reportIds: [reportId + 1] });
+  prior({ reportIds: [reportId] }, 'another-thread');
+  prior({ reportIds: [reportId], connectorInstance: 'another-instance' });
+
+  const config = s.tasks.config;
+  const file = path.join(config.workspace, 'restart.sqlite3');
+  s.store.db.prepare('VACUUM INTO ?').run(file);
+  const store = new Store(file, logger);
+  const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
+  const tasks = new TaskManager({ config, db: store.db, inbox, executor: s.tasks.executor });
+  try {
+    inbox.restore();
+    tasks.restore();
+    const retry = inbox.entries.find((item) => item.meta.kind === 'task.report');
+    assert.match(retry.item.text, /Already sent:\n\| First part/);
+    assert.doesNotMatch(retry.item.text, /Unrelated/);
+  } finally {
+    tasks.shutdown();
+    inbox.stop();
+    store.close();
+  }
+});
+
+test('an unconfirmed report part is not presented as sent on retry', async (t) => {
+  const s = setup(t, { connectorSend: () => { throw new Error('connector timed out'); } });
+  const id = await s.start();
+  await s.report({ state: 'done', draft: 'Results' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  const entry = s.inbox.entries.find((item) => item.meta.kind === 'task.report');
+  s.inbox.remove([entry]);
+  await assert.rejects(s.call('reply_message', {
+    source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
+    decision_id: s.accepted.eventId, task_ids: [id], markdown: 'Part one', interim: true,
+  }), /timed out/);
+  assert.equal(s.tasks.routerTurnEnded({ receiptIds: [entry.item.receiptId], ok: false }), 1);
+  const retry = s.inbox.entries.find((item) => item.meta.kind === 'task.report');
+  assert.match(retry.item.text, /Delivery unconfirmed:\n\| Part one/);
+  assert.doesNotMatch(retry.item.text, /Already sent:/);
+});
+
 test('a later one waits five minutes from the last one handed over, and a newer one replaces the one waiting', async (t) => {
   const s = setup(t);
   const id = await s.start();

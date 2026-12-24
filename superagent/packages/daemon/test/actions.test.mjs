@@ -1138,6 +1138,62 @@ describe('agent tools', () => {
     await assert.rejects(() => call(tool, { cursor: first.next_cursor, include_past_sessions: false }), /include_past_sessions conflicts/);
   });
 
+  it('exposes OV page metadata and the unescaped search body through MCP', async (t) => {
+    const uri = 'viking://session/s';
+    const first = { line: 1, content: JSON.stringify({ role: 'user', text: 'say "hello"' }) };
+    const second = { line: 2, content: 'hello {broken' };
+    const matches = [
+      { uri, ...first, after_context: [second] },
+      { uri, ...second, before_context: [first] },
+    ];
+    let reads = 0;
+    const state = setup(t, { ovClient: { async grep() { reads++; return { matches }; } } });
+    state.store.ovSessionFor = () => ({ session_id: 's', uri });
+    const socketPath = localSocketPath(state.directory);
+    const server = await startActionApi({ socketPath, service: state.service, logger });
+    t.after(() => stopActionApi(server));
+    const handle = createMcpHandler({ socketPath, authority: TOKEN, client: 'mcp' });
+    let input = { query: 'hello', max_chars: 89 };
+    let body = '';
+    do {
+      const { result } = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+        params: { name: 'read_openviking_session_context', arguments: input } });
+      const text = result.content[0].text;
+      const split = text.indexOf('\n');
+      const page = JSON.parse(text.slice(0, split));
+      const fragment = text.slice(split + 1);
+      assert.ok(fragment.length <= 89);
+      assert.equal(page.offset, body.length);
+      assert.equal(page.remaining_sessions, 0);
+      body += fragment;
+      if (!page.next_cursor) assert.equal(page.total_chars, body.length);
+      else await assert.rejects(state.service.ovHistory.read(null, { cursor: page.next_cursor }, 'other-task'), /expired/);
+      input = { cursor: page.next_cursor };
+    } while (input.cursor);
+    assert.equal(reads, 1);
+    assert.equal(body, JSON.stringify({ matches, searched_sessions: 1, failed_sessions: 0, truncated: false }));
+  });
+
+  it('keeps emoji intact on every OV page, even with max_chars=1', async (t) => {
+    const context = { messages: ['a😀🚀中'] };
+    const expected = JSON.stringify(context);
+    const { store, call } = setup(t, { ovClient: { async context() { return context; } } });
+    store.ovSessionFor = () => ({ session_id: 's', uri: 'viking://session/s' });
+    for (let size = 1; size <= expected.length; size++) {
+      let input = { max_chars: size };
+      let body = '';
+      do {
+        const { text, data } = await call('read_openviking_session_context', input);
+        assert.ok(text.isWellFormed());
+        assert.equal(data.offset, body.length);
+        assert.ok(data.text.length > 0 && data.text.length <= Math.max(2, size));
+        body += data.text;
+        input = { cursor: data.next_cursor };
+      } while (input.cursor);
+      assert.equal(body, expected);
+    }
+  });
+
   it('skips empty OV batches in one tool call with bounded concurrency and keeps partial failures', async (t) => {
     const sessions = Array.from({ length: 29 }, (_, i) => ({
       epoch: 29 - i, session_id: String(i), uri: 'viking://session/' + i,
@@ -1185,6 +1241,7 @@ describe('agent tools', () => {
     await assert.rejects(() => call(tool, { query: 'release' }), /No OpenViking session/);
     const request = { query: 'release', include_past_sessions: true };
     const result = await call(tool, request);
+    assert.ok(result.text.endsWith('\n' + result.data.text));
     assert.deepEqual(JSON.parse(result.data.text), { matches: [], searched_sessions: 1, failed_sessions: 1, truncated: true });
     sessions.shift();
     await assert.rejects(() => call(tool, request), /OV unavailable/);
@@ -1291,6 +1348,55 @@ describe('OpenViking tools', () => {
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'], ovTools: fakeOvTools() }).service), OV_TOOLS);
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'], ovClient: {} }).service), OV_TOOLS);
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'], openVikingConfigPath: '/nonexistent/ov.conf' }).service), OV_TOOLS);
+  });
+
+  it('exposes openviking_search grep/glob without adding tools', async (t) => {
+    const calls = [];
+    const ovTools = fakeOvTools({
+      search: async (input) => {
+        calls.push(input);
+        return { text: `ok:${input.search_type ?? 'semantic'}`, data: { hits: [], total: 0 } };
+      },
+    });
+    const enabled = setup(t, { ids: ['weixin'], ovTools });
+    assert.deepEqual(ovNames(enabled.service), OV_TOOLS);
+    const enabledTool = enabled.service.tools().find((tool) => tool.name === 'openviking_search');
+    const enabledFind = enabled.service.tools().find((tool) => tool.name === 'openviking_find');
+    assert.deepEqual(enabledTool.inputSchema.properties.search_type.enum, ['semantic', 'keywords', 'grep', 'glob']);
+    assert.equal(enabledTool.inputSchema.properties.case_insensitive.type, 'boolean');
+    assert.equal(enabledTool.inputSchema.properties.limit.default, undefined);
+    assert.equal(enabledTool.inputSchema.properties.limit.maximum, 256);
+    assert.match(enabledTool.inputSchema.properties.limit.description, /Defaults to 10 \(max 50\).*50 \(max 256\)/);
+    assert.match(enabledTool.inputSchema.properties.query.description, /regular expression for grep.*escape/i);
+    assert.match(enabledTool.inputSchema.properties.search_type.description, /unranked regex/i);
+    assert.match(enabledFind.inputSchema.properties.query.description, /grep/);
+    assert.match(enabledFind.inputSchema.properties.query.description, /glob/);
+    await enabled.call('openviking_search', { query: 'ERR_42', search_type: 'grep', case_insensitive: true, limit: 120 });
+    await enabled.call('openviking_search', { query: '**/*.yaml', search_type: 'glob' });
+    assert.deepEqual(calls.map((item) => item.search_type), ['grep', 'glob']);
+    assert.equal((await enabled.call('openviking_search', { query: 'hello' })).text, 'ok:semantic');
+  });
+
+  it('exposes openviking_read level and openviking_list tree/abstract without adding tools', async (t) => {
+    const reads = [];
+    const lists = [];
+    const ovTools = fakeOvTools({
+      read: async (input) => { reads.push(input); return { text: `read:${input.level ?? 'l2'}`, data: { next_offset: null } }; },
+      list: async (input) => { lists.push(input); return { text: `list:${input.view ?? 'ls'}`, data: { entries: [], has_more: false } }; },
+    });
+    const enabled = setup(t, { ids: ['weixin'], ovTools });
+    assert.deepEqual(ovNames(enabled.service), OV_TOOLS);
+    const readTool = enabled.service.tools().find((tool) => tool.name === 'openviking_read');
+    const listTool = enabled.service.tools().find((tool) => tool.name === 'openviking_list');
+    assert.deepEqual(readTool.inputSchema.properties.level.enum, ['l0', 'l1', 'l2', 'meta']);
+    assert.deepEqual(listTool.inputSchema.properties.view.enum, ['ls', 'tree']);
+    assert.equal(listTool.inputSchema.properties.include_abstract.type, 'boolean');
+    await enabled.call('openviking_read', { uri: 'viking://~/resources/a.md', level: 'l1' });
+    await enabled.call('openviking_list', { uri: 'viking://~/resources', view: 'tree', include_abstract: true });
+    assert.equal(reads[0].level, 'l1');
+    assert.equal(lists[0].view, 'tree');
+    assert.equal((await enabled.call('openviking_read', { uri: 'viking://~/resources/a.md' })).text, 'read:l2');
+    assert.equal((await enabled.call('openviking_list', { uri: 'viking://~/resources' })).text, 'list:ls');
   });
 
   it('validates the tool input before any OpenViking call', async (t) => {
@@ -3922,7 +4028,7 @@ describe('listen_set', () => {
 
 describe('reads as the owner and onboarding', () => {
   const CHATS = [
-    { chat_id: 'oc_team12345678', name: 'Team', chat_status: 'normal', chat_type: 'group' },
+    { chat_id: 'oc_team12345678', name: 'Team', chat_status: 'normal', chat_type: 'group', external: true },
     { chat_id: 'oc_lisi12345678', name: 'Li Si', chat_status: 'normal', chat_type: 'p2p' },
   ];
   const run = (connector, action) => (action === 'chat.list' ? { chats: CHATS, has_more: false } : {});
@@ -3936,6 +4042,7 @@ describe('reads as the owner and onboarding', () => {
     const { call, service, connectors } = setup(t, { run });
     const listed = await call('chats', { action: 'list', as: 'user' });
     assert.equal(connectors.calls[0].input.as, 'user');
+    assert.match(listed.text, /chat_id=oc_team12345678 .*external=true/);
     assert.match(listed.text, /^The user's chats, most recently active first \(2\):\n.*\n- Li Si \| chat_id=oc_lisi12345678 \| normal \| private chat$/);
     assert.equal(service.queryOwner('chat', 'oc_lisi12345678'), null, 'a private chat of the owner is never a target');
     assert.equal(service.queryOwner('chat', 'oc_team12345678'), 'lark');

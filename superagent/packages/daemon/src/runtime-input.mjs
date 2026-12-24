@@ -242,6 +242,23 @@ export function chatTag(chatId, threadId) {
   return threadId ? `${chat} thread=${metadataTag(threadId)}` : chat;
 }
 
+// A missing observation does not change the audience. Threads share the
+// latest explicit boolean for their group, scoped to one connector and tenant.
+export function groupExternal(db, seq) {
+  const row = db.prepare(`SELECT json_extract(e.event_json, '$.conversation.external') AS external
+    FROM connector_events origin JOIN connector_events e
+      ON e.connector_instance = origin.connector_instance AND e.tenant_key IS origin.tenant_key
+      AND e.chat_id = origin.chat_id
+    WHERE origin.seq = ? AND e.kind = 'message.created'
+      AND json_type(e.event_json, '$.conversation.external') IN ('true', 'false')
+    ORDER BY e.seq DESC LIMIT 1`).get(seq);
+  return row && Boolean(row.external);
+}
+
+export function externalTag(value) {
+  return typeof value === 'boolean' ? ` external=${value}` : '';
+}
+
 // Conversation kinds come from Connector metadata, never message text or ID prefixes.
 // Omit missing or unsupported kinds rather than assigning a private-chat default.
 export function chatTypeTag(value) {
@@ -323,7 +340,7 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   const bots = authenticated?.botsSinceHuman;
   const botsTag = Number.isSafeInteger(bots) && bots > 0 ? ` bots_since_human=${bots}` : '';
   const mentionTag = MENTION_TARGETS.has(authenticated?.mention) ? ` mention=${authenticated.mention}` : '';
-  const line = `[chat=${chatTag(metadataTag(message.chatId), message.threadId)}${message.external ? ' external=true' : ''} source=${message.source || 'lark'}${chatTypeTag(message.chatType)}`
+  const line = `[chat=${chatTag(metadataTag(message.chatId), message.threadId)}${externalTag(message.external)} source=${message.source || 'lark'}${chatTypeTag(message.chatType)}`
     + (message.connectorInstance && message.connectorInstance !== message.source ? ` instance=${metadataTag(message.connectorInstance)}` : '')
     + ` message_id=${metadataTag(message.messageId)} event=${metadataTag(message.eventId)}`
     + (message.messageType === 'card_action' ? ` card=${message.parentId}` : '')

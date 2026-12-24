@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { parseJson } from './instance.mjs';
-import { toolName } from './quality-facts.mjs';
+import { toolName, toolOperation } from '../../console/tool-operation.js';
 import { decisionTime, routingReceipt, toolSucceeded } from './decision-time.mjs';
 
 const argumentsOf = d => (typeof d.input==='string' ? parseJson(d.input) : d.input) ?? {};
@@ -26,8 +26,10 @@ export function toolTargets(source,activity,d) {
   }
   const rows = ids.length || target ? [message,...ids.map(event)] :
     args.decision_id ? [event(args.decision_id)] : [ref];
+  const tool = label(toolName(d.toolName));
+  const operation = toolOperation(tool,args.action);
   return {seqs:[...new Set(rows.filter(m=>m && m.at<=activity.at).map(m=>m.seq))],
-    tool:label(toolName(d.toolName)),role:['owner','context'].includes(args.role) ? args.role : undefined,
+    tool,...(operation !== tool && {operation}),role:['owner','context'].includes(args.role) ? args.role : undefined,
     task:/^t\d{1,10}$/.test(args.task_id) ? args.task_id : undefined};
 }
 
@@ -68,7 +70,7 @@ export function routerCalls(source,selected,add,reportQuery) {
     add({...base,...call.tool,call:call.call,decisionAt:call.at,decisionActivity:call.call,
       type:'result',state:label(a.status)},call.seqs);
     if (!toolSucceeded(a.status)) return;
-    const receipt=routingReceipt(call.tool.tool,call.tool.task,d.output);
+    const receipt=routingReceipt(call.tool.operation ?? call.tool.tool,call.tool.task,d.output);
     const completed={...call,receipt,end:a.at};
     for (const seq of call.seqs) {
       if (!success.has(seq)) success.set(seq,[]);

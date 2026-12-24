@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { toolCallLabel } from './tool-operation.js';
 import { language, localized, t } from './i18n.js';
 import { inputSections, readableText, routerInputView, visibleBody } from './router-input.js';
 import { lazyDetails } from './disclosure.js';
@@ -272,7 +273,7 @@ export function routerReviewView({
   initialScope, initialChannel = '', initialMessage, onScopeChange, channelLabel,
   taskLink,
   buildTrace = null,
-  shortTool = (name) => String(name ?? '').split('__').at(-1),
+  shortTool = toolCallLabel,
   duration = (ms) => (ms ? `${(ms / 1000).toFixed(1)}s` : ''),
   tokens = (n) => (n == null ? '—' : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n)),
   runtimeLabel = (id) => id || '—',
@@ -1194,7 +1195,7 @@ export function routerReviewView({
     const stepNodes = steps.length ? steps.map((step, idx) => {
       const ts = formatClock(step.row?.at ?? step.at, true);
       if (step.type === 'tool') {
-        const name = shortTool(step.name);
+        const name = shortTool(step.name, step.input);
         const stateText = step.running ? t("运行中") : step.failed ? t("失败") : t("成功");
         const stateCls = step.running ? 'info' : step.failed ? 'bad' : 'ok';
         return h('details', { class: 'conv-debug-details', open: idx === 0 || step.failed },

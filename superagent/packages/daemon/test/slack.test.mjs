@@ -355,6 +355,8 @@ test('normalizes channel, thread and direct messages with names, files and exter
     { is_ext_shared_channel: true }), { account, names });
   assert.equal(reply.envelope.conversation.thread_id, ts(1));
   assert.equal(reply.envelope.conversation.external, true);
+  const internal = normalizeMessage(payload({ text: 'internal' }, { is_ext_shared_channel: false }), { account, names });
+  assert.equal(internal.envelope.conversation.external, false);
   assert.equal(reply.envelope.message.thread_root_id, top.id);
   assert.equal(reply.envelope.message.type, 'image');
   assert.deepEqual(reply.envelope.content.attachments, [{ id: 'F0FILE', type: 'image', name: 'a.png' }]);
