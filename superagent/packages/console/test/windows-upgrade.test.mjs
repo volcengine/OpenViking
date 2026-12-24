@@ -12,23 +12,23 @@ import { fileURLToPath } from 'node:url';
 import { publishWithInstaller, republishPrevious } from '../src/windows-installer.mjs';
 
 // End-to-end Windows upgrade: the real published installer (scripts/windows/
-// install-preview.ps1), a real HTTP release host and real release links. This
+// install-windows.ps1), a real HTTP release host and real release links. This
 // runs on a Windows x64 machine, the only place where junctions and the packaged
 // ZIP layout exist; on every other platform the test is skipped.
 
-const installerPath = fileURLToPath(new URL('../../../scripts/windows/install-preview.ps1', import.meta.url));
-const VERSION_A = '0.5.5-preview-windows-preview-aaaaaaaaaaaa';
-const VERSION_B = '0.5.5-preview-windows-preview-bbbbbbbbbbbb';
-const VERSION_C = '0.5.5-preview-windows-preview-cccccccccccc';
+const installerPath = fileURLToPath(new URL('../../../scripts/windows/install-windows.ps1', import.meta.url));
+const VERSION_A = '0.5.5-preview-windows-aaaaaaaaaaaa';
+const VERSION_B = '0.5.5-preview-windows-bbbbbbbbbbbb';
+const VERSION_C = '0.5.5-preview-windows-cccccccccccc';
 
 function fixturePackage(root, version) {
   fs.mkdirSync(path.join(root, 'runtime'), { recursive: true });
   fs.writeFileSync(path.join(root, 'runtime', 'node.exe'), '');
   // The installer's own package check; a stub keeps this test off a real Node.
-  fs.writeFileSync(path.join(root, 'superagent-preview.ps1'), 'param($Action)\r\n');
-  fs.writeFileSync(path.join(root, 'windows-preview.json'), `${JSON.stringify({
+  fs.writeFileSync(path.join(root, 'superagent.ps1'), 'param($Action)\r\n');
+  fs.writeFileSync(path.join(root, 'release.json'), `${JSON.stringify({
     name: 'superagent', version, commit: version.slice(-12), platform: 'win32-x64',
-    channel: 'windows-preview', builtAt: new Date().toISOString(),
+    builtAt: new Date().toISOString(),
   }, null, 2)}\n`);
 }
 
@@ -58,8 +58,8 @@ test('a Windows install upgrades, rolls back and refuses a corrupt package', { s
   const requests = [];
   const server = http.createServer((request, response) => {
     requests.push(request.url);
-    const match = request.url.match(/^\/windows-preview\/([^/]+)\/(.+)$/);
-    if (request.url === '/windows-preview/latest/version') return response.end(latest);
+    const match = request.url.match(/^\/windows\/([^/]+)\/(.+)$/);
+    if (request.url === '/windows/latest/version') return response.end(latest);
     if (!match) { response.statusCode = 404; return response.end('not found'); }
     const version = decodeURIComponent(match[1]);
     const file = match[2];
@@ -87,7 +87,7 @@ test('a Windows install upgrades, rolls back and refuses a corrupt package', { s
     NO_COLOR: '1',
   };
   const current = () => fs.realpathSync.native(path.join(homeDir, 'current'));
-  const metadata = (version) => JSON.parse(fs.readFileSync(path.join(homeDir, 'releases', version, 'windows-preview.json'), 'utf8'));
+  const metadata = (version) => JSON.parse(fs.readFileSync(path.join(homeDir, 'releases', version, 'release.json'), 'utf8'));
 
   const first = await publishWithInstaller({ baseDir: homeDir, env, installerPath, platformId: 'win32-x64' });
   assert.equal(first.version, VERSION_A);
@@ -121,5 +121,5 @@ test('a Windows install upgrades, rolls back and refuses a corrupt package', { s
   });
   assert.equal(reverted.version, VERSION_A);
   assert.equal(current(), fs.realpathSync.native(path.join(homeDir, 'releases', VERSION_A)));
-  assert.ok(requests.some((url) => url === `/windows-preview/${VERSION_B}/superagent-${VERSION_B}-win32-x64.zip`));
+  assert.ok(requests.some((url) => url === `/windows/${VERSION_B}/superagent-${VERSION_B}-win32-x64.zip`));
 });

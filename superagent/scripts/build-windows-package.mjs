@@ -12,8 +12,9 @@ import { execFileSync } from 'node:child_process';
 import { assertSha256, assertVersion, checksumFor, download, fetchText, sha256File } from '../packages/console/src/artifacts.mjs';
 
 // Same walk and byte layout as the installer's release digest: relative path,
-// NUL, byte length, NUL, bytes. windows-preview.json carries the result, so it
-// is excluded from its own digest.
+// NUL, byte length, NUL, bytes. release.json carries the result, so it is
+// excluded from its own digest; a tree installed from the preview channel still
+// has it under its old name, which the installer excludes too.
 function treeDigest(root) {
   const hash = createHash('sha256');
   const walk = (directory) => {
@@ -22,7 +23,7 @@ function treeDigest(root) {
     for (const entry of entries) {
       const full = path.join(directory, entry.name);
       const relative = path.relative(root, full).split(path.sep).join('/');
-      if (relative === 'windows-preview.json') continue;
+      if (relative === 'release.json' || relative === 'windows-preview.json') continue;
       if (entry.isDirectory()) { walk(full); continue; }
       const data = fs.readFileSync(full);
       hash.update(relative); hash.update('\0'); hash.update(String(data.length)); hash.update('\0'); hash.update(data);
@@ -86,36 +87,34 @@ try {
     fs.unlinkSync(link);
     fs.cpSync(workspaceDir, link, { recursive: true });
   }
-  fs.copyFileSync(path.join(root, 'scripts', 'windows', 'superagent-preview.ps1'), path.join(root, 'superagent-preview.ps1'));
+  fs.copyFileSync(path.join(root, 'scripts', 'windows', 'superagent.ps1'), path.join(root, 'superagent.ps1'));
   // Ship the repository license alongside this source-containing package.
   fs.writeFileSync(path.join(root, 'LICENSE'), git('show', 'HEAD:LICENSE'));
   // A reinstall compares this digest, so an equal-length change in the installed
   // tree is still a conflict without hashing 24k files through PowerShell.
-  // `channel` is the install protocol's id for the Windows package, which
-  // installers shipped in earlier releases check; it is not a release status.
-  const metadata = { name: 'superagent', version, commit, platform: 'win32-x64', channel: 'windows-preview',
+  const metadata = { name: 'superagent', version, commit, platform: 'win32-x64',
     node: pkg.superagent.node, builtAt: new Date().toISOString(), treeSha256: treeDigest(root) };
-  fs.writeFileSync(path.join(root, 'windows-preview.json'), `${JSON.stringify(metadata, null, 2)}\n`);
-  run('pwsh', ['-NoProfile', '-File', path.join(root, 'superagent-preview.ps1'), '-Action', 'check'], root);
+  fs.writeFileSync(path.join(root, 'release.json'), `${JSON.stringify(metadata, null, 2)}\n`);
+  run('pwsh', ['-NoProfile', '-File', path.join(root, 'superagent.ps1'), '-Action', 'check'], root);
   fs.mkdirSync(out, { recursive: true });
   const archive = path.join(out, `${name}.zip`);
   // Use .NET ZIP, which includes dotfiles and avoids Compress-Archive's hidden-file exclusions.
-  run('pwsh', ['-NoProfile', '-File', path.join(root, 'scripts', 'windows', 'zip-preview.ps1'),
+  run('pwsh', ['-NoProfile', '-File', path.join(root, 'scripts', 'windows', 'zip-package.ps1'),
     '-Source', root, '-Destination', archive], root);
   const sha256 = sha256File(archive);
   fs.writeFileSync(`${archive}.sha256`, `${sha256}  ${path.basename(archive)}\n`);
   fs.writeFileSync(path.join(out, 'release.json'), `${JSON.stringify({ ...metadata,
     file: path.basename(archive), sha256, size: fs.statSync(archive).size }, null, 2)}\n`);
-  const installer = fs.readFileSync(path.join(root, 'scripts', 'windows', 'install-preview.ps1'), 'utf8');
+  const installer = fs.readFileSync(path.join(root, 'scripts', 'windows', 'install-windows.ps1'), 'utf8');
   const downloadBase = process.env.OV_SUPERAGENT_DOWNLOAD_BASE || 'https://ovrelease.tos-cn-beijing.volces.com/superagent';
   if (!/^https:\/\/[^'\r\n]+$/.test(downloadBase)) throw new Error('Invalid OV_SUPERAGENT_DOWNLOAD_BASE');
   // HTTP declares UTF-8; a BOM passed through irm becomes an iex token.
   const publishedInstaller = installer.replace(/^\uFEFF/, '').replaceAll('__OV_SUPERAGENT_DOWNLOAD_BASE__', downloadBase.replace(/\/$/, ''));
-  for (const file of ['install.ps1', 'install-preview.ps1']) {
+  for (const file of ['install.ps1', 'install-windows.ps1']) {
     // Keep a BOM for the offline file: Windows PowerShell 5.1 defaults to ANSI.
-    fs.writeFileSync(path.join(out, file), (file === 'install-preview.ps1' ? '\uFEFF' : '') + publishedInstaller);
+    fs.writeFileSync(path.join(out, file), (file === 'install-windows.ps1' ? '\uFEFF' : '') + publishedInstaller);
   }
-  fs.copyFileSync(path.join(root, 'docs', 'windows-preview.md'), path.join(out, 'README.md'));
+  fs.copyFileSync(path.join(root, 'docs', 'windows-package.md'), path.join(out, 'README.md'));
   console.log(archive);
 } finally {
   fs.rmSync(work, { recursive: true, force: true });

@@ -16,8 +16,8 @@ import { upgradeMode } from '../src/artifacts.mjs';
 // the reported result are covered on every platform. The real installer behind
 // this seam has its own Windows tests (scripts/windows/test-install-*.ps1).
 
-const VERSION_A = '0.5.5-preview-windows-preview-aaaaaaaaaaaa';
-const VERSION_B = '0.5.5-preview-windows-preview-bbbbbbbbbbbb';
+const VERSION_A = '0.5.5-preview-windows-aaaaaaaaaaaa';
+const VERSION_B = '0.5.5-preview-windows-bbbbbbbbbbbb';
 const COMMIT_B = 'b'.repeat(40);
 
 // Windows makes a directory link a junction, which needs no privilege and is
@@ -34,18 +34,18 @@ async function fixture(version = VERSION_A, { builtAt = null } = {}) {
   const releasesRoot = path.join(baseDir, 'releases');
   const release = path.join(releasesRoot, version);
   await mkdir(release, { recursive: true });
-  await writeFile(path.join(release, 'windows-preview.json'), `${JSON.stringify({
-    name: 'superagent', version, commit: 'a'.repeat(40), platform: 'win32-x64', channel: 'windows-preview',
+  await writeFile(path.join(release, 'release.json'), `${JSON.stringify({
+    name: 'superagent', version, commit: 'a'.repeat(40), platform: 'win32-x64',
     ...(builtAt ? { builtAt } : {}),
   })}\n`);
   await linkDir(release, path.join(baseDir, 'current'));
-  const installerPath = path.join(root, 'release', 'scripts', 'windows', 'install-preview.ps1');
+  const installerPath = path.join(root, 'release', 'scripts', 'windows', 'install-windows.ps1');
   await mkdir(path.dirname(installerPath), { recursive: true });
   await writeFile(installerPath, '# fixture installer\n');
   return { root, baseDir, releasesRoot, release, installerPath };
 }
 
-// Stands in for install-preview.ps1: writes the release it "downloaded" and
+// Stands in for install-windows.ps1: writes the release it "downloaded" and
 // switches `current`, exactly as Switch-ReleaseLinks ends up doing.
 function installerStub({ baseDir, releasesRoot, calls, installVersion, fail = null, platform = 'win32-x64', builtAt = null }) {
   return async (command, args, options) => {
@@ -55,8 +55,8 @@ function installerStub({ baseDir, releasesRoot, calls, installVersion, fail = nu
     const release = path.join(releasesRoot, installVersion);
     if (!fs.existsSync(release)) {
       await mkdir(release, { recursive: true });
-      await writeFile(path.join(release, 'windows-preview.json'), `${JSON.stringify({
-        name: 'superagent', version: installVersion, commit: COMMIT_B, platform, channel: 'windows-preview',
+      await writeFile(path.join(release, 'release.json'), `${JSON.stringify({
+        name: 'superagent', version: installVersion, commit: COMMIT_B, platform,
         ...(builtAt ? { builtAt } : {}),
       })}\n`);
     }
@@ -103,7 +103,7 @@ test('keeps the installed release when the published release is older', async (t
   const { root, baseDir, releasesRoot, release, installerPath } = await fixture(VERSION_A, { builtAt: '2026-12-07T00:00:00.000Z' });
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   // The machine's own rollback target, from before this attempt.
-  const previousRollback = path.join(releasesRoot, '0.5.4-preview-windows-preview-cccccccccccc');
+  const previousRollback = path.join(releasesRoot, '0.5.4-preview-windows-cccccccccccc');
   await mkdir(previousRollback, { recursive: true });
   await linkDir(previousRollback, path.join(baseDir, 'rollback'));
   const calls = [];
@@ -186,7 +186,7 @@ test('without the shipped installer the console says so instead of guessing', as
   await assert.rejects(
     publishWithInstaller({
       baseDir,
-      installerPath: path.join(root, 'missing', 'install-preview.ps1'),
+      installerPath: path.join(root, 'missing', 'install-windows.ps1'),
       platformId: 'win32-x64',
       execFileImpl: async () => { throw new Error('must not run'); },
     }),
@@ -221,8 +221,8 @@ test('a rollback switches to the release on disk instead of downloading it', asy
     await mkdir(path.join(directory, 'packages', 'daemon', 'src'), { recursive: true });
     await writeFile(path.join(directory, 'ecosystem.config.cjs'), 'module.exports = { apps: [] };\n');
     await writeFile(path.join(directory, 'packages', 'daemon', 'src', 'main.mjs'), '\n');
-    await writeFile(path.join(directory, 'windows-preview.json'), `${JSON.stringify({
-      name: 'superagent', version, commit: 'a'.repeat(40), platform: 'win32-x64', channel: 'windows-preview',
+    await writeFile(path.join(directory, 'release.json'), `${JSON.stringify({
+      name: 'superagent', version, commit: 'a'.repeat(40), platform: 'win32-x64',
     })}\n`);
   }
   await linkDir(failed, path.join(baseDir, 'current'));
@@ -254,7 +254,7 @@ test('a rollback leaves the links alone while an install holds the lock', async 
     await mkdir(path.join(directory, 'packages', 'daemon', 'src'), { recursive: true });
     await writeFile(path.join(directory, 'ecosystem.config.cjs'), 'module.exports = { apps: [] };\n');
     await writeFile(path.join(directory, 'packages', 'daemon', 'src', 'main.mjs'), '\n');
-    await writeFile(path.join(directory, 'windows-preview.json'), `${JSON.stringify({
+    await writeFile(path.join(directory, 'release.json'), `${JSON.stringify({
       name: 'superagent', version, platform: 'win32-x64',
     })}\n`);
   }
@@ -285,13 +285,13 @@ test('a rollback leaves a publication someone else already moved alone', async (
   const releasesRoot = path.join(baseDir, 'releases');
   const previous = path.join(releasesRoot, VERSION_A);
   const failed = path.join(releasesRoot, VERSION_B);
-  const manualVersion = '0.5.5-preview-windows-preview-cccccccccccc';
+  const manualVersion = '0.5.5-preview-windows-cccccccccccc';
   const manual = path.join(releasesRoot, manualVersion);
   for (const [directory, version] of [[previous, VERSION_A], [failed, VERSION_B], [manual, manualVersion]]) {
     await mkdir(path.join(directory, 'packages', 'daemon', 'src'), { recursive: true });
     await writeFile(path.join(directory, 'ecosystem.config.cjs'), 'module.exports = { apps: [] };\n');
     await writeFile(path.join(directory, 'packages', 'daemon', 'src', 'main.mjs'), '\n');
-    await writeFile(path.join(directory, 'windows-preview.json'), `${JSON.stringify({
+    await writeFile(path.join(directory, 'release.json'), `${JSON.stringify({
       name: 'superagent', version, platform: 'win32-x64',
     })}\n`);
   }
