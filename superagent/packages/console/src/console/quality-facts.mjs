@@ -92,7 +92,7 @@ export function* deliveriesFor(db,columns,start,end) {
 }
 
 export const scopeOf = m => JSON.stringify([m.connector,m.tenant_key,m.chat_id,m.thread_id,m.scope_key,m.sender_id]);
-export const toolName = name => typeof name === 'string' ? name.split('__').at(-1) : undefined;
+export { toolName } from '../../console/tool-operation.js';
 export const timedOut = text => /timed?[_ ]?out|ETIMEDOUT|deadline[_ ]exceeded|超时/i.test(text);
 export const isSearch = name => name === 'openviking_search' || name === 'openviking_find';
 

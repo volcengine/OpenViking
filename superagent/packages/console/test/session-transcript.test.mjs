@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { LEGACY_TO_COMPACT_TOOL } from '../../daemon/src/actions/tools.mjs';
+import { toolCallLabel, toolOperation } from '../console/tool-operation.js';
 import { recentTranscript } from '../../daemon/src/worker-transcript.mjs';
 import { transcriptPage } from '../src/console/transcript-page.mjs';
 import { createConsoleClient } from '../console/client.js';
@@ -253,6 +255,37 @@ test('path shortening, command cleanup, tool classification, and legacy plain-te
   // Input cleaning strips <USER_REQUEST> (...) noise and falls back to task request/title.
   assert.equal(cleanSessionInputText('<USER_REQUEST> (...)', '[task t374] 为 ov-desktop 新增自动刷新'), '为 ov-desktop 新增自动刷新');
   assert.equal(cleanSessionInputText('<USER_REQUEST>\n[task t375] 新建PR修复\n</USER_REQUEST>'), '新建PR修复');
+});
+
+test('each compact action matches its archived operation and category', () => {
+  for (const [legacy, {tool, action}] of Object.entries(LEGACY_TO_COMPACT_TOOL)) {
+    assert.equal(toolOperation(tool,action), legacy);
+    const current = classifyToolCall('mcp__personal_agent__'+tool, {action});
+    assert.equal(current.displayName, tool);
+    assert.equal(current.category, classifyToolCall(legacy).category, legacy);
+    assert.notEqual(current.category, 'other', legacy);
+  }
+  assert.equal(toolOperation('task','constructor'), 'task');
+  assert.equal(toolCallLabel('mcp__personal_agent__task','{"action":"stop"}'),'task · stop');
+  assert.equal(toolCallLabel('task','{"action":"unknown"}'),'task');
+  assert.equal(toolCallLabel('timer','{"action":"create"…'),'timer');
+  assert.equal(classifyToolCall('timer',{action:'create'}).category,'write');
+  assert.equal(classifyToolCall('task',{action:'stop'}).category,'agent');
+  assert.equal(classifyToolCall('messages',{action:'search'}).category,'search');
+  assert.equal(classifyToolCall('messages',{action:'thread'}).category,'read');
+});
+
+test('session totals use visible actions once and keep omitted calls from older consoles', () => {
+  const calls = [
+    {name:'messages',args:'{"action":"search"}'},
+    {name:'messages',args:{action:'chat'}},
+    {name:'call_mcp_tool',args:{ToolName:'mcp__personal_agent__timer',Arguments:'{"action":"create"}'}},
+    {name:'timer',args:{action:'list'}},
+  ];
+  const counts = summarizeCategoryCounts({messages:3,timer:2,read_file:4},calls);
+  assert.deepEqual(counts.map(c=>[c.category,c.count]), [['read',6],['write',1],['search',1],['other',1]]);
+  const old = parseLegacyToolEntry('messages {"action":"search"}\ntimer {"action":"create"}');
+  assert.deepEqual(summarizeCategoryCounts(old.toolCounts,old.calls).map(c=>c.category),['write','search']);
 });
 
 test('renderSessionEntries collapses tool groups by default, supports toggle-all, highlights JSON, and renders safe inline code', () => {

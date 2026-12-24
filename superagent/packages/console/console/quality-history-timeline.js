@@ -48,13 +48,16 @@ function changeLabel(kind) {
     conflict:t("要求有冲突"),context:t("同时发生的对话")}[kind];
 }
 
-export function toolLabel({tool,role}) {
+export function toolLabel({tool,operation=tool,role}) {
   const names={task_route:role==='context'?t("交给 Worker 作参考"):t("转入已有任务"),
     task_create:t("新建任务"),task_reopen:t("重开任务"),
-    task:role==='context'?t("交给 Worker 作参考"):t("派发任务"),
+    task_stop:t("叫停任务"),task:role==='context'?t("交给 Worker 作参考"):t("任务操作"),
+    create_timer:t("创建定时任务"),list_timers:t("查看定时任务"),cancel_timer:t("取消定时任务"),
+    finish_timer_occurrence:t("完成本次定时任务"),list_chats:t("查看会话列表"),list_chat_members:t("查看群成员"),
+    list_chat_messages:t("查看聊天消息"),list_thread_messages:t("查看话题消息"),search_messages:t("搜索消息"),
     stay_silent:t("不回复"),reply_message:t("回复消息"),
     send_message:t("发送消息"),notify_owner:t("通知负责人"),message_react:t("表情回应"),react_to_message:t("表情回应")};
-  return Object.hasOwn(names,tool)?names[tool]:tool;
+  return Object.hasOwn(names,operation)?names[operation]:tool;
 }
 
 function deliveryLabel(r) {
@@ -149,7 +152,7 @@ export function eventSummary(e,byId) {
     }
     case 'assign': case 'context': {
       const call=byId.get('A'+e.decisionActivity);
-      const routed=call?.type==='tool' && ['task_create','task_route','task_reopen','task'].includes(call.tool);
+      const routed=call?.type==='tool' && ['task_create','task_route','task_reopen','task'].includes(call.operation ?? call.tool);
       const action=e.type==='context' ? t("仅供参考") : routed ? toolLabel(call) : t("派发任务");
       return {title:'Router → Worker',detail:source,status:action};
     }

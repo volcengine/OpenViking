@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { deliveriesFor, isSearch, promptSignals, sameDestination, scopeOf, timedOut, toolName } from './quality-facts.mjs';
+import { deliveriesFor, isSearch, promptSignals, sameDestination, scopeOf, timedOut } from './quality-facts.mjs';
+import { toolName, toolOperation } from '../../console/tool-operation.js';
 import { createHash } from 'node:crypto';
 import { parseJson } from './instance.mjs';
 import { BOT_SENDERS } from '../../../daemon/src/runtime-input.mjs';
@@ -51,7 +52,8 @@ function withdrawnReply(o) {
 function timerArgumentErrors(error) {
   const fields = [...error.matchAll(/^\s*(?:-\s*)?(\w+)(?=[.:\[]| (?:must |is required|has an invalid format|is too |needs |allows ))/gm)]
     .map(match => match[1]);
-  const schedule = fields.some(key => ['schedule','type','run_at','run_at_ms','anchor_at','anchor_at_ms','interval_ms',
+  const schedule = /^(?:a once schedule needs run_at|weekly schedule needs day_of_week or days|timezone is invalid)$/m.test(error)
+    || fields.some(key => ['schedule','type','run_at','run_at_ms','anchor_at','anchor_at_ms','interval_ms',
     'every_ms','time','timezone','days','days_of_week','day_of_week'].includes(key));
   const delivery = fields.some(key => ['delivery','mode','chat_id','source'].includes(key));
   return schedule || delivery ? {schedule,delivery} : null;
@@ -69,6 +71,7 @@ function toolSignals(messages, flag) {
     const tool = toolName(d.toolName);
     const key = JSON.stringify([d.runtime,d.toolName,d.toolId]);
     if (a.kind === 'agent.tool_called') {
+      pending.delete(key);
       const m = messages.get(a.seq);
       if (!m) return;
       const args = typeof d.input === 'string' ? parseJson(d.input) : d.input;
@@ -76,7 +79,7 @@ function toolSignals(messages, flag) {
       const temporary = tool === 'openviking_remember' && typeof args.preference === 'string'
         && args.decision_id === m.event && /(?:仅限本次|只在这次|就这一次|只限这次|这次就|这一次就|仅这一次|这次先)/.test(m.text)
         && !/(?:以后|今后|每次|记住|长期|一律)/.test(m.text);
-      pending.set(key,{ seq:a.seq, id:a.id, hash:fingerprint(args), temporary });
+      pending.set(key,{ seq:a.seq, id:a.id, hash:fingerprint(args), temporary, operation:toolOperation(tool,args.action) });
       return;
     }
     const call = pending.get(key);
@@ -112,15 +115,17 @@ function toolSignals(messages, flag) {
     const evidence = {id:a.id,tool};
     if (!/^Delivery blocked:/i.test(error)) flag(seq,'toolFailure',evidence);
     const ov = ovFailure(error);
-    const timer = tool === 'create_timer' && timerArgumentErrors(error);
+    const operation = call?.operation ?? tool;
+    const timer = operation === 'create_timer' && timerArgumentErrors(error);
     const invalid = ov ? ov.invalid : Boolean(timer) || /^(?:Validation failed|Invalid (?:arguments|parameters|input)|OpenViking rejected the input)|must (?:be|not have)|schema validation|missing required (?:argument|parameter|field)/i.test(error);
     if (invalid) flag(seq,'toolArgs',evidence);
     if (timer?.schedule) flag(seq,'timerSchedule',evidence);
     if (timer?.delivery) flag(seq,'timerDelivery',evidence);
-    if (['list_chat_messages','list_thread_messages','search_messages'].includes(tool)) {
-      const prefix = 'lark-cli '+tool.replaceAll('_',' ');
-      if (error.startsWith(prefix+' exceeded the output limit.')) flag(seq,'queryLimit',evidence);
-      if (error.startsWith(prefix+' returned invalid JSON')) flag(seq,'queryJson',evidence);
+    // A range can start after the call. For messages, the CLI still names
+    // the operation in its error. Reject a conflicting recorded operation.
+    const query = /^lark-cli (list chat messages|list thread messages|search messages) (exceeded the output limit\.|returned invalid JSON\b)/.exec(error);
+    if (query && (operation === 'messages' || operation === query[1].replaceAll(' ','_'))) {
+      flag(seq,query[2].startsWith('exceeded') ? 'queryLimit' : 'queryJson',evidence);
     }
     if (ov ? ov.denied : /permission denied|access denied|unauthorized|forbidden|no permission|insufficient scope|lacks? (?:the )?permission|权限不足|无权限|EACCES|\b403\b/i.test(error)) flag(seq,'toolDenied',evidence);
     if (ov ? ov.unavailable : /tool (?:not found|unavailable|does not exist)|unknown tool|temporarily unavailable|command not found|ECONNREFUSED|MCP server.*disconnected/i.test(error)) flag(seq,'toolUnavailable',evidence);

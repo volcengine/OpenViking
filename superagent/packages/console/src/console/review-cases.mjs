@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { toolName, toolOperation } from '../../console/tool-operation.js';
 import { decisionTime, routingReceipt, toolSucceeded } from './decision-time.mjs';
 import { namesFromTurns } from './chats.mjs';
 import { ACTIVITY_METADATA_TEXT_LIMIT, isRouterInput } from '../../../daemon/src/activity.mjs';
@@ -12,7 +13,7 @@ import { readTaskSession } from './tasks.mjs';
 
 const CONTEXT_PAGE = 60;
 const CONTEXT_TOOLS = new Set([
-  'message_check', 'list_chat_messages', 'list_thread_messages', 'search_messages', 'chats', 'messages',
+  'message_check', 'list_chats', 'list_chat_members', 'list_chat_messages', 'list_thread_messages', 'search_messages', 'chats', 'messages',
   'get_message_media', 'task_list', 'openviking_find', 'openviking_search', 'openviking_read',
   'read_openviking_session_context',
 ]);
@@ -35,8 +36,6 @@ function activityField(value) {
   if (clipped) result.clipped = true;
   return result;
 }
-
-const normalizedTool = (value) => String(value ?? '').split('__').at(-1);
 
 function message(row, limit = 12000) {
   const event = parseJson(row.event_json, {});
@@ -64,7 +63,7 @@ function activity(row) {
   return {
     source: 'activities', id: row.id, kind: row.kind, turnId: row.turn_id, inboundSeq: row.inbound_seq,
     at: row.occurred_at_ms, status: row.status, summary: field(row.summary, 1200),
-    tool: normalizedTool(detail.toolName), toolId: detail.toolId ?? null,
+    tool: toolName(detail.toolName) ?? '', toolId: detail.toolId ?? null,
     inboundSeqs: Array.isArray(detail.inboundSeqs) ? detail.inboundSeqs : [],
     ...(isRouterInput(row.kind) ? { memoryMarkers: inputMemoryMarkers(detail.input) } : {}),
     input: activityField(detail.input),
@@ -184,7 +183,7 @@ function matchesRouting(call, target, anchor, events) {
   const args = parseJson(call.input?.text);
   if (!Array.isArray(args?.trigger_ids) || !args.trigger_ids.includes(anchor.event_id)) return false;
   const output = successfulReturn(call, events)?.output?.text;
-  const receipt = routingReceipt(call.tool, args.task_id, output);
+  const receipt = routingReceipt(toolOperation(call.tool, args.action), args.task_id, output);
   return receipt?.id === target.id && receipt.relation === target.relation &&
     (receipt.round == null || receipt.round === target.round);
 }

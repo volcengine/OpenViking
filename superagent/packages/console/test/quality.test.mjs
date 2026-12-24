@@ -738,6 +738,35 @@ test('message query output limits require an explicit CLI signal', async (t) => 
   assert.deepEqual(hits('queryJson'),[1]);
 });
 
+test('compact failures follow the called operation across steering and require provider evidence', async (t) => {
+  const {db,agent} = fixture(t);
+  const add = activities(db);
+  function fail(seq, name, action, error) {
+    const info = {toolName:'mcp__personal_agent__'+name,toolId:name+seq,runtime:'codex'};
+    const input = {action,query:'private-query'};
+    add(seq,'agent.tool_called','RUNNING',{...info,input:seq%2 ? JSON.stringify(input) : input});
+    add(8,'agent.tool_completed','FAILED',{...info,error});
+  }
+  fail(1,'timer','create','a once schedule needs run_at');
+  fail(2,'timer','create','weekly schedule needs day_of_week or days');
+  fail(3,'timer','create','timezone is invalid');
+  fail(4,'timer','create','delivery.mode must be "owner" or "chat"');
+  fail(5,'timer','finish','delivery.mode is required');
+  fail(6,'timer','list','timezone is invalid');
+  add(8,'agent.tool_completed','FAILED',{toolName:'timer',toolId:'orphan',error:'schedule.type is required'});
+  fail(1,'messages','search','lark-cli search messages exceeded the output limit.');
+  fail(2,'messages','thread','lark-cli list thread messages returned invalid JSON');
+  fail(3,'messages','chat','lark-cli list chat messages exceeded the output limit.');
+  fail(4,'messages','search','lark-cli list chat messages returned invalid JSON');
+  fail(5,'messages','thread','lark-cli list chats returned invalid JSON');
+  add(6,'agent.tool_completed','FAILED',{toolName:'messages',toolId:'result',error:'lark-cli search messages returned invalid JSON'});
+  const hits = await check(db,agent);
+  assert.deepEqual(hits('timerSchedule'),[3,2,1]);
+  assert.deepEqual(hits('timerDelivery'),[4]);
+  assert.deepEqual(hits('queryLimit'),[3,1]);
+  assert.deepEqual(hits('queryJson'),[6,2]);
+});
+
 test('withdrawn replies retain the recorded outcome and require provider evidence', async (t) => {
   const {db,agent} = fixture(t);
   db.exec('ALTER TABLE outbox ADD COLUMN connector; ALTER TABLE outbox ADD COLUMN last_error; ALTER TABLE outbox ADD COLUMN created_at_ms');
