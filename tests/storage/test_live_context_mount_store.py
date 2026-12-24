@@ -16,7 +16,7 @@ import pytest
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
-    LiveContextMountStore,
+    SQLiteLiveContextMountStore,
     resolve_mount_database_path,
 )
 from openviking_cli.session.user_id import UserIdentifier
@@ -33,7 +33,7 @@ def db_path(tmp_path):
 
 @pytest.fixture
 async def store(db_path):
-    store = LiveContextMountStore(db_path)
+    store = SQLiteLiveContextMountStore(db_path)
     await store.initialize()
     return store
 
@@ -45,7 +45,7 @@ async def test_missing_database_queries_and_removal_do_not_create_files(db_path,
         pytest.fail("An unused mount database must not be opened or created")
 
     monkeypatch.setattr(sqlite3, "connect", unexpected_connect)
-    store = LiveContextMountStore(db_path)
+    store = SQLiteLiveContextMountStore(db_path)
     assert await store.get(URI, ctx) is None
     assert await store.list(ctx, tools_roots=("viking://agent/tools",)) == []
     assert await store.snapshot(ctx) == []
@@ -55,7 +55,7 @@ async def test_missing_database_queries_and_removal_do_not_create_files(db_path,
 
 
 async def test_first_concurrent_mounts_initialize_database_once(db_path, monkeypatch):
-    store = LiveContextMountStore(db_path)
+    store = SQLiteLiveContextMountStore(db_path)
     initialize = store._initialize_sync
     calls = []
 
@@ -92,7 +92,7 @@ async def test_existing_database_queries_only_use_read_only_connections(
     # Keep the database open so reader queries must see committed WAL contents.
     with closing(sqlite3.connect(db_path)):
         await store.upsert(record, ctx)
-        reader = LiveContextMountStore(db_path)
+        reader = SQLiteLiveContextMountStore(db_path)
         connect = sqlite3.connect
 
         def read_only_connect(database, **kwargs):
@@ -112,7 +112,7 @@ async def test_existing_database_queries_only_use_read_only_connections(
 
 
 async def test_failed_initialization_can_be_retried(db_path, monkeypatch):
-    store = LiveContextMountStore(db_path)
+    store = SQLiteLiveContextMountStore(db_path)
     initialize = store._initialize_sync
     calls = []
 
@@ -161,7 +161,7 @@ async def test_reads_shared_mount_database(store, db_path):
     editor = RequestContext(user=UserIdentifier("default", "bob"), role=Role.ROOT)
     async with store.lock(editor):
         await store.upsert(replace(record, input_revision="v2", user_id="bob"), editor)
-    reopened = LiveContextMountStore(db_path)
+    reopened = SQLiteLiveContextMountStore(db_path)
     await reopened.initialize()
     assert await reopened.get(URI, ctx) == replace(record, input_revision="v2")
 
@@ -246,7 +246,7 @@ async def test_list_filters_node_paths_and_combines_tool_filters(store, suffix):
 
 
 async def test_concurrent_accounts_and_store_instances_preserve_all_records(store, db_path):
-    second = LiveContextMountStore(db_path)
+    second = SQLiteLiveContextMountStore(db_path)
     await second.initialize()
     stores = (store, second)
 
@@ -303,7 +303,7 @@ async def test_migration_checks_then_merges_accounts_and_retains_sources(
     assert not db_path.exists()
     assert await migrate(agfs, db_path, list(accounts), execute=True) == {"first": 1, "second": 1}
     assert await migrate(agfs, db_path, list(accounts), execute=True) == {"first": 1, "second": 1}
-    store = LiveContextMountStore(db_path)
+    store = SQLiteLiveContextMountStore(db_path)
     for account in accounts:
         ctx = RequestContext(user=UserIdentifier(account, "alice"), role=Role.ROOT)
         assert await store.get(URI, ctx) == record
@@ -363,7 +363,7 @@ async def test_migration_cli_loads_config_and_writes_shared_database(watch_vfs, 
         "first",
     ]
     ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
-    store = LiveContextMountStore(db_path)
+    store = SQLiteLiveContextMountStore(db_path)
     for execute in (False, True):
         result = await asyncio.to_thread(
             subprocess.run,

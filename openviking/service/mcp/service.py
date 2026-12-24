@@ -38,6 +38,7 @@ from openviking.server.identity import RequestContext
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
     LiveContextMountStore,
+    SQLiteLiveContextMountStore,
 )
 from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking.utils.tags import normalize_search_tags
@@ -127,7 +128,7 @@ class MCPService:
         self._service = service
         self._async_agfs: AsyncAGFSClient | None = None
         self._locks: dict[str, asyncio.Lock] = {}
-        self._mount_store = mount_store if mount_store is not None else LiveContextMountStore()
+        self._mount_store = mount_store if mount_store is not None else SQLiteLiveContextMountStore()
 
     def _agfs(self) -> AsyncAGFSClient:
         if self._async_agfs is None:
@@ -1476,6 +1477,8 @@ class MCPService:
         try:
             await self._mount_store.upsert(record, ctx)
         except OpenVikingError as exc:
+            if exc.details.get("reconciliation_required"):
+                raise
             raise OpenVikingError(
                 "Could not save live context mount record; file writing was not attempted",
                 code=exc.code,
@@ -1776,6 +1779,8 @@ class MCPService:
         try:
             await self._mount_store.remove(node_uri, ctx, recursive=False)
         except OpenVikingError as exc:
+            if exc.details.get("reconciliation_required"):
+                raise
             raise OpenVikingError(
                 "Could not remove live context mount record; file deletion was not attempted",
                 code=exc.code,

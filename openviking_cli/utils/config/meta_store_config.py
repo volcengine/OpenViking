@@ -15,7 +15,7 @@ logger = get_logger(__name__)
 
 
 class HTTPMetaStoreParams(HTTPConnectionConfig):
-    """The public HTTP configuration shared by the four metadata stores."""
+    """The public HTTP configuration shared by the metadata stores."""
 
     encryption_key: SecretStr
 

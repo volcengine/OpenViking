@@ -6,14 +6,18 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+from abc import ABC, abstractmethod
 from contextlib import asynccontextmanager, closing, contextmanager
 from dataclasses import astuple, dataclass
 from pathlib import Path
-from typing import AsyncIterator, Iterator
+from typing import TYPE_CHECKING, AsyncIterator, Iterator
 
 from openviking.server.identity import RequestContext
 from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking_cli.exceptions import NotInitializedError, OpenVikingError
+
+if TYPE_CHECKING:
+    from openviking_cli.utils.config.storage_config import StorageConfig
 
 _DATABASE_RELATIVE_PATH = Path("_system") / "live_context" / "live_context_nodes.db"
 _RECORD_COLUMNS = (
@@ -54,6 +58,15 @@ def resolve_mount_database_path(workspace: str | Path) -> Path:
     return Path(workspace).expanduser().resolve() / _DATABASE_RELATIVE_PATH
 
 
+def create_live_context_mount_store(storage: StorageConfig) -> LiveContextMountStore:
+    meta = storage.meta_store
+    if meta is not None and meta.provider == "http":
+        from openviking.storage.http_live_context_mount_store import HTTPLiveContextMountStore
+
+        return HTTPLiveContextMountStore.from_config(meta.params)
+    return SQLiteLiveContextMountStore(resolve_mount_database_path(storage.workspace))
+
+
 @dataclass(frozen=True, slots=True)
 class LiveContextMountRecord:
     node_uri: str
@@ -67,7 +80,54 @@ class LiveContextMountRecord:
     user_id: str | None
 
 
-class LiveContextMountStore:
+class LiveContextMountStore(ABC):
+    def __init__(self) -> None:
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    @asynccontextmanager
+    async def lock(self, ctx: RequestContext) -> AsyncIterator[None]:
+        async with self._locks.setdefault(ctx.account_id, asyncio.Lock()):
+            yield
+
+    async def load(self) -> None:
+        """Bind backend resources, without creating a local database."""
+
+    async def close(self) -> None:
+        """Release backend resources."""
+
+    @abstractmethod
+    async def get(self, uri: str, ctx: RequestContext) -> LiveContextMountRecord | None: ...
+
+    @abstractmethod
+    async def list(
+        self,
+        ctx: RequestContext,
+        *,
+        tools_roots: tuple[str, ...],
+        mcp_name: str | None = None,
+        tool_name: str | None = None,
+        node_uri: str | None = None,
+    ) -> list[LiveContextMountRecord]: ...
+
+    @abstractmethod
+    async def upsert(self, record: LiveContextMountRecord, ctx: RequestContext) -> None: ...
+
+    @abstractmethod
+    async def remove(self, uri: str, ctx: RequestContext, *, recursive: bool) -> None: ...
+
+    @abstractmethod
+    async def snapshot(self, ctx: RequestContext) -> list[LiveContextMountRecord]: ...
+
+    @abstractmethod
+    async def restore_snapshot(
+        self,
+        records: list[LiveContextMountRecord],
+        scopes: list[str],
+        ctx: RequestContext,
+    ) -> None: ...
+
+
+class SQLiteLiveContextMountStore(LiveContextMountStore):
     """Store account-isolated mount records in one shared SQLite database.
 
     Callers use lock() to coordinate account operations that also change files.
@@ -75,10 +135,10 @@ class LiveContextMountStore:
     """
 
     def __init__(self, db_path: Path | None = None) -> None:
+        super().__init__()
         self._db_path = db_path
         self._initialized = False
         self._initialize_lock = asyncio.Lock()
-        self._locks: dict[str, asyncio.Lock] = {}
 
     async def initialize(self) -> None:
         if self._initialized:
@@ -91,21 +151,16 @@ class LiveContextMountStore:
     def _initialize_sync(self) -> None:
         path = self._db_path
         if path is None:
-            raise NotInitializedError("LiveContextMountStore")
+            raise NotInitializedError("SQLiteLiveContextMountStore")
         path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(path)) as connection:
             connection.execute("PRAGMA journal_mode=WAL")
             connection.executescript(_SCHEMA)
 
-    @asynccontextmanager
-    async def lock(self, ctx: RequestContext) -> AsyncIterator[None]:
-        async with self._locks.setdefault(ctx.account_id, asyncio.Lock()):
-            yield
-
     @contextmanager
     def _database(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
         if self._db_path is None:
-            raise NotInitializedError("LiveContextMountStore")
+            raise NotInitializedError("SQLiteLiveContextMountStore")
         mode = "rw" if write else "ro"
         uri = f"{self._db_path.as_uri()}?mode={mode}"
         with closing(sqlite3.connect(uri, uri=True)) as connection, connection:
@@ -127,7 +182,7 @@ class LiveContextMountStore:
 
     def _database_exists(self) -> bool:
         if self._db_path is None:
-            raise NotInitializedError("LiveContextMountStore")
+            raise NotInitializedError("SQLiteLiveContextMountStore")
         return self._db_path.exists()
 
     async def get(self, uri: str, ctx: RequestContext) -> LiveContextMountRecord | None:

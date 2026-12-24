@@ -28,7 +28,7 @@ from openviking.storage.live_context_mount_store import (
     _RECORD_COLUMNS,
     _UPSERT,
     LiveContextMountRecord,
-    LiveContextMountStore,
+    SQLiteLiveContextMountStore,
     resolve_mount_database_path,
 )
 from openviking.utils.agfs_utils import build_runtime_ragfs_binding_config, create_agfs_client
@@ -66,7 +66,7 @@ async def migrate(
             counts[account] = len(rows)
 
     if execute:
-        await LiveContextMountStore(db_path).initialize()
+        await SQLiteLiveContextMountStore(db_path).initialize()
     elif not db_path.exists():
         return counts
 

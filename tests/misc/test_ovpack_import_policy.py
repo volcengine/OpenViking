@@ -24,7 +24,7 @@ from openviking.storage.acl import AclManager, AclMode
 from openviking.storage.index_consistency import IndexConsistencyReport, IndexExpectation
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
-    LiveContextMountStore,
+    SQLiteLiveContextMountStore,
 )
 from openviking.storage.ovpack import operations
 from openviking.storage.ovpack.operations import (
@@ -53,7 +53,7 @@ from tests.utils.ovpack import set_manifest_index as _set_manifest_index
 
 
 def account_pack(fs, tmp_path, *, vector_store=None, vector_config_resolver=None, mount_store=None):
-    mounts = mount_store or LiveContextMountStore(tmp_path / "mounts.db")
+    mounts = mount_store or SQLiteLiveContextMountStore(tmp_path / "mounts.db")
     mcp = MCPService(SimpleNamespace(_agfs=MockLocalAGFS(root_path=tmp_path / "agfs")), mounts)
     pack = PackService(mount_store=mounts)
     pack.set_dependencies(fs, vector_store, vector_config_resolver, mcp)
@@ -677,7 +677,7 @@ async def test_backup_restore_contract(
 ):
     admin_ctx = RequestContext(user=UserIdentifier("acct", "admin"), role=Role.ADMIN)
     backup_fs = FakeBackupVikingFS()
-    source_mounts = LiveContextMountStore(tmp_path / "source-mounts.db")
+    source_mounts = SQLiteLiveContextMountStore(tmp_path / "source-mounts.db")
     mounts = [
         LiveContextMountRecord(
             "viking://resources/README.md",
@@ -758,7 +758,7 @@ async def test_backup_restore_contract(
     failed_fs = fresh_restore_target()
     fake_fs.ls = AsyncMock(return_value=[])
     fake_fs.rm = AsyncMock()
-    target_mounts = LiveContextMountStore(tmp_path / "target-mounts.db")
+    target_mounts = SQLiteLiveContextMountStore(tmp_path / "target-mounts.db")
     await target_mounts.upsert(replace(mounts[0], user_id="old-owner"), admin_ctx)
     stale_mount = replace(mounts[0], node_uri="viking://resources/stale.md")
     await target_mounts.upsert(stale_mount, admin_ctx)
@@ -921,7 +921,7 @@ async def test_backup_restore_contract(
     # Default backup carries a complete snapshot, including an empty record set.
     default_path = tmp_path / "default-data.ovpack"
     default_bundle = tmp_path / "default-data-bundle"
-    empty_mounts = LiveContextMountStore(tmp_path / "empty-mounts.db")
+    empty_mounts = SQLiteLiveContextMountStore(tmp_path / "empty-mounts.db")
     with monkeypatch.context() as default_context:
         read_mounts = AsyncMock(wraps=empty_mounts.snapshot)
         write_mounts = AsyncMock(wraps=target_mounts.restore_snapshot)
