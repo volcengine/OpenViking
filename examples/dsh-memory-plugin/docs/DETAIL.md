@@ -3,6 +3,7 @@
 Persistent context for DeepSeek Harness, backed by an [OpenViking](https://github.com/volcengine/OpenViking) server. Works in DeepSeek Harness Desktop and in `dsh web`.
 
 - **Recall:** before each step that takes your input, relevant memories and skills are added to the conversation.
+- **Image recall** sends images linked from recalled cards to your vision model in recall order, within DSH attachment limits. Repeated links are downloaded once per step. The model can display the images inline. This uses visual tokens.
 - **Capture:** your messages and the assistant's replies are sent to OpenViking and committed as memories.
 - **Images** are sent with your messages, including those with no text. Offline retries can store images in the local queue. Text filters cannot redact images. For text-only capture, set `plugin.dsh.captureImages` to `false` in `ovcli.conf`. Image storage and interpretation depend on the server and its vision model.
 - **Tools and skills:** the model gets the OpenViking tools (`mcp__openviking__search`, `read`, `remember`, `add_skill`, …) and the `openviking-memory`, `openviking-skills` and `ov-experience-memory` skills.

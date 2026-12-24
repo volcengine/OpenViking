@@ -1,8 +1,8 @@
 import { resolveConfig } from "./config.mjs";
 import { promptText } from "./decode.mjs";
-import host from "./host.mjs";
+import host, { untilAborted } from "./host.mjs";
 import { fillHistorySession, mountOpenVikingMcp } from "./mcp.mjs";
-import { recallImage } from "./recall-image.mjs";
+import { collectRecallImages } from "./recall-image.mjs";
 import {
   collectDeniedOvTools,
   createSessionPolicyStore,
@@ -215,14 +215,14 @@ export function apply(ctx, input = {}) {
     if (!prompt) return decision;
     const output = await run("agent/pre-step", agent.session, { prompt, agent, signal });
     if (!output.context || signal.aborted || policyFor(agent.session) === "off") return decision;
-    let image;
+    let images;
     if (output.context.includes("viking://buckets/user/")) {
       const cfg = configFor(agent.session.header?.cwd || process.cwd());
       // Model lookup and the attachment store may not observe cancellation.
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(Math.min(cfg.timeoutMs, 3000))]);
-      image = await untilAborted(recallImage(ctx, agent, cfg, output.context, deadline), deadline);
+      images = await collectRecallImages(ctx, agent, cfg, output.context, deadline);
     }
-    const message = host.emit("agent/pre-step", output, { image });
+    const message = host.emit("agent/pre-step", output, { images });
     // Keep the rest of the decision: goal-round-driver marks its entries with
     // `startsRequestSeries`, and rebuilding the object would drop that flag.
     return message && !signal.aborted && policyFor(agent.session) !== "off"
@@ -264,15 +264,4 @@ export function apply(ctx, input = {}) {
   if (config.mcpEnabled === false) return;
   mountOpenVikingMcp(ctx, config);
   mountOpenVikingSkills(ctx);
-}
-
-// Return the result unless the signal aborts first.
-function untilAborted(promise, signal) {
-  if (!signal) return promise;
-  if (signal.aborted) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const onAbort = () => resolve();
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-  });
 }

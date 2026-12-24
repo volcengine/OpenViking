@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { apply } from "./index.mjs";
+import { collectRecallImages } from "./recall-image.mjs";
 import { listPending } from "./shared/pending-queue.mjs";
 
 const INPUT = { endpoint: "http://127.0.0.1:1933", workspacePeer: false };
@@ -272,7 +273,7 @@ test("pre-step supplies the recalled image on the first model request without a 
   assert.equal(decision.startsRequestSeries, true);
   const recalled = decision.messages.at(-1);
   assert.equal(recalled.source.form, "recall");
-  assert.match(recalled.content[0].text, /show it inline/);
+  assert.match(recalled.content[0].text, /display each image inline/);
   assert.deepEqual(recalled.content[1], { type: "image", attachment: ref });
   handlers.get("session/event")(agent.session, { type: "user/message", data: recalled });
   await handlers.get("session/flush")(agent.session);
@@ -281,6 +282,75 @@ test("pre-step supplies the recalled image on the first model request without a 
   const off = await handlers.get("agent/pre-step")({ agent, signal: new AbortController().signal }, async () => decision);
   assert.equal(off.messages.length, 1);
   assert.equal(calls.length, 2);
+});
+
+test("pre-step attaches distinct images across cards in recall order within DSH limits", async t => {
+  const uris = Array.from({ length: 7 }, (_, i) =>
+    `viking://buckets/user/alice/memory/2026/12/23/${String(i).padStart(16, "0")}.png`
+  );
+  const card = (name, ids) => [
+    `<memory uri="viking://user/alice/memories/entities/maps/${name}.md" detail="abstract">`,
+    ...ids.map(i => `[Image](${uris[i]})`),
+    "</memory>",
+  ].join("\n");
+  const rendered = [card("first", [0, 1, 2]), card("second", [0, 3, 4, 5, 6])].join("\n");
+  const { handlers } = setup(t, { mcpEnabled: false }, {
+    llm: { async resolveModelInfo() { return { inputModalities: ["image"] }; } },
+    attachments: {
+      imageLimits: { maxImagesPerMessage: 3, maxImageBytes: 5, maxMessageImageBytes: 8, mediaTypes: ["image/png"] },
+      async saveImages([{ data }]) {
+        if (data[0] === 3) throw new Error("corrupt image");
+        return [{ attachmentId: "sha256:" + String(data[0]).repeat(64), mediaType: "image/png", bytes: data.length, width: 1, height: 1 }];
+      },
+    },
+  });
+  const downloads = [];
+  globalThis.fetch = async url => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname !== "/api/v1/content/download") return Response.json({ status: "ok", result: { rendered } });
+    const id = uris.indexOf(searchParams.get("uri"));
+    downloads.push(id);
+    if (id === 0) await new Promise(resolve => setTimeout(resolve, 20));
+    if (id === 1) return new Response(null, { status: 403 });
+    return new Response(Buffer.alloc([2, 0, 3, 2, 4, 2, 2][id], id));
+  };
+  const agent = agentFor("multi-recall");
+  agent.options = { provider: "test", model: "vision" };
+  const decision = await handlers.get("agent/pre-step")({ agent, signal: new AbortController().signal },
+    async () => ({ kind: "enter", messages: [message("Show all diagrams")] }));
+  const [text, ...images] = decision.messages.at(-1).content;
+  // Skip denied, corrupt and over-budget images. Stop downloading after three successes.
+  assert.deepEqual(downloads, [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(images.map(i => i.attachment.attachmentId), [0, 2, 5].map(id => "sha256:" + String(id).repeat(64)));
+  assert.ok(text.text.includes(`1. ${uris[0]}\n2. ${uris[2]}\n3. ${uris[5]}`));
+});
+
+test("a stalled download cannot discard another image ready at the deadline", async t => {
+  const deadline = new AbortController();
+  const root = "viking://buckets/user/alice/memory/2026/12/23";
+  const context = [
+    "<openviking-context>",
+    '<memory uri="viking://user/alice/memories/entities/diagram.md">',
+    `[slow](${root}/1111111111111111.png) [ready](${root}/2222222222222222.png)`,
+    "</memory>",
+    "</openviking-context>",
+  ].join("\n");
+  const services = {
+    llm: { async resolveModelInfo() { return { inputModalities: ["image"] }; } },
+    attachments: {
+      imageLimits: { maxImagesPerMessage: 2, maxImageBytes: 10, maxMessageImageBytes: 20, mediaTypes: ["image/png"] },
+      async saveImages() {
+        setImmediate(() => deadline.abort());
+        return [{ attachmentId: "ready" }];
+      },
+    },
+  };
+  t.mock.method(globalThis, "fetch", url =>
+    url.includes("1111111111111111") ? new Promise(() => {}) : Promise.resolve(new Response("ready")));
+  const agent = agentFor("deadline");
+  agent.options = { provider: "test", model: "vision" };
+  const result = await collectRecallImages({ get: key => services[key] }, agent, { baseUrl: INPUT.endpoint }, context, deadline.signal);
+  assert.deepEqual(result.map(image => image.attachment.attachmentId), ["ready"]);
 });
 
 test("unavailable or unrelated images leave text recall intact", async t => {
@@ -313,7 +383,7 @@ test("unavailable or unrelated images leave text recall intact", async t => {
     const { content } = decision.messages.at(-1);
     assert.deepEqual(content.map(part => part.type), ["text"]);
     assert.ok(content[0].text.includes(link));
-    assert.ok(!content[0].text.includes("is attached"));
+    assert.ok(!content[0].text.includes("images are attached"));
   };
   await check("text", uri);
   await check("foreign", uri.replace("/alice/", "/bob/"));
