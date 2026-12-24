@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { hostPlatformId } from '../../daemon/src/platform/index.mjs';
+import { upgradeArtifactId } from '../../daemon/src/capabilities.mjs';
 
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
@@ -19,8 +20,7 @@ import { pipeline } from 'node:stream/promises';
 
 export const PLATFORMS = Object.freeze(createRequire(import.meta.url)('../artifact-platforms.json'));
 
-export function hostPlatform() {
-  const id = hostPlatformId;
+export function hostPlatform(id = hostPlatformId) {
   if (!PLATFORMS[id]) throw new Error(`no OpenViking SuperAgent build for ${id}`);
   return id;
 }
@@ -40,7 +40,7 @@ export function artifactName(version, id) {
 // job, because a Windows release is a ZIP that only that installer can verify,
 // unpack and switch the release links for (see windows-installer.mjs).
 export function upgradeMode(id = hostPlatformId) {
-  const mode = PLATFORMS[id]?.upgrade;
+  const mode = PLATFORMS[upgradeArtifactId(id)]?.upgrade;
   if (mode !== 'release' && mode !== 'installer') {
     throw new Error(`no automatic upgrade path for ${id}`);
   }
