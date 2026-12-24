@@ -756,10 +756,14 @@ class PDFParser(BaseParser):
                 finally:
                     self._release_page_cache(page)
 
-            # Step 4: Deduplicate - filter headers appearing on >30% of pages
-            title_page_count: Counter = Counter(h["title"] for h in headings)
-            total_pages = len(pdf.pages)
-            header_titles = {t for t, c in title_page_count.items() if c > total_pages * 0.3}
+            # Step 4: A recurring header must appear on multiple distinct pages.
+            title_pages: dict[str, set[int]] = defaultdict(set)
+            for heading in headings:
+                title_pages[heading["title"]].add(heading["page_num"])
+            threshold = max(1, len(pdf.pages) * 0.3)
+            header_titles = {
+                title for title, pages in title_pages.items() if len(pages) > threshold
+            }
             headings = [h for h in headings if h["title"] not in header_titles]
 
             logger.debug(
