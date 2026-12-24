@@ -306,13 +306,13 @@ def _install_fake_lark_modules(monkeypatch):
 def _use_fake_client(monkeypatch, accessor: FeishuAccessor, client):
     monkeypatch.setattr(accessor, "_get_client", lambda **_kwargs: client)
     accessor._session = SimpleNamespace(
-        tenant_token_cache_scope=lambda: nullcontext(),
+        tenant_token_cache_scope=lambda: nullcontext("test-tenant-token"),
         tenant_access_token=None,
     )
     monkeypatch.setattr(
         FeishuApiSession,
         "tenant_token_cache_scope",
-        lambda _self: nullcontext(),
+        lambda _self: nullcontext("test-tenant-token"),
     )
     monkeypatch.setattr(
         accessor,
@@ -384,7 +384,7 @@ def test_tenant_clients_install_account_scoped_sdk_cache(monkeypatch):
     client = accessor._get_client(use_user_token=False)
 
     assert isinstance(client.cache, ICache)
-    assert client.enable_set_token is False
+    assert client.enable_set_token is True
 
 
 def test_shared_accessor_keeps_concurrent_operation_contexts_isolated(monkeypatch):
@@ -668,7 +668,10 @@ def test_resolve_image_refs_falls_back_to_token_only(
             for call in request_media.call_args_list
         )
     else:
-        assert all(len(call.args) == 1 for call in request_media.call_args_list)
+        assert all(
+            call.args[1].tenant_access_token == "test-tenant-token"
+            for call in request_media.call_args_list
+        )
 
 
 def test_resolve_image_refs_bounds_permission_context_attempts(monkeypatch):
@@ -1237,7 +1240,7 @@ def test_mindnote_preflight_uses_tenant_token_without_user_token(monkeypatch):
     node_request = request.call_args.args[0]
     assert node_request.uri == "/open-apis/mindnote/v1/mindnotes/mindnote_token/nodes"
     assert node_request.token_types == {"tenant"}
-    assert len(request.call_args.args) == 1
+    assert request.call_args.args[1].tenant_access_token == "test-tenant-token"
 
 
 def test_access_mindnote_preserves_user_token_for_media(monkeypatch):
@@ -1866,3 +1869,68 @@ def test_access_keeps_raw_title_but_exposes_safe_original_filename(monkeypatch):
         assert resource.meta["original_filename"] == "API Docs_Overview"
     finally:
         resource.cleanup()
+
+
+async def test_feishu_retry_and_fifo_window_contracts(monkeypatch):
+    from collections import OrderedDict
+
+    from openviking.parse.accessors import feishu_retry
+    from openviking_cli.exceptions import ResourceExhaustedError
+
+    waits = []
+    monkeypatch.setattr(feishu_retry.asyncio, "sleep", AsyncMock(side_effect=waits.append))
+    monkeypatch.setattr(feishu_retry, "_sleep", lambda d, _: waits.append(d))
+    monkeypatch.setattr(feishu_retry.random, "uniform", lambda *_: 0)
+    req = SimpleNamespace(http_method="GET", uri="/open-apis/docx/v1/documents/doc/blocks")
+    for queued, method, status, expected in (
+        (False, "GET", 429, 1),
+        (True, "POST", 429, 1),
+        (True, "GET", 403, 1),
+        (True, "GET", 503, 4),
+    ):
+        calls, waits[:] = [], []
+        r = SimpleNamespace(http_method=method, uri=req.uri)
+        reply = _FakeMediaResponse(success=False, status_code=status)
+        with feishu_retry.feishu_execution_scope() if queued else nullcontext():
+            assert feishu_retry.call_feishu(lambda c=calls, rp=reply: (c.append(1), rp)[1], r) is reply
+        assert len(calls) == expected and waits == ([1, 2, 4] if expected == 4 else [])
+
+    now = [100.0]
+    monkeypatch.setattr(feishu_retry.time, "monotonic", lambda: now[0])
+    win = feishu_retry._ConcurrencyWindow(4)
+    ep1, ep2 = win.acquire(110.0), win.acquire(110.0)
+    win.release(ep1, limited=True)
+    now[0] = 100.5
+    win.release(ep2, limited=True, retry_after=4.0)
+    assert (win.limit, win.epoch, win.blocked_until) == (2, 1, 104.5)
+    now[0] = 104.5
+    a, b = win.acquire(110.0), win.acquire(110.0)
+    win.release(a, success=True)
+    win.release(b, success=True)
+    assert win.limit == 3
+
+    monkeypatch.setattr(feishu_retry, "_registry", OrderedDict())
+    monkeypatch.setattr(
+        feishu_retry._ConcurrencyWindow, "acquire", MagicMock(side_effect=TimeoutError)
+    )
+    invoke = AsyncMock()
+    with feishu_retry.feishu_execution_scope(), pytest.raises(ResourceExhaustedError):
+        await feishu_retry.call_feishu_async(
+            invoke, req, key=("app", "https://open.feishu.cn", "a")
+        )
+    invoke.assert_not_awaited()
+
+    monkeypatch.undo()
+    key = ("app", "https://open.feishu.cn", "cancel-test")
+    w = feishu_retry._get_window(key, 1)
+    held = w.acquire(feishu_retry.time.monotonic() + 5.0)
+    with feishu_retry.feishu_execution_scope():
+        t = asyncio.create_task(
+            feishu_retry.call_feishu_async(AsyncMock(), req, key=key, max_concurrent=1)
+        )
+        await asyncio.sleep(0.02)
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(t, 1.0)
+    w.release(held)
+    assert w.active == 0 and not w._waiters
