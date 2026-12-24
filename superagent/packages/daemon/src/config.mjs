@@ -362,9 +362,6 @@ export function getConfig() {
     slackCliBin: cliBin(process.env.SLACK_CLI_BIN || undefined),
     ripgrepBin: cliBin(process.env.RIPGREP_BIN || undefined),
     emailAccounts,
-    // agents[].emailReply: "approve" (default) puts every mail reply on a card
-    // the owner confirms; "direct" lets the agent send it as the owner.
-    emailReply: enumEnv('OV_SUPERAGENT_EMAIL_REPLY', 'approve', ['approve', 'direct']),
     weixinLongPollTimeoutMs: intEnv('OV_SUPERAGENT_WEIXIN_LONG_POLL_TIMEOUT_MS', 35_000, {
       min: 5_000,
       max: 120_000,

@@ -136,7 +136,6 @@ const AGENT_FIELDS = Object.freeze([
   'tempDir',
   'workspace',
   'ovConfig',
-  'emailReply',
   'ovAutoRecall',
   'ovSkillRecall',
   'soulUri',
@@ -527,16 +526,6 @@ function parseAgent(value, index, ignored) {
       throw new Error(`${label}.${key} must be a boolean`);
     }
   }
-  // Whether a mail reply waits for the owner's press on a card ("approve") or
-  // goes out as the owner at once ("direct").
-  if (value.emailReply !== undefined) {
-    if (!connectors.includes('email')) {
-      throw new Error(`${label}.emailReply is only used by the email connector`);
-    }
-    if (!['approve', 'direct'].includes(value.emailReply)) {
-      throw new Error(`${label}.emailReply must be "approve" or "direct"`);
-    }
-  }
   if (value.ovAutoRecall !== undefined && typeof value.ovAutoRecall !== 'boolean') {
     throw new Error(`${label}.ovAutoRecall must be a boolean`);
   }
@@ -611,7 +600,6 @@ function parseAgent(value, index, ignored) {
     tempDir: value.tempDir == null ? null : manifestAbsolutePath(value.tempDir, `${label}.tempDir`),
     workspace: manifestAbsolutePath(value.workspace, `${label}.workspace`),
     ovConfig: manifestAbsolutePath(value.ovConfig, `${label}.ovConfig`),
-    emailReply: connectors.includes('email') ? value.emailReply ?? 'approve' : null,
     ovAutoRecall: value.ovAutoRecall ?? false,
     ovSkillRecall: value.ovSkillRecall ?? false,
     soulUri: value.soulUri ?? null,
@@ -942,7 +930,6 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   Object.assign(env, openVikingAgentEnv(agent));
   // Always set, so neither the shell nor another instance's value leaks in.
   env.OV_SUPERAGENT_OV_AUTO_RECALL = agent.ovAutoRecall ? 'true' : 'false';
-  env.OV_SUPERAGENT_EMAIL_REPLY = agent.emailReply ?? 'approve';
   // TODO(2027-03-01): Remove no later than this date, with the field: it only seeds listen.json's "*".
   env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;

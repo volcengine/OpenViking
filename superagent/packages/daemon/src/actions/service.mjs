@@ -1568,7 +1568,7 @@ export class ActionService {
   // added here later. Today a non-chat event may only reach the owner: a
   // notice, or a draft the owner approves.
   authorize(fence, { toOwner = false, mailReply = false } = {}) {
-    // agents[].emailReply "direct": the owner let a mail be answered without
+    // send_directly: the Soul or the owner let a mail be answered without
     // their press, so the mail event itself may send its reply.
     if (!fence.conv_key && !toOwner && !mailReply) {
       if (this.isTimerReminder(fence)) return;
@@ -1911,7 +1911,7 @@ export class ActionService {
     const interim = this.interim(input, caller, fence, connector, target?.conv_key ?? null, spec);
     this.authorizeTimerDelivery(fence, { connector, action: 'message.reply', chatId });
     if (spec.approval) {
-      return this.config.emailReply === 'direct'
+      return input.send_directly === true
         ? this.replyToMail(input, caller, connector, fence)
         : this.proposeReply(input, caller, connector, fence);
     }
@@ -1948,7 +1948,7 @@ export class ActionService {
 
   // The reply to a mail as it would go out: its text, and the recipients and
   // subject the mail itself fixes. Shared by the draft the owner approves and
-  // by a reply sent directly (agents[].emailReply "direct").
+  // by a reply sent directly (send_directly).
   mailReplyDraft(input, connector) {
     // As mentions() refuses it off OneBot; a mail is never a OneBot chat.
     const qq = (input.mention_user_ids ?? []).find((id) => QQ_NUMBER.test(id));
@@ -1985,8 +1985,8 @@ export class ActionService {
     };
   }
 
-  // agents[].emailReply "direct": the reply goes out as the owner without their
-  // press on a card. Any decision may send one, the mail itself included. SMTP
+  // send_directly: the reply goes out as the owner without their press on a
+  // card. Whether the agent may ask for that is the Soul's to say. Any decision may send one, the mail itself included. SMTP
   // has no idempotency key, so an uncertain send is reported, never retried.
   async replyToMail(input, caller, connector, fence) {
     const { target, draft } = this.mailReplyDraft(input, connector);
