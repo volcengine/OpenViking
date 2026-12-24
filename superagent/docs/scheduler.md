@@ -760,9 +760,9 @@ artifact references and the question, and keeps code, structured data and explic
 requested exact deliverables intact. What happened since reaches the worker as
 input. The router includes the line a `working=1` report asks for, joins reports
 answered in one place, sends a reply the channel refuses for its length as a file,
-and holds back one that would break the information boundary (the requester
-hears it waits for the owner's
-check, and the owner gets the draft with `notify_owner`).
+and shares the permitted parts of a report when they still answer the request.
+If an essential part needs the owner's decision, the router tells the requester
+what is pending and asks the owner via `notify_owner`.
 
 On channels supporting interim replies, the router can split a report across
 messages according to the request and SOUL. Earlier text or sticker replies use

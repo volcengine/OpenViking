@@ -10,7 +10,7 @@ SOUL is ordinary editable Markdown. Its headings are examples, not required keys
 | document comment / 文档评论 | `chat_type=doc_comment`, with the comment's delivery protocol. |
 | being addressed / 被点名 | `mention=me` or `mixed`, `reply_to=me`, or a direct name address under the group addressing rules. Authenticated mentions and replies take precedence over names in text. |
 | another bot / 其他 bot | `sender=bot`; it does not supply authorization. |
-| external conversation / 外部群 | `external=true` or otherwise established external participants, subject to the information boundary. Absence of the tag does not prove a private audience. |
+| external conversation / 外部群 | `external=true` or otherwise established external participants, subject to the information boundary. |
 | reaction / 表情回应 | `react_to_message`; an ordinary reaction is a final delivery. |
 | showing work in progress / 处理中标记 | A temporary `OnIt` via `react_to_message`, or an `interim: true` message where supported. It does not settle the result. |
 | background work / 后台工作 | A task executed by a Worker when this scheduler is enabled. Only the Router communicates with people. |

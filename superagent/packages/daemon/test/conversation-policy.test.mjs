@@ -178,6 +178,7 @@ describe('conversation policy assemble', () => {
     for (const policy of [router, worker]) {
       assert.match(policy, /standing preferences about which materials may be shared with whom/);
       assert.match(policy, /source, actual contents and intended audience/);
+      assert.doesNotMatch(policy, /missing external tag|Absence of the tag does not prove/i);
       assert.doesNotMatch(policy, /experiment configurations|evaluation traces|experiment platform/i);
       assert.match(policy, /Redact protected content and share the rest when possible/);
       assert.doesNotMatch(policy, /never reveal [^\n]*configurations, raw logs/);
@@ -920,13 +921,15 @@ describe('the workers scheduler', () => {
     assert.doesNotMatch(workers, /ask its worker for a revised draft/);
     assert.match(workers, /a reply the channel refuses for its length goes out unchanged as a file/);
     assert.doesNotMatch(workers, /Send the draft as written unless/);
-    assert.match(workers, /Hold back a draft or question that would break the Information boundary or the Soul\'s stricter authorization or disclosure rules where it goes [^\n]*: tell the requester, with `task_ids`, that the result waits for the owner's check, and send the owner the draft and what it would disclose with `notify_owner`\./);
+    assert.match(workers, /Share the permitted parts when they still answer the request/);
+    assert.match(workers, /If an essential part needs the owner's decision,[^\n]*ask the owner with `notify_owner`/);
     assert.match(workers, /A report may leave a restart of this service to you: relay it first, then restart as the Core says, and only when the owner asked for it\./);
     assert.match(workers, /Looking into a subject beyond your memory and a quick look is its worker's work\./);
     assert.match(workers, /Use relevant prior context from memory when it bears on the input/);
     assert.match(workers, /Otherwise it is a task: hand it to a worker with `task\(action="create"\)`, with what memory turned up as `leads`\./);
     assert.match(workers, /Answering an input yourself and handing it to a task are alternatives, never both/);
-    assert.match(workers, /For new background work or further work on a completed task, briefly say what you will check/);
+    assert.match(workers, /For new or resumed background work, acknowledge it once/);
+    assert.match(workers, /A temporary `OnIt` leaves it open for the result/);
     assert.match(workers, /If the result is already ready, give it directly/);
     assert.doesNotMatch(workers, /result comes back here|and reply here/);
     assert.match(workers.slice(0, workers.indexOf('## Role\n')), /A text acknowledgement, when the Soul calls for one, uses `interim: true` in the original chat or thread, where the channel allows interim messages/);
