@@ -272,6 +272,8 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
         Updated content after applying the patch
     """
     result_content = original_content
+    line_ending = "\r\n" if "\r\n" in original_content else "\n"
+    result_lines = None
     fuzzy_threshold = 0.8
     buffer_lines = 40
     diff_results = []
@@ -298,11 +300,13 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
                 result_content = _delete_complete_lines(result_content, search_content)
             else:
                 result_content = result_content.replace(search_content, replace_content, 1)
+            result_lines = None
             applied_count += 1
             continue
 
-        line_ending = "\r\n" if "\r\n" in result_content else "\n"
-        result_lines = re.split(r"\r?\n", result_content)
+        # Keep consecutive fuzzy edits on the same line list and EOL convention.
+        if result_lines is None:
+            result_lines = re.split(r"\r?\n", result_content)
         start_line = getattr(block, "start_line", None) or 0
 
         # Strip line numbers if present
@@ -520,7 +524,8 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
         # Construct final content
         before_match = result_lines[:match_index]
         after_match = result_lines[match_index + len(search_lines) :]
-        result_content = line_ending.join(before_match + indented_replace_lines + after_match)
+        result_lines = before_match + indented_replace_lines + after_match
+        result_content = line_ending.join(result_lines)
         applied_count += 1
 
     # Check if all results are successful (including no-change cases)
