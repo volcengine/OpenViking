@@ -201,16 +201,14 @@ def run_verification(task_dir: Path, work_dir: Path, storage_workspace: Path) ->
     result = {
         "verified": False,
         "passed": False,
-        "test_output": None,
+        "test_output": "",
         "error": None,
         "test_score": None,
     }
 
     if not tests_dir.exists():
         result["error"] = "no tests directory"
-        result["verified"] = True
-        result["passed"] = True
-        print(f"    [verify] no tests directory, skipping verification", file=sys.stderr)
+        print("    [verify] no tests directory, skipping verification", file=sys.stderr)
         return result
 
     test_sh = tests_dir / "test.sh"
@@ -220,9 +218,7 @@ def run_verification(task_dir: Path, work_dir: Path, storage_workspace: Path) ->
 
     if not test_sh.exists() and not test_py_files:
         result["error"] = "no test files found"
-        result["verified"] = True
-        result["passed"] = True
-        print(f"    [verify] no test files, skipping verification", file=sys.stderr)
+        print("    [verify] no test files, skipping verification", file=sys.stderr)
         return result
 
     print(f"    [verify] running tests...", file=sys.stderr)
@@ -432,9 +428,8 @@ def run_verification(task_dir: Path, work_dir: Path, storage_workspace: Path) ->
             result["passed"] = False
             print(f"    [verify] ERROR: {e}", file=sys.stderr)
     else:
-        result["verified"] = True
-        result["passed"] = True
-        print(f"    [verify] no pytest file, skipping", file=sys.stderr)
+        result["error"] = "no pytest files found"
+        print("    [verify] no pytest file, skipping", file=sys.stderr)
 
     return result
 
