@@ -8,12 +8,13 @@
 // and renders inline code spans in Worker prose.
 
 import { localized, t } from './i18n.js';
+import { parseToolInput, toolName, toolOperation } from './tool-operation.js';
 
 const READ_TOOLS = new Set([
   'read_file', 'read', 'view_file', 'view_file_outline', 'view_code_item',
   'find_by_name', 'list_dir', 'ls', 'glob', 'grep', 'grep_search', 'ripgrep',
   'search_files', 'read_resource', 'list_resources', 'cat', 'head', 'tail',
-  'list_chats', 'list_chat_messages', 'list_thread_messages', 'chats', 'messages', 'get_message_media',
+  'list_chats', 'list_chat_members', 'list_chat_messages', 'list_thread_messages', 'chats', 'get_message_media',
   'read_meeting_note', 'read_openviking_session_context', 'openviking_read',
   'openviking_list', 'get_time',
 ]);
@@ -23,6 +24,7 @@ const EDIT_TOOLS = new Set([
   'notebook_edit',
 ]);
 const WRITE_TOOLS = new Set([
+  'create_timer', 'cancel_timer', 'finish_timer_occurrence',
   'write_file', 'write', 'write_to_file', 'create_file', 'delete_file', 'remove_file',
 ]);
 const COMMAND_TOOLS = new Set([
@@ -35,7 +37,7 @@ const SEARCH_TOOLS = new Set([
 ]);
 const AGENT_TOOLS = new Set([
   'invoke_subagent', 'send_message', 'manage_subagents', 'define_subagent',
-  'task_report', 'task_check', 'task_list', 'task_handback', 'update_steps',
+  'task_create', 'task_route', 'task_stop', 'task_report', 'task_check', 'task_list', 'task_handback', 'update_steps',
   'agent', 'task', 'schedule', 'ask_question', 'swarm',
 ]);
 
@@ -64,10 +66,7 @@ function chevronSvg(cls = 'sess-chevron') {
 }
 
 export function normalizeToolName(rawName) {
-  return String(rawName ?? '')
-    .trim()
-    .replace(/^(?:default_api:|mcp__[^_]+__)/i, '')
-    .trim() || 'tool';
+  return toolName(rawName) || 'tool';
 }
 
 function toSnakeLower(name) {
@@ -95,11 +94,13 @@ export function classifyToolName(rawName) {
 
 export function classifyToolCall(rawName, args) {
   let displayName = normalizeToolName(rawName);
+  let input = parseToolInput(args);
   if (displayName === 'call_mcp_tool') {
-    const inner = args && typeof args === 'object' ? args.ToolName ?? args.toolName : extractJsonStringField(args, ['ToolName', 'toolName']);
+    const inner = input?.ToolName ?? input?.toolName ?? extractJsonStringField(input, ['ToolName', 'toolName']);
     if (inner) displayName = normalizeToolName(inner);
+    input = parseToolInput(input?.Arguments ?? input?.arguments);
   }
-  const category = classifyToolName(displayName);
+  const category = classifyToolName(toolOperation(displayName, input?.action));
   return {
     category,
     label: CATEGORY_LABELS[category] ?? CATEGORY_LABELS.other,
@@ -318,18 +319,24 @@ export function normalizeToolEntry(entry) {
 
 export function summarizeCategoryCounts(toolCounts, calls) {
   const buckets = new Map();
-  const entries = Object.entries(toolCounts ?? {});
-  if (entries.length) {
-    for (const [toolName, count] of entries) {
-      if (!Number.isFinite(count) || count <= 0) continue;
-      const cat = classifyToolName(toolName);
-      buckets.set(cat, (buckets.get(cat) ?? 0) + count);
-    }
-  } else {
-    for (const call of calls ?? []) {
-      const { category } = classifyToolCall(call.name, call.args);
-      buckets.set(category, (buckets.get(category) ?? 0) + 1);
-    }
+  // Counts include the visible calls. Only an older, folded call needs
+  // name-only classification, since its action is no longer available.
+  const remaining = new Map();
+  for (const [name, count] of Object.entries(toolCounts ?? {})) {
+    if (!Number.isFinite(count) || count <= 0) continue;
+    const key = normalizeToolName(name);
+    remaining.set(key, (remaining.get(key) ?? 0) + count);
+  }
+  for (const call of calls ?? []) {
+    const { displayName, category } = classifyToolCall(call.name, call.args);
+    const key = remaining.get(displayName) > 0 ? displayName : normalizeToolName(call.name);
+    if (remaining.has(key)) remaining.set(key, remaining.get(key) - 1);
+    buckets.set(category, (buckets.get(category) ?? 0) + 1);
+  }
+  for (const [name, count] of remaining) {
+    if (count <= 0) continue;
+    const category = classifyToolName(name);
+    buckets.set(category, (buckets.get(category) ?? 0) + count);
   }
   return [...buckets.entries()]
     .sort((a, b) => (b[1] - a[1]) || (CATEGORY_ORDER.indexOf(a[0]) - CATEGORY_ORDER.indexOf(b[0])))

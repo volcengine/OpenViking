@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { parseToolInput, toolCallLabel, toolName } from './tool-operation.js';
 import { language, localized, t } from './i18n.js';
 import { inputSections, routerInputView, memoryEvidence, messageMemoryExcerpts } from './router-input.js';
 import { lazyDetails } from './disclosure.js';
@@ -54,20 +55,19 @@ export function reviewToolTrace(rows, anchor, direct) {
   let thinking = null;
   for (const row of rows) {
     if (!row.kind.startsWith('agent.')) continue;
-    const { toolName, toolId } = row.detail;
-    const tool = String(toolName ?? '').split('__').at(-1);
+    const { toolId } = row.detail;
+    const tool = toolName(row.detail.toolName);
     const key = JSON.stringify([tool, toolId]);
     if (row.kind === 'agent.turn_started' || row.kind === 'agent.turn_completed') pending.clear();
     if (row.kind === 'agent.tool_called') {
       if (toolId) pending.delete(key);
-      let args;
-      try { args = typeof row.detail.input === 'string' ? JSON.parse(row.detail.input) : row.detail.input; } catch {}
+      const args = parseToolInput(row.detail.input);
       const targeted = Boolean(anchor.eventId) && (args?.decision_id === anchor.eventId ||
         (Array.isArray(args?.trigger_ids) && args.trigger_ids.includes(anchor.eventId)));
       const other = !targeted && (args?.decision_id || args?.trigger_ids?.length);
       const original = direct.get(row.id);
       if (!other && (original || targeted) && tool) {
-        const call = original ?? { id: row.id, at: row.at, tool, toolId };
+        const call = original ?? { id: row.id, at: row.at, tool, toolId, label:toolCallLabel(tool, args) };
         const entry = { call, thinking };
         calls.set(call.id, entry);
         if (toolId) pending.set(key, entry);
@@ -326,7 +326,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel }) {
             entry.toolId === call.toolId && entry.turnId === call.turnId && entry.tool === call.tool &&
             entry.id > call.id && ['agent.tool', 'agent.tool_completed'].includes(entry.kind));
           const paired = recorded && (!receipt || receipt.id === recorded.id) ? recorded : receipt;
-          add(call.at, t("Router 调用 {0}", call.tool), t("活动 #") + call.id, 'router',
+          add(call.at, t("Router 调用 {0}", call.label ?? toolCallLabel(call.tool,call.input?.text)), t("活动 #") + call.id, 'router',
             toolExecution(call, paired, thinking, anchor.seq));
         }
       } else if (point.tool && !(targets.length && ['task_route', 'task_create', 'task'].includes(point.tool.tool))

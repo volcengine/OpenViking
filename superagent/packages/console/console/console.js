@@ -1,3 +1,4 @@
+import { toolCallLabel } from './tool-operation.js';
 import { createTraceDebug } from './trace-debug.js';
 import { timelineScroll } from './timeline-scroll.js';
 import { lazyDetails, rememberOpen } from './disclosure.js';
@@ -3403,7 +3404,7 @@ const DELIVERY_MODE = localized(() => ({ 'message.send': t("发送"), 'message.r
 const EVENT_TITLE = localized(() => ({ 'task.created': t("新建 Worker"), 'task.reopened': t("给已有任务开启新一轮"), 'task.handed_back': t("Worker 退回消息"), 'task.ended': t("任务结束"), 'task.runtime_switched': t("任务切换 runtime") }));
 const LOOSE_TAG = localized(() => ({ message: [t("收到"), 'info'], task: [t("任务"), ''], timer: [t("定时"), ''], system: [t("系统"), ''], delivery: [t("投递"), ''], inbox: [t("收件"), ''], command: [t("命令"), ''], connector: [t("渠道"), ''] }));
 
-const shortTool = (name) => String(name || t("工具")).replace(/^mcp__.+?__/, '');
+const shortTool = (name, input) => toolCallLabel(name, input) || t("工具");
 function oneLine(text, limit = 140) {
   const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
   return flat.length > limit ? `${flat.slice(0, limit)}…` : flat;
@@ -3538,7 +3539,7 @@ function traceDetails(key, openKeys, summary, render) {
 function stepView(step, openKeys) {
   const at = h('span', { class: 'when num' }, clock(step.row?.at ?? step.at));
   if (step.type === 'tool') {
-    const name = shortTool(step.name);
+    const name = shortTool(step.name, step.input);
     const status = step.running ? h('span', { class: 'chip info' }, t("运行中"))
       : step.missingResult ? h('span', { class: 'chip warn' }, t("未找到工具返回"))
       : step.failed ? h('span', { class: 'chip bad' }, step.exitCode ? `exit ${step.exitCode}` : t("失败"))

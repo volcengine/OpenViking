@@ -222,7 +222,7 @@ export function observation(index,row,base,allowed) {
     workingSinceSeconds:row.workingSince==null ? undefined : Math.floor((row.workingSince-base)/1000),
     via:row.via,query:row.type==='reportSeen' && row.call ? ref('A'+row.call) : undefined,
     queryStartedSeconds:row.queryAt==null ? undefined : Math.floor((row.queryAt-base)/1000),
-    tool:row.tool,role:row.role,target:link(row.target),covered:link(row.covered),shared:row.shared,
+    tool:row.tool,operation:row.operation,role:row.role,target:link(row.target),covered:link(row.covered),shared:row.shared,
     title:row.task ? row.title : undefined,clipped:row.clipped,
     report:row.report ? ref('R'+row.report) : undefined,card:row.card,body:row.card ? row.body : undefined,
     file:row.file,text:row.text};

@@ -130,7 +130,7 @@ function scan(reader) {
   }
   const rows = [...flags.keys(),...controls.keys()].sort((a,b) => messages.get(b).received - messages.get(a).received || b-a)
     .map(sample);
-  // Independent of the four matched-control rules. Use a stable daily seed
+  // Independent of the matched-control rules. Use a stable daily seed
   // so reloading the same live view does not reshuffle the entire sample.
   const audit = [...messages.values()].filter((m) => !flags.has(m.seq) && !controls.has(m.seq))
     .map((m) => ({seq:m.seq,rank:createHash('sha256').update(Math.floor(end/86400000)+'/'+m.connector+'/'+(m.event ?? m.seq)).digest('hex')}))
