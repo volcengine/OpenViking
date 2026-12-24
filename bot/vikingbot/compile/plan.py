@@ -39,8 +39,9 @@ groups = p.shuffle(drafts, by=contract.routing)
 files = p.reduce(groups, task=contract.reduce)
 p.finalize(files, into=target)
 
-Shuffle may add against=target when the target has content and relevant existing
-files must be integrated. Similarity requests joint processing, not mandatory merging.
+Shuffle may add against=target to select existing page paths for the same subjects.
+The runtime applies updates to matched pages after draft consolidation.
+Similarity requests joint processing, not mandatory merging.
 Use semantic routing to combine drafts about the same business object or topic, even if
 the Skill also requests a wiki-wide report. Use routing mode all only when the drafts
 must form one topic or deliverable. For a separate whole-wiki report or inventory, define

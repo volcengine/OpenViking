@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from openviking.utils.path_safety import sanitize_relative_viking_path
+from openviking.utils.token_estimation import fit_prefix_length
+from openviking_cli.exceptions import OpenVikingError
 from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT, COMPILE_STAGING_ROOT, RESULT_JSON
 from vikingbot.compile.results import Document
@@ -22,6 +24,28 @@ T = TypeVar("T")
 ROOT = f"{COMPILE_STAGING_ROOT}/pipeline"
 # Total attempts per operator job or routing record, including the initial execution.
 MAX_JOB_ATTEMPTS = 4
+
+
+async def read_existing(client, uri):
+    """Fetch a target snapshot; only a missing file returns None."""
+    try:
+        return await client.download_bytes(uri)
+    except OpenVikingError as exc:
+        if exc.code != "NOT_FOUND":
+            raise
+        return None
+
+
+def token_chunks(text, limit):
+    """Yield lossless chunks under the text budget, preferring whole lines."""
+    while text:
+        end = fit_prefix_length(text, limit)
+        if not end:
+            raise ValueError("Compile text budget cannot fit a single character")
+        if end < len(text) and (newline := text.rfind("\n", end // 2, end)) >= 0:
+            end = newline + 1
+        yield text[:end]
+        text = text[end:]
 
 
 def _read_bytes(path: Path) -> bytes:

@@ -1060,7 +1060,7 @@ class BotCompileService:
             for document in pipeline.artifacts:
                 uri = safe_join_viking_uri(request.to, document.path)
                 if uri in published:
-                    published_drafts[uri] = document.workspace_path
+                    published_drafts[uri] = document.receipt_path or document.workspace_path
             await self._finish_task(task_id, complete, published_drafts=published_drafts)
             # Retain source snapshots and drafts for audit and same-workspace replay.
             return True, drafts_preserved

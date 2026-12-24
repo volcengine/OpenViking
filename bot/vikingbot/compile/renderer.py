@@ -41,7 +41,6 @@ class RenderedBundle:
     used_publication_receipt: bool = False
     # Targets changed since the worker's read.
     conflicting_uris: set[str] = field(default_factory=set)
-    strict_revision_uris: set[str] = field(default_factory=set)
     # Deleted outputs count toward task completion only.
     deleted_on_resume: set[str] = field(default_factory=set)
 
@@ -116,6 +115,17 @@ def normalize_conflict_blocks(content: str) -> str:
     states "no records" as ``[]`` or ``{}`` is rewritten to the empty form.
     """
     return _EMPTY_CONFLICTS.sub("<!-- CONFLICTS_CONTENT\n-->", content)
+
+
+def page_parts(content: str):
+    """Separate protected metadata from the body sent to the page editor."""
+    metadata = match[0] if (match := _FRONTMATTER_RE.match(content)) else ""
+    body = content[len(metadata) :]
+    blocks = [
+        (match[0], json.loads("[" + match[1] + "]"))
+        for match in _CONFLICT_BLOCK.finditer(normalize_conflict_blocks(body))
+    ]
+    return metadata, _CONFLICT_BLOCK.sub("", body), blocks
 
 
 def validate_resource_markdown(path: str, content: bytes) -> str | None:

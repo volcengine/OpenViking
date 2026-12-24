@@ -10,13 +10,11 @@ import uuid
 from collections import Counter
 from typing import Any
 
-import httpx
 import json_repair
 from loguru import logger
 
 from openviking.core.namespace import classify_uri
 from openviking.utils.path_safety import safe_join_viking_uri, sanitize_relative_viking_path
-from openviking_cli.exceptions import OpenVikingError
 from vikingbot.agent.loop import _PlainTextDelivered, _PlainTextFinal
 from vikingbot.agent.remote_skills import SkillRuntimeContext
 from vikingbot.agent.tools.registry import ToolRegistry
@@ -31,8 +29,10 @@ from vikingbot.compile.models import (
     utc_now,
 )
 from vikingbot.compile.ops import finalize as finalize_op
+from vikingbot.compile.ops import history as history_op
 from vikingbot.compile.ops import map as map_op
 from vikingbot.compile.ops import reduce as reduce_op
+from vikingbot.compile.ops import summary as summary_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.page_plan import (
     PagePlan,
@@ -358,7 +358,7 @@ class Pipeline:
             return _PlainTextFinal()
 
         if self.request.conversation_id and stage != "plan":
-            # Routing and conflict resolution can use a plan written for an earlier instruction.
+            # A resumed stage can use a plan written for an earlier instruction.
             data = {**data, "instruction": self.request.instruction}
         await self.run_agent(
             stage,
@@ -421,17 +421,9 @@ class Pipeline:
             fields["dependencies"] = digest(
                 [data["summary_inventory"], data["summary_results"], data["summary_paths"]]
             )
-        if data.get("historical_files"):
-            # Reduce reads the current historical pages, even with identical Map drafts.
-            history = {}
-            try:
-                for uri in data["historical_files"]:
-                    history[uri] = content_hash(await self.client.download_bytes(uri))
-            except (OpenVikingError, httpx.TransportError, OSError):
-                fields["dependencies"] = "unverified"
-            else:
-                fields["dependencies"] = digest(history)
-        if self.resume and fields.get("dependencies") != "unverified":
+        elif data.get("target_paths"):
+            fields["dependencies"] = digest(data["target_paths"])
+        if self.resume:
             restored = await self.resume.drafts(self, stage, instructions, fields)
             if restored is not None:
                 return self.without_root_index(restored)
@@ -449,14 +441,19 @@ class Pipeline:
         draft_only = data.get("draft_only") and not self.skill_target
         if "summary_inventory" in data:
             guidance += "Work only from the wiki inventory and worker results in the assignment.\n"
+        elif stage == "map" and not self.skill_target:
+            guidance += (
+                "Write drafts from assigned source evidence. The runtime handles updates to "
+                "existing pages after drafting. Use the assigned output paths when present. "
+                "If target reads are available, use them to locate pages affected by deletion "
+                "notices and describe only the needed changes.\n"
+            )
         elif draft_only:
             guidance += (
                 "Work only on the assigned draft Markdown. "
                 "The stage task defines the scope. Global Skill steps such as whole-source "
                 "analysis and published-page verification are handled outside this worker.\n"
             )
-        elif "historical_files" in data and not self.skill_target:
-            guidance += "Read only the historical files explicitly listed in assignment.json.\n"
         elif self.target_has_content:
             guidance += (
                 f"Read existing target files under {self.target} with openviking_multi_read "
@@ -478,11 +475,12 @@ class Pipeline:
             f"Skill:\n{self.skill_body}\nUser instruction:\n{self.request.instruction}\n"
             f"Stage task:\n{instructions}\n{self.output_instructions}"
         )
-        if self.changes and not draft_only:
+        if self.changes and (stage == "map" or not draft_only):
             system += (
                 "\nSelected inputs may omit unchanged sources. Absence is not deletion. "
                 "Preserve unrelated target content and existing facts from unchanged sources. "
-                "Read existing target files before updating them. An input marked "
+                + ("Read existing files before updating them. " if self.skill_target else "")
+                + "An input marked "
                 "change_type=deleted is a deletion notice, not the deleted source body or "
                 "evidence for new facts; revise only target content derived from that source "
                 "and preserve other content and manual edits.\n"
@@ -870,8 +868,8 @@ class Pipeline:
                     outputs = await reduce_op.run(self, node, inputs)
                 else:
                     inputs = await reduce_op.resolve_files(self, inputs)
-                    inputs = await reduce_op.apply_history(self, inputs)
-                    inputs = await reduce_op.summarize(self, inputs, map_drafts)
+                    inputs = await history_op.run(self, inputs)
+                    inputs = await summary_op.run(self, inputs, map_drafts)
                     if self.failures and not inputs:
                         raise ValueError(self.failures[0] or "No completed Markdown outputs remain")
                     if self.failures:

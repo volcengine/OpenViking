@@ -237,18 +237,16 @@ async def worker_tools(
     target_reader = CompileImageReadTool(multi_read, {}, target=runtime.target)
     if data.get("draft_only") and not runtime.skill_target:
         return registry, target_reader
-    # Skill recall lists SKILL.md only. The worker must also read existing attachments
-    # before replacing them so publication can check their revisions.
-    history = None if runtime.skill_target else data.get("historical_files")
+    # Skill workers can read existing attachments to record their revisions before replacing them.
     registry.register(
         CompileReadTool(
             target_reader,
-            roots=[runtime.request.skill, *(history if history is not None else [runtime.target])],
+            roots=[runtime.request.skill, runtime.target],
             recovery_roots=[],
         )
     )
     search = runtime.loop.tools.get("openviking_search")
-    if search is not None and history is None:
+    if search is not None:
 
         async def search_target(tool_context=None, **arguments):
             arguments["target_uri"] = runtime.target
@@ -474,7 +472,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     if stage == "reduce" and sum(map(estimate_text_tokens, drafts)) >= 25_000:
         system += "\nFor each long output page, write it in sections from the start. "
         system += LONG_WRITE_GUIDANCE
-    markers = uses_markers(runtime) and not data.get("history_section")
+    markers = uses_markers(runtime)
     numbered = assigned_sources(runtime, inputs, drafts) if markers or inputs else {}
     sources = (
         {source.number: source for source in numbered.values()} if markers and numbered else None

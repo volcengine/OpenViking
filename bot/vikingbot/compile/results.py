@@ -32,8 +32,8 @@ class Document:
     manifest: dict | None = None
     # Keep unresolved candidates separate. One can still update its original path.
     preserve_separate: bool = False
-    # A newer target version requires a fresh compile rather than a whole-file conflict merge.
-    strict_revision: bool = False
+    # Publication receipts identify the contributing draft even after runtime applies page edits.
+    receipt_path: str | None = None
 
 
 @dataclass
@@ -45,12 +45,6 @@ class Group:
     target_uris: list[str] = field(default_factory=list)
     # Semantic routing completed for all members, so other routed groups can keep separate paths.
     routed: bool = False
-
-
-class MergeDecision(BaseModel):
-    """Complete merged Markdown, or null when the competing edits cannot be reconciled."""
-
-    content: str | None
 
 
 class RouteDecision(BaseModel):

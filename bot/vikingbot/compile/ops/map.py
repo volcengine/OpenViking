@@ -25,6 +25,9 @@ async def run(runtime, node, shards):
                         for source in assigned
                     ],
                     "pages": pages,
+                    "draft_only": not any(
+                        source.metadata.get("change_type") == "deleted" for source in assigned
+                    ),
                 },
                 refs,
                 stage="map",
