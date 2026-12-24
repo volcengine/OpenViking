@@ -1193,6 +1193,20 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
         (other_runs[0]["task_id"], other_owner),
     ):
         assert await tracker.get(task_id, account_id=ctx.account_id, user_id=user_id) is not None
+    scope = (ctx.account_id, ctx.user.user_id, compile_name)
+    await tracker.start(runs[0]["task_id"], ctx.account_id, ctx.user.user_id)
+    for _ in range(2):
+        due += timedelta(days=1)
+        assert await scheduler.trigger_if_due(*scope, due) == "skipped"
+        next_due = due + timedelta(days=1)
+        after["next_triggered_slot"] = next_due.isoformat()
+        assert await store.get(*scope) == after
+        assert scheduler._expiry.report.await_args.args[0].due_at_ms == int(
+            next_due.timestamp() * 1000
+        )
+    assert await store.list_runs(*scope) == runs
+    await tracker.complete(runs[0]["task_id"], {}, ctx.account_id, ctx.user.user_id)
+    due += timedelta(days=1)
     with monkeypatch.context() as patch:
         patch.setattr(
             service.compile,
@@ -1200,10 +1214,9 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
             AsyncMock(side_effect=UnavailableError("compile", "queue unavailable")),
         )
         with pytest.raises(UnavailableError):
-            await scheduler.trigger_if_due(
-                ctx.account_id, ctx.user.user_id, compile_name, due + timedelta(days=1)
-            )
-    assert await store.get(ctx.account_id, ctx.user.user_id, compile_name) == after
+            await scheduler.trigger_if_due(*scope, due)
+    assert await store.get(*scope) == after
+    assert await scheduler.trigger_if_due(*scope, due) == "submitted"
     update = CompileConfigUpdate.model_validate(
         {**SAVED_INPUTS, "auto_update": False, "args": {"owner_user_id": other_owner}}
     )
