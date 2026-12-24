@@ -37,8 +37,15 @@ async def test_colliding_section_names_preserve_each_body(tmp_path, nested):
     store = LocalParseOutputStore(str(tmp_path / "out"))
     sections = []
     expected = {}
-    for i, title in enumerate(["结论", "结论_1", "结论", "结、论"]):
-        name = f"结论_{i}" if i else "结论"
+    titles_and_names = [
+        ("结论", "结论"),
+        ("结论_1", "结论_1"),
+        ("结论", "结论_2"),
+        ("结、论", "结论_3"),
+        ("1.2 概览", "1.2_概览"),
+        ("1.2 概览", "1.2_概览_1"),
+    ]
+    for i, (title, name) in enumerate(titles_and_names):
         body = f"Page {i + 1} " + "文" * (1100 if nested else 600)
         if nested:
             sections.append(f"# {title}\n\n## Details\n\n{body}\n\n## Notes\n\n{body}")

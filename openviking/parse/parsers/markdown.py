@@ -931,9 +931,8 @@ class MarkdownParser(BaseParser):
                         continue
 
                     # Normalize whitespace to underscores and deduplicate
-                    filename = normalize_storage_path_segments(resolved_path.name)
-                    unique_filename = self._deduplicate_filename(filename, used_names)
-                    used_names.add(unique_filename)
+                    filename = Path(normalize_storage_path_segments(resolved_path.name))
+                    unique_filename = self._reserve_name(filename.stem, filename.suffix, used_names)
 
                     # Write next to the markdown file
                     viking_path = f"{md_dir}/{unique_filename}"
@@ -1067,30 +1066,15 @@ class MarkdownParser(BaseParser):
         return is_valid_image(image_bytes, source_path)
 
     @staticmethod
-    def _deduplicate_filename(filename: str, used_names: set[str]) -> str:
-        """
-        Generate a unique filename by appending _1, _2, etc. when collision occurs.
-
-        Args:
-            filename: Original filename
-            used_names: Set of already used filenames
-
-        Returns:
-            Unique filename
-        """
-        if filename not in used_names:
-            return filename
-
-        path_obj = Path(filename)
-        stem = path_obj.stem
-        suffix = path_obj.suffix
+    def _reserve_name(stem: str, suffix: str, used_names: set[str]) -> str:
+        """Reserve a sibling name, numbering duplicates before the explicit file suffix."""
+        name = f"{stem}{suffix}"
         counter = 1
-
-        while True:
-            new_filename = f"{stem}_{counter}{suffix}"
-            if new_filename not in used_names:
-                return new_filename
+        while name in used_names:
+            name = f"{stem}_{counter}{suffix}"
             counter += 1
+        used_names.add(name)
+        return name
 
     def _sanitize_for_path(self, text: str, max_length: int = 50) -> str:
         safe = re.sub(
@@ -1515,10 +1499,9 @@ class MarkdownParser(BaseParser):
         buffered_section = None
         used_names: set[str] = set()
 
-        def reserve_path(name: str) -> str:
+        def reserve_path(stem: str, suffix: str) -> str:
             # Reserve final names after merging, scoped to this sibling group.
-            name = self._deduplicate_filename(name, used_names)
-            used_names.add(name)
+            name = self._reserve_name(stem, suffix, used_names)
             return f"{parent_dir}/{name}"
 
         async def flush_buffered() -> None:
@@ -1646,7 +1629,7 @@ class MarkdownParser(BaseParser):
         ops: List[_LayoutOp],
         content: str,
         headings: List[Tuple[int, int, str, int]],
-        reserve_path: Callable[[str], str],
+        reserve_path: Callable[[str, str], str],
         section: Dict[str, Any],
         max_size: int,
         min_size: int,
@@ -1657,11 +1640,11 @@ class MarkdownParser(BaseParser):
 
         # Fits in one file (character budget)
         if len(content_text) <= max_size:
-            ops.append(_LayoutOp("write", reserve_path(f"{name}.md"), content_text))
+            ops.append(_LayoutOp("write", reserve_path(name, ".md"), content_text))
             return
 
         # Create directory and handle children or split
-        section_dir = reserve_path(name)
+        section_dir = reserve_path(name, "")
         ops.append(_LayoutOp("mkdir", section_dir, exist_ok=True))
 
         if has_children:
@@ -1749,7 +1732,7 @@ class MarkdownParser(BaseParser):
     async def _save_merged(
         self,
         ops: List[_LayoutOp],
-        reserve_path: Callable[[str], str],
+        reserve_path: Callable[[str, str], str],
         sections: List[Tuple[str, str, int]],
     ) -> None:
         """Plan merged sections as a single file with smart naming into ``ops``.
@@ -1765,9 +1748,9 @@ class MarkdownParser(BaseParser):
             max_size = self.config.max_section_chars
             parts = self._smart_split_content(content, max_size)
             for i, part in enumerate(parts, 1):
-                ops.append(_LayoutOp("write", reserve_path(f"{name}_{i}.md"), part))
+                ops.append(_LayoutOp("write", reserve_path(f"{name}_{i}", ".md"), part))
         else:
-            ops.append(_LayoutOp("write", reserve_path(f"{name}.md"), content))
+            ops.append(_LayoutOp("write", reserve_path(name, ".md"), content))
 
     def _get_section_info(
         self,
