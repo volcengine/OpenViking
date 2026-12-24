@@ -153,9 +153,25 @@ export class OVConnection {
     if (!response.ok || data?.status !== 'ok') {
       const reason = diagnostic(data?.error, key);
       const message = `OpenViking request failed (HTTP ${response.status})${reason ? ': ' + reason : ''}`;
+      const ovCode = typeof data?.error?.code === 'string' ? data.error.code : null;
+      const extractPath = (entry) => (Array.isArray(entry) ? (typeof entry[0] === 'string' ? entry[0] : '') : (typeof entry === 'string' ? entry : (typeof entry?.path === 'string' ? entry.path : '')));
+      const partialCommitOid = typeof data?.error?.details?.new_commit_oid === 'string'
+        ? data.error.details.new_commit_oid
+        : (typeof data?.error?.details?.commit_oid === 'string' ? data.error.details.commit_oid : null);
+      const ovDetails = ovCode === 'RESTORE_WRITEBACK_PARTIAL' && data?.error?.details && typeof data.error.details === 'object'
+        ? {
+          written_paths: Array.isArray(data.error.details.written_paths) ? data.error.details.written_paths.map(extractPath).filter(Boolean) : [],
+          deleted_paths: Array.isArray(data.error.details.deleted_paths) ? data.error.details.deleted_paths.map(extractPath).filter(Boolean) : [],
+          failed_writes: Array.isArray(data.error.details.failed_writes) ? data.error.details.failed_writes.map(extractPath).filter(Boolean) : [],
+          failed_deletes: Array.isArray(data.error.details.failed_deletes) ? data.error.details.failed_deletes.map(extractPath).filter(Boolean) : [],
+          task_id: typeof data.error.details.task_id === 'string' ? data.error.details.task_id : null,
+          new_commit_oid: partialCommitOid,
+          commit_oid: partialCommitOid,
+        }
+        : null;
       const keywordsUnavailable = response.status === 400 && route === '/api/v1/search/search'
-        && data?.error?.code === 'INVALID_ARGUMENT' && data.error.message === KEYWORDS_UNAVAILABLE;
-      throw Object.assign(new OVUnavailableError(message, response.status), { keywordsUnavailable });
+        && ovCode === 'INVALID_ARGUMENT' && data.error.message === KEYWORDS_UNAVAILABLE;
+      throw Object.assign(new OVUnavailableError(message, response.status), { keywordsUnavailable, ovCode, ovDetails });
     }
     Object.defineProperty(data, OV_HTTP_STATUS, { value: response.status });
     return data;

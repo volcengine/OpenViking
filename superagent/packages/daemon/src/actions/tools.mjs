@@ -986,6 +986,104 @@ export const TOOLS = [
     annotations: WRITE,
   },
   {
+    // Consolidated owner-P2P-only memory consolidation and snapshot admin tool.
+    // Registered on the router runtime (excluded from workers/read-only MCP via
+    // DEFAULT_WRITE_TOOLS) and strictly gated in ActionService to authenticated
+    // owner direct chats (p2p); hard-rejected in group chats, doc comments,
+    // timers, and for non-owners.
+    name: 'openviking_memory_admin',
+    openviking: true,
+    timeoutMs: 300_000,
+    title: 'Consolidate memory, compile documents, and manage snapshots (owner p2p only)',
+    description: 'Owner direct-chat (p2p) only; hard-blocked in groups and for non-owners. Consolidate/deduplicate long-term memory, compile private resource documents, or manage snapshots. Actions: "compile" (mode="memory" default consolidates entities/events excluding preferences/ unless scope="preferences"; mode="document" needs from[], target under viking://~/resources/, skill), "snapshot_commit", "snapshot_log", "snapshot_diff", "snapshot_restore" (must preview with confirm=false first, then confirm=true on a new owner confirmation decision_id), "task_status".',
+    inputSchema: schema({
+      action: {
+        type: 'string',
+        enum: ['compile', 'snapshot_commit', 'snapshot_log', 'snapshot_diff', 'snapshot_restore', 'task_status'],
+        description: 'Operation to perform.',
+      },
+      mode: {
+        type: 'string',
+        enum: ['memory', 'document'],
+        default: 'memory',
+        description: 'For compile: "memory" (default) or "document".',
+      },
+      from: {
+        type: 'array',
+        maxItems: 16,
+        items: { type: 'string', ...VIKING_URI },
+        description: 'For document compile: source non-reserved resource URIs.',
+      },
+      skill: {
+        type: 'string',
+        maxLength: 2009,
+        description: 'For document compile: full Skill URI (viking://.../skills/<name>).',
+      },
+      scope: {
+        type: 'string',
+        enum: ['default', 'entities', 'events', 'preferences'],
+        default: 'default',
+        description: 'For memory compile: "default" (entities/events, excludes preferences/), or specific directory.',
+      },
+      target: {
+        type: 'string',
+        pattern: '^(?:viking://[^\\s%\\\\]+)?$',
+        maxLength: 2009,
+        description: 'Target directory URI (viking://~/memories or viking://~/resources/<dir>).',
+      },
+      instruction: {
+        type: 'string',
+        maxLength: 1000,
+        description: 'Optional compile instruction.',
+      },
+      message: {
+        type: 'string',
+        maxLength: 500,
+        description: 'Optional snapshot commit/restore note.',
+      },
+      limit: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 50,
+        default: 10,
+        description: 'Max entries for snapshot_log.',
+      },
+      snapshot_id: {
+        type: 'string',
+        pattern: '^[A-Za-z0-9._/-]{0,128}$',
+        description: 'Target snapshot OID/ref for snapshot_restore.',
+      },
+      from_snapshot: {
+        type: 'string',
+        pattern: '^[A-Za-z0-9._/-]{0,128}$',
+        description: 'Base snapshot OID/ref for snapshot_diff.',
+      },
+      to_snapshot: {
+        type: 'string',
+        pattern: '^[A-Za-z0-9._/-]{0,128}$',
+        description: 'Target snapshot OID/ref for snapshot_diff (default: latest).',
+      },
+      path: {
+        type: 'string',
+        pattern: '^(?:viking://[^\\s%\\\\]+)?$',
+        maxLength: 2009,
+        description: 'Optional file URI for single-file snapshot_diff.',
+      },
+      confirm: {
+        type: 'boolean',
+        default: false,
+        description: 'For snapshot_restore: false=preview; true=execute (requires prior preview and new owner decision_id).',
+      },
+      task_id: {
+        type: 'string',
+        pattern: '^[A-Za-z0-9:._-]{0,128}$',
+        description: 'Task ID for task_status.',
+      },
+      ...OWNER_FIELDS,
+    }, ['action', 'decision_id']),
+    annotations: WRITE,
+  },
+  {
     // The owner's listen.json, which decides which group lines wake the
     // agent; the Core checks that the owner sent decision_id.
     name: 'listen_set',

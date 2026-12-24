@@ -22,7 +22,7 @@ const DEFAULT_WRITE_TOOLS = Object.freeze([
   'send_message', 'notify_owner', 'reply_message', 'react_to_message', 'retract_message',
   'stay_silent', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'timer',
   'task', 'task_create', 'task_route', 'task_stop',
-  'read_meeting_inbox', 'listen_set', 'send_task_progress',
+  'read_meeting_inbox', 'listen_set', 'send_task_progress', 'openviking_memory_admin',
 ]);
 
 // MCP requires a call's `arguments` to be an object, so a string is never a

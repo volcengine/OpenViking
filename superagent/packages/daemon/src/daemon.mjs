@@ -51,6 +51,11 @@ import { OWNER_NOTICE_DIR, OwnerNoticeInbox } from './owner-notices.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { isProgressOnlyTurn, TaskProgress } from './extensions/task-progress.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
+import {
+  OVCompileSnapshotClient,
+  ovHelpText,
+  parseOvCommandArgs,
+} from './ov-compile-snapshot.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
 import { skillSummary } from './ov-skills.mjs';
@@ -342,6 +347,11 @@ export class PersonalAgentDaemon {
         thresholdMs: this.config.idleReactionAfterMs ?? 600_000,
         enabled: !this.config.dryRun && this.connectorIds.includes('lark'),
       });
+      this.ovCompileSnapshot = this.config.openVikingConfigPath
+        ? new OVCompileSnapshotClient(this.config.openVikingConfigPath, {
+          timeoutMs: this.config.openVikingToolTimeoutMs ?? 30_000,
+        })
+        : null;
       // Every outbound action, from any runtime or the daemon itself, goes
       // through this one service and its outbox. Runtimes reach it over the
       // local socket via the MCP adapter.
@@ -353,6 +363,7 @@ export class PersonalAgentDaemon {
         liveness: this.liveness,
         meetingEnabled: this.connectorIds.includes('lark'),
         ovClient,
+        ovCompileSnapshot: this.ovCompileSnapshot,
         timers: this.timers,
         listen: this.listenFile,
         onboarding: this.onboarding,
@@ -812,6 +823,7 @@ export class PersonalAgentDaemon {
             availability: this.runtimesAvailableHere(), defaults: this.workerDefaults?.() ?? null });
         },
         skills: () => this.executeSkillsCommand(event),
+        ov: (parsed) => this.executeOvCommand(parsed, event),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks), listenStatusText(listen)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
         runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime], this.config),
@@ -1056,6 +1068,30 @@ export class PersonalAgentDaemon {
       return skillsCommandReply({ skills, recallEnabled: this.recall.skillRecall });
     } catch (error) {
       return skillsCommandReply({ recallEnabled: this.recall.skillRecall, error: safeError(error) });
+    }
+  }
+
+  async executeOvCommand(command, event) {
+    if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !this.connectors?.isOwner(event)) {
+      return { ok: false, text: '仅限已绑定的 owner 在私聊中使用 /ov。' };
+    }
+    if (!this.ovCompileSnapshot) {
+      return { ok: false, text: '当前实例未配置 OpenViking，无法查看记忆目录。' };
+    }
+    try {
+      const parsed = parseOvCommandArgs(command?.arg ?? '');
+      if (parsed.subcommand === 'help') {
+        return { ok: true, text: ovHelpText() };
+      }
+      if (parsed.subcommand === 'memory') {
+        const result = await this.ovCompileSnapshot.inspectMemoryDirectory({
+          category: parsed.category,
+        });
+        return { ok: true, text: result.text };
+      }
+      return { ok: false, text: ovHelpText() };
+    } catch (error) {
+      return { ok: false, text: `查看记忆目录失败：${safeError(error)}` };
     }
   }
 

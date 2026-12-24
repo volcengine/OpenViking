@@ -26,7 +26,7 @@ import {
 // Default vocabulary for callers; command validation uses current model metadata.
 export const EFFORT_LEVELS = getRuntimeDefinition(DEFAULT_RUNTIME_ID).efforts;
 
-const COMMANDS = ['new', 'help', 'status', 'skills', 'runtime', 'model', 'effort', 'primary', 'tasks', 'task', 'worker'];
+const COMMANDS = ['new', 'help', 'status', 'skills', 'ov', 'runtime', 'model', 'effort', 'primary', 'tasks', 'task', 'worker'];
 
 // Group commands are queries; task-commands.mjs scopes their tasks to the chat.
 const PUBLIC_COMMANDS = new Set(['help', 'status', 'tasks', 'task']);
@@ -152,8 +152,9 @@ function helpContent(snapshot, publicView) {
         ['/status', '查看工作状态与耗时'],
         ['/new', '清除上下文，开启新会话'],
       ]],
-      ['后台任务与 Skills · 仅限 owner 私聊', [
+      ['后台任务与记忆 · 仅限 owner 私聊', [
         ['/skills', '查看已安装的 OpenViking Skills'],
+        ['/ov memory', '只读查看长期记忆目录（profile/entities/events/preferences）与最近快照'],
         ['/worker', '打开 Worker 设置卡片；/worker slots <n> [reserved <m>] 设置全范围槽位'],
         ['/tasks [编号 | stop 编号]', '查看或停止后台任务'],
         ['/task <编号>', '查看后台任务详情'],
@@ -394,7 +395,7 @@ export function skillsCommandReply({ skills = [], recallEnabled = false, error =
   };
 }
 
-export async function executeCommand(command, runtime, { primary, tasks, worker, skills, statusExtra = () => '', runtimeCard = null, statusCard = null, publicView = false, availability = null, expectedRevision } = {}) {
+export async function executeCommand(command, runtime, { primary, tasks, worker, skills, ov, statusExtra = () => '', runtimeCard = null, statusCard = null, publicView = false, availability = null, expectedRevision } = {}) {
   // A group line reached the command layer only because it @mentioned the bot;
   // anything that is not one of the read-only views is answered here, before a
   // runtime call or a handler could change anything.
@@ -418,6 +419,9 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
   }
   if (command.name === 'skills') {
     return skills ? skills(command) : { ok: false, text: '当前环境未配置 OpenViking，不支持 /skills。' };
+  }
+  if (command.name === 'ov') {
+    return ov ? ov(command) : { ok: false, text: '当前环境未配置 OpenViking，不支持 /ov。' };
   }
   const cached = await runtime.snapshot({ catalog: 'cached' });
   if (expectedRevision !== undefined && expectedRevision !== cached.revision) {
