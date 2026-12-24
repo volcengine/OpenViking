@@ -242,6 +242,19 @@ export function chatTag(chatId, threadId) {
   return threadId ? `${chat} thread=${metadataTag(threadId)}` : chat;
 }
 
+// A missing observation does not change the audience. Threads share the
+// latest explicit boolean for their group, scoped to one connector and tenant.
+export function groupExternal(db, seq) {
+  const row = db.prepare(`SELECT json_extract(e.event_json, '$.conversation.external') AS external
+    FROM connector_events origin JOIN connector_events e
+      ON e.connector_instance = origin.connector_instance AND e.tenant_key IS origin.tenant_key
+      AND e.chat_id = origin.chat_id
+    WHERE origin.seq = ? AND e.kind = 'message.created'
+      AND json_type(e.event_json, '$.conversation.external') IN ('true', 'false')
+    ORDER BY e.seq DESC LIMIT 1`).get(seq);
+  return row && Boolean(row.external);
+}
+
 export function externalTag(value) {
   return typeof value === 'boolean' ? ` external=${value}` : '';
 }

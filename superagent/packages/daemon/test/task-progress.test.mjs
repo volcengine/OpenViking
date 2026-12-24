@@ -221,6 +221,7 @@ test('a completed report can span replies with progress disabled and settles onl
   assert.equal((await s.call('reply_message', first)).data.duplicate, true);
   await s.call('reply_message', { ...target, markdown: 'Evidence' });
   assert.equal(delivery(), 'sent');
+  assert.equal((await s.call('reply_message', first)).data.duplicate, true);
   assert.deepEqual(s.replies().map(({ input }) => input.content.text), ['Findings', 'Evidence']);
 });
 
@@ -249,12 +250,67 @@ test('a newer thread input interrupts delivery and reoffers only the outstanding
   assert.equal(s.tasks.routerTurnEnded({ receiptIds: [entry.item.receiptId] }), 1);
   const retry = s.inbox.entries.find((item) => item.meta.kind === 'task.report');
   assert.match(retry.item.text, /Already sent:\n\| Findings/);
-  assert.doesNotMatch(retry.item.text, /have not answered|external=/);
+  assert.match(retry.item.text, /origin: .*external=true/);
+  assert.doesNotMatch(retry.item.text, /have not answered/);
   const duplicate = await s.call('reply_message', { ...first, decision_id: next.eventId });
   assert.equal(duplicate.data.duplicate, true);
   await s.call('reply_message', { ...target, decision_id: next.eventId, markdown: 'Evidence' });
   assert.deepEqual(s.replies().map(({ input }) => input.content.text), ['Findings', 'Evidence']);
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
+});
+
+for (const action of ['send_message', 'reply_message']) {
+  test(`${action} refreshes queued reports and rechecks the group across threads before delivery`, async (t) => {
+    const s = setup(t, { enabled: false, eventFields: { external: false, threadId: null } });
+    const id = await s.start();
+    await s.report({ state: 'done', draft: 'Report' });
+    s.turns[0].finish({ text: '' });
+    await settle();
+    assert.match(s.inbox.entries[0].item.text, /origin: .*external=false/);
+    const observe = (n, fields) => s.store.ingest(chatEvent({
+      messageId: 'om_other' + n, chatId: GROUP, chatType: 'group', threadId: 'omt_elsewhere',
+      createTimeMs: s.time.now() + n, ...fields,
+    }));
+    observe(1, { external: true });
+    observe(2, { external: false, tenantKey: 'another' });
+    observe(3, { external: false, connectorInstance: 'another' });
+    observe(4, {});
+    let shown;
+    s.inbox.runtime.submit = ([item]) => { shown = item; return { accepted: true }; };
+    assert.equal(s.inbox.check().delivered, 1);
+    assert.match(shown.text, /origin: .*external=true/);
+    const target = action === 'reply_message' ? { message_id: s.accepted.messageId } : { chat_id: GROUP };
+    const send = (markdown, interim = false) => s.call(action, {
+      ...target, decision_id: s.accepted.eventId, task_ids: [id], markdown, interim,
+    });
+    observe(5, { external: false });
+    await assert.rejects(send('First', true), /audience changed to external=false/);
+    await send('First', true);
+    observe(6, { external: true });
+    await assert.rejects(send('Internal'), /audience changed to external=true/);
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+    await send('Public');
+    assert.deepEqual(s.connectors.calls.map(c => c.input.content.text), ['First', 'Public']);
+  });
+}
+
+test('an interim retry stays idempotent after the report is marked unrelayed', async (t) => {
+  const s = setup(t, { enabled: false });
+  const id = await s.start();
+  await s.report({ state: 'done', draft: 'Report' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  const first = { message_id: s.accepted.messageId, reply_in_thread: true, decision_id: s.accepted.eventId,
+    task_ids: [id], markdown: 'First', interim: true };
+  await s.call('reply_message', first);
+  for (let i = 0; i < 2; i++) {
+    const entry = s.inbox.entries[0];
+    s.inbox.remove([entry]);
+    s.turnEnded([entry.item.receiptId]);
+  }
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'unrelayed');
+  assert.equal((await s.call('reply_message', first)).data.duplicate, true);
+  assert.equal(s.replies().length, 1);
 });
 
 test('restart recovers parts from the journal only for this report and conversation', async (t) => {

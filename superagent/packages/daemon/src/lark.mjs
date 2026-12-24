@@ -977,19 +977,21 @@ export class LarkClient {
   }
 
   // Share the bot lookup with the background name tracker and coalesce bursts.
-  // Briefly cache failures too. Never reuse expired visibility on a failed read.
+  // Cache confirmed results for five minutes. Retry missing or failed reads sooner.
   chatInfo(chatId) {
     const cached = this.chatLookups.get(chatId);
     if (cached && cached.until > Date.now()) return cached.result;
-    const result = this.im(['chats', 'get', '--as', 'bot', '--chat-id', chatId, '--format', 'json'],
-      'chat lookup', { timeoutMs: 15_000 }).then((chat) => ({
-        name: findChatName(chat),
-        external: typeof chat.external === 'boolean' ? chat.external : undefined,
-      }));
+    const entry = { until: Date.now() + 30_000 };
+    entry.result = this.im(['chats', 'get', '--as', 'bot', '--chat-id', chatId, '--format', 'json'],
+      'chat lookup', { timeoutMs: 15_000 }).then((chat) => {
+        const external = typeof chat.external === 'boolean' ? chat.external : undefined;
+        if (external !== undefined) entry.until = Date.now() + 5 * 60_000;
+        return { name: findChatName(chat), external };
+      });
     this.chatLookups.delete(chatId);
-    this.chatLookups.set(chatId, { result, until: Date.now() + 30_000 });
+    this.chatLookups.set(chatId, entry);
     if (this.chatLookups.size > 1000) this.chatLookups.delete(this.chatLookups.keys().next().value);
-    return result;
+    return entry.result;
   }
 
   async getChatName(chatId) {

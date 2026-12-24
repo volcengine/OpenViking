@@ -1746,10 +1746,10 @@ export class ActionService {
         `Delivery blocked: the ${connector} connector is temporarily unavailable and reconnects on its own. ${NO_ACTION}`);
     }
     const spec = this.actionSpec(connector, action, scope.chatId) ?? {};
-    const reportIds = metadata.interim && caller.taskIds?.length && this.tasks
-      ? this.tasks.pendingReportIds(caller.taskIds, caller.covers.map((row) => row.seq), scope.convKey) : [];
+    const reportIds = caller.taskIds?.length && this.tasks && (action === 'message.send' || action === 'message.reply')
+      ? this.tasks.checkReportDelivery(caller.taskIds, (caller.covers ?? []).map((row) => row.seq), scope) : [];
     // A new inbound changes the freshness fence, but not an identical report part.
-    if (reportIds.length) {
+    if (metadata.interim && reportIds.length) {
       key = actionKey('report-part', reportIds, connector, scope.convKey, action, input);
       metadata = { ...metadata, reportIds };
     }

@@ -772,7 +772,11 @@ Each interim part records its report IDs in the existing outbound journal
 entry (`detail_json.reportIds`) in the outbox transaction. Reoffers
 quote confirmed parts and label uncertain deliveries separately. An identical
 interim part for the same reports and target keeps its idempotency key when
-a newer input changes the decision fence.
+a newer input changes the decision fence or a delivery is already settled.
+
+Group reports refresh their audience when leaving the inbox. If a newer
+observation changes that audience before a report part goes out, the Core
+refuses the send and returns the updated audience for the router to reconsider.
 
 Ending a task and selecting its final report for delivery are committed together
 in SQLite (`task_report_deliveries`). The inbox row, report's delivery timestamp

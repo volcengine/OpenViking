@@ -122,6 +122,25 @@ describe('Lark sender names', () => {
     }
   });
 
+  it('caches confirmed group lookups for five minutes but retries failures after 30 seconds', async (t) => {
+    let now = 0;
+    t.mock.method(Date, 'now', () => now);
+    const client = new LarkClient({}, {}, quietLogger);
+    let calls = 0;
+    client.im = async () => {
+      if (++calls === 2) throw new Error('unavailable');
+      return { external: calls > 1 };
+    };
+    assert.equal((await client.chatInfo('oc_a')).external, false);
+    now = 299_999;
+    assert.equal((await client.chatInfo('oc_a')).external, false);
+    now++;
+    await assert.rejects(client.chatInfo('oc_a'), /unavailable/);
+    now += 30_000;
+    assert.equal((await client.chatInfo('oc_a')).external, true);
+    assert.equal(calls, 3);
+  });
+
   it('keeps group messages ordered on chat lookup failures and skips direct chats', async () => {
     const written = [];
     const lookups = [];

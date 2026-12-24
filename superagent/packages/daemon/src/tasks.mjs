@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { draftRules } from './conversation-policy.mjs';
-import { chatTag, chatTypeTag, externalTag, metadataTag, oneLine } from './runtime-input.mjs';
+import { chatTag, chatTypeTag, externalTag, groupExternal, metadataTag, oneLine } from './runtime-input.mjs';
 import { safeError } from './logger.mjs';
 import { isCompactTools } from './actions/tools.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
@@ -404,6 +404,8 @@ export class TaskManager {
       if (column === 'settled_at_ms') this.db.exec('UPDATE task_report_deliveries SET settled_at_ms = created_at_ms WHERE inbox_id IS NOT NULL');
     }
     this.db.exec(INDEXES);
+    this.reportAudiences = new Map(); // report id -> audience shown in the active router turn
+    inbox.prepareReport = (item) => this.prepareReport(item);
     this.progress?.attach(this);
     this.endBlocked();
     // Tasks from before rounds had one: the request that created them.
@@ -1489,13 +1491,7 @@ export class TaskManager {
   }
 
   originAudience(origin) {
-    if (origin.origin_chat_type !== 'group' || origin.origin_seq == null) return '';
-    // A group can change audience while the worker runs. A newer unknown
-    // observation also supersedes a previously confirmed internal group.
-    const row = this.db.prepare(`SELECT event_json FROM connector_events
-      WHERE chat_id = ? AND connector_instance = ? AND kind = 'message.created'
-      AND seq >= ? ORDER BY seq DESC LIMIT 1`).get(origin.origin_chat, origin.origin_instance, origin.origin_seq);
-    return row ? externalTag(JSON.parse(row.event_json).conversation?.external) : '';
+    return origin.origin_chat_type === 'group' ? externalTag(groupExternal(this.db, origin.origin_seq)) : '';
   }
 
   // Authenticated conversation context and channel formatting for this round.
@@ -1782,22 +1778,54 @@ export class TaskManager {
     return true;
   }
 
-  // A newer decision can fence the continuation of an earlier report.
-  // Match its covered round and destination before using a stable delivery key.
-  pendingReportIds(taskIds, seqs, scope) {
-    const ids = [];
-    const pending = this.db.prepare(`SELECT r.id FROM task_reports r
+  // Rebuild the report at inbox handoff, including after a restart. A different
+  // thread can change the group's audience without tripping the thread fence.
+  prepareReport(item) {
+    const id = Number(RECEIPT.exec(item.receiptId)?.[1]);
+    const report = this.db.prepare(`SELECT r.*, d.offers, d.while_working FROM task_reports r
+      JOIN task_report_deliveries d ON d.report_id = r.id WHERE r.id = ?`).get(id);
+    if (!report) return item;
+    const task = this.get(report.task_id);
+    const origin = this.roundOf(task, report.round);
+    if (origin.origin_chat_type !== 'group') return item;
+    const audience = this.originAudience(origin);
+    this.reportAudiences.set(id, audience);
+    return { ...item, text: this.reportText(task, report, {
+      again: report.offers > 0, working: Boolean(report.while_working), audience,
+    }) };
+  }
+
+  // A round can have several reports while its worker catches up. Prefer
+  // outstanding reports, then the last delivery for retries after settlement.
+  checkReportDelivery(taskIds, seqs, scope) {
+    const reports = [];
+    const offered = this.db.prepare(`SELECT r.id, d.settled_at_ms, t.origin_seq, t.origin_chat_type FROM task_reports r
       JOIN task_report_deliveries d ON d.report_id = r.id
       JOIN task_rounds t ON t.task_id = r.task_id AND t.round = r.round
-      WHERE r.task_id = ? AND r.round = ? AND t.origin_scope = ?
-        AND d.inbox_id IS NOT NULL AND d.settled_at_ms IS NULL`);
-    const scopes = new Set([scope]);
+      WHERE r.task_id = ? AND r.round = ? AND t.origin_scope = ? AND t.origin_chat = ?
+        AND d.inbox_id IS NOT NULL ORDER BY r.id DESC`);
+    const scopes = new Set([scope.convKey]);
     for (const id of taskIds) {
       for (const round of this.roundsAnswered(id, seqs, scopes)) {
-        for (const row of pending.all(id, round, scope)) ids.push(row.id);
+        const rows = offered.all(id, round, scope.convKey, scope.chatId);
+        const pending = rows.filter(row => row.settled_at_ms == null);
+        reports.push(...(pending.length ? pending : rows.slice(0, 1)));
       }
     }
-    return ids.sort((a, b) => a - b);
+    this.assertAudienceFresh(reports);
+    return reports.map(row => row.id).sort((a, b) => a - b);
+  }
+
+  // One check for the whole destination, even when combining several reports.
+  assertAudienceFresh(reports) {
+    const shown = reports.filter(row => this.reportAudiences.has(row.id));
+    if (!shown.length) return;
+    const current = this.originAudience(shown[0]);
+    if (shown.every(row => this.reportAudiences.get(row.id) === current)) return;
+    // The refusal itself informs the router of the new audience for its retry.
+    for (const row of shown) this.reportAudiences.set(row.id, current);
+    throw Object.assign(new Error(`Not sent: group audience changed to${current || ' unknown'}. Reassess what to share before retrying.`),
+      { code: 'audience_changed' });
   }
 
   reportParts(reportId) {
@@ -1823,14 +1851,14 @@ export class TaskManager {
     ];
   }
 
-  reportText(task, report, { again = false, working = false } = {}) {
+  reportText(task, report, { again = false, working = false, audience } = {}) {
     // The answer goes where the report's round was asked.
     const origin = this.roundOf(task, report.round ?? 1);
     const round = (report.round ?? 1) > 1 || task.round > 1 ? ` round=${report.round ?? 1}` : '';
     const artifacts = JSON.parse(report.artifacts_json ?? '[]');
     return [
       `[task report] task=${task.id}${round} state=${report.state} title="${oneLine(clip(task.title, 80))}" requester=${metadataTag(origin.requester_name ?? task.requester_name ?? 'unknown')}${report.structured ? '' : ' unstructured=1'}${working ? ' working=1' : ''}${again ? ' undelivered=1' : ''}`,
-      `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source}${chatTypeTag(origin.origin_chat_type)}${this.originAudience(origin)} message_id=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
+      `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source}${chatTypeTag(origin.origin_chat_type)}${audience ?? this.originAudience(origin)} message_id=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
       // The router's own routing note, such as where the result goes.
       ...(task.note ? [`note: ${oneLine(task.note)}`] : []),
       ...(this.reportsToOwner(task) ? ['report_to: owner'] : []),
@@ -1958,6 +1986,7 @@ export class TaskManager {
     const ids = [...new Set(receiptIds.map((value) => RECEIPT.exec(String(value))?.[1]).filter(Boolean).map(Number))];
     let offered = 0;
     for (const id of ids) {
+      this.reportAudiences.delete(id);
       const delivery = this.db.prepare('SELECT * FROM task_report_deliveries WHERE report_id = ?').get(id);
       if (!delivery || delivery.settled_at_ms != null || delivery.inbox_id == null) continue;
       const limit = ok ? 1 : REOFFERS_AFTER_FAILURE;
