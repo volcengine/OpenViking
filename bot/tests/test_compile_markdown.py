@@ -27,7 +27,6 @@ from vikingbot.compile.models import (
     SanitizedCompileRequest,
 )
 from vikingbot.compile.ops import finalize
-from vikingbot.compile.ops import history as history_op
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.page_plan import Page, PagePlan
@@ -595,33 +594,6 @@ async def test_finalization_checks_unique_paths_and_current_content(pipeline):
     assert [c["uri"] for c in result["conflicts"]] == [uri]
     pipeline.client.batch_write.assert_not_awaited()
 
-    download.side_effect = None
-    download.return_value = b"Concurrent edit"
-    pipeline.ask = AsyncMock()
-    result = await finalize.publish(pipeline, await finalize.run(pipeline, [doc]))
-    assert [c["uri"] for c in result["conflicts"]] == [uri]
-    pipeline.ask.assert_not_awaited()
-    pipeline.client.batch_write.assert_not_awaited()
-
-
-async def test_long_page_edit_preserves_frontmatter_and_cross_section_conflict(pipeline):
-    old = "---\ntype: topic\ndescription: Old\n---\n# Topic\n\nUnresolved rule.\n\n" + "旧" * 28000
-    old += "\n\n## Sources\n\nOld source.\n\n<!-- CONFLICTS_CONTENT\n"
-    old += '{"state":"unfixed","match_text":"Unresolved rule."}\n-->\n'
-    draft = '---\ntype: topic\ndescription: "New"\n---\n# Renamed\n\n## References\n\nNew source.'
-
-    read = ToolCallRequest("read", "read_file", {"path": "page.md", "offset": 8}, 0)
-    args = {"path": "page.md", "old_text": "Old source.", "new_text": "New source."}
-    edit = ToolCallRequest("edit", "edit_file", args, 0)
-    stalled = [LLMResponse("", tool_calls=[read])] * 8
-    done = [LLMResponse("", tool_calls=[edit]), LLMResponse("Done")]
-    pipeline.loop.provider.chat = AsyncMock(side_effect=stalled + done)
-    updated = await history_op.edit_page(pipeline, Document("a.md", "b.md"), old.encode(), draft)
-    assert updated == old.replace("Old source.", "New source.")
-    assert (
-        "prior attempt" in pipeline.loop.provider.chat.await_args.kwargs["messages"][0]["content"]
-    )
-
 
 def compile_service_for_test(pipeline, task):
     async def update(task_id, mutate):
@@ -901,22 +873,40 @@ async def test_a_skill_package_target_is_never_given_a_pipeline_written_root_ind
     assert pipeline.without_root_index([index]) == [index]
 
 
-async def test_publish_preserves_receipts_when_targets_conflict(pipeline):
+async def test_complex_publish_preserves_receipts_across_conflict_retries(pipeline):
     created, merged, busy = [f"{pipeline.target}/{name}.md" for name in ("new", "merge", "busy")]
     bundle = RenderedBundle(
         operations=[{"uri": uri, "content": "# Draft"} for uri in (created, merged, busy)],
         conflicting_uris={merged},
     )
+    pipeline.request.conversation_id = "cmp_previous"
+    pipeline.loop.provider.chat = AsyncMock(return_value=LLMResponse('{"content":"# Merged"}'))
+    pipeline.client.download_bytes.side_effect = [b"# Manual edit", b"# Draft"]
     pipeline.client.batch_write.side_effect = [
         {"created": [created], "conflicts": [{"uri": busy, "message": "Changed during write"}]},
+        {"updated": [merged]},
+        RuntimeError("busy"),
     ]
 
     result = await finalize.publish(pipeline, bundle)
 
-    assert result["created"] == [created] and result["updated"] == []
-    assert [conflict["uri"] for conflict in result["conflicts"]] == [merged, busy]
-    (first,) = [c.kwargs["operations"] for c in pipeline.client.batch_write.await_args_list]
+    assert result["created"] == [created] and result["updated"] == [merged]
+    assert [conflict["uri"] for conflict in result["conflicts"]] == [busy]
+    first, retry, last = [
+        c.kwargs["operations"] for c in pipeline.client.batch_write.await_args_list
+    ]
     assert [op["uri"] for op in first] == [created, busy]
+    assert retry == [
+        {
+            "uri": merged,
+            "mode": "replace",
+            "content": "# Merged",
+            "expected_sha256": content_hash(b"# Manual edit"),
+        }
+    ]
+    assert [op["uri"] for op in last] == [busy]
+    messages = pipeline.loop.provider.chat.await_args.kwargs["messages"]
+    assert json.loads(messages[-1]["content"])["instruction"] == pipeline.request.instruction
 
 
 def incremental_request(request, **changes):

@@ -10,11 +10,13 @@ import uuid
 from collections import Counter
 from typing import Any
 
+import httpx
 import json_repair
 from loguru import logger
 
 from openviking.core.namespace import classify_uri
 from openviking.utils.path_safety import safe_join_viking_uri, sanitize_relative_viking_path
+from openviking_cli.exceptions import OpenVikingError
 from vikingbot.agent.loop import _PlainTextDelivered, _PlainTextFinal
 from vikingbot.agent.remote_skills import SkillRuntimeContext
 from vikingbot.agent.tools.registry import ToolRegistry
@@ -29,7 +31,6 @@ from vikingbot.compile.models import (
     utc_now,
 )
 from vikingbot.compile.ops import finalize as finalize_op
-from vikingbot.compile.ops import history as history_op
 from vikingbot.compile.ops import map as map_op
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops import summary as summary_op
@@ -48,7 +49,6 @@ from vikingbot.compile.page_plan import (
     split_oversize_pages,
 )
 from vikingbot.compile.pipeline_agent import (
-    LONG_WRITE_GUIDANCE,
     InvalidDraft,
     WorkerTurnBudget,
     skipped_sources,
@@ -59,7 +59,6 @@ from vikingbot.compile.pipeline_io import (
     PipelineResume,
     TaskFiles,
     bounded_jobs,
-    read_existing,
     target_markdown,
 )
 from vikingbot.compile.plan import (
@@ -76,7 +75,6 @@ from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
     RenderedBundle,
     declared_frontmatter,
-    is_managed_root_index,
     is_root_index,
     output_path_key,
     validate_relative_file_path,
@@ -149,7 +147,6 @@ class Pipeline:
         self.titles: dict[str, str] = {}
         self.shard_pages: list[list[dict[str, Any]]] = []
         self.existing_target_uris: dict[str, str] = {}
-        self.managed_root_index = False
 
     async def prepare_skill(self) -> None:
         """Activate the Skill once and put its files on disk for every worker of this task.
@@ -240,10 +237,7 @@ class Pipeline:
         A Skill package is never given a pipeline-written index.
         """
         contract = getattr(self, "contract", None)
-        return bool(
-            not self.skill_target
-            and (self.managed_root_index or (contract and contract.root_index))
-        )
+        return bool(not self.skill_target and contract and contract.root_index)
 
     @property
     def output_instructions(self):
@@ -273,22 +267,7 @@ class Pipeline:
     async def run_agent(
         self, stage, registry, messages, *, on_plain_text=None, max_iterations=None, **worker
     ):
-        """Run with stage-scoped tools and return None when the worker cannot finish."""
-        turns = []
-
-        def stalled():
-            if len(turns) < 8:
-                return False
-            calls = [call for turn in turns[-8:] for call in turn["tool_calls"]]
-            if any(
-                str(call["result"]).startswith(("Successfully edited ", "Successfully wrote "))
-                for call in calls
-            ):
-                return False
-            distinct = {(call["tool_name"], digest(call["resolved_args"])) for call in calls}
-            return len(calls) - len(distinct) >= 4
-
-        watch = stage in {"reduce", "history"}
+        """Run with stage-scoped tools and return the final reply, or None at the turn limit."""
         metadata = {"stage": stage, **worker}
         started = time.monotonic()
         usage: dict[str, int] = {}
@@ -308,8 +287,6 @@ class Pipeline:
                         agent_id=worker.get("worker", stage),
                         channel_metadata=metadata,
                         on_plain_text=on_plain_text,
-                        captured_turns=turns if watch else None,
-                        should_stop=stalled if watch else None,
                         token_usage=usage,
                         model_retries=self.limits.model_retries,
                     )
@@ -320,8 +297,8 @@ class Pipeline:
                     # A cut reply is not kept, so the worker resumes after its last tool result
                     # and repeats the step that was cut with a smaller reply.
                     notice = (
-                        "Your previous response was cut off by the output limit. "
-                        + LONG_WRITE_GUIDANCE
+                        "Your previous response was cut off by the output limit. Continue with "
+                        "one write_file or edit_file call per response."
                         if registry.get("write_file") is not None
                         else "Your previous response was cut off by the output limit. Return a "
                         "shorter valid JSON object."
@@ -347,9 +324,6 @@ class Pipeline:
             usage.get("completion_tokens", 0),
             time.monotonic() - started,
         )
-        if watch and stalled():
-            logger.info("Compile {} worker stopped after repeated tool calls", stage)
-            return None
         return final
 
     async def ask(
@@ -449,13 +423,19 @@ class Pipeline:
             "source_refs": source_refs,
             "inputs": [d["workspace_path"] for d in data.get("documents", [])],
         }
-        if "summary_inventory" in data:
-            fields["dependencies"] = digest(
-                [data["summary_inventory"], data["summary_results"], data["summary_paths"]]
-            )
-        elif data.get("target_paths"):
-            fields["dependencies"] = digest(data["target_paths"])
-        if self.resume:
+        if data.get("historical_files"):
+            # Reduce reads the current historical pages, even with identical Map drafts.
+            history = {}
+            try:
+                for uri in data["historical_files"]:
+                    history[uri] = content_hash(await self.client.download_bytes(uri))
+            except (OpenVikingError, httpx.TransportError, OSError):
+                fields["dependencies"] = "unverified"
+            else:
+                fields["dependencies"] = digest(history)
+        elif "summary_inventory" in data:
+            fields["dependencies"] = digest([data["summary_inventory"], data["summary_paths"]])
+        if self.resume and fields.get("dependencies") != "unverified":
             restored = await self.resume.drafts(self, stage, instructions, fields)
             if restored is not None:
                 return self.without_root_index(restored)
@@ -472,21 +452,9 @@ class Pipeline:
         )
         draft_only = data.get("draft_only") and not self.skill_target
         if "summary_inventory" in data:
-            guidance += "Work only from the wiki inventory and worker results in the assignment.\n"
-        elif stage == "map" and not self.skill_target:
-            guidance += (
-                "Write drafts from assigned source evidence. The runtime handles updates to "
-                "existing pages after drafting. Use the assigned output paths when present. "
-                "Use plain text for a referenced page if its path is unknown. "
-                "Use target reads when needed for the Skill or to locate content affected "
-                "by deletion notices.\n"
-            )
+            guidance += "Work only from the wiki inventory in the assignment.\n"
         elif draft_only:
-            guidance += (
-                "Work only on the assigned draft Markdown. "
-                "The stage task defines the scope. Global Skill steps such as whole-source "
-                "analysis and published-page verification are handled outside this worker.\n"
-            )
+            guidance += "Work only on the assigned draft Markdown.\n"
         elif self.target_has_content:
             guidance += (
                 f"Read existing target files under {self.target} with openviking_multi_read "
@@ -502,17 +470,12 @@ class Pipeline:
             f"Stage task:\n{instructions}\n{self.output_instructions}"
         )
         if self.contract and self.contract.summary and stage != "summary":
-            system += (
-                "\nThe summary stage writes the coverage report and inventory, even if requested "
-                "above. Publication happens later. Write only assigned pages and an optional "
-                "result.json for this assignment. Finish after these files are written.\n"
-            )
-        if self.changes and (stage == "map" or not draft_only):
+            system += "\nWiki-wide reports are written in the summary stage.\n"
+        if self.changes and not draft_only:
             system += (
                 "\nSelected inputs may omit unchanged sources. Absence is not deletion. "
                 "Preserve unrelated target content and existing facts from unchanged sources. "
-                + ("Read existing files before updating them. " if self.skill_target else "")
-                + "An input marked "
+                "Read existing target files before updating them. An input marked "
                 "change_type=deleted is a deletion notice, not the deleted source body or "
                 "evidence for new facts; revise only target content derived from that source "
                 "and preserve other content and manual edits.\n"
@@ -571,11 +534,6 @@ class Pipeline:
             kind="draft_result",
             outputs=[doc.path for doc in documents],
             output_hash=output_hash,
-            manifest_hash=(
-                digest(documents[0].manifest)
-                if documents and documents[0].manifest is not None
-                else None
-            ),
             target_revisions={d.path: d.target_sha256 for d in documents if d.target_sha256},
             **labels,
         )
@@ -787,11 +745,6 @@ class Pipeline:
             self.target_has_content = bool(
                 await self.client.list_resources(self.target, node_limit=1)
             )
-            if self.target_has_content and not self.skill_target:
-                index = await read_existing(
-                    self.client, safe_join_viking_uri(self.target, ROOT_INDEX_PATH)
-                )
-                self.managed_root_index = index is not None and is_managed_root_index(index)
             # Live source bodies can change without appearing in a snapshot diff.
             shards = await self.seed(batches, notices=notices)
             sources = [source for shard in shards for source in shard]
@@ -841,13 +794,10 @@ class Pipeline:
             nodes = parse_plan(proposal.plan, self.contract)
             await self.prepare_skill()
             data = {"sources": shards}
-            map_drafts = []
             for node in nodes:
                 inputs = data.pop(node.source)
                 if node.op == "map":
                     outputs = await map_op.run(self, node, inputs)
-                    if self.contract.summary:
-                        map_drafts = outputs
                 elif node.op == "shuffle":
                     shuffle = Shuffle(self)
                     outputs = await shuffle.run(node, inputs)
@@ -857,7 +807,6 @@ class Pipeline:
                                 "group": g.group_id,
                                 "drafts": [d.workspace_path for d in g.documents],
                                 "historical_files": g.target_uris,
-                                "routed": g.routed,
                             }
                             for g in outputs
                         ]
@@ -873,8 +822,8 @@ class Pipeline:
                     outputs = await reduce_op.run(self, node, inputs)
                 else:
                     inputs = await reduce_op.resolve_files(self, inputs)
-                    inputs = await history_op.run(self, inputs)
-                    inputs = await summary_op.run(self, inputs, map_drafts)
+                    inputs = await reduce_op.apply_history(self, inputs)
+                    inputs = await summary_op.run(self, inputs)
                     if self.failures and not inputs:
                         raise ValueError(self.failures[0] or "No completed Markdown outputs remain")
                     if self.failures:

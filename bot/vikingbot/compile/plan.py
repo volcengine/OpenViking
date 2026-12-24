@@ -39,17 +39,13 @@ groups = p.shuffle(drafts, by=contract.routing)
 files = p.reduce(groups, task=contract.reduce)
 p.finalize(files, into=target)
 
-Shuffle may add against=target to select existing page paths for the same subjects.
-The runtime applies updates to matched pages after draft consolidation.
-Similarity requests joint processing, not mandatory merging.
-Use semantic routing for drafts about the same business object or topic and for matching
-those drafts to existing pages, including when one source is split into multiple shards
-or the Skill also requests a wiki-wide report. Use routing mode all only when the drafts
-must form one topic or deliverable. For a separate whole-wiki report or inventory, define
-contract.summary with its instructions and paths (the exact relative Markdown report
-filenames, using the Skill's names or stable names if unspecified). The runtime writes
-the report once from the consolidated page inventory and worker results before publication.
-Keep report instructions out of extract and reduce; require only per-draft and per-topic work.
+Shuffle may add against=target when the target has content and relevant existing
+files must be integrated. Similarity requests joint processing, not mandatory merging.
+Use semantic routing for drafts about the same topic or entity, including when the
+Skill also requests a wiki-wide report. Use routing mode all only when all drafts
+must form one deliverable. For a separate whole-wiki report or inventory, define
+contract.summary with its instructions and reserved Markdown paths; keep report
+instructions out of extract and reduce.
 Map and Reduce always use file tools and produce Markdown.
 Define reduce and routing only when used. Stage instructions supplement the Skill.
 Set contract.root_index true only when the Skill requires one root index page, such as
@@ -116,8 +112,8 @@ class Transform(PlanModel):
     instructions: str = Field(min_length=1)
 
 
-class SummaryPaths(PlanModel):
-    """Stable relative paths reserved for generated reports."""
+class Summary(Transform):
+    """A regenerated whole-wiki report can replace only its explicitly reserved outputs."""
 
     paths: list[str] = Field(default_factory=list)
 
@@ -130,10 +126,6 @@ class SummaryPaths(PlanModel):
         if len({output_path_key(path) for path in output}) != len(output):
             raise ValueError("Summary paths must be distinct")
         return output
-
-
-class Summary(Transform, SummaryPaths):
-    """A regenerated report can replace only its explicitly reserved outputs."""
 
 
 class Routing(PlanModel):

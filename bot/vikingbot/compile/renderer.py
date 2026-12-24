@@ -117,17 +117,6 @@ def normalize_conflict_blocks(content: str) -> str:
     return _EMPTY_CONFLICTS.sub("<!-- CONFLICTS_CONTENT\n-->", content)
 
 
-def page_parts(content: str):
-    """Separate protected metadata from the body sent to the page editor."""
-    metadata = match[0] if (match := _FRONTMATTER_RE.match(content)) else ""
-    body = content[len(metadata) :]
-    blocks = [
-        (match[0], json.loads("[" + match[1] + "]"))
-        for match in _CONFLICT_BLOCK.finditer(normalize_conflict_blocks(body))
-    ]
-    return metadata, _CONFLICT_BLOCK.sub("", body), blocks
-
-
 def validate_resource_markdown(path: str, content: bytes) -> str | None:
     """Return why storage refuses a resource page, or None when it stores the page as written."""
     try:
@@ -209,17 +198,6 @@ def _one_line(value: Any) -> str:
     return " ".join(str(value).split())
 
 
-_INDEX_SCOPE = "every page of this Wiki"
-
-
-def is_managed_root_index(content: bytes) -> bool:
-    """Recognize the root index produced by this renderer."""
-    fields = declared_frontmatter(ROOT_INDEX_PATH, content) or {}
-    return fields.get("type") == "index" and str(fields.get("description", "")).startswith(
-        f"Index of {_INDEX_SCOPE} ("
-    )
-
-
 def render_root_index(pages: dict[str, tuple[str, str, str]]) -> str:
     """Return the Markdown of a Wiki's root index from its pages.
 
@@ -235,7 +213,7 @@ def render_root_index(pages: dict[str, tuple[str, str, str]]) -> str:
     label, count = first_words.most_common(1)[0]
     subject = label if label and count >= 0.4 * count_pages else "Knowledge"
     title = f"{subject} Wiki"
-    scope = f"{_INDEX_SCOPE} ({count_pages} {pages_word}), grouped by page type"
+    scope = f"every page of this Wiki ({count_pages} {pages_word}), grouped by page type"
     lines = [
         "---",
         "type: index",

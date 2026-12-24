@@ -222,28 +222,22 @@ async def test_a_large_group_is_merged_in_batches_without_a_source_list():
     )
     single = [Document("s.md", "s.md", ["s0"], "")]
     node = SimpleNamespace(name="r", task="reduce")
-    drafts[0].manifest = {"objects": []}
-    outputs = await reduce_op.run(runtime, node, [Group("g", single), Group("all", drafts)])
+    outputs = await reduce_op.run(runtime, node, [Group("g", single, []), Group("h", drafts, [])])
     # One draft is a finished page; six are merged four and two, then once more.
-    assert calls == [("r-all-l0-b0", 4, False), ("r-all-l0-b1", 2, False), ("r-all", 2, False)]
+    assert calls == [("r-h-l0-b0", 4, False), ("r-h-l0-b1", 2, False), ("r-h", 2, False)]
     assert [doc.source_refs for doc in outputs] == [["s0"], ["r0", "r1", "r2", "r3", "r4", "r5"]]
 
     stable_calls = []
 
     async def keep_separate(name, instructions, data, refs, *, stage):
-        assert "-b" in name
+        assert "-l0-" in name
         stable_calls.append(name)
         return [Document(**item) for item in data["documents"]]
 
     runtime.generate = keep_separate
-    outputs = await reduce_op.run(runtime, node, [Group("h", drafts)])
-    assert [doc.workspace_path for doc in outputs] == [doc.workspace_path for doc in drafts]
-    assert len(stable_calls) == 2 and "same output path" in runtime.failures[-1]
-
-    unique = [Document(f"{i}.md", doc.workspace_path) for i, doc in enumerate(drafts)]
-    runtime.existing_target_uris = {doc.path: f"{R}/{doc.path}" for doc in unique}
-    runtime.failures.clear()
-    stable_calls.clear()
-    outputs = await reduce_op.run(runtime, node, [Group("h", unique)])
-    assert await reduce_op.resolve_files(runtime, outputs) == unique
-    assert len(stable_calls) == 2 and not runtime.failures
+    outputs = await reduce_op.run(
+        runtime, node, [Group("h", drafts, ["viking://resources/wiki/old.md"])]
+    )
+    assert outputs == drafts
+    assert len(stable_calls) == 2
+    assert runtime.failures == ["Unrelated worker failed"]

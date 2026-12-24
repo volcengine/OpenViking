@@ -1,122 +1,43 @@
 """Merge grouped Markdown and resolve output path collisions with isolated file workers."""
 
 from collections import Counter
-from dataclasses import replace
-from pathlib import PurePosixPath
 
-from openviking.core.namespace import relative_uri_path
 from openviking.utils.token_estimation import estimate_text_tokens
 from vikingbot.compile.hashing import digest
-from vikingbot.compile.models import COMPILE_STAGING_ROOT, TURN_CUT_BY_OUTPUT_LIMIT
-from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, bounded_jobs, token_chunks
+from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, bounded_jobs
 from vikingbot.compile.renderer import output_path_key
 
 MAX_REDUCE_ROUNDS = 3
 
 
-def unused_path(path, occupied):
-    """Allocate a portable path without taking another draft's proposed name."""
-    original = PurePosixPath(path)
-    suffix = 2
-    while True:
-        candidate = str(original.with_name(f"{original.stem}-{suffix}{original.suffix}"))
-        key = output_path_key(candidate)
-        if key not in occupied:
-            occupied.add(key)
-            return candidate
-        suffix += 1
-
-
-def reserve_group_paths(runtime, groups):
-    """Keep separate subjects that routing assigned the same proposed output path."""
-    existing = getattr(runtime, "existing_target_uris", {})
-    occupied = set(existing) | {
-        output_path_key(doc.path) for group in groups for doc in group.documents
-    }
-    owners = {}
-    output = []
-    for group in groups:
-        if not group.routed:
-            output.append(group)
-            continue
-        aliases = {}
-        for doc in group.documents:
-            key = output_path_key(doc.path)
-            if (
-                key not in existing
-                and owners.setdefault(key, group.group_id) != group.group_id
-                and key not in aliases
-            ):
-                aliases[key] = unused_path(doc.path, occupied)
-        output.append(
-            replace(
-                group,
-                documents=[
-                    replace(doc, path=aliases[key], target_sha256=None)
-                    if (key := output_path_key(doc.path)) in aliases
-                    else doc
-                    for doc in group.documents
-                ],
-                target_uris=[
-                    uri
-                    for uri in group.target_uris
-                    if output_path_key(relative_uri_path(runtime.target, uri)) not in aliases
-                ]
-                if aliases
-                else group.target_uris,
-            )
+async def _draft_tokens(runtime, doc, sizes):
+    if doc.workspace_path not in sizes:
+        sizes[doc.workspace_path] = estimate_text_tokens(
+            await runtime.files.sandbox.read_file(doc.workspace_path)
         )
-    return output
+    return sizes[doc.workspace_path]
 
 
-class DraftBudget:
-    """Pack full Markdown bodies by estimated size, splitting oversized files losslessly."""
-
-    def __init__(self, runtime):
-        self.sandbox = runtime.files.sandbox
-        self.limit = runtime.limits.merge_batch_tokens
-        self.sizes = {}
-
-    async def size(self, doc):
-        if doc.workspace_path not in self.sizes:
-            self.sizes[doc.workspace_path] = estimate_text_tokens(
-                await self.sandbox.read_file(doc.workspace_path)
-            )
-        return self.sizes[doc.workspace_path]
-
-    async def pack(self, documents):
-        pieces = []
-        for doc in documents:
-            size = await self.size(doc)
-            if size <= self.limit:
-                pieces.append((size, doc))
-                continue
-            body = await self.sandbox.read_file(doc.workspace_path)
-            root = f"{COMPILE_STAGING_ROOT}/reduce-inputs/{digest(doc.workspace_path)}"
-            for index, piece in enumerate(token_chunks(body, self.limit)):
-                path = f"{root}/{index}.md"
-                await self.sandbox.write_file(path, piece)
-                size = self.sizes[path] = estimate_text_tokens(piece)
-                pieces.append((size, replace(doc, workspace_path=path)))
-        batches = []
-        remaining = []
-        for i, (size, doc) in sorted(enumerate(pieces), key=lambda item: -item[1][0]):
-            for j, space in enumerate(remaining):
-                if size <= space:
-                    remaining[j] -= size
-                    batches[j].append((i, doc))
-                    break
-            else:
-                remaining.append(self.limit - size)
-                batches.append([(i, doc)])
-        return [[doc for _, doc in sorted(batch)] for batch in batches]
+async def _pack_by_tokens(runtime, documents, limit, sizes):
+    """Group drafts into sequential batches under the token budget without splitting files."""
+    batches, current, used = [], [], 0
+    for doc in documents:
+        size = await _draft_tokens(runtime, doc, sizes)
+        if current and used + size > limit:
+            batches.append(current)
+            current, used = [], 0
+        current.append(doc)
+        used += size
+    if current:
+        batches.append(current)
+    return batches
 
 
 async def run(runtime, node, groups):
     """Produce Markdown per group; failed groups never contribute partial scratch files."""
     transform = getattr(runtime.contract, node.task)
 
-    async def merge_batch(batch, name, paths=(), *, intermediate=False):
+    async def merge_batch(batch, name, historical_files=(), *, intermediate=False):
         """Merge the drafts of one batch into finished pages."""
         refs = sorted({ref for doc in batch for ref in doc.source_refs})
         try:
@@ -131,25 +52,20 @@ async def run(runtime, node, groups):
                 + transform.instructions
                 + "\nMerge duplicate facts and retain unique details, citations, "
                 "conditions, conflicting claims and applicability. One group may produce multiple files. "
-                "Use an existing path from target_paths only for the same subject.",
+                "Read selected historical files before updating; preserve unrelated content.",
                 # A merge works from the drafts, which carry their citations, so the
                 # worker gets no source list and no tool that opens the sources.
                 {
                     "documents": [vars(doc) for doc in batch],
-                    "target_paths": list(paths),
-                    "draft_only": True,
+                    "historical_files": list(historical_files),
+                    **({"draft_only": True} if not historical_files else {}),
                 },
                 refs,
                 stage="reduce",
             )
-        except BaseException as exc:
+        except BaseException:
             for ref in refs:
                 runtime.status[ref] = "failed"
-            if isinstance(exc, ValueError) and str(exc) == TURN_CUT_BY_OUTPUT_LIMIT:
-                runtime.failures.append(
-                    f"Reduce worker {name} hit the output limit; keeping its drafts."
-                )
-                return [replace(doc, preserve_separate=True) for doc in batch]
             raise
         if not outputs:
             for ref in refs:
@@ -162,53 +78,47 @@ async def run(runtime, node, groups):
         return await merge_batch(batch, f"{name}-b{index}", intermediate=True)
 
     async def merge(group):
-        """Pass independent pages through; consolidate large subjects in at most three rounds."""
-        paths = [relative_uri_path(runtime.target, uri) for uri in group.target_uris]
+        """Combine compatible facts without erasing version, applicability or source differences.
+
+        A group exceeding the token budget is merged in batches first, and the pages of the
+        batches are merged last, so one worker never holds more drafts than the limit.
+        A level that does not reduce the page count has reached a stable result and is accepted.
+        """
         documents = group.documents
-        if len(documents) <= 1 and group.group_id != "all":
-            existing = getattr(runtime, "existing_target_uris", {})
-            if (
-                documents
-                and group.routed
-                and len(paths) == 1
-                and output_path_key(documents[0].path) not in existing
-            ):
-                return [replace(documents[0], path=paths[0], target_sha256=None)]
+        if len(documents) == 1 and runtime.profile and runtime.profile.map:
+            # A declared Skill has its Map workers write finished pages.
             return documents
-        budget = DraftBudget(runtime)
-        previous_layout = None
+        limit = runtime.limits.merge_batch_tokens
+        sizes = {}
         for level in range(MAX_REDUCE_ROUNDS):
             if not documents:
                 return []
-            size = sum([await budget.size(doc) for doc in documents])
-            if size <= budget.limit:
-                return await merge_batch(documents, f"{node.name}-{group.group_id}", paths)
-            batches = await budget.pack(documents)
-            layout = sorted(sorted(output_path_key(doc.path) for doc in batch) for batch in batches)
-            if layout == previous_layout:
-                # Repeating the same batch boundaries cannot bring more drafts together.
-                break
-            previous_layout = layout
+            total = sum([await _draft_tokens(runtime, doc, sizes) for doc in documents])
+            if total <= limit or len(documents) == 1:
+                return await merge_batch(
+                    documents, f"{node.name}-{group.group_id}", group.target_uris
+                )
+            batches = await _pack_by_tokens(runtime, documents, limit, sizes)
+            if len(batches) == 1:
+                return await merge_batch(
+                    documents, f"{node.name}-{group.group_id}", group.target_uris
+                )
             batch_name = f"{node.name}-{group.group_id}-l{level}"
             merged = await bounded_jobs(
                 enumerate(batches),
                 lambda item, name=batch_name: merge_batch_of(item, name),
                 concurrency=runtime.limits.merge_concurrency,
             )
-            documents = [document for job in merged for document in job]
-            if any(doc.preserve_separate for doc in documents):
-                return [replace(doc, preserve_separate=True) for doc in group.documents]
-        keys = {output_path_key(doc.path) for doc in documents}
-        if len(keys) == len(documents):
-            return documents
-        runtime.failures.append(
-            f"Reduce group {group.group_id} left multiple drafts for the same output path; "
-            "keeping the candidates separately."
-        )
-        return [replace(doc, preserve_separate=True) for doc in documents]
+            next_level = [document for job in merged for document in job]
+            if not next_level:
+                return []
+            if len(next_level) >= len(documents):
+                return next_level
+            documents = next_level
+        return documents
 
     outputs = await bounded_jobs(
-        reserve_group_paths(runtime, groups),
+        groups,
         merge,
         concurrency=runtime.limits.merge_concurrency,
         failures=runtime.failures,
@@ -223,16 +133,13 @@ async def resolve_files(runtime, documents):
     reserved across workers; retries are bounded. Failed candidates remain unpublished and
     their sources are marked failed; cancellation propagates through the worker queue.
     """
-    existing = getattr(runtime, "existing_target_uris", {})
-    occupied = set(existing) | {output_path_key(doc.path) for doc in documents}
     candidates = {}
     for document in documents:
         candidates.setdefault(output_path_key(document.path), []).append(document)
     if len(candidates) == len(documents):
-        return [items[0] for items in candidates.values()]
-    reserved = {path: path for path in occupied}
+        return documents
+    reserved = {path: path for path in candidates}
     unique = [items[0] for items in candidates.values() if len(items) == 1]
-    budget = DraftBudget(runtime)
 
     async def resolve(item):
         """Resolve one path and reserve its chosen output names without an intervening await."""
@@ -240,30 +147,14 @@ async def resolve_files(runtime, documents):
         refs = sorted({ref for doc in items for ref in doc.source_refs})
         correction = ""
         try:
-            exhausted = any(doc.preserve_separate for doc in items)
-            if exhausted or sum([await budget.size(doc) for doc in items]) > budget.limit:
-                if not exhausted:
-                    runtime.failures.append(
-                        f"Collision at {items[0].path} exceeded the Reduce budget; "
-                        "keeping the candidates at separate paths."
-                    )
-                first = next((doc for doc in items if doc.target_sha256), items[0])
-                kept = [first]
-                for doc in items:
-                    if doc is first:
-                        continue
-                    name = unused_path(doc.path, occupied)
-                    reserved[output_path_key(name)] = path
-                    kept.append(replace(doc, path=name, target_sha256=None))
-                return kept
             for _ in range(MAX_JOB_ATTEMPTS):
                 outputs = await runtime.generate(
                     f"reduce_merge-{digest(path)[:24]}",
-                    "Resolve only the assigned Markdown path. Read the candidate files in "
-                    "assignment.json. Keep the assigned path when merging compatible candidates "
-                    "and preserve their unique facts, citations, conditions, and conflicts. "
-                    "Rename a candidate only when it describes an independent subject. "
-                    "Write only the resolved candidate Markdown and finish. "
+                    "Resolve the assigned Markdown path collision following the Skill. "
+                    "Read every candidate; combine compatible contributions, deduplicate equivalent "
+                    "content, or rename independent pages. Preserve unique facts, source citations, "
+                    "conditions, applicability and conflicting claims. Write only the resolved "
+                    "candidate files; do not generate extra indexes or unrelated pages. "
                     "Output paths must be unique under Unicode NFC normalization and case folding. "
                     + correction,
                     # Like a merge, a path collision is resolved from the drafts; the
@@ -288,7 +179,6 @@ async def resolve_files(runtime, documents):
                 blocked = {doc.path for doc in kept if counts[output_path_key(doc.path)] > 1}
                 if kept and not blocked and not foreign:
                     reserved.update((output_path_key(doc.path), path) for doc in kept)
-                    occupied.update(output_path_key(doc.path) for doc in kept)
                     return kept
                 correction += (
                     f"Choose distinct names in place of {sorted(blocked | set(foreign))}. "
@@ -308,3 +198,56 @@ async def resolve_files(runtime, documents):
         failures=runtime.failures,
     )
     return unique + [doc for job in resolved for doc in job]
+
+
+async def apply_history(runtime, documents):
+    """Update path-matched existing pages one page at a time.
+
+    Large groups can legitimately produce more pages than one merge batch. Their historical
+    updates therefore run per output path instead of being blocked by page-count convergence
+    or handed together to one oversized worker.
+    """
+    if not documents or getattr(runtime, "skill_target", False):
+        return documents
+    existing = getattr(runtime, "existing_target_uris", None) or {}
+    if not existing:
+        return documents
+
+    async def update(document):
+        key = output_path_key(document.path)
+        uri = existing.get(key)
+        if not uri or document.target_sha256:
+            return [document]
+        refs = sorted(document.source_refs)
+        try:
+            outputs = await runtime.generate(
+                f"history-{digest(document.path)[:24]}",
+                "Update the assigned existing Markdown page from the supplied draft following "
+                "the Skill. Read the historical file first and preserve manual edits, unrelated "
+                "content, source citations, conditions, conflicting claims and applicability. "
+                "Write exactly one page at the same relative output path. Do not create extra pages.",
+                {
+                    "documents": [vars(document)],
+                    "historical_files": [uri],
+                },
+                refs,
+                stage="reduce",
+            )
+        except BaseException:
+            for ref in refs:
+                runtime.status[ref] = "failed"
+            raise
+        matching = [item for item in outputs if output_path_key(item.path) == key]
+        if len(matching) != 1:
+            raise ValueError(
+                f"Historical update for {document.path} must write exactly one matching page"
+            )
+        return matching
+
+    outputs = await bounded_jobs(
+        documents,
+        update,
+        concurrency=runtime.limits.merge_concurrency,
+        failures=runtime.failures,
+    )
+    return [document for job in outputs for document in job]

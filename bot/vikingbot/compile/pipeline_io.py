@@ -14,10 +14,9 @@ from typing import Any, TypeVar
 
 from openviking.core.namespace import relative_uri_path
 from openviking.utils.path_safety import sanitize_relative_viking_path
-from openviking.utils.token_estimation import fit_prefix_length
 from openviking_cli.exceptions import OpenVikingError
 from vikingbot.compile.hashing import content_hash, digest
-from vikingbot.compile.models import COMPILE_DRAFT_ROOT, COMPILE_STAGING_ROOT, RESULT_JSON
+from vikingbot.compile.models import COMPILE_DRAFT_ROOT, COMPILE_STAGING_ROOT
 from vikingbot.compile.results import Document
 from vikingbot.sandbox.winpath import extended_path
 
@@ -53,18 +52,6 @@ async def target_markdown(client, target):
         if len(entries) < 500:
             return
         offset += len(entries)
-
-
-def token_chunks(text, limit):
-    """Yield lossless chunks under the text budget, preferring whole lines."""
-    while text:
-        end = fit_prefix_length(text, limit)
-        if not end:
-            raise ValueError("Compile text budget cannot fit a single character")
-        if end < len(text) and (newline := text.rfind("\n", end // 2, end)) >= 0:
-            end = newline + 1
-        yield text[:end]
-        text = text[end:]
 
 
 def _read_bytes(path: Path) -> bytes:
@@ -222,15 +209,6 @@ class PipelineResume:
         documents = []
         hashes = {}
         try:
-            relative_manifest = f"{root}/{RESULT_JSON}"
-            manifest_path = self.path(row["task_id"], relative_manifest)
-            manifest = None
-            if manifest_path.is_file() or row.get("manifest_hash"):
-                payload = await asyncio.to_thread(_read_bytes, manifest_path)
-                manifest = json.loads(payload)
-                if row.get("manifest_hash") not in (None, digest(manifest)):
-                    return None
-                await runtime.files.sandbox.write_file_bytes(relative_manifest, payload)
             for name in row["outputs"]:
                 relative = f"{root}/{sanitize_relative_viking_path(name)}"
                 path = self.path(row["task_id"], relative)
@@ -246,7 +224,6 @@ class PipelineResume:
                         fields["source_refs"],
                         row["content"],
                         row.get("target_revisions", {}).get(name),
-                        manifest,
                     )
                 )
         except (ValueError, OSError):

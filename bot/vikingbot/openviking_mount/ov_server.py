@@ -558,11 +558,6 @@ class VikingClient:
             dirs, to_ref=head, from_ref=base, offset=offset, limit=limit
         )
 
-    async def diff_text(self, uri: str, *, base: str, head: str) -> str:
-        """Read revised source text between the snapshots named by Compile."""
-        change = await self.client.git_diff(uri, from_ref=base, to_ref=head)
-        return (change.get("diff_text") or "") if change.get("change_type") == "modified" else ""
-
     async def list_resources(
         self,
         path: Optional[str] = None,

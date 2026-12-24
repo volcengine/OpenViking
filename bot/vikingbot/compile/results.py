@@ -30,10 +30,6 @@ class Document:
     target_sha256: str | None = None
     # The worker's result.json: carried with its drafts for later stages, never published.
     manifest: dict | None = None
-    # Keep unresolved candidates separate. One can still update its original path.
-    preserve_separate: bool = False
-    # Publication receipts identify the contributing draft even after runtime applies page edits.
-    receipt_path: str | None = None
 
 
 @dataclass
@@ -43,8 +39,12 @@ class Group:
     group_id: str
     documents: list[Document]
     target_uris: list[str] = field(default_factory=list)
-    # Semantic routing completed for all members, so other routed groups can keep separate paths.
-    routed: bool = False
+
+
+class MergeDecision(BaseModel):
+    """Complete merged Markdown, or null when the competing edits cannot be reconciled."""
+
+    content: str | None
 
 
 class RouteDecision(BaseModel):
