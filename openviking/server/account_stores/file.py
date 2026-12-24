@@ -8,6 +8,7 @@ import fnmatch
 import hashlib
 import hmac
 import json
+from collections import OrderedDict
 from collections.abc import Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import datetime, timezone
@@ -68,6 +69,7 @@ ACCOUNTS_PATH = "/local/_system/accounts.json"
 USERS_PATH_TEMPLATE = "/local/{account_id}/_system/users.json"
 GROUPS_PATH_TEMPLATE = "/local/{account_id}/_system/groups.json"
 _MAX_FILE_ACCOUNT_ID_BYTES = 64
+_VERIFIED_KEY_CACHE_SIZE = 1024
 
 
 # Argon2id parameters shared with API key hashing.
@@ -157,6 +159,9 @@ class FileStore(AccountStore):
         # File locks remain responsible for inter-instance coordination.
         self._mutation_lock = AsyncSemaphore(1)
         self._deletion_lock = AsyncSemaphore(1)
+        # Positive Argon2 verifications only; the stored hash material keys
+        # each entry, so key rotation invalidates old results automatically.
+        self._verified_api_key_cache: OrderedDict[tuple[str, bytes], None] = OrderedDict()
 
     @property
     def read_only(self) -> bool:
@@ -1917,16 +1922,25 @@ class FileStore(AccountStore):
                 expected_api_key=expected_api_key,
             )
 
-    @staticmethod
-    async def _key_matches(material: str, api_key: str) -> bool:
+    async def _key_matches(self, material: str, api_key: str) -> bool:
         if not material:
             return False
         if not material.startswith("$argon2"):
             return hmac.compare_digest(material, api_key)
+        cache_key = (material, hashlib.sha256(api_key.encode("utf-8")).digest())
+        if cache_key in self._verified_api_key_cache:
+            self._verified_api_key_cache.move_to_end(cache_key)
+            return True
         try:
-            return await asyncio.to_thread(PasswordHasher().verify, material, api_key)
+            verified = await asyncio.to_thread(PasswordHasher().verify, material, api_key)
         except VerificationError:
             return False
+        if not verified:
+            return False
+        self._verified_api_key_cache[cache_key] = None
+        if len(self._verified_api_key_cache) > _VERIFIED_KEY_CACHE_SIZE:
+            self._verified_api_key_cache.popitem(last=False)
+        return True
 
     async def verify_api_key(
         self,
