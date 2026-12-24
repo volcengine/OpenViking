@@ -278,6 +278,29 @@ test('a failed lease released after its id moved on keeps the newer lease routed
   await client.stop();
 });
 
+test('a NOT_READY retry never crosses to the process that replaced the connection', async () => {
+  // The first answer is NOT_READY; while the client backs off, the process is
+  // replaced and a new peer is up. A retry that reads `this.peer` again would
+  // send the old release to the new process, where a restored session with the
+  // same id would be closed. The request is pinned to the peer it started on.
+  const client = new DshSessionClient({
+    launch: { bin: 'dsh', args: [], cwd: process.cwd(), env: {} },
+    timeouts: { startTimeoutMs: 5_000, controlTimeoutMs: 2_000 },
+    spawnChild: silentChild,
+  });
+  const notReady = Object.assign(new Error('credentials is not ready'), { code: -32002 });
+  let firstCalls = 0;
+  const first = { closed: false, request: async () => { firstCalls += 1; throw notReady; } };
+  const second = { closed: false, requests: [], request: async (method) => { second.requests.push(method); return {}; } };
+  client.peer = first;
+  const pending = client._call('ovsa/session/release', { sessionId: 'session-reused-1' }, 2_000);
+  await delay(30); // inside the first NOT_READY backoff (100 ms)
+  client.peer = second;
+  await assert.rejects(pending, error => error instanceof DshConnectionLostError && /replaced/.test(error.message));
+  assert.equal(firstCalls, 1, 'the request is not retried on the old peer either');
+  assert.deepEqual(second.requests, [], 'the new process never sees the old request');
+});
+
 test('the lease transport routes frames and notifications through one session', async t => {
   const { client, spec } = fixture(t);
   await client.start();

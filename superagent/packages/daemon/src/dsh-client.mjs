@@ -271,11 +271,20 @@ export class DshSessionClient {
   }
 
   // One request on this connection, with the bridge's NOT_READY window retried.
+  // The peer is pinned for the whole retry: a process that replaces this
+  // connection during the backoff has a new bind table, and a request carrying
+  // only a session id (release, abandon) could close a session it restored.
   async _call(method, params, timeoutMs) {
-    if (!this.peer) throw closedError(this.state);
+    const peer = this.peer;
+    if (!peer) throw closedError(this.state);
     try {
       return await retryDshNotReady(
-        () => this.peer.request(method, params, timeoutMs),
+        () => {
+          if (this.peer !== peer) {
+            throw new DshConnectionLostError(`dsh process was replaced while retrying ${method}`);
+          }
+          return peer.request(method, params, timeoutMs);
+        },
         { ceilingMs: Math.min(3_000, timeoutMs) },
       );
     } catch (error) {
