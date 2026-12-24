@@ -535,6 +535,7 @@ def _main(recovery):
                     host=config.host,
                     port=config.port,
                     workers=workers,
+                    timeout_worker_healthcheck=120,
                     timeout_keep_alive=config.timeout_keep_alive,
                     log_config=None,
                     access_log=False,
