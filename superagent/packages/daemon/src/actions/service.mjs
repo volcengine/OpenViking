@@ -705,7 +705,7 @@ export class ActionService {
     }
     return {
       text: input.state === 'progress' ? 'Recorded. Keep working; finish with a final report.'
-        : 'Recorded. End your turn now: the agent relays your report.',
+        : 'Recorded. Reply with "Done" and end your turn.',
       data: { state: input.state },
     };
   }

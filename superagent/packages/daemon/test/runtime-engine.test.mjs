@@ -191,13 +191,13 @@ describe('SessionRuntime: launch and start', () => {
   });
 
   it('gives the policy the runtime it is for', async () => {
-    const env = newRuntime({ id: 'traex', store: makeStore({ runtime: 'traex' }) });
+    const env = newRuntime({ id: 'pi', store: makeStore({ runtime: 'pi' }) });
     await start(env);
-    assert.match((await env.script.next('launch')).args[0].systemPrompt, /## Internal turn completion/);
+    assert.match((await env.script.next('launch')).args[0].systemPrompt, /A shell command without a `timeout` of its own is stopped/);
     await env.runtime.stop();
     const other = newRuntime();
     await start(other);
-    assert.doesNotMatch((await other.script.next('launch')).args[0].systemPrompt, /## Internal turn completion/);
+    assert.doesNotMatch((await other.script.next('launch')).args[0].systemPrompt, /A shell command without a `timeout` of its own is stopped/);
     await other.runtime.stop();
   });
 

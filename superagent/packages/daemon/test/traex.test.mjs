@@ -187,13 +187,13 @@ describe('TraeX runtime on the app-server driver', () => {
     await env.agent.stop();
   });
 
-  it('passes TraeX completion policy through the launch, and Codex gets none', async () => {
+  it('passes the completion policy through the TraeX launch, as Codex gets it too', async () => {
     const env = newAgent(undefined, {}, { scheduler: 'workers' });
     const child = await handshake(env);
     const transmitted = JSON.stringify({ args: env.spawnCalls[0].args, requests: child.frames });
     assert.match(transmitted, /always end with a short, non-empty final answer/);
     assert.match(env.agent.systemPrompt, /## Internal turn completion/);
-    assert.doesNotMatch(newAppServerAgent(makeStore()).agent.systemPrompt, /## Internal turn completion/);
+    assert.match(newAppServerAgent(makeStore()).agent.systemPrompt, /## Internal turn completion/);
     await env.agent.stop();
   });
 });

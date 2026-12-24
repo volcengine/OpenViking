@@ -3018,7 +3018,7 @@ describe('workers scheduler', () => {
     const token = turns[0].authority;
     assert.match((await call('task_check', {}, token)).text, /^No new inputs for your task\./);
     const reported = await call('task_report', { state: 'done', draft: 'answer', artifacts: ['https://x/pr/1'] }, token);
-    assert.match(reported.text, /^Recorded\. End your turn now/);
+    assert.equal(reported.text, 'Recorded. Reply with "Done" and end your turn.');
     assert.equal(tasks.get('t1').draft, 'answer');
     await assert.rejects(call('send_message', { chat_id: 'oc-chat', markdown: 'hi', decision_id: 'message:om_workerAuth1234' }, token),
       (error) => error.code === 'unknown_tool');

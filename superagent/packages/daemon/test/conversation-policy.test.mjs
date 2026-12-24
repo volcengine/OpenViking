@@ -618,9 +618,9 @@ describe('the shipped Soul and policy priority', () => {
     }
   });
 
-  it('keeps scheduling, silence and runtime completion protocols ahead of a custom Soul', () => {
+  it('keeps scheduling, silence and turn completion protocols ahead of a custom Soul', () => {
     for (const scheduler of ['legacy', 'inbox', 'workers']) {
-      const text = assembleConversationPolicy({ ...base, scheduler }, { runtime: 'traex' });
+      const text = assembleConversationPolicy({ ...base, scheduler });
       const roleAt = text.indexOf('\n## Role\n');
       for (const heading of ['## Inputs', '## Information boundary', '## Group participation boundaries',
         '## Events from other sources', '## Explicit silence', '## Internal turn completion', '## Policy priority']) {
@@ -665,7 +665,7 @@ describe('the shipped Soul and policy priority', () => {
     assert.match(telegram.slice(0, telegram.indexOf('## Role\n')), /Messages to the same chat are sent at intervals/);
     assert.doesNotMatch(telegram.slice(telegram.indexOf('## Role\n')), /Messages to the same chat are sent at intervals|Telegram conversation defaults/);
 
-    const worker = assembleWorkerPolicy(config, { runtime: 'traex' });
+    const worker = assembleWorkerPolicy(config);
     assert.match(worker, /Finish every turn with task_report/);
     assert.match(worker, /## Internal turn completion/);
     assert.match(worker, /## Shell execution/);
