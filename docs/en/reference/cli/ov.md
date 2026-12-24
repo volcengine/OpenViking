@@ -123,7 +123,7 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 
 | Command | Signature & Key Options | Purpose |
 |---|---|---|
-| `ov grep` | `ov grep <pattern> -u <uri> [-u <uri>]... [-x/--exclude-uri <uri>] [-i/--ignore-case] [-l/--files-with-matches] [-a/--after-context 0] [-b/--before-context 0] [-n/--node-limit 256] [-L/--level-limit 10] [--tags k=v,...] [-f/--fields tags] [--strict]` | Specify a URI below the root with `-u`. The CLI rejects an omitted URI, `viking://`, or `viking:///`. You can repeat `-u` unless a view is selected. `-l` prints only matching file URIs. |
+| `ov grep` | `ov grep <pattern> -u <uri> [-u <uri>]... [-x/--exclude-uri <uri>] [-i/--ignore-case] [-l/--files-with-matches] [-a/--after-context 0] [-b/--before-context 0] [-n/--node-limit 256] [-L/--level-limit 10] [--tags k=v,...] [-f/--fields tags] [--strict]` | Specify a URI below the root with `-u`. The CLI rejects an omitted URI, `viking://`, or `viking:///`. You can repeat `-u`. `-l` prints only matching file URIs. |
 | `ov glob` | `ov glob <pattern> [-u/--uri <uri>]... [-n/--node-limit 256] [-s/--simple] [--tags k=v,...] [-f/--fields <FIELDS>]` | Path glob search (`FIELDS`: `name,uri,path,type,size,mode,mtime,locked,id,tags`) |
 
 ## Sessions and Memory
@@ -239,7 +239,7 @@ Manage the current user's view definitions; no view selection is needed. See [Vi
 
 | Command | Signature & Key Options | Purpose |
 |---|---|---|
-| `ov view create` | `ov view create -f <file> [--source-key env:<NAME> \| -]...` | Create or replace a view from a YAML or JSON definition; pass `--source-key` once per source user, `-` reads one stdin line |
+| `ov view create` | `ov view create -f <file> [--source-key env:<NAME> \| -]...` | Create or replace a view from a JSON definition; pass `--source-key` once per source user, `-` reads one stdin line |
 | `ov view list` | `ov view list` | List view names |
 | `ov view get` | `ov view get <name>` | Show a view definition |
 | `ov view delete` | `ov view delete <name>` | Delete a view definition and keep source data |
