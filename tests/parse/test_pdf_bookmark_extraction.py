@@ -122,7 +122,7 @@ class _FakeFontPage(_FakePage):
     """Minimal page stub with character layout data for font heading detection."""
 
     def __init__(self, *, page_number: int, chars: list[dict], height: int = 1000):
-        super().__init__("")
+        super().__init__(f"Page {page_number}")
         self.page_number = page_number
         self.chars = chars
         self.height = height
@@ -540,7 +540,7 @@ class TestConvertLocalBookmarks:
         assert [page.close_count for page in pages] == [1, 1]
         assert [page.flush_count for page in pages] == [1, 1]
 
-    def test_detect_headings_by_font_closes_pages(self):
+    def test_convert_local_places_font_headings_on_their_pages_and_closes_pages(self):
         parser = PDFParser()
 
         def chars(text: str, size: float, top: float) -> list[dict]:
@@ -550,12 +550,8 @@ class TestConvertLocalBookmarks:
 
         pages = [
             _FakeFontPage(
-                page_number=0,
-                chars=chars("Body text repeated", 10, 500) + chars("Heading", 14, 100),
-            ),
-            _FakeFontPage(
                 page_number=1,
-                chars=chars("Another heading", 14, 120),
+                chars=chars("Body text repeated", 10, 500) + chars("Heading", 14, 100),
             ),
             _FakeFontPage(
                 page_number=2,
@@ -565,14 +561,26 @@ class TestConvertLocalBookmarks:
                 page_number=3,
                 chars=chars("More body", 10, 500),
             ),
+            _FakeFontPage(
+                page_number=4,
+                chars=chars("Another heading", 14, 120),
+            ),
         ]
         fake_pdf = SimpleNamespace(pages=pages)
 
-        headings = parser._detect_headings_by_font(fake_pdf)
+        with patch("pdfplumber.open", return_value=nullcontext(fake_pdf)):
+            markdown, _ = parser._convert_local_sync(Path("dummy.pdf"), storage=MagicMock())
 
-        assert [heading["title"] for heading in headings] == ["Heading", "Another heading"]
-        assert [page.close_count for page in pages] == [2, 1, 1, 1]
-        assert [page.flush_count for page in pages] == [2, 1, 1, 1]
+        assert [line for line in markdown.splitlines() if line.startswith(("# ", "<!-- Page"))] == [
+            "# Heading",
+            "<!-- Page 1 -->",
+            "<!-- Page 2 -->",
+            "<!-- Page 3 -->",
+            "# Another heading",
+            "<!-- Page 4 -->",
+        ]
+        assert [page.close_count for page in pages] == [3, 2, 2, 2]
+        assert [page.flush_count for page in pages] == [3, 2, 2, 2]
 
 
 class TestExtractImages:
