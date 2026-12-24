@@ -246,6 +246,38 @@ test('the process is replaced at an idle boundary once enough sessions are seale
   await client.stop();
 });
 
+test('a failed lease released after its id moved on keeps the newer lease routed', async t => {
+  // A's bind lands but its resume fails; B then restores the same session id.
+  // Releasing the failed A must not unregister B: done by id alone, the entry
+  // would vanish, B would stay `open` while receiving nothing, and its live
+  // session would be counted as a sealed remnant.
+  const { client, spec } = fixture(t, { env: { FAKE_DSH_FAIL_RESUME_ONCE: '1' } });
+  await client.start();
+  const failed = client.lease(spec);
+  await assert.rejects(failed.resume('session-reused-1'), error => {
+    assert.match(String(error?.message), /could not be resumed/);
+    return true;
+  });
+  assert.equal(failed.state, 'failed');
+  assert.equal(client.sessionCount, 0);
+
+  const live = client.lease(spec);
+  await live.resume('session-reused-1');
+  assert.equal(live.state, 'open');
+  assert.equal(client.sessionCount, 1);
+
+  await failed.release();
+  assert.equal(client.sessionCount, 1, 'the newer lease keeps its registry entry');
+  assert.equal(client.sealedCount, 0, 'a live session is not a sealed remnant');
+
+  const seen = [];
+  live.onNotification(frame => seen.push(frame));
+  await live.request('session/prompt', { contentBlocks: [{ type: 'text', text: 'still routed' }] });
+  await waitFor(() => seen.some(frame => frame.method === 'ovsa/session/event'
+    && frame.params?.type === 'turn/end'), { label: 'the newer lease turn' });
+  await client.stop();
+});
+
 test('the lease transport routes frames and notifications through one session', async t => {
   const { client, spec } = fixture(t);
   await client.start();

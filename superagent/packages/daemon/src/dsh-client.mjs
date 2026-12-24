@@ -301,7 +301,7 @@ export class DshSessionClient {
 
   _rekey(lease, sessionId) {
     if (this.leases.has(sessionId)) throw new Error(`dsh session ${sessionId} already has a live lease`);
-    this.leases.delete(lease.sessionId);
+    lease._forget();
     lease._sessionId = sessionId;
     lease.eventStream.sessionId = sessionId;
     this.leases.set(sessionId, lease);
@@ -430,8 +430,11 @@ export class DshSessionClient {
   }
 
   _sealed(lease) {
-    this.leases.delete(lease.sessionId);
-    this.sealed.add(lease.sessionId);
+    lease._forget();
+    // The session is a remnant only if no newer lease now holds the id: that
+    // one is live, so counting it as sealed would also let the idle recycle
+    // treat a live session as a candidate.
+    if (!this.leases.has(lease.sessionId)) this.sealed.add(lease.sessionId);
     // The recycle decision is checked here first: `_recycleIfIdle` is async and
     // on almost every release returns null at its first guard.
     if (this.leases.size === 0 && this.sealed.size >= this.recycleSealedSessions) void this._recycleIfIdle();
@@ -531,7 +534,7 @@ export class SessionLease {
       // A terminal state reached during the open is final: overwriting it with
       // failed (or lost) would resurrect a lease the caller already released.
       if (this.state === 'sealed') {
-        this.client.leases.delete(this.sessionId);
+        this._forget();
         // release() already sealed the session; abandon also rolls back a bind
         // that landed after the release request, and is attempt-fenced.
         if (bound || (bindAttempted && error?.rpcTimeout === true)) await this._abandon(error);
@@ -539,7 +542,7 @@ export class SessionLease {
       }
       if (this.state === 'lost') throw error;
       this.state = isDshConnectionLost(error) ? 'lost' : 'failed';
-      this.client.leases.delete(this.sessionId);
+      this._forget();
       // A timeout may have applied the bind before the answer was lost; the
       // plugin's abandon is idempotent, so roll that uncertainty back too. A
       // refused bind (validation, duplicate) is never abandoned: that record
@@ -547,6 +550,12 @@ export class SessionLease {
       if (bound || (bindAttempted && error?.rpcTimeout === true)) await this._abandon(error);
       throw error;
     }
+  }
+
+  // Drop this lease's registry entry only while the id still maps to it: an
+  // attempt that settles late must not unregister the lease that took its id.
+  _forget() {
+    if (this.client.leases.get(this.sessionId) === this) this.client.leases.delete(this.sessionId);
   }
 
   // The error an open/resume reports when a release or a lost connection
