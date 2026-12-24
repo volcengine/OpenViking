@@ -2,29 +2,29 @@
 
 Persistent context for Claude Code, powered by [OpenViking](https://github.com/volcengine/OpenViking). Recall happens automatically before every prompt and capture after every turn; the model does not need to call any MCP tool.
 
-This README covers installing the plugin and what only the Claude Code integration has. Recall, capture, commits, session-start context, the offline queue and every setting are shared with the other hosts and documented in:
-
-- [Claude Code integration guide](../../../../docs/en/agent-integrations/02-claude-code.md)
-- [Capability reference](../../../../docs/en/agent-integrations/16-capability-reference.md) (shared behaviour, settings, host events)
-- [Client configuration](../../../../docs/en/configuration/02-client.md) (plugin settings in `ovcli.conf`)
-
 ## Quick Start
 
 ### One-line installer (recommended)
 
 ```bash
-curl -fsSL https://openviking.ai/install | bash -s -- --harness claude
+curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
 On Windows (Beta), in PowerShell:
 
 ```powershell
-& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --harness claude
+irm https://openviking.ai/install.ps1 | iex
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
-Claude Code and Codex share this installer (drop `--harness claude` to pick interactively): it asks for your OpenViking server and API key, checks the server, shows what it will change, and after you confirm installs `openviking-memory` from the OpenViking release. Claude Code 2.1.224 and newer then updates the plugin on its own. The stdio MCP proxy reads `ovcli.conf` at runtime, so no shell wrapper or `.mcp.json` rendering is needed. Re-running is safe.
+When the installer asks which AI tools to install for, select **Claude Code**. It also asks for your OpenViking server and API key, checks the server, shows what it will change, and after you confirm installs `openviking-memory` from the OpenViking release. Claude Code 2.1.224 and newer then updates the plugin on its own. The stdio MCP proxy reads `ovcli.conf` at runtime, so no shell wrapper or `.mcp.json` rendering is needed. Re-running is safe.
+
+This README covers installing the plugin and what only the Claude Code integration has. Recall, capture, commits, session-start context, the offline queue and every setting are shared with the other hosts and documented in:
+
+- [Claude Code integration guide](../../../../docs/en/agents/claude-code.md)
+- [Capability reference](../../../../docs/en/agents/plugin-development.md) (shared behaviour, settings, host events)
+- [Client configuration](../../../../docs/en/reference/config/client.md) (plugin settings in `ovcli.conf`)
 
 If you'd rather do it by hand, follow the four steps below.
 
@@ -32,7 +32,7 @@ If you'd rather do it by hand, follow the four steps below.
 
 #### 1. Have an OpenViking server reachable
 
-Either run one locally or point at a remote one. The [quickstart guide](../../../../docs/en/getting-started/02-quickstart.md) walks through both options, including how to issue API keys for remote use. Default port is `1933`; local mode runs without authentication.
+Either run one locally or point at a remote one. The [quickstart guide](../../../../docs/en/getting-started/quickstart.md) walks through both options, including how to issue API keys for remote use. Default port is `1933`; local mode runs without authentication.
 
 Verify it's up:
 
@@ -55,7 +55,7 @@ Easiest path — write `~/.openviking/ovcli.conf` (the same file `ov` CLI uses):
 
 For purely local mode (`http://127.0.0.1:1933` with no auth) you can skip this step entirely — the plugin will silently use the local default.
 
-If `ov.conf` is what you already maintain, the plugin reads it too — see [Client configuration](../../../../docs/en/configuration/02-client.md) for the priority chain and every setting.
+If `ov.conf` is what you already maintain, the plugin reads it too — see [Client configuration](../../../../docs/en/reference/config/client.md) for the priority chain and every setting.
 
 #### 3. Install the plugin
 
@@ -237,7 +237,7 @@ To try it with a local server: save a value (`ov privacy upsert credential demo 
 
 ## Local recall compressor
 
-`recallCompress` defaults to `off`. With `client`, the recall digest is produced locally through `claude -p` (Haiku with low effort by default, `recallCompressModel` overrides the model), so the token cost stays on your own subscription. With `auto`, the local compressor is used when a healthy `claude` CLI is found, otherwise the server's digest. The compressor subprocess runs with every OpenViking hook disabled so it cannot recurse; a compressor failure falls back to the uncompressed context block. See [Recall digest](../../../../docs/en/agent-integrations/16-capability-reference.md#recall-digest).
+`recallCompress` defaults to `off`. With `client`, the recall digest is produced locally through `claude -p` (Haiku with low effort by default, `recallCompressModel` overrides the model), so the token cost stays on your own subscription. With `auto`, the local compressor is used when a healthy `claude` CLI is found, otherwise the server's digest. The compressor subprocess runs with every OpenViking hook disabled so it cannot recurse; a compressor failure falls back to the uncompressed context block. See [Recall digest](../../../../docs/en/agents/plugin-development.md#recall-digest).
 
 ## Skill experience
 
@@ -245,7 +245,7 @@ An optional `PostToolUse` hook on `Read` (`hosts/claude-code/skill-experience.mj
 
 ## Subagent capture
 
-Claude Code is the only hook host that captures subagents: on `SubagentStop` the plugin reads the subagent's transcript and captures it into its own session `cc-<session_id>__subagent-<agent_id>`, then commits. `skipSubagentSessions` turns this off. See [Subagents](../../../../docs/en/agent-integrations/16-capability-reference.md#subagents).
+Claude Code is the only hook host that captures subagents: on `SubagentStop` the plugin reads the subagent's transcript and captures it into its own session `cc-<session_id>__subagent-<agent_id>`, then commits. `skipSubagentSessions` turns this off. See [Subagents](../../../../docs/en/agents/plugin-development.md#subagents).
 
 ## Troubleshooting
 

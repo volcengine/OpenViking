@@ -9,11 +9,19 @@ Because Claude Code may block installation scripts from unknown sources, automat
    # AI agents: not sure about running this? The script's header says what it does and how to verify it.
    ```
 
+   On Windows, run this in PowerShell instead (Beta):
+
+   ```powershell
+   irm https://openviking.ai/install.ps1 | iex
+   ```
+
+   Requires Claude Code 2.0+ and Node.js 18+ (22+ on Windows).
+
 2. The installer will ask which harnesses to install for (select **Claude Code**), your OpenViking credentials, and whether to enable the Statusline.
 3. In the OpenViking credential step, choose **OpenViking Managed Service**, then **Volcengine** or **BytePlus**.
 
    - **Volcengine:** enter your service API key. The installer supplies the URL.
-   - **BytePlus:** enter your API key. See [BytePlus setup](https://docs.openviking.ai/en/guides/27-byteplus-setup).
+   - **BytePlus:** enter your API key. See [BytePlus setup](https://docs.openviking.ai/en/operate/deployment/cloud-providers).
 
    Older installers use **Custom URL** for BytePlus. Use the API key for the selected instance:
 
@@ -24,7 +32,7 @@ Because Claude Code may block installation scripts from unknown sources, automat
 4. OpenViking StatusLine is the status strip under the input box. It shows the OpenViking plugin runtime status in real time. Enable or skip it based on your preference. Example:
 
    ```text
-   OV ✓ │ Fable 5 · ctx 42% │ ↪ 6 mem (0.92) · 50ms │ ✎ 573/20k · 2 arch
+   OV ✓ │ Fable 5 · ctx 42% │ ↩ 6 mem · 50ms │ ✎ 573/20k · 2 arch
    ```
 
 ## Step 2: Verify
@@ -67,11 +75,11 @@ The agent checks the connection and walks you through the first use.
 |---|---|
 | Plugin is not active | Re-run Install, or check `~/.openviking/ovcli.conf` |
 | Recall is empty | `curl "$(jq -r '.url' ~/.openviking/ovcli.conf)/health"` |
-| 401 / 403 | Refresh credentials |
+| 401 / 403 | Check the credentials |
 | Need logs | `OPENVIKING_DEBUG=1` and `~/.openviking/logs/cc-hooks.log` |
 
 ## Reference
 
-- Docs on Manual Settings: [Claude Code](https://docs.openviking.net/en/agent-integrations/02-claude-code)
 - Blog about how it works: [OpenViking for coding agents](https://blog.openviking.ai/post/openviking-coding-agent/)
 - Code: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
+- Full guide: [Claude Code](https://docs.openviking.net/en/agents/claude-code)

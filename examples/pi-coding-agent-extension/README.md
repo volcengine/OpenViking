@@ -1,34 +1,10 @@
 # OpenViking Context Extension for Pi Coding Agent
 
-> **Working memory is now opt-in.** Update installed plugins separately from the OV server, then restart the host. Existing explicit settings still take precedence. See the [default-off upgrade guide](../../docs/en/guides/working-memory-default-off.md) for native history, re-enabling WM, and old-conversation handoffs.
-
 OpenViking context for [pi](https://github.com/earendil-works/pi) sessions: automatic recall of memories and skills, session capture and commit, and optional context takeover, powered by [OpenViking](https://github.com/volcengine/OpenViking). Recall happens automatically before every prompt, capture happens after every turn, and, when takeover is turned on (it is off by default), OpenViking can own long-term context by replacing committed history with an archive overview in pi's `context` hook.
-
-> **Requires an OpenViking server with `viking://~` home-alias support.** Recall targets the caller's own context space through `viking://~/memories` and `viking://~/skills`; the uid-less `viking://user/memories` shorthand is rejected by newer servers.
-
-User guide: [pi](../../docs/en/agent-integrations/11-pi.md). Shared behaviour (capture and commits, recall, session-start context, offline retries, subagents, compaction) and every shared setting: [capability reference](../../docs/en/agent-integrations/16-capability-reference.md) and [client configuration](../../docs/en/configuration/02-client.md). Module-by-module design, including the context-takeover layer: [DESIGN.md](./DESIGN.md).
 
 ## Quick Start
 
-### Prerequisites
-
-- **pi coding agent** installed (`npm i -g @earendil-works/pi-coding-agent`)
-- **Node.js 22.19.0+** and **npm**
-- **An OpenViking server** reachable — local or remote
-
-### 1. Have an OpenViking server reachable
-
-Either run one locally or point at a remote one. The [quickstart guide](../../docs/en/getting-started/02-quickstart.md) walks through both options. Default port is `1933`; local mode runs without authentication.
-
-Verify it's up:
-
-```bash
-curl http://localhost:1933/health   # or your remote URL
-```
-
-### 2. Install the extension
-
-pi shares the unified installer with the other OpenViking plugins. It asks which harnesses to install and for your OpenViking credentials:
+### 1. Install the extension
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
@@ -39,6 +15,8 @@ On Windows (Beta), in PowerShell:
 ```powershell
 irm https://openviking.ai/install.ps1 | iex
 ```
+
+pi shares the unified installer with the other OpenViking plugins. It asks which harnesses to install and for your OpenViking credentials.
 
 From a repository checkout, `bash examples/memory-plugin-shared/install.sh --harness pi` installs the checkout's extension instead; on Windows, run `node examples\memory-plugin-shared\installer\install.mjs --harness pi`.
 
@@ -51,6 +29,26 @@ node examples/memory-plugin-shared/sync.mjs
 mkdir -p ~/.pi/agent/extensions/openviking
 cp -R examples/pi-coding-agent-extension/. ~/.pi/agent/extensions/openviking/
 npm ci --prefix ~/.pi/agent/extensions/openviking --omit=dev --ignore-scripts
+```
+
+### Prerequisites
+
+- **pi coding agent** installed (`npm i -g @earendil-works/pi-coding-agent`)
+- **Node.js 22.19.0+** and **npm**
+- **An OpenViking server** reachable — local or remote
+
+> **Requires an OpenViking server with `viking://~` home-alias support.** Recall targets the caller's own context space through `viking://~/memories` and `viking://~/skills`; the uid-less `viking://user/memories` shorthand is rejected by newer servers.
+
+> **Working memory is now opt-in.** Update installed plugins separately from the OV server, then restart the host. Existing explicit settings still take precedence. See the [default-off upgrade guide](../../docs/en/operate/deployment/upgrade.md#working-memory-migration) for native history, re-enabling WM, and old-conversation handoffs.
+
+### 2. Have an OpenViking server reachable
+
+Either run one locally or point at a remote one. The [quickstart guide](../../docs/en/getting-started/quickstart.md) walks through both options. Default port is `1933`; local mode runs without authentication.
+
+Verify it's up:
+
+```bash
+curl http://localhost:1933/health   # or your remote URL
 ```
 
 ### 3. Configure (optional)
@@ -77,7 +75,7 @@ Settings live in `~/.openviking/ovcli.conf` beside the credentials, in the share
 }
 ```
 
-Resolution order, identity headers, peers, recall isolation and every shared setting are described in [client configuration](../../docs/en/configuration/02-client.md); every knob is declared in [`examples/agent-hook-plugin/lib/config-schema.mjs`](../agent-hook-plugin/lib/config-schema.mjs). `syncTurns` still works wherever `autoCapture` is written. `OPENVIKING_DEBUG_LOG` writes JSON Lines debug records to that path (`OV_DEBUG_LOG` is a deprecated alias kept for existing setups).
+Resolution order, identity headers, peers, recall isolation and every shared setting are described in [client configuration](../../docs/en/reference/config/client.md); every knob is declared in [`examples/agent-hook-plugin/lib/config-schema.mjs`](../agent-hook-plugin/lib/config-schema.mjs). `syncTurns` still works wherever `autoCapture` is written. `OPENVIKING_DEBUG_LOG` writes JSON Lines debug records to that path (`OV_DEBUG_LOG` is a deprecated alias kept for existing setups).
 
 ### 4. Start Pi
 
@@ -85,11 +83,13 @@ Resolution order, identity headers, peers, recall isolation and every shared set
 pi
 ```
 
-The extension shows an `[OpenViking]` status line on startup. The server's own MCP tools (`openviking_search`, `openviking_remember`, and the rest of whatever it exposes) are registered automatically. Memories persist across sessions — no additional setup.
+The footer shows the extension's status, `OV · ↩<recalled> · …`, once the session starts. The server's own MCP tools (`openviking_search`, `openviking_remember`, and the rest of whatever it exposes) are registered automatically. Memories persist across sessions — no additional setup.
+
+User guide: [pi](../../docs/en/agents/pi.md). Shared behaviour (capture and commits, recall, session-start context, offline retries, subagents, compaction) and every shared setting: [capability reference](../../docs/en/agents/plugin-development.md) and [client configuration](../../docs/en/reference/config/client.md). Module-by-module design, including the context-takeover layer: [DESIGN.md](./DESIGN.md).
 
 ## Configuration Reference
 
-The settings below are specific to pi or behave differently on pi. They live in `ovcli.conf`'s `plugin` section, or in the `plugin.pi` override. Defaults are shown. Shared recall, capture, commit and session-start settings are listed in [client configuration](../../docs/en/configuration/02-client.md#plugin-settings).
+The settings below are specific to pi or behave differently on pi. They live in `ovcli.conf`'s `plugin` section, or in the `plugin.pi` override. Defaults are shown. Shared recall, capture, commit and session-start settings are listed in [client configuration](../../docs/en/reference/config/client.md#plugin-settings).
 
 | Field                    | Default    | Description                                                              |
 |--------------------------|------------|--------------------------------------------------------------------------|

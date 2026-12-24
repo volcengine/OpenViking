@@ -8,17 +8,6 @@ Give Qoder CLI OpenViking context across projects and sessions. After installati
 
 ## Install
 
-Prerequisites: Node.js 18+ (22+ on Windows), and Qoder CLI with `qodercli` on `PATH` (or the CN build `qoderclicn`). On Windows, use Qoder CLI 1.1.88 or later, which runs the plugin's hooks without Git Bash. The installer guides you through the OpenViking connection settings; select **Qoder CLI** when it asks which agents to set up.
-
-For a managed connection, select **OpenViking Managed Service**, then:
-
-- **Volcengine:** enter your service API key. The installer supplies the URL.
-- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
-
-Older installers use **Custom URL** for BytePlus.
-
-Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
-
 ::: code-group
 
 ```bash [macOS / Linux]
@@ -33,9 +22,18 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
-Start a new `qodercli` session after installation.
+The installer asks which harnesses to install and for your OpenViking credentials; re-running it is safe. Select **Qoder CLI**.
 
-Once installed, start a new Qoder session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
+For a managed connection, select **OpenViking Managed Service**, then:
+
+- **Volcengine:** enter your service API key. The installer supplies the URL.
+- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
+
+Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
+
+Once installed, start a new `qodercli` session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
+
+Prerequisites: Node.js 18+ (22+ on Windows), and Qoder CLI with `qodercli` on `PATH` (or the CN build `qoderclicn`). On Windows, use Qoder CLI 1.1.88 or later, which runs the plugin's hooks without Git Bash.
 
 If you installed the Claude Code plugin into Qoder from the OpenViking GitHub marketplace, the installer replaces that `openviking` marketplace, so the two plugins never capture the same session twice.
 

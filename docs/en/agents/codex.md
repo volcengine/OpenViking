@@ -6,18 +6,7 @@ description: "Give Codex cross-session context from OpenViking. Hooks handle aut
 
 Give [Codex](https://developers.openai.com/codex) cross-session context from OpenViking. Hooks handle automatic recall, capture, and session commits; MCP tools let the model search, read, and manage memories.
 
-Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (Codex files under [hosts/codex](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/codex)) | [Blog: Motivation & demo](https://blog.openviking.ai/post/openviking-coding-agent/)
-
 ## Install
-
-The installer asks which harnesses to install and for your OpenViking credentials; re-running it is safe.
-
-For a managed connection, select **OpenViking Managed Service**, then:
-
-- **Volcengine:** enter your service API key. The installer supplies the URL.
-- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
-
-Older installers use **Custom URL** for BytePlus.
 
 ::: code-group
 
@@ -32,6 +21,17 @@ irm https://openviking.ai/install.ps1 | iex
 ```
 
 :::
+
+The installer asks which harnesses to install and for your OpenViking credentials; re-running it is safe.
+
+For a managed connection, select **OpenViking Managed Service**, then:
+
+- **Volcengine:** enter your service API key. The installer supplies the URL.
+- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
+
+Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
+
+Once installed, start a new Codex session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
 
 Codex installs from a git repository published with each OpenViking release and keeps remote update support. On Windows without Git, it installs from the downloaded bundle instead; re-run the installer to update it. TraeCode CLI 2.0 accepts this Codex-format plugin directly: select **TraeCode CLI 2.0** when the installer asks which harnesses to install, and launch it with `trae-cli`.
 
@@ -60,8 +60,6 @@ Prerequisites: Node.js >= 22, Codex >= 0.130.0, and the `plugin_hooks` feature e
    Then enable plugin hooks in `~/.codex/config.toml` if your build doesn't already: `[features]` → `plugin_hooks = true`. Update later with `codex plugin marketplace upgrade openviking`.
 
 </details>
-
-Once installed, start a new Codex session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
 
 ## Verify
 
@@ -99,3 +97,5 @@ Reporting failures do not block recall or capture.
 - [Plugin README](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/README.md)
 - [Plugin Settings](../reference/config/client.md#plugin-settings)
 - [MCP Clients](mcp.md)
+- [Source: examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (Codex files under [hosts/codex](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/codex))
+- [Blog: Motivation & demo](https://blog.openviking.ai/post/openviking-coding-agent/)

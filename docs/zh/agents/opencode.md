@@ -4,22 +4,9 @@ description: "为 OpenCode 提供跨项目、跨会话的持久上下文。插�
 
 # OpenCode
 
-为 [OpenCode](https://opencode.ai/) 提供跨项目、跨会话的持久上下文。插件运行在 OpenCode 进程内：每次提问时召回相关上下文（记忆、资源与技能），把每一轮对话捕获进 OpenViking session，并向模型提供 OpenViking MCP 工具。
-
-源码：[examples/opencode-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/opencode-plugin)
+为 [OpenCode](https://opencode.ai/) 2.0.15+ 提供跨项目、跨会话的持久上下文。插件运行在 OpenCode 进程内：每次提问时召回相关上下文（记忆、资源与技能），把每一轮对话捕获进 OpenViking session，并向模型提供 OpenViking MCP 工具。
 
 ## 安装
-
-前置条件：[OpenCode](https://opencode.ai/) 2.0.15+、Node.js 18+（Windows 上为 22+），以及一个 OpenViking 服务（托管或自建；本地服务可用 `curl http://localhost:1933/health` 检查）。服务端启用了鉴权时，还需要 OpenViking API key。
-
-> **从 OpenCode 1.x 升级：** 插件只支持 OpenCode 2，在 OpenCode 1.x 上不做任何事。请升级 OpenCode，或固定使用 `@openviking/opencode-plugin@2026.11.26`，这是最后一个支持 OpenCode 1.x 的版本。
-
-### 一键安装（推荐）
-
-连接托管服务时选择 **OpenViking Managed Service**，然后：
-
-- **火山引擎：** 输入服务 API key，URL 由安装器填写。
-- **BytePlus：** 输入 API key。见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
 
 ::: code-group
 
@@ -35,7 +22,22 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
+安装脚本会询问要安装的 harness 和 OpenViking 凭据；重复运行是安全的。选择 **OpenCode**。
+
+连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
+
+- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
+
+服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
+
 安装器把插件作为本地文件插件复制到 `~/.config/opencode/plugins/`，在 `~/.config/opencode/opencode.json` 中写入 `openviking` MCP server 条目，并配置 `~/.openviking/ovcli.conf`。
+
+安装完成后重启 OpenCode，新开一个会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 执行。它会检查连接，并带你完成首次使用，详见[一键接入](onboarding.md)。
+
+前置条件：Node.js 18+（Windows 上为 22+），以及一个 OpenViking 服务（托管或自建；本地服务可用 `curl http://localhost:1933/health` 检查）。服务端启用了鉴权时，还需要 OpenViking API key。
+
+> **从 OpenCode 1.x 升级：** 插件只支持 OpenCode 2，在 OpenCode 1.x 上不做任何事。请升级 OpenCode，或固定使用 `@openviking/opencode-plugin@2026.11.26`，这是最后一个支持 OpenCode 1.x 的版本。
 
 ### 手动 npm 安装
 

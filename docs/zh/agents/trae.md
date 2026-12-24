@@ -6,20 +6,7 @@ description: "为 TRAE、TRAE CN 和 TraeCode CLI 2.0 添加跨项目、跨会�
 
 为 TRAE、TRAE CN 和 TraeCode CLI 2.0 添加跨项目、跨会话的持久上下文。OpenViking Hook 会加载相关上下文（记忆、资源与技能）并捕获每轮对话；MCP 用于主动搜索、读取和管理记忆。
 
-源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)（TRAE 和 TRAE CN 专属文件在 [hosts/trae](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/trae)）
-
 ## 安装
-
-前置条件：Node.js 18+（Windows 上为 22+），以及支持 `SessionStart`、`UserPromptSubmit`、`PreToolUse`、`Stop`、`PostCompact` Hook 的 TRAE/TRAE CN 版本。
-
-连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
-
-- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
-- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
-
-旧版安装器连接 BytePlus 时使用**自定义 URL**。
-
-服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
 
 ::: code-group
 
@@ -35,11 +22,22 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
-安装器询问要安装的 harness 时，勾选 **TRAE**、**TRAE CN** 或 **TraeCode CLI 2.0**，也可以多选。安装后完全退出并重启对应客户端。TRAE 和 TRAE CN 使用安装的 `hooks.json`，无需审批 hook。
+安装脚本会询问要安装的 harness 和 OpenViking 凭据；重复运行是安全的。勾选 **TRAE**、**TRAE CN** 或 **TraeCode CLI 2.0**，也可以多选。
+
+连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
+
+- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
+
+服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
+
+安装后完全退出并重启对应客户端。TRAE 和 TRAE CN 使用安装的 `hooks.json`，无需审批 hook。
 
 **TraeCode CLI 2.0** 安装的是 Codex 插件。启动 `trae-cli` 时会显示 hook 审阅提示：选 **Trust all and continue**，并在 `/plugins` 中确认 `openviking-memory` 已启用。其行为与 [Codex 页面](codex.md)所述相同，包括 [hook 信任](codex.md#首次启动-信任-hooks)。
 
 安装完成后，新开一个 TRAE 会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 操作。它会检查连接，并带你完成首次使用；参见[一键接入](onboarding.md)。
+
+前置条件：Node.js 18+（Windows 上为 22+），以及支持 `SessionStart`、`UserPromptSubmit`、`PreToolUse`、`Stop`、`PostCompact` Hook 的 TRAE/TRAE CN 版本。
 
 ## 验证
 
@@ -94,3 +92,4 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 
 - [能力参考](plugin-development.md)
 - [认证](../operate/security/authentication.md)
+- [源码：examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)（TRAE 和 TRAE CN 专属文件在 [hosts/trae](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/trae)）

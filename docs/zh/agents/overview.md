@@ -9,6 +9,24 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 1. **安装 Agent 插件或扩展**：由编程 Agent 生命周期自动完成会话初始上下文注入、每轮召回、对话捕获和提交，同时暴露 OpenViking 工具。
 2. **零插件接入**：通过 [OpenViking 上下文 API](gateway/overview.md)、直连 [MCP](mcp.md) 或[本地日志导入](log-ingestion.md)接入，无需改动客户端。
 
+## 安装插件 {#install-the-plugins}
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+```
+
+:::
+
+一个安装器即可接入 Claude Code、Codex、Cursor、TRAE、CodeBuddy Code、Qoder CLI、GitHub Copilot、MiniMax Code、DeepSeek Harness、OpenCode、pi、ZCode、Kimi Code 和 Antigravity。它会自动检测本机已有的 Agent，引导配置 OpenViking 连接信息，并在修改前列出每一项改动。
+
+Windows（Beta）上直接使用系统自带的 PowerShell 即可运行，无需 WSL 或 Git for Windows；缺少 Node.js 22+ 时会主动提示安装。如果希望通过桌面界面统一管理工作台、多个编程 Agent 与实时召回轨迹，请查看 [OpenViking Desktop](openviking-desktop.md)。
+
 所有集成都需要连接一个正在运行的 OpenViking 服务。如果尚未部署，请先参考[快速开始](../getting-started/quickstart.md)。本地默认端点为 `http://localhost:1933`，远程部署需要 API Key（见[身份认证](../operate/security/authentication.md)）。
 
 ## 选择集成方式
@@ -63,21 +81,3 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 上述编程 Agent 以及 [OpenClaw](openclaw.md)、[Hermes](hermes.md)、[pi](pi.md) 与 [magpie](plugin-development.md#magpie) 共用同一套 OpenViking 插件流程，统一处理召回、会话初始上下文、捕获、提交和离线重试。各 Agent 客户端只负责桥接自身事件，并在工具 Hook 支持时启用共享的 `viking://` URI 防护。安装方式、身份归属、工具形态与可用生命周期事件仍因客户端而异，完整基线与差异见[插件架构与开发规范](plugin-development.md#capability-baseline)及[宿主差异](plugin-development.md#host-differences)。
 
 完成接入并验证后，可在[检索与召回调优](../features/retrieval.md)中进一步配置查询扩展、结果压缩与超时策略。
-
-## 安装插件 {#install-the-plugins}
-
-一个安装器即可接入 Claude Code、Codex、Cursor、TRAE、CodeBuddy Code、Qoder CLI、GitHub Copilot、MiniMax Code、DeepSeek Harness、OpenCode、pi、ZCode、Kimi Code 和 Antigravity。它会自动检测本机已有的 Agent，引导配置 OpenViking 连接信息，并在修改前列出每一项改动：
-
-::: code-group
-
-```bash [macOS / Linux]
-curl -fsSL https://openviking.ai/install | bash
-```
-
-```powershell [Windows PowerShell (Beta)]
-irm https://openviking.ai/install.ps1 | iex
-```
-
-:::
-
-Windows（Beta）上直接使用系统自带的 PowerShell 即可运行，无需 WSL 或 Git for Windows；缺少 Node.js 22+ 时会主动提示安装。如果希望通过桌面界面统一管理工作台、多个编程 Agent 与实时召回轨迹，请查看 [OpenViking Desktop](openviking-desktop.md)。

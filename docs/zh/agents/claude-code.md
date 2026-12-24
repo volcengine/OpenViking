@@ -6,18 +6,7 @@ description: "为 Claude Code 添加跨项目、跨会话（session）的持久�
 
 为 [Claude Code](https://docs.claude.com/zh-CN/docs/claude-code/overview) 添加跨项目、跨会话（session）的持久上下文。安装完成后，每轮对话均会自动召回相关上下文（记忆、资源与技能）并捕获新内容，无需模型主动调用任何工具。
 
-源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)（Claude Code 专属文件在 [hosts/claude-code](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/claude-code)） | [博客：动机与效果展示](https://blog.openviking.ai/post/openviking-coding-agent/)
-
 ## 安装
-
-安装脚本会询问要安装的 harness 和 OpenViking 凭据；重复运行是安全的。
-
-连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
-
-- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
-- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
-
-旧版安装器连接 BytePlus 时使用**自定义 URL**。
 
 ::: code-group
 
@@ -32,6 +21,17 @@ irm https://openviking.ai/install.ps1 | iex
 ```
 
 :::
+
+安装脚本会询问要安装的 harness 和 OpenViking 凭据；重复运行是安全的。
+
+连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
+
+- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
+
+服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
+
+安装完成后，新开一个 Claude Code 会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 操作。它会检查连接，并带你完成首次使用；参见[一键接入](onboarding.md)。
 
 > **插件更新**：Claude Code 2.1.224 及以上版本，安装脚本注册的是 OpenViking 文档站托管的 marketplace 并开启自动更新，新版插件在后台下载，重启 Claude Code 后生效。更早的 Claude Code 注册的是本地目录 marketplace，无法自动更新——更新请重跑安装脚本。
 
@@ -52,8 +52,6 @@ irm https://openviking.ai/install.ps1 | iex
 Claude Code 低于 2.0 时安装脚本会跳过并提示升级。
 
 </details>
-
-安装完成后，新开一个 Claude Code 会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 操作。它会检查连接，并带你完成首次使用；参见[一键接入](onboarding.md)。
 
 ## 验证
 
@@ -116,3 +114,5 @@ Claude Code 具备插件用到的全部事件：会话开始、提交提示、�
 - [插件 README](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/claude-code/README_CN.md)
 - [插件设置](../reference/config/client.md#插件配置)
 - [MCP 客户端](mcp.md)
+- [源码：examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)（Claude Code 专属文件在 [hosts/claude-code](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/claude-code)）
+- [博客：动机与效果展示](https://blog.openviking.ai/post/openviking-coding-agent/)

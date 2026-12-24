@@ -6,16 +6,7 @@ description: "为 pi 提供跨会话的持久上下文。扩展基于 pi 原生�
 
 为 [pi](https://github.com/earendil-works/pi) 提供跨会话的持久上下文。扩展基于 pi 原生扩展 API 运行在 pi 进程内：每次提问时召回相关上下文（记忆、资源与技能），把每一轮对话捕获进 OpenViking session，把服务端的 MCP 工具注册为 pi 原生工具，并可选择接管 pi 的压缩。
 
-源码：[examples/pi-coding-agent-extension](https://github.com/volcengine/OpenViking/tree/main/examples/pi-coding-agent-extension)
-
 ## 安装
-
-前置条件：Node.js 22.19.0+ 和 npm、pi coding agent（`npm i -g @earendil-works/pi-coding-agent`），以及一个 OpenViking 服务（托管或自建；本地服务可用 `curl http://localhost:1933/health` 检查）。
-
-连接托管服务时选择 **OpenViking Managed Service**，然后：
-
-- **火山引擎：** 输入服务 API key，URL 由安装器填写。
-- **BytePlus：** 输入 API key。见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
 
 ::: code-group
 
@@ -31,7 +22,25 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
+安装脚本会询问要安装的 harness 和 OpenViking 凭据；重复运行是安全的。选择 **pi**。
+
+连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
+
+- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
+
+服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
+
 安装器把扩展装到 pi 的自动发现目录之一 `~/.pi/agent/extensions/openviking`，并配置 `~/.openviking/ovcli.conf`。不要再对该路径执行 `pi install`：扩展会被加载两次，`/viking` 也会出现两次。
+
+安装完成后重启 pi，新开一个会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 执行。它会检查连接，并带你完成首次使用，详见[一键接入](onboarding.md)。
+
+前置条件：Node.js 22.19.0+ 和 npm、pi coding agent（`npm i -g @earendil-works/pi-coding-agent`），以及一个 OpenViking 服务（托管或自建；本地服务可用 `curl http://localhost:1933/health` 检查）。
+
+凭据来自 `OPENVIKING_*` 环境变量、`~/.openviking/ovcli.conf` 或 `~/.openviking/ov.conf`；`node ~/.pi/agent/extensions/openviking/scripts/setup.mjs` 会写入 `ovcli.conf`。`plugin.pi` 下的设置覆盖共享的 `plugin` 键。
+
+<details>
+<summary><b>手动安装</b></summary>
 
 从仓库手动复制：
 
@@ -44,11 +53,13 @@ cp -R examples/pi-coding-agent-extension/. ~/.pi/agent/extensions/openviking/
 npm ci --prefix ~/.pi/agent/extensions/openviking --omit=dev --ignore-scripts
 ```
 
-`sync.mjs` 生成扩展不在 git 中的 `shared/` 目录；复制前先运行，每次 `git pull` 后再运行一次。凭据来自 `OPENVIKING_*` 环境变量、`~/.openviking/ovcli.conf` 或 `~/.openviking/ov.conf`；`node ~/.pi/agent/extensions/openviking/scripts/setup.mjs` 会写入 `ovcli.conf`。`plugin.pi` 下的设置覆盖共享的 `plugin` 键。
+`sync.mjs` 生成扩展不在 git 中的 `shared/` 目录；复制前先运行，每次 `git pull` 后再运行一次。
+
+</details>
 
 ## 验证
 
-启动 `pi`。连接成功后，底栏显示 `OV ✓` 状态段，`/viking` 会打印会话映射和已注册的 `openviking_*` 工具数量。问一件之前会话里提过的事，确认召回生效。
+启动 `pi`。连接成功后，底栏显示 `OV · ↩…` 状态段，其中没有 `tools ✗`；`/viking` 会打印会话映射和已注册的 `openviking_*` 工具数量。问一件之前会话里提过的事，确认召回生效。
 
 出现问题时，运行 `node ~/.pi/agent/extensions/openviking/scripts/ov-memory-doctor.mjs`，或让 agent 使用 `ov-memory-doctor` skill。
 

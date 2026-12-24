@@ -6,20 +6,7 @@ description: "为 GitHub Copilot 添加跨项目、跨会话的持久上下文�
 
 为 GitHub Copilot 添加跨项目、跨会话的持久上下文。安装完成后，OpenViking Hook 会在会话启动和用户提交问题时注入相关上下文（记忆、资源与技能），在回复结束后捕获新对话；MCP 用于主动搜索、读取和管理记忆。
 
-本集成已在 Linux 上用 Copilot CLI 1.0.119 实测。GitHub 文档称 VS Code 和 GitHub Copilot 应用与 CLI 使用同一套 hook 格式，但它们尚未与本集成一起测试过。
-
 ## 安装
-
-前置条件：Node.js 18+（Windows 上为 22+），以及 GitHub Copilot CLI。安装过程中会引导配置 OpenViking 连接信息；询问要接入哪些 Agent 时选择 **GitHub Copilot**。`~/.copilot`（或 `$COPILOT_HOME`）存在时会默认选中它。
-
-连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
-
-- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
-- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
-
-旧版安装器连接 BytePlus 时使用**自定义 URL**。
-
-服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
 
 ::: code-group
 
@@ -35,9 +22,20 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
+安装脚本会询问要安装的 harness 和 OpenViking 凭据；重复运行是安全的。选择 **GitHub Copilot**；`~/.copilot`（或 `$COPILOT_HOME`）存在时会默认选中它。
+
+连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
+
+- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
+
+服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
+
 安装后新建一个 Copilot 会话生效。
 
 安装完成后，在 Copilot 中新开一个会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 执行。它会检查连接，并带你完成首次使用，详见[一键接入](onboarding.md)。
+
+前置条件：Node.js 18+（Windows 上为 22+），以及 GitHub Copilot CLI。
 
 ## 安装内容
 
@@ -110,3 +108,5 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 - [认证](../operate/security/authentication.md)
 - [源码：examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
 - [Copilot hooks 配置](https://docs.github.com/en/copilot/reference/hooks-configuration)
+
+本集成已在 Linux 上用 Copilot CLI 1.0.119 实测。GitHub 文档称 VS Code 和 GitHub Copilot 应用与 CLI 使用同一套 hook 格式，但它们尚未与本集成一起测试过。

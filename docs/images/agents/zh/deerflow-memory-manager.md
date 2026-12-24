@@ -1,6 +1,6 @@
 DeerFlow 支持通过 MemoryManager 接入 OpenViking 作为长期记忆后端。接入后，DeerFlow 会将对话消息写入 OpenViking，并在模型调用前通过 OpenViking 进行记忆召回，再注入到上下文中。
 
-本配置支持一个 DeerFlow 用户，使用 OpenViking `api_key` 模式下的普通 USER API Key。`owner_user_id: default` 适用于未开启 DeerFlow 登录认证的场景；已开启时填写对应的 DeerFlow 用户 ID。此接入不会为多用户自动分配凭据，切换前还需移除旧的 trusted 身份默认值。详见 [DeerFlow 的认证与迁移说明](https://github.com/bytedance/deer-flow/blob/main/docs/OPENVIKING.md#authentication-boundary)。
+本配置支持一个 DeerFlow 用户，使用 OpenViking `api_key` 模式下的普通 USER API Key。`owner_user_id: default` 适用于未开启 DeerFlow 登录认证的场景；已开启时填写对应的 DeerFlow 用户 ID。切换前需移除旧的 trusted 身份默认值。多用户配置见 [DeerFlow 的认证与迁移说明](https://github.com/bytedance/deer-flow/blob/main/docs/OPENVIKING.md#authentication-boundary)。
 
 ## 步骤 1：配置 OpenViking 鉴权信息
 

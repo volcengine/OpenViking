@@ -6,18 +6,7 @@ description: "Give Claude Code cross-project and cross-session context from Open
 
 Give [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) cross-project and cross-session context from OpenViking. Once installed, every conversation automatically recalls relevant context (memories, resources and skills) and captures new content without requiring the model to make any tool calls.
 
-Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (Claude Code files under [hosts/claude-code](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/claude-code)) | [Blog: motivation & demo](https://blog.openviking.ai/post/openviking-coding-agent/)
-
 ## Install
-
-The installer asks which harnesses to install and for your OpenViking credentials; re-running it is safe.
-
-For a managed connection, select **OpenViking Managed Service**, then:
-
-- **Volcengine:** enter your service API key. The installer supplies the URL.
-- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
-
-Older installers use **Custom URL** for BytePlus.
 
 ::: code-group
 
@@ -32,6 +21,17 @@ irm https://openviking.ai/install.ps1 | iex
 ```
 
 :::
+
+The installer asks which harnesses to install and for your OpenViking credentials; re-running it is safe.
+
+For a managed connection, select **OpenViking Managed Service**, then:
+
+- **Volcengine:** enter your service API key. The installer supplies the URL.
+- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
+
+Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
+
+Once installed, start a new Claude Code session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
 
 > **Plugin updates**: on Claude Code 2.1.224 or later, the installer registers a marketplace served by the OpenViking documentation site with auto-update turned on, so new plugin versions download in the background and load after a restart. Older Claude Code gets a local directory marketplace, which cannot auto-update — re-run the installer to update.
 
@@ -52,8 +52,6 @@ irm https://openviking.ai/install.ps1 | iex
 The installer skips Claude Code older than 2.0 and asks you to upgrade.
 
 </details>
-
-Once installed, start a new Claude Code session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
 
 ## Verify
 
@@ -116,3 +114,5 @@ Memories are filed under a peer derived from the repository you work in; see [Wo
 - [Plugin README](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/claude-code/README.md)
 - [Plugin Settings](../reference/config/client.md#plugin-settings)
 - [MCP Clients](mcp.md)
+- [Source: examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (Claude Code files under [hosts/claude-code](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/claude-code))
+- [Blog: motivation & demo](https://blog.openviking.ai/post/openviking-coding-agent/)

@@ -4,93 +4,6 @@ OpenViking provides long-term memory, knowledge base search, semantic retrieval,
 
 This guide describes the current plugin install flow. It is written for both people and automation agents.
 
-## Do Not Install The Skill By Mistake
-
-`@openviking/openclaw-plugin` is an OpenClaw plugin.
-
-Do not use this command for plugin installation:
-
-```bash
-clawhub install openviking
-```
-
-That command installs an AgentSkill named `openviking`, not the OpenClaw plugin.
-
-Use this plugin command instead:
-
-```bash
-openclaw plugins install clawhub:@openviking/openclaw-plugin
-```
-
-## Convergence upgrade
-
-Automatic recall requires `plugins.entries.openviking.hooks.allowConversationAccess=true`. Setup adds this grant unless an existing value explicitly denies it. There is no `assemble` fallback. Capture and recall configuration still comes from OpenClaw and the plugin's environment variables; shared `ovcli.conf` and workspace overrides do not apply.
-
-`peer_role` now defaults to `sender`, including the owner's messages. Explicit `none` is preserved. Different channel sender IDs stay separate. With `assistant`, recall/capture keep the agent peer but MCP tools have no agent peer.
-
-Tools now come from the server as `openviking__*`, under host policy `bundle-mcp` / `group:plugins`. Check sandbox policy too. Runs without a requester and CLI backends have no requester-scoped tools. An existing `mcp.servers.openviking` is taken over by the plugin resolver; rename an independent server before enabling the plugin. Local file packaging/upload is no longer supported.
-
-Managed context, recall traces, runtime query overrides, and old plugin-defined tool names are removed. Old configuration keys remain accepted with notices. Normal commits use server session policy; idle commits require server `memory.session_auto_commit.enabled`. End/compaction commits remain. `openviking__remember` submits background extraction rather than waiting for a new memory. Capture is at least once; a lost acknowledgement may duplicate messages.
-
-See the [migration reference](./docs/openviking-plugin-reference.md#upgrade-from-the-legacy-plugin) for retired keys and interfaces. Use `OPENVIKING_DEBUG=1` on the Gateway process for diagnostics.
-
-## Requirements
-
-| Component | Required |
-| --- | --- |
-| Node.js | Compatible with your OpenClaw release; 22.22.3+ for 2026.8.1 |
-| OpenClaw | >= 2026.8.1 |
-
-The plugin connects to an existing OpenViking server. It does not start the OpenViking server for you. Start OpenViking first, keep it running, then point the plugin `baseUrl` at that HTTP service. The default local URL is `http://127.0.0.1:1933`.
-
-OpenClaw plugin package boundaries:
-
-- `2026.8.1` is the minimum supported OpenClaw version for the current plugin. Requester-scoped MCP connections require this version.
-- `2026.5.3` starts validating package installs so TypeScript plugin entries need compiled JavaScript output.
-- `2026.5.4` and later stop falling back to `.ts` source for installed/global plugin runtime loading when compiled JavaScript is missing.
-- The recommended `openclaw plugins install clawhub:@openviking/openclaw-plugin` path installs a published package that already includes `dist/*.js`.
-
-Quick check:
-
-```bash
-node -v
-openclaw --version
-```
-
-## Start OpenViking Server
-
-For a local OpenViking server on the same machine as OpenClaw:
-
-```bash
-pip install openviking --upgrade --force-reinstall
-openviking-server init
-openviking-server doctor
-openviking-server
-```
-
-`openviking-server init` writes the server configuration, `openviking-server doctor` validates local model/provider auth, and `openviking-server` starts the HTTP API. Keep this process running while OpenClaw uses the plugin.
-
-To run the server in the background:
-
-```bash
-mkdir -p ~/.openviking/data/log
-nohup openviking-server > ~/.openviking/data/log/openviking.log 2>&1 &
-```
-
-If OpenViking runs on another machine, start it on a reachable host/port, for example:
-
-```bash
-openviking-server --host 0.0.0.0 --port 1933
-```
-
-Then configure the OpenClaw plugin `baseUrl` to that address, such as `http://your-server:1933`.
-
-Verify the server before installing or restarting the plugin:
-
-```bash
-curl http://127.0.0.1:1933/health
-```
-
 ## Recommended Install Path
 
 Use this path for normal users, production installs, and agent-assisted installs.
@@ -101,11 +14,7 @@ Use this path for normal users, production installs, and agent-assisted installs
 openclaw plugins install clawhub:@openviking/openclaw-plugin
 ```
 
-If your OpenClaw installation requires an explicit registry prefix, use:
-
-```bash
-openclaw plugins install clawhub:@openviking/openclaw-plugin
-```
+This needs OpenClaw 2026.8.1 or later and a running OpenViking server; see [Requirements](#requirements) and [Start OpenViking Server](#start-openviking-server).
 
 ### 2. Configure The Plugin
 
@@ -247,6 +156,81 @@ openclaw config get plugins.slots.contextEngine
 
 `plugins.slots.contextEngine` should be `openviking`.
 
+## Do Not Install The Skill By Mistake
+
+`@openviking/openclaw-plugin` is an OpenClaw plugin.
+
+Do not use this command for plugin installation:
+
+```bash
+clawhub install openviking
+```
+
+That command installs an AgentSkill named `openviking`, not the OpenClaw plugin.
+
+Use this plugin command instead:
+
+```bash
+openclaw plugins install clawhub:@openviking/openclaw-plugin
+```
+
+## Requirements
+
+| Component | Required |
+| --- | --- |
+| Node.js | Compatible with your OpenClaw release; 22.22.3+ for 2026.8.1 |
+| OpenClaw | >= 2026.8.1 |
+
+The plugin connects to an existing OpenViking server. It does not start the OpenViking server for you. Start OpenViking first, keep it running, then point the plugin `baseUrl` at that HTTP service. The default local URL is `http://127.0.0.1:1933`.
+
+OpenClaw plugin package boundaries:
+
+- `2026.8.1` is the minimum supported OpenClaw version for the current plugin. Requester-scoped MCP connections require this version.
+- `2026.5.3` starts validating package installs so TypeScript plugin entries need compiled JavaScript output.
+- `2026.5.4` and later stop falling back to `.ts` source for installed/global plugin runtime loading when compiled JavaScript is missing.
+- The recommended `openclaw plugins install clawhub:@openviking/openclaw-plugin` path installs a published package that already includes `dist/*.js`.
+
+Quick check:
+
+```bash
+node -v
+openclaw --version
+```
+
+## Start OpenViking Server
+
+For a local OpenViking server on the same machine as OpenClaw:
+
+```bash
+pip install openviking --upgrade --force-reinstall
+openviking-server init
+openviking-server doctor
+openviking-server
+```
+
+`openviking-server init` writes the server configuration, `openviking-server doctor` validates local model/provider auth, and `openviking-server` starts the HTTP API. Keep this process running while OpenClaw uses the plugin.
+
+To run the server in the background:
+
+```bash
+mkdir -p ~/.openviking/data/log
+nohup openviking-server > ~/.openviking/data/log/openviking.log 2>&1 &
+```
+
+If OpenViking runs on another machine, start it on a reachable host/port, for example:
+
+```bash
+openviking-server --host 0.0.0.0 --port 1933
+```
+
+Then configure the OpenClaw plugin `baseUrl` to that address, such as `http://your-server:1933`.
+
+Verify the server before installing or restarting the plugin:
+
+```bash
+curl http://127.0.0.1:1933/health
+```
+
 ## Agent Result Handling
 
 Automation should prefer `--json` and branch on these fields:
@@ -290,6 +274,18 @@ Manual config inspection:
 ```bash
 openclaw config get plugins.entries.openviking.config
 ```
+
+## Convergence upgrade
+
+Automatic recall requires `plugins.entries.openviking.hooks.allowConversationAccess=true`. Setup adds this grant unless an existing value explicitly denies it. There is no `assemble` fallback. Capture and recall configuration still comes from OpenClaw and the plugin's environment variables; shared `ovcli.conf` and workspace overrides do not apply.
+
+`peer_role` now defaults to `sender`, including the owner's messages. Explicit `none` is preserved. Different channel sender IDs stay separate. With `assistant`, recall/capture keep the agent peer but MCP tools have no agent peer.
+
+Tools now come from the server as `openviking__*`, under host policy `bundle-mcp` / `group:plugins`. Check sandbox policy too. Runs without a requester and CLI backends have no requester-scoped tools. An existing `mcp.servers.openviking` is taken over by the plugin resolver; rename an independent server before enabling the plugin. Local file packaging/upload is no longer supported.
+
+Managed context, recall traces, runtime query overrides, and old plugin-defined tool names are removed. Old configuration keys remain accepted with notices. Normal commits use server session policy; idle commits require server `memory.session_auto_commit.enabled`. End/compaction commits remain. `openviking__remember` submits background extraction rather than waiting for a new memory. Capture is at least once; a lost acknowledgement may duplicate messages.
+
+See the [migration reference](./docs/openviking-plugin-reference.md#upgrade-from-the-legacy-plugin) for retired keys and interfaces. Use `OPENVIKING_DEBUG=1` on the Gateway process for diagnostics.
 
 ## Upgrade
 
