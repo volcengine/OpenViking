@@ -42,12 +42,13 @@ test("win32 reads each build's version once before the plan (POSIX never asks); 
   }
 });
 
-test("uninstall: a build whose CLI is gone keeps its plugin copy and is reported with its commands", async (t) => {
-  const { ctx, home } = linuxCtx(t, { clis: { qodercli: [] } });
-  const cache = (dir) => path.join(home, dir, "plugins", "cache", "openviking");
-  for (const dir of [".qoder", ".qoder-cn"]) fs.mkdirSync(cache(dir), { recursive: true });
-  const { status, manual } = await qoder.uninstall(ctx, selection(ctx.platform, "qoder"));
-  assert.equal(status, "failed");
-  assert.match(manual, /^qoderclicn plugins uninstall openviking-memory@openviking; /u);
-  assert.deepEqual([".qoder", ".qoder-cn"].map((dir) => fs.existsSync(cache(dir))), [false, true]);
-});
+test("uninstall: a build whose CLI is gone keeps its plugin copy and is reported with its commands",
+  { skip: process.platform === "win32" && "fake CLIs are #! scripts Windows cannot start" }, async (t) => {
+    const { ctx, home } = linuxCtx(t, { clis: { qodercli: [] } });
+    const cache = (dir) => path.join(home, dir, "plugins", "cache", "openviking");
+    for (const dir of [".qoder", ".qoder-cn"]) fs.mkdirSync(cache(dir), { recursive: true });
+    const { status, manual } = await qoder.uninstall(ctx, selection(ctx.platform, "qoder"));
+    assert.equal(status, "failed");
+    assert.match(manual, /^qoderclicn plugins uninstall openviking-memory@openviking; /u);
+    assert.deepEqual([".qoder", ".qoder-cn"].map((dir) => fs.existsSync(cache(dir))), [false, true]);
+  });
