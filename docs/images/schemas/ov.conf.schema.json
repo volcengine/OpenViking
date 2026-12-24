@@ -56,6 +56,10 @@
           "$ref": "#/$defs/AGFSCacheFSConfig",
           "description": "CacheFS configuration."
         },
+        "content_cache": {
+          "$ref": "#/$defs/AGFSContentCacheConfig",
+          "description": "Process-local file-content cache configuration."
+        },
         "coordination": {
           "$ref": "#/$defs/AGFSCoordinationConfig",
           "description": "Native coordination for leader leases and revisions; defaults to memory."
@@ -169,6 +173,40 @@
         }
       },
       "title": "AGFSConfig",
+      "type": "object"
+    },
+    "AGFSContentCacheConfig": {
+      "description": "Process-local cache for complete text bodies read through VikingFS.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Cache complete text-body reads in memory. Disabled by default because the cache is process-local and must not span independently writable replicas.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "max_entries": {
+          "default": 4096,
+          "description": "Maximum number of cached text bodies.",
+          "exclusiveMinimum": 0,
+          "title": "Max Entries",
+          "type": "integer"
+        },
+        "max_entry_bytes": {
+          "default": 262144,
+          "description": "Maximum UTF-8 body size eligible for caching.",
+          "exclusiveMinimum": 0,
+          "title": "Max Entry Bytes",
+          "type": "integer"
+        },
+        "ttl_seconds": {
+          "default": 600.0,
+          "description": "Lifetime of a cached text body in seconds.",
+          "exclusiveMinimum": 0,
+          "title": "Ttl Seconds",
+          "type": "number"
+        }
+      },
+      "title": "AGFSContentCacheConfig",
       "type": "object"
     },
     "AGFSCoordinationConfig": {
@@ -658,23 +696,6 @@
         }
       },
       "title": "CompileApiConfig",
-      "type": "object"
-    },
-    "CompileStoreConfig": {
-      "description": "Persistent Compile configuration and run history backend.",
-      "properties": {
-        "params": {
-          "additionalProperties": true,
-          "title": "Params",
-          "type": "object"
-        },
-        "provider": {
-          "default": "file",
-          "title": "Provider",
-          "type": "string"
-        }
-      },
-      "title": "CompileStoreConfig",
       "type": "object"
     },
     "ConnectorConfig": {
@@ -4549,23 +4570,6 @@
       "title": "SessionAutoCommitConfig",
       "type": "object"
     },
-    "TaskStoreConfig": {
-      "description": "Durable Task/Work backend selection.",
-      "properties": {
-        "params": {
-          "additionalProperties": true,
-          "title": "Params",
-          "type": "object"
-        },
-        "provider": {
-          "default": "file",
-          "title": "Provider",
-          "type": "string"
-        }
-      },
-      "title": "TaskStoreConfig",
-      "type": "object"
-    },
     "TelemetryConfig": {
       "description": "Telemetry configuration including tracer.",
       "properties": {
@@ -5963,23 +5967,6 @@
       "title": "VolcengineKMSEncryptionProviderConfig",
       "type": "object"
     },
-    "WatchStoreConfig": {
-      "description": "Watch store: a single-process control file or shared relational metadata.",
-      "properties": {
-        "params": {
-          "additionalProperties": true,
-          "title": "Params",
-          "type": "object"
-        },
-        "provider": {
-          "default": "file",
-          "title": "Provider",
-          "type": "string"
-        }
-      },
-      "title": "WatchStoreConfig",
-      "type": "object"
-    },
     "WebFeedConfig": {
       "properties": {
         "enabled": {
@@ -6068,9 +6055,6 @@
           "$ref": "#/$defs/AGFSConfig",
           "description": "AGFS configuration"
         },
-        "compile_store": {
-          "$ref": "#/$defs/CompileStoreConfig"
-        },
         "meta_store": {
           "anyOf": [
             {
@@ -6098,10 +6082,6 @@
           "title": "Skip Process Lock",
           "type": "boolean"
         },
-        "task_store": {
-          "$ref": "#/$defs/TaskStoreConfig",
-          "description": "Persistent Task/Work storage backend"
-        },
         "transaction": {
           "$ref": "#/$defs/TransactionConfig",
           "description": "Transaction mechanism configuration"
@@ -6116,10 +6096,6 @@
             }
           ],
           "description": "VectorDB backend configuration"
-        },
-        "watch_store": {
-          "$ref": "#/$defs/WatchStoreConfig",
-          "description": "Watch task and scheduling storage backend"
         },
         "workspace": {
           "default": "./data",

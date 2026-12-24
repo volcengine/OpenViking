@@ -13,8 +13,8 @@ from sqlalchemy.exc import IntegrityError
 
 from openviking.resource.watch_store_sqlite import SQLiteWatchStore
 from openviking.resource.watch_types import WatchPatch, WatchRunResult, WatchTask
+from openviking_cli.utils.config.meta_store_config import MetaStoreConfig
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
-from openviking_cli.utils.config.storage_config import WatchStoreConfig
 from tests.resource.test_watch_process import probe
 from tests.resource.test_watch_store import CONNECTOR_AUTH, ENCRYPTION_KEY, OWNER, create
 
@@ -160,7 +160,7 @@ def test_config_uses_workspace_default_without_redis(tmp_path):
 )
 def test_config_rejects_invalid_sqlite_parameters(params):
     with pytest.raises(ValueError):
-        WatchStoreConfig(provider="sqlite", params=params)
+        MetaStoreConfig(provider="sqlite", params={"encryption_key": ENCRYPTION_KEY, **params})
 
 
 def test_config_requires_encryption_key(tmp_path):

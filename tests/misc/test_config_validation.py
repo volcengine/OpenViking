@@ -1634,7 +1634,8 @@ def _mysql_meta_store_config(params):
 def test_watch_store_defaults_to_file_and_rejects_legacy_configuration(tmp_path):
     from openviking.server.config import load_server_config
 
-    assert OpenVikingConfig.from_dict({}).storage.watch_store.provider == "file"
+    storage = OpenVikingConfig.from_dict({}).storage
+    assert storage.build_watch_store(service_name="test", viking_fs=object()).provider == "file"
     with pytest.raises(ValueError, match=r"storage\.watch_store.*no longer supported"):
         OpenVikingConfig.from_dict({"storage": {"watch_store": {"provider": "unknown"}}})
 
@@ -1869,7 +1870,6 @@ def test_mysql_meta_store_requires_encryption_key():
     data["storage"]["meta_store"]["params"]["encryption_key"] = "a" * 43 + "="
     config = OpenVikingConfig.from_dict(data)
     assert config.storage.meta_store.provider == "mysql"
-    assert config.storage.task_store.provider == "file"
     assert config.storage.agfs.pathlock.provider == "filesystem"
 
 

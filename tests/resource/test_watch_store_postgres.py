@@ -21,7 +21,7 @@ from openviking.resource.watch_store_postgres_schema import (
 )
 from openviking.resource.watch_store_sql import db_now, watch_tables
 from openviking.resource.watch_types import WatchAuthority, WatchPatch, WatchRunResult
-from openviking_cli.utils.config.storage_config import StorageConfig, WatchStoreConfig
+from openviking_cli.utils.config.storage_config import StorageConfig
 from tests.resource.test_watch_store import (
     ACCOUNT,
     ENCRYPTION_KEY,
@@ -145,9 +145,8 @@ def test_configuration_builds_postgres_watch_store(tmp_path):
     assert store._url.drivername == "postgresql+psycopg"
     assert store._url.port == 5432
     assert store._engine_options["isolation_level"] == "READ COMMITTED"
-    assert WatchStoreConfig().provider == "file"
-    with pytest.raises(ValueError, match="storage.watch_store.provider"):
-        WatchStoreConfig(provider="unsupported")
+    with pytest.raises(ValueError, match="meta_store.provider"):
+        StorageConfig(workspace=str(tmp_path), meta_store={"provider": "unsupported"})
 
 
 def test_watch_and_legacy_mysql_stores_share_one_sql_runtime():

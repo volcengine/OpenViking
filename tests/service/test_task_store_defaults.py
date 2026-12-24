@@ -10,7 +10,7 @@ from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.service.task.domain import TaskRecord
 from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
-from openviking_cli.utils.config.storage_config import StorageConfig, TaskStoreConfig
+from openviking_cli.utils.config.storage_config import StorageConfig
 
 
 class LocalListing:
@@ -54,8 +54,6 @@ def test_default_backend_uses_task_directories(tmp_path, task_path, has_record):
     tracker = config.build_task_tracker(agfs)
     expected = FileTaskWorkStore if task_path else SQLiteTaskWorkStore
     assert isinstance(tracker._store, expected)
-    assert config.task_store.provider == "file"
-    assert "provider" not in config.task_store.model_fields_set
     for _, path, ctx in agfs.calls:
         expected_account = path.split("/")[2] if path != "/local" else "_system"
         assert ctx == {"account_id": expected_account}
@@ -155,11 +153,7 @@ def test_native_not_found_is_treated_as_no_file_store():
     assert not FileTaskWorkStore.has_task_store(MissingStorage())
 
 
-def test_missing_root_and_normalization(tmp_path):
-    assert TaskStoreConfig().model_fields_set == set()
-    assert TaskStoreConfig(provider=" FILE ").model_fields_set == {"provider"}
-    with pytest.raises(ValueError, match="storage.task_store.provider"):
-        TaskStoreConfig(provider="unknown")
+def test_missing_root_uses_sqlite(tmp_path):
     store = (
         StorageConfig(workspace=str(tmp_path))
         .build_task_tracker(LocalListing(tmp_path / "absent"))

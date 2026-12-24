@@ -504,7 +504,9 @@ openviking-server --config /path/to/ov.conf
 
 > 认证模式与账号表 SQL 见[身份认证](../../operate/security/authentication.md)；多副本与拆分角色部署见[自建服务部署](../../operate/deployment/self-hosted.md)。
 
-已移除的账号后端入口同样拒绝 `redis_mysql` 和 `redis_postgres`。请通过 `storage.meta_store.provider="mysql"` 或 `"postgres"` 复用原数据库；统一入口不提供账号 Redis 缓存。未显式配置旧后端字段时，仍可使用默认存储选择。`storage.meta_store.provider="file"` 当前仍可用，已弃用，将在后续版本移除。
+已移除的账号后端入口同样拒绝 `redis_mysql` 和 `redis_postgres`。请通过 `storage.meta_store.provider="mysql"` 或 `"postgres"` 复用原数据库；统一入口不提供账号 Redis 缓存。
+
+未配置 `storage.meta_store` 时，Task 检测到已有任务目录就使用 File，否则使用 SQLite；Watch 使用 File，Compile 沿用原有 File 实现。`storage.meta_store.provider="file"` 当前仍可用，已弃用，将在后续版本移除。
 
 ## 检索、记忆与解析器（`retrieval` / `grep` / `memory` / `parsers`）
 

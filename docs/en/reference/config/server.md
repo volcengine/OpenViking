@@ -504,7 +504,9 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
 
 > See [Authentication](../../operate/security/authentication.md) for auth modes and account SQL schemas, and [Self-Hosted Deployment](../../operate/deployment/self-hosted.md) for multi-replica and split-role topologies.
 
-The removed account backend entry also rejects `redis_mysql` and `redis_postgres`. Use `storage.meta_store.provider="mysql"` or `"postgres"` with the existing database; the unified entry does not provide the account Redis cache. Omitting all legacy backend entries keeps the default storage selection available. `storage.meta_store.provider="file"` remains usable but is deprecated for removal in a future release.
+The removed account backend entry also rejects `redis_mysql` and `redis_postgres`. Use `storage.meta_store.provider="mysql"` or `"postgres"` with the existing database; the unified entry does not provide the account Redis cache.
+
+When `storage.meta_store` is omitted, Task uses File if existing task directories are detected, otherwise SQLite; Watch uses File, and Compile uses its existing File implementation. `storage.meta_store.provider="file"` remains usable but is deprecated for removal in a future release.
 
 ## Retrieval, Memory, and Parsers (`retrieval` / `grep` / `memory` / `parsers`)
 
