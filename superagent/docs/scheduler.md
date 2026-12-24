@@ -760,13 +760,23 @@ artifact references and the question, and keeps code, structured data and explic
 requested exact deliverables intact. What happened since reaches the worker as
 input. The router includes the line a `working=1` report asks for, joins reports
 answered in one place, sends a reply the channel refuses for its length as a file,
-and holds back one that would break the information boundary (the requester
-hears it waits for the owner's
-check, and the owner gets the draft with `notify_owner`).
+and shares the permitted parts of a report when they still answer the request.
+If an essential part needs the owner's decision, the router tells the requester
+what is pending and asks the owner via `notify_owner`.
 
-Each report still uses one final delivery. A SOUL request for multiple messages
-does not override report settlement: the first final delivery settles the report,
-so later parts would not be tracked as one complete report.
+On channels supporting interim replies, the router can split a report across
+messages according to the request and SOUL. Earlier text or sticker replies use
+`interim: true` with the same task IDs and reply target. Only the last part
+settles the report. This works even when mid-task progress updates are off.
+Each interim part records its report IDs in the existing outbound journal
+entry (`detail_json.reportIds`) in the outbox transaction. Reoffers
+quote confirmed parts and label uncertain deliveries separately. An identical
+interim part for the same reports and target keeps its idempotency key when
+a newer input changes the decision fence or a delivery is already settled.
+
+Group reports refresh their audience when leaving the inbox. If a newer
+observation changes that audience before a report part goes out, the Core
+refuses the send and returns the updated audience for the router to reconsider.
 
 Ending a task and selecting its final report for delivery are committed together
 in SQLite (`task_report_deliveries`). The inbox row, report's delivery timestamp

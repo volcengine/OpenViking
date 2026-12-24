@@ -15,7 +15,7 @@ import { OVSessionClient } from '../ov-session-context.mjs';
 import { OVHistoryReader } from './ov-history.mjs';
 import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
-import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
+import { BOT_SENDERS, externalTag, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
 import { TimerSchedule, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
 import {
@@ -1746,6 +1746,13 @@ export class ActionService {
         `Delivery blocked: the ${connector} connector is temporarily unavailable and reconnects on its own. ${NO_ACTION}`);
     }
     const spec = this.actionSpec(connector, action, scope.chatId) ?? {};
+    const reportIds = caller.taskIds?.length && this.tasks && (action === 'message.send' || action === 'message.reply')
+      ? this.tasks.checkReportDelivery(caller.taskIds, (caller.covers ?? []).map((row) => row.seq), scope) : [];
+    // A new inbound changes the freshness fence, but not an identical report part.
+    if (metadata.interim && reportIds.length) {
+      key = actionKey('report-part', reportIds, connector, scope.convKey, action, input);
+      metadata = { ...metadata, reportIds };
+    }
     const reservation = this.store.reserveOutbox({
       connector, action, idempotencyKey: key, payload: input, summary,
       caller: caller.authority ? 'agent' : 'daemon', retryUncertain: Boolean(spec.idempotent),
@@ -2308,7 +2315,7 @@ export class ActionService {
 
   async listChats(input, caller) {
     const data = await this.query(caller, 'chat.list', input);
-    const lines = data.chats.map((chat) => `- ${chat.name || '(unnamed)'} | chat_id=${chat.chat_id} | ${chat.chat_status}${chat.chat_type === 'p2p' ? ' | private chat' : ''}`);
+    const lines = data.chats.map((chat) => `- ${chat.name || '(unnamed)'} | chat_id=${chat.chat_id} | ${chat.chat_status}${chat.chat_type === 'p2p' ? ' | private chat' : externalTag(chat.external)}`);
     const title = input.as === 'user' ? `The user's chats, most recently active first (${data.chats.length})`
       : this.manifest(caller.trace.connector)?.name === 'onebot' ? `Group and private chats (${data.chats.length})`
         : `Joined group chats (${data.chats.length})`;

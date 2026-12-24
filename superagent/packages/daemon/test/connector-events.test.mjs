@@ -45,6 +45,18 @@ function setup(t, databasePath = ':memory:') {
   return { store, harness, delivered };
 }
 
+it('uses the latest confirmed group audience when an inbound has no tag, preserving the original event', async (t) => {
+  const { harness, store, delivered } = setup(t);
+  const group = { source: 'slack', chatType: 'group', chatId: 'C123', replyRoute: null };
+  store.ingest(chatEvent({ ...group, messageId: 'old', external: true }));
+  const event = chatEvent({ ...group, messageId: 'new' });
+  const { inbound } = store.ingest(event);
+  harness.route = item => delivered.push(item);
+  await harness.deliver(event, inbound, {}, { context: false });
+  assert.match(delivered[0].text, /external=true/);
+  assert.equal(store.inboundBySeq(inbound.seq).external, undefined);
+});
+
 it('consumes a canonical non-chat event without provider raw, chat, message, actor or reply target', async (t) => {
   const { harness, store, delivered } = setup(t);
   const event = issue();

@@ -128,7 +128,7 @@ const DELIVERY_FIELDS = { ...DECISION_FIELDS, decision_id: FENCE, covers: COVERS
 const INTERIM = {
   interim: {
     type: 'boolean', default: false,
-    description: 'true for a text progress update or a sticker before the final part of a requested multi-message reply. Your temporary OnIt stays and no decision is recorded. Use markdown or sticker where the connector supports it, landing where decision_id is: its chat, or its thread there (reply to its message_id= with reply_in_thread). Leave it out for the result, a question you wait on, or anything after which you stop working.',
+    description: 'true for a text progress update or any text or sticker before the last part of a multi-message reply, including a task report. Your temporary OnIt stays and no decision is recorded. Use markdown or sticker where the connector supports it, landing where decision_id is: its chat, or its thread there (reply to its message_id= with reply_in_thread). Leave it out for the last part, a question you wait on, or anything after which you stop working.',
   },
 };
 const IDEMPOTENCY = {
@@ -334,7 +334,7 @@ export const TOOLS = [
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF },
         description: 'event= values of the input lines that make up the request, oldest first; the first is the one the result answers.' },
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'A short title, in the request\'s language.' },
-      note: { type: 'string', maxLength: 400, description: 'Optional, at most 30 words: routing facts only (who asked, constraints the person stated). Never a plan.' },
+      note: { type: 'string', maxLength: 400, description: 'Optional, at most 30 words: routing facts only (who asked, request constraints, applicable sharing restrictions). Never a plan.' },
       report_to_owner: { type: 'boolean', description: 'Set true for work that must stay silent in its origin chat and be reported privately to the owner: relay its [task report] with notify_owner. Such a task shares no interim results.' },
       leads: { type: 'string', maxLength: 3000, description: 'What your memory lookups for this request turned up, for the worker to start from: one line per useful hit (its viking:// URI and what it says; for a Skill that fits, its name and SKILL.md URI), then the queries you ran. Omit it when they found nothing.' },
       follows: { ...TASK_ID, description: 'The task whose result this separate work builds on: the new worker starts from what that task produced. Not for changing that result itself: that is task_route to that task.' },
@@ -387,7 +387,7 @@ export const TOOLS = [
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF },
         description: 'create/route: event= values of the input lines (create: oldest first, origin first).' },
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'create: short title in the request\'s language.' },
-      note: { type: 'string', maxLength: 400, description: 'create: optional, at most 30 words of routing facts only (never a plan).' },
+      note: { type: 'string', maxLength: 400, description: 'create: optional, at most 30 words of routing facts and sharing restrictions (never a plan).' },
       report_to_owner: { type: 'boolean', description: 'create: true to stay silent in origin chat and report privately to owner.' },
       leads: { type: 'string', maxLength: 3000, description: 'create: memory hits (viking:// URI + summary, or fitting Skill name + SKILL.md URI) and queries run.' },
       follows: { ...TASK_ID, description: 'create: task whose result this separate work builds on (not for changing that result: use route).' },
@@ -965,7 +965,7 @@ export const TOOLS = [
     name: 'openviking_remember',
     openviking: true,
     title: 'Remember a person\'s preference',
-    description: 'Keep, change or withdraw a lasting preference of the person who sent a message: how they want to be addressed or answered, what about them must not be shared, or, from the owner, a standing rule for you. Pass that message\'s event=: the preference is kept as its sender\'s and shown only when they write, and you cannot keep one for anyone else. A rule about how to treat someone else, or everyone, is nobody\'s preference: ask the owner with notify_owner instead. A topic holds one preference: to change it, pass the same topic with the new preference, which replaces the old; to withdraw it, pass the topic with forget: true. A person\'s stored topics are shown in the [daemon recall] after their lines. Facts and events need nothing: the conversation sync keeps them. Takes effect from the person\'s next line.',
+    description: "Keep, change or withdraw a lasting preference using the sender's event=. The owner's standing rules apply within their scope even when others write. Other senders can set preferences only for themselves. If someone else requests a rule for others, ask the owner with notify_owner. Reuse the same topic to replace a preference, or pass forget: true to withdraw it. Facts and events need no call.",
     inputSchema: schema({
       decision_id: { ...DECISION, description: 'The event= of the message in which this person states, changes or withdraws the preference, copied exactly from its line.' },
       decision_instance: DECISION_INSTANCE,

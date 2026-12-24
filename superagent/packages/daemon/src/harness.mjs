@@ -4,7 +4,7 @@
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
-import { BOT_SENDERS, formatInboundLine, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
+import { BOT_SENDERS, formatInboundLine, groupExternal, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
 import { opaqueRef, safeError } from './logger.mjs';
 import { parseProtocolLine } from './connectors/protocol.mjs';
 import { isGated } from './listen.mjs';
@@ -346,6 +346,9 @@ export class Harness {
         report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
       })
       : { recall: '', skills: '' };
+    if (event.chatType === 'group' && event.external == null) {
+      event = { ...event, external: groupExternal(this.store.db, inbound.seq) };
+    }
     const line = formatInboundLine(event, null, {
       ...(idleHint ?? {}),
       owner,

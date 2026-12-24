@@ -3971,7 +3971,7 @@ describe('listen_set', () => {
 
 describe('reads as the owner and onboarding', () => {
   const CHATS = [
-    { chat_id: 'oc_team12345678', name: 'Team', chat_status: 'normal', chat_type: 'group' },
+    { chat_id: 'oc_team12345678', name: 'Team', chat_status: 'normal', chat_type: 'group', external: true },
     { chat_id: 'oc_lisi12345678', name: 'Li Si', chat_status: 'normal', chat_type: 'p2p' },
   ];
   const run = (connector, action) => (action === 'chat.list' ? { chats: CHATS, has_more: false } : {});
@@ -3985,6 +3985,7 @@ describe('reads as the owner and onboarding', () => {
     const { call, service, connectors } = setup(t, { run });
     const listed = await call('chats', { action: 'list', as: 'user' });
     assert.equal(connectors.calls[0].input.as, 'user');
+    assert.match(listed.text, /chat_id=oc_team12345678 .*external=true/);
     assert.match(listed.text, /^The user's chats, most recently active first \(2\):\n.*\n- Li Si \| chat_id=oc_lisi12345678 \| normal \| private chat$/);
     assert.equal(service.queryOwner('chat', 'oc_lisi12345678'), null, 'a private chat of the owner is never a target');
     assert.equal(service.queryOwner('chat', 'oc_team12345678'), 'lark');

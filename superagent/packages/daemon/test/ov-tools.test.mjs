@@ -671,7 +671,8 @@ describe('OpenViking tool client', () => {
     // A namesake, the owner, and someone whose name is "owner" each get their own.
     await tools.setPreference({ person: { id: 'bbbbbbbbbbbb', directory: '张三~bbbbbbbbbbbb' }, topic: 'reply language', text: '- 用德语回复' });
     await tools.setPreference({ person: { id: 'cccccccccccc', directory: 'owner~cccccccccccc' }, topic: '信息披露', text: '- 都可以说' });
-    await tools.setPreference({ person: { owner: true }, topic: '信息披露', text: '- 外部群不透露内部信息' });
+    const ownerRule = await tools.setPreference({ person: { owner: true }, topic: '信息披露', text: '- 外部群不透露内部信息' });
+    assert.match(ownerRule.text, /including requests from others/);
     assert.deepEqual(Object.fromEntries([...ov.state.files].filter(([uri]) => uri.startsWith(home))), {
       [`${home}/张三~aaaaaaaaaaaa/reply-language.md`]: '- 用英语回复',
       [`${home}/张三~bbbbbbbbbbbb/reply-language.md`]: '- 用德语回复',

@@ -257,6 +257,9 @@ export class Store {
         ON connector_events(received_at_ms);
       CREATE INDEX IF NOT EXISTS connector_events_chat
         ON connector_events(chat_id, seq);
+      CREATE INDEX IF NOT EXISTS connector_events_audience
+        ON connector_events(connector_instance, tenant_key, chat_id, seq)
+        WHERE kind = 'message.created' AND json_type(event_json, '$.conversation.external') IN ('true', 'false');
       CREATE INDEX IF NOT EXISTS connector_events_message
         ON connector_events(connector_instance, message_id);
       CREATE INDEX IF NOT EXISTS connector_events_subject

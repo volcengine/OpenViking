@@ -93,7 +93,11 @@ const commentWrites = new Map();
 // Lark events, each message named by its sender before it goes out, in
 // arrival order per chat (lark-sender-names.mjs).
 const larkEvents = connectorId === 'lark'
-  ? new LarkSenderNames({ read: (ids) => client.messageSenderNames(ids), write, logger }) : null;
+  ? new LarkSenderNames({
+    read: (ids) => client.messageSenderNames(ids),
+    readChat: (chatId) => client.chatInfo(chatId),
+    write, logger,
+  }) : null;
 
 // A document comment carries ids only. The Lark client reads it first (in
 // parallel with others), then it is written after the earlier ones of the
