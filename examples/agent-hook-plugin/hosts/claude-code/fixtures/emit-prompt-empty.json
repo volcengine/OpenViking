@@ -1,10 +1,8 @@
 {
-  "what": "an injection event with nothing to say still approves",
+  "what": "an injection event with nothing to say stays silent",
   "emit": {
     "event": "UserPromptSubmit",
     "output": {}
   },
-  "expect": {
-    "decision": "approve"
-  }
+  "expect": null
 }

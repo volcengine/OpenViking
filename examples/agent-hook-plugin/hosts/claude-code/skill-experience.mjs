@@ -18,7 +18,6 @@ import host from "./host.mjs";
 const loadConfig = (cwd) => loadAgentHookConfig("claude-code", cwd, host.config);
 const startCfg = loadConfig();
 if (startCfg.enabled === false || startCfg.configured === false) {
-  process.stdout.write(stringifyHookJson({ decision: "approve" }) + "\n");
   process.exit(0);
 }
 
@@ -28,19 +27,14 @@ const { fetchJSON } = makeAgentFetchJSON(startCfg, process.cwd(), {
   getActorPeerId: () => "",
 });
 
-function output(obj) {
-  process.stdout.write(stringifyHookJson(obj) + "\n");
-}
-
-function approve(additionalContext) {
-  const out = { decision: "approve" };
-  if (additionalContext) {
-    out.hookSpecificOutput = {
+function respond(additionalContext) {
+  if (!additionalContext) return;
+  process.stdout.write(stringifyHookJson({
+    hookSpecificOutput: {
       hookEventName: "PostToolUse",
       additionalContext,
-    };
-  }
-  output(out);
+    },
+  }) + "\n");
 }
 
 function toolName(input) {
@@ -129,7 +123,7 @@ runHookStage({
   // No bypass gate: this optional per-read hint has never consulted the
   // session patterns, only its own switch.
   gates: { enabled: (cfg) => cfg.skillExperience, bypass: () => false },
-  envelope: approve,
+  envelope: respond,
   onSkip: (reason) => log("skip", { reason }),
 }, async ({ cfg, input }) => {
   const name = toolName(input);
@@ -149,4 +143,4 @@ runHookStage({
   const context = buildContext(skillName, items);
   log("done", { skillName, count: items.length });
   return context;
-}).catch((err) => { logError("uncaught", err); approve(); });
+}).catch((err) => { logError("uncaught", err); });

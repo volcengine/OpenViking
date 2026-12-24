@@ -1,5 +1,5 @@
 {
-  "what": "UserPromptSubmit context is approved with hookSpecificOutput",
+  "what": "UserPromptSubmit injects context with hookSpecificOutput and no decision",
   "emit": {
     "event": "UserPromptSubmit",
     "output": {
@@ -7,7 +7,6 @@
     }
   },
   "expect": {
-    "decision": "approve",
     "hookSpecificOutput": {
       "hookEventName": "UserPromptSubmit",
       "additionalContext": "BLOCK"
