@@ -8,47 +8,51 @@
 
 /* ── 弹窗本体 ─────────────────────────────────────────────────────── */
 
-.ov-file-browser-search {
-  /* 设计稿的弹窗恒为 900 宽：高级面板展开时不是把弹窗撑宽，而是内容列收窄、
-     右侧让出 320。窄屏按视口收，两侧各留 24。 */
-  --ov-ui-modal-width: min(900px, calc(100vw - 48px));
-}
-
-/*
- * 高度只能落在面板上。`.ov-file-browser-search` 会被合并到 Modal 的根元素，那是
- * `position: fixed; inset: 0` 的全屏层，里面的遮罩按它的盒子铺满——给根元素设
- * 高度会让遮罩跟着缩短，页面下半部分就不再变暗。
- *
- * The height belongs on the panel. `.ov-file-browser-search` merges onto Modal's root,
- * the `position: fixed; inset: 0` full-screen layer whose mask fills that box; a height
- * there shortens the mask with it, leaving the lower half of the page undimmed.
- */
-.ov-file-browser-search .ov-modal__panel {
+/* Keep the panel width fixed while advanced filters share the available space. */
+.ov-file-browser-search.arco-modal[role='dialog'] {
+  width: min(900px, calc(100vw - 48px));
   height: min(640px, calc(100dvh - 48px));
+  overflow: hidden;
   border-radius: 20px;
+  background-color: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
 }
 
-/*
- * 面板有了固定高度，内层还得一路撑满，否则空态的 `flex: 1` 拿不到可分配的空间。
- * `focus-lock` 基线只声明了 `max-height: inherit`，没有 `height`，因此这里补上。
- *
- * With the panel at a fixed height the inner layers have to fill it. The base
- * `focus-lock` declares `max-height: inherit` but no height, so add one here.
- */
-.ov-file-browser-search .ov-modal__focus-lock {
+.arco-modal-mask:has(+ .arco-modal-wrapper .ov-file-browser-search) {
+  background-color: var(--ov-ui-color-overlay, var(--ov-ui-overlay-default));
+}
+
+/* The search field is the visible header. Arco's title labels the dialog. */
+.ov-file-browser-search .arco-modal-header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ov-file-browser-search > [data-focus-lock-disabled] {
+  display: flex;
   height: 100%;
+  flex-direction: column;
 }
 
-/* Modal 自带的关闭按钮按设计稿缩到 28 并贴到头部右侧；漏斗在它左边，两者间距 8。 */
-.ov-file-browser-search .ov-modal__close {
+.ov-file-browser-search .arco-modal-close-icon {
   top: 18px;
   right: 24px;
   width: 28px;
   height: 28px;
 }
 
-/* 头部与内容区自己控制内边距，Modal 的 24 会让头部的下边框缩进。 */
-.ov-file-browser-search .ov-modal__body {
+.ov-file-browser-search .arco-modal-close-icon .arco-btn {
+  width: 100%;
+  height: 100%;
+  color: inherit;
+}
+
+.ov-file-browser-search :is(.arco-modal-content, .ov-dialog-content) {
   display: flex;
   flex: 1;
   min-height: 0;
@@ -140,7 +144,7 @@
 }
 
 @media (max-width: 400px) {
-  .ov-file-browser-search .ov-modal__close {
+  .ov-file-browser-search .arco-modal-close-icon {
     top: 8px;
     right: 12px;
   }
@@ -424,38 +428,50 @@
 }
 
 /* 复选框与单选框的行高由共享控件给出，这里只把它们的行撑到设计稿的 32。 */
-.ov-file-browser-search__advanced :is(.ov-checkbox, .ov-radio) {
+.ov-file-browser-search__advanced :is(.arco-checkbox, .arco-radio) {
   min-height: 32px;
   max-width: 100%;
 }
 
 .ov-file-browser-search__advanced
   :is(
-    .ov-checkbox:not(.ov-checkbox--disabled),
-    .ov-radio:not(.ov-radio--disabled)
+    .arco-checkbox:not(.arco-checkbox-disabled),
+    .arco-radio:not(.arco-radio-disabled)
   ) {
   color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
 }
 
-.ov-file-browser-search__advanced :is(.ov-checkbox__mask, .ov-radio__mask) {
+.ov-file-browser-search__advanced :is(.arco-checkbox-mask, .arco-radio-mask) {
   border-width: 1px;
 }
 
 .ov-file-browser-search__advanced
-  .ov-checkbox:not(.ov-checkbox--checked, .ov-checkbox--disabled, :hover)
-  .ov-checkbox__mask {
+  .arco-checkbox:not(.arco-checkbox-checked, .arco-checkbox-disabled, :hover)
+  .arco-checkbox-mask {
   border-color: transparent;
   box-shadow: 0 0 0 1px
     var(--ov-ui-color-border-2, var(--ov-ui-file-search-outline-default));
 }
 
-.ov-file-browser-search__advanced
-  .ov-radio:not(.ov-radio--checked, .ov-radio--disabled)
-  .ov-radio__mask {
+.ov-file-browser-search__options
+  .arco-radio:not(.arco-radio-checked, .arco-radio-disabled)
+  .arco-radio-mask {
   border-color: var(
     --ov-ui-color-border-2,
     var(--ov-ui-file-search-radio-default)
   );
+}
+
+.ov-file-browser-search__row .arco-radio-mask {
+  overflow: hidden;
+}
+
+.ov-file-browser-search__row
+  .arco-radio:not(.arco-radio-checked, .arco-radio-disabled, :hover)
+  .arco-radio-mask {
+  border-color: transparent;
+  box-shadow: 0 0 0 1px
+    var(--ov-ui-color-border-2, var(--ov-ui-file-search-radio-default));
 }
 
 .ov-file-browser-search__option-uri {
@@ -509,9 +525,13 @@
 
 .ov-file-browser-search__scope-popover {
   width: min(380px, calc(100vw - 32px));
-  max-width: none;
+}
+
+.ov-file-browser-search__scope-popover .arco-popover-content {
   padding: 12px;
   border-radius: 6px;
+  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+  border-color: var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
   box-shadow: var(--ov-ui-overlay-shadow, var(--ov-ui-overlay-shadow-default));
 }
 
@@ -582,13 +602,13 @@
   outline-offset: -2px;
 }
 
-.ov-file-browser-search__scope-row > :is(.ov-checkbox, .ov-radio) {
+.ov-file-browser-search__scope-row > :is(.arco-checkbox, .arco-radio) {
   min-width: 0;
   min-height: 32px;
   flex: 1;
 }
 
-.ov-file-browser-search__scope-row :is(.ov-checkbox__text, .ov-radio__text) {
+.ov-file-browser-search__scope-row :is(.arco-checkbox-text, .arco-radio-text) {
   display: flex;
   min-width: 0;
   align-items: center;
@@ -596,13 +616,13 @@
 }
 
 .ov-file-browser-search__scope-row
-  :is(.ov-checkbox__text, .ov-radio__text)
+  :is(.arco-checkbox-text, .arco-radio-text)
   > svg {
   flex: none;
 }
 
 .ov-file-browser-search__scope-row
-  :is(.ov-checkbox__text, .ov-radio__text)
+  :is(.arco-checkbox-text, .arco-radio-text)
   > span {
   overflow: hidden;
   text-overflow: ellipsis;

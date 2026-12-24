@@ -60,7 +60,7 @@ async def test_a_failure_is_not_reported_as_no_matches(exc, code):
     _install(grep)
 
     result = await mcp_endpoint.mcp.call_tool("grep", {"uri": URI, "pattern": "anything"})
-    assert isinstance(result, CallToolResult) and result.isError
+    assert isinstance(result, CallToolResult) and result.is_error
     out = result.content[0].text
     assert "No matches found" not in out
     assert f"anything: {code}: {exc}" in out
@@ -74,7 +74,7 @@ async def test_every_pattern_failing_reports_each_one():
     _install(grep)
 
     result = await mcp_endpoint.mcp.call_tool("grep", {"uri": URI, "pattern": ["one", "two"]})
-    assert isinstance(result, CallToolResult) and result.isError
+    assert isinstance(result, CallToolResult) and result.is_error
     out = result.content[0].text
     assert out.startswith("grep failed for every pattern:")
     assert "one: RuntimeError: boom-one" in out

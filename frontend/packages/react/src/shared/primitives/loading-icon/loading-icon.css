@@ -9,6 +9,23 @@
   border-radius: 50%;
   animation: ov-loading-icon-spin 1s linear infinite;
 }
+
+/* 彗星扫动：锥形轨迹由头部向尾部同时收窄并渐隐，避免等宽弧带的「拖线」观感。
+ * Comet sweep: the tapered trail narrows and fades from head to tail, so it does not read
+ * as an even-width arc. */
+.ov-loading-icon--comet {
+  display: inline-flex;
+  border: 0;
+  color: inherit;
+}
+
+.ov-loading-icon__comet {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
 @keyframes ov-loading-icon-spin {
   to {
     transform: rotate(360deg);

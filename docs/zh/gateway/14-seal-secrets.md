@@ -141,7 +141,7 @@ description: 用 OpenViking 网关把用户已登记和新输入的密钥挡在�
 | `seal_cache_hits` | 缓存命中数 |
 | `seal_ms` | 封存耗时，单位毫秒 |
 
-日志从不记录值或引用。
+日志从不记录值或引用。Studio 的**请求日志**标签页在请求行和展开的详情里显示这些计数。
 
 ## 网关如何调用 OpenViking {#requirements}
 

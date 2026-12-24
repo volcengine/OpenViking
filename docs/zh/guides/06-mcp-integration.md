@@ -12,6 +12,8 @@ OpenViking Server 内置 [MCP (Model Context Protocol)](https://modelcontextprot
 
 MCP 端点位于 `http://<server>:1933/mcp`，与 REST API 同进程、同端口。
 
+端点通过 Python SDK v2 支持 MCP `2026-07-28`，并兼容 `2024-11-05`、`2025-03-26`、`2025-06-18` 和 `2025-11-25`。旧客户端继续使用初始化握手；`2026-07-28` 请求无状态，不需要初始化握手。
+
 ## 客户端接入
 
 下表列出已有接入配置。连接后，用当前客户端版本确认能发现工具，并读取一项有权限的数据：
@@ -118,23 +120,31 @@ claude mcp add --transport http openviking \
 - Token 模型（`ovat_` / `ovrt_` / `ovac_` 前缀）与撤销
 
 
+### 向上游 MCP 传递 Peer
+
+客户端可通过请求头 `X-OpenViking-Actor-Peer: alice` 指定当前交互对象。执行已注册的 MCP 工具时，OpenViking 将请求上下文中的 Peer 作为同名 HTTP Header 发送给上游 MCP；读取实时上下文触发的工具调用也遵循此规则。注册配置中的同名 Header（不区分大小写）会被覆盖；请求未指定 Peer 时，不发送该 Header。
+
+Peer 不改变 OpenViking 的认证用户，也不会自动从会话消息推导。若上游 MCP 使用该 Header 判断权限，应由可信 Bot 后端根据实际调用者设置 Peer，并由上游认证 OpenViking 的服务身份。
+
 ## 可用的 MCP 工具
 
 以下列出内置 MCP 工具。实际可用工具以所连接服务的 `tools/list` 响应为准：
 
 <div v-pre>
 
+使用商业版 VikingDB 时，列表模式的 `find` 和 `search` 可传 `search_as_item=true` 返回 [Item 根](../api/06-retrieval.md#item-search-preview)。`add_resource` 支持 `as_item` 和 `item_attrs`。
+
 | 工具 | 说明 | 主要参数 |
 |------|------|----------|
 | `find_mcp_tools` | 按用户意图语义检索已注册的上游 MCP 工具。返回按相关度排序的候选项，包含 `uri`、`score` 和完整 MCP `tool` 定义（含 `inputSchema` 与 annotations）。可直接将返回的 `uri` 作为 `invoke_mcp_tool.tool_uri`，无需额外调用 `read` | `query`, `limit`（默认 10） |
-| `invoke_mcp_tool` | 执行 `find_mcp_tools` 选出的工具。OpenViking 在服务端解析上游 Server 和凭证，并透明保留上游返回的 `content`、`structuredContent` 与 `isError`。上游工具可能产生外部副作用，调用不会自动重试 | `tool_uri`, `arguments`（可选，必须符合检索结果中的 `tool.inputSchema`） |
+| `invoke_mcp_tool` | 执行 `find_mcp_tools` 选出的工具。OpenViking 在服务端解析上游 Server 和凭证，并透明保留上游返回的 `content`、`structuredContent` 与 `isError`。上游工具可能产生外部副作用，调用不会自动重试 | `tool_uri`, `arguments`（可选，必须符合检索结果中的 `tool.inputSchema`）, `timeout_seconds`（可选，单次调用超时，默认 60 秒） |
 | `find` | 无 session 上下文的快速语义检索。只传 `context_type="skill"` 时改走包级 skill 检索：每个 skill 包只返回一条命中，URI 指向该包的 `SKILL.md`，摘要取自 skill 本身，即使命中的是包内辅助文件也是如此；不传 `target_uri` 时同时检索自己的 skill 和账户共享的 `viking://agent/skills`。`skill` 与其它 context_type 混用时仍走通用检索路径 | `query`, `target_uri`(可选), `limit`, `min_score`, `level`(可选), `context_type`(可选), `tags`(可选——只保留带有全部所列 `k=v` 标签的命中；格式不合法的标签会被拒绝), `read_content`(可选——直接内联每条命中的内容), `events_time_decay_protection`(可选)。每条命中行末尾以 `tags=[...]` 给出该条目的标签 |
 | `search` | 深度语义检索；`mode="context"` 组装可直接注入的上下文，并替代原 `recall` 工具。`list` 模式下每个 skill 包也只出一条命中，URI 指向 `SKILL.md`、摘要取自包本身，但 `limit` 在合并之前生效，所以一个包在多个文件上命中时会占掉多个名额，返回条数少于 `limit` | `query`, `mode`（`list` 或 `context`）, `target_uri`（仅 list 模式）, `session_id`(可选), `limit`, `min_score`, `level`（list 模式）, `context_type`(可选), `tags`（两种模式均可选；list 模式的命中行末尾带 `tags=[...]`）, `events_time_decay_protection`（两种模式均可选），以及 context 模式的 `quotas`, `purpose`, `max_tokens`, `detail` 或 `detail_by_category`, `dedup_turns`, `exclude_uris`, `peer_scope`, 标量 `other_peer_penalty` 或按类别设置的 `other_peer_penalties`, `rewrite`（`off` 或 `auto`） |
 | `rule_search` | 检索适用于具体任务上下文的已启用 Rule。调用方仍需依据已知事实判断每条 Rule 的 `applies_when` 与 `exception` | `task_context`, `rule_probability_threshold`（可选，默认 `0.65`） |
-| `read` | 读取一个或多个 `viking://` URI 的内容。PNG、JPEG、GIF、WebP 返回 MCP 原生图片内容；WAV、MP3、FLAC、OGG、M4A 返回原生音频内容。MCP 没有标准视频内容块，因此暂不支持视频；需要原始字节时用 `download` | `uri`（读一个文件）或 `uris`（数组，一次读多个文件）, `offset`, `limit`（文本行数） |
+| `read` | 读取一个或多个 `viking://` URI 的内容。PNG、JPEG、GIF、WebP 返回 MCP 原生图片内容；WAV、MP3、FLAC、OGG、M4A 返回原生音频内容。视频及其他常见二进制文件（如 PDF、Office 文档、压缩包）会被拦截并提示改用 `download` 或 `ov get` | `uri`（读一个文件）或 `uris`（数组，一次读多个文件）, `offset`, `limit`（文本行数）, `raw`（可选——返回已存储文本，不过滤记忆字段，也不执行实时工具） |
 | `download` | 返回一个短时有效、只能使用一次的 URL，用 `curl` 获取单个文件的原始字节（任意类型，包括 PDF、图片、压缩包、音频和视频）；不返回文件内容。不支持目录 | `uri` |
-| `list` | 列出 `viking://` 目录下的条目 | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`(可选), `tags`(可选——只保留带有全部所列 `k=v` 标签的条目), `include_tags`(可选——在每个条目后追加 `tags=[...]`) |
-| `tree` | 以缩进形式展示 `viking://` URI 下的递归目录树——当需要全面了解文件树结构时使用（单层列表用 `list`，按文件名查找用 `glob`） | `uri`(可选), `level_limit`(默认 3), `node_limit`(默认 1000), `offset`, `limit`, `include_abstract`(可选——同时展示每个目录的摘要；skill 目录的摘要就是它的名字和描述), `tags`(可选——只保留匹配的条目，且每条按相对 `uri` 的路径输出而不再缩进，因为命中项的上级目录通常已被过滤掉), `include_tags`(可选) |
+| `list` | 列出 `viking://` 目录下的条目，附带已有的文件和目录摘要（每条最多 256 字符） | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`(可选), `tags`(可选——只保留带有全部所列 `k=v` 标签的条目), `include_tags`(可选——在每个条目后追加 `tags=[...]`) |
+| `tree` | 以缩进形式展示 `viking://` URI 下的递归目录树——当需要全面了解文件树结构时使用（单层列表用 `list`，按文件名查找用 `glob`） | `uri`(可选), `level_limit`(默认 3), `node_limit`(默认 1000), `offset`, `limit`, `include_abstract`(可选——同时展示文件和目录的摘要；skill 目录的摘要就是它的名字和描述), `tags`(可选——只保留匹配的条目，且每条按相对 `uri` 的路径输出而不再缩进，因为命中项的上级目录通常已被过滤掉), `include_tags`(可选) |
 | `remember` | 提交消息做长期记忆提取；立即返回后台任务的 `task_id`，提取结果可能什么都不保留 | `messages`（`{role, content}` 列表） |
 | `write` | 向 `viking://` 文件写入文本（创建/覆盖/追加）。自动创建缺失的父目录；覆盖前请先用 `read` 查看当前内容；只改文件局部时优先用 `edit`。skill 包不要用它维护：调用方自己的 `skills/` 子树会被拒绝，写 `viking://agent/skills` 则生成绕过安装流程的普通文件，请改用 `add_skill` | `uri`, `content`, `mode`(可选:默认 `replace` — 覆盖或在缺失时创建,`append` — 追加或在缺失时创建,`create` — `replace` 的兼容别名), `wait`(可选,阻塞直到重建索引完成), `acl`(可选) |
 | `edit` | 在已有 `viking://` 文件中把精确字符串替换为新文本——用于局部修改，避免整文件重写。若 `old_string` 找不到、或匹配多处且 `replace_all` 为 false，则编辑失败且文件保持不变。编辑 skill 包内的文件不会重新触发 skill 安装流程，请改用 `add_skill` | `uri`, `old_string`, `new_string`, `replace_all`(可选), `wait`(可选,阻塞直到重建索引完成) |
@@ -280,7 +290,7 @@ services:
 
 ### 下载原始文件
 
-`read` 返回文本，小体积的图片和音频返回 MCP 原生内容。要拿到任意文件的原始字节（例如 PDF、压缩包、视频或大图），用文件的 `uri` 调用 `download`。工具先确认文件存在且调用方有读权限，再返回一条 `curl -fL -o <本地路径> <url>` 命令。URL 指向 `GET /api/v1/content/download`，内嵌一次性 token（默认 10 分钟过期，与上传共用 `upload_signed_ttl_seconds`），无需 API Key。
+`read` 返回文本，小体积的图片和音频返回 MCP 原生内容，其余常见二进制文件（如 PDF、Office 文档、压缩包、视频）会被拦截并提示改用下载接口。要拿到任意文件的原始字节（例如 PDF、压缩包、视频或大图），用文件的 `uri` 调用 `download`。工具先确认文件存在且调用方有读权限，再返回一条 `curl -fL -o <本地路径> <url>` 命令。URL 指向 `GET /api/v1/content/download`，内嵌一次性 token（默认 10 分钟过期，与上传共用 `upload_signed_ttl_seconds`），无需 API Key。
 
 token 绑定调用方身份和这一个文件，带 token 的请求会忽略 `uri` 查询参数。取文件时会再次校验权限，所以签发链接后撤销访问权限，下载同样会失败。角色处理与上传一致：在 `api_key` 模式下，用户已不存在、身份正在删除或角色已降级时，下载会被拒绝。下载失败或链接已用过时，重新调用 `download` 获取新链接。带 API Key 的请求仍走原有路径，`ov get` 不受影响。
 

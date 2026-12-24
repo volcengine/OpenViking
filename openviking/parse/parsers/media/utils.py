@@ -439,7 +439,7 @@ async def _generate_media_summary(
     result = {"name": original_filename, "summary": ""}
 
     viking_fs = get_viking_fs()
-    stat = await viking_fs.stat(media_uri, ctx=ctx, skip_count=True)
+    stat = await viking_fs.stat_raw(media_uri, ctx=ctx)
     size_bytes = int((stat or {}).get("size", 0))
     supports_media = vlm.supports_media(
         media_type=media_type,

@@ -50,7 +50,9 @@ services:
   # OPENVIKING_PUBLIC_BASE_URL in .env, uncomment the 80/443 port lines
   # below, and add the caddy volumes at the bottom.
   caddy:
-    image: caddy:2
+    # Pinned minor so TLS termination keeps the X25519MLKEM768 hybrid
+    # post-quantum key agreement (Caddy >= 2.10, on by default).
+    image: caddy:2.10
     container_name: openviking-caddy
     restart: unless-stopped
     ports:

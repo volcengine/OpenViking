@@ -26,7 +26,7 @@ export ZIP_STAMP=200001010000.00
 
 STAGE="${WORK}/memory-plugin-marketplace"
 bash "${SCRIPTS}/stage-memory-plugin-marketplace.sh" "${STAGE}"
-PLUGIN_VERSION="$(jq -r .version "${STAGE}/claude-code-memory-plugin/.claude-plugin/plugin.json")"
+PLUGIN_VERSION="$(jq -r .version "${STAGE}/agent-hook-plugin/.claude-plugin/plugin.json")"
 CLAUDE_ZIP="plugins/claude/openviking-memory-${PLUGIN_VERSION}.zip"
 
 rm -rf "${OUT}"
@@ -35,8 +35,13 @@ case "${OUT}" in /*) ;; *) OUT="${PWD}/${OUT}" ;; esac
 
 bash "${SCRIPTS}/stamp-installer-version.sh" "${SHARED}/install.sh" "${VERSION}" "${OUT}/memory-plugin-shared/install.sh"
 cp "${SHARED}/bootstrap.sh" "${OUT}/memory-plugin-shared/bootstrap.sh"
+cp "${SHARED}/bootstrap.ps1" "${OUT}/memory-plugin-shared/bootstrap.ps1"
 # The onboarding guide has agents fetch this one file and run it with node.
 cp "${SHARED}/import-history.mjs" "${OUT}/memory-plugin-shared/import-history.mjs"
+# The Windows launcher, and the installer engine both launchers download and
+# run with node, stamped with the same version as install.sh.
+cp "${SHARED}/install.ps1" "${OUT}/memory-plugin-shared/install.ps1"
+node "${SCRIPTS}/build-installer-zip.mjs" "${OUT}/memory-plugin-shared/installer.zip" "${VERSION}"
 
 # The git marketplace is committed before the zips are built: zipping resets
 # the staged files' times. Like the zips, the repository keeps its bytes until
@@ -57,7 +62,7 @@ git -C "${OUT}/plugins/memory-plugins.git" update-server-info
 rm -rf "${OUT}/plugins/memory-plugins.git/hooks"
 
 bash "${SCRIPTS}/reproducible-zip.sh" "${OUT}/releases/latest/memory-plugin-marketplace.zip" "${WORK}" memory-plugin-marketplace
-bash "${SCRIPTS}/reproducible-zip.sh" "${OUT}/${CLAUDE_ZIP}" "${STAGE}" claude-code-memory-plugin
+bash "${SCRIPTS}/reproducible-zip.sh" "${OUT}/${CLAUDE_ZIP}" "${STAGE}" agent-hook-plugin
 bash "${SCRIPTS}/generate-claude-marketplace-json.sh" "${BASE}/${CLAUDE_ZIP}" \
   "${OUT}/${CLAUDE_ZIP}" "${STAGE}" "${OUT}/plugins/claude/marketplace.json"
 
@@ -71,7 +76,7 @@ jq -n \
   '{schema: 1, harnesses: (
       {codex: {version: $version, git_url: $git_url}}
       + (["claude", "cursor", "trae", "trae-cli", "trae-cn", "zcode", "kimicode", "codebuddy",
-          "qoder", "antigravity", "opencode", "pi", "dsh"] | map({key: ., value: {version: $version, bundle_url: $bundle_url}}) | from_entries)
+          "qoder", "antigravity", "copilot", "opencode", "pi", "dsh"] | map({key: ., value: {version: $version, bundle_url: $bundle_url}}) | from_entries)
     )}' > "${OUT}/releases/latest/channels.json"
 
 echo "Built plugin downloads ${VERSION} for ${BASE}"

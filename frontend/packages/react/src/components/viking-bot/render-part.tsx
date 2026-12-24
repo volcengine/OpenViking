@@ -18,10 +18,10 @@ export function renderPart(part: VikingBotMessagePart, context: PartContext) {
   if (part.type === 'text') {
     return part.format === 'markdown' ? (
       <div className="ov-viking-bot__text ov-viking-bot__text--markdown">
-        {part.text}
+        {part.displayText ?? part.text}
       </div>
     ) : (
-      <div className="ov-viking-bot__text">{part.text}</div>
+      <div className="ov-viking-bot__text">{part.displayText ?? part.text}</div>
     );
   }
   if (part.type === 'reasoning') {

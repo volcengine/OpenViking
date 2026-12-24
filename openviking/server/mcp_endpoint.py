@@ -29,7 +29,8 @@ from pathlib import PurePosixPath
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from urllib.parse import quote
 
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import (
     AudioContent,
@@ -44,6 +45,12 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from openviking.core.item_search import (
+    ITEM_ATTRS_OMITTED,
+    validate_item_declaration,
+    validate_item_search_options,
+)
+from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_policy_for_uri
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.retrieval_targets import default_target_directories
 from openviking.core.retrieval_types import SearchType
@@ -90,6 +97,7 @@ from openviking.server.routers.search import context_only_fields_error, resolve_
 from openviking.server.skill_ingest import install_skills
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import download_token_store, upload_token_store
+from openviking.service.fs_service import binary_file_read_error, is_binary_read_error
 from openviking.service.rule_service import RuleSearchRequest
 from openviking.service.skill_sources import GIT_SKILL_SOURCE_PREFIXES
 from openviking.session import history as _history
@@ -260,42 +268,38 @@ class _IdentityASGIMiddleware:
 # MCP server tools (aligned with vikingbot/agent/tools/ov_file.py)
 # ---------------------------------------------------------------------------
 
-mcp = FastMCP(
-    "openviking",
-    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
-    stateless_http=True,
-)
+mcp = MCPServer("openviking")
 
 # Each static profile describes the tool's most consequential supported mode.
 _READ_ONLY_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=False,
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=False,
 )
 _LIVE_CONTEXT_READ_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=True,
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=True,
 )
 _DESTRUCTIVE_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=False,
-    destructiveHint=True,
-    idempotentHint=False,
-    openWorldHint=False,
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=False,
+    open_world_hint=False,
 )
 _RETRY_SAFE_DESTRUCTIVE_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=False,
-    destructiveHint=True,
-    idempotentHint=True,
-    openWorldHint=False,
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=True,
+    open_world_hint=False,
 )
 _OPEN_WORLD_DESTRUCTIVE_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=False,
-    destructiveHint=True,
-    idempotentHint=False,
-    openWorldHint=True,
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=False,
+    open_world_hint=True,
 )
 
 
@@ -348,8 +352,8 @@ def _mcp_error_results(*, structured_output: bool = True):
                 }
             return CallToolResult(
                 content=[TextContent(type="text", text=message)],
-                structuredContent=structured if structured_output else None,
-                isError=True,
+                structured_content=structured if structured_output else None,
+                is_error=True,
             )
 
         # Keep the schema and metadata produced by the literal @mcp.tool
@@ -587,7 +591,7 @@ async def find_mcp_tools(query: str, limit: int = 10) -> CallToolResult | str:
     payload = {"tools": tools, "total": len(tools)}
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))],
-        structuredContent=payload,
+        structured_content=payload,
     )
 
 
@@ -596,17 +600,31 @@ async def find_mcp_tools(query: str, limit: int = 10) -> CallToolResult | str:
 async def invoke_mcp_tool(
     tool_uri: str,
     arguments: Optional[Dict[str, Any]] = None,
+    timeout_seconds: Optional[float] = None,
 ) -> CallToolResult | str:
     """
-    Execute a tool selected from find_mcp_tools.
-    Pass its returned uri as tool_uri and fill arguments according to the returned tool.inputSchema.
+    Execute an MCP tool using its definition URI or exact <server>/<tool>.json reference as tool_uri.
     OpenViking resolves the server and credentials internally.
+    Short references use the current user's tool first, then the shared agent tool if not found.
+    Use a full definition URI to select a specific space.
+    timeout_seconds overrides the per-call timeout, which defaults to 60 seconds.
     The upstream tool may have external side effects and calls are not retried.
+
+    Instruction:
+    Obtain the tool definition from find_mcp_tools or read its definition URI.
+    Fill arguments according to tool.inputSchema and check the tool's annotations before execution.
+    A complete read of a Live Context node already executes its bound tool with mounted arguments.
+    After a successful complete read, use the returned result; do not invoke the tool again with the same arguments.
+    Invoke directly only when the request requires different valid arguments, using values from the request, context, or prior results.
+    Mounted arguments describe the node's default call; adjusting this call must not modify the node's stored configuration.
+    Never infer or override preset_arguments in the tool definition; inputSchema describes the arguments you may supply.
     """
     service = get_service()
     ctx = _get_ctx()
     try:
-        result = await service.mcps.invoke(tool_uri, arguments or {}, ctx)
+        result = await service.mcps.invoke(
+            tool_uri, arguments or {}, ctx, timeout_seconds=timeout_seconds
+        )
     except OpenVikingError as exc:
         return _mcp_failure(str(exc))
     return CallToolResult.model_validate(result)
@@ -720,7 +738,7 @@ async def find(
     query: str,
     target_uri: str = "",
     limit: int = 10,
-    min_score: float = 0.35,
+    min_score: Optional[float] = None,
     level: Annotated[
         Optional[List[int]],
         Field(description=_FIND_LEVEL_DESCRIPTION),
@@ -738,21 +756,36 @@ async def find(
         Optional[str],
         Field(description=_EVENTS_TIME_DECAY_DESCRIPTION),
     ] = None,
+    search_as_item: bool = False,
+    args: Optional[dict[str, Any]] = None,
+    filter: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Fast semantic retrieval without session context. Returns ranked memories, resources, and skills with URI, abstract, tags, and score. context_type="skill" returns one hit per skill package, pointing at its SKILL.md, and without target_uri searches both the user's own and the account-shared skills. read_content only expands stored content; use read explicitly to execute a Live Context node."""
+    """Fast semantic retrieval without session context. Returns ranked memories, resources, and skills with URI, abstract, tags, and score. On commercial VikingDB, pass search_as_item=true to return declared Item roots without summary/content reads; aggregation supports max (default) and sum. Item mode rejects read_content and event-time decay. Outside Item mode, context_type="skill" returns one hit per skill package, pointing at its SKILL.md. Without target_uri, skill-only queries search both the user's own and the account-shared skills. read_content only expands stored content; use read explicitly to execute a Live Context node."""
     try:
         validate_event_time_decay_request(events_time_decay_protection)
+        if search_as_item:
+            validate_item_search_options(
+                query=query,
+                read_content=read_content,
+                events_time_decay_protection=events_time_decay_protection,
+            )
+        args = validate_search_args(
+            args, search_type="semantic", limit=limit or 10, search_as_item=search_as_item
+        )
     except ValueError as exc:
         raise InvalidArgumentError(str(exc)) from exc
     service = get_service()
     ctx = _get_ctx()
+    if not search_as_item and min_score is None:
+        min_score = 0.35
     context_filter = resolve_search_filter(
-        request_filter=None,
+        request_filter=filter,
         context_type=context_type,
         since=None,
         until=None,
         time_field=None,
         tags=tags,
+        search_as_item=search_as_item,
     )
     skill_only = resolve_context_types(context_type) == [ContextType.SKILL.value]
     if target_uri:
@@ -761,7 +794,7 @@ async def find(
         # The generic default targets stop at the user root and miss viking://agent/skills.
         target_uri = default_target_directories(ctx, context_type=ContextType.SKILL)
     # A query-less call is a filter-only listing, which package retrieval does not serve.
-    if skill_only and query.strip():
+    if skill_only and query.strip() and not search_as_item:
         # A skill is indexed as a whole package, so an item-level find returns one hit per
         # file. find_skills collapses those to the best hit per package.
         options = {
@@ -772,7 +805,7 @@ async def find(
             "score_threshold": min_score,
             "level": level,
         }
-        if tags:
+        if tags or filter is not None:
             options["filter"] = context_filter
         result = await service.search.find_skills(**options)
     else:
@@ -785,6 +818,8 @@ async def find(
             filter=context_filter,
             level=level,
             events_time_decay_protection=events_time_decay_protection,
+            search_as_item=search_as_item,
+            args=args,
         )
     return await _format_search_result(result, service=service, ctx=ctx, read_content=read_content)
 
@@ -880,6 +915,8 @@ async def search(
         Optional[Dict[str, Any]],
         Field(description=_SEARCH_ARGS_DESCRIPTION),
     ] = None,
+    search_as_item: bool = False,
+    filter: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Retrieval with optional session context and intent analysis.
 
@@ -889,26 +926,42 @@ async def search(
     context does not expose tag metadata.
     ``target_uri`` is only supported in list mode. ``read_content`` only expands
     stored content; use ``read`` explicitly to execute a Live Context node.
+    On commercial VikingDB, list mode with ``search_as_item=true`` returns Item roots with max scores.
+    Item mode supports sum aggregation and skips session context and content reads.
+
+    When the user asks to use Live Context, search with ``mode="list"``,
+    ``tags=["node_type=live_context"]``, and ``level=[2]``.
     """
     try:
         validate_event_time_decay_request(events_time_decay_protection)
+        if search_as_item:
+            validate_item_search_options(
+                query=query,
+                mode=mode,
+                read_content=read_content,
+                events_time_decay_protection=events_time_decay_protection,
+            )
+        if search_type == "keywords" and not query.strip():
+            raise ValueError("query must not be empty when search_type='keywords'")
+        if args is not None and mode != "list":
+            raise ValueError("args are only supported in mode='list'")
+        args = validate_search_args(
+            args, search_type=search_type, limit=limit, search_as_item=search_as_item
+        )
     except ValueError as exc:
         raise InvalidArgumentError(str(exc)) from exc
     service = get_service()
     ctx = _get_ctx()
-    if search_type == "keywords" and not query.strip():
-        raise InvalidArgumentError("query must not be empty when search_type='keywords'")
     context_filter = resolve_search_filter(
-        request_filter=None,
+        request_filter=filter,
         context_type=context_type,
         since=None,
         until=None,
         time_field=None,
         tags=tags,
+        search_as_item=search_as_item,
     )
     if mode == "context":
-        if args is not None:
-            raise InvalidArgumentError("args are only supported in mode='list'")
         if read_content:
             raise InvalidArgumentError("read_content is only supported in mode='list'")
         if target_uri:
@@ -993,18 +1046,15 @@ async def search(
     if error:
         raise InvalidArgumentError(error)
 
-    try:
-        args = validate_search_args(args, search_type=search_type, limit=limit)
-    except ValueError as exc:
-        raise InvalidArgumentError(str(exc)) from exc
-
     if target_uri:
         target_uri = _resolve_mcp_workspace_uri(target_uri, ctx)
     session = None
-    # Intent off: skip session.load — SearchService will not scan session either.
-    if session_id and service.search.is_intent_enabled():
+    # Item mode does not consume session context, even when intent is enabled.
+    if not search_as_item and session_id and service.search.is_intent_enabled():
         session = service.sessions.session(ctx, session_id)
         await session.load()
+    if not search_as_item and min_score is None:
+        min_score = 0.35
     result = await service.search.search(
         query=query,
         search_type=search_type,
@@ -1012,12 +1062,13 @@ async def search(
         target_uri=target_uri,
         session=session,
         limit=limit,
-        score_threshold=0.35 if min_score is None else min_score,
+        score_threshold=min_score,
         filter=context_filter,
         context_types=[ContextType(value) for value in resolve_context_types(context_type)],
         level=level,
         events_time_decay_protection=events_time_decay_protection,
         args=args,
+        search_as_item=search_as_item,
     )
     return await _format_search_result(result, service=service, ctx=ctx, read_content=read_content)
 
@@ -1074,6 +1125,8 @@ async def _describe_skills_by_package(items: List[Dict[str, Any]], *, service, c
 
     pending = {}
     for item in items:
+        if "item_uuid" in item:
+            continue
         if item["type"] != "skill" or not item["uri"].endswith("/SKILL.md"):
             continue
         root = item["uri"][: -len("/SKILL.md")]
@@ -1104,7 +1157,8 @@ async def _format_search_result(result, *, service, ctx, read_content: bool = Fa
         ("skill", result.skills),
     ]:
         for m in contexts:
-            uri = _hit_uri(ctx_type, m.uri)
+            item_uuid = getattr(m, "item_uuid", None)
+            uri = m.uri if item_uuid is not None else _hit_uri(ctx_type, m.uri)
             item = {
                 "type": ctx_type,
                 "uri": uri,
@@ -1115,6 +1169,13 @@ async def _format_search_result(result, *, service, ctx, read_content: bool = Fa
                 "origin_score": getattr(m, "origin_score", None),
                 "time_score": getattr(m, "time_score", None),
             }
+            if item_uuid is not None:
+                item.update(
+                    item_uuid=item_uuid,
+                    item_attrs=m.item_attrs or {},
+                )
+                if m.item_extra_info is not None:
+                    item["item_extra_info"] = m.item_extra_info
             # Several files of one skill package can match; keep the best-scored hit.
             previous = seen.get(uri)
             if previous is not None:
@@ -1131,25 +1192,24 @@ async def _format_search_result(result, *, service, ctx, read_content: bool = Fa
 
     contents: dict[str, str] = {}
     if read_content:
-        import asyncio
-
-        semaphore = asyncio.Semaphore(10)
-
-        async def _read(uri: str) -> None:
-            async with semaphore:
-                try:
-                    contents[uri] = await service.fs.read_visible(uri, ctx=ctx)
-                except Exception:
-                    pass
-
-        await asyncio.gather(*(_read(item["uri"]) for item in items))
+        contents = await service.fs.read_visible_many(
+            [item["uri"] for item in items], ctx=ctx, bypass_acl=True
+        )
 
     lines = []
     for item in items:
         abstract = (item["abstract"] or "(no abstract)").strip()
         uri = item["uri"]
         tag_suffix = _format_tags(item["tags"])
-        line = f"- [{item['type']} {item['score'] * 100:.0f}%] {uri}{tag_suffix}\n    {abstract}"
+        score = f"score {item['score']:g}" if "item_uuid" in item else f"{item['score'] * 100:.0f}%"
+        line = f"- [{item['type']} {score}] {uri}{tag_suffix}\n    {abstract}"
+        if "item_uuid" in item:
+            metadata = {
+                key: item[key]
+                for key in ("item_uuid", "item_attrs", "item_extra_info")
+                if key in item
+            }
+            line += "\n    " + json.dumps(metadata, ensure_ascii=False)
         origin_score = item["origin_score"]
         time_score = item["time_score"]
         if origin_score is not None or time_score is not None:
@@ -1207,7 +1267,7 @@ def _sniff_mcp_image_mime_type(data: bytes) -> Optional[str]:
 
 def _mcp_image_content(data: bytes, mime_type: str) -> ImageContent:
     encoded = base64.b64encode(data).decode("ascii")
-    return ImageContent(type="image", data=encoded, mimeType=mime_type)
+    return ImageContent(type="image", data=encoded, mime_type=mime_type)
 
 
 def _sniff_mcp_audio_mime_type(data: bytes, uri: str) -> Optional[str]:
@@ -1228,11 +1288,11 @@ def _sniff_mcp_audio_mime_type(data: bytes, uri: str) -> Optional[str]:
 
 def _mcp_audio_content(data: bytes, mime_type: str) -> AudioContent:
     encoded = base64.b64encode(data).decode("ascii")
-    return AudioContent(type="audio", data=encoded, mimeType=mime_type)
+    return AudioContent(type="audio", data=encoded, mime_type=mime_type)
 
 
-def _mcp_media_download_hint(uri: str) -> str:
-    """Return actionable fallbacks when media cannot be inlined."""
+def _mcp_download_hint(uri: str) -> str:
+    """Return actionable fallbacks when a file cannot be returned inline."""
     path = uri.split("#", 1)[0].split("?", 1)[0]
     filename = PurePosixPath(path).name or "download"
     return (
@@ -1254,8 +1314,9 @@ async def read(
     ] = None,
     offset: int = 0,
     limit: int = -1,
+    raw: bool = False,
 ) -> str | list[ContentBlock] | CallToolResult:
-    """Read viking:// files. Pass uri for one file, or uris with a list to read several files in one call. A complete read of an OpenViking Live Context node returns its evaluated text content; paginated reads only return stored descriptor text. Text reads accept line-based offset/limit. Raster images and supported audio return native MCP content blocks. For directory listing, use the list tool instead."""
+    """Read viking:// files. Pass uri for one file, or uris with a list to read several files in one call. A complete read of an OpenViking Live Context node returns its definition and guidance followed by the evaluated text under Live Result. Set raw=true to return stored text without memory-field cleanup or live tool execution; paginated reads also skip live execution. Text reads accept line-based offset/limit. Raster images and supported audio return native MCP content blocks; other binary files (such as PDFs, Office documents, archives, or videos) are rejected and should be fetched with the download tool. For directory listing, use the list tool instead."""
     import asyncio
 
     # `uri` matches every other tool. Both names accept a string or a list, so a
@@ -1288,7 +1349,7 @@ async def read(
                 return resolved_uri, None, None
 
             async with semaphore:
-                stat = await service.fs.stat(resolved_uri, ctx=ctx, skip_count=True)
+                stat = await service.fs.stat(resolved_uri, ctx=ctx)
             if stat.get("isDir"):
                 return (
                     resolved_uri,
@@ -1304,7 +1365,7 @@ async def read(
                     None,
                     _mcp_failure(
                         f"Cannot render {uri}: MCP has no standard VideoContent block. "
-                        f"{_mcp_media_download_hint(uri)}"
+                        f"{_mcp_download_hint(uri)}"
                     ),
                 )
 
@@ -1314,8 +1375,7 @@ async def read(
                     resolved_uri,
                     None,
                     _mcp_failure(
-                        f"Cannot render {uri}: file size is unavailable. "
-                        f"{_mcp_media_download_hint(uri)}"
+                        f"Cannot render {uri}: file size is unavailable. {_mcp_download_hint(uri)}"
                     ),
                 )
             return resolved_uri, size, None
@@ -1330,13 +1390,13 @@ async def read(
             if size > _MCP_MEDIA_MAX_BYTES:
                 error = _mcp_failure(
                     f"Media file is too large to inline through MCP ({size} bytes; limit "
-                    f"{_MCP_MEDIA_MAX_BYTES} bytes). {_mcp_media_download_hint(uri)}"
+                    f"{_MCP_MEDIA_MAX_BYTES} bytes). {_mcp_download_hint(uri)}"
                 )
             elif media_total + size > _MCP_MEDIA_MAX_BYTES:
                 error = _mcp_failure(
                     f"Cannot inline {uri}: combined media size would exceed the MCP tool-call "
                     f"limit of {_MCP_MEDIA_MAX_BYTES} bytes. Read fewer media files at once. "
-                    f"{_mcp_media_download_hint(uri)}"
+                    f"{_mcp_download_hint(uri)}"
                 )
             else:
                 media_total += size
@@ -1367,23 +1427,26 @@ async def read(
                     if mime_type is None:
                         return _mcp_failure(
                             f"Cannot render {uri}: its bytes do not match a supported media "
-                            f"format. {_mcp_media_download_hint(uri)}"
+                            f"format. {_mcp_download_hint(uri)}"
                         )
                     if is_image:
                         return _mcp_image_content(data, mime_type)
                     return _mcp_audio_content(data, mime_type)
-                content = await service.fs.read_visible(
+                read_text = service.fs.read if raw else service.fs.read_visible
+                content = await read_text(
                     resolved_uri,
                     ctx=ctx,
                     offset=offset,
                     limit=limit,
                 )
-                if offset == 0 and limit == -1:
+                if not raw and offset == 0 and limit == -1:
                     result = await service.mcps.read_live_context(content, ctx)
                     if result is not None:
                         return result
                 return content
             except OpenVikingError as exc:
+                if is_binary_read_error(exc):
+                    return _mcp_failure(binary_file_read_error(uri, hint=_mcp_download_hint(uri)))
                 return _mcp_failure(exc)
 
     if len(uri_list) == 1:
@@ -1407,12 +1470,12 @@ async def read(
                 blocks.append(TextContent(type="text", text=result))
             elif isinstance(result, CallToolResult):
                 has_tool_result = True
-                is_error = is_error or result.isError
+                is_error = is_error or result.is_error
                 blocks.extend(result.content)
             else:
                 blocks.append(result)
         if has_tool_result:
-            return CallToolResult(content=blocks, isError=is_error)
+            return CallToolResult(content=blocks, is_error=is_error)
         return blocks
 
     parts = []
@@ -1455,7 +1518,7 @@ async def download(uri: str) -> str:
         # Outside API-key mode the token fetch runs as USER, so check with that authority.
         stat_ctx = dataclasses.replace(ctx, role=Role.USER)
     try:
-        stat = await service.fs.stat(resolved_uri, ctx=stat_ctx, skip_count=True)
+        stat = await service.fs.stat(resolved_uri, ctx=stat_ctx)
     except AGFSNotFoundError as exc:
         raise NotFoundError(resolved_uri, "file") from exc
     except AGFSClientError as exc:
@@ -1560,7 +1623,7 @@ async def ls(
         sort_order: Ascending or descending order.
 
     Returns:
-        A line-oriented directory listing.
+        A line-oriented directory listing with available file and directory summaries.
     """
     if offset < 0:
         raise InvalidArgumentError("offset must be greater than or equal to 0")
@@ -1577,6 +1640,10 @@ async def ls(
         "ctx": ctx,
         "recursive": recursive,
         "output": "original",
+        "include_abstract": (
+            namespace_policy_for_uri(resolved_uri).processing_mode
+            is NamespaceProcessingMode.INDEXED
+        ),
         "tags": tags,
         "include_tags": include_tags,
     }
@@ -1606,6 +1673,11 @@ async def ls(
             f"[{'dir' if is_dir else 'file'}] {label}"
             + (_format_tags(entry_tags) if include_tags else "")
         )
+        abstract = _listing_abstract(
+            e if isinstance(e, dict) else {"uri": entry_uri, "abstract": getattr(e, "abstract", "")}
+        )
+        if abstract:
+            lines.append(f"  - {abstract}")
     if page.has_more:
         lines.append("(more entries available; use offset and limit to view the next page)")
     return "\n".join(lines)
@@ -1617,7 +1689,7 @@ async def ls(
 _TREE_ABSTRACT_LIMIT = 1024
 
 
-def _tree_abstract(entry: Dict[str, Any]) -> str:
+def _listing_abstract(entry: Dict[str, Any]) -> str:
     abstract = (entry.get("abstract") or "").strip()
     # A directory with no generated .abstract.md (a skill's scripts/, say) comes back as a
     # placeholder that carries no summary.
@@ -1654,7 +1726,7 @@ async def tree(
         uri: File or directory URI to traverse.
         level_limit: Maximum traversal depth.
         node_limit: Existing default result limit.
-        include_abstract: Whether to include directory summaries (a skill directory's
+        include_abstract: Whether to include file and directory summaries (a skill directory's
             summary is its name and description).
         offset: Number of visible nodes to skip.
         limit: Optional result limit that overrides node_limit.
@@ -1711,7 +1783,7 @@ async def tree(
         else:
             label = f"{indent}{name} ({e.get('size', 0)} B)"
         lines.append(label + (_format_tags(e.get("tags")) if include_tags else ""))
-        abstract = _tree_abstract(e)
+        abstract = _listing_abstract(e)
         if include_abstract and abstract:
             lines.append(f"{indent}  - {abstract}")
     if page is not None and page.has_more:
@@ -1782,6 +1854,7 @@ async def write(
     resolve_conflicts: bool = False,
     use_snapshot: bool = False,
     defer_processing: bool = False,
+    expected_timestamp_version: Annotated[Optional[int], Field(strict=True, ge=0)] = None,
 ) -> str:
     """Write text to a viking:// file. Use this for files you author yourself (notes, profiles, state), the same way you would use a working directory. To change part of an existing file, prefer the edit tool over a full rewrite. To store a file, document, URL, or repo the user gives you, use add_resource; for a skill, use add_skill. Do not copy its text into a file here instead.
 
@@ -1793,6 +1866,10 @@ async def write(
       Markdown file in replace mode (including its create alias); defaults to false.
     - defer_processing: save content without semantic or vector processing. Run reindex
       for this URI before relying on search; defaults to false.
+    - expected_timestamp_version: require a nonnegative integer version from HTTP
+      read(with_meta=true), ov read --with-meta, or an SDK versioned read.
+      Checked under the write lock; a mismatch fails without writing. Omit or use
+      null to disable the check; zero is valid, and empty strings are rejected.
     - acl: optional shared-resource ACL with acl_mode (inherit/restricted) and entries
       (principal=user:<id>/group:<id>/user:*, level=read/write/manage). Explicit ACL
       requires manage on the target, or its parent for a new file. Omit to preserve
@@ -1814,6 +1891,7 @@ async def write(
         resolve_conflicts=resolve_conflicts,
         use_snapshot=use_snapshot,
         defer_processing=defer_processing,
+        expected_timestamp_version=expected_timestamp_version,
     )
     written = result.get("written_bytes", 0)
     message = (
@@ -2020,6 +2098,8 @@ async def add_resource(
     tag_mode: str = "replace",
     args: Optional[dict[str, Any]] = None,
     acl: Optional[AclSpec] = None,
+    as_item: bool = False,
+    item_attrs: Optional[dict[str, str]] = None,
 ) -> str:
     """Add a resource to OpenViking. Asynchronous — processing happens in the background.
 
@@ -2090,6 +2170,9 @@ async def add_resource(
             and entries with principal (user:<id>, group:<id>, user:*) and level
             (read/write/manage). Requires manage on the existing target or parent
             for a new target. Omit to preserve existing ACL or inherit on creation.
+        as_item: Declare the import root as an Item on commercial VikingDB. Defaults to false.
+        item_attrs: Optional flat string map stored on the Item root. Requires
+            ``as_item=true``; attributes are not inherited.
         args: Parser-specific options, e.g. {"auth_config": {"token": "..."}}
             for native HTTPS Git imports and watches, {"feishu_access_token": "..."}
             for Feishu imports, {"site": true} for whole-site ingestion, or
@@ -2099,6 +2182,14 @@ async def add_resource(
 
     service = get_service()
     ctx = _get_ctx()
+
+    try:
+        validate_item_declaration(
+            as_item,
+            item_attrs if item_attrs is not None else ITEM_ATTRS_OMITTED,
+        )
+    except InvalidArgumentError as exc:
+        return _mcp_failure(exc)
 
     try:
         to = resolve_path_variables(to).strip() if to else ""
@@ -2158,6 +2249,8 @@ async def add_resource(
                 tags=tags,
                 tag_mode=tag_mode,
                 acl=acl,
+                as_item=as_item,
+                **({"item_attrs": item_attrs} if item_attrs is not None else {}),
             )
         except OpenVikingError as exc:
             return _mcp_failure(exc)
@@ -2211,6 +2304,8 @@ async def add_resource(
                 tags=tags,
                 tag_mode=tag_mode,
                 acl=acl,
+                as_item=as_item,
+                **({"item_attrs": item_attrs} if item_attrs is not None else {}),
             )
         except OpenVikingError as exc:
             return _mcp_failure(exc)
@@ -2248,6 +2343,11 @@ async def add_resource(
         return message
 
     # Branch 4: local path — mint token, return upload instruction
+    if as_item:
+        try:
+            await service.resources.require_item_support(ctx)
+        except OpenVikingError as exc:
+            return _mcp_failure(exc)
     server_config = get_server_config()
     ttl_seconds = (
         server_config.upload_signed_ttl_seconds
@@ -2270,6 +2370,8 @@ async def add_resource(
         tag_mode=tag_mode,
         parse_mode=mode.value,
         acl=acl,
+        as_item=as_item,
+        item_attrs=item_attrs,
     )
     base_url, url_source = _resolve_public_base_url()
     upload_url = f"{base_url}/api/v1/resources/temp_upload?token={quote(token, safe='')}"
@@ -2590,6 +2692,7 @@ async def grep(
         bool,
         Field(description=_INCLUDE_TAGS_DESCRIPTION),
     ] = False,
+    strict: bool = False,
 ) -> str:
     """Search content in viking:// files using regex patterns (like grep).
 
@@ -2597,6 +2700,10 @@ async def grep(
     If a pattern reaches the limit, more matches may exist. Increase node_limit
     or narrow the pattern or URI to check. Candidate search may also be capped
     before regex matching. Use search for semantic retrieval.
+
+    Index-based results may be incomplete. Set strict=true to search filesystem
+    content without index candidate retrieval, including when verifying no matches.
+    Strict search still respects node_limit and access permissions.
     """
     import asyncio
 
@@ -2608,7 +2715,7 @@ async def grep(
     patterns = [pattern] if isinstance(pattern, str) else pattern
     semaphore = asyncio.Semaphore(10)
 
-    async def _grep_one(p: str) -> tuple[str, list[dict], bool, bool, Optional[str]]:
+    async def _grep_one(p: str) -> tuple[str, list[dict], bool, bool, Optional[str], Optional[str]]:
         async with semaphore:
             try:
                 result = await service.fs.grep(
@@ -2619,13 +2726,21 @@ async def grep(
                     node_limit=node_limit,
                     tags=tags,
                     include_tags=include_tags,
+                    strict=strict,
                 )
                 matches = result.get("matches", [])
                 limit_reached = bool(result.get("limit_reached")) or (
                     node_limit > 0 and len(matches) >= node_limit
                 )
                 candidate_limit_reached = bool(result.get("candidate_limit_reached"))
-                return (p, matches, limit_reached, candidate_limit_reached, None)
+                return (
+                    p,
+                    matches,
+                    limit_reached,
+                    candidate_limit_reached,
+                    result.get("notice"),
+                    None,
+                )
             except Exception as exc:
                 # One bad pattern must not cost the others their matches -- that is what
                 # the fan-out is for -- but an empty list is indistinguishable from a real
@@ -2633,7 +2748,7 @@ async def grep(
                 # and re-raises these; reporting them is what keeps the two faces agreeing
                 # about whether a failure is a result.
                 code = exc.code if isinstance(exc, OpenVikingError) else type(exc).__name__
-                return (p, [], False, False, f"{code}: {exc}")
+                return (p, [], False, False, None, f"{code}: {exc}")
 
     results = await asyncio.gather(*[_grep_one(p) for p in patterns])
 
@@ -2643,13 +2758,16 @@ async def grep(
     capped_patterns: list[str] = []
     capped_candidate_patterns: list[str] = []
     failures: list[tuple[str, str]] = []
-    for p, matches, limit_reached, candidate_limit_reached, error in results:
+    notices: list[str] = []
+    for p, matches, limit_reached, candidate_limit_reached, notice, error in results:
         if error is not None:
             failures.append((p, error))
         if limit_reached:
             capped_patterns.append(p)
         if candidate_limit_reached:
             capped_candidate_patterns.append(p)
+        if notice and notice not in notices:
+            notices.append(notice)
         total += len(matches)
         for m in matches:
             m_uri = m.get("uri", "?")
@@ -2665,10 +2783,11 @@ async def grep(
     if merged:
         lines = [f"Found {total} match(es) across {len(patterns)} pattern(s):"]
     else:
-        successful = [p for p, _, _, _, error in results if error is None]
-        action = "returned" if capped_patterns or capped_candidate_patterns else "found"
+        successful = [p for p, _, _, _, _, error in results if error is None]
+        action = "returned" if notices or capped_patterns or capped_candidate_patterns else "found"
         label = "successful pattern(s)" if failures else "pattern(s)"
         lines = [f"No matches {action} for {label}: {', '.join(successful)}"]
+    lines = notices + lines
     if capped_patterns:
         lines.append(
             f"Result limit reached ({node_limit} matches per pattern); more matches may exist. "
@@ -2968,6 +3087,9 @@ def create_mcp_app() -> ASGIApp:
     IMPORTANT: call `mcp_lifespan()` inside the FastAPI lifespan BEFORE
     serving requests. The session manager task group must be initialized.
     """
-    starlette_app = mcp.streamable_http_app()
+    starlette_app = mcp.streamable_http_app(
+        stateless_http=True,
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
     handler = starlette_app.routes[0].app
     return _IdentityASGIMiddleware(handler)

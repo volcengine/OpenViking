@@ -1178,8 +1178,13 @@ Account. Queue messages store the owner and remote file/response IDs, without th
 parser key. A running parser call keeps the key it acquired; a later call or
 recovery reads the current key. Rotation must preserve access to previously
 created remote IDs under the same remote identity. Permission failures propagate
-without resubmission or another credential attempt. Result ZIP URLs are fetched
-without attaching the parser Authorization header.
+without resubmission or another credential attempt.
+
+Uploads, submissions and polls authenticate with `Authorization: Bearer <parser service key>`.
+When the deployment sets `OV_RESOURCE_ID`, these requests also send the knowledge base ID in
+`X-OpenViking-Resource-Id`. An empty environment value falls back to
+`server.ttl_adapter.config.resource_id`. If both are empty, the client omits the header.
+Redirected requests also carry the resource ID. Result ZIP downloads use neither header.
 
 The built-in file configuration source persists Account settings through AGFS.
 They use existing file encryption when `encryption.enabled=true`; encryption is
@@ -1221,81 +1226,6 @@ OpenAI-compatible APIs, LiteLLM, and Jev.
 }
 ```
 
-**Jev (TypeSafe System One) provider:**
-
-```json
-{
-  "rerank": {
-    "provider": "jev",
-    "api_key": "your-typesafe-api-key",
-    "model": "jev-latest",
-    "mode": "noul",
-    "candidates_visible": false,
-    "timeout": 120,
-    "log_payloads": false,
-    "threshold": 0.1
-  }
-}
-```
-
-To use Jev through Vercel AI Gateway, point `api_base` at Vercel's
-[TypeSafe-compatible endpoint](https://vercel.com/docs/ai-gateway/sdks-and-apis/typesafe)
-and use Vercel's model ID. The request and response formats are identical to
-TypeSafe direct access; the adapter does not special-case Vercel:
-
-```json
-{
-  "rerank": {
-    "provider": "jev",
-    "api_key": "your-vercel-ai-gateway-api-key",
-    "api_base": "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-    "model": "typesafe-ai/jev",
-    "threshold": 0.1
-  }
-}
-```
-
-Notes for Vercel:
-
-- Use a long-lived AI Gateway API key created with
-  `vercel ai-gateway api-keys create`, not the OIDC token from `vercel env pull`,
-  which expires after 12 hours.
-- The Vercel team must have a credit card on file for AI Gateway; otherwise
-  requests fail with 403 `customer_verification_required`.
-- `api_base` must include the `/typesafe` suffix. `https://ai-gateway.vercel.sh/v1`
-  is Vercel's own evaluate protocol and is not supported by the adapter.
-
-The Jev adapter supports two scoring modes:
-
-- `noul` (default): one independent relevance question per document, using its returned yes
-  probability as the score. All questions are sent in one HTTP request, and document
-  scores do not have to sum to 1.
-- `choice`: one question compares all candidate documents, with `candidate_{index}`
-  mapped to input indices. Scores come from `probabilities` in document order.
-
-For Noul, candidate visibility is controlled by `rerank.candidates_visible`:
-
-- `false` (default, Noul only): shared `state` contains only the query; each question
-  carries its own document in `instructions.candidate_document`. Other candidates are
-  not included in that question or in shared state. All questions still use one HTTP
-  request, and scores retain the original document order.
-- `true`: the query and all candidate documents are in shared `state`.
-  Independent Noul answers do not mean the candidates are hidden from each other.
-
-For Noul, omitting `candidates_visible` now enables isolation. To retain shared
-candidate context, set `"candidates_visible": true` explicitly.
-
-Choice ignores this Noul-only option and always compares the full candidate set in
-shared `state`. With `"mode": "choice"`, omitting `candidates_visible` or setting it
-to either `false` or `true` produces the same request and scoring behavior.
-
-Select the mode with `rerank.mode`; omitting it or setting it to `null` keeps the
-default `noul` behavior. Choice scores are relative probabilities summing to 1 within
-the candidate pool, not absolute relevance probabilities, so they are unsuitable for
-absolute score filtering. When enabling Choice, set `"threshold": 0`. The MCP `find`
-and `search` `min_score` argument overrides that setting, so pass `min_score=0` when
-using Choice through MCP.
-
 **Parameters**
 
 | Parameter | Type | Description |
@@ -1305,7 +1235,8 @@ using Choice through MCP.
 | `sk` | str | VikingDB Secret Key (vikingdb provider only) |
 | `model_name` | str | Model name (vikingdb provider only, default: `doubao-seed-rerank`) |
 | `api_key` | str | API key (for `openai`, `cohere`, or `jev` providers) |
-| `api_base` | str | Complete endpoint URL (for `openai` or `jev`; Jev defaults to `https://api.typesafe.ai/v1/systemone`, Vercel uses `https://ai-gateway.vercel.sh/typesafe/v1/systemone`; custom Jev URLs are used unchanged) |
+| `api_base` | str | Endpoint base (for `openai` or `jev`; Jev defaults to `https://api.typesafe.ai` and appends `/v1/systemone` when absent; Vercel uses `https://ai-gateway.vercel.sh/typesafe/v1/systemone`) |
+| `api_url` | str or `null` | Jev only: complete request URL, used unchanged and taking precedence over `api_base`. Omission or `null` retains `api_base` behavior |
 | `model` | str | Model name for OpenAI-compatible, LiteLLM, or Jev providers |
 | `mode` | `"noul"`, `"choice"`, or `null` | Jev rerank mode. `null` and omission use `"noul"` |
 | `candidates_visible` | bool | Jev Noul only. Default: `false`, isolating each candidate in its own question. Explicit `true` shares candidates in state. Choice ignores this option. |
@@ -1320,7 +1251,7 @@ using Choice through MCP.
 - `cohere`: Cohere Rerank API
 - `openai`: OpenAI-compatible Rerank API
 - `litellm`: LiteLLM Rerank API
-- `jev`: Jev (TypeSafe System One) structured-decision API with Choice comparison and independent Noul scoring
+- `jev`: Jev (TypeSafe System One) structured-decision API (see [Server Configuration](../configuration/01-server.md#rerank) for endpoint and mode details)
 
 If rerank is not configured, search uses vector similarity only.
 
@@ -1368,8 +1299,18 @@ Grep engine configuration for content pattern search. These settings are server-
 
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
-| `engine` | str | Search engine mode: `"auto"` uses VikingDB BM25 recall when available and falls back to local filesystem search; `"fs"` forces local filesystem search only. | `"auto"` |
-| `switch_to_remote_threshold` | int | L2 record count threshold to switch to VikingDB BM25 recall. When the number of L2 files under the search scope reaches this threshold, VikingDB BM25 is used for phase-1 recall; otherwise local filesystem search is used. Set to `0` to always use VikingDB BM25. Must be ≥ 0. | `10000` |
+| `engine` | str | `"fs"` uses filesystem search. `"auto"` uses available full-text recall when the scoped record count reaches the threshold. `"fulltext"` tries available full-text recall without checking the record count. Both `"auto"` and `"fulltext"` fall back to filesystem search when full-text capability is unavailable or recall fails. | `"auto"` |
+| `switch_to_remote_threshold` | int | Record-count threshold for `"auto"`, scoped to the current account and search URI subtree, without restricting records to L2. A count at or above the threshold selects available full-text recall. Set to `0` to skip counting. Must be ≥ 0; ignored in `"fs"` and `"fulltext"`. | `10000` |
+
+To try full-text recall even for small search scopes, configure:
+
+```json
+{"grep": {"engine": "fulltext"}}
+```
+
+Session searches, projected content, and delegated data-access scopes still use filesystem search. Full-text recall only selects candidate files; grep matches the original file content with the regex.
+
+Custom `CollectionAdapter` implementations can enable this route with `supports_fulltext_grep = True`. Set `USE_CONTENT_FIELD = True` when the adapter should store `content` on writes; content storage and full-text read capability are independent. The optional `fulltext_available()` hook returns `True` or `False` for serving readiness; its default `None` uses the existing collection metadata checks and cache. `fulltext_candidate_limit` bounds candidate recall for the account-bound adapter (default `100000`), and reaching the effective budget sets `candidate_limit_reached` in the grep result. The existing `prepare_content_for_write()` hook prepares content at the vector-store write boundary while grep continues to match the original file.
 
 For VikingDB / Volcengine FullText grep, OpenViking writes a `content` text field for BM25 recall. The source context keeps the full content, while the vector-store write payload truncates this field to **1 MB** at the final adapter boundary to stay within backend payload limits. The SQL backends (`opengauss`, `pgvector`) also store `content`; pgvector grep uses the filesystem fallback. The field is not written on `local`, `cuvs` or `http`.
 
@@ -1528,7 +1469,9 @@ Compile configurations and their run history; Task/Work storage is configured se
 The file provider retains the original configuration and Run paths. Named
 executions persist their snapshots and outcomes in the selected Compile store;
 one-off executions retain private recovery checkpoints in Task. Switching
-providers does not migrate existing configurations or runs.
+providers does not migrate existing configurations or runs. Deleting a user or
+account removes that identity's Compile configurations and run history from
+every provider.
 
 | `provider` | Setup |
 |------------|-------|
@@ -1755,7 +1698,7 @@ wait up to 10 seconds and then fail with a retryable busy error.
 
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
-| `backend` | str | `"local"`, `"s3"`, or `"memory"` | `"local"` |
+| `backend` | str | `"local"`, `"local_to_nas"`, `"s3"`, or `"memory"`. `"local_to_nas"` mounts the same local directory as `"local"` and additionally enables a parallel directory walk for grep — intended for locally-mounted NAS volumes where per-file I/O latency dominates | `"local"` |
 | `timeout` | float | Request timeout in seconds | `10.0` |
 | `backups` | object | Multi-write storage configuration. When set, the top-level `backend` acts as the primary backend and `backups.items[]` defines backup backends | `null` |
 | `coordination` | object | Watch leadership and semantic task revisions | `{"provider":"memory"}` |
@@ -1974,7 +1917,7 @@ Move Provider settings to `cache.instances.<name>`, set top-level `service_name`
 
 Notes:
 
-- QueueFS defaults to `sqlite` even if the main AGFS storage backend is `local`, `s3`, or `memory`.
+- QueueFS defaults to `sqlite` even if the main AGFS storage backend is `local`, `local_to_nas`, `s3`, or `memory`.
 - `mode=shared` keeps the historical global queue namespace at `/queue`; `mode=worker` isolates each worker under `/queue/worker-<index|pid>`.
 - `db_path` is only used when QueueFS backend is `sqlite` or `sqlite3`.
 - `backend=cache` selects `queuefs.instance` from `cache.instances` and uses top-level `service_name` as the key prefix.
@@ -2050,6 +1993,7 @@ Legacy compatibility example:
 | `use_ssl` | bool | Enable/disable SSL (HTTPS) for S3 connections. Also controls the scheme auto-prefixed onto bare-hostname `endpoint` values | true |
 | `use_path_style` | bool | true for PathStyle used by MinIO and some S3-compatible services; false for VirtualHostStyle used by TOS and some S3-compatible services | true |
 | `auto_detect_content_type` | bool | Automatically infer MIME type from the object key / filename extension and set the S3 object `Content-Type` header during upload | false |
+| `cache_enabled` | bool | Enable native S3 directory and stat caches; set to false when independent processes share writable objects and require immediate visibility | true |
 | `directory_marker_mode` | str | How to persist directory markers: `none`, `empty`, or `nonempty` | `"empty"` |
 | `normalize_encoding_chars` | str | Characters to escape in S3 object keys as `!HH` hexadecimal bytes; empty string disables normalization | `"?#%+@"` |
 
@@ -2179,10 +2123,12 @@ Default local mode
 
 <details>
 <summary><b>volcengine vikingDB</b></summary>
-Supports cloud-deployed VikingDB on Volcengine
+The `volcengine` backend supports two managed VikingDB services. Both use the same backend type and configuration fields.
 
-For BytePlus, set separate `console_host` and `data_host` overrides for AK/SK
-access. See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full example.
+- **Volcengine VikingDB** (Mainland China service)
+- **BytePlus VikingDB** (Global service). Set `console_host` and `data_host` to the BytePlus hosts.
+
+**BytePlus VikingDB (Global service)**
 
 ```json
 {
@@ -2192,7 +2138,9 @@ access. See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full exam
       "backend": "volcengine",
       "project": "default",
       "volcengine": {
-        "region": "cn-beijing",
+        "region": "ap-southeast-1",
+        "console_host": "vikingdb.ap-southeast-1.byteplusapi.com",
+        "data_host": "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com",
         "ak": "your-access-key",
         "sk": "your-secret-key"
       }
@@ -2200,6 +2148,8 @@ access. See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full exam
   }
 }
 ```
+
+See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full configuration, including embeddings.
 </details>
 
 ##### ACL schema
@@ -2332,7 +2282,7 @@ Notes:
   - Sessions without an explicit or deployment-default policy get the built-in policy below.
   - With `idle_backend="local"`, `scheduler` nodes run `SessionAutoCommitScheduler`, which scans immediately and waits at least `check_interval_seconds` between rounds. Session `.meta.json` files are read serially at no more than `scan_rate_limit_files_per_second`.
   - With `idle_backend="redis"`, top-level `expiry` settings control shared scheduling: `scheduler` nodes publish due events and `queue_worker` nodes execute callbacks.
-- Token- and message-count auto commit run inline after message writes, do not depend on the scheduler, but still require the session to carry an `auto_commit_policy`.
+- Token- and message-count auto commits are checked after each message write and after a `PATCH` that saves the policy. They do not depend on the scheduler, but still require the session to carry an `auto_commit_policy`.
 
 #### Distributed Expiry Configuration
 
@@ -3013,7 +2963,7 @@ This illustrates the main sections, not a complete runnable configuration or JSO
   "storage": {
     "workspace": "string",
     "agfs": {
-      "backend": "local|s3|memory",
+      "backend": "local|local_to_nas|s3|memory",
       "timeout": 10,
       "pathlock": {
         "provider": "filesystem",

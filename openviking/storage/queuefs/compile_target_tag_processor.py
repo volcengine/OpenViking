@@ -96,8 +96,8 @@ class CompileTargetTagProcessor(DequeueHandlerBase):
                                 if not is_stale_compile_lease(exc):
                                     raise
                                 try:
-                                    await self._fs._ensure_initialized().stat(
-                                        payload["uri"], ctx=ctx, skip_count=True
+                                    await self._fs._ensure_initialized().stat_raw(
+                                        payload["uri"], ctx=ctx
                                     )
                                 except Exception as exc:
                                     if is_not_found_error(exc):

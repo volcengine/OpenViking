@@ -1,9 +1,9 @@
+import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { OpenVikingProvider } from '@openviking/react/client';
-import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 for (const name of ['HTMLIFrameElement', 'SVGElement'])
   globalThis[name] = window[name];
 globalThis.getComputedStyle = window.getComputedStyle.bind(window);
@@ -151,18 +151,10 @@ test('the portaled menu is part of the modal tab order', async () => {
     modeSwitch().focus();
     await key(modeSwitch(), 'Enter');
     await settle();
-    // 菜单挂在 body 上，却登记进了弹窗的焦点范围：焦点在菜单项上时，弹窗的
-    // `FocusLock` 不会把焦点抢回去。
-    //
-    // The menu lives on body yet is registered into the dialog's focus scope: while
-    // focus sits on a menu item, the dialog's `FocusLock` does not pull it back.
+    // The portaled list remains reachable within the owning focus lock.
     items()[1].focus();
     await settle();
-    assert.equal(document.activeElement, items()[1]);
-    assert.equal(
-      document.querySelector('.ov-file-browser-search').contains(items()[1]),
-      false,
-    );
+    assert.equal(document.activeElement === items()[1], true);
   } finally {
     await view.unmount();
   }

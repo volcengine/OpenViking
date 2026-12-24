@@ -143,6 +143,15 @@ extraEnv: []
   #       name: my-secret
   #       key: root-api-key
 
+# Extra volumes and mounts for the container, for example a writable /tmp when
+# securityContext.readOnlyRootFilesystem is true (see the chart README).
+extraVolumes: []
+  # - name: tmp
+  #   emptyDir: {}
+extraVolumeMounts: []
+  # - name: tmp
+  #   mountPath: /tmp
+
 # Liveness and readiness probes.
 livenessProbe:
   httpGet:

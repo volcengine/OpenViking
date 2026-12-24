@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mount } from './helpers/module-dom.mjs';
 import { act, createElement as h } from 'react';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import { renderMarkup } from './helpers/csr-render.mjs';
 
 const {
@@ -36,6 +37,7 @@ for (const [label, required] of [
   ['empty', ''],
 ]) {
   test(`empty API key is rejected with an ${label} required label`, async () => {
+    await initI18n('en');
     const received = [];
     const view = await mount(
       h(ApiKeyLoginForm, {
@@ -95,7 +97,8 @@ test('hidden format and mismatch messages still reject invalid form values', asy
   }
 });
 
-test('auth copy inherits Provider locale and honors local overrides', () => {
+test('auth copy follows the shared language and honors label overrides', async () => {
+  await initI18n('zh');
   const render = (Component, props = {}) =>
     renderMarkup(
       h(OpenVikingProvider, { locale: 'zh-CN' }, h(Component, props)),
@@ -109,21 +112,23 @@ test('auth copy inherits Provider locale and honors local overrides', () => {
     render(InvitationConfirmation, { details: [], acceptLabel: 'Join now' }),
     /Join now/,
   );
+  await getI18n().changeLanguage('en');
   assert.match(
-    render(EmailLoginForm, { locale: 'en-US', labels: { login: 'Continue' } }),
+    render(EmailLoginForm, { labels: { login: 'Continue' } }),
     /Email.*Password.*Continue/,
   );
 });
 
-test('changing inherited locale updates an existing validation error without resetting the input', async () => {
-  const element = (locale) =>
-    h(OpenVikingProvider, { locale }, h(PasswordResetRequestForm));
-  const view = await mount(element('en-US'));
+test('changing language updates an existing validation error without resetting the input', async () => {
+  await initI18n('en');
+  const view = await mount(
+    h(OpenVikingProvider, null, h(PasswordResetRequestForm)),
+  );
   try {
     await fill(view, 0, 'invalid-address');
     await submit(view);
     assert.match(view.container.textContent, /Enter a valid email address/);
-    await view.render(element('zh-CN'));
+    await act(() => getI18n().changeLanguage('zh'));
     assert.equal(
       view.container.querySelector('input').value,
       'invalid-address',

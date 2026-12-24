@@ -643,6 +643,15 @@ class SessionService:
             auto_commit_policy=auto_commit_policy,
             update_auto_commit_policy=update_auto_commit_policy,
         )
+        if update_auto_commit_policy or auto_commit_policy is not None:
+            # The first capture may have crossed the threshold before this
+            # policy existed, so check the backlog the same way a write does.
+            await self.maybe_schedule_auto_commit(
+                session_id,
+                ctx,
+                reason_hint="message_write",
+                session=session,
+            )
         return session
 
     async def maybe_schedule_auto_commit(

@@ -1,9 +1,10 @@
+import { getI18n } from '@openviking/react/i18n';
+import { mount } from './helpers/module-dom.mjs';
 import { notificationContent, toastContent } from './helpers/feedback-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount } from './helpers/module-dom.mjs';
 
 const click = (node) => act(async () => node.click());
 const submit = (view) =>
@@ -99,6 +100,7 @@ test('drafts survive locale changes; multiline and request identities work indep
   const view = await mount(render());
   try {
     await input(view.container.querySelector('input'), 'Edited');
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(
       render({ locale: 'zh-CN', request: { ...request, multiline: true } }),
     );

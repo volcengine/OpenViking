@@ -263,16 +263,87 @@ async def test_ovpack_http_round_trip(
     assert restored["status"] == "completed", restored
     assert restored["result"]["uri"] == "viking://"
 
+    # Multi-part HTTP export, streaming manifest/part download, and multi-part import/restore.
+    user = UserIdentifier.the_default_user()
+    ctx = RequestContext(user=user, role=Role.ROOT)
+    await service.viking_fs.write_file_bytes(f"{root}/extra.txt", b"extra payload 123456", ctx=ctx)
+    bundle_export = await wait_for_task(
+        await client.post(
+            "/api/v1/pack/export",
+            json={"uri": root, "max_part_size": 10, "wait": False},
+        )
+    )
+    assert bundle_export["status"] == "completed", bundle_export
+    bundle_result = bundle_export["result"]
+    assert bundle_result["kind"] == "openviking.ovpack.bundle"
+    assert bundle_result["format_version"] == 3
+    assert bundle_result["total_parts"] >= 2
+
+    manifest_resp = await client.get(bundle_result["manifest"]["download_path"])
+    assert manifest_resp.status_code == 200, manifest_resp.text
+    manifest_upload = await client.post(
+        "/api/v1/resources/temp_upload",
+        files={"file": ("manifest.json", manifest_resp.content, "application/json")},
+        data={"upload_mode": "shared"},
+    )
+    assert manifest_upload.status_code == 200, manifest_upload.text
+    manifest_temp_id = manifest_upload.json()["result"]["temp_file_id"]
+
+    part_temp_ids = []
+    for part in bundle_result["parts"]:
+        part_resp = await client.get(part["download_path"])
+        assert part_resp.status_code == 200, part_resp.text
+        assert len(part_resp.content) == part["size"]
+        part_upload = await client.post(
+            "/api/v1/resources/temp_upload",
+            files={"file": (part["filename"], part_resp.content, "application/octet-stream")},
+            data={"upload_mode": "shared"},
+        )
+        assert part_upload.status_code == 200, part_upload.text
+        part_temp_ids.append(part_upload.json()["result"]["temp_file_id"])
+
+    bundle_import = await wait_for_task(
+        await client.post(
+            "/api/v1/pack/import",
+            json={
+                "manifest_temp_file_id": manifest_temp_id,
+                "part_temp_file_ids": part_temp_ids,
+                "parent": "viking://resources/bundle_imported",
+                "wait": False,
+            },
+        )
+    )
+    assert bundle_import["status"] == "completed", bundle_import
+    assert bundle_import["result"]["uri"] == "viking://resources/bundle_imported/pkg"
+    extra_read = await client.get(
+        "/api/v1/content/read",
+        params={"uri": "viking://resources/bundle_imported/pkg/extra.txt"},
+    )
+    assert extra_read.status_code == 200, extra_read.text
+    assert extra_read.json()["result"] == "extra payload 123456"
+
+    # Single-file export exceeding max_single_file_bytes rejects and guides callers to max_part_size.
+    monkeypatch.setattr(service.pack, "max_single_file_bytes", 5)
+    oversized_single = await client.post("/api/v1/pack/export", json={"uri": root})
+    assert oversized_single.status_code == 400, oversized_single.text
+    assert oversized_single.json()["error"]["details"]["reason"] == "single_file_size_limit_exceeded"
+    monkeypatch.setattr(service.pack, "max_single_file_bytes", 256 * 1024 * 1024)
+
     tracker = get_task_tracker()
     user = UserIdentifier.the_default_user()
     ctx = RequestContext(user=user, role=Role.ROOT)
     archive_uri = f"viking://temp/{user.user_space_name()}/ovpack/{exported['task_id']}"
+    bundle_archive_uri = f"viking://temp/{user.user_space_name()}/ovpack/{bundle_export['task_id']}"
     assert await service.viking_fs.exists(f"{archive_uri}/0", ctx=ctx)
+    assert await service.viking_fs.exists(f"{bundle_archive_uri}/manifest.json", ctx=ctx)
     monkeypatch.setattr(tracker, "TTL_COMPLETED", 0)
     await tracker.delete_expired()
     expired = await client.get(exported["result"]["download_path"])
     assert expired.status_code == 404, expired.text
+    expired_bundle = await client.get(bundle_result["manifest"]["download_path"])
+    assert expired_bundle.status_code == 404, expired_bundle.text
     assert not await service.viking_fs.exists(archive_uri, ctx=ctx)
+    assert not await service.viking_fs.exists(bundle_archive_uri, ctx=ctx)
 
 
 async def test_import_ovpack_conflict_returns_structured_conflict(

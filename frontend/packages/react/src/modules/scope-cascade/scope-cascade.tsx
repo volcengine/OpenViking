@@ -1,10 +1,11 @@
+import { Button } from '@arco-design/web-react';
 import { MonitoringFlow } from '../../shared/monitoring/flow-context.js';
 import type { Workflow } from '../../shared/monitoring/workflow.js';
 import { scopeMonitoring } from './monitoring.js';
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { useRenderErrors } from './labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
-import { Button } from '../../shared/primitives/button/button.js';
+
 import { resolveScopeCascadeLabels } from './labels.js';
 import { useState } from 'react';
 import { useLocale } from '../../shared/locale-context.js';
@@ -78,7 +79,7 @@ function LevelView({
   retryLabel,
 }: LevelProps & { state: ScopeCascadeSnapshot }) {
   const [keyword, setKeyword] = useState('');
-  const text = resolveScopeCascadeLabels(locale);
+  const text = resolveScopeCascadeLabels();
   const options = withDefaultIcons(state.options, index);
   return (
     <ScopeSelector
@@ -147,7 +148,7 @@ function ScopeCascadeContent({
   ...props
 }: ScopeCascadeProps) {
   const locale = useLocale(localeProp);
-  const levelNames = names ?? resolveScopeCascadeLabels(locale).levelNames;
+  const levelNames = names ?? resolveScopeCascadeLabels().levelNames;
   const controller = useScopeCascade(
     { loadLibraries, loadSpaces, loadUsers },
     onChange,
@@ -187,7 +188,7 @@ function ScopeCascadeView(props: ScopeCascadeProps) {
   return (
     <ErrorBoundary
       fallback={slots?.errorFallback}
-      message={useRenderErrors(props.locale).selector}
+      message={useRenderErrors().selector}
       locale={props.locale}
     >
       <ScopeCascadeContent {...contentProps} />
