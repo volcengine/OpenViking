@@ -87,6 +87,8 @@ _CODE_KINDS = {
     "CONTENTTOOLARGE": ModelErrorKind.INPUT_TOO_LARGE,
     "CONTENTFILTER": ModelErrorKind.CONTENT_SAFETY,
     "CONTENTPOLICYVIOLATION": ModelErrorKind.CONTENT_SAFETY,
+    # OpenAI reports a prompt flagged by its usage-policy check as HTTP 400 invalid_prompt.
+    "INVALIDPROMPT": ModelErrorKind.CONTENT_SAFETY,
     "SAFETY": ModelErrorKind.CONTENT_SAFETY,
     "MODELNOTFOUND": ModelErrorKind.MODEL_NOT_FOUND,
     "INVALIDMODEL": ModelErrorKind.MODEL_NOT_FOUND,
