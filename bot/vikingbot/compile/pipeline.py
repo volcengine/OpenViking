@@ -439,7 +439,7 @@ class Pipeline:
         if self.resume and fields.get("dependencies") != "unverified":
             restored = await self.resume.drafts(self, stage, instructions, fields)
             if restored is not None:
-                return self.without_root_index(restored)
+                return self.without_reserved_reports(self.without_root_index(restored), stage=stage)
         guidance = (
             f"Skill files are on disk under {self.skill_dir}: read a Skill-relative "
             "path such as references/checklist.md as "
@@ -471,7 +471,9 @@ class Pipeline:
             f"Stage task:\n{instructions}\n{self.output_instructions}"
         )
         if self.contract and self.contract.summary and stage != "summary":
-            system += "\nWiki-wide reports are written in the summary stage.\n"
+            reserved = ", ".join(self.contract.summary.paths)
+            label = f" ({reserved})" if reserved else ""
+            system += f"\nWiki-wide reports{label} are written in the summary stage; do not write them here.\n"
         if self.changes and not draft_only:
             system += (
                 "\nSelected inputs may omit unchanged sources. Absence is not deletion. "
@@ -538,7 +540,7 @@ class Pipeline:
             target_revisions={d.path: d.target_sha256 for d in documents if d.target_sha256},
             **labels,
         )
-        return self.without_root_index(documents)
+        return self.without_reserved_reports(self.without_root_index(documents), stage=stage)
 
     async def output_digest(self, documents):
         """Return the digest of the current content of the given documents."""
@@ -558,6 +560,17 @@ class Pipeline:
         if not self.writes_root_index:
             return documents
         return [document for document in documents if not is_root_index(document.path)]
+
+    def without_reserved_reports(self, documents, *, stage):
+        """Drop non-summary drafts that collide with paths reserved for the summary stage."""
+        if stage == "summary" or not (self.contract and self.contract.summary):
+            return documents
+        reserved = {output_path_key(path) for path in self.contract.summary.paths}
+        if not reserved:
+            return documents
+        return [
+            document for document in documents if output_path_key(document.path) not in reserved
+        ]
 
     async def collect_drafts(self, root, source_refs, summary):
         """Validate one completed worker directory and attach its handoff to each Markdown draft."""
