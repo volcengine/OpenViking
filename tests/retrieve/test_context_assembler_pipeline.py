@@ -1432,6 +1432,17 @@ async def test_context_rerank_off_leaves_the_assembly_unchanged():
     assert [call["limit"] for call in off_finds] == [call["limit"] for call in plain_finds] == [2]
 
 
+async def test_context_keeps_memory_image_link_out_of_rerank_input():
+    linked = "OV [Image](viking://buckets/user/alice/memory/2026/12/23/diagram.jpg)"
+    client = _FakeRerankClient({"OV Image": 0.8})
+    service = _rerank_service(_flat_service([_hit(f"{PREFERENCES}/a.md", 0.9, linked)]), client)
+
+    result = await _assemble_flat(service)
+
+    assert client.calls == [("q", ["OV Image"])]
+    assert linked in result.rendered
+
+
 async def test_flat_context_rerank_widens_recall_and_reorders_the_cut():
     finds = []
     client = _FakeRerankClient({"text a": 0.3, "text b": 0.2, "text c": 0.5, "text d": 0.95})

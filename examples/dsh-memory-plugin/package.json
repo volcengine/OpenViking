@@ -16,6 +16,7 @@
     "config.mjs",
     "decode.mjs",
     "host.mjs",
+    "recall-image.mjs",
     "mcp.mjs",
     "mcp-env.mjs",
     "compressor.mjs",
