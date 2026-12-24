@@ -118,6 +118,32 @@ def test_missing_runtime_warns_once_and_leaves_mcp_tools(external_provider, monk
     assert provider.get_tool_schemas() == []
 
 
+@pytest.mark.parametrize(("platform", "callback"), [
+    ("desktop", "notice_callback"),
+    ("cli", "warning_callback"),  # Hermes before 1.0
+])
+def test_missing_bridge_is_shown_to_the_user_once(external_provider, monkeypatch, platform, callback):
+    home, provider, bridge = wired(external_provider)
+    shutil.rmtree(bridge.BRIDGE_DIR)
+    (home / ".env").write_text("OPENVIKING_ENDPOINT=http://openviking.test\n")
+    module = sys.modules[type(provider).__module__]
+    monkeypatch.setattr(bridge, "find_node", lambda: sys.executable)
+    monkeypatch.setattr(provider, "_build_client", lambda: None)
+    monkeypatch.setattr(module, "_classify_runtime_openviking_health", lambda *_: ("healthy", ""))
+    shown = []
+
+    def show(notice):
+        shown.append(getattr(notice, "text", notice))
+        raise RuntimeError("a broken UI must not break the turn")
+
+    provider.initialize("session", platform=platform, hermes_home=str(home), **{callback: show})
+    provider._flow_start_thread.join(5)
+    assert shown == []  # a gateway has no notice sink until the first turn
+    assert provider.prefetch("tea") == provider.prefetch("more tea") == ""
+    assert len(shown) == 1
+    assert "is not installed. Run `hermes memory setup openviking`" in shown[0]
+
+
 def test_timeout_kills_child_before_manager_deadline(external_provider, monkeypatch):
     home, provider, bridge = wired(external_provider)
     pid_file = home / "child.pid"
