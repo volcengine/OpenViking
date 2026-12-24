@@ -176,12 +176,13 @@ describe('conversation policy assemble', () => {
     const router = assembleConversationPolicy({ connectors: ['lark'] });
     const worker = assembleWorkerPolicy({ connectors: ['lark'] });
     for (const policy of [router, worker]) {
-      assert.match(policy, /standing preferences can identify which project or platform materials may be shared with which groups/);
-      assert.match(policy, /experiment configurations, evaluation traces and their raw tool inputs and outputs/);
+      assert.match(policy, /standing preferences about which materials may be shared with whom/);
+      assert.match(policy, /source, actual contents and intended audience/);
+      assert.doesNotMatch(policy, /experiment configurations|evaluation traces|experiment platform/i);
       assert.match(policy, /Redact protected content and share the rest when possible/);
       assert.doesNotMatch(policy, /never reveal [^\n]*configurations, raw logs/);
     }
-    assert.match(router, /keep the full source and audience they specify/);
+    assert.match(router, /preserve the specified sources, materials and audience within the Information boundary/);
     assert.doesNotMatch(worker, /call `openviking_remember`/);
   });
 
