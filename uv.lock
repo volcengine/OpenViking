@@ -3956,7 +3956,6 @@ opengauss = [
 ]
 pgvector = [
     { name = "psycopg", extra = ["binary", "pool"] },
-    { name = "psycopg2-binary" },
 ]
 postgres = [
     { name = "psycopg", extra = ["binary"] },
@@ -4073,7 +4072,6 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2,<4" },
     { name = "psycopg", extras = ["binary", "pool"], marker = "extra == 'pgvector'", specifier = ">=3.2,<4" },
     { name = "psycopg2-binary", marker = "extra == 'opengauss'", specifier = ">=2.9,<3" },
-    { name = "psycopg2-binary", marker = "extra == 'pgvector'", specifier = ">=2.9,<3" },
     { name = "py-machineid", marker = "extra == 'bot'", specifier = ">=1.0.0" },
     { name = "pydantic", specifier = ">=2.0.0" },
     { name = "pydantic-settings", marker = "extra == 'bot'", specifier = ">=2.0.0" },

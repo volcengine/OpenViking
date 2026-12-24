@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from copy import copy
 
 from openviking.core.namespace import classify_uri
+from openviking.utils.token_estimation import estimate_text_tokens
 from vikingbot.agent.tools.base import Tool
 from vikingbot.agent.tools.compile import CompileChildTool, CompileImageReadTool
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
@@ -24,9 +25,20 @@ from vikingbot.compile.renderer import (
 )
 from vikingbot.compile.skill_resources import EvidenceReader
 
+LONG_WRITE_GUIDANCE = (
+    "Write only the next one or two Markdown sections per tool call. For a new long page, "
+    "write its first sections with a unique temporary end marker. Then use edit_file to replace "
+    "the marker with the next sections and the marker. Remove it in the last edit. "
+    "Do not regenerate the whole page or omit facts just to fit a single tool call. "
+)
+
 
 class InvalidDraft(ValueError):
     """An invalid or unfinished worker draft that can be regenerated in isolation."""
+
+
+class WorkerTurnBudget(InvalidDraft):
+    """A worker stopped before handing off its files."""
 
 
 class RecoveryReadTool(Tool):
@@ -179,7 +191,7 @@ class StoredPageTool(Tool):
 
 
 async def worker_tools(
-    runtime, output_root, readonly_paths, data, sources=None, *, bundle=None, bundle_refs=()
+    runtime, output_root, readonly_paths, data, sources=None, *, stage, bundle=None, bundle_refs=()
 ):
     """Return the tools of one worker and its target reader.
 
@@ -223,6 +235,9 @@ async def worker_tools(
         registry.register(reader)
     multi_read = VikingMultiReadTool(config=runtime.loop.config, client=runtime.client)
     target_reader = CompileImageReadTool(multi_read, {}, target=runtime.target)
+    if data.get("draft_only") and not runtime.skill_target:
+        return registry, target_reader
+    # Skill workers can read existing attachments to record their revisions before replacing them.
     registry.register(
         CompileReadTool(
             target_reader,
@@ -231,7 +246,8 @@ async def worker_tools(
         )
     )
     search = runtime.loop.tools.get("openviking_search")
-    if search is not None:
+    # Wiki Map can read known pages. Shuffle owns the search for matching topics.
+    if search is not None and (stage != "map" or runtime.skill_target):
 
         async def search_target(tool_context=None, **arguments):
             arguments["target_uri"] = runtime.target
@@ -442,14 +458,28 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     assignment = dict(data)
     assignment["documents"] = []
     readonly_paths = {"assignment.json": f"{root}/assignment.json"}
+    if "summary_inventory" in assignment:
+        path = "inputs/summary_inventory.jsonl"
+        await sandbox.write_file(
+            f"{root}/{path}",
+            "\n".join(
+                json.dumps(item, ensure_ascii=False) for item in assignment.pop("summary_inventory")
+            ),
+        )
+        assignment["summary_inventory_file"] = path
+        readonly_paths[path] = f"{root}/{path}"
     inputs = data.get("inputs", [])
     documents = data.get("documents", [])
     drafts = [await sandbox.read_file(doc["workspace_path"]) for doc in documents]
+    if stage == "reduce" and sum(map(estimate_text_tokens, drafts)) >= 25_000:
+        system += "\nFor each long output page, write it in sections from the start. "
+        system += LONG_WRITE_GUIDANCE
     markers = uses_markers(runtime)
     numbered = assigned_sources(runtime, inputs, drafts) if markers or inputs else {}
     sources = (
         {source.number: source for source in numbered.values()} if markers and numbered else None
     )
+    bundled_drafts = []
     for index, (document, draft) in enumerate(zip(documents, drafts, strict=True)):
         path = f"inputs/{index}.md"
         if sources is not None:
@@ -460,9 +490,16 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             {
                 "path": document["path"],
                 "content_file": path,
-                "worker_summary": document["worker_summary"],
+                **({"worker_summary": document["worker_summary"]} if "path" not in data else {}),
             }
         )
+        readonly_paths[path] = f"{root}/{path}"
+        if len(documents) > 4:
+            bundled_drafts.append(f"--- Draft {index + 1}: {document['path']} ---\n{draft}")
+    if bundled_drafts:
+        path = "inputs/drafts.md"
+        await sandbox.write_file(f"{root}/{path}", "\n\n".join(bundled_drafts))
+        assignment["draft_bundle"] = path
         readonly_paths[path] = f"{root}/{path}"
     bundle = (
         await _write_bundle(runtime, root, inputs, numbered if markers else None)
@@ -490,6 +527,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         readonly_paths,
         data,
         sources,
+        stage=stage,
         bundle=bundle,
         bundle_refs=bundle_refs,
     )
@@ -497,9 +535,13 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         "Read assignment.json with read_file, then read the whole shard bundle it names with "
         "one read_file call. View image sources with read_evidence. "
         if bundle
+        else "Read assignment.json and its draft_bundle once with read_file. "
+        "The bundle contains all assigned Markdown drafts. "
+        if bundled_drafts
         else "Read assignment.json with read_file. "
-        "Read all assigned materials. For large files, read in pages with read_file "
-        "or openviking_multi_read using offset and limit; continue from the next offset. "
+        "Read input paths as listed, for example content_file may be inputs/0.md. "
+        "The document path is for output. If a read fails, check assignment.json. "
+        "Use offset and limit to continue reading a large file. "
     )
     messages = [
         {
@@ -528,7 +570,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     merging = len(documents) > 1
     for _ in range(2):
         if final is None:
-            raise InvalidDraft(f"{stage}: worker exhausted its turn budget before completion")
+            raise WorkerTurnBudget(f"{stage}: worker exhausted its turn budget before completion")
         if not sources:
             break
         problems = await output_problems(runtime, output_root, numbered.values(), merging=merging)
@@ -545,7 +587,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             stage, registry, worker=worker, attempt_id=attempt_id, messages=messages
         )
     if final is None:
-        raise InvalidDraft(f"{stage}: worker exhausted its turn budget before completion")
+        raise WorkerTurnBudget(f"{stage}: worker exhausted its turn budget before completion")
     if sources is not None:
         # The pages are complete: resolve markers into links and rebuild Sources in-process.
         await resolve_output_citations(runtime, output_root, sources)

@@ -3,7 +3,6 @@ import { appendFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, rmSync
 import { join } from "node:path";
 import test from "node:test";
 
-import { postRecall } from "../agent-hook-plugin/lib/recall-core.mjs";
 import { loadAgentHookConfig } from "../agent-hook-plugin/lib/agent-hook-runtime.mjs";
 import { turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
 import { mayDetach, runStage, toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
@@ -455,7 +454,7 @@ test("the host is told what each event did", async (t) => {
     present: (ctx, context) => `${context}\n<card for="${ctx.event}"/>`,
   };
   const recall = { rendered: "what OpenViking remembers", entries: [], stats: {} };
-  await withFlow(t, { "/search/search": recall, "/search/recall": recall }, async ({ run, say }) => {
+  await withFlow(t, { "/search/search": recall }, async ({ run, say }) => {
     await run("prompt", { prompt: "how did we set up the build?" });
     say("user", "how did we set up the build?");
     await run("end");
@@ -491,8 +490,8 @@ test("capture off, the plugin off and a bypassed session send nothing", async (t
 
 test("a prompt is recalled once, and a short or filtered one is not searched", async (t) => {
   const recall = { rendered: "what OpenViking remembers", entries: [], stats: {} };
-  await withFlow(t, { "/search/search": recall, "/search/recall": recall }, async ({ run, calls }) => {
-    const searches = () => calls("/search/search").length + calls("/search/recall").length;
+  await withFlow(t, { "/search/search": recall }, async ({ run, calls }) => {
+    const searches = () => calls("/search/search").length;
     const first = await run("prompt", { prompt: "how did we set up the build?" });
     assert.match(first.context, /what OpenViking remembers/);
     const count = searches();
@@ -685,24 +684,6 @@ test("actor-scoped counterpart recall fails closed for every server failure", as
       assert.equal(calls("/search/search")[0].body.peer_scope, "actor");
     }, { as: counterpartHost, env: { OPENVIKING_RECALL_PEER_SCOPE: "actor" } });
   }
-});
-
-
-test("strict actor recall ignores old downgrade memos and never retries without scope", async (t) => {
-  await withFlow(t, {}, async ({ dir }) => {
-    const peerScopeMemoPath = join(dir, "peer-scope.json");
-    const memo = JSON.stringify({ legacyUntil: Date.now() + 60000 });
-    writeFileSync(peerScopeMemoPath, memo);
-    for (const status of [422, 404, 500, 0]) {
-      const requests = [];
-      await postRecall(async (path, init) => {
-        requests.push(JSON.parse(init.body));
-        return { ok: false, status, error: { message: "unknown field peer_scope" } };
-      }, { query: "private memory", peer_scope: "actor" }, { strictPeerScope: true, peerScopeMemoPath });
-      assert.deepEqual(requests, [{ query: "private memory", peer_scope: "actor" }]);
-      assert.equal(readFileSync(peerScopeMemoPath, "utf8"), memo);
-    }
-  });
 });
 
 test("cwd null skips the process workspace and directory bypass but preserves session bypass", async (t) => {

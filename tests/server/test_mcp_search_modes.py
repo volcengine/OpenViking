@@ -128,8 +128,10 @@ async def test_context_mode_applies_valid_context_only_arguments(monkeypatch):
         del ctx, concurrency, bypass_acl
         return dict.fromkeys(uris, "# Summary\nOverview of kept result")
 
+    from tests.utils.mock_context import make_fake_search
+
     service = SimpleNamespace(
-        search=SimpleNamespace(find=AsyncMock(return_value=storage_result)),
+        search=make_fake_search(find=AsyncMock(return_value=storage_result)),
         fs=SimpleNamespace(
             read_visible=AsyncMock(return_value="# Summary\nOverview of kept result"),
             read_visible_many=AsyncMock(side_effect=fake_read_visible_many),

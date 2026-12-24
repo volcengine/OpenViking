@@ -14,6 +14,7 @@ description: 管理网关上游、上下文配置、网关密钥、用量概览�
 | [上游管理](#上游管理) | `/context/admin/upstreams` | [`GET` 列出](#列出上游) · [`GET` 查询](#查询单个上游) · [`PUT` 创建/替换](#创建或替换上游) · [`DELETE` 删除](#删除上游) · [`POST` 测试连接](#测试上游连接或模型) · [`POST` 拉取模型](#拉取上游模型列表) · [`POST` 导入 VLM 配置](#导入服务端-vlm-配置) |
 | [上下文配置](#上下文配置) | `/context/admin/policies` | [`GET` 列出](#列出上下文配置) · [`GET` 查询](#查询单个上下文配置) · [`PUT` 创建/替换](#创建或替换上下文配置) · [`DELETE` 删除](#删除上下文配置) |
 | [网关密钥与对话保存](#网关密钥与对话保存) | `/context/admin/keys` | [`GET` 列出](#列出网关密钥) · [`GET` 查询](#查询单个网关密钥) · [`POST` 签发](#签发网关密钥) · [`DELETE` 吊销](#吊销网关密钥) · [`POST` 重置保存状态](#重置对话保存状态) |
+| [前置服务上游检查](#host-upstream-checks) | `/context/host/upstreams` | `POST` 测试 · `POST` 拉取模型（仅开启 `host_routing` 时） |
 | [数据清理](#数据清理) | `/context/admin/users/{user_id}/data`、`/context/admin/account/data` | [`DELETE` 用户数据](#删除用户网关数据) · [`DELETE` 账号数据](#删除账号网关数据) |
 
 ## 认证与账号范围
@@ -314,6 +315,7 @@ curl "http://127.0.0.1:1933/context/admin/upstreams?account_id=team" \
     "protocol": "chat",
     "base_url": "https://api.openai.com/v1",
     "append_endpoint_path": true,
+    "models_url": null,
     "key_header": "authorization",
     "auth_mode": "managed",
     "models": ["gpt-4o-mini"],
@@ -368,6 +370,7 @@ curl "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=team" \
   "protocol": "chat",
   "base_url": "https://api.openai.com/v1",
   "append_endpoint_path": true,
+  "models_url": null,
   "key_header": "authorization",
   "auth_mode": "managed",
   "models": ["gpt-4o-mini"],
@@ -399,10 +402,12 @@ curl "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=team" \
 | `name` | Body | string | 是 | `—` | 显示名称 |
 | `protocol` | Body | string | 是 | `—` | `"chat"`、`"anthropic"` 或 `"responses"` |
 | `base_url` | Body | string | 是 | `—` | HTTP(S) 服务商地址（Anthropic 开启 `append_endpoint_path` 时不可以 `/v1` 结尾） |
+| `models_url` | Body | string | 否 | `null` | 模型列表的完整地址，用于列表不在 `base_url` 下的服务商；未设置时由 `base_url` 推导。设置新值与修改 `base_url` 一样，会清除已存的 `api_key` 与 `headers`，须重新提交 |
 | `api_key` | Body | string | 否 | `""` | 服务商 API Key（只写） |
 | `headers` | Body | object | 否 | `{}` | 附加请求头（只写） |
 | `models` / `aliases` | Body | array / object | 否 | `[]` / `{}` | 模型列表与别名映射 |
 | `priority` / `enabled` / `failover` | Body | integer / boolean / boolean | 否 | 已存值或 `0` / `true` / `false` | 路由优先级、启用开关与故障切出标志（传 `failover` 前须升级全部网关副本） |
+| `accept_unlisted` | Body | boolean | 否 | `false` | 没有上游列出所请求的模型时，也承接未列出的模型 |
 | `prices` / `currency` | Body | object / string | 否 | `{}` / `""` | 按模型定价（`input`、`output`、`cache_read`、`cache_write`）与币种；完整字段见[网关配置参考](../config/gateway.md) |
 
 **请求示例**
@@ -424,6 +429,7 @@ curl -X PUT "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=tea
   "protocol": "chat",
   "base_url": "https://api.openai.com/v1",
   "append_endpoint_path": true,
+  "models_url": null,
   "key_header": "authorization",
   "auth_mode": "managed",
   "models": [],
@@ -437,7 +443,7 @@ curl -X PUT "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=tea
 }
 ```
 
-**返回字段**：保存后的可编辑上游视图（含 `has_api_key`、`header_names`、`revision`）。常见错误：`403 management_key_required`、`422 invalid_configuration`（绝不回显提交的凭据）。
+**返回字段**：保存后的可编辑上游视图（含 `has_api_key`、`header_names`、`revision`）。常见错误：`403 management_key_required`、`422 invalid_configuration`（绝不回显提交的凭据）、`422 upstream_address_blocked`（[上游地址限制](../../agents/gateway/operations.md#upstream-egress)）。
 **SDK**：仅 HTTP。
 
 ### 删除上游
@@ -475,7 +481,7 @@ curl -X DELETE "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=
 
 `POST /context/admin/upstreams/{identifier}/test` · 权限：`写权限（已配管理密钥时须携带）`
 
-执行连通性测试（`{}`，请求 `GET /v1/models`）或轻量非流式生成测试（`{"model": "<名称>"}`，解析别名并附加允许的 OpenViking 工具）。超时取 `min(upstream_timeout_seconds, 60s)`。
+执行连通性测试（`{}`，请求 `GET /v1/models`，设置了 `models_url` 时请求该地址）或轻量非流式生成测试（`{"model": "<名称>"}`，解析别名并附加允许的 OpenViking 工具）。超时取 `min(upstream_timeout_seconds, 60s)`。
 
 **请求参数**
 
@@ -506,14 +512,14 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/test" \
 }
 ```
 
-**返回字段**：`ok`、`kind`（`"connection"` / `"model"`）、可选 `status`、`reason`、`url`，失败时附 `response`（`http_version`、`status`、`reason`、`headers`、上限 16 KiB 的 `body` 及可选 `truncated`）。连接测试 `reason`：`passed` / `models_unavailable` / `rate_limited`（`ok: true`），或 `exact_endpoint_untestable`、`upstream_key_missing`、`upstream_key_rejected`、`invalid_response`、`model_request_rejected`、`upstream_unavailable`（`ok: false`）。模型测试额外校验 `coding_plan_blocked`，且 `rate_limited` 与 `404`/`405` 返回 `ok: false`。
+**返回字段**：`ok`、`kind`（`"connection"` / `"model"`）、可选 `status`、`reason`、`url`，失败时附 `response`（`http_version`、`status`、`reason`、`headers`、上限 16 KiB 的 `body` 及可选 `truncated`）。连接测试 `reason`：`passed` / `models_unavailable` / `rate_limited`（`ok: true`），或 `exact_endpoint_untestable`、`upstream_key_missing`、`upstream_key_rejected`、`invalid_response`、`model_request_rejected`、`upstream_address_blocked`、`upstream_unavailable`（`ok: false`）。模型测试收到 1 MiB 以内、符合协议的回复即通过，包括只有推理、工具调用或在 Token 上限处截断的回复。模型测试额外校验 `coding_plan_blocked`，且 `rate_limited` 与 `404`/`405` 返回 `ok: false`。
 **SDK**：仅 HTTP。
 
 ### 拉取上游模型列表
 
 `POST /context/admin/upstreams/{identifier}/models` · 权限：`写权限（已配管理密钥时须携带）`
 
-向已保存上游发起单次不翻页的模型列表 `GET`（Chat/Responses 追加 `/models`；Anthropic 追加 `/v1/models?limit=1000` 并默认附 `anthropic-version: 2023-06-01`；响应体上限 1 MiB，超时取 `min(upstream_timeout_seconds, 60s)`），不修改已存配置。
+向已保存上游发起单次不翻页的模型列表 `GET`（Chat/Responses 追加 `/models`；Anthropic 追加 `/v1/models?limit=1000` 并默认附 `anthropic-version: 2023-06-01`；设置了 `models_url` 时原样使用该地址；响应体上限 1 MiB，超时取 `min(upstream_timeout_seconds, 60s)`），不修改已存配置。
 
 **请求参数**
 
@@ -545,14 +551,14 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/models" \
 }
 ```
 
-**返回字段**：`ok`、`reason`、`url`、`kind`（`"models"`）、去重后的 `models`（`string[]`）、可选 `status` 与 `truncated`（`has_more` 或超过 1 MiB 时为 `true`）。与连接测试不同，`models_unavailable` 和 `rate_limited` 均返回 `ok: false`。上游不存在返回 `404 not_found`。
+**返回字段**：`ok`、`reason`、`url`、`kind`（`"models"`）、去重后的 `models`（`string[]`）、可选 `status` 与 `truncated`（`has_more` 或超过 1 MiB 时为 `true`）。与连接测试不同，`models_unavailable` 和 `rate_limited` 均返回 `ok: false`；地址被 `upstream_egress: public` 拒绝时返回 `upstream_address_blocked`。上游不存在返回 `404 not_found`。
 **SDK**：仅 HTTP。
 
 ### 导入服务端 VLM 配置
 
 `POST /context/admin/upstreams/import-vlm` · 权限：`管理密钥（未设时限嵌入部署 Root）`
 
-将嵌入部署的 OpenViking 服务端 VLM 凭据导入目标账号，固定生成 ID `vlm-<credential id>`。重复导入会刷新服务端来源字段（`base_url`、`api_key`、`headers`、`protocol`、`vendor`、`coding_plan`、`append_endpoint_path`、`key_header`），保留网关侧编辑的字段（`name`、`enabled`、`priority`、`models`、`aliases`、`context_windows`、`allow_coding_plan`、`failover`、`prices`、`currency`）。
+将嵌入部署的 OpenViking 服务端 VLM 凭据导入目标账号，固定生成 ID `vlm-<credential id>`。重复导入会刷新服务端来源字段（`base_url`、`api_key`、`headers`、`protocol`、`vendor`、`coding_plan`、`append_endpoint_path`、`key_header`），保留网关侧编辑的字段（`name`、`enabled`、`priority`、`models`、`aliases`、`context_windows`、`allow_coding_plan`、`failover`、`prices`、`currency`）。`models_url` 会重置为 `null`。
 
 **请求参数**
 
@@ -592,7 +598,7 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/import-vlm" \
 }
 ```
 
-**返回字段**：`imported`、`needs_confirmation`（需显式开启 `allow_coding_plan: true` 的 Coding Plan 上游）与 `skipped`（`reason`：`"openai_codex"`、`"litellm_no_api_base"`、`"litellm_unsupported_route"` 或 `"invalid_configuration"`）。独立网关返回 `404 vlm_import_unavailable`，无权限返回 `403 vlm_import_forbidden`。
+**返回字段**：`imported`、`needs_confirmation`（需显式开启 `allow_coding_plan: true` 的 Coding Plan 上游）与 `skipped`（`reason`：`"openai_codex"`、`"litellm_no_api_base"`、`"litellm_unsupported_route"`、`"upstream_address_blocked"` 或 `"invalid_configuration"`）。独立网关返回 `404 vlm_import_unavailable`，无权限返回 `403 vlm_import_forbidden`。
 **SDK**：仅 HTTP。
 
 ## 上下文配置
@@ -1029,6 +1035,46 @@ curl -X DELETE "http://127.0.0.1:1933/context/admin/account/data?account_id=team
 **返回字段**：`deleted`（`true`）。非 root 调用返回 `403 forbidden`。
 **SDK**：仅 HTTP。
 
+## 前置服务上游检查 {#host-upstream-checks}
+
+`POST /context/host/upstreams/test` · `POST /context/host/upstreams/models` · 权限：`无需凭证（须用网络策略只放行前置服务）`
+
+开启 [`host_routing: true`](../../agents/gateway/operations.md#host-routing) 后，前置服务可检查网关尚未保存的上游。结果与[测试上游](#测试上游连接或模型)和[拉取模型](#拉取上游模型列表)相同，但不附加 OpenViking 工具，且 Claude 订阅令牌以 `reason: "oauth_credential_unsupported"` 报告。检查不写入任何内容：不保存上游、不写请求记录、不在日志中记录密钥。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `upstream` | Body | object | 是 | `—` | 与 `X-OpenViking-Upstreams` 条目字段相同（`id` 可选） |
+| `model` | Body | string | 否 | `null` | 传入时执行模型测试而非连接测试；`/models` 忽略此字段 |
+
+**请求示例**
+
+```bash
+curl -X POST "http://127.0.0.1:1935/context/host/upstreams/test" \
+  -H "Content-Type: application/json" \
+  -d '{"upstream": {"protocol": "chat", "base_url": "https://models.example.com/v1", "api_key": "<provider-key>"}, "model": "example-model"}'
+
+curl -X POST "http://127.0.0.1:1935/context/host/upstreams/models" \
+  -H "Content-Type: application/json" \
+  -d '{"upstream": {"protocol": "chat", "base_url": "https://models.example.com/v1", "api_key": "<provider-key>"}}'
+```
+
+**返回示例**
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "url": "https://models.example.com/v1/chat/completions",
+  "kind": "model",
+  "reason": "passed"
+}
+```
+
+**返回字段**：同上。请求体无效时返回 `422 invalid_configuration`，最多指出字段名。
+**SDK**：仅 HTTP。
+
 ## 错误码（`reason`）
 
 程序应按稳定的顶层 `reason` 字段分支处理，勿依赖英文 `detail`。未归类错误记为 `openviking_http_<status>` 或 `gateway_http_<status>`；网关未启用时返回 `404`。
@@ -1043,6 +1089,7 @@ curl -X DELETE "http://127.0.0.1:1933/context/admin/account/data?account_id=team
 | 404 | `not_found`、`vlm_import_unavailable` | 对象不存在/不可见，或独立网关调用 VLM 导入 |
 | 409 | `in_use`（含 `key_count`）、`user_key_unreadable` | 对象仍被密钥引用，或目标用户密钥仅存哈希需传 `openviking_key` |
 | 422 | `invalid_configuration` | 请求体或 `base_url` 非法（绝不回显凭据） |
+| 422 | `upstream_address_blocked` | `upstream_egress: public` 下 `base_url` 或 `models_url` 不是 HTTPS 或为非公网 IP |
 | 503 | `openviking_unavailable`、`openviking_unreachable`、`openviking_timeout`、`openviking_version_mismatch`（含 `required_version`） | OpenViking 不可达、超时，或版本低于独立网关要求 |
 
 ### 模型路由错误
@@ -1052,7 +1099,7 @@ curl -X DELETE "http://127.0.0.1:1933/context/admin/account/data?account_id=team
 | 来源 | HTTP 与 `reason` |
 |---|---|
 | `openviking` | `401` `openviking_key_invalid`、`openviking_identity_missing`；`402` `openviking_not_ordered`；`403` `openviking_forbidden`、`root_key_not_allowed`、`trusted_mode_unsupported`；`429` `openviking_rate_limited`；`503` `openviking_unavailable`、`openviking_timeout`、`openviking_version_mismatch`、`secret_seal_failed`；`502` `secret_unseal_failed`；不定 `openviking_error` |
-| `gateway` | `400` `model_missing`、`context_override_invalid`、`peer_invalid`、`session_prefix_invalid`、`secret_seal_invalid_request`；`401` `gateway_key_invalid`、`credential_conflict`、`upstream_key_missing`；`403` `oauth_credential_unsupported`、`model_not_allowed`、`context_override_not_allowed`、`policy_unavailable`、`upstream_url_not_allowed`、`response_upstream_disallowed`、`coding_plan_disabled`；`404` `no_matching_upstream`、`upstream_endpoint_mismatch`、`response_unknown`；`413` `body_too_large`；`415` `compressed_body_unsupported`；`500` `internal_error`；`502` `tool_loop_limit`；`503` `store_unavailable`、`gateway_overloaded`（附 `Retry-After: 1`）；`504` `tool_loop_timeout` |
+| `gateway` | `400` `model_missing`、`context_override_invalid`、`host_upstreams_invalid`、`host_profile_invalid`、`peer_invalid`、`session_prefix_invalid`、`secret_seal_invalid_request`；`401` `gateway_key_invalid`、`credential_conflict`、`upstream_key_missing`；`403` `oauth_credential_unsupported`、`model_not_allowed`、`context_override_not_allowed`、`policy_unavailable`、`upstream_url_not_allowed`、`upstream_address_blocked`、`response_upstream_disallowed`、`coding_plan_disabled`；`404` `no_matching_upstream`、`upstream_endpoint_mismatch`、`response_unknown`；`413` `body_too_large`；`415` `compressed_body_unsupported`；`500` `internal_error`；`502` `tool_loop_limit`；`503` `store_unavailable`、`gateway_overloaded`（附 `Retry-After: 1`）；`504` `tool_loop_timeout` |
 | `upstream` | `502` `upstream_unreachable`、`upstream_disconnected`、`tool_upstream_invalid`、`tool_upstream_incomplete`、`tool_upstream_stream_error`、`tool_call_invalid`；`504` `upstream_timeout` |
 
 ## 相关文档
