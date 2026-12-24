@@ -361,13 +361,34 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
 // here they sit next to the line they lead up to, so whom it answers can be
 // read off them. They are history, not inputs: no event= to decide on, but a
 // message_id= to reply or react to (a held line is shown nowhere else), and each one
-// clipped. At most CONTEXT_MAX, and never fewer than CONTEXT_MIN
-// when the chat has that many, so a busy chat still shows what led up to it.
+// clipped. On returning to a scope, pad sparse increments with older lines.
 const CONTEXT_MAX = 20;
-const CONTEXT_MIN = 2;
+const CONTEXT_IDLE_MS = 30 * 60_000;
+const CONTEXT_COLD_MIN = 5;
+const CONTEXT_RETURN_MIN = 2;
 const THREAD_ROOT_THRESHOLD = 5;
 const CONTEXT_CHARS = 200;
 const NOT_SAID = new Set(['reaction', 'recall', 'card_action']);
+
+// One per harness, in delivery order. Held messages never advance the clock.
+// Keep the map ordered by last use so expired scopes can be dropped from the front.
+export class ContextPadding {
+  recent = new Map();
+  previous = null;
+
+  next(scope, now = Date.now()) {
+    for (const [key, at] of this.recent) {
+      if (now - at < CONTEXT_IDLE_MS) break;
+      this.recent.delete(key);
+    }
+    const active = this.recent.delete(scope);
+    const continuous = this.previous === scope;
+    this.recent.set(scope, now);
+    this.previous = scope;
+    if (!active) return CONTEXT_COLD_MIN;
+    return continuous ? 0 : CONTEXT_RETURN_MIN;
+  }
+}
 
 export function scopeContext(store, event, inboundSeq, options = {}) {
   if (event.chatType !== 'group' || !event.chatId || NOT_SAID.has(event.messageType)) return '';
@@ -379,10 +400,10 @@ export function scopeContext(store, event, inboundSeq, options = {}) {
   }
 }
 
-function contextBlock(store, event, inboundSeq, { isOwner = () => false, canList = false, config = null }) {
+function contextBlock(store, event, inboundSeq, { min = CONTEXT_COLD_MIN, isOwner = () => false, canList = false, config = null }) {
   const threadId = event.threadId ?? null;
   const { rows, total } = store.catchUp({
-    scopeKey: event.scopeKey, chatId: event.chatId, threadId, inboundSeq, limit: CONTEXT_MAX, min: CONTEXT_MIN,
+    scopeKey: event.scopeKey, chatId: event.chatId, threadId, inboundSeq, limit: CONTEXT_MAX, min,
   });
   let lines = rows.map((item) => contextLine(store, item, isOwner));
   if (threadId && rows.length < THREAD_ROOT_THRESHOLD && event.threadRootId) {

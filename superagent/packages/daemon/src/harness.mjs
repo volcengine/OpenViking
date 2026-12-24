@@ -4,7 +4,7 @@
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
-import { BOT_SENDERS, formatInboundLine, groupExternal, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
+import { BOT_SENDERS, ContextPadding, formatInboundLine, groupExternal, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
 import { opaqueRef, safeError } from './logger.mjs';
 import { parseProtocolLine } from './connectors/protocol.mjs';
 import { isGated } from './listen.mjs';
@@ -60,6 +60,8 @@ function inputMeta(event, { owner = false, mention = null } = {}) {
 // (slash commands, roster warm-up, burst batching) run only on eligible events.
 // Provider decoding and outbound actions live outside this input pipeline.
 export class Harness {
+  contextPadding = new ContextPadding();
+
   constructor({
     config,
     store,
@@ -359,7 +361,9 @@ export class Harness {
         ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, inbound.seq) } : {}),
     });
     const hint = event.chatId ? this.taskHint?.(event, { owner, seq: inbound.seq }) ?? '' : '';
+    const min = this.contextPadding.next(event.scopeKey);
     const block = context ? scopeContext(this.store, event, inbound.seq, {
+      min,
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, {

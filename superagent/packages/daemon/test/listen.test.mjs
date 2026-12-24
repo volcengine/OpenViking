@@ -177,6 +177,29 @@ const msgs = (items) => items.map((item) => item.text.match(/message_id=(\S+)/)[
 const contextBlocks = (items) => items.filter((item) => item.text.includes('[daemon context')).length;
 
 describe('listen gate in the harness', () => {
+  it('pads only on return or after 30 minutes, keeping held lines as increments', async (t) => {
+    let clock = Date.now();
+    t.mock.method(Date, 'now', () => clock);
+    const { delivered, receive } = setup(t, { listen: { '*': 'mention' } });
+    const wake = async (messageId, chatId = 'oc_a') => {
+      await receive(group({ chatId, messageId, content: 'Vika 看看' }));
+      assert.equal(msgs(delivered).at(-1), messageId);
+      return [...delivered.at(-1).text.matchAll(/^- .*?message_id=(\S+):/gm)].map((m) => m[1]);
+    };
+    for (let i = 1; i <= 6; i += 1) assert.deepEqual(await wake(`a${i}`), []);
+    await receive(group({ chatId: 'oc_b', messageId: 'b_held', content: '早' }));
+    await receive(group({ chatId: 'oc_a', messageId: 'a_held', content: '早' }));
+    assert.deepEqual(await wake('a7'), ['a_held']);
+    assert.deepEqual(await wake('b1', 'oc_b'), ['b_held']);
+    assert.deepEqual(await wake('a8'), ['a_held', 'a7']);
+    clock += 30 * 60_000 - 1;
+    assert.deepEqual(await wake('a9'), []);
+    clock += 29 * 60_000;
+    await receive(group({ chatId: 'oc_a', messageId: 'a_quiet', content: '午饭吃啥' }));
+    clock += 60_000;
+    assert.deepEqual(await wake('a10'), ['a_held', 'a7', 'a8', 'a9', 'a_quiet']);
+  });
+
   it('stores a held line as context only: no input, journaled, never fencing a reply', async (t) => {
     const { store, delivered, receive, listenOf, time } = setup(t, { listen: { '*': 'mention' } });
     await receive(group({ messageId: 'om_asked', content: '@_user_1 看下', mentions: [{ key: '@_user_1', id: BOT, name: 'Vika' }] }));
