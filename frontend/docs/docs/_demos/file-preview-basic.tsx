@@ -1,7 +1,7 @@
 import { Button } from '@arco-design/web-react';
 
 import { useState } from 'react';
-import { useLang } from '@rspress/core/runtime';
+import { getI18n } from '@openviking/react/i18n';
 import { FilePreview } from '@openviking/react/components/file-preview';
 import type {
   FilePreviewActions,
@@ -96,7 +96,7 @@ const diagramSvg =
   );
 
 export default function FilePreviewBasic() {
-  const lang = useLang() === 'zh' ? 'zh-CN' : 'en-US';
+  const lang = getI18n().language?.startsWith('zh') ? 'zh-CN' : 'en-US';
   const t = COPY[lang];
   const [activeHint, setActiveHint] = useState('');
   // 正文按语言分别保存：切换语言时展示该语言的初始正文，编辑过的内容不丢。
@@ -272,8 +272,8 @@ export default function FilePreviewBasic() {
        * matching the host, so the component sits flush and it is obvious which
        * spacing belongs to which.
        */}
-      <div className="ov-demo-surface" style={{ height: 560 }}>
-        <FilePreview tabs={tabs} locale={lang} aria-label={t.previewLabel} />
+      <div className="ov-demo-surface" style={{ height: 800 }}>
+        <FilePreview tabs={tabs} aria-label={t.previewLabel} />
       </div>
       {/* 示例自己的说明与操作回执，不属于组件。用主题变量而不是写死灰值，
           暗色下才可读。 */}

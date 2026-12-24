@@ -15,6 +15,10 @@ _memory_source_task_ids = ContextVar("metric_memory_source_task_ids", default=No
 _memory_batch_context: ContextVar[dict[str, Any] | None] = ContextVar(
     "metric_memory_batch_context", default=None
 )
+_understanding_context: ContextVar[dict[str, Any] | None] = ContextVar(
+    "metric_understanding_context", default=None
+)
+_UNDERSTANDING_EVENTS = {"understanding_call", "understanding_parse_usage"}
 
 
 def get_memory_type():
@@ -59,6 +63,21 @@ def bind_memory_batch(ctx, task_ids):
         yield
     finally:
         _memory_batch_context.reset(token)
+
+
+@contextmanager
+def bind_understanding_context(ctx, *, task_bound=True):
+    """Use the resource caller's identity for Understanding events."""
+    fields = {
+        "account_id": ctx.account_id,
+        "user_id": ctx.user.user_id,
+        "task_bound": task_bound,
+    }
+    token = _understanding_context.set(fields)
+    try:
+        yield
+    finally:
+        _understanding_context.reset(token)
 
 
 @contextmanager
@@ -154,4 +173,26 @@ def event_context(name):
             }.get(context.task_type, "unknown")
     if name == "embedding.call":
         fields["usage_purpose"] = _embedding_purpose.get()
+    elif name in _UNDERSTANDING_EVENTS:
+        from .token_sources import (
+            _usage_purpose,
+            get_dashboard_token_source_type,
+            get_model_source_type,
+        )
+
+        owner = _understanding_context.get()
+        if owner is not None:
+            if not owner["task_bound"]:
+                fields = {}
+            fields.update(account_id=owner["account_id"], user_id=owner["user_id"])
+        task_type = fields.get("task_type") or ""
+        source_type = get_model_source_type(task_type)
+        if source_type in ("unknown", "other"):
+            dashboard_source = get_dashboard_token_source_type(task_type)
+            source_type = task_type
+            if dashboard_source and dashboard_source not in ("unknown", "other"):
+                source_type = dashboard_source
+        fields["usage_purpose"] = _usage_purpose(name, {"source_type": source_type})
+        if name == "understanding_call":
+            fields["source_type"] = source_type or "unknown"
     return fields

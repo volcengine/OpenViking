@@ -3,12 +3,11 @@ import type { AgentConnectCatalogItem } from './catalog.js';
 
 export function decorateAgentConnectItem(
   item: AgentConnectCatalogItem,
-  showOverseasTag?: boolean,
+  showOverseasTag = false,
 ) {
   const defaultOverseas = item.id === 'codex' || item.id === 'claude-code';
   const overseas = item.overseas ?? (defaultOverseas ? 'default' : undefined);
-  const showTag = !!overseas && (showOverseasTag ?? overseas === 'default');
-  if (!showTag) {
+  if (!showOverseasTag || !overseas) {
     return item;
   }
   const label = i18next.t('overseas', '境外');

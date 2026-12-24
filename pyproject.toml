@@ -232,7 +232,7 @@ opengauss = [
 ]
 
 pgvector = [
-    "psycopg2-binary>=2.9,<3",
+    "psycopg[binary,pool]>=3.2,<4",
 ]
 
 [project.urls]

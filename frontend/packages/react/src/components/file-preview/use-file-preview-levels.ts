@@ -30,7 +30,7 @@ export function useFilePreviewLevels(selected: FilePreviewTab) {
       return;
     if (selected.activeLevelKey === undefined)
       setKeys((current) => ({ ...current, [selected.key]: key }));
-    selected.onLevelChange?.(key);
+    selected.onActiveLevelChange?.(key);
   }
   return { tab, levelKey: level?.key, selectLevel };
 }

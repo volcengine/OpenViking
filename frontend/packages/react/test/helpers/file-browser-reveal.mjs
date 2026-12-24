@@ -19,8 +19,8 @@ function Host({ handle, controlled }) {
   return h(FileBrowser, {
     ref: handle,
     rootUri: ROOT,
-    dashboardKinds: [],
-    ...(controlled ? { uri, onUriChange: setUri } : {}),
+    slots: { dashboard: null },
+    ...(controlled ? { uri, onNavigate: ({ uri }) => setUri(uri) } : {}),
   });
 }
 function render(fetch, handle, controlled = false, accountId) {
@@ -29,7 +29,7 @@ function render(fetch, handle, controlled = false, accountId) {
     null,
     h(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test', accountId },
+      { fetch, baseUrl: 'https://ov.test', accountId },
       h(Host, { handle, controlled }),
     ),
   );

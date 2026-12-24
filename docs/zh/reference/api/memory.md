@@ -1,5 +1,5 @@
 ---
-description: 长期记忆存储结构、记忆提取变更审计、旧版召回、规则入口及 Agent 进化查询的 HTTP API 参考。
+description: 长期记忆存储结构、记忆提取变更审计、规则入口及 Agent 进化查询的 HTTP API 参考。
 ---
 
 # 记忆与 Agent 进化 API
@@ -12,7 +12,6 @@ description: 长期记忆存储结构、记忆提取变更审计、旧版召回�
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| `POST` | `/api/v1/search/recall` | `USER / ADMIN` | 已弃用：基于 `POST /api/v1/search/search`（`mode="context"`）的兼容预设 |
 | `POST` | `/api/v1/compile` | `USER / ADMIN` | 提交后台规则编译任务（[规则 API](rules.md)） |
 | `POST` | `/api/v1/rules/search` | `USER / ADMIN` | 检索适用于当前任务的 active 规则（[规则 API](rules.md)） |
 | `GET` | `/api/v1/agent-evolution/experiences/trajectories?experience_uri={experience_uri}` | `USER / ADMIN` | 分页列出显式读取过指定 Experience 的轨迹 |
@@ -50,70 +49,6 @@ description: 长期记忆存储结构、记忆提取变更审计、旧版召回�
   "summary": {"total_adds": 1, "total_updates": 1, "total_deletes": 1, "total_skipped": 1}
 }
 ```
-
-## 记忆召回
-
-### 召回上下文（已弃用）
-
-`POST /api/v1/search/recall` · 权限：`USER / ADMIN`
-
-已弃用的兼容预设，底层转发至 `POST /api/v1/search/search`（`mode="context"`）并叠加 `purpose="coding"` 与 v1 默认值。响应头包含 `Deprecation: true` 与 `Link: </api/v1/search/search>; rel="successor-version"`；新接入请直接调用[检索 API](retrieval.md)（服务端 MCP 同样以 `search(mode="context")` 暴露，无独立 `recall` 工具）。
-
-**请求参数**
-
-| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
-|---|---|---|---|---|---|
-| `query` | Body | string | 是 | — | 召回查询文本 |
-| `quotas` | Body | object \| `null` | 否 | v1 默认值 | 各分类配额上限，覆盖合并至 v1 默认值；显式传 `null` 改用 `purpose` 预设 |
-| `max_chars` | Body | int | 否 | `6500` | 旧版 v1 别名：未传 `max_tokens` 时折算为 `max(64, round(max_chars / 4))` |
-| `min_score` | Body | float | 否 | `0.1` | 旧版 v1 别名：未传 `score_threshold` 时映射为最低分阈值 |
-| `render` | Body | bool \| `"full"` \| `"compact"` | 否 | `true` | 旧版 v1 别名：`false` 不渲染文本；`"compact"` 映射为 `detail="abstract"` |
-| `session_id` | Body | string | 否 | `null` | 用于查询扩展与跨轮去重的会话 ID |
-| `query_expansion` | Body | `"off"` \| `"auto"` | 否 | `"auto"` | 有界会话查询扩展开关 |
-| `max_tokens` | Body | int | 否 | `1600` | token 预算（`64`–`32000`，覆盖 `max_chars`） |
-| `purpose` | Body | `"chat"` \| `"coding"` | 否 | `"coding"` | `quotas` 为 `null` 时使用的配额预设 |
-| `detail` | Body | string \| object | 否 | `null` | 全局或分分类的展开层级上限（`abstract`、`overview`、`full`） |
-| `score_threshold` | Body | float | 否 | `0.1` | 最低相关性分数（覆盖 `min_score`） |
-| `dedup_turns` | Body | int | 否 | `5`（有会话）/ `0` | 后续 N 次召回跳过已返回 URI（`0`–`100`） |
-| `exclude_uris` | Body | string[] | 否 | `[]` | 无状态排除 URI 列表（最多 200 个） |
-| `peer_scope` | Body | `"actor"` \| `"all"` | 否 | `"all"` | Peer 可见范围 |
-| `other_peer_penalty` | Body | float \| object | 否 | `null` | 非当前 Peer 命中的降权系数 |
-| `rewrite` | Body | bool \| `"auto"` | 否 | `false` | 服务端摘要改写开关 |
-| `rewrite_max_bullets` | Body | int | 否 | `6` | 摘要要点上限（`1`–`20`） |
-| `telemetry` | Body | bool \| object | 否 | `false` | 是否返回操作遥测摘要 |
-
-**请求示例**
-
-```bash
-curl -X POST http://localhost:1933/api/v1/search/recall \
-  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
-  -d '{"query": "部署鉴权规范", "session_id": "a1b2c3d4", "max_tokens": 1600}'
-```
-
-**返回示例**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "entries": [
-      {"uri": "viking://user/alice/memories/preferences/auth.md", "category": "preferences", "score": 0.78, "detail": "abstract", "text": "优先使用 Bearer API Key。", "origin": "self"}
-    ],
-    "rendered": "<memory uri=\"viking://user/alice/memories/preferences/auth.md\" type=\"preferences\" score=\"0.78\" detail=\"abstract\">\n优先使用 Bearer API Key。\n</memory>",
-    "digest": "",
-    "stats": {
-      "candidates": 6,
-      "returned": 1,
-      "max_tokens": 1600,
-      "used_tokens": 48,
-      "deprecated": {"endpoint": "/api/v1/search/recall", "successor": "/api/v1/search/search", "successor_body": {"mode": "context"}, "aliases_used": []}
-    }
-  }
-}
-```
-
-**返回字段**：与 `POST /api/v1/search/search`（`mode="context"`）结构一致，另附 `stats.deprecated`（`endpoint`、`successor`、`successor_body`、`aliases_used`）。常见错误：`400 INVALID_ARGUMENT`（未知顶层字段或未知 `quotas`/`detail` 键）。
-**SDK**：仅 HTTP（已弃用，请迁移至 `search` 的 `mode="context"`）
 
 ## 规则（Beta）
 

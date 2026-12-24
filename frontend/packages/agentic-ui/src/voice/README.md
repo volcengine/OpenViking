@@ -1,21 +1,13 @@
-# @ark-design/ui/voice
+# @openviking/agentic-ui/voice
 
-UI 包内独立组织的浏览器语音模块，包含实时双工通话、录音与播放、打断、静音、实时转写和语音识别。源码不依赖 Sender、Arco 或 Runtime，应用自行提供界面、鉴权地址和消息存储。安装和发布均使用 `@ark-design/ui`，没有单独的语音 npm 包。
-
-当前为首发前内部版本，可先构建并使用本地 tarball 验证：
-
-```bash
-pnpm --filter @ark-design/ui build
-cd packages/ui
-npm pack --pack-destination /tmp
-```
+UI 包内独立组织的浏览器语音模块，包含实时双工通话、录音与播放、打断、静音、实时转写和语音识别。源码不依赖 Sender、Arco 或 Runtime，应用自行提供界面、鉴权地址和消息存储。该模块仅供仓内按需接入。
 
 ## React 实时语音
 
-React 18 及以上使用 `@ark-design/ui/voice/react`。接口会在卸载时断开连接，释放录音和播放资源。
+React 19 使用 `@openviking/agentic-ui/voice/react`。接口会在卸载时断开连接，释放录音和播放资源。
 
 ```tsx
-import { useDoubaoRealtimeVoice } from "@ark-design/ui/voice/react";
+import { useDoubaoRealtimeVoice } from "@openviking/agentic-ui/voice/react";
 
 function VoiceCall({ resolveUrl }: { resolveUrl: () => Promise<string> }) {
   const voice = useDoubaoRealtimeVoice({ resolveUrl });
@@ -42,7 +34,7 @@ function VoiceCall({ resolveUrl }: { resolveUrl: () => Promise<string> }) {
 ## 语音识别
 
 ```tsx
-import { useSpeechRecognition } from "@ark-design/ui/voice/react";
+import { useSpeechRecognition } from "@openviking/agentic-ui/voice/react";
 import { useState } from "react";
 
 function Dictation({ serviceUrl }: { serviceUrl: string }) {
@@ -66,10 +58,10 @@ function Dictation({ serviceUrl }: { serviceUrl: string }) {
 
 ## 无 React 使用
 
-`@ark-design/ui/voice` 子入口不加载 React，也不访问麦克风。普通 JavaScript 应用可使用 `DoubaoRealtimeVoiceSession`：
+`@openviking/agentic-ui/voice` 子入口不加载 React，也不访问麦克风。普通 JavaScript 应用可使用 `DoubaoRealtimeVoiceSession`：
 
 ```ts
-import { DoubaoRealtimeVoiceSession } from "@ark-design/ui/voice";
+import { DoubaoRealtimeVoiceSession } from "@openviking/agentic-ui/voice";
 
 const session = new DoubaoRealtimeVoiceSession({ resolveUrl });
 const unsubscribe = session.subscribe(() => render(session.getSnapshot()));
@@ -83,6 +75,6 @@ await session.dispose();
 
 ## 与 UI 的关系
 
-`@ark-design/ui` 在同一个 npm 包内提供语音模块、`Sender.useVoice` / `useSenderVoice`、输入框草稿适配和可视化控件，现有接入无需修改。仅需要语音能力的应用使用上述子入口，无需导入 Sender 或组件样式。Runtime 旧入口保留兼容；新接入使用 UI 的语音子入口。
+`@openviking/agentic-ui` 在同一个 npm 包内提供语音模块、`Sender.useVoice` / `useSenderVoice`、输入框草稿适配和可视化控件，现有接入无需修改。仅需要语音能力的应用使用上述子入口，无需导入 Sender 或组件样式。Runtime 旧入口保留兼容；新接入使用 UI 的语音子入口。
 
-本地验证：`pnpm --filter @ark-design/ui test`、`typecheck`、`build`、`test:package` 和 `test:package:voice`。
+本地验证：`pnpm --filter @openviking/agentic-ui test`、`typecheck`、`build`、`test:package` 和 `test:package:voice`。

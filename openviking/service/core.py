@@ -293,11 +293,18 @@ class OpenVikingService:
             if isinstance(account_store, dict)
             else getattr(account_store, "params", None)
         )
-        if provider == "redis_mysql":
-            from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
+        from openviking.server.store_assembly import (
+            REDIS_ACCOUNT_PROVIDERS,
+            redis_account_store_class,
+        )
 
-            required_cache_instances["Redis MySQL Account Store"] = (
-                RedisMySQLAccountStore.cache_instance_from_params(params)
+        if (
+            isinstance(provider, str)
+            and (provider := provider.strip().lower()) in REDIS_ACCOUNT_PROVIDERS
+        ):
+            store_class = redis_account_store_class(provider)
+            required_cache_instances[f"Redis {store_class._database_label} Account Store"] = (
+                store_class.cache_instance_from_params(params)
             )
         binding_config, self._encryptor = build_runtime_ragfs_binding_config(
             self._config,

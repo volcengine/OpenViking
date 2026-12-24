@@ -4,7 +4,7 @@ description: "为 Hermes Agent 配置 OpenViking 持久上下文。"
 
 # Hermes
 
-> **推荐通过 [OpenViking 网关](gateway/overview.md) 接入。** 关掉下面的插件，把模型的 Base URL 指向网关、API Key 换成网关密钥，网关会为新用户消息召回上下文并保存对话。[上游](gateway/studio-management.md#upstreams)要自带服务商 API Key，订阅登录无法走网关。配置见[把客户端接入 OpenViking 网关](gateway/connect-clients.md#openclaw-and-hermes)，从零开始见[网关快速上手](gateway/overview.md)，两种方式的取舍见[网关还是插件](gateway/overview.md#gateway-or-plugin)，官网介绍见 [openviking.ai/gateway](https://openviking.ai/gateway)。
+> **推荐通过 [OpenViking 上下文 API](gateway/overview.md) 接入。** 关掉下面的插件，把模型的 Base URL 指向网关、API Key 换成网关密钥，网关会为新用户消息召回上下文并保存对话。[上游](gateway/studio-management.md#upstreams)要自带服务商 API Key，订阅登录无法走网关。配置见[把客户端接入 OpenViking 上下文 API](gateway/connect-clients.md#openclaw-and-hermes)，从零开始见[网关快速上手](gateway/overview.md)，两种方式的取舍见[网关还是插件](gateway/overview.md#gateway-or-plugin)，官网介绍见 [openviking.ai/gateway](https://openviking.ai/gateway)。
 
 为 [Hermes Agent](https://hermes-agent.nousresearch.com/) 配置 OpenViking 持久上下文。
 

@@ -311,7 +311,7 @@ On `resume`, the hook injects the profile block. If the OV session was already c
 
 The `UserPromptSubmit` hook adapts the Codex prompt/session payload and calls the shared
 `buildRecallBlockDetailed()` pipeline. The shared core owns context search,
-legacy `/recall`, raw-search fallback, ranking, injection budgets, digest selection,
+raw-search fallback, ranking, injection budgets, digest selection,
 compression caching and URI repair. Codex owns the `cx-<safe-session-id>` mapping,
 model/profile selection, CLI execution and the hook deadline.
 
@@ -368,9 +368,7 @@ Config knobs:
 
 Recall now asks the server to assemble the context block in one request
 (`POST /api/v1/search/search` with `mode="context"`), so budgeting, detail tiers
-and cross-turn dedup are shared with every other harness. Deployments without
-that endpoint fall back to `/api/v1/search/recall`, and that outcome is cached so
-only the first turn pays for the probe. Server-owned Context defaults are omitted
+and cross-turn dedup are shared with every other harness. Server-owned Context defaults are omitted
 unless explicitly configured, so the plugin follows the server instead of copying
 values such as `limit=10` or `max_tokens=1600`. An explicit legacy `recallLimit`
 is converted to per-category coding quotas, not a final result cap. Values

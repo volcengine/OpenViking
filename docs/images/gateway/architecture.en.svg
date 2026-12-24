@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1100" viewBox="0 0 1600 1100">
 <rect x="0" y="0" width="1600" height="1100" rx="20" fill="#FFFFFF" stroke="none" stroke-width="0"/>
-<text x="40" y="52" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Where OpenViking Gateway runs and where its data lives</text>
+<text x="40" y="52" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Where OpenViking Context API runs and where its data lives</text>
 <text x="40" y="142" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="17" font-weight="700" fill="#3370FF" text-anchor="start">Clients</text>
 <rect x="40" y="160" width="220" height="64" rx="10" fill="#EAF2FF" stroke="#3370FF" stroke-width="1.5"/>
 <text x="150" y="198" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">Claude Code · Codex</text>
@@ -27,7 +27,7 @@
 <text x="435" y="204" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="17" font-weight="700" fill="#1F2329" text-anchor="middle">Server port</text>
 <text x="435" y="227" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="16" font-weight="600" fill="#6425D0" text-anchor="middle">:1933</text>
 <text x="435" y="266" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="14" font-weight="700" fill="#7F3BF5" text-anchor="middle">Gateway paths</text>
-<text x="435" y="288" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">/gateway/</text>
+<text x="435" y="288" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">/context/</text>
 <text x="435" y="308" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">Model APIs</text>
 <text x="435" y="328" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">Tool uploads</text>
 <text x="435" y="348" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">Management API</text>
@@ -39,7 +39,7 @@
 <polyline points="520,470 561,470" fill="none" stroke="#646A73" stroke-width="2" stroke-linejoin="round" stroke-dasharray="6 4"/>
 <polygon points="570,470 560,474 560,466" fill="#646A73"/>
 <rect x="570" y="170" width="330" height="170" rx="10" fill="#F3EEFF" stroke="#7F3BF5" stroke-width="2.5"/>
-<text x="590" y="206" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="22" font-weight="700" fill="#1F2329" text-anchor="start">OpenViking Gateway</text>
+<text x="590" y="206" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="22" font-weight="700" fill="#1F2329" text-anchor="start">OpenViking Context API</text>
 <rect x="588" y="222" width="148" height="32" rx="8" fill="#FFFFFF" stroke="#CDB7FA" stroke-width="1.2"/>
 <text x="662.0" y="243.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="14" font-weight="600" fill="#1F2329" text-anchor="middle">Recall memories</text>
 <rect x="748" y="222" width="148" height="32" rx="8" fill="#FFFFFF" stroke="#CDB7FA" stroke-width="1.2"/>
@@ -84,7 +84,7 @@
 <polyline points="520,715 561,715" fill="none" stroke="#646A73" stroke-width="2" stroke-linejoin="round"/>
 <polygon points="570,715 560,719 560,711" fill="#646A73"/>
 <rect x="570" y="655" width="330" height="150" rx="10" fill="#F3EEFF" stroke="#7F3BF5" stroke-width="2.5"/>
-<text x="590" y="691" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="22" font-weight="700" fill="#1F2329" text-anchor="start">OpenViking Gateway</text>
+<text x="590" y="691" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="22" font-weight="700" fill="#1F2329" text-anchor="start">OpenViking Context API</text>
 <rect x="588" y="707" width="294" height="32" rx="8" fill="#FFFFFF" stroke="#CDB7FA" stroke-width="1.2"/>
 <text x="735.0" y="728.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" font-size="14" font-weight="600" fill="#1F2329" text-anchor="middle">Same recall, replay, saving, compaction</text>
 <rect x="588" y="747" width="294" height="32" rx="8" fill="#FFFFFF" stroke="#CDB7FA" stroke-width="1.2"/>

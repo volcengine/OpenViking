@@ -252,12 +252,6 @@ class AccountEmbeddingProvider:
             raise ValueError("account_id is required")
         return AccountBoundEmbedder(self, account_id)
 
-    async def query_cache_key(self, account_id: str, content) -> tuple[str, str, str]:
-        """Describe a query input without borrowing the account resource."""
-        resource = await self._resource_for(account_id)
-        prepared = resource.embedder.prepare_embedding_input(content)
-        return account_id, resource.fingerprint, repr(prepared)
-
     async def supports_multimodal(self, account_id: str) -> bool:
         """Report the current resource's multimodal capability without borrowing it."""
         resource = await self._resource_for(account_id)
@@ -424,17 +418,11 @@ class AccountBoundEmbedder:
         self.provider = provider
         self.account_id = account_id
 
-    async def embed_compatible(self, content, *, is_query=False):
-        return await self.provider.embed(self.account_id, content, is_query=is_query)
-
-    async def query_embedding_cache_key(self, content):
-        return await self.provider.query_cache_key(self.account_id, content)
-
     async def supports_multimodal_async(self) -> bool:
         return await self.provider.supports_multimodal(self.account_id)
 
     async def embed_async(self, content, is_query=False):
-        return await self.embed_compatible(content, is_query=is_query)
+        return await self.provider.embed(self.account_id, content, is_query=is_query)
 
     def get_token_usage(self):
         return self.provider.get_token_usage(self.account_id)

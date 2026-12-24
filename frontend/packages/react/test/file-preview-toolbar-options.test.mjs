@@ -31,10 +31,10 @@ test('built-in editing is shown by default and component toolbar flags can hide 
   const view = await mount(tree());
   try {
     assert.ok(button('Edit'));
-    await view.render(tree({ edit: false, viewSwitch: false }));
+    await view.render(tree({ excludedActions: ['edit', 'viewSwitch'] }));
     assert.equal(button('Edit'), undefined);
     assert.equal(view.container.querySelector('[toolbar]'), null);
-    await view.render(tree({ edit: true }));
+    await view.render(tree({ excludedActions: [] }));
     await click('Edit');
     assert.equal(
       view.container.querySelector('.ov-file-preview__switch'),
@@ -53,14 +53,20 @@ test('built-in editing is shown by default and component toolbar flags can hide 
 });
 
 test('a host visibility switch cannot be re-enabled by a tab; tabs can further hide controls', async () => {
-  const view = await mount(tree({ edit: false }, { edit: true }));
+  const view = await mount(
+    tree({ excludedActions: ['edit'] }, { excludedActions: [] }),
+  );
   try {
     assert.equal(button('Edit'), undefined);
-    await view.render(tree({ edit: false }, { edit: undefined }));
+    await view.render(
+      tree({ excludedActions: ['edit'] }, { excludedActions: [] }),
+    );
     assert.equal(button('Edit'), undefined);
-    await view.render(tree({ edit: true }, { edit: false }));
+    await view.render(
+      tree({ excludedActions: [] }, { excludedActions: ['edit'] }),
+    );
     assert.equal(button('Edit'), undefined);
-    await view.render(tree({ edit: true }, {}));
+    await view.render(tree({ excludedActions: [] }, {}));
     assert.ok(button('Edit'));
   } finally {
     await view.unmount();
@@ -73,7 +79,7 @@ test('changing visibility does not reset an active editor or remove save/cancel'
     await click('Edit');
     await waitForEditor(view.container);
     const editor = view.container.querySelector('.cm-content');
-    await view.render(tree({ edit: false, viewSwitch: false }));
+    await view.render(tree({ excludedActions: ['edit', 'viewSwitch'] }));
     assert.equal(view.container.querySelector('.cm-content'), editor);
     assert.equal(editor.textContent, '# Initial');
     assert.ok(button('Save'));

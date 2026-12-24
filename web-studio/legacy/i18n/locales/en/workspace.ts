@@ -70,10 +70,8 @@ const workspace = {
     },
     footer: {
       agentIntegrations: 'Agent Integrations',
-      beta: 'Beta',
       connection: 'Connection Settings',
-      gateway: 'Gateway',
-      gatewayBeta: 'Gateway · Beta',
+      gateway: 'Context API',
       docs: 'Documentation',
       github: 'GitHub',
       sdkApi: 'SDK & API',
@@ -952,7 +950,7 @@ const workspace = {
   },
   settings: {
     gatewayConnection: {
-      title: 'Sign in to OpenViking Gateway',
+      title: 'Sign in to OpenViking Context API',
       openvikingUrl: 'This gateway uses OpenViking at {{url}}',
       apiKey: 'OpenViking API key',
       keyHint: 'A user, account admin or root API key all work.',

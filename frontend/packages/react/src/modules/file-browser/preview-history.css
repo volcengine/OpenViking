@@ -183,7 +183,7 @@
   letter-spacing: 0.03px;
 }
 
-.arco-select-option-content .ov-file-history__version-badge,
+.arco-select-option .ov-file-history__version-badge,
 .arco-select-view-value .ov-file-history__version-badge {
   margin-inline-start: 6px;
 }
@@ -777,9 +777,6 @@
   display: flex;
   min-inline-size: 0;
   align-items: center;
-}
-.ov-file-history__file-navigation .arco-select-view-value::after {
-  display: none;
 }
 .ov-file-history__file-navigation
   .arco-select-view-value

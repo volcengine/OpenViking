@@ -1,6 +1,5 @@
 import { Tooltip } from '@arco-design/web-react';
 import { useRef, useState } from 'react';
-
 import { resolveInfoCopy } from './file-tree-info-labels.js';
 import {
   resolveFileTreeInfoKey,
@@ -8,7 +7,7 @@ import {
 } from './file-tree-info.js';
 import type { FileTreeEntryRow, FileTreeInfoLabels } from './types.js';
 
-function isEntryTextClipped(element: HTMLSpanElement) {
+function isEntryTextClipped(element: HTMLElement) {
   if (element.scrollWidth > element.clientWidth) return true;
 
   const viewport = element.closest<HTMLElement>('.ov-file-tree__body');
@@ -33,14 +32,32 @@ function isEntryTextClipped(element: HTMLSpanElement) {
 
 function EntryText({ text, className }: { text: string; className: string }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [visible, setVisible] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [open, setOpen] = useState(false);
+  if (!mounted) {
+    return (
+      <span
+        ref={ref}
+        className={className}
+        onMouseEnter={() => {
+          if (ref.current && isEntryTextClipped(ref.current)) {
+            setMounted(true);
+            setOpen(true);
+          }
+        }}
+      >
+        {text}
+      </span>
+    );
+  }
   return (
     <Tooltip
       content={text}
-      popupVisible={visible}
-      onVisibleChange={(next) => {
-        const element = ref.current;
-        setVisible(Boolean(next && element && isEntryTextClipped(element)));
+      popupVisible={open}
+      onVisibleChange={(visible) => {
+        setOpen(
+          visible && Boolean(ref.current && isEntryTextClipped(ref.current)),
+        );
       }}
     >
       <span ref={ref} className={className}>

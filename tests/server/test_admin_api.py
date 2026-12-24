@@ -54,7 +54,7 @@ from openviking.session.memory.memory_isolation_handler import MemoryIsolationHa
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry, get_default_registry
 from openviking.session.memory.patch_merge_context_provider import PatchMergeContextProvider
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
-from openviking_cli.exceptions import OpenVikingError
+from openviking_cli.exceptions import FailedPreconditionError, OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import get_openviking_config
 
@@ -462,6 +462,28 @@ async def test_delete_account_snapshots_removes_git_storage():
     await deletion._delete_account_snapshots("account-to-delete")
 
     agfs.run.assert_awaited_once_with("git_remove_account", account="account-to-delete")
+
+
+async def test_viking_fs_write_guard_only_checks_deletion_fence(
+    admin_service: OpenVikingService,
+    admin_app: FastAPI,
+    monkeypatch,
+):
+    """Normal non-ROOT writes must not read the user registry through the deletion guard."""
+    manager = admin_app.state.api_key_manager
+    acct = _uid()
+    await manager.create_account(acct, "alice")
+    await manager.register_user(acct, "bob")
+    get_deletion = AsyncMock(wraps=manager.get_deletion)
+    get_user = AsyncMock(wraps=manager.get_user)
+    monkeypatch.setattr(manager, "get_deletion", get_deletion)
+    monkeypatch.setattr(manager, "get_user", get_user)
+    ctx = RequestContext(user=UserIdentifier(acct, "bob"), role=Role.USER)
+
+    await admin_service.viking_fs.write_file("viking://user/bob/memories/a.md", "x", ctx=ctx)
+
+    assert get_deletion.await_count >= 1
+    assert get_user.await_count == 0
 
 
 async def test_creation_guard_reads_account_store_on_service_loop():
@@ -3593,6 +3615,11 @@ async def test_remove_user(
     await admin_app.state.api_key_manager.set_frozen_file(acct, "bob", "memories/private.md", True)
     alice_upload_uri = "viking://buckets/temp/alice/2026/12/21/up-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     bob_upload_uri = "viking://buckets/temp/bob/2026/12/21/up-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    alice_memory_uri = "viking://buckets/user/alice/memory/2026/12/23/fedcba9876543210.png"
+    bob_memory_uri = "viking://buckets/user/bob/memory/2026/12/23/0123456789abcdef.png"
+    alice_ctx = RequestContext(user=UserIdentifier(acct, "alice"), role=Role.USER)
+    await admin_service.viking_fs.write_file_bytes(alice_memory_uri, b"alice image", ctx=alice_ctx)
+    await admin_service.viking_fs.write_file_bytes(bob_memory_uri, b"bob image", ctx=bob_ctx)
     upload_ctx = RequestContext(user=UserIdentifier(acct, "alice"), role=Role.ROOT)
     for upload_uri, user_id in ((alice_upload_uri, "alice"), (bob_upload_uri, "bob")):
         owner_ctx = RequestContext(user=UserIdentifier(acct, user_id), role=Role.USER)
@@ -3641,8 +3668,18 @@ async def test_remove_user(
     assert deletion_task["status"] == "completed"
     assert not await admin_service.viking_fs.exists(private_uri, ctx=bob_ctx)
     assert not await admin_service.viking_fs.exists(bob_upload_uri, ctx=upload_ctx)
+    assert not await admin_service.viking_fs.exists("viking://buckets/user/bob", ctx=upload_ctx)
     assert await admin_service.viking_fs.exists(alice_upload_uri, ctx=upload_ctx)
+    assert await admin_service.viking_fs.exists(alice_memory_uri, ctx=upload_ctx)
     assert not await admin_app.state.api_key_manager.has_user(acct, "bob")
+    # Deleted identities cannot create new work after the deletion fence is removed.
+    with pytest.raises(FailedPreconditionError, match="deletion"):
+        await get_task_tracker().create(
+            "session_commit",
+            resource_id="late-session",
+            account_id=acct,
+            user_id="bob",
+        )
     delete_gateway_data.assert_awaited_once_with(gateway, acct, "bob")
     assert (
         await get_task_tracker().get(
@@ -3661,6 +3698,43 @@ async def test_remove_user(
         headers=root_headers(),
     )
     assert missing.status_code == 404
+
+
+async def test_delete_account_blocks_cleanup_while_tasks_are_active(
+    admin_client: httpx.AsyncClient,
+    admin_service: OpenVikingService,
+    admin_app: FastAPI,
+    monkeypatch,
+):
+    """Active account tasks must block account cleanup before any data is removed."""
+    acct = _uid()
+    created = await admin_client.post(
+        "/api/v1/admin/accounts",
+        json={"account_id": acct, "admin_user_id": "alice"},
+        headers=root_headers(),
+    )
+    assert created.status_code == 200, created.text
+    path = f"/local/{acct}/resources/project/keep.md"
+    await _agfs_write(admin_service, path, "account data")
+    active_task = await get_task_tracker().create(
+        "pack_import",
+        resource_id="account-upload",
+        account_id=acct,
+        user_id="alice",
+    )
+    monkeypatch.setattr(admin_app.state.deletion_service, "_cancel_tasks", AsyncMock())
+
+    resp = await admin_client.delete(f"/api/v1/admin/accounts/{acct}", headers=root_headers())
+    assert resp.status_code == 202
+    task_id = resp.json()["result"]["task_id"]
+    failed = await _wait_for_task(admin_client, task_id)
+    assert failed["status"] == "failed"
+    assert "active task" in failed["error"]
+    assert (await admin_app.state.api_key_manager.get_deletion(acct))["task_id"] == task_id
+    assert await _agfs_exists(admin_service, path)
+    assert (
+        await get_task_tracker().get(active_task.task_id, account_id=acct, user_id="alice")
+    ) is not None
 
 
 # ---- Role management ----
