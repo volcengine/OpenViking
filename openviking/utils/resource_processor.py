@@ -1455,7 +1455,10 @@ class ResourceProcessor:
                 if direct_index_actions:
                     with bind_ingestion_source_type(source_type):
                         await self._enqueue_index_actions(
-                            direct_index_actions, ctx=ctx, ingest_options=ingest_options
+                            direct_index_actions,
+                            ctx=ctx,
+                            ingest_options=ingest_options,
+                            **({"source_metadata": semantic_source} if semantic_source else {}),
                         )
 
                 if should_summarize:
