@@ -59,12 +59,12 @@ function tail(text, chars = 1_500) {
   return value.length > chars ? value.slice(-chars) : value;
 }
 
-// A failed turn the scheduler should retry on the same runtime. An event-stream
-// gap embeds raw seq numbers that can match the transient status regex
-// (429/5xx), so unless the turn really lost its connection, a gap is final:
-// retrying could repeat tool side effects DSH already performed.
-function isTransient(error, failure, connectionLost, stopped) {
-  if (isEventStreamLossText(error) && !connectionLost) return false;
+// A failed turn the scheduler should retry on the same runtime. A turn whose
+// events were lost ran with unknown effects, and so did one whose error is the
+// stream gap: a retry could repeat side effects DSH already performed. That is
+// final even when the same turn also lost its process or its session.
+function isTransient(error, failure, connectionLost, stopped, eventsLost = false) {
+  if (eventsLost || isEventStreamLossText(error)) return false;
   return Boolean(!stopped && error && (connectionLost || TRANSIENT.test(error) || classifyModelError(failure).retryable));
 }
 
@@ -594,7 +594,7 @@ export class WorkerExecutor {
         stopTurn = () => turn.stop();
         if (stopped) { turn.stop(); return { text: '', error: 'stopped' }; }
         const result = await turn.done;
-        return { ...result, transient: isTransient(result.error, result.failure, result.connectionLost, stopped) };
+        return { ...result, transient: isTransient(result.error, result.failure, result.connectionLost, stopped, result.eventsLost === true) };
       }
       const { command, args, env } = await definition.command({
         config: this.config, task, prompt: turnPrompt, authority, model, effort, policy, policyFile, scratch, fork: compatibleFork,

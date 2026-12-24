@@ -1727,9 +1727,12 @@ export class TaskManager {
     // failure policy calls recoverable; never a used-up quota, which would only
     // fail again here) runs the turn again; so does one whose resumed session
     // was gone (its CLI cleaned it up): settleInputs dropped the checkpoint, so
-    // the next turn starts a new session from the task record.
-    const passing = failed && !failure.exhausted && Boolean(result.transient || failure.recoverable);
-    if ((passing || (failed && result.sessionLost)) && (this.retries.get(taskId) ?? 0) < TRANSIENT_RETRIES) {
+    // the next turn starts a new session from the task record. A turn whose
+    // events were lost is never replayed, whatever else failed with it: it ran
+    // with unknown effects, and running it again could repeat what it did.
+    const replayable = result.eventsLost !== true;
+    const passing = replayable && failed && !failure.exhausted && Boolean(result.transient || failure.recoverable);
+    if ((passing || (replayable && failed && result.sessionLost)) && (this.retries.get(taskId) ?? 0) < TRANSIENT_RETRIES) {
       this.retries.set(taskId, (this.retries.get(taskId) ?? 0) + 1);
       this.setStatus(taskId, 'queued');
       this.request(taskId);

@@ -270,10 +270,12 @@ export class DshWorkerPool {
       const extras = eventsLost.length > 0
         ? { ...extra, eventsLost: true, eventsLostRanges: eventsLost }
         : { ...extra };
-      // Connection loss and a daemon stop keep their established control-flow
-      // semantics; every other failure with lost events is reported as the
-      // stream gap (failure-first), including an unconfirmed input.
-      if (gapError && error !== 'stopped' && extras.connectionLost !== true) {
+      // A daemon stop keeps its control-flow verdict; every other failure with
+      // lost events is reported as the stream gap (failure-first), including an
+      // unconfirmed input and a process that died afterwards: the lost events
+      // are why the turn is not replayed, and `connectionLost` still tells the
+      // ledger to keep the recorded session for the next turn.
+      if (gapError && error !== 'stopped') {
         error = gapError.message;
       }
       // 'stopped' is a daemon shutdown: the task keeps the session it is in.

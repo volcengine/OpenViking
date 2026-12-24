@@ -583,6 +583,27 @@ describe('TaskManager', () => {
     assert.equal(tasks.get('t1').status, 'done');
   });
 
+  it('never replays a turn whose events were lost, even when its session was lost with them', async (t) => {
+    const { tasks, executor, relayed } = setup(t);
+    tasks.create({ rows: [row({ content: '实现 slugify' })], title: 'slugify', runtime: 'dsh' });
+    tasks.report('t1', { state: 'done', summary: 'S1', draft: 'D1' });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+    tasks.route('t1', [row({ content: '再改一版' })], 'owner');
+    // The turn ran with unknown effects and its session vanished with them: a
+    // replay on a fresh session could repeat what it already did.
+    executor.turns[1].finish({
+      text: '', error: 'dsh event stream gap: seq 2..2', eventsLost: true, sessionLost: true,
+    });
+    await settle();
+    assert.equal(executor.turns.length, 2, 'the lost turn is not run again');
+    assert.equal(tasks.get('t1').status, 'failed');
+    const report = relayed.map((entry) => entry.item.text)
+      .find((text) => text.startsWith('[task report] task=t1 ') && text.includes('state=failed'));
+    assert.ok(report, 'the failure is reported');
+    assert.match(report, /event stream gap/);
+  });
+
   it('rebuilds after a fixed-policy change without losing the task requests, result or artifacts', async (t) => {
     const { tasks, executor } = setup(t);
     tasks.create({ rows: [row({ content: '实现 slugify' })], title: 'slugify', runtime: 'claude' });

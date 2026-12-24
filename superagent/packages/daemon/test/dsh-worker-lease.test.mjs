@@ -964,6 +964,45 @@ describe('WorkerExecutor over the shared DSH client', () => {
     assert.equal(result.connectionLost, undefined);
   });
 
+  it('keeps a gap final when the process died too, so a lost turn is never replayed', async (t) => {
+    const { config, task } = setup(t);
+    // The bridge dropped a range (the turn ran), then the process died before
+    // the turn closed. The connection loss alone would be transient, but a
+    // retry would re-run input whose effects are unknown.
+    const client = fakeClient({
+      prompt: (lease) => { lease.emitGap(2, 2, 'translate_failed'); },
+      wait: (lease) => new Promise((_resolve, reject) => { lease.rejectWait = reject; }),
+    });
+    const executor = new WorkerExecutor({ config, dshClient: client });
+    t.after(() => executor.close());
+    const handle = executor.start({ task: task(), prompt: 'work', authority: 'tok' });
+    await new Promise((resolve) => setImmediate(resolve));
+    client.lose('dsh connection lost: dsh exited (code 1, signal null)');
+    const result = await handle.done;
+    assert.equal(result.error, 'dsh event stream gap: seq 2..2', 'the lost events are the verdict');
+    assert.equal(result.eventsLost, true);
+    assert.equal(result.connectionLost, true);
+    assert.equal(result.transient, false, 'lost events are never replayed, not even after a process loss');
+  });
+
+  it('keeps a gap final when the session vanished too, instead of replaying on a new session', async (t) => {
+    const { config, task, cachePolicy } = setup(t);
+    const client = fakeClient({
+      prompt: (lease) => { lease.emitGap(2, 2, 'serialize_failed'); },
+      wait: () => Promise.reject(Object.assign(new Error('unknown SDK session: gone'),
+        { data: { code: 'SESSION_NOT_FOUND' } })),
+    });
+    const executor = new WorkerExecutor({ config, dshClient: client });
+    t.after(() => executor.close());
+    const current = task({ native_session: 'gone', turns: 2 });
+    cachePolicy(current);
+    const result = await executor.start({ task: current, prompt: 'again', authority: 'tok' }).done;
+    assert.equal(result.error, 'dsh event stream gap: seq 2..2');
+    assert.equal(result.eventsLost, true);
+    assert.equal(result.sessionLost, true);
+    assert.equal(result.transient, false, 'a lost turn is not replayed on a fresh session');
+  });
+
   it('keeps high-seq gap losses non-transient across seq/status collisions', async (t) => {
     const { config, task } = setup(t);
     // 402 (quota regex), 429/500..599 (HTTP transient regex), 3003/3083
