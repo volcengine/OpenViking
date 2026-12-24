@@ -480,6 +480,10 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         if bundle
         else ()
     )
+    if sources:
+        assignment["source_markers"] = {
+            citations.marker(number): source.uri for number, source in sources.items()
+        }
     await sandbox.write_file(f"{root}/assignment.json", json.dumps(assignment, ensure_ascii=False))
     registry, target_reader = await worker_tools(
         runtime,

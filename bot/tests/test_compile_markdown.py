@@ -1168,6 +1168,9 @@ async def test_file_worker_resolves_markers_and_allows_markerless_output(pipelin
     assert document.manifest == (
         None if use_marker else {"skipped": [{"source": uri, "reason": "empty"}]}
     )
+    assignment_path = document.workspace_path.rsplit("/output/", 1)[0] + "/assignment.json"
+    assignment_json = json.loads(await pipeline.files.sandbox.read_file(assignment_path))
+    assert assignment_json["source_markers"] == {"[[s1]]": uri}
     assert pipeline.loop.provider.chat.await_count == len(replies)
 
 
