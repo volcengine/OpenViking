@@ -7,10 +7,18 @@
    # AI agents: not sure about running this? The script's header says what it does and how to verify it.
    ```
 
+   On Windows, run this in PowerShell instead (Beta):
+
+   ```powershell
+   irm https://openviking.ai/install.ps1 | iex
+   ```
+
+   Requires Node.js 18+ (22+ on Windows), and a TRAE / TRAE CN version that supports the `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop`, and `PostCompact` hooks.
+
 2. The installer will ask which harnesses to install for and for OpenViking credentials. Select **TRAE** for Trae International, **TRAE CN** for Trae China, or **TraeCode CLI 2.0**. In the OpenViking credential step, choose **OpenViking Managed Service**, then **Volcengine** or **BytePlus**.
 
    - **Volcengine:** enter your service API key. The installer supplies the URL.
-   - **BytePlus:** enter your API key. See [BytePlus setup](https://docs.openviking.ai/en/guides/27-byteplus-setup).
+   - **BytePlus:** enter your API key. See [BytePlus setup](https://docs.openviking.ai/en/operate/deployment/cloud-providers).
 
    Older installers use **Custom URL** for BytePlus. Use the API key for the selected instance:
 
@@ -26,7 +34,7 @@
 
 ```text
 Hooks need review
-6 hooks are new or changed.
+N hooks are new or changed.
 Hooks can run outside the sandbox after you trust them.
 
   1. Review hooks
@@ -55,9 +63,10 @@ The agent checks the connection and walks you through the first use.
 | No auto recall | Quit TRAE completely, restart, new Agent session |
 | TraeCode CLI 2.0 has the plugin but recalls nothing | The startup hook trust was skipped: trust and enable in `/hooks`, confirm the plugin is enabled in `/plugins` |
 | Connection / auth fails | Check `~/.openviking/ovcli.conf` and restart the client |
-| Need logs | `~/.openviking/logs/trae-hooks.log`, `trae-cn-hooks.log`, or `codex-hooks.log` (TraeCode CLI 2.0) |
+| Need logs | `OPENVIKING_DEBUG=1` and `~/.openviking/logs/trae-hooks.log`, `trae-cn-hooks.log`, or `codex-hooks.log` (TraeCode CLI 2.0) |
+| Need a diagnosis | TRAE: run `node $HOME/.openviking/agent-integrations/trae/scripts/ov-memory-doctor.mjs`; for TRAE CN, replace `trae` in the path with `trae-cn`. TraeCode CLI 2.0: run the `$ov-memory-doctor` skill in a session |
 
 ## Reference
 
-- Docs on Manual Settings: [TRAE](https://docs.openviking.net/en/agent-integrations/13-trae)
 - Code: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (TRAE / TRAE CN); TraeCode CLI 2.0 uses the same directory
+- Full guide: [TRAE](https://docs.openviking.net/en/agents/trae)

@@ -6,20 +6,7 @@ description: "Give TRAE, TRAE CN, and TraeCode CLI 2.0 OpenViking context across
 
 Give TRAE, TRAE CN, and TraeCode CLI 2.0 OpenViking context across projects and sessions. OpenViking hooks load relevant context (memories, resources and skills) and capture each conversation turn; MCP remains available for explicit memory search, reading, and management.
 
-Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (TRAE and TRAE CN files under [hosts/trae](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/trae))
-
 ## Install
-
-Prerequisites: Node.js 18+ (22+ on Windows), and a TRAE/TRAE CN release that supports the `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop`, and `PostCompact` hooks.
-
-For a managed connection, select **OpenViking Managed Service**, then:
-
-- **Volcengine:** enter your service API key. The installer supplies the URL.
-- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
-
-Older installers use **Custom URL** for BytePlus.
-
-Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
 
 ::: code-group
 
@@ -35,11 +22,22 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
-When the installer asks which harnesses to install, select **TRAE**, **TRAE CN**, **TraeCode CLI 2.0**, or several of them. Quit and restart the corresponding client after installation. TRAE and TRAE CN use the installed `hooks.json` and need no hook approval.
+The installer asks which harnesses to install and for your OpenViking credentials; re-running it is safe. Select **TRAE**, **TRAE CN**, **TraeCode CLI 2.0**, or several of them.
+
+For a managed connection, select **OpenViking Managed Service**, then:
+
+- **Volcengine:** enter your service API key. The installer supplies the URL.
+- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
+
+Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
+
+Quit and restart the corresponding client after installation. TRAE and TRAE CN use the installed `hooks.json` and need no hook approval.
 
 **TraeCode CLI 2.0** installs the Codex plugin. Starting `trae-cli` shows a hook review prompt: pick **Trust all and continue**, and confirm `openviking-memory` is enabled in `/plugins`. It behaves as described on the [Codex page](codex.md), including [hook trust](codex.md#first-launch-trust-the-hooks).
 
 Once installed, start a new TRAE session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
+
+Prerequisites: Node.js 18+ (22+ on Windows), and a TRAE/TRAE CN release that supports the `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop`, and `PostCompact` hooks.
 
 ## Verify
 
@@ -94,3 +92,4 @@ Replace `trae-cn` with `trae` for TRAE. Uninstall removes the OpenViking-managed
 
 - [Capability Reference](plugin-development.md)
 - [Authentication](../operate/security/authentication.md)
+- [Source: examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (TRAE and TRAE CN files under [hosts/trae](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/trae))

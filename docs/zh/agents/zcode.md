@@ -8,17 +8,6 @@ description: "为 ZCode 添加跨项目、跨会话的持久上下文。安装�
 
 ## 安装
 
-前置条件：Node.js 18+（Windows 上为 22+），以及 ZCode。安装过程中会引导配置 OpenViking 连接信息；询问要接入哪些 Agent 时选择 **ZCode**。`zcode` 在 `PATH` 中或 `~/.zcode` 存在时会默认选中它。
-
-连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
-
-- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
-- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
-
-旧版安装器连接 BytePlus 时使用**自定义 URL**。
-
-服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
-
 ::: code-group
 
 ```bash [macOS / Linux]
@@ -33,9 +22,20 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
+安装脚本会询问要安装的 harness 和 OpenViking 凭据；重复运行是安全的。选择 **ZCode**；`zcode` 在 `PATH` 中或 `~/.zcode` 存在时会默认选中它。
+
+连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
+
+- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
+
+服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
+
 安装后重启 ZCode 生效。
 
 安装完成后，在 ZCode 中新开一个会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 执行。它会检查连接，并带你完成首次使用，详见[一键接入](onboarding.md)。
+
+前置条件：Node.js 18+（Windows 上为 22+），以及 ZCode。
 
 ## 安装内容
 

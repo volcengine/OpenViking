@@ -14,10 +14,13 @@ The import script reads Claude Code and Codex history directly. On other hosts, 
    |---|---|---|
    | TraeCode CLI 2.0 | `trae-cli` | `~/.trae/cli/sessions/`, the same rollout format as Codex |
    | Kimi Code | `kimicode` | `~/.kimi-code/sessions/` (under `$KIMI_CODE_HOME` if set); each session's `state.json` has the cwd, the messages are in `agents/main/wire.jsonl` |
+   | CodeBuddy Code | `codebuddy` | `~/.codebuddy/projects/*/*.jsonl`; records carry the cwd, and sub-agent sessions are in `<session id>/subagents/` beside them |
+   | Qoder CLI | `qoder` | `~/.qoder/projects/*/*.jsonl` (CN build: `~/.qoder-cn`); records carry the cwd, what the user typed is in the `user` records whose `origin.kind` is `human`, and sub-agent sessions are in `<session id>/subagents/` beside them |
+   | GitHub Copilot | `copilot` | `~/.copilot/session-state/<session id>/events.jsonl` (under `$COPILOT_HOME` if set); the `session.start` event has the cwd, the messages are the `user.message` and `assistant.message` events, and events with a non-empty `agentId` are sub-agents |
    | OpenCode | `opencode` | the SQLite database `~/.local/share/opencode/opencode.db`; without `sqlite3`, Node 22's `node:sqlite` can open it read-only; `synthetic` text is injected content, and sessions with a non-empty `parent_id` are sub-agents |
    | pi | `pi` | `~/.pi/agent/sessions/*/*.jsonl`; the first line of each file, `{"type":"session"}`, has the id and cwd |
    | DeepSeek Harness | `dsh` | `~/.dsh/sessions/` |
-   | Cursor, TRAE, TRAE CN, ZCode | `cursor`, `trae`, `trae-cn`, `zcode` | not confirmed |
+   | Cursor, TRAE, TRAE CN, ZCode, Antigravity, MiniMax Code | `cursor`, `trae`, `trae-cn`, `zcode`, `antigravity`, `mcode` | not confirmed |
 
 3. Write a small converter under `<tmp>` that writes the sessions to `<tmp>/ov-sessions.jsonl`, one session per line:
 

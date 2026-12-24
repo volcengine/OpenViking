@@ -4,17 +4,25 @@ description: "为 OpenClaw 添加持久上下文。安装完成后，OpenClaw �
 
 # OpenClaw
 
-> **推荐通过 [OpenViking 上下文 API](gateway/overview.md) 接入。** 关掉下面的插件，把模型的 Base URL 指向网关、API Key 换成网关密钥，网关会为新用户消息召回上下文并保存对话。[上游](gateway/studio-management.md#upstreams)要自带服务商 API Key，订阅登录无法走网关。配置见[把客户端接入 OpenViking 上下文 API](gateway/connect-clients.md#openclaw-and-hermes)，从零开始见[网关快速上手](gateway/overview.md)，两种方式的取舍见[网关还是插件](gateway/overview.md#gateway-or-plugin)，官网介绍见 [openviking.ai/gateway](https://openviking.ai/gateway)。
+> **推荐**通过 OpenViking 上下文 API 接入，无需安装插件（[两者对比](gateway/overview.md#gateway-or-plugin)、[配置方法](gateway/connect-clients.md#openclaw-and-hermes)）。
 
 为 [OpenClaw](https://github.com/openclaw/openclaw) 添加持久上下文。安装完成后，OpenClaw 会自动保存对话中的有用上下文，并在每次回复前召回相关上下文。
 
-源码：[examples/openclaw-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/openclaw-plugin)
+## 安装
+
+```bash
+openclaw plugins install clawhub:@openviking/openclaw-plugin
+openclaw openviking setup --base-url https://openviking.example.com --api-key sk-xxx --json
+openclaw gateway restart
+```
+
+`setup` 向导写入配置并激活插件。安装完成后开始对话——OpenClaw 会自动采集和召回上下文。
 
 ## 前置条件
 
 | 组件 | 版本要求 |
 | --- | --- |
-| Node.js | >= 22 |
+| Node.js | 与所用 OpenClaw 版本匹配；2026.8.1 需 22.22.3+ |
 | OpenClaw | >= 2026.8.1 |
 
 插件需要连接到一个正在运行的 OpenViking 服务——参见 [部署指南](../operate/deployment/self-hosted.md)。
@@ -30,16 +38,6 @@ bash cleanup-memory-openviking.sh
 ```
 
 </details>
-
-## 安装
-
-```bash
-openclaw plugins install clawhub:@openviking/openclaw-plugin
-openclaw openviking setup --base-url https://openviking.example.com --api-key sk-xxx --json
-openclaw gateway restart
-```
-
-`setup` 向导写入配置并激活插件。安装完成后开始对话——OpenClaw 会自动采集和召回上下文。
 
 ## 选择上下文归属
 
@@ -149,6 +147,7 @@ bash uninstall-openviking.sh
 
 ## 参见
 
+- [源码](https://github.com/volcengine/OpenViking/tree/main/examples/openclaw-plugin)
 - [集成能力参考](plugin-development.md)
 - [完整安装指南](https://github.com/volcengine/OpenViking/blob/main/examples/openclaw-plugin/INSTALL.md) — 所有安装路径与参数
 - [插件设计说明](https://github.com/volcengine/OpenViking/blob/main/examples/openclaw-plugin/README.md) — 架构、身份与路由、hook 生命周期

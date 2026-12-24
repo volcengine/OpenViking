@@ -4,20 +4,9 @@ description: "Give DeepSeek Harness (dsh), and the DeepSeek Harness Desktop app,
 
 # DeepSeek Harness
 
-Give [DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh) (`dsh`), and the DeepSeek Harness Desktop app, cross-project and cross-session context from OpenViking. The bundle runs inside DSH as a Cordis plugin: it recalls relevant context (memories, resources and skills) for each prompt, captures each turn into an OpenViking session, and gives the model the OpenViking MCP tools and the bundled skills.
-
-Source: [examples/dsh-memory-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/dsh-memory-plugin)
+Give [DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh) (`dsh`), and the DeepSeek Harness Desktop app, cross-project and cross-session context from OpenViking. Requires DSH 0.1.7-rc.2 or later. The bundle runs inside DSH as a Cordis plugin: it recalls relevant context (memories, resources and skills) for each prompt, captures each turn into an OpenViking session, and gives the model the OpenViking MCP tools and the bundled skills.
 
 ## Install
-
-Requirements: DSH 0.1.7-rc.2 or later, and [pnpm](https://pnpm.io/installation) on `PATH` for the `dsh` CLI: `dsh plugin add` installs plugins with it. Without it, run `npm install -g pnpm` first.
-
-> **Upgrading from DSH 0.1.5 or earlier:** current bundles require DSH 0.1.7-rc.2 or later; upgrade DSH. To stay on an older DSH, keep `@openviking/dsh-memory-plugin@0`, which gets no further fixes.
-
-For a managed connection, select **OpenViking Managed Service**, then:
-
-- **Volcengine:** enter your service API key. The installer supplies the URL.
-- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
 
 ::: code-group
 
@@ -33,7 +22,20 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
+The installer asks which harnesses to install and for your OpenViking credentials; re-running it is safe.
+
+For a managed connection, select **OpenViking Managed Service**, then:
+
+- **Volcengine:** enter your service API key. The installer supplies the URL.
+- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
+
+Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
+
 The installer puts the plugin into the `web` profile. To use another profile, add `--dsh-profile <name>` to the install command, for example `curl -fsSL https://openviking.ai/install | bash -s -- --dsh-profile <name>`, or on Windows `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --dsh-profile <name>`. Using the Desktop app? See [DeepSeek Harness Desktop](#deepseek-harness-desktop).
+
+Requirements: [pnpm](https://pnpm.io/installation) on `PATH` for the `dsh` CLI: `dsh plugin add` installs plugins with it. Without it, run `npm install -g pnpm` first.
+
+> **Upgrading from DSH 0.1.5 or earlier:** current bundles require DSH 0.1.7-rc.2 or later; upgrade DSH. To stay on an older DSH, keep `@openviking/dsh-memory-plugin@0`, which gets no further fixes.
 
 <details>
 <summary><b>Manual setup</b></summary>

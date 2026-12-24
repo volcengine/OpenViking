@@ -14,10 +14,13 @@
    |---|---|---|
    | TraeCode CLI 2.0 | `trae-cli` | `~/.trae/cli/sessions/`，和 Codex 相同的 rollout 格式 |
    | Kimi Code | `kimicode` | `~/.kimi-code/sessions/`（设置了 `$KIMI_CODE_HOME` 时在该目录下），每个会话的 `state.json` 带 cwd，消息在 `agents/main/wire.jsonl` |
+   | CodeBuddy Code | `codebuddy` | `~/.codebuddy/projects/*/*.jsonl`，记录里带 cwd；子代理会话在旁边的 `<会话 id>/subagents/` 下 |
+   | Qoder CLI | `qoder` | `~/.qoder/projects/*/*.jsonl`（CN 版在 `~/.qoder-cn`），记录里带 cwd；用户输入是 `origin.kind` 为 `human` 的 `user` 记录；子代理会话在旁边的 `<会话 id>/subagents/` 下 |
+   | GitHub Copilot | `copilot` | `~/.copilot/session-state/<会话 id>/events.jsonl`（设置了 `$COPILOT_HOME` 时在该目录下），`session.start` 事件带 cwd，消息是 `user.message` 和 `assistant.message` 事件，`agentId` 非空的是子代理 |
    | OpenCode | `opencode` | SQLite 库 `~/.local/share/opencode/opencode.db`，没有 `sqlite3` 时可用 Node 22 的 `node:sqlite` 只读打开；`synthetic` 的文本是注入内容，`parent_id` 非空的是子代理会话 |
    | pi | `pi` | `~/.pi/agent/sessions/*/*.jsonl`，每个文件第一行 `{"type":"session"}` 带 id 和 cwd |
    | DeepSeek Harness | `dsh` | `~/.dsh/sessions/` |
-   | Cursor、TRAE、TRAE CN、ZCode | `cursor`、`trae`、`trae-cn`、`zcode` | 未确认 |
+   | Cursor、TRAE、TRAE CN、ZCode、Antigravity、MiniMax Code | `cursor`、`trae`、`trae-cn`、`zcode`、`antigravity`、`mcode` | 未确认 |
 
 3. 在 `<tmp>` 下写一个小转换脚本，把会话写进 `<tmp>/ov-sessions.jsonl`，每行一个会话：
 

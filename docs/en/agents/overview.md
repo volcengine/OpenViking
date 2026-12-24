@@ -9,7 +9,37 @@ OpenViking acts as the shared context backend (memories, resources, and skills) 
 1. **Install an agent plugin or extension** so the host automatically recalls context before each prompt, captures turns, and exposes OpenViking tools.
 2. **Use a zero-plugin path** such as [OpenViking Context API](gateway/overview.md), direct [MCP](mcp.md), or [local log ingestion](log-ingestion.md) when you cannot or do not want to install anything inside the client.
 
+## Install the Plugins {#install-the-plugins}
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+```
+
+:::
+
+One installer sets up Claude Code, Codex, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, MiniMax Code, DeepSeek Harness, OpenCode, pi, ZCode, Kimi Code, and Antigravity. It detects installed agents on your machine, prompts for your OpenViking connection, and lists every change before making one.
+
+To uninstall, run the same installer with `--uninstall` (`curl -fsSL https://openviking.ai/install | bash -s -- --uninstall`): it preselects the agents that have OpenViking installed, lists what it will remove, and asks before removing it. Each agent's page has the command that runs without prompts.
+
+On Windows (Beta), it runs in the PowerShell that ships with Windows, without WSL or Git for Windows. Prefer a desktop UI for managing workspaces, agents, and live recall traces? See [OpenViking Desktop](openviking-desktop.md).
+
 Every integration connects to a running OpenViking server. If you do not have one yet, start with the [Quickstart](../getting-started/quickstart.md). The default local endpoint is `http://localhost:1933`; remote deployments require an API key (see [Authentication](../operate/security/authentication.md)).
+
+### Missing Dependencies {#missing-dependencies}
+
+The installer needs Node.js 18+ (22+ on Windows). If it is missing or too old, the installer shows the commands that install it and asks before running them. Add `--with-dependencies` to install without asking; runs with `--yes` or without a terminal install dependencies only with this option.
+
+| Platform | How dependencies are installed |
+|---|---|
+| macOS | Homebrew; otherwise the official Node.js package, which needs an administrator password (asked for in a system dialog when there is no terminal) |
+| Linux | The system package manager (`apt-get`, `dnf`, `pacman`, or `apk`), for Node.js and `unzip`; without a terminal it needs root or passwordless `sudo` |
+| Windows | Node.js LTS for the current user, without administrator rights |
 
 ## Which Integration Should I Use?
 
@@ -63,33 +93,3 @@ Agents that support plugins can also connect through OpenViking Context API inst
 The coding agents above, plus [OpenClaw](openclaw.md), [Hermes](hermes.md), [pi](pi.md), and [magpie](plugin-development.md#magpie), share one OpenViking plugin flow for recall, session-start context, capture, commits, and offline retries. Each host connects its own events and uses the shared `viking://` URI guard when its tool hooks support it. Installation, identity, tools, and available lifecycle events still differ by host—see [Plugin Architecture & Development](plugin-development.md#capability-baseline) and [Host Differences](plugin-development.md#host-differences).
 
 After verifying your integration, tune query expansion, result compression, and timeouts in [Retrieval & Recall Tuning](../features/retrieval.md).
-
-## Install the Plugins {#install-the-plugins}
-
-One installer sets up Claude Code, Codex, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, MiniMax Code, DeepSeek Harness, OpenCode, pi, ZCode, Kimi Code, and Antigravity. It detects installed agents on your machine, prompts for your OpenViking connection, and lists every change before making one:
-
-::: code-group
-
-```bash [macOS / Linux]
-curl -fsSL https://openviking.ai/install | bash
-```
-
-```powershell [Windows PowerShell (Beta)]
-irm https://openviking.ai/install.ps1 | iex
-```
-
-:::
-
-To uninstall, run the same installer with `--uninstall` (`curl -fsSL https://openviking.ai/install | bash -s -- --uninstall`): it preselects the agents that have OpenViking installed, lists what it will remove, and asks before removing it. Each agent's page has the command that runs without prompts.
-
-On Windows (Beta), it runs in the PowerShell that ships with Windows, without WSL or Git for Windows. Prefer a desktop UI for managing workspaces, agents, and live recall traces? See [OpenViking Desktop](openviking-desktop.md).
-
-### Missing Dependencies {#missing-dependencies}
-
-The installer needs Node.js 18+ (22+ on Windows). If it is missing or too old, the installer shows the commands that install it and asks before running them. Add `--with-dependencies` to install without asking; runs with `--yes` or without a terminal install dependencies only with this option.
-
-| Platform | How dependencies are installed |
-|---|---|
-| macOS | Homebrew; otherwise the official Node.js package, which needs an administrator password (asked for in a system dialog when there is no terminal) |
-| Linux | The system package manager (`apt-get`, `dnf`, `pacman`, or `apk`), for Node.js and `unzip`; without a terminal it needs root or passwordless `sudo` |
-| Windows | Node.js LTS for the current user, without administrator rights |

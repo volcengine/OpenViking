@@ -1,6 +1,6 @@
 ## 步骤1：安装
 
-1. 安装 OpenViking 插件：
+1. 安装 OpenViking 插件（需要 OpenClaw 2026.8.1 或更高版本）：
 
    ```bash
    openclaw plugins install clawhub:@openviking/openclaw-plugin
@@ -18,7 +18,7 @@
    openclaw openviking setup --base-url {{OPENVIKING_BASE_URL}} --api-key "$OPENVIKING_API_KEY"
    ```
 
-3. 配置 `peer_role`：`peer_role` 用于标识对话参与者的类型，并非权限角色。其中，`assistant` 表示不同的 Agent、工具或模型，`sender` 表示不同的消息发送者（旧值 `person` 仍兼容）。完成上述配置后，`peer_role` 默认为 `none`。如需调整 `peer_role`，可执行以下命令：
+3. 配置 `peer_role`：`peer_role` 决定对话关联谁的上下文，并非权限角色。默认值 `sender` 按消息发送者区分，`assistant` 按 Agent 区分，`none` 不区分。如需调整，可执行以下命令：
 
    ```bash
    openclaw openviking setup --reconfigure
@@ -47,7 +47,7 @@
      mode:      remote
      baseUrl:   `https://api.vikingdb.cn-beijing.volces.com/openviking`
      apiKey:    set
-     peer_role: none
+     peer_role: sender
      accountId: not set
      userId:    not set
      slot:      active
@@ -61,8 +61,9 @@
 |---|---|
 | 插件未生效 | 重跑安装，再执行 `openclaw gateway restart` |
 | 401 / 403 | 检查鉴权凭据 |
+| 升级后找不到旧工具或 `/ov-search` 等命令 | 改用 `openviking__search`、`openviking__remember` 等 `openviking__*` 工具，详见[升级说明](https://docs.openviking.net/zh/agents/openclaw#升级说明) |
 
 ## 参考
 
-- 手动配置文档：[OpenClaw](https://docs.openviking.net/zh/agent-integrations/03-openclaw)
+- 手动配置文档：[OpenClaw](https://docs.openviking.net/zh/agents/openclaw)
 - 源码：[examples/openclaw-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/openclaw-plugin)

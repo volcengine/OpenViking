@@ -3,7 +3,7 @@ Copy the following prompt to your AI assistant (Claude Code, Codex, Cursor, Trae
 ```text
 First ask the user for the OpenViking API Key and store it as OPENVIKING_API_KEY.
 
-Write the following content to ~/.openviking/ovcli.conf, replacing ${OPENVIKING_API_KEY} with the actual value provided by the user. The CLI does not expand environment variables in this file:
+Write the following content to ~/.openviking/ovcli.conf, replacing ${OPENVIKING_API_KEY} with the actual value provided by the user:
 {
   "url": "{{OPENVIKING_BASE_URL}}",
   "api_key": "${OPENVIKING_API_KEY}"

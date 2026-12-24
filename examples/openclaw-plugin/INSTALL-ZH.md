@@ -4,149 +4,6 @@ OpenViking 通过 `@openviking/openclaw-plugin` 插件为 OpenClaw 提供长期�
 
 这份文档同时面向用户和自动化 agent：用户可以按步骤执行，agent 可以按命令和 JSON 结果判断下一步。
 
-## 收束版本升级
-
-自动召回需要 `plugins.entries.openviking.hooks.allowConversationAccess=true`。setup 会补授权，但保留显式拒绝；`assemble` 不再补召回。配置仍来自 OpenClaw 配置及插件环境变量，不读取共享 `ovcli.conf` 或工作区覆盖。
-
-`peer_role` 默认改为 `sender`，主人消息也按发送人归属；显式 `none` 保留。不同渠道的发送人 ID 不自动合并。`assistant` 模式的召回、采集继续使用 agent peer，但 MCP 工具不带 agent peer。
-
-工具由服务端提供，名称为 `openviking__*`，属于宿主工具策略 `bundle-mcp` / `group:plugins`，还受沙箱限制。没有 requester 的运行和 CLI 后端没有此组工具。插件会接管已有的 `mcp.servers.openviking`，独立连接应先改名。本地文件打包上传不再支持。
-
-托管上下文、trace、运行时查询覆盖和旧手写工具已经删除，旧配置键仍接受并提示。普通提交由服务端会话策略控制；空闲提交需开启 `memory.session_auto_commit.enabled`，结束和压缩仍主动提交。`openviking__remember` 提交后台抽取，不代表已生成记忆。采集为至少一次，确认丢失时可能重复消息。
-
-退役字段与接口见[迁移参考](./docs/openviking-plugin-reference.md#upgrade-from-the-legacy-plugin)。排查可为 Gateway 进程设置 `OPENVIKING_DEBUG=1`。
-
-## 不要把插件和 Skill 装混
-
-`@openviking/openclaw-plugin` 是 OpenClaw 插件。
-
-不要用下面这个命令安装本插件：
-
-```bash
-clawhub install openviking
-```
-
-这个命令安装的是名为 `openviking` 的 AgentSkill，不是 OpenClaw 插件。
-
-安装插件应使用：
-
-```bash
-openclaw plugins install clawhub:@openviking/openclaw-plugin
-```
-
-## 前置要求
-
-| 组件 | 要求 |
-| --- | --- |
-| Node.js | Compatible with your OpenClaw release; 22.22.3+ for 2026.8.1 |
-| OpenClaw | >= 2026.8.1 |
-
-插件以远程模式连接到已有的 OpenViking 服务。它不会帮你启动 OpenViking server。需要先启动 OpenViking，并保持服务运行，再把插件的 `baseUrl` 指向这个 HTTP 服务。默认本地地址是 `http://127.0.0.1:1933`。
-
-OpenClaw 插件包版本边界：
-
-- `2026.8.1` 是当前插件支持的最低 OpenClaw 版本。按请求者连接 MCP 需要此版本。
-- `2026.5.3` 开始，OpenClaw 在安装包时会校验 TypeScript 插件入口是否有编译后的 JavaScript 产物。
-- `2026.5.4` 及之后，已安装/全局插件如果缺少编译后的 JavaScript，运行时不再回退加载 `.ts` 源码，插件可能被跳过。
-- 推荐的 `openclaw plugins install clawhub:@openviking/openclaw-plugin` 会安装已经发布并包含 `dist/*.js` 的插件包，普通用户不需要本地编译。
-
-快速检查：
-
-```bash
-node -v
-openclaw --version
-```
-
-## 火山 OpenViking Service 一键接入
-
-如果你使用的是火山控制台创建的 OpenViking Service 库，不需要启动本地 `openviking-server`。从控制台复制 OpenViking Service 的 server url、API Key，并按需配置 peer 标识：
-
-```bash
-OPENVIKING_BASE_URL="https://api.vikingdb.cn-beijing.volces.com/openviking" \
-OPENVIKING_API_KEY="<your-openviking-service-api-key>" \
-bash scripts/install.sh --json
-```
-
-这条命令会完成：
-
-- 默认从 TOS `latest` 安装 OpenViking 插件。
-- 写入 `$OPENCLAW_STATE_DIR/openviking.env`，默认是 `~/.openclaw/openviking.env`，权限为 `0600`。
-- 调用 `openclaw openviking setup --base-url ... --api-key ...` 写入插件配置。
-- 重启 `openclaw gateway`。
-- 执行 `openclaw openviking status --json` 和 `openclaw config get plugins.slots.contextEngine` 验证。
-
-如果需要把 OpenClaw assistant 说话人写成独立 `peer_id`，并让数据面 recall/search 使用对应 actor peer 视图，可以额外传：
-
-```bash
-OPENVIKING_BASE_URL="https://api.vikingdb.cn-beijing.volces.com/openviking" \
-OPENVIKING_API_KEY="<your-openviking-service-api-key>" \
-OPENVIKING_PEER_ROLE="assistant" \
-OPENVIKING_PEER_PREFIX="openclaw-prod" \
-bash scripts/install.sh --json
-```
-
-如果使用 root key 或可信服务身份，补充租户信息：
-
-```bash
-OPENVIKING_BASE_URL="https://api.vikingdb.cn-beijing.volces.com/openviking" \
-OPENVIKING_API_KEY="<root-key>" \
-OPENVIKING_ACCOUNT_ID="<account-id>" \
-OPENVIKING_USER_ID="<user-id>" \
-bash scripts/install.sh --json
-```
-
-离线下载包安装：
-
-```bash
-sh build.sh
-OPENVIKING_BASE_URL="https://api.vikingdb.cn-beijing.volces.com/openviking" \
-OPENVIKING_API_KEY="<your-openviking-service-api-key>" \
-OPENVIKING_PEER_ROLE="assistant" \
-OPENVIKING_PEER_PREFIX="openclaw-prod" \
-bash output/install.sh --source tarball --tarball output/openviking.tgz --json
-```
-
-接入后，在火山 OpenViking Service 控制台检查：
-
-- 发送一轮 OpenClaw 对话后，`Session` 下出现原始会话。
-- 触发 `/compact` 或等待 commit 后，`User/memories` 出现长期记忆。
-- 如果配置了 `peer_role=assistant`，数据面 recall/search 会携带对应 `X-OpenViking-Actor-Peer`，session message 仍用 body `peer_id` 做消息归因。
-- 通过手动 `/add-resource` 导入文档、URL 或目录后，`Resources` 下出现对应知识，并可做目录递归检索。Agent 可见的 `add_resource` 工具默认禁用，只有显式设置 `enableAddResourceTool=true` 后才暴露。
-
-## 启动 OpenViking Server
-
-如果 OpenViking 和 OpenClaw 在同一台机器上，最短流程是：
-
-```bash
-pip install openviking --upgrade --force-reinstall
-openviking-server init
-openviking-server doctor
-openviking-server
-```
-
-`openviking-server init` 用来生成服务端配置，`openviking-server doctor` 用来检查本地模型和 provider 鉴权是否可用，`openviking-server` 才是真正启动 HTTP API 的命令。OpenClaw 使用插件期间，这个服务进程需要一直运行。
-
-后台启动可以用：
-
-```bash
-mkdir -p ~/.openviking/data/log
-nohup openviking-server > ~/.openviking/data/log/openviking.log 2>&1 &
-```
-
-如果 OpenViking 跑在另一台机器上，需要监听可访问的地址和端口，例如：
-
-```bash
-openviking-server --host 0.0.0.0 --port 1933
-```
-
-然后把 OpenClaw 插件的 `baseUrl` 配成对应地址，例如 `http://your-server:1933`。
-
-安装或重启插件前，先确认服务能访问：
-
-```bash
-curl http://127.0.0.1:1933/health
-```
-
 ## 推荐安装方式
 
 普通用户、正式环境和 agent 自动安装都优先使用这条路径。
@@ -157,11 +14,7 @@ curl http://127.0.0.1:1933/health
 openclaw plugins install clawhub:@openviking/openclaw-plugin
 ```
 
-如果你的 OpenClaw 环境需要显式 registry 前缀，使用：
-
-```bash
-openclaw plugins install clawhub:@openviking/openclaw-plugin
-```
+需要 OpenClaw 2026.8.1 或更高版本，以及运行中的 OpenViking 服务，见[前置要求](#前置要求)和[启动 OpenViking Server](#启动-openviking-server)。
 
 ### 2. 配置插件
 
@@ -303,6 +156,137 @@ openclaw config get plugins.slots.contextEngine
 
 `plugins.slots.contextEngine` 应输出 `openviking`。
 
+## 不要把插件和 Skill 装混
+
+`@openviking/openclaw-plugin` 是 OpenClaw 插件。
+
+不要用下面这个命令安装本插件：
+
+```bash
+clawhub install openviking
+```
+
+这个命令安装的是名为 `openviking` 的 AgentSkill，不是 OpenClaw 插件。
+
+安装插件应使用：
+
+```bash
+openclaw plugins install clawhub:@openviking/openclaw-plugin
+```
+
+## 前置要求
+
+| 组件 | 要求 |
+| --- | --- |
+| Node.js | 与所用 OpenClaw 版本兼容；2026.8.1 需要 22.22.3+ |
+| OpenClaw | >= 2026.8.1 |
+
+插件以远程模式连接到已有的 OpenViking 服务。它不会帮你启动 OpenViking server。需要先启动 OpenViking，并保持服务运行，再把插件的 `baseUrl` 指向这个 HTTP 服务。默认本地地址是 `http://127.0.0.1:1933`。
+
+OpenClaw 插件包版本边界：
+
+- `2026.8.1` 是当前插件支持的最低 OpenClaw 版本。按请求者连接 MCP 需要此版本。
+- `2026.5.3` 开始，OpenClaw 在安装包时会校验 TypeScript 插件入口是否有编译后的 JavaScript 产物。
+- `2026.5.4` 及之后，已安装/全局插件如果缺少编译后的 JavaScript，运行时不再回退加载 `.ts` 源码，插件可能被跳过。
+- 推荐的 `openclaw plugins install clawhub:@openviking/openclaw-plugin` 会安装已经发布并包含 `dist/*.js` 的插件包，普通用户不需要本地编译。
+
+快速检查：
+
+```bash
+node -v
+openclaw --version
+```
+
+## 火山 OpenViking Service 一键接入
+
+如果你使用的是火山控制台创建的 OpenViking Service 库，不需要启动本地 `openviking-server`。从控制台复制 OpenViking Service 的 server url、API Key，并按需配置 peer 标识：
+
+```bash
+OPENVIKING_BASE_URL="https://api.vikingdb.cn-beijing.volces.com/openviking" \
+OPENVIKING_API_KEY="<your-openviking-service-api-key>" \
+bash scripts/install.sh --json
+```
+
+这条命令会完成：
+
+- 默认从 TOS `latest` 安装 OpenViking 插件。
+- 写入 `$OPENCLAW_STATE_DIR/openviking.env`，默认是 `~/.openclaw/openviking.env`，权限为 `0600`。
+- 调用 `openclaw openviking setup --base-url ... --api-key ...` 写入插件配置。
+- 重启 `openclaw gateway`。
+- 执行 `openclaw openviking status --json` 和 `openclaw config get plugins.slots.contextEngine` 验证。
+
+如果需要把 OpenClaw assistant 说话人写成独立 `peer_id`，并让数据面 recall/search 使用对应 actor peer 视图，可以额外传：
+
+```bash
+OPENVIKING_BASE_URL="https://api.vikingdb.cn-beijing.volces.com/openviking" \
+OPENVIKING_API_KEY="<your-openviking-service-api-key>" \
+OPENVIKING_PEER_ROLE="assistant" \
+OPENVIKING_PEER_PREFIX="openclaw-prod" \
+bash scripts/install.sh --json
+```
+
+如果使用 root key 或可信服务身份，补充租户信息：
+
+```bash
+OPENVIKING_BASE_URL="https://api.vikingdb.cn-beijing.volces.com/openviking" \
+OPENVIKING_API_KEY="<root-key>" \
+OPENVIKING_ACCOUNT_ID="<account-id>" \
+OPENVIKING_USER_ID="<user-id>" \
+bash scripts/install.sh --json
+```
+
+离线下载包安装：
+
+```bash
+sh build.sh
+OPENVIKING_BASE_URL="https://api.vikingdb.cn-beijing.volces.com/openviking" \
+OPENVIKING_API_KEY="<your-openviking-service-api-key>" \
+OPENVIKING_PEER_ROLE="assistant" \
+OPENVIKING_PEER_PREFIX="openclaw-prod" \
+bash output/install.sh --source tarball --tarball output/openviking.tgz --json
+```
+
+接入后，在火山 OpenViking Service 控制台检查：
+
+- 发送一轮 OpenClaw 对话后，`Session` 下出现原始会话。
+- 触发 `/compact` 或等待 commit 后，`User/memories` 出现长期记忆。
+- 如果配置了 `peer_role=assistant`，数据面 recall/search 会携带对应 `X-OpenViking-Actor-Peer`，session message 仍用 body `peer_id` 做消息归因。
+- 通过手动 `/add-resource` 导入文档、URL 或目录后，`Resources` 下出现对应知识，并可做目录递归检索。Agent 可见的 `add_resource` 工具默认禁用，只有显式设置 `enableAddResourceTool=true` 后才暴露。
+
+## 启动 OpenViking Server
+
+如果 OpenViking 和 OpenClaw 在同一台机器上，最短流程是：
+
+```bash
+pip install openviking --upgrade --force-reinstall
+openviking-server init
+openviking-server doctor
+openviking-server
+```
+
+`openviking-server init` 用来生成服务端配置，`openviking-server doctor` 用来检查本地模型和 provider 鉴权是否可用，`openviking-server` 才是真正启动 HTTP API 的命令。OpenClaw 使用插件期间，这个服务进程需要一直运行。
+
+后台启动可以用：
+
+```bash
+mkdir -p ~/.openviking/data/log
+nohup openviking-server > ~/.openviking/data/log/openviking.log 2>&1 &
+```
+
+如果 OpenViking 跑在另一台机器上，需要监听可访问的地址和端口，例如：
+
+```bash
+openviking-server --host 0.0.0.0 --port 1933
+```
+
+然后把 OpenClaw 插件的 `baseUrl` 配成对应地址，例如 `http://your-server:1933`。
+
+安装或重启插件前，先确认服务能访问：
+
+```bash
+curl http://127.0.0.1:1933/health
+```
+
 ## Agent 判断规则
 
 Agent 应优先使用 `--json`，并根据这些字段判断下一步：
@@ -366,6 +350,18 @@ openclaw config set plugins.entries.openviking.config.apiKey your-api-key
 openclaw config set plugins.entries.openviking.config.peer_role assistant
 openclaw config set plugins.entries.openviking.config.peer_prefix your-prefix
 ```
+
+## 收束版本升级
+
+自动召回需要 `plugins.entries.openviking.hooks.allowConversationAccess=true`。setup 会补授权，但保留显式拒绝；`assemble` 不再补召回。配置仍来自 OpenClaw 配置及插件环境变量，不读取共享 `ovcli.conf` 或工作区覆盖。
+
+`peer_role` 默认改为 `sender`，主人消息也按发送人归属；显式 `none` 保留。不同渠道的发送人 ID 不自动合并。`assistant` 模式的召回、采集继续使用 agent peer，但 MCP 工具不带 agent peer。
+
+工具由服务端提供，名称为 `openviking__*`，属于宿主工具策略 `bundle-mcp` / `group:plugins`，还受沙箱限制。没有 requester 的运行和 CLI 后端没有此组工具。插件会接管已有的 `mcp.servers.openviking`，独立连接应先改名。本地文件打包上传不再支持。
+
+托管上下文、trace、运行时查询覆盖和旧手写工具已经删除，旧配置键仍接受并提示。普通提交由服务端会话策略控制；空闲提交需开启 `memory.session_auto_commit.enabled`，结束和压缩仍主动提交。`openviking__remember` 提交后台抽取，不代表已生成记忆。采集为至少一次，确认丢失时可能重复消息。
+
+退役字段与接口见[迁移参考](./docs/openviking-plugin-reference.md#upgrade-from-the-legacy-plugin)。排查可为 Gateway 进程设置 `OPENVIKING_DEBUG=1`。
 
 ## 升级
 

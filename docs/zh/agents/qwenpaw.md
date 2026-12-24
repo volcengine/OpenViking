@@ -4,27 +4,24 @@ description: "将 OpenViking 配置为 QwenPaw 的长期记忆后端，选择提
 
 # QwenPaw
 
-在 QwenPaw 中安装 [OpenViking 记忆插件](https://github.com/agentscope-ai/QwenPaw/tree/main/plugins/memory/openviking)后，Agent 可以在新对话中自动召回相关记忆，也可以调用 `memory_search` 主动查找记忆。
+在 QwenPaw 中安装 [OpenViking 记忆插件](https://github.com/agentscope-ai/QwenPaw/tree/main/plugins/memory/openviking)后，Agent 可以在新对话中自动召回相关记忆，也可以调用 `memory_search` 主动查找记忆。插件 `1.0.1` 要求 [QwenPaw](https://github.com/agentscope-ai/QwenPaw) `2.3.0b3` 或更高版本。
 
 插件通过 REST API 将对话文本和搜索请求发送到你指定的 OpenViking 服务。请使用可信的服务地址。
 
-## 前置条件
-
-- 插件 `1.0.1` 要求 [QwenPaw](https://github.com/agentscope-ai/QwenPaw) `2.3.0b3` 或更高版本。
-- 一个 QwenPaw 可以访问的 OpenViking 服务。自行部署时，请按[快速开始](../getting-started/quickstart.md)配置向量模型（Embedding）和记忆提取模型（VLM）。
-- 目标用户的 [OpenViking API Key](../operate/security/authentication.md)。不要使用模型提供商的 API Key。
-
 ## 安装插件
-
-在 QwenPaw 控制台的 **官方插件** 中搜索 **OpenViking Memory**，安装并确认插件已启用。
-
-也可以在运行 QwenPaw 的环境中通过命令行安装指定版本：
 
 ```bash
 qwenpaw plugin install https://download.qwenpaw.agentscope.io/files/plugins/memory/memory-openviking/memory-openviking-1.0.1.zip
 ```
 
+在运行 QwenPaw 的环境中执行该命令，安装 `1.0.1` 版。也可以在 QwenPaw 控制台的 **官方插件** 中搜索 **OpenViking Memory**，安装并确认插件已启用。
+
 如需从源码安装，请参阅 [QwenPaw 插件 README](https://github.com/agentscope-ai/QwenPaw/blob/main/plugins/memory/openviking/README_ZH.md)。
+
+## 前置条件
+
+- 一个 QwenPaw 可以访问的 OpenViking 服务。自行部署时，请按[快速开始](../getting-started/quickstart.md)配置向量模型（Embedding）和记忆提取模型（VLM）。
+- 目标用户的 [OpenViking API Key](../operate/security/authentication.md)。不要使用模型提供商的 API Key。
 
 ## 连接 OpenViking
 

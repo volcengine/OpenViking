@@ -4,17 +4,25 @@ description: "Add persistent context to OpenClaw. After installation, OpenClaw a
 
 # OpenClaw
 
-> **Recommended: connect through [OpenViking Context API](gateway/overview.md).** Turn the plugin below off, point the model base URL at the gateway, and use a gateway key instead of the provider key. The gateway then recalls context for each new user message and saves the conversation. The [upstream](gateway/studio-management.md#upstreams) needs its own provider API key, so a subscription login cannot be used. Settings are in [Connect clients](gateway/connect-clients.md#openclaw-and-hermes), with [Get started with OpenViking Context API](gateway/overview.md) for a first key; [Gateway or plugin?](gateway/overview.md#gateway-or-plugin) covers which fits better. The official page is [openviking.ai/gateway](https://openviking.ai/gateway).
+> **Recommended:** connect through OpenViking Context API, with no plugin to install ([compare the two](gateway/overview.md#gateway-or-plugin), [set it up](gateway/connect-clients.md#openclaw-and-hermes)).
 
 Add persistent context to [OpenClaw](https://github.com/openclaw/openclaw). After installation, OpenClaw automatically saves useful context from conversations and recalls relevant context before every reply.
 
-Source: [examples/openclaw-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/openclaw-plugin)
+## Install
+
+```bash
+openclaw plugins install clawhub:@openviking/openclaw-plugin
+openclaw openviking setup --base-url https://openviking.example.com --api-key sk-xxx --json
+openclaw gateway restart
+```
+
+The `setup` wizard writes configuration and activates the plugin. After install, start a conversation — OpenClaw will begin capturing and recalling context automatically.
 
 ## Prerequisites
 
 | Component | Required Version |
 | --- | --- |
-| Node.js | >= 22 |
+| Node.js | Supported by your OpenClaw release; 22.22.3+ for 2026.8.1 |
 | OpenClaw | >= 2026.8.1 |
 
 The plugin connects to a running OpenViking server — see the [Deployment Guide](../operate/deployment/self-hosted.md) if you need one.
@@ -30,16 +38,6 @@ bash cleanup-memory-openviking.sh
 ```
 
 </details>
-
-## Install
-
-```bash
-openclaw plugins install clawhub:@openviking/openclaw-plugin
-openclaw openviking setup --base-url https://openviking.example.com --api-key sk-xxx --json
-openclaw gateway restart
-```
-
-The `setup` wizard writes configuration and activates the plugin. After install, start a conversation — OpenClaw will begin capturing and recalling context automatically.
 
 ## Choose the context scope
 
@@ -149,6 +147,7 @@ bash uninstall-openviking.sh
 
 ## See also
 
+- [Source](https://github.com/volcengine/OpenViking/tree/main/examples/openclaw-plugin)
 - [Capability Reference](plugin-development.md)
 - [Full install guide](https://github.com/volcengine/OpenViking/blob/main/examples/openclaw-plugin/INSTALL.md) — every install path and parameter
 - [Plugin design notes](https://github.com/volcengine/OpenViking/blob/main/examples/openclaw-plugin/README.md) — architecture, identity & routing, hook lifecycle
