@@ -566,7 +566,7 @@ test('preflight admits an untested release above the minimum and warns once', as
     probe: async () => ({ stdout: '0.3.0-rc.2\n' }),
   });
   await driver.preflight();
-  assert.deepEqual(warnings, [['dsh_version_untested', { version: '0.3.0-rc.2', tested: '0.3.0-rc.1, 0.3.0-rc.3' }]]);
+  assert.deepEqual(warnings, [['dsh_version_untested', { version: '0.3.0-rc.2', tested: '0.3.0-rc.1, 0.3.0-rc.3, 0.3.0-rc.4, 0.4.0-alpha.1' }]]);
 });
 
 test('the version probe carries no authority and no action socket', async t => {

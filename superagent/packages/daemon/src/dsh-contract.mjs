@@ -245,7 +245,7 @@ export function dshSessionsRow({ sessionsPath = DSH_SESSIONS_PATH } = {}) {
 
 export const DSH_MINIMUM = '0.3.0-rc.1';
 
-export const DSH_TESTED = Object.freeze(['0.3.0-rc.1', '0.3.0-rc.3']);
+export const DSH_TESTED = Object.freeze(['0.3.0-rc.1', '0.3.0-rc.3', '0.3.0-rc.4', '0.4.0-alpha.1']);
 
 export const DSH_INSTALL_COMMAND = 'npm i -g @deepseek-ai/dsh';
 

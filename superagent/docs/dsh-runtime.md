@@ -4,8 +4,8 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 
 ## 安装与选择
 
-- 自行安装 `dsh`，装 npm 上的当前版本即可，建议用 Node 24.22.3：`npm i -g @deepseek-ai/dsh`（用官方 registry：镜像源可能滞后，装新版本时报 `notarget`）。和 Claude Code、Codex 一样，`ovsa setup` 不下载 DSH。最低要求 `0.3.0-rc.1`，更老的版本会被拒绝；没有上限。实测通过的是 `0.3.0-rc.1`、`0.3.0-rc.3`，其他版本照常启动，setup 标成“未经测试”，daemon 日志记一条 `dsh_version_untested`。
-- 如果新版 DSH 的 SDK 桥接握手对不上（`superagent/hello` 缺少本次发布需要的方法或版本），启动会立刻失败并给出 DSH 的原因，不会等满启动超时。遇到这种情况先换回其中一个实测过的版本，例如 `npm i -g @deepseek-ai/dsh@0.3.0-rc.3`。
+- 自行安装 `dsh`，装 npm 上的当前版本即可，建议用 Node 24.22.3：`npm i -g @deepseek-ai/dsh`（用官方 registry：镜像源可能滞后，装新版本时报 `notarget`）。和 Claude Code、Codex 一样，`ovsa setup` 不下载 DSH。最低要求 `0.3.0-rc.1`，更老的版本会被拒绝；没有上限。实测通过的是 `0.3.0-rc.1`、`0.3.0-rc.3`、`0.3.0-rc.4`、`0.4.0-alpha.1`，其他版本照常启动，setup 标成“未经测试”，daemon 日志记一条 `dsh_version_untested`。
+- 如果新版 DSH 的 SDK 桥接握手对不上（`superagent/hello` 缺少本次发布需要的方法或版本），启动会立刻失败并给出 DSH 的原因，不会等满启动超时。遇到这种情况先换回其中一个实测过的版本，例如 `npm i -g @deepseek-ai/dsh@0.4.0-alpha.1`。
 - setup 在 PATH 里找 `dsh`，也可以用 `DSH_BIN` 指定（manifest 的 `env` 或 shell 导出，shell 优先）。找不到或握手不通过时不能选 DSH。选好后用 `/runtime dsh` 也能切换。
 - 控制台保留一个独立的 DSH 配置 API（`/api/instances/<id>/dsh`），它会把固定版本下载到 `~/.ov-superagent/runtimes/dsh`，并在实例上写 `agents[].dshVersion`。之后再用 `ovsa setup` 保存这个实例会去掉 `dshVersion`，改用本机 dsh。
 - 每个实例使用独立的 DSH home（`<dataDir>/dsh/home`），不读 `~/.dsh` 里的路由和凭据。

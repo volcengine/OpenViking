@@ -49,7 +49,7 @@ test('DSH semver accepts the minimum and anything newer, and rejects older or ma
 });
 
 test('DSH tested releases are the ones the live suites passed on', () => {
-  assert.deepEqual([...DSH_TESTED], ['0.3.0-rc.1', '0.3.0-rc.3']);
+  assert.deepEqual([...DSH_TESTED], ['0.3.0-rc.1', '0.3.0-rc.3', '0.3.0-rc.4', '0.4.0-alpha.1']);
   for (const value of DSH_TESTED) assert.equal(isTestedDshVersion(value), true);
   assert.equal(isTestedDshVersion(' 0.3.0-rc.3\n'), true);
   assert.equal(isTestedDshVersion('0.3.0-rc.2'), false);

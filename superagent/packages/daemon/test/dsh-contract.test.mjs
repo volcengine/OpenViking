@@ -667,7 +667,7 @@ test('the error taxonomy is one closed table and classification never guesses', 
 
 test('the version policy has one definition, and every gate reads it', () => {
   assert.equal(DSH_MINIMUM, '0.3.0-rc.1');
-  assert.deepEqual([...DSH_TESTED], ['0.3.0-rc.1', '0.3.0-rc.3']);
+  assert.deepEqual([...DSH_TESTED], ['0.3.0-rc.1', '0.3.0-rc.3', '0.3.0-rc.4', '0.4.0-alpha.1']);
   // The managed-install manifest offers releases the suites passed on; a
   // release added there without the tested list would be installed but never
   // exercised.
@@ -682,7 +682,7 @@ test('the version policy has one definition, and every gate reads it', () => {
     assert.equal(isTestedDshVersion(version), true);
   }
   // No upper bound: a newer release starts, and only the warning names it.
-  for (const version of ['0.3.0-rc.2', '0.3.0-rc.4', '0.3.0', '1.0.0']) {
+  for (const version of ['0.3.0-rc.2', '0.3.0', '0.4.0-alpha.2', '1.0.0']) {
     assert.equal(assertSupportedDshVersion(version), version);
     assert.equal(isTestedDshVersion(version), false);
   }
