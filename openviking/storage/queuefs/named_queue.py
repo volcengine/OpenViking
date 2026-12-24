@@ -270,6 +270,10 @@ class NamedQueue:
     async def settle_dequeued(self, message: Dict[str, Any], result: ProcessResult) -> None:
         msg_id = message.get("id", "")
         if result.outcome is ProcessOutcome.RETRY:
+            if not msg_id:
+                return
+            # Keep the delivery in processing during backoff so no worker can reclaim it yet.
+            await asyncio.sleep(1.0)
             await self.retry(msg_id)
         else:
             await self.ack(msg_id, message)

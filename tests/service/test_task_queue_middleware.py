@@ -6,6 +6,7 @@ import asyncio
 import json
 import struct
 import threading
+from concurrent.futures import Future
 from unittest.mock import AsyncMock, Mock
 from uuid import UUID
 
@@ -601,7 +602,7 @@ async def test_worker_exception_ack_policy(tracked_queue, monkeypatch, worker, f
     message = await enqueue_task(queue, tracker, transport)
     metadata = extract_task_metadata(message)
     await tracker.complete("task-1", {"done": True}, **OWNER)
-    stop = threading.Event()
+    stop = Future()
     delivered = False
 
     async def read(path):
@@ -633,7 +634,7 @@ async def test_worker_exception_ack_policy(tracked_queue, monkeypatch, worker, f
 
     class Handler(DequeueHandlerBase):
         async def on_dequeue(self, data):
-            stop.set()
+            stop.set_result(None)
             if failure == "business":
                 raise ValueError("invalid business input")
             if failure == "handoff":
@@ -652,14 +653,12 @@ async def test_worker_exception_ack_policy(tracked_queue, monkeypatch, worker, f
         else:
             await asyncio.wait_for(queue.dequeue(), timeout=2)
     else:
-        manager = QueueManager(object())
-        manager._poll_interval = 0.001
-        manager._REQUEUE_POLL_INTERVAL = 0.001
+        manager = QueueManager(object(), idle_poll_interval_seconds=0.001)
         await asyncio.wait_for(manager._worker_async_concurrent(queue, stop, 2), 1)
 
     acks = [call for call in transport.write.await_args_list if call.args[0].endswith("/ack")]
     task = await tracker.get("task-1", **OWNER)
-    assert stop.is_set()
+    assert stop.done()
     assert acks == []
     assert task.status is TaskStatus.RUNNING
     assert task.error is None

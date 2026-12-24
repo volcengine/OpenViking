@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import threading
+from concurrent.futures import Future
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -55,7 +56,7 @@ def test_queue_concurrency_uses_separate_configured_values() -> None:
 
 def test_queue_worker_closes_loop_scoped_clients_before_closing_its_loop() -> None:
     cache = LoopScopedAsyncClientCache()
-    stop_event = threading.Event()
+    stop_signal = Future()
     loop_closed_at_close = []
 
     class Client:
@@ -65,15 +66,15 @@ def test_queue_worker_closes_loop_scoped_clients_before_closing_its_loop() -> No
     class Queue:
         name = "Test"
 
-        async def size(self):
+        async def dequeue_raw(self):
             cache.get(Client)
-            stop_event.set()
-            return 0
+            stop_signal.set_result(None)
+            return None
 
         def has_dequeue_handler(self):
-            return False
+            return True
 
-    QueueManager(agfs=object())._queue_worker_loop(Queue(), stop_event)
+    QueueManager(agfs=object())._queue_worker_loop(Queue(), stop_signal)
 
     assert loop_closed_at_close == [False]
     assert not cache.has_clients()
@@ -166,9 +167,6 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
         def has_dequeue_handler(self):
             return True
 
-        async def size(self):
-            return int(not self.dispatched)
-
         async def dequeue_raw(self):
             if self.dispatched:
                 return None
@@ -184,9 +182,7 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
         async def ack(self, *args):
             events.append(f"ack-{self.name}")
 
-        async def dequeue(self):
-            data = await self.dequeue_raw()
-            await self.process_dequeued(data)
+        async def settle_dequeued(self, data, result):
             await self.ack(data)
 
     monkeypatch.setattr("openviking.storage.queuefs.semantic_processor.SemanticTreeExecutor", Dag)
@@ -202,9 +198,11 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
         lambda *_: SimpleNamespace(write_embedding=AsyncMock()),
     )
     manager = QueueManager(
-        object(), max_concurrent_semantic=concurrency, max_concurrent_embedding=concurrency
+        object(),
+        max_concurrent_semantic=concurrency,
+        max_concurrent_embedding=concurrency,
+        idle_poll_interval_seconds=0.001,
     )
-    manager._poll_interval = 0.001
     manager.set_vlm_resolver(SimpleNamespace(get_vlm=AsyncMock(return_value=SimpleNamespace())))
     manager.setup_standard_queues(object(), start=False)
     semantic = manager._queues[manager.SEMANTIC]._dequeue_handler
@@ -313,7 +311,7 @@ async def test_initialized_manager_preserves_middleware_for_each_new_queue(tmp_p
 @pytest.mark.parametrize("fail", [False, True])
 async def test_concurrent_worker_uses_process_and_ack_middleware(transport, fail):
     events = []
-    stop = threading.Event()
+    stop = Future()
 
     class Recorder(QueueMiddleware):
         async def process(self, ctx, call_next):
@@ -326,7 +324,7 @@ async def test_concurrent_worker_uses_process_and_ack_middleware(transport, fail
 
     class Handler(DequeueHandlerBase):
         async def on_dequeue(self, data):
-            stop.set()
+            stop.set_result(None)
             if fail:
                 raise RuntimeError("worker failure")
             return ProcessResult.success(data)
@@ -347,6 +345,78 @@ async def test_concurrent_worker_uses_process_and_ack_middleware(transport, fail
         transport.write.assert_not_awaited()
     else:
         transport.write.assert_awaited_once_with("/queue/Test/ack", b"message-1")
+
+
+@pytest.mark.parametrize("initial_deliveries", [1, 2])
+async def test_concurrent_worker_refills_on_completion(initial_deliveries):
+    stop = Future()
+    first_started = asyncio.Event()
+    release_first = asyncio.Event()
+    release_other = asyncio.Event()
+    next_started = asyncio.Event()
+    pending = list(range(initial_deliveries))
+
+    async def dequeue():
+        return {"id": pending.pop(0)} if pending else None
+
+    async def process(data):
+        if data["id"] == "next":
+            next_started.set()
+        elif data["id"] == 0:
+            first_started.set()
+            await release_first.wait()
+        else:
+            await release_other.wait()
+        return ProcessResult.success()
+
+    async def settle(data, result):
+        if data["id"] == 0:
+            pending.append("next")
+
+    manager = QueueManager(object(), idle_poll_interval_seconds=60)
+    queue = SimpleNamespace(
+        name=manager.ADD_RESOURCE,
+        has_dequeue_handler=lambda: True,
+        dequeue_raw=dequeue,
+        process_dequeued=process,
+        settle_dequeued=settle,
+    )
+    worker = asyncio.create_task(manager._worker_async_concurrent(queue, stop, 2))
+    try:
+        await asyncio.wait_for(first_started.wait(), 2)
+        release_first.set()
+        await asyncio.wait_for(next_started.wait(), 2)
+    finally:
+        stop.set_result(None)
+        release_first.set()
+        release_other.set()
+        await asyncio.wait_for(worker, 2)
+
+
+@pytest.mark.parametrize("concurrency", [1, 2])
+async def test_worker_stops_during_idle_wait_after_claim_miss(concurrency):
+    waiting = threading.Event()
+    manager = QueueManager(
+        object(), max_concurrent_external_task=concurrency, idle_poll_interval_seconds=60
+    )
+
+    def dequeue():
+        waiting.set()
+        return None
+
+    queue = SimpleNamespace(
+        name=manager.EXTERNAL_TASK,
+        has_dequeue_handler=lambda: True,
+        size=AsyncMock(side_effect=AssertionError("Worker must claim without checking size")),
+        dequeue_raw=AsyncMock(side_effect=dequeue),
+    )
+    manager._start_queue_worker(queue)
+    try:
+        assert await asyncio.to_thread(waiting.wait, 2)
+    finally:
+        await asyncio.wait_for(asyncio.to_thread(manager.stop_workers), 2)
+    queue.dequeue_raw.assert_awaited_once()
+    queue.size.assert_not_called()
 
 
 async def test_bootstrap_restores_legacy_messages_into_store(transport):
