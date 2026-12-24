@@ -119,7 +119,9 @@ Recall runs on a pre-step whose entering batch contains user-authored input. The
 
 ### Recalled images
 
-For a model that declares image input, auto-recall attaches images from the final recalled cards in order of first appearance. Each distinct memory bucket URI is downloaded once per step and must belong to the card owner. DSH stores the images as session attachments and sends them to the model with the text. The model can display the images inline without calling an MCP tool. This uses visual tokens.
+For a model that declares image input, auto-recall attaches images from the final recalled cards in order of first appearance. Each distinct memory bucket URI is downloaded once per step and must belong to the card owner. DSH stores the images as session attachments and sends them to the model with the text. This uses visual tokens.
+
+The model can show the images inline without calling an MCP tool. In DSH Web and Desktop versions that support the chat turn footer, the plugin also displays any remaining images below the answer. The gallery uses the current turn’s attachments, so even a text-only reply can show the recalled images without another OpenViking request.
 
 The plugin respects DSH's per-image size, total size, and image count limits. Images that are unavailable or exceed the limits are skipped. Image preparation has a three-second deadline. The text and original links remain available.
 

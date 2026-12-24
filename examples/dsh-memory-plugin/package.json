@@ -7,12 +7,14 @@
   "main": "index.mjs",
   "exports": {
     ".": "./index.mjs",
+    "./client": "./client.mjs",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "icon.svg",
     "index.mjs",
+    "client.mjs",
     "config.mjs",
     "decode.mjs",
     "host.mjs",
@@ -35,6 +37,14 @@
     "README.md"
   ],
   "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-attachment"
+      ]
+    },
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
