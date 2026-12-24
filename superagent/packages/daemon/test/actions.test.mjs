@@ -1147,10 +1147,12 @@ describe('agent tools', () => {
     const second = row(4, 'hello {broken');
     const shared = row(3, '{"unknown":true}');
     const matches = [
+      { uri: live, ...row(12, 'hello again') },
       { uri: live, ...first, after_context: [shared, second] },
-      { uri: live, ...second, before_context: [first, shared], after_context: ['no line'] },
+      { uri: live, ...second, before_context: [first, shared], after_context: [row(5, 'hello too'), row(6, 'end')] },
+      { uri: live, ...row(5, 'hello too'), before_context: [shared, second], after_context: [row(6, 'end')] },
       { uri: live, ...first, before_context: [row(1, 'start')] },
-      { uri: archive, ...second, before_context: [shared] },
+      { uri: archive, ...second, before_context: [shared], after_context: ['no line'] },
     ];
     let reads = 0;
     const state = setup(t, { ovClient: { async grep() { reads++; return { matches }; } } });
@@ -1164,8 +1166,11 @@ describe('agent tools', () => {
     do {
       const { result } = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call',
         params: { name: 'read_openviking_session_context', arguments: input } });
-      const [header, fragment] = result.content[0].text.split('\n');
-      const page = JSON.parse(header);
+      const text = result.content[0].text;
+      const split = text.indexOf('\n');
+      const page = JSON.parse(text.slice(0, split));
+      const fragment = text.slice(split + 1);
+      assert.ok(fragment.length <= 89);
       assert.equal(page.offset, body.length);
       assert.equal(page.remaining_sessions, 0);
       body += fragment;
@@ -1176,9 +1181,11 @@ describe('agent tools', () => {
     } while (input.cursor);
     assert.equal(reads, 1);
     assert.deepEqual(JSON.parse(body).matches, [
-      { uri: live, ...first, hit: true, before_context: [row(1, 'start')], after_context: [shared] },
-      { uri: live, ...second, hit: true, after_context: ['no line'] },
-      { uri: archive, ...second, hit: true, before_context: [shared] },
+      { uri: live, lines: [
+        '  1  start', `* 2  ${first.content}`, `  3  ${shared.content}`, '* 4  hello {broken',
+        '* 5  hello too', '  6  end', '...', '* 12  hello again',
+      ] },
+      { uri: archive, lines: [`  3  ${shared.content}`, '* 4  hello {broken', 'no line'] },
     ]);
   });
 

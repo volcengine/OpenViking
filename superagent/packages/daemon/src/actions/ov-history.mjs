@@ -31,35 +31,44 @@ async function readSession(client, input, session) {
   return withoutWorkingMemory(await client.context(session.session_id));
 }
 
-// Reserve hits first so an earlier context window cannot hide a later hit.
-// Keep content verbatim, including malformed JSONL and unknown message types.
+// Keep the batch valid JSON for data.text, with one physical line per message
+// for MCP. Preserve file discovery order and sort only within a file.
 function mergeMatches(matches) {
-  function key(uri, row) {
-    if (uri && typeof row?.content === 'string' && Number.isSafeInteger(row.line) && row.line > 0) {
-      return `${uri}:${row.line}`;
+  const isLine = row => Number.isSafeInteger(row?.line) && row.line > 0 && typeof row.content === 'string';
+  const files = new Map();
+  const fallback = [];
+  for (const match of matches) {
+    const { uri, before_context = [], after_context = [] } = match;
+    if (!uri || !isLine(match)) {
+      fallback.push(match);
+      continue;
     }
-  }
-
-  const hits = new Map();
-  for (const match of matches) {
-    const id = key(match.uri, match);
-    if (!id) hits.set(match, match);
-    else if (!hits.has(id)) hits.set(id, { uri: match.uri, line: match.line, content: match.content, hit: true });
-  }
-  const seen = new Set(hits.keys());
-  for (const match of matches) {
-    const hit = hits.get(key(match.uri, match));
-    if (!hit) continue;
-    for (const side of ['before_context', 'after_context']) {
-      for (const row of match[side] ?? []) {
-        const id = key(match.uri, row);
-        if (seen.has(id)) continue;
-        if (id) seen.add(id);
-        (hit[side] ??= []).push(row);
+    if (!files.has(uri)) files.set(uri, { rows: new Map(), unknown: [] });
+    const { rows, unknown } = files.get(uri);
+    for (const row of [...before_context, ...after_context]) {
+      if (!isLine(row)) {
+        unknown.push(row);
+      } else if (!rows.has(row.line)) {
+        rows.set(row.line, row);
       }
     }
+    // A hit always takes precedence over a neighboring window's context.
+    rows.set(match.line, { content: match.content, hit: true });
   }
-  return [...hits.values()];
+
+  const groups = [];
+  for (const [uri, { rows, unknown }] of files) {
+    const lines = [];
+    let previous;
+    for (const [line, row] of [...rows].sort(([a], [b]) => a - b)) {
+      if (previous && line > previous + 1) lines.push('...');
+      lines.push(`${row.hit ? '*' : ' '} ${line}  ${row.content}`);
+      previous = line;
+    }
+    lines.push(...unknown);
+    groups.push({ uri, lines });
+  }
+  return [...groups, ...fallback];
 }
 
 // A cursor pins the original session list and the current batch's serialized
@@ -111,7 +120,7 @@ export class OVHistoryReader {
       if (result.matches.length || i + BATCH >= sessions.length) {
         if (!result.searched_sessions) throw responses[0].reason;
         result.matches = mergeMatches(result.matches);
-        return { text: JSON.stringify(result), sessions: sessions.slice(i) };
+        return { text: JSON.stringify(result, null, 1), sessions: sessions.slice(i) };
       }
     }
   }
