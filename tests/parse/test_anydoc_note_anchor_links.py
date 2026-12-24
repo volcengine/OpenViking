@@ -46,6 +46,24 @@ def _render(blocks, notes):
     return renderer.render()
 
 
+def test_note_links_distinguish_headings_with_inline_math():
+    body = [
+        SimpleNamespace(
+            kind="heading",
+            level=2,
+            anchor=variable,
+            content=[_text("Rate "), SimpleNamespace(kind="math", text=variable)],
+        )
+        for variable in ("x", "y")
+    ]
+    notes = [_note("1", [_paragraph([_anchor_link("Second rate", "y")])])]
+
+    markdown = _render(body, notes)
+
+    assert "## Rate $y$" in markdown
+    assert "[Second rate](#rate-y)" in markdown
+
+
 def test_note_only_link_to_body_bookmark_is_resolved():
     body = [_paragraph([_anchor("target"), _text("Target paragraph")])]
     notes = [_note("1", [_paragraph([_anchor_link("Jump from note", "target")])])]
