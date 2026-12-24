@@ -335,7 +335,7 @@ jobs:
             echo
             echo 'Windows users: use the PowerShell one-line installer in the shared guide below. Windows previews are published separately; this command and these release assets are for macOS / Linux.'
             echo
-            echo "[Installation and setup guide](https://github.com/${GITHUB_REPOSITORY}/blob/feat/vika/superagent/install.md)"
+            echo "[Installation and setup guide](https://github.com/${GITHUB_REPOSITORY}/blob/main/superagent/install.md)"
           } > "${RUNNER_TEMP}/superagent-release-notes.md"
           gh release create "${TAG}" dist/*.tar.gz dist/*.sha256 dist/install.sh dist/release.json \
             --repo "${GITHUB_REPOSITORY}" \
@@ -607,7 +607,7 @@ jobs:
             echo
             echo "To install this ZIP by hand, see README.md below. macOS / Linux packages are in the \`${RELEASE_TAG}\` release."
             echo
-            echo "[Installation and setup guide](https://github.com/${GITHUB_REPOSITORY}/blob/feat/vika/superagent/install.md)"
+            echo "[Installation and setup guide](https://github.com/${GITHUB_REPOSITORY}/blob/main/superagent/install.md)"
           } > "${RUNNER_TEMP}/superagent-windows-release-notes.md"
           gh release create "${TAG}" "${FILES[@]}" \
             --repo "${GITHUB_REPOSITORY}" \

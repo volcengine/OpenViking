@@ -20,7 +20,7 @@
 #   the installer:                superagent/scripts/install.sh
 #   compare the served copy with the repository copy:
 #     diff <(curl -fsSL https://openviking.ai/superagent/install) \
-#          <(curl -fsSL https://raw.githubusercontent.com/volcengine/OpenViking/feat/vika/superagent/scripts/bootstrap.sh)
+#          <(curl -fsSL https://raw.githubusercontent.com/volcengine/OpenViking/main/superagent/scripts/bootstrap.sh)
 #   the same file is attached to the openviking-superagent-latest GitHub release:
 #     https://github.com/volcengine/OpenViking/releases/download/openviking-superagent-latest/bootstrap.sh
 #
