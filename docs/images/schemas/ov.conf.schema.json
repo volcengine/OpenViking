@@ -949,6 +949,11 @@
           "title": "Health Interval Seconds",
           "type": "number"
         },
+        "host_routing": {
+          "default": false,
+          "title": "Host Routing",
+          "type": "boolean"
+        },
         "log_retention_days": {
           "default": 30,
           "minimum": 1,
@@ -1108,6 +1113,22 @@
           "default": false,
           "title": "Trusted Host Headers",
           "type": "boolean"
+        },
+        "upstream_egress": {
+          "default": "any",
+          "enum": [
+            "any",
+            "public"
+          ],
+          "title": "Upstream Egress",
+          "type": "string"
+        },
+        "upstream_egress_exempt_hosts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Upstream Egress Exempt Hosts",
+          "type": "array"
         },
         "upstream_timeout_seconds": {
           "default": 600,
@@ -3830,6 +3851,11 @@
           "default": null,
           "title": "Tool Total Tokens"
         },
+        "tools_read_only": {
+          "default": false,
+          "title": "Tools Read Only",
+          "type": "boolean"
+        },
         "window_hard_ratio": {
           "default": 0.85,
           "maximum": 0.97,
@@ -4678,6 +4704,11 @@
     "Upstream": {
       "additionalProperties": false,
       "properties": {
+        "accept_unlisted": {
+          "default": false,
+          "title": "Accept Unlisted",
+          "type": "boolean"
+        },
         "aliases": {
           "additionalProperties": {
             "type": "string"

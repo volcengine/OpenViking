@@ -65,6 +65,7 @@ Key rules:
 ### Routing, failover, and X-OpenViking-Upstream-URL {#routing}
 
 - **Ordering**: top-down (`priority` descending) picks the first enabled, bound upstream matching protocol and model (an empty model list shadows lower same-protocol upstreams).
+- **Unlisted models (`accept_unlisted`, API only)**: the upstream also serves models it does not list, only when no other bound upstream lists or accepts the model; failover stays among such upstreams and also covers `404`.
 - **Failover (`failover`, off by default)**: switches to the next stored-key upstream **only before any response bytes reach the client** on connection errors, `402`/`429`/`5xx`, or overdue `403` (**never** on timeouts, other `4xx`, mid-stream, or tool-loop follow-ups; subsequent turns still try the original upstream first).
 - **Per-request routing**: pass `X-OpenViking-Upstream-URL` with an exact bound Base URL (`403 upstream_url_not_allowed` otherwise). Blocked/key-missing upstreams fail requests directly without failover.
 

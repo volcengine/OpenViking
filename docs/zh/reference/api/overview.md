@@ -354,6 +354,8 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 | POST | `/context/admin/keys/{identifier}/capture/reset` | 将对话改存到新的 OpenViking 会话 |
 | DELETE | `/context/admin/users/{user_id}/data` | admin/root：删除某个用户的网关数据 |
 | DELETE | `/context/admin/account/data` | root：删除整个账号的网关数据 |
+| POST | `/context/host/upstreams/test` | 供前置服务测试未保存的上游（仅 `host_routing`，无需凭证） |
+| POST | `/context/host/upstreams/models` | 供前置服务拉取未保存上游的模型 ID（仅 `host_routing`，无需凭证） |
 
 ### [Agent Runtime、Compile 与 VikingBot](agents-and-bot.md)
 
