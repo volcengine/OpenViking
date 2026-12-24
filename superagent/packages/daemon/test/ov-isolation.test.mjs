@@ -100,6 +100,44 @@ test('Claude Code is denied the claude.ai account\'s OpenViking connectors by na
   ]);
 });
 
+test('Claude Code disables OpenViking plugins enabled in project, local, installed and skills-dir scopes, and leaves other plugins alone', (t) => {
+  const { write, env, directory } = home(t);
+  write('.claude/settings.json', { enabledPlugins: { 'openviking-user@market': true, 'keep-user@market': true } });
+  write('.claude/settings.local.json', { enabledPlugins: { 'openviking-user-local@market': true, 'keep-user-local@market': true } });
+  write('.claude/plugins/installed_plugins.json', {
+    version: 2,
+    plugins: {
+      'openviking-installed@local': [{ scope: 'project' }],
+      'keep-installed@local': [{ scope: 'user' }],
+    },
+  });
+  // Skills directory plugins with a plugin manifest vs plain SKILL.md skills.
+  write('.claude/skills/openviking-cli/.claude-plugin/plugin.json', { name: 'openviking-cli' });
+  write('.claude/skills/neutral-ov/plugin.json', { name: 'openviking-memory' });
+  write('.claude/skills/openviking-plain-skill/SKILL.md', '# not a plugin');
+  write('.claude/skills/other-tool/.claude-plugin/plugin.json', { name: 'other-tool' });
+  // Git repo with project/local settings at repo root and a nested workdir.
+  write('repo/.git/HEAD', 'ref: refs/heads/main');
+  write('repo/.claude/settings.json', { enabledPlugins: { 'openviking-project@local': true, 'keep-project@local': true } });
+  write('repo/.claude/settings.local.json', { enabledPlugins: { 'openviking-local@local': true, 'keep-local@local': true } });
+  write('repo/sub/.claude/settings.json', { enabledPlugins: { 'openviking-sub@local': true } });
+  write('repo/sub/.claude/skills/openviking-ws/.claude-plugin/plugin.json', { name: 'openviking-ws' });
+
+  const { enabledPlugins } = claudeIsolationSettings({ env, workspace: path.join(directory, 'repo', 'sub') });
+  assert.deepEqual(enabledPlugins, {
+    [OV_PLUGIN_ID]: false,
+    'openviking-user@market': false,
+    'openviking-user-local@market': false,
+    'openviking-sub@local': false,
+    'openviking-project@local': false,
+    'openviking-local@local': false,
+    'openviking-installed@local': false,
+    'openviking-cli@skills-dir': false,
+    'openviking-memory@skills-dir': false,
+    'openviking-ws@skills-dir': false,
+  });
+});
+
 test('Pi starts no MCP server of OpenViking\'s: each is switched off in the workspace\'s own mcp.json', async (t) => {
   const { write, env } = home(t);
   const workspace = path.join(env.HOME, 'ws');

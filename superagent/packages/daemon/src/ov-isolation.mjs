@@ -78,10 +78,11 @@ export const codexConfigFile = (env = process.env) =>
 export const traexConfigFile = (env = process.env) =>
   path.join(env.TRAE_HOME || path.join(home(env), '.trae'), 'traecli.toml');
 
-// Claude Code: one --settings layer that disables every OpenViking plugin the
-// user enabled (their hooks and MCP servers with them) and denies every user
-// or project MCP server that names or runs OpenViking. The daemon's own
-// personal_agent server comes from --mcp-config and is never OpenViking's.
+// Claude Code: one --settings layer that disables every OpenViking plugin
+// enabled across user, project, local, installed, and skills-dir scopes (their
+// hooks and MCP servers with them) and denies every user or project MCP server
+// that names or runs OpenViking. The daemon's own personal_agent server comes
+// from --mcp-config and is never OpenViking's.
 //
 // A connector of the claude.ai account is in no file of the user's: the CLI
 // fetches the account's list when it starts and loads each as
@@ -94,10 +95,57 @@ export const traexConfigFile = (env = process.env) =>
 // added as plain "OpenViking".
 export const CLAUDE_AI_OV_CONNECTOR = 'claude.ai OpenViking';
 
+const CLAUDE_PLUGIN_MANIFESTS = ['.claude-plugin/plugin.json', 'plugin.json'];
+
+// A skills directory entry carrying a plugin manifest is exposed by Claude
+// Code as `<name>@skills-dir`. Collect every such OpenViking plugin so the
+// launch settings layer can switch it off alongside user/project/local scopes.
+function claudeSkillsDirOpenVikingPlugins(skillsDir) {
+  const ids = [];
+  for (const entry of safeList(skillsDir)) {
+    const directory = path.join(skillsDir, entry);
+    const manifest = CLAUDE_PLUGIN_MANIFESTS
+      .map((file) => readJson(path.join(directory, file)))
+      .find((value) => value && typeof value === 'object' && !Array.isArray(value));
+    if (!manifest) continue;
+    const name = typeof manifest.name === 'string' && manifest.name.trim() ? manifest.name.trim() : entry;
+    let realBase = '';
+    try { realBase = path.basename(fs.realpathSync(directory)); } catch { /* broken link */ }
+    const hasOvConfig = ['hooks.json', 'hooks/hooks.json', '.mcp.json', 'mcp.json']
+      .some((file) => isOpenViking(read(path.join(directory, file))));
+    if (!isOpenViking(entry) && !isOpenViking(name) && !isOpenViking(realBase) && !hasOvConfig) continue;
+    ids.push(`${name}@skills-dir`);
+    if (entry !== name && isOpenViking(entry)) ids.push(`${entry}@skills-dir`);
+  }
+  return ids;
+}
+
 export function claudeIsolationSettings({ env = process.env, workspace = null } = {}) {
   const configDir = env.CLAUDE_CONFIG_DIR || path.join(home(env), '.claude');
-  const settings = readJson(path.join(configDir, 'settings.json')) ?? {};
-  const plugins = uniq([OV_PLUGIN_ID, ...Object.keys(settings.enabledPlugins ?? {}).filter(isOpenViking)]);
+  const levels = workspace ? workspaceLevels(path.resolve(workspace)) : [];
+  const settingsFiles = [
+    path.join(configDir, 'settings.json'),
+    path.join(configDir, 'settings.local.json'),
+    ...levels.flatMap((level) => [
+      path.join(level, '.claude', 'settings.json'),
+      path.join(level, '.claude', 'settings.local.json'),
+    ]),
+  ];
+  const enabledPluginIds = settingsFiles.flatMap((file) => {
+    const enabled = readJson(file)?.enabledPlugins;
+    return enabled && typeof enabled === 'object' && !Array.isArray(enabled)
+      ? Object.keys(enabled).filter(isOpenViking)
+      : [];
+  });
+  const installed = readJson(path.join(configDir, 'plugins', 'installed_plugins.json'))?.plugins;
+  const installedPluginIds = installed && typeof installed === 'object' && !Array.isArray(installed)
+    ? Object.keys(installed).filter(isOpenViking)
+    : [];
+  const skillsDirPluginIds = [
+    path.join(configDir, 'skills'),
+    ...levels.map((level) => path.join(level, '.claude', 'skills')),
+  ].flatMap(claudeSkillsDirOpenVikingPlugins);
+  const plugins = uniq([OV_PLUGIN_ID, ...enabledPluginIds, ...installedPluginIds, ...skillsDirPluginIds]);
   const state = readJson(env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(home(env), '.claude.json')) ?? {};
   const project = workspace ? readJson(path.join(workspace, '.mcp.json')) ?? {} : {};
   const serverSets = [state.mcpServers, workspace ? state.projects?.[workspace]?.mcpServers : null, project.mcpServers];
