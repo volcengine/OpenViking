@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { homeDir } from '../../daemon/src/platform/index.mjs';
 import { t } from './i18n.mjs';
 
 // `ovsa console auth`: opens the console to other machines behind an API key.
@@ -16,6 +17,23 @@ const { loadSecretsFile, resolveSecretsFilePath } = require('../../../deployment
 
 const KEY = 'OV_SUPERAGENT_CONSOLE_API_KEY';
 const HOST = 'OV_SUPERAGENT_CONSOLE_HOST';
+const LOOPBACK = ['localhost', '127.0.0.1', '::1', '[::1]'];
+
+// Windows Firewall asks once per program path whether it may accept connections
+// from the network. An installed Windows console runs on the fixed
+// runtime\node.exe the installer links (ecosystem.config.cjs), so the answer it
+// gets now - or the rule an administrator adds - covers later releases. Say so
+// when that console is opened beyond this machine; this only explains, it
+// changes no firewall setting.
+function windowsFirewallHint(host, platform, home) {
+  if (platform !== 'win32' || (host && LOOPBACK.includes(host))) return null;
+  if (!home || !fs.existsSync(path.join(home, '.ov-superagent', 'runtime', 'node.exe'))) return null;
+  return t(
+    'Windows 会问一次是否允许控制台接收网络连接（node.exe，需要管理员），选「允许访问」；这个选择按固定路径记住，以后升级不再问。\n',
+    'Windows asks once whether the console may accept network connections (node.exe, administrator needed); allow it once and later upgrades do not ask again.\n',
+  );
+}
+
 const USAGE = 'ovsa console auth [--key <key>] [--host <address>] | --show | --off';
 
 // Replaces the console's lines in secrets.env and keeps every other one.
@@ -33,7 +51,12 @@ function saveSecrets(env, values) {
   return file;
 }
 
-export async function consoleAuthCommand(args, { env = process.env, stdout = process.stdout, restart } = {}) {
+export async function consoleAuthCommand(args, {
+  env = process.env,
+  stdout = process.stdout,
+  platform = process.platform,
+  restart,
+} = {}) {
   const options = {};
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -64,5 +87,7 @@ export async function consoleAuthCommand(args, { env = process.env, stdout = pro
   stdout.write(t(`已保存到 ${file}\n`, `Saved to ${file}\n`));
   stdout.write(`${KEY}=${key}\nhost: ${host ?? '0.0.0.0'}\n`);
   stdout.write(t('在别的机器上打开 http://<这台机器的地址>:3737，输入这个 key\n', 'From another machine, open http://<this machine>:3737 and enter the key\n'));
+  const hint = windowsFirewallHint(host, platform, homeDir(env));
+  if (hint) stdout.write(hint);
   return restartConsole();
 }
