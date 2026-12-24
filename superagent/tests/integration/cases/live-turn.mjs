@@ -24,7 +24,7 @@ export default [
     async run(t) {
       const [early, late] = [t.token('L1C-A'), t.token('L1C-B')];
       let second;
-      const first = await t.live(() => t.owner.direct(`[L1C] Call list_chat_messages with source probe and chat_id grp-l1c, and wait for its result, then reply with exactly: ${early}`), async () => {
+      const first = await t.live(() => t.owner.direct(`[L1C] Call messages with action="chat", source="probe", and chat_id="grp-l1c", and wait for its result, then reply with exactly: ${early}`), async () => {
         second = t.owner.direct(`[L1C] Correction: reply with exactly ${late} instead.`);
         await t.seq(second);
         await sleep(2_000);   // the catalog's "then 2 s": the input reaches the runtime while the turn is still held

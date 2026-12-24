@@ -141,7 +141,8 @@ for (const channel of ['stream', 'dws']) {
     });
     const call = (tool, input) => service.call(tool, input, { authority: token });
     const delivery = { mode: 'chat', source: 'dingtalk', chat_id: chatId };
-    const timer = await call('create_timer', {
+    const timer = await call('timer', {
+      action: 'create',
       title: 'Test', text: 'Reminder is due', decision_id: event.id, delivery,
       schedule: { type: 'once', run_at: new Date(now + 60_000).toISOString() },
     });
@@ -160,16 +161,19 @@ for (const channel of ['stream', 'dws']) {
     assert.equal(due.kind, 'reminder.due');
     const occurrenceId = due.data.timer.occurrence_id;
     const send = { source: 'dingtalk', chat_id: chatId, markdown: 'Reminder is due', decision_id: due.id };
-    await assert.rejects(call('finish_timer_occurrence', {
+    await assert.rejects(call('timer', {
+      action: 'finish',
       occurrence_id: occurrenceId,
-      delivery: { tool: 'send_message', input: { ...send, chat_id: 'dtc_d3Jvbmc' } },
+      result_delivery: { tool: 'send_message', input: { ...send, chat_id: 'dtc_d3Jvbmc' } },
     }), /configured for dingtalk chat/);
-    const result = await call('finish_timer_occurrence', {
-      occurrence_id: occurrenceId, delivery: { tool: 'send_message', input: send },
+    const result = await call('timer', {
+      action: 'finish',
+      occurrence_id: occurrenceId, result_delivery: { tool: 'send_message', input: send },
     });
     assert.equal(result.data.completed, true);
-    const repeated = await call('finish_timer_occurrence', {
-      occurrence_id: occurrenceId, delivery: { tool: 'send_message', input: send },
+    const repeated = await call('timer', {
+      action: 'finish',
+      occurrence_id: occurrenceId, result_delivery: { tool: 'send_message', input: send },
     });
     assert.equal(repeated.data.duplicate, true);
     if (channel === 'stream') {

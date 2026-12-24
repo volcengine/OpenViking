@@ -147,6 +147,20 @@ test('passes timer storage selection from the manifest into the daemon environme
   });
 });
 
+test('passes OV_SUPERAGENT_COMPACT_TOOLS from the manifest and shell into the daemon environment', () => {
+  const manifest = validManifest();
+  manifest.env.OV_SUPERAGENT_COMPACT_TOOLS = '0';
+  withManifest(manifest, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.deepEqual(deployment.ignoredFields, []);
+    const env = {};
+    applyDeploymentDaemonEnv(env, deployment);
+    assert.equal(env.OV_SUPERAGENT_COMPACT_TOOLS, '0');
+    const shell = cleanPm2ControlEnv({ HOME: os.homedir(), OV_SUPERAGENT_COMPACT_TOOLS: '1' });
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, shell).OV_SUPERAGENT_COMPACT_TOOLS, '1');
+  });
+});
+
 test('DF_BASH_SANDBOX reaches the daemon from the manifest and the shell that runs ovsa', () => {
   const manifest = validManifest();
   withManifest(manifest, (manifestPath) => {

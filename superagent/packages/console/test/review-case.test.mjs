@@ -19,7 +19,7 @@ test('a review attributes a terminal tool only to the input it explicitly settle
     CREATE TABLE connector_events(seq INTEGER PRIMARY KEY, event_id TEXT, connector_instance TEXT, received_at_ms INTEGER, content TEXT);
     CREATE TABLE activities(id INTEGER PRIMARY KEY, kind TEXT, inbound_seq INTEGER, occurred_at_ms INTEGER, detail_json TEXT, turn_id TEXT);
     CREATE TABLE decisions(seq INTEGER, event_id TEXT, connector_instance TEXT, outcome TEXT, decided_at_ms INTEGER, covered_by TEXT);
-    CREATE TABLE outbox(id INTEGER PRIMARY KEY, inbound_seq INTEGER);
+    CREATE TABLE outbox(id INTEGER PRIMARY KEY, inbound_seq INTEGER, status TEXT, remote_message_id TEXT);
   `);
   const cases = [
     ['silent', 'e1', null, true],
@@ -74,7 +74,9 @@ test('a late routing receipt identifies the Worker while keeping the earlier evi
   const event = (kind, at, detail, status = null) => insert.run(kind, at, JSON.stringify(detail), status);
   const storedInput = 'Bearer '.padEnd(ACTIVITY_METADATA_TEXT_LIMIT, 'x') + '…';
   event('agent.turn_started', 20, { input:storedInput });
-  event('agent.steered', 24, { input:'short message…' });
+  event('agent.steered', 23, { input:'short message…' });
+  const longInput = 'a'.repeat(13000) + 'sender preference';
+  event('agent.steered', 24, { input:longInput });
   event('agent.steered', 35, { input:'after' });
   db.prepare("INSERT INTO decisions VALUES (1,'e1','lark','delivered',60,NULL)").run();
   const reply = { toolId:'reply', toolName:'reply_message' };
@@ -128,6 +130,7 @@ test('a late routing receipt identifies the Worker while keeping the earlier evi
   assert.deepEqual(result.router.observed.map((record) => record.input), [
     { text: 'Bearer [REDACTED]…', clipped: true },
     { text: 'short message…', clipped: false },
+    { text: longInput, clipped: false },
   ]);
   assert.equal(result.coverage.promptClipped, true);
 });
@@ -164,4 +167,46 @@ test('filtered Lark reactions only identify a source message when its ID and con
   assert.equal(previousReactionTarget(result, previous), 4);
   assert.equal(previousReactionTarget(result, { ...previous, scope: { ...scope, connector: 'account-2' } }), null);
   assert.equal(previousReactionTarget(result, { ...previous, anchor: { ...previous.anchor, messageId: 'unrelated' } }), null);
+});
+
+test('compact task, chats, and messages tools are attributed in review cases', (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'review-case-compact-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const db = new DatabaseSync(join(dataDir, 'superagent.sqlite3'));
+  db.exec(`
+    CREATE TABLE connector_events(seq INTEGER PRIMARY KEY, event_id TEXT, connector_instance TEXT, received_at_ms INTEGER, content TEXT);
+    CREATE TABLE activities(id INTEGER PRIMARY KEY, kind TEXT, inbound_seq INTEGER, occurred_at_ms INTEGER, detail_json TEXT, turn_id TEXT, status TEXT);
+    CREATE TABLE decisions(seq INTEGER, event_id TEXT, connector_instance TEXT, outcome TEXT, decided_at_ms INTEGER, covered_by TEXT);
+    CREATE TABLE outbox(id INTEGER PRIMARY KEY, inbound_seq INTEGER, status TEXT, remote_message_id TEXT);
+    CREATE TABLE tasks(id TEXT, title TEXT, runtime TEXT, origin_seq INTEGER, created_at_ms INTEGER, native_session TEXT, note TEXT, leads TEXT, status TEXT, round INTEGER);
+    CREATE TABLE task_rounds(task_id TEXT, round INTEGER, origin_seq INTEGER, opened_at_ms INTEGER, ended_at_ms INTEGER, outcome TEXT);
+    CREATE TABLE task_inputs(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, round INTEGER, seq INTEGER, role TEXT, text TEXT, created_at_ms INTEGER, delivered_at_ms INTEGER, handed_back_at_ms INTEGER);
+    CREATE TABLE task_reports(id INTEGER PRIMARY KEY, task_id TEXT, round INTEGER, state TEXT, summary TEXT, draft TEXT, question TEXT, created_at_ms INTEGER, relayed_at_ms INTEGER);
+    CREATE TABLE task_report_deliveries(report_id INTEGER, outbox_id INTEGER, settled_at_ms INTEGER, settled_by TEXT);
+    INSERT INTO connector_events VALUES (1, 'e1', 'lark', 10, 'create compact'), (2, 'e2', 'lark', 20, 'route compact');
+    INSERT INTO tasks VALUES ('t50', 'compact work', 'codex', 1, 30, NULL, 'note', NULL, 'running', 1);
+    INSERT INTO task_rounds VALUES ('t50', 1, 1, 30, NULL, NULL);
+    INSERT INTO task_inputs(task_id, round, seq, role, text, created_at_ms) VALUES ('t50', 1, 1, 'owner', 'create compact', 30), ('t50', 1, 2, 'owner', 'route compact', 40);
+  `);
+  const add = db.prepare('INSERT INTO activities(kind,inbound_seq,occurred_at_ms,detail_json,turn_id,status) VALUES (?,?,?,?,?,?)');
+  add.run('agent.tool_completed', 1, 15, JSON.stringify({ toolId: 'ctx1', toolName: 'messages', output: 'history' }), 'turn1', 'COMPLETED');
+  add.run('agent.tool_completed', 1, 16, JSON.stringify({ toolId: 'ctx2', toolName: 'chats', output: 'chat list' }), 'turn1', 'COMPLETED');
+  add.run('agent.tool_called', 1, 25, JSON.stringify({ toolId: 'c1', toolName: 'task', input: JSON.stringify({ action: 'create', trigger_ids: ['e1'] }) }), 'turn1', null);
+  add.run('agent.tool', 1, 26, JSON.stringify({ toolId: 'c1', toolName: 'task', output: 'Created t50: compact work' }), 'turn1', 'COMPLETED');
+  add.run('agent.tool_called', 2, 35, JSON.stringify({ toolId: 'r1', toolName: 'task', input: JSON.stringify({ action: 'route', task_id: 't50', trigger_ids: ['e2'] }) }), 'turn2', null);
+  add.run('agent.tool', 2, 36, JSON.stringify({ toolId: 'r1', toolName: 'task', output: 'Routed 1 input(s) to t50 as owner; status running.' }), 'turn2', 'COMPLETED');
+  db.close();
+
+  const created = readReviewCase({ id: 'primary', dataDir }, { seq: 1 });
+  assert.equal(created.coverage.exactAction, true);
+  assert.equal(created.decisionPoint.tool?.tool, 'task');
+  assert.equal(created.decisionPoint.tool?.toolId, 'c1');
+  assert.ok(created.router.observed.some((item) => item.tool === 'messages'));
+  assert.ok(created.router.observed.some((item) => item.tool === 'chats'));
+  assert.ok(created.router.actionEvidence.some((item) => item.tool === 'task' && item.toolId === 'c1'));
+
+  const routed = readReviewCase({ id: 'primary', dataDir }, { seq: 2 });
+  assert.equal(routed.coverage.exactAction, true);
+  assert.equal(routed.decisionPoint.tool?.tool, 'task');
+  assert.equal(routed.decisionPoint.tool?.toolId, 'r1');
 });

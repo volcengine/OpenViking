@@ -656,6 +656,7 @@ export class PersonalAgentDaemon {
         repository: this.timers,
         submitEvent: (event) => this.harness.handleConnectorEvent(event),
         logger: this.logger.child({ component: 'timer' }),
+        config: this.config,
         occurrenceCheckDelayMs: this.config.timerOccurrenceCheckDelayMs,
         filters: timerFilters,
         systemTimers,

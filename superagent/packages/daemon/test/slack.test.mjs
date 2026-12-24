@@ -152,8 +152,8 @@ test('member query identifies an unseen person and a tool reply can mention them
       invoke: (_id, name, input) => invokeOperation(c, name, input) },
   });
   const call = (name, input) => actions.call(name, input, { authority: 'runtime-token' });
-  assert.ok(actions.tools().some((tool) => tool.name === 'list_chat_members'));
-  const result = await call('list_chat_members', { chat_id: 'C0GENERAL' });
+  assert.ok(actions.tools().some((tool) => tool.name === 'chats'));
+  const result = await call('chats', { action: 'members', chat_id: 'C0GENERAL' });
   assert.equal(result.data.has_more, false);
   assert.equal(result.data.next_cursor, null);
   assert.deepEqual(result.data.members.filter((member) => !member.is_self && member.is_bot === false && member.deleted === false)
@@ -277,14 +277,14 @@ test('history to thread, media and reply works in a mixed instance without repla
     invoke: (id, action, input) => { assert.equal(id, 'slack'); return invokeOperation(c, action, input); } };
   const actions = new ActionService({ config: { workspace: c.config.dataDir, tempDir: c.config.dataDir, maxReplyChars: 30_000 }, store, connectors, logger });
   const call = (tool, input) => actions.call(tool, input, { authority: 'runtime-token' });
-  await call('list_chats', { source: 'slack' });
-  const history = await call('list_chat_messages', { chat_id: channel });
+  await call('chats', { action: 'list', source: 'slack' });
+  const history = await call('messages', { action: 'chat', chat_id: channel });
   assert.match(history.text, /thread_id=sl:T0TEAM:C0ARCHIVE:1.000001/);
   assert.match(history.text, /older=/);
   assert.equal(history.data.messages[0].content.split('\n')[0], 'Hi @OpenViking SuperAgent');
   assert.equal(history.data.messages[1].sender.type, 'bot');
   assert.equal(c.state.route(childId).threadTs, root);
-  const thread = await call('list_thread_messages', { thread_id: childId });
+  const thread = await call('messages', { action: 'thread', thread_id: childId });
   assert.equal(thread.data.messages[0].message_id, rootId);
   const media = await call('get_message_media', { message_id: childId, key: 'F012345678' });
   assert.equal(fs.readFileSync(media.data.media[0].path, 'utf8'), 'context');

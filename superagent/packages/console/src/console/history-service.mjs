@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, unlink, writeFile, rename, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { redactSensitive } from '../../../daemon/src/logger.mjs';
 import { validEp, validKey } from '../../console/quality-ark.js';
 import { readRange } from '../../console/quality-range.js';
 import { digest } from './history-text.mjs';
@@ -35,7 +36,11 @@ function results(dir,scope) {
     const stat=await lstat(file(id)).catch(()=>null);
     if (!stat?.isFile()) reject('analysis_not_found',404);
     let saved;
-    try { saved=JSON.parse(await readFile(file(id),'utf8')); } catch { reject('invalid_study',409); }
+    try {
+      // Older reports can contain unmasked excerpts. Leave the file untouched.
+      saved=JSON.parse(await readFile(file(id),'utf8'),(_,value)=>
+        typeof value==='string' ? redactSensitive(value) : value);
+    } catch { reject('invalid_study',409); }
     if (saved?.id!==id || saved.scope!==scope || !validEp(saved.model) || !positive(saved.createdAt) ||
         !Array.isArray(saved.seqs) || !saved.seqs.length || !saved.seqs.every(positive) ||
         !Array.isArray(saved.anchors) || !saved.anchors.every(positive) || saved.anchors.length!==saved.seqs.length ||

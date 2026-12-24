@@ -7,6 +7,7 @@ import path from 'node:path';
 import { draftRules } from './conversation-policy.mjs';
 import { chatTag, chatTypeTag, metadataTag, oneLine } from './runtime-input.mjs';
 import { safeError } from './logger.mjs';
+import { isCompactTools } from './actions/tools.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
 import { classifyWorkerFailure, refusedSetting } from './worker-settings.mjs';
 import { listedModel } from './worker-profiles.mjs';
@@ -884,7 +885,8 @@ export class TaskManager {
     if (!task) throw new Error(`no task ${taskId}`);
     const ended = ENDED.has(task.status);
     if (task.status === 'stopped') {
-      throw Object.assign(new Error(`${taskId} was stopped. Work on it again is a new task: task_create with follows=${taskId}`), { code: 'task_ended' });
+      const createCall = isCompactTools(this.config) ? 'task(action="create")' : 'task_create';
+      throw Object.assign(new Error(`${taskId} was stopped. Work on it again is a new task: ${createCall} with follows=${taskId}`), { code: 'task_ended' });
     }
     if (ended && role !== 'owner') {
       throw Object.assign(new Error(`${taskId} has ended (${task.status}): a context line does not reopen it`), { code: 'task_ended' });

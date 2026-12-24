@@ -78,7 +78,7 @@ function setup(t, { enabled = true, connectorSend = null, eventFields = {}, maxR
     lineFor: (row) => row.content, now: time.now, recordActivity: (kind, fields) => activity.push({ kind, ...fields }) });
   service.attachTasks(tasks, { runtime: () => 'codex', supports: (id) => id === 'codex' });
   const call = (name, args, authority = TOKEN) => service.call(name, args, { authority });
-  const start = async (fields = {}) => (await call('task_create', { trigger_ids: [accepted.eventId], title: 'Check', ...fields })).data.task_id;
+  const start = async (fields = {}) => (await call('task', { action: 'create', trigger_ids: [accepted.eventId], title: 'Check', ...fields })).data.task_id;
   const report = (input) => call('task_report', input, turns.at(-1).authority);
   // The [task progress] inputs waiting for the router, after the inbox drops
   // the obsolete ones (as it does before it delivers any).
@@ -292,9 +292,9 @@ for (const [label, change, reason] of [
     const followUp = chatEvent({ eventId: 'evt-refine', chatId: GROUP, chatType: 'group', messageId: 'om_refine',
       threadId: 'omt_test_oncall', createTimeMs: s.time.now() + 1, content: 'Only last week' });
     s.store.ingest(followUp);
-    await s.call('task_route', { task_id: id, trigger_ids: [followUp.eventId], role: 'owner' });
+    await s.call('task', { action: 'route', task_id: id, trigger_ids: [followUp.eventId], role: 'owner' });
   }, /the requester added to the request since/],
-  ['the task is stopped', (s, id) => s.call('task_stop', { task_id: id }), /no longer at work on this request/],
+  ['the task is stopped', (s, id) => s.call('task', { action: 'stop', task_id: id }), /no longer at work on this request/],
   ['the worker\'s turn ends', async (s) => { s.turns[0].finish({ text: '' }); await settle(); }, /no longer at work on this request/],
   ['ten minutes pass', (s) => s.time.advance(10 * MINUTE + 1), /out of date/],
 ]) {
@@ -316,7 +316,7 @@ test('a follow-up the worker has not read holds its results back until it reads 
   const followUp = chatEvent({ eventId: 'evt-refine', chatId: GROUP, chatType: 'group', messageId: 'om_refine',
     threadId: 'omt_test_oncall', createTimeMs: s.time.now() + 1, content: 'Use the new scope instead' });
   s.store.ingest(followUp);
-  await s.call('task_route', { task_id: id, trigger_ids: [followUp.eventId], role: 'owner' });
+  await s.call('task', { action: 'route', task_id: id, trigger_ids: [followUp.eventId], role: 'owner' });
   await s.report({ state: 'progress', public_progress: 'Finding from the old scope' });
   assert.equal(s.waiting().length, 0);
   await s.call('task_check', {}, s.turns[0].authority);
@@ -355,7 +355,7 @@ test('the same request keeps its counts across turns, and a new round starts aga
   const answer = chatEvent({ eventId: 'evt-answer', chatId: GROUP, chatType: 'group', messageId: 'om_answer',
     threadId: 'omt_test_oncall', createTimeMs: s.time.now() + 1, content: 'Staging' });
   s.store.ingest(answer);
-  await s.call('task_route', { task_id: id, trigger_ids: [answer.eventId], role: 'owner' });
+  await s.call('task', { action: 'route', task_id: id, trigger_ids: [answer.eventId], role: 'owner' });
   assert.equal(s.turns.length, 2);
   await s.time.advance(MINUTE);
   await s.report({ state: 'progress', public_progress: 'Second result' });
@@ -373,7 +373,7 @@ test('the same request keeps its counts across turns, and a new round starts aga
   const again = chatEvent({ eventId: 'evt-again', chatId: GROUP, chatType: 'group', messageId: 'om_again',
     threadId: 'omt_test_oncall', createTimeMs: s.time.now() + 2, content: 'Now open a PR' });
   s.store.ingest(again);
-  await s.call('task_route', { task_id: id, trigger_ids: [again.eventId], role: 'owner' });
+  await s.call('task', { action: 'route', task_id: id, trigger_ids: [again.eventId], role: 'owner' });
   assert.equal(s.tasks.get(id).round, 2);
   await s.report({ state: 'progress', public_progress: 'PR opened, tests running' });
   const [third] = s.take();
@@ -401,7 +401,7 @@ for (const [label, prepare] of [
     const id = await s.start();
     const line = s.store.ingest(chatEvent({ eventId: 'evt-private', messageId: 'om-private', chatId: 'oc_private',
       senderId: 'ou_owner', createTimeMs: s.time.now(), content: 'Private context' })).inbound;
-    await s.call('task_route', { task_id: id, trigger_ids: [line.eventId], role: 'context' });
+    await s.call('task', { action: 'route', task_id: id, trigger_ids: [line.eventId], role: 'context' });
     await s.call('task_check', {}, s.turns[0].authority);
     return id;
   }],
@@ -447,7 +447,7 @@ test('a round reopened from a thread under the agent\'s reply takes updates, in 
   const followUp = chatEvent({ eventId: 'evt-follow-up', chatId: 'oc_dm', chatType: 'p2p', messageId: 'om_follow_up',
     threadId: 'omt_under_reply', createTimeMs: s.time.now() + 1, content: 'Now merge it' });
   s.store.ingest(followUp);
-  await s.call('task_route', { task_id: id, trigger_ids: [followUp.eventId], role: 'owner' });
+  await s.call('task', { action: 'route', task_id: id, trigger_ids: [followUp.eventId], role: 'owner' });
   assert.equal(s.tasks.get(id).round, 2);
   assert.match(s.turns.at(-1).prompt, /Interim results/);
   await s.report({ state: 'progress', public_progress: 'Approved; merging now' });

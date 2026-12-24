@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { actionEndpoint, callTool, listTools } from './actions/client.mjs';
+import { isCompactTools } from './actions/tools.mjs';
 import { PI_MCP_STATUS } from './pi-runtime.mjs';
 import { RouterToolBudget } from './router-tool-budget.mjs';
 
@@ -38,7 +39,8 @@ export default function personalAgentMcp(pi) {
       if (reason) return { block: true, reason };
       if (!shellTool(event.toolName) || !event.input) return undefined;
       if (/(^|[\s;&|(`])(?:sleep|Start-Sleep|Wait-(?:Event|Process|Job|Debugger))\b/i.test(String(event.input.command ?? ''))) {
-        return { block: true, reason: 'Your own shell may not sleep or wait; hand work that waits to a task (task_create).' };
+        const createCall = isCompactTools() ? 'task(action="create")' : 'task_create';
+        return { block: true, reason: `Your own shell may not sleep or wait; hand work that waits to a task (${createCall}).` };
       }
       const timeout = Number(event.input.timeout);
       event.input.timeout = timeout > 0 ? Math.min(timeout, shellLimit) : shellLimit;

@@ -3,7 +3,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inputSections, inputSummary, messageMemoryExcerpts } from '../console/router-input.js';
+import { lazyDetails } from '../console/disclosure.js';
+import { inputSections, inputSummary, memoryEvidence, messageMemoryExcerpts, routerInputView } from '../console/router-input.js';
 
 test('a handback reason, the returned message, and a batched Worker report are separate model inputs', () => {
   const handback = '[task handback] task=t7 title="Check the run" reason="The sender addressed another person."';
@@ -45,4 +46,80 @@ test('message memory excerpts keep batched messages separate and mark the retain
     { who: 'sender', text: 'partial text…', clipped: true },
   ]);
   assert.deepEqual(messageMemoryExcerpts(input, { messageId: 'om_100' }), []);
+});
+
+test('task history discloses long memory as plain text and identifies partial and reference-only blocks', () => {
+  const h = (tag, props, ...children) => ({ tag, props, children: children.flat().filter(Boolean) });
+  assert.equal(memoryEvidence(h, []), null);
+  const text = 'a'.repeat(6400) + '<strong>sender</strong>';
+  const view = memoryEvidence(h, [
+    { kind: 'preferences', who: 'owner', text: 'owner' },
+    { kind: 'preferences', who: 'sender', text, clipped: true },
+    { kind: 'recall', text: '' },
+  ]);
+  assert.equal(view.tag, 'details');
+  const [summary, owner, sender, recall] = view.children;
+  assert.equal(summary.tag, 'summary');
+  assert.notDeepEqual(owner.children[0], sender.children[0]);
+  assert.equal(sender.children[1].tag, 'p');
+  assert.deepEqual(sender.children[2], h('pre', { class: 'memory-preview' }, text));
+  assert.equal(recall.children[1].tag, 'p');
+});
+
+test('an initially open trace renders immediately without pinning the automatic selection', () => {
+  const h = (tag, props, ...children) => ({ tag, props, children, open: props.open });
+  const changes = [];
+  const el = lazyDetails(h, { open: true, ontoggle: e => changes.push(e.currentTarget.open) },
+    'latest turn', () => 'input');
+  assert.deepEqual(el.children, ['latest turn', 'input']);
+  el.props.ontoggle({ currentTarget: el });
+  assert.deepEqual(changes, []);
+  el.open = false;
+  el.props.ontoggle({ currentTarget: el });
+  assert.deepEqual(changes, [false]);
+});
+
+test('a folded Router input mounts each memory once and restores only opened sections on redraw', () => {
+  const h = (tag, props, ...children) => ({
+    tag, props, open: Boolean(props.open), children: children.flat().filter(Boolean),
+    append(...items) { this.children.push(...items); },
+    toggle() {
+      this.open = !this.open;
+      this.props.ontoggle({ currentTarget: this });
+    },
+  });
+  const input = [
+    '[chat=room msg=m1 event=e1] question',
+    '[daemon preferences msg=m1: preferences]',
+    '<memory who="sender" type="preferences">',
+    'x'.repeat(12_000) + ' preference tail',
+    '</memory>',
+    '[daemon recall msg=m1: recall]',
+    '<memory type="resource" uri="example">',
+    'recall tail',
+    '</memory>',
+  ].join('\n');
+  const keys = new Set();
+  const draw = (key) => routerInputView(h, inputSections(input), input, keys, key).children;
+  const [message, preferences, recall, raw] = draw('in1');
+  assert.equal(message.tag, 'section');
+  assert.match(JSON.stringify(message), /question/);
+  for (const item of [preferences, recall, raw]) {
+    assert.equal(item.tag, 'details');
+    assert.deepEqual(item.children.map(child => child.tag), ['summary']);
+  }
+  preferences.toggle();
+  assert.match(JSON.stringify(preferences), /preference tail/);
+  preferences.toggle();
+  preferences.toggle();
+  assert.equal(preferences.children.length, 2);
+  assert.equal(draw('in2')[1].open, false);
+  const [, again, other] = draw('in1');
+  assert.equal(again.open, true);
+  assert.match(JSON.stringify(again), /preference tail/);
+  assert.equal(other.children.length, 1);
+  other.toggle();
+  assert.match(JSON.stringify(other), /recall tail/);
+  raw.toggle();
+  assert.equal(raw.children[1].children[0], input);
 });

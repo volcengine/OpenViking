@@ -75,7 +75,7 @@ async function otherModel(t) {
   return { menu, current, refusal, alt: others.find((id) => /mini|luna|flash|haiku|spark/i.test(id)) ?? others[0] };
 }
 const ranOn = (turn, model) => Boolean(turn?.metadata.model) && String(turn.metadata.model).includes(model);
-const HISTORY_TOOLS = /openviking|list_chat_messages|search_messages|thread_messages/;
+const HISTORY_TOOLS = /openviking|list_chat_messages|search_messages|thread_messages|\bmessages\b/;
 
 export default [
   {
@@ -110,7 +110,7 @@ export default [
     async run(t) {
       const done = t.token('S2-DONE');
       const replies = {};
-      await t.live(() => t.owner.direct(`[S2] Call list_chat_messages with source probe and chat_id grp-s2, and wait for its result, then reply with exactly: ${done}`), async () => {
+      await t.live(() => t.owner.direct(`[S2] Call messages with action="chat", source="probe", and chat_id="grp-s2", and wait for its result, then reply with exactly: ${done}`), async () => {
         for (const command of ['/status', '/help']) {
           const began = Date.now();
           replies[command] = await t.command(command);
@@ -182,7 +182,7 @@ export default [
       const done = t.token('S4-DONE');
       let switched = '';
       let heldSeq;
-      await t.live(() => t.owner.direct(`[S4] Call list_chat_messages with source probe and chat_id grp-s4, and wait for its result, then reply with exactly: ${done}`), async (held) => {
+      await t.live(() => t.owner.direct(`[S4] Call messages with action="chat", source="probe", and chat_id="grp-s4", and wait for its result, then reply with exactly: ${done}`), async (held) => {
         heldSeq = await t.seq(held);   // before the command: its own line is the newer input then
         switched = await t.command(`/model ${alt}`);   // 30 s at most, while the gate is held
       });
@@ -258,7 +258,7 @@ export default [
       const before = await t.sessionId();
       const [old, none] = [t.token('S6C-OLD'), t.token('S6C-NONE')];
       let reply = '';
-      await t.live(() => t.owner.direct(`[S6C] Call list_chat_messages with source probe and chat_id grp-s6c, and wait for its result, then reply with exactly: ${old}`), async () => {
+      await t.live(() => t.owner.direct(`[S6C] Call messages with action="chat", source="probe", and chat_id="grp-s6c", and wait for its result, then reply with exactly: ${old}`), async () => {
         reply = await t.command('/new');   // 30 s at most, while the gate is held
       });
       const releasedAt = Date.now();
@@ -313,7 +313,7 @@ export default [
       const [cut, alive] = [t.token('S8-CUT'), t.token('S8-ALIVE')];
       const before = await t.sessionId();
       let startedAt = 0;
-      await t.live(() => t.owner.direct(`[S8] Call list_chat_messages with source probe and chat_id grp-s8, and wait for its result, then reply with exactly: ${cut}`), async () => {
+      await t.live(() => t.owner.direct(`[S8] Call messages with action="chat", source="probe", and chat_id="grp-s8", and wait for its result, then reply with exactly: ${cut}`), async () => {
         await t.restart({ hard: true });
         startedAt = Date.now();
       });
@@ -336,7 +336,7 @@ export default [
     async run(t) {
       const [cut, alive] = [t.token('S9-CUT'), t.token('S9-ALIVE')];
       const before = await t.sessionId();
-      await t.live(() => t.owner.direct(`[S9] Call list_chat_messages with source probe and chat_id grp-s9, and wait for its result, then reply with exactly: ${cut}`), async () => {
+      await t.live(() => t.owner.direct(`[S9] Call messages with action="chat", source="probe", and chat_id="grp-s9", and wait for its result, then reply with exactly: ${cut}`), async () => {
         t.note('killed', await t.killHarness());
       });
       const outcomes = () => [
@@ -404,7 +404,7 @@ export default [
       const code = await plant(t, 'S11C');
       let reply = '';
       let switchedAt = 0;
-      const held = await t.live(() => t.owner.direct('[S11C] Call list_chat_messages with source probe and chat_id grp-s11c, and wait for its result, then reply with only the code I gave you in [S11C].'), async () => {
+      const held = await t.live(() => t.owner.direct('[S11C] Call messages with action="chat", source="probe", and chat_id="grp-s11c", and wait for its result, then reply with only the code I gave you in [S11C].'), async () => {
         reply = await t.command(`/runtime ${other}`);
         switchedAt = Date.now();
       });
@@ -508,7 +508,7 @@ export default [
       const [opener] = pending;
       let reply = '';
       let switchedAt = 0;
-      const held = await t.live(() => alice.group(`@Vega [S13C] Call list_chat_messages with source probe and chat_id ${opener.chat}, and wait for its result, then reply with exactly: ${opener.token}`, { chat: opener.chat, mention: true }), async () => {
+      const held = await t.live(() => alice.group(`@Vega [S13C] Call messages with action="chat", source="probe", and chat_id="${opener.chat}", and wait for its result, then reply with exactly: ${opener.token}`, { chat: opener.chat, mention: true }), async () => {
         for (const item of pending.slice(1)) {
           item.message = bob.group(`@Vega [S13C] Reply with exactly: ${item.token}`, { chat: item.chat, mention: true });
           item.seq = await t.seq(item.message);

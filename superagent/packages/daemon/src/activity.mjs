@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { redactSensitive } from './logger.mjs';
+import { CREDENTIAL_KEY, redactSensitive } from './logger.mjs';
 
 const DEFINITIONS = Object.freeze({
   'message.received': { category: 'message', severity: 'info', priority: 55, title: '收到消息' },
@@ -60,7 +60,7 @@ const DEFINITIONS = Object.freeze({
   'system.stopped': { category: 'system', severity: 'info', priority: 15, title: '守护进程已停止' },
 });
 
-const SENSITIVE_KEY = /(?:authorization|api[_-]?key|token|secret|credential|password|cookie|session|idempotency|raw)/i;
+const sensitiveKey = key => CREDENTIAL_KEY.test(key) || /(?:session|idempotency|raw)/i.test(key);
 // Token counts, not credentials.
 const COUNT_KEY = /^(?:input|cachedInput|output|reasoning)Tokens$/;
 
@@ -82,7 +82,21 @@ export function cleanActivityText(value, limit = 4000) {
 
 export const ACTIVITY_METADATA_TEXT_LIMIT = 4000;
 
-function cleanMetadataValue(value, depth = 0) {
+// Clipping a prompt loses late preference blocks. Clipping a tool argument
+// can invalidate the entire JSON object, including the reply target.
+export function isRouterInput(kind) {
+  return kind === 'agent.turn_started' || kind === 'agent.steered';
+}
+
+export function isActivityEvidence(kind, key, value) {
+  if (typeof value !== 'string') return false;
+  if (isRouterInput(kind)) return key === 'input';
+  if (kind === 'agent.tool_called' || kind === 'task.tool_called') return key === 'input';
+  if (kind === 'agent.tool_completed' || kind === 'task.tool_completed') return key === 'output' || key === 'error';
+  return kind === 'agent.thinking' && key === 'thinking';
+}
+
+function cleanMetadataValue(value, depth = 0, kind) {
   if (value === null || value === undefined) return value ?? null;
   if (depth >= 4) return '[TRUNCATED]';
   if (typeof value === 'string') return cleanActivityText(value, ACTIVITY_METADATA_TEXT_LIMIT);
@@ -93,8 +107,10 @@ function cleanMetadataValue(value, depth = 0) {
   if (typeof value === 'object') {
     const cleaned = {};
     for (const [key, child] of Object.entries(value).slice(0, 50)) {
-      if (child === undefined || (SENSITIVE_KEY.test(key) && !COUNT_KEY.test(key))) continue;
-      cleaned[key] = cleanMetadataValue(child, depth + 1);
+      if (child === undefined || (sensitiveKey(key) && !COUNT_KEY.test(key))) continue;
+      cleaned[key] = isActivityEvidence(kind, key, child)
+        ? cleanActivityText(child, Infinity)
+        : cleanMetadataValue(child, depth + 1);
     }
     return cleaned;
   }
@@ -102,23 +118,24 @@ function cleanMetadataValue(value, depth = 0) {
 }
 
 // Tool input/output for the Activity page: objects become JSON, strings stay
-// as-is; cleanActivityMetadata later redacts and caps the length.
+// as-is. Keep media bytes out of the activity journal.
 export function activityPayload(value) {
   if (value === null || value === undefined || value === '') return undefined;
   if (typeof value === 'string') return value;
-  if (Array.isArray(value) && value.every((block) => typeof block?.text === 'string')) {
-    return value.map((block) => block.text).join('\n');
+  if (Array.isArray(value) && value.every(block => typeof block?.text === 'string' ||
+      ['image', 'audio'].includes(block?.type))) {
+    return value.map(block => block.text ?? '[' + block.type + ']').join('\n');
   }
   try {
-    return JSON.stringify(value, (key, child) => (key && SENSITIVE_KEY.test(key) ? undefined : child));
+    return JSON.stringify(value, (key, child) => (key && sensitiveKey(key) ? undefined : child));
   } catch {
     return String(value);
   }
 }
 
-export function cleanActivityMetadata(value) {
+export function cleanActivityMetadata(value, kind) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  return cleanMetadataValue(value);
+  return cleanMetadataValue(value, 0, kind);
 }
 
 export function reasonLabel(reason) {

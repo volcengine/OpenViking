@@ -236,12 +236,12 @@ describe('conversation policy assemble', () => {
   it('reads with the owner\'s identity by default; a bot-only instance is told it reads only the chats the bot has joined', () => {
     const owner = assembleConversationPolicy({ connectors: ['lark'] });
     assert.equal(assembleConversationPolicy({ connectors: ['lark'], larkMessageAccess: 'owner' }), owner);
-    assert.match(owner, /`search_messages` searches with the owner's identity where the connector supports it\./);
-    assert.match(owner, /Anything read with the owner's identity \(`search_messages`, or `as: "user"`\) is the owner's private data/);
+    assert.match(owner, /`messages\(action="search"\)` searches with the owner's identity where the connector supports it\./);
+    assert.match(owner, /Anything read with the owner's identity \(`messages\(action="search"\)`, or `as: "user"`\) is the owner's private data/);
     assert.match(owner, /take `as: "user"` to read chats the bot has not joined, with the owner's visibility\./);
     const bot = assembleConversationPolicy({ connectors: ['lark'], larkMessageAccess: 'bot' });
     assert.doesNotMatch(bot, /as: "user"|owner's identity where|owner's visibility|\{\{[A-Z_]+\}\}/);
-    assert.match(bot, /`search_messages` searches the chats the bot has joined\./);
+    assert.match(bot, /`messages\(action="search"\)` searches the chats the bot has joined\./);
     assert.match(bot, /read only chats the bot has joined, as the bot: this instance never reads with the owner's identity/);
   });
 
@@ -255,7 +255,7 @@ describe('conversation policy assemble', () => {
     assert.equal(larkMessageReads({ larkMessageAccess: 'bot', privacyConsent: ['ownerMessages'] }), 'bot');
 
     const none = assembleConversationPolicy({ connectors: ['lark'], privacyConsent: [] });
-    assert.match(none, /`search_messages` searches the chats the bot has joined\./);
+    assert.match(none, /`messages\(action="search"\)` searches the chats the bot has joined\./);
     assert.match(none, /The owner has not allowed their identity for documents, wiki, Base and Drive, or calendar and contacts: for those, run `lark-cli` only with `--as bot`/);
     assert.doesNotMatch(none, /\{\{[A-Z_]+\}\}/);
     const docs = assembleConversationPolicy({ connectors: ['lark'], privacyConsent: ['ownerDocs', 'ownerMessages'] });
@@ -271,7 +271,7 @@ describe('conversation policy assemble', () => {
     for (const connectors of [['lark', 'email'], ['weixin', 'email']]) {
       const text = assembleConversationPolicy({ connectors });
       assert.match(text, /^## Email$/m);
-      assert.match(text, /You never send mail\./);
+      assert.match(text, /A reply to a mail is a draft the owner confirms/);
     }
   });
 
@@ -386,7 +386,10 @@ describe('the instance role', () => {
   it('seeds ordinary-language preferences without tool identifiers or protocol parameters', () => {
     for (const name of ROLE_PRESETS) {
       const text = role(name);
-      for (const { name: tool } of TOOLS) assert.doesNotMatch(text, new RegExp(`\\b${tool}\\b`), `${name}: ${tool}`);
+      for (const { name: tool } of TOOLS) {
+        const pattern = tool.includes('_') ? new RegExp(`\\b${tool}\\b`) : new RegExp(`\\b${tool}\\s*\\(`);
+        assert.doesNotMatch(text, pattern, `${name}: ${tool}`);
+      }
       assert.doesNotMatch(text, /`|owner=1|external=true|chat_type|decision_id|interim|emoji_type|temporary:|routed as|single-delivery|Explicit silence|addressed-only|\b(?:MCP|daemon|router|worker)\b/i, name);
       assert.match(text, /### Replying/);
       assert.match(text, /Send 1–5 separate chat messages per reply/);
@@ -770,7 +773,7 @@ describe('group participation', () => {
       assert.match(text, /never reply to, react to, or start a task for those old lines as if they were new\.[^\n]*answering an earlier line is fine when a new input calls for it\./);
       assert.doesNotMatch(text, /## Group replies|addressed-only/);
     }
-    assert.match(assembleConversationPolicy(config), /`list_chat_messages` and `list_thread_messages` read history, including the lines a `\[daemon context\]` header says were left out/);
+    assert.match(assembleConversationPolicy(config), /`messages\(action="chat"\)` and `messages\(action="thread"\)` read history, including the lines a `\[daemon context\]` header says were left out/);
   });
 });
 
@@ -876,7 +879,7 @@ describe('the workers scheduler', () => {
     assert.match(inbox.slice(0, inbox.indexOf('## Role\n')), /When a capability is unavailable, skip instructions that require it/);
     assert.match(workers, /Never rewrite the request or add a plan: the worker reads the original messages\./);
     assert.match(workers, /A task is one piece of work, not a conversation\. Decide each input by what it asks for, never by where it was written or who wrote it/);
-    assert.match(workers, /It changes, narrows, corrects or adds a condition to the work a task is doing now, or answers that task's question: `task_route` it to that task as `owner`\./);
+    assert.match(workers, /It changes, narrows, corrects or adds a condition to the work a task is doing now, or answers that task's question: `task\(action="route"\)` it to that task as `owner`\./);
     assert.match(workers, /After a task reported, more work on what it delivered [^\n]* is `owner` for that task too: it reopens the task for a new round, in its own session and directory, where it left the work\. Never start a new task for it\./);
     assert.match(workers, /It asks for another result \(another question or answer, a review, a document, or a fix or change of something else\)/);
     assert.match(workers, /it never reopens a task that ended\./);
@@ -906,7 +909,7 @@ describe('the workers scheduler', () => {
     assert.match(workers, /A report may leave a restart of this service to you: relay it first, then restart as the Core says, and only when the owner asked for it\./);
     assert.match(workers, /Looking into a subject beyond your memory and a quick look is its worker's work\./);
     assert.match(workers, /Use relevant prior context from memory when it bears on the input/);
-    assert.match(workers, /Otherwise it is a task: hand it to a worker with `task_create`, with what memory turned up as `leads`\./);
+    assert.match(workers, /Otherwise it is a task: hand it to a worker with `task\(action="create"\)`, with what memory turned up as `leads`\./);
     assert.match(workers, /Answering an input yourself and handing it to a task are alternatives, never both/);
     assert.match(workers, /For new background work or further work on a completed task, briefly say what you will check/);
     assert.match(workers, /If the result is already ready, give it directly/);

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { language, localized, t } from './i18n.js';
-import { inputSections, routerInputView } from './router-input.js';
+import { inputSections, routerInputView, memoryEvidence, messageMemoryExcerpts } from './router-input.js';
+import { lazyDetails } from './disclosure.js';
 import { timelineScroll } from './timeline-scroll.js';
 
 const decisions = localized(() => ({
@@ -174,8 +175,8 @@ export function createReviewCasePage({ h, errorText, select, channelLabel }) {
           record.memoryMarkers?.recall && chip(t("输入片段含自动召回块")),
           record.summary?.text && h('p', {}, record.summary.text),
           record.input?.text && ['agent.turn_started', 'agent.steered'].includes(record.kind)
-            ? h('details', { class: 'review-disclosure prompt-entry' }, h('summary', {}, t("模型输入"), record.input.clipped && (' · ' + t("仅显示留存的部分正文。"))),
-              routerInputView(h, inputSections(record.input.text), record.input.text))
+            ? lazyDetails(h, { class: 'review-disclosure prompt-entry' }, h('summary', {}, t("模型输入"), record.input.clipped && (' · ' + t("仅显示留存的部分正文。"))),
+              () => routerInputView(h, inputSections(record.input.text), record.input.text))
             : detail(t("记录的输入"), record.input),
           detail(t("记录的工具返回"), record.output))));
     }
@@ -259,7 +260,9 @@ export function createReviewCasePage({ h, errorText, select, channelLabel }) {
       const point = result.decisionPoint;
       if (point.tool?.tool) {
         const tools = { stay_silent:t("不回复"), reply_message:t("回复消息"), send_message:t("发送消息"),
-          notify_owner:t("通知负责人"), task_create:t("新建 Worker"), task_route:decisions[point.selected] || t("路由到 Worker") };
+          notify_owner:t("通知负责人"), task_create:t("新建 Worker"),
+          task_route:decisions[point.selected] || t("路由到 Worker"),
+          task:point.selected === 'create' ? t("新建 Worker") : (decisions[point.selected] || t("路由到 Worker")) };
         return tools[point.tool.tool] || point.tool.tool;
       }
       if (point.selected === 'unsettled') {
@@ -326,7 +329,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel }) {
           add(call.at, t("Router 调用 {0}", call.tool), t("活动 #") + call.id, 'router',
             toolExecution(call, paired, thinking, anchor.seq));
         }
-      } else if (point.tool && !(targets.length && ['task_route', 'task_create'].includes(point.tool.tool))
+      } else if (point.tool && !(targets.length && ['task_route', 'task_create', 'task'].includes(point.tool.tool))
         && !(point.tool.tool === 'stay_silent' && point.ledger?.outcome === 'silent')) {
         add(point.tool.at, t("Router · {0}", actionLabel(result)), null, 'router');
       }
@@ -443,6 +446,10 @@ export function createReviewCasePage({ h, errorText, select, channelLabel }) {
         views.map(([id, label]) => button(label, () => chooseView(id), {'aria-pressed':String(phase === id)})));
       const sections = [];
       if (phase === 'before') {
+        const memory = result.router.observed.flatMap(record =>
+          ['agent.turn_started', 'agent.steered'].includes(record.kind)
+            ? messageMemoryExcerpts(record.input?.text, result.anchor) : []);
+        if (memory.length) sections.push(memoryEvidence(h, memory));
         sections.push(workerContext(result.router.observed), card(t("Router 实际读到的片段"),
           note(result.coverage.fullModelContext ? t("已有完整模型上下文。") : t("这里展示留存的回合输入、追加输入和部分工具返回。系统提示和此前的完整模型会话无法从这些记录还原。")),
           result.router.observed.length ? steps(result.router.observed) : note(t("未找到决策前的 Router 输入片段。")),

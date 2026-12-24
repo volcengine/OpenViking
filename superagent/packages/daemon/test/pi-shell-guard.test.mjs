@@ -47,8 +47,8 @@ describe('Pi router shell guard', () => {
     const call = (toolName) => handlers.get('tool_call')({ toolName, input: { command: 'ls' } });
     assert.equal(call('bash'), undefined);
     assert.equal(call('read'), undefined);
-    assert.equal(call('mcp__personal_agent__list_chat_messages'), undefined, 'Core tools are not counted');
-    assert.match(call('grep')?.reason ?? '', /used your own tools 2 times in this turn: what still needs work is a task\. Hand it to a worker with task_create/);
+    assert.equal(call('mcp__personal_agent__messages'), undefined, 'Core tools are not counted');
+    assert.match(call('grep')?.reason ?? '', /used your own tools 2 times in this turn: what still needs work is a task\. Hand it to a worker with task\(action="create"\)/);
     handlers.get('agent_start')();
     assert.equal(call('bash'), undefined);
   });

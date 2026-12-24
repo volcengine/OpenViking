@@ -50,7 +50,9 @@ function changeLabel(kind) {
 
 export function toolLabel({tool,role}) {
   const names={task_route:role==='context'?t("交给 Worker 作参考"):t("转入已有任务"),
-    task_create:t("新建任务"),task_reopen:t("重开任务"),stay_silent:t("不回复"),reply_message:t("回复消息"),
+    task_create:t("新建任务"),task_reopen:t("重开任务"),
+    task:role==='context'?t("交给 Worker 作参考"):t("派发任务"),
+    stay_silent:t("不回复"),reply_message:t("回复消息"),
     send_message:t("发送消息"),notify_owner:t("通知负责人"),message_react:t("表情回应"),react_to_message:t("表情回应")};
   return Object.hasOwn(names,tool)?names[tool]:tool;
 }
@@ -137,7 +139,7 @@ export function eventSummary(e,byId) {
   const seqs=e.seqs ?? [];
   const source=seqs.length===1 ? '#'+seqs[0] : seqs.length ? t("{0} 条消息",seqs.length) : '';
   switch (e.type) {
-    case 'message': return {title:factLabel(e),detail:actorName(e.actor)+' · #'+e.seq};
+    case 'message': return {title:factLabel(e),detail:(e.sender || actorName(e.actor))+' · #'+e.seq};
     case 'input': {
       const retained=new Set(e.retained);
       const n=seqs.filter(s=>retained.has(s)).length;
@@ -147,7 +149,7 @@ export function eventSummary(e,byId) {
     }
     case 'assign': case 'context': {
       const call=byId.get('A'+e.decisionActivity);
-      const routed=call?.type==='tool' && ['task_create','task_route','task_reopen'].includes(call.tool);
+      const routed=call?.type==='tool' && ['task_create','task_route','task_reopen','task'].includes(call.tool);
       const action=e.type==='context' ? t("仅供参考") : routed ? toolLabel(call) : t("派发任务");
       return {title:'Router → Worker',detail:source,status:action};
     }
@@ -165,7 +167,7 @@ export function eventSummary(e,byId) {
     }
     case 'send': case 'reaction': {
       const target=e.target && byId.get('M'+e.target);
-      const detail=target?.actor ? t("回复 {0}",actorName(target.actor))+' · #'+e.target : e.target && t("回复对象 #{0}",e.target);
+      const detail=target?.actor ? t("回复 {0}",target.sender || actorName(target.actor))+' · #'+e.target : e.target && t("回复对象 #{0}",e.target);
       return {title:deliveryLabel(e),status:deliveryStatus(e.state),detail,
         tone:e.state==='SENT' ? 'ok' : e.state==='FAILED' ? 'bad' : 'warn'};
     }
@@ -198,7 +200,7 @@ export function processLanes(rows,mode='person') {
       const byConversation=mode==='room';
       const key=byConversation ? threadKey(row) : row.actor==='unknown' ? 'unknown-'+row.seq : row.actor;
       if (!people.has(key)) people.set(key,{id:'person-'+key,kind:'person',
-        label:byConversation ? threadLabel(row) : actorName(row.actor)});
+        label:byConversation ? threadLabel(row) : row.sender || actorName(row.actor)});
       return people.get(key);
     }
     if (!workerEvents.has(row.type) || !row.task) return agent;
@@ -336,7 +338,7 @@ function drawFindings({h,summary,actions,checks,byId,go,verdicts,sources}) {
     return h('div',{class:'th-voice'},
       h('button',{type:'button',class:'th-quote',onclick:go(e),title:t("定位到消息 #{0}",e.seq)},
         e.text && h('span',{class:'th-quote-text'},e.text),
-        h('span',{class:'th-speaker'},actorName(e.actor),' · ',eventTime(h,e),
+        h('span',{class:'th-speaker'},(e.sender || actorName(e.actor)),' · ',eventTime(h,e),
           voices.length>1 && v.tone && h('span',{class:'th-signal '+v.tone},feedbackLabel(v.tone)))),
       h('p',{},v.reason));
   }
@@ -553,7 +555,7 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
       receipt.type==='send' && receipt.target ? t("查看回复 #{0}",receipt.target) : null;
     return label && button(label,()=>jump(receipt.id,e.seqs[0]),'qa-reset th-receipt');
   }
-  const label=e=>e.type==='message' ? actorName(e.actor)+' · #'+e.seq : factLabel(e);
+  const label=e=>e.type==='message' ? (e.sender || actorName(e.actor))+' · #'+e.seq : factLabel(e);
   const go=e=>()=>jump(e.id);
 
   function sources(part,topic) {
@@ -607,7 +609,7 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
     const card=h('article',{class:'th-event '+tone,tabindex:'-1','data-event':e.id,'data-kind':e.type},
       h('div',{class:'th-core'},
         h('div',{class:'th-clock'},eventTime(h,e),
-          isMessage && h('span',{class:layout.value==='person'?'th-actor':'th-card-identity'},actorName(e.actor)),
+          isMessage && h('span',{class:layout.value==='person'?'th-actor':'th-card-identity'},(e.sender || actorName(e.actor))),
           isMessage && (layout.value==='person' || byThread) && h('span',{class:layout.value==='room'?'th-actor':'th-chat'},threadLabel(e)),
           !isMessage && h('span',{class:'th-actor'},workerEvents.has(e.type) && e.task ? 'Worker' : 'SuperAgent'),
           signal && h('span',{class:'th-signal '+signal.tone},feedbackLabel(signal.tone)),

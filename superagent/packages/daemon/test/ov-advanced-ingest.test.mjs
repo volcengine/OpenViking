@@ -1103,11 +1103,11 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
       route: () => { throw new Error('should never route nightly inbox event to task'); },
     };
 
-    // 0. list_timers hides built-in system timers; cancel_timer refuses to delete built-in system timers
-    const listedTimers = await service.call('list_timers', { decision_id: 'evt_owner_timer_check' }, { authority });
+    // 0. timer(action="list") hides built-in system timers; timer(action="cancel") refuses to delete built-in system timers
+    const listedTimers = await service.call('timer', { action: 'list', decision_id: 'evt_owner_timer_check' }, { authority });
     assert.deepEqual(listedTimers.data.timers, []);
     await assert.rejects(
-      () => service.call('cancel_timer', { timer_id: OV_NIGHTLY_INBOX_TIMER_ID, decision_id: 'evt_owner_timer_check' }, { authority }),
+      () => service.call('timer', { action: 'cancel', timer_id: OV_NIGHTLY_INBOX_TIMER_ID, decision_id: 'evt_owner_timer_check' }, { authority }),
       (err) => err.code === 'timer_scope' && /system timers cannot be cancelled/i.test(err.message),
     );
 
@@ -1190,7 +1190,8 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
       (err) => err.code === 'timer_delivery_target' && /stay_silent/.test(err.message),
     );
     await assert.rejects(
-      () => service.call('task_create', {
+      () => service.call('task', {
+        action: 'create',
         title: 'Escaped worker',
         note: 'Should be blocked',
         trigger_ids: [nightlyRow.event_id],
@@ -1198,7 +1199,8 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
       (err) => err.code === 'timer_delivery_target' && /stay_silent/.test(err.message),
     );
     await assert.rejects(
-      () => service.call('task_route', {
+      () => service.call('task', {
+        action: 'route',
         task_id: 't1',
         role: 'owner',
         trigger_ids: [nightlyRow.event_id],

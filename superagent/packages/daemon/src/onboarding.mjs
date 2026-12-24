@@ -32,8 +32,10 @@
 //   tells the owner what it understood (agent/onboarding-qa.md).
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { isCompactTools } from './actions/tools.mjs';
 import {
   DEFAULT_PROMPT_DIR, OV_SOUL_URI, isLocalSoul, larkMessageReads, normalizePolicyText, readOpenVikingSoul,
   resolveLocalSoulPath, substitutePromptPlaceholders,
@@ -378,13 +380,28 @@ export class Onboarding {
     return larkMessageReads(this.config) === 'owner';
   }
 
+  // Rendered scan guide path: substitute tool placeholders into an
+  // instance-local copy so the scanning worker sees the active tool names.
+  scanGuidePath() {
+    const dir = this.config.promptDir || DEFAULT_PROMPT_DIR;
+    const variant = this.variant();
+    const name = VARIANTS[variant].scanGuide ?? VARIANTS['colleague-scan'].scanGuide;
+    const source = path.join(dir, name);
+    const compact = isCompactTools(this.config);
+    const rendered = substitutePromptPlaceholders(normalizePolicyText(fs.readFileSync(source, 'utf8')), this.config);
+    const targetDir = this.config.dataDir || os.tmpdir();
+    fs.mkdirSync(targetDir, { recursive: true });
+    const target = path.join(targetDir, name.replace(/\.md$/, compact ? '.compact.md' : '.legacy.md'));
+    fs.writeFileSync(target, rendered, 'utf8');
+    return target;
+  }
+
   // The reading task's brief: where its guide is, the subject, whether it
   // reads chats, and what the owner said, cut to what a task note keeps.
   scanNote(said = '', { subject = '' } = {}) {
-    const dir = this.config.promptDir || DEFAULT_PROMPT_DIR;
     const variant = this.variant();
     const head = [
-      `Follow the onboarding scan guide at ${path.join(dir, VARIANTS[variant].scanGuide ?? VARIANTS['colleague-scan'].scanGuide)}.`,
+      `Follow the onboarding scan guide at ${this.scanGuidePath()}.`,
       ...(variant === 'qa' ? [
         `The subject: ${subject}.`,
         this.readsChats() ? 'Chats: the owner lets you read theirs.' : 'Chats: not allowed; documents only.',
