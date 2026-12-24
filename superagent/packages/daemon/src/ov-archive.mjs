@@ -86,13 +86,19 @@ export class OVArchive {
     return uri;
   }
 
-  // Imports `data` as a file named `name` to exactly `to`; resolves with the task id.
-  async importFile(to, { data, name, type }, args = {}) {
+  // Imports `data` as a file named `name` to exactly `to`, or under `parent`
+  // when given; resolves with the task id. Text is indexed without an LLM
+  // unless a caller asks for more, as image import does: OV only describes a
+  // picture in semantic mode.
+  async importFile(to, { data, name, type }, args = {},
+    { processingMode = VECTORS_ONLY, parent = null, createParent = false } = {}) {
     const upload = await this.connection.upload('/api/v1/resources/temp_upload', { data, name, type },
       { timeoutMs: UPLOAD_TIMEOUT_MS });
     const added = await this.connection.json('/api/v1/resources', {
-      temp_file_id: upload.result.temp_file_id, to, source_name: name, wait: false,
-      processing_mode: VECTORS_ONLY, ...(Object.keys(args).length ? { args } : {}),
+      temp_file_id: upload.result.temp_file_id,
+      ...(parent ? { parent, create_parent: createParent } : { to }),
+      source_name: name, wait: false,
+      processing_mode: processingMode, ...(Object.keys(args).length ? { args } : {}),
     }, { timeoutMs: UPLOAD_TIMEOUT_MS });
     return added.result?.task_id ?? null;
   }

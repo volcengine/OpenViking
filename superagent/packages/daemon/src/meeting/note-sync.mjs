@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
-import { MeetingNoteArchive, meetingFolder, noteMarkdown, noteTitle, transcriptMarkdown } from './note-archive.mjs';
+import { MeetingNoteArchive, documentImages, meetingFolder, noteMarkdown, noteTitle, transcriptMarkdown } from './note-archive.mjs';
 
 // Meeting notes into OpenViking, run by the Lark Connector of the one
 // instance that has agents[].meetingNotes on, with the owner's own login (the
@@ -45,8 +45,29 @@ const NAME_BATCH = 50;
 const DOC_STDOUT_LIMIT = 16_000_000;
 const NOTE_ARTIFACT = 1;
 const VERBATIM_ARTIFACT = 2;
+// A note's pictures: enough for a meeting's screenshots, and small enough that
+// one import cannot take the whole archive down.
+const MAX_IMAGES = 50;
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
 const iso = (ms) => new Date(ms).toISOString();
+
+// What a downloaded file really is, whatever extension its Content-Type gave.
+function imageType(data) {
+  if (data.length >= 8 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) {
+    return { ext: '.png', mime: 'image/png' };
+  }
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
+    return { ext: '.jpg', mime: 'image/jpeg' };
+  }
+  const head = data.subarray(0, 6).toString('latin1');
+  if (head === 'GIF87a' || head === 'GIF89a') return { ext: '.gif', mime: 'image/gif' };
+  if (data.length >= 12 && data.subarray(0, 4).toString('latin1') === 'RIFF'
+    && data.subarray(8, 12).toString('latin1') === 'WEBP') return { ext: '.webp', mime: 'image/webp' };
+  if (data.length >= 2 && data[0] === 0x42 && data[1] === 0x4d) return { ext: '.bmp', mime: 'image/bmp' };
+  return null;
+}
+
 const seconds = (value) => {
   const number = Number.parseInt(String(value ?? ''), 10);
   return Number.isSafeInteger(number) && number > 0 ? number * 1_000 : null;
@@ -333,7 +354,8 @@ export class MeetingNoteSync {
       this.state.settle(row.meeting_id, { status: 'stored', revision: result.revision, attempts, atMs });
       this.logger.info('meeting_note_stored', {
         meeting: opaqueRef(row.meeting_id), attempts, noteChars: result.noteChars, transcriptChars: result.transcriptChars,
-        chunked: result.chunked, lagMs: atMs - Number(row.found_at_ms),
+        chunked: result.chunked, images: result.images, imagesFailed: result.imagesFailed,
+        lagMs: atMs - Number(row.found_at_ms),
       });
     } catch (error) {
       if (this.stopped) return;
@@ -361,21 +383,31 @@ export class MeetingNoteSync {
     const verbatimToken = artifact(VERBATIM_ARTIFACT);
     if (!docToken && !verbatimToken) throw new Error('the note has no documents yet');
     const meeting = await this.meeting(row.meeting_id);
-    const summary = docToken ? await this.document(docToken) : null;
+    const summary = docToken ? await this.document(docToken, { withImages: true }) : null;
     let transcript = verbatimToken ? (await this.document(verbatimToken)).content : null;
-    // A document that exists but is still empty is not written yet.
-    if ((summary && !summary.content.trim()) || (verbatimToken && !transcript.trim())) throw new Error('the note documents are still empty');
+    // A document that exists but is still empty is not written yet; one with
+    // pictures and no words is not empty.
+    if ((summary && !summary.content.trim() && !summary.images.length) || (verbatimToken && !transcript.trim())) {
+      throw new Error('the note documents are still empty');
+    }
     if (!transcript) transcript = await this.unifiedTranscript(row.note_id);
     const folder = meetingFolder(this.archive.root, row.meeting_id);
     const transcriptUri = transcript ? `${folder}/transcript.md` : null;
+    const images = summary ? await this.storeImages(row.meeting_id, folder, summary.images) : [];
     const noteText = noteMarkdown({
       meeting, summary: summary?.content ?? null, transcriptUri, storedAtMs: this.now(),
       note: { id: row.note_id, docToken, verbatimToken, revision: summary?.revision ?? null },
+      images,
     });
     const title = noteTitle(summary?.content) ?? null;
     const transcriptText = transcript ? transcriptMarkdown({ meeting, transcript, noteUri: `${folder}/note.md`, title }) : null;
     const stored = await this.archive.store(row.meeting_id, { note: noteText, transcript: transcriptText });
-    return { revision: summary?.revision ?? null, chunked: stored.chunked, noteChars: noteText.length, transcriptChars: transcriptText?.length ?? 0 };
+    return {
+      revision: summary?.revision ?? null, chunked: stored.chunked, noteChars: noteText.length,
+      transcriptChars: transcriptText?.length ?? 0,
+      images: images.filter((image) => image.uri).length,
+      imagesFailed: images.filter((image) => !image.uri).length,
+    };
   }
 
   // The meeting as the note's header shows it. What cannot be read leaves
@@ -422,11 +454,100 @@ export class MeetingNoteSync {
     return found;
   }
 
-  async document(token) {
+  // The note as text, and, when asked, the pictures the IM Markdown export
+  // leaves out: the XML still names each one by token.
+  async document(token, { withImages = false } = {}) {
     const { document = {} } = await this.cli(['docs', '+fetch', '--doc', token, '--doc-format', 'im-markdown'], 'document fetch',
       { timeoutMs: 120_000, stdoutLimit: DOC_STDOUT_LIMIT });
+    const content = typeof document.content === 'string' ? document.content : '';
+    let images = [];
+    if (withImages) {
+      const { document: xml = {} } = await this.cli(['docs', '+fetch', '--doc', token, '--doc-format', 'xml'], 'document images',
+        { timeoutMs: 120_000, stdoutLimit: DOC_STDOUT_LIMIT });
+      if (typeof xml.content !== 'string') throw new Error('the note document images could not be read');
+      images = documentImages(xml.content);
+    }
     const revision = Number.parseInt(String(document.revision_id ?? ''), 10);
-    return { content: typeof document.content === 'string' ? document.content : '', revision: Number.isSafeInteger(revision) ? revision : null };
+    return { content, images, revision: Number.isSafeInteger(revision) ? revision : null };
+  }
+
+  // Downloads each picture the note has and imports it as an image resource
+  // beside the note, so OV's own image understanding can describe it. A
+  // picture that cannot be fetched or stored leaves a marker in note.md; a
+  // missing one never disappears silently.
+  async storeImages(meetingId, folder, images = []) {
+    if (!images.length) return [];
+    const base = path.join(this.config.tempDir || path.join(this.config.dataDir, 'tmp'), 'meeting-notes');
+    fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+    let directory = null;
+    try {
+      directory = fs.mkdtempSync(path.join(base, 'images-'));
+      const byToken = new Map();
+      const results = [];
+      for (let index = 0; index < images.length; index += 1) {
+        const image = images[index];
+        const alt = image.alt ?? null;
+        if (!image.token) {
+          // An image with a public URL is already in the note's text.
+          if (image.href) continue;
+          results.push({ alt, reason: 'no file token in the Feishu document' });
+          continue;
+        }
+        // The same picture can be named twice in a document's XML; list it once.
+        if (byToken.has(image.token)) continue;
+        if (byToken.size >= MAX_IMAGES) {
+          results.push({ alt, reason: `more than ${MAX_IMAGES} images` });
+          continue;
+        }
+        let file;
+        try {
+          file = await this.imageFile(directory, index + 1, image.token);
+        } catch (error) {
+          this.logger.warn('meeting_note_image_failed', {
+            meeting: opaqueRef(meetingId), image: index + 1, stage: 'download', error: failure(error),
+          });
+          const failed = { alt, token: image.token, reason: 'the Feishu image could not be downloaded' };
+          byToken.set(image.token, failed);
+          results.push(failed);
+          continue;
+        }
+        try {
+          const task = await this.archive.importFile(null, file, {}, {
+            parent: `${folder}/images`, createParent: true, processingMode: 'semantic_and_vectors',
+          });
+          if (!task) throw new Error('the image import returned no task');
+        } catch (error) {
+          this.logger.warn('meeting_note_image_failed', {
+            meeting: opaqueRef(meetingId), image: index + 1, stage: 'import', error: failure(error),
+          });
+          const failed = { alt, token: image.token, reason: 'the image could not be stored in OpenViking' };
+          byToken.set(image.token, failed);
+          results.push(failed);
+          continue;
+        }
+        const stored = { alt, token: image.token, uri: `${folder}/images/${file.name}` };
+        byToken.set(image.token, stored);
+        results.push(stored);
+      }
+      return results;
+    } finally {
+      if (directory) fs.rmSync(directory, { recursive: true, force: true });
+    }
+  }
+
+  // One picture, downloaded into `directory` as this instance's own file.
+  async imageFile(directory, index, token) {
+    const stem = `image-${String(index).padStart(3, '0')}`;
+    await this.cli(['docs', '+media-download', '--token', token, '--output', `./${stem}`], 'image download',
+      { cwd: directory, timeoutMs: 120_000 });
+    const name = fs.readdirSync(directory).find((entry) => entry === stem || entry.startsWith(`${stem}.`));
+    if (!name) throw new Error('the download wrote no file');
+    const data = fs.readFileSync(path.join(directory, name));
+    if (!data.length) throw new Error('the downloaded image is empty');
+    if (data.length > MAX_IMAGE_BYTES) throw new Error('the image is larger than 20 MiB');
+    const type = imageType(data);
+    if (!type) throw new Error('the download is not a PNG, JPEG, GIF, WebP or BMP image');
+    return { data, name: `${stem}${type.ext}`, type: type.mime };
   }
 
   // A note shown as one page has its transcript in the note itself, which

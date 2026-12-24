@@ -108,7 +108,11 @@ export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} }
       const id = `task-${next += 1}`;
       state.tasks.set(id, { polls: 0, to: destination, upload: upload ?? { name: source }, root });
       if (body.temp_file_id && !upload) return reply(400, 'unknown upload');
-      if (body.temp_file_id && body.args?.parse_mode !== 'no_split') {
+      // Images are stored as they arrive, without the text splitter.
+      if (body.temp_file_id && String(upload.type ?? '').startsWith('image/')) {
+        state.files.set(`${destination}/${upload.name}`, upload.data);
+        state.tasks.get(id).landed = true;
+      } else if (body.temp_file_id && body.args?.parse_mode !== 'no_split') {
         const stem = path.basename(upload.name, path.extname(upload.name));
         const pieces = split(upload.data.toString('utf8'));
         pieces.forEach((piece, index) => state.files.set(`${destination}/${pieces.length > 1 ? `${stem}_${index + 1}` : stem}.md`, piece));
