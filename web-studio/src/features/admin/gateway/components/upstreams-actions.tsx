@@ -53,6 +53,16 @@ function testBlockedReason(
   return upstream.has_api_key ? undefined : 'noKey'
 }
 
+/**
+ * An exact endpoint has no model list unless models_url names one; upstreams
+ * saved before the setting append the path.
+ */
+function isUnlistedEndpoint(
+  upstream: Pick<Upstream, 'append_endpoint_path' | 'models_url'>,
+): boolean {
+  return upstream.append_endpoint_path === false && !upstream.models_url
+}
+
 /** Model discovery has different success rules from connection testing. */
 function describeModelsFailure(
   t: Translate,
@@ -97,7 +107,7 @@ export function FetchModels({
     ? t('upstreams.fetchModels.unsaved')
     : blocked
       ? t(`upstreams.test.${blocked}`)
-      : upstream.append_endpoint_path === false
+      : isUnlistedEndpoint(upstream)
         ? t('upstreams.fetchModels.exactEndpoint')
         : undefined
   const result = fetcher.data
@@ -392,8 +402,7 @@ export function UpstreamTest({
       testUpstream(connection, upstream.id, selectedModel),
   })
   const blocked = testBlockedReason(upstream)
-  // An exact endpoint has no model list; upstreams saved before the setting append the path.
-  const exact = upstream.append_endpoint_path === false
+  const exact = isUnlistedEndpoint(upstream)
   const explanation = blocked
     ? t(`upstreams.test.${blocked}`)
     : [t('upstreams.test.hint'), note].filter(Boolean).join(' ')

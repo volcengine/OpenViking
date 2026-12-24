@@ -4,7 +4,10 @@
 """Tests for session endpoints."""
 
 import asyncio
+import base64
+import hashlib
 import json
+import re
 from unittest.mock import patch
 
 import httpx
@@ -506,7 +509,7 @@ async def test_direct_session_add_message_records_last_message_at(service):
     )
     assert session.meta.last_message_at == ""
 
-    session.add_message("user", [TextPart("Hello, world!")])
+    await session.add_message_async("user", [TextPart("Hello, world!")])
 
     assert session.meta.last_message_at
 
@@ -821,7 +824,7 @@ async def test_session_load_recovers_message_count_from_live_messages(service):
     await service.initialize_user_directories(ctx)
 
     session = await service.sessions.create(ctx)
-    session.add_message("user", [TextPart("我爱吃西瓜")])
+    await session.add_message_async("user", [TextPart("我爱吃西瓜")])
 
     session = await service.sessions.get(session.session_id, ctx, auto_create=False)
     session.meta.message_count = 0
@@ -1035,6 +1038,44 @@ async def test_add_message_accepts_mixed_parts(client: httpx.AsyncClient, servic
             "image_url": {"url": "https://example.com/image.png", "detail": "auto"},
         },
     ]
+
+
+async def test_add_message_persists_image_part_to_memory_bucket(client: httpx.AsyncClient, service):
+    create_resp = await client.post("/api/v1/sessions", json={})
+    session_id = create_resp.json()["result"]["session_id"]
+    image_bytes = b"\x89PNG\r\n\x1a\n" + b"session-image"
+    data_uri = "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii")
+
+    resp = await client.post(
+        f"/api/v1/sessions/{session_id}/messages",
+        json=_message_request(
+            "user",
+            parts=[
+                {"type": "text", "text": "Remember this image"},
+                {"type": "image_url", "image_url": {"url": data_uri, "detail": "high"}},
+            ],
+        ),
+    )
+
+    assert resp.status_code == 200, resp.text
+    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
+    session = service.sessions.session(ctx, session_id)
+    await session.load()
+    image_part = session.messages[0].parts[1]
+    assert isinstance(image_part, ImagePart)
+    assert image_part.detail == "high"
+    digest = hashlib.sha256(image_bytes).hexdigest()[:16]
+    assert re.fullmatch(
+        rf"viking://buckets/user/default/memory/\d{{4}}/\d{{2}}/\d{{2}}/{digest}\.png",
+        image_part.url,
+    )
+    assert await service.viking_fs.read_file_bytes(image_part.url, ctx=ctx) == image_bytes
+    context = await client.get(f"/api/v1/sessions/{session_id}/context")
+    assert context.status_code == 200, context.text
+    assert (
+        context.json()["result"]["messages"][0]["parts"][1]["image_url"]["url"]
+        == image_part.url
+    )
 
 
 async def test_add_message_rejects_image_part_without_url(client: httpx.AsyncClient):

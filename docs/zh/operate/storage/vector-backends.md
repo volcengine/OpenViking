@@ -77,7 +77,8 @@ VikingDB 是生产多副本与全功能检索（**BM25 关键词检索**、**Hyb
         "db_name": "openviking",
         "sslmode": "require",
         "index_type": "hnsw",
-        "connection_pool_max_size": 10,
+        "connection_pool_max_size": 64,
+        "async_read_pool_size": 64,
         "connection_pool_write_size": 2
       }
     }
@@ -85,6 +86,11 @@ VikingDB 是生产多副本与全功能检索（**BM25 关键词检索**、**Hyb
 }
 ```
 
+- `connection_pool_max_size` 限制**通用异步池**的连接总数，`async_read_pool_size` 独立限制**异步只读连接**（稠密查询、顶层 `get`、以及 `fetch`、scalar/random/aggregate 等无需事务的读），两者默认均为 **64**。`connection_pool_write_size` 只从通用池上限中预留写连接。没有合并上限；两个默认 adapter 最多合计使用 256 条数据库连接。
+- 例如，`max_connections=100` 且有两个 adapter 时，每个 adapter 将**两个上限都设为 20**，可给其他客户端及数据库保留连接合计留下 20 个名额。从将 `connection_pool_max_size` 作为总上限的配置升级时，请显式设置两个上限，以维持原有连接预算。
+- pgvector 与 openGauss 未显式配置 `connection_pool_min_size` 时，使用 `min(32, connection_pool_max_size)`，存量较小上限配置仍然有效；显式最小值超过上限仍会报错。
+- pgvector 使用统一 SQL runtime 事件循环；异步只读池按需建立 `autocommit=True` 连接，供稠密查询和无事务只读操作共享。显式设置 `async_read_pool_size: 0` 表示使用默认值 64。最小连接数仅对通用池生效。pgvector 的数据库操作全部使用 psycopg 3 异步池。
+- 异步稠密查询在首次加载集合时读取并校验一次集合元数据、表身份（OID）和索引元数据，之后复用缓存的 SQL 构造器；正常热查询只发送一条取 TopK 的 `SELECT`（`BEGIN`、`SET LOCAL`、`COMMIT` 仍按搜索需要保留）。`output_fields` 显式请求的列直接进入搜索 SQL；实际表缺少 `content` 时返回数据库缺列错误，不再用 `NULL` 占位。搜索 SQL 耗时与连接池等待分别记录，超过 **500 ms** 记录慢查询并按集合限频触发索引诊断；只有确认 HNSW 索引缺失或无效时才告警，不会仅凭耗时推断。原生稠密查询在物理 HNSW 索引缺失时可能退化为顺序扫描；`search_implementation: "enhanced"`（`bd-pgvector`）会把物理 HNSW 索引传给 `ov_filtered_knn(...::regclass)`，索引缺失时直接抛出 PostgreSQL `UndefinedTable` 错误，不会回退顺序扫描。本实例成功删除集合后，下一次查询抛出 `CollectionNotFoundError`（`limit: 0` 也遵循此规则）；其他副本删除并同名重建后，已缓存的实例不会主动发现新表或新配置。
 - `index_type`：`hnsw` 仅支持 ≤ **2000 维**（4096 维模型须用 `flat`）；也可用 `dsn_env` 替代分字段连接；`search_implementation: "enhanced"` 支持 `bd-pgvector`（PG 17 且 ≤ 2000 维 HNSW）。大表窄目录查询建议对 `(account_id, rtrim(btrim(uri), '/') text_pattern_ops)` 建复合索引。
 
 ### NVIDIA cuVS（单机 GPU 稠密检索）

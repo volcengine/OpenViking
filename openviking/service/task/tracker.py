@@ -22,6 +22,7 @@ from typing import (
     Generator,
     List,
     Optional,
+    Sequence,
     TypeVar,
     cast,
 )
@@ -96,6 +97,7 @@ _CANCELLABLE_TASK_TYPES = {
     "admin_reindex",
     "snapshot_restore_reindex",
     "compile_target_tag",
+    "directory_expire",
 }
 _IDENTITY_CLEANUP_TASK_TYPES = {"account_delete", "user_delete"}
 _CANCEL_POLL_INTERVAL = 30
@@ -980,11 +982,15 @@ class TaskTracker:
         """Read the persisted record, including private data needed for recovery."""
         return await self._store.get_durable_task(task_id, account_id=account_id, user_id=user_id)
 
-    async def get_task_status(
-        self, task_id: str, *, account_id: str, user_id: str
-    ) -> Optional[TaskStatus]:
-        self._validate_owner(account_id, user_id)
-        return await self._store.get_task_status(task_id, account_id=account_id, user_id=user_id)
+    async def get_task_statuses(
+        self, items: Sequence[tuple[str, str, str]]
+    ) -> dict[tuple[str, str, str], TaskStatus]:
+        unique_items = list(dict.fromkeys(items))
+        for _, account_id, user_id in unique_items:
+            self._validate_owner(account_id, user_id)
+        if not unique_items:
+            return {}
+        return await self._store.get_task_statuses(unique_items)
 
     async def get_task_auth(self, task_id: str, *, account_id: str, user_id: str) -> Dict[str, Any]:
         self._validate_owner(account_id, user_id)
@@ -1004,11 +1010,8 @@ class TaskTracker:
             while True:
                 with self._wait_notification(task_id, account_id, user_id) as changed:
                     if account_id is not None and user_id is not None:
-                        status = await self.get_task_status(
-                            task_id,
-                            account_id=account_id,
-                            user_id=user_id,
-                        )
+                        key = (task_id, account_id, user_id)
+                        status = (await self.get_task_statuses([key])).get(key)
                         if status is None:
                             raise KeyError(f"Task not found: {task_id}")
                         if status in TERMINAL_TASK_STATUSES:
@@ -1049,6 +1052,7 @@ class TaskTracker:
         *,
         before: tuple[float, str] | None = None,
         q: Optional[str] = None,
+        statuses: Optional[Collection[str]] = None,
     ) -> List[TaskRecord]:
         from openviking.service.task.pagination import matches
 
@@ -1062,6 +1066,7 @@ class TaskTracker:
             before=before,
             include_internal=include_internal,
             q=q,
+            statuses=statuses,
         )
         visible = {
             task.task_id: task
@@ -1074,6 +1079,7 @@ class TaskTracker:
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                statuses=statuses,
             )
         }
         ordered = sorted(
@@ -1158,8 +1164,10 @@ class TaskTracker:
             user_id=user_id,
             task_type=task_type,
             resource_id=resource_id,
+            statuses=tuple(status.value for status in ACTIVE_TASK_STATUSES),
+            limit=1,
         )
-        return any(task.status in ACTIVE_TASK_STATUSES for task in tasks)
+        return bool(tasks)
 
     async def register_work(
         self,
@@ -1367,7 +1375,8 @@ class TaskTracker:
         account_id: str,
         user_id: str,
     ) -> bool:
-        status = await self.get_task_status(task_id, account_id=account_id, user_id=user_id)
+        key = (task_id, account_id, user_id)
+        status = (await self.get_task_statuses([key])).get(key)
         return status in (TaskStatus.CANCELLING, TaskStatus.CANCELLED)
 
     async def wait_for_work(

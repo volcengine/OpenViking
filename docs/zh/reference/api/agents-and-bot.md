@@ -88,7 +88,9 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 | `X-Request-Id` | Header | string | 否 | `null` | 请求链路 ID，透传给 Runtime 的 `X-Tt-Logid` |
 | `compile_name` | Body | string | 条件必填 | `null` | 已保存配置名（仅可与可选 `args` 同传） |
 | `from` / `to` / `skill` / `instruction` | Body | array / string | 条件必填 | `null` | [规则编译参数](rules.md)或已弃用的一次性全量输入（不可与 `compile_name` 混用） |
-| `args` | Body | object | 否 | `null` | 可选 `session-id`（续接本地会话）、`loop_turn`（Simple 模式最大轮数 `max(150, loop_turn)`）及 GLOBAL 专属 `owner_user_id`；拒绝调度字段与服务端内部键（`mode`、`last_compile_time`、`changes`） |
+| `args` | Body | object | 否 | `null` | 按名称运行时支持 `is_full_mode`（仅布尔值 `true` 强制本次全量编译）、`session-id`（续接本地会话）、`loop_turn`（每个编译 worker 的轮数上限 `max(150, loop_turn)`）及仅限 GLOBAL 角色使用的 `owner_user_id`。不支持调度字段与服务端内部键（`mode`、`last_compile_time`、`changes`）。 |
+
+`args.is_full_mode` 仅用于按名称运行。传入非布尔值（包括 `null`）或在创建配置、更新配置、一次性编译时传入该字段，均返回 `400 INVALID_ARGUMENT`。传入 `false` 与省略该字段等效。
 
 **请求示例**
 
@@ -98,6 +100,17 @@ curl -X POST http://localhost:1933/api/v1/compile \
   -H "X-API-Key: your-key" \
   -H "Idempotency-Key: studio-compile-001" \
   -d '{"compile_name": "research-summary"}'
+```
+
+**强制本次全量编译**
+
+```json
+{
+  "compile_name": "research-summary",
+  "args": {
+    "is_full_mode": true
+  }
+}
 ```
 
 **返回示例**
@@ -170,7 +183,13 @@ curl "http://localhost:1933/api/v1/compile/config?compile_name=research-summary"
 
 `POST /api/v1/compile/config/update` · 权限：`配置所属用户或已保存执行者`
 
-替换已有配置的可变字段，不触发运行也不重置 `task_first_create_time` / `last_run_time`。修改 `to` 会清空增量基线（新旧 `to` 不可互为祖先/后代）；`from`、`to`、`skill` 均未变时不重检目录权限。
+替换已有配置的可变字段，不触发运行也不重置 `task_first_create_time` / `last_run_time`。`from`、`to`、`skill` 均未变时不重检目录权限。
+
+**增量基线**
+
+- 编辑或切换 Skill、修改 `instruction` 或 `args.model_name` 均保留增量基线。
+- 修改输出目录 `to` 会清空增量基线，下次执行全量编译。新旧 `to` 不可互为祖先或后代。
+- 如需按新配置重新处理全部来源，按名称运行时传入 `args.is_full_mode=true`。
 
 **请求参数**
 
@@ -410,7 +429,7 @@ curl "http://localhost:1933/api/v1/compile/runs/cmp_0123456789abcdef?compile_nam
 }
 ```
 
-**返回字段**：`meta.trigger`（`initial` / `manual` / `scheduled`）、`meta.mode`（`full` / `incremental`）、`base_snapshot`、`start_snapshot`、`finish_snapshot`、`skill_snapshot_id`（`null`，Compile 不再对 Skill 建快照，历史运行保留原值；编辑或切换 Skill 现保留增量基线，仅修改 `to`、`instruction` 或 `model_name` 需全量运行）及可选 `noop_reason`（`empty_sources` / `no_changes`，同时 `result.completion_status` 为 `"noop"`）。失败或取消会将 `to` 回滚至 `start_snapshot` 且不推进基线。保留策略：按 `compile_name` 保留最近 15 天或最近 15 次完整成功运行（始终保留最新增量基线与进行中运行）；每 5 分钟清理未被引用的 Compile 自动快照（一次性任务仅回收自身创建的快照；用户手动快照永不删除）。不存在或已清理返回 `404 NOT_FOUND`。
+**返回字段**：`meta.trigger`（`initial` / `manual` / `scheduled`）、`meta.mode`（`full` / `incremental`）、`base_snapshot`、`start_snapshot`、`finish_snapshot`、`skill_snapshot_id`（`null`，Compile 不对 Skill 建快照，历史运行保留原值）及可选 `noop_reason`（`empty_sources` / `no_changes`，同时 `result.completion_status` 为 `"noop"`）。失败或取消会将 `to` 回滚至 `start_snapshot` 且不推进基线。保留策略：按 `compile_name` 保留最近 15 天或最近 15 次完整成功运行（始终保留最新增量基线与进行中运行）；每 5 分钟清理未被引用的 Compile 自动快照（一次性任务仅回收自身创建的快照；用户手动快照永不删除）。不存在或已清理返回 `404 NOT_FOUND`。
 **SDK**：仅 HTTP。
 
 ### 列出运行产物文件

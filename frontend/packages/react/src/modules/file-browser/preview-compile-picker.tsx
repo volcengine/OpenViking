@@ -3,22 +3,95 @@ import { useOvClient } from '../../client/provider.js';
 import type { OvRequestOptions } from '../../client/types.js';
 import { ContextPicker } from '../../components/context-picker/context-picker.js';
 import type { ContextPickerProps } from '../../components/context-picker/types.js';
-import { fileTypeIcon } from './fs-icon.js';
+import { displayNameFromUri } from '../../shared/directory-tree/rows.js';
 import { useFsTree } from './use-fs-tree.js';
+import type {
+  CompileConfig,
+  RenderCompileSourcePicker,
+} from './preview-workflow-types.js';
 
-export function PreviewCompilePicker({
+interface SelectionProps extends Omit<
+  ContextPickerProps,
+  | 'rows'
+  | 'query'
+  | 'onQueryChange'
+  | 'value'
+  | 'multiple'
+  | 'onChange'
+  | 'onConfirm'
+> {
+  field: 'from' | 'skill';
+  requestOptions?: OvRequestOptions;
+  config: CompileConfig;
+  compileName?: string;
+  renderSourcePicker?: RenderCompileSourcePicker;
+  onResetError: () => void;
+  onConfirm: (
+    uris: readonly string[],
+    fallbackSkillUri?: string,
+  ) => Promise<void>;
+}
+
+export function PreviewCompileSelection({
+  config,
+  compileName,
+  renderSourcePicker,
+  onResetError,
+  onConfirm,
+  ...props
+}: SelectionProps) {
+  const initialSelection = (
+    props.field === 'from' ? config.from : [config.skill]
+  ).map((uri) => ({
+    uri,
+    name: displayNameFromUri(uri),
+    type: 'directory' as const,
+  }));
+  const children = (
+    <PreviewCompilePicker
+      {...props}
+      defaultValue={initialSelection}
+      multiple={props.field === 'from'}
+      onChange={onResetError}
+      onConfirm={(items) => onConfirm(items.map((item) => item.uri))}
+    />
+  );
+  if (props.field === 'from' && renderSourcePicker) {
+    const SourcePicker = renderSourcePicker;
+    return (
+      <SourcePicker
+        {...{
+          compileName,
+          ownerUserId: config.owner_user_id ?? undefined,
+          skillUri: config.skill,
+          sources: config.from,
+          saving: Boolean(props.confirming),
+          error: props.error,
+          onChange: onResetError,
+          onCancel: props.onCancel ?? (() => undefined),
+          onConfirm,
+        }}
+      >
+        {children}
+      </SourcePicker>
+    );
+  }
+  return children;
+}
+
+function PreviewCompilePicker({
   field,
   requestOptions,
   ...props
-}: Omit<ContextPickerProps, 'rows'> & {
+}: Omit<ContextPickerProps, 'rows' | 'query' | 'onQueryChange' | 'value'> & {
   field: 'from' | 'skill';
   requestOptions?: OvRequestOptions;
 }) {
-  const [initialExpandedUri] = useState(() => props.value[0]?.uri);
+  const [initialExpandedUri] = useState(() => props.defaultValue?.[0]?.uri);
   const tree = useFsTree({
     client: useOvClient(),
     rootUri: 'viking://',
-    defaultExpandedUri: initialExpandedUri,
+    defaultExpandedPathUri: initialExpandedUri,
     requestOptions,
   });
   const ready = !tree.isInitializing && tree.isReady;
@@ -35,7 +108,6 @@ export function PreviewCompilePicker({
   return (
     <ContextPicker
       {...props}
-      renderRowIcon={props.renderRowIcon ?? ((row) => fileTypeIcon(row.name))}
       className={['ov-compile-picker', props.className]
         .filter(Boolean)
         .join(' ')}
@@ -52,7 +124,7 @@ export function PreviewCompilePicker({
             },
       )}
       loading={tree.isInitializing}
-      isReady={ready || shown}
+      treeLoading={!ready && !shown}
       operations={{
         toggleExpand: tree.toggleExpand,
         loadMore: (row) => tree.loadMore(row.parentId),

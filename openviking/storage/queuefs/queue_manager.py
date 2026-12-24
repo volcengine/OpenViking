@@ -103,6 +103,8 @@ class QueueManager:
     COMPILE_TARGET_TAG = "CompileTargetTag"
     SESSION_COMMIT = "SessionCommit"
     EXTERNAL_TASK = "ExternalTask"
+    # Directory maintenance is destructive and globally serialized across scopes.
+    DIRECTORY_TASK = "DirectoryTask"
     # Account and user cleanup share one consumer. Retain the persisted name
     # so user cleanup messages queued before this change resume in place.
     DATA_CLEANUP = "UserDeletion"
@@ -284,7 +286,7 @@ class QueueManager:
 
     def _max_concurrent_for_queue(self, queue_name: str) -> int:
         """Return the worker concurrency limit for a named queue."""
-        if queue_name in {self.DATA_CLEANUP, self.PACK}:
+        if queue_name in {self.DATA_CLEANUP, self.PACK, self.DIRECTORY_TASK}:
             return 1
         if queue_name == self.COMPILE_TARGET_TAG:
             return 2

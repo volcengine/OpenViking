@@ -1,19 +1,16 @@
 import { getBuiltInLabels } from './built-in-labels.js';
 import type { FileTreeInfoKey, FileTreeInfoLabels } from './types.js';
 
-export const DEFAULT_INFO_LABELS: FileTreeInfoLabels = getBuiltInLabels().info;
-
 export function resolveInfoCopy(
   key: FileTreeInfoKey,
   hostLabels: FileTreeInfoLabels | undefined,
 ): { description?: string; triggerBehavior?: string } {
+  const defaults: FileTreeInfoLabels = getBuiltInLabels().info;
   const description =
-    hostLabels?.description?.[key] ??
-    DEFAULT_INFO_LABELS.description?.[key] ??
-    undefined;
+    hostLabels?.description?.[key] ?? defaults.description?.[key] ?? undefined;
   const triggerBehavior =
     hostLabels?.triggerBehavior?.[key] ??
-    DEFAULT_INFO_LABELS.triggerBehavior?.[key] ??
+    defaults.triggerBehavior?.[key] ??
     undefined;
 
   return {

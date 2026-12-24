@@ -46,7 +46,7 @@ description: 导入资源、临时文件上传、共享资源操作、索引重�
 | `create_parent` | Body | boolean | 否 | `false` | 父目录不存在时自动创建 |
 | `add_type` | Body | string | 否 | `null` | 显式指定 Connector 类型；要求同时传 `path` 和精确 `to`，禁止与 `parent` 或 `temp_file_id` 组合 |
 | `source_name` | Body | string | 否 | `null` | 来源显示名；上传文件省略时使用原始文件名 |
-| `reason` | Body | string | 否 | `""` | 添加原因；非空时走记忆抽取链路并记录资源 URI 引用（后续删除资源仍保留记忆及引用） |
+| `reason` | Body | string | 否 | `""` | 导入原因。普通导入时，若 `instruction` 为空，解析器使用 `reason` 作为处理指令 |
 | `instruction` | Body | string | 否 | `""` | 语义提取处理指令（实验特性） |
 | `processing_mode` | Body | string | 否 | `"semantic_and_vectors"` | `"semantic_and_vectors"` 生成 `.abstract.md`/`.overview.md` 与向量；`"vectors_only"` 跳过 VLM 摘要、保留已有摘要并仅更新文件向量 |
 | `strict` | Body | boolean | 否 | `false` | `false` 仅允许全新空原生目标首次导入部分提交（`status="partial"`、`import_complete=false`、`failed_files`）；已有目标更新遇到失败始终拒绝 |
@@ -128,7 +128,7 @@ curl -X POST http://localhost:1933/api/v1/resources \
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
 | `file` | Body | UploadFile | 是 | — | 本地文件（`multipart/form-data`；直接 HTTP 导入本地目录需先打包为 `.zip`） |
-| `upload_mode` | Body | string | 否 | `"local"` | `"local"`（单节点）或 `"shared"`（分布式共享存储，返回 `shared_<upload_id>`，同账号在 `server.temp_upload.ttl_seconds` 默认 12 小时内可重复消费） |
+| `upload_mode` | Body | string | 否 | `"local"` | `"local"`（单节点）或 `"shared"`（分布式共享存储，返回 `shared_<upload_id>`，上传者本人在 `server.temp_upload.ttl_seconds` 默认 2d 内可重复消费；内容位于用户 temp 桶并按日桶清理） |
 | `telemetry` | Body | boolean | 否 | `false` | 是否返回操作遥测数据 |
 
 **请求示例**
@@ -151,7 +151,7 @@ curl -X POST http://localhost:1933/api/v1/resources/temp_upload \
 }
 ```
 
-**返回字段**：`temp_file_id`（`local` 模式返回 `upload_<id>.<ext>`，`shared` 模式返回 `shared_<upload_id>`，传入 `POST /api/v1/resources`）。`api_key` 模式下该接口仅接受 user/admin API Key，ROOT Key 在解析上传正文前即返回 `403`（`dev` 模式默认 ROOT 仍支持普通上传；ROOT 全量恢复须改用 `POST /api/v1/admin/full-restore/upload`，见 [OVPack API](ovpack.md)）。常见错误：`400 INVALID_ARGUMENT`、`401 UNAUTHENTICATED`、`403 PERMISSION_DENIED`、`413`（超过体积上限）。
+**返回字段**：`temp_file_id`（`local` 模式返回 `upload_<id>.<ext>`，`shared` 模式返回 `shared_<YYYYMMDD>-<uuid>`，传入 `POST /api/v1/resources`）。shared 上传位于 `viking://buckets/temp/{user_id}/{YYYY}/{MM}/{DD}/up-{uuid}/`。`api_key` 模式下该接口仅接受 user/admin API Key，ROOT Key 在解析上传正文前即返回 `403`（`dev` 模式默认 ROOT 仍支持普通上传；ROOT 全量恢复须改用 `POST /api/v1/admin/full-restore/upload`，见 [OVPack API](ovpack.md)）。常见错误：`400 INVALID_ARGUMENT`、`401 UNAUTHENTICATED`、`403 PERMISSION_DENIED`、`413`（超过体积上限）。
 
 **SDK**：本地路径由 Python（`ovcli.conf` 中设置 `upload.mode = "shared"`）、TypeScript 与 Go（`Config{UploadMode: "shared"}`）SDK 自动调用。
 

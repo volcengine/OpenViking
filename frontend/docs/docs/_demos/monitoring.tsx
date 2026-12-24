@@ -1,7 +1,7 @@
 import { Button, Checkbox } from '@arco-design/web-react';
 
 import { useMemo, useState } from 'react';
-import { useLang } from '@rspress/core/runtime';
+import { getI18n } from '@openviking/react/i18n';
 import { OpenVikingProvider } from '@openviking/react/client';
 import type {
   OpenVikingMonitoringEvent,
@@ -16,7 +16,7 @@ const loadUsers = () =>
   Promise.resolve([{ id: 'demo-user', label: 'Demo user' }]);
 
 export default function MonitoringDemo() {
-  const zh = useLang() === 'zh';
+  const zh = Boolean(getI18n().language?.startsWith('zh'));
   const [enabled, setEnabled] = useState(false);
   const [fail, setFail] = useState(false);
   const [receiverFails, setReceiverFails] = useState(false);
@@ -35,13 +35,17 @@ export default function MonitoringDemo() {
         : undefined,
     [enabled, receiverFails],
   );
-  const loadLibraries = useMemo(
-    () => async () => {
-      void generation;
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      if (fail) throw new Error('Simulated library loading failure');
-      return [{ id: 'demo-library', label: 'Demo library' }];
-    },
+  const loaders = useMemo(
+    () => ({
+      loadLibraries: async () => {
+        void generation;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        if (fail) throw new Error('Simulated library loading failure');
+        return [{ id: 'demo-library', label: 'Demo library' }];
+      },
+      loadSpaces,
+      loadUsers,
+    }),
     [fail, generation],
   );
   return (
@@ -71,15 +75,8 @@ export default function MonitoringDemo() {
           {zh ? '清空日志' : 'Clear log'}
         </Button>
       </div>
-      <OpenVikingProvider
-        locale={zh ? 'zh-CN' : 'en-US'}
-        monitoring={monitoring}
-      >
-        <ScopeCascade
-          loadLibraries={loadLibraries}
-          loadSpaces={loadSpaces}
-          loadUsers={loadUsers}
-        />
+      <OpenVikingProvider monitoring={monitoring}>
+        <ScopeCascade loaders={loaders} />
       </OpenVikingProvider>
       <pre
         aria-live="polite"

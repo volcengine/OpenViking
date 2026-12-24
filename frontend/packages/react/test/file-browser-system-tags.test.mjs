@@ -59,7 +59,7 @@ test('a system listing omits include_tags and still renders its children', async
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: null, notify() {} }),
     ),
   );
@@ -70,7 +70,7 @@ test('a system listing omits include_tags and still renders its children', async
   await tree.render(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: null, notify() {} }),
     ),
   );
@@ -104,7 +104,7 @@ test('a system descendant listing omits include_tags too', async () => {
   const mountTree = () =>
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: null, notify() {} }),
     );
 
@@ -142,7 +142,7 @@ test('an indexed directory still asks for tags', async () => {
   const mountTree = () =>
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: null, notify() {} }),
     );
 

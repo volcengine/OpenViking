@@ -197,6 +197,10 @@ async def test_single_write_bypasses_tasks_and_queues(
     monkeypatch.setattr(
         "openviking.storage.content_write.enqueue_directory_refresh", parent_refresh
     )
+    ensure_parents = AsyncMock()
+    monkeypatch.setattr(
+        "openviking.storage.content_write.ensure_resource_parent_directories", ensure_parents
+    )
     uri = "viking://resources/inline/example.md"
     content = "An inline write about a blue telescope."
     response = await client.post(
@@ -223,11 +227,13 @@ async def test_single_write_bypasses_tasks_and_queues(
     if defer_processing:
         assert not record
         parent_refresh.assert_not_awaited()
+        ensure_parents.assert_not_awaited()
     else:
         assert record["abstract"]
         parent = uri.rsplit("/", 1)[0]
         parent_refresh.assert_awaited_once()
         assert parent_refresh.await_args.args == (parent, 1)
+        ensure_parents.assert_awaited_once()
     create_task.assert_not_awaited()
     get_queue.assert_not_called()
 

@@ -45,7 +45,7 @@ test('an uncontrolled selection replaces a non-null initial currentUri', async (
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: FILE_A, controlled: false }),
     ),
   );
@@ -57,7 +57,7 @@ test('an uncontrolled selection replaces a non-null initial currentUri', async (
   await tree.render(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: FILE_A, controlled: false }),
     ),
   );
@@ -92,7 +92,7 @@ test('a root retry that fails again restores treeError', async () => {
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: null, controlled: true }),
     ),
   );
@@ -103,7 +103,7 @@ test('a root retry that fails again restores treeError', async () => {
   await tree.render(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: null, controlled: true }),
     ),
   );

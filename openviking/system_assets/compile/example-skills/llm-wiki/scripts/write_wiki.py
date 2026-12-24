@@ -3,11 +3,14 @@
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 _MANUAL_FIX_PLAN = "用户手动解决内容冲突，修正后的内容如正文所示"
 _JSON_WHITESPACE = re.compile(r"[ \t\r\n]*")
@@ -91,6 +94,24 @@ def prepare_page(content: str) -> tuple[str, int, int]:
     return content, unresolved, dropped
 
 
+def load_sources(path: str) -> dict[int, dict]:
+    """Return the sources a plan_pages.py catalog lists, keyed by marker number."""
+    import resolve_citations
+
+    with open(path, encoding="utf-8") as handle:
+        catalog = json.load(handle)
+    sources = {}
+    for document in catalog["documents"]:
+        for entry in document.get("files", []):
+            match = resolve_citations.MARKER.fullmatch(entry["marker"])
+            if match:
+                sources[int(match.group(1))] = {
+                    "uri": entry["uri"],
+                    "title": entry.get("title", ""),
+                }
+    return sources
+
+
 def main() -> int:
     """Parse CLI arguments, validate input, and return ov's exit status.
 
@@ -103,6 +124,11 @@ def main() -> int:
     source.add_argument("--content", help="complete Wiki Markdown")
     source.add_argument("--from-file", help="UTF-8 file containing complete Wiki Markdown")
     parser.add_argument(
+        "--sources",
+        help="plan_pages.py output; turns the page's source markers into links and "
+        "writes the Sources section",
+    )
+    parser.add_argument(
         "--mode",
         choices=("replace", "append", "create"),
         default="replace",
@@ -110,12 +136,25 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    import resolve_citations
+
     try:
-        content = (
+        original = (
             Path(args.from_file).read_bytes().decode("utf-8")
             if args.from_file is not None
             else args.content
         )
+        content = original
+        if args.sources:
+            content = resolve_citations.resolve(content, load_sources(args.sources))
+        elif resolve_citations.MARKER.search(content):
+            raise ValueError(
+                "the page cites sources with markers such as [[s3]] but --sources was not "
+                "given; pass the output of plan_pages.py with --sources so the markers "
+                "become links"
+            )
+        else:
+            content = resolve_citations.normalize_sources(content)
         # shortcut: append counts input only; read remote content if whole-page counts are needed.
         content, count, dropped = prepare_page(content)
     except (OSError, UnicodeError, ValueError) as error:
@@ -139,7 +178,7 @@ def main() -> int:
         "append",
     ]
     try:
-        if args.from_file is not None and dropped:
+        if args.from_file is not None and content != original:
             with TemporaryDirectory(prefix="ov-wiki-") as directory:
                 cleaned = Path(directory) / "page.md"
                 cleaned.write_bytes(content.encode("utf-8"))

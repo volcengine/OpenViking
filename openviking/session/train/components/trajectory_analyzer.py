@@ -49,6 +49,7 @@ from openviking.session.train.gradients import PatchSemanticGradient
 from openviking.session.train.interfaces import RolloutEvaluator
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.telemetry import tracer
+from openviking.utils.model_aimd import model_admission_scope
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -273,7 +274,8 @@ class TrajectoryRolloutAnalyzer:
         try:
             provider._transaction_handle = None
             orchestrator._transaction_handle = None
-            operations, _ = await orchestrator.run()
+            with model_admission_scope():
+                operations, _ = await orchestrator.run()
             if operations is None:
                 tracer.info("[trajectory] No memory operations generated")
                 return [], [], [], []

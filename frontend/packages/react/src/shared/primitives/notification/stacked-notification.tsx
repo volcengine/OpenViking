@@ -1,44 +1,59 @@
-import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { useStackNotices } from '../notice/use-stack-notices.js';
+import { useI18nRevision } from '../../locale-context.js';
+import { getStackLabels } from './built-in-labels.js';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import type { NoticeListRenderInput } from '../notice/notice-stack.js';
-import type { Locale } from '../../locale.js';
 import { Notification } from './notification.js';
-import type { NotificationItem } from './types.js';
+import type { StackedNotificationProps } from './types.js';
 import { useStackedNoticeHeights } from './use-stacked-notice-heights.js';
 import { ChevronRightIcon } from '../../../icons/index.js';
 
-export type { NotificationItem } from './types.js';
+export type { NotificationItem, StackedNotificationProps } from './types.js';
 
-export function StackedNotification({
-  locale,
+/**
+ * 普通通知传 notices 和 onRemove。删除时回写列表，按钮放在条目的 btn 中。
+ * Remove dismissed IDs from the host list. Labels inherit defaults.
+ *
+ * @example
+ * ```tsx
+ * import { useState } from 'react'
+ * import { StackedNotification } from '@openviking/react/modules/console/stacked-notification'
+ * import '@openviking/react/modules/console/stacked-notification/style.css'
+ *
+ * function Demo() {
+ *   const [show, setShow] = useState(true)
+ *   return <StackedNotification notices={show ? [{ id:'a', type:'info', content:'Done' }] : []} onRemove={() => setShow(false)} />
+ * }
+ * ```
+ */
+export function StackedNotification(props: StackedNotificationProps) {
+  const notices = useStackNotices(props.notices, props.onRemove);
+  return <StackedNotificationView {...props} notices={notices} />;
+}
+
+export function StackedNotificationView({
   notices,
   onRemove,
-  moreLabel,
-  collapseLabel,
-  closeLabel,
+  labels,
   container,
-}: {
-  locale: Locale;
-  notices: NotificationItem[];
-  onRemove: (_id: string) => void;
-  moreLabel: (_count: number) => string;
-  collapseLabel: string;
-  closeLabel: string;
-  container?: HTMLElement | null;
-}) {
+}: StackedNotificationProps) {
+  useI18nRevision();
+  const text = getStackLabels();
+  const moreLabel =
+    labels?.more ??
+    ((count: number) => text.moreNotices.replace('{count}', String(count)));
   return (
     <Notification
-      locale={locale}
-      labels={{ close: closeLabel }}
+      labels={{ close: labels?.close ?? text.closeNotification }}
       notices={notices}
       onRemove={onRemove}
       container={container}
       renderList={(input) => (
-        <WorkbenchTaskNoticeList
+        <StackedNoticeList
           {...input}
           moreLabel={moreLabel}
-          collapseLabel={collapseLabel}
+          collapseLabel={labels?.collapse ?? text.collapseAll}
         />
       )}
     />
@@ -57,7 +72,7 @@ const EXPOSE_PX = 10;
  * 任务与错误通知的折叠堆叠。折叠时每层都是真实卡片，后几层是只有底栏高的窗口，卡片在窗口里
  * 底部对齐，只露出各自的底部一条；展开时窗口长回卡片高度，整摞向下铺开。
  */
-function WorkbenchTaskNoticeList({
+function StackedNoticeList({
   notices,
   renderAnimatedNotice,
   moreLabel,

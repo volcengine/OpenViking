@@ -1,5 +1,5 @@
 ---
-description: Compare OpenViking agent integration options across coding agents, frameworks, MCP clients, OpenViking Gateway, and OpenViking Helper.
+description: Compare OpenViking agent integration options across coding agents, frameworks, MCP clients, OpenViking Context API, and OpenViking Helper.
 ---
 
 # Choose an Agent Integration
@@ -7,7 +7,7 @@ description: Compare OpenViking agent integration options across coding agents, 
 OpenViking acts as the shared context backend (memories, resources, and skills) for coding agents, agent frameworks, and chat clients. You can integrate in two ways:
 
 1. **Install an agent plugin or extension** so the host automatically recalls context before each prompt, captures turns, and exposes OpenViking tools.
-2. **Use a zero-plugin path** such as [OpenViking Gateway](gateway/overview.md), direct [MCP](mcp.md), or [local log ingestion](log-ingestion.md) when you cannot or do not want to install anything inside the client.
+2. **Use a zero-plugin path** such as [OpenViking Context API](gateway/overview.md), direct [MCP](mcp.md), or [local log ingestion](log-ingestion.md) when you cannot or do not want to install anything inside the client.
 
 Every integration connects to a running OpenViking server. If you do not have one yet, start with the [Quickstart](../getting-started/quickstart.md). The default local endpoint is `http://localhost:1933`; remote deployments require an API key (see [Authentication](../operate/security/authentication.md)).
 
@@ -39,6 +39,7 @@ These coding agents share one OpenViking plugin flow and [unified installer](#in
 |---|---|---|
 | **OpenClaw** | [OpenClaw](openclaw.md) | Shared-flow context with native OpenClaw history and compaction |
 | **Hermes Agent** | [Hermes](hermes.md) | Shared-flow provider with HTTP MCP tools and Quick Local (older releases include a built-in provider) |
+| **QwenPaw** | [QwenPaw](qwenpaw.md) | Long-term memory plugin with automatic recall, the `memory_search` tool, and two commit policies |
 | **pi** | [pi](pi.md) | Native extension with `/viking`, optional compaction takeover, and secret sealing |
 | **LangChain / LangGraph** | [LangChain / LangGraph](langchain-langgraph.md) | `langchain-openviking` retriever, tools, store, middleware, and session recorder |
 | **VikingBot** | [VikingBot](vikingbot.md) | OpenViking's built-in agent runtime, including `openviking_rule_search` |
@@ -49,13 +50,13 @@ These coding agents share one OpenViking plugin flow and [unified installer](#in
 | If you use… | Integration | Highlights |
 |---|---|---|
 | **An agent that works directly in Feishu/Lark, Slack, and group chats** | [OpenViking SuperAgent](../superagent/overview.md) | OpenViking's own team agent: connects your local Claude Code/Codex into chat and keeps memory in OpenViking with no plugin wiring |
-| **Any client that accepts a model Base URL** | [OpenViking Gateway](gateway/overview.md) | Nothing to install in the client; gateway recalls context, saves turns, and compacts long chats |
+| **Any client that accepts a model Base URL** | [OpenViking Context API](gateway/overview.md) | Nothing to install in the client; gateway recalls context, saves turns, and compacts long chats |
 | **Claude Desktop / ChatGPT / Manus / MCP clients** | [MCP Integration](mcp.md) | Direct Streamable HTTP connection to `/mcp` (API key or OAuth 2.1); model calls tools itself |
 | **Any Agent Plugins 1.0 client** | [Agent Plugins 1.0](plugin-development.md#agent-plugins) | Portable `plugin.json` + stdio MCP proxy + skills (no lifecycle hooks) |
 | **Offline or read-only local agent logs** | [Log Ingestion](log-ingestion.md) | `openviking-server ingest` imports historical or live local logs without touching the agent |
 | **Multiple local coding agents with a desktop UI** | [OpenViking Desktop](openviking-desktop.md) | Unified context workspace, visual agent setup, live recall tracing, and local asset sync |
 
-Agents that support plugins can also connect through OpenViking Gateway instead; see [OpenViking Gateway](gateway/overview.md) to choose between the two.
+Agents that support plugins can also connect through OpenViking Context API instead; see [OpenViking Context API](gateway/overview.md) to choose between the two.
 
 ## How the Integrations Work
 

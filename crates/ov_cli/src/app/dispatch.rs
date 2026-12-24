@@ -479,6 +479,12 @@ pub(super) async fn dispatch(
                 )
                 .await
             }
+            TaskCommands::Emit { task_type, args } => {
+                let client = ctx.get_client();
+                let args = handlers::parse_cli_args(args.as_deref())?.unwrap_or_default();
+                commands::task::emit(&client, &task_type, args, ctx.output_format, ctx.compact)
+                    .await
+            }
             TaskCommands::Watch { action } => {
                 let client = ctx.get_client();
                 match action {
@@ -752,6 +758,17 @@ pub(super) async fn dispatch(
                     Some("memory".to_string()),
                     instruction,
                     args,
+                    None,
+                ),
+                Some(CompileCommands::Rules {
+                    from_uris,
+                    instruction,
+                }) => (
+                    from_uris,
+                    Some("viking://~/memories/rules".to_string()),
+                    None,
+                    instruction,
+                    None,
                     None,
                 ),
                 None => (from_uris, to, skill, instruction, args, None),

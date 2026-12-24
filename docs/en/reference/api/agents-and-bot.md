@@ -88,7 +88,9 @@ For [rule compilation](rules.md), set `to` to `viking://~/memories/rules` and su
 | `X-Request-Id` | Header | string | No | `null` | Request correlation ID forwarded to Runtime as `X-Tt-Logid` |
 | `compile_name` | Body | string | Conditional | `null` | Saved configuration name (send only `compile_name` and optional `args`) |
 | `from` / `to` / `skill` / `instruction` | Body | array / string | Conditional | `null` | [Rule inputs](rules.md) or deprecated one-off full inputs (cannot be combined with `compile_name`) |
-| `args` | Body | object | No | `null` | Optional `session-id` (resume local conversation), `loop_turn` (Simple mode max rounds `max(150, loop_turn)`), and GLOBAL-only `owner_user_id`; rejects schedule controls and server-owned keys (`mode`, `last_compile_time`, `changes`) |
+| `args` | Body | object | No | `null` | Named runs support `is_full_mode` (only the boolean `true` forces a full compile for this run), `session-id` (resume a local conversation), `loop_turn` (maximum turns per compile worker `max(150, loop_turn)`), and `owner_user_id` (GLOBAL only). Scheduling fields and server-owned keys (`mode`, `last_compile_time`, `changes`) are unsupported. |
+
+Use `args.is_full_mode` only when running a saved configuration by name. The API returns `400 INVALID_ARGUMENT` for non-boolean values (including `null`) or if you supply this field when creating or updating a configuration or submitting a one-off compile. Passing `false` is equivalent to omitting the field.
 
 **Request**
 
@@ -98,6 +100,17 @@ curl -X POST http://localhost:1933/api/v1/compile \
   -H "X-API-Key: your-key" \
   -H "Idempotency-Key: studio-compile-001" \
   -d '{"compile_name": "research-summary"}'
+```
+
+**Force a full compile for this run only**
+
+```json
+{
+  "compile_name": "research-summary",
+  "args": {
+    "is_full_mode": true
+  }
+}
 ```
 
 **Response**
@@ -170,7 +183,13 @@ curl "http://localhost:1933/api/v1/compile/config?compile_name=research-summary"
 
 `POST /api/v1/compile/config/update` · Auth: `Owner or saved executor`
 
-Replaces mutable settings for an existing configuration without starting a run or resetting `task_first_create_time` / `last_run_time`. Changing `to` clears the incremental baseline (new `to` cannot be an ancestor or descendant of old `to`); keeping `from`, `to`, and `skill` unchanged skips directory permission revalidation.
+Replaces mutable settings for an existing configuration without starting a run or resetting `task_first_create_time` / `last_run_time`. Keeping `from`, `to`, and `skill` unchanged skips directory permission revalidation.
+
+**Incremental baseline**
+
+- Editing or switching Skills, changing `instruction`, or changing `args.model_name` preserves the incremental baseline.
+- Changing the output directory `to` clears the incremental baseline, so the next run is a full compile. The new directory cannot be an ancestor or descendant of the previous directory.
+- To reprocess all sources with the updated configuration, pass `args.is_full_mode=true` when running by name.
 
 **Parameters**
 
@@ -410,7 +429,7 @@ curl "http://localhost:1933/api/v1/compile/runs/cmp_0123456789abcdef?compile_nam
 }
 ```
 
-**Response fields**: `meta.trigger` (`initial` / `manual` / `scheduled`), `meta.mode` (`full` / `incremental`), `base_snapshot`, `start_snapshot`, `finish_snapshot`, `skill_snapshot_id` (`null` — Compile no longer snapshots Skills; older runs keep their saved value; editing/switching Skills now keeps the incremental baseline, while changing `to`, `instruction`, or `model_name` requires a full run), and optional `noop_reason` (`empty_sources` / `no_changes`, paired with `result.completion_status: "noop"`). Failures and cancellations roll back `to` to `start_snapshot` without advancing the baseline. Retention: Compile keeps runs from the last 15 days or the latest 15 full-success runs per `compile_name` (plus the latest incremental baseline and in-progress runs); 5-minute cleanup reclaims only unreferenced Compile-created snapshots (one-off tasks reclaim only snapshots they created; manual user snapshots are never removed). Returns `404 NOT_FOUND` if missing or expired.
+**Response fields**: `meta.trigger` (`initial` / `manual` / `scheduled`), `meta.mode` (`full` / `incremental`), `base_snapshot`, `start_snapshot`, `finish_snapshot`, `skill_snapshot_id` (`null` for new runs because Compile does not snapshot Skills, with saved values retained for older runs), and optional `noop_reason` (`empty_sources` / `no_changes`, paired with `result.completion_status: "noop"`). Failures and cancellations roll back `to` to `start_snapshot` without advancing the baseline. Retention: Compile keeps runs from the last 15 days or the latest 15 full-success runs per `compile_name` (plus the latest incremental baseline and in-progress runs); 5-minute cleanup reclaims only unreferenced Compile-created snapshots (one-off tasks reclaim only snapshots they created; manual user snapshots are never removed). Returns `404 NOT_FOUND` if missing or expired.
 **SDK**: HTTP only.
 
 ### List Compile Run Outputs

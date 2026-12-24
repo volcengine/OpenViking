@@ -29,8 +29,8 @@ test('Skill selection and upload retain one modal and mask when switching back a
           (button) => button.textContent === 'Add Skill',
         ),
       );
-      assert.equal(document.querySelector('.arco-modal'), panel);
-      assert.equal(document.querySelector('.arco-modal-mask'), mask);
+      assert.ok(document.querySelector('.arco-modal') === panel);
+      assert.ok(document.querySelector('.arco-modal-mask') === mask);
       assert.equal(document.querySelectorAll('[aria-modal="true"]').length, 1);
       assert.match(panel.textContent, /Upload a Skill file/);
       await click(
@@ -40,8 +40,8 @@ test('Skill selection and upload retain one modal and mask when switching back a
               (button) => button.textContent === 'Cancel',
             ),
       );
-      assert.equal(document.querySelector('.arco-modal'), panel);
-      assert.equal(document.querySelector('.arco-modal-mask'), mask);
+      assert.ok(document.querySelector('.arco-modal') === panel);
+      assert.ok(document.querySelector('.arco-modal-mask') === mask);
       assert.equal(
         panel.querySelector('input[type="search"]').value,
         'my skill',

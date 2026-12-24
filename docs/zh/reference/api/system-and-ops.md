@@ -205,6 +205,63 @@ curl -X POST http://localhost:1933/api/v1/system/wait \
 
 异步接口返回持久化于 AGFS 的 `task_id`。非终态为 `pending`、`running`、`cancelling`；终态为 `completed`、`failed`、`cancelled`。停止轮询不会取消后台任务。
 
+### 提交任务
+
+`POST /api/v1/tasks/emit` · 权限：`用户 / 管理员`（非 dev 模式下需租户身份）
+
+为当前认证用户创建持久化的单次 `directory_expire` 任务。任务只作用于当前用户自己的目录，不接受目标账号或目标用户参数。非 dev 模式下，ROOT API key 和不带租户身份的 trusted 请求会被拒绝。
+
+各 `scope` 的覆盖范围与清理规则如下：
+
+| `scope` | 覆盖范围 | 清理规则 |
+|---|---|---|
+| `events` | 本人及本人 peer 的事件 memory 日历目录（`YYYY/MM/DD`） | 只删除日期完整早于 cutoff 日期的日期目录，cutoff 当天整日保留 |
+| `sessions` | 本人的整会话目录（包括 `history` 下的归档） | 以 best-effort 方式清理，且不持外层会话树锁 |
+| `temp` | 本人的 `viking://buckets/temp/{user_id}` 日桶 | 清理整日目录，仍被活跃 OVPack 任务引用的日期保留；默认 TTL 为 2d，`older_than` 最小仍为 1d；每次 shared temp 上传成功后，会通过用户 temp 目录下的标记文件，每 UTC 日最多自动触发一次 `temp` scope 清理，避免日内重复扫描 |
+| `memory_bucket` | 本人的 `viking://buckets/user/{user_id}/memory` 日桶（多模态记忆图片） | 仅清理日期完整早于 cutoff 日期的日目录，不设置自动过期检查，由本任务统一处理 |
+| `all` | 当前已实现的全部 scope | 展开为当前已实现的全部 scope |
+
+`older_than` 仅接受正整数天（例如 `1d`）；提交时固化 cutoff，worker 重试不会重新计算。任务不维护 TTL 索引，也不依赖内建调度器。完成后通过 `result.scopes.<scope>` 汇总 `scanned`、`deleted`、`skipped`、`failed`（有失败时包含最多 20 条 `errors`）。进度查询和取消复用任务 API。CLI：`ov task emit --task-type directory_expire --args '{"scope":"all","older_than":"1d"}'`。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `task_type` | Body | string | 是 | — | 任务类型，当前支持 `directory_expire` |
+| `args` | Body | object | 是 | — | 任务类型对应的参数对象 |
+
+`directory_expire` 的 `args` 包含：
+
+| 字段 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| `scope` | string | 否 | `all` | 清理范围：`events`、`sessions`、`temp`、`memory_bucket` 或 `all` |
+| `older_than` | string | 是 | — | 正整数天，格式为 `Nd`，例如 `1d` |
+
+**请求示例**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/tasks/emit \
+  -H "X-API-Key: your-key" \
+  -H "Content-Type: application/json" \
+  -d '{"task_type":"directory_expire","args":{"scope":"all","older_than":"1d"}}'
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "task_id": "uuid-xxx",
+    "task_type": "directory_expire",
+    "status": "pending",
+    "resource_id": "directory_task"
+  }
+}
+```
+
+**返回字段**：HTTP `202`，返回任务记录；后续通过 `result.task_id` 查询或取消。完成结果见“查询单个任务”。请求体顶层及 `args` 中的未知字段会被拒绝而不是静默忽略。错误码：非 dev 模式下 ROOT 或 trusted 请求缺少租户身份返回 `403 PERMISSION_DENIED`；`task_type` 不支持或任务参数非法返回 `400 INVALID_ARGUMENT`；畸形或未知字段按标准校验错误响应返回。
+
 ### 查询单个任务
 
 `GET /api/v1/tasks/{task_id}` · 权限：`任务归属用户 / ROOT`
@@ -266,7 +323,7 @@ curl "http://localhost:1933/api/v1/tasks/uuid-xxx?include_events=true" \
 
 `POST /api/v1/tasks/{task_id}/cancel` · 权限：`任务归属用户（ROOT 不可用）`
 
-对 `add_resource`、`add_skill`、`compile`、`session_commit`、`admin_reindex` 或 `snapshot_restore_reindex` 发起协作式取消。立即结算待执行与 `Inline` 工作并阻止新建 QueueFS 消息，不回滚已完成写入；对 `cancelling` / `cancelled` 重复调用幂等。
+对 `add_resource`、`add_skill`、`compile`、`session_commit`、`admin_reindex`、`snapshot_restore_reindex` 或 `directory_expire` 发起协作式取消。立即结算待执行与 `Inline` 工作并阻止新建 QueueFS 消息，不回滚已完成写入；对 `cancelling` / `cancelled` 重复调用幂等。
 
 **请求参数**
 

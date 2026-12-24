@@ -11,7 +11,7 @@ import json
 import threading
 import time
 from collections import defaultdict
-from collections.abc import AsyncIterator, Callable, Collection
+from collections.abc import AsyncIterator, Callable, Collection, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, fields, replace
 from typing import Any, Dict, List, Optional
@@ -745,29 +745,29 @@ class FileTaskWorkStore(TaskWorkStore):
         account_id: str,
         user_id: str,
     ) -> set[str]:
-        requested = set()
-        for task_id in set(task_ids):
-            status = await self.get_task_status(task_id, account_id=account_id, user_id=user_id)
-            if status in (
-                TaskStatus.CANCELLING,
-                TaskStatus.CANCELLED,
-            ):
-                requested.add(task_id)
-        return requested
+        statuses = await self.get_task_statuses(
+            [(task_id, account_id, user_id) for task_id in set(task_ids)]
+        )
+        return {
+            task_id
+            for (task_id, _, _), status in statuses.items()
+            if status in (TaskStatus.CANCELLING, TaskStatus.CANCELLED)
+        }
 
-    async def get_task_status(
+    async def get_task_statuses(
         self,
-        task_id: str,
-        *,
-        account_id: str,
-        user_id: str,
-    ) -> Optional[TaskStatus]:
-        task = await self._load_task(task_id, account_id, user_id)
-        if task is None:
-            return None
-        with self._lock:
-            live = self._task_cache.get((account_id, user_id, task_id))
-            return live.status if live is not None else None
+        items: Sequence[tuple[str, str, str]],
+    ) -> dict[tuple[str, str, str], TaskStatus]:
+        statuses: dict[tuple[str, str, str], TaskStatus] = {}
+        for task_id, account_id, user_id in dict.fromkeys(items):
+            task = await self._load_task(task_id, account_id, user_id)
+            if task is None:
+                continue
+            with self._lock:
+                live = self._task_cache.get((account_id, user_id, task_id))
+                if live is not None:
+                    statuses[(task_id, account_id, user_id)] = live.status
+        return statuses
 
     async def list(
         self,
@@ -781,6 +781,7 @@ class FileTaskWorkStore(TaskWorkStore):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        statuses: Optional[Collection[str]] = None,
     ) -> List[TaskRecord]:
         """List matching Tasks.
 
@@ -802,6 +803,7 @@ class FileTaskWorkStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                statuses=statuses,
             )
         if account_id:
             users = [user_id] if user_id else await self._owner_users(account_id)
@@ -834,6 +836,7 @@ class FileTaskWorkStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                statuses=statuses,
             )
         ]
         tasks.sort(key=lambda task: (task.created_at, task.task_id), reverse=True)
@@ -880,6 +883,7 @@ class FileTaskWorkStore(TaskWorkStore):
         resource_id: Optional[str],
         include_internal: bool,
         q: Optional[str],
+        statuses: Optional[Collection[str]] = None,
     ) -> List[TaskRecord]:
         from openviking.service.task.pagination import matches
 
@@ -915,6 +919,7 @@ class FileTaskWorkStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                statuses=statuses,
             ):
                 continue
             candidate = (*key, record)

@@ -16,6 +16,7 @@ from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
+    is_protected_container_root,
     may_include_hidden_actor_peers,
     uri_leaf_name,
     uri_parts,
@@ -45,6 +46,9 @@ from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import AccessDecision, RequestContext, Role
 from openviking.storage.abstract_overview import (
     ABSTRACT_OVERVIEW_FILENAMES,
+    AbstractOverviewFormatError,
+    body_for_preview,
+    render_abstract_overview,
     rewrite_abstract_overview_for_transfer,
 )
 from openviking.storage.acl import AclAction, AclLevel, is_acl_uri
@@ -63,6 +67,8 @@ from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotFoundError,
+    NotInitializedError,
+    OpenVikingError,
     PermissionDeniedError,
     ResourceExhaustedError,
 )
@@ -494,7 +500,7 @@ class _OpsMixin:
 
         Unlike :meth:`rm`, this never touches the vector store. Use it for URIs
         that carry no vector-index records — e.g. raw temporary uploads under
-        ``viking://upload`` — so cleanup avoids pointless ``delete_by_filter``
+        ``viking://buckets/temp`` — so cleanup avoids pointless ``delete_by_filter``
         round-trips. Despite the plural name it deletes a single URI (a file or,
         with ``recursive=True``, a directory subtree). URI safety and account
         isolation are still enforced by ``_uri_to_path``; this method performs no
@@ -821,12 +827,7 @@ class _OpsMixin:
                 "Copy source may include hidden peer data",
                 resource=canonical_uri,
             )
-        if real_ctx.role != Role.ROOT and uri_parts(canonical_uri) in (
-            [],
-            ["user"],
-            ["resources"],
-            ["temp"],
-        ):
+        if real_ctx.role != Role.ROOT and is_protected_container_root(uri_parts(canonical_uri)):
             raise PermissionDeniedError(
                 "Copying a namespace container root requires root access",
                 resource=canonical_uri,
@@ -2628,7 +2629,9 @@ class _OpsMixin:
         if isinstance(content, str):
             sanitizer = getattr(self, "_privacy_sanitizer", None)
             if sanitizer is not None and ctx is not None:
-                content = await sanitizer.sanitize_for_write(content, ctx=ctx, uri=uri)
+                content = await sanitizer.sanitize_for_write(
+                    content, ctx=ctx, uri=uri, lease_ref=lease_ref
+                )
             content = content.encode("utf-8")
 
         path = self._uri_to_path(uri, ctx=ctx)
@@ -2755,10 +2758,7 @@ class _OpsMixin:
             meta = ReadMeta(timestamp_version=stat.get("timestamp_version"))
         read_cache = getattr(self, "_read_cache", None)
         cache_allowed = (
-            read_cache is not None
-            and read_cache.enabled
-            and max_bytes is None
-            and not with_meta
+            read_cache is not None and read_cache.enabled and max_bytes is None and not with_meta
         )
         if cache_allowed:
             cache_key = _read_cache_path(self, uri, ctx)
@@ -3293,3 +3293,174 @@ class _OpsMixin:
             sort_order=sort_order,
         )
         return self._filter_ls_entries(path, entries) if filter_internal else entries
+
+    # ========== Directory Summary & Context File Operations ==========
+
+    async def _read_directory_summary(
+        self, uri: str, field: Literal["abstract", "overview"], ctx: Optional[RequestContext] = None
+    ) -> str:
+        """Read a fixed summary file from an already authorized, known directory."""
+        real_ctx = self._ctx_or_default(ctx)
+        if real_ctx.role == Role.GLOBAL:
+            ctx = self.authorize_read(real_ctx, [uri])
+            if ctx.data_access is not None:
+                await self._ensure_access(f"{uri.rstrip('/')}/.{field}.md", ctx)
+        path = self._uri_to_path(uri, ctx=ctx)
+        try:
+            raw = self._handle_agfs_read(await self._async_agfs.read(f"{path}/.{field}.md"))
+            return body_for_preview(self._decode_bytes(raw))
+        except AbstractOverviewFormatError as exc:
+            logger.info(
+                "Malformed directory %s for %s: %s",
+                type(field).__name__,
+                safe_uri_for_log(str(uri)),
+                type(exc).__name__,
+            )
+        except Exception as exc:
+            if not is_not_found_error(exc):
+                mapped = map_exception(exc, resource=uri)
+                if mapped is not None:
+                    raise mapped from exc
+                raise
+        if field == "abstract":
+            return f"# {uri} [Directory abstract is not ready]"
+        return f"# {uri}\n\n[Directory overview is not ready]"
+
+    async def abstract(
+        self,
+        uri: str,
+        ctx: Optional[RequestContext] = None,
+    ) -> str:
+        """Read a directory's L0 summary or a file's stored L2 index abstract."""
+        real_ctx = self._ctx_or_default(ctx)
+        ctx = self.authorize_read(real_ctx, [uri])
+        await self._ensure_access(uri, ctx)
+        path = self._uri_to_path(uri, ctx=ctx)
+        try:
+            info = await self._async_agfs.stat(path)
+        except Exception as exc:
+            mapped = map_exception(exc, resource=uri)
+            if mapped is not None:
+                raise mapped from exc
+            raise
+        if not info.get("isDir", info.get("is_dir")):
+            vector_store = self._get_vector_store()
+            if vector_store is None:
+                raise NotInitializedError("Vector store")
+            records = await vector_store.get_strict(
+                [vector_record_id(ctx.account_id, uri, level=2)], ctx=ctx
+            )
+            if not records or records[0].get("uri") != uri or records[0].get("level") != 2:
+                raise NotFoundError(uri, "index", reason="The file may not have been indexed yet")
+            abstract = records[0].get("abstract")
+            if abstract is None:
+                return ""
+            if not isinstance(abstract, str):
+                raise OpenVikingError("Stored index abstract must be a string", code="INTERNAL")
+            return abstract
+        return await self._read_directory_summary(uri, "abstract", ctx=ctx)
+
+    async def overview(
+        self,
+        uri: str,
+        ctx: Optional[RequestContext] = None,
+    ) -> str:
+        """Read directory's L1 overview (.overview.md).
+
+        If the caller points to a file, its parent directory is used instead so
+        the endpoint remains usable for both file and directory URIs.
+        """
+        real_ctx = self._ctx_or_default(ctx)
+        ctx = self.authorize_read(real_ctx, [uri])
+        await self._ensure_access(uri, ctx)
+        path = self._uri_to_path(uri, ctx=ctx)
+        try:
+            info = await self._async_agfs.stat(path)
+        except Exception as exc:
+            mapped = map_exception(exc, resource=uri)
+            if mapped is not None:
+                raise mapped from exc
+            raise
+        if not info.get("isDir", info.get("is_dir")):
+            parent_path = path.rsplit("/", 1)[0] or "/"
+            parent_uri = self._path_to_uri(parent_path, ctx=ctx)
+            logger.info(
+                "content/overview: %s is a file, falling back to parent directory %s",
+                safe_uri_for_log(str(uri)),
+                safe_uri_for_log(str(parent_uri)),
+            )
+            return await self.overview(parent_uri, ctx=real_ctx)
+        return await self._read_directory_summary(uri, "overview", ctx=ctx)
+
+    async def write_context(
+        self,
+        uri: str,
+        content: Union[str, bytes] = "",
+        abstract: str = "",
+        overview: str = "",
+        content_filename: str = "content.md",
+        is_leaf: bool = False,
+        ctx: Optional[RequestContext] = None,
+        *,
+        lease_ref: Any = None,
+    ) -> None:
+        """Write context, preparing and authorizing its directory summaries together."""
+
+        summaries = [
+            (level, f"{uri}/{filename}", text)
+            for level, filename, text in (
+                (ContextLevel.ABSTRACT, ".abstract.md", abstract),
+                (ContextLevel.OVERVIEW, ".overview.md", overview),
+            )
+            if text
+        ]
+        await self._ensure_access_many(
+            [
+                uri,
+                *(summary_uri for _, summary_uri, _ in summaries),
+                *([f"{uri}/{content_filename}"] if content else []),
+            ],
+            ctx,
+            action=AclAction.WRITE,
+        )
+        path = self._uri_to_path(uri, ctx=ctx)
+
+        try:
+            await self._ensure_parent_dirs(path, ctx=ctx, lease_ref=lease_ref)
+            try:
+                # _pathlock_fs_ctx is supplied by VikingFS's _AccessMixin.
+                fs_ctx = self._pathlock_fs_ctx(ctx, lease_ref)  # type: ignore[attr-defined]
+                await self._async_agfs.mkdir(path, fs_ctx=fs_ctx)
+            except Exception as e:
+                if "exist" not in str(e).lower():
+                    raise
+
+            if content:
+                content_uri = f"{uri}/{content_filename}"
+                await self.write_file(content_uri, content, ctx=ctx, lease_ref=lease_ref)
+
+            # Both summary files have already been authorized, and mkdir above
+            # prepared their shared parent. Keep sanitization and write observers
+            # in the same storage path used by ordinary file writes.
+            for level, summary_uri, text in summaries:
+                await self._write_file_content(
+                    summary_uri,
+                    render_abstract_overview(
+                        level,
+                        uri,
+                        text,
+                        {
+                            "generated_by": {
+                                "component": "VikingFS.write_context",
+                                "trigger": "context_write",
+                            },
+                            **({"maintenance": "manual"} if level == ContextLevel.ABSTRACT else {}),
+                        },
+                    ),
+                    ctx=ctx,
+                    lease_ref=lease_ref,
+                )
+
+        except Exception as e:
+            logger.debug("Failed to write %s: %s", safe_uri_for_log(str(uri)), type(e).__name__)
+            raise IOError(f"Failed to write {uri}: {e}")

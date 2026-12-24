@@ -74,6 +74,7 @@ async def test_service_applies_configured_queue_worker_limits(tmp_path, monkeypa
         assert manager._max_concurrent_for_queue(manager.REINDEX) == 4
         assert manager._max_concurrent_for_queue(manager.SESSION_COMMIT) == 5
         assert manager._max_concurrent_for_queue(manager.EXTERNAL_TASK) == 6
+        assert manager._max_concurrent_for_queue(manager.DIRECTORY_TASK) == 1
     finally:
         await service.close()
         set_task_tracker(None)
@@ -136,21 +137,27 @@ async def test_prepare_background_wires_all_consumers_to_sqlite_expiry(
 
 
 @pytest.mark.parametrize("source", ["file", "registered", "registered-over-file"])
-def test_service_loads_account_store_runtime_from_config_file(tmp_path, monkeypatch, source):
+@pytest.mark.parametrize(
+    ("provider", "label"), [("redis_mysql", "MySQL"), ("redis_postgres", "PostgreSQL")]
+)
+def test_service_loads_account_store_runtime_from_config_file(
+    tmp_path, monkeypatch, source, provider, label
+):
     registered = None
     config_file = None
+    cache = {"instance": "accountstore", "ttl_seconds": 120}
     if source != "registered":
         config_file = tmp_path / "ov.conf"
         account_store = {
-            "provider": "redis_mysql" if source == "file" else "file",
-            "params": {"cache": {"instance": "accountstore"}} if source == "file" else {},
+            "provider": f" {provider.upper()} " if source == "file" else "file",
+            "params": {"cache": cache} if source == "file" else {},
         }
         config_file.write_text(json.dumps({"server": {"account_store": account_store}}))
     if source != "file":
         registered = ServerConfig(
             account_store=AccountStoreConfig(
-                provider=" REDIS_MYSQL ",
-                params={"cache": {"instance": "accountstore"}},
+                provider=f" {provider.upper()} ",
+                params={"cache": cache},
             )
         )
 
@@ -173,7 +180,7 @@ def test_service_loads_account_store_runtime_from_config_file(tmp_path, monkeypa
     )
 
     binding = service._build_ragfs_binding_config()
-    assert binding.required_cache_instances == {"Redis MySQL Account Store": "accountstore"}
+    assert binding.required_cache_instances == {f"Redis {label} Account Store": "accountstore"}
     cache = binding.to_binding_dict()["cache"]
     assert cache["runtime_enabled"] is True
     assert cache["cachefs"]["enabled"] is False

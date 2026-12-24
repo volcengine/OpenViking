@@ -154,7 +154,7 @@ The doctor is `hosts/claude-code/ov-memory-doctor.mjs`; `scripts/ov-memory-docto
 | `~/.claude/settings.json` | `enabledPlugins`, `statusLine`, optional `env`, legacy `hooks`. |
 | `~/.openviking/marketplaces/openviking-claude/` | Directory marketplace older installers generated; a re-run of the installer moves the registration to the TOS URL marketplace. |
 | `~/.openviking/memory-plugin-marketplace/` | Unpacked plugin bundle from the release; the marketplace only before Claude Code 2.1.224, and cannot self-update. |
-| `~/.openviking/state/` | `last-recall.json`, `last-capture.json`, `last-session-event.json`, `daily-stats.json`, `server-probe.json`, `host-cli-probe.json`, `context-face.json`, `recall-digest.json`, `ws-identity-<hash>.json`. Written by Claude Code only. |
+| `~/.openviking/state/` | `last-recall.json`, `last-capture.json`, `last-session-event.json`, `daily-stats.json`, `server-probe.json`, `host-cli-probe.json`, `recall-digest.json`, `ws-identity-<hash>.json`. Written by Claude Code only. |
 | `~/.openviking/last_inject.md` | Full text of the last SessionStart injection. |
 
 | Doctor finding | Meaning | Action |
@@ -167,7 +167,6 @@ The doctor is `hosts/claude-code/ov-memory-doctor.mjs`; `scripts/ov-memory-docto
 | `legacy openviking hooks … settings.json` / extra plugin ids / user-scope MCP `openviking` | Pre-2.0 install residue; every hook fires twice, MCP server registered twice | Remove the openviking entries from `.hooks` in `~/.claude/settings.json` (back it up), `claude plugin uninstall <stale id>`, `claude mcp remove openviking -s user`. |
 | `last auto-recall … reason=offline/bypass/disabled/short_query` | The hook ran and chose not to inject | `offline` → connection; `bypass` → `OPENVIKING_BYPASS_SESSION*`; `short_query` → prompt shorter than `minQueryLength`; only `no_results`/`filtered_out` mean the search ran. A 401 on the search call also reads as `no_results`. |
 | `turns_failed > 0` / `capture payload(s) waiting` | Writes rejected (401/403/404 are dropped, not queued) or server was down (queued, replayed at next SessionStart) | Fix credentials/connection; `OPENVIKING_WRITE_PATH_ASYNC=0` makes the error visible on stderr. |
-| `recall is pinned to the legacy /search/recall endpoint` | One 4xx mentioning "mode" pins recall for 6h | `rm ~/.openviking/state/context-face.json`. |
 
 - `OPENVIKING_DEBUG=1` must reach Claude Code's own process — a shell export does not, the `env` block in `~/.claude/settings.json` does. That block is also the place for `PATH`, `NODE_USE_ENV_PROXY` and `NODE_EXTRA_CA_CERTS`. A `subagent-stop transcript_read ENOENT` line in `cc-hooks.log` is harmless noise.
 - MCP wiring: `claude mcp list` (slow, 30–60s) must show `plugin:openviking-memory:openviking: node <installPath>/servers/mcp-proxy.mjs - ✔ Connected`; `claude mcp get 'plugin:openviking-memory:openviking'` needs the full quoted name. `/mcp` inside a session reconnects the proxy.

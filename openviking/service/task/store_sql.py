@@ -10,7 +10,7 @@ import time
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
-from typing import Any, AsyncGenerator, Collection, Dict, Iterable, Optional
+from typing import Any, AsyncGenerator, Collection, Dict, Iterable, Optional, Sequence
 
 from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.engine import URL
@@ -683,6 +683,7 @@ class SQLTaskWorkStore(TaskWorkStore):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        statuses: Optional[Collection[str]] = None,
     ) -> list[TaskRecord]:
         if limit is not None and limit <= 0:
             return []
@@ -699,6 +700,8 @@ class SQLTaskWorkStore(TaskWorkStore):
                 predicates.append(Task.task_type == task_type)
             if status is not None:
                 predicates.append(Task.status == status)
+            if statuses is not None:
+                predicates.append(Task.status.in_(tuple(statuses)))
             if resource_id is not None:
                 predicates.append(Task.resource_id_hash == _resource_id_hash(resource_id))
                 predicates.append(Task.resource_id == resource_id)
@@ -750,6 +753,7 @@ class SQLTaskWorkStore(TaskWorkStore):
                         resource_id=resource_id,
                         include_internal=include_internal,
                         q=q,
+                        statuses=statuses,
                     ):
                         result.append(task)
                         if limit is not None and len(result) >= limit:
@@ -976,6 +980,8 @@ class SQLTaskWorkStore(TaskWorkStore):
         user_id: Optional[str],
     ) -> tuple[TaskRecord, bool] | None:
         """Check for open Work under the Task lock held before any Work mutation."""
+        if await self._has_open_work(session, task_id):
+            return None
         row = await self._load_task(
             session,
             task_id,
@@ -984,8 +990,6 @@ class SQLTaskWorkStore(TaskWorkStore):
             lock=True,
         )
         if row is None:
-            return None
-        if await self._has_open_work(session, task_id):
             return None
         works = await self._works(
             session,
@@ -1769,14 +1773,16 @@ class SQLTaskWorkStore(TaskWorkStore):
         Work = self._models.Work
         Task = self._models.Task
         async with self._transaction() as session:
-            if not await self._lock_task(session, task_id, account_id=account_id, user_id=user_id):
+            task_status = await session.scalar(
+                select(Task.status)
+                .where(*self._task_query(Task, task_id, account_id, user_id))
+                .with_for_update()
+            )
+            if task_status is None:
                 return StoreOperationResult.noop(
                     StoreOperationCode.WORK_NOT_OPEN,
                     f"Work {work_id} is unavailable",
                 )
-            task_status = await session.scalar(
-                select(Task.status).where(*self._task_query(Task, task_id, account_id, user_id))
-            )
             result = await session.execute(
                 select(Work.state, Work.error, Work.context_count)
                 .where(*self._work_query(Work, task_id, work_id, account_id, user_id))
@@ -1945,19 +1951,34 @@ class SQLTaskWorkStore(TaskWorkStore):
                 return _applied_finalization(finalized)
             return StoreOperationResult.applied() if changed else StoreOperationResult.noop()
 
-    async def get_task_status(
+    _STATUS_IN_BATCH_SIZE = 500
+
+    async def get_task_statuses(
         self,
-        task_id: str,
-        *,
-        account_id: str,
-        user_id: str,
-    ) -> Optional[TaskStatus]:
+        items: Sequence[tuple[str, str, str]],
+    ) -> dict[tuple[str, str, str], TaskStatus]:
+        requested = set(items)
+        if not requested:
+            return {}
+        unique_task_ids = list(dict.fromkeys(task_id for task_id, _, _ in items))
         Task = self._models.Task
+        statuses: dict[tuple[str, str, str], TaskStatus] = {}
         async with self._session_factory() as session:
-            status = await session.scalar(
-                select(Task.status).where(*self._task_query(Task, task_id, account_id, user_id))
-            )
-            return TaskStatus(status) if status is not None else None
+            for offset in range(0, len(unique_task_ids), self._STATUS_IN_BATCH_SIZE):
+                chunk = unique_task_ids[offset : offset + self._STATUS_IN_BATCH_SIZE]
+                rows = (
+                    await session.execute(
+                        select(Task.task_id, Task.account_id, Task.user_id, Task.status).where(
+                            Task.service_name == self._service_name,
+                            Task.task_id.in_(chunk),
+                        )
+                    )
+                ).all()
+                for task_id, account_id, user_id, status in rows:
+                    key = (task_id, account_id, user_id)
+                    if key in requested and status is not None:
+                        statuses[key] = TaskStatus(status)
+        return statuses
 
     async def has_open_work(
         self,

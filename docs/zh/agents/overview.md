@@ -1,5 +1,5 @@
 ---
-description: 对比 OpenViking 各类 Agent 接入方案，涵盖编程 Agent、Agent 框架、MCP 客户端、OpenViking 网关与 OpenViking Helper。
+description: 对比 OpenViking 各类 Agent 接入方案，涵盖编程 Agent、Agent 框架、MCP 客户端、OpenViking 上下文 API 与 OpenViking Helper。
 ---
 
 # 选择 Agent 接入方式
@@ -7,7 +7,7 @@ description: 对比 OpenViking 各类 Agent 接入方案，涵盖编程 Agent、
 OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上下文后端（记忆、资源与技能）。接入有两条路径：
 
 1. **安装 Agent 插件或扩展**：由编程 Agent 生命周期自动完成会话初始上下文注入、每轮召回、对话捕获和提交，同时暴露 OpenViking 工具。
-2. **零插件接入**：通过 [OpenViking 网关](gateway/overview.md)、直连 [MCP](mcp.md) 或[本地日志导入](log-ingestion.md)接入，无需改动客户端。
+2. **零插件接入**：通过 [OpenViking 上下文 API](gateway/overview.md)、直连 [MCP](mcp.md) 或[本地日志导入](log-ingestion.md)接入，无需改动客户端。
 
 所有集成都需要连接一个正在运行的 OpenViking 服务。如果尚未部署，请先参考[快速开始](../getting-started/quickstart.md)。本地默认端点为 `http://localhost:1933`，远程部署需要 API Key（见[身份认证](../operate/security/authentication.md)）。
 
@@ -39,6 +39,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 |---|---|---|
 | **OpenClaw** | [OpenClaw](openclaw.md) | 共享流程上下文，历史与压缩由 OpenClaw 原生管理 |
 | **Hermes Agent** | [Hermes](hermes.md) | 共享流程提供方，支持 HTTP MCP 工具与 Quick Local（旧版含内置提供方） |
+| **QwenPaw** | [QwenPaw](qwenpaw.md) | 长期记忆后端插件，支持自动召回、`memory_search` 工具和两种提交策略 |
 | **pi** | [pi](pi.md) | 原生扩展，支持 `/viking`、可选压缩接管与密钥封存 |
 | **LangChain / LangGraph** | [LangChain / LangGraph](langchain-langgraph.md) | `langchain-openviking` 检索器、工具、Store、中间件与会话记录器 |
 | **VikingBot** | [VikingBot](vikingbot.md) | OpenViking 内置 Agent，提供 `openviking_rule_search` 等工具 |
@@ -49,13 +50,13 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 | 你在用… | 对应文档 | 核心特性 |
 |---|---|---|
 | **直接在飞书 / Slack 等群聊中协作的团队 Agent** | [OpenViking SuperAgent](../superagent/overview.md) | OpenViking 自研团队 Agent：把本机 Claude Code/Codex 接入群聊并将全部记忆留在 OpenViking，免装插件 |
-| **任何可填模型 Base URL 的客户端** | [OpenViking 网关](gateway/overview.md) | 客户端免安装，由网关自动召回上下文、保存对话并压缩长会话 |
+| **任何可填模型 Base URL 的客户端** | [OpenViking 上下文 API](gateway/overview.md) | 客户端免安装，由网关自动召回上下文、保存对话并压缩长会话 |
 | **Claude Desktop / ChatGPT / Manus 等 MCP 客户端** | [MCP 集成](mcp.md) | 通过 Streamable HTTP 直连 `/mcp`（API Key 或 OAuth 2.1），由模型主动调工具 |
 | **任意 Agent Plugins 1.0 客户端** | [Agent Plugins 1.0](plugin-development.md#agent-plugins) | 可移植 `plugin.json` + stdio MCP 代理 + skills（不含生命周期 Hook） |
 | **离线或只读导入本地 Agent 日志** | [本地日志导入](log-ingestion.md) | 使用 `openviking-server ingest` 回填历史或增量监听日志，不改动原 Agent |
 | **多本地编程 Agent 的桌面可视化管理** | [OpenViking Desktop](openviking-desktop.md) | 桌面端应用，整合上下文工作台、可视化 Agent 接入、实时召回追踪与本地资产同步 |
 
-支持安装插件的 Agent 同样可以通过网关接入，两种方式的取舍见 [OpenViking 网关](gateway/overview.md)。
+支持安装插件的 Agent 同样可以通过网关接入，两种方式的取舍见 [OpenViking 上下文 API](gateway/overview.md)。
 
 ## 集成机制与对比
 

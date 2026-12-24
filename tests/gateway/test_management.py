@@ -516,6 +516,58 @@ async def test_anthropic_model_listing_headers(running_gateway, operation, versi
         assert result["models"] == ["claude"] and result["truncated"]
 
 
+@pytest.mark.parametrize("operation", ["models", "test"])
+@pytest.mark.parametrize("append_endpoint_path", [True, False])
+async def test_models_url_replaces_the_derived_list(
+    running_gateway, operation, append_endpoint_path
+):
+    app, client, admin, _, _, _ = running_gateway
+    upstream = await app.state.management.get("tenant", "upstreams", "anthropic")
+    models_url = upstream["base_url"].removesuffix("/v1") + "/openai/models/?kind=text"
+    changes = {"models_url": models_url, "append_endpoint_path": append_endpoint_path}
+    await app.state.management.save("tenant", "upstreams", "anthropic", {**upstream, **changes})
+    requests = []
+
+    async def handler(request):
+        requests.append((request.method, request.path_qs, request.headers["Authorization"]))
+        return web.json_response({"data": [{"id": "listed"}]})
+
+    app.state.test_backend["handler"] = handler
+    result = (
+        await client.post(P + f"/upstreams/anthropic/{operation}", headers=admin, json={})
+    ).json()
+    assert result["ok"] and result["reason"] == "passed" and result["url"] == models_url
+    assert requests == [("GET", "/openai/models/?kind=text", "Bearer model-secret")]
+    if operation == "models":
+        assert result["models"] == ["listed"]
+
+
+@pytest.mark.parametrize(
+    "base_query, models_query, sent",
+    [
+        ("?key={api_key}", "", ("/v1/models", "Bearer model-secret")),
+        ("", "?key={api_key}", ("/v1/models?key=model-secret", None)),
+    ],
+)
+async def test_models_url_decides_where_its_key_goes(
+    running_gateway, base_query, models_query, sent
+):
+    app, client, admin, _, _, _ = running_gateway
+    upstream = await app.state.management.get("tenant", "upstreams", "chat")
+    base = upstream["base_url"]
+    changes = {"base_url": base + base_query, "models_url": base + "/models" + models_query}
+    await app.state.management.save("tenant", "upstreams", "chat", {**upstream, **changes})
+    requests = []
+
+    async def handler(request):
+        requests.append((request.path_qs, request.headers.get("Authorization")))
+        return web.json_response({"data": []})
+
+    app.state.test_backend["handler"] = handler
+    await client.post(P + "/upstreams/chat/models", headers=admin, json={})
+    assert requests == [sent]
+
+
 async def test_fetch_models_response_size_limit(running_gateway):
     from openviking_gateway.management import UPSTREAM_MODELS_RESPONSE_LIMIT
 
@@ -735,8 +787,11 @@ async def test_standalone_health_studio_and_readonly_forwarding(running_gateway,
         assert (await client.get("/health", headers={"X-API-Key": "root"})).json()["role"] == "root"
         stale = await client.get("/health", headers={"X-API-Key": "stale-key"})
         assert stale.status_code == 200 and "role" not in stale.json()
-        access = await client.get("/gateway" + P + "/access", headers={"X-API-Key": "stale-key"})
+        access = await client.get("/context" + P + "/access", headers={"X-API-Key": "stale-key"})
         assert access.status_code == 401 and access.json()["reason"] == "openviking_http_401"
+        for prefix in ("/context", "/gateway"):
+            ok_access = await client.get(prefix + P + "/access", headers={"X-API-Key": "user-key"})
+            assert ok_access.status_code == 200
         assert (await client.get("/")).headers["location"] == "/studio/"
         assert "Studio" in (await client.get("/studio/gateway/keys")).text
         response = await client.get(
@@ -749,9 +804,9 @@ async def test_standalone_health_studio_and_readonly_forwarding(running_gateway,
             await client.post("/api/v1/admin/accounts", headers={"X-API-Key": "root"})
         ).status_code == 405
         assert (await client.get("/api/v1/admin/accounts/tenant/secrets")).status_code == 404
-        guides = await client.get("/gateway" + P + "/guides", headers={"X-API-Key": "user-key"})
-        assert guides.json()["base_url"] == "http://gateway/gateway"
-        # The gateway lives only under /gateway; the root keeps Studio and the OV proxy.
+        guides = await client.get("/context" + P + "/guides", headers={"X-API-Key": "user-key"})
+        assert guides.json()["base_url"] == "http://gateway/context"
+        # The gateway lives only under /context (and legacy /gateway); the root keeps Studio and the OV proxy.
         assert (await client.get(P + "/access", headers={"X-API-Key": "root"})).status_code == 404
 
 
@@ -773,6 +828,24 @@ async def test_base_change_drops_all_retained_secrets(running_gateway):
     assert response.status_code == 200
     saved = await app.state.management.get("tenant", "upstreams", "chat")
     assert saved["api_key"] == "" and saved["headers"] == {"New-Header": "explicit"}
+
+
+async def test_new_models_url_drops_retained_secrets(running_gateway):
+    app, client, admin, _, _, _ = running_gateway
+    path = P + "/upstreams/chat"
+    base_url = (await client.get(path, headers=admin)).json()["base_url"]
+    payload = {"name": "chat", "protocol": "chat", "base_url": base_url}
+    listed = {**payload, "models_url": "https://other.example/v1/models"}
+    # Changed without the key, set with it, unchanged, then cleared.
+    for body, kept in [
+        (listed, False),
+        ({**listed, "api_key": "sent"}, True),
+        (listed, True),
+        (payload, True),
+    ]:
+        saved = (await client.put(path, headers=admin, json=body)).json()
+        assert saved["has_api_key"] is kept
+        assert saved["models_url"] == body.get("models_url")
 
 
 async def test_upstream_save_preserves_omitted_priority(running_gateway):
@@ -1007,12 +1080,14 @@ async def test_vlm_reimport_refreshes_source_fields_and_keeps_edits(running_gate
         "failover": True,
         "prices": {"model-a": {"input": 2, "output": 8}},
         "currency": "USD",
+        "models_url": "https://other.example/v1/models",
     }
     await app.state.management.save("tenant", "upstreams", "vlm-main", edited)
     candidate.update(api_key="second", base_url="https://model.example/v2", models=["model-b"])
     await client.post(P + "/upstreams/import-vlm", headers=root)
     value = await app.state.management.get("tenant", "upstreams", "vlm-main")
     assert value["api_key"] == "second" and value["base_url"] == "https://model.example/v2"
+    assert value["models_url"] is None
     assert value["name"] == "renamed" and value["enabled"] is False and value["priority"] == 5
     assert value["models"] == ["model-a"] and value["aliases"] == {"a": "b"}
     assert value["failover"] is True

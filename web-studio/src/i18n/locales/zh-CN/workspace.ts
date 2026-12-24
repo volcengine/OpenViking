@@ -1,7 +1,7 @@
 const workspace = {
   appShell: {
     adminNavigation: {
-      gateway: '网关',
+      gateway: '上下文 API',
       loadingUsers: '正在加载用户…',
       userScopeUnavailable:
         '无法使用所选 User 身份查询，请检查其 API Key 或选择其他 User。',
@@ -114,7 +114,7 @@ const workspace = {
       back: '返回',
       enterWorkbench: '进入工作台',
       returnManagement: '管理团队',
-      gatewayManagement: '网关管理',
+      gatewayManagement: '上下文 API 管理',
       selectUser: '选择 User',
       selectUserDescription: '请先选择具备有效数据凭据的 User，再进入工作台。',
       unavailable: '无法访问管理模式',
@@ -135,10 +135,7 @@ const workspace = {
     },
     footer: {
       agentIntegrations: 'Agent 接入',
-      beta: 'Beta',
       connection: '连接设置',
-      gateway: 'OpenViking 网关',
-      gatewayBeta: 'OpenViking 网关 · Beta',
       docs: '文档站',
       github: 'GitHub',
       sdkApi: 'SDK 与 API',
@@ -391,6 +388,29 @@ const workspace = {
     detail: {
       back: '返回',
       contentLoading: '正在加载经验内容...',
+      impactTab: '应用效果',
+      sourcesTab: '来源轨迹',
+      allTime: '全部时间',
+      last7Days: '近 7 天',
+      last30Days: '近 30 天',
+      outcomesTitle: '结果分布',
+      trajectoriesTitle: '应用轨迹',
+      loadMore: '加载更多',
+      retry: '重试',
+      loading: '加载中...',
+      loadFailed: '加载失败',
+      empty: '暂无数据',
+      emptyList: '暂无经验记录',
+      previousPage: '上一页',
+      nextPage: '下一页',
+      pageLabel: '第 {{page}} 页',
+      outcomes: {
+        success: '成功',
+        failure: '失败',
+        partial: '部分成功',
+        unknown: '未知',
+        unfinished: '未完成',
+      },
     },
   },
   skillsPage: {
@@ -912,7 +932,7 @@ const workspace = {
   },
   settings: {
     gatewayConnection: {
-      title: '登录 OpenViking 网关',
+      title: '登录 OpenViking 上下文 API',
       openvikingUrl: '这台网关连接的 OpenViking：{{url}}',
       apiKey: 'OpenViking API 密钥',
       keyHint: '用户、账号管理员或 Root 的 API 密钥都可以。',

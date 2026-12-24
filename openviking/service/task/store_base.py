@@ -7,7 +7,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Collection, Dict, List, Optional, Protocol
+from typing import Any, Collection, Dict, List, Optional, Protocol, Sequence
 
 from openviking.service.task.domain import (
     TERMINAL_TASK_STATUSES,
@@ -196,6 +196,7 @@ class TaskWorkStore(Protocol):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        statuses: Optional[Collection[str]] = None,
     ) -> List[TaskRecord]: ...
 
     async def list_durable(
@@ -371,13 +372,10 @@ class TaskWorkStore(Protocol):
         user_id: str,
     ) -> set[str]: ...
 
-    async def get_task_status(
+    async def get_task_statuses(
         self,
-        task_id: str,
-        *,
-        account_id: str,
-        user_id: str,
-    ) -> Optional[TaskStatus]: ...
+        items: Sequence[tuple[str, str, str]],
+    ) -> dict[tuple[str, str, str], TaskStatus]: ...
 
 
 # Compatibility name for integrations that only annotate the constructor.

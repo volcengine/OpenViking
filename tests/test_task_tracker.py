@@ -15,7 +15,6 @@ from starlette.requests import Request
 
 from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
-from openviking.service.session.service import SessionService
 from openviking.service.task.domain import TaskPatch
 from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID
 from openviking.service.task.store_file import (
@@ -254,7 +253,7 @@ async def test_wait_caps_backoff_at_one_second(monkeypatch, tracker: TaskTracker
         await asyncio.gather(*calls, return_exceptions=True)
 
     raced = await tracker.create("add_resource", **_owner_kwargs())
-    original_status = tracker.get_task_status
+    original_status = tracker.get_task_statuses
     first_read = True
 
     async def complete_on_first_read(*args, **kwargs):
@@ -265,10 +264,10 @@ async def test_wait_caps_backoff_at_one_second(monkeypatch, tracker: TaskTracker
             await tracker.complete(raced.task_id, {}, **_owner_kwargs())
         return status
 
-    monkeypatch.setattr(tracker, "get_task_status", complete_on_first_read)
+    monkeypatch.setattr(tracker, "get_task_statuses", complete_on_first_read)
     raced_result = await asyncio.wait_for(tracker.wait(raced.task_id, **_owner_kwargs()), 0.3)
     assert raced_result.status is TaskStatus.COMPLETED
-    monkeypatch.setattr(tracker, "get_task_status", original_status)
+    monkeypatch.setattr(tracker, "get_task_statuses", original_status)
 
     while not entered.empty():
         entered.get_nowait()
@@ -482,12 +481,24 @@ async def test_complete_task(tracker: TaskTracker):
     assert pending.task_type == "session_commit"
     assert pending.resource_id == "s1"
     assert await tracker.has_running("session_commit", "s1", **owner)
+    assert await tracker.get_task_statuses(
+        [
+            (task.task_id, owner["account_id"], owner["user_id"]),
+            (task.task_id, "other-acct", owner["user_id"]),
+        ]
+    ) == {(task.task_id, owner["account_id"], owner["user_id"]): TaskStatus.PENDING}
 
     await tracker.start(task.task_id, **owner)
     running = await tracker.get(task.task_id, **owner)
     assert running is not None
     assert running.status == TaskStatus.RUNNING
     assert await tracker.has_running("session_commit", "s1", **owner)
+    assert await tracker.get_task_statuses(
+        [
+            (task.task_id, owner["account_id"], owner["user_id"]),
+            (task.task_id, "other-acct", owner["user_id"]),
+        ]
+    ) == {(task.task_id, owner["account_id"], owner["user_id"]): TaskStatus.RUNNING}
 
     await tracker.complete(task.task_id, {"memories_extracted": 3}, **owner)
     completed = await tracker.get(task.task_id, **owner)
@@ -843,9 +854,9 @@ async def test_completed_compile_task_keeps_oneoff_snapshots_for_expiry():
     agfs.files[path] = json.dumps(payload).encode()
 
     deleted = await TaskTracker(store=FileTaskWorkStore(agfs)).delete_expired()
-    assert [
-        (item.start_snapshot, item.finish_snapshot) for item in deleted.deleted
-    ] == [("a" * 40, "b" * 40)]
+    assert [(item.start_snapshot, item.finish_snapshot) for item in deleted.deleted] == [
+        ("a" * 40, "b" * 40)
+    ]
 
 
 async def test_delete_expired_retries_after_persistent_delete_fails():
@@ -1292,9 +1303,7 @@ async def test_persistent_task_extensions_survive_updates(extra):
     assert saved["status"] == "completed"
     assert saved["result"] == {"ok": True}
     assert {key: saved[key] for key in extra} == extra
-    reloaded = await TaskTracker(store=FileTaskWorkStore(agfs)).get(
-        task.task_id, **_owner_kwargs()
-    )
+    reloaded = await TaskTracker(store=FileTaskWorkStore(agfs)).get(task.task_id, **_owner_kwargs())
     assert reloaded is not None
     assert reloaded.status == TaskStatus.COMPLETED
     assert {key: _task_to_payload(reloaded)[key] for key in extra} == extra
@@ -1486,22 +1495,6 @@ async def test_create_rejects_blank_owner_values(tracker: TaskTracker):
             "reindex", "viking://resources/demo", account_id="acme", user_id=""
         )
     assert await tracker.list_tasks() == []
-
-
-async def test_session_service_get_commit_task_is_owner_scoped():
-    tracker = _set_fake_global_tracker()
-    task = await tracker.create("session_commit", resource_id="sess-123", **_owner_kwargs())
-    service = SessionService()
-
-    owner_result = await service.get_commit_task(task.task_id, _make_ctx())
-    other_result = await service.get_commit_task(task.task_id, _make_ctx(user_id="bob"))
-
-    assert owner_result is not None
-    assert owner_result["task_id"] == task.task_id
-    assert owner_result["resource_id"] == "sess-123"
-    assert other_result is None
-    assert await service.get_commit_task(task.task_id, _make_ctx(account_id="other-acme")) is None
-    assert await service.get_commit_task("missing", _make_ctx()) is None
 
 
 async def test_feishu_response_checkpoint_survives_reload():
@@ -1696,7 +1689,5 @@ async def test_processing_time_persists_and_restored_active_tasks_are_unknown(mo
     finished = await tracker.get(task.task_id)
     assert finished.status == TaskStatus.COMPLETED
     assert finished.to_dict()["processing_seconds"] == 22
-    restored = await TaskTracker(store=FileTaskWorkStore(agfs)).get(
-        task.task_id, **_owner_kwargs()
-    )
+    restored = await TaskTracker(store=FileTaskWorkStore(agfs)).get(task.task_id, **_owner_kwargs())
     assert restored.processing_seconds == 22

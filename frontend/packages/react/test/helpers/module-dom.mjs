@@ -42,7 +42,7 @@ export async function setTextarea(textarea, value) {
 
 async function waitForCommandPanel(container) {
   const deadline = Date.now() + 5000;
-  while (container.querySelector('.ov-console-skeleton')) {
+  while (container.querySelector('.ov-console__panel .ov-console-skeleton')) {
     if (Date.now() >= deadline) {
       throw new Error('Command panel did not finish loading');
     }

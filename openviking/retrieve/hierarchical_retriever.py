@@ -12,14 +12,8 @@ from openviking.core.context import ContextLevel
 from openviking.core.index_metadata import file_size_from_metadata
 from openviking.core.retrieval_targets import default_target_directories
 from openviking.core.retrieval_types import SearchType
-from openviking.models.embedder.base import (
-    EmbedResult,
-    embed_compat,
-    embedder_supports_multimodal,
-)
 from openviking.models.rerank import RerankClient
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
-from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.retrieve.rerank_scoring import RerankScores, finite_score, rerank_scores
 from openviking.retrieve.retrieval_stats import get_stats_collector
 from openviking.server.identity import RequestContext
@@ -29,7 +23,6 @@ from openviking.storage.vikingdb_manager import VikingDBManager, VikingDBManager
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.tags import normalize_search_tags
 from openviking.utils.time_decay import parse_duration_ms
-from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.retrieve.types import (
     ContextType,
     MatchedContext,
@@ -73,18 +66,10 @@ class HierarchicalRetriever:
     def __init__(
         self,
         storage: VikingDBManager,
-        embedder: Optional[Any],
         rerank_config: Optional[RerankConfig] = None,
     ):
-        """Initialize retriever with rerank_config.
-
-        Args:
-            storage: VikingVectorIndexBackend instance
-            embedder: Embedder instance (supports dense/sparse/hybrid)
-            rerank_config: Rerank configuration (optional, will fallback to vector search only)
-        """
+        """Initialize retriever with rerank_config."""
         self.vector_store = storage
-        self.embedder = embedder
         self.rerank_config = rerank_config
         self.rerank_max_input_tokens = rerank_config.max_input_tokens if rerank_config else 0
 
@@ -114,6 +99,8 @@ class HierarchicalRetriever:
         search_type: SearchType = "semantic",
         has_explicit_target: Optional[bool] = None,
         keywords_args: Optional[Dict[str, Any]] = None,
+        query_vector: Optional[List[float]] = None,
+        sparse_query_vector: Optional[Dict[str, float]] = None,
     ) -> QueryResult:
         """
         Run one global vector search, then optionally rerank its candidates.
@@ -168,27 +155,6 @@ class HierarchicalRetriever:
                 matched_contexts=[],
                 searched_directories=[],
             )
-
-        # Generate query vectors once to avoid duplicate embedding calls
-        query_vector = None
-        sparse_query_vector = None
-        if search_type == "semantic" and self.embedder:
-            # Hot path: the capability comes from the in-memory account config and
-            # cached embedder resource (no I/O, no model call, nothing borrowed).
-            if image_query and not await embedder_supports_multimodal(self.embedder):
-                raise InvalidArgumentError("Image search requires a multimodal embedding model.")
-            with (
-                telemetry.measure("search.embed_query"),
-                bind_dashboard_token_source_type("semantic_search"),
-            ):
-                embedding_input = getattr(query, "embedding_input", None) or query.query
-                result: EmbedResult = await embed_compat(
-                    self.embedder,
-                    embedding_input,
-                    is_query=True,
-                )
-                query_vector = result.dense_vector
-                sparse_query_vector = result.sparse_vector
 
         # Report the effective search scope in the query result.
         if target_dirs:

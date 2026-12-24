@@ -12,9 +12,11 @@ from unittest.mock import Mock
 import pytest
 
 from openviking.config.config_file import preview_config_file
-from openviking.observability.events import ObservabilityEvent, try_publish_event
+from openviking.observability.events import ObservabilityEvent, build_event, try_publish_event
 from openviking.observability.reporting import runtime
+from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.server.config import load_server_config
+from openviking.service.task.work_index import bind_task_context
 from openviking_cli.utils.config.open_viking_config import (
     OpenVikingConfig,
     OpenVikingConfigSingleton,
@@ -141,12 +143,28 @@ async def test_reporting_routes_events_to_jsonl_from_ov_conf(reporting_ov_conf, 
 def test_understanding_usage_preserves_zero_and_skips_unknown(monkeypatch, usage, expected):
     subscriber = Mock()
     monkeypatch.setattr(runtime, "_reporting_subscriber", subscriber)
-    runtime.report_understanding_usage("response", {"usage": usage, "updated_at": 1796745600})
+    response = {"usage": usage, "updated_at": 1796745600}
+    runtime.report_understanding_usage("response", response)
     if expected is None:
         subscriber.assert_not_called()
-    else:
-        subscriber.assert_called_once()
-        assert subscriber.call_args.args[0].payload["total_tokens"] == expected
+        return
+    subscriber.assert_called_once()
+    assert subscriber.call_args.args[0].payload["total_tokens"] == expected
+    assert subscriber.call_args.args[0].payload["usage_purpose"] == "other"
+
+    reporter = Mock()
+    export = runtime.make_subscriber(reporter, {})
+    with bind_task_context("task-1", "space", "member", task_type="session_commit"):
+        runtime.report_understanding_usage("response", response)
+        call_event = build_event("understanding_call", {"provider": "understanding_api"})
+    usage_event = subscriber.call_args.args[0]
+    with bind_dashboard_token_source_type("document"):
+        export(usage_event)
+        export(call_event)
+    assert [call.args[0]["usage_purpose"] for call in reporter.report.call_args_list] == [
+        "memory_extract",
+        "memory_extract",
+    ]
 
 
 def test_understanding_usage_reporter_failure_stays_local(monkeypatch):

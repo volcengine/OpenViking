@@ -77,7 +77,8 @@ Install `pip install 'openviking[pgvector]'` and enable **pgvector 0.8.0+** in `
         "db_name": "openviking",
         "sslmode": "require",
         "index_type": "hnsw",
-        "connection_pool_max_size": 10,
+        "connection_pool_max_size": 64,
+        "async_read_pool_size": 64,
         "connection_pool_write_size": 2
       }
     }
@@ -85,6 +86,11 @@ Install `pip install 'openviking[pgvector]'` and enable **pgvector 0.8.0+** in `
 }
 ```
 
+- `connection_pool_max_size` limits **general-purpose async** connections; `async_read_pool_size` independently limits **async read-only connections** (dense queries, top-level `get`, and stateless reads such as `fetch`, scalar/random/aggregate). Both default to **64**. A positive `connection_pool_write_size` reserves writes within the general-purpose limit only. There is no combined limit; two default adapters can use up to 256 database connections in total.
+- For example, with `max_connections=100` and two adapters, setting **both** limits to 20 per adapter leaves 20 slots for other clients and PostgreSQL reservations. When upgrading from a configuration that treated `connection_pool_max_size` as a combined limit, set both limits explicitly to retain your previous connection budget.
+- For pgvector and openGauss, an omitted `connection_pool_min_size` uses `min(32, connection_pool_max_size)`, so existing smaller maximums remain valid. An explicit minimum above the maximum is rejected.
+- Pgvector uses one SQL runtime loop; the async read-only pool opens `autocommit=True` connections on demand and is shared by dense queries and stateless reads. An explicit `async_read_pool_size: 0` selects the default of 64. The minimum applies only to the general-purpose pools. All pgvector database operations use psycopg 3 async pools.
+- Async dense reads load and validate collection metadata, table identity (OID), and index metadata once per reader, then reuse the cached SQL builder; a steady-state hot query sends a single TopK `SELECT` (`BEGIN`, `SET LOCAL`, and `COMMIT` still accompany the search when needed). Explicit `output_fields` are projected as-is, so a table without `content` raises the database's missing-column error instead of substituting `NULL`. Search SQL time and pool wait are recorded separately; searches over **500 ms** log a slow query and trigger a rate-limited per-collection index diagnosis. An index alert is emitted only after the catalog confirms the HNSW index is missing or invalid, never from latency alone. Native dense searches can fall back to a sequential scan when the physical HNSW index is missing; `search_implementation: "enhanced"` (`bd-pgvector`) passes the physical HNSW index to `ov_filtered_knn(...::regclass)` and fails fast with PostgreSQL's `UndefinedTable` error instead of falling back. A completed drop by this instance makes the next query raise `CollectionNotFoundError`, including `limit: 0`; after another replica drops and recreates the same name, an instance with a cached reader does not discover the new table or configuration.
 - `index_type`: `hnsw` supports ≤ **2000 dims** (use `flat` for 4096-dim models); `dsn_env` is an alternative to split fields; `search_implementation: "enhanced"` enables `bd-pgvector` (PG 17, ≤ 2000-dim HNSW). For narrow-directory queries on large tables, add a composite index on `(account_id, rtrim(btrim(uri), '/') text_pattern_ops)`.
 
 ### NVIDIA cuVS (Single-Host GPU Dense Search)

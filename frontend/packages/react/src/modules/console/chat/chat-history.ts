@@ -17,6 +17,10 @@ export async function loadHistory(options: {
   update: (patch: Partial<VikingBotChatState>, span?: MonitoringSpan) => void;
 }) {
   const { service, monitoring, signal, sessionId, current, update } = options;
+  if (!service.loadMessages && !service.watchMessages) {
+    if (current()) update({ status: 'idle' });
+    return;
+  }
   const operation = workflowForBinding(
     monitoring,
     'console_session_history_load',
@@ -55,7 +59,7 @@ export async function loadHistory(options: {
           return;
         }
       }
-    } else {
+    } else if (scoped.loadMessages) {
       const messages = await scoped.loadMessages(sessionId, signal);
       // Persisted messages do not prove that the generating stream completed normally.
       apply({ messages, status: 'idle', responseComplete: undefined });

@@ -2,7 +2,8 @@ import { nextCard } from './next-card.js';
 import { sourceSuggestions } from './directory-validation.js';
 import { useHitlActions } from './use-hitl-actions.js';
 import { useMemo, useState } from 'react';
-import type { VikingBotInteractionProps } from '../../../components/viking-bot/index.js';
+import type { InteractionViewProps } from '../../../components/viking-bot/interaction/types.js';
+
 import type { Locale } from '../../../shared/locale.js';
 import { useMonitoringBinding } from '../../../shared/monitoring/context.js';
 import { readData, tagData } from '../../../shared/monitoring/data.js';
@@ -129,7 +130,7 @@ export function useHitl(
           requestKey: JSON.stringify({ requestKey, confirmationKey }),
           title: hitlLabels().confirmationTitle(flow?.output),
           rows: defaults.rows,
-          locale,
+
           onCancel: cancel,
           onEdit: () => {
             if (!canConfirm()) return;
@@ -148,7 +149,7 @@ export function useHitl(
             ),
         })
       : undefined;
-  const interaction: VikingBotInteractionProps | undefined =
+  const interaction: InteractionViewProps | undefined =
     !active || !group || !card || !draftState || !deliver
       ? undefined
       : {
@@ -159,7 +160,7 @@ export function useHitl(
             {
               ...pickerScope,
               client,
-              renderSourceTag: config?.renderSourceTag,
+              renderSourceTag: config?.slots?.sourceTag,
             },
             recommendations,
             sourceSuggestions(card, turnUser, previous.prompt),

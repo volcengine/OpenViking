@@ -1,99 +1,57 @@
 # Getting started
 
-`@openviking/react` is the React component library for OpenViking. It provides [business components](../components/) such as a file tree, file preview, command console, conversation, login forms and dashboards, plus [blocks](../modules/) that load their own data.
-
-Mount components in the browser. The package currently supports client-side rendering (CSR) only.
+Start with [FileBrowser](../modules/file-browser) to browse files or [Console](../modules/console) for chat and commands. If your app already manages the data, messages or command execution, choose a [business component](../components/).
 
 ## Install
 
 ```bash
-npm install @openviking/react @arco-design/web-react@2.66.15
+pnpm add react@^19 react-dom@^19 @openviking/react @arco-design/web-react@^2.66.15
 ```
 
-`react` and `react-dom` are peer dependencies, at `^18.2.0 || ^19.0.0`. The package ships ESM entries only.
+Use matching React and React DOM 19 versions. Add `@types/react@^19` and `@types/react-dom@^19` for TypeScript. Load the React 19 adapter once at the app entry, load `arco.css` only if your host does not already ship a custom Arco theme package, and then import the stylesheet of the component you use.
 
-FilePreview and VikingBot bundle the built-in Agentic UI components and require no extra `@ark-design/ui` peer dependency.
+## Run your first component
 
-## Import styles
-
-Load one Arco stylesheet at the application entry. For AML, install `@ark-design/ui@0.0.0-beta.7` from npm and import `@ark-design/ui/styles/aml-theme.css`. The docs use this AML stylesheet. Hosts using the default Arco theme can import `@arco-design/web-react/dist/css/arco.css` instead.
-
-JavaScript imports do not load OpenViking CSS automatically, so import the stylesheet you need:
-
-```ts
-// The whole library: all business components, blocks and the theme
-import '@openviking/react/style.css';
-
-// All business components, or all blocks
-import '@openviking/react/components/style.css';
-import '@openviking/react/modules/style.css';
-
-// One business component or block
-import '@openviking/react/components/file-tree/style.css';
-import '@openviking/react/modules/file-browser/style.css';
-```
-
-Each entry works on its own and already includes the styles of the components it uses. Icons (`@openviking/react/icons`) need no stylesheet.
-
-## Use a business component
-
-A business component is a plain view: you pass in the data, user actions come back through callbacks, and the component sends no requests. This FileTree renders the rows you give it as a file tree:
+Paste this into `App.tsx` in a client-rendered React 19 app. Expand or collapse the notes folder to show or hide README.md. The example uses local data and needs no service.
 
 ```tsx
+import '@arco-design/web-react/es/_util/react-19-adapter';
+// Optional: omit if your host app already loads an Arco theme package
+import '@arco-design/web-react/dist/css/arco.css';
 import { useState } from 'react';
 import {
   FileTree,
-  type FileTreeRow,
+  toFileTreeRows,
 } from '@openviking/react/components/file-tree';
 import '@openviking/react/components/file-tree/style.css';
 
-const rows: FileTreeRow[] = [
-  {
-    kind: 'entry',
-    id: 'viking://resources',
-    uri: 'viking://resources',
-    name: 'resources',
-    type: 'directory',
-    depth: 0,
-    expanded: true,
-  },
-  {
-    kind: 'entry',
-    id: 'viking://resources/intro.md',
-    uri: 'viking://resources/intro.md',
-    name: 'intro.md',
-    type: 'file',
-    depth: 1,
-  },
-];
+const root = 'viking://resources/notes';
+const entries = [{ uri: root, children: [{ uri: root + '/README.md' }] }];
 
-export function Tree() {
-  const [selectedId, setSelectedId] = useState<string>();
+export default function App() {
+  const [expanded, setExpanded] = useState(true);
   return (
     <div style={{ height: 320 }}>
       <FileTree
-        rows={rows}
-        selectedId={selectedId}
-        search={false}
-        refresh={false}
-        operations={{ select: async (row) => setSelectedId(row.id) }}
+        rows={toFileTreeRows(entries, new Set(expanded ? [root] : []))}
+        onToggleExpand={() => setExpanded((open) => !open)}
       />
     </div>
   );
 }
 ```
 
-FileTree is as tall as its parent, so give the wrapper a height. The example provides no search or refresh implementation, so `search={false}` and `refresh={false}` hide those two entries.
+In an application, load the adapter and theme once at startup. Import the stylesheet for each component you use. See [FileTree](../components/file-tree) for more examples.
 
-Import rules:
+## Editor hints and root attributes
 
-- Import a component and its types from `@openviking/react/components/<name>`, for example `file-tree`; the Import section of each component page gives its exact path.
-- The root entry `@openviking/react` also exports the component and its main Props type, such as `FileTree` and `FileTreeProps`; all other types come from the subpath only.
-- FilePreview is exported only from the `@openviking/react/components/file-preview` subpath and not from the root entry.
+Type the component name, accept the TypeScript auto-import, and hover over the symbol for a minimal example and its matching stylesheet. With `noUncheckedSideEffectImports` enabled, import the exact public CSS path without a global wildcard declaration.
+
+Root elements expose layout, identity, accessibility, focus, and keyboard attributes; component actions use dedicated callbacks. Attach other native DOM event handlers to a wrapper element.
 
 ## Use a block
 
-FileBrowser and Console read the OpenViking native API themselves, so place them inside `OpenVikingProvider`, which supplies the service address and credentials. This example uses FileBrowser:
+Configure the endpoint and identity once in `OpenVikingProvider` for native FileBrowser and Console requests. For same-origin requests, omit the endpoint. To adapt a gateway, pass a custom `fetch` as in the [offline example](../modules/file-browser). The host owns credentials.
 
 ```tsx
 import { OpenVikingProvider } from '@openviking/react/client';
@@ -102,7 +60,7 @@ import '@openviking/react/modules/file-browser/style.css';
 
 export function Browser({ apiKey }: { apiKey: string }) {
   return (
-    <OpenVikingProvider baseURL="https://ov.example.com" apiKey={apiKey}>
+    <OpenVikingProvider baseUrl="https://ov.example.com" apiKey={apiKey}>
       <div style={{ height: 600 }}>
         <FileBrowser />
       </div>
@@ -111,36 +69,47 @@ export function Browser({ apiKey }: { apiKey: string }) {
 }
 ```
 
-- `baseURL` is the service address without `/api/v1`.
-- FileBrowser is as tall as its parent, so give its wrapper a height.
-- FileBrowser previews file content with [FilePreview](../components/file-preview), which is built in and requires no extra peer dependency.
-- Your app handles sign-in, account scope and routing.
-- For the other identity fields, `requestOptions` and the rules of each block, see [Blocks](../modules/).
+- `baseUrl` is the service address without `/api/v1` (`OpenVikingProvider`, `createOvClient`, and per-call client request options all use `baseUrl`).
+- Requests default to `credentials: 'include'`. Cross-origin servers must return an explicit `Access-Control-Allow-Origin` with `Access-Control-Allow-Credentials: true`, or set `credentials="omit"` / `"same-origin"` when cookies are not needed. See [Request client](./client).
+- Blocks fill their parent container height, so give the wrapper an explicit height.
+- Sign-in, account scoping, and routing belong to the host; see [Blocks](../modules/) for other identity fields, nested Provider overrides, and block-specific options.
+
+## Choose one stylesheet entry
+
+The example imports only the tree styles. Pick one scope from the table to avoid duplicate CSS. Icons need no stylesheet.
+
+| Scope                   | Stylesheet                                                                                               |
+| ----------------------- | -------------------------------------------------------------------------------------------------------- |
+| One component or block  | `@openviking/react/components/file-tree/style.css` or `@openviking/react/modules/file-browser/style.css` |
+| All business components | `@openviking/react/components/style.css`                                                                 |
+| All blocks              | `@openviking/react/modules/style.css`                                                                    |
+| Everything              | `@openviking/react/style.css`                                                                            |
+
+If your app already loads an Arco theme, keep that theme. Keep `vite/client` in Vite projects. Other strict TypeScript projects can declare `declare module '@arco-design/web-react/dist/css/arco.css';` in an application `.d.ts` file if the third-party CSS types are missing.
 
 ## Custom error display
 
-FilePreview, CommandConsole, VikingBot and its message list, composer and interaction form, both dashboards, and the FileBrowser, Console and ScopeCascade blocks support an optional `slots.errorFallback: ReactNode | ((reset: () => void) => ReactNode)`. It replaces the entire rendering-error display, so the host can supply its own `className`, `style` and interactions.
+Business components and blocks support an optional `slots.errorFallback: ComponentType<ErrorFallbackSlotProps> | null` to replace the rendering-error fallback with host-defined UI and actions.
 
 ```tsx
+import { Button } from '@arco-design/web-react';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
+
 <FileBrowser
   slots={{
-    errorFallback: (reset) => (
+    errorFallback: ({ reset }) => (
       <div className="my-error" role="alert">
         Files are unavailable
         <Button onClick={reset}>Retry display</Button>
       </div>
     ),
   }}
-/>
+/>;
 ```
 
-- Omitted or `undefined`: inherits the enclosing component or block's setting; without one, the built-in regional message and “Retry display” are shown.
-- Nested regions: inherit by default; an explicit child setting takes priority. FilePreview tab `slots.errorFallback` overrides the component-level setting.
-- `null`: hides the rendering-error display. Custom content replaces the built-in message and retry button.
-
-A render function receives the failed region’s `reset` action. Calling it clears that region’s error state and renders it again, preserving state outside the boundary without explicitly reissuing business requests. If the cause persists, the fallback appears again. Inherited functions receive the reset action of the nested region that failed.
-
-Changing the slot updates failed displays without retrying or clearing state outside the boundary. The slot applies only to rendering exceptions; ordinary request failures retain each component's existing error-state options. The error boundary itself remains internal.
+- Omitted or `undefined`: inherits the enclosing component or block's setting, falling back to the built-in message and “Retry display”.
+- Nested regions inherit by default, while an explicit child or tab setting takes priority; pass `null` to hide the fallback.
+- Calling `reset` clears the failed region's error state and re-renders without resetting outer state or reissuing requests. This slot handles rendering exceptions only; see [Request client](./client#error-handling) for request failure notifications.
 
 ## Theming
 
@@ -161,9 +130,11 @@ Use one `OpenVikingThemeProvider` per document. Pass `light` or `dark` to set a 
 ```tsx
 import { OpenVikingThemeProvider } from '@openviking/react/theme';
 
-<OpenVikingThemeProvider theme="light">
-  <App />
-</OpenVikingThemeProvider>;
+export function AppRoot({ children }: { children: React.ReactNode }) {
+  return (
+    <OpenVikingThemeProvider theme="light">{children}</OpenVikingThemeProvider>
+  );
+}
 ```
 
 The provider sets `.dark` on `<html>` for OpenViking components and overlays. Hosts that manage this class themselves can omit the provider. Hosts that also theme Arco controls manage `arco-theme` on `<body>`.
@@ -186,14 +157,9 @@ To adjust a single component, override its `--ov-ui-<component>-*` variables. Th
 
 ## Next steps
 
+- [Request client](./client): `OpenVikingProvider`, `createOvClient`, SSE streams, and error handling.
 - [Business components](../components/): a summary and usage of every business component.
-- [Blocks](../modules/): `OpenVikingProvider`, `requestOptions` and each block.
-- [Internationalization](./i18n): switch languages with `locale` and override text with `labels`.
+- [Blocks](../modules/): choosing and connecting data-driven blocks.
+- [Internationalization](./i18n): initialize with `initI18n`, switch with `getI18n().changeLanguage`, and override text with `labels`.
 
 See [Analytics](./analytics) to collect interaction and exposure events.
-
-## Copying error details
-
-Block requests using `OpenVikingProvider` publish failures through a shared request adapter. The view subscribes and shows a Notification automatically, with a “Request failed” title and the original backend message. Existing load states, task states and chat message errors remain in their owning regions.
-
-Operation error notifications include a “Copy error details” button. It copies the operation title, full error message, and any existing error code, HTTP status and request ID for support reports. Successful copying shows “Copied”; clipboard failures show a Toast and the button remains available for retry.

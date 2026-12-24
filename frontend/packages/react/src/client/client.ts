@@ -69,7 +69,7 @@ function buildRequest(
       if (key.toLowerCase() === 'content-type') delete requestHeaders[key];
   }
   return {
-    url: joinUrl(effective.baseURL, spec.path) + buildQuery(spec.query),
+    url: joinUrl(effective.baseUrl, spec.path) + buildQuery(spec.query),
     init: {
       method: spec.method,
       headers:
@@ -183,8 +183,8 @@ export function createOvClient(options: OvClientOptions = {}): OvClient {
   }
 
   const client: OvClient = {
-    get baseURL() {
-      return defaults.baseURL ?? '';
+    get baseUrl() {
+      return defaults.baseUrl ?? '';
     },
 
     async request<TResult>(spec: OvRequestSpec): Promise<TResult> {

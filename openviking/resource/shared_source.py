@@ -3,7 +3,7 @@
 """Shared-upload SOURCE references for durable resource ingestion.
 
 Unlike :mod:`openviking.resource.staged_source`, a shared upload already lives in
-durable VikingFS storage (``viking://upload/...``) with its own TTL cleanup, so
+durable VikingFS storage (``viking://buckets/temp/...``) with its own TTL cleanup, so
 the SOURCE phase does not copy it into a task-owned temp bundle. The API only
 validates and records a reference; the worker downloads the content once into a
 worker-local file for parsing. Ownership of the shared object stays with the
@@ -17,11 +17,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict
 
+from openviking.core.namespace import BUCKET_TEMP_ROOT
 from openviking.parse.accessors.base import LocalResource, SourceType
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
-
-_SHARED_UPLOAD_ROOT = "viking://upload"
+from openviking_cli.session.user_id import UserIdentifier
 
 
 def _write_bytes(path: str, content: bytes) -> None:
@@ -67,6 +67,7 @@ class SharedSource:
     temp_file_id: str
     content_uri: str
     account_id: str
+    user_id: str
     original_filename: str
     file_ext: str
     meta: Dict[str, Any]
@@ -81,17 +82,18 @@ class SharedSource:
         temp_file_id = data.get("temp_file_id")
         content_uri = data.get("content_uri")
         account_id = data.get("account_id")
+        user_id = data.get("user_id")
         original_filename = data.get("original_filename") or ""
         file_ext = data.get("file_ext") or ""
         meta = data.get("meta")
         if not isinstance(temp_file_id, str) or not temp_file_id.startswith("shared_"):
             raise ValueError("shared_source.temp_file_id must be a shared upload id")
-        if not isinstance(content_uri, str) or not content_uri.startswith(
-            f"{_SHARED_UPLOAD_ROOT}/"
-        ):
-            raise ValueError("shared_source.content_uri must live under the upload root")
+        if not isinstance(content_uri, str) or not content_uri.startswith(f"{BUCKET_TEMP_ROOT}/"):
+            raise ValueError("shared_source.content_uri must live under the temp bucket root")
         if not isinstance(account_id, str) or not account_id:
             raise ValueError("shared_source.account_id must be a non-empty string")
+        if not isinstance(user_id, str) or not user_id:
+            raise ValueError("shared_source.user_id must be a non-empty string")
         if not isinstance(original_filename, str):
             raise ValueError("shared_source.original_filename must be a string")
         if not isinstance(file_ext, str):
@@ -102,6 +104,7 @@ class SharedSource:
             temp_file_id=temp_file_id,
             content_uri=content_uri.rstrip("/"),
             account_id=account_id,
+            user_id=user_id,
             original_filename=original_filename,
             file_ext=file_ext,
             meta=dict(meta or {}),
@@ -125,13 +128,16 @@ async def materialize_shared_source(
     filename = shared.original_filename or f"resource{suffix}"
     local_path = local_root / Path(filename).name
     try:
-        internal_ctx = RequestContext(user=ctx.user, role=Role.ROOT)
+        owner_ctx = RequestContext(
+            user=UserIdentifier(shared.account_id, shared.user_id),
+            role=Role.USER,
+        )
         chunk_count = int(shared.meta.get("chunk_count") or 0)
         await copy_shared_upload_to_file(
             viking_fs,
             shared.content_uri,
             local_path,
-            internal_ctx,
+            owner_ctx,
             chunk_count=chunk_count,
         )
     except asyncio.CancelledError:

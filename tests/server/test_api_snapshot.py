@@ -351,6 +351,20 @@ async def test_restore_acl_and_reindex_identity(client_with_resource, service, m
     await service.fs.set_acl(file_uri, [], ctx=admin, acl_mode=AclMode.RESTRICTED)
     with pytest.raises(PermissionDeniedError):
         await service.fs.commit(message="unreadable descendant", paths=[root], ctx=reader)
+    with pytest.raises(PermissionDeniedError):
+        await service.fs.log(paths=[root], ctx=reader)
+    for caller_ctx, forbidden_uri in (
+        (reader, "viking://user"),
+        (admin, "viking://user"),
+        (writer, "viking://user/snapshot_writer"),
+        (writer, "viking://user/snapshot_writer/peers"),
+    ):
+        with pytest.raises(PermissionDeniedError):
+            await service.fs.log(paths=[forbidden_uri], ctx=caller_ctx)
+        with pytest.raises(PermissionDeniedError):
+            await service.fs.commit(
+                message="forbidden scope", paths=[forbidden_uri], ctx=caller_ctx
+            )
 
 
 @pytest.mark.parametrize("use_branch", [False, True])

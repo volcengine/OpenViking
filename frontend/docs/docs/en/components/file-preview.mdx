@@ -2,35 +2,27 @@
 
 A tabbed file preview that renders each file by its format, with a path breadcrumb, preview/source switching, text editing and actions you define.
 
-## When to use
+## Quick start
+
+Inspect `preview.yaml` below. Pass a filename and text to select the appropriate viewer. Set the container height to size the reading area.
+
+```tsx file="../../_demos/file-preview-local.tsx" preview
+
+```
+
+### When to use
 
 - You want to preview Markdown, code, JSON, tables, PDF, Office documents, images, audio and video in your app, with a path, tabs and an action area.
 - You want to switch between a file, a directory's summary levels (L0 abstract, L1 overview) and content of your own (a dashboard, a graph) in one area: they map to the `file`, `directory` and `content` tabs.
 - You want to decide where the data comes from, how it is saved and how navigation works: the component sends no requests and does not need `OpenVikingProvider`. When you use [FileBrowser](../modules/file-browser), the preview is already built in.
 
-## Import
+### Styles and setup
 
-FilePreview bundles the built-in FileViewer component and requires no optional `@ark-design/ui` peer dependency:
+Importing `@openviking/react/components/file-preview/style.css` includes both the preview shell and built-in viewer styles. Body colors follow host theme variables; see "Theme variables" below.
 
-```tsx
-import { FilePreview } from '@openviking/react/components/file-preview';
-import '@openviking/react/components/file-preview/style.css';
-```
+## More examples
 
-`style.css` already includes the FileViewer styles, so you need no separate import. The body's colors come from Arco theme variables, so load a color theme at your app entry; see "Theme variables" below.
-
-Use `FilePreviewLoading` with the same stylesheet to display the file preview’s loading state in a host content area. Give its container the available height so the indicator and label are centered.
-
-```tsx
-import { FilePreviewLoading } from '@openviking/react/components/file-preview';
-import '@openviking/react/components/file-preview/style.css';
-
-<FilePreviewLoading label="Loading content…" />;
-```
-
-## Examples
-
-### Basic usage
+### Preview multiple files
 
 The three tabs are an editable Markdown file, a native image preview and a content tab your app renders. Click a path level or a link in the body, or switch between preview and source; the result appears below the demo.
 
@@ -38,7 +30,7 @@ The three tabs are an editable Markdown file, a native image preview and a conte
 
 ```
 
-The demo renders its own toolbar through `slots.actions` with controls from the docs site; use your app's own buttons.
+The demo renders a custom toolbar through `slots.actions`; replace the buttons with your app's own controls.
 
 ### Content levels and images
 
@@ -49,10 +41,6 @@ The demo renders its own toolbar through `slots.actions` with controls from the 
 ```
 
 The demo uses fixed mock data; "Empty file" and "Image error" show those states.
-
-### Session transcripts
-
-When full content is readable, `source.fileName` is `messages.jsonl` and `source.path` identifies a native session file under `viking://user/<user>/sessions/<session>/` or `viking://~/sessions/<session>/` (including archives), preview mode shows role-labelled message bubbles with timestamps and IDs. Native `parts` containing text, tool results, image references and context references, and legacy string `content` are supported; text and line breaks are preserved. Image and context references show their original fields as readable text, including URL/detail and URI/context type/abstract; images are not loaded and resources are not opened automatically. Source mode retains the original JSONL. Large or truncated files retain normal admission behavior; other JSONL files and unsupported or conflicting records use the normal JSON preview without dropping parts.
 
 ### Injected actions
 
@@ -68,7 +56,7 @@ Demo commands wait 2 seconds; switch tabs or tick "Custom toolbar" while one run
 
 Editing hides the preview/source switch and keeps the editor in source mode. Saving or cancelling restores the normal preview actions.
 
-Choose a code file to try 44 grammars in CodeMirror 6, with line numbers, undo and Prism syntax highlighting.
+Choose a code file to try 44 grammars in CodeMirror 6, with line numbers, undo, and Prism syntax highlighting. Use `onEditingStateChange(editing, dirty)` to track active editing and unsaved changes; failed saves preserve the draft for retry.
 
 ```tsx file="../../_demos/file-preview-editing.tsx" preview
 
@@ -96,18 +84,18 @@ Supply host content and styles through the component-level `slots.errorFallback`
 
 ### FilePreview
 
-| Property          | Description                                                                                                | Type                                                                  | Default                              |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------ |
-| tabs              | Tab list, at least one; `kind` tells file, directory and content tabs apart                                | `readonly [FilePreviewTab, ...FilePreviewTab[]]`                      | Required                             |
-| activeKey         | Controlled active tab; the first tab is shown when none matches                                            | `string`                                                              | -                                    |
-| defaultActiveKey  | Initial tab when uncontrolled                                                                              | `string`                                                              | First tab                            |
-| toolbar           | Shows or hides the built-in controls of every tab; a tab cannot turn on a control switched off here        | `FilePreviewToolbarOptions`                                           | -                                    |
-| onActiveKeyChange | Called when the tab changes, with the new tab's `key`; when controlled, update `activeKey` yourself        | `(key: string) => void`                                               | -                                    |
-| slots             | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display) | `{ errorFallback?: ReactNode \| ((reset: () => void) => ReactNode) }` | -                                    |
-| labels            | Overrides interface text; a tab's own `labels` take precedence                                             | `FilePreviewLabels`                                                   | -                                    |
-| locale            | Formatting and layout only; copy follows [i18next](../guide/i18n)                                          | `'zh-CN' \| 'en-US'`                                                  | Inherited, otherwise follows i18next |
-| ref               | Gets the imperative handle to switch tabs and reach FileViewer                                             | `Ref<FilePreviewHandle>`                                              | -                                    |
-| className, style  | Appearance and layout; other HTML attributes are passed to the root element                                | HTML attributes                                                       | -                                    |
+| Property             | Description                                                                                                | Type                                                                | Default   |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------- |
+| tabs                 | Tab list, at least one; `kind` tells file, directory and content tabs apart                                | `readonly [FilePreviewTab, ...FilePreviewTab[]]`                    | Required  |
+| activeKey            | Requires onActiveChange. Omit defaultActiveKey.                                                            | `string`                                                            | -         |
+| defaultActiveKey     | Initial tab when uncontrolled                                                                              | `string`                                                            | First tab |
+| toolbar              | Combine tab and component exclusions via excludedActions.                                                  | `FilePreviewToolbarOptions`                                         | -         |
+| onActiveChange       | Requests a tab by key. In controlled mode the host updates activeKey.                                      | `(key: string) => void`                                             | -         |
+| slots                | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display) | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -         |
+| labels               | Overrides interface text; a tab's own `labels` take precedence                                             | `FilePreviewLabels`                                                 | -         |
+| ref                  | Gets the imperative handle to switch tabs and reach FileViewer                                             | `Ref<FilePreviewHandle>`                                            | -         |
+| className, style     | Root style and layout with accessibility, focus and keyboard attributes                                    | HTML attributes                                                     | -         |
+| onEditingStateChange | Notify the host when editing or unsaved changes change                                                     | `(editing: boolean, dirty: boolean) => void`                        | -         |
 
 ### FilePreviewTabBase
 
@@ -120,7 +108,7 @@ Fields shared by all three tabs. Content tabs have no header row, so `toolbar`, 
 | badge        | Positive count beside the title, capped at `99+`; `label` provides its tooltip and accessible description                      | `{ count: number; label: string }` | -                                                         |
 | icon         | Tab icon; omit it and the tab takes no icon space. For a per-format icon use `getFileTypeIcon` from `@openviking/react/icons`  | `ReactNode`                        | -                                                         |
 | disabled     | Disables the tab so it cannot be selected                                                                                      | `boolean`                          | `false`                                                   |
-| toolbar      | Hides built-in controls for this tab; it cannot turn on a control the top-level `toolbar` switched off                         | `FilePreviewToolbarOptions`        | -                                                         |
+| toolbar      | Combine tab and component exclusions via excludedActions.                                                                      | `FilePreviewToolbarOptions`        | -                                                         |
 | onOpenParent | File tabs: called after `operations.openParent` resolves, with the full URI of the clicked level; directory tabs never call it | `(uri: string) => void`            | -                                                         |
 | onCopyPath   | Called after the path is copied, with the same formatted path written to the clipboard                                         | `(path: string) => void`           | -                                                         |
 | labels       | Overrides text for this tab, taking precedence over the top-level `labels`                                                     | `Partial<FilePreviewLabels>`       | -                                                         |
@@ -129,23 +117,24 @@ Fields shared by all three tabs. Content tabs have no header row, so `toolbar`, 
 
 A tab that renders `source` by its format. It includes every field of `FilePreviewTabBase`.
 
-| Property       | Description                                                                                                                                                 | Type                                                          | Default  |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------- |
-| kind           | Tab kind, always `'file'`                                                                                                                                   | `'file'`                                                      | Required |
-| source         | The content and file information to preview; when `levels` has an enabled entry, the current level's `source` is rendered instead                           | `FilePreviewSource`                                           | Required |
-| emptyLabel     | Overrides the default empty body message.                                                                                                                   | `string`                                                      | -        |
-| loading        | The body is still being read: it shows a loading state while the tab row and path row stay, and `source` may be empty                                       | `boolean`                                                     | `false`  |
-| operations     | Asynchronous capabilities; a control whose method is missing is unavailable                                                                                 | `FilePreviewOperations`                                       | -        |
-| resources      | Companion resources matched by `key` against Markdown image targets, as relative paths or `viking://` URIs                                                  | `readonly FileViewerResource[]`                               | -        |
-| levels         | Content levels, each with its own `source`, `resources` and `editing`                                                                                       | `readonly FilePreviewLevel[]`                                 | -        |
-| activeLevelKey | Controlled content level; defaults to the first enabled level                                                                                               | `string`                                                      | -        |
-| videoDetails   | Video transcript and extracted frames                                                                                                                       | `FilePreviewFileTab['videoDetails']`                          | -        |
-| resolveImage   | Resolves a Markdown image target to an accessible URL; you own requests, cancellation and Blob URL cleanup                                                  | `(src: string, source: FilePreviewSource) => Promise<string>` | -        |
-| editing        | Editing capability; omit it for a read-only tab, since it alone decides whether a tab is editable. With `levels`, only the current level's `editing` counts | `FilePreviewEditing`                                          | -        |
-| actions        | Your commands in the header row, as an array or a function of the context; see Notes                                                                        | `FilePreviewActionSource`                                     | -        |
-| onLevelChange  | Called when the level changes, with the new level's `key`; when controlled, update `activeLevelKey` yourself                                                | `(key: string) => void`                                       | -        |
-| onOpenUri      | Called after `operations.openUri` opens a Markdown link, with the clicked target                                                                            | `(uri: string) => void`                                       | -        |
-| slots          | Slots for the header row, footer and states                                                                                                                 | `FilePreviewFileTabSlots`                                     | -        |
+| Property            | Description                                                                                                                                                 | Type                                                          | Default  |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------- |
+| kind                | Tab kind, always `'file'`                                                                                                                                   | `'file'`                                                      | Required |
+| source              | The content and file information to preview; when `levels` has an enabled entry, the current level's `source` is rendered instead                           | `FilePreviewSource`                                           | Required |
+| emptyLabel          | Overrides the default empty body message.                                                                                                                   | `string`                                                      | -        |
+| loading             | The body is still being read: it shows a loading state while the tab row and path row stay, and `source` may be empty                                       | `boolean`                                                     | `false`  |
+| operations          | Asynchronous capabilities; a control whose method is missing is unavailable                                                                                 | `FilePreviewOperations`                                       | -        |
+| resources           | Companion resources matched by `key` against Markdown image targets, as relative paths or `viking://` URIs                                                  | `readonly FileViewerResource[]`                               | -        |
+| levels              | Content levels, each with its own `source`, `resources` and `editing`                                                                                       | `readonly FilePreviewLevel[]`                                 | -        |
+| activeLevelKey      | Controlled content level; defaults to the first enabled level                                                                                               | `string`                                                      | -        |
+| videoDetails        | Video transcript and extracted frames                                                                                                                       | `FilePreviewFileTab['videoDetails']`                          | -        |
+| resolveImage        | Resolves a Markdown image target to an accessible URL; you own requests, cancellation and Blob URL cleanup                                                  | `(src: string, source: FilePreviewSource) => Promise<string>` | -        |
+| editing             | Editing capability; omit it for a read-only tab, since it alone decides whether a tab is editable. With `levels`, only the current level's `editing` counts | `FilePreviewEditing`                                          | -        |
+| actions             | Your commands in the header row, as an array or a function of the context; see Notes                                                                        | `FilePreviewActionSource`                                     | -        |
+| onActiveLevelChange | Called when the level changes, with the new level's `key`; when controlled, update `activeLevelKey` yourself                                                | `(key: string) => void`                                       | -        |
+| onOpenUri           | Called after `operations.openUri` opens a Markdown link, with the clicked target                                                                            | `(uri: string) => void`                                       | -        |
+| slots               | Slots for the header row, footer and states                                                                                                                 | `FilePreviewFileTabSlots`                                     | -        |
+| loadImageGallery    | Load sibling images on opening the lightbox. Loaders receive an abort signal.                                                                               | `FilePreviewFileTab['loadImageGallery']`                      | -        |
 
 #### videoDetails
 
@@ -177,25 +166,25 @@ Renders below a video source. The host supplies transcript entries and frames in
 | src      | Accessible image URL; selecting the image opens an enlarged preview                   | `string`  | -        |
 | failed   | Marks a failed download; when loading finishes, any failed frame shows a retry action | `boolean` | `false`  |
 
-The host owns requests, cancellation and image URL cleanup. In `onLoadFrames`, update `framesLoading` and each frame's `src` or `failed` value; retrying calls the same callback. An image load or decode failure hides the thumbnail and closes its enlarged preview. In `onFrameError`, clear the matching `src` and mark the frame `failed`; ignore the event if the frame already has a different URL. FileBrowser handles this invalidation and downloads the failed frame again on retry. It loads frame images on demand and keeps discovered frames available while the transcript loads or if its request or parsing fails.
+The host owns requests, cancellation, and image URL cleanup. In `onLoadFrames`, update `framesLoading` and each frame's `src` or `failed` value; retrying calls the same callback. An image load or decode failure hides the thumbnail and closes its enlarged preview; in `onFrameError`, clear the matching `src` and mark the frame `failed`. Frames load on demand and remain accessible while transcripts load or fail.
 
 ### FilePreviewDirectoryTab
 
 A directory's summary levels, for example an L0 abstract and an L1 overview. It includes every field of `FilePreviewTabBase`. Summaries are read-only and have no `editing`.
 
-| Property            | Description                                                                                                    | Type                                                                   | Default     |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------- |
-| kind                | Tab kind, always `'directory'`                                                                                 | `'directory'`                                                          | Required    |
-| levels              | Summary levels, at least one; with more than one, a tab switch appears below the header row                    | `readonly [FilePreviewDirectoryLevel, ...FilePreviewDirectoryLevel[]]` | Required    |
-| loading             | The summary is still being read: the body shows the built-in loading state and the level switch waits for data | `boolean`                                                              | `false`     |
-| activeLevelKey      | Controlled active level                                                                                        | `string`                                                               | -           |
-| defaultLevelKey     | Initial level when uncontrolled                                                                                | `string`                                                               | First level |
-| resources           | Companion resources shared by all levels; a level's own `resources` take precedence                            | `readonly FileViewerResource[]`                                        | -           |
-| resolveImage        | Resolves Markdown image targets of the current level, with the same rules as file tabs                         | `(src: string, source: FilePreviewSource) => Promise<string>`          | -           |
-| operations          | Asynchronous capabilities; directory tabs support `openParent` and `openUri`                                   | `FilePreviewOperations`                                                | -           |
-| actions             | Your commands in the header row; `source` and `path` in the context point to the current level                 | `FilePreviewActionSource`                                              | -           |
-| onActiveLevelChange | Called when the level changes, with the new level's `key`                                                      | `(key: string) => void`                                                | -           |
-| slots               | Slots for the header row, footer and states, the same as file tabs                                             | `FilePreviewFileTabSlots`                                              | -           |
+| Property              | Description                                                                                                    | Type                                                                   | Default     |
+| --------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------- |
+| kind                  | Tab kind, always `'directory'`                                                                                 | `'directory'`                                                          | Required    |
+| levels                | Summary levels, at least one; with more than one, a tab switch appears below the header row                    | `readonly [FilePreviewDirectoryLevel, ...FilePreviewDirectoryLevel[]]` | Required    |
+| loading               | The summary is still being read: the body shows the built-in loading state and the level switch waits for data | `boolean`                                                              | `false`     |
+| activeLevelKey        | Controlled active level                                                                                        | `string`                                                               | -           |
+| defaultActiveLevelKey | Initial level when uncontrolled                                                                                | `string`                                                               | First level |
+| resources             | Companion resources shared by all levels; a level's own `resources` take precedence                            | `readonly FileViewerResource[]`                                        | -           |
+| resolveImage          | Resolves Markdown image targets of the current level, with the same rules as file tabs                         | `(src: string, source: FilePreviewSource) => Promise<string>`          | -           |
+| operations            | Asynchronous capabilities; directory tabs support `openParent` and `openUri`                                   | `FilePreviewOperations`                                                | -           |
+| actions               | Your commands in the header row; `source` and `path` in the context point to the current level                 | `FilePreviewActionSource`                                              | -           |
+| onActiveLevelChange   | Called when the level changes, with the new level's `key`                                                      | `(key: string) => void`                                                | -           |
+| slots                 | Slots for the header row, footer and states, the same as file tabs                                             | `FilePreviewFileTabSlots`                                              | -           |
 
 ### FilePreviewContentTab
 
@@ -207,6 +196,8 @@ Shows content of your own, such as a dashboard or a graph. It includes every fie
 | title            | What the tab row shows; a content tab has no file name to fall back to               | `ReactNode` | Required |
 | content          | The tab body, filling everything below the tab row; you own its layout and scrolling | `ReactNode` | Required |
 | hideWhileEditing | Hides this tab while a file is being edited                                          | `boolean`   | `false`  |
+
+:::details Sources and levels
 
 ### FilePreviewSource
 
@@ -247,6 +238,10 @@ One summary level of a directory tab's `levels`.
 | emptyLabel | Overrides the default empty body message.                                      | `string`                        | -        |
 | resources  | Companion resources of this level; the tab's `resources` are used when omitted | `readonly FileViewerResource[]` | -        |
 
+:::
+
+:::details Actions, editing and slots
+
 ### FilePreviewOperations
 
 The component calls these methods to carry out an operation, and fires the matching `onOpenParent` or `onOpenUri` only after the promise resolves; a rejection is silent and notifies nothing.
@@ -282,36 +277,34 @@ The component calls these methods to carry out an operation, and fires the match
 
 ### FilePreviewToolbarOptions
 
-A control set to `false` stays hidden even when a tab supplies the capability; a tab's `toolbar` can only hide controls the top level allows.
+Actions excluded on the component or tab remain hidden.
 
-| Property   | Description                                                                      | Type      | Default |
-| ---------- | -------------------------------------------------------------------------------- | --------- | ------- |
-| copyPath   | Copy-path button beside the path; shown when a path exists                       | `boolean` | `true`  |
-| viewSwitch | Preview/source switch, shown outside editing when the format supports both views | `boolean` | `true`  |
-| edit       | Edit button; shown when the current file or level supplies `editing`             | `boolean` | `true`  |
+| Property        | Description                                | Type                                                | Default |
+| --------------- | ------------------------------------------ | --------------------------------------------------- | ------- |
+| excludedActions | Hide actions without changing permissions. | `readonly ('copyPath' \| 'viewSwitch' \| 'edit')[]` | []      |
 
 ### FilePreviewHeaderSlots
 
 Slots of the header row and the footer.
 
-| Property     | Description                                                                                                                                          | Type                                                        | Default |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------- |
-| actions      | Replaces the default toolbar, including Save and Cancel while editing; `null` hides the whole action area, and a function receives the context       | `ReactNode \| ((actions: FilePreviewActions) => ReactNode)` | -       |
-| extraActions | Nodes appended to the end of the default toolbar; hidden while editing and not rendered when `actions` is set                                        | `ReactNode`                                                 | -       |
-| titleExtra   | Extra content beside the path, such as a permission tag, a status badge or a version label; the component does not interpret it                      | `ReactNode`                                                 | -       |
-| footer       | Supplementary information below the body, such as the update time or a parsing note, outside the scrolling area, with children aligned to both sides | `ReactNode`                                                 | -       |
+| Property     | Description                                                                                                                                          | Type                                                 | Default |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------- |
+| actions      | Replace the default actions. Pass null to hide them.                                                                                                 | `ComponentType<FilePreviewActionsSlotProps> \| null` | -       |
+| extraActions | Nodes appended to the end of the default toolbar; hidden while editing and not rendered when `actions` is set                                        | `ReactNode`                                          | -       |
+| titleExtra   | Extra content beside the path, such as a permission tag, a status badge or a version label; the component does not interpret it                      | `ReactNode`                                          | -       |
+| footer       | Supplementary information below the body, such as the update time or a parsing note, outside the scrolling area, with children aligned to both sides | `ReactNode`                                          | -       |
 
 ### FilePreviewFileTabSlots
 
 Includes every field of `FilePreviewHeaderSlots`, plus replacements for the loading, failure and unsupported-format states; the built-in states are used when omitted. A render function receives the current body’s retry action: retry loading after a read failure, or retry rendering after a rendering failure.
 
-| Property            | Description                                                                                                                                  | Type                                              | Default |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------- |
-| loadingFallback     | Replacement while reading; also used when `loading` is `true`                                                                                | `ReactNode`                                       | -       |
-| errorFallback       | Replaces read or render failures, overriding the component-level error slot                                                                  | `ReactNode \| ((reset: () => void) => ReactNode)` | -       |
-| unsupportedFallback | Replacement when the format cannot be previewed; it takes over the whole unsupported state, so FileViewer's download entry no longer appears | `ReactNode`                                       | -       |
-| confirmFallback     | Replacement component for the large-file confirmation, receiving `onConfirm`, `onCancel` and more                                            | `ComponentType<ConfirmSlotProps>`                 | -       |
-| downloadFallback    | Replacement component when inline preview is impossible, receiving `onDownload`, `onRetry` and more                                          | `ComponentType<DownloadSlotProps>`                | -       |
+| Property            | Description                                                                                                                                  | Type                                                  | Default |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------- |
+| loadingFallback     | Replacement while reading; also used when `loading` is `true`                                                                                | `ReactNode`                                           | -       |
+| errorFallback       | Replaces read or render failures, overriding the component-level error slot                                                                  | `ComponentType<ErrorFallbackSlotProps> \| null`       | -       |
+| unsupportedFallback | Replacement when the format cannot be previewed; it takes over the whole unsupported state, so FileViewer's download entry no longer appears | `ReactNode`                                           | -       |
+| confirmFallback     | Replacement component for the large-file confirmation, receiving `onConfirm`, `onCancel` and more                                            | `ComponentType<FilePreviewConfirmFallbackSlotProps>`  | -       |
+| downloadFallback    | Replacement component when inline preview is impossible, receiving `onDownload`, `onRetry` and more                                          | `ComponentType<FilePreviewDownloadFallbackSlotProps>` | -       |
 
 ### FilePreviewActions
 
@@ -335,48 +328,50 @@ The context the component passes to an `actions` function and a `slots.actions` 
 | canCopyPath   | Whether there is a path to copy                                                                                              | `boolean`                             | -       |
 | copyPath      | Copies the path, resolving to `true` on success                                                                              | `() => Promise<boolean>`              | -       |
 
+:::
+
+:::details Labels, handles and other types
+
 ### FilePreviewLabels
 
 Every field is an optional `string`; omitted fields use the default text of the current language.
 
-| Property               | Description                                                                                                          | Type     | Default                                                    |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------- |
-| previewImage           | Accessible name of the enlarge-image button, followed by the file name                                               | `string` | `'Enlarge image'`                                          |
-| closePreview           | Text of the close button in the enlarged-image dialog                                                                | `string` | `'Close preview'`                                          |
-| showHiddenPath         | Accessible name of the "…" button that holds the collapsed breadcrumb levels                                         | `string` | `'Show hidden path levels'`                                |
-| copyPath               | Hint and accessible name of the copy-path button                                                                     | `string` | `'Copy path'`                                              |
-| copied                 | Feedback after the path is copied                                                                                    | `string` | `'Node path copied'`                                       |
-| copyFailed             | Feedback when copying the path fails                                                                                 | `string` | `'Could not copy'`                                         |
-| moreActions            | Hint and accessible name of the "…" button that holds collapsed commands                                             | `string` | `'More actions'`                                           |
-| actionFailed           | Message when an injected command fails, followed by the error message                                                | `string` | `'The action failed'`                                      |
-| previewMode            | Text of "Preview" in the view switch                                                                                 | `string` | `'Preview'`                                                |
-| sourceMode             | Text of "Source" in the view switch                                                                                  | `string` | `'Source'`                                                 |
-| viewSwitch             | Accessible name of the view switch group                                                                             | `string` | `'View mode'`                                              |
-| edit                   | Hint and accessible name of the edit button                                                                          | `string` | `'Edit'`                                                   |
-| editFile               | The component never renders this text, so setting it has no effect                                                   | `string` | `'Edit file'`                                              |
-| save                   | Text of the Save button while editing                                                                                | `string` | `'Save'`                                                   |
-| editorLoadFailed       | Message shown when the editor fails to load                                                                          | `string` | `'Failed to load the editor'`                              |
-| highlightFailed        | Message shown when syntax highlighting fails to load                                                                 | `string` | `'Failed to load syntax highlighting'`                     |
-| editor                 | Accessible name of the editing text box                                                                              | `string` | `'Edit content'`                                           |
-| leaveEditing           | Text of the Cancel button while editing; also used by the button that leaves editing after a failed read             | `string` | `'Cancel'`                                                 |
-| retry                  | Text of the Retry button                                                                                             | `string` | `'Retry'`                                                  |
-| loadFailed             | Message when reading the file fails; also used when reading for edit fails                                           | `string` | `'Failed to load the file'`                                |
-| saveFailed             | Message when saving fails                                                                                            | `string` | `'Failed to save'`                                         |
-| discardTitle           | Discard confirmation title                                                                                           | `string` | `'Discard unsaved changes?'`                               |
-| discardDescription     | Explains what leaving discards                                                                                       | `string` | `'Changes to this file will be lost if you leave.'`        |
-| keepEditing            | Keeps the draft open                                                                                                 | `string` | `'Keep editing'`                                           |
-| discardDraft           | Discards the draft and continues                                                                                     | `string` | `'Discard and leave'`                                      |
-| versionNoteTitle       | Version note dialog title                                                                                            | `string` | `'Add a version note'`                                     |
-| versionNoteLabel       | Version note field label                                                                                             | `string` | `'Description'`                                            |
-| versionNotePlaceholder | Version note placeholder                                                                                             | `string` | `'Describe this version'`                                  |
-| versionNoteCancel      | Cancels version confirmation and keeps the draft                                                                     | `string` | `'Cancel'`                                                 |
-| versionNoteConfirm     | Confirms the version note                                                                                            | `string` | `'Confirm'`                                                |
-| versionNotCreated      | Shown when the body was saved but no version was created                                                             | `string` | `'The file was saved, but a new version was not created.'` |
-| unsupported            | Message when there is no usable source; the unsupported-format message comes from FileViewer in the current `locale` | `string` | `'Preview is not supported for this format'`               |
-| loading                | Loading message                                                                                                      | `string` | `'Loading…'`                                               |
-| fileEmpty              | Message when `content` is an empty string                                                                            | `string` | `'This file is empty'`                                     |
-| noContent              | The component never renders this text, so setting it has no effect                                                   | `string` | `'No content to show'`                                     |
-| truncated              | Message when `source.truncated` is `true`                                                                            | `string` | `'Only part of the content is shown'`                      |
+| Property               | Description                                                                                                                          | Type     | Default                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------- | ---------------------------------------------------------- |
+| previewImage           | Accessible name of the enlarge-image button, followed by the file name                                                               | `string` | `'Enlarge image'`                                          |
+| closePreview           | Text of the close button in the enlarged-image dialog                                                                                | `string` | `'Close preview'`                                          |
+| showHiddenPath         | Accessible name of the "…" button that holds the collapsed breadcrumb levels                                                         | `string` | `'Show hidden path levels'`                                |
+| copyPath               | Hint and accessible name of the copy-path button                                                                                     | `string` | `'Copy path'`                                              |
+| copied                 | Feedback after the path is copied                                                                                                    | `string` | `'Node path copied'`                                       |
+| copyFailed             | Feedback when copying the path fails                                                                                                 | `string` | `'Could not copy'`                                         |
+| moreActions            | Hint and accessible name of the "…" button that holds collapsed commands                                                             | `string` | `'More actions'`                                           |
+| actionFailed           | Message when an injected command fails, followed by the error message                                                                | `string` | `'The action failed'`                                      |
+| previewMode            | Text of "Preview" in the view switch                                                                                                 | `string` | `'Preview'`                                                |
+| sourceMode             | Text of "Source" in the view switch                                                                                                  | `string` | `'Source'`                                                 |
+| viewSwitch             | Accessible name of the view switch group                                                                                             | `string` | `'View mode'`                                              |
+| edit                   | Hint and accessible name of the edit button                                                                                          | `string` | `'Edit'`                                                   |
+| save                   | Text of the Save button while editing                                                                                                | `string` | `'Save'`                                                   |
+| editorLoadFailed       | Message shown when the editor fails to load                                                                                          | `string` | `'Failed to load the editor'`                              |
+| highlightFailed        | Message shown when syntax highlighting fails to load                                                                                 | `string` | `'Failed to load syntax highlighting'`                     |
+| editor                 | Accessible name of the editing text box                                                                                              | `string` | `'Edit content'`                                           |
+| leaveEditing           | Text of the Cancel button while editing; also used by the button that leaves editing after a failed read                             | `string` | `'Cancel'`                                                 |
+| retry                  | Text of the Retry button                                                                                                             | `string` | `'Retry'`                                                  |
+| loadFailed             | Message when reading the file fails; also used when reading for edit fails                                                           | `string` | `'Failed to load the file'`                                |
+| saveFailed             | Message when saving fails                                                                                                            | `string` | `'Failed to save'`                                         |
+| discardTitle           | Discard confirmation title                                                                                                           | `string` | `'Discard unsaved changes?'`                               |
+| discardDescription     | Explains what leaving discards                                                                                                       | `string` | `'Changes to this file will be lost if you leave.'`        |
+| keepEditing            | Keeps the draft open                                                                                                                 | `string` | `'Keep editing'`                                           |
+| discardDraft           | Discards the draft and continues                                                                                                     | `string` | `'Discard and leave'`                                      |
+| versionNoteTitle       | Version note dialog title                                                                                                            | `string` | `'Add a version note'`                                     |
+| versionNoteLabel       | Version note field label                                                                                                             | `string` | `'Description'`                                            |
+| versionNotePlaceholder | Version note placeholder                                                                                                             | `string` | `'Describe this version'`                                  |
+| versionNoteCancel      | Cancels version confirmation and keeps the draft                                                                                     | `string` | `'Cancel'`                                                 |
+| versionNoteConfirm     | Confirms the version note                                                                                                            | `string` | `'Confirm'`                                                |
+| versionNotCreated      | Shown when the body was saved but no version was created                                                                             | `string` | `'The file was saved, but a new version was not created.'` |
+| unsupported            | Message when there is no usable source; the unsupported-format message comes from FileViewer in the current the application language | `string` | `'Preview is not supported for this format'`               |
+| loading                | Loading message                                                                                                                      | `string` | `'Loading…'`                                               |
+| fileEmpty              | Message when `content` is an empty string                                                                                            | `string` | `'This file is empty'`                                     |
+| truncated              | Message when `source.truncated` is `true`                                                                                            | `string` | `'Only part of the content is shown'`                      |
 
 #### Video labels
 
@@ -398,6 +393,7 @@ Obtained through `ref`, to switch tabs and reach FileViewer imperatively.
 | setActiveTab    | Switches to the given tab. Returns `false` if the tab is missing, disabled or already active, if a save is running, or while a discard decision is pending                       | `(key: string) => boolean`          | -       |
 | confirmLeave    | Asks whether to discard a modified draft. Returns `true` when there are no unsaved changes and `false` during a save or confirmation already in progress                         | `() => boolean \| Promise<boolean>` | -       |
 | getActiveTab    | Returns the `key` of the active tab                                                                                                                                              | `() => string`                      | -       |
+| getEditor       | Read the committed draft, path and editing state in an event handler. Call save() to save.                                                                                       | `FilePreviewHandle["getEditor"]`    | -       |
 | getViewerHandle | Returns the FileViewer handle of the active file tab for paging, search and zoom; `null` when the active tab is not a file tab, is an image or video, or FileViewer is not ready | `() => ViewerHandle \| null`        | -       |
 
 If the user confirms discarding a draft, `setActiveTab` resumes the switch. Before changing a controlled tab or leaving the page, a host can call `await previewRef.current?.confirmLeave()` and proceed on `true`.
@@ -410,7 +406,11 @@ If the user confirms discarding a draft, `setActiveTab` resumes the switch. Befo
 - `FilePreviewViewMode`: `'preview' | 'source'`.
 - `FilePreviewComponent`: the type of `FilePreview`, whose `ref` is a `FilePreviewHandle`.
 
+:::
+
 ## Notes
+
+:::details Layout, formats and paths
 
 ### Tabs and layout
 
@@ -418,9 +418,9 @@ If the user confirms discarding a draft, `setActiveTab` resumes the switch. Befo
 - Lazy loading: FileViewer loads when a file body first renders, and importing the component neither loads it nor touches `window` or `document`.
 - Content tabs: they have no header row and no `slots`, and the component adds no wrapper or scrolling around `content`, so put any toolbar, title and scroll container inside it.
 - Directory tabs: summaries are read-only and have no `editing`; with only one level, the level switch is hidden.
-- Two kinds of `levels`: a file tab's `levels` appear as a button group below the path row, each level may supply its own `editing`, and the callback is `onLevelChange`; a directory tab's `levels` appear as underlined tabs below the header row, and the callback is `onActiveLevelChange`.
+- Two kinds of `levels`: a file tab's `levels` appear as a button group below the path row, each level may supply its own `editing`, and the callback is `onActiveLevelChange`; a directory tab's `levels` appear as underlined tabs below the header row, and the callback is `onActiveLevelChange`.
 - Keyboard: the tab row and a directory tab's level switch respond to the arrow keys, Home and End; every tab is disabled while a save runs.
-- Exports: the component and its types (`FileViewerResource`, `ViewerHandle`, `ConfirmSlotProps`, `DownloadSlotProps`, etc.) come from `@openviking/react/components/file-preview`, and the package root does not export `FilePreview`.
+- Exports: the component and its types (`FileViewerResource`, `ViewerHandle`, `FilePreviewConfirmFallbackSlotProps`, `FilePreviewDownloadFallbackSlotProps`, etc.) come from `@openviking/react/components/file-preview`, and the package root does not export `FilePreview`.
 
 ### Content and formats
 
@@ -443,9 +443,9 @@ If the user confirms discarding a draft, `setActiveTab` resumes the switch. Befo
   <h2 id="details">Details</h2>
   ```
 
-- JSON logs: `.json` and `.jsonl` render as a JSON tree; render structured files that need their own view, such as session logs, in a content tab.
+- JSON and session transcripts: ordinary `.json` / `.jsonl` files render as a JSON tree; when full content is readable with `source.fileName === 'messages.jsonl'` under `viking://user/<user>/sessions/<session>/` or `viking://~/sessions/<session>/`, preview mode renders role-labelled message bubbles (source mode keeps raw JSONL). Use a `content` tab for other custom structured views.
 - Large files: the component does not check file size; FileViewer shows a confirmation state when it needs one, and `slots.confirmFallback` replaces it. Limit the length of editable text in `editing`.
-- Extras: previous/next image and neighbor preloading are not part of the component; compose them outside the preview, or inject them through `slots.actions` and `slots.footer`.
+- Image gallery: supply `loadImageGallery` on a file tab to browse sibling images in the lightbox; compose other page-level controls outside the preview or via `slots.actions` and `slots.footer`.
 - FileViewer's own controls: the component hides its download, fullscreen, paging, search and zoom controls; use `getViewerHandle()` for paging, search and zoom, and an injected action for download.
 
 ### Path and breadcrumb
@@ -458,11 +458,13 @@ If the user confirms discarding a draft, `setActiveTab` resumes the switch. Befo
 - Overflow: when the path does not fit, the levels after the first move into a "…" menu, and only if that is still too wide does the first level collapse too; the menu entries also call `operations.openParent`.
 - Copy path: Viking URI paths decode readable text while retaining escapes for reserved characters. After copying succeeds, the button shows a checkmark and a bubble above it shows a green checkmark with `labels.copied`. The feedback resets after 1.5 seconds without adding text to the path row. Copying uses `navigator.clipboard`, which needs a secure context (HTTPS or localhost); a failure shows `labels.copyFailed` and does not call `onCopyPath`.
 
+:::
+
+:::details Editing, states and highlighting
+
 ### Actions and editing
 
-- Editor loading: CodeMirror 6 loads on first edit. Prism grammars load on demand based on `source.fileType`, the file extension or the filename; unknown formats remain editable as plain text.
-- Shared highlighting: the editor and FileViewer use `prismjs`. When the consumer resolves them to the same version, they share the core and language modules; no CodeMirror language grammars are loaded.
-- Highlight updates: full-document highlighting runs after a 100 ms typing debounce. If the editor or highlighting fails to load, the draft and a Retry control remain available after the notification closes.
+- Editor loading: CodeMirror 6 and Prism grammars load on demand on first edit, with unknown formats editable as plain text; if loading fails, the draft is preserved with a Retry action.
 
 - Presentation: no commands show no entry, one command is an icon button, and two or more collapse into a "…" menu.
 - Groups: consecutive single commands form one group, each nonempty array is its own group, and empty arrays are ignored without splitting their neighbors; dividers separate groups.
@@ -470,12 +472,12 @@ If the user confirms discarding a draft, `setActiveTab` resumes the switch. Befo
 - Locking: a resource's injected commands stay locked while one runs, across tab or level switches and `slots.actions` replacement; other resources and other component instances are unaffected. A resource is identified by `source.path`, or by the tab's `key` and `fileName` when there is no path.
 - While editing: injected commands and `slots.extraActions` are hidden, the toolbar shows Save and Cancel, and the view switch is disabled.
 - Replacing the toolbar: `slots.actions` replaces the default toolbar together with Save and Cancel, so render them yourself with `startEditing`, `saveEditing` and `cancelEditing` from the context.
-- Operation feedback: a thrown or rejected action shows its name and reason in a dismissible Notification. Notifications support [copying error details](../guide/getting-started#copying-error-details). Copy-path failures use Toast.
+- Operation feedback: a thrown or rejected action shows its name and reason in a dismissible Notification. Notifications support [copying error details](../guide/client#request-failure-notices-and-copying-error-details). Copy-path failures use Toast.
 - Editing flow: Edit opens the source view with a text box, and saving or cancelling returns to the preview. While saving, switching tabs or levels and duplicate saves are blocked, and a failed save keeps the draft and shows `labels.saveFailed` and the original reason in a Notification.
 
 ### Text and states
 
-- Scope of `labels`: it overrides only text the component renders itself; text rendered by FileViewer (large-file confirmation, unsupported-format messages, messages inside each renderer) follows `locale` and cannot be overridden one by one.
+- Scope of `labels`: it overrides only text the component renders itself; text rendered by FileViewer (large-file confirmation, unsupported-format messages, messages inside each renderer) follows the application language and cannot be overridden one by one.
 - Replacing it wholesale: to customize FileViewer's states, replace them with `confirmFallback`, `unsupportedFallback` and `downloadFallback` in `slots`.
 - Images and video: they also use `loadingFallback` and `errorFallback`, and use `unsupportedFallback` when there is no source.
 - Unsupported formats: passing `unsupportedFallback` takes over the whole unsupported state, so the download entry FileViewer would offer no longer appears.
@@ -501,6 +503,10 @@ If the user confirms discarding a draft, `setActiveTab` resumes the switch. Befo
 | Docker / Makefile / Nginx           | `dockerfile`, `Dockerfile.*`, `makefile`, `GNUmakefile`, `nginx`       |
 | WebAssembly text                    | `wat`, `wasm`                                                          |
 | Diff                                | `diff`, `patch`                                                        |
+
+:::
+
+:::details Theme variables
 
 ## Theme variables
 
@@ -541,7 +547,9 @@ To adjust only this component, override `--ov-ui-file-preview-*` on its root:
 | `--ov-ui-radius`                    | Corner radius of breadcrumb menu items             | `6px`                         |
 | `--ov-ui-font-mono`                 | Font of the path and the editor                    | `ui-monospace, monospace`     |
 
-The body is rendered by the built-in FileViewer, and its colors mostly come from Arco's `--color-*` and `--primary-*` variables. Load an Arco color theme at your app entry, such as `@ark-design/ui/styles/aml-theme.css` or `@arco-design/web-react/dist/css/arco.css`; without one the variables have no value and the body's color styles do not apply. In dark mode also set `arco-theme="dark"` on `<body>`, together with `.dark` on `<html>`.
+The body is rendered by the built-in FileViewer, and its colors mostly come from Arco's `--color-*` and `--primary-*` variables. Load an Arco color theme at your app entry, such as `@arco-design/web-react/dist/css/arco.css`; without one the variables have no value and the body's color styles do not apply. In dark mode also set `arco-theme="dark"` on `<body>`, together with `.dark` on `<html>`.
+
+:::
 
 ## Analytics
 

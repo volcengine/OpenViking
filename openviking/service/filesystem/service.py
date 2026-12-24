@@ -52,17 +52,39 @@ from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import RequestContext, Role
 from openviking.server.user_config import ResolvedPrivacyConfig
-from openviking.service.task.tracker import run_tracked_operation
+from openviking.service.filesystem.directory_expire.calendar import CalendarCleanup
+from openviking.service.filesystem.directory_expire.memory import MemoryBucketCleanup
+from openviking.service.filesystem.directory_expire.message import DirectoryTaskMessage
+from openviking.service.filesystem.directory_expire.scopes import (
+    DIRECTORY_EXPIRE_TASK_TYPE,
+    DIRECTORY_TASK_RESOURCE_ID,
+    DirectoryTaskScope,
+    ScopeStats,
+    compute_cutoff_ms,
+    normalize_scope,
+    parse_older_than_days,
+    resolve_scopes,
+)
+from openviking.service.filesystem.directory_expire.sessions import SessionCleanup
+from openviking.service.filesystem.directory_expire.temp import TempBucketCleanup
+from openviking.service.task.tracker import (
+    TaskAlreadyActive,
+    TaskRecord,
+    get_task_tracker,
+    run_tracked_operation,
+)
 from openviking.service.task.tracker_concurrency import run_to_completion
-from openviking.service.task.work_index import detach_task_context
+from openviking.service.task.work_index import bind_task_context, detach_task_context
 from openviking.session.memory.account_templates import (
     validate_account_memory_template_transfer,
 )
 from openviking.session.memory.utils.content_visibility import visible_content
 from openviking.storage.abstract_overview import (
     body_for_preview,
+    ensure_resource_parent_directories,
     is_abstract_overview_uri,
     render_abstract_overview,
+    write_default_directory_abstract,
 )
 from openviking.storage.acl import AclAction, AclMode, AclSpec
 from openviking.storage.content_write import ContentWriteCoordinator
@@ -95,6 +117,7 @@ from openviking_cli.exceptions import (
     PermissionDeniedError,
     ResourceExhaustedError,
 )
+from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import VikingURI, get_logger
 
 logger = get_logger(__name__)
@@ -163,6 +186,7 @@ def _visible_grep_content(content: str, uri: str) -> str:
 
 if TYPE_CHECKING:
     from openviking.resource.watch_manager import WatchManager
+    from openviking.service.session.service import SessionService
     from openviking.storage import VikingDBManager
     from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 
@@ -178,6 +202,7 @@ class FSService:
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
         watch_manager: Optional["WatchManager"] = None,
         semantic_processor: Optional["SemanticProcessor"] = None,
+        sessions: Optional["SessionService"] = None,
     ):
         self._viking_fs = viking_fs
         self._vikingdb = vikingdb
@@ -187,6 +212,7 @@ class FSService:
         )
         self._watch_manager = watch_manager
         self._semantic_processor = semantic_processor
+        self._sessions = sessions
 
     def set_dependencies(
         self,
@@ -196,6 +222,7 @@ class FSService:
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
         watch_manager: Optional["WatchManager"] = None,
         semantic_processor: Optional["SemanticProcessor"] = None,
+        sessions: Optional["SessionService"] = None,
     ) -> None:
         """Set service dependencies (for deferred initialization)."""
         self._viking_fs = viking_fs
@@ -206,6 +233,7 @@ class FSService:
         )
         self._watch_manager = watch_manager
         self._semantic_processor = semantic_processor
+        self._sessions = sessions
 
     def _ensure_initialized(self) -> VikingFS:
         """Ensure VikingFS is initialized."""
@@ -545,7 +573,7 @@ class FSService:
         validate_item_declaration(as_item, item_attrs)
         viking_fs = self._ensure_initialized()
         self._reject_storage_internal_target(uri)
-        directory_uri, abstract_uri = self._resolve_directory_uris(uri)
+        directory_uri = VikingURI(uri).join(".abstract.md").parent.uri
         namespace_policy = namespace_policy_for_uri(directory_uri)
         await viking_fs._ensure_access(directory_uri, ctx, action=AclAction.WRITE)
         file_only = namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY
@@ -584,40 +612,18 @@ class FSService:
                 if as_item
                 else (None, None)
             )
+            await ensure_resource_parent_directories(viking_fs, directory_uri, ctx=ctx)
             await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
             if file_only:
                 return None
 
-            abstract = self._normalize_directory_description(description) or (
-                f"# {uri_leaf_name(directory_uri)}"
-            )
-            await viking_fs.write_file(
-                abstract_uri,
-                render_abstract_overview(
-                    ContextLevel.ABSTRACT,
-                    directory_uri,
-                    abstract,
-                    {
-                        "generated_by": {"component": "FSService", "trigger": "mkdir"},
-                        "freshness": {
-                            "total_entries": 0,
-                            "sampled_entries": 0,
-                            "unsampled_entries": 0,
-                            "pending_child_changes": 0,
-                        },
-                    },
-                ),
+            await write_default_directory_abstract(
+                viking_fs,
+                directory_uri,
                 ctx=ctx,
+                description=description,
                 lease_ref=lease,
-            )
-            await vectorize_directory_meta(
-                uri=directory_uri,
-                abstract=abstract,
-                overview="",
-                context_type=context_type_for_uri(directory_uri),
-                ctx=ctx,
                 ingest_options=IngestOptions(acl_update=acl_update, item_root=item_root),
-                include_overview=False,
             )
             return declaration
 
@@ -625,19 +631,6 @@ class FSService:
         """Lock the target subtree, including when the target does not exist."""
         viking_fs = self._ensure_initialized()
         return {"path": viking_fs._uri_to_path(uri, ctx=ctx), "kind": "tree"}
-
-    @staticmethod
-    def _normalize_directory_description(description: Optional[str]) -> Optional[str]:
-        if description is None:
-            return None
-        abstract = description.strip()
-        return abstract or None
-
-    @staticmethod
-    def _resolve_directory_uris(uri: str) -> tuple[str, str]:
-        abstract_uri = VikingURI(uri).join(".abstract.md").uri
-        directory_uri = VikingURI(abstract_uri).parent.uri
-        return directory_uri, abstract_uri
 
     async def rm(
         self,
@@ -2495,3 +2488,128 @@ class FSService:
         .ovgitignore; missing is success."""
         viking_fs = self._ensure_initialized()
         await viking_fs.delete_gitignore(ctx=ctx)
+
+    async def emit_directory_expire(
+        self,
+        ctx: RequestContext,
+        *,
+        scope: DirectoryTaskScope | str,
+        older_than: str,
+    ) -> TaskRecord:
+        """Create one durable directory expiration task and enqueue its Work."""
+        self._ensure_initialized()
+        try:
+            queue_manager = get_queue_manager()
+        except RuntimeError as exc:
+            raise NotInitializedError("QueueManager") from exc
+
+        selected_scope = normalize_scope(scope)
+        days = parse_older_than_days(older_than)
+        cutoff_ms = compute_cutoff_ms(int(time.time() * 1000), days)
+        tracker = get_task_tracker()
+
+        try:
+            task = await tracker.create(
+                DIRECTORY_EXPIRE_TASK_TYPE,
+                DIRECTORY_TASK_RESOURCE_ID,
+                account_id=ctx.account_id,
+                user_id=ctx.user.user_id,
+                meta={
+                    "scope": selected_scope.value,
+                    "older_than": older_than,
+                    "older_than_days": days,
+                    "cutoff_ms": cutoff_ms,
+                },
+                reject_if_active=True,
+            )
+        except TaskAlreadyActive as exc:
+            raise ConflictError(
+                "A directory task is already active",
+                details={"task_type": DIRECTORY_EXPIRE_TASK_TYPE},
+            ) from exc
+
+        message = DirectoryTaskMessage(
+            task_id=task.task_id,
+            scope=selected_scope.value,
+            older_than_days=days,
+            cutoff_ms=cutoff_ms,
+            account_id=ctx.account_id,
+            user_id=ctx.user.user_id,
+        )
+        try:
+            with bind_task_context(
+                task.task_id,
+                ctx.account_id,
+                ctx.user.user_id,
+                task_type=DIRECTORY_EXPIRE_TASK_TYPE,
+            ):
+                await queue_manager.enqueue(
+                    queue_manager.DIRECTORY_TASK,
+                    message.to_dict(),
+                )
+        except BaseException:
+            if not await tracker.has_work(
+                task.task_id,
+                account_id=ctx.account_id,
+                user_id=ctx.user.user_id,
+            ):
+                await tracker.fail(
+                    task.task_id,
+                    "Failed to enqueue directory task",
+                    account_id=ctx.account_id,
+                    user_id=ctx.user.user_id,
+                )
+            raise
+
+        return (
+            await tracker.get(
+                task.task_id,
+                account_id=ctx.account_id,
+                user_id=ctx.user.user_id,
+            )
+            or task
+        )
+
+    async def execute_directory_expire(self, message: DirectoryTaskMessage) -> dict[str, Any]:
+        """Run one queue message without mutating its enqueue-time cutoff."""
+        viking_fs = self._ensure_initialized()
+
+        requested_scope = normalize_scope(message.scope)
+        if (
+            DirectoryTaskScope.SESSIONS in resolve_scopes(requested_scope)
+            and self._sessions is None
+        ):
+            raise NotInitializedError(
+                "SessionService",
+                details={"scope": requested_scope.value, "missing": "SessionService"},
+            )
+
+        ctx = RequestContext(
+            user=UserIdentifier(message.account_id, message.user_id),
+            role=Role.USER,
+        )
+        calendar = CalendarCleanup(self)
+        session_cleanup = SessionCleanup(self, viking_fs, self._sessions)
+        temp_cleanup = TempBucketCleanup(viking_fs)
+        memory_cleanup = MemoryBucketCleanup(viking_fs)
+
+        result: dict[str, Any] = {
+            "scope": requested_scope.value,
+            "older_than_days": message.older_than_days,
+            "cutoff_ms": message.cutoff_ms,
+            "scopes": {},
+        }
+        for scope in resolve_scopes(requested_scope):
+            stats = ScopeStats()
+            if scope is DirectoryTaskScope.EVENTS:
+                await calendar.clean(ctx, message.cutoff_ms, stats)
+            elif scope is DirectoryTaskScope.SESSIONS:
+                await session_cleanup.clean(ctx, message.cutoff_ms, stats)
+            elif scope is DirectoryTaskScope.TEMP:
+                await temp_cleanup.clean(ctx, message.cutoff_ms, stats)
+            elif scope is DirectoryTaskScope.MEMORY_BUCKET:
+                await memory_cleanup.clean(ctx, message.cutoff_ms, stats)
+            else:  # pragma: no cover - resolve_scopes rejects additions first
+                raise NotInitializedError(f"DirectoryTaskScope:{scope.value}")
+            result["scopes"][scope.value] = stats.to_dict()
+        return result

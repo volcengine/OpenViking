@@ -36,6 +36,12 @@ ov compile create --compile-name research-summary \
 ov compile --compile-name research-summary
 ```
 
+Set `is_full_mode` to `true` in `--args` to force a full compile for this run only.
+
+```bash
+ov compile --compile-name research-summary --args '{"is_full_mode":true}'
+```
+
 Execution returns a `cmp_...` task ID immediately so you can poll status, update settings, or cancel:
 
 ```bash
@@ -52,37 +58,26 @@ Key operational behavior:
 - **Image source limits**: Compile sends images up to 2,048 px on the long edge and 3.75 MiB inline (larger static images are resized/compressed while citations keep the original URI). Downloads fail precheck above 20 MiB, and images above 24 million pixels are rejected before decoding.
 - **Studio and retries**: Web Studio exposes `/compile`, `/compile/new`, and `/compile/tasks/<task_id>`. List cursors are signed with a process-local key (invalidated on restart and not portable across replicas). For HTTP retries, reuse the same `Idempotency-Key` with identical parameters (changed params return `409`; completed/cancelled records expire after 24 hours, failed records after 7 days). To change the Compile storage backend or `bot.compile.worker_concurrency`, see [Server Configuration](../reference/config/server.md).
 
-## Running Skills with Helper Scripts (Sandbox Setup)
+## Tell the pipeline how a Skill works
 
-Skills such as `llm-wiki` invoke helper scripts (e.g. `scripts/write_wiki.py`). Merge one of the following snippets into `ov.conf` and restart VikingBot:
+The built-in pipeline gives each source shard to one worker. A compile with several shards then groups the drafts and merges the drafts that cover one subject. By default a planner model reads the Skill and writes the instructions of each stage. A Skill can declare its own worker procedures in the frontmatter of `SKILL.md`:
 
-**Host execution (Direct, default backend)** — for trusted Skills, enable `allow_compile_exec` (and keep `allow_exec: true` if previously disabled):
-
-```json
-{
-  "bot": {
-    "sandbox": {
-      "backends": {
-        "direct": {
-          "allow_compile_exec": true
-        }
-      }
-    }
-  }
-}
+```yaml
+compile:
+  map: [references/write-pages.md, references/conflict-spec.md]
+  reduce: [references/write-pages.md, references/merge-pages.md, references/conflict-spec.md]
+  root_index: true
+  cite_markers: true
 ```
 
-**Container execution (OpenSandbox)** — start Docker and ensure the script's interpreter and `ov` are available in the container:
+- `map` and `reduce` list the Skill files that hold the procedure of a worker in that stage. Their text becomes the stage task of the worker.
+- With `map` set, no planner call is made. A compile with one shard goes from Map straight to publication.
+- `root_index: true` makes the pipeline write the root `index.md` from the pages, so no worker writes it.
+- `cite_markers: true` lets workers cite sources as short `[[sN]]` markers that the pipeline resolves into links and a `## Sources` section in-process.
 
-```json
-{
-  "bot": {
-    "sandbox": {
-      "backend": "opensandbox"
-    }
-  }
-}
-```
+A worker may leave a `result.json` next to its pages; the pipeline records its `skipped` entries in task warnings and never publishes it.
+
+For a Wiki target, every source must be cited by a finished page. A worker whose pages do not cite an assigned source is asked once more to cite it or to skip it with a reason, and the same check asks a merge worker to keep every source its drafts cited. Skipped sources appear in the result warnings. Workers have no shell by default; set `bot.sandbox.allow_compile_exec = true` (with `allow_exec: true` on Direct) if a custom Skill requires running scripts. The built-in LLM Wiki Skill uses `scripts/write_wiki.py` only when one agent runs the whole compile in a runtime that provides a shell.
 
 ## Troubleshooting
 
@@ -90,8 +85,8 @@ Skills such as `llm-wiki` invoke helper scripts (e.g. `scripts/write_wiki.py`). 
 | --- | --- |
 | Compile Runtime unavailable | Confirm `openviking[bot]` is installed and `--with-bot` / server runtime config is active |
 | Source or Skill not found | Verify exact URIs, read ACLs, and that source ingestion completed |
-| Skill script fails to execute | Check `allow_compile_exec` (Direct) or Docker / container tools (`opensandbox`) in `ov.conf` |
-| Output lacks citations or misses facts | Inspect read logs, tighten `--instruction` with explicit citation rules, and rerun against a fresh target |
+| Skill script fails to execute | Enable `bot.sandbox.allow_compile_exec` (and `bot.sandbox.backends.direct.allow_exec` on Direct) so workers receive the `exec` tool; when one agent runs the whole compile, check that the runtime provides a shell |
+| Output lacks citations or misses facts | Inspect the read logs and update the saved `--instruction` with explicit citation rules. Run by name with `--args '{"is_full_mode":true}'` to reprocess all sources. |
 
 ## Related Documentation
 

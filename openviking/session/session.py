@@ -70,6 +70,7 @@ from openviking.session.extraction_batch import (
 from openviking.session.memory.constants import (
     AGENT_EVOLUTION_MEMORY_TYPES,
 )
+from openviking.session.memory.image_bucket import persist_message_images
 from openviking.session.memory.memory_updater import MemoryUpdateError
 from openviking.session.memory.utils.language import resolve_output_language_from_conversation
 from openviking.session.memory_policy import MemoryPolicy
@@ -102,7 +103,7 @@ from openviking_cli.exceptions import (
     NotFoundError,
 )
 from openviking_cli.session.user_id import UserIdentifier
-from openviking_cli.utils import get_logger, run_async
+from openviking_cli.utils import get_logger
 from openviking_cli.utils.config import get_openviking_config
 
 if TYPE_CHECKING:
@@ -226,10 +227,7 @@ def _agent_memory_skip_reason(
     *,
     agent_evolution_enabled: bool,
     effective_memory_types: set[str],
-    user_config_error: Optional[str] = None,
 ) -> Optional[str]:
-    if user_config_error:
-        return "invalid_user_config"
     if not agent_evolution_enabled:
         return "agent_evolution_disabled"
     if not _AGENT_TRAINING_REQUIRED_MEMORY_TYPES.issubset(effective_memory_types):
@@ -313,16 +311,6 @@ class _ArchiveSummaryResult:
 
     overview: str
     checkpoint_summaries: tuple[str, ...] = ()
-
-
-@dataclass
-class SessionCompression:
-    """Session compression information."""
-
-    summary: str = ""
-    original_count: int = 0
-    compressed_count: int = 0
-    compression_index: int = 0
 
 
 @dataclass
@@ -509,7 +497,6 @@ class Session:
         ctx: Optional[RequestContext] = None,
         session_id: Optional[str] = None,
         session_uri: Optional[str] = None,
-        auto_commit_threshold: int = 8000,
         tool_output_externalization_config: Optional[ToolOutputExternalizationConfig] = None,
         agent_evolution_enabled: bool = True,
         usage_reporter: Optional["UsageReporter"] = None,
@@ -532,8 +519,6 @@ class Session:
         self.session_id = (
             session_id or f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{uuid4().hex[:16]}"
         )
-        self.created_at = int(datetime.now(timezone.utc).timestamp() * 1000)
-        self._auto_commit_threshold = auto_commit_threshold
         self._session_uri = session_uri or canonical_session_uri(self.ctx, self.session_id)
         self._archives = ArchiveStore(self._viking_fs, self.ctx, self._session_uri)
         self._checkpoints = CheckpointPlanner(self._archives)
@@ -543,7 +528,7 @@ class Session:
 
         self._messages: List[Message] = []
         self._archive_meta_merge_lock = asyncio.Lock()
-        self._compression: SessionCompression = SessionCompression()
+        self._compression_index: int = 0
         self._stats: SessionStats = SessionStats()
         self._meta = SessionMeta(
             session_id=self.session_id,
@@ -626,13 +611,13 @@ class Session:
                 isinstance(raw_meta, dict) and raw_meta.get("pending_tokens") is not None
             )
             self._meta = SessionMeta.from_dict(raw_meta)
-            self._compression.compression_index = max(0, int(self._meta.commit_count))
-            self._stats.compression_count = self._compression.compression_index
+            self._compression_index = max(0, int(self._meta.commit_count))
+            self._stats.compression_count = self._compression_index
         except Exception as exc:
             if not _is_storage_not_found(exc):
                 raise
             found = False
-            self._compression.compression_index = 0
+            self._compression_index = 0
             self._stats.compression_count = 0
             # Old session without meta — derive from existing data
             try:
@@ -645,12 +630,12 @@ class Session:
                     if (match := re.fullmatch(r"archive_(\d+)", item["name"]))
                 ]
                 if archive_indices:
-                    self._compression.compression_index = max(archive_indices)
+                    self._compression_index = max(archive_indices)
                     self._stats.compression_count = len(archive_indices)
             except Exception as exc:
                 if not _is_storage_not_found(exc):
                     raise
-            self._meta.commit_count = self._compression.compression_index
+            self._meta.commit_count = self._compression_index
             self._meta.total_message_count = None
 
         if not self._meta.created_by_account_id:
@@ -920,10 +905,6 @@ class Session:
                     self._meta.auto_commit_policy = AutoCommitPolicy.from_dict(existing).to_dict()
             await self._save_meta(lease_ref=lease)
 
-    async def update_event_search_tags(self, event_search_tags: List[str]) -> None:
-        """Update event-memory default tags."""
-        await self.update_config(event_search_tags=event_search_tags)
-
     @property
     def messages(self) -> List[Message]:
         """Get message list."""
@@ -1087,13 +1068,6 @@ class Session:
 
         return message_groups
 
-    def add_messages(
-        self,
-        messages_spec: List[dict],
-    ) -> List[Message]:
-        """Synchronously add multiple messages in one authoritative batch."""
-        return run_async(self.add_messages_async(messages_spec))
-
     async def add_messages_async(
         self,
         messages_spec: List[dict],
@@ -1114,38 +1088,17 @@ class Session:
                 group, self._tool_output_externalization_config
             )
             messages.extend(group)
+        # Persist image bytes into the per-user memory bucket before the
+        # messages are appended, and rewrite each ImagePart to the resulting
+        # viking:// URI so large data URIs never land in context/archives.
+        await persist_message_images(
+            messages,
+            viking_fs=self._viking_fs,
+            ctx=self.ctx,
+            logger=logger,
+        )
         await self._append_messages_authoritatively(messages)
         return messages
-
-    def add_message(
-        self,
-        role: str,
-        parts: List[Part],
-        peer_id: Optional[str] = None,
-        created_at: str = None,
-        turn_id: Optional[str] = None,
-        message_kind: Optional[str] = None,
-        source_message_ids: Optional[List[str]] = None,
-    ) -> Message:
-        """Add a message.
-
-        A user message containing only multiple tool results is treated as a
-        transport aggregate and stored as one message per tool result.
-        """
-        msgs = self.add_messages(
-            [
-                {
-                    "role": role,
-                    "parts": parts,
-                    "peer_id": peer_id,
-                    "created_at": created_at,
-                    "turn_id": turn_id,
-                    "message_kind": message_kind,
-                    "source_message_ids": source_message_ids,
-                }
-            ]
-        )
-        return msgs[0]
 
     async def add_message_async(
         self,
@@ -1349,12 +1302,6 @@ class Session:
                     raise
         await self._merge_archive_meta(archive_uri, {"phase1": phase1})
 
-    async def _archive_file_exists(self, archive_uri: str, file_name: str) -> bool:
-        try:
-            return await self._viking_fs.exists(f"{archive_uri}/{file_name}", ctx=self.ctx)
-        except Exception:
-            return False
-
     async def _read_phase1_meta(self, archive_uri: str) -> Dict[str, Any]:
         phase1 = (await self._archives.read_meta(archive_uri)).get("phase1")
         return dict(phase1) if isinstance(phase1, dict) else {}
@@ -1474,38 +1421,6 @@ class Session:
                 "interrupted session publication recovered uri=%s", safe_uri_for_log(archive_uri)
             )
             return True
-
-    def commit(
-        self,
-        keep_recent_count: int = 0,
-        *,
-        memory_policy: Optional[Dict[str, Any]] = None,
-        enable_working_memory: Optional[bool] = None,
-        retention_mode: Optional[str] = None,
-        keep_recent_turn_count: Optional[int] = None,
-        retained_message_token_budget: Optional[int] = None,
-        min_raw_tail_steps: Optional[int] = None,
-        session_window_context: Optional[int] = None,
-        summary_token_ratio: Optional[float] = None,
-        retained_token_ratio: Optional[float] = None,
-        reasoning_effort: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Sync wrapper for commit_async()."""
-        return run_async(
-            self.commit_async(
-                keep_recent_count=keep_recent_count,
-                memory_policy=memory_policy,
-                enable_working_memory=enable_working_memory,
-                retention_mode=retention_mode,
-                keep_recent_turn_count=keep_recent_turn_count,
-                retained_message_token_budget=retained_message_token_budget,
-                min_raw_tail_steps=min_raw_tail_steps,
-                session_window_context=session_window_context,
-                summary_token_ratio=summary_token_ratio,
-                retained_token_ratio=retained_token_ratio,
-                reasoning_effort=reasoning_effort,
-            )
-        )
 
     @tracer("session.commit.phase1")
     async def commit_async(
@@ -1701,18 +1616,15 @@ class Session:
                     effective_memory_types=set(effective_memory_types),
                 )
 
-            self._compression.compression_index = max(
-                self._compression.compression_index,
+            self._compression_index = max(
+                self._compression_index,
                 int(self._meta.commit_count),
             )
             while await self._viking_fs.exists(
-                (
-                    f"{self._session_uri}/history/"
-                    f"archive_{self._compression.compression_index + 1:03d}"
-                ),
+                (f"{self._session_uri}/history/archive_{self._compression_index + 1:03d}"),
                 ctx=self.ctx,
             ):
-                self._compression.compression_index += 1
+                self._compression_index += 1
 
             if not self._messages:
                 self._meta.pending_tokens = 0
@@ -1797,10 +1709,8 @@ class Session:
                     "budget_exceeded": retention_plan.budget_exceeded if retention_plan else False,
                 }
 
-            self._compression.compression_index += 1
-            archive_uri = (
-                f"{self._session_uri}/history/archive_{self._compression.compression_index:03d}"
-            )
+            self._compression_index += 1
+            archive_uri = f"{self._session_uri}/history/archive_{self._compression_index:03d}"
             original_messages = list(self._messages)
             task_id = str(uuid4())
             queue_msg = SessionCommitMsg(
@@ -1884,7 +1794,7 @@ class Session:
                 )
                 self._meta.commit_count = max(
                     self._meta.commit_count,
-                    self._compression.compression_index,
+                    self._compression_index,
                 )
                 self._meta.last_commit_at = get_current_timestamp()
                 if record_auto_commit_success:
@@ -1942,7 +1852,7 @@ class Session:
                         "archive failure marker write failed uri=%s", safe_uri_for_log(archive_uri)
                     )
                 self._messages = original_messages
-                self._compression.compression_index -= 1
+                self._compression_index -= 1
                 if publication_lease is not None:
                     try:
                         await self._viking_fs._async_agfs.pathlock_release(publication_lease)
@@ -1957,7 +1867,6 @@ class Session:
         # Lock released; Phase 1 intent, retained root, metadata and ready
         # metadata are durable before Task-store or QueueFS latency.
 
-        self._compression.original_count += len(messages_to_archive)
         logger.debug(
             "session messages archived total=%d uri=%s",
             len(messages_to_archive),
@@ -2048,16 +1957,14 @@ class Session:
         ``messages.jsonl`` read, and a missing overview already reads as empty.
         """
         # ponytail: reuse archive ordering; no second session identity or context store.
-        newest = f"{self._session_uri}/history/archive_{self._compression.compression_index:03d}"
+        newest = f"{self._session_uri}/history/archive_{self._compression_index:03d}"
         if (
-            self._compression.compression_index > 0
+            self._compression_index > 0
             and await self._archives.is_context_reset_archive(newest)
         ):
             return  # Context is already empty; no second boundary needed.
-        self._compression.compression_index += 1
-        archive_uri = (
-            f"{self._session_uri}/history/archive_{self._compression.compression_index:03d}"
-        )
+        self._compression_index += 1
+        archive_uri = f"{self._session_uri}/history/archive_{self._compression_index:03d}"
         try:
             await self._viking_fs.write_file(
                 f"{archive_uri}/.done",
@@ -2069,7 +1976,7 @@ class Session:
             # block the next Phase 2 forever; no queue owns this archive.
             await self._write_failed_marker(archive_uri, stage="context_reset", error=str(exc))
             raise
-        self._meta.commit_count = self._compression.compression_index
+        self._meta.commit_count = self._compression_index
         await self._save_meta()
 
     async def finalize_cancelled_commit(self, archive_uri: str) -> None:
@@ -2525,29 +2432,18 @@ class Session:
         archive_meta = await self._archives.read_meta(msg.archive_uri)
         agent_evolution_snapshot = archive_meta.get("agent_evolution")
         if not isinstance(agent_evolution_snapshot, dict):
-            # Compatibility with jobs created by pre-merge development builds
-            # that temporarily stored this snapshot in the queue payload.
-            phase1 = archive_meta.get("phase1")
-            queue_snapshot = phase1.get("queue_message") if isinstance(phase1, dict) else None
-            agent_evolution_snapshot = queue_snapshot if isinstance(queue_snapshot, dict) else {}
+            agent_evolution_snapshot = {}
 
         snapshot_enabled = agent_evolution_snapshot.get("enabled")
-        if snapshot_enabled is None:
-            snapshot_enabled = agent_evolution_snapshot.get("agent_evolution_enabled")
         # Archives created before this setting existed preserve their original
         # behavior, where Agent memory extraction was enabled by default.
         agent_evolution_enabled = snapshot_enabled if isinstance(snapshot_enabled, bool) else True
         agent_memory_skip_reason = agent_evolution_snapshot.get("skip_reason")
         if agent_memory_skip_reason is None:
-            agent_memory_skip_reason = agent_evolution_snapshot.get("agent_memory_skip_reason")
-        if agent_memory_skip_reason is None:
             agent_memory_skip_reason = _agent_memory_skip_reason(
                 agent_evolution_enabled=agent_evolution_enabled,
                 effective_memory_types=_effective_memory_types(queued_policy),
             )
-        user_config_error = agent_evolution_snapshot.get("user_config_error")
-        if user_config_error is not None:
-            user_config_error = str(user_config_error)
 
         await self._run_memory_extraction(
             task_id=msg.task_id,
@@ -2558,7 +2454,6 @@ class Session:
             memory_policy=msg.memory_policy,
             agent_evolution_enabled=agent_evolution_enabled,
             agent_memory_skip_reason=agent_memory_skip_reason,
-            user_config_error=user_config_error,
             record_auto_commit_success=msg.record_auto_commit_success,
             event_search_tags=list(msg.event_search_tags or []),
             auto_commit_policy=msg.auto_commit_policy,
@@ -2688,7 +2583,6 @@ class Session:
         memory_policy: Optional[Dict[str, Any]],
         agent_evolution_enabled: bool = True,
         agent_memory_skip_reason: Optional[str] = None,
-        user_config_error: Optional[str] = None,
         record_auto_commit_success: bool = False,
         event_search_tags: Optional[List[str]] = None,
         auto_commit_policy: Optional[Dict[str, Any]] = None,
@@ -2762,6 +2656,15 @@ class Session:
                         else ""
                     )
                     extraction_messages = await self._tool_outputs.hydrate_for_extraction(messages)
+                    # HTTP images were already attempted at add time; do not
+                    # re-download failed external URLs during extraction.
+                    await persist_message_images(
+                        extraction_messages,
+                        viking_fs=self._viking_fs,
+                        ctx=self.ctx,
+                        logger=logger,
+                        allow_http=False,
+                    )
                     usage_events_extracted = len(
                         await self._run_usage_reporting(
                             task_id=task_id,
@@ -3167,8 +3070,6 @@ class Session:
             }
             if memory_diff_uri:
                 result_payload["memory_diff_uri"] = memory_diff_uri
-            if user_config_error:
-                result_payload["user_config_error"] = user_config_error
 
             await tracker.complete(
                 task_id,
@@ -3335,30 +3236,22 @@ class Session:
             message_tokens,
         )
 
-        # pre_archive_abstracts: 保留字段返回空数组，保持 API 向下兼容
-        included_pre_archive_abstracts: List[Dict[str, str]] = []
-        pre_archive_tokens = 0
-
-        archive_tokens = latest_archive_tokens + pre_archive_tokens
-        included_archives = len(included_pre_archive_abstracts)
-        dropped_archives = max(
-            0, context["total_archives"] - context["failed_archives"] - included_archives
-        )
+        dropped_archives = max(0, context["total_archives"] - context["failed_archives"])
 
         return {
             "latest_archive_overview": (
                 latest_archive["overview"] if include_latest_overview else ""
             ),
-            "pre_archive_abstracts": [],  # 保持 API 向后兼容，返回空数组
+            "pre_archive_abstracts": [],  # Keep empty array for API/CLI compatibility
             "messages": [m.to_dict() for m in merged_messages],
-            "estimatedTokens": message_tokens + archive_tokens,
+            "estimatedTokens": message_tokens + latest_archive_tokens,
             "stats": {
                 "totalArchives": context["total_archives"],
-                "includedArchives": included_archives,
+                "includedArchives": 0,
                 "droppedArchives": dropped_archives,
                 "failedArchives": context["failed_archives"],
                 "activeTokens": message_tokens,
-                "archiveTokens": archive_tokens,
+                "archiveTokens": latest_archive_tokens,
             },
         }
 
@@ -3501,7 +3394,6 @@ class Session:
 
         return {
             "latest_archive": latest_archive,
-            "pre_archive_abstracts": [],
             # Directory listing only; deriving an exact count would require the
             # per-archive marker scan this read path exists to avoid.
             "total_archives": len(archive_refs),
@@ -4339,12 +4231,6 @@ class Session:
         if not self._viking_fs:
             return
 
-        viking_fs = self._viking_fs
-        turn_count = len([m for m in messages if is_user_query(m)])
-
-        abstract = self._generate_abstract()
-        overview = self._generate_overview(turn_count)
-
         # Payloads are already sanitized; bytes bypass VikingFS PrivacySanitizer
         # to preserve JSON keys and identity fields.
         content_bytes = (
@@ -4352,85 +4238,12 @@ class Session:
             if messages
             else b""
         )
-        abstract_content = render_abstract_overview(
-            ContextLevel.ABSTRACT,
-            self._session_uri,
-            abstract,
-            {
-                "generated_by": {
-                    "component": "Session",
-                    "trigger": "session_update",
-                }
-            },
+        await self._viking_fs.write_file(
+            uri=f"{self._session_uri}/messages.jsonl",
+            content=content_bytes,
+            ctx=self.ctx,
+            lease_ref=lease_ref,
         )
-        overview_content = render_abstract_overview(
-            ContextLevel.OVERVIEW,
-            self._session_uri,
-            overview,
-            {
-                "generated_by": {
-                    "component": "Session",
-                    "trigger": "session_update",
-                }
-            },
-        )
-
-        root_write_results = await asyncio.gather(
-            viking_fs.write_file(
-                uri=f"{self._session_uri}/messages.jsonl",
-                content=content_bytes,
-                ctx=self.ctx,
-                lease_ref=lease_ref,
-            ),
-            viking_fs.write_file(
-                uri=f"{self._session_uri}/.abstract.md",
-                content=abstract_content,
-                ctx=self.ctx,
-                lease_ref=lease_ref,
-            ),
-            viking_fs.write_file(
-                uri=f"{self._session_uri}/.overview.md",
-                content=overview_content,
-                ctx=self.ctx,
-                lease_ref=lease_ref,
-            ),
-            return_exceptions=True,
-        )
-        for result in root_write_results:
-            if isinstance(result, BaseException):
-                raise result
-
-    def _generate_abstract(self) -> str:
-        """Generate one-sentence summary for session."""
-        if not self._messages:
-            return ""
-
-        first = self._messages[0].content
-        turn_count = self._stats.total_turns
-        return f"{turn_count} turns, starting from '{first[:50]}...'"
-
-    def _generate_overview(self, turn_count: int) -> str:
-        """Generate session directory structure description."""
-        parts = [
-            "# Session Directory Structure",
-            "",
-            "## File Description",
-            f"- `messages.jsonl` - Current messages ({turn_count} turns)",
-        ]
-        if self._compression.compression_index > 0:
-            parts.append(
-                f"- `history/` - Historical archives ({self._compression.compression_index} total)"
-            )
-        parts.extend(
-            [
-                "",
-                "## Access Methods",
-                f"- Full conversation: `{self._session_uri}`",
-            ]
-        )
-        if self._compression.compression_index > 0:
-            parts.append(f"- Historical archives: `{self._session_uri}/history/`")
-        return "\n".join(parts)
 
     # ============= Properties =============
 
@@ -4438,16 +4251,6 @@ class Session:
     def uri(self) -> str:
         """Session's Viking URI."""
         return self._session_uri
-
-    @property
-    def summary(self) -> str:
-        """Compression summary."""
-        return self._compression.summary
-
-    @property
-    def compression(self) -> SessionCompression:
-        """Get compression information."""
-        return self._compression
 
     @property
     def stats(self) -> SessionStats:

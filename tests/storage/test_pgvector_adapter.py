@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Real pgvector integration tests. Set OV_PGVECTOR_TEST_DSN to opt in."""
 
+import asyncio
 import json
 import os
 import threading
@@ -11,9 +12,11 @@ from unittest.mock import Mock
 
 import pytest
 
+from openviking.storage.errors import CollectionNotFoundError
 from openviking.storage.expr import And, Eq, Or, PathScope
 from openviking.storage.vectordb_adapters import pgvector_adapter
 from openviking.storage.vectordb_adapters.factory import create_collection_adapter
+from openviking.storage.viking_vector_index_backend import _AsyncVectorAdapter
 from openviking_cli.exceptions import FailedPreconditionError
 from openviking_cli.utils.config.vectordb_config import PgvectorConfig, VectorDBBackendConfig
 
@@ -23,6 +26,7 @@ from openviking_cli.utils.config.vectordb_config import PgvectorConfig, VectorDB
     ids=["flat-shared", "hnsw-shared", "flat-split", "hnsw-split"],
 )
 def adapter(request):
+    pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
     if not os.environ.get("OV_PGVECTOR_TEST_DSN"):
         pytest.skip("Set OV_PGVECTOR_TEST_DSN for real PostgreSQL tests")
     a = create_collection_adapter(
@@ -92,6 +96,232 @@ def seed(a):
     )
 
 
+@pytest.fixture(params=[("native", "flat"), ("native", "hnsw"), ("enhanced", "hnsw")])
+def dense_config(request):
+    pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
+    implementation, index = request.param
+    env = "OV_ENHANCED_TEST_DSN" if implementation == "enhanced" else "OV_PGVECTOR_TEST_DSN"
+    if not os.environ.get(env):
+        pytest.skip(f"Requires {env}")
+    config = VectorDBBackendConfig(
+        backend="pgvector",
+        name="dense_" + uuid.uuid4().hex[:12],
+        dimension=3,
+        pgvector={
+            "dsn_env": env,
+            "search_implementation": implementation,
+            "index_type": index,
+            "connection_pool_max_size": 2,
+            "async_read_pool_size": 1,
+        },
+    )
+    owner = create_collection_adapter(config)
+    try:
+        owner.create_collection(
+            config.name,
+            {
+                "Fields": [
+                    {"FieldName": "id", "FieldType": "string", "IsPrimaryKey": True},
+                    {"FieldName": "vector", "FieldType": "vector", "Dim": 3},
+                    {"FieldName": "content", "FieldType": "text"},
+                ]
+            },
+            distance="cosine",
+            sparse_weight=0,
+            index_name="default",
+        )
+        owner.upsert({"id": "a", "vector": [1, 0, 0], "content": "first"})
+        yield config, owner
+    finally:
+        owner.drop_collection()
+        owner.close()
+
+
+def test_peer_schema_addition_and_collection_replacement(dense_config):
+    config, owner = dense_config
+    peer = create_collection_adapter(config)
+    try:
+        peer.get_collection().update(fields=[{"FieldName": "seen_at", "FieldType": "date_time"}])
+        owner.upsert({"id": "a", "seen_at": "1970-01-01T00:00:01Z"})
+        assert peer.get(["a"])[0]["seen_at"] == 1000
+        before_acl = owner.prepare_upsert({"id": "acl", "vector": [1, 0, 0]})
+        peer.get_collection().update(fields=[{"FieldName": "acl_mode", "FieldType": "string"}])
+        owner.upsert_prepared(before_acl, {"acl_mode": "restricted"})
+        assert peer.get(["acl"])[0]["acl_mode"] == "restricted"
+        prepared = owner.prepare_upsert({"id": "old", "vector": [1, 0, 0]})
+        schema = peer.get_collection_info()
+        peer.drop_collection()
+        peer.create_collection(
+            config.name, schema, distance="cosine", sparse_weight=0, index_name="default"
+        )
+        with pytest.raises(FailedPreconditionError, match="replaced"):
+            owner.upsert_prepared(prepared, {})
+        assert peer.get(["old"]) == []
+        assert owner.upsert({"id": "fresh", "vector": [1, 0, 0]}) == ["fresh"]
+        assert peer.get(["fresh"])[0]["id"] == "fresh"
+    finally:
+        peer.close()
+
+
+def test_peer_restores_previously_unstored_content(dense_config):
+    import psycopg
+    from psycopg import sql
+
+    config, owner = dense_config
+    table = sql.Identifier(config.name)
+    with psycopg.connect(os.environ[config.pgvector.dsn_env], autocommit=True) as conn:
+        conn.execute(
+            sql.SQL(
+                "ALTER TABLE {} DROP COLUMN content, DROP COLUMN IF EXISTS _ov_content_empty"
+            ).format(table)
+        )
+        owner.upsert({"id": "a", "content": "unstored"})
+        pending = owner.prepare_upsert({"id": "directory", "content": "prepared before DDL"})
+        conn.execute(
+            sql.SQL(
+                "ALTER TABLE {} ADD COLUMN content text, ADD COLUMN _ov_content_empty boolean"
+            ).format(table)
+        )
+        assert owner.upsert_prepared(pending, {}) == ["directory"]
+        assert owner.get(["directory"])[0]["content"] == "prepared before DDL"
+        owner.upsert({"id": "new", "content": ""})
+        row = conn.execute(
+            sql.SQL("SELECT content, _ov_content_empty FROM {} WHERE id='new'").format(table)
+        ).fetchone()
+        assert row == ("", True)
+
+
+async def test_dense_query_tracks_collection_lifecycle(dense_config):
+    import psycopg
+    from psycopg import sql
+
+    config, owner = dense_config
+    owner.upsert({"id": "b", "vector": [0, 1, 0]})
+    facade = _AsyncVectorAdapter(create_collection_adapter(config))
+    query = {"query_vector": [1, 0, 0], "output_fields": ["id", "content"]}
+    try:
+        expected = owner.query(**query)
+        assert {r["id"]: r["content"] for r in expected} == {"a": "first", "b": ""}
+        assert await facade.call("query", **query) == expected
+        schema = owner.get_collection_info()
+        if config.pgvector.index_type == "hnsw":
+            physical = owner.get_collection().get_index_meta_data("default")["_pg_index_name"]
+            with psycopg.connect(os.environ[config.pgvector.dsn_env], autocommit=True) as conn:
+                conn.execute(sql.SQL("DROP INDEX IF EXISTS {}").format(sql.Identifier(physical)))
+            if config.pgvector.search_implementation == "enhanced":
+                with pytest.raises(psycopg.errors.UndefinedTable):
+                    await facade.call("query", **query)
+            else:
+                assert await facade.call("query", **query) == expected
+        assert await facade.call("drop_collection")
+        for limit in (0, 10):
+            with pytest.raises(CollectionNotFoundError):
+                await facade.call("query", **query, limit=limit)
+        # Another replica replaces the collection; cached reader keeps old SQL
+        # while a fresh reader validates persisted metadata on first load.
+        replacement = create_collection_adapter(config)
+        try:
+            replacement.create_collection(
+                config.name, schema, distance="cosine", sparse_weight=0, index_name="default"
+            )
+            replacement.upsert({"id": "b", "vector": [0, 1, 0]})
+            assert [r["id"] for r in await facade.call("query", **query)] == ["b"]
+            replacement.drop_collection()
+            for field in schema["Fields"]:
+                if field["FieldType"] == "vector":
+                    field["Dim"] = 4
+            other = create_collection_adapter(config.model_copy(update={"dimension": 4}))
+            try:
+                other.create_collection(
+                    config.name, schema, distance="cosine", sparse_weight=0, index_name="default"
+                )
+                other.upsert({"id": "c", "vector": [0, 1, 0, 0], "content": "wider"})
+                with pytest.raises(psycopg.errors.DataException):
+                    await facade.call("query", **query)
+                fresh = _AsyncVectorAdapter(create_collection_adapter(config))
+                try:
+                    with pytest.raises(ValueError, match="dimension differs"):
+                        await fresh.call("query", **query)
+                finally:
+                    await fresh.call("close")
+            finally:
+                other.drop_collection()
+                other.close()
+        finally:
+            replacement.close()
+    finally:
+        await facade.call("close")
+
+
+@pytest.mark.parametrize("method", ["query", "get"])
+async def test_dense_cancellation_reuses_connection_and_close_drains(dense_config, method):
+    import psycopg
+    from psycopg import sql
+
+    config, _ = dense_config
+    facade = _AsyncVectorAdapter(create_collection_adapter(config))
+    query = {"query_vector": [1, 0, 0]} if method == "query" else {"ids": ["a"]}
+    try:
+        await facade.call(method, **query)
+        async with await psycopg.AsyncConnection.connect(
+            os.environ[config.pgvector.dsn_env]
+        ) as lock:
+            await lock.execute(
+                sql.SQL("LOCK TABLE {} IN ACCESS EXCLUSIVE MODE").format(
+                    sql.Identifier(config.name)
+                )
+            )
+
+            async def blocked_read():
+                task = asyncio.create_task(facade.call(method, **query))
+
+                async def wait_for_lock():
+                    while not task.done():
+                        cur = await lock.execute(
+                            "SELECT EXISTS (SELECT FROM pg_locks WHERE relation = %s::regclass "
+                            "AND mode = 'AccessShareLock' AND NOT granted)",
+                            (config.name,),
+                        )
+                        if (await cur.fetchone())[0]:
+                            return
+                        await asyncio.sleep(0.01)
+                    await task
+                    pytest.fail("query completed while the table was locked")
+
+                await asyncio.wait_for(wait_for_lock(), 5)
+                return task
+
+            first = await blocked_read()
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(first, 3)
+            second = await blocked_read()  # same one-slot pool after cancellation
+            close = asyncio.create_task(facade.call("close"))
+            await lock.commit()
+            rows, _ = await asyncio.wait_for(asyncio.gather(second, close), 5)
+            assert [r["id"] for r in rows] == ["a"]
+            with pytest.raises(RuntimeError, match="closing"):
+                await facade.call(method, **query)
+    finally:
+        await facade.call("close")
+
+
+async def test_async_get_isolated_from_callers_open_transaction(dense_config):
+    _, owner = dense_config
+    cursor = owner._conn.cursor()
+    try:
+        cursor.execute(
+            f'UPDATE "{owner.collection_name}" SET content = %s WHERE id = %s', ("pending", "a")
+        )
+        (record,) = await asyncio.create_task(owner.async_get(["a"]))
+        assert record["content"] == "first"
+        cursor.execute(f'SELECT content FROM "{owner.collection_name}" WHERE id = %s', ("a",))
+        assert cursor.fetchone() == ("pending",)
+    finally:
+        owner._conn.rollback()
+        cursor.close()
+
+
 def test_crud_filter_reload(adapter, monkeypatch):
     seed(adapter)
     assert adapter.count() == 3
@@ -137,12 +367,12 @@ def test_crud_filter_reload(adapter, monkeypatch):
                 "content": "",
             }
         )
-    types.assert_called_once()
+    types.assert_not_called()
     assert adapter.get(["directory"]) == []
     collection.update(fields=[{"FieldName": "extra", "FieldType": "string"}])
     with monkeypatch.context() as patch:
-        patch.setattr(prepared.collection, "_get_all_columns", no_catalog)
-        patch.setattr(prepared.collection, "_get_column_types", no_catalog)
+        patch.setattr(raw, "_get_all_columns", no_catalog)
+        patch.setattr(raw, "_get_column_types", no_catalog)
         acl = {
             "acl_mode": "restricted",
             ACL_GRANT_FIELDS[0]: ["current"],
@@ -159,8 +389,23 @@ def test_sparse_hybrid_and_atomic_batch(adapter):
     seed(adapter)
     assert adapter.query(sparse_query_vector={"hello": 1})[0]["id"] == "a"
     assert adapter.query(query_vector=[1, 0, 0], sparse_query_vector={"hello": 1})[0]["id"] == "a"
-    adapter.upsert({"id": "a", "sparse_vector": {"new": 2}})
+    adapter.upsert(
+        [
+            {"id": "a", "sparse_vector": {"new": 2, "hello": 0}},
+            {"id": "b", "content": "keep postings"},
+            {"id": "c", "sparse_vector": {}},
+        ]
+    )
     assert [r["id"] for r in adapter.query(sparse_query_vector={"hello": 1})] == ["b"]
+    assert [r["id"] for r in adapter.query(sparse_query_vector={"new": 1})] == ["a"]
+    assert adapter.query(sparse_query_vector={"other": 1}) == []
+    adapter.update_data(
+        [
+            {"id": "a", "sparse_vector": {"new": 1}},
+            {"id": "b", "sparse_vector": {"hello": 1, "new": 1.5}},
+        ]
+    )
+    assert [r["id"] for r in adapter.query(sparse_query_vector={"new": 1})] == ["b", "a"]
     with pytest.raises(ValueError):
         adapter.upsert([{"id": "good", "vector": [1, 0, 0]}, {"id": "bad", "vector": [1, 0]}])
     assert adapter.get(["good"]) == []
@@ -192,6 +437,7 @@ def test_pgvector_config_rejects_4096_hnsw():
 
 
 def test_4096_flat_roundtrip():
+    pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
     if not os.environ.get("OV_PGVECTOR_TEST_DSN"):
         pytest.skip("Set OV_PGVECTOR_TEST_DSN for real PostgreSQL tests")
     config = VectorDBBackendConfig(
@@ -227,9 +473,11 @@ def test_4096_flat_roundtrip():
     [
         {"connection_pool_min_size": 3, "connection_pool_max_size": 2},
         {"connection_pool_write_size": -1},
-        {"connection_pool_write_size": 10},
-        {"connection_pool_write_size": 11},
-        {"connection_pool_max_size": 1, "connection_pool_write_size": 1},
+        {"async_read_pool_size": -1},
+        {"connection_pool_max_size": 0},
+        {"connection_pool_write_size": 64},
+        {"connection_pool_write_size": 65},
+        {"connection_pool_max_size": 2, "connection_pool_write_size": 2},
         {"m": 40, "ef_construction": 64},
         {"ef_search": 0},
         {"candidate_limit": 10001},
@@ -251,7 +499,10 @@ def test_4096_flat_roundtrip():
     ],
 )
 def test_invalid_pgvector_settings(settings):
-    with pytest.raises(ValueError):
+    message = "write pool size" if "connection_pool_write_size" in settings else None
+    if settings.get("connection_pool_write_size", 0) < 0:
+        message = "greater than or equal to 0"
+    with pytest.raises(ValueError, match=message):
         PgvectorConfig(**settings)
 
 
@@ -473,6 +724,52 @@ def test_enhanced_dense_zero_limit_skips_budget_check(dense_pagination_collectio
     assert not any("CREATE TABLE" in sql or "pg_advisory_lock(" in sql for sql in sqls)
 
 
+async def test_deferred_collection_load_recovers_after_concurrent_failure(monkeypatch):
+    if not os.environ.get("OV_PGVECTOR_TEST_DSN"):
+        pytest.skip("Requires OV_PGVECTOR_TEST_DSN")
+    pool = pytest.importorskip("psycopg_pool").AsyncConnectionPool
+    from sqlalchemy.util.concurrency import greenlet_spawn
+
+    config = VectorDBBackendConfig(
+        backend="pgvector",
+        name="missing_" + uuid.uuid4().hex,
+        pgvector={"dsn_env": "OV_PGVECTOR_TEST_DSN", "connection_pool_max_size": 2},
+    )
+    adapter = create_collection_adapter(config, defer_pgvector_open=True)
+
+    async def loads():
+        return await asyncio.gather(
+            *(greenlet_spawn(adapter.collection_exists) for _ in range(2)), return_exceptions=True
+        )
+
+    async def unavailable(*args, **kwargs):
+        await asyncio.sleep(0)
+        raise ConnectionError("offline")
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(pool, "open", unavailable)
+            errors = await adapter._conn.runtime.run(loads)
+            assert all(isinstance(error, ConnectionError) for error in errors)
+        assert await adapter._conn.runtime.run(loads) == [False, False]
+        assert not await asyncio.to_thread(adapter.collection_exists)
+    finally:
+        await asyncio.gather(adapter.aclose(), adapter.aclose())
+
+
+def test_missing_pgvector_driver_install_hint(monkeypatch):
+    import sys
+
+    monkeypatch.delitem(
+        sys.modules, "openviking.storage.vectordb_adapters.pgvector_operations", raising=False
+    )
+    monkeypatch.setitem(sys.modules, "psycopg", None)
+    with pytest.raises(ImportError, match=r'pip install "openviking\[pgvector\]"'):
+        pgvector_adapter.PgvectorCollectionAdapter(
+            "test", PgvectorConfig(host="localhost"), defer_open=True
+        )
+
+
 def test_missing_driver_dsn(monkeypatch):
     monkeypatch.delenv("OV_PGVECTOR_MISSING_DSN", raising=False)
     with pytest.raises(ValueError, match="OV_PGVECTOR_MISSING_DSN"):
@@ -484,221 +781,55 @@ def test_missing_driver_dsn(monkeypatch):
         )
 
 
-@pytest.mark.parametrize("connection_mode", ["dsn", "split"])
-@pytest.mark.parametrize(
-    "failure_stage", ["proxy", "checkout", "cursor", "version", "metadata", "close"]
-)
-@pytest.mark.parametrize("write_size", [0, 2])
-def test_connect_failure_closes_pool(monkeypatch, failure_stage, write_size, connection_mode):
-    error = RuntimeError(f"{failure_stage} failed")
-    cursor = Mock()
-    cursor.fetchone.return_value = ("0.8.0",)
-    connection = Mock(closed=False)
-    connection.cursor.return_value = cursor
-    pool = Mock()
-    pool.getconn.return_value = connection
-    driver = Mock()
-    read_pool = Mock()
-    driver.pool.ThreadedConnectionPool.side_effect = [read_pool, pool] if write_size else [pool]
-    ensure_meta = Mock()
-    if failure_stage == "proxy":
-        monkeypatch.setattr(pgvector_adapter, "_PooledConnectionProxy", Mock(side_effect=error))
-    elif failure_stage == "checkout":
-        pool.getconn.side_effect = error
-    elif failure_stage == "cursor":
-        connection.cursor.side_effect = error
-    elif failure_stage == "version":
-        cursor.execute.side_effect = error
-    elif failure_stage == "metadata":
-        ensure_meta.side_effect = error
-    else:
-        cursor.close.side_effect = error
-    monkeypatch.setenv("OV_PGVECTOR_TEST_DSN", "unused mock DSN")
-    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
-    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", ensure_meta)
-    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
-        pgvector_adapter.PgvectorCollectionAdapter
+@pytest.mark.parametrize("split", [False, True])
+def test_pool_credentials_are_forwarded_without_connecting(monkeypatch, split):
+    pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
+    monkeypatch.setenv("OV_POSTGRES_DSN", "postgresql://configured/db")
+    config = PgvectorConfig(
+        connection_pool_write_size=2,
+        **(
+            {"host": "pg.example", "password": "p@ss:w/rd' #?", "sslmode": "require"}
+            if split
+            else {}
+        ),
     )
-    if connection_mode == "dsn":
-        adapter._config = PgvectorConfig(
-            dsn_env="OV_PGVECTOR_TEST_DSN", connection_pool_write_size=write_size
-        )
-    else:
-        adapter._config = PgvectorConfig(
-            host="pg.example.com", connection_pool_write_size=write_size
-        )
-
-    with pytest.raises(RuntimeError) as caught:
-        adapter._connect()
-    assert caught.value is error
-    pool.closeall.assert_called_once_with()
-    if write_size:
-        read_pool.closeall.assert_called_once_with()
-    assert adapter._conn is None
-    assert adapter._pool is None
-    if failure_stage not in {"proxy", "checkout", "cursor"}:
-        cursor.close.assert_called_once_with()
+    adapter = pgvector_adapter.PgvectorCollectionAdapter("test", config, defer_open=True)
+    for pool in adapter._conn.pools:
+        if split:
+            assert pool.kwargs["password"] == config.password
+            assert pool.kwargs["sslmode"] == "require"
+            assert pool.kwargs["host"] == config.host
+        else:
+            assert pool.conninfo == "postgresql://configured/db"
+        assert pool.closed
 
 
 def test_reserved_write_pool_survives_read_saturation(adapter):
+    from psycopg_pool import PoolTimeout
+
+    from openviking_cli.utils.async_utils import run_async
+
     if not adapter._config.connection_pool_write_size:
         pytest.skip("Requires separate read/write pools")
     seed(adapter)
-    read = adapter._conn._read
-    held = []
-    try:
-        for _ in range(
-            adapter._config.connection_pool_max_size - adapter._config.connection_pool_write_size
-        ):
-            held.append(read._pool.getconn())
-        read._timeout = 0.05
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            executor.submit(adapter.upsert, {"id": "new", "vector": [1, 0, 0]}).result(timeout=5)
-        with pytest.raises(TimeoutError, match="pooled connection"):
-            adapter.query(query_vector=[1, 0, 0])
-    finally:
-        for connection in held:
-            read._pool.putconn(connection)
+    ops = adapter._conn
+    read = ops.read
+
+    async def check():
+        held = []
+        try:
+            for _ in range(read.max_size):
+                held.append(await read.getconn())
+            read.timeout = 0.05
+            await asyncio.to_thread(adapter.upsert, {"id": "new", "vector": [1, 0, 0]})
+            with pytest.raises(PoolTimeout):
+                await asyncio.to_thread(adapter.query, query_vector=[1, 0, 0])
+        finally:
+            for conn in held:
+                await read.putconn(conn)
+
+    run_async(ops.runtime.run(check))
     assert adapter.get(["new"])[0]["vector"] == [1, 0, 0]
-    assert adapter.query(query_vector=[1, 0, 0])
-
-
-def _make_mock_pgvector_driver():
-    cursor = Mock()
-    cursor.fetchone.return_value = ("0.8.0",)
-    connection = Mock(closed=False)
-    connection.cursor.return_value = cursor
-    pool = Mock()
-    pool.getconn.return_value = connection
-    driver = Mock()
-    driver.pool.ThreadedConnectionPool.return_value = pool
-    return driver, pool, cursor
-
-
-def test_split_field_mode_passes_password_verbatim(monkeypatch):
-    driver, pool, _ = _make_mock_pgvector_driver()
-    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
-    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
-    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
-        pgvector_adapter.PgvectorCollectionAdapter
-    )
-    adapter._config = PgvectorConfig(
-        host="pg.example.com", user="ov", password="p@ss:w/rd' #?", db_name="openviking"
-    )
-    adapter._connect()
-    _, kwargs = driver.pool.ThreadedConnectionPool.call_args
-    assert kwargs["password"] == "p@ss:w/rd' #?"
-    assert kwargs["host"] == "pg.example.com"
-    assert kwargs["dbname"] == "openviking"
-    assert "dsn" not in kwargs
-
-
-def test_split_field_mode_forwards_sslmode(monkeypatch):
-    driver, pool, _ = _make_mock_pgvector_driver()
-    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
-    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
-    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
-        pgvector_adapter.PgvectorCollectionAdapter
-    )
-    adapter._config = PgvectorConfig(host="pg.example.com", sslmode="require")
-    adapter._connect()
-    _, kwargs = driver.pool.ThreadedConnectionPool.call_args
-    assert kwargs["sslmode"] == "require"
-
-
-def test_split_field_mode_defaults_sslmode_to_prefer(monkeypatch):
-    driver, pool, _ = _make_mock_pgvector_driver()
-    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
-    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
-    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
-        pgvector_adapter.PgvectorCollectionAdapter
-    )
-    adapter._config = PgvectorConfig(host="pg.example.com")
-    assert "sslmode" not in adapter._config.model_fields_set
-    adapter._connect()
-    _, kwargs = driver.pool.ThreadedConnectionPool.call_args
-    assert kwargs["sslmode"] == "prefer"
-
-
-def test_connection_mode_defaults_to_dsn_when_no_connection_keys_set(monkeypatch):
-    driver, pool, _ = _make_mock_pgvector_driver()
-    monkeypatch.setenv("OV_POSTGRES_DSN", "postgres://legacy-dsn")
-    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
-    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
-    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
-        pgvector_adapter.PgvectorCollectionAdapter
-    )
-    adapter._config = PgvectorConfig()
-    adapter._connect()
-    _, kwargs = driver.pool.ThreadedConnectionPool.call_args
-    assert kwargs["dsn"] == "postgres://legacy-dsn"
-    assert "host" not in kwargs
-
-
-def test_connection_mode_explicit_dsn_env_uses_dsn(monkeypatch):
-    driver, pool, _ = _make_mock_pgvector_driver()
-    monkeypatch.setenv("OV_PGVECTOR_TEST_DSN", "postgres://explicit-dsn")
-    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
-    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
-    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
-        pgvector_adapter.PgvectorCollectionAdapter
-    )
-    adapter._config = PgvectorConfig(dsn_env="OV_PGVECTOR_TEST_DSN")
-    adapter._connect()
-    _, kwargs = driver.pool.ThreadedConnectionPool.call_args
-    assert kwargs["dsn"] == "postgres://explicit-dsn"
-    assert "host" not in kwargs
-
-
-def test_connection_mode_explicit_host_uses_split_fields(monkeypatch):
-    driver, pool, _ = _make_mock_pgvector_driver()
-    monkeypatch.setenv("OV_PGVECTOR_TEST_DSN", "postgres://must-not-be-consulted")
-    monkeypatch.setenv("OV_POSTGRES_DSN", "postgres://must-not-be-consulted-either")
-    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
-    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
-    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
-        pgvector_adapter.PgvectorCollectionAdapter
-    )
-    adapter._config = PgvectorConfig(host="split.example.com")
-    adapter._connect()
-    _, kwargs = driver.pool.ThreadedConnectionPool.call_args
-    assert kwargs["host"] == "split.example.com"
-    assert kwargs["password"] == ""
-    assert kwargs["dbname"] == "openviking"
-    assert "dsn" not in kwargs
-
-
-def test_split_field_mode_with_write_pool_passes_credentials_to_every_pool(monkeypatch):
-    cursor = Mock()
-    cursor.fetchone.return_value = ("0.8.0",)
-    connection = Mock(closed=False)
-    connection.cursor.return_value = cursor
-    read_pool = Mock()
-    write_pool = Mock()
-    read_pool.getconn.return_value = connection
-    write_pool.getconn.return_value = connection
-    driver = Mock()
-    driver.pool.ThreadedConnectionPool.side_effect = [read_pool, write_pool]
-    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
-    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
-    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
-        pgvector_adapter.PgvectorCollectionAdapter
-    )
-    adapter._config = PgvectorConfig(
-        host="split.example.com",
-        user="ov",
-        password="p@ss:w/rd",
-        db_name="openviking",
-        connection_pool_write_size=2,
-    )
-    adapter._connect()
-    assert driver.pool.ThreadedConnectionPool.call_count == 2
-    for _, kwargs in driver.pool.ThreadedConnectionPool.call_args_list:
-        assert kwargs["host"] == "split.example.com"
-        assert kwargs["user"] == "ov"
-        assert kwargs["password"] == "p@ss:w/rd"
-        assert kwargs["dbname"] == "openviking"
-        assert "dsn" not in kwargs
 
 
 @pytest.mark.parametrize("failure_stage", ["table", "metadata", "wrap"])
@@ -815,7 +946,7 @@ def test_persisted_contract_mismatch(adapter):
 
 
 def test_sql_failure_rolls_back_batch_and_connection_survives(adapter):
-    from psycopg2.errors import StringDataRightTruncation
+    from psycopg.errors import StringDataRightTruncation
 
     seed(adapter)
     # id is VARCHAR(256). This reaches PostgreSQL after the first row has
@@ -913,7 +1044,12 @@ def test_reads_observe_committed_snapshot_during_write(adapter, monkeypatch, rol
             result = self.cursor.execute(sql, params)
             if sql.startswith(f'UPDATE "{adapter.collection_name}"') and params[-1] == "a":
                 entered.set()
-                self.cursor.execute("SELECT pg_advisory_xact_lock(%s)", (key,))
+                # Keep the UPDATE result intact while pausing its transaction.
+                wait_cursor = cursor_factory()
+                try:
+                    wait_cursor.execute("SELECT pg_advisory_xact_lock(%s)", (key,))
+                finally:
+                    wait_cursor.close()
             return result
 
     monkeypatch.setattr(raw, "_cursor", PausedWriteCursor)
@@ -948,7 +1084,7 @@ def test_reads_observe_committed_snapshot_during_write(adapter, monkeypatch, rol
         blocker.close()
         executor.shutdown(wait=True)
     if rollback:
-        from psycopg2.errors import StringDataRightTruncation
+        from psycopg.errors import StringDataRightTruncation
 
         with pytest.raises(StringDataRightTruncation):
             write.result()
@@ -1045,7 +1181,8 @@ def test_dml_role_loads_and_reads_without_path_migration(adapter, monkeypatch, m
     if missing_path_index:
         path_index = raw._scalar_index_definitions("default", "uri")[1][0]
         raw._execute(f'DROP INDEX "{path_index}"')
-    driver = pgvector_adapter._import_psycopg2()
+    from psycopg.conninfo import make_conninfo
+
     role = "ov_dml_" + uuid.uuid4().hex[:12]
     password = uuid.uuid4().hex
     role_created = False
@@ -1071,9 +1208,7 @@ def test_dml_role_loads_and_reads_without_path_migration(adapter, monkeypatch, m
         env = "OV_DML_TEST_DSN"
         monkeypatch.setenv(
             env,
-            driver.extensions.make_dsn(
-                os.environ["OV_PGVECTOR_TEST_DSN"], user=role, password=password
-            ),
+            make_conninfo(os.environ["OV_PGVECTOR_TEST_DSN"], user=role, password=password),
         )
         other = pgvector_adapter.PgvectorCollectionAdapter(
             adapter.collection_name,
@@ -1527,6 +1662,7 @@ def test_cosine_zero_vectors_do_not_consume_hybrid_sparse_budget(adapter):
 
 @pytest.mark.asyncio
 async def test_service_facade_context_schema_and_tenant_isolation():
+    pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
     if not os.environ.get("OV_PGVECTOR_TEST_DSN"):
         pytest.skip("Set OV_PGVECTOR_TEST_DSN for real PostgreSQL tests")
     from openviking.storage.collection_schemas import CollectionSchemas

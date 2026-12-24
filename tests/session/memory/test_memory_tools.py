@@ -159,7 +159,10 @@ class TestMemoryTools:
         assert "limit" in tool.parameters["properties"]
 
     @pytest.mark.asyncio
-    async def test_search_tool_filters_only_generated_sidecars(self):
+    async def test_search_tool_uses_request_context(self, monkeypatch):
+        """Test MemorySearchTool passes RequestContext and filters only generated sidecars."""
+        from openviking.service.search.service import SearchService
+
         root = "viking://user/test-account/test-user/memories"
 
         class MockSearchResult:
@@ -176,17 +179,17 @@ class TestMemoryTools:
                     "skills": [],
                 }
 
-        class MockVikingFS:
-            def __init__(self):
-                self.received_ctx = None
-                self.received_target_uri = None
-                self.received_limit = None
+        received = {}
 
-            async def search(self, query, target_uri="", limit=10, ctx=None, **kwargs):
-                self.received_ctx = ctx
-                self.received_target_uri = target_uri
-                self.received_limit = limit
-                return MockSearchResult()
+        async def fake_search(self, query, ctx=None, target_uri="", limit=10, **kwargs):
+            received["viking_fs"] = self._viking_fs
+            received["max_retries"] = self._max_retries
+            received["ctx"] = ctx
+            received["target_uri"] = target_uri
+            received["limit"] = limit
+            return MockSearchResult()
+
+        monkeypatch.setattr(SearchService, "search", fake_search)
 
         request_ctx = RequestContext(
             user=UserIdentifier(
@@ -195,7 +198,7 @@ class TestMemoryTools:
             ),
             role=Role.USER,
         )
-        viking_fs = MockVikingFS()
+        viking_fs = object()
         # Create tool_ctx with viking_fs included
         tool_ctx = ToolContext(
             viking_fs=viking_fs,
@@ -214,9 +217,11 @@ class TestMemoryTools:
             {"uri": f"{root}/project.overview.md", "score": 0.9},
             {"uri": f"{root}/paper.abstract.md", "score": 0.8},
         ]
-        assert viking_fs.received_ctx is request_ctx
-        assert viking_fs.received_target_uri == tool_ctx.default_search_uris
-        assert viking_fs.received_limit == 12
+        assert received["viking_fs"] is viking_fs
+        assert received["max_retries"] is None
+        assert received["ctx"] is request_ctx
+        assert received["target_uri"] == tool_ctx.default_search_uris
+        assert received["limit"] == 12
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("root", ["viking://~", "viking://user/alice"])

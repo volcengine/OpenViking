@@ -114,7 +114,40 @@ class HTTPTaskWorkStore(TaskWorkStore):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        statuses: Optional[Collection[str]] = None,
     ) -> List[TaskRecord]:
+        if statuses is not None:
+            requested = tuple(dict.fromkeys(statuses))
+            if status is not None:
+                requested = (status,) if status in requested else ()
+            if not requested or (limit is not None and limit <= 0):
+                return []
+            records: Dict[str, TaskRecord] = {}
+            for status_value in requested:
+                request = wire.TasksListRequest(
+                    account_id=account_id,
+                    user_id=user_id,
+                    task_type=task_type,
+                    status=status_value,
+                    resource_id=resource_id,
+                    limit=limit,
+                    before=before,
+                    include_internal=include_internal,
+                    q=q,
+                )
+                result = await self._service.request(wire.OPERATIONS["tasks", "list"], request)
+                for task in result:
+                    record = task.to_record()
+                    records[record.task_id] = record
+            selected = sorted(
+                records.values(),
+                key=lambda task: (task.created_at, task.task_id),
+                reverse=True,
+            )
+            if before is not None:
+                selected = [task for task in selected if (task.created_at, task.task_id) < before]
+            return selected if limit is None else selected[:limit]
+
         request = wire.TasksListRequest(
             account_id=account_id,
             user_id=user_id,
@@ -386,11 +419,20 @@ class HTTPTaskWorkStore(TaskWorkStore):
             wire.OPERATIONS["tasks", "filter_cancellation_requested"], request
         )
 
-    async def get_task_status(
-        self, task_id: str, *, account_id: str, user_id: str
-    ) -> Optional[TaskStatus]:
-        request = wire.ScopedTaskRequest(task_id=task_id, account_id=account_id, user_id=user_id)
-        return await self._service.request(wire.OPERATIONS["tasks", "get_task_status"], request)
+    async def get_task_statuses(
+        self, items: Sequence[tuple[str, str, str]]
+    ) -> dict[tuple[str, str, str], TaskStatus]:
+        statuses: dict[tuple[str, str, str], TaskStatus] = {}
+        for task_id, account_id, user_id in dict.fromkeys(items):
+            request = wire.ScopedTaskRequest(
+                task_id=task_id, account_id=account_id, user_id=user_id
+            )
+            status = await self._service.request(
+                wire.OPERATIONS["tasks", "get_task_status"], request
+            )
+            if status is not None:
+                statuses[(task_id, account_id, user_id)] = status
+        return statuses
 
 
 class HTTPWatchStore(WatchStore):

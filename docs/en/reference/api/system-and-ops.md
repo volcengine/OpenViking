@@ -205,6 +205,53 @@ curl -X POST http://localhost:1933/api/v1/system/wait \
 
 Async APIs return an AGFS-persisted `task_id`. Non-terminal statuses are `pending`, `running`, and `cancelling`; terminal statuses are `completed`, `failed`, and `cancelled`. Stopping polling does not cancel a task.
 
+### Emit Task
+
+`POST /api/v1/tasks/emit` · Auth: `USER / ADMIN` (non-dev tenant identity)
+
+Creates a durable single-run `directory_expire` task for the authenticated caller. The task targets only the caller's own directory and accepts no target account or user parameter. Outside dev mode, ROOT API keys and trusted-mode requests without a tenant identity are rejected. `events` covers the caller's own and own peers' event-memory calendar directories (`YYYY/MM/DD`); only whole day directories strictly earlier than the cutoff date are deleted, while the cutoff day is retained. `sessions` covers whole caller-owned session directories, including archives, on a best-effort basis without an outer session tree lock. `temp` covers the caller's `viking://buckets/temp/{user_id}` day buckets; expired whole-day directories are removed, while days still referenced by active OVPack tasks are retained. The default temp TTL is 2 days; `older_than` remains at least 1 day. A successful shared temp upload also triggers the `temp` scope at most once per user per UTC day via a marker under the user temp directory; the marker prevents repeated scans within the day. `memory_bucket` covers the caller's `viking://buckets/user/{user_id}/memory` day buckets (multimodal memory images); only whole-day directories strictly earlier than the cutoff date are removed, with no automatic expiry check and cleanup handled solely by this task. `all` expands to the implemented scopes.
+
+`older_than` accepts a positive whole number of days (for example `1d`); the cutoff is frozen at submission so retries do not recalculate it. Tasks do not maintain a TTL index or rely on a built-in scheduler. Completion reports `result.scopes.<scope>` with `scanned`, `deleted`, `skipped`, and `failed` (plus up to 20 `errors`). Use the task query/cancel APIs for progress and cancellation. CLI: `ov task emit --task-type directory_expire --args '{"scope":"all","older_than":"1d"}'`.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `task_type` | Body | string | Yes | — | Task type; currently `directory_expire` |
+| `args` | Body | object | Yes | — | Task-specific arguments |
+
+For `directory_expire`, `args` contains:
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `scope` | string | No | `all` | Scope to clean: `events`, `sessions`, `temp`, `memory_bucket`, or `all` |
+| `older_than` | string | Yes | — | Positive whole days in `Nd` format, for example `1d` |
+
+**Request**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/tasks/emit \
+  -H "X-API-Key: your-key" \
+  -H "Content-Type: application/json" \
+  -d '{"task_type":"directory_expire","args":{"scope":"all","older_than":"1d"}}'
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "task_id": "uuid-xxx",
+    "task_type": "directory_expire",
+    "status": "pending",
+    "resource_id": "directory_task"
+  }
+}
+```
+
+**Response fields**: Returns HTTP `202` with a task record; use `result.task_id` for later status queries or cancellation. The completion result is described under Get Task. Unknown top-level fields and unknown fields inside `args` are rejected rather than ignored. Errors: `403 PERMISSION_DENIED` for ROOT outside dev mode or a trusted request without tenant identity; `400 INVALID_ARGUMENT` for an unsupported `task_type` or invalid task arguments; validation errors for malformed/unknown fields use the standard validation response.
+
 ### Get Task
 
 `GET /api/v1/tasks/{task_id}` · Auth: `Task owner / ROOT`
@@ -266,7 +313,7 @@ curl "http://localhost:1933/api/v1/tasks/uuid-xxx?include_events=true" \
 
 `POST /api/v1/tasks/{task_id}/cancel` · Auth: `Task owner (ROOT denied)`
 
-Requests cooperative cancellation for `add_resource`, `add_skill`, `compile`, `session_commit`, `admin_reindex`, or `snapshot_restore_reindex`. Immediately settles pending/`Inline` work and blocks new QueueFS messages without rolling back completed writes; idempotent on `cancelling` and `cancelled`.
+Requests cooperative cancellation for `add_resource`, `add_skill`, `compile`, `session_commit`, `admin_reindex`, `snapshot_restore_reindex`, or `directory_expire`. Immediately settles pending/`Inline` work and blocks new QueueFS messages without rolling back completed writes; idempotent on `cancelling` and `cancelled`.
 
 **Parameters**
 

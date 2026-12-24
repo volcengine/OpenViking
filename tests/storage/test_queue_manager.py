@@ -50,6 +50,7 @@ def test_queue_concurrency_uses_separate_configured_values() -> None:
     assert manager._max_concurrent_for_queue(manager.ADD_RESOURCE) == 7
     assert manager._max_concurrent_for_queue(manager.REINDEX) == 6
     assert manager._max_concurrent_for_queue(manager.SESSION_COMMIT) == 5
+    assert manager._max_concurrent_for_queue(manager.DIRECTORY_TASK) == 1
 
 
 def test_queue_worker_closes_loop_scoped_clients_before_closing_its_loop() -> None:
