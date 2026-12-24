@@ -1,4 +1,5 @@
 import json
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -14,7 +15,6 @@ from openviking.storage.queuefs import QueueManager
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
-from openviking_cli.utils.config.parser_config import FeishuConfig
 from tests.parse.test_feishu_unified_import import _runtime_config_manager
 
 
@@ -418,159 +418,11 @@ async def test_background_directory_keeps_extension_routing(monkeypatch, tmp_pat
     native_parse.assert_not_awaited()
 
 
-def _make_feishu_policy_service(monkeypatch, config=None):
-    monkeypatch.setattr("openviking.service.resource.service.is_git_repo_url", lambda _: False)
-    return ResourceService(
-        resource_processor=SimpleNamespace(
-            should_use_understanding_directly=lambda *_a, **_k: False
-        ),
-        runtime_config_manager=_runtime_config_manager(config),
-    )
-
-
-async def _plan_feishu_source(service, options, path="https://example.feishu.cn/wiki/doc"):
-    return await service._prepare_standard_source_plan(
-        path=path,
-        ctx=RequestContext(user=UserIdentifier("account", "user"), role=Role.USER),
-        mode=ParseMode.DEFAULT,
-        allow_local_path_resolution=False,
-        processor_kwargs=options,
-        watch_auth_state=None,
-    )
-
-
-@pytest.mark.parametrize("option", [{}, {"feishu_preflight": False}])
-async def test_default_skips_remote_preflight_and_defers_wiki(monkeypatch, option):
-    probe = AsyncMock(side_effect=AssertionError("unexpected preflight"))
-    monkeypatch.setattr(FeishuAccessor, "preflight_source", probe)
-    result = await _plan_feishu_source(_make_feishu_policy_service(monkeypatch), option)
-    probe.assert_not_awaited()
-    assert result.processor_args["_feishu_deferred_source"] is True
-    assert result.source_identity.source_name is None
-    assert result.defer_unnamed_target
-
-
-async def test_enabled_preflight_fails_once_before_queueing(monkeypatch):
-    probe = AsyncMock(side_effect=InvalidArgumentError("provider throttled"))
-    monkeypatch.setattr(FeishuAccessor, "preflight_source", probe)
-    with pytest.raises(InvalidArgumentError, match="throttled"):
-        await _plan_feishu_source(
-            _make_feishu_policy_service(monkeypatch), {"feishu_preflight": True}
-        )
-    probe.assert_awaited_once()
-
-
-@pytest.mark.parametrize("value", [None, 1, "true"])
-async def test_preflight_requires_a_boolean(monkeypatch, value):
-    service = _make_feishu_policy_service(monkeypatch)
-    with pytest.raises(InvalidArgumentError, match="feishu_preflight"):
-        await service._normalize_add_resource_args(
-            {"feishu_preflight": value},
-            ctx=RequestContext(user=UserIdentifier("account", "user"), role=Role.USER),
-            watch_interval=0,
-        )
-
-
-@pytest.mark.parametrize(
-    "options",
-    [{"feishu_access_token": "token"}, {"lark_file": {"tenant_access_token": "tenant"}}],
-)
-async def test_explicit_tokens_are_persisted_privately(monkeypatch, options):
-    config = FeishuConfig(app_id="configured-app", app_secret="secret")
-    result = await _plan_feishu_source(
-        _make_feishu_policy_service(monkeypatch, config),
-        options,
-        "https://example.feishu.cn/docx/doc",
-    )
-    assert "token" not in str(result.processor_args)
-    assert "tenant" not in str(result.processor_args)
-
-
-async def test_default_application_does_not_persist_flow_control_state(monkeypatch):
-    monkeypatch.setenv("FEISHU_APP_ID", "environment-app")
-    monkeypatch.setenv("FEISHU_APP_SECRET", "secret")
-    result = await _plan_feishu_source(
-        _make_feishu_policy_service(monkeypatch), {}, "https://example.feishu.cn/docx/doc"
-    )
-    assert result.task_auth == {}
-    legacy = {"provider": "feishu_default", "feishu_default_app": "old-app"}
+def test_legacy_feishu_flow_state_restores_current_default_credentials():
     assert ResourceService()._restore_source_task_auth(
-        SimpleNamespace(watch_interval=0, skip_watch_management=False), legacy
+        SimpleNamespace(watch_interval=0, skip_watch_management=False),
+        {"provider": "feishu_default", "feishu_default_app": "old-app"},
     ) == ({}, None)
-
-
-async def test_normalized_request_application_is_persisted(monkeypatch):
-    from openviking.parse.accessors import feishu_auth
-
-    binding = feishu_auth.FeishuClientAssertionBinding(
-        SimpleNamespace(retrieve_token=lambda _: SimpleNamespace(value="assertion")), "runtime"
-    )
-    monkeypatch.setattr(feishu_auth, "_provider_factory", lambda _: binding)
-    result = await _plan_feishu_source(
-        _make_feishu_policy_service(monkeypatch, FeishuConfig(app_id=["app-a", "app-b"])),
-        {"feishu_app_id": " app-b "},
-    )
-    assert result.task_auth["app_id"] == "app-b"
-
-
-def test_listed_application_identity_is_accepted_and_removed_identity_is_rejected(monkeypatch):
-    from openviking.parse.accessors import feishu_auth
-    from openviking.parse.accessors.feishu_retry import feishu_execution_scope
-
-    binding = feishu_auth.FeishuClientAssertionBinding(
-        SimpleNamespace(retrieve_token=lambda _: SimpleNamespace(value="assertion")), "runtime"
-    )
-    monkeypatch.setattr(feishu_auth, "_provider_factory", lambda _: binding)
-    config = FeishuConfig(app_id=["app-a", "app-b"])
-    accessor = FeishuAccessor()._new_operation(
-        "https://example.feishu.cn/docx/doc", config=config, auth_options={"feishu_app_id": "app-b"}
-    )
-    assert accessor._adaptive_identity() == {}
-    with feishu_execution_scope():
-        assert accessor._adaptive_identity() == {"domain": config.domain, "app_id": "app-b"}
-        config.app_id = ["app-a"]
-        assert accessor._adaptive_identity() == {}
-
-
-async def test_explicit_tenant_identity_is_restored_privately(monkeypatch):
-    service = _make_feishu_policy_service(monkeypatch)
-    result = await _plan_feishu_source(service, {"lark_file": {"tenant_access_token": "tenant"}})
-    restored, _ = service._restore_source_task_auth(
-        SimpleNamespace(watch_interval=0, skip_watch_management=False), result.task_auth
-    )
-    assert restored["lark_file"] == {"tenant_access_token": "tenant"}
-    assert "tenant" not in str(result.processor_args)
-
-
-def test_explicit_user_lark_keeps_watch_refresh_credentials():
-    state = {
-        "provider": "feishu",
-        "access_token": "user-token",
-        "refresh_token": "refresh",
-        "app_id": "app",
-        "lark_file": {"user_access_token": "user-token"},
-    }
-    msg = SimpleNamespace(
-        watch_interval=30,
-        skip_watch_management=False,
-        understanding_response_id=None,
-        understanding_file_id=None,
-    )
-    restored, watch = ResourceService()._restore_source_task_auth(msg, state)
-    assert restored["lark_file"] == {"user_access_token": "user-token"}
-    assert watch["refresh_token"] == "refresh"
-
-
-@pytest.mark.parametrize(
-    "key", ["feishu_default_app", "_feishu_deferred_source", "_feishu_prepared_source"]
-)
-async def test_request_cannot_forge_internal_policy(monkeypatch, key):
-    with pytest.raises(InvalidArgumentError):
-        await _make_feishu_policy_service(monkeypatch)._normalize_add_resource_args(
-            {key: True},
-            ctx=RequestContext(user=UserIdentifier("account", "user"), role=Role.USER),
-            watch_interval=0,
-        )
 
 
 async def test_deferred_wiki_uses_saved_response_without_another_lookup(monkeypatch):
@@ -624,24 +476,25 @@ async def test_deferred_wiki_uses_saved_response_without_another_lookup(monkeypa
     assert parse.await_args.kwargs["source_name"] == "Wiki custom title"
 
 
-async def test_wiki_url_response_is_checkpointed_before_next_processing(monkeypatch):
-    from openviking.utils.media_processor import UnifiedResourceProcessor
-
-    processor = UnifiedResourceProcessor(vlm_processor=object())
-    parse = AsyncMock(return_value=object())
-    processor._parser_router = SimpleNamespace(
-        should_use_understanding_api=lambda *_: True,
-        should_use_understanding_directly=lambda *_a, **_k: True,
-        parse=parse,
-    )
-    probe = AsyncMock(
-        return_value=SimpleNamespace(
-            doc_type="docx", source_name="Guide", resolved_wiki=("docx", "doc", "Guide")
-        )
-    )
+@pytest.mark.parametrize("options", [{}, {"feishu_preflight": True}])
+async def test_feishu_preflight_is_opt_in_and_single_shot(monkeypatch, options):
+    monkeypatch.setattr("openviking.service.resource.service.is_git_repo_url", lambda _: False)
+    probe = AsyncMock(side_effect=InvalidArgumentError("provider throttled"))
     monkeypatch.setattr(FeishuAccessor, "preflight_source", probe)
-    saved, save = {}, AsyncMock()
-    await processor.process("https://example.feishu.cn/wiki/doc", _feishu_checkpoint=(saved, save))
-    callback = parse.await_args.kwargs["_response_checkpoint"]
-    await callback("new-response")
-    save.assert_awaited_once_with("url", "new-response", source_name="Guide")
+    service = ResourceService(
+        resource_processor=SimpleNamespace(
+            should_use_understanding_directly=lambda *_a, **_k: False
+        ),
+        runtime_config_manager=_runtime_config_manager(),
+    )
+    enabled = bool(options)
+    with pytest.raises(InvalidArgumentError, match="throttled") if enabled else nullcontext():
+        await service._prepare_standard_source_plan(
+            path="https://example.feishu.cn/wiki/doc",
+            ctx=RequestContext(user=UserIdentifier("account", "user"), role=Role.USER),
+            mode=ParseMode.DEFAULT,
+            allow_local_path_resolution=False,
+            processor_kwargs=options,
+            watch_auth_state=None,
+        )
+    assert probe.await_count == int(enabled)

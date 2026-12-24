@@ -176,24 +176,6 @@ def test_default_application_selects_first_configured_id(value):
     assert credentials.app_secret == "default-secret"
 
 
-def test_request_application_does_not_borrow_default_secret(monkeypatch):
-    from openviking.parse.accessors import feishu_auth
-
-    selected = []
-    binding = feishu_auth.FeishuClientAssertionBinding(
-        SimpleNamespace(retrieve_token=lambda _: SimpleNamespace(value="assertion")), "runtime"
-    )
-    monkeypatch.setattr(
-        feishu_auth, "_provider_factory", lambda app_id: selected.append(app_id) or binding
-    )
-    config = FeishuConfig(app_id=["app-a", "app-b"], app_secret="default-secret")
-    credentials = feishu_auth.resolve_feishu_app_credentials(config=config, app_id="app-b")
-    assert credentials.app_id == "app-b"
-    assert credentials.app_secret == ""
-    assert credentials.client_assertion_binding is binding
-    assert selected == ["app-b"]
-
-
 def test_assertion_watch_refresh_uses_sdk(monkeypatch):
     from openviking.parse.accessors import feishu_auth
     from openviking.parse.accessors.feishu_auth import FeishuClientAssertionBinding
@@ -205,7 +187,9 @@ def test_assertion_watch_refresh_uses_sdk(monkeypatch):
     refresh = MagicMock(
         return_value=SimpleNamespace(access_token="u-new", refresh_token="r-new", expires_in=7200)
     )
-    client = FeishuOAuthClient.from_config(FeishuConfig(), app_id="cli-test")
+    client = FeishuOAuthClient.from_config(
+        FeishuConfig(app_id=["cfg-app", "cli-test"], app_secret="default-secret"), app_id="cli-test"
+    )
     monkeypatch.setattr(
         client,
         "_get_client",

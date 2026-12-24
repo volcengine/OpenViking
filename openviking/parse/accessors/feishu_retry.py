@@ -269,10 +269,8 @@ def call_feishu(invoke, request, *, domain="", app_id=None, max_qps=None):
                     ticket, attempt.deadline, cancelled=execution.cancelled
                 ):
                     continue
-            except TimeoutError as exc:
-                if attempt.response is not None or attempt.error is not None:
-                    return attempt.result()
-                raise ResourceExhaustedError("Feishu API admission deadline exceeded") from exc
+            except TimeoutError:
+                return attempt.result()
             try:
                 attempt.response, attempt.error = invoke(), None
             except Exception as exc:
@@ -304,10 +302,8 @@ async def call_feishu_async(invoke, request, *, domain="", app_id=None, max_qps=
                     ticket, attempt.deadline, cancelled=execution.cancelled
                 ):
                     continue
-            except TimeoutError as exc:
-                if attempt.response is not None or attempt.error is not None:
-                    return attempt.result()
-                raise ResourceExhaustedError("Feishu API admission deadline exceeded") from exc
+            except TimeoutError:
+                return attempt.result()
             try:
                 attempt.response, attempt.error = await invoke(), None
             except Exception as exc:

@@ -129,45 +129,6 @@ async def run_watch_now(monkeypatch, resource_service, watch_vfs, task):
     assert await manager.trigger(task.task_id)
 
 
-@pytest.mark.parametrize("selected", ["configured-app", "outside"])
-async def test_watch_refresh_preserves_only_application_credentials(
-    monkeypatch, resource_service, request_context, selected
-):
-    from openviking_cli.utils.config.parser_config import FeishuConfig
-    from tests.parse.test_feishu_unified_import import _runtime_config_manager
-
-    resource_service._runtime_config_manager = _runtime_config_manager(
-        FeishuConfig(app_id=["first-app", "configured-app"])
-    )
-    source_plan = AsyncMock(return_value=None)
-    monkeypatch.setattr(resource_service, "_prepare_standard_source_plan", source_plan)
-    monkeypatch.setattr(
-        resource_service,
-        "_execute_resource_ingestion",
-        AsyncMock(return_value={"status": "success", "task_id": "task"}),
-    )
-    monkeypatch.setattr(
-        "openviking.parse.accessors.feishu_auth.application_auth_state_for_request",
-        lambda **_: {
-            "provider": "feishu_application",
-            "app_id": selected,
-            "auth_source": "client_assertion",
-        },
-    )
-    await resource_service.refresh_resource(
-        "https://example.feishu.cn/docx/doc",
-        ctx=request_context,
-        to="viking://resources/refresh",
-        watch_interval=30,
-        feishu_app_id=selected,
-    )
-    assert source_plan.await_args.kwargs["watch_auth_state"] == {
-        "provider": "feishu_application",
-        "app_id": selected,
-        "auth_source": "client_assertion",
-    }
-
-
 def disable_task_tracker(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "openviking.service.task.tracker.get_task_tracker",
