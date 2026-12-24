@@ -30,10 +30,12 @@
  * @property {() => void} onAvailable  connected, no turn, empty queue
  *
  * @typedef {{text: string, seq: number|null, receiptId?: string}} DeliveryItem
- * @typedef {{inboundSeqs: number[], receiptIds?: string[]}} TurnInfo  the inputs of one turn. A turn
- *   whose process was lost reports the prompt and the steers the CLI had taken; a steer it never took
- *   is queued again for the next turn and is not in the report. A turn a stop ended reports the whole
- *   turn: a stop queues nothing for the next start, so nobody else would run what it never took.
+ * @typedef {{inboundSeqs: number[], receiptIds?: string[], truncated?: true}} TurnInfo  the inputs of
+ *   one turn. A turn whose process was lost reports the prompt and the steers the CLI had taken; a
+ *   steer it never took is queued again for the next turn and is not in the report. A turn a stop
+ *   ended reports the whole turn: a stop queues nothing for the next start, so nobody else would run
+ *   what it never took. `truncated` (on a succeeded turn only) says the CLI hit its output limit:
+ *   the answer is cut short, the inputs are still delivered.
  * @typedef {TurnInfo & {unstarted: true, items: DeliveryItem[]}} UnstartedInfo  inputs no turn had
  *   started, as they were submitted
  * @typedef {{status?: number, code?: string}} TurnFailure  what the CLI reported of the model request
@@ -64,6 +66,56 @@ export const RUNTIME_PROPERTIES = Object.freeze({
   sessionDescriptor: 'object',   // SessionDescriptor: what the store publishes. syncedThroughSeq is
                                  // how far the session has accepted the journal; 0 = nothing yet
 });
+
+// The seam between the engine and the thing a CLI runs in: the engine starts
+// it, writes frames to it, lets it go, and hears from it, and nothing else. A
+// CLI that owns one child process implements it over that process
+// (`RuntimeProcessTransport`, engine.mjs); a CLI that runs every session as a
+// lease on one shared native client (DSH) implements it over the lease. The
+// engine never tells which it has.
+//
+// `onStdout` and `onExit` are assigned before `start`:
+//   start(launch, handshake)  `launch(dir)` returns `{command, args, env}` and
+//     may write the files the command line points at into `dir`; `handshake()`
+//     is the owner's protocol start. Resolves once the handshake is done and
+//     the transport is up; rejects with the CLI's own error.
+//   write(text)               one encoded frame; throws when it cannot
+//   stop()                    let go of it: nothing is reported afterwards
+//   kill(error)               take it down because the owner cannot use what it
+//     sends (an unreadable frame, a turn that will not let go): the exit report
+//     carries `error`
+//   running / starting        states
+//   onStdout(chunk, frame?)   what it printed; a transport that already parsed
+//     the JSON-RPC value (a shared client) hands it over as the optional second
+//     argument, and the driver routes it instead of parsing the text again
+//   onExit({code, signal, error})  it is gone, once, and never for `stop()`
+//
+// `kill` is the eighth member beside the seven of the v2 design (§5.3): the
+// engine's fault path needs the process down and that reported as its exit.
+//
+// A driver may declare `structuredFrames: true`: its `receive(chunk, frame)`
+// routes the parsed JSON-RPC value a transport already has (a shared client),
+// and the engine tells the transport (`transport.structured = true`) that it
+// need not encode the same frame to text for the seam. The same flag reaches
+// `attach` as `io.structured`; a driver whose peer then writes frame values
+// (`write(text, timeoutMs, frame)`) spares the encode in both directions. A
+// text-only transport and every driver without the flag behave exactly as
+// before.
+/**
+ * @typedef {object} RuntimeTransport
+ * @property {(launch: (dir: string) => {command: string, args: string[], env: object},
+ *   handshake: () => Promise<void>) => Promise<void>} start
+ * @property {(text: string) => void} write
+ * @property {() => Promise<void>} stop
+ * @property {(error: Error) => void} kill
+ * @property {boolean} running
+ * @property {boolean} starting
+ * @property {(chunk: string, frame?: object) => void} onStdout
+ * @property {(exit: {code: number|null, signal: string|null, error: Error|null}) => void} onExit
+ */
+export const RUNTIME_TRANSPORT_MEMBERS = Object.freeze([
+  'start', 'write', 'stop', 'kill', 'running', 'starting', 'onStdout', 'onExit',
+]);
 
 export const RUNTIME_METHODS = Object.freeze([
   // () -> Promise. The CLI is running with a session a prompt can be written to, under the

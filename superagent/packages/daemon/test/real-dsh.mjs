@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   DSH_BRIDGE_PATH, assertDshNodeVersion, assertSupportedDshVersion, dshCommand, sanitizeDshEnv, writeDshPatch,
 } from '../src/dsh-runtime.mjs';
+import { writeDshOverlay } from '../src/dsh-profile.mjs';
 import { dshInvocation } from '../../../managed-dsh.cjs';
 import { DshBridgeFramer } from '../src/dsh-bridge/protocol.mjs';
 // The detach policy belongs to the platform adapter, exactly as in the product
@@ -144,6 +145,41 @@ export function prepareLiveDshRoot({ prefix = 'superagent-dsh-live-' } = {}) {
 }
 
 /**
+ * The layout a live *worker* fixture needs: an instance dataDir, its workspace
+ * and task directory, and a temporary HOME, all under one removable root.
+ * @param options.prefix - temp-directory prefix.
+ * @param options.taskId - task whose directory the worker session opens in.
+ */
+export function prepareLiveWorkerRoot({ prefix = 'ovsa-dsh-worker-', taskId = 't1' } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const dataDir = path.join(root, 'data');
+  const workspace = path.join(root, 'workspace');
+  const home = path.join(root, 'home');
+  const taskDir = path.join(workspace, 'tasks', taskId);
+  for (const directory of [dataDir, workspace, home, taskDir]) {
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  }
+  return { root, dataDir, workspace, home, taskDir };
+}
+
+/**
+ * The daemon options the live worker cases share: one isolated DSH process, a
+ * test-owned action socket, and the worker pools' copy of the instance roots.
+ * @param options.dataDir - the instance dataDir.
+ * @param options.workspace - the instance workspace.
+ * @param options.socketPath - the action API socket the session reports to.
+ * @param options.bin - the real `dsh` executable.
+ */
+export function liveWorkerDaemonConfig({ dataDir, workspace, socketPath, bin }) {
+  return {
+    dataDir, workspace, lockPath: path.join(dataDir, 'daemon.lock'), connectors: [],
+    profile: '', actionSocketPath: socketPath, dshBin: bin, dshHomeMode: 'isolated',
+    dshStartTimeoutMs: 120_000, dshRecycleSealedSessions: 64, dshWorkerConcurrency: 0,
+    dshSkillRoots: ['workspace-dsh', 'data-dsh'],
+  };
+}
+
+/**
  * The environment a live fixture starts dsh with: no operator DEEPSEEK_* (a
  * real key would change what the catalogue lists) or DSH_* (the fixture owns
  * the home), and a temporary HOME so nothing lands in the user's dotfiles. The
@@ -169,9 +205,12 @@ export function dshHomePath(root) {
   return path.join(root, 'dsh', 'home');
 }
 
-/** The only model-configuration document: `<DSH_HOME>/profiles/sdk/cordis.patch.yml`. */
-export function profilePatchPath(root) {
-  return path.join(dshHomePath(root), 'profiles', 'sdk', 'cordis.patch.yml');
+/**
+ * The only model-configuration document: `<DSH_HOME>/profiles/<profile>/cordis.patch.yml`.
+ * @param options.profile - profile name; defaults to the active one (`sdk-preset`).
+ */
+export function profilePatchPath(root, { profile = 'sdk-preset' } = {}) {
+  return path.join(dshHomePath(root), 'profiles', profile, 'cordis.patch.yml');
 }
 
 /** `<DSH_HOME>/.credentials.yaml`. */
@@ -198,6 +237,7 @@ export function cleanupLiveDshRoot(root) {
  */
 export async function startLiveDsh({
   root, env, policy = '', bin = process.env.DSH_BIN || 'dsh', provider = null,
+  overlay = false,
   startupMs = DEFAULT_STARTUP_MS,
 } = {}) {
   if (!root) throw new Error('startLiveDsh requires a prepared root');
@@ -206,9 +246,12 @@ export async function startLiveDsh({
   // through `superagent/settings/mutate`.
   const dataDir = root.dataDir ?? root;
   const workspace = root.workspace ?? path.join(dataDir, 'workspace');
-  const patchPath = writeDshPatch({
-    dataDir, policy, bridgePath: DSH_BRIDGE_PATH, mcp: null,
-  });
+  // The product launch writes the full overlay (bridge row + sessions plugin
+  // row); the older fixture patch only inserts the bridge row. A live case
+  // that exercises the sessions plugin passes `overlay: true`.
+  const patchPath = overlay
+    ? writeDshOverlay({ dataDir })
+    : writeDshPatch({ dataDir, policy, bridgePath: DSH_BRIDGE_PATH, mcp: null });
   if (provider !== null) {
     // Reproduce the overlay the design forbids: a run patch that already names
     // llm-pi-ai, which makes the settings service refuse to write it.

@@ -16,21 +16,16 @@ import test from 'node:test';
 import { spawn as platformSpawn } from '../src/platform/index.mjs';
 import * as windows from '../src/platform/win32.mjs';
 import { DshControlClient } from '../src/dsh-control.mjs';
+import { instanceDataDir } from './dsh-control-fixture.mjs';
 
-function instanceDataDir(t) {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-dsh-control-spawn-'));
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-  fs.chmodSync(dataDir, 0o700);
-  return dataDir;
-}
-
-// A minimal bridge peer: enough of the v2 surface for DshControlClient.open to
+// A minimal bridge peer: enough of the current surface for DshControlClient.open to
 // finish its hello handshake, so the Windows test proves a real subprocess
 // started out of the shim.
 const BRIDGE_PEER = `
 let buffer = '';
-const METHODS = ['session/steer', 'session/cancel', 'superagent/llm/models',
+const METHODS = ['session/steer', 'session/cancel', 'session/wait', 'superagent/llm/models',
   'superagent/llm/model/info', 'superagent/session/model/select',
+  'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset'];
 process.stdin.on('data', (chunk) => {
@@ -44,7 +39,7 @@ process.stdin.on('data', (chunk) => {
     if (frame.method === 'shutdown') { process.exit(0); }
     process.stdout.write(JSON.stringify({
       jsonrpc: '2.0', id: frame.id,
-      result: { bridge: 'superagent-dsh-bridge', version: 2, methods: METHODS },
+      result: { bridge: 'superagent-dsh-bridge', version: 5, protocol: { name: 'ovsa-session', version: 1 }, methods: METHODS },
     }) + '\\n');
   }
 });
@@ -79,10 +74,10 @@ test('the control client defaults to the platform launcher, not a raw child_proc
   );
   assert.equal(seen.length, 1);
   assert.equal(seen[0].command, 'dsh');
-  assert.deepEqual(seen[0].args.slice(0, 2), ['--profile', 'sdk']);
+  assert.deepEqual(seen[0].args.slice(0, 2), ['--profile', 'sdk-preset']);
   // The default the module uses when no spawnImpl is supplied.
   const moduleSource = fs.readFileSync(new URL('../src/dsh-control.mjs', import.meta.url), 'utf8');
-  assert.match(moduleSource, /import \{ spawn, spawnDetached \} from '\.\/platform\/index\.mjs'/);
+  assert.match(moduleSource, /import \{ spawn \} from '\.\/platform\/index\.mjs'/);
   assert.doesNotMatch(moduleSource, /from 'node:child_process'/);
   assert.equal(typeof platformSpawn, 'function');
 });
@@ -98,7 +93,7 @@ test('a Windows npm .cmd shim resolves to its Node entrypoint for the control la
   fs.mkdirSync(path.dirname(entry), { recursive: true });
   fs.writeFileSync(entry, '// fixture dsh entrypoint\n');
   const shim = path.join(directory, 'dsh.cmd');
-  const args = ['--profile', 'sdk', '--patch', 'control-patch.yml'];
+  const args = ['--profile', 'sdk-preset', '--patch', 'control-patch.yml'];
   fs.writeFileSync(shim, [
     '@ECHO off',
     'SETLOCAL',

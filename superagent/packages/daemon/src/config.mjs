@@ -426,6 +426,19 @@ export function getConfig() {
     // while an unpack and a second instance start at the same time. A start that
     // times out fails the daemon, so the bound is adjustable.
     dshStartTimeoutMs: intEnv('OV_SUPERAGENT_DSH_START_TIMEOUT_MS', 30_000, { min: 1_000 }),
+    // Process recycling (SPEC §5.3, D3): once this many released sessions are
+    // still resident, the shared process is replaced at an idle boundary.
+    dshRecycleSealedSessions: intEnv('OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS', 64, { min: 1, max: 10_000 }),
+    // The time-based half of the same boundary: a shared process that holds
+    // sessions and has been idle this long is replaced even below that count,
+    // so a long-lived worker or router session cannot keep old sessions (and
+    // their memory) resident for ever. 0 turns the sweep off.
+    dshRecycleIdleMs: intEnv('OV_SUPERAGENT_DSH_RECYCLE_IDLE_MS', 600_000, { min: 0 }),
+    // DSH worker turns running at once: 0 (absent) leaves them to the scheduler's
+    // own slots, as for every other runtime; a positive value is an optional cap
+    // bounded at 16, the ceiling the 0.3.0 measurements support. dsh-worker.mjs
+    // clamps it again.
+    dshWorkerConcurrency: intEnv('OV_SUPERAGENT_DSH_WORKER_CONCURRENCY', 0, { min: 0, max: 16 }),
     // Every backup, Codex included, keeps its own saved/configured model and
     // effort unless explicitly overridden (notices.mjs tryModelFallback).
     fallbackModel: process.env.FALLBACK_MODEL || '',

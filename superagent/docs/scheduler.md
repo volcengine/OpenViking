@@ -755,6 +755,9 @@ and presents it with `reply_message` to the origin `message_id=`. The worker wri
 complete result under its fixed policy without loading the instance SOUL. The
 router applies applicable explicit SOUL instructions for reply language, tone,
 length or organization; without them it relays the draft and question as written.
+When the worker's turn hit the model's output limit and left no final report,
+the report also carries `truncated:`; the answer it relays is cut short, and the
+router says so instead of presenting it as complete.
 It preserves essential facts, conclusions, material caveats, required actions,
 artifact references and the question, and keeps code, structured data and explicitly
 requested exact deliverables intact. What happened since reaches the worker as

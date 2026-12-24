@@ -398,6 +398,30 @@ describe('worker runtime handover', () => {
     assert.ok(settings.unavailable('codex'));
   });
 
+  it('does not quarantine a runtime or retry a turn for a high-seq event-stream gap', async (t) => {
+    const { tasks, executor, settings, relayed, create } = setup(t);
+    for (const seq of [402, 429, 500, 3003]) {
+      const before = executor.turns.length;
+      const task = create(`gap ${seq}`, `gap-${seq}`);
+      const taskTurns = executor.turns.length;
+      assert.equal(taskTurns, before + 1, `seq ${seq}: one turn started`);
+      assert.equal(executor.turns.at(-1).task.id, task.id);
+      executor.turns.at(-1).finish({
+        text: '',
+        error: `dsh event stream gap: seq 2..${seq}`,
+        transient: false,
+        eventsLost: true,
+        eventsLostRanges: [{ kind: 'gap', fromSeq: 2, toSeq: seq, reason: 'unannounced' }],
+      });
+      await settle();
+      assert.equal(executor.turns.length, taskTurns, `seq ${seq}: no automatic retry`);
+      assert.equal(tasks.handovers(task.id).length, 0, `seq ${seq}: no handover`);
+      assert.equal(tasks.get(task.id).status, 'failed', `seq ${seq}`);
+    }
+    assert.equal(Boolean(settings.unavailable('codex')), false, 'a gap never marks the runtime unavailable');
+    assert.equal(relayed.filter((item) => /state=failed/.test(item.text)).length, 4);
+  });
+
   it('does not move one round back and forth between failing runtimes', async (t) => {
     const { tasks, executor, create } = setup(t);
     create('A');

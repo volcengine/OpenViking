@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { createOpencodeDriver } from '../src/runtime/drivers/opencode.mjs';
-import { SessionRuntime } from '../src/runtime/engine.mjs';
+import { RUNTIME_TRANSPORT_MEMBERS } from '../src/runtime/contract.mjs';
+import { RuntimeProcessTransport, SessionRuntime } from '../src/runtime/engine.mjs';
 import { supportsFileModes } from '../src/platform/index.mjs';
 import { FakeChild, scriptDriver } from './helpers/scripted-driver.mjs';
 
@@ -345,6 +346,47 @@ describe('SessionRuntime: turns', () => {
     second.turn.ended({ error: new Error('provider failed'), refused: true });
     assert.equal(env.runtime.sessionDescriptor.syncedThroughSeq, 2);
     await env.runtime.stop();
+  });
+
+  it('reports a cut-short answer as a succeeded turn that says it was truncated', async () => {
+    const env = newRuntime();
+    await start(env, 'ses-cut');
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const first = await env.script.next('prompt');
+    first.turn.acknowledged();
+    first.turn.ended({ truncated: true });
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1], truncated: true }]);
+    assert.deepEqual(env.failed, []);
+    const completed = env.store.activities.filter((activity) => activity.kind === 'agent.turn_completed').at(-1);
+    assert.equal(completed.metadata.truncated, true, 'the activity row carries the cut-short answer');
+    assert.equal(completed.status, 'completed', 'a truncated turn is not a failure');
+    await env.runtime.stop();
+  });
+
+  it('never marks a failed or cancelled turn as truncated', async () => {
+    const failedEnv = newRuntime();
+    await start(failedEnv, 'ses-failed');
+    failedEnv.runtime.submit([{ text: 'one', seq: 1 }]);
+    const failed = await failedEnv.script.next('prompt');
+    failed.turn.acknowledged();
+    failed.turn.ended({ error: new Error('provider died'), truncated: true });
+    assert.deepEqual(failedEnv.failed, [{ inboundSeqs: [1], error: 'provider died' }]);
+    const failedRow = failedEnv.store.activities.filter((activity) => activity.kind === 'agent.turn_completed').at(-1);
+    assert.equal(failedRow.metadata.truncated, undefined);
+    await failedEnv.runtime.stop();
+
+    const cancelledEnv = newRuntime();
+    await start(cancelledEnv, 'ses-cancelled');
+    cancelledEnv.runtime.submit([{ text: 'one', seq: 1 }]);
+    const cancelled = await cancelledEnv.script.next('prompt');
+    cancelled.turn.acknowledged();
+    assert.equal(cancelledEnv.runtime.cancelTurn(), true);
+    cancelled.turn.ended({ truncated: true });
+    assert.equal(cancelledEnv.failed.length, 1);
+    assert.match(cancelledEnv.failed[0].error, /cancelled/);
+    const cancelledRow = cancelledEnv.store.activities.filter((activity) => activity.kind === 'agent.turn_completed').at(-1);
+    assert.equal(cancelledRow.metadata.truncated, undefined);
+    await cancelledEnv.runtime.stop();
   });
 
   it('puts the catch-up and the watermark back when the opening prompt is refused', async () => {
@@ -1443,5 +1485,179 @@ describe('SessionRuntime: frame trace', () => {
     assert.deepEqual(JSON.parse(frame).params.mcpServers[0].args, ['--authority', '<authority token>']);
     await env.runtime.stop();
     fs.rmSync(directory, { recursive: true });
+  });
+});
+
+describe('SessionRuntime: the transport seam', () => {
+  // A transport that owns no process, as DSH will be: every session is a lease
+  // on one shared native client. The engine must drive it through the same
+  // seam it drives a child process, and never spawn anything itself.
+  function detachedTransport() {
+    return {
+      onStdout: null,
+      onExit: null,
+      state: 'new',
+      launched: [],
+      written: [],
+      stops: 0,
+      killed: null,
+      get starting() { return this.state === 'starting'; },
+      get running() { return this.state === 'running'; },
+      async start(launch, handshake) {
+        this.launched.push(launch('/tmp/superagent-engine-transport'));
+        this.state = 'starting';
+        await handshake();
+        this.state = 'running';
+      },
+      write(text) { this.written.push(text); },
+      async stop() { this.state = 'ended'; this.stops += 1; },
+      kill(error) { this.state = 'ended'; this.killed = error; },
+    };
+  }
+
+  it('[contract] the default transport is a child process, and has the whole seam', () => {
+    const transport = new RuntimeProcessTransport({
+      runtime: 'agy', logger: { debug() {}, info() {}, warn() {}, error() {} }, cwd: config.workspace,
+      startTimeoutMs: 1_000, startStabilityMs: 1, spawn() { throw new Error('not started'); },
+      terminateProcessTree() {},
+    });
+    for (const member of RUNTIME_TRANSPORT_MEMBERS) {
+      assert.ok(member in transport, `RuntimeProcessTransport.${member}`);
+    }
+    assert.equal(transport.running, false);
+    assert.equal(transport.starting, false);
+  });
+
+  it('[contract] runs a whole turn over a transport that owns no process', async () => {
+    const transport = detachedTransport();
+    const env = newRuntime({ createTransport: () => transport });
+    const started = env.runtime.start();
+    await open(env);
+    await started;
+    // The engine handed the transport the driver's launch, and spawned nothing.
+    assert.deepEqual(transport.launched, [{ command: 'scripted-cli', args: ['serve'], env: { SCRIPTED: '1' } }]);
+    assert.deepEqual(env.spawns, []);
+    assert.equal(transport.running, true);
+    assert.equal(env.runtime.state.connected, true);
+
+    env.runtime.submit([{ text: 'hello', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    turn.acknowledged();
+    turn.ended({});
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1] }]);
+
+    // The fault path (an unreadable frame) goes through the seam too.
+    env.script.host.fatal(new Error('unreadable frame'));
+    assert.equal(transport.killed?.message, 'unreadable frame');
+
+    await env.runtime.stop();
+    assert.equal(transport.stops, 1);
+    assert.equal(transport.state, 'ended');
+  });
+
+  it('[contract] hears the transport\'s exit as it hears a process\'s', async () => {
+    const transport = detachedTransport();
+    const env = newRuntime({ createTransport: () => transport });
+    await start(env);
+    env.runtime.submit([{ text: 'hello', seq: 1 }]);
+    (await env.script.next('prompt')).turn.acknowledged();
+    transport.state = 'ended';
+    transport.onExit({ code: 3, signal: null, error: null });
+    await until(() => env.failed.length > 0);
+    assert.match(env.failed[0].error, /agy connection lost \(code 3, signal null\)/);
+    assert.equal(env.runtime.state.connected, false);
+    // A published runtime comes back by itself, as after a process exit.
+    assert.equal(logged(env, 'agy_disconnected').length, 1);
+    await env.runtime.stop();
+  });
+});
+
+describe('SessionRuntime: the turn watchdog', () => {
+  const wait = ms => new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref?.(); });
+  // Bounded: a watchdog that never fires must fail the case, not hang the suite.
+  async function within(condition, ms = 2_000) {
+    const started = Date.now();
+    while (!condition()) {
+      if (Date.now() - started > ms) throw new Error('the turn watchdog did not fire');
+      await wait(2);
+    }
+  }
+
+  it('is off by default: a silent turn is left alone', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    turn.acknowledged();
+    await wait(60);
+    assert.equal(env.runtime.turnInProgress, true);
+    assert.equal(env.failed.length, 0);
+    assert.equal(env.children[0].exitCode, null);
+    turn.ended({});
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1] }]);
+    await env.runtime.stop();
+  });
+
+  it('kills a turn that produces nothing, and the failure is fallback 6\'s', async () => {
+    const env = newRuntime({ turnWatchdog: { idleMs: 20 } });
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    turn.acknowledged();
+    await within(() => env.failed.length > 0);
+    assert.match(env.failed[0].error, /agy turn watchdog: no output for 20 ms/);
+    assert.equal(logged(env, 'agy_turn_watchdog').length, 1);
+    // The process was taken down, and the exit reported the watchdog's error.
+    assert.equal(env.children[0].exitCode, 137);
+    assert.equal(env.runtime.state.connected, false);
+    assert.equal(env.runtime.turnInProgress, false);
+    await env.runtime.stop();
+  });
+
+  it('resets the idle limit on every frame from the CLI', async () => {
+    const env = newRuntime({ turnWatchdog: { idleMs: 40 } });
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    turn.acknowledged();
+    for (let i = 0; i < 6; i += 1) {
+      await wait(15);
+      env.children[0].stdout.emit('data', `${JSON.stringify({ method: 'session.event', params: { sessionId: 'ses-1', event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'still here' }] } } } } })}\n`);
+    }
+    assert.equal(env.runtime.turnInProgress, true);
+    assert.equal(env.failed.length, 0);
+    turn.ended({});
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1] }]);
+    await env.runtime.stop();
+  });
+
+  it('bounds the whole turn as well, whatever the CLI prints', async () => {
+    const env = newRuntime({ turnWatchdog: { totalMs: 25 } });
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    turn.acknowledged();
+    const chatter = setInterval(() => {
+      env.children[0].stdout.emit('data', `${JSON.stringify({ method: 'session.event', params: { sessionId: 'ses-1', event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'x' }] } } } } })}\n`);
+    }, 5);
+    await within(() => env.failed.length > 0);
+    clearInterval(chatter);
+    assert.match(env.failed[0].error, /agy turn watchdog: turn exceeded 25 ms/);
+    assert.equal(env.runtime.state.connected, false);
+    await env.runtime.stop();
+  });
+
+  it('never fires after the turn it watched has ended', async () => {
+    const env = newRuntime({ turnWatchdog: { idleMs: 20 } });
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    turn.acknowledged();
+    turn.ended({});
+    await wait(60);
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1] }]);
+    assert.equal(env.failed.length, 0);
+    assert.equal(env.children[0].exitCode, null);
+    await env.runtime.stop();
   });
 });

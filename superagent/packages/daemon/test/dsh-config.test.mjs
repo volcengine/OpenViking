@@ -118,6 +118,36 @@ describe('the daemon reads DSH from the environment only', { concurrency: false 
     assert.throws(() => getConfig(), /OV_SUPERAGENT_DSH_START_TIMEOUT_MS/);
   });
 
+  it('bounds sealed sessions and optionally caps DSH worker turns', () => {
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS', undefined);
+    setEnv('OV_SUPERAGENT_DSH_WORKER_CONCURRENCY', undefined);
+    const defaults = getConfig();
+    assert.equal(defaults.dshRecycleSealedSessions, 64, 'D3 default');
+    assert.equal(defaults.dshWorkerConcurrency, 0, 'the scheduler gates by default');
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS', '1');
+    setEnv('OV_SUPERAGENT_DSH_WORKER_CONCURRENCY', '16');
+    assert.equal(getConfig().dshRecycleSealedSessions, 1, 'a lower threshold recycles sooner');
+    assert.equal(getConfig().dshWorkerConcurrency, 16, '16 is the ceiling');
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS', '0');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS/);
+    // The idle half of the same boundary: on by default, off at 0.
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS', undefined);
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_IDLE_MS', undefined);
+    assert.equal(getConfig().dshRecycleIdleMs, 600_000, 'ten idle minutes replace a process below the count');
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_IDLE_MS', '0');
+    assert.equal(getConfig().dshRecycleIdleMs, 0, '0 keeps the idle sweep off');
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_IDLE_MS', '1500');
+    assert.equal(getConfig().dshRecycleIdleMs, 1_500);
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_IDLE_MS', '-1');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_DSH_RECYCLE_IDLE_MS/);
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_IDLE_MS', undefined);
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS', undefined);
+    setEnv('OV_SUPERAGENT_DSH_WORKER_CONCURRENCY', '17');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_DSH_WORKER_CONCURRENCY/);
+    setEnv('OV_SUPERAGENT_DSH_WORKER_CONCURRENCY', '0');
+    assert.equal(getConfig().dshWorkerConcurrency, 0, '0 keeps the pool uncapped');
+  });
+
   it('defaults to four isolated skill roots without host roots and accepts an empty shared selection', () => {
     setEnv('OV_SUPERAGENT_DSH_HOME_MODE', undefined);
     setEnv('OV_SUPERAGENT_DSH_SKILL_ROOTS', undefined);

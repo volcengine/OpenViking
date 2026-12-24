@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { supportsFileModes } from '../src/platform/index.mjs';
 import {
-  DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE,
+  DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE, DSH_PROTOCOL,
   bridgeHelloSupports, isDshNotReady, retryDshNotReady,
 } from '../src/dsh-runtime.mjs';
 import {
@@ -18,7 +18,7 @@ import {
 } from './real-dsh.mjs';
 import { startFakeProvider } from './fake-provider.mjs';
 
-// End-to-end coverage of bridge v2 against a real `dsh` child process.
+// End-to-end coverage of the bridge against a real `dsh` child process.
 //
 // These tests are the only place where the wire contract (method names, reply
 // shapes, NOT_READY timing, and the files DSH writes) is checked against the
@@ -92,7 +92,7 @@ test('the reusable fake provider answers OpenAI completions over SSE', async (t)
   assert.deepEqual((await listing.json()).data.map((model) => model.id), ['fake-model']);
 });
 
-describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => {
+describe('live dsh bridge without a provider key', { skip: liveSkip }, () => {
   /** @type {ReturnType<typeof prepareLiveDshRoot>} */
   let root;
   /** @type {Awaited<ReturnType<typeof startLiveDsh>>} */
@@ -129,18 +129,32 @@ describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => 
     assert.doesNotMatch(stderr, /did not activate|unmatched|not matched/i, `dsh stderr: ${stderr}`);
   });
 
-  test('initialize succeeds and the bridge advertises version 2 with every v2 method', async () => {
+  test('initialize succeeds and the bridge advertises the current version with every method', async () => {
     const hello = await dsh.hello();
     assert.equal(hello.bridge, DSH_BRIDGE_ID);
     assert.equal(hello.version, DSH_BRIDGE_VERSION);
+    assert.deepEqual(hello.protocol, DSH_PROTOCOL);
+    assert.deepEqual(hello.capabilities, { events: [], rawEvents: false });
     assert.ok(Array.isArray(hello.methods));
+    assert.ok(hello.methods.includes('session/wait'), 'session/wait is bridge-absorbed in v5');
     assert.equal(new Set(hello.methods).size, hello.methods.length, 'method names are unique');
     assert.deepEqual([...hello.methods].sort(), [...DSH_BRIDGE_CLI_METHODS].sort());
-    assert.equal(hello.methods.length, 9);
+    assert.equal(hello.methods.length, DSH_BRIDGE_CLI_METHODS.length);
     assert.ok(bridgeHelloSupports(hello, DSH_BRIDGE_CLI_METHODS));
     for (const name of ['superagent/settings/describe', 'superagent/settings/mutate', 'superagent/credentials/set', 'superagent/credentials/unset']) {
       assert.ok(hello.methods.includes(name), `hello must advertise ${name}`);
     }
+  });
+
+  test('session/wait is absorbed by the bridge and normalized against the real stock server', async () => {
+    assert.deepEqual(await dsh.rpc('session/wait', { sessionId }), { idle: true });
+    const missing = await dsh.rpcRaw('session/wait', { sessionId: 'missing-wait-session' });
+    assert.equal(missing.error?.code, -32603);
+    assert.match(missing.error?.message, /^unknown SDK session: missing-wait-session$/);
+    assert.deepEqual(missing.error?.data, { code: 'SESSION_NOT_FOUND' });
+    const unknown = await dsh.rpcRaw('session/query', { sessionId });
+    assert.equal(unknown.error?.code, -32601, 'a method outside the whitelist is refused, not forwarded');
+    assert.match(unknown.error?.message, /method not found: session\/query/);
   });
 
   test('a cold start answers NOT_READY and retryDshNotReady recovers', async (t) => {
@@ -485,7 +499,7 @@ describe('live dsh settings states that need a hand-edited patch', { skip: liveS
   });
 });
 
-describe('live dsh bridge v2 with DEEPSEEK_API_KEY', { skip: liveSkip }, () => {
+describe('live dsh bridge with DEEPSEEK_API_KEY', { skip: liveSkip }, () => {
   let root;
   let dsh;
 

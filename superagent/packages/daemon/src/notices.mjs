@@ -9,8 +9,26 @@ import { classifyModelError, resolveRuntimeModelTarget } from './runtime-catalog
 // attempted within this window (prevents switch churn if the user moves back).
 export const MODEL_FALLBACK_COOLDOWN_MS = 5 * 60 * 1_000;
 
+// The daemon's own OVSA event-stream loss errors (`dshEventsLostError` in
+// dsh-event-stream.mjs) embed raw sequence numbers: `dsh event stream gap: seq
+// <ranges>` / `dsh event stream out of order: seq S (expected E)`. Failure
+// classifiers below read bare numeric tokens (402 quota, 429/5xx transient,
+// 3003/3083 gateway) out of error text, so a gap's seq 402/429/500/599/3003/
+// 3083 must not be mistaken for a provider or HTTP failure. Keep this the one
+// definition of the prefix; worker-settings and worker-executor import it.
+const EVENT_STREAM_LOSS = /^dsh event stream (?:gap: seq |out of order: seq )/;
+
+/** Whether `message` (a string or Error) is the daemon's event-stream loss text. */
+export function isEventStreamLossText(message) {
+  const text = typeof message === 'string' ? message : String(message?.message ?? message ?? '');
+  return EVENT_STREAM_LOSS.test(text);
+}
+
 export function classifyRuntimeFailure(error, modelError) {
   const message = String(error?.message ?? error ?? '');
+  // A stream gap is lost turn data, not a provider or transport fault: never
+  // blocked and never recoverable, however its embedded seq looks.
+  if (isEventStreamLossText(message)) return { blocked: false, recoverable: false };
   if (/\b(?:cancelled|canceled|abort|permission denied|unauthorized|forbidden|invalid api key|tool (?:error|failed)|business error)\b/i.test(message)) {
     return { blocked: true, recoverable: false };
   }
@@ -243,6 +261,10 @@ export class FailurePolicy {
     // credentials must not be retried through a different runtime.
     const failure = classifyRuntimeFailure(error, modelError);
     if (failure.blocked) return false;
+    // The legacy Claude fallback retries any non-blocked failure, so the
+    // classifier's recoverable:false alone would still switch on a gap. Data
+    // loss must never be replayed on another runtime.
+    if (isEventStreamLossText(error)) return false;
     const legacyClaude = !this.config.primaryRuntime && !this.config.initialModel && primaryRuntime === 'claude';
     if (!legacyClaude && !failure.recoverable) return false;
     if (this.fallbackInProgress) return false;

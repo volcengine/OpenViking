@@ -1142,8 +1142,8 @@ export function rowsOf(providers, catalog) {
           ? {
             ref: entry.credential.ref,
             present: entry.credential.present === true,
-            // `known:false` (bridge v2.1) means the credentials service had not
-            // answered yet; `present:null` is the same state from a v2 bridge.
+            // `known:false` means the credentials service had not
+            // answered yet; `present:null` is the same state from an older frame.
             known: entry.credential.known === true
               || (entry.credential.known === undefined && entry.credential.present !== null),
           }
