@@ -271,3 +271,66 @@ async def test_failed_initialization_releases_pools_and_runtime(
     finally:
         await adapter.aclose()
     replacement.close.assert_awaited_once()
+
+
+def test_collection_write_lock_keeps_sql_runtime_alive_for_sync_calls():
+    ops_mod = pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
+    from openviking.storage.sql_runtime import SQLRuntime
+
+    runtime = SQLRuntime()
+    lock = ops_mod.CollectionWriteLock(runtime)
+
+    with lock:
+        assert runtime._leases == 1
+        held_loop = runtime._loop
+        assert held_loop is not None and held_loop.is_running()
+        assert all(stripe.depth == 1 and stripe.owner is not None for stripe in lock._stripes)
+
+    assert runtime._leases == 0
+    assert all(stripe.depth == 0 and stripe.owner is None for stripe in lock._stripes)
+
+
+async def test_collection_write_lock_reentrant_and_in_loop_release():
+    ops_mod = pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
+    from sqlalchemy.util.concurrency import greenlet_spawn
+
+    from openviking.storage.sql_runtime import SQLRuntime
+
+    runtime = SQLRuntime()
+    lock = ops_mod.CollectionWriteLock(runtime)
+
+    def sync_nested():
+        with lock:
+            assert runtime._leases == 1
+            with lock:
+                assert runtime._leases == 2
+                with lock.for_record("doc-1"):
+                    assert runtime._leases == 3
+                assert runtime._leases == 2
+            assert runtime._leases == 1
+        assert runtime._leases == 0
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        executor.submit(sync_nested).result(timeout=5)
+    assert all(stripe.depth == 0 and stripe.owner is None for stripe in lock._stripes)
+
+    def in_loop_nested():
+        with lock:
+            assert runtime._leases == 0
+            with lock.for_record("doc-1"):
+                assert runtime._leases == 0
+
+    await runtime.run(lambda: greenlet_spawn(in_loop_nested))
+    assert all(stripe.depth == 0 and stripe.owner is None for stripe in lock._stripes)
+
+
+def test_collection_write_lock_unowned_release_does_not_underflow_runtime_lease():
+    ops_mod = pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
+    from openviking.storage.sql_runtime import SQLRuntime
+
+    runtime = SQLRuntime()
+    lock = ops_mod.CollectionWriteLock(runtime)
+
+    with pytest.raises(RuntimeError, match="cannot release an unowned pgvector lock"):
+        lock.release()
+    assert runtime._leases == 0
