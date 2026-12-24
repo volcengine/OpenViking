@@ -360,7 +360,7 @@ class UnifiedResourceProcessor:
         is_potential_path = (
             allow_local_path_resolution and len(source) <= 1024 and "\n" not in source
         )
-        if not is_potential_path and not self._is_url(source):
+        if prepared_resource is None and not is_potential_path and not self._is_url(source):
             # Treat as raw content
             return await run_stage(
                 "parse_artifact",

@@ -90,7 +90,7 @@ from openviking.utils.git_auth import (
     reject_git_http_userinfo,
 )
 from openviking.utils.ingest_options import IngestOptions
-from openviking.utils.media_processor import _smart_stem
+from openviking.utils.media_processor import UnifiedResourceProcessor, _smart_stem
 from openviking.utils.network_guard import RequestValidator, ensure_public_remote_target
 from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking.utils.resource_processor import ResourceProcessor
@@ -889,12 +889,16 @@ class ResourceService:
             legacy_backend = normalize_parser_backend(queued_args.pop("parser_backend", None))
             feishu_prepared = queued_args.pop("_feishu_prepared_source", False)
             feishu_deferred = queued_args.pop("_feishu_deferred_source", False)
+            route_shared_file = (
+                msg.shared_source is not None
+                and normalize_parse_mode(msg.parse_mode) is ParseMode.DEFAULT
+            )
             parser_backend = legacy_backend or (
                 ParserBackend.UNDERSTANDING
                 if msg.understanding_response_id is not None
                 or msg.understanding_file_id is not None
                 else None
-                if feishu_prepared or feishu_deferred
+                if feishu_prepared or feishu_deferred or route_shared_file
                 else ParserBackend.INTERNAL
             )
             internal_kwargs: Dict[str, Any] = {"parser_backend": parser_backend}
@@ -994,6 +998,10 @@ class ResourceService:
 
                 internal_kwargs[PREPARED_FILE_ID_ARG] = msg.understanding_file_id
             try:
+                if route_shared_file and prepared_resource is not None:
+                    UnifiedResourceProcessor._set_resolved_identity(
+                        prepared_resource, msg.source_name
+                    )
                 async with feishu_auth_scope(
                     self._connector,
                     path=msg.path,
@@ -1041,6 +1049,8 @@ class ResourceService:
                         **internal_kwargs,
                     )
             except BaseException:
+                if route_shared_file and prepared_resource is not None:
+                    prepared_resource.cleanup()
                 if msg.cleanup_empty_target_on_failure and resource_lock is not None:
                     await self._cleanup_reserved_target_if_empty(
                         root_uri=msg.root_uri,
