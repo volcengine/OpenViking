@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 DEFAULT_MAX_CONCURRENT_SESSION_COMMIT = 8
+DEFAULT_IDLE_POLL_INTERVAL = 0.2
 
 # ========== Singleton Pattern ==========
 _instance: Optional["QueueManager"] = None
@@ -44,6 +45,7 @@ def init_queue_manager(
     max_concurrent_reindex: int = 4,
     max_concurrent_session_commit: int = DEFAULT_MAX_CONCURRENT_SESSION_COMMIT,
     max_concurrent_external_task: int = 10,
+    idle_poll_interval: float = DEFAULT_IDLE_POLL_INTERVAL,
     *,
     middlewares: Sequence[QueueMiddleware] = (),
 ) -> "QueueManager":
@@ -59,6 +61,7 @@ def init_queue_manager(
         max_concurrent_add_resource: Max concurrent AddResource tasks.
         max_concurrent_reindex: Max concurrent Reindex tasks.
         max_concurrent_session_commit: Max concurrent SessionCommit tasks.
+        idle_poll_interval: Seconds to wait between empty-queue polls.
         middlewares: Additional middleware, fixed at construction for all queues.
     """
     global _instance
@@ -73,6 +76,7 @@ def init_queue_manager(
         max_concurrent_reindex=max_concurrent_reindex,
         max_concurrent_session_commit=max_concurrent_session_commit,
         max_concurrent_external_task=max_concurrent_external_task,
+        idle_poll_interval=idle_poll_interval,
         middlewares=middlewares,
     )
     return _instance
@@ -123,6 +127,7 @@ class QueueManager:
         max_concurrent_reindex: int = 4,
         max_concurrent_session_commit: int = DEFAULT_MAX_CONCURRENT_SESSION_COMMIT,
         max_concurrent_external_task: int = 10,
+        idle_poll_interval: float = DEFAULT_IDLE_POLL_INTERVAL,
         *,
         middlewares: Sequence[QueueMiddleware] = (),
     ):
@@ -142,7 +147,7 @@ class QueueManager:
         self._queue_threads: Dict[str, threading.Thread] = {}
         self._queue_stop_events: Dict[str, threading.Event] = {}
         self._embedding_worker_stopped = threading.Event()
-        self._poll_interval = 0.2
+        self._poll_interval = float(idle_poll_interval)
         self.semantic_processor: Optional[SemanticProcessor] = None
         self._vlm_resolver: Optional["VLMResolver"] = None
         self._runtime_config_manager: Any = None
