@@ -121,7 +121,7 @@ Recall runs on a pre-step whose entering batch contains user-authored input. The
 
 For a model that declares image input, auto-recall attaches images from the final recalled cards in order of first appearance. Each distinct memory bucket URI is downloaded once per step and must belong to the card owner. DSH stores the images as session attachments and sends them to the model with the text. The model can display the images inline without calling an MCP tool. This uses visual tokens.
 
-The plugin respects DSH's per-image size, total size, and image count limits. Images that are unavailable or exceed the limits are skipped. Image preparation has a three-second deadline. The text and original links remain available. The `captureImages` setting controls uploads only.
+The plugin respects DSH's per-image size, total size, and image count limits. Images that are unavailable or exceed the limits are skipped. Image preparation has a three-second deadline. The text and original links remain available.
 
 ### How the tool surface is mounted
 
@@ -167,7 +167,7 @@ The profile's `cordis.patch.yml` can also carry plugin config:
 - Agent startup (the serial `agent/created` event, which holds queued input until it settles) replays the offline queue, injects the session-start context through `agent.inject()`, and registers the per-session end commit. Startup runs once per agent. After a compaction, the next prompt's step carries the profile again.
 - `agent/pre-step` retrieves with what the user typed in the current step and appends a durable plugin message to that same step.
 - `session/event` captures user, assistant, and optionally tool-result messages without scraping a transcript.
-- User images, including image-only messages, follow the same capture and commit policy as text. DSH supplies the stored image bytes. The plugin sends them as `image_url` parts in message order and may queue them locally for offline retry. Text filters do not redact image pixels. To keep text capture without sending images, set `plugin.dsh.captureImages` to `false` in `ovcli.conf` or set `OPENVIKING_CAPTURE_IMAGES=false`. Image storage and interpretation depend on the OpenViking server and its vision model.
+- User images, including image-only messages, follow the same capture and commit policy as text. DSH supplies the stored image bytes. The plugin sends them as `image_url` parts in message order and may queue them locally for offline retry. Text filters do not redact image pixels. Image storage and interpretation depend on the OpenViking server and its vision model.
 - The session is committed when a compaction starts (`compaction/start`, unless `autoCommitOnCompact` is off) and when the session ends (`session/dispose`, 3 s budget).
 - `skipSubagentSessions: true` excludes sessions marked with `header.origin: subagent` from automatic profile, recall, capture, and commit; it defaults to `false`.
 - `syncTurns: false` stops every new write: no captured messages, no compaction or end commit. Profile injection and recall are unaffected; it defaults to `true`.

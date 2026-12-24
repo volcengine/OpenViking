@@ -199,19 +199,18 @@ test("only user images from accepted turns are read", async t => {
   assert.ok(!JSON.stringify(requests).includes("secret"));
 });
 
-test("captureImages false keeps the text and never opens the attachment", async t => {
+test("disabling capture skips both text and image attachments", async t => {
   const reads = [];
-  const { handlers, requests } = setup(t, { captureImages: false }, {
+  const { handlers, requests } = setup(t, { autoCapture: false }, {
     attachments: {
       async readImage(ref) { reads.push(ref); },
     },
   });
-  const { session } = agentFor("text-only");
-  const text = { type: "text", text: "caption" };
-  handlers.get("session/event")(session, imageEvent(text, image("local")));
+  const { session } = agentFor("capture-off");
+  handlers.get("session/event")(session, imageEvent({ type: "text", text: "caption" }, image("local")));
   await handlers.get("session/flush")(session);
   assert.deepEqual(reads, []);
-  assert.deepEqual(captured(requests).map(m => m.parts), [[text]]);
+  assert.deepEqual(captured(requests), []);
 });
 
 test("image-only turns cannot bypass a required caption", async t => {

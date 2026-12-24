@@ -76,7 +76,7 @@ export function decode({ cursor, payload = {}, cfg = {} }) {
   // The event's own time: a write replayed from the offline queue must not
   // land on the day of the replay.
   const time = Number(event.time);
-  const withImages = cfg.captureImages !== false && event.type === "user/message" && isUserInput(message)
+  const withImages = event.type === "user/message" && isUserInput(message)
     && Array.isArray(message.content) && message.content.some(block => block?.type === "image");
   return done([{
     role,
