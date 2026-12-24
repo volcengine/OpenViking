@@ -1,173 +1,168 @@
 ---
-description: Use a view to narrow an agent's context to part of your own space, or to extend it to directories across users and accounts.
+description: Use a view to choose which directories an agent can see. Share only what it needs, and add material from other users or teams.
 ---
 
 # Views
 
-A **view** mounts several OpenViking source directories under one `viking://` root and organizes them as a virtual directory tree. A view changes only what an agent can see in OpenViking. It does not move any data. See the [Views API](../reference/api/views.md) for the management endpoints. Once a client selects a view, requests can reach or act on only the view's directory tree.
+A **view** controls which directories an agent can see. You pick the directories, and they form a separate `viking://` tree. An agent that uses the view can access only those directories. A view doesn't copy or move data, so the agent always reads the latest content of the source directories.
 
-## Use Cases
+Use a view to:
 
-| Use case | Approach |
-| --- | --- |
-| Let an agent work on a single project | Mount only the project directory, such as `viking://resources/project-a` |
-| Give an agent read-only reference material | Mount the material and set its access to read only |
-| Organize material under shorter paths | Give the source directory a new path in the view, such as `viking://docs` |
-| Use material from another user on your team or from another team | Mount the corresponding directory in the view |
+- Keep an agent focused on one project, with everything else out of sight.
+- Let an agent consult material from a colleague or another team without changing it.
+- Make some of your own directories read-only, so an agent can't change them by mistake.
 
 ## Prerequisites
 
-- The server uses SQLite for account storage (`storage.meta_store.provider` is `sqlite` in the [server configuration](../reference/config/server.md)). Other backends currently reject view management and access (support is planned).
-- Connect the CLI as described in the [Quickstart](../getting-started/quickstart.md).
-- To mount someone else's directory in a view, you also need the source user's API key.
+- The CLI is connected as described in the [Quickstart](../getting-started/quickstart.md).
+- The server stores account data in SQLite: `storage.meta_store.provider` is `sqlite` in the [server configuration](../reference/config/server.md). Other backends don't support views yet.
 
-## Walkthrough
+## Example: Gather Material for a Checkout Feature
 
-### Write a View Definition
-
-Suppose you need a view called `coding-view` that lets an agent see the following three directories:
+Alice is on the mobile team and uses a coding agent to build the checkout feature of an app. The agent should be able to edit the project docs, and to consult the backend team's payment API docs and the designs of her colleague Bob. She creates a view called `checkout-view`:
 
 ```
 viking://
-├── user/      ← your own viking://user
-├── docs/      ← viking://resources/our-docs in your account, read and write
-└── related/   ← viking://resources/core-sdk in the alice_team account, read only
+└── resources/
+    ├── checkout-app/       ← her team's project docs, read and write
+    ├── payment-api/        ← API docs of the backend team (account backend-team), read-only
+    └── checkout-design/    ← designs from her colleague Bob (user bob), read-only
 ```
 
-Write a YAML file that declares the view's name, description and mounts. The example above corresponds to the following `coding-view.yaml`:
+### 1. Write the Definition
 
-```yaml
-Name: coding-view
-Description: My engineering view
-Mounts:
-  - From: viking://user
-  - From: viking://resources/our-docs
-    To: viking://docs
-    Access: rw
-  - From: viking://resources/core-sdk
-    Account: alice_team
-    To: viking://related
+List the directories in `checkout-view.json`. `From` is the source directory, and `To` is its path in the view:
+
+```json
+{
+  "Name": "checkout-view",
+  "Description": "Build the app checkout feature",
+  "Mounts": [
+    {
+      "From": "viking://resources/checkout-app"
+    },
+    {
+      "From": "viking://resources/payment-api",
+      "Account": "backend-team"
+    },
+    {
+      "From": "viking://user/bob/resources/checkout-design",
+      "To": "viking://resources/checkout-design"
+    }
+  ]
+}
 ```
-
-Each entry in `Mounts` mounts a source directory (`From`) at a path in the view (`To`). Omit `To` to keep the original path.
 
 | Field | Required | Description |
 | --- | --- | --- |
-| `Name` | Yes | View name matching `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$` |
-| `Description` | No | Description of the view |
+| `Name` | Yes | View name. Use letters, digits, `_`, `.` and `-` |
+| `Description` | No | What the view is for |
 | `Mounts[].From` | Yes | Source directory |
 | `Mounts[].To` | No | Path in the view. Defaults to `From` |
-| `Mounts[].Account` | No | Source account. Defaults to your account |
-| `Mounts[].Access` | No | `inherit` (follows the source permissions), `ro` (read only) or `rw` (read and write). See the defaults under mountable sources below |
+| `Mounts[].Account` | No | Account that owns the source directory. Defaults to your account |
+| `Mounts[].Access` | No | `ro` for read-only, `rw` for read and write. Your own directories keep their existing permissions by default. Other people's directories are always read-only |
 
-Definition rules:
+### 2. Create the View
 
-- Neither `From` nor `To` can be `viking://`. Mount the four roots (`user`, `agent`, `resources`, `system`) separately.
-- Each `To` must be unique and cannot contain another `To`.
-- You can mount the same source at several paths, so `From` can repeat.
-- `Access` sets the upper limit on reads and writes. The current permissions on the source still apply.
-- Omit optional fields you don't need. They cannot be set to `null`.
-
-Mountable sources:
-
-| `From` source | Allowed `Access` | Requirement at creation |
-| --- | --- | --- |
-| Your own directories, and `viking://resources` and its subdirectories in your account | `inherit` (default), `ro`, `rw` | With `rw`, you need write access to the source directory |
-| Private directories of another user in your account, such as `viking://user/<user_id>/...` | `ro` only (default) | Provide that user's API key |
-| `viking://resources` and its subdirectories in another account | `ro` only (default) | Provide the API key of a source account administrator. Both accounts must use compatible embedding models |
-
-The last two sources are read only. An explicit `inherit` returns `400 INVALID_ARGUMENT`, and `rw` returns `403 PERMISSION_DENIED`.
-
-### Create and Manage the View
-
-This example mounts a directory from the `alice_team` account, so it needs the API key of an administrator of that account. Assume the key is stored in the environment variable `ALICE_ADMIN_API_KEY`.
+Adding someone else's directory requires their authorization. A user in your account provides their own API key. For another account, an administrator of that account provides theirs. Suppose Alice has stored the two keys in the environment variables `BACKEND_ADMIN_KEY` and `BOB_KEY`:
 
 ```bash
-ov view create -f coding-view.yaml --source-key env:ALICE_ADMIN_API_KEY
+ov view create -f checkout-view.json \
+  --source-key env:BACKEND_ADMIN_KEY \
+  --source-key env:BOB_KEY
+```
+
+The keys are used only to verify authorization when you create the view, and are not stored. The view keeps working if their owners later rotate the keys.
+
+### 3. Use the View
+
+Add `--view` to a command. Paths then refer to the view's directory tree:
+
+```bash
+ov --view checkout-view ls viking://resources
+ov --view checkout-view find "how to issue a refund" -u viking://
+ov --view checkout-view write viking://resources/checkout-app/refund-plan.md \
+  --mode create --content "Refund flow plan"
+```
+
+`ls` lists only the three directories above, and `find` searches only those three. The new file is written to `viking://resources/checkout-app` in Alice's team. Accessing any other path, or writing to a read-only directory, returns `403 PERMISSION_DENIED`.
+
+To select a view in other clients:
+
+| Client | How to select the view |
+| --- | --- |
+| CLI default view | Set `"view": "checkout-view"` in [`ovcli.conf`](../reference/config/client.md). You can still use `--view` to pick another view for one command |
+| HTTP and MCP | Add the header `X-OpenViking-View: checkout-view` |
+| Python SDK | `client.with_options(view="checkout-view")` |
+
+### 4. Update or Delete the View
+
+Edit the definition file and run `ov view create` again to replace the whole view of the same name. If creation fails, the existing view stays unchanged.
+
+```bash
 ov view list
-ov view get coding-view
+ov view get checkout-view
+ov view delete checkout-view
 ```
 
-Pass `--source-key` once per source user, even if you mount several directories from the same user. Specify the environment variable name after `env:` to keep the key out of the definition file. You can also use `--source-key -` to read one line from standard input.
+Deleting a view doesn't delete any data in the source directories.
 
-After editing the YAML file, run `ov view create` again with all the required API keys. The view with the same name is replaced as a whole. If validation fails, the existing definition stays in place. If a source user rotates their API key, access to the corresponding directory returns `403`. Recreate the view with the new API key to restore access.
+## Directory Rules
 
-`ov view delete <view-name>` deletes only the view. The source data behind its mounts is not deleted.
+**Your own directories**
 
-### Use the View
+- You can add any directory. Without `To`, it keeps its original path.
+- A directory in `resources` can move to another path under `resources`. All others must keep their original path.
+- `viking://` can't stand for every directory. List the top-level directories you need, such as `viking://user` and `viking://resources`.
 
-Once a view is selected, paths in requests resolve against the view's directory tree. In the CLI, select a view with `--view`:
+**Other people's directories**
 
-```bash
-ov --view coding-view ls viking://
-ov --view coding-view grep init_client -u viking://related
-ov --view coding-view find "SDK integration"
-ov --view coding-view write viking://docs/plan.md --mode create --content "SDK integration plan"
-```
+- You can add `viking://user/<user_id>` of another user in your account, `viking://resources` of another account, or any subdirectory of these.
+- They must go under `viking://resources/` or your own `viking://user/<user_id>/resources/`, and can't reuse the name of an existing directory.
+- Access returns `403` once the owner revokes permission, the user is deleted, or the administrator who authorized it is no longer an administrator.
+- For a directory from another account, both accounts must use compatible embedding models.
 
-`ls viking://` returns only `viking://docs`, `viking://related` and `viking://user`. Paths outside the view, such as `viking://resources`, return `403 PERMISSION_DENIED`. `grep` and `find` return paths in the view, such as `viking://related/client.py`, which you can read in the same view. The last command creates `plan.md` under `viking://resources/our-docs` in your account. Writing to `viking://related/plan.md` instead returns `403 PERMISSION_DENIED`.
+If a definition is invalid, the error shows where. For example, `Mounts[1].To: ...` refers to the `To` field of the second directory.
 
-Besides adding `--view` to each command, you can set a default view for the CLI or select a view in other clients:
+## What Works in a View
 
-- **CLI default view**: Set `"view": "coding-view"` in [`ovcli.conf`](../reference/config/client.md) so commands no longer need `--view`. You can still override it with `--view` for one command. Remove the setting or set it to `null` to clear the default.
-- **HTTP and MCP**: Add `X-OpenViking-View: coding-view` to the request.
-- **Python SDK**: Use `client.with_options(view="coding-view")` to create a client with the view selected, and `client.with_options(view=None)` for a client with no view selected.
+Whether a feature works depends on whether the view includes the directories it needs:
 
-For example, to search from the view root over HTTP:
-
-```bash
-curl -X POST http://localhost:1933/api/v1/search/find \
-  -H "X-API-Key: <api-key>" \
-  -H "X-OpenViking-View: coding-view" \
-  -H "Content-Type: application/json" \
-  -d '{"query":"SDK integration","target_uri":"viking://"}'
-```
-
-## Operation Scope
-
-### Work in Mounted Directories
-
-| Operation | How to choose a directory |
+| Feature | The view must include |
 | --- | --- |
-| List directories, read files, get summaries, use `write` or MCP `edit` | You can use the new path in the view. Writes also require a mount that allows writes and write access to the source |
-| [Retrieval](../reference/api/retrieval.md) | `find` and `search` in list mode can search across mounts. Context retrieval (`mode="context"`) searches only your own directories mounted at their original paths without `ro`. Views do not support tag filters |
-| `grep` and `glob` | Specify one starting path in a view. It can be a common parent of multiple mounts. `ov grep` requires `-u` with a path below the root. HTTP, Python SDK and MCP `grep`, as well as all forms of `glob`, can start at `viking://` |
-| One-time resource imports (`watch_interval=0`), `mkdir`, `cp`, `mv`, `rm`, batch writes and [directory OVPack operations](../reference/api/ovpack.md) | Mount all involved directories under your own identity at their original paths without `ro`. Export and download require read access. The other operations require write access to the destination, and `rm` also requires `manage` access. Running these operations on a renamed mount returns `403 PERMISSION_DENIED` |
+| Browse, read and search | The directories you access |
+| Write and edit files | The directories you change, not read-only |
+| Other file operations, such as creating directories, copying, moving, deleting, importing and snapshots | Your own directories at their original paths. Those that change can't be read-only |
+| Sessions and memory extraction | Your whole personal space `viking://user/<user_id>`, not read-only |
+| Compile | Every top-level directory, not read-only |
 
-The server checks paths against the current view when you check [task](../reference/api/system-and-ops.md) progress, list tasks or cancel one. For example, if you specified only a parent directory when importing a resource, keep that parent mounted at its original path without `ro` when switching views.
+Other features, such as skills and rules, follow the same principle. If a directory is missing, the request returns `403` and the error names it.
 
-To find or invoke [MCP tools](../reference/api/live-context-and-mcp.md), mount the corresponding MCP Server directory (`viking://~/tools/<server>` or `viking://agent/tools/<server>`) at its original path with the default `Access: inherit`. Reading a Live Context document returns `403` if the view omits the server bound to the document. Use `raw=true` or paginated reads to skip the tool call.
+Without a target directory, `find` and `search` cover only the part of their default scope that is in the view. To search everything in the view, specify `viking://`.
 
-### Operations That Require All Four Roots
+### Keep Every Feature and Add Someone Else's Directory
 
-The operations in the table below require the view to contain **at least** all four roots of your own space (`user`, `agent`, `resources`, `system`). Specify only `From` in each entry to keep the original path and the default `Access: inherit`. A subdirectory, a renamed mount or a mount with `ro` cannot stand in for a root.
+If you don't want to restrict the agent and only want to add more material, list every top-level directory:
 
-```yaml
-Name: my-workspace-view
-Mounts:
-  - From: viking://user
-  - From: viking://agent
-  - From: viking://resources
-  - From: viking://system
-  ...
+```json
+{
+  "Name": "full-access-view",
+  "Mounts": [
+    { "From": "viking://user" },
+    { "From": "viking://agent" },
+    { "From": "viking://resources" },
+    { "From": "viking://system" },
+    { "From": "viking://buckets" },
+    { "From": "viking://resources/payment-api", "Account": "backend-team" }
+  ]
+}
 ```
 
-| API | When the requirement applies |
-| --- | --- |
-| [Rules API](../reference/api/rules.md) | `POST /api/v1/compile` and endpoints under `/api/v1/compile/` require all four roots. Searching for applicable rules with `POST /api/v1/rules/search` has no such requirement |
-| [Resources & Watches API](../reference/api/resources.md) | Managing watches or importing a resource with `watch_interval > 0` requires all four roots |
-| [Skills API](../reference/api/skills.md) | Includes installing skills through HTTP or MCP and validating them with `POST /api/v1/skills/validate`. In `coding-view` you can still read a visible `SKILL.md`, use `find` to search for skills or preview skills with `list_only=true` |
-| [Snapshots API](../reference/api/snapshots.md) | `USER` and `ADMIN` must specify a path and can have other mounts alongside the four roots. Only local `ROOT` can omit the scope for `commit`, `log`, `restore` or `show`. In that case, the view must contain only these four roots. Commits still apply `.ovgitignore` |
+### Limitations
 
-Mounts beyond the four roots keep their own path and access restrictions.
-
-### Operations Not Supported in Views
-
-Use a client with no view selected for these operations. The usual permissions for each API still apply.
-
-- Call [endpoints under `/api/v1/admin`](../reference/api/admin.md).
-- As `ADMIN` or `ROOT`, read, replace or delete `.ovgitignore` through `/api/v1/snapshot/ignore`.
-- [Back up or restore accounts](../reference/api/ovpack.md), download backups, view their manifests or fetch individual parts.
+- Endpoints that act on a whole account or server don't support views, including account administration, account backup and restore, and VikingBot. Use them with no view selected.
+- Searches in a view can't filter by tag.
+- Compile works only on your own directories. It doesn't read other people's directories in the view.
 
 ## Related Documentation
 

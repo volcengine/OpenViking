@@ -213,6 +213,8 @@ curl -X POST http://localhost:1933/api/v1/system/wait \
 
 `older_than` 仅接受正整数天（例如 `1d`）；提交时固化 cutoff，worker 重试不会重新计算。任务不维护 TTL 索引，也不依赖内建调度器。完成后通过 `result.scopes.<scope>` 汇总 `scanned`、`deleted`、`skipped`、`failed`（有失败时包含最多 20 条 `errors`）。进度查询和取消复用任务 API。CLI：`ov task emit --task-type directory_expire --args '{"scope":"all","older_than":"1d"}'`。
 
+选中视图时，该 scope 扫描的所有目录都须按原路径挂载且未设为 `ro`，否则提交任务返回 `403 PERMISSION_DENIED`，见[视图](../../features/views.md#视图中可用的功能)。
+
 **请求参数**
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
@@ -352,7 +354,7 @@ curl -X POST http://localhost:1933/api/v1/tasks/uuid-xxx/cancel \
 
 `GET /api/v1/tasks` · 权限：`已认证用户`
 
-按创建时间倒序列出当前调用方可见的后台任务，支持条件过滤与游标分页。
+按创建时间倒序列出当前调用方可见的后台任务，支持条件过滤与游标分页。选中视图时，分页前会先排除视图之外的任务。
 
 **请求参数**
 
