@@ -433,11 +433,16 @@ describe('listen in /status', () => {
 describe('the models a task\'s worker may be asked onto', () => {
   it('lists Codex\'s cached models, hidden ones too, and has no list for a runtime that takes any id', async (t) => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-models-'));
+    const piDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-models-'));
     const before = process.env.CODEX_HOME;
+    const beforePi = process.env.PI_CODING_AGENT_DIR;
     t.after(() => {
       if (before === undefined) delete process.env.CODEX_HOME;
       else process.env.CODEX_HOME = before;
+      if (beforePi === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = beforePi;
       fs.rmSync(home, { recursive: true, force: true });
+      fs.rmSync(piDir, { recursive: true, force: true });
     });
     process.env.CODEX_HOME = home;
     fs.writeFileSync(path.join(home, 'models_cache.json'), JSON.stringify({ models: [
@@ -448,6 +453,31 @@ describe('the models a task\'s worker may be asked onto', () => {
       { id: 'gpt-6-astra', efforts: ['low', 'ultra'] },
       { id: 'gpt-5.6-sol', efforts: ['medium'] },
     ]);
+    process.env.PI_CODING_AGENT_DIR = piDir;
+    fs.writeFileSync(path.join(piDir, 'models.json'), JSON.stringify({ providers: { ollama: {
+      baseUrl: 'http://127.0.0.1:11434/v1', api: 'openai-completions', apiKey: 'ollama',
+      models: [
+        { id: 'deepseek-v4.1-flash:1214', name: 'DeepSeek', reasoning: true, thinkingLevelMap: {
+          off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: 'max',
+        } },
+        { id: 'plain-reasoning', name: 'Plain', reasoning: true },
+        { id: 'no-reasoning', name: 'No', reasoning: false },
+      ],
+    } } }));
+    const pi = (await workerModels('pi')).filter((entry) => entry.id.startsWith('ollama/'));
+    assert.deepEqual(pi, [
+      { id: 'ollama/deepseek-v4.1-flash:1214', efforts: ['off', 'low', 'high', 'max'] },
+      { id: 'ollama/plain-reasoning', efforts: ['off', 'minimal', 'low', 'medium', 'high'] },
+      { id: 'ollama/no-reasoning', efforts: ['off'] },
+    ]);
+    const card = settingsCard({
+      snapshot: snapshotFor({ runtime: 'codex', model: 'gpt-5', effort: 'medium', models: [], catalogs: {} }),
+      draft: { router: 'pi', worker: null },
+    });
+    assert.deepEqual(
+      selects(card).find((select) => select.name === 'router_effort')?.options.map((option) => option.value),
+      ['off', 'low', 'high', 'max'],
+    );
     // Claude Code and DSH take ids no list here names.
     assert.equal(await workerModels('claude'), null);
     assert.equal(await workerModels('dsh'), null);

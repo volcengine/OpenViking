@@ -14,7 +14,7 @@ import {
   sanitizePiEnv, PI_MCP_EXTENSION, PI_MCP_STATUS,
 } from '../../pi-runtime.mjs';
 import { ROUTER_SHELL_LIMIT_S, ROUTER_WORK_TOOL_BUDGET } from '../../router-tool-budget.mjs';
-import { getRuntimeDefinition } from '../../runtime-catalog.mjs';
+import { piModelEfforts } from '../../runtime-catalog.mjs';
 import { turnFailure } from '../../runtime-input.mjs';
 
 const MAX_LINE_BYTES = 5_000_000;
@@ -26,7 +26,6 @@ const SKIPPABLE_OVERSIZED_EVENTS = new Set([
   'message_start', 'message_end', 'tool_execution_update', 'tool_execution_end', 'turn_end', 'agent_end',
 ]);
 const DIALOG_METHODS = new Set(['confirm', 'select', 'input', 'editor']);
-const PI_EFFORTS = getRuntimeDefinition('pi').efforts;
 
 // Pi reports a failed model request as text only, `<HTTP status>: <the
 // provider's body>` (errorMessage of the assistant message, pi-ai): the
@@ -439,7 +438,7 @@ export function createPiDriver({ config, logger, host, timeouts, probe, isolatio
       return models.map((model) => ({
         id: formatPiModelId(model),
         effortsKnown: true,
-        efforts: model?.reasoning ? [...PI_EFFORTS] : ['off'],
+        efforts: piModelEfforts(model),
       })).filter((model) => model.id);
     },
 

@@ -737,11 +737,15 @@ describe('Pi runtime: model and effort', () => {
   it('maps get_available_models onto provider/id catalog entries', async () => {
     const { agent, persistent } = harness({ pi: () => new FakePi({ answers: { get_available_models: () => ({ data: { models: [
       { provider: 'openai', id: 'gpt-4o', reasoning: true },
+      { provider: 'ollama', id: 'deepseek-v4.1-flash:1214', reasoning: true, thinkingLevelMap: {
+        off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: 'max',
+      } },
       { provider: 'google', id: 'gemini-flash', reasoning: false },
     ] } }) } }) });
     await agent.start();
     assert.deepEqual(await agent.listModels(), [
-      { id: 'openai/gpt-4o', effortsKnown: true, efforts: [...PI_EFFORTS] },
+      { id: 'openai/gpt-4o', effortsKnown: true, efforts: ['off', 'minimal', 'low', 'medium', 'high'] },
+      { id: 'ollama/deepseek-v4.1-flash:1214', effortsKnown: true, efforts: ['off', 'low', 'high', 'max'] },
       { id: 'google/gemini-flash', effortsKnown: true, efforts: ['off'] },
     ]);
     assert.equal(persistent[0].ofType('get_available_models').length, 1);

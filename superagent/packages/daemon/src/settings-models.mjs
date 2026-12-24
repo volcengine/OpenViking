@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { getRuntimeDefinition, modelIdPattern, staticModelEntries } from './runtime-catalog.mjs';
+import { modelIdPattern, piModelEfforts, staticModelEntries } from './runtime-catalog.mjs';
 import { loadPiModels, availableChatModels } from './pi-models.mjs';
 import { prepareAgyGeminiDir } from './ov-isolation.mjs';
 import { listTraexModels, mergeTraexModels } from './traex-models.mjs';
@@ -134,7 +134,7 @@ async function discover(runtime, config, { hidden = false } = {}) {
   if (runtime === 'pi') {
     const { models } = await loadPiModels();
     return (await availableChatModels(models)).map((m) => ({
-      id: `${m.provider}/${m.id}`, efforts: m.reasoning ? getRuntimeDefinition(runtime).efforts : ['off'],
+      id: `${m.provider}/${m.id}`, efforts: piModelEfforts(m),
     }));
   }
   if (runtime === 'opencode') {
