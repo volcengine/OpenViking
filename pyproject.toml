@@ -208,6 +208,10 @@ bot = [
   "opensandbox>=0.1.5",
   "opensandbox-server>=0.1.6",
   "agent-sandbox>=0.0.23",
+  # agent-sandbox requires volcengine-python-sdk>=4.0.17; pin the meta-package
+  # release so bot installs cannot mix in the old 5.0.14 monolithic wheel that
+  # ships overlapping volcenginesdkarkruntime files.
+  "volcengine-python-sdk>=5.0.65",
   "fusepy>=3.0.1",
   "opencode-ai>=0.1.0a0",
   # Auth dependencies
