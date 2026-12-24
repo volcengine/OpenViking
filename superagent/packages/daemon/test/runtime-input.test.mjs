@@ -217,15 +217,22 @@ describe('daemon context block', () => {
       '[daemon context message_id=om_wake: the last 20 of the 25 lines in this chat since your last input from it, oldest first]');
   });
 
-  it('shows what came since the last input, and never fewer than five lines when the chat has them', () => {
+  it('pads consecutive group inputs with only the two most recent lines', () => {
+    for (let i = 1; i <= 7; i += 1) {
+      const current = say({ messageId: `om_r${i}`, content: `routed ${i}` });
+      assert.deepEqual(context(current).slice(1).map((line) => line.split(': ')[1]),
+        [i - 2, i - 1].filter((n) => n > 0).map((n) => `routed ${n}`));
+    }
+  });
+
+  it('keeps all new lines without older padding once there are at least two', () => {
     for (let i = 1; i <= 7; i += 1) say({ messageId: `om_r${i}`, content: `routed ${i}` });
     say({ messageId: 'om_h1', content: 'held 1' }, 'held');
     say({ messageId: 'om_h2', content: 'held 2' }, 'held');
     const woken = say({ messageId: 'om_wake', content: 'and now?' });
     assert.deepEqual(context(woken, { canList: true }), [
-      '[daemon context message_id=om_wake: the last 5 lines before it in this chat, oldest first]',
-      '- 2026-12-01T09:05Z from=ou-qin message_id=om_r5: routed 5', '- 2026-12-01T09:06Z from=ou-qin message_id=om_r6: routed 6',
-      '- 2026-12-01T09:07Z from=ou-qin message_id=om_r7: routed 7', '- 2026-12-01T09:08Z from=ou-qin message_id=om_h1: held 1',
+      '[daemon context message_id=om_wake: the last 2 lines before it in this chat, oldest first]',
+      '- 2026-12-01T09:08Z from=ou-qin message_id=om_h1: held 1',
       '- 2026-12-01T09:09Z from=ou-qin message_id=om_h2: held 2']);
 
     // Eight lines since the last input: all of them, more than the floor.
@@ -233,8 +240,21 @@ describe('daemon context block', () => {
     const later = say({ messageId: 'om_later', content: 'still there?' });
     const block = context(later, { canList: true });
     assert.equal(block[0], '[daemon context message_id=om_later: the last 8 lines before it in this chat, oldest first]');
+    assert.deepEqual(block.slice(1).map((line) => line.split(': ')[1]),
+      Array.from({ length: 8 }, (_, i) => `held ${i + 3}`));
     assert.equal(block.at(-1), '- 2026-12-01T09:18Z from=ou-qin message_id=om_h10: held 10');
   });
+
+  for (const count of [4, 5]) {
+    it(`${count < 5 ? 'includes' : 'omits'} the root with ${count} thread history lines`, () => {
+      say({ messageId: 'om_root', content: 'root' });
+      const thread = { threadId: 'omt_cu', threadRootId: 'om_root' };
+      for (let i = 1; i <= count; i += 1) say({ ...thread, messageId: `om_t${i}`, content: 'reply' }, 'held');
+      const lines = context(say({ ...thread, messageId: 'om_wake' })).slice(1);
+      assert.equal(lines.length, 5);
+      assert.equal(lines[0].includes('message_id=om_root:'), count < 5);
+    });
+  }
 
   it('opens a short thread with its root and points a long one at the thread\'s history', () => {
     say({ messageId: 'om_root', content: '发版计划' });
@@ -255,7 +275,7 @@ describe('daemon context block', () => {
 
   it('shows OneBot senders and whom they answered by QQ number, the account\'s own lines without one', () => {
     const qq = { source: 'onebot', chatId: 'group:123456789' };
-    say({ ...qq, messageId: 'ob:group:123456789:1', senderId: '30003', senderName: 'Alice', content: 'first' });
+    say({ ...qq, messageId: 'ob:group:123456789:1', senderId: '30003', senderName: 'Alice', content: 'first' }, 'held');
     say({ ...qq, messageId: 'ob:group:123456789:2', senderId: '40004', senderName: 'Bob] user_id=1',
       parentId: 'ob:group:123456789:1', content: 'reply' }, 'held');
     say({ ...qq, messageId: 'ob:group:123456789:3', senderId: '10001', senderType: 'bot', senderName: 'Vika', content: 'gs ok' }, 'held');

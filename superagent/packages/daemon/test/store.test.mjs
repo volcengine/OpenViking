@@ -88,18 +88,19 @@ describe('Store', () => {
     const context = ({ event, seq }, options) => scopeContext(store, event, seq, { isOwner: (m) => m.senderId === 'ou-owner', ...options });
     say({ messageId: 'om_ctx1', content: '@_user_1 你来 review 下', mentions: [{ key: '@_user_1', id: 'ou-ptr', name: 'qin-ptr' }] });
     store.reserveOutbox({ connector: 'lark', action: 'message.send', idempotencyKey: 'k1', payload: {}, summary: '我先看下\n稍等', caller: 'router', chatId: 'oc_ctx' });
-    say({ messageId: 'om_ctx2', senderId: 'ou-ptr', senderType: 'bot', parentId: 'om_ctx1', content: '建议'.repeat(150) });
+    const reply = say({ messageId: 'om_ctx2', senderId: 'ou-ptr', senderType: 'bot', parentId: 'om_ctx1', content: '建议'.repeat(150) });
     say({ messageId: 'om_ctx3', messageType: 'reaction', kind: 'message.reaction.created', parentId: 'om_ctx2', content: 'THUMBSUP' });
     say({ messageId: 'om_else', chatId: 'oc_else', content: '别的群' });
     say({ messageId: 'om_ctx4', senderId: 'ou-owner', content: '看看日志' });
     const asked = say({ messageId: 'om_ctx5', content: '没看懂' });
     const block = context(asked).split('\n');
-    assert.equal(block[0], '[daemon context message_id=om_ctx5: the last 4 lines before it in this chat, oldest first]');
-    assert.equal(block[1], '- 2026-11-19T09:01Z from=ou-qin message_id=om_ctx1: @qin-ptr 你来 review 下');
-    assert.match(block[2], /^- \S+ from=me: 我先看下 ⏎ 稍等$/);
-    assert.match(block[3], /^- 2026-11-19T09:02Z from=ou-ptr sender=bot reply_to=ou-qin message_id=om_ctx2: (建议){100}…$/);
-    assert.equal(block[4], '- 2026-11-19T09:05Z from=ou-owner owner=1 message_id=om_ctx4: 看看日志');
-    assert.equal(block.length, 5, 'no reaction, no other chat, not the line itself');
+    const earlier = context(reply).split('\n');
+    assert.equal(block[0], '[daemon context message_id=om_ctx5: the last 2 lines before it in this chat, oldest first]');
+    assert.equal(earlier[1], '- 2026-11-19T09:01Z from=ou-qin message_id=om_ctx1: @qin-ptr 你来 review 下');
+    assert.match(earlier[2], /^- \S+ from=me: 我先看下 ⏎ 稍等$/);
+    assert.match(block[1], /^- 2026-11-19T09:02Z from=ou-ptr sender=bot reply_to=ou-qin message_id=om_ctx2: (建议){100}…$/);
+    assert.equal(block[2], '- 2026-11-19T09:05Z from=ou-owner owner=1 message_id=om_ctx4: 看看日志');
+    assert.equal(block.length, 3, 'no reaction, no other chat, not the line itself');
 
     // A short thread opens with its root, then its own lines; the chat's are not in it.
     say({ messageId: 'om_tr1', threadId: 'omt_ctx', threadRootId: 'om_ctx4', parentId: 'om_ctx4', content: '日志在这' });

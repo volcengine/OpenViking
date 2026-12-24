@@ -364,7 +364,8 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
 // clipped. At most CONTEXT_MAX, and never fewer than CONTEXT_MIN
 // when the chat has that many, so a busy chat still shows what led up to it.
 const CONTEXT_MAX = 20;
-const CONTEXT_MIN = 5;
+const CONTEXT_MIN = 2;
+const THREAD_ROOT_THRESHOLD = 5;
 const CONTEXT_CHARS = 200;
 const NOT_SAID = new Set(['reaction', 'recall', 'card_action']);
 
@@ -384,8 +385,7 @@ function contextBlock(store, event, inboundSeq, { isOwner = () => false, canList
     scopeKey: event.scopeKey, chatId: event.chatId, threadId, inboundSeq, limit: CONTEXT_MAX, min: CONTEXT_MIN,
   });
   let lines = rows.map((item) => contextLine(store, item, isOwner));
-  // Fewer than the floor means the whole thread is shown: open it with its root.
-  if (threadId && rows.length < CONTEXT_MIN && event.threadRootId) {
+  if (threadId && rows.length < THREAD_ROOT_THRESHOLD && event.threadRootId) {
     const root = store.journalMessage(event.chatId, event.threadRootId);
     if (root) lines = [contextLine(store, root, isOwner), ...lines];
   }
