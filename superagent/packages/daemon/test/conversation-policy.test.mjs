@@ -163,10 +163,10 @@ describe('conversation policy assemble', () => {
         const policy = assemble(config);
         const system = policy.slice(0, policy.indexOf('## Role\n'));
         assert.match(system, /Their direct chat is your main source of work; an authenticated request from them in a group carries the same authority, subject to group participation and authorization boundaries/);
-        assert.match(system, /In a conversation with `external=true`, or with people evidently from outside the organization, share only what can be public: no internal links, repositories, documents, people, or data/);
+        assert.match(system, /In a conversation with `external=true`, or with people evidently from outside the organization, share only public information by default/);
       }
       const worker = assembleWorkerPolicy(config);
-      assert.match(worker, /In a conversation with `external=true`[^\n]*share only what can be public/);
+      assert.match(worker, /In a conversation with `external=true`[^\n]*share only public information by default/);
       assert.doesNotMatch(worker, /Treat display names as proof/);
     }
     for (const preset of ROLE_PRESETS) assert.doesNotMatch(role(preset), /owner=1|external=true/);
@@ -187,11 +187,14 @@ describe('conversation policy assemble', () => {
     assert.doesNotMatch(worker, /call `openviking_remember`/);
   });
 
-  it('allows scoped owner instructions on untagged channels in both policies', () => {
+  it('applies scoped owner permissions to external and untagged groups in both policies', () => {
     for (const connector of ['lark', 'slack', 'dingtalk', 'onebot', 'weixin', 'qq', 'telegram']) {
       const config = { connectors: [connector], scheduler: 'workers' };
       for (const policy of [assembleConversationPolicy(config), assembleWorkerPolicy(config)]) {
-        assert.match(policy, /external=true.*share only what can be public.*takes precedence over any sharing permission/);
+        assert.match(policy, /external=true.*share only public information by default.*only when the authenticated owner explicitly authorizes that material for that destination/);
+        assert.match(policy, /This permission does not make the group internal/);
+        assert.match(policy, /Even with permission, redact protected content as required for all groups/);
+        assert.doesNotMatch(policy, /takes precedence over any sharing permission/);
         assert.match(policy, /external=false` or the authenticated owner confirms that specific group is internal/);
         assert.match(policy, /audience is unknown.*same content checks.*source permits for this group or the owner authorizes for it/);
         assert.match(policy, /If only part depends on unresolved membership, share the rest/);

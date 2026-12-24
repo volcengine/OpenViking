@@ -193,7 +193,10 @@ Omit the field when unknown. A group with no tag may include outsiders.
 The same content and audience checks apply across connectors. Missing metadata
 alone does not block material authorized for that group. The owner can confirm
 a specific group is internal or permit a particular delivery without changing
-the group's classification. Neither overrides evidence of external participants.
+the group's classification. Evidence of external participants takes precedence
+over an internal classification. External groups receive public information by
+default. An explicit owner instruction or standing rule can allow specified
+nonpublic material for that destination. Group privacy protections still apply.
 
 Two optional booleans in `data` tell the Core what only the Connector can see
 about a group line. The Core rejects an event whose value is not a boolean.
