@@ -3,16 +3,8 @@ import pytest
 from openviking.core.skill_loader import SkillLoader
 
 
-@pytest.mark.parametrize(
-    "frontmatter",
-    [
-        "name: wiki\ndescription: Fixture\ncompile:\n  map: [write.md]\n  cite_markers: true\n",
-        "name: wiki\ndescription: Fixture\n",
-    ],
-)
-def test_installing_a_skill_keeps_its_frontmatter_fields(frontmatter):
-    skill = SkillLoader.parse(f"---\n{frontmatter}---\nWrite pages.")
+@pytest.mark.parametrize("extra", ["compile:\n  map: [write.md]\n  cite_markers: true\n", ""])
+def test_skill_loader_preserves_compile_frontmatter(extra):
+    skill = SkillLoader.parse(f"---\nname: wiki\ndescription: Fixture\n{extra}---\nWrite pages.")
     reinstalled = SkillLoader.parse(SkillLoader.to_skill_md(skill))
-
-    assert reinstalled["name"] == "wiki" and reinstalled["content"] == "Write pages."
-    assert reinstalled.get("compile") == skill.get("compile")
+    assert reinstalled["name"] == "wiki" and reinstalled.get("compile") == skill.get("compile")

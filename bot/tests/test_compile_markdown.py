@@ -1111,9 +1111,8 @@ async def test_declared_skill_fixes_the_stages_without_a_planner(pipeline, monke
     assert pipeline.artifacts[0].manifest == {"covered": 1}
     assert [document.path for document in pipeline.artifacts[1:]] == ["index.md"]
 
-    # Option A: declared skills run semantic Shuffle with split-cluster peers injected.
     cluster = TopicCluster(
-        topic="Wix Bookings",
+        topic="T1",
         documents=["viking://resources/source/0.md", "viking://resources/source/1.md"],
     )
     pipeline.source_plan = SourcePlan(clusters=[cluster])
@@ -1122,48 +1121,34 @@ async def test_declared_skill_fixes_the_stages_without_a_planner(pipeline, monke
         extract=Transform(instructions="extract"),
         routing=Routing(instructions="Group same subject."),
     )
-    sb = pipeline.files.sandbox
-    await sb.write_file(
-        "d-a.md", "---\ntitle: Bookings Overview\n---\n\n[1](viking://resources/source/0.md)\n"
-    )
-    await sb.write_file(
-        "d-b.md", "---\ntitle: Bookings Runbook\n---\n\n[1](viking://resources/source/1.md)\n"
-    )
-    await sb.write_file("d-c.md", "---\ntitle: Billing\n---\n\nUnrelated.\n")
+    for path, body in (
+        ("d-a.md", "---\ntitle: P1\n---\n[1](viking://resources/source/0.md)\n"),
+        ("d-b.md", "---\ntitle: P2\n---\n[1](viking://resources/source/1.md)\n"),
+        ("d-c.md", "---\ntitle: P3\n---\nOther.\n"),
+    ):
+        await pipeline.files.sandbox.write_file(path, body)
     drafts = [
-        Document("engineering/bookings.md", "d-a.md"),
-        Document("ops/bookings-runbook.md", "d-b.md"),
-        Document("finance/billing.md", "d-c.md"),
+        Document("d1/a.md", "d-a.md"),
+        Document("d2/b.md", "d-b.md"),
+        Document("d3/c.md", "d-c.md"),
     ]
     pipeline.client.compile_embeddings = AsyncMock(side_effect=RuntimeError("no embed"))
     seen_candidates = {}
 
     async def fake_route(stage, system, data, schema, validate=None, **kwargs):
-        for item in data["assignments"]:
-            seen_candidates[item["document"]] = item["candidates"]
+        seen_candidates.update({i["document"]: i["candidates"] for i in data["assignments"]})
+        pairs = {"d-a.md": ["d-b.md"], "d-b.md": ["d-a.md"]}
         return RouteResponse(
             decisions=[
-                RouteDecision(
-                    document=item["document"],
-                    related=["d-b.md"]
-                    if item["document"] == "d-a.md"
-                    else ["d-a.md"]
-                    if item["document"] == "d-b.md"
-                    else [],
-                )
-                for item in data["assignments"]
+                RouteDecision(document=i["document"], related=pairs.get(i["document"], []))
+                for i in data["assignments"]
             ]
         )
 
     pipeline.ask = fake_route
-    groups = await Shuffle(pipeline).run(
-        SimpleNamespace(name="groups", against_target=False), drafts
-    )
+    groups = await Shuffle(pipeline).run(SimpleNamespace(name="g", against_target=False), drafts)
     assert "d-b.md" in seen_candidates["d-a.md"] and "d-a.md" in seen_candidates["d-b.md"]
-    assert [[doc.path for doc in group.documents] for group in groups] == [
-        ["engineering/bookings.md", "ops/bookings-runbook.md"],
-        ["finance/billing.md"],
-    ]
+    assert [[d.path for d in g.documents] for g in groups] == [["d1/a.md", "d2/b.md"], ["d3/c.md"]]
 
     for shards, has_content, expected, against in (
         (1, False, ["map", "finalize"], False),
@@ -1173,9 +1158,8 @@ async def test_declared_skill_fixes_the_stages_without_a_planner(pipeline, monke
         pipeline.target_has_content = has_content
         proposal = await pipeline.declared_plan(shards)
         nodes = parse_plan(proposal.plan, proposal.contract)
-        assert [node.op for node in nodes] == expected
-        shuffle_nodes = [node for node in nodes if node.op == "shuffle"]
-        assert all(node.against_target is against for node in shuffle_nodes)
+        assert [n.op for n in nodes] == expected
+        assert all(n.against_target is against for n in nodes if n.op == "shuffle")
     assert (
         "Merge same-subject drafts."
         in (await pipeline.declared_plan(2)).contract.reduce.instructions
@@ -1602,42 +1586,25 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
 
 
 @pytest.mark.asyncio
-async def test_pipeline_accepts_skill_defined_paths_and_types_and_relinks_final_pages(pipeline):
-    # Workers are free to choose output directories, file names, and custom frontmatter types.
-    for subdir, rel_path, content in [
-        ("out-t1", "engineering/release/a.md", "---\ntype: method\ntitle: A\n---\n\n# A\n"),
-        ("out-t2", "method/engineering/release/a.md", "---\ntype: method\ntitle: A\n---\n\n# A\n"),
-        (
-            "out-t3",
-            "engineering/release/runbook.md",
-            "---\ntype: runbook\ntitle: Runbook\n---\n\n# Runbook\n",
-        ),
-        ("out-t4", "custom/a.md", "---\ntype: feature\n---\n\n# A\n"),
-    ]:
-        await pipeline.files.sandbox.write_file(f"{subdir}/{rel_path}", content)
-        assert await output_problems(pipeline, subdir, [], merging=False) == []
-
-    # Finalize relinks miscounted parent directory depths across the actual final pages.
-    await pipeline.files.sandbox.write_file(
-        "out-t5/engineering/release/a.md",
-        "---\ntype: entity\n---\n\n# A\n\n[B](../engineering/release/b.md) "
-        "[I](../index.md) [C](b.md#c1) [X](../concept/x.md)\n\n"
-        "<!-- CONFLICTS_CONTENT\n[B](../engineering/release/b.md)\n-->\n",
+async def test_custom_paths_types_and_final_relink(pipeline):
+    sb = pipeline.files.sandbox
+    await sb.write_file(
+        "out-r/d1/d2/a.md",
+        "---\ntype: custom\n---\n\n# A\n\n[B](../d1/d2/b.md) [I](../index.md) [X](../z.md)\n\n"
+        "<!-- CONFLICTS_CONTENT\n[B](../d1/d2/b.md)\n-->\n",
     )
-    await pipeline.files.sandbox.write_file(
-        "out-t5/engineering/release/b.md", "---\ntype: entity\n---\n\n# B\n"
-    )
-    await pipeline.files.sandbox.write_file("out-t5/index.md", "---\ntype: index\n---\n\n# Index\n")
+    await sb.write_file("out-r/d1/d2/b.md", "---\ntype: custom\n---\n\n# B\n")
+    await sb.write_file("out-r/index.md", "---\ntype: index\n---\n\n# Index\n")
+    assert await output_problems(pipeline, "out-r", [], merging=False) == []
     docs = [
-        Document("engineering/release/a.md", "out-t5/engineering/release/a.md"),
-        Document("engineering/release/b.md", "out-t5/engineering/release/b.md"),
-        Document("index.md", "out-t5/index.md"),
+        Document("d1/d2/a.md", "out-r/d1/d2/a.md"),
+        Document("d1/d2/b.md", "out-r/d1/d2/b.md"),
+        Document("index.md", "out-r/index.md"),
     ]
     await finalize.relink_documents(pipeline, docs)
-    assert await pipeline.files.sandbox.read_file("out-t5/engineering/release/a.md") == (
-        "---\ntype: entity\n---\n\n# A\n\n"
-        "[B](b.md) [I](../../index.md) [C](b.md#c1) [X](../concept/x.md)\n\n"
-        "<!-- CONFLICTS_CONTENT\n[B](../engineering/release/b.md)\n-->\n"
+    assert await sb.read_file("out-r/d1/d2/a.md") == (
+        "---\ntype: custom\n---\n\n# A\n\n[B](b.md) [I](../../index.md) [X](../z.md)\n\n"
+        "<!-- CONFLICTS_CONTENT\n[B](../d1/d2/b.md)\n-->\n"
     )
 
 

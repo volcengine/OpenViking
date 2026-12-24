@@ -74,29 +74,7 @@ compile:
 - With `map` set, no planner call is made. A compile with one shard goes from Map straight to publication.
 - `root_index: true` makes the pipeline write the root `index.md` from the finished pages (grouped by directory when pages live in subdirectories, or by frontmatter `type` when flat at the root), so no worker writes it.
 - `cite_markers: true` lets workers cite sources as short `[[sN]]` markers that the pipeline resolves into links and a `## Sources` section in-process.
-- Planning only clusters source documents by topic so related sources land in the same Map shard; it does not decide output directories, file names, or page types. Output structure, granularity, and page types belong exclusively to the Skill.
-- To define custom output directories, place the taxonomy file (such as `references/OKF_CONFIG.yaml` or `OKF_CONFIG.yaml`) inside the Skill package and list it under `compile.map` and `compile.reduce` in `SKILL.md`'s frontmatter. The pipeline passes its text to workers as part of their stage task, and workers decide which pages to produce and which directories to write them under after reading the full sources.
-
-```yaml
-# Example taxonomy file inside a Skill (for example references/OKF_CONFIG.yaml)
-domain_scopes:
-  engineering:
-    description: Access, architecture, release management
-  model:
-    description: Model documents
-business_domains:
-  engineering:
-    - name: access
-      description: Access
-    - name: release
-      description: Release management
-  model:
-    - name: training
-      description: Troubleshooting recommender model training
-      exclude: Faults of the serving path belong to model/serving
-```
-
-The pipeline neither parses this file nor restricts output paths or frontmatter `type` values; both format and placement rules belong to the Skill.
+- Planning only clusters source documents by topic for sharding; it does not decide output directories, file names, or page types. To specify custom output directories (for example `references/OKF_CONFIG.yaml`), list that file under `compile.map` and `compile.reduce` so workers read it and place pages accordingly.
 
 A worker may leave a `result.json` next to its pages; the pipeline records its `skipped` entries in task warnings and never publishes it.
 

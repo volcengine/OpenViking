@@ -3,7 +3,6 @@
 import asyncio
 import posixpath
 import re
-from functools import partial
 
 from loguru import logger
 
@@ -98,16 +97,6 @@ def _named_page(path: str, target: str, known_paths: set[str]) -> str | None:
     return file if file in known_paths else None
 
 
-def _relative_link(match, path: str, known_paths: set[str]) -> str:
-    page = _named_page(path, match.group(1), known_paths)
-    if page is None:
-        return match.group(0)
-    target = posixpath.relpath(page, posixpath.dirname(path)) + (match.group(2) or "")
-    if target == match.group(1) + (match.group(2) or ""):
-        return match.group(0)
-    return f"](<{target}>)" if match.group(0).startswith("](<") else f"]({target})"
-
-
 async def relink_documents(runtime, documents) -> None:
     """Point miscounted relative links at their actual page paths across the final Wiki."""
     if not documents or getattr(runtime, "skill_target", False):
@@ -121,12 +110,18 @@ async def relink_documents(runtime, documents) -> None:
     for document in documents:
         text = (await sandbox.read_file_bytes(document.workspace_path)).decode("utf-8")
         parts = _CONFLICT_BLOCK.split(text)
-        # Only even parts lie outside conflict blocks, which quote sources verbatim.
+
+        def rewrite(match, path=document.path) -> str:
+            page = _named_page(path, match.group(1), known_paths)
+            if page is None:
+                return match.group(0)
+            target = posixpath.relpath(page, posixpath.dirname(path)) + (match.group(2) or "")
+            if target == match.group(1) + (match.group(2) or ""):
+                return match.group(0)
+            return f"](<{target}>)" if match.group(0).startswith("](<") else f"]({target})"
+
         for index in range(0, len(parts), 2):
-            parts[index] = _PAGE_LINK.sub(
-                partial(_relative_link, path=document.path, known_paths=known_paths),
-                parts[index],
-            )
+            parts[index] = _PAGE_LINK.sub(rewrite, parts[index])
         updated = "".join(parts)
         if updated != text:
             await sandbox.write_file(document.workspace_path, updated)

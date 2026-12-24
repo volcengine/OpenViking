@@ -74,29 +74,7 @@ compile:
 - 声明了 `map` 就不再调用规划模型。只有一个分片的编译从 Map 直接进入发布。
 - `root_index: true` 时，管线根据实际产出的页面写出根索引 `index.md`（页面带子目录时按目录分组，平铺在根目录时按 `type` 分组），worker 不写它。
 - `cite_markers: true` 时，worker 使用短标记 `[[sN]]` 引用来源，由管线在进程内解析为链接并生成 `## Sources` 节。
-- 规划阶段只对原始文档做主题聚类，尽量把讲同一主题的文档打包进同一个分片，不预设目标目录、文件名或页面类型。目标 Wiki 的目录结构、拆分粒度和页面类型完全由 Skill 决定。
-- 若自定义 Skill 需要指定业务产出目录，把目录规范文件（如 `references/OKF_CONFIG.yaml` 或 `OKF_CONFIG.yaml`）放进 Skill 包，并直接列在 `SKILL.md` frontmatter 的 `compile.map` 与 `compile.reduce` 中即可。管线会将其正文拼进 worker 的阶段任务，由 worker 读完原文后自行判断应产出哪些页面以及落到哪个目录。
-
-```yaml
-# Skill 内的目录规范文件示例（例如 references/OKF_CONFIG.yaml）
-domain_scopes:
-  engineering:
-    description: 权限准入、技术架构、研发质量保障、发布变更管控
-  model:
-    description: 模型相关的技术文档
-business_domains:
-  engineering:
-    - name: access
-      description: 权限准入
-    - name: release
-      description: 发布变更管控
-  model:
-    - name: training
-      description: 推荐系统模型训练的问题排查
-      exclude: 推理服务的故障归 model/serving
-```
-
-管线不解析这个文件的格式，也不对输出路径或 `type` 做硬编码限制；格式与落盘规则完全由 Skill 自行约定。
+- 规划阶段仅按主题对原始文档聚类分片，不预设目标目录、文件名或页面类型。若自定义 Skill 需要指定产出目录规范（例如 `references/OKF_CONFIG.yaml`），直接将该文件列在 `compile.map` 与 `compile.reduce` 中，由 worker 读完原文后按 Skill 规则自行落盘。
 
 worker 可以在页面旁写一个 `result.json`，管线会把其中 `skipped` 记录到任务告警里，且不会发布它。
 

@@ -46,7 +46,7 @@ One or two opening sentences: what the page covers and why a reader opens it.
 - Open with what the topic is and its scope. Organize the body by the questions a reader has about it. Prefer a compact bullet: a bold label, then one or two sentences.
 - The bundle gives each source a number. Cite a source with its marker, such as `[[s3]]`. One marker at the end of a paragraph or bullet list covers the claims before it that come from that source. Do not write a Sources list.
 - A finished page is saved through `scripts/write_wiki.py` with the sources file, which turns its markers into links and writes its Sources list from the citations. Write neither the links nor the list yourself. A worker that hands its pages to a coordinator leaves saving to it.
-- Link the first mention of another page as `[Page title](<path relative to the current page>)`, for example `../release/fermat-build.md`. Link the pages you wrote in this shard and the existing pages named in `index.md`.
+- Link the first mention of another page as `[Page title](<path relative to the current page>)`, for example `../concept/data-retention.md`. Link the pages you wrote in this shard and the existing pages named in `index.md`.
 - Record conflicting claims as the conflict rules describe.
 
 ## Report

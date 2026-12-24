@@ -167,6 +167,18 @@ def _normalize_anchor(text: str) -> tuple[str, list[int]]:
     return "".join(kept_chars[start:end]), kept_positions[start:end]
 
 
+def _best_body_line(body: str, wanted: str) -> tuple[float, str]:
+    best_ratio, best_line = 0.0, ""
+    for line in body.splitlines():
+        candidate = line.strip()
+        if not candidate:
+            continue
+        ratio = SequenceMatcher(None, wanted, _normalize_anchor(candidate)[0]).ratio()
+        if ratio > best_ratio:
+            best_ratio, best_line = ratio, candidate
+    return best_ratio, best_line
+
+
 def _conflict_anchor(body: str, match_text: str) -> str | None:
     """Return the exact body text a conflict sentence names, or None when it cannot be found."""
     if match_text in body:
@@ -178,29 +190,13 @@ def _conflict_anchor(body: str, match_text: str) -> str | None:
     found = normalized.find(wanted)
     if found >= 0:
         return body[positions[found] : positions[found + len(wanted) - 1] + 1]
-    best_ratio, best_line = 0.0, ""
-    for line in body.splitlines():
-        candidate = line.strip()
-        if not candidate:
-            continue
-        ratio = SequenceMatcher(None, wanted, _normalize_anchor(candidate)[0]).ratio()
-        if ratio > best_ratio:
-            best_ratio, best_line = ratio, candidate
+    best_ratio, best_line = _best_body_line(body, wanted)
     return best_line if best_ratio >= 0.75 else None
 
 
 def _closest_body_line(body: str, match_text: str) -> str:
     """Return the body line closest to a conflict sentence for a validation hint."""
-    wanted, _ = _normalize_anchor(match_text)
-    best_ratio, best_line = 0.0, ""
-    for line in body.splitlines():
-        candidate = line.strip()
-        if not candidate:
-            continue
-        ratio = SequenceMatcher(None, wanted, _normalize_anchor(candidate)[0]).ratio()
-        if ratio > best_ratio:
-            best_ratio, best_line = ratio, candidate
-    return best_line
+    return _best_body_line(body, _normalize_anchor(match_text)[0])[1]
 
 
 def repair_conflict_anchors(text: str, *, drop_unmatched: bool = False) -> str:
