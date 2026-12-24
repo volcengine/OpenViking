@@ -545,7 +545,7 @@ The database remains the source of truth. All account writers should use the sam
     "session_commit": { "max_concurrent": 4 },
     "external_task": { "max_concurrent": 10 }
   },
-  "feishu": { "app_id": ["${FEISHU_APP_ID}", "cli_second_app"], "app_secret": "${FEISHU_APP_SECRET}", "domain": "https://open.feishu.cn" },
+  "feishu": { "app_id": "${FEISHU_APP_ID}", "app_secret": "${FEISHU_APP_SECRET}", "domain": "https://open.feishu.cn", "max_concurrent": 4 },
   "parsers": {
     "pdf": { "strategy": "auto", "mineru_endpoint": null, "mineru_token": null },
     "code": { "github_domains": ["github.com", "github.example.com"] },
@@ -554,8 +554,6 @@ The database remains the source of truth. All account writers should use the sam
   }
 }
 ```
-
-`feishu.app_id` accepts a string or a list of application IDs; existing single-ID configuration remains supported. IDs are deduplicated in order, and the first ID is the default when the request omits its App ID. `app_secret` applies only to that default application. Explicit `args.feishu_app_id` retains Client Assertion authentication and never borrows the default secret; background calls for IDs in the server list use AIMD, while other IDs use bounded backoff. Explicit user/tenant tokens and OAuth identities continue to use backoff. Account-level `feishu.app_id` also accepts lists. An empty list or string retains the `FEISHU_APP_ID` environment fallback; non-string or blank list entries are rejected.
 
 <table class="ov-grouped-table">
   <thead>

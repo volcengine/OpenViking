@@ -82,37 +82,7 @@ description: 导入资源、临时文件上传、共享资源操作、索引重�
 - **目标作用域**：支持 `viking://resources/...`、个人目录别名 `viking://~/resources/...`、`viking://user/{user_id}/resources/...` 与 `viking://user/{user_id}/peers/{peer_id}/resources/...`（`user_id`/`peer_id` 须为安全单段标识，禁止 `/`, `.`, `..`, `:`, `+`；拒绝无 uid 的 `viking://user/resources/...`）。省略 `to` 与 `parent` 时回退用户或服务端 `add_targets.resource_uri`。写权限在入队前校验；不可读同名冲突自动追加 `_1`、`_2`。
 - **飞书与凭据**：Mindnote 需 `mindnote:node:read`（图片下载需 `docs:document.media:download`，无权限时保留正文与原图链接）；Slides 导出为 PPTX（超时 120 秒）；私有域名须配置 `feishu.oauth_base_url`。Watch 私有凭据保存在服务端私有 Watch 状态中（仅在开启 VikingFS 文件加密时静态加密）。直接编辑纯文本请使用[内容 API](content.md)。
 - **非严格首次导入**：`strict=false` 下仅全新空预占的原生目标允许部分提交；零成功文件、根节点/鉴权失败或已有目标更新的任意失败均拒绝整轮导入。嵌套 ZIP 失败以 `bundle.zip/path/to/file` 形式上报。
-- **飞书流控与重试**：入队前预检默认关闭，远端权限与内容错误由后台任务返回。后台使用服务端配置（`ov.conf`、账户/集群配置或环境变量）的应用身份，或请求指定服务端应用名单内的 App ID 时，有配置或内置配额的接口共享 AIMD 令牌桶。没有配额的接口、名单外的 App ID、显式 token 和 OAuth 身份只使用有限指数退避，不创建桶。仅自动重试 GET 的限流和瞬态错误，退避最多额外 3 次；单次 API 的准入/重试预算为 60 秒，并遵守服务端恢复时间。`wait=true` 会等待这些后台重试。普通单文档仍可能在提交阶段创建 Understanding 任务；其内部飞书调用不受本机令牌桶控制。
-
-**飞书 QPS 配置**：在启动配置 `ov.conf` 的 `feishu.max_qps` 中，使用官方 SDK 的 `业务域.版本号.资源.方法` 标识覆盖发送上限；所有数值单位均为次/秒，必须是有限正数。配置值优先于内置值，不支持 `default`、自定义别名或 URL 作为键。省略配置时使用内置值；接口没有配置和内置值时走退避。修改后重启服务生效，账户配置和请求 `args` 不能覆盖该集群上限；每个受控应用独立建桶，同一进程内共享。
-
-```json
-{
-  "feishu": {
-    "max_qps": {
-      "docx.v1.document_block.list": 4.0,
-      "wiki.v2.space_node.list": 1.0,
-      "drive.v1.media.download": 2.0
-    }
-  }
-}
-```
-
-| 官方标识前缀 | 支持的方法（拼接为 `前缀.方法`） | 内置发送上限 |
-|---|---|---|
-| `docx.v1.document_block` | `list`、`get` | `list`：4 QPS；`get`：无 |
-| `wiki.v2.space_node` | `list` | 80 次/分钟（约 1.333 QPS） |
-| `wiki.v2.space` | `get_node` | 无 |
-| `drive.v1.file` | `list`、`download` | `download`：4 QPS；`list`：无 |
-| `drive.v1.media` | `download` | 无 |
-| `drive.v1.export_task` | `create`、`get`、`download` | 无；`create` 不自动重放 |
-| `bitable.v1.app_table` | `list` | 无 |
-| `bitable.v1.app_table_field` | `list` | 无 |
-| `bitable.v1.app_table_record` | `list` | 无 |
-| `board.v1.whiteboard_node` | `list` | 无 |
-| `board.v1.whiteboard` | `download_as_image` | 无 |
-
-三个内置发送上限比官方配额保留 20% 余量：[文档所有块](https://open.feishu.cn/document/server-docs/docs/docs/docx-v1/document/list) 5 QPS、[Wiki 子节点](https://open.feishu.cn/document/server-docs/docs/wiki-v2/space-node/list) 100 次/分钟、[文件下载](https://open.feishu.cn/document/server-docs/docs/drive-v1/download/download) 5 QPS。表外接口暂不接受 QPS 覆盖；接入时需先登记官方标识和请求路径。旧版 Doc、Sheets v2、Mindnote 等未登记接口使用退避。
+- **飞书流控与重试**：入队前预检默认关闭，远端权限与内容错误由后台任务返回。后台导入按飞书域名与凭据身份（应用 ID、显式 tenant token 或用户 token）共享进程内 FIFO 并发 AIMD 窗口（上限由集群配置 `feishu.max_concurrent` 控制，默认 `4`）与冷却时间。仅自动重试 GET 的限流（HTTP 429、`99991400`、下载 `1061045`）和瞬态错误（非限流瞬态错误最多退避 3 次），单次 API 准入与重试总预算为 60 秒，并遵守 `Retry-After` / `X-OGW-RateLimit-Reset` 恢复头；`POST` 等写操作不自动重放。`wait=true` 会等待后台重试。普通单文档仍可能在提交阶段创建 Understanding 任务，其内部飞书调用不受本机窗口控制。
 
 **请求示例**
 

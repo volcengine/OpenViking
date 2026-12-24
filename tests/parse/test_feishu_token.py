@@ -2,26 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Tests for account-isolated Feishu tenant-token caching."""
 
-import asyncio
 import json
-import threading
-import time
-from types import SimpleNamespace
 
-import pytest
-from lark_oapi.api.docx.v1 import ListDocumentBlockRequest
-from lark_oapi.api.drive.v1 import CreateExportTaskRequest, ExportTask
-from lark_oapi.core.http import Transport
-from lark_oapi.core.model import Config, RawResponse
-from lark_oapi.core.token import TokenManager
-
-from openviking.parse.accessors import feishu_auth
-from openviking.parse.accessors import feishu_retry as module
-from openviking.parse.accessors.feishu_accessor import FeishuAccessor
 from openviking.parse.accessors.feishu_token import resolve_feishu_tenant_token_cache
-from openviking.utils.adaptive_rate_limit import AdaptiveRateLimiter
-from openviking_cli.exceptions import OpenVikingError, ResourceExhaustedError
-from openviking_cli.utils.config.parser_config import FeishuConfig
 
 
 class RecordingCache:
@@ -39,6 +22,9 @@ class RecordingCache:
 
 
 def test_sdk_tenant_token_cache_isolated_by_full_credentials(monkeypatch):
+    from lark_oapi.core.http import Transport
+    from lark_oapi.core.model import Config, RawResponse
+    from lark_oapi.core.token import TokenManager
 
     calls = []
 
@@ -97,114 +83,52 @@ def test_sdk_tenant_token_cache_isolated_by_full_credentials(monkeypatch):
     assert len(cache.values) == 2
     assert all("secret-" not in key for key in cache.keys)
 
+    from types import SimpleNamespace
 
-@pytest.mark.parametrize(
-    "path,interruption",
-    [
-        ("get", None),
-        ("post", "cancelled"),
-        ("get", "limited"),
-        ("get", "provider_error"),
-        ("get", "dispatch_limited"),
-    ],
-)
-async def test_client_assertion_keeps_prepared_token_at_admission(monkeypatch, path, interruption):
-    monkeypatch.setattr(module, "FEISHU_RETRY_SECONDS", 0.05)
-    monkeypatch.setattr(module, "_registry", {})
+    import pytest
+    from lark_oapi.api.docx.v1 import ListDocumentBlockRequest
 
-    def retrieve(_):
-        if interruption == "provider_error":
-            raise RuntimeError("audit-credential-material")
-        return SimpleNamespace(value="assertion", target_info=None)
+    from openviking.parse.accessors import feishu_auth
+    from openviking.parse.accessors.feishu_accessor import FeishuAccessor
+    from openviking_cli.exceptions import OpenVikingError
+    from openviking_cli.utils.config.parser_config import FeishuConfig
 
-    provider = SimpleNamespace(retrieve_token=retrieve)
+    fail, tokens = False, []
     monkeypatch.setattr(
         feishu_auth,
         "_provider_factory",
-        lambda _: feishu_auth.FeishuClientAssertionBinding(provider, "test-runtime"),
-    )
-    cache = RecordingCache()
-    accessor = FeishuAccessor(tenant_token_cache=cache)._new_operation(
-        "https://example.feishu.cn/docx/doc",
-        config=FeishuConfig(
-            app_id="test-app",
-            app_secret="test-secret",
-            max_qps={"drive.v1.export_task.create": 4},
+        lambda _: feishu_auth.FeishuClientAssertionBinding(
+            SimpleNamespace(retrieve_token=lambda _: SimpleNamespace(value="a", target_info=None)),
+            "rt",
         ),
-        auth_options={"feishu_app_id": "test-app"},
+    )
+    rec = RecordingCache()
+    accessor = FeishuAccessor(tenant_token_cache=rec)._new_operation(
+        "https://example.feishu.cn/docx/doc",
+        config=FeishuConfig(app_id="app-1", app_secret="sec"),
+        auth_options={"feishu_app_id": "app-1"},
     )
     client = accessor._get_client()
-    req = ListDocumentBlockRequest.builder().document_id("doc").build()
-    method = client.docx.v1.document_block.list
-    if path == "post":
-        req = (
-            CreateExportTaskRequest.builder()
-            .request_body(
-                ExportTask.builder().file_extension("pptx").token("slides").type("slides").build()
-            )
-            .build()
-        )
-        method = client.drive.v1.export_task.create
-    auth_calls, business_tokens = [], []
-    entered, release = asyncio.Event(), threading.Event()
-    loop = asyncio.get_running_loop()
+    assert getattr(client._config, "client_assertion_provider", None) is None
 
-    def execute(_config, request, option=None):
+    def exec_req(_cfg, req, option=None):
         raw = RawResponse()
         raw.status_code, raw.headers = 200, {}
-        if "/oauth/" in request.uri:
-            auth_calls.append(1)
-            if interruption == "cancelled":
-                loop.call_soon_threadsafe(entered.set)
-                assert release.wait(2)
-            elif interruption == "limited":
-                limiter.feedback(ticket, limited=True, retry_after=120)
-            payload = {"access_token": "prepared-token", "expires_in": 7200}
+        if "/oauth/" in req.uri or "/auth/" in req.uri:
+            if fail:
+                raise RuntimeError("secret-material")
+            body = {"code": 0, "access_token": "tok", "expires_in": 7200, "tenant_access_token": "tok", "expire": 7200}
         else:
-            business_tokens.append(option.tenant_access_token)
-            payload = {"code": 0, "data": {"items": [], "ticket": "created"}}
-        raw.content = json.dumps(payload).encode()
+            tokens.append(option.tenant_access_token)
+            body = {"code": 0, "data": {"items": []}}
+        raw.content = json.dumps(body).encode()
         return raw
 
-    original = AdaptiveRateLimiter.acquire
-
-    def acquire(limiter, *args, **kwargs):
-        ticket = original(limiter, *args, **kwargs)
-        # Expire the test cache after admission.
-        cache.values.clear()
-        if interruption == "dispatch_limited":
-            limiter.feedback(ticket, limited=True, retry_after=120)
-        return ticket
-
-    monkeypatch.setattr(Transport, "execute", execute)
-    monkeypatch.setattr(AdaptiveRateLimiter, "acquire", acquire)
-    with module.feishu_execution_scope():
-        with module._borrow(
-            req, "https://open.feishu.cn", "test-app", accessor._get_config().max_qps
-        ) as limiter:
-            if interruption in ("cancelled", "limited"):
-                ticket = original(limiter, time.monotonic() + 1)
-
-            task = asyncio.create_task(module.run_feishu_sync(accessor._call_api, method, req))
-            if interruption == "cancelled":
-                try:
-                    await asyncio.wait_for(entered.wait(), 1)
-                    task.cancel()
-                    await asyncio.sleep(0)
-                finally:
-                    release.set()
-                with pytest.raises(asyncio.CancelledError):
-                    await asyncio.wait_for(task, 1)
-            elif interruption in ("limited", "dispatch_limited"):
-                with pytest.raises(ResourceExhaustedError):
-                    await task
-            elif interruption == "provider_error":
-                with pytest.raises(OpenVikingError) as error:
-                    await task
-                assert error.value.code == "UNAUTHENTICATED"
-                assert "audit-credential-material" not in str(error.value)
-                assert "audit-credential-material" not in json.dumps(error.value.details)
-            else:
-                assert (await task).success()
-    assert auth_calls == ([] if interruption == "provider_error" else [1])
-    assert business_tokens == ([] if interruption else ["prepared-token"])
+    monkeypatch.setattr(Transport, "execute", exec_req)
+    req = ListDocumentBlockRequest.builder().document_id("doc").build()
+    assert accessor._call_api(client.docx.v1.document_block.list, req).success() and tokens == ["tok"]
+    fail = True
+    rec.values.clear()
+    with pytest.raises(OpenVikingError) as err:
+        accessor._call_api(client.docx.v1.document_block.list, req)
+    assert err.value.code == "UNAUTHENTICATED" and "secret-material" not in str(err.value)

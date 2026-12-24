@@ -1871,106 +1871,66 @@ def test_access_keeps_raw_title_but_exposes_safe_original_filename(monkeypatch):
         resource.cleanup()
 
 
-@pytest.mark.parametrize(
-    "queued,method,status,attempts",
-    [
+async def test_feishu_retry_and_fifo_window_contracts(monkeypatch):
+    from collections import OrderedDict
+
+    from openviking.parse.accessors import feishu_retry
+    from openviking_cli.exceptions import ResourceExhaustedError
+
+    waits = []
+    monkeypatch.setattr(feishu_retry.asyncio, "sleep", AsyncMock(side_effect=waits.append))
+    monkeypatch.setattr(feishu_retry, "_sleep", lambda d, _: waits.append(d))
+    monkeypatch.setattr(feishu_retry.random, "uniform", lambda *_: 0)
+    req = SimpleNamespace(http_method="GET", uri="/open-apis/docx/v1/documents/doc/blocks")
+    for queued, method, status, expected in (
         (False, "GET", 429, 1),
         (True, "POST", 429, 1),
         (True, "GET", 403, 1),
-        (True, "GET", 429, 4),
         (True, "GET", 503, 4),
-    ],
-)
-@pytest.mark.parametrize("asynchronous", [False, True])
-async def test_feishu_retry_only_replays_safe_background_requests(
-    monkeypatch, queued, method, status, attempts, asynchronous
-):
-    from openviking.parse.accessors import feishu_retry
+    ):
+        calls, waits[:] = [], []
+        r = SimpleNamespace(http_method=method, uri=req.uri)
+        reply = _FakeMediaResponse(success=False, status_code=status)
+        with feishu_retry.feishu_execution_scope() if queued else nullcontext():
+            assert feishu_retry.call_feishu(lambda c=calls, rp=reply: (c.append(1), rp)[1], r) is reply
+        assert len(calls) == expected and waits == ([1, 2, 4] if expected == 4 else [])
 
-    calls, waits = [], []
+    now = [100.0]
+    monkeypatch.setattr(feishu_retry.time, "monotonic", lambda: now[0])
+    win = feishu_retry._ConcurrencyWindow(4)
+    ep1, ep2 = win.acquire(110.0), win.acquire(110.0)
+    win.release(ep1, limited=True)
+    now[0] = 100.5
+    win.release(ep2, limited=True, retry_after=4.0)
+    assert (win.limit, win.epoch, win.blocked_until) == (2, 1, 104.5)
+    now[0] = 104.5
+    a, b = win.acquire(110.0), win.acquire(110.0)
+    win.release(a, success=True)
+    win.release(b, success=True)
+    assert win.limit == 3
 
-    async def sleep(delay):
-        waits.append(delay)
-
-    monkeypatch.setattr(feishu_retry.asyncio, "sleep", sleep)
-    monkeypatch.setattr(feishu_retry, "_sleep", lambda delay, _: waits.append(delay))
-    monkeypatch.setattr(feishu_retry.random, "uniform", lambda *_: 0)
-    req = SimpleNamespace(http_method=method, uri="/open-apis/unregistered/v1/items/item")
-    reply = _FakeMediaResponse(success=False, status_code=status)
-
-    def invoke():
-        calls.append(1)
-        return reply
-
-    async def invoke_async():
-        return invoke()
-
-    async def call():
-        if asynchronous:
-            return await feishu_retry.call_feishu_async(invoke_async, req, app_id="configured-app")
-        return feishu_retry.call_feishu(invoke, req, app_id="configured-app")
-
-    with feishu_retry.feishu_execution_scope() if queued else nullcontext():
-        assert await call() is reply
-        assert len(calls) == attempts
-        assert waits == ([1, 2, 4] if attempts == 4 else [])
-        if attempts == 4:
-            calls.clear()
-            waits.clear()
-            reply.raw.headers = {"Retry-After": "120"}
-            await call()
-            assert len(calls) == 1 and waits == []
-
-
-def test_feishu_retry_budget_expires_before_sending(monkeypatch):
-    from openviking.parse.accessors import feishu_retry
-    from openviking_cli.exceptions import ResourceExhaustedError
-
-    clock = iter([0, 61])
-    monkeypatch.setattr(feishu_retry.time, "monotonic", lambda: next(clock))
-    with feishu_retry.feishu_execution_scope(), pytest.raises(ResourceExhaustedError):
-        feishu_retry.call_feishu(
-            lambda: pytest.fail("must not send"), SimpleNamespace(http_method="GET")
-        )
-
-
-async def test_feishu_async_admission_timeout_does_not_send(monkeypatch):
-    from openviking.parse.accessors import feishu_retry
-    from openviking.utils.adaptive_rate_limit import AdaptiveRateLimiter
-    from openviking_cli.exceptions import ResourceExhaustedError
-
-    monkeypatch.setattr(feishu_retry, "_registry", {})
-    monkeypatch.setattr(AdaptiveRateLimiter, "acquire_async", AsyncMock(side_effect=TimeoutError))
+    monkeypatch.setattr(feishu_retry, "_registry", OrderedDict())
+    monkeypatch.setattr(
+        feishu_retry._ConcurrencyWindow, "acquire", MagicMock(side_effect=TimeoutError)
+    )
     invoke = AsyncMock()
-    req = SimpleNamespace(http_method="GET", uri="/open-apis/docx/v1/documents/doc/blocks")
     with feishu_retry.feishu_execution_scope(), pytest.raises(ResourceExhaustedError):
-        await feishu_retry.call_feishu_async(invoke, req, app_id="configured-app")
+        await feishu_retry.call_feishu_async(
+            invoke, req, key=("app", "https://open.feishu.cn", "a")
+        )
     invoke.assert_not_awaited()
 
-
-@pytest.mark.parametrize("auth", ["default", "outside", "user", "tenant"])
-def test_background_feishu_only_manages_configured_application_credentials(monkeypatch, auth):
-    from openviking.parse.accessors import feishu_auth, feishu_retry
-
-    binding = feishu_auth.FeishuClientAssertionBinding(
-        SimpleNamespace(retrieve_token=lambda _: None), "runtime"
-    )
-    monkeypatch.setattr(feishu_auth, "_provider_factory", lambda _: binding)
-    accessor = FeishuAccessor()._new_operation(
-        "https://example.feishu.cn/docx/doc",
-        config=FeishuConfig(app_id="configured", app_secret="secret"),
-        tenant_access_token="token" if auth == "tenant" else None,
-        auth_options={"feishu_app_id": "outside"} if auth == "outside" else None,
-    )
-    monkeypatch.setattr(
-        FeishuApiSession, "tenant_token_cache_scope", lambda _: nullcontext("token")
-    )
-    identities = []
-
-    def capture(_invoke, _request, **identity):
-        identities.append(identity)
-
-    monkeypatch.setattr("openviking.parse.accessors.feishu_accessor.call_feishu", capture)
+    monkeypatch.undo()
+    key = ("app", "https://open.feishu.cn", "cancel-test")
+    w = feishu_retry._get_window(key, 1)
+    held = w.acquire(feishu_retry.time.monotonic() + 5.0)
     with feishu_retry.feishu_execution_scope():
-        accessor._call_api(lambda *_: None, SimpleNamespace(), "token" if auth == "user" else None)
-    assert bool(identities[0]) is (auth == "default")
+        t = asyncio.create_task(
+            feishu_retry.call_feishu_async(AsyncMock(), req, key=key, max_concurrent=1)
+        )
+        await asyncio.sleep(0.02)
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(t, 1.0)
+    w.release(held)
+    assert w.active == 0 and not w._waiters

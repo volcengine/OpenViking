@@ -84,11 +84,5 @@ def test_maps_http_status_to_openviking_error(http_status, error_code):
     assert exc.code == error_code
     assert exc.details["feishu_code"] == 123
     assert exc.details["http_status"] == http_status
-
-
-@pytest.mark.parametrize("code", [99991400, 1061045])
-def test_business_throttling_preserves_resource_exhausted_with_http_400(code):
-    exc = _raised_error(_fake_response(code=code, msg="frequency limit", http_status=400))
-    assert exc.code == "RESOURCE_EXHAUSTED"
-    assert exc.details["feishu_code"] == code
-    assert exc.details["http_status"] == 400
+    for code in (99991400, 1061045):
+        assert _raised_error(_fake_response(code=code, msg="limit", http_status=400)).code == "RESOURCE_EXHAUSTED"

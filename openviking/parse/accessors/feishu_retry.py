@@ -1,316 +1,276 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Background Feishu retries, with adaptive pacing for server-owned applications."""
+"""Background Feishu retries with a FIFO concurrency AIMD window and shared cooldown."""
 
 import asyncio
+import hashlib
 import math
 import random
 import threading
 import time
+from collections import OrderedDict, deque
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
 from openviking_cli.exceptions import ResourceExhaustedError
-from openviking_cli.utils.config.parser_config import FEISHU_API_PATTERNS
 
 FEISHU_RETRY_SECONDS = 60.0
 FEISHU_BACKOFF_RETRIES = 3
-_execution: ContextVar["_Execution | None"] = ContextVar("feishu_execution", default=None)
+_MAX_WINDOWS = 256
+
+_cancelled: ContextVar[threading.Event | None] = ContextVar("feishu_cancelled", default=None)
 _registry_lock = threading.Lock()
-_registry: dict[tuple[str, str, str], "_Bucket"] = {}
-_last_sweep = 0.0
-
-
-@dataclass
-class _Execution:
-    cancelled: threading.Event = field(default_factory=threading.Event)
+_registry: OrderedDict[tuple[str, str, str], "_ConcurrencyWindow"] = OrderedDict()
 
 
 @contextmanager
 def feishu_execution_scope():
-    token = _execution.set(_Execution())
+    event = threading.Event()
+    token = _cancelled.set(event)
     try:
         yield
     finally:
-        _execution.reset(token)
+        event.set()
+        _cancelled.reset(token)
 
 
-def feishu_execution_enabled():
-    return _execution.get() is not None
+def feishu_execution_enabled() -> bool:
+    return _cancelled.get() is not None
 
 
-async def run_feishu_sync(func, *args, **kwargs):
-    """Notify blocked threads on cancellation and join started physical I/O."""
-    execution = _execution.get()
-    if execution is None:
-        return await asyncio.to_thread(func, *args, **kwargs)
-    _check_cancelled(execution)
-    operation = _Execution()
-    token = _execution.set(operation)
-    try:
-        work = asyncio.create_task(asyncio.to_thread(func, *args, **kwargs))
-        cancellation = None
-        while not work.done():
-            try:
-                await asyncio.shield(work)
-            except asyncio.CancelledError as exc:
-                if work.cancelled():
-                    raise
-                cancellation = exc
-                operation.cancelled.set()
-                with _registry_lock:
-                    entries = list(_registry.values())
-                for entry in entries:
-                    entry.limiter.notify_waiters()
-            except BaseException:
-                if cancellation is None:
-                    raise
-        if cancellation is not None:
-            if not work.cancelled():
-                work.exception()
-            raise cancellation
-        return work.result()
-
-    finally:
-        _execution.reset(token)
+def feishu_token_key(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
 
 
-def _check_cancelled(execution):
-    if execution.cancelled.is_set():
-        raise asyncio.CancelledError()
-
-
-def _sleep(delay, cancelled):
+def _sleep(delay: float, cancelled: threading.Event) -> None:
     if cancelled.wait(delay):
         raise asyncio.CancelledError()
 
 
-def _method(request):
-    method = getattr(request, "http_method", None)
-    return str(getattr(method, "name", method)).upper()
-
-
-def _quota(request, max_qps=None):
-    """Resolve an official operation name and its optional trusted ceiling."""
-    uri = getattr(request, "uri", "") or "/unknown"
-    route = f"{_method(request)} {uri.partition('?')[0]}"
-    for name, pattern, default_rate in FEISHU_API_PATTERNS:
-        if pattern.fullmatch(route):
-            return name, (max_qps or {}).get(name, default_rate)
-    return None, None
-
-
-def _limited(response, request):
+def _limited(response, request) -> bool:
     code = getattr(response, "code", None)
     status = getattr(getattr(response, "raw", None), "status_code", None)
-    return (
-        status == 429
-        or code == 99991400
-        or (code == 1061045 and "/download" in (getattr(request, "uri", "") or ""))
+    return status == 429 or code == 99991400 or (
+        code == 1061045 and "/download" in (getattr(request, "uri", "") or "")
     )
 
 
-def _server_delay(response):
+def _server_delay(response) -> float:
     headers = getattr(getattr(response, "raw", None), "headers", None) or {}
-    delays = [0.0]
+    delay = 0.0
     for key, value in headers.items():
         name = str(key).lower()
         if name not in {"retry-after", "x-ogw-ratelimit-reset"}:
             continue
         try:
-            seconds = float(value)
+            sec = float(value)
         except (ValueError, TypeError):
             if name != "retry-after":
                 continue
             try:
                 at = parsedate_to_datetime(str(value))
-                if at.tzinfo is None:
-                    at = at.replace(tzinfo=timezone.utc)
-                seconds = (at - datetime.now(timezone.utc)).total_seconds()
+                sec = ((at if at.tzinfo else at.replace(tzinfo=timezone.utc)) - datetime.now(timezone.utc)).total_seconds()
             except (ValueError, TypeError, OverflowError):
                 continue
-        if math.isfinite(seconds) and seconds > 0:
-            delays.append(seconds)
-    return max(delays)
+        if math.isfinite(sec) and sec > delay:
+            delay = sec
+    return delay
 
 
-def _transient(error):
+def _transient(error: Exception) -> bool:
     import httpx
     import requests
 
     return isinstance(
         error,
         (
-            httpx.TimeoutException,
-            httpx.NetworkError,
-            httpx.RemoteProtocolError,
-            requests.Timeout,
-            requests.ConnectionError,
-            requests.exceptions.ChunkedEncodingError,
-            ConnectionError,
-            TimeoutError,
+            httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError,
+            requests.Timeout, requests.ConnectionError, requests.exceptions.ChunkedEncodingError,
+            ConnectionError, TimeoutError,
         ),
     )
 
 
-@dataclass
-class _Bucket:
-    limiter: object
-    borrowers: int = 0
-    last_used: float = field(default_factory=time.monotonic)
+class _ConcurrencyWindow:
+    """FIFO concurrency AIMD window with shared cooldown for one Feishu identity."""
+
+    def __init__(self, ceiling: int):
+        self.ceiling = self.limit = max(1, ceiling)
+        self.epoch = self.active = self._successes = 0
+        self.blocked_until = 0.0
+        self._reached = False
+        self._cond = threading.Condition()
+        self._waiters: deque[object] = deque()
+
+    def acquire(self, deadline: float, cancelled: threading.Event | None = None) -> int:
+        waiter = object()
+        with self._cond:
+            self._waiters.append(waiter)
+            try:
+                while True:
+                    if cancelled is not None and cancelled.is_set():
+                        raise asyncio.CancelledError("Feishu admission cancelled")
+                    now = time.monotonic()
+                    if now >= deadline:
+                        raise TimeoutError("Feishu admission deadline exceeded")
+                    if self._waiters[0] is not waiter:
+                        wait = deadline - now
+                    elif now < self.blocked_until:
+                        wait = min(deadline - now, self.blocked_until - now)
+                    elif self.active >= self.limit:
+                        self._reached, wait = True, deadline - now
+                    else:
+                        self._waiters.popleft()
+                        self.active += 1
+                        self._reached = self._reached or self.active >= self.limit
+                        if self._waiters and self.active < self.limit:
+                            self._cond.notify_all()
+                        return self.epoch
+                    self._cond.wait(min(wait, 0.2))
+            finally:
+                if waiter in self._waiters:
+                    self._waiters.remove(waiter)
+                    self._cond.notify_all()
+
+    def release(
+        self, epoch: int, *, limited: bool = False, retry_after: float = 0.0, success: bool = False
+    ) -> None:
+        with self._cond:
+            self.active -= 1
+            now = time.monotonic()
+            if limited:
+                cd = retry_after if math.isfinite(retry_after) and retry_after > 0 else 0.0
+                if epoch == self.epoch:
+                    self.limit, self.epoch = max(1, self.limit // 2), self.epoch + 1
+                    self._successes, self._reached = 0, False
+                    self.blocked_until = max(self.blocked_until, now + max(1.0, cd))
+                elif cd > 0:
+                    self.blocked_until = max(self.blocked_until, now + cd)
+            elif success and epoch == self.epoch and now >= self.blocked_until and self.limit < self.ceiling:
+                self._successes = min(self.limit, self._successes + 1)
+                if self._reached and self._successes >= self.limit:
+                    self.limit, self._successes, self._reached = self.limit + 1, 0, False
+            self._cond.notify_all()
 
 
-@contextmanager
-def _borrow(request, domain, app_id, max_qps=None):
-    global _last_sweep
-    execution = _execution.get()
-    if execution is None or not app_id:
-        yield None
-        return
-    group, rate = _quota(request, max_qps)
-    if rate is None:
-        yield None
-        return
-    from openviking.utils.adaptive_rate_limit import AdaptiveRateLimiter
-
-    key = (domain.rstrip("/"), app_id, group)
+def _get_window(key: tuple[str, str, str], max_concurrent: int) -> _ConcurrencyWindow:
     with _registry_lock:
-        now = time.monotonic()
-        if now - _last_sweep >= 60:
-            for expired in [
-                key
-                for key, entry in _registry.items()
-                if entry.borrowers == 0
-                and now - max(entry.last_used, entry.limiter.blocked_until) >= 600
-            ]:
-                del _registry[expired]
-            _last_sweep = now
-        entry = _registry.get(key)
-        if entry is None:
-            # Ceilings are startup configuration; keep the same bucket and its
-            # congestion/reset state until process restart or idle eviction.
-            entry = _registry[key] = _Bucket(AdaptiveRateLimiter(rate))
-        entry.borrowers += 1
-    try:
-        yield entry.limiter
-    finally:
-        with _registry_lock:
-            entry.borrowers -= 1
-            entry.last_used = time.monotonic()
+        if (w := _registry.get(key)) is not None:
+            _registry.move_to_end(key)
+            with w._cond:
+                w.ceiling = max(1, max_concurrent)
+                if w.limit > w.ceiling:
+                    w.limit, w._successes, w._reached = w.ceiling, 0, False
+                w._cond.notify_all()
+            return w
+        if len(_registry) >= _MAX_WINDOWS:
+            now = time.monotonic()
+            for k in list(_registry):
+                old = _registry[k]
+                with old._cond:
+                    if old.active == 0 and not old._waiters and now >= old.blocked_until:
+                        del _registry[k]
+                        if len(_registry) < _MAX_WINDOWS:
+                            break
+        w = _registry[key] = _ConcurrencyWindow(max_concurrent)
+        return w
 
 
-class _Attempt:
-    """One logical API call owns one retry budget, regardless of its strategy."""
-
-    def __init__(self, request, execution, limiter):
-        self.request, self.execution, self.limiter = request, execution, limiter
-        self.deadline = time.monotonic() + FEISHU_RETRY_SECONDS
-        self.backoffs = 0
-        self.response = self.error = None
-
-    def delay(self, ticket):
-        _check_cancelled(self.execution)
-        limited = self.response is not None and _limited(self.response, self.request)
-        if self.limiter is not None and ticket is not None:
-            self.limiter.feedback(
-                ticket,
-                limited=limited,
-                retry_after=_server_delay(self.response) if limited else 0,
-                success=self.error is None and not limited and self.response.success(),
-            )
-        status = getattr(getattr(self.response, "raw", None), "status_code", None)
-        retry = (
-            limited
-            or status in {500, 502, 503, 504}
-            or (self.error is not None and _transient(self.error))
+def _settle(request, response, error, window, epoch, deadline, backoffs, cancelled) -> float | None:
+    limited = response is not None and _limited(response, request)
+    if window is not None and epoch is not None:
+        window.release(
+            epoch,
+            limited=limited,
+            retry_after=_server_delay(response) if limited else 0.0,
+            success=error is None and not limited and response.success(),
         )
-        if _method(self.request) != "GET" or not retry:
-            return None
-        if limited and self.limiter is not None:
-            return (
-                0.0 if max(time.monotonic(), self.limiter.blocked_until) < self.deadline else None
-            )
-        if self.backoffs >= FEISHU_BACKOFF_RETRIES:
-            return None
-        delay = 2**self.backoffs + random.uniform(0.0, 0.25)
-        delay = max(delay, _server_delay(self.response))
-        if time.monotonic() + delay >= self.deadline:
-            return None
-        self.backoffs += 1
-        return delay
-
-    def result(self):
-        if self.error is not None:
-            raise self.error
-        if self.response is None:
-            raise ResourceExhaustedError("Feishu API admission deadline exceeded")
-        return self.response
+    if cancelled.is_set():
+        raise asyncio.CancelledError()
+    method = getattr(request, "http_method", None)
+    status = getattr(getattr(response, "raw", None), "status_code", None)
+    retry = limited or status in {500, 502, 503, 504} or (error is not None and _transient(error))
+    if str(getattr(method, "name", method)).upper() != "GET" or not retry:
+        return None
+    if limited and window is not None:
+        return 0.0 if max(time.monotonic(), window.blocked_until) < deadline else None
+    if backoffs >= FEISHU_BACKOFF_RETRIES:
+        return None
+    delay = max(2**backoffs + random.uniform(0.0, 0.25), _server_delay(response))
+    return delay if time.monotonic() + delay < deadline else None
 
 
-def call_feishu(invoke, request, *, domain="", app_id=None, max_qps=None):
-    execution = _execution.get()
-    if execution is None:
+def _finish(response, error):
+    if error is not None:
+        raise error
+    if response is None:
+        raise ResourceExhaustedError("Feishu API admission deadline exceeded")
+    return response
+
+
+def call_feishu(invoke, request, *, key=None, max_concurrent: int = 4):
+    if (cancelled := _cancelled.get()) is None:
         return invoke()
-    with _borrow(request, domain, app_id, max_qps) as limiter:
-        attempt = _Attempt(request, execution, limiter)
-        while time.monotonic() < attempt.deadline:
-            _check_cancelled(execution)
-            try:
-                ticket = (
-                    limiter.acquire(attempt.deadline, cancelled=execution.cancelled)
-                    if limiter
-                    else None
-                )
-                _check_cancelled(execution)
-                if limiter and not limiter.can_start(
-                    ticket, attempt.deadline, cancelled=execution.cancelled
-                ):
-                    continue
-            except TimeoutError:
-                return attempt.result()
-            try:
-                attempt.response, attempt.error = invoke(), None
-            except Exception as exc:
-                attempt.response, attempt.error = None, exc
-            delay = attempt.delay(ticket)
-            if delay is None:
-                return attempt.result()
-            if delay:
-                _sleep(delay, execution.cancelled)
-        return attempt.result()
+    window = _get_window(key, max_concurrent) if key is not None else None
+    deadline, backoffs, response, error = time.monotonic() + FEISHU_RETRY_SECONDS, 0, None, None
+    while time.monotonic() < deadline:
+        if cancelled.is_set():
+            raise asyncio.CancelledError()
+        try:
+            epoch = window.acquire(deadline, cancelled) if window is not None else None
+        except TimeoutError:
+            return _finish(response, error)
+        try:
+            response, error = invoke(), None
+        except Exception as exc:
+            response, error = None, exc
+        except BaseException:
+            if window is not None and epoch is not None:
+                window.release(epoch)
+            raise
+        if (delay := _settle(request, response, error, window, epoch, deadline, backoffs, cancelled)) is None:
+            return _finish(response, error)
+        if delay:
+            backoffs += 1
+            _sleep(delay, cancelled)
+    return _finish(response, error)
 
 
-async def call_feishu_async(invoke, request, *, domain="", app_id=None, max_qps=None):
-    execution = _execution.get()
-    if execution is None:
+async def call_feishu_async(invoke, request, *, key=None, max_concurrent: int = 4):
+    if (cancelled := _cancelled.get()) is None:
         return await invoke()
-    with _borrow(request, domain, app_id, max_qps) as limiter:
-        attempt = _Attempt(request, execution, limiter)
-        while time.monotonic() < attempt.deadline:
-            _check_cancelled(execution)
+    window = _get_window(key, max_concurrent) if key is not None else None
+    deadline, backoffs, response, error = time.monotonic() + FEISHU_RETRY_SECONDS, 0, None, None
+    while time.monotonic() < deadline:
+        if cancelled.is_set():
+            raise asyncio.CancelledError()
+        epoch = None
+        if window is not None:
+            op_cancel = threading.Event()
+            work = asyncio.create_task(asyncio.to_thread(window.acquire, deadline, op_cancel))
             try:
-                ticket = (
-                    await limiter.acquire_async(attempt.deadline, cancelled=execution.cancelled)
-                    if limiter
-                    else None
-                )
-                _check_cancelled(execution)
-                if limiter and not limiter.can_start(
-                    ticket, attempt.deadline, cancelled=execution.cancelled
-                ):
-                    continue
+                epoch = await asyncio.shield(work)
             except TimeoutError:
-                return attempt.result()
-            try:
-                attempt.response, attempt.error = await invoke(), None
-            except Exception as exc:
-                attempt.response, attempt.error = None, exc
-            delay = attempt.delay(ticket)
-            if delay is None:
-                return attempt.result()
-            if delay:
-                await asyncio.sleep(delay)
-        return attempt.result()
+                return _finish(response, error)
+            except asyncio.CancelledError:
+                op_cancel.set()
+                res = (await asyncio.gather(work, return_exceptions=True))[0]
+                if not isinstance(res, BaseException):
+                    window.release(res)
+                raise
+        try:
+            response, error = await invoke(), None
+        except Exception as exc:
+            response, error = None, exc
+        except BaseException:
+            if window is not None and epoch is not None:
+                window.release(epoch)
+            raise
+        if (delay := _settle(request, response, error, window, epoch, deadline, backoffs, cancelled)) is None:
+            return _finish(response, error)
+        if delay:
+            backoffs += 1
+            await asyncio.sleep(delay)
+    return _finish(response, error)

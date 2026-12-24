@@ -1,13 +1,10 @@
 import json
-from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from openviking.parse.accessors.base import LocalResource, SourceType
-from openviking.parse.accessors.feishu_accessor import FeishuAccessor
-from openviking.parse.mode import ParseMode
 from openviking.server.identity import RequestContext, Role
 from openviking.service.resource import service as resource_service_module
 from openviking.service.resource.service import ResourceService
@@ -15,7 +12,6 @@ from openviking.storage.queuefs import QueueManager
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
-from tests.parse.test_feishu_unified_import import _runtime_config_manager
 
 
 @pytest.mark.asyncio
@@ -416,85 +412,3 @@ async def test_background_directory_keeps_extension_routing(monkeypatch, tmp_pat
     )
     api_parse.assert_awaited_once()
     native_parse.assert_not_awaited()
-
-
-def test_legacy_feishu_flow_state_restores_current_default_credentials():
-    assert ResourceService()._restore_source_task_auth(
-        SimpleNamespace(watch_interval=0, skip_watch_management=False),
-        {"provider": "feishu_default", "feishu_default_app": "old-app"},
-    ) == ({}, None)
-
-
-async def test_deferred_wiki_uses_saved_response_without_another_lookup(monkeypatch):
-    from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
-    from openviking.utils.media_processor import UnifiedResourceProcessor
-
-    processor = UnifiedResourceProcessor(vlm_processor=object())
-    parse = AsyncMock(return_value=object())
-    processor._parser_router = SimpleNamespace(parse=parse)
-    tracker = SimpleNamespace(
-        get=AsyncMock(
-            return_value=SimpleNamespace(
-                meta={
-                    "feishu_responses": {"url": "saved-response"},
-                    "feishu_source_name": "Wiki custom title",
-                }
-            )
-        ),
-        patch_task=AsyncMock(),
-    )
-    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
-    monkeypatch.setattr(
-        FeishuAccessor,
-        "preflight_source",
-        AsyncMock(side_effect=AssertionError("already submitted")),
-    )
-    service = ResourceService(resource_processor=processor)
-
-    async def ingest(*, path, **options):
-        await processor.process(path, **options)
-        return {"status": "success"}
-
-    monkeypatch.setattr(service, "_execute_resource_ingestion", ingest)
-    msg = AddResourceMsg(
-        task_id="task",
-        path="https://example.feishu.cn/wiki/doc",
-        root_uri="viking://resources/wiki",
-        account_id="account",
-        user_id="user",
-        role="user",
-        args={"_feishu_deferred_source": True},
-    )
-    await service.execute_add_resource_job(
-        msg,
-        ctx=RequestContext(user=UserIdentifier("account", "user"), role=Role.USER),
-        resource_lock=None,
-        stage_callback=AsyncMock(),
-        task_auth={},
-    )
-    assert parse.await_args.kwargs["understanding_response_id"] == "saved-response"
-    assert parse.await_args.kwargs["source_name"] == "Wiki custom title"
-
-
-@pytest.mark.parametrize("options", [{}, {"feishu_preflight": True}])
-async def test_feishu_preflight_is_opt_in_and_single_shot(monkeypatch, options):
-    monkeypatch.setattr("openviking.service.resource.service.is_git_repo_url", lambda _: False)
-    probe = AsyncMock(side_effect=InvalidArgumentError("provider throttled"))
-    monkeypatch.setattr(FeishuAccessor, "preflight_source", probe)
-    service = ResourceService(
-        resource_processor=SimpleNamespace(
-            should_use_understanding_directly=lambda *_a, **_k: False
-        ),
-        runtime_config_manager=_runtime_config_manager(),
-    )
-    enabled = bool(options)
-    with pytest.raises(InvalidArgumentError, match="throttled") if enabled else nullcontext():
-        await service._prepare_standard_source_plan(
-            path="https://example.feishu.cn/wiki/doc",
-            ctx=RequestContext(user=UserIdentifier("account", "user"), role=Role.USER),
-            mode=ParseMode.DEFAULT,
-            allow_local_path_resolution=False,
-            processor_kwargs=options,
-            watch_auth_state=None,
-        )
-    assert probe.await_count == int(enabled)

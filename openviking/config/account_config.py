@@ -26,7 +26,6 @@ from openviking.config.account_vector import AccountEmbeddingConfig, AccountVect
 from openviking.models.vlm.registry import is_valid_provider
 from openviking_cli.utils.config.agent_evolution_config import AgentEvolutionConfig
 from openviking_cli.utils.config.github_config import GitHubConfig
-from openviking_cli.utils.config.parser_config import normalize_feishu_app_id
 from openviking_cli.utils.config.runtime_field import RuntimeField
 from openviking_cli.utils.config.vlm_config import VLMConfig, VLMCredential
 
@@ -64,17 +63,12 @@ class AccountFeishuConfig(BaseModel):
     resolver.
     """
 
-    app_id: str | list[str] | None = RuntimeField(default=None)
+    app_id: Optional[str] = RuntimeField(default=None)
     app_secret: Optional[str] = RuntimeField(default=None)
     max_rows_per_sheet: Optional[int] = RuntimeField(default=None, gt=0)
     max_records_per_table: Optional[int] = RuntimeField(default=None, gt=0)
     download_images: Optional[bool] = RuntimeField(default=None)
     request_timeout: Optional[float] = RuntimeField(default=None, gt=0)
-
-    @field_validator("app_id", mode="before")
-    @classmethod
-    def normalize_app_id(cls, value):
-        return None if value is None else normalize_feishu_app_id(value)
 
 
 class AccountVLMConfig(BaseModel):

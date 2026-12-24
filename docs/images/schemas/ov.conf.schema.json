@@ -2006,19 +2006,9 @@
     "FeishuConfig": {
       "properties": {
         "app_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
           "default": "",
-          "title": "App Id"
+          "title": "App Id",
+          "type": "string"
         },
         "app_secret": {
           "default": "",
@@ -2045,15 +2035,15 @@
           "title": "Encoding",
           "type": "string"
         },
+        "max_concurrent": {
+          "default": 4,
+          "title": "Max Concurrent",
+          "type": "integer"
+        },
         "max_content_length": {
           "default": 100000,
           "title": "Max Content Length",
           "type": "integer"
-        },
-        "max_qps": {
-          "additionalProperties": true,
-          "title": "Max Qps",
-          "type": "object"
         },
         "max_records_per_table": {
           "default": 1000,

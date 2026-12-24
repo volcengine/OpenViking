@@ -34,7 +34,7 @@ from openviking_cli.exceptions import InvalidArgumentError, OpenVikingError
 from openviking_cli.utils.logger import get_logger
 
 from .base import DataAccessor, LocalResource, SourceType
-from .feishu_retry import call_feishu, call_feishu_async, feishu_execution_enabled, run_feishu_sync
+from .feishu_retry import call_feishu, call_feishu_async, feishu_execution_enabled, feishu_token_key
 from .feishu_session import FeishuAccessContext, FeishuApiSession, normalize_lark_file
 from .mime_types import get_preferred_extension
 
@@ -550,7 +550,7 @@ class FeishuAccessor(DataAccessor):
             if doc_type == "wiki" and not recursive_wiki(kwargs):
                 resolved_wiki = kwargs.get("_feishu_resolved_wiki")
                 if resolved_wiki is None:
-                    resolved_wiki = await run_feishu_sync(
+                    resolved_wiki = await asyncio.to_thread(
                         self._resolve_wiki_node, token, feishu_access_token
                     )
                 doc_type, token, _ = resolved_wiki
@@ -600,7 +600,7 @@ class FeishuAccessor(DataAccessor):
                 plan = self._new_import_plan(temp_dir, kwargs)
                 plan.source_url = source_str
                 skipped_items: list[dict[str, Any]] = []
-                folder_name = await run_feishu_sync(
+                folder_name = await asyncio.to_thread(
                     self._drive_folder_display_name,
                     token,
                     feishu_access_token=feishu_access_token,
@@ -644,7 +644,7 @@ class FeishuAccessor(DataAccessor):
                 plan.source_url = source_str
                 skipped_items: list[dict[str, Any]] = []
                 try:
-                    root = await run_feishu_sync(
+                    root = await asyncio.to_thread(
                         self._resolve_wiki_tree_root,
                         source_str,
                         feishu_access_token=feishu_access_token,
@@ -707,7 +707,7 @@ class FeishuAccessor(DataAccessor):
 
             # lark-oapi media downloads are synchronous; run them off the event
             # loop so a slow Feishu request cannot block unrelated async work.
-            markdown_content, downloaded_images = await run_feishu_sync(
+            markdown_content, downloaded_images = await asyncio.to_thread(
                 self._resolve_image_refs,
                 doc.markdown_content,
                 feishu_access_token=feishu_access_token,
@@ -792,7 +792,7 @@ class FeishuAccessor(DataAccessor):
                 "feishu_access_token": auth.get("user_access_token"),
             },
         )
-        return await run_feishu_sync(
+        return await asyncio.to_thread(
             worker._preflight_source_sync,
             source_str,
             auth.get("user_access_token"),
@@ -968,7 +968,7 @@ class FeishuAccessor(DataAccessor):
 
         if doc_type == "wiki":
             # Resolve wiki node to actual document type
-            real_type, real_token, title = resolved_wiki or await run_feishu_sync(
+            real_type, real_token, title = resolved_wiki or await asyncio.to_thread(
                 self._resolve_wiki_node,
                 token,
                 feishu_access_token,
@@ -997,7 +997,7 @@ class FeishuAccessor(DataAccessor):
             handler_kwargs = {"media_download_extras": media_download_extras}
 
         # Feishu's SDK is synchronous; keep it off the event loop.
-        markdown, doc_title = await run_feishu_sync(
+        markdown, doc_title = await asyncio.to_thread(
             getattr(self, handler_name),
             token,
             feishu_access_token,
@@ -1096,7 +1096,7 @@ class FeishuAccessor(DataAccessor):
         target_dir.mkdir(parents=True, exist_ok=True)
         seen.add(folder_token)
         try:
-            children = await run_feishu_sync(
+            children = await asyncio.to_thread(
                 self._list_drive_folder_children,
                 folder_token,
                 max_items=max(0, plan.max_nodes - plan.nodes),
@@ -1174,7 +1174,7 @@ class FeishuAccessor(DataAccessor):
         doc_type = "doc" if doc_type == "docs" else self._WIKI_TYPE_MAP.get(doc_type, doc_type)
         url = url or self._import_doc_url(plan, doc_type, token)
         if doc_type == "wiki":
-            doc_type, token, _ = await run_feishu_sync(
+            doc_type, token, _ = await asyncio.to_thread(
                 self._resolve_wiki_node, token, feishu_access_token
             )
         if plan.download_exhausted:
@@ -1216,7 +1216,7 @@ class FeishuAccessor(DataAccessor):
         )
         content_url = urlparse(content_url)._replace(query=urlparse(url).query).geturl()
         doc = await self._fetch_document(content_url, feishu_access_token=feishu_access_token)
-        markdown, images = await run_feishu_sync(
+        markdown, images = await asyncio.to_thread(
             self._resolve_image_refs,
             doc.markdown_content,
             feishu_access_token=feishu_access_token,
@@ -1281,7 +1281,7 @@ class FeishuAccessor(DataAccessor):
             children: List[_FeishuWikiTreeNode] = []
             children_known = False
             try:
-                children = await run_feishu_sync(
+                children = await asyncio.to_thread(
                     self._list_wiki_node_children,
                     node.space_id,
                     node.wiki_node_token,
@@ -1619,7 +1619,7 @@ class FeishuAccessor(DataAccessor):
                 raise OpenVikingError(
                     "Feishu Slides export timed out", "DEADLINE_EXCEEDED"
                 ) from exc
-        return await run_feishu_sync(
+        return await asyncio.to_thread(
             self._download_drive_file,
             token,
             feishu_access_token=feishu_access_token,
@@ -1637,7 +1637,7 @@ class FeishuAccessor(DataAccessor):
     ) -> Tuple[bytes, Optional[str], Optional[str]]:
         """Export native Slides as PPTX for both ordinary file backends."""
         # The first client import loads the SDK, including the request types below.
-        client = await run_feishu_sync(self._get_client, use_user_token=bool(feishu_access_token))
+        client = await asyncio.to_thread(self._get_client, use_user_token=bool(feishu_access_token))
 
         from lark_oapi.api.drive.v1 import (
             CreateExportTaskRequest,
@@ -1647,7 +1647,7 @@ class FeishuAccessor(DataAccessor):
         )
 
         async def call(method, request, operation):
-            response = await run_feishu_sync(self._call_api, method, request, feishu_access_token)
+            response = await asyncio.to_thread(self._call_api, method, request, feishu_access_token)
             if not response.success():
                 _raise_from_lark_response(response, operation=operation, resource=token)
             return response
@@ -1946,11 +1946,7 @@ class FeishuAccessor(DataAccessor):
         return RequestOption.builder().user_access_token(feishu_access_token).build()
 
     def _call_api(self, method, request, feishu_access_token: Optional[str] = None):
-        from lark_oapi.core.exception import (
-            ClientAssertionException,
-            NoAuthorizationException,
-            ObtainAccessTokenException,
-        )
+        from lark_oapi.core import exception as lark_exceptions
         from lark_oapi.core.model import RequestOption
 
         option = self._user_request_option(feishu_access_token)
@@ -1962,40 +1958,43 @@ class FeishuAccessor(DataAccessor):
             )
         try:
             if option is not None:
-                return call_feishu(lambda: method(request, option), request)
+                return call_feishu(
+                    lambda: method(request, option), request, **self._retry_options(option)
+                )
             with self._require_session().tenant_token_cache_scope() as token:
-                # Keep SDK authentication outside the guarded business HTTP call.
                 option = RequestOption.builder().tenant_access_token(token).build()
                 return call_feishu(
-                    lambda: method(request, option), request, **self._adaptive_identity()
+                    lambda: method(request, option), request, **self._retry_options()
                 )
-        except ClientAssertionException:
-            raise OpenVikingError(
-                "Failed to authenticate Feishu application", code="UNAUTHENTICATED"
-            ) from None
-        except (NoAuthorizationException, ObtainAccessTokenException) as exc:
+        except (
+            lark_exceptions.NoAuthorizationException,
+            lark_exceptions.ObtainAccessTokenException,
+        ) as exc:
             _raise_from_lark_response(
-                exc,
-                operation="obtain access token",
-                default_code="UNAUTHENTICATED",
+                exc, operation="obtain access token", default_code="UNAUTHENTICATED"
             )
+        except Exception as exc:
+            assertion_exc = getattr(lark_exceptions, "ClientAssertionException", None)
+            if assertion_exc is not None and isinstance(exc, assertion_exc):
+                raise OpenVikingError(
+                    "Failed to authenticate Feishu application", code="UNAUTHENTICATED"
+                ) from None
+            raise
 
-    def _adaptive_identity(self):
+    def _retry_options(self, option=None) -> dict[str, Any]:
         if not feishu_execution_enabled():
             return {}
         session = self._require_session()
-        if session.tenant_access_token:
-            return {}
-        credentials = session.application_credentials()
-        from .feishu_auth import configured_feishu_app_ids
-
-        app_id = credentials.app_id
-        if app_id not in configured_feishu_app_ids(session.context.config):
-            return {}
-        identity: dict[str, Any] = {"domain": credentials.domain, "app_id": app_id}
-        if session.context.config.max_qps:
-            identity["max_qps"] = session.context.config.max_qps
-        return identity
+        config = session.context.config
+        domain = config.domain.rstrip("/")
+        if user_token := getattr(option, "user_access_token", None):
+            key = ("user", domain, feishu_token_key(user_token))
+        elif session.tenant_access_token:
+            key = ("tenant", domain, feishu_token_key(session.tenant_access_token))
+        else:
+            creds = session.application_credentials()
+            key = ("app", creds.domain.rstrip("/"), creds.app_id)
+        return {"key": key, "max_concurrent": config.max_concurrent}
 
     @classmethod
     def _raw_feishu_error(cls, raw_resp: Any) -> Optional[Tuple[int, str]]:
@@ -2091,54 +2090,44 @@ class FeishuAccessor(DataAccessor):
 
     async def _download_export_file(self, client, request, feishu_access_token, *, max_bytes: int):
         """Keep the Slides download cancellable by the export deadline."""
-        option = await run_feishu_sync(
-            self._raw_request_option, client, request, feishu_access_token
-        )
-        identity = (
-            {}
-            if feishu_access_token or self._require_session().tenant_access_token
-            else self._adaptive_identity()
-        )
-        return await call_feishu_async(
-            lambda: self._download_export_file_once(
-                client, request, feishu_access_token, max_bytes=max_bytes, option=option
-            ),
-            request,
-            **identity,
-        )
-
-    async def _download_export_file_once(
-        self, client, request, feishu_access_token, *, max_bytes: int, option
-    ):
         import httpx
         from lark_oapi.core.http.transport import _build_header, _build_url
         from lark_oapi.core.model import RawResponse
 
-        raw = RawResponse()
-        async with httpx.AsyncClient(timeout=client._config.timeout, follow_redirects=True) as http:
-            async with http.stream(
-                "GET",
-                _build_url(client._config.domain, request.uri, request.paths),
-                headers=_build_header(request, option),
-                params=request.queries,
-            ) as response:
-                raw.status_code = response.status_code
-                raw.headers = dict(response.headers)
-                success = 200 <= response.status_code < 300
-                length = response.headers.get("Content-Length", "")
-                if success and length.isdigit() and int(length) > max_bytes:
-                    raise _FeishuDownloadLimitError()
-                limit = max_bytes if success else 64 * 1024
-                with BytesIO() as body:
-                    async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
-                        if body.tell() + len(chunk) > limit:
-                            if success:
-                                raise _FeishuDownloadLimitError()
-                            body.write(chunk[: limit - body.tell()])
-                            break
-                        body.write(chunk)
-                    raw.content = body.getvalue()
-        return self._raw_api_response(raw)
+        option = await asyncio.to_thread(
+            self._raw_request_option, client, request, feishu_access_token
+        )
+
+        async def invoke():
+            raw = RawResponse()
+            async with httpx.AsyncClient(
+                timeout=client._config.timeout, follow_redirects=True
+            ) as http:
+                async with http.stream(
+                    "GET",
+                    _build_url(client._config.domain, request.uri, request.paths),
+                    headers=_build_header(request, option),
+                    params=request.queries,
+                ) as response:
+                    raw.status_code = response.status_code
+                    raw.headers = dict(response.headers)
+                    success = 200 <= response.status_code < 300
+                    length = response.headers.get("Content-Length", "")
+                    if success and length.isdigit() and int(length) > max_bytes:
+                        raise _FeishuDownloadLimitError()
+                    limit = max_bytes if success else 64 * 1024
+                    with BytesIO() as body:
+                        async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+                            if body.tell() + len(chunk) > limit:
+                                if success:
+                                    raise _FeishuDownloadLimitError()
+                                body.write(chunk[: limit - body.tell()])
+                                break
+                            body.write(chunk)
+                        raw.content = body.getvalue()
+            return self._raw_api_response(raw)
+
+        return await call_feishu_async(invoke, request, **self._retry_options(option))
 
     def _call_raw_api(
         self,
@@ -2152,11 +2141,6 @@ class FeishuAccessor(DataAccessor):
         from lark_oapi.core.http import Transport
 
         option = self._raw_request_option(client, request, feishu_access_token)
-        identity = (
-            {}
-            if feishu_access_token or self._require_session().tenant_access_token
-            else self._adaptive_identity()
-        )
 
         def invoke():
             if max_bytes is not None:
@@ -2165,7 +2149,7 @@ class FeishuAccessor(DataAccessor):
                 raw_resp = Transport.execute(client._config, request, option)
             return self._raw_api_response(raw_resp)
 
-        return call_feishu(invoke, request, **identity)
+        return call_feishu(invoke, request, **self._retry_options(option))
 
     @classmethod
     def _raw_api_response(cls, raw_resp):

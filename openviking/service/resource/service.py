@@ -167,7 +167,6 @@ _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
         "api_key",
         "parser_api",
         "parser_api_config",
-        "feishu_default_app",
         "_feishu_deferred_source",
         "_feishu_prepared_source",
     }
@@ -178,7 +177,6 @@ _DISPLAY_RESOURCE_CONFIG_FIELDS = frozenset({"resource_name", "resource_tag"})
 
 _INTERNAL_INGESTION_FIELDS = frozenset(
     {
-        "feishu_default_app",
         "_feishu_deferred_source",
         "_feishu_prepared_source",
         "manage_watch",
@@ -1089,7 +1087,6 @@ class ResourceService:
         if not task_auth:
             return {}, None
         task_auth = dict(task_auth)
-        task_auth.pop("feishu_default_app", None)
         explicit_lark_file = task_auth.pop("lark_file", None)
         explicit_kwargs = {}
         if explicit_lark_file is not None:
@@ -1098,9 +1095,6 @@ class ResourceService:
             explicit_kwargs = {"lark_file": normalize_lark_file({"lark_file": explicit_lark_file})}
         if task_auth.get("provider") == "feishu_explicit":
             return explicit_kwargs, None
-        if task_auth.get("provider") == "feishu_default":
-            # Legacy tasks stored only a flow-control marker; use current credentials.
-            return {}, None
         creating_watch = msg.watch_interval > 0 and not msg.skip_watch_management
         if is_external_feishu_auth(task_auth):
             return {}, task_auth if msg.watch_interval > 0 else None
@@ -1152,29 +1146,6 @@ class ResourceService:
         return await self._viking_fs._async_agfs.pathlock_acquire_tree(
             dst_path,
             timeout_secs=0.0,
-        )
-
-    async def _preflight_feishu_source(self, path, config, options, *, recursive=False):
-        """Run explicitly requested remote checks before either submission route."""
-        enabled = options.get("feishu_preflight", False)
-        if type(enabled) is not bool:
-            raise InvalidArgumentError("args.feishu_preflight must be a boolean")
-        if not enabled:
-            return None
-        from openviking.parse.accessors.feishu_accessor import FeishuAccessor
-
-        token = options.get(FEISHU_ACCESS_TOKEN_ARG)
-        return await FeishuAccessor().preflight_source(
-            path,
-            feishu_access_token=token.strip() if isinstance(token, str) else None,
-            feishu_config=config,
-            **({"feishu_recursive": True} if recursive else {}),
-            **(
-                {FEISHU_APP_ID_ARG: options[FEISHU_APP_ID_ARG]}
-                if FEISHU_APP_ID_ARG in options
-                else {}
-            ),
-            **({"lark_file": options["lark_file"]} if options.get("lark_file") is not None else {}),
         )
 
     async def _prepare_standard_source_plan(
@@ -1327,8 +1298,28 @@ class ResourceService:
                     raise InvalidArgumentError(
                         "Feishu Base URL with 'view' must also include 'table'"
                     )
-            preflight = await self._preflight_feishu_source(
-                path, feishu_config, processor_kwargs, recursive=recursive
+            preflight_enabled = processor_kwargs.get("feishu_preflight", False)
+            if type(preflight_enabled) is not bool:
+                raise InvalidArgumentError("args.feishu_preflight must be a boolean")
+            preflight = (
+                await FeishuAccessor().preflight_source(
+                    path,
+                    feishu_access_token=token.strip() if isinstance(token, str) else None,
+                    feishu_config=feishu_config,
+                    **({"feishu_recursive": True} if recursive else {}),
+                    **(
+                        {FEISHU_APP_ID_ARG: processor_kwargs[FEISHU_APP_ID_ARG]}
+                        if FEISHU_APP_ID_ARG in processor_kwargs
+                        else {}
+                    ),
+                    **(
+                        {"lark_file": processor_kwargs["lark_file"]}
+                        if processor_kwargs.get("lark_file") is not None
+                        else {}
+                    ),
+                )
+                if preflight_enabled
+                else None
             )
             source_name = source_name or (preflight.source_name if preflight is not None else None)
             resolved_type = preflight.doc_type if preflight is not None else doc_type
@@ -2407,30 +2398,6 @@ class ResourceService:
                 and not (target_to and not is_content_root_uri(target_to, kind="resource"))
                 and (mode is ParseMode.NO_SPLIT or FeishuAccessor._is_feishu_url(path))
             )
-            if resolve_watch_target_now and FeishuAccessor._is_feishu_url(path):
-                enabled = kwargs.get("feishu_preflight", False)
-                if type(enabled) is not bool:
-                    raise InvalidArgumentError("args.feishu_preflight must be a boolean")
-                if enabled:
-                    from openviking.config.feishu import get_effective_feishu_config
-                    from openviking.parse.feishu_import import recursive_wiki
-
-                    if self._runtime_config_manager is None:
-                        raise RuntimeError("Runtime config manager is not initialized")
-                    config = await get_effective_feishu_config(
-                        self._runtime_config_manager, ctx.account_id
-                    )
-                    recursive = FeishuAccessor._parse_feishu_url(path)[
-                        0
-                    ] == "wiki" and recursive_wiki(kwargs)
-                    preflight = await self._preflight_feishu_source(
-                        path, config, kwargs, recursive=recursive
-                    )
-                    kwargs["_feishu_resolved_type"] = preflight.doc_type
-                    if preflight.resolved_wiki is not None:
-                        kwargs["_feishu_resolved_wiki"] = preflight.resolved_wiki
-                    if not kwargs.get("source_name") and preflight.source_name:
-                        kwargs["source_name"] = preflight.source_name
             source_plan = None
             if not resolve_watch_target_now:
                 source_plan = await self._prepare_standard_source_plan(
