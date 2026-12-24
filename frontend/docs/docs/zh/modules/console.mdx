@@ -342,6 +342,53 @@ Console 按适配器是否提供方法决定停止与追问能力。同一组工
 | readVikingBotMemoryWriteResult | 按工具契约解析 `remember` / `session commit` 工具输出，返回写入、失败、任务 ID 与 URI | `(input: { name?; path?; output?; content?; isError?; resultStatus? }) => { written; failed?; taskId?; completedTaskId?; memoryUri? }` |
 | readVikingBotTaskReferences    | 从已知提交工具（资源、Skill、记忆、编译）的结构化结果中提取显式任务引用列表           | `(operation: string, payload: unknown) => TaskReference[]`                                                                             |
 
+### 标准模型协议适配器
+
+对接 OpenAI Responses API、Anthropic Messages API 或 OpenAI Chat Completions 流式接口时，可直接从 `@openviking/react/modules/console` 导入协议适配器，把 `fetch` 返回的 `Response`、原始 SSE 字节流 `ReadableStream<Uint8Array>` 或已解码的 `AsyncIterable<OvStreamEvent>` 转换为 `VikingBotChatEvent` 流。
+
+| 函数                                     | 说明                                                                   | 签名                                                                                                                      |
+| ---------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| readVikingBotOpenAIResponsesEvents       | 解析 OpenAI Responses API SSE 流，映射正文、拒答、推理数组与各类工具   | `(source: VikingBotProtocolStreamInput, options?: VikingBotProtocolAdapterOptions) => AsyncGenerator<VikingBotChatEvent>` |
+| readVikingBotAnthropicMessagesEvents     | 解析 Anthropic Messages API SSE 流，映射正文、思考块、工具调用与结果块 | `(source: VikingBotProtocolStreamInput, options?: VikingBotProtocolAdapterOptions) => AsyncGenerator<VikingBotChatEvent>` |
+| readVikingBotOpenAIChatCompletionsEvents | 解析 OpenAI Chat Completions SSE 流，映射正文、扩展推理字段与并发工具  | `(source: VikingBotProtocolStreamInput, options?: VikingBotProtocolAdapterOptions) => AsyncGenerator<VikingBotChatEvent>` |
+
+- `VikingBotProtocolStreamInput`：`Response | ReadableStream<Uint8Array> | AsyncIterable<OvStreamEvent>`。
+- `VikingBotProtocolAdapterOptions`：`{ signal?: AbortSignal }`；传入 `signal` 后，适配器会在中止时立刻唤醒等待中的读取、释放底层流并静默结束。
+- 输入为 `Response` 时会校验 HTTP 状态与显式 `Content-Type`（须包含 `text/event-stream`），失败时抛出携带状态与服务端报错信息的 `Error`；流未收到协议终态事件或 `[DONE]` 提前断开时不会伪造 `complete`，保留 `BOT_STREAM_TRUNCATED` 断流检测。
+
+```tsx
+import {
+  buildVikingBotMessage,
+  Console,
+  readVikingBotOpenAIResponsesEvents,
+  type ConsoleChatService,
+} from '@openviking/react/modules/console';
+
+const chatService: ConsoleChatService = {
+  async createSession(signal) {
+    signal.throwIfAborted();
+    return { id: crypto.randomUUID(), title: 'New session' };
+  },
+  async *stream(input, signal, onAccepted) {
+    const response = await fetch('/api/responses', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        stream: true,
+        input: buildVikingBotMessage(input.text, input.references),
+      }),
+      signal,
+    });
+    onAccepted?.();
+    yield* readVikingBotOpenAIResponsesEvents(response, { signal });
+  },
+};
+
+export function StandardProtocolConsole() {
+  return <Console chatOptions={{ service: chatService }} />;
+}
+```
+
 :::
 
 :::details 后台任务与通知

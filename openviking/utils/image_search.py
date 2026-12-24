@@ -13,12 +13,24 @@ from typing import Any, Dict, List
 
 from PIL import Image, UnidentifiedImageError
 
-from openviking.utils.image_input import encode_image_jpeg
+from openviking.utils.image_input import (
+    check_image_decode_budget,
+    encode_image_jpeg,
+    encode_image_png,
+    flatten_image_for_jpeg,
+    image_conversion_slot,
+    image_exceeds_decode_budget,
+    is_animated_or_high_bit_depth,
+)
 from openviking.utils.media_limits import is_large_image_by_size
+from openviking.utils.multimodal import IMAGE_MIME_BY_EXTENSION
 from openviking_cli.utils.config.parser_config import ImageConfig
 
 
 def image_mime_type(file_name: str = "") -> str:
+    suffix = Path(file_name or "").suffix.lower()
+    if suffix in IMAGE_MIME_BY_EXTENSION:
+        return IMAGE_MIME_BY_EXTENSION[suffix]
     mime_type, _ = mimetypes.guess_type(file_name or "")
     if mime_type and mime_type.startswith("image/"):
         return mime_type
@@ -30,35 +42,88 @@ def image_bytes_to_data_uri(data: bytes | bytearray | memoryview, file_name: str
     return f"data:{image_mime_type(file_name)};base64,{encoded}"
 
 
+_UNIVERSAL_IMAGE_FORMATS = {"PNG", "JPEG", "GIF", "WEBP"}
+
+
+def _prepare_decodable_image(
+    content: bytes,
+    image_config: ImageConfig,
+    *,
+    allow_oversized_resize: bool = False,
+) -> tuple[bytes, str | None] | None:
+    try:
+        img = Image.open(io.BytesIO(content))
+    except (UnidentifiedImageError, OSError, ValueError):
+        return None
+    with img:
+        width, height = img.size
+        if not allow_oversized_resize:
+            check_image_decode_budget(img)
+        is_large = is_large_image_by_size(
+            file_size_bytes=len(content),
+            width=width,
+            height=height,
+            config=image_config,
+        ) or (allow_oversized_resize and image_exceeds_decode_budget(img))
+        if not is_large and (img.format or "").upper() in _UNIVERSAL_IMAGE_FORMATS:
+            return content, None
+        if is_animated_or_high_bit_depth(img):
+            if is_large and not allow_oversized_resize:
+                raise ValueError(
+                    "Animated or high-bit-depth image exceeds the "
+                    f"{image_config.preview_max_dimension} pixel long-edge limit"
+                )
+            if not is_large:
+                return content, None
+        try:
+            with image_conversion_slot():
+                if is_large:
+                    return (
+                        encode_image_jpeg(
+                            flatten_image_for_jpeg(img),
+                            image_config.preview_max_dimension,
+                        ),
+                        "image/jpeg",
+                    )
+                return encode_image_png(img), "image/png"
+        except (UnidentifiedImageError, OSError, ValueError):
+            return None
+
+
 def _prepare_image_bytes_for_model(
     data: bytes | bytearray | memoryview,
     config: ImageConfig | None = None,
-) -> tuple[bytes, bool]:
-    """Return model-ready image bytes and whether they differ from the input."""
-    content = bytes(data)
-    try:
-        with Image.open(io.BytesIO(content)) as img:
-            width, height = img.size
-            image_config = config or ImageConfig()
-            if not is_large_image_by_size(
-                file_size_bytes=len(content),
-                width=width,
-                height=height,
-                config=image_config,
-            ):
-                return content, False
+    *,
+    allow_oversized_resize: bool = False,
+) -> tuple[bytes, str | None]:
+    """Return model-ready image bytes and the output MIME type when converted.
 
-            return encode_image_jpeg(img.convert("RGB"), image_config.preview_max_dimension), True
-    except (UnidentifiedImageError, OSError, ValueError):
-        return content, False
+    Universal formats stay byte-identical unless they exceed the large-image
+    limits. Other decodable formats are normalized to PNG (or JPEG when large)
+    for the model request only; stored bytes are never modified. Callers that
+    downsample semantic-summary inputs opt into oversized resizing so a single
+    huge photo cannot abort a whole directory summary.
+    """
+    content = bytes(data)
+    image_config = config or ImageConfig()
+    prepared = _prepare_decodable_image(
+        content,
+        image_config,
+        allow_oversized_resize=allow_oversized_resize,
+    )
+    return prepared if prepared is not None else (content, None)
 
 
 def prepare_image_bytes_for_model(
     data: bytes | bytearray | memoryview,
     config: ImageConfig | None = None,
 ) -> bytes:
-    """Downsample oversized image bytes for model requests without changing storage."""
-    model_bytes, _ = _prepare_image_bytes_for_model(data, config=config)
+    """Prepare summary model inputs, downsampling oversized images safely."""
+    model_bytes, _ = _prepare_image_bytes_for_model(
+        data,
+        config=config,
+        allow_oversized_resize=True,
+    )
     return model_bytes
 
 
@@ -67,8 +132,11 @@ def image_bytes_to_model_data_uri(
     file_name: str = "",
     config: ImageConfig | None = None,
 ) -> str:
-    model_bytes, changed = _prepare_image_bytes_for_model(data, config=config)
-    return image_bytes_to_data_uri(model_bytes, "model_input.jpg" if changed else file_name)
+    model_bytes, mime_type = _prepare_image_bytes_for_model(data, config=config)
+    if mime_type is not None:
+        encoded = base64.b64encode(model_bytes).decode("ascii")
+        return f"data:{mime_type};base64,{encoded}"
+    return image_bytes_to_data_uri(model_bytes, file_name)
 
 
 def is_data_image_uri(value: str) -> bool:

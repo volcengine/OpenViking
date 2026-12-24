@@ -258,7 +258,7 @@ const server = createServer(async (req, res) => {
     if (path.endsWith("/content/read"))
       result = "Profile fixture: prefers concise responses.";
     if (path.endsWith("/fs/ls")) result = [];
-    if (path.endsWith("/search/recall") || path.endsWith("/search/search"))
+    if (path.endsWith("/search/search"))
       result = {
         rendered: "RECALL_FIXTURE_MARKER: Alice prefers jasmine tea.",
         entries: [],

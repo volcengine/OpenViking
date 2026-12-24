@@ -63,7 +63,7 @@ const LEGACY_MARKETPLACE = "openviking-plugins-local";
 // The doctor is a process entry: the platform is read once, here.
 const PLATFORM = process.platform;
 const CLAUDE_DIR = join(userHome(), ".claude");
-const STATE_FILES = ["last-recall.json", "last-capture.json", "last-session-event.json", "daily-stats.json", "server-probe.json", "host-cli-probe.json", "context-face.json"];
+const STATE_FILES = ["last-recall.json", "last-capture.json", "last-session-event.json", "daily-stats.json", "server-probe.json", "host-cli-probe.json"];
 const REQUIRED_PLUGIN_FILES = [".claude-plugin/plugin.json", "hooks/hooks.json", ".mcp.json", "servers/mcp-proxy.mjs", "scripts/hook.mjs", "scripts/uri-guard.mjs", "hosts/claude-code/host.mjs"];
 
 function envBoolValue(name) {
@@ -342,8 +342,6 @@ function checkActivity(report, cfg, connection) {
   }
   const probe = state["server-probe.json"];
   if (probe.exists && probe.data && probe.data.healthy === false) report.info(`statusline probe last saw the server unhealthy ${fmtAge(probe.data.ts)} (${probe.data.error || "?"})`);
-  const face = state["context-face.json"];
-  if (face.exists && face.data?.legacyUntil > Date.now()) report.warn("recall is pinned to the legacy /search/recall endpoint", `context-face.json legacyUntil ${new Date(face.data.legacyUntil).toISOString()} — set after one 4xx that mentioned 'mode'`, `rm ${homeShort(face.path)} to re-probe the context endpoint`);
   const hostCli = state["host-cli-probe.json"];
   if (hostCli.exists && hostCli.data && hostCli.data.available === false && cfg.recallRewrite !== "off" && cfg.recallRewrite !== "server") report.info(`local compressor probe says '${hostCli.data.command}' is unavailable (cached 7 days) — rm ${homeShort(hostCli.path)} to re-check`);
 

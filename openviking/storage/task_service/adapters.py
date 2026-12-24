@@ -419,11 +419,20 @@ class HTTPTaskWorkStore(TaskWorkStore):
             wire.OPERATIONS["tasks", "filter_cancellation_requested"], request
         )
 
-    async def get_task_status(
-        self, task_id: str, *, account_id: str, user_id: str
-    ) -> Optional[TaskStatus]:
-        request = wire.ScopedTaskRequest(task_id=task_id, account_id=account_id, user_id=user_id)
-        return await self._service.request(wire.OPERATIONS["tasks", "get_task_status"], request)
+    async def get_task_statuses(
+        self, items: Sequence[tuple[str, str, str]]
+    ) -> dict[tuple[str, str, str], TaskStatus]:
+        statuses: dict[tuple[str, str, str], TaskStatus] = {}
+        for task_id, account_id, user_id in dict.fromkeys(items):
+            request = wire.ScopedTaskRequest(
+                task_id=task_id, account_id=account_id, user_id=user_id
+            )
+            status = await self._service.request(
+                wire.OPERATIONS["tasks", "get_task_status"], request
+            )
+            if status is not None:
+                statuses[(task_id, account_id, user_id)] = status
+        return statuses
 
 
 class HTTPWatchStore(WatchStore):

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence
 
+from openviking.core.namespace import BUCKET_TEMP_ROOT
 from openviking.resource.shared_source import copy_shared_upload_to_file
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.dependencies import get_service_or_none
@@ -38,7 +39,6 @@ if TYPE_CHECKING:
 
 _CHUNK_SIZE = 1024 * 1024
 _SHARED_STORAGE_CHUNK_SIZE = 8 * 1024 * 1024
-_BUCKET_TEMP_ROOT = "viking://buckets/temp"
 _ADMIN_FULL_RESTORE_ROOT = "viking://upload/.full-restore"
 _TEMP_TTL_MARKER = ".scan.ovttl"
 _OVPACK_TASK_REFS = ".ovpack-tasks"
@@ -164,7 +164,7 @@ def _shared_day_dir_uri(user_id: str, upload_id: str) -> str:
     if split is None:
         raise PermissionDeniedError("Invalid temporary upload ID.")
     day, _ = split
-    return f"{_BUCKET_TEMP_ROOT}/{user_id}/{day[:4]}/{day[4:6]}/{day[6:8]}"
+    return f"{BUCKET_TEMP_ROOT}/{user_id}/{day[:4]}/{day[4:6]}/{day[6:8]}"
 
 
 def _shared_upload_dir_uri(user_id: str, upload_id: str) -> str:
@@ -172,9 +172,7 @@ def _shared_upload_dir_uri(user_id: str, upload_id: str) -> str:
     if split is None:
         raise PermissionDeniedError("Invalid temporary upload ID.")
     day, nonce = split
-    return (
-        f"{_BUCKET_TEMP_ROOT}/{user_id}/{day[:4]}/{day[4:6]}/{day[6:8]}/up-{nonce}"
-    )
+    return f"{BUCKET_TEMP_ROOT}/{user_id}/{day[:4]}/{day[4:6]}/{day[6:8]}/up-{nonce}"
 
 
 def _parse_full_restore_temp_file_id(temp_file_id: str) -> Optional[str]:
@@ -556,7 +554,7 @@ class TempUploadStore:
             return
         try:
             vfs = get_viking_fs()
-            marker_uri = f"{_BUCKET_TEMP_ROOT}/{ctx.user.user_id}/{_TEMP_TTL_MARKER}"
+            marker_uri = f"{BUCKET_TEMP_ROOT}/{ctx.user.user_id}/{_TEMP_TTL_MARKER}"
             today = _utc_day()
             try:
                 current = await vfs.read_file(marker_uri, ctx=ctx)

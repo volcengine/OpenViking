@@ -36,6 +36,12 @@ ov compile create --compile-name research-summary \
 ov compile --compile-name research-summary
 ```
 
+Set `is_full_mode` to `true` in `--args` to force a full compile for this run only.
+
+```bash
+ov compile --compile-name research-summary --args '{"is_full_mode":true}'
+```
+
 Execution returns a `cmp_...` task ID immediately so you can poll status, update settings, or cancel:
 
 ```bash
@@ -80,7 +86,7 @@ For a Wiki target, every source must be cited by a finished page. A worker whose
 | Compile Runtime unavailable | Confirm `openviking[bot]` is installed and `--with-bot` / server runtime config is active |
 | Source or Skill not found | Verify exact URIs, read ACLs, and that source ingestion completed |
 | Skill script fails to execute | Enable `bot.sandbox.allow_compile_exec` (and `bot.sandbox.backends.direct.allow_exec` on Direct) so workers receive the `exec` tool; when one agent runs the whole compile, check that the runtime provides a shell |
-| Output lacks citations or misses facts | Inspect read logs, tighten `--instruction` with explicit citation rules, and rerun against a fresh target |
+| Output lacks citations or misses facts | Inspect the read logs and update the saved `--instruction` with explicit citation rules. Run by name with `--args '{"is_full_mode":true}'` to reprocess all sources. |
 
 ## Related Documentation
 

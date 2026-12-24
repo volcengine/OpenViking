@@ -226,10 +226,17 @@ async def test_a_large_group_is_merged_in_batches_without_a_source_list():
     assert calls == [("r-h-l0-b0", 4, False), ("r-h-l0-b1", 2, False), ("r-h", 2, False)]
     assert [doc.source_refs for doc in outputs] == [["s0"], ["r0", "r1", "r2", "r3", "r4", "r5"]]
 
+    stable_calls = []
+
     async def keep_separate(name, instructions, data, refs, *, stage):
         assert "-l0-" in name
+        stable_calls.append(name)
         return [Document(**item) for item in data["documents"]]
 
     runtime.generate = keep_separate
-    outputs = await reduce_op.run(runtime, node, [Group("h", drafts, [])])
+    outputs = await reduce_op.run(
+        runtime, node, [Group("h", drafts, ["viking://resources/wiki/old.md"])]
+    )
     assert outputs == drafts
+    assert len(stable_calls) == 2
+    assert runtime.failures == ["Unrelated worker failed"]

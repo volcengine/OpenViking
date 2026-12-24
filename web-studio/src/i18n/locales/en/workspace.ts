@@ -1,7 +1,7 @@
 const workspace = {
   appShell: {
     adminNavigation: {
-      gateway: 'Gateway',
+      gateway: 'Context API',
       loadingUsers: 'Loading users…',
       userScopeUnavailable:
         'The selected User identity is unavailable. Check its API Key or select another User.',
@@ -116,7 +116,7 @@ const workspace = {
       back: 'Back',
       enterWorkbench: 'Open workbench',
       returnManagement: 'Manage team',
-      gatewayManagement: 'Gateway',
+      gatewayManagement: 'Context API',
       selectUser: 'Select a user',
       selectUserDescription:
         'Select a user with a valid data credential before opening the workbench.',
@@ -140,10 +140,7 @@ const workspace = {
     },
     footer: {
       agentIntegrations: 'Agent Integrations',
-      beta: 'Beta',
       connection: 'Connection Settings',
-      gateway: 'Gateway',
-      gatewayBeta: 'Gateway · Beta',
       docs: 'Documentation',
       github: 'GitHub',
       sdkApi: 'SDK & API',
@@ -975,7 +972,7 @@ const workspace = {
   },
   settings: {
     gatewayConnection: {
-      title: 'Sign in to OpenViking Gateway',
+      title: 'Sign in to OpenViking Context API',
       openvikingUrl: 'This gateway uses OpenViking at {{url}}',
       apiKey: 'OpenViking API key',
       keyHint: 'A user, account admin or root API key all work.',

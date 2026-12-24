@@ -1,5 +1,5 @@
 ---
-description: Explore OpenViking Studio in your browser to inspect files and memories, test retrieval, monitor background tasks, and manage Gateway or Skills.
+description: Explore OpenViking Studio in your browser to inspect files and memories, test retrieval, monitor background tasks, and manage the Context API or Skills.
 ---
 
 # Web Studio
@@ -58,7 +58,7 @@ Once a task shows **Completed**, return to **Filesystem** and **Retrieval** to v
 | **Compile** | Compile sources into Wikis or other outputs (requires Compile Runtime) | [Context Compilation](../features/context-compilation.md) |
 | **Scheduled Sync** | Manage periodic resource watch jobs | [Resources & Watches API](../reference/api/resources.md) |
 | **Request Logs / Monitoring** | Inspect requests, queue health, models, and storage status | [Monitoring](../operate/observability/monitoring.md) |
-| **Gateway** | Manage model upstreams, context profiles, and gateway keys | [Studio Management](../agents/gateway/studio-management.md) |
+| **Context API** | Manage model upstreams, context profiles, and gateway keys | [Studio Management](../agents/gateway/studio-management.md) |
 
 Visible pages and data scopes depend on server configuration and your identity permissions (see [Access Control](../features/access-control.md)).
 
@@ -68,7 +68,7 @@ Visible pages and data scopes depend on server configuration and your identity p
 | --- | --- |
 | Cannot connect or authentication fails | Confirm the server URL and verify that your API key matches the configured auth mode in [Authentication](../operate/security/authentication.md). |
 | Directory overview missing | Check processing status in **Task Center**; overview generation depends on processing mode (see [Context Model](../concepts/context-model.md)). |
-| Gateway or VikingBot tab unavailable | Enable `gateway.enabled: true` in `ov.conf` for Gateway, or start `openviking-server --with-bot` for VikingBot. |
+| Context API or VikingBot tab unavailable | Set `gateway.enabled: true` in `ov.conf` for Context API, or start `openviking-server --with-bot` for VikingBot. |
 
 ## Next Steps
 

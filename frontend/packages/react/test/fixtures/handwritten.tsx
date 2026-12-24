@@ -1,5 +1,13 @@
 import type { OpenVikingProviderProps } from '@openviking/react/client';
-import type { TaskNoticeCenterProps } from '@openviking/react/modules/console';
+import {
+  readVikingBotAnthropicMessagesEvents,
+  readVikingBotOpenAIChatCompletionsEvents,
+  readVikingBotOpenAIResponsesEvents,
+  type ConsoleChatService,
+  type TaskNoticeCenterProps,
+  type VikingBotProtocolAdapterOptions,
+  type VikingBotProtocolStreamInput,
+} from '@openviking/react/modules/console';
 import {
   CommandConsole,
   Console,
@@ -9,7 +17,6 @@ import {
 } from '@openviking/react';
 import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 import { toFileTreeRows } from '@openviking/react/components/file-tree';
-import type { ConsoleChatService } from '@openviking/react/modules/console';
 import {
   VikingBotComposer,
   type VikingBotSessions,
@@ -228,3 +235,24 @@ import { ContextPicker } from '@openviking/react';
 <Console defaultMode="command" />;
 <Console mode="conversation" onModeChange={() => {}} />;
 <Console modes={['command']} />;
+
+const protocolInput: VikingBotProtocolStreamInput = new Response();
+const protocolOptions: VikingBotProtocolAdapterOptions = {
+  signal: new AbortController().signal,
+};
+const protocolStream: ConsoleChatService['stream'] = (_input, signal) =>
+  readVikingBotOpenAIResponsesEvents(protocolInput, { signal });
+void [
+  protocolStream,
+  readVikingBotAnthropicMessagesEvents(
+    new ReadableStream<Uint8Array>(),
+    protocolOptions,
+  ),
+  readVikingBotOpenAIChatCompletionsEvents(
+    (async function* () {
+      yield { data: '[DONE]' };
+    })(),
+  ),
+];
+// @ts-expect-error Protocol adapters require a Response, ReadableStream, or AsyncIterable<OvStreamEvent>.
+readVikingBotOpenAIResponsesEvents('invalid-stream');

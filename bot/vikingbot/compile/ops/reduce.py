@@ -1,18 +1,19 @@
 """Merge grouped Markdown and resolve output path collisions with isolated file workers."""
 
 from collections import Counter
-from functools import partial
 
 from vikingbot.compile.hashing import digest
 from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, bounded_jobs
 from vikingbot.compile.renderer import output_path_key
+
+MAX_REDUCE_LEVELS = 4
 
 
 async def run(runtime, node, groups):
     """Produce Markdown per group; failed groups never contribute partial scratch files."""
     transform = getattr(runtime.contract, node.task)
 
-    async def merge_batch(batch, name, historical_files=(), *, feedback=""):
+    async def merge_batch(batch, name, historical_files=()):
         """Merge the drafts of one batch into finished pages."""
         refs = sorted({ref for doc in batch for ref in doc.source_refs})
         try:
@@ -21,8 +22,7 @@ async def run(runtime, node, groups):
                 transform.instructions
                 + "\nMerge duplicate facts and retain unique details, citations, "
                 "conditions, conflicting claims and applicability. One group may produce multiple files. "
-                "Read selected historical files before updating; preserve unrelated content."
-                + feedback,
+                "Read selected historical files before updating; preserve unrelated content.",
                 # A merge works from the drafts, which carry their citations, so the
                 # worker gets no source list and no tool that opens the sources.
                 {
@@ -41,16 +41,17 @@ async def run(runtime, node, groups):
                 runtime.status[ref] = "unreferenced"
         return outputs
 
-    async def merge_batch_of(item, name, feedback):
+    async def merge_batch_of(item, name):
         """Merge one numbered batch of a large group."""
         index, batch = item
-        return await merge_batch(batch, f"{name}-b{index}", feedback=feedback)
+        return await merge_batch(batch, f"{name}-b{index}")
 
     async def merge(group):
         """Combine compatible facts without erasing version, applicability or source differences.
 
         A group larger than the merge batch size is merged in batches first, and the pages of
         the batches are merged last, so one worker never holds more drafts than the limit.
+        A level that does not reduce the page count has reached a stable result and is accepted.
         """
         documents = group.documents
         if len(documents) == 1 and runtime.profile and runtime.profile.map:
@@ -58,37 +59,29 @@ async def run(runtime, node, groups):
             return documents
         limit = runtime.limits.merge_batch_size
         level = 0
-        while len(documents) > limit:
+        while len(documents) > limit and level < MAX_REDUCE_LEVELS:
             batches = [
                 documents[start : start + limit] for start in range(0, len(documents), limit)
             ]
-            feedback = ""
-            for attempt in range(1, MAX_JOB_ATTEMPTS + 1):
-                merged = await bounded_jobs(
-                    enumerate(batches),
-                    partial(
-                        merge_batch_of,
-                        name=f"{node.name}-{group.group_id}-l{level}",
-                        feedback=feedback,
-                    ),
-                    concurrency=runtime.limits.merge_concurrency,
-                )
-                next_level = [document for job in merged for document in job]
-                if len(next_level) < len(documents):
-                    break
-                # Only the final merge can update existing pages.
-                if not group.target_uris:
-                    return next_level
-                feedback = (
-                    f"\nAttempt {attempt} did not reduce the group: {len(documents)} input pages "
-                    f"produced {len(next_level)} pages across all batches. Consolidate related "
-                    "drafts in this batch into fewer pages without losing facts or citations."
-                )
-            else:
-                raise ValueError("Merge made no progress before applying historical edits")
+            batch_name = f"{node.name}-{group.group_id}-l{level}"
+            merged = await bounded_jobs(
+                enumerate(batches),
+                lambda item, name=batch_name: merge_batch_of(item, name),
+                concurrency=runtime.limits.merge_concurrency,
+            )
+            next_level = [document for job in merged for document in job]
+            if not next_level:
+                return []
+            if len(next_level) >= len(documents):
+                documents = next_level
+                break
             documents = next_level
             level += 1
-        return await merge_batch(documents, f"{node.name}-{group.group_id}", group.target_uris)
+        if len(documents) <= limit:
+            documents = await merge_batch(
+                documents, f"{node.name}-{group.group_id}", group.target_uris
+            )
+        return documents
 
     outputs = await bounded_jobs(
         groups,
@@ -171,3 +164,56 @@ async def resolve_files(runtime, documents):
         failures=runtime.failures,
     )
     return unique + [doc for job in resolved for doc in job]
+
+
+async def apply_history(runtime, documents):
+    """Update path-matched existing pages one page at a time.
+
+    Large groups can legitimately produce more pages than one merge batch. Their historical
+    updates therefore run per output path instead of being blocked by page-count convergence
+    or handed together to one oversized worker.
+    """
+    if not documents or getattr(runtime, "skill_target", False):
+        return documents
+    existing = getattr(runtime, "existing_target_uris", None) or {}
+    if not existing:
+        return documents
+
+    async def update(document):
+        key = output_path_key(document.path)
+        uri = existing.get(key)
+        if not uri or document.target_sha256:
+            return [document]
+        refs = sorted(document.source_refs)
+        try:
+            outputs = await runtime.generate(
+                f"history-{digest(document.path)[:24]}",
+                "Update the assigned existing Markdown page from the supplied draft following "
+                "the Skill. Read the historical file first and preserve manual edits, unrelated "
+                "content, source citations, conditions, conflicting claims and applicability. "
+                "Write exactly one page at the same relative output path. Do not create extra pages.",
+                {
+                    "documents": [vars(document)],
+                    "historical_files": [uri],
+                },
+                refs,
+                stage="reduce",
+            )
+        except BaseException:
+            for ref in refs:
+                runtime.status[ref] = "failed"
+            raise
+        matching = [item for item in outputs if output_path_key(item.path) == key]
+        if len(matching) != 1:
+            raise ValueError(
+                f"Historical update for {document.path} must write exactly one matching page"
+            )
+        return matching
+
+    outputs = await bounded_jobs(
+        documents,
+        update,
+        concurrency=runtime.limits.merge_concurrency,
+        failures=runtime.failures,
+    )
+    return [document for job in outputs for document in job]

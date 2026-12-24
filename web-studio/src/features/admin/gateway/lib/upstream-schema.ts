@@ -6,6 +6,7 @@ import type {
   Vendor,
 } from '#/features/admin/gateway/lib/api'
 import type {
+  FieldIssue,
   NumberRule,
   ValidationErrors,
 } from '#/features/admin/gateway/lib/validation'
@@ -21,6 +22,7 @@ export const UPSTREAM_DEFAULTS: UpstreamInput = {
   protocol: 'chat',
   base_url: '',
   append_endpoint_path: true,
+  models_url: null,
   api_key: '',
   auth_mode: 'managed',
   key_header: 'authorization',
@@ -48,6 +50,7 @@ export const KEY_HEADERS: KeyHeader[] = [
 ]
 /** Where the gateway fills in the upstream key when sending. */
 export const KEY_PLACEHOLDER = '{api_key}'
+/** Provider families the gateway treats differently; Generic is all others. */
 export const VENDORS: Vendor[] = [
   'generic',
   'anthropic',
@@ -62,20 +65,6 @@ export const VENDORS: Vendor[] = [
  * share Ark's paths and prompt caching.
  */
 export const ARK_VENDORS: Vendor[] = ['ark', 'byteplus']
-
-/**
- * Protocols each provider offers, the only ones the editor lets you pick. The
- * gateway itself accepts any pair; Generic covers unlisted providers and
- * compatible proxies, so it allows all three.
- */
-export const VENDOR_PROTOCOLS: Record<Vendor, Protocol[]> = {
-  generic: PROTOCOLS,
-  anthropic: ['anthropic'],
-  openai: ['chat', 'responses'],
-  deepseek: PROTOCOLS,
-  ark: PROTOCOLS,
-  byteplus: PROTOCOLS,
-}
 
 /**
  * Providers whose models expect their reasoning back in later turns; the
@@ -101,79 +90,6 @@ export function replayReasoningSetting(
   checked: boolean,
 ): boolean | null {
   return checked === REASONING_VENDORS.includes(vendor) ? null : checked
-}
-
-/** Each provider's own API address; Generic has none. */
-const DEFAULT_BASE_URLS: Partial<Record<Vendor, string>> = {
-  anthropic: 'https://api.anthropic.com',
-  openai: 'https://api.openai.com/v1',
-  deepseek: 'https://api.deepseek.com',
-  ark: 'https://ark.cn-beijing.volces.com/api/v3',
-  byteplus: 'https://ark.ap-southeast.bytepluses.com/api/v3',
-}
-
-/**
- * Protocols `vendor` offers. A provider id this Studio doesn't know yet (from
- * a newer gateway) is treated like Generic.
- */
-function vendorProtocols(vendor: Vendor): Protocol[] {
-  const known: Partial<Record<string, Protocol[]>> = VENDOR_PROTOCOLS
-  return known[vendor] ?? PROTOCOLS
-}
-
-export function supportsProtocol(vendor: Vendor, protocol: Protocol): boolean {
-  return vendorProtocols(vendor).includes(protocol)
-}
-
-/**
- * The protocol to use after switching to `vendor`: `current` when the vendor
- * offers it, else Chat Completions, else the vendor's first protocol.
- */
-export function protocolFor(vendor: Vendor, current: Protocol): Protocol {
-  if (supportsProtocol(vendor, current)) return current
-  if (supportsProtocol(vendor, 'chat')) return 'chat'
-  return vendorProtocols(vendor)[0]
-}
-
-/**
- * The base URL the editor fills in for `vendor` and `protocol`; empty for
- * Generic and for a provider id this Studio doesn't know.
- */
-export function defaultBaseUrl(vendor: Vendor, protocol: Protocol): string {
-  // DeepSeek serves Anthropic Messages under a path of its own.
-  if (vendor === 'deepseek' && protocol === 'anthropic') {
-    return 'https://api.deepseek.com/anthropic'
-  }
-  if (ARK_VENDORS.includes(vendor) && protocol === 'anthropic') {
-    return DEFAULT_BASE_URLS[vendor]!.replace('/api/v3', '/api/compatible')
-  }
-  const known: Partial<Record<string, string>> = DEFAULT_BASE_URLS
-  return known[vendor] ?? ''
-}
-
-/** True when the base URL is the default for the upstream's provider and protocol. */
-export function usesDefaultBaseUrl(
-  upstream: Pick<UpstreamInput, 'base_url' | 'vendor' | 'protocol'>,
-): boolean {
-  return (
-    upstream.base_url.trim().replace(/\/+$/, '') ===
-    defaultBaseUrl(upstream.vendor, upstream.protocol)
-  )
-}
-
-/**
- * The base URL after switching the upstream to `vendor` and `protocol`: the
- * new default while the URL is empty or still the previous default, so a URL
- * the admin typed is never replaced.
- */
-export function baseUrlAfterSwitch(
-  upstream: Pick<UpstreamInput, 'base_url' | 'vendor' | 'protocol'>,
-  vendor: Vendor,
-  protocol: Protocol,
-): string {
-  return !upstream.base_url.trim() || usesDefaultBaseUrl(upstream)
-    ? defaultBaseUrl(vendor, protocol)
-    : upstream.base_url
 }
 
 /** Client endpoint each protocol serves on the gateway. */
@@ -293,6 +209,15 @@ export function isValidBaseUrl(value: string): boolean {
   )
 }
 
+/** Why `isValidBaseUrl` refuses a URL. */
+function urlIssue(value: string): FieldIssue {
+  return {
+    key: misplacedPlaceholder(value)
+      ? 'validation.baseUrlPlaceholder'
+      : 'validation.baseUrl',
+  }
+}
+
 /** Splits off the query and the path's trailing slashes, as the gateway stores it. */
 function splitBaseUrl(value: string): [base: string, query: string] {
   const [base, ...query] = value.trim().split('?')
@@ -343,14 +268,25 @@ export function baseUrlCorrection(
   }
 }
 
-/** Matches the backend's normalization when deciding whether stored secrets survive. */
-export function baseUrlChanged(
-  input: Pick<UpstreamInput, 'base_url'>,
-  stored?: Pick<Upstream, 'base_url'>,
-): boolean {
+/** Whether two base URLs are the same address once the gateway stores them. */
+export function sameBaseUrl(left: string, right: string): boolean {
   const normalize = (url: string) => url.trim().replace(/\/+$/, '')
-  return Boolean(
-    stored && normalize(input.base_url) !== normalize(stored.base_url),
+  return normalize(left) === normalize(right)
+}
+
+/**
+ * Whether the key would go somewhere new, which makes the gateway drop the
+ * stored key and header values: another base URL, or a new model list URL.
+ */
+export function destinationChanged(
+  input: Pick<UpstreamInput, 'base_url' | 'models_url'>,
+  stored?: Pick<Upstream, 'base_url' | 'models_url'>,
+): boolean {
+  if (!stored) return false
+  const modelsUrl = input.models_url?.trim()
+  return (
+    !sameBaseUrl(input.base_url, stored.base_url) ||
+    Boolean(modelsUrl && modelsUrl !== stored.models_url)
   )
 }
 
@@ -384,37 +320,26 @@ export function validateUpstream(
 ): ValidationErrors {
   const errors: ValidationErrors = {}
   collect(errors, 'name', checkRequired(input.name))
-  // Only an upstream saved through the API can hold such a pair. The values
-  // are ids; the message nests their labels.
-  if (!supportsProtocol(input.vendor, input.protocol)) {
-    collect(errors, 'protocol', {
-      key: 'validation.protocolUnsupported',
-      values: { vendor: input.vendor, protocol: input.protocol },
-    })
-  }
   collect(
     errors,
     'base_url',
     checkRequired(input.base_url) ??
-      (isValidBaseUrl(input.base_url)
-        ? undefined
-        : {
-            key: misplacedPlaceholder(input.base_url)
-              ? 'validation.baseUrlPlaceholder'
-              : 'validation.baseUrl',
-          }),
+      (isValidBaseUrl(input.base_url) ? undefined : urlIssue(input.base_url)),
   )
   if (baseUrlCorrection(input)?.reason === 'anthropicVersion') {
     collect(errors, 'base_url', {
       key: 'validation.anthropicBaseUrl',
     })
   }
+  if (input.models_url?.trim() && !isValidBaseUrl(input.models_url)) {
+    collect(errors, 'models_url', urlIssue(input.models_url))
+  }
   const apiKey = input.api_key.trim()
   if (apiKey.startsWith('sk-ant-oat')) {
     collect(errors, 'api_key', { key: 'validation.subscriptionKey' })
   }
   // A new address drops the stored API key and header values.
-  const addressChanged = baseUrlChanged(input, stored)
+  const addressChanged = destinationChanged(input, stored)
   if (
     input.auth_mode === 'managed' &&
     !apiKey &&

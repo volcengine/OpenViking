@@ -14,7 +14,7 @@ description: Complete command, subcommand, flag, role, and environment variable 
 | `openviking-server init` | Interactive wizard to create or update `ov.conf` | `ov.conf` |
 | `openviking-server doctor` | Offline and pre-flight health checks (no running server needed) | `ov.conf` |
 | `openviking-server ingest <cmd>` | Replay local agent-harness conversation logs into OpenViking | `ov.conf` `ingest` section (or env vars) |
-| `openviking-gateway [init]` | Initialize or run standalone OpenViking Gateway | `gateway.conf` (`--config`, `OPENVIKING_GATEWAY_CONFIG_FILE`, `~/.openviking/gateway.conf`, `/etc/openviking/gateway.conf`) |
+| `openviking-gateway [init]` | Initialize or run standalone OpenViking Context API | `gateway.conf` (`--config`, `OPENVIKING_GATEWAY_CONFIG_FILE`, `~/.openviking/gateway.conf`, `/etc/openviking/gateway.conf`) |
 
 `--config <path>` (or `--config=<path>`) is pre-parsed before importing `openviking` and sets `OPENVIKING_CONFIG_FILE` for `init`, `doctor`, `ingest`, and server startup alike.
 
@@ -122,7 +122,7 @@ openviking-server ingest <subcommand> [options]
 
 ## Standalone Gateway (`openviking-gateway`)
 
-Runs OpenViking Gateway as an independent process decoupled from `openviking-server` (never reads `ov.conf` or `OPENVIKING_CONFIG_FILE`).
+Runs OpenViking Context API as an independent process decoupled from `openviking-server` (never reads `ov.conf` or `OPENVIKING_CONFIG_FILE`).
 
 ```bash
 openviking-gateway init [--config /path/to/gateway.conf]

@@ -615,6 +615,29 @@ class Pipeline:
         )
         return plan
 
+    async def existing_target_paths(self) -> dict[str, str]:
+        """Map normalized relative Markdown paths to the target's existing page URIs."""
+        self.existing_target_uris = {}
+        for start in range(0, 10_000, 500):
+            entries = await self.client.list_resources(
+                self.target, recursive=True, node_limit=500, offset=start
+            )
+            for entry in entries:
+                uri = str(entry.get("uri") or "")
+                if entry.get("isDir", entry.get("is_dir", False)) or not uri.lower().endswith(
+                    ".md"
+                ):
+                    continue
+                if uri.rsplit("/", 1)[-1].startswith("."):
+                    continue
+                rel_path = uri[len(self.target) :].strip("/")
+                if is_root_index(rel_path):
+                    continue
+                self.existing_target_uris[output_path_key(rel_path)] = uri
+            if len(entries) < 500:
+                break
+        return self.existing_target_uris
+
     async def existing_pages(self) -> list[dict[str, str]]:
         """Return path, title and description of the pages the target holds."""
         pages = []
@@ -733,13 +756,11 @@ class Pipeline:
                 shards = self.plan_shards(shards)
 
             self.profile = CompileProfile.from_skill(self.skill)
-            if (
-                self.target_has_content
-                and self.profile
-                and self.profile.map
-                and not self.existing_target_uris
-            ):
-                await self.existing_pages()
+            if self.target_has_content and not self.existing_target_uris:
+                if self.profile and self.profile.map:
+                    await self.existing_pages()
+                else:
+                    await self.existing_target_paths()
             if proposal is None:
                 declared = await self.declared_plan(len(shards))
             else:
@@ -805,8 +826,9 @@ class Pipeline:
                     outputs = await reduce_op.run(self, node, inputs)
                 else:
                     inputs = await reduce_op.resolve_files(self, inputs)
+                    inputs = await reduce_op.apply_history(self, inputs)
                     if self.failures and not inputs:
-                        raise ValueError("No completed Markdown outputs remain")
+                        raise ValueError(self.failures[0] or "No completed Markdown outputs remain")
                     if self.failures:
                         self.warnings.append(
                             "Partial output; unfinished jobs: " + self.failures[0][:500]

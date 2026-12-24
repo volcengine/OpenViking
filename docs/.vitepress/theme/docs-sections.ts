@@ -96,8 +96,8 @@ export const sections: DocSection[] = [
   },
   {
     id: 'agents', en: 'Agents', zh: 'Agent 生态',
-    enNote: 'Connect coding tools, agent frameworks, MCP clients, OpenViking Gateway, and VikingBot.',
-    zhNote: '接入编程工具、Agent 框架、MCP 客户端、OpenViking 网关与 VikingBot。',
+    enNote: 'Connect coding tools, agent frameworks, MCP clients, OpenViking Context API, and VikingBot.',
+    zhNote: '接入编程工具、Agent 框架、MCP 客户端、OpenViking 上下文 API 与 VikingBot。',
     entry: 'agents/overview', aliases: ['agent-integrations', 'gateway'],
     groups: [
       g('Agent integrations', 'Agent 接入', [
@@ -131,7 +131,7 @@ export const sections: DocSection[] = [
         p('agents/langchain-langgraph'),
         p('agents/community-plugins')
       ]),
-      g('OpenViking Gateway', 'OpenViking 网关', [
+      g('OpenViking Context API', 'OpenViking 上下文 API', [
         p('agents/gateway/overview'),
         p('agents/gateway/connect-clients'),
         p('agents/gateway/studio-management'),

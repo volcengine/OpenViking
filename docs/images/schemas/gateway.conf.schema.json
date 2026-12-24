@@ -327,6 +327,11 @@
           "default": null,
           "title": "Tool Total Tokens"
         },
+        "tools_read_only": {
+          "default": false,
+          "title": "Tools Read Only",
+          "type": "boolean"
+        },
         "window_hard_ratio": {
           "default": 0.85,
           "maximum": 0.97,
@@ -405,6 +410,11 @@
     "Upstream": {
       "additionalProperties": false,
       "properties": {
+        "accept_unlisted": {
+          "default": false,
+          "title": "Accept Unlisted",
+          "type": "boolean"
+        },
         "aliases": {
           "additionalProperties": {
             "type": "string"
@@ -502,6 +512,18 @@
           },
           "title": "Models",
           "type": "array"
+        },
+        "models_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Models Url"
         },
         "name": {
           "title": "Name",
@@ -603,6 +625,11 @@
       "default": "127.0.0.1",
       "title": "Host",
       "type": "string"
+    },
+    "host_routing": {
+      "default": false,
+      "title": "Host Routing",
+      "type": "boolean"
     },
     "keep_alive_seconds": {
       "default": 75,
@@ -786,6 +813,22 @@
       "default": false,
       "title": "Trusted Host Headers",
       "type": "boolean"
+    },
+    "upstream_egress": {
+      "default": "any",
+      "enum": [
+        "any",
+        "public"
+      ],
+      "title": "Upstream Egress",
+      "type": "string"
+    },
+    "upstream_egress_exempt_hosts": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Upstream Egress Exempt Hosts",
+      "type": "array"
     },
     "upstream_timeout_seconds": {
       "default": 600,

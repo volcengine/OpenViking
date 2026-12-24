@@ -63,7 +63,7 @@ describe('gateway calls', () => {
     const [options] = request.mock.calls[0]
     expect(options).toMatchObject({
       method: 'PUT',
-      url: '/gateway/admin/upstreams/a%2Fb',
+      url: '/context/admin/upstreams/a%2Fb',
       body: input,
       headers: { 'Content-Type': 'application/json' },
     })
@@ -78,7 +78,7 @@ describe('gateway calls', () => {
     ])
     expect(request.mock.calls[0][0]).toMatchObject({
       method: 'GET',
-      url: '/gateway/admin/logs',
+      url: '/context/admin/logs',
       query: { limit: 50 },
     })
     expect(request.mock.calls[0][0]).not.toHaveProperty('body')
@@ -97,7 +97,7 @@ describe('gateway calls', () => {
     await expect(listTools(connection)).resolves.toEqual(tools)
     expect(request.mock.calls[0][0]).toMatchObject({
       method: 'GET',
-      url: '/gateway/admin/tools',
+      url: '/context/admin/tools',
     })
     request.mockResolvedValue(ok([]))
     await expect(listTools(connection)).resolves.toEqual([])
@@ -122,9 +122,9 @@ describe('gateway calls', () => {
     expect(
       request.mock.calls.map(([options]) => [options.method, options.url]),
     ).toEqual([
-      ['POST', '/gateway/admin/keys/key-1/capture/reset'],
-      ['POST', '/gateway/admin/keys'],
-      ['DELETE', '/gateway/admin/users/alice/data'],
+      ['POST', '/context/admin/keys/key-1/capture/reset'],
+      ['POST', '/context/admin/keys'],
+      ['DELETE', '/context/admin/users/alice/data'],
     ])
   })
 })
@@ -287,7 +287,7 @@ it('passes the browser local midnight to the overview endpoint', async () => {
   await getOverview(connection, 1795996800)
   expect(request.mock.calls[0][0]).toMatchObject({
     method: 'GET',
-    url: '/gateway/admin/overview',
+    url: '/context/admin/overview',
     query: { today_start: 1795996800 },
   })
 })
