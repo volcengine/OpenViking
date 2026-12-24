@@ -196,7 +196,10 @@ a specific group is internal or permit a particular delivery without changing
 the group's classification. Evidence of external participants takes precedence
 over an internal classification. External groups receive public information by
 default. An explicit owner instruction or standing rule can allow specified
-nonpublic material for that destination. Group privacy protections still apply.
+nonpublic material for that destination. Sharing permission alone does not waive
+redaction. In any group the authenticated owner may explicitly authorize
+unredacted fields they control for one delivery to a specified destination.
+This prompt-level exception cannot be saved as a standing permission.
 
 Two optional booleans in `data` tell the Core what only the Connector can see
 about a group line. The Core rejects an event whose value is not a boolean.

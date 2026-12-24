@@ -180,10 +180,11 @@ describe('conversation policy assemble', () => {
       assert.match(policy, /source, actual contents and intended audience/);
       assert.match(policy, /including the existence of another conversation, say only that some content was omitted/);
       assert.doesNotMatch(policy, /experiment configurations|evaluation traces|experiment platform/i);
-      assert.match(policy, /Redact protected content and share the rest when possible/);
+      assert.match(policy, /Redact protected content by default and share the rest when possible/);
       assert.doesNotMatch(policy, /never reveal [^\n]*configurations, raw logs/);
     }
     assert.match(router, /preserve the specified sources, materials, audience and duration/);
+    assert.match(router, /Never save an exception to redaction as a standing rule/);
     assert.doesNotMatch(worker, /call `openviking_remember`/);
   });
 
@@ -193,7 +194,10 @@ describe('conversation policy assemble', () => {
       for (const policy of [assembleConversationPolicy(config), assembleWorkerPolicy(config)]) {
         assert.match(policy, /external=true.*share only public information by default.*only when the authenticated owner explicitly authorizes that material for that destination/);
         assert.match(policy, /This permission does not make the group internal/);
-        assert.match(policy, /Even with permission, redact protected content as required for all groups/);
+        assert.match(policy, /including an external one.*authenticated owner .*owner=1.*this delivery, identifying the material, fields and destination/);
+        assert.match(policy, /A general request for the full file or a standing permission is insufficient/);
+        assert.match(policy, /owner is entitled to disclose.*other people's privacy.*Redact all other protected fields/);
+        assert.match(policy, /Never reuse this exception for a later delivery or store it as a preference/);
         assert.doesNotMatch(policy, /takes precedence over any sharing permission/);
         assert.match(policy, /external=false` or the authenticated owner confirms that specific group is internal/);
         assert.match(policy, /audience is unknown.*same content checks.*source permits for this group or the owner authorizes for it/);
