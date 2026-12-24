@@ -16,6 +16,119 @@ export type CompileRequest = {
   instruction?: string
   args?: Record<string, unknown>
 }
+export type UpdateSchedule =
+  | { frequency: 'daily'; hour: number; minute: number }
+  | { frequency: 'weekly'; weekday: number; hour: number; minute: number }
+export type CompileConfigSummary = {
+  compile_name?: string
+  status?: string
+  to: string
+  initialized?: boolean
+  running?: boolean
+  auto_update: boolean
+  update_schedule: UpdateSchedule | null
+  next_run_at: string | null
+  last_run_time?: number | null
+}
+export type CompileConfig = Omit<CompileConfigSummary, 'running'> & {
+  from: string[]
+  skill: string
+  instruction: string | null
+  args?: Record<string, unknown> | null
+  last_error?: string | null
+}
+export type CompileConfigUpdate = {
+  compile_name?: string
+  args?: Record<string, unknown> | null
+  to: string
+  from: string[]
+  skill: string
+  instruction?: string | null
+  auto_update: boolean
+  update_schedule: UpdateSchedule | null
+}
+type NamedCompileConfig = { compile_name: string }
+type ConfigTiming = { next_triggered_slot?: string | null }
+
+// Mirrors the server's CompileName normalization and pattern; the server remains authoritative.
+export const normalizeCompileName = (name: string) =>
+  name
+    .split(/[ \u3000]+/)
+    .filter(Boolean)
+    .join('_')
+const COMPILE_NAME =
+  /^(?:[A-Za-z0-9_][A-Za-z0-9_-]{0,63}|[\p{Script=Han}A-Za-z0-9_][\p{Script=Han}A-Za-z0-9_-]{0,31})$/u
+export const isCompileName = (name: string) => COMPILE_NAME.test(name)
+
+function normalizeCompileConfig<T extends CompileConfig | CompileConfigSummary>(
+  config: T & ConfigTiming,
+): T {
+  return config.compile_name
+    ? { ...config, next_run_at: config.next_triggered_slot ?? null }
+    : config
+}
+
+export async function fetchCompileConfigs(
+  cursor?: string,
+  signal?: AbortSignal,
+) {
+  const page = await getOvResult<{
+    configs?: (CompileConfigSummary & ConfigTiming)[]
+    targets?: CompileConfigSummary[]
+    next_cursor: string | null
+  }>(
+    ovClient.client.get({
+      url: '/api/v1/compile/configs',
+      signal,
+      query: { limit: 30, ...(cursor ? { cursor } : {}) },
+    }),
+  )
+  const targets = page.configs ?? page.targets
+  if (!Array.isArray(targets)) throw new Error(i18n.t('compile:errors.upgrade'))
+  return {
+    targets: targets.map(normalizeCompileConfig<CompileConfigSummary>),
+    named: Array.isArray(page.configs),
+    next_cursor: page.next_cursor,
+  }
+}
+export async function fetchCompileConfig(id: string, signal?: AbortSignal) {
+  const config = await getOvResult<CompileConfig & ConfigTiming>(
+    ovClient.client.get({
+      url: '/api/v1/compile/config',
+      signal,
+      query: id.startsWith('viking://') ? { to: id } : { compile_name: id },
+    }),
+  )
+  return normalizeCompileConfig<CompileConfig>(config)
+}
+export async function updateCompileConfig(body: CompileConfigUpdate) {
+  const config = await getOvResult<CompileConfig & ConfigTiming>(
+    ovClient.client.post({
+      url: '/api/v1/compile/config/update',
+      body,
+    }),
+  )
+  return normalizeCompileConfig<CompileConfig>(config)
+}
+
+export async function saveCompileSchedule(
+  body: CompileRequest,
+  compileName: string,
+  key: string,
+  signal: AbortSignal,
+): Promise<CompileTask | CompileConfig | NamedCompileConfig> {
+  // Even an empty catalog identifies the API version without attempting a write.
+  const catalog = await fetchCompileConfigs(undefined, signal)
+  signal.throwIfAborted()
+  if (!catalog.named) return createCompile(body, key)
+  return getOvResult<NamedCompileConfig>(
+    ovClient.client.post({
+      url: '/api/v1/compile/create',
+      body: { ...body, compile_name: compileName },
+      signal,
+    }),
+  )
+}
 export type CompileTask = TaskRecord & {
   task_id: string
   meta?: { request?: CompileRequest }
@@ -88,16 +201,18 @@ export async function fetchCompileTask(id: string, signal?: AbortSignal) {
     ),
   )
 }
-export async function createCompile(body: CompileRequest, key: string) {
-  return normalizeCompileTask(
-    await getOvResult<CompileTaskPayload>(
-      ovClient.client.post({
-        url: '/api/v1/compile',
-        body,
-        headers: { 'Idempotency-Key': key },
-      }),
-    ),
+export async function createCompile(
+  body: CompileRequest,
+  key: string,
+): Promise<CompileTask | CompileConfig> {
+  const result = await getOvResult<CompileTaskPayload | CompileConfig>(
+    ovClient.client.post({
+      url: '/api/v1/compile',
+      body,
+      headers: { 'Idempotency-Key': key },
+    }),
   )
+  return 'task_id' in result ? normalizeCompileTask(result) : result
 }
 export async function cancelCompile(id: string) {
   return normalizeCompileTask(

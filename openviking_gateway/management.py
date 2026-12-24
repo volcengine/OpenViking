@@ -3,6 +3,7 @@
 """Gateway management: OV identity and independent object-write authorization."""
 
 import asyncio
+import contextlib
 import copy
 import hmac
 import json
@@ -13,27 +14,37 @@ from urllib.parse import quote
 
 import aiohttp
 import orjson
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import ValidationError
 
 from .capture import reset_capture
-from .client import VikingError
+from .client import CALL, CallContext, VikingError, tool_scope
 from .config import MOUNT_PATH
+from .costs import cost_summary, has_prices, row_cost
 from .models import (
     CaptureReset,
+    HostUpstreamCheck,
     KeyRequest,
     Policy,
     Upstream,
     UpstreamTestRequest,
+    host_validation_detail,
     validation_detail,
 )
+from .observe import GatewayError, host_header
 from .overview import overview_summary
-from .protocols import text_content
-from .proxy import default_policy, fill_key, upstream_headers, upstream_key, upstream_url
+from .proxy import (
+    UpstreamBlocked,
+    default_policy,
+    fill_key,
+    upstream_headers,
+    upstream_key,
+    upstream_url,
+)
 from .records import RecordKind as K
 from .storage import delete_account_data, delete_user_data, digest
 from .tool_catalog import select_tools
-from .tool_protocols import ResponseCapture, tool_protocol
+from .tool_protocols import tool_protocol
 
 PREFIX = "/admin"
 MANAGEMENT_HEADER = "x-openviking-gateway-management-key"
@@ -55,6 +66,7 @@ UPSTREAM_TEST_PATHS = {
 }
 UPSTREAM_TEST_PROMPT = "Reply with only OK."
 UPSTREAM_TEST_RESPONSE_LIMIT = 16_384
+UPSTREAM_MODELS_RESPONSE_LIMIT = 1_048_576
 DETAILS = {
     "management_key_invalid": "The gateway management key is incorrect.",
     "management_key_required": "Changing upstreams and profiles requires the management key.",
@@ -68,10 +80,38 @@ DETAILS = {
     "user_key_unreadable": "OpenViking stores only a hash of this user's API key; paste the key.",
     "unknown_policy": "The context profile does not exist.",
     "unknown_upstream": "An upstream does not exist.",
+    "upstream_address_blocked": "The gateway blocked this upstream address under its HTTPS egress policy.",
     "vlm_import_unavailable": "This gateway cannot read OpenViking model settings.",
     "vlm_import_forbidden": "Importing OpenViking model settings requires the management key "
     "or, without one, OpenViking root.",
 }
+
+
+def blocked_egress(app, upstream):
+    """Why upstream_egress refuses an upstream's addresses; empty when it does not."""
+    return app.state.config.upstream_egress == "public" and upstream.egress_problem()
+
+
+def check_request(upstream, url):
+    """Use only the credentials on the upstream being checked."""
+    # A models_url may differ from base_url in whether it carries the key itself.
+    headers = upstream_headers({**upstream, "base_url": url}, {})
+    target = fill_key(url, upstream_key(upstream, {}))
+    if upstream["protocol"] == "anthropic" and not any(
+        name.lower() == "anthropic-version" for name in headers
+    ):
+        headers["anthropic-version"] = "2023-06-01"
+    return target, headers
+
+
+async def read_limited(response, limit):
+    raw = bytearray()
+    while len(raw) <= limit:
+        chunk = await response.content.read(limit + 1 - len(raw))
+        if not chunk:
+            break
+        raw.extend(chunk)
+    return raw[:limit], len(raw) > limit
 
 
 def upstream_test_payload(upstream, model, tools):
@@ -98,37 +138,57 @@ def upstream_test_payload(upstream, model, tools):
     return payload
 
 
-def upstream_test_output(protocol, body):
-    """Return whether a JSON body contains generated text for the protocol."""
+def upstream_test_reply(protocol, body):
+    """Return whether a JSON body is a reply of the protocol, whatever it holds.
+
+    A working model can answer the small test with reasoning only, a tool call or a
+    reply cut at the token limit; only errors and bodies of another shape fail.
+    """
     if not isinstance(body, dict) or body.get("error"):
         return False
-    try:
-        capture = ResponseCapture(protocol)
-        capture.nonstream(body)
-        return bool(capture.message and text_content(capture.message).strip())
-    except (AttributeError, KeyError, TypeError):
-        return False
+    if protocol == "chat":
+        choices = body.get("choices")
+        return (
+            isinstance(choices, list)
+            and bool(choices)
+            and isinstance(choices[0], dict)
+            and isinstance(choices[0].get("message"), dict)
+        )
+    if protocol == "responses":
+        return isinstance(body.get("output"), list)
+    return body.get("role") == "assistant" and isinstance(body.get("content"), list)
 
 
 def fail(status, reason, detail=None, **extra):
     raise HTTPException(status, {"reason": reason, "detail": detail or DETAILS[reason], **extra})
 
 
-async def read_body(request, model, prepare=None):
+async def read_body(request, model, prepare=None, *, error_detail=validation_detail):
     """Validate a JSON body; error details never echo submitted values."""
     try:
         payload = await request.json()
         return model.model_validate(prepare(payload) if prepare else payload)
     except ValidationError as error:
-        fail(422, "invalid_configuration", validation_detail(error))
-    except ValueError:
+        fail(422, "invalid_configuration", error_detail(error))
+    except (ValueError, RecursionError):
         fail(422, "invalid_configuration")
 
 
 def request_credential(request):
-    return request.headers.get("x-api-key") or request.headers.get(
-        "authorization", ""
-    ).removeprefix("Bearer ")
+    """The key in ``X-API-Key`` or a Bearer ``Authorization``; two different keys fail.
+
+    A front end may authorize a request by one of the headers while the gateway reads
+    the other, so the request must not name two keys.
+    """
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    bearer = token.strip() if scheme.lower() == "bearer" else ""
+    key = request.headers.get("x-api-key")
+    if key and bearer and key != bearer:
+        raise GatewayError(
+            "credential_conflict",
+            "X-API-Key and Authorization carry different keys; send one key.",
+        )
+    return key or bearer
 
 
 @dataclass
@@ -158,13 +218,17 @@ async def caller_tool_catalog(app, management, who):
     if who.role == "root" and who.identity.get("auth_mode") != "dev":
         # OV refuses root on /mcp. Every caller sees the same catalog, so read it with
         # a key issued in this account, or fall back to the last catalog read.
+        # Records saved under openviking_auto_commit hold no key: skip them.
         keys = await management.list(who.account_id, "keys")
-        key = next((item["openviking_key"] for item in keys), "")
-    return await app.state.viking.tools(key) if key else app.state.viking.last_tools or []
+        key = next(filter(None, (item.get("openviking_key") for item in keys)), "")
+    viking = app.state.viking
+    return await viking.tools(key) if key else viking.last_tools.get(tool_scope(), [])
 
 
 async def caller(request, *, require_identity=True, write=False):
     state = request.app.state
+    # The resource's own OpenViking tool list, for routes that read it.
+    CALL.set(CallContext(resource=host_header(state.config, request.headers, "resource_id") or ""))
     configured = state.config.management_key
     supplied = request.headers.get(MANAGEMENT_HEADER)
     manager = bool(
@@ -201,6 +265,30 @@ async def register_user(app, account_id, user_id, ttl=None):
     await app.state.management.save(account_id, "users", user_id, {"user_id": user_id}, ttl=ttl)
 
 
+def kept_record(app, record):
+    """What the store keeps of an OpenViking key record.
+
+    After its request only the gateway's idle commit reads the key. With
+    openviking_auto_commit there is none, so the store keeps no key.
+    """
+    if app.state.config.openviking_auto_commit:
+        return {k: v for k, v in record.items() if k != "openviking_key"}
+    return record
+
+
+async def refresh_key_record(app, identifier, credential):
+    """Keep the record of an OpenViking key in use, so saving its conversations goes on."""
+    ttl = app.state.config.session_ttl_seconds
+    if credential.get("expires_at", float("inf")) - time.time() >= ttl / 2:
+        return
+    dropped = {"account", "id", "expires_at", "revision"}
+    stored = kept_record(app, {k: v for k, v in credential.items() if k not in dropped})
+    # The record still holds when this fails; the next request tries again.
+    with contextlib.suppress(Exception):
+        await app.state.management.save(credential["account"], "keys", identifier, stored, ttl=ttl)
+        await register_user(app, credential["account"], credential["user_id"], ttl=ttl)
+
+
 async def openviking_credential(app, key):
     """Confirm and cache an OpenViking key with its deployment's tenant partition."""
     identifier = digest("openviking\0" + key)
@@ -208,7 +296,8 @@ async def openviking_credential(app, key):
     if credential := await app.state.management.credential(identifier):
         # A tenancy change moves the key to another partition: confirm it again.
         if (credential["account"] == "k_" + identifier) == partitioned:
-            return credential
+            await refresh_key_record(app, identifier, credential)
+            return {**credential, "openviking_key": key}
         await app.state.management.delete(credential["account"], "keys", identifier)
     identity = await app.state.viking.health(key)
     account, user_id = identity["account_id"], identity["user_id"]
@@ -224,9 +313,10 @@ async def openviking_credential(app, key):
         "prefix": key.rsplit(".", 1)[-1][:8],
         "created_at": time.time(),
     }
-    await app.state.management.save(account, "keys", identifier, stored, ttl=ttl)
+    await app.state.management.save(account, "keys", identifier, kept_record(app, stored), ttl=ttl)
     await register_user(app, account, user_id, ttl=ttl)
-    return await app.state.management.credential(identifier)
+    # The request gets the key it presented, in a copy that no cache keeps.
+    return {**await app.state.management.credential(identifier), "openviking_key": key}
 
 
 async def import_vlm_objects(app, account_id):
@@ -238,14 +328,20 @@ async def import_vlm_objects(app, account_id):
         payload = dict(candidate)
         identifier = payload.pop("id")
         if previous := await management.get(account_id, "upstreams", identifier):
-            kept = {k: v for k, v in previous.items() if k not in {"id", "revision"}}
+            # The imported key must not go to a models_url set in the gateway.
+            dropped = {"id", "revision", "models_url"}
+            kept = {k: v for k, v in previous.items() if k not in dropped}
             payload = {**kept, **{k: payload[k] for k in VLM_SOURCE_FIELDS if k in payload}}
         try:
-            value = Upstream.model_validate(payload).model_dump()
+            upstream = Upstream.model_validate(payload)
         except ValueError:
             # Validation errors can include secrets from the input; never expose them.
             skipped.append({"id": identifier, "reason": "invalid_configuration"})
             continue
+        if blocked_egress(app, upstream):
+            skipped.append({"id": identifier, "reason": "upstream_address_blocked"})
+            continue
+        value = upstream.model_dump()
         await management.save(account_id, "upstreams", identifier, value)
         row = {"id": identifier, "name": value["name"]}
         (
@@ -265,6 +361,13 @@ def register_management(app):
     router = APIRouter(prefix=PREFIX, tags=["gateway"])
     management, store = app.state.management, app.state.store
 
+    async def prices(account):
+        upstreams = await management.list(account, "upstreams") or [
+            {**upstream.model_dump(), "id": identifier}
+            for identifier, upstream in app.state.config.default_upstreams.items()
+        ]
+        return {upstream["id"]: upstream for upstream in upstreams}
+
     @router.get("/access")
     async def access(request: Request):
         who = await caller(request, require_identity=False)
@@ -281,19 +384,27 @@ def register_management(app):
         }
 
     @router.get("/overview")
-    async def overview(request: Request):
+    async def overview(
+        request: Request, today_start: float | None = Query(None, allow_inf_nan=False)
+    ):
         who = await caller(request)
-        logs = await management.logs(who.account_id, 10000, user_id=who.log_user)
+        limit = app.state.config.request_log_limit
+        logs = await management.logs(who.account_id, limit, user_id=who.log_user)
         return {
-            **overview_summary(logs, time.time()),
+            **overview_summary(logs, time.time(), sample_limit=limit),
             "openviking": app.state.health,
             "log_retention_days": app.state.config.log_retention_days,
+            "cost": cost_summary(logs, await prices(who.account_id), today_start),
         }
 
     @router.get("/logs")
     async def logs(request: Request, limit: int = 200):
         who = await caller(request)
-        return await management.logs(who.account_id, max(1, min(limit, 1000)), user_id=who.log_user)
+        rows = await management.logs(who.account_id, max(1, min(limit, 1000)), user_id=who.log_user)
+        index = await prices(who.account_id)
+        if has_prices(index):
+            return [{**row, "estimated_cost": row_cost(row, index)} for row in rows]
+        return rows
 
     @router.get("/guides")
     async def guides(request: Request):
@@ -367,6 +478,8 @@ def register_management(app):
                 value = await read_body(
                     request, model, lambda payload: keep_upstream_secrets(payload, previous)
                 )
+                if problem := blocked_egress(app, value):
+                    fail(422, "upstream_address_blocked", problem)
             else:
                 value = await read_body(request, model)
             saved = await management.save(who.account_id, kind, identifier, value.model_dump())
@@ -499,122 +612,213 @@ def register_management(app):
             fail(404, "not_found")
         data = await read_body(request, UpstreamTestRequest)
         assert data is not None
-        generating = data.model is not None
-        kind = "model" if generating else "connection"
-        if not generating and not upstream.get("append_endpoint_path", True):
-            # An exact endpoint has no model list; only a generation test can reach it.
-            url = upstream_url(upstream, UPSTREAM_TEST_PATHS[upstream["protocol"]])
-            return {"ok": False, "reason": "exact_endpoint_untestable", "url": url, "kind": kind}
-        path = UPSTREAM_TEST_PATHS[upstream["protocol"]] if generating else "/v1/models"
-        url = upstream_url(upstream, path)
-        if generating and upstream.get("coding_plan") and not upstream.get("allow_coding_plan"):
-            return {"ok": False, "reason": "coding_plan_blocked", "url": url, "kind": kind}
-        try:
-            headers = upstream_headers(upstream, {})
-            target = fill_key(url, upstream_key(upstream, {}))
-        except HTTPException as error:
-            if error.status_code != 401:
-                raise
-            # No stored key (passthrough keys come from clients): nothing is sent.
-            return {"ok": False, "reason": "upstream_key_missing", "url": url, "kind": kind}
-        payload = None
-        if generating:
-            headers.setdefault("content-type", "application/json")
-            if upstream["protocol"] == "anthropic":
-                headers.setdefault("anthropic-version", "2023-06-01")
-            tools = []
-            if upstream.get("allow_gateway_tools", True):
-                policy = await default_policy(management, app.state.config, who.account_id)
-                try:
-                    tools = select_tools(
-                        await caller_tool_catalog(app, management, who),
-                        policy,
-                    )
-                except VikingError:
-                    pass
-            payload = upstream_test_payload(upstream, data.model, tools)
-        try:
-            async with app.state.http.request(
-                "POST" if generating else "GET",
-                target,
-                data=orjson.dumps(payload) if payload is not None else None,
-                headers=headers,
-                timeout=aiohttp.ClientTimeout(
-                    total=min(app.state.config.upstream_timeout_seconds, 60)
-                ),
-                allow_redirects=False,
-            ) as response:
-                status = response.status
-                raw = bytearray()
-                while len(raw) <= UPSTREAM_TEST_RESPONSE_LIMIT:
-                    chunk = await response.content.read(UPSTREAM_TEST_RESPONSE_LIMIT + 1 - len(raw))
-                    if not chunk:
-                        break
-                    raw.extend(chunk)
-                truncated = len(raw) > UPSTREAM_TEST_RESPONSE_LIMIT
-                response_text = raw[:UPSTREAM_TEST_RESPONSE_LIMIT].decode("utf-8", errors="replace")
-                result = {
-                    "ok": False,
-                    "status": status,
-                    "url": url,
-                    "kind": kind,
-                }
-                if not generating and status in {404, 405}:
-                    result.update(ok=True, reason="models_unavailable")
-                elif not generating and status == 429:
-                    result.update(ok=True, reason="rate_limited")
-                elif not generating and 200 <= status < 300:
-                    try:
-                        body = json.loads(response_text) if not truncated else None
-                    except (TypeError, ValueError):
-                        body = None
-                    valid = (
-                        isinstance(body, dict)
-                        and isinstance(body.get("data"), list)
-                        and not body.get("error")
-                    )
-                    result.update(
-                        ok=valid,
-                        reason="passed" if valid else "upstream_key_rejected",
-                    )
-                elif 200 <= status < 300:
-                    try:
-                        body = json.loads(response_text) if not truncated else None
-                    except (TypeError, ValueError):
-                        body = None
-                    valid = upstream_test_output(upstream["protocol"], body)
-                    result.update(
-                        ok=valid,
-                        reason="passed" if valid else "invalid_response",
-                    )
-                elif status in {401, 403}:
-                    result["reason"] = "upstream_key_rejected"
-                elif status == 429:
-                    result["reason"] = "rate_limited"
-                elif status in {400, 404, 405, 422}:
-                    result["reason"] = "model_request_rejected"
-                else:
-                    result["reason"] = "upstream_unavailable"
-                if not result["ok"]:
-                    response_headers = {}
-                    for name in response.headers:
-                        if name in response_headers:
-                            continue
-                        values = response.headers.getall(name)
-                        response_headers[name] = values[0] if len(values) == 1 else values
-                    result["response"] = {
-                        "http_version": (f"HTTP/{response.version.major}.{response.version.minor}"),
-                        "status": status,
-                        "reason": response.reason,
-                        "headers": response_headers,
-                        "body": response_text,
-                        **({"truncated": True} if truncated else {}),
-                    }
-                return result
-        except (aiohttp.ClientError, asyncio.TimeoutError):
-            return {"ok": False, "reason": "upstream_unavailable", "url": url, "kind": kind}
+
+        async def load_tools():
+            policy = await default_policy(management, app.state.config, who.account_id)
+            try:
+                return select_tools(await caller_tool_catalog(app, management, who), policy)
+            except VikingError:
+                return []
+
+        return await check_upstream(app, upstream, data.model, load_tools)
+
+    @router.post("/upstreams/{identifier}/models")
+    async def fetch_upstream_models(identifier: str, request: Request):
+        who = await caller(request, require_identity=False, write=True)
+        upstream = await management.get(who.account_id, "upstreams", identifier)
+        if not upstream:
+            fail(404, "not_found")
+        return await list_upstream_models(app, upstream)
 
     app.include_router(router)
+
+
+def register_host_checks(app):
+    """Register the trusted host's stateless checks for unsaved upstreams."""
+    host_router = APIRouter(prefix="/host/upstreams")
+
+    def invalid_check(error):
+        return host_validation_detail(error, HostUpstreamCheck, "body")
+
+    @host_router.post("/test")
+    async def test(request: Request):
+        check = await read_body(request, HostUpstreamCheck, error_detail=invalid_check)
+        return await check_upstream(app, check.upstream.model_dump(), check.model, host=True)
+
+    @host_router.post("/models")
+    async def models(request: Request):
+        check = await read_body(request, HostUpstreamCheck, error_detail=invalid_check)
+        return await list_upstream_models(app, check.upstream.model_dump(), host=True)
+
+    app.include_router(host_router)
+
+
+def check_credential_reason(error, host):
+    reason = error.detail["reason"]
+    if reason == "upstream_key_missing" or (host and reason == "oauth_credential_unsupported"):
+        return reason
+    raise error
+
+
+async def check_upstream(app, upstream, model=None, load_tools=None, *, host=False):
+    generating = model is not None
+    kind = "model" if generating else "connection"
+    models_url = None if generating else upstream.get("models_url")
+    if not generating and not models_url and not upstream.get("append_endpoint_path", True):
+        # An exact endpoint names no model list; only a generation test can reach it.
+        url = upstream_url(upstream, UPSTREAM_TEST_PATHS[upstream["protocol"]])
+        return {"ok": False, "reason": "exact_endpoint_untestable", "url": url, "kind": kind}
+    path = UPSTREAM_TEST_PATHS[upstream["protocol"]] if generating else "/v1/models"
+    url = models_url or upstream_url(upstream, path)
+    if generating and upstream.get("coding_plan") and not upstream.get("allow_coding_plan"):
+        return {"ok": False, "reason": "coding_plan_blocked", "url": url, "kind": kind}
+    try:
+        target, headers = check_request(upstream, url)
+    except GatewayError as error:
+        return {
+            "ok": False,
+            "reason": check_credential_reason(error, host),
+            "url": url,
+            "kind": kind,
+        }
+    payload = None
+    if generating:
+        headers.setdefault("content-type", "application/json")
+        tools = (
+            await load_tools() if load_tools and upstream.get("allow_gateway_tools", True) else []
+        )
+        payload = upstream_test_payload(upstream, model, tools)
+    try:
+        async with app.state.upstream_http.request(
+            "POST" if generating else "GET",
+            target,
+            data=orjson.dumps(payload) if payload is not None else None,
+            headers=headers,
+            timeout=aiohttp.ClientTimeout(total=min(app.state.config.upstream_timeout_seconds, 60)),
+            allow_redirects=False,
+        ) as response:
+            status = response.status
+            # Read whole, like the models route: a model list is long, and a Responses
+            # reply repeats the request's tool definitions. Only the echoed body is short.
+            raw, truncated = await read_limited(response, UPSTREAM_MODELS_RESPONSE_LIMIT)
+            shown = raw[:UPSTREAM_TEST_RESPONSE_LIMIT]
+            response_text = shown.decode("utf-8", errors="replace")
+            result = {
+                "ok": False,
+                "status": status,
+                "url": url,
+                "kind": kind,
+            }
+            if not generating and status in {404, 405}:
+                result.update(ok=True, reason="models_unavailable")
+            elif not generating and status == 429:
+                result.update(ok=True, reason="rate_limited")
+            elif not generating and 200 <= status < 300:
+                try:
+                    body = json.loads(raw) if not truncated else None
+                except (TypeError, ValueError):
+                    body = None
+                failed = isinstance(body, dict) and body.get("error")
+                if truncated or (
+                    isinstance(body, dict) and isinstance(body.get("data"), list) and not failed
+                ):
+                    # A list too large to read whole still answered this key: error
+                    # bodies and the pages a wrong address serves are small.
+                    result.update(ok=True, reason="passed")
+                else:
+                    result["reason"] = "upstream_key_rejected" if failed else "invalid_response"
+            elif 200 <= status < 300:
+                try:
+                    body = json.loads(raw) if not truncated else None
+                except (TypeError, ValueError):
+                    body = None
+                valid = upstream_test_reply(upstream["protocol"], body)
+                result.update(
+                    ok=valid,
+                    reason="passed" if valid else "invalid_response",
+                )
+            elif status in {401, 403}:
+                result["reason"] = "upstream_key_rejected"
+            elif status == 429:
+                result["reason"] = "rate_limited"
+            elif status in {400, 404, 405, 422}:
+                result["reason"] = "model_request_rejected"
+            else:
+                result["reason"] = "upstream_unavailable"
+            if not result["ok"]:
+                response_headers = {}
+                for name in response.headers:
+                    if name in response_headers:
+                        continue
+                    values = response.headers.getall(name)
+                    response_headers[name] = values[0] if len(values) == 1 else values
+                result["response"] = {
+                    "http_version": (f"HTTP/{response.version.major}.{response.version.minor}"),
+                    "status": status,
+                    "reason": response.reason,
+                    "headers": response_headers,
+                    "body": response_text,
+                    **({"truncated": True} if len(shown) < len(raw) or truncated else {}),
+                }
+            return result
+    except UpstreamBlocked:
+        return {"ok": False, "reason": "upstream_address_blocked", "url": url, "kind": kind}
+    except (aiohttp.ClientError, asyncio.TimeoutError):
+        return {"ok": False, "reason": "upstream_unavailable", "url": url, "kind": kind}
+
+
+async def list_upstream_models(app, upstream, *, host=False):
+    models_url = upstream.get("models_url")
+    if not models_url and not upstream.get("append_endpoint_path", True):
+        url = upstream_url(upstream, UPSTREAM_TEST_PATHS[upstream["protocol"]])
+        reason = "exact_endpoint_untestable"
+        return {"ok": False, "reason": reason, "url": url, "kind": "models", "models": []}
+    query = "limit=1000" if upstream["protocol"] == "anthropic" else ""
+    url = models_url or upstream_url(upstream, "/v1/models", query)
+    result = {"ok": False, "url": url, "kind": "models", "models": []}
+    try:
+        target, headers = check_request(upstream, url)
+    except GatewayError as error:
+        return {**result, "reason": check_credential_reason(error, host)}
+    try:
+        async with app.state.upstream_http.get(
+            target,
+            headers=headers,
+            timeout=aiohttp.ClientTimeout(total=min(app.state.config.upstream_timeout_seconds, 60)),
+            allow_redirects=False,
+        ) as response:
+            status = response.status
+            result["status"] = status
+            if not 200 <= status < 300:
+                reason = {
+                    404: "models_unavailable",
+                    405: "models_unavailable",
+                    429: "rate_limited",
+                    401: "upstream_key_rejected",
+                    403: "upstream_key_rejected",
+                }.get(status, "upstream_unavailable")
+                return {**result, "reason": reason}
+            raw, truncated = await read_limited(response, UPSTREAM_MODELS_RESPONSE_LIMIT)
+            if truncated:
+                result["truncated"] = True
+            try:
+                body = json.loads(raw) if not truncated else None
+            except (TypeError, ValueError):
+                body = None
+            if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+                return {**result, "reason": "invalid_response"}
+            models = dict.fromkeys(
+                model["id"]
+                for model in body["data"]
+                if isinstance(model, dict) and isinstance(model.get("id"), str)
+            )
+            if body.get("has_more"):
+                result["truncated"] = True
+            return {**result, "ok": True, "reason": "passed", "models": list(models)}
+    except UpstreamBlocked:
+        return {**result, "reason": "upstream_address_blocked"}
+    except (aiohttp.ClientError, asyncio.TimeoutError):
+        return {**result, "reason": "upstream_unavailable"}
 
 
 def public_object(kind, value, *, read_only=False):
@@ -634,7 +838,9 @@ def public_object(kind, value, *, read_only=False):
 
 
 def keep_upstream_secrets(payload, previous):
-    """Preserve omitted secrets only while the destination remains unchanged.
+    """Preserve omitted secrets only while the destinations remain unchanged.
+
+    The model list receives them too, so a new ``models_url`` counts as a new destination.
 
     A blank ``api_key`` keeps the stored key. ``headers`` omitted keeps every stored header;
     otherwise the submitted names are the new header set, and a blank value keeps the stored
@@ -642,12 +848,15 @@ def keep_upstream_secrets(payload, previous):
     """
     if not isinstance(payload, dict):
         raise ValueError("expected an upstream object")
+    payload.setdefault("priority", previous.get("priority", 0))
     same_base = str(payload.get("base_url") or "").rstrip("/") == previous.get(
         "base_url", ""
     ).rstrip("/")
+    models_url = payload.get("models_url")
+    unchanged = same_base and (not models_url or models_url == previous.get("models_url"))
     if not payload.get("api_key"):
-        payload["api_key"] = previous.get("api_key", "") if same_base else ""
-    stored = previous.get("headers", {}) if same_base else {}
+        payload["api_key"] = previous.get("api_key", "") if unchanged else ""
+    stored = previous.get("headers", {}) if unchanged else {}
     headers = payload.get("headers")
     if headers is None:
         payload["headers"] = stored

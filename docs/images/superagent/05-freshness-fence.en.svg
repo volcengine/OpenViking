@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="760" viewBox="0 0 1480 760" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="758.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Freshness Fence Verification Sequence</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Core runs assertFresh at tool entry and again before outbox reservation, blocking sends when a newer routed input exists in scope</text>
+<rect x="40" y="104" width="260" height="50" rx="10" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.8"/>
+<text x="170" y="134" font-size="15" font-weight="700" fill="#3370FF" text-anchor="middle">Group Chat (One Scope)</text>
+<line x1="170" y1="154" x2="170" y2="690" stroke="#E5E6EB" stroke-width="2" stroke-dasharray="6 4"/>
+<rect x="400" y="104" width="260" height="50" rx="10" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="530" y="134" font-size="15" font-weight="700" fill="#0A7C93" text-anchor="middle">Core Ingress Ledger</text>
+<line x1="530" y1="154" x2="530" y2="690" stroke="#E5E6EB" stroke-width="2" stroke-dasharray="6 4"/>
+<rect x="780" y="104" width="260" height="50" rx="10" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="910" y="134" font-size="15" font-weight="700" fill="#7F3BF5" text-anchor="middle">Router (Model Session)</text>
+<line x1="910" y1="154" x2="910" y2="690" stroke="#E5E6EB" stroke-width="2" stroke-dasharray="6 4"/>
+<rect x="1160" y="104" width="260" height="50" rx="10" fill="#FEF2F2" stroke="#E53935" stroke-width="1.8"/>
+<text x="1290" y="134" font-size="15" font-weight="700" fill="#E53935" text-anchor="middle">ActionService + Outbox</text>
+<line x1="1290" y1="154" x2="1290" y2="690" stroke="#E5E6EB" stroke-width="2" stroke-dasharray="6 4"/>
+<polyline points="170,195 528,195" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="528.0,195.0 519.0,199.7 519.0,190.3" fill="#3370FF"/>
+<text x="350" y="185" font-size="13.5" font-weight="600" fill="#1F2329" text-anchor="middle">1. Alice: &quot;Is the 0.6.0 release date set?&quot;</text>
+<rect x="460" y="201" width="140" height="24" rx="12.0" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.2"/>
+<text x="530.0" y="217.025" font-size="11.5" font-weight="600" fill="#0A7C93" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">seq=101 · evt_A</text>
+<polyline points="600,213 908,213" fill="none" stroke="#0A7C93" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="908.0,213.0 899.0,217.7 899.0,208.3" fill="#0A7C93"/>
+<text x="754" y="203" font-size="12.5" font-weight="400" fill="#0A7C93" text-anchor="middle">Deliver to Router</text>
+<rect x="820" y="232" width="180" height="44" rx="8" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.5"/>
+<text x="910" y="259" font-size="12.5" font-weight="600" fill="#7F3BF5" text-anchor="middle">Checking docs (12s)...</text>
+<polyline points="170,304 528,304" fill="none" stroke="#D97706" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="528.0,304.0 519.0,308.7 519.0,299.3" fill="#D97706"/>
+<text x="350" y="294" font-size="13.5" font-weight="700" fill="#D97706" text-anchor="middle">2. Bob replies: &quot;Yes, Dec 16&quot;</text>
+<rect x="460" y="310" width="140" height="24" rx="12.0" fill="#FFF8EB" stroke="#D97706" stroke-width="1.2"/>
+<text x="530.0" y="326.025" font-size="11.5" font-weight="600" fill="#D97706" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">seq=102 · evt_B</text>
+<polyline points="910,368 1288,368" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1288.0,368.0 1279.0,372.7 1279.0,363.3" fill="#7F3BF5"/>
+<text x="1100" y="358" font-size="13" font-weight="600" fill="#7F3BF5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">3. reply_message(decision_id=evt_A)</text>
+<rect x="1165" y="384" width="250" height="74" rx="8" fill="#FEF2F2" stroke="#E53935" stroke-width="1.8"/>
+<text x="1290" y="408" font-size="14" font-weight="700" fill="#E53935" text-anchor="middle">assertFresh() Check Fails</text>
+<text x="1290" y="428" font-size="12" font-weight="400" fill="#1F2329" text-anchor="middle">Found newer routed seq=102 in scope</text>
+<text x="1290" y="446" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">(held lines &amp; reactions do not block)</text>
+<polyline points="1290,486 912,486" fill="none" stroke="#E53935" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 4"/>
+<polygon points="912.0,486.0 921.0,481.3 921.0,490.7" fill="#E53935"/>
+<text x="1100" y="476" font-size="13" font-weight="700" fill="#E53935" text-anchor="middle">4. Refused: stale_decision + quotes Bob (evt_B)</text>
+<rect x="795" y="502" width="230" height="46" rx="8" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.5"/>
+<text x="910" y="529" font-size="12.5" font-weight="600" fill="#7F3BF5" text-anchor="middle">Reconsider: Bob answered correctly</text>
+<polyline points="910,582 1288,582" fill="none" stroke="#1D9358" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1288.0,582.0 1279.0,586.7 1279.0,577.3" fill="#1D9358"/>
+<text x="1100" y="570" font-size="12" font-weight="700" fill="#1D9358" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">5. react_to_message(👍, decision_id=evt_B, covers=[evt_A, evt_B])</text>
+<rect x="1152" y="598" width="276" height="62" rx="8" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1290" y="622" font-size="13" font-weight="700" fill="#1D9358" text-anchor="middle">2nd assertFresh (no await) → PASS</text>
+<text x="1290" y="643" font-size="12" font-weight="400" fill="#1F2329" text-anchor="middle">Reserve outbox + settle ledger → Send</text>
+<polyline points="1152,636 172,636" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="172.0,636.0 181.0,631.3 181.0,640.7" fill="#1D9358"/>
+<text x="530" y="626" font-size="13.5" font-weight="700" fill="#1D9358" text-anchor="middle">6. Only sends 👍 to Bob; zero duplicate spam</text>
+<text x="40" y="728" font-size="13.5" font-weight="400" fill="#646A73" text-anchor="start">Why two checks? Entry check avoids wasted media/roster lookups; pre-outbox check (zero awaits between) tightens the race window.</text>
+</svg>

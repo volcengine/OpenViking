@@ -14,7 +14,7 @@ import json
 import math
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Protocol, cast
 
 from openviking.storage.vectordb.collection.result import SearchItemResult, SearchResult
 from openviking_cli.exceptions import (
@@ -38,6 +38,18 @@ MAX_SPARSE_NONZERO = 4096
 MAX_SPARSE_TERM_BYTES = 256
 MAX_CANDIDATE_LIMIT = 10000
 DEFAULT_CANDIDATE_LIMIT = 1000
+
+
+class _DenseCandidateCollection(Protocol):
+    """Collection methods needed by the hook, without importing its concrete owner."""
+
+    _array_fields: set[str]
+
+    def _normalize_filter_date_times(
+        self, filters: dict[str, Any] | None
+    ) -> dict[str, Any] | None: ...
+
+    def _resolve_distance_and_op(self, index_name: str) -> tuple[str, str]: ...
 
 
 def _finite_number(value: Any, name: str) -> float:
@@ -267,32 +279,31 @@ class OpenGaussRetrievalMixin:
             restriction = f' AND c."id" IN ({", ".join(["%s"] * len(ids))})'
             params = list(ids)
         cursor.execute(
-            f"SELECT 1 FROM {table} c WHERE c.sparse_vector IS NOT NULL "
-            f"AND jsonb_typeof(c.sparse_vector) <> 'object'{restriction} LIMIT 1",
-            params,
+            f"""
+            SELECT MIN(CASE WHEN jsonb_typeof(c.sparse_vector) <> 'object' THEN 1 ELSE (
+                SELECT CASE
+                    WHEN bool_or(octet_length(term) NOT BETWEEN 1 AND %s OR weight IS NULL
+                                 OR weight < 0 OR weight >= 'Infinity'::double precision) THEN 2
+                    WHEN COUNT(CASE WHEN weight <> 0 THEN 1 END) > %s THEN 3
+                END
+                FROM (
+                    SELECT e.key AS term, CASE WHEN jsonb_typeof(e.value) = 'number'
+                           THEN (e.value::text)::double precision END AS weight
+                    FROM jsonb_each(c.sparse_vector) e
+                ) entries
+            ) END)
+            FROM {table} c WHERE c.sparse_vector IS NOT NULL{restriction}
+            """,
+            [MAX_SPARSE_TERM_BYTES, MAX_SPARSE_NONZERO, *params],
         )
-        if cursor.fetchone():
+        problem = cursor.fetchone()[0]
+        if problem == 1:
             raise ValueError("openGauss stored sparse_vector must be a JSON object or SQL NULL")
-        cursor.execute(
-            f"SELECT 1 FROM {table} c, jsonb_each(c.sparse_vector) e "
-            "WHERE (octet_length(e.key) = 0 OR octet_length(e.key) > %s "
-            "OR CASE WHEN jsonb_typeof(e.value) = 'number' THEN "
-            "NOT ((e.value::text)::double precision >= 0 "
-            "AND (e.value::text)::double precision < 'Infinity'::double precision) "
-            f"ELSE TRUE END){restriction} LIMIT 1",
-            [MAX_SPARSE_TERM_BYTES, *params],
-        )
-        if cursor.fetchone():
+        if problem == 2:
             raise ValueError(
                 "openGauss sparse terms/weights are invalid; negative weights unsupported"
             )
-        cursor.execute(
-            f"SELECT 1 FROM {table} c, jsonb_each(c.sparse_vector) e "
-            f"WHERE (e.value::text)::double precision <> 0{restriction} "
-            'GROUP BY c."id" HAVING COUNT(*) > %s LIMIT 1',
-            [*params, MAX_SPARSE_NONZERO],
-        )
-        if cursor.fetchone():
+        if problem == 3:
             raise ValueError(
                 f"openGauss stored sparse_vector exceeds {MAX_SPARSE_NONZERO} nonzeros"
             )
@@ -301,17 +312,77 @@ class OpenGaussRetrievalMixin:
         table = _quote_identifier(self._name)
         postings = _quote_identifier(self._sparse_posting_table_name())
         restriction = ""
+        order = ""
         params = []
         if ids is not None:
             restriction = f' AND c."id" IN ({", ".join(["%s"] * len(ids))})'
+            order = ' ORDER BY c."id", e.key'
             params = list(ids)
         cursor.execute(
             f"INSERT INTO {postings} (id, term, weight) "
             f'SELECT c."id", e.key, (e.value::text)::double precision FROM {table} c, '
             "jsonb_each(c.sparse_vector) e "
-            f"WHERE (e.value::text)::double precision > 0{restriction}",
+            "WHERE c.sparse_vector IS NOT NULL AND (e.value::text)::double precision > 0"
+            f"{restriction} AND NOT EXISTS (SELECT 1 FROM {postings} p "
+            f'WHERE p.id = c."id" AND p.term = e.key){order}',
             params,
         )
+
+    def _update_sparse_postings_on_cursor(self, cursor, ids: list[str]) -> None:
+        table = _quote_identifier(self._name)
+        postings = _quote_identifier(self._sparse_posting_table_name())
+        placeholders = ", ".join(["%s"] * len(ids))
+        cursor.execute(
+            "WITH current_entries AS MATERIALIZED ("
+            f'SELECT c."id" AS id, e.key AS term, (e.value::text)::double precision AS weight '
+            f"FROM {table} c, jsonb_each(c.sparse_vector) e "
+            f'WHERE c.sparse_vector IS NOT NULL AND c."id" IN ({placeholders}) '
+            "AND (e.value::text)::double precision > 0"
+            f") UPDATE {postings} p SET weight = current_entries.weight FROM current_entries "
+            f"WHERE p.id IN ({placeholders}) AND p.id = current_entries.id "
+            "AND p.term = current_entries.term "
+            "AND p.weight IS DISTINCT FROM current_entries.weight",
+            [*ids, *ids],
+        )
+
+    def _delete_stale_sparse_postings_on_cursor(self, cursor, ids: list[str]) -> None:
+        table = _quote_identifier(self._name)
+        postings = _quote_identifier(self._sparse_posting_table_name())
+        placeholders = ", ".join(["%s"] * len(ids))
+        cursor.execute(
+            "WITH current_terms AS MATERIALIZED ("
+            f'SELECT c."id", e.key AS term FROM {table} c, jsonb_each(c.sparse_vector) e '
+            f'WHERE c."id" IN ({placeholders}) AND (e.value::text)::double precision > 0'
+            f") DELETE FROM {postings} p WHERE p.id IN ({placeholders}) AND NOT EXISTS ("
+            "SELECT 1 FROM current_terms t WHERE t.id = p.id AND t.term = p.term)",
+            [*ids, *ids],
+        )
+
+    def _sparse_postings_diff_plan_on_cursor(
+        self, cursor, ids: list[str]
+    ) -> tuple[bool, bool, bool]:
+        table = _quote_identifier(self._name)
+        postings = _quote_identifier(self._sparse_posting_table_name())
+        placeholders = ", ".join(["%s"] * len(ids))
+        cursor.execute(
+            "WITH entries AS ("
+            f'SELECT c."id" AS id, e.key AS term, (e.value::text)::double precision AS weight '
+            f"FROM {table} c, jsonb_each(c.sparse_vector) e "
+            f'WHERE c.sparse_vector IS NOT NULL AND c."id" IN ({placeholders}) '
+            "AND (e.value::text)::double precision > 0), "
+            f"posting_rows AS (SELECT id, term, weight FROM {postings} "
+            f"WHERE id IN ({placeholders})) "
+            "SELECT "
+            "COALESCE(bool_or(posting_rows.id IS NOT NULL AND entries.id IS NULL), FALSE), "
+            "COALESCE(bool_or(posting_rows.id IS NOT NULL AND entries.id IS NOT NULL "
+            "AND posting_rows.weight IS DISTINCT FROM entries.weight), FALSE), "
+            "COALESCE(bool_or(entries.id IS NOT NULL AND posting_rows.id IS NULL), FALSE) "
+            "FROM entries FULL OUTER JOIN posting_rows "
+            "ON entries.id = posting_rows.id AND entries.term = posting_rows.term",
+            [*ids, *ids],
+        )
+        row = cursor.fetchone()
+        return bool(row[0]), bool(row[1]), bool(row[2])
 
     def create_sparse_index(
         self, *, candidate_limit: int | None = None, sparse_weight: float | None = None
@@ -380,24 +451,24 @@ class OpenGaussRetrievalMixin:
                 cursor.close()
 
     def _sync_sparse_postings_on_cursor(self, cursor, primary_keys) -> None:
-        """After upsert/update, sync actual JSONB rows (partial updates stay intact)."""
-        ids = list(dict.fromkeys(str(key) for key in primary_keys))
-        if not ids:
+        """After upsert/update, apply only the diff between JSONB rows and postings."""
+        ids = sorted({str(key) for key in primary_keys})
+        if not ids or not self._sparse_enabled_on_cursor(cursor):
             return
         placeholders = ", ".join(["%s"] * len(ids))
-        # The id-only upsert conflict path may not have updated/locked a row.
-        # Serialize its derived writes with concurrent base-row updates too.
         cursor.execute(
             f'SELECT "id" FROM {_quote_identifier(self._name)} '
-            f'WHERE "id" IN ({placeholders}) FOR UPDATE',
+            f'WHERE "id" IN ({placeholders}) ORDER BY "id" FOR UPDATE',
             ids,
         )
-        if not self._sparse_enabled_on_cursor(cursor):
-            return
         self._validate_sparse_storage_on_cursor(cursor, ids)
-        postings = _quote_identifier(self._sparse_posting_table_name())
-        cursor.execute(f"DELETE FROM {postings} WHERE id IN ({placeholders})", ids)
-        self._insert_sparse_postings_on_cursor(cursor, ids)
+        has_stale, has_changed, has_missing = self._sparse_postings_diff_plan_on_cursor(cursor, ids)
+        if has_stale:
+            self._delete_stale_sparse_postings_on_cursor(cursor, ids)
+        if has_changed:
+            self._update_sparse_postings_on_cursor(cursor, ids)
+        if has_missing:
+            self._insert_sparse_postings_on_cursor(cursor, ids)
 
     def _delete_sparse_postings_on_cursor(self, cursor, primary_keys=None) -> None:
         """After delete, clean ids; None means all rows, not an empty id batch."""
@@ -431,6 +502,41 @@ class OpenGaussRetrievalMixin:
 
     def _validate_ranked_filters(self, filters) -> None:
         _validate_filters(filters, self._field_names)
+
+    def _dense_vector_guard(self, op: str) -> str:
+        return '"vector" IS NOT NULL'
+
+    def _dense_filter_clause(self, op, where, filter_params):
+        condition = f"({where})" if where else "TRUE"
+        return f"{condition} AND {self._dense_vector_guard(op)}", list(filter_params)
+
+    def _dense_candidate_query(self, index_name, where, filter_params, vector_text, op, budget):
+        """Backend hook for dense recall, kept inside the ranking statement's snapshot."""
+        predicate, params = self._dense_filter_clause(op, where, filter_params)
+        return (
+            f'SELECT "id" AS _ov_candidate_id FROM {_quote_identifier(self._name)} '
+            f"WHERE {predicate} "
+            f'ORDER BY "vector" {op} %s::vector LIMIT %s',
+            [*params, vector_text, budget],
+        )
+
+    def _dense_candidate_ctes(self, index_name, vector_text, budget, filters):
+        """Backend hook shared by dense recall and sparse/advanced reranking."""
+        collection = cast(_DenseCandidateCollection, self)
+        where, params = _build_where_clause(
+            collection._normalize_filter_date_times(filters), collection._array_fields
+        )
+        _, op = collection._resolve_distance_and_op(index_name)
+        sql, params = self._dense_candidate_query(
+            index_name, where, params, vector_text, op, budget
+        )
+        return [f"dense_candidates AS ({sql})"], params
+
+    def _candidate_query_sql(self, ctes, select):
+        return "WITH " + ", ".join(ctes) + " " + select
+
+    def _consume_candidate_rows(self, columns, rows, index_name):
+        return columns, rows
 
     def search_ranked(
         self,
@@ -505,24 +611,27 @@ class OpenGaussRetrievalMixin:
             for term, weight in sparse.items():
                 params.extend([term, weight])
         if has_dense:
-            ctes.append(
-                f'dense_candidates AS (SELECT "id" AS _ov_candidate_id FROM {table} '
-                f'WHERE {condition} AND "vector" IS NOT NULL '
-                f'ORDER BY "vector" {op} %s::vector LIMIT %s)'
+            dense_ctes, dense_params = self._dense_candidate_ctes(
+                index_name, vector_text, budget, filters
             )
-            params.extend([*filter_params, vector_text, budget])
+            ctes.extend(dense_ctes)
+            params.extend(dense_params)
             candidate_selects.append("SELECT _ov_candidate_id FROM dense_candidates")
         if has_sparse:
-            vector_guard = ' AND "vector" IS NOT NULL' if has_dense else ""
+            sparse_predicate, sparse_params = (
+                self._dense_filter_clause(op, where, filter_params)
+                if has_dense
+                else (condition, list(filter_params))
+            )
             ctes.append(
                 f"sparse_candidates AS (SELECT p.id AS _ov_candidate_id FROM {postings} p "
                 "JOIN query_sparse q ON p.term = q.term "
                 f'WHERE EXISTS (SELECT 1 FROM {table} WHERE "id" = p.id '
-                f"AND {condition}{vector_guard}) GROUP BY p.id "
+                f"AND {sparse_predicate}) GROUP BY p.id "
                 "HAVING SUM(p.weight * q.weight) > 0 "
                 "ORDER BY SUM(p.weight * q.weight) DESC, p.id LIMIT %s)"
             )
-            params.extend([*filter_params, budget])
+            params.extend([*sparse_params, budget])
             candidate_selects.append("SELECT _ov_candidate_id FROM sparse_candidates")
         ctes.append("candidates AS (" + " UNION ".join(candidate_selects) + ")")
         distance_sql = (
@@ -547,11 +656,14 @@ class OpenGaussRetrievalMixin:
         )
         # A semi-join keeps the outer projection unambiguous even if a user
         # column is named _ov_candidate_id; candidates are never fetched first.
-        sql = (
-            "WITH " + ", ".join(ctes) + f" SELECT {projection}, "
-            f"{distance_sql} AS _ov_dense_distance, {sparse_sql} AS _ov_sparse_score, "
-            f"{time_sql} AS _ov_decay_time FROM {table} "
-            f'WHERE {table}."id" IN (SELECT candidates._ov_candidate_id FROM candidates)'
+        sql = self._candidate_query_sql(
+            ctes,
+            (
+                f"SELECT {projection}, "
+                f"{distance_sql} AS _ov_dense_distance, {sparse_sql} AS _ov_sparse_score, "
+                f"{time_sql} AS _ov_decay_time FROM {table} "
+                f'WHERE {table}."id" IN (SELECT candidates._ov_candidate_id FROM candidates)'
+            ),
         )
         cursor = self._cursor()
         try:
@@ -560,6 +672,7 @@ class OpenGaussRetrievalMixin:
             cursor.execute(sql, params)
             columns = [desc[0] for desc in cursor.description]
             rows = cursor.fetchall()
+            columns, rows = self._consume_candidate_rows(columns, rows, index_name)
             self._conn.commit()
         except Exception:
             self._conn.rollback()

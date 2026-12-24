@@ -10,16 +10,17 @@ from openviking.observability.context import (
     reset_root_observability_context,
 )
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_tracker import get_task_tracker
-from openviking.service.task_work_index import bind_task_context_from_message
+from openviking.service.task.tracker import get_task_tracker
+from openviking.service.task.work_index import bind_task_context_from_message
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
 from openviking.telemetry.span_models import create_root_span_attributes
+from openviking.utils.model_aimd import model_admission_scope
 from openviking_cli.session.user_id import UserIdentifier
 
 if TYPE_CHECKING:
-    from openviking.service.session_service import SessionService
+    from openviking.service.session.service import SessionService
 
 
 class SessionCommitProcessor(DequeueHandlerBase):
@@ -75,15 +76,8 @@ class SessionCommitProcessor(DequeueHandlerBase):
                     user_id=ctx.user.user_id,
                 )
                 return True
-            processed = await session.resume_queued_commit(msg)
-            if not processed:
-                from openviking.storage.queuefs import QueueManager, get_queue_manager
-
-                await get_queue_manager().enqueue(
-                    QueueManager.SESSION_COMMIT,
-                    msg.to_dict(),
-                )
-            return processed
+            with model_admission_scope():
+                return await session.resume_queued_commit(msg)
         finally:
             reset_root_observability_context(root_context_token)
 
@@ -129,4 +123,4 @@ class SessionCommitProcessor(DequeueHandlerBase):
                 processed = await self._process(msg, ctx)
             except Exception as exc:
                 return ProcessResult.failed(str(exc))
-        return ProcessResult.success() if processed else ProcessResult.requeued()
+        return ProcessResult.success() if processed else ProcessResult.retry()

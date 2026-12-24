@@ -11,24 +11,31 @@ import {
   CompileShell,
 } from '#/features/workbench/compile/components/shared'
 import { SkillPicker } from '#/features/workbench/compile/components/skill-picker'
+import {
+  defaultSchedule,
+  ScheduleFields,
+} from '#/features/workbench/compile/components/schedule-fields'
 import type {
+  CompileConfig,
   CompileRequest,
   CompileTask,
+  UpdateSchedule,
 } from '#/features/workbench/compile/lib/api'
 import {
   createCompile,
+  fetchCompileConfig,
   fetchCompileTask,
+  isCompileName,
   lookupSubmission,
+  normalizeCompileName,
+  saveCompileSchedule,
+  updateCompileConfig,
 } from '#/features/workbench/compile/lib/api'
 import {
   compileCommand,
   parseArgs,
 } from '#/features/workbench/compile/lib/commands'
 import { isRejectedCompileSubmission } from '#/features/workbench/compile/lib/errors'
-import {
-  clearCompileHandoff,
-  readCompileHandoff,
-} from '#/features/workbench/compile/lib/handoff'
 import {
   locationLabel,
   sourceUris,
@@ -53,8 +60,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '#/shared/ui/dialog'
+import { Input } from '#/shared/ui/input'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '#/shared/ui/sheet'
 import { Textarea } from '#/shared/ui/textarea'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router'
 import { EyeIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -79,18 +88,38 @@ function readDraft(key: string): Draft {
 export function CompileForm({
   fromTask,
   sourceUri,
+  target,
+  compileName,
+  onClose,
 }: {
   fromTask?: string
   sourceUri?: string
+  target?: string
+  compileName?: string
+  onClose?: () => void
 }) {
   const { t } = useTranslation('compile'),
     navigate = useNavigate()
   const { identityScopeKey, connection } = useAppConnection()
   const userResourceRoot = `viking://user/${connection.userId || 'default'}/resources/`
-  const draftKey = `compile-draft:${identityScopeKey}`,
-    submissionKey = `compile-submission:${identityScopeKey}`
-  const [handoff] = useState(() => readCompileHandoff(identityScopeKey))
+  const draftScope = onClose
+    ? `${identityScopeKey}:folder:${sourceUri}`
+    : identityScopeKey
+  const draftKey = `compile-draft:${draftScope}`,
+    submissionKey = `compile-submission:${draftScope}`
+  const configId = compileName ?? target
+  const queryClient = useQueryClient()
+  const [autoUpdate, setAutoUpdate] = useState(false)
+  const [planName, setPlanName] = useState('')
+  const [schedule, setSchedule] = useState<UpdateSchedule>(defaultSchedule)
+  const config = useQuery({
+    queryKey: ['compile-config', identityScopeKey, configId],
+    queryFn: ({ signal }) => fetchCompileConfig(configId!, signal),
+    enabled: !!configId,
+    staleTime: 0,
+  })
   const [recoverKey, setRecoverKey] = useState(() => {
+    if (configId) return null
     try {
       return sessionStorage.getItem(submissionKey)
     } catch {
@@ -99,32 +128,20 @@ export function CompileForm({
   })
   const [savedDraft] = useState(() => readDraft(draftKey))
   const [draftStarted, setDraftStarted] = useState(
-    () => !!(recoverKey || handoff || fromTask || sourceUri),
+    () => !!(recoverKey || fromTask || (sourceUri && !onClose)),
   )
-  useEffect(() => {
-    clearCompileHandoff()
-  }, [])
   const [draft, setDraft] = useState(() =>
-    recoverKey
-      ? savedDraft
-      : handoff
-        ? {
-            skill: handoff.skill || '',
-            sources: handoff.from?.join('\n') || '',
-            to: handoff.to || '',
-            instruction: handoff.instruction || '',
-          }
-        : fromTask
-          ? savedDraft
-          : {
-              ...empty,
-              sources: sourceUri || userResourceRoot.replace(/\/$/, ''),
-            },
+    configId
+      ? { ...empty, to: target ?? '' }
+      : recoverKey || fromTask
+        ? savedDraft
+        : {
+            ...empty,
+            sources: sourceUri || userResourceRoot.replace(/\/$/, ''),
+          },
   )
-  const [args, setArgs] = useState(
-      !recoverKey && handoff?.args ? JSON.stringify(handoff.args, null, 2) : '',
-    ),
-    [preview, setPreview] = useState(false)
+  const [args, setArgs] = useState('')
+  const [preview, setPreview] = useState(false)
   const [locationRevision, setLocationRevision] = useState(0)
   const capability = useCompileCapability()
   const [error, setError] = useState<unknown>(null),
@@ -134,6 +151,10 @@ export function CompileForm({
   const submission = useRef<{ key: string; request: CompileRequest } | null>(
     null,
   )
+  const scheduleSave = useRef<{
+    key: string
+    controller: AbortController
+  } | null>(null)
   const mounted = useRef(true),
     completed = useRef(false),
     filled = useRef(false)
@@ -141,6 +162,7 @@ export function CompileForm({
     mounted.current = true
     return () => {
       mounted.current = false
+      scheduleSave.current?.controller.abort()
     }
   }, [])
   useBlocker({
@@ -151,14 +173,28 @@ export function CompileForm({
     enableBeforeUnload: () => !completed.current && !!args.trim(),
   })
   useEffect(() => {
-    if (completed.current || !draftStarted) return
+    if (completed.current || !draftStarted || configId) return
     try {
       localStorage.setItem(draftKey, JSON.stringify(draft))
       setSavingError(false)
     } catch {
       setSavingError(true)
     }
-  }, [draft, draftKey, draftStarted])
+  }, [draft, draftKey, draftStarted, configId])
+  useEffect(() => {
+    if (!config.isSuccess || !config.isFetchedAfterMount || filled.current)
+      return
+    filled.current = true
+    setDraft({
+      skill: config.data.skill,
+      sources: config.data.from.join('\n'),
+      to: config.data.to,
+      instruction: config.data.instruction || '',
+    })
+    setAutoUpdate(config.data.auto_update)
+    setSchedule(config.data.update_schedule || defaultSchedule)
+    setLocationRevision((value) => value + 1)
+  }, [config.data, config.isSuccess, config.isFetchedAfterMount])
   const skills = useCompileSkills()
   const original = useQuery({
     queryKey: ['compile-task', identityScopeKey, fromTask],
@@ -205,9 +241,19 @@ export function CompileForm({
         ? t('invalidUri')
         : '',
     to: targetError(draft.to.trim()) ? t(targetError(draft.to.trim())!) : '',
+    name:
+      configId || !autoUpdate
+        ? ''
+        : !planName.trim()
+          ? t('schedule.nameRequired')
+          : !isCompileName(normalizeCompileName(planName))
+            ? t('schedule.nameInvalid')
+            : '',
     args: (() => {
       try {
-        parseArgs(args)
+        const parsed = parseArgs(args)
+        if (parsed && ('auto_update' in parsed || 'update_schedule' in parsed))
+          return t('schedule.reservedArgs')
         return ''
       } catch {
         return t('argsError')
@@ -264,28 +310,58 @@ export function CompileForm({
       ...(draft.instruction.trim()
         ? { instruction: draft.instruction.trim() }
         : {}),
-      ...(parsed ? { args: parsed } : {}),
+      ...(parsed || autoUpdate
+        ? {
+            args: {
+              ...parsed,
+              ...(autoUpdate
+                ? { auto_update: true, update_schedule: schedule }
+                : {}),
+            },
+          }
+        : {}),
     }
   }
   function isCurrent() {
     return mounted.current
   }
-  async function finish(task: CompileTask) {
+  async function finish(
+    result: CompileTask | CompileConfig | { compile_name: string },
+  ) {
     if (!isCurrent()) return
     completed.current = true
-    try {
-      localStorage.removeItem(draftKey)
-      sessionStorage.removeItem(submissionKey)
-    } catch {
-      /* storage is optional */
+    if (!configId) {
+      try {
+        localStorage.removeItem(draftKey)
+        sessionStorage.removeItem(submissionKey)
+      } catch {
+        /* storage is optional */
+      }
     }
-    await navigate({
-      to: '/compile/tasks/$taskId',
-      params: { taskId: task.task_id },
-    })
+    if ('task_id' in result) {
+      await navigate({
+        to: '/compile/tasks/$taskId',
+        params: { taskId: result.task_id },
+      })
+    } else {
+      await queryClient.invalidateQueries({
+        queryKey: ['compile-configs', identityScopeKey],
+      })
+      await queryClient.invalidateQueries({
+        queryKey: ['compile-config', identityScopeKey],
+        refetchType: 'none',
+      })
+      toast.success(t('schedule.saved'))
+      await navigate({ to: '/compile', search: { tab: 'schedules' } })
+    }
   }
   async function submit() {
-    if (busy) return
+    if (
+      busy ||
+      (configId &&
+        (!config.data || !config.isFetchedAfterMount || config.isError))
+    )
+      return
     setError(null)
     const restoredKey = submission.current ? null : recoverKey
     setBusy(true)
@@ -307,6 +383,24 @@ export function CompileForm({
           throw new Error(t('expiredSubmission'))
       }
       if (!submission.current && !validate()) return
+      if (configId) {
+        const body = request()
+        const saved = config.data!
+        await finish(
+          await updateCompileConfig({
+            ...(saved.compile_name
+              ? { compile_name: saved.compile_name, args: saved.args }
+              : {}),
+            to: saved.to,
+            from: body.from,
+            skill: body.skill,
+            instruction: draft.instruction.trim() || null,
+            auto_update: autoUpdate,
+            update_schedule: autoUpdate ? schedule : null,
+          }),
+        )
+        return
+      }
       const checked = await capability.refetch()
       if (!isCurrent() || checked.isError || !checked.data?.can_create) return
       if (!submission.current && !restoredKey) {
@@ -329,6 +423,23 @@ export function CompileForm({
         }
         if (!isCurrent()) return
       }
+      if (autoUpdate && !submission.current && !restoredKey) {
+        // Saving a plan creates no task submission to recover by idempotency key.
+        const controller = new AbortController()
+        const key =
+          scheduleSave.current?.key ?? `${Date.now()}:${createRandomUuid()}`
+        scheduleSave.current = { key, controller }
+        await finish(
+          await saveCompileSchedule(
+            request(),
+            normalizeCompileName(planName),
+            key,
+            controller.signal,
+          ),
+        )
+        scheduleSave.current = null
+        return
+      }
       const body = submission.current?.request || request()
       if (!submission.current)
         submission.current = {
@@ -348,6 +459,7 @@ export function CompileForm({
         const definite = isRejectedCompileSubmission(cause)
         if (definite && !restoredKey) {
           submission.current = null
+          scheduleSave.current = null
           setRecoverKey(null)
           try {
             sessionStorage.removeItem(submissionKey)
@@ -387,9 +499,28 @@ export function CompileForm({
     ['mySkills', skills.mine],
     ['sharedSkills', skills.shared],
   ] as const
-  return (
-    <CompileShell title={t('new')}>
-      <CapabilityNotice capability={capability} />
+  const title = t(configId ? 'schedule.edit' : 'new')
+  const content = (
+    <>
+      {!configId && <CapabilityNotice capability={capability} />}
+      {configId && !config.isFetchedAfterMount && !config.isError && (
+        <p role="status">{t('loading')}</p>
+      )}
+      {configId && config.isError && (
+        <CompileError
+          error={config.error}
+          retry={() => void config.refetch()}
+        />
+      )}
+      {configId && config.data?.last_error && (
+        <div role="status" className="break-words text-sm text-destructive">
+          <p>{t('schedule.lastRunFailed')}</p>
+          <details className="mt-2">
+            <summary className="cursor-pointer">{t('errors.details')}</summary>
+            <p className="mt-1 whitespace-pre-wrap">{config.data.last_error}</p>
+          </details>
+        </div>
+      )}
       {recoverKey && (
         <Button
           variant="outline"
@@ -429,26 +560,33 @@ export function CompileForm({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">{t('formIntro')}</p>
-          {!draftStarted && Object.values(savedDraft).some(Boolean) && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={busy || uncertain}
-              onClick={() => {
-                setDraft(savedDraft)
-                setDraftStarted(true)
-                setAttempted(false)
-                setError(null)
-                setLocationRevision((value) => value + 1)
-              }}
-            >
-              {t('restoreDraft')}
-            </Button>
-          )}
+          {!configId &&
+            !draftStarted &&
+            Object.values(savedDraft).some(Boolean) && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy || uncertain}
+                onClick={() => {
+                  setDraft(savedDraft)
+                  setDraftStarted(true)
+                  setAttempted(false)
+                  setError(null)
+                  setLocationRevision((value) => value + 1)
+                }}
+              >
+                {t('restoreDraft')}
+              </Button>
+            )}
         </div>
         <fieldset
-          disabled={busy || uncertain}
+          disabled={
+            busy ||
+            uncertain ||
+            (!!configId &&
+              (!config.data || !config.isFetchedAfterMount || config.isError))
+          }
           className="space-y-6 rounded-xl border bg-card p-5 disabled:opacity-60 sm:p-6"
         >
           <section className="space-y-2">
@@ -576,6 +714,7 @@ export function CompileForm({
             attempted={attempted}
             sourceError={fieldErrors.sources}
             destinationError={fieldErrors.to}
+            targetReadOnly={!!configId}
           />
           <section className="space-y-2">
             <label
@@ -595,22 +734,59 @@ export function CompileForm({
               onChange={(e) => update('instruction', e.target.value)}
             />
           </section>
-          <details id="compile-advanced" className="border-t pt-4">
-            <summary className="cursor-pointer rounded text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
-              {t('advanced')}
-            </summary>
-            <ArgsEditor
-              value={args}
-              onChange={(value) => {
-                setDraftStarted(true)
-                setArgs(value)
-              }}
-            />
-            <p className="mt-2 text-xs text-muted-foreground">
-              {t('argsHint')}
-            </p>
-            {fieldError('args')}
-          </details>
+          <ScheduleFields
+            enabled={autoUpdate}
+            schedule={schedule}
+            onEnabled={setAutoUpdate}
+            onChange={setSchedule}
+          />
+          {autoUpdate && !configId && (
+            <section className="space-y-2">
+              <label
+                htmlFor="compile-name"
+                className="block text-sm font-medium"
+              >
+                {t('schedule.name')}
+              </label>
+              <Input
+                id="compile-name"
+                value={planName}
+                maxLength={64}
+                aria-invalid={attempted && !!fieldErrors.name}
+                aria-describedby={
+                  attempted && fieldErrors.name
+                    ? 'error-name'
+                    : 'compile-name-hint'
+                }
+                onChange={(event) => setPlanName(event.target.value)}
+              />
+              <p
+                id="compile-name-hint"
+                className="text-xs text-muted-foreground"
+              >
+                {t('schedule.nameHint')}
+              </p>
+              {fieldError('name')}
+            </section>
+          )}
+          {!configId && (
+            <details id="compile-advanced" className="border-t pt-4">
+              <summary className="cursor-pointer rounded text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
+                {t('advanced')}
+              </summary>
+              <ArgsEditor
+                value={args}
+                onChange={(value) => {
+                  setDraftStarted(true)
+                  setArgs(value)
+                }}
+              />
+              <p className="mt-2 text-xs text-muted-foreground">
+                {t('argsHint')}
+              </p>
+              {fieldError('args')}
+            </details>
+          )}
         </fieldset>
         <div className="sticky bottom-0 space-y-3 border-t bg-background py-4">
           {draft.skill && sourceUris(draft.sources).length > 0 && draft.to && (
@@ -624,69 +800,121 @@ export function CompileForm({
               })}
             </p>
           )}
-          {draftStarted && (
+          {!configId && draftStarted && (
             <p className="text-xs text-muted-foreground">
               {t(savingError ? 'storageFailed' : 'draft')}
             </p>
           )}
           <div className="flex flex-wrap justify-between gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                try {
-                  if (!validate()) return
-                  const body = request()
-                  void copyTextToClipboard(compileCommand(body))
-                    .then(() => toast.success(t('copied')))
-                    .catch(setError)
-                } catch (cause) {
-                  setError(cause)
-                }
-              }}
-            >
-              {t('copyCommand')}
-            </Button>
-            <div className="flex gap-2">
+            {!configId && (
               <Button
                 type="button"
-                variant="ghost"
-                disabled={busy || uncertain}
+                variant="outline"
+                disabled={autoUpdate}
                 onClick={() => {
-                  setDraftStarted(true)
-                  setDraft(empty)
-                  setLocationRevision((value) => value + 1)
-                  setArgs('')
-                  setAttempted(false)
-                  setError(null)
-                  setPreview(false)
-                  submission.current = null
-                  filled.current = true
-                  setRecoverKey(null)
                   try {
-                    sessionStorage.removeItem(submissionKey)
-                  } catch {
-                    /* optional */
+                    if (!validate()) return
+                    const body = request()
+                    void copyTextToClipboard(compileCommand(body))
+                      .then(() => toast.success(t('copied')))
+                      .catch(setError)
+                  } catch (cause) {
+                    setError(cause)
                   }
                 }}
               >
-                {t('clear')}
+                {t('copyCommand')}
               </Button>
+            )}
+            <div className="flex gap-2">
+              {!configId && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={busy || uncertain}
+                  onClick={() => {
+                    setAutoUpdate(false)
+                    setPlanName('')
+                    setSchedule(defaultSchedule)
+                    setDraftStarted(true)
+                    setDraft(empty)
+                    setLocationRevision((value) => value + 1)
+                    setArgs('')
+                    setAttempted(false)
+                    setError(null)
+                    setPreview(false)
+                    submission.current = null
+                    scheduleSave.current = null
+                    filled.current = true
+                    setRecoverKey(null)
+                    try {
+                      sessionStorage.removeItem(submissionKey)
+                    } catch {
+                      /* optional */
+                    }
+                  }}
+                >
+                  {t('clear')}
+                </Button>
+              )}
               <Button
                 type="submit"
                 disabled={
                   busy ||
-                  (!recoverKey &&
-                    !uncertain &&
-                    (capability.isError || !capability.data?.can_create))
+                  (configId
+                    ? !config.data ||
+                      !config.isFetchedAfterMount ||
+                      config.isError
+                    : !recoverKey &&
+                      !uncertain &&
+                      (capability.isError || !capability.data?.can_create))
                 }
               >
-                {t(busy ? 'submitting' : uncertain ? 'retry' : 'start')}
+                {t(
+                  busy
+                    ? 'submitting'
+                    : uncertain
+                      ? 'retry'
+                      : configId || autoUpdate
+                        ? 'schedule.save'
+                        : 'start',
+                )}
               </Button>
             </div>
           </div>
         </div>
       </form>
-    </CompileShell>
+    </>
   )
+  if (onClose) {
+    return (
+      <Sheet
+        open
+        onOpenChange={(open, event) => {
+          if (open) return
+          if (
+            busy ||
+            ((args.trim() || savingError) && !window.confirm(t('leave')))
+          ) {
+            event.cancel()
+            return
+          }
+          onClose()
+        }}
+      >
+        <SheetContent
+          data-workbench-overlay
+          className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-3xl"
+        >
+          <SheetHeader className="shrink-0 border-b px-6 py-5 pr-14">
+            <SheetTitle className="text-lg">{title}</SheetTitle>
+          </SheetHeader>
+          <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
+            {content}
+          </div>
+        </SheetContent>
+      </Sheet>
+    )
+  }
+  return <CompileShell title={title}>{content}</CompileShell>
 }

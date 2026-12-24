@@ -31,7 +31,11 @@ import type {
 import { GatewayError } from '#/features/admin/gateway/lib/api'
 import { gatewayDocsUrl } from '#/features/admin/gateway/lib/client-guides'
 import type { Translate } from '#/features/admin/gateway/lib/localize'
-import { UPSTREAM_DEFAULTS } from '#/features/admin/gateway/lib/upstream-schema'
+import { PROVIDERS } from '#/features/admin/gateway/lib/provider-catalog'
+import {
+  UPSTREAM_DEFAULTS,
+  toUpstreamInput,
+} from '#/features/admin/gateway/lib/upstream-schema'
 
 const api = vi.hoisted(() => ({
   getAccess: vi.fn(),
@@ -41,6 +45,7 @@ const api = vi.hoisted(() => ({
   saveUpstream: vi.fn(),
   deleteUpstream: vi.fn(),
   testUpstream: vi.fn(),
+  fetchUpstreamModels: vi.fn(),
 }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 
@@ -83,7 +88,7 @@ const openai: Upstream = {
   ...UPSTREAM_DEFAULTS,
   id: 'u1',
   revision: 3,
-  name: 'OpenAI',
+  name: 'OpenAI prod',
   base_url: 'https://api.openai.com/v1',
   vendor: 'openai',
   models: ['gpt-5', 'gpt-5-mini', 'gpt-4.1', 'o3'],
@@ -94,6 +99,7 @@ const openai: Upstream = {
 }
 const claude: Upstream = {
   ...UPSTREAM_DEFAULTS,
+  priority: 0,
   id: 'u2',
   revision: 1,
   name: 'Claude',
@@ -105,6 +111,7 @@ const claude: Upstream = {
 }
 const ark: Upstream = {
   ...UPSTREAM_DEFAULTS,
+  priority: 0,
   id: 'u3',
   revision: 1,
   name: 'Ark',
@@ -130,7 +137,13 @@ function gatewayKey(id: string, upstreamIds: string[]): GatewayKey {
   }
 }
 
-const FORBIDDEN_FIELDS = ['id', 'revision', 'has_api_key', 'header_names']
+const FORBIDDEN_FIELDS = [
+  'id',
+  'revision',
+  'has_api_key',
+  'header_names',
+  'priority',
+]
 
 /** The body of the last `saveUpstream` call, checked to be a complete input. */
 function lastSavedBody(): UpstreamInput {
@@ -191,17 +204,30 @@ const baseUrlInput = () =>
 const useDefaultButton = () =>
   screen.queryByRole('button', { name: /upstreams\.form\.baseUrl\.useDefault/ })
 
-async function chooseVendor(vendor: string) {
+/** Picks a provider by its catalog name, or part of it. */
+async function chooseProvider(name: string | RegExp) {
   fireEvent.click(
-    screen.getByRole('combobox', { name: 'upstreams.form.vendor.label' }),
+    screen.getByRole('combobox', { name: 'upstreams.form.provider.label' }),
   )
-  const option = await screen.findByRole('option', {
-    name: `enums.vendor.${vendor}`,
-  })
+  const option = await screen.findByRole('option', { name })
   // Base UI selects only the highlighted option; hovering highlights it.
   fireEvent.mouseMove(option)
   fireEvent.click(option)
 }
+
+const chooseCustom = () => chooseProvider(/^upstreams\.form\.provider\.custom/)
+
+const modelsUrlInput = () =>
+  screen.getByLabelText<HTMLInputElement>('upstreams.form.modelsUrl.label')
+
+/** Opens the Advanced part of the first section, the endpoint. */
+const openEndpointDetails = () =>
+  fireEvent.click(screen.getAllByText('field.advanced')[0])
+
+const enterText = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label, { exact: false }), {
+    target: { value },
+  })
 
 const rowOf = (name: string) => {
   const row = screen.getByText(name).closest('tr')
@@ -245,9 +271,9 @@ afterEach(cleanup)
 describe('UpstreamsPage', () => {
   it('summarizes each upstream', async () => {
     renderAt('/admin/gateway/upstreams')
-    await screen.findByText('OpenAI')
+    await screen.findByText('OpenAI prod')
 
-    const first = rowOf('OpenAI')
+    const first = rowOf('OpenAI prod')
     expect(first.getByText('api.openai.com')).toBeTruthy()
     expect(first.getByText('gpt-5')).toBeTruthy()
     expect(first.queryByText('o3')).toBeNull()
@@ -257,7 +283,10 @@ describe('UpstreamsPage', () => {
       expect(first.getByText('upstreams.usedBy')).toBeTruthy(),
     )
 
+    // The provider comes from the base URL, whatever the vendor says.
+    expect(first.getAllByText('OpenAI').length).toBeGreaterThan(0)
     const passthrough = rowOf('Claude')
+    expect(passthrough.getAllByText('Anthropic').length).toBeGreaterThan(0)
     expect(passthrough.getByText('upstreams.models.any')).toBeTruthy()
     expect(passthrough.getByText('enums.authMode.passthrough')).toBeTruthy()
     expect(
@@ -265,6 +294,7 @@ describe('UpstreamsPage', () => {
     ).toBeNull()
 
     const blocked = rowOf('Ark')
+    expect(blocked.getByText('upstreams.form.provider.custom')).toBeTruthy()
     expect(blocked.getByText('upstreams.credentials.keyMissing')).toBeTruthy()
     expect(blocked.getByText('upstreams.credentials.blocked')).toBeTruthy()
     expect(blocked.getByText('upstreams.notUsed')).toBeTruthy()
@@ -287,7 +317,7 @@ describe('UpstreamsPage', () => {
     )
     renderAt('/admin/gateway/upstreams')
     const toggle = await screen.findByRole('switch', {
-      name: 'upstreams.toggle.disable OpenAI',
+      name: 'upstreams.toggle.disable OpenAI prod',
     })
     fireEvent.click(toggle)
 
@@ -299,7 +329,6 @@ describe('UpstreamsPage', () => {
       headers: { 'OpenAI-Organization': '' },
       models: openai.models,
       aliases: openai.aliases,
-      priority: 5,
     })
     expect(toggle.getAttribute('aria-checked')).toBe('false')
 
@@ -320,7 +349,7 @@ describe('UpstreamsPage', () => {
     )
     renderAt('/admin/gateway/upstreams')
     const first = await screen.findByRole('switch', {
-      name: 'upstreams.toggle.disable OpenAI',
+      name: 'upstreams.toggle.disable OpenAI prod',
     })
     const second = screen.getByRole('switch', {
       name: 'upstreams.toggle.disable Claude',
@@ -353,10 +382,12 @@ describe('UpstreamsPage', () => {
     const { append_endpoint_path: _, ...legacy } = openai
     api.listUpstreams.mockResolvedValue([legacy as Upstream, claude, ark])
     renderAt('/admin/gateway/upstreams')
-    await screen.findByText('OpenAI')
+    await screen.findByText('OpenAI prod')
 
     fireEvent.click(
-      rowOf('OpenAI').getByRole('button', { name: 'upstreams.test.action' }),
+      rowOf('OpenAI prod').getByRole('button', {
+        name: 'upstreams.test.action',
+      }),
     )
     await waitFor(() =>
       expect(api.testUpstream).toHaveBeenCalledWith(expect.anything(), 'u1'),
@@ -401,10 +432,12 @@ describe('UpstreamsPage', () => {
       { ...openai, append_endpoint_path: false },
     ])
     renderAt('/admin/gateway/upstreams')
-    await screen.findByText('OpenAI')
+    await screen.findByText('OpenAI prod')
 
     fireEvent.click(
-      rowOf('OpenAI').getByRole('button', { name: 'upstreams.test.action' }),
+      rowOf('OpenAI prod').getByRole('button', {
+        name: 'upstreams.test.action',
+      }),
     )
     await screen.findByText('upstreams.test.dialog.exactEndpoint')
     expect(api.testUpstream).not.toHaveBeenCalled()
@@ -427,10 +460,12 @@ describe('UpstreamsPage', () => {
       reason: 'upstream_unavailable',
     })
     renderAt('/admin/gateway/upstreams')
-    await screen.findByText('OpenAI')
+    await screen.findByText('OpenAI prod')
 
     fireEvent.click(
-      rowOf('OpenAI').getByRole('button', { name: 'upstreams.test.action' }),
+      rowOf('OpenAI prod').getByRole('button', {
+        name: 'upstreams.test.action',
+      }),
     )
 
     await screen.findByText('upstreams.test.result.unreachable')
@@ -480,10 +515,12 @@ describe('UpstreamsPage', () => {
           response,
         })
       renderAt('/admin/gateway/upstreams')
-      await screen.findByText('OpenAI')
+      await screen.findByText('OpenAI prod')
 
       fireEvent.click(
-        rowOf('OpenAI').getByRole('button', { name: 'upstreams.test.action' }),
+        rowOf('OpenAI prod').getByRole('button', {
+          name: 'upstreams.test.action',
+        }),
       )
       await screen.findByText('upstreams.test.result.connected')
       fireEvent.click(
@@ -500,6 +537,7 @@ describe('UpstreamsPage', () => {
 
   it('deletes an unused upstream after confirmation', async () => {
     api.deleteUpstream.mockResolvedValue({ deleted: true })
+    const invalidated = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
     renderAt('/admin/gateway/upstreams')
     await screen.findByText('Ark')
 
@@ -511,17 +549,27 @@ describe('UpstreamsPage', () => {
     await waitFor(() => expect(api.deleteUpstream).toHaveBeenCalledTimes(1))
     expect(api.deleteUpstream.mock.lastCall?.[1]).toBe('u3')
     expect(toast.success).toHaveBeenCalledWith('upstreams.toast.deleted Ark')
+    // Cost estimates are priced from upstreams, so they refresh with the list.
+    await waitFor(() => {
+      const resources = invalidated.mock.calls.map(
+        ([filters]) => filters?.queryKey?.[2],
+      )
+      expect(resources).toEqual(
+        expect.arrayContaining(['upstreams', 'overview', 'logs']),
+      )
+    })
+    invalidated.mockRestore()
   })
 
   it('explains deleting an upstream that keys use', async () => {
     renderAt('/admin/gateway/upstreams')
-    await screen.findByText('OpenAI')
+    await screen.findByText('OpenAI prod')
     await waitFor(() =>
-      expect(rowOf('OpenAI').getByText('upstreams.usedBy')).toBeTruthy(),
+      expect(rowOf('OpenAI prod').getByText('upstreams.usedBy')).toBeTruthy(),
     )
 
     fireEvent.click(
-      rowOf('OpenAI').getByRole('button', { name: 'actions.more' }),
+      rowOf('OpenAI prod').getByRole('button', { name: 'actions.more' }),
     )
     const item = (await screen.findByText('upstreams.delete.action')).closest(
       '[role="menuitem"]',
@@ -531,11 +579,267 @@ describe('UpstreamsPage', () => {
   })
 })
 
+describe('upstream routing order', () => {
+  const ordered: Upstream[] = ['Zulu', 'Alpha', 'Middle'].map(
+    (name, index) => ({
+      ...openai,
+      id: `u${index + 1}`,
+      name,
+      priority: 3 - index,
+      models: index === 0 ? [] : ['gpt-5'],
+    }),
+  )
+  const handle = (name: string) =>
+    screen.getByRole('button', { name: `upstreams.order.handle ${name}` })
+  const rowNames = () =>
+    screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getByRole('link').textContent)
+  const savedPriorities = () =>
+    api.saveUpstream.mock.calls.map(([, id, body]) => [id, body.priority])
+
+  beforeEach(() => {
+    api.listUpstreams.mockResolvedValue([...ordered].reverse())
+    api.listKeys.mockResolvedValue([])
+  })
+
+  it('shows routing order and the shadow warning without a priority column', async () => {
+    renderAt('/admin/gateway/upstreams')
+    await screen.findByText('Zulu')
+    expect(rowNames()).toEqual(['Zulu', 'Alpha', 'Middle'])
+    expect(screen.queryByText('upstreams.columns.priority')).toBeNull()
+    const warnings = screen.getAllByText('upstreams.models.shadow')
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0].closest('tr')?.textContent).toContain('Zulu')
+  })
+
+  it('moves by keyboard and saves only changed rows', async () => {
+    renderAt('/admin/gateway/upstreams')
+    await screen.findByText('Zulu')
+    fireEvent.keyDown(handle('Alpha'), { key: 'ArrowUp' })
+    await waitFor(() =>
+      expect(savedPriorities()).toEqual([
+        ['u2', 3],
+        ['u1', 2],
+      ]),
+    )
+  })
+
+  it('shows an error and reloads the list when a save fails', async () => {
+    api.saveUpstream.mockRejectedValueOnce(new GatewayError('unavailable', 503))
+    renderAt('/admin/gateway/upstreams')
+    await screen.findByText('Zulu')
+    fireEvent.keyDown(handle('Alpha'), { key: 'ArrowUp' })
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(api.listUpstreams).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(rowNames()).toEqual(['Zulu', 'Alpha', 'Middle']))
+  })
+
+  it('moves by dragging the handle onto another row', async () => {
+    renderAt('/admin/gateway/upstreams')
+    await screen.findByText('Zulu')
+    const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn() }
+    const target = handle('Zulu').closest('tr')!
+    fireEvent.dragStart(handle('Middle'), { dataTransfer })
+    fireEvent.dragOver(target, { dataTransfer })
+    fireEvent.drop(target, { dataTransfer })
+    await waitFor(() =>
+      expect(savedPriorities()).toEqual([
+        ['u3', 3],
+        ['u1', 2],
+        ['u2', 1],
+      ]),
+    )
+  })
+
+  it('moves from the row menu, with Move up disabled on the first row', async () => {
+    renderAt('/admin/gateway/upstreams')
+    await screen.findByText('Zulu')
+    fireEvent.click(
+      within(handle('Zulu').closest('tr')!).getByRole('button', {
+        name: 'actions.more',
+      }),
+    )
+    const up = await screen.findByRole('menuitem', {
+      name: 'upstreams.order.moveUp',
+    })
+    expect(up.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: 'upstreams.order.moveDown' }),
+    )
+    await waitFor(() =>
+      expect(savedPriorities()).toEqual([
+        ['u2', 3],
+        ['u1', 2],
+      ]),
+    )
+  })
+})
+
 describe('UpstreamEditor', () => {
+  it('fetches with saved settings and merges selected models into the draft before saving', async () => {
+    api.listUpstreams.mockResolvedValue([
+      { ...openai, models: ['manual-model'] },
+    ])
+    api.fetchUpstreamModels.mockResolvedValue({
+      ok: true,
+      kind: 'models',
+      reason: 'passed',
+      models: ['manual-model', 'gpt-new', 'skip-this'],
+      truncated: true,
+    })
+    renderAt('/admin/gateway/upstreams/u1')
+    await screen.findByLabelText('upstreams.form.name.label')
+    fireEvent.change(screen.getByLabelText('upstreams.form.name.label'), {
+      target: { value: 'Updated name' },
+    })
+    expect(screen.getByText('upstreams.fetchModels.savedOnly')).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'upstreams.fetchModels.action' }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    expect(
+      await within(dialog).findByText('upstreams.fetchModels.truncated'),
+    ).toBeTruthy()
+    expect(api.fetchUpstreamModels).toHaveBeenCalledWith(
+      expect.anything(),
+      'u1',
+    )
+    const add = within(dialog).getByRole('button', {
+      name: 'upstreams.fetchModels.add',
+    })
+    expect(add.hasAttribute('disabled')).toBe(true)
+    for (const model of ['manual-model', 'gpt-new'])
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: model }))
+    fireEvent.click(add)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByText('gpt-new')).toBeTruthy()
+    expect(screen.queryByText('skip-this')).toBeNull()
+    expect(api.saveUpstream).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
+    await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
+    expect(lastSavedBody()).toMatchObject({
+      name: 'Updated name',
+      models: ['manual-model', 'gpt-new'],
+    })
+  })
+
+  it.each([
+    ['new', undefined, 'upstreams.fetchModels.unsaved'],
+    ['u1', { auth_mode: 'passthrough' }, 'upstreams.test.passthrough'],
+    ['u1', { has_api_key: false }, 'upstreams.test.noKey'],
+    [
+      'u1',
+      { append_endpoint_path: false },
+      'upstreams.fetchModels.exactEndpoint',
+    ],
+  ])(
+    'explains why model fetching is disabled: %s %j',
+    async (id, settings, reason) => {
+      if (settings)
+        api.listUpstreams.mockResolvedValue([{ ...openai, ...settings }])
+      renderAt(`/admin/gateway/upstreams/${id}`)
+      const button = await screen.findByRole('button', {
+        name: 'upstreams.fetchModels.action',
+      })
+      expect(button.hasAttribute('disabled')).toBe(true)
+      expect(button.closest('[title]')?.getAttribute('title')).toBe(reason)
+      fireEvent.click(button)
+      expect(api.fetchUpstreamModels).not.toHaveBeenCalled()
+    },
+  )
+
+  it('lists models on an exact endpoint with models_url and keeps it on save', async () => {
+    const models_url = 'https://api.example.com/v1/models'
+    api.listUpstreams.mockResolvedValue([
+      { ...openai, append_endpoint_path: false, models_url },
+    ])
+    renderAt('/admin/gateway/upstreams/u1')
+    const button = await screen.findByRole('button', {
+      name: 'upstreams.fetchModels.action',
+    })
+    expect(button.hasAttribute('disabled')).toBe(false)
+    fireEvent.change(screen.getByLabelText('upstreams.form.name.label'), {
+      target: { value: 'Renamed' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
+    await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
+    expect(lastSavedBody()).toMatchObject({ name: 'Renamed', models_url })
+  })
+
+  it.each([
+    ['models_unavailable', 'upstreams.fetchModels.unavailable'],
+    ['invalid_response', 'upstreams.fetchModels.invalidResponse'],
+    ['rate_limited', 'upstreams.test.explain.rateLimited'],
+    ['upstream_key_rejected', 'upstreams.test.explain.auth'],
+    ['upstream_unavailable', 'upstreams.test.explain.unreachable'],
+  ])('explains a model-list failure: %s', async (reason, message) => {
+    api.fetchUpstreamModels.mockResolvedValue({
+      ok: false,
+      kind: 'models',
+      reason,
+      models: [],
+    })
+    renderAt('/admin/gateway/upstreams/u1')
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'upstreams.fetchModels.action',
+      }),
+    )
+    expect(await screen.findByText(message)).toBeTruthy()
+  })
+
+  it('leaves the draft unchanged when the model list is empty', async () => {
+    api.fetchUpstreamModels.mockResolvedValue({
+      ok: true,
+      kind: 'models',
+      reason: 'passed',
+      models: [],
+    })
+    renderAt('/admin/gateway/upstreams/u1')
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'upstreams.fetchModels.action',
+      }),
+    )
+    expect(await screen.findByText('upstreams.fetchModels.empty')).toBeTruthy()
+    expect(
+      screen
+        .getByRole('button', { name: 'upstreams.fetchModels.add' })
+        .hasAttribute('disabled'),
+    ).toBe(true)
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'actions.cancel',
+      }),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(
+      screen
+        .getByRole('button', { name: 'actions.save' })
+        .hasAttribute('disabled'),
+    ).toBe(true)
+  })
+
+  it('saves the failover switch for an upstream stored without it', async () => {
+    const { failover: _, ...legacy } = openai
+    api.listUpstreams.mockResolvedValue([legacy])
+    renderAt('/admin/gateway/upstreams/u1')
+    const toggle = await screen.findByRole('switch', {
+      name: 'upstreams.form.failover.label',
+    })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
+    await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
+    expect(lastSavedBody().failover).toBe(true)
+  })
+
   it('keeps stored secrets and previews the endpoint while editing', async () => {
     const router = renderAt('/admin/gateway/upstreams/u1')
     const name = await screen.findByLabelText('upstreams.form.name.label')
-    expect((name as HTMLInputElement).value).toBe('OpenAI')
+    expect((name as HTMLInputElement).value).toBe('OpenAI prod')
     expect(screen.getByText('upstreams.form.apiKey.stored')).toBeTruthy()
     expect(
       screen
@@ -555,6 +859,7 @@ describe('UpstreamEditor', () => {
       ),
     )
 
+    expect(screen.queryByLabelText('upstreams.form.priority.label')).toBeNull()
     const save = screen.getByRole('button', { name: 'actions.save' })
     expect(save.hasAttribute('disabled')).toBe(true)
 
@@ -570,7 +875,6 @@ describe('UpstreamEditor', () => {
       name: 'OpenAI EU',
       api_key: '',
       headers: { 'OpenAI-Organization': '' },
-      priority: 5,
     })
     expect(toast.success).toHaveBeenCalledWith(
       'upstreams.toast.saved OpenAI EU',
@@ -583,6 +887,7 @@ describe('UpstreamEditor', () => {
   it('can send requests to the exact base URL without a protocol path', async () => {
     renderAt('/admin/gateway/upstreams/u1')
     await screen.findByLabelText('upstreams.form.name.label')
+    openEndpointDetails()
     const toggle = screen.getByRole('switch', {
       name: 'upstreams.form.appendEndpointPath.label',
     })
@@ -598,6 +903,9 @@ describe('UpstreamEditor', () => {
   })
 
   it('asks for the API key and header values again after the address changes', async () => {
+    api.listUpstreams.mockResolvedValue([
+      { ...openai, models_url: 'https://api.openai.com/v1/models' },
+    ])
     renderAt('/admin/gateway/upstreams/u1')
     await screen.findByLabelText('upstreams.form.name.label')
     const save = screen.getByRole('button', { name: 'actions.save' })
@@ -628,6 +936,7 @@ describe('UpstreamEditor', () => {
     await waitFor(() =>
       expect(lastSavedBody()).toMatchObject({
         base_url: 'https://llm.example.com',
+        models_url: null,
         api_key: 'sk-new',
         headers: { 'OpenAI-Organization': 'org-1' },
       }),
@@ -670,6 +979,7 @@ describe('UpstreamEditor', () => {
       target: { value: '  DeepSeek  ' },
     })
     expect(screen.getByText('upstreams.editor.missing')).toBeTruthy()
+    await chooseCustom()
     const baseUrl = screen.getByLabelText('upstreams.form.baseUrl.label')
     fireEvent.change(baseUrl, { target: { value: 'api.deepseek.com' } })
     fireEvent.blur(baseUrl)
@@ -704,6 +1014,7 @@ describe('UpstreamEditor', () => {
     fireEvent.change(screen.getByLabelText('upstreams.form.name.label'), {
       target: { value: 'Azure' },
     })
+    await chooseCustom()
     const keyHeader = screen.getByRole('combobox', {
       name: 'upstreams.form.keyHeader.label',
     })
@@ -761,56 +1072,143 @@ describe('UpstreamEditor', () => {
     )
   })
 
-  it('offers only the protocols the chosen provider supports', async () => {
+  it('fills in a multi-plan provider and saves it', async () => {
     renderAt('/admin/gateway/upstreams/new')
     await screen.findByText('upstreams.editor.newTitle')
-    expect(protocolRadio('chat').getAttribute('aria-checked')).toBe('true')
-    expect(screen.queryByText('upstreams.form.protocol.unsupported')).toBeNull()
-
-    await chooseVendor('anthropic')
+    expect(screen.queryByText('upstreams.form.baseUrl.label')).toBeNull()
+    await chooseProvider('Alibaba Cloud Bailian')
     await waitFor(() =>
-      expect(protocolRadio('anthropic').getAttribute('aria-checked')).toBe(
-        'true',
+      expect(baseUrlInput().value).toBe(
+        'https://dashscope.aliyuncs.com/compatible-mode/v1',
       ),
     )
-    for (const protocol of ['chat', 'responses']) {
-      expect(protocolRadio(protocol).getAttribute('aria-disabled')).toBe('true')
-    }
-    expect(protocolRadio('anthropic').hasAttribute('aria-disabled')).toBe(false)
-    // Tabbing into the group lands on the selected card, not a disabled one.
-    expect(protocolRadio('anthropic').getAttribute('tabindex')).toBe('0')
-    expect(protocolRadio('chat').getAttribute('tabindex')).toBe('-1')
-    expect(
-      screen.getAllByText('upstreams.form.protocol.unsupported'),
-    ).toHaveLength(2)
-    expect(baseUrlInput().value).toBe('https://api.anthropic.com')
+    fireEvent.click(screen.getByText('Coding Plan'))
+    expect(screen.getByText('upstreams.form.plan.codingPlan')).toBeTruthy()
+    // This plan has no Responses endpoint.
+    expect(screen.queryByText('enums.protocol.responses')).toBeNull()
+    fireEvent.click(screen.getByText('enums.protocol.anthropic'))
+    expect(protocolRadio('anthropic').getAttribute('aria-checked')).toBe('true')
+    openEndpointDetails()
+    expect(modelsUrlInput().value).toBe(
+      'https://coding.dashscope.aliyuncs.com/v1/models',
+    )
+    const plan = PROVIDERS.find(
+      ({ id }) => id === 'alibaba-bailian',
+    )!.plans.find(({ id }) => id === 'coding')!
+    expect(hrefsOf('upstreams.form.apiKey.get')).toEqual([plan.api_key_url])
+    expect(hrefsOf('upstreams.form.provider.docs')).toEqual([plan.docs_url])
+
+    // The plan marks itself, which leaves only the consent.
+    expect(screen.queryByText('upstreams.form.codingPlan.label')).toBeNull()
+    expect(screen.getByText('upstreams.form.codingPlan.allow')).toBeTruthy()
+
+    enterText('upstreams.form.apiKey.label', 'sk-test')
+    fireEvent.click(
+      screen.getByRole('button', { name: 'upstreams.editor.create' }),
+    )
+    await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
+    expect(lastSavedBody()).toMatchObject({
+      name: 'Alibaba Cloud Bailian Coding Plan',
+      vendor: 'generic',
+      protocol: 'anthropic',
+      base_url: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
+      models_url: 'https://coding.dashscope.aliyuncs.com/v1/models',
+      coding_plan: true,
+      allow_coding_plan: false,
+    })
   })
 
-  it('keeps a supported protocol and replaces an unsupported one', async () => {
+  it('fills in a single-plan provider, then clears it for Custom', async () => {
     renderAt('/admin/gateway/upstreams/new')
     await screen.findByText('upstreams.editor.newTitle')
-    fireEvent.click(screen.getByText('enums.protocol.anthropic'))
+    await chooseProvider('OpenAI')
     await waitFor(() =>
-      expect(protocolRadio('anthropic').getAttribute('aria-checked')).toBe(
-        'true',
-      ),
+      expect(baseUrlInput().value).toBe('https://api.openai.com/v1'),
     )
+    expect(screen.queryByText('upstreams.form.plan.label')).toBeNull()
+    expect(screen.queryByText('enums.protocol.anthropic')).toBeNull()
+    expect(useDefaultButton()).toBeNull()
+    enterText('upstreams.form.apiKey.label', 'sk-openai')
 
-    await chooseVendor('deepseek')
-    await waitFor(() =>
-      expect(baseUrlInput().value).toBe('https://api.deepseek.com/anthropic'),
-    )
-    expect(protocolRadio('anthropic').getAttribute('aria-checked')).toBe('true')
-    expect(screen.queryByText('upstreams.form.protocol.unsupported')).toBeNull()
+    await chooseCustom()
+    await waitFor(() => expect(baseUrlInput().value).toBe(''))
+    for (const protocol of ['anthropic', 'chat', 'responses'])
+      expect(protocolRadio(protocol)).toBeTruthy()
+    // One provider's key never follows to the next.
+    expect(
+      screen.getByLabelText<HTMLInputElement>('upstreams.form.apiKey.label', {
+        exact: false,
+      }).value,
+    ).toBe('')
+    openEndpointDetails()
+    expect(
+      screen.getByRole('combobox', { name: 'upstreams.form.vendor.label' }),
+    ).toBeTruthy()
+    // Cleared by the form, so not an error until the admin visits it.
+    expect(baseUrlInput().getAttribute('aria-invalid')).toBe('false')
+    fireEvent.blur(baseUrlInput())
+    expect(screen.getByText('validation.required')).toBeTruthy()
+  })
 
-    await chooseVendor('openai')
-    await waitFor(() =>
-      expect(protocolRadio('chat').getAttribute('aria-checked')).toBe('true'),
-    )
-    expect(protocolRadio('anthropic').getAttribute('aria-disabled')).toBe(
-      'true',
-    )
-    expect(baseUrlInput().value).toBe('https://api.openai.com/v1')
+  it('opens a saved upstream on its preset and changes only what is edited', async () => {
+    const glm = {
+      ...openai,
+      vendor: 'generic' as const,
+      protocol: 'anthropic' as const,
+      base_url: 'https://open.bigmodel.cn/api/anthropic',
+      key_header: 'x-api-key' as const,
+      coding_plan: true,
+      allow_coding_plan: true,
+    }
+    api.listUpstreams.mockResolvedValue([glm])
+    renderAt('/admin/gateway/upstreams/u1')
+    await screen.findByLabelText('upstreams.form.name.label')
+    expect(
+      screen.getByRole('combobox', { name: 'upstreams.form.provider.label' })
+        .textContent,
+    ).toContain('Zhipu BigModel')
+    expect(
+      screen
+        .getByRole('radio', { name: 'GLM Coding Plan' })
+        .getAttribute('aria-checked'),
+    ).toBe('true')
+    // Saved before models_url existed: offered by the fetch, not filled in.
+    expect(
+      screen.getByRole('button', {
+        name: /upstreams\.form\.modelsUrl\.useDefault/,
+      }),
+    ).toBeTruthy()
+    openEndpointDetails()
+    expect(modelsUrlInput().value).toBe('')
+
+    enterText('upstreams.form.name.label', 'GLM')
+    fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
+    await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
+    expect(lastSavedBody()).toEqual({
+      ...toUpstreamInput(glm),
+      name: 'GLM',
+    })
+  })
+
+  it('asks for the key again before it goes to a new model list', async () => {
+    api.listUpstreams.mockResolvedValue([
+      { ...openai, base_url: 'https://proxy.example.com/v1', header_names: [] },
+    ])
+    renderAt('/admin/gateway/upstreams/u1')
+    await screen.findByLabelText('upstreams.form.name.label')
+    openEndpointDetails()
+    fireEvent.change(modelsUrlInput(), {
+      target: { value: 'https://lists.example.com/models' },
+    })
+    expect(
+      screen.getByText('upstreams.form.apiKey.addressChanged'),
+    ).toBeTruthy()
+    const save = screen.getByRole('button', { name: 'actions.save' })
+    expect(save.hasAttribute('disabled')).toBe(true)
+    fireEvent.change(modelsUrlInput(), { target: { value: '' } })
+    expect(
+      screen.queryByText('upstreams.form.apiKey.addressChanged'),
+    ).toBeNull()
   })
 
   it('preselects reasoning restore by provider and saves only a deviation', async () => {
@@ -822,7 +1220,7 @@ describe('UpstreamEditor', () => {
       })
     expect(toggle().getAttribute('aria-checked')).toBe('false')
 
-    await chooseVendor('deepseek')
+    await chooseProvider('DeepSeek')
     await waitFor(() =>
       expect(toggle().getAttribute('aria-checked')).toBe('true'),
     )
@@ -848,60 +1246,19 @@ describe('UpstreamEditor', () => {
     })
   })
 
-  it("fills in the provider's default base URL for each protocol", async () => {
-    renderAt('/admin/gateway/upstreams/new')
-    await screen.findByText('upstreams.editor.newTitle')
-    expect(baseUrlInput().value).toBe('')
-
-    await chooseVendor('openai')
-    await waitFor(() =>
-      expect(baseUrlInput().value).toBe('https://api.openai.com/v1'),
-    )
-    expect(useDefaultButton()).toBeNull()
-
-    await chooseVendor('deepseek')
-    await waitFor(() =>
-      expect(baseUrlInput().value).toBe('https://api.deepseek.com'),
-    )
-    fireEvent.click(screen.getByText('enums.protocol.anthropic'))
-    await waitFor(() =>
-      expect(baseUrlInput().value).toBe('https://api.deepseek.com/anthropic'),
-    )
-    fireEvent.click(screen.getByText('enums.protocol.chat'))
-    await waitFor(() =>
-      expect(baseUrlInput().value).toBe('https://api.deepseek.com'),
-    )
-
-    await chooseVendor('generic')
-    await waitFor(() => expect(baseUrlInput().value).toBe(''))
-  })
-
-  it('flags a base URL cleared by a provider switch only once visited', async () => {
-    renderAt('/admin/gateway/upstreams/new')
-    await screen.findByText('upstreams.editor.newTitle')
-
-    await chooseVendor('openai')
-    await waitFor(() =>
-      expect(baseUrlInput().value).toBe('https://api.openai.com/v1'),
-    )
-    await chooseVendor('generic')
-    await waitFor(() => expect(baseUrlInput().value).toBe(''))
-    expect(baseUrlInput().getAttribute('aria-invalid')).toBe('false')
-    expect(screen.queryByText('validation.required')).toBeNull()
-
-    fireEvent.blur(baseUrlInput())
-    expect(screen.getByText('validation.required')).toBeTruthy()
-  })
-
   it('keeps a base URL the admin entered and offers the default', async () => {
     api.listUpstreams.mockResolvedValue([
-      { ...openai, base_url: 'https://proxy.example.com/v1' },
+      {
+        ...openai,
+        base_url: 'https://proxy.example.com/v1',
+        append_endpoint_path: false,
+      },
     ])
     renderAt('/admin/gateway/upstreams/u1')
     await screen.findByLabelText('upstreams.form.name.label')
     expect(baseUrlInput().value).toBe('https://proxy.example.com/v1')
 
-    await chooseVendor('byteplus')
+    await chooseProvider('BytePlus ModelArk')
     await waitFor(() =>
       expect(
         screen.getByText('upstreams.form.cacheMinTokens.label'),
@@ -921,29 +1278,6 @@ describe('UpstreamEditor', () => {
         'https://ark.ap-southeast.bytepluses.com/api/v3/chat/completions',
       ),
     ).toBeTruthy()
-  })
-
-  it('flags a stored protocol the provider does not offer and blocks saving', async () => {
-    api.listUpstreams.mockResolvedValue([
-      { ...openai, id: 'u4', name: 'Mismatch', protocol: 'anthropic' },
-    ])
-    renderAt('/admin/gateway/upstreams/u4')
-    await screen.findByLabelText('upstreams.form.name.label')
-
-    // Shown at once and left as stored, not switched behind the user's back.
-    expect(screen.getByText('validation.protocolUnsupported')).toBeTruthy()
-    expect(protocolRadio('anthropic').getAttribute('aria-checked')).toBe('true')
-
-    fireEvent.change(screen.getByLabelText('upstreams.form.name.label'), {
-      target: { value: 'Renamed' },
-    })
-    const save = screen.getByRole('button', { name: 'actions.save' })
-    expect(screen.getByText('upstreams.editor.missing')).toBeTruthy()
-    expect(save.hasAttribute('disabled')).toBe(true)
-
-    fireEvent.click(screen.getByText('enums.protocol.chat'))
-    await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false))
-    expect(screen.queryByText('validation.protocolUnsupported')).toBeNull()
   })
 
   it('reports an upstream that no longer exists', async () => {
@@ -1054,17 +1388,20 @@ describe('upstream access and import', () => {
   it('shows read-only list details without write actions or model tests', async () => {
     readOnly()
     renderAt('/admin/gateway/upstreams')
-    await screen.findByText('OpenAI')
+    await screen.findByText('OpenAI prod')
     expect(screen.queryByText('upstreams.add')).toBeNull()
     expect(screen.queryByText('upstreams.import.action')).toBeNull()
     expect(screen.queryByText('actions.edit')).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: /upstreams.order.handle/ }),
+    ).toBeNull()
     expect(screen.queryByRole('button', { name: 'actions.more' })).toBeNull()
-    const toggle = rowOf('OpenAI').getByRole('switch')
+    const toggle = rowOf('OpenAI prod').getByRole('switch')
     expect(toggle.hasAttribute('data-disabled')).toBe(true)
     fireEvent.click(toggle)
     expect(api.saveUpstream).not.toHaveBeenCalled()
     expect(
-      rowOf('OpenAI').queryByRole('button', {
+      rowOf('OpenAI prod').queryByRole('button', {
         name: 'upstreams.test.action',
       }),
     ).toBeNull()
@@ -1093,7 +1430,8 @@ describe('upstream access and import', () => {
     expect(
       screen.queryByRole('button', { name: 'upstreams.delete.action' }),
     ).toBeNull()
-    expect(screen.getByRole('combobox').hasAttribute('disabled')).toBe(true)
+    for (const control of screen.getAllByRole('combobox'))
+      expect(control.hasAttribute('disabled')).toBe(true)
     for (const control of screen.getAllByRole('switch'))
       expect(control.hasAttribute('data-disabled')).toBe(true)
     expect(
@@ -1110,6 +1448,9 @@ describe('upstream access and import', () => {
       }),
     ).toBeNull()
     expect(api.testUpstream).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole('button', { name: 'upstreams.fetchModels.action' }),
+    ).toBeNull()
   })
 
   it('blocks the direct create URL for read-only users', async () => {
@@ -1249,5 +1590,62 @@ describe('upstream access and import', () => {
       ).toBeNull(),
     )
     expect(api.getAccess).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('upstream prices', () => {
+  it('loads and saves model prices and their currency without filling optional cache rates', async () => {
+    api.listUpstreams.mockResolvedValue([
+      {
+        ...openai,
+        prices: { 'gpt-5': { input: 1.25, output: 8, cache_read: 0.125 } },
+        currency: 'USD',
+      },
+    ])
+    renderAt('/admin/gateway/upstreams/u1')
+    const model = await screen.findByLabelText('upstreams.form.prices.model')
+    expect((model as HTMLInputElement).value).toBe('gpt-5')
+    expect(
+      screen.getByLabelText<HTMLInputElement>('upstreams.form.prices.input')
+        .value,
+    ).toBe('1.25')
+    expect(
+      screen.getByLabelText<HTMLInputElement>(
+        'upstreams.form.prices.cache_write',
+      ).value,
+    ).toBe('')
+    fireEvent.change(screen.getByLabelText('upstreams.form.prices.output'), {
+      target: { value: '9.5' },
+    })
+    fireEvent.change(screen.getByLabelText('upstreams.form.currency.label'), {
+      target: { value: 'CNY' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
+    await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
+    expect(lastSavedBody()).toMatchObject({
+      prices: { 'gpt-5': { input: 1.25, output: 9.5, cache_read: 0.125 } },
+      currency: 'CNY',
+    })
+    expect(lastSavedBody().prices?.['gpt-5']).not.toHaveProperty('cache_write')
+  })
+
+  it('removes a model price and explains Coding Plan exclusion', async () => {
+    api.listUpstreams.mockResolvedValue([
+      {
+        ...openai,
+        coding_plan: true,
+        prices: { 'gpt-5': { input: 1, output: 2 } },
+      },
+    ])
+    renderAt('/admin/gateway/upstreams/u1')
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'upstreams.form.prices.remove',
+      }),
+    )
+    expect(screen.getByText('upstreams.form.prices.codingPlan')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
+    await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
+    expect(lastSavedBody().prices).toEqual({})
   })
 })

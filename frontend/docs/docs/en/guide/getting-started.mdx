@@ -1,0 +1,165 @@
+# Getting started
+
+Start with [FileBrowser](../modules/file-browser) to browse files or [Console](../modules/console) for chat and commands. If your app already manages the data, messages or command execution, choose a [business component](../components/).
+
+## Install
+
+```bash
+pnpm add react@^19 react-dom@^19 @openviking/react @arco-design/web-react@^2.66.15
+```
+
+Use matching React and React DOM 19 versions. Add `@types/react@^19` and `@types/react-dom@^19` for TypeScript. Load the React 19 adapter once at the app entry, load `arco.css` only if your host does not already ship a custom Arco theme package, and then import the stylesheet of the component you use.
+
+## Run your first component
+
+Paste this into `App.tsx` in a client-rendered React 19 app. Expand or collapse the notes folder to show or hide README.md. The example uses local data and needs no service.
+
+```tsx
+import '@arco-design/web-react/es/_util/react-19-adapter';
+// Optional: omit if your host app already loads an Arco theme package
+import '@arco-design/web-react/dist/css/arco.css';
+import { useState } from 'react';
+import {
+  FileTree,
+  toFileTreeRows,
+} from '@openviking/react/components/file-tree';
+import '@openviking/react/components/file-tree/style.css';
+
+const root = 'viking://resources/notes';
+const entries = [{ uri: root, children: [{ uri: root + '/README.md' }] }];
+
+export default function App() {
+  const [expanded, setExpanded] = useState(true);
+  return (
+    <div style={{ height: 320 }}>
+      <FileTree
+        rows={toFileTreeRows(entries, new Set(expanded ? [root] : []))}
+        onToggleExpand={() => setExpanded((open) => !open)}
+      />
+    </div>
+  );
+}
+```
+
+In an application, load the adapter and theme once at startup. Import the stylesheet for each component you use. See [FileTree](../components/file-tree) for more examples.
+
+## Editor hints and root attributes
+
+Type the component name, accept the TypeScript auto-import, and hover over the symbol for a minimal example and its matching stylesheet. With `noUncheckedSideEffectImports` enabled, import the exact public CSS path without a global wildcard declaration.
+
+Root elements expose layout, identity, accessibility, focus, and keyboard attributes; component actions use dedicated callbacks. Attach other native DOM event handlers to a wrapper element.
+
+## Use a block
+
+Configure the endpoint and identity once in `OpenVikingProvider` for native FileBrowser and Console requests. For same-origin requests, omit the endpoint. To adapt a gateway, pass a custom `fetch` as in the [offline example](../modules/file-browser). The host owns credentials.
+
+```tsx
+import { OpenVikingProvider } from '@openviking/react/client';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
+import '@openviking/react/modules/file-browser/style.css';
+
+export function Browser({ apiKey }: { apiKey: string }) {
+  return (
+    <OpenVikingProvider baseUrl="https://ov.example.com" apiKey={apiKey}>
+      <div style={{ height: 600 }}>
+        <FileBrowser />
+      </div>
+    </OpenVikingProvider>
+  );
+}
+```
+
+- `baseUrl` is the service address without `/api/v1` (`OpenVikingProvider`, `createOvClient`, and per-call client request options all use `baseUrl`).
+- Requests default to `credentials: 'include'`. Cross-origin servers must return an explicit `Access-Control-Allow-Origin` with `Access-Control-Allow-Credentials: true`, or set `credentials="omit"` / `"same-origin"` when cookies are not needed. See [Request client](./client).
+- Blocks fill their parent container height, so give the wrapper an explicit height.
+- Sign-in, account scoping, and routing belong to the host; see [Blocks](../modules/) for other identity fields, nested Provider overrides, and block-specific options.
+
+## Choose one stylesheet entry
+
+The example imports only the tree styles. Pick one scope from the table to avoid duplicate CSS. Icons need no stylesheet.
+
+| Scope                   | Stylesheet                                                                                               |
+| ----------------------- | -------------------------------------------------------------------------------------------------------- |
+| One component or block  | `@openviking/react/components/file-tree/style.css` or `@openviking/react/modules/file-browser/style.css` |
+| All business components | `@openviking/react/components/style.css`                                                                 |
+| All blocks              | `@openviking/react/modules/style.css`                                                                    |
+| Everything              | `@openviking/react/style.css`                                                                            |
+
+If your app already loads an Arco theme, keep that theme. Keep `vite/client` in Vite projects. Other strict TypeScript projects can declare `declare module '@arco-design/web-react/dist/css/arco.css';` in an application `.d.ts` file if the third-party CSS types are missing.
+
+## Custom error display
+
+Business components and blocks support an optional `slots.errorFallback: ComponentType<ErrorFallbackSlotProps> | null` to replace the rendering-error fallback with host-defined UI and actions.
+
+```tsx
+import { Button } from '@arco-design/web-react';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
+
+<FileBrowser
+  slots={{
+    errorFallback: ({ reset }) => (
+      <div className="my-error" role="alert">
+        Files are unavailable
+        <Button onClick={reset}>Retry display</Button>
+      </div>
+    ),
+  }}
+/>;
+```
+
+- Omitted or `undefined`: inherits the enclosing component or block's setting, falling back to the built-in message and “Retry display”.
+- Nested regions inherit by default, while an explicit child or tab setting takes priority; pass `null` to hide the fallback.
+- Calling `reset` clears the failed region's error state and re-renders without resetting outer state or reissuing requests. This slot handles rendering exceptions only; see [Request client](./client#error-handling) for request failure notifications.
+
+## Theming
+
+Components read their colors from the `--ov-ui-color-*` variables. The library does not define these variables itself: set them on your app root or any ancestor element and the components use your values; when they are unset, the components use built-in default colors.
+
+```css
+.my-workbench {
+  --ov-ui-color-primary: #0f766e;
+  --ov-ui-color-bg-5: #eef5f4;
+  --ov-ui-color-border-2: #d4e4e1;
+}
+```
+
+Set them on `:root` to apply them to the whole app. Component pages that have a Theme variables section list the variables that component reads.
+
+Use one `OpenVikingThemeProvider` per document. Pass `light` or `dark` to set a fixed theme, or `system` to follow the operating system.
+
+```tsx
+import { OpenVikingThemeProvider } from '@openviking/react/theme';
+
+export function AppRoot({ children }: { children: React.ReactNode }) {
+  return (
+    <OpenVikingThemeProvider theme="light">{children}</OpenVikingThemeProvider>
+  );
+}
+```
+
+The provider sets `.dark` on `<html>` for OpenViking components and overlays. Hosts that manage this class themselves can omit the provider. Hosts that also theme Arco controls manage `arco-theme` on `<body>`.
+
+OpenViking theme variables declared outside `.dark` apply in both modes. Declare dark-specific values under `.dark`:
+
+```css
+.dark .my-workbench {
+  --ov-ui-color-primary: #5eead4;
+}
+```
+
+To adjust a single component, override its `--ov-ui-<component>-*` variables. They are declared on the component's root element, so setting them on an ancestor has no effect; write the override on the component's own selector instead:
+
+```css
+.my-workbench .ov-file-tree {
+  --ov-ui-file-tree-row-height: 28px;
+}
+```
+
+## Next steps
+
+- [Request client](./client): `OpenVikingProvider`, `createOvClient`, SSE streams, and error handling.
+- [Business components](../components/): a summary and usage of every business component.
+- [Blocks](../modules/): choosing and connecting data-driven blocks.
+- [Internationalization](./i18n): initialize with `initI18n`, switch with `getI18n().changeLanguage`, and override text with `labels`.
+
+See [Analytics](./analytics) to collect interaction and exposure events.

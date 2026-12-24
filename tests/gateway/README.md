@@ -1,10 +1,10 @@
-# OpenViking Gateway tests
+# OpenViking Context API tests
 
 Tests for `openviking_gateway`. They need no vector engine, model SDK, OpenViking
 Server or network access beyond localhost: OpenViking and the model upstreams are faked in
 process. For what the gateway does and how to deploy it, see the user guides
-[OpenViking Gateway](../../docs/en/guides/15-gateway.md) and
-[OpenViking Gateway deployment and operations](../../docs/en/guides/22-gateway-operations.md).
+[OpenViking Context API](../../docs/en/agents/gateway/overview.md) and
+[OpenViking Context API deployment and operations](../../docs/en/agents/gateway/operations.md).
 
 ## Run the suite
 
@@ -29,9 +29,9 @@ test as usual, for example `tests/gateway/test_kernel.py::<test_name>`.
 
 ## Host, management and migration coverage
 
-Management tests call `/gateway/admin/*` directly with OpenViking identities and the optional `X-OpenViking-Gateway-Management-Key`; there is no shared admin token. Cover root/admin/user/dev account and user scope, management-key-only object access, read-only secret redaction, key issuance, revocation only on an explicit OpenViking 401, VLM import permissions and re-import preserving edits, and changing base_url clearing retained credentials and headers.
+Management tests call `/context/admin/*` directly with OpenViking identities and the optional `X-OpenViking-Gateway-Management-Key`; there is no shared admin token. Cover root/admin/user/dev account and user scope, management-key-only object access, read-only secret redaction, key issuance, revocation only on an explicit OpenViking 401, VLM import permissions and re-import preserving edits, and changing base_url clearing retained credentials and headers.
 
-`tests/fixtures/gateway_upstream_urls.json` is shared with Studio URL tests. Keep SDK-style base joins, alternate client prefixes and Anthropic validation in sync. Storage tests cover the schema v5 → v6 migration, which re-encodes v0.5.0 Fernet values with the OpenViking encryptor (or as plaintext when encryption is off). Stores run the encryptor on the event loop, so tests that encode or decode directly must do it through `store.run`. Embedded host and VLM mapping integration tests live under `tests/server/`; standalone startup reads `gateway.conf` and `OPENVIKING_GATEWAY_*` variables, never `ov.conf`. Run those host tests separately with the full server test environment.
+`tests/fixtures/gateway_upstream_urls.json` is shared with Studio URL tests. Keep SDK-style base joins, alternate client prefixes and Anthropic validation in sync. `tests/fixtures/server_feature_versions.json` is shared with the plugins' feature-table tests (`examples/memory-plugin-shared/server-features.test.mjs`), so both readers of the server feature table answer alike for the same versions. Storage tests cover the schema v5 → v6 migration, which re-encodes v0.5.0 Fernet values with the OpenViking encryptor (or as plaintext when encryption is off). Stores run the encryptor on the event loop, so tests that encode or decode directly must do it through `store.run`. Embedded host and VLM mapping integration tests live under `tests/server/`; standalone startup reads `gateway.conf` and `OPENVIKING_GATEWAY_*` variables, never `ov.conf`. Run those host tests separately with the full server test environment.
 
 ## Hidden tool protocol contracts
 
@@ -46,8 +46,8 @@ client-visible events. `ToolProtocol` declares the full adapter contract; `end()
 a `ToolRound` so the loop does not inspect partial protocol state. Relayed replies go
 through the same assemblers via `ResponseCapture`, so completion follows one rule on every
 path: a reply ending in client tool calls hands the turn off (finished, not complete), and
-only a reply that ends the user's turn is staged for capture. All event producers
-return native JSON (or the Chat `[DONE]` marker); only `encode()` returns bytes. No storage
+only the request whose reply ends the user's turn writes it to OpenViking, once the reply
+is sent. All event producers return native JSON (or the Chat `[DONE]` marker); only `encode()` returns bytes. No storage
 port or record kind is protocol-specific. A hidden record's required `visible_count` makes an entire
 Responses output array one replayable span. Responses requires full input history and
 `store: false`; native reasoning items remain intact. Anthropic joins gateway and client
@@ -82,7 +82,7 @@ connection through environment variables:
 
 | Variable | Value |
 | --- | --- |
-| `OV_GW_TEST_BASE_URL` | Gateway address without `/v1`, for example `http://127.0.0.1:1933/gateway` (embedded) or `http://127.0.0.1:1935/gateway` (standalone) |
+| `OV_GW_TEST_BASE_URL` | Gateway address without `/v1`, for example `http://127.0.0.1:1933/context` (embedded) or `http://127.0.0.1:1935/context` (standalone) |
 | `OV_GW_TEST_KEY` | Gateway key (`ovgw_…`) |
 | `OV_GW_TEST_MODEL` | A model name the key allows |
 
@@ -150,7 +150,7 @@ PYTHONPATH=. pytest tests/gateway/test_storage_ports.py --confcutdir=tests/gatew
 ```
 
 The gateway workflow starts Redis 7.2 standalone and a three-node Cluster and creates
-the [documented ACL](../../docs/en/gateway/13-configuration.md#storage) on every node.
+the [documented ACL](../../docs/en/reference/config/gateway.md#storage) on every node.
 Each fixture uses a random `ovgw:test:<uuid>:` prefix and removes only its own keys.
 CI runs the whole gateway suite on redis-py 6.4.0 and this file again on 5.3.1, the
 oldest supported client; the client options are explained in
@@ -194,28 +194,40 @@ the supplied release tag. It does not rebuild native extensions or Studio.
 | Scenario | Standalone | Cluster |
 | --- | --- | --- |
 | 1. Eight alternating session turns | Yes | Yes |
-| 2. Graceful deletion during a stream | Yes | Yes |
+| 2. Graceful deletion during a stream; the draining Pod writes the turn and commits nothing; another Pod runs the idle commit within two minutes of its due time | Yes | Yes |
 | 3. Truncation under a 25-second grace (negative control) | Yes | — |
 | 4. Rollout with short, chat, keep-alive, and 60-second stream traffic | Yes | Yes |
 | 5. Eviction under 30 MiB and credential reconstruction | Yes | — |
-| 6. AOF restart with pending capture | Yes | — |
-| 7. Data loss without AOF | Yes | — |
+| 6. AOF restart keeps the capture cursor; the next turn writes only itself | Yes | — |
+| 7. Capture document loss without AOF | Yes | — |
 | 8. Isolation of libraries with the same OV identity | Yes | Yes |
-| 9. Revocation, paused capture, and replacement key | Yes | — |
+| 9. Revocation, no background use of the revoked key, and replacement key | Yes | — |
 | 10. Startup recovery from 503; refusal of dev mode and 404 | Yes | — |
-| 11. Forty-second silence with Python SDKs and Codex; compressed SSE | Yes | — |
-| 12. One hundred captures with eight workers | Yes | Yes |
+| 11. Forty-second silence with Python SDKs and Codex; compressed SSE; a stream that stalls ends with an SDK error; a provider that never answers gets a JSON 504 | Yes | — |
+| 12. One hundred sessions, each turn written once by the request that ends it | Yes | Yes |
 | 13. Existing unordered key returns 402 before upstream dispatch | Yes | — |
 | 14. Hidden tool deduplication, missing receipts, and Responses chains | Yes | Yes |
 | 15. Studio and management changes across the cache window | Yes | — |
 | 16. Shared root key and missing-key startup failure | Yes | — |
+| 17. A turn that ends during an OpenViking outage is not retried and is written by the next turn | Yes | — |
+| 18. A turn past `commit_tokens` commits at once, keeping `keep_recent_messages`; the idle commit follows `idle_seconds` after the last turn, on the Pod that saved it | Yes | — |
+| 19. With `openviking_auto_commit`, the session carries OpenViking's automatic commit policy and the gateway does not commit it | Yes | — |
 
 Assertions inspect raw mock calls, source message IDs, Redis keys, Pod lifecycle,
 and client completion markers. Missing SDKs, incomplete streams, and failed
 infrastructure are failures when the suite is opted in. A Redis outage may
-produce either a logged `memory_store_failure` passthrough or a plaintext
-HTTP 500 at authentication; scenario 6 records the observed proportions.
-Scenario 7 asserts loss of an undelivered tail when persistence is disabled.
+produce either a logged `memory_store_failure` passthrough or a JSON HTTP 503
+`store_unavailable` with `Retry-After`; scenario 6 records the observed proportions.
+Scenario 7 asserts that a turn is in OpenViking before Redis, without persistence, loses
+the capture document that points to it.
+
+The gateway runs with the default commit setting: it creates OpenViking sessions with
+automatic commits off and calls the commit endpoint itself. Only scenario 19 redeploys
+with `openviking_auto_commit: true`. A Pod that stops commits nothing; the capture document
+keeps the idle commit's due time, and every Pod looks once a minute for commits that have
+been due for a minute. The default
+profile keeps the 1800-second `idle_seconds`, so other scenarios see no idle commit;
+scenarios 2, 18 and 19 set shorter values per conversation with `X-OpenViking-Context`.
 
 The `gateway-e2e.yml` workflow runs nightly against `ghcr.io/volcengine/openviking:main`.
 Manual dispatch can build the selected ref over a release image. Both paths

@@ -36,6 +36,13 @@ with other MAF chat clients that support chat middleware (including the built-in
 clients). The package installs neither the OpenViking server
 nor a model client unless the `example` extra is selected.
 
+For tasks subject to OpenViking Rules, call
+`await client.rule_search(task_context=task_context)` on the same initialized
+`AsyncHTTPClient` used by the context provider. You can also use an authorized
+`POST /api/v1/rules/search` request. Check the returned Rules before acting.
+The context provider does not register agent tools, and the built-in MCP server
+does not expose Rule search.
+
 ## Attach to an existing agent
 
 With an initialized, application-owned `AsyncHTTPClient`:

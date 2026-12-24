@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 from typing import Any, ClassVar, List, Literal, Optional, Tuple, cast
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, model_validator
 
 from openviking_cli.utils.logger import get_logger
 
@@ -14,8 +14,22 @@ SUMMARY_TEXT_SOURCES = frozenset({TEXT_SOURCE_SUMMARY_FIRST})
 TEXT_SOURCES = SUMMARY_TEXT_SOURCES | {TEXT_SOURCE_CONTENT_ONLY}
 
 
+def resolve_vikingdb_session_token(binding: BaseModel | dict, parent: BaseModel | dict):
+    """Keep an STS token with the AK/SK pair that owns it, including explicit clears."""
+    values = binding if isinstance(binding, dict) else binding.model_dump(exclude_unset=True)
+    if "session_token" in values:
+        return values["session_token"]
+    if values.get("ak") or values.get("sk"):
+        return None
+    return parent.get("session_token") if isinstance(parent, dict) else parent.session_token
+
+
 class EmbeddingCredential(BaseModel):
     """Single embedding credential configuration for multi-credential failover."""
+
+    cost_bearer: Optional[Literal["ov", "customer", "unknown"]] = Field(
+        default=None, description="Billing owner supplied by the credential provisioner"
+    )
 
     id: Optional[str] = Field(default=None, description="Unique identifier for this credential")
     provider: Optional[str] = Field(default=None, description="Provider type")
@@ -32,6 +46,7 @@ class EmbeddingCredential(BaseModel):
     api_version: Optional[str] = Field(default=None, description="API version")
     ak: Optional[str] = Field(default=None, description="Access Key ID for VikingDB API")
     sk: Optional[str] = Field(default=None, description="Access Key Secret for VikingDB API")
+    session_token: Optional[str] = Field(default=None, description="STS token for VikingDB API")
     region: Optional[str] = Field(default=None, description="Region for VikingDB API")
     host: Optional[str] = Field(default=None, description="Host for VikingDB API")
     extra_headers: Optional[dict[str, str]] = Field(default=None, description="Extra HTTP headers")
@@ -46,6 +61,10 @@ class EmbeddingModelConfig(BaseModel):
     dimension: Optional[int] = Field(default=None, description="Embedding dimension")
     batch_size: int = Field(default=32, description="Batch size for embedding generation")
     input: str = Field(default="multimodal", description="Input type: 'text' or 'multimodal'")
+    request_format: Literal["input", "messages"] = Field(
+        default="input",
+        description="Request body format for OpenAI dense embeddings: 'input' or 'messages'",
+    )
     query_param: Optional[str] = Field(
         default=None,
         description=(
@@ -81,6 +100,7 @@ class EmbeddingModelConfig(BaseModel):
     version: Optional[str] = Field(default=None, description="Model version")
     ak: Optional[str] = Field(default=None, description="Access Key ID for VikingDB API")
     sk: Optional[str] = Field(default=None, description="Access Key Secretfor VikingDB API")
+    session_token: Optional[str] = Field(default=None, description="STS token for VikingDB API")
     region: Optional[str] = Field(default=None, description="Region for VikingDB API")
     host: Optional[str] = Field(default=None, description="Host for VikingDB API")
     extra_headers: Optional[dict[str, str]] = Field(
@@ -304,6 +324,14 @@ class EmbeddingModelConfig(BaseModel):
         """
         if not provider:
             return
+
+        if self.request_format == "messages":
+            if provider != "openai":
+                raise ValueError(f"{label}: messages request format requires provider='openai'")
+            if self.encoding_format not in (None, "float"):
+                raise ValueError(
+                    f"{label}: messages request format only supports encoding_format='float'"
+                )
 
         if provider == "gemini":
             _GEMINI_TASK_TYPES = {
@@ -685,12 +713,14 @@ class EmbeddingConfig(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def apply_default_local_dense(cls, data: Any) -> Any:
+    def apply_default_local_dense(cls, data: Any, info: ValidationInfo) -> Any:
         if data is None:
             data = {}
         if not isinstance(data, dict):
             return data
 
+        if (info.context or {}).get("enable_default_resources") is False:
+            return data
         if not data.get("dense") and not data.get("sparse") and not data.get("hybrid"):
             data = dict(data)
             data["dense"] = {
@@ -702,14 +732,9 @@ class EmbeddingConfig(BaseModel):
     @model_validator(mode="after")
     def validate_config(self):
         """Validate configuration completeness and consistency"""
-        if not self.dense and not self.sparse and not self.hybrid:
-            raise ValueError(
-                "At least one embedding configuration (dense, sparse, or hybrid) is required"
-            )
         if self.text_source == "summary_only":
-            logger.warning(
-                "embedding.text_source=summary_only is deprecated; use summary_first instead. "
-                "Files without a summary still fall back to content for vectorization."
+            logger.info(
+                "embedding.text_source=summary_only is deprecated; use summary_first instead. Files without a summary still fall back to content for vectorization."
             )
             self.text_source = TEXT_SOURCE_SUMMARY_FIRST
         if self.text_source not in TEXT_SOURCES:
@@ -791,6 +816,11 @@ class EmbeddingConfig(BaseModel):
                         else {}
                     ),
                     **({"extra_body": cfg.extra_body} if cfg.extra_body else {}),
+                    **(
+                        {"request_format": cfg.request_format}
+                        if cfg.request_format != "input"
+                        else {}
+                    ),
                 },
             ),
             ("azure", "dense"): (
@@ -858,8 +888,9 @@ class EmbeddingConfig(BaseModel):
                     "sk": cfg.sk,
                     "region": cfg.region,
                     "host": cfg.host,
+                    "session_token": cfg.session_token,
                     "dimension": cfg.dimension,
-                    "input_type": cfg.input,
+                    "embedding_type": cfg.input,
                     "config": dict(runtime_config),
                     **({"query_param": cfg.query_param} if cfg.query_param else {}),
                     **({"document_param": cfg.document_param} if cfg.document_param else {}),
@@ -874,6 +905,7 @@ class EmbeddingConfig(BaseModel):
                     "sk": cfg.sk,
                     "region": cfg.region,
                     "host": cfg.host,
+                    "session_token": cfg.session_token,
                     "config": dict(runtime_config),
                 },
             ),
@@ -886,8 +918,9 @@ class EmbeddingConfig(BaseModel):
                     "sk": cfg.sk,
                     "region": cfg.region,
                     "host": cfg.host,
+                    "session_token": cfg.session_token,
                     "dimension": cfg.dimension,
-                    "input_type": cfg.input,
+                    "embedding_type": cfg.input,
                     "config": dict(runtime_config),
                     **({"query_param": cfg.query_param} if cfg.query_param else {}),
                     **({"document_param": cfg.document_param} if cfg.document_param else {}),
@@ -1093,6 +1126,7 @@ class EmbeddingConfig(BaseModel):
                 version=config.version,
                 ak=cred.ak or config.ak,
                 sk=cred.sk or config.sk,
+                session_token=resolve_vikingdb_session_token(cred, config),
                 region=cred.region or config.region,
                 host=cred.host or config.host,
                 api_key=cred.api_key or config.api_key,
@@ -1102,6 +1136,7 @@ class EmbeddingConfig(BaseModel):
                 # Model-behavior fields are shared by all credentials of the
                 # same model and live only on the parent config.
                 encoding_format=config.encoding_format,
+                request_format=config.request_format,
                 extra_body=config.extra_body,
                 model_path=config.model_path,
                 cache_dir=config.cache_dir,
@@ -1111,7 +1146,17 @@ class EmbeddingConfig(BaseModel):
                 **({"input": config.input} if "input" in config.model_fields_set else {}),
             )
             provider = self._require_provider(merged_config.provider)
-            embedders.append(self._create_embedder(provider, embedder_type, merged_config))
+            embedder = self._create_embedder(provider, embedder_type, merged_config)
+            # Retry wrappers delegate the actual provider request to their child.
+            # Each failover candidate keeps its own owner, including failed calls.
+            if cred.cost_bearer is not None:
+                current = embedder
+                seen = set()
+                while current is not None and id(current) not in seen:
+                    seen.add(id(current))
+                    current.cost_bearer = cred.cost_bearer
+                    current = getattr(current, "inner", None)
+            embedders.append(embedder)
             credential_ids.append(cred.id or f"credential-{len(credential_ids)}")
 
         if len(embedders) == 1:
@@ -1137,7 +1182,7 @@ class EmbeddingConfig(BaseModel):
             return self.dense.get_effective_dimension()
         if self.sparse:
             return self.sparse.get_effective_dimension()
-        return 2048
+        return 0
 
     @staticmethod
     def _require_provider(provider: Optional[str]) -> str:

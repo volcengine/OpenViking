@@ -5,7 +5,10 @@ import {
 } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
+  ArrowDownIcon,
+  ArrowUpIcon,
   EllipsisIcon,
+  GripVerticalIcon,
   PencilIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -43,6 +46,10 @@ import {
   LoadingState,
 } from '#/features/admin/gateway/components/empty-state'
 import { Notice } from '#/features/admin/gateway/components/notice'
+import {
+  CustomName,
+  ProviderName,
+} from '#/features/admin/gateway/components/provider-picker'
 import { SectionHeader } from '#/features/admin/gateway/components/section-header'
 import {
   EmptyValue,
@@ -64,14 +71,19 @@ import {
   toGatewayError,
 } from '#/features/admin/gateway/lib/api'
 import { toastGatewayError } from '#/features/admin/gateway/lib/error-toast'
-import { formatNumber, hostFromUrl } from '#/features/admin/gateway/lib/format'
+import { hostFromUrl } from '#/features/admin/gateway/lib/format'
 import {
   authModeLabel,
   gatewayErrorMessage,
-  vendorLabel,
 } from '#/features/admin/gateway/lib/localize'
+import { findPreset } from '#/features/admin/gateway/lib/provider-catalog'
 import { NEW_ID } from '#/features/admin/gateway/lib/search'
-import { toUpstreamInput } from '#/features/admin/gateway/lib/upstream-schema'
+import {
+  mayShadow,
+  reorderPriorities,
+  routingOrder,
+  toUpstreamInput,
+} from '#/features/admin/gateway/lib/upstream-schema'
 import {
   gatewayQueryKey,
   useGateway,
@@ -84,7 +96,7 @@ const VISIBLE_MODELS = 3
 
 /**
  * Columns left out below `md`, so a row keeps its name, switch and actions on
- * screen; the name cell then shows the protocol under the host instead.
+ * screen; the name cell then shows protocol and provider under the host.
  */
 const DESKTOP_ONLY = 'hidden md:table-cell'
 
@@ -136,6 +148,43 @@ function useToggleUpstream() {
   return { toggle: mutate, pending: new Set(pending) }
 }
 
+/** Save changed priorities together, then reconcile even a partially saved move. */
+function useReorderUpstreams() {
+  const { t } = useTranslation('gateway')
+  const { connection, scope } = useGateway()
+  const queryClient = useQueryClient()
+  const queryKey = gatewayQueryKey(scope, 'upstreams')
+  return useMutation({
+    mutationFn: async (changed: Upstream[]) => {
+      const results = await Promise.allSettled(
+        changed.map((upstream) =>
+          saveUpstream(connection, upstream.id, {
+            ...toUpstreamInput(upstream),
+            priority: upstream.priority,
+          }),
+        ),
+      )
+      const failure = results.find((result) => result.status === 'rejected')
+      if (failure?.status === 'rejected') throw failure.reason
+    },
+    onMutate: async (changed) => {
+      await queryClient.cancelQueries({ queryKey })
+      const priorities = new Map(
+        changed.map(({ id, priority }) => [id, priority]),
+      )
+      queryClient.setQueryData<Upstream[]>(queryKey, (list) =>
+        list?.map((upstream) => ({
+          ...upstream,
+          priority: priorities.get(upstream.id) ?? upstream.priority,
+        })),
+      )
+    },
+    onError: (error) => toastGatewayError(t, error),
+    // Wait for every PUT before refetching: a failed move may still save some rows.
+    onSettled: () => queryClient.invalidateQueries({ queryKey }),
+  })
+}
+
 /**
  * Imports OpenViking's model settings as upstreams. Keeps what the last run
  * saved until it is dismissed or the gateway scope changes.
@@ -180,14 +229,23 @@ export function UpstreamsPage() {
   const upstreams = useUpstreams()
   const keys = useKeys()
   const { toggle, pending: toggling } = useToggleUpstream()
+  const reorder = useReorderUpstreams()
   const [deleting, setDeleting] = React.useState<Upstream | null>(null)
+  const [drag, setDrag] = React.useState<{ from: number; to: number } | null>(
+    null,
+  )
 
   const rows = React.useMemo(
-    () =>
-      [...(upstreams.data ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+    () => routingOrder(upstreams.data ?? []),
     [upstreams.data],
   )
   const refreshing = upstreams.isFetching || keys.isFetching
+  const orderingDisabled = readOnly || reorder.isPending
+  const move = (from: number, to: number) => {
+    if (orderingDisabled) return
+    const changed = reorderPriorities(rows, from, to)
+    if (changed.length) reorder.mutate(changed)
+  }
 
   const addButton = !readOnly ? (
     <Button
@@ -264,16 +322,10 @@ export function UpstreamsPage() {
               {t('upstreams.columns.protocol')}
             </TableHead>
             <TableHead className={DESKTOP_ONLY}>
-              {t('upstreams.columns.provider')}
-            </TableHead>
-            <TableHead className={DESKTOP_ONLY}>
               {t('upstreams.columns.models')}
             </TableHead>
             <TableHead className={DESKTOP_ONLY}>
               {t('upstreams.columns.credentials')}
-            </TableHead>
-            <TableHead className={cn(DESKTOP_ONLY, 'text-right')}>
-              {t('upstreams.columns.priority')}
             </TableHead>
             <TableHead className={DESKTOP_ONLY}>
               {t('upstreams.columns.usedBy')}
@@ -285,13 +337,81 @@ export function UpstreamsPage() {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((upstream) => (
+          {rows.map((upstream, index) => (
             <UpstreamRow
               key={upstream.id}
               upstream={upstream}
               readOnly={readOnly}
               usedBy={keysUsing(keys.data, { upstreamId: upstream.id })}
-              toggling={toggling.has(upstream.id)}
+              // A reorder saves rows in full, so a switch flipped meanwhile could be undone.
+              toggling={toggling.has(upstream.id) || reorder.isPending}
+              shadowing={mayShadow(rows, index)}
+              canMoveUp={!orderingDisabled && index > 0}
+              canMoveDown={!orderingDisabled && index < rows.length - 1}
+              onMoveUp={() => move(index, index - 1)}
+              onMoveDown={() => move(index, index + 1)}
+              dragHandle={
+                !readOnly ? (
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    disabled={rows.length < 2}
+                    aria-disabled={orderingDisabled || rows.length < 2}
+                    draggable={!orderingDisabled && rows.length > 1}
+                    className="cursor-grab aria-disabled:cursor-default active:cursor-grabbing"
+                    aria-label={t('upstreams.order.handle', {
+                      name: upstream.name,
+                    })}
+                    title={t('upstreams.order.handle', { name: upstream.name })}
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = 'move'
+                      event.dataTransfer.setData('text/plain', upstream.id)
+                      const row = event.currentTarget.closest('tr')!
+                      const bounds = row.getBoundingClientRect()
+                      event.dataTransfer.setDragImage(
+                        row,
+                        event.clientX - bounds.left,
+                        event.clientY - bounds.top,
+                      )
+                      setDrag({ from: index, to: index })
+                    }}
+                    onDragEnd={() => setDrag(null)}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
+                        return
+                      event.preventDefault()
+                      move(index, index + (event.key === 'ArrowUp' ? -1 : 1))
+                    }}
+                  >
+                    <GripVerticalIcon />
+                  </Button>
+                ) : null
+              }
+              dropProps={
+                !readOnly
+                  ? {
+                      onDragOver: (event) => {
+                        if (!drag) return
+                        event.preventDefault()
+                        event.dataTransfer.dropEffect = 'move'
+                        if (drag.to !== index) setDrag({ ...drag, to: index })
+                      },
+                      onDrop: (event) => {
+                        if (!drag) return
+                        event.preventDefault()
+                        move(drag.from, index)
+                        setDrag(null)
+                      },
+                      className:
+                        drag?.to === index && drag.from !== index
+                          ? drag.from > index
+                            ? 'border-t-2 border-t-primary'
+                            : 'border-b-2 border-b-primary'
+                          : undefined,
+                    }
+                  : undefined
+              }
               onToggle={(enabled) => toggle({ upstream, enabled })}
               onDelete={() => setDeleting(upstream)}
             />
@@ -328,6 +448,9 @@ export function UpstreamsPage() {
           </>
         }
       />
+      <p className="text-sm text-muted-foreground">
+        {t('upstreams.order.description')}
+      </p>
       {importer.isError ? (
         <Notice
           tone="danger"
@@ -434,6 +557,13 @@ type UpstreamRowProps = {
   /** Keys that use this upstream; undefined while keys are loading. */
   usedBy: number | undefined
   toggling: boolean
+  shadowing: boolean
+  canMoveUp: boolean
+  canMoveDown: boolean
+  onMoveUp: () => void
+  onMoveDown: () => void
+  dragHandle: React.ReactNode
+  dropProps?: React.ComponentProps<typeof TableRow>
   onToggle: (enabled: boolean) => void
   onDelete: () => void
 }
@@ -443,10 +573,18 @@ function UpstreamRow({
   readOnly,
   usedBy,
   toggling,
+  shadowing,
+  canMoveUp,
+  canMoveDown,
+  onMoveUp,
+  onMoveDown,
+  dragHandle,
+  dropProps,
   onToggle,
   onDelete,
 }: UpstreamRowProps) {
-  const { t, i18n } = useTranslation('gateway')
+  const { t } = useTranslation('gateway')
+  const provider = findPreset(upstream)?.provider
   const editLink = (
     <Link
       to="/admin/gateway/upstreams/$upstreamId"
@@ -454,53 +592,43 @@ function UpstreamRow({
     />
   )
   return (
-    <TableRow>
+    <TableRow {...dropProps}>
       <TableCell className="pl-4 whitespace-normal">
-        {/* Names wrap to two lines; the host shows in full unless very long. */}
-        <div className="grid max-w-56 min-w-24 gap-0.5 md:min-w-40">
-          <Link
-            to="/admin/gateway/upstreams/$upstreamId"
-            params={{ upstreamId: upstream.id }}
-            className="line-clamp-2 font-medium break-words hover:underline"
-            title={upstream.name}
-          >
-            {upstream.name}
-          </Link>
-          <span
-            className="max-w-full truncate font-mono text-xs text-muted-foreground md:w-max"
-            title={upstream.base_url}
-          >
-            {hostFromUrl(upstream.base_url)}
-          </span>
-          <ProtocolBadge
-            protocol={upstream.protocol}
-            className="mt-0.5 md:hidden"
-          />
+        <div className="flex items-center gap-2">
+          {dragHandle}
+          {/* Names wrap to two lines; the host shows in full unless very long. */}
+          <div className="grid max-w-56 min-w-24 gap-0.5 md:min-w-40">
+            <Link
+              to="/admin/gateway/upstreams/$upstreamId"
+              params={{ upstreamId: upstream.id }}
+              className="line-clamp-2 font-medium break-words hover:underline"
+              title={upstream.name}
+            >
+              {upstream.name}
+            </Link>
+            <span
+              className="max-w-full truncate font-mono text-xs text-muted-foreground md:w-max"
+              title={upstream.base_url}
+            >
+              {hostFromUrl(upstream.base_url)}
+            </span>
+            <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs">
+              <span className="md:hidden">
+                <ProtocolBadge protocol={upstream.protocol} />
+              </span>
+              {provider ? <ProviderName provider={provider} /> : <CustomName />}
+            </span>
+          </div>
         </div>
       </TableCell>
       <TableCell className={DESKTOP_ONLY}>
         <ProtocolBadge protocol={upstream.protocol} />
       </TableCell>
-      <TableCell className={cn(DESKTOP_ONLY, 'text-sm')}>
-        {upstream.vendor === 'generic' ? (
-          <EmptyValue />
-        ) : (
-          vendorLabel(t, upstream.vendor)
-        )}
-      </TableCell>
       <TableCell className={DESKTOP_ONLY}>
-        <ModelsSummary upstream={upstream} />
+        <ModelsSummary upstream={upstream} shadowing={shadowing} />
       </TableCell>
       <TableCell className={DESKTOP_ONLY}>
         <CredentialsSummary upstream={upstream} />
-      </TableCell>
-      <TableCell
-        className={cn(
-          DESKTOP_ONLY,
-          'text-right font-mono text-xs tabular-nums',
-        )}
-      >
-        {formatNumber(upstream.priority, i18n.resolvedLanguage)}
       </TableCell>
       <TableCell className={cn(DESKTOP_ONLY, 'text-sm')}>
         {usedBy === undefined ? (
@@ -557,6 +685,17 @@ function UpstreamRow({
                   <EllipsisIcon />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-auto min-w-48">
+                  <DropdownMenuItem disabled={!canMoveUp} onClick={onMoveUp}>
+                    <ArrowUpIcon />
+                    {t('upstreams.order.moveUp')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={!canMoveDown}
+                    onClick={onMoveDown}
+                  >
+                    <ArrowDownIcon />
+                    {t('upstreams.order.moveDown')}
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     variant="destructive"
                     className="items-start"
@@ -583,7 +722,13 @@ function UpstreamRow({
 }
 
 /** Up to three model chips, "+N" for the rest, or "Any model"; alias count after. */
-function ModelsSummary({ upstream }: { upstream: Upstream }) {
+function ModelsSummary({
+  upstream,
+  shadowing,
+}: {
+  upstream: Upstream
+  shadowing: boolean
+}) {
   const { t } = useTranslation('gateway')
   const { models, aliases } = upstream
   const shown = models.slice(0, VISIBLE_MODELS)
@@ -624,6 +769,12 @@ function ModelsSummary({ upstream }: { upstream: Upstream }) {
             .join('\n')}
         >
           {t('upstreams.models.aliases', { count: aliasNames.length })}
+        </span>
+      ) : null}
+      {shadowing ? (
+        <span className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
+          <TriangleAlertIcon className="size-3 shrink-0" />
+          {t('upstreams.models.shadow')}
         </span>
       ) : null}
     </div>

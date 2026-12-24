@@ -77,22 +77,18 @@ describe('enum labels', () => {
     expect(captureReasonLabel(t, 'openviking_unavailable')).toContain(
       'unreachable',
     )
+    expect(captureReasonLabel(t, 'openviking_http_503')).toBe(
+      'OpenViking returned HTTP 503',
+    )
+    expect(captureReasonLabel(t, 'save_timeout')).toBe(
+      'Saving to OpenViking timed out',
+    )
     expect(recallReasonLabel(t, 'empty')).toBe('Nothing relevant found')
     expect(recallReasonLabel(t, undefined)).toBe('')
     expect(healthReasonLabel(t, 'openviking_version_mismatch')).toContain(
       'older',
     )
     expect(healthReasonLabel(t, 'something_else')).toBe('something_else')
-  })
-
-  it('names the provider and protocol in the unsupported-protocol message', () => {
-    const values = { vendor: 'openai', protocol: 'anthropic' }
-    expect(t('validation.protocolUnsupported', values)).toBe(
-      'OpenAI does not offer Anthropic Messages. Pick another protocol, or set the provider to Generic.',
-    )
-    expect(zhT('validation.protocolUnsupported', values)).toBe(
-      'OpenAI 不提供 Anthropic Messages 接口。请换一种协议，或者把服务商改成“通用”。',
-    )
   })
 
   it('explains every degradation in both languages', () => {

@@ -16,7 +16,10 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pdfminer.pdftypes import PDFObjRef
+from pdfminer.psparser import LIT
 
+from openviking.parse.parsers.markdown import MarkdownParser
 from openviking.parse.parsers.pdf import PDFParser
 
 
@@ -132,7 +135,7 @@ class TestExtractBookmarks:
         self.parser = PDFParser()
 
     def test_extract_bookmarks_with_outlines(self):
-        """Bookmarks are extracted from PDF outlines with correct levels and page mapping."""
+        """Local Dest and GoTo outlines map to pages; remote GoToR does not."""
         # Mock pdfplumber PDF object
         mock_pdf = MagicMock()
 
@@ -142,20 +145,27 @@ class TestExtractBookmarks:
         # Mock page reference objects for bookmark destinations
         mock_ref1 = _make_ref(100)  # Points to page 1
         mock_ref2 = _make_ref(200)  # Points to page 2
+        mock_pdf.doc.getobj.return_value = {
+            "S": LIT("GoTo"),
+            "D": [mock_ref2, LIT("Fit")],
+        }
 
         # Mock document outlines: (level, title, dest, action, structelem)
         mock_pdf.doc.get_outlines.return_value = [
-            (1, "Chapter 1", [mock_ref1, "/Fit"], None, None),
-            (2, "Section 1.1", [mock_ref1, "/Fit"], None, None),
-            (1, "Chapter 2", [mock_ref2, "/Fit"], None, None),
+            (1, "Chapter 1", [mock_ref1, LIT("Fit")], None, None),
+            (2, "Section 1.1", None, {"S": LIT("GoTo"), "D": [mock_ref1, LIT("Fit")]}, None),
+            (1, "Chapter 2", None, PDFObjRef(mock_pdf.doc, 300), None),
+            (1, "External", None, {"S": LIT("GoToR"), "D": [0, LIT("Fit")]}, None),
         ]
 
         bookmarks = self.parser._extract_bookmarks(mock_pdf)
 
-        assert len(bookmarks) == 3
-        assert bookmarks[0] == {"title": "Chapter 1", "level": 1, "page_num": 1}
-        assert bookmarks[1] == {"title": "Section 1.1", "level": 2, "page_num": 1}
-        assert bookmarks[2] == {"title": "Chapter 2", "level": 1, "page_num": 2}
+        assert bookmarks == [
+            {"title": "Chapter 1", "level": 1, "page_num": 1},
+            {"title": "Section 1.1", "level": 2, "page_num": 1},
+            {"title": "Chapter 2", "level": 1, "page_num": 2},
+            {"title": "External", "level": 1, "page_num": None},
+        ]
 
     def test_extract_bookmarks_falls_back_to_objid_mapping(self):
         """Objid-based mapping remains supported for tests and alternate backends."""
@@ -272,6 +282,53 @@ class TestExtractBookmarks:
 
 class TestConvertLocalBookmarks:
     """Test bookmark injection behavior in local PDF conversion."""
+
+    @pytest.mark.asyncio
+    async def test_convert_local_keeps_multiline_cells_in_one_table_row(self):
+        parser = PDFParser()
+        # Include Kangxi (U+2F00..U+2FD5) and Radical Supplement (U+2E80..U+2EF3) code points
+        # alongside non-radical text (full-width, ligature, superscript, unmapped U+2E80) that
+        # whole-text NFKC would alter.
+        raw_heading = "\u2f00、\u2f45案 \u2ed4\u2f3e Agent 介绍"
+        page = _FakePage(
+            "Product Quantity \u2f83\u2f30 的 \u2f45案 \u2ed4禁 \u2ed3\u2eda ＡＢＣ ﬁ x² \u2e80"
+        )
+        fake_pdf = SimpleNamespace(pages=[page])
+        fake_pdfplumber = SimpleNamespace(open=lambda _path: nullcontext(fake_pdf))
+
+        with (
+            patch("openviking.parse.parsers.pdf.lazy_import", return_value=fake_pdfplumber),
+            patch.object(
+                parser,
+                "_extract_bookmarks",
+                return_value=[{"level": 1, "title": raw_heading, "page_num": 1}],
+            ),
+            patch.object(
+                page,
+                "extract_tables",
+                return_value=[
+                    [
+                        ["Product\nname", "说明 \u2f42字"],
+                        ["Widget | kit\n\u2f45案 评审", "\u2ed4禁 3"],
+                    ]
+                ],
+            ),
+        ):
+            markdown, meta = await parser._convert_local(
+                "dummy.pdf", storage=MagicMock(), resource_name="dummy"
+            )
+
+        assert meta["tables_extracted"] == 1
+        folded_heading = next(
+            line.removeprefix("# ") for line in markdown.splitlines() if line.startswith("# ")
+        )
+        assert folded_heading == "一、方案 门戶 Agent 介绍"
+        assert MarkdownParser()._sanitize_for_path(folded_heading) == "一方案_门戶_Agent_介绍"
+        assert "自己 的 方案 门禁 长页 ＡＢＣ ﬁ x² \u2e80" in markdown
+        assert (
+            "| Product<br>name | 说明 文字 |\n| --- | --- |\n| Widget \\| kit<br>方案 评审 | 门禁 3 |"
+        ) in markdown
+        assert not any(0x2E81 <= ord(ch) <= 0x2FDF for ch in markdown)
 
     @pytest.mark.asyncio
     async def test_convert_local_skips_unresolved_bookmarks(self):

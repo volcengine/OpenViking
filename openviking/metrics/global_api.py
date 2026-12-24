@@ -44,7 +44,9 @@ from .collectors.rerank import RerankCollector
 from .collectors.resource import ResourceIngestionCollector
 from .collectors.retrieval import RetrievalCollector
 from .collectors.session import SessionCollector
+from .collectors.task_tracker import TaskOutcomeCollector
 from .collectors.telemetry_bridge import TelemetryBridgeCollector
+from .collectors.vikingdb_operations import VikingDBOperationCollector
 from .collectors.vlm import VLMCollector
 from .core.registry import MetricRegistry
 from .core.runtime import EventCollectorRouter
@@ -247,7 +249,9 @@ def _build_event_router(registry: MetricRegistry) -> EventCollectorRouter:
     encryption_collector = EncryptionCollector()
     telemetry_bridge_collector = TelemetryBridgeCollector()
     queue_duration_collector = QueueDurationCollector()
+    task_outcome_collector = TaskOutcomeCollector()
     pathlock_recovery_collector = PathLockRecoveryCollector()
+    vikingdb_operation_collector = VikingDBOperationCollector()
 
     def _receiver(collector, event_name: str):
         """
@@ -279,6 +283,7 @@ def _build_event_router(registry: MetricRegistry) -> EventCollectorRouter:
         ("resource.import", resource_collector),
         ("resource.stage", resource_collector),
         ("resource.wait", resource_collector),
+        ("resource.summary_degraded", resource_collector),
         ("retrieval.completed", retrieval_collector),
         ("encryption.operation", encryption_collector),
         ("encryption.bytes", encryption_collector),
@@ -291,7 +296,9 @@ def _build_event_router(registry: MetricRegistry) -> EventCollectorRouter:
         ("encryption.key_version_usage", encryption_collector),
         ("telemetry.summary", telemetry_bridge_collector),
         ("queue.processed", queue_duration_collector),
+        ("task.terminal", task_outcome_collector),
         ("pathlock.recovery_blocked", pathlock_recovery_collector),
+        ("vikingdb.operation", vikingdb_operation_collector),
     ):
         router.register(event_name, _receiver(collector, event_name))
     return router

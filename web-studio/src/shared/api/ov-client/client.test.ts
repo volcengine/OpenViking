@@ -1,27 +1,19 @@
-import type { AxiosRequestConfig } from 'axios'
+import type { InternalAxiosRequestConfig } from 'axios'
 import axios from 'axios'
 import { describe, expect, it } from 'vitest'
 
 import { createOvClient } from '#/shared/api/ov-client/client'
 
-function readRequestHeader(config: AxiosRequestConfig, name: string): string {
-  const headers = config.headers as
-    | { get?: (headerName: string) => unknown }
-    | Record<string, unknown>
-    | undefined
-  if (!headers) {
-    return ''
-  }
-  if ('get' in headers && typeof headers.get === 'function') {
-    const value = headers.get(name)
-    return typeof value === 'string' ? value : ''
-  }
-  const value = headers[name] ?? headers[name.toLowerCase()]
+function readRequestHeader(
+  config: InternalAxiosRequestConfig,
+  name: string,
+): string {
+  const value = config.headers.get(name)
   return typeof value === 'string' ? value : ''
 }
 
 function createRecordingClient(baseUrl = 'http://openviking.test') {
-  const requests: AxiosRequestConfig[] = []
+  const requests: InternalAxiosRequestConfig[] = []
   const instance = axios.create({
     adapter: async (config) => {
       requests.push(config)
@@ -81,6 +73,9 @@ it('uses the documented hosted Bearer credential and returns to source headers a
   )
   client.setConnection({ apiKey: 'user-key' })
   await client.instance.get('/api/v1/fs/ls')
+  expect(requests[0].baseURL).toBe(
+    'https://api.vikingdb.cn-beijing.volces.com/openviking',
+  )
   expect(readRequestHeader(requests[0], 'Authorization')).toBe(
     'Bearer user-key',
   )
@@ -92,12 +87,14 @@ it('uses the documented hosted Bearer credential and returns to source headers a
   await client.instance.get('/health', {
     headers: { Authorization: 'Bearer candidate-key' },
   })
+  expect(requests[1].baseURL).toBe('https://proxy.example/openviking')
   expect(readRequestHeader(requests[1], 'Authorization')).toBe(
     'Bearer candidate-key',
   )
   client.setOptions({ baseUrl: 'http://localhost:19340' })
   await client.instance.get('/api/v1/fs/ls')
   expect(readRequestHeader(requests[2], 'X-API-Key')).toBe('user-key')
+  expect(requests[2].baseURL).toBe('http://localhost:19340')
   expect(readRequestHeader(requests[2], 'Authorization')).toBe('')
   client.setOptions({
     baseUrl: 'https://api.vikingdb.cn-beijing.volces.com/openviking',

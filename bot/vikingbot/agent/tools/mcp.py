@@ -10,7 +10,7 @@ import asyncio
 from contextlib import AsyncExitStack
 from typing import Any
 
-import httpx
+import httpx2
 from loguru import logger
 
 from vikingbot.agent.tools.base import Tool, ToolContext
@@ -86,7 +86,7 @@ class MCPToolWrapper(Tool):
         self._original_name = tool_def.name
         self._name = f"mcp_{server_name}_{tool_def.name}"
         self._description = tool_def.description or tool_def.name
-        raw_schema = tool_def.inputSchema or {"type": "object", "properties": {}}
+        raw_schema = tool_def.input_schema or {"type": "object", "properties": {}}
         self._parameters = _normalize_schema_for_openai(raw_schema)
         self._tool_timeout = tool_timeout
 
@@ -102,6 +102,10 @@ class MCPToolWrapper(Tool):
     def parameters(self) -> dict[str, Any]:
         return self._parameters
 
+    @property
+    def preserve_complete_result(self) -> bool:
+        return self._original_name == "rule_search"
+
     async def execute(self, tool_context: ToolContext, **kwargs: Any) -> str:
         # tool_context is accepted for interface compatibility with vikingbot's
         # native Tool.execute signature, but unused here since MCP servers
@@ -115,7 +119,7 @@ class MCPToolWrapper(Tool):
             )
         except asyncio.TimeoutError:
             logger.warning("MCP tool '{}' timed out after {}s", self._name, self._tool_timeout)
-            return f"(MCP tool call timed out after {self._tool_timeout}s)"
+            return f"Error: MCP tool call timed out after {self._tool_timeout}s"
         except asyncio.CancelledError:
             # MCP SDK's anyio cancel scopes can leak CancelledError on timeout/failure.
             # Re-raise only if our task was externally cancelled (e.g. /stop).
@@ -123,7 +127,7 @@ class MCPToolWrapper(Tool):
             if task is not None and task.cancelling() > 0:
                 raise
             logger.warning("MCP tool '{}' was cancelled by server/SDK", self._name)
-            return "(MCP tool call was cancelled)"
+            return "Error: MCP tool call was cancelled"
         except Exception as exc:
             logger.exception(
                 "MCP tool '{}' failed: {}: {}",
@@ -131,7 +135,7 @@ class MCPToolWrapper(Tool):
                 type(exc).__name__,
                 exc,
             )
-            return f"(MCP tool call failed: {type(exc).__name__})"
+            return f"Error: MCP tool call failed: {type(exc).__name__}"
 
         parts = []
         for block in result.content:
@@ -139,16 +143,20 @@ class MCPToolWrapper(Tool):
                 parts.append(block.text)
             else:
                 parts.append(str(block))
-        return "\n".join(parts) or "(no output)"
+        text = "\n".join(parts)
+        if result.is_error:
+            # AgentLoop uses this prefix to classify execution failure. MCP's
+            # isError must not be lost when content blocks become plain text.
+            return f"Error: MCP tool '{self._name}' failed: {text or '(no output)'}"
+        return text or "(no output)"
 
 
 async def connect_mcp_servers(
     mcp_servers: dict, registry: ToolRegistry, stack: AsyncExitStack
 ) -> None:
     """Connect to configured MCP servers and register their tools."""
-    from mcp import ClientSession, StdioServerParameters
+    from mcp import Client, StdioServerParameters
     from mcp.client.sse import sse_client
-    from mcp.client.stdio import stdio_client
     from mcp.client.streamable_http import streamable_http_client
 
     for name, cfg in mcp_servers.items():
@@ -170,50 +178,45 @@ async def connect_mcp_servers(
                 params = StdioServerParameters(
                     command=cfg.command, args=cfg.args, env=cfg.env or None
                 )
-                read, write = await stack.enter_async_context(stdio_client(params))
+                transport = params
             elif transport_type == "sse":
                 cfg_headers = cfg.headers or {}
 
                 def httpx_client_factory(
                     headers: dict[str, str] | None = None,
-                    timeout: httpx.Timeout | None = None,
-                    auth: httpx.Auth | None = None,
+                    timeout: httpx2.Timeout | None = None,
+                    auth: httpx2.Auth | None = None,
                     cfg_headers: dict[str, str] = cfg_headers,
-                ) -> httpx.AsyncClient:
+                ) -> httpx2.AsyncClient:
                     merged_headers = {
                         "Accept": "application/json, text/event-stream",
                         **cfg_headers,
                         **(headers or {}),
                     }
-                    return httpx.AsyncClient(
+                    return httpx2.AsyncClient(
                         headers=merged_headers or None,
                         follow_redirects=True,
                         timeout=timeout,
                         auth=auth,
                     )
 
-                read, write = await stack.enter_async_context(
-                    sse_client(cfg.url, httpx_client_factory=httpx_client_factory)
-                )
+                transport = sse_client(cfg.url, httpx_client_factory=httpx_client_factory)
             elif transport_type == "streamableHttp":
                 # Always provide an explicit httpx client so MCP HTTP transport does not
                 # inherit httpx's default 5s timeout and preempt the higher-level tool timeout.
                 http_client = await stack.enter_async_context(
-                    httpx.AsyncClient(
+                    httpx2.AsyncClient(
                         headers=cfg.headers or None,
                         follow_redirects=True,
                         timeout=None,
                     )
                 )
-                read, write, _ = await stack.enter_async_context(
-                    streamable_http_client(cfg.url, http_client=http_client)
-                )
+                transport = streamable_http_client(cfg.url, http_client=http_client)
             else:
                 logger.warning("MCP server '{}': unknown transport type '{}'", name, transport_type)
                 continue
 
-            session = await stack.enter_async_context(ClientSession(read, write))
-            await session.initialize()
+            session = await stack.enter_async_context(Client(transport))
 
             tools = await session.list_tools()
             enabled_tools = set(cfg.enabled_tools)

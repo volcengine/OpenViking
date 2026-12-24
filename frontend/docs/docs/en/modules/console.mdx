@@ -1,0 +1,585 @@
+# Console
+
+A panel with two modes: conversation mode connects native VikingBot chat, and command mode sends `ov` commands to the OpenViking native API and shows the results.
+
+## Quick start
+
+Send a message to see a local reply. A custom service needs only `createSession` and `stream`. To send and receive in your app, pass `conversation` and omit `chatOptions.service`.
+
+```tsx file="../../_demos/console-minimal.tsx" preview
+
+```
+
+### Choose a signature
+
+| Goal                | Usage                                            | Ownership                                                             |
+| ------------------- | ------------------------------------------------ | --------------------------------------------------------------------- |
+| Native service      | `<Console />`                                    | Inherits the configured Provider. Console manages drafts and sessions |
+| Terminal only       | `<Console modes={['command']} />`                | No conversation requests                                              |
+| Custom service      | `<Console chatOptions={{ service }} />`          | Implement session creation and streaming                              |
+| Existing transcript | `<Console conversation={{ messages }} />`        | The app owns messages, even for an empty array                        |
+| Route integration   | `<Console mode={mode} onModeChange={setMode} />` | Write back the selection. Use `defaultMode` for an initial choice     |
+
+With `conversation.messages` or `conversation.onSend` the host owns the transcript. Only activation and request scope options are available in `chatOptions`. Omit managed services, automatic memory commits, reference selection and managed interaction cards.
+
+### When to use
+
+- You want one panel where users can chat with VikingBot or run `ov` commands to browse, search and write to the knowledge base.
+- You want to run OpenViking native API commands in the browser and keep the command records and input drafts when users switch modes.
+- You only need the conversation view or the command input: use [VikingBot](../components/viking-bot) or [CommandConsole](../components/command-console). Use CommandConsole as well when you want to provide your own command list, because Console's commands are built in.
+
+### Connect to the native service
+
+```tsx
+import { OpenVikingProvider } from '@openviking/react/client';
+import { Console } from '@openviking/react/modules/console';
+import '@openviking/react/modules/console/style.css';
+
+export function Workspace({
+  endpoint,
+  apiKey,
+}: {
+  endpoint: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
+      <div style={{ height: 480 }}>
+        <Console />
+      </div>
+    </OpenVikingProvider>
+  );
+}
+```
+
+### Styles and setup
+
+The stylesheet includes the CommandConsole and VikingBot styles. For the Provider and request configuration, see the [blocks overview](./).
+
+## More examples
+
+### Chat and command modes
+
+The panel opens in conversation mode. Switch to Terminal, run `ov ls viking://resources/demo` or `ov read viking://resources/demo/notes.md`, and click a resource link to see the URI that `onOpenUri` receives below the panel.
+
+```tsx file="../../_demos/console-basic.tsx" preview
+
+```
+
+Send a message to see the local reply. Changing sessions resets the sample draft and references without contacting a live service.
+
+### Built-in chat
+
+By default, Console manages requests, sessions, and streaming state internally. Adapt a custom backend via a stable `chatOptions.service` implementing both chat and session contracts. Switching modes preserves the active conversation; creating or switching sessions cancels the previous connection. To own message delivery in the host, pass `conversation.messages` or `conversation.onSend` and omit `chatOptions.service`.
+
+Customize quick input shortcuts with `conversation.quickInputs` (pass `[]` to hide), observe clicks via `chatOptions.onQuickInputUsed`, or replace draft insertion via `conversation.onQuickInputSelect`.
+
+```tsx file="../../_demos/console-chat.tsx" preview
+
+```
+
+This example uses simulated services, including full native capabilities and a basic managed contract. The native adapter implements `interrupt` and `steer` for stopping and in-flight follow-ups. The basic adapter omits both: sending is disabled during generation and stop is hidden. Both support another question after completion.
+
+Click the toolbar `@` or type `@` in the draft to browse, search, and reference files or directories (the built-in picker calls `/api/v1/fs/ls` and `/api/v1/search/glob` on demand). Pass `{ value, onChange }` in `chatOptions.referenceSelection` to share selection with an external file tree, and an optional `replaceRef` to replace selection while idle. Use `conversation.references` to own candidates and selection completely; custom chat services receive the chosen items in `references`.
+
+### Bot activation
+
+Use `chatOptions.activation` when the current library controls access to VikingBot and the host starts its runtime. The example simulates an eligible library, a library with Bot disabled, and a start error.
+
+```tsx file="../../_demos/console-activation.tsx" preview
+
+```
+
+Console calls `isEligible` to check eligibility, `getStatus` to inspect readiness, and `start` when the user enables the Bot, then rechecks readiness. Returning `false` from `isEligible` hides the conversation tab; loading and readiness updates preserve the user's selected mode.
+
+- All three callbacks receive an `AbortSignal` and should throw on failure. Keep the `activation` adapter stable for the current library and identity, and update `scopeKey` when they change. If a check stops due to an aborted signal, supply a fresh non-aborted signal to check again.
+- Use `slots.activationActions` to append confirmation controls (such as an agreement checkbox) alongside `chatOptions.activation.startDisabled` and `chatOptions.activation.onBeforeStart`, and `chatOptions.onSessionStateChange` to track the current session ID, readiness, and busy state.
+
+### Human input
+
+When a `request_user_input` tool call succeeds and the turn completes normally, Console presents interactive confirmation cards and submits a `request_user_input_response` JSON message (`schema_version: '1.0'`, `tool_call_id`, and ordered `answers`) on final submission.
+
+Send “complete configuration” to review a confirmation card or “daily report” to step through a multi-step form; enable host form customizations to try async validation and custom pickers.
+
+```tsx file="../../_demos/console-hitl.tsx" preview
+
+```
+
+- Pass `chatOptions.hitl={false}` to disable automatic interaction, or `conversation.interaction` to supply host-managed questions and callbacks. Loading history restores messages and answer summaries without reopening past cards.
+- Configure built-in cards or register new `card_type` handlers through `chatOptions.hitl.cards[card_type]` or `configureCard(card)` (see [VikingBotInteractionFields](../components/viking-bot#vikingbotinteractionfields)); customize selected source tags via `chatOptions.hitl.slots.sourceTag`.
+
+### Commit a session
+
+Use **Commit session** below the latest completed reply to request memory extraction for the current conversation. Console shows the submission state and follows the background task when the server returns a task ID. When the task returns a memory change file and `Console.onOpenUri` is available, the result can be opened from the completion notification.
+
+A custom chat service enables this action by implementing `commitSession` (omitting it hides the action). Otherwise, Console uses the native session endpoint when native chat or a configured provider supplies that endpoint.
+
+Console restores the current submission from the server when it opens conversation history. If a custom service owns submission, implement `getSessionCommitTask(id, signal)` to return its latest task when that task covers the loaded messages.
+
+Set `chatOptions.autoMemoryCommit` with a `recoveryKey` to submit automatically when starting or switching sessions, switching to Terminal, leaving the page, or after an hour of conversation inactivity. Use a credential-free recovery key unique to the environment and identity.
+
+### Background tasks
+
+Submit `ov add-resource https://example.com/demo` in Terminal, then send a chat message to attach both records to the same simulated task. Use the completion or failure controls to update its state.
+
+```tsx file="../../_demos/console-tasks.tsx" preview
+
+```
+
+### Mode selection
+
+Use `modes={['command']}` for TUI only or `modes={['conversation']}` for VikingBot only. Omitting it enables both. The mode switch is hidden when only one mode is enabled. Disabled modes are not rendered and send no requests. If `mode` or `defaultMode` is unavailable, Console displays the first enabled mode without calling `onModeChange`. Switching modes preserves chat; removing conversation from `modes` aborts its connection, and re-enabling it reloads sessions.
+
+```tsx file="../../_demos/console-modes.tsx" preview
+
+```
+
+### Standalone activation panel
+
+Use `ConsoleActivationPanel` for activation alone. The host supplies eligibility, status and start operations. Omitting `activation` implies readiness. This demo keeps its own local status.
+
+```tsx file="../../_demos/activation-local.tsx" preview
+
+```
+
+### Standalone notifications
+
+Pass `notices` and `onRemove` to StackedNotification. Locale and stack labels have defaults. When a TaskNoticeCenter is mounted, use `extraNotices` and `onRemoveExtraNotice`. Without the removal callback the host controls dismissal and lifetime. Pass actions via `btn`.
+
+```tsx file="../../_demos/notice-local.tsx" preview
+
+```
+
+### Standalone activation and tasks
+
+For `ConsoleActivationPanel` alone, import `@openviking/react/modules/console/activation-card/style.css`. Supply introductory media, disabled state, and pre-start validation on `activation` (`media` / `startDisabled` / `onBeforeStart`), and pass extra action controls through `slots.actions`. `activationDisabled` skips the check, `onReady` signals readiness, and `onError` reports the failing phase. `TaskNoticeCenter` displays task and extra notices in the shared stacked notification view, and children can read `TaskNoticeHandleContext` for host-managed progress. Mount a global notice center only once.
+
+:::details Rendering failure
+
+### Rendering failure
+
+When host content fails to render, the block shows the default fallback: an illustration, a message and a Retry display button. Pass `slots.errorFallback` to replace it.
+
+```tsx file="../../_demos/console-crash.tsx" preview
+
+```
+
+:::
+
+## API
+
+### Console
+
+| Property         | Description                                                                                                                                                                                                                                               | Type                           | Default                       |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ----------------------------- |
+| modes            | Enabled modes in toolbar order; pass one mode for conversation-only or TUI-only use, or an empty array for no panels                                                                                                                                      | `readonly ConsoleMode[]`       | `['conversation', 'command']` |
+| mode             | Current mode, controlled by your app when set; `'conversation'` shows the conversation and `'command'` shows the commands                                                                                                                                 | `ConsoleMode`                  | -                             |
+| defaultMode      | Initial uncontrolled mode. Omit when supplying mode                                                                                                                                                                                                       | `ConsoleMode`                  | `conversation`                |
+| onModeChange     | Required with mode. Write back the selected mode. For a single panel pass modes alone                                                                                                                                                                     | `(mode: ConsoleMode) => void`  | -                             |
+| conversation     | Pass messages or onSend for host ownership. With a service, customize slots (including `conversation.slots.composerActions` for extra composer controls) and presentation while the service owns messages, request state, list identity and cancellation. | `ConsoleProps['conversation']` | -                             |
+| chatOptions      | Conversation options; a custom service implements both chat and session contracts                                                                                                                                                                         | `ConsoleChatOptions`           | Native service                |
+| commandOptions   | [Command history, custom commands, archive import, and administrator command options](#consolecommandoptions)                                                                                                                                             | `ConsoleCommandOptions`        | Administrator commands off    |
+| tasks            | Background task polling adapter, host-tracked tasks, and notice overrides (`{ service?, tracked?, notices? }`)                                                                                                                                            | `ConsoleTaskOptions`           | Native task endpoint          |
+| scopeKey         | Terminal and default chat identity. A chat-specific key takes precedence.                                                                                                                                                                                 | `string`                       | -                             |
+| onOpenUri        | Open resource links from both modes, sessions and task notices                                                                                                                                                                                            | `(uri: string) => void`        | -                             |
+| slots            | Inserts your own content into the panel, see `ConsoleSlots` below                                                                                                                                                                                         | `ConsoleSlots`                 | -                             |
+| className, style | Root style and layout with accessibility, focus and keyboard attributes                                                                                                                                                                                   | HTML attributes                | -                             |
+
+### Scope and tasks
+
+- `scopeKey` isolates the instance. Only use a stable credential-free `commandOptions.historyKey` to opt into persisted history. `chatOptions.scopeKey` can reset chat independently of terminal records.
+- Request and identity settings inherit from the nearest `OpenVikingProvider`; nest an `OpenVikingProvider` to override library or identity for a single Console (see [blocks overview](./)). Changing the chat scope resets the conversation list.
+- Pass `tasks.tracked` for local polling. Command-only tasks do not duplicate notifications. Tasks also reported by tools follow the usual notification policy. Use `tasks.notices.delegate` to hand individual tasks to the app.
+- Use one `TaskNoticeCenter` on a shared page. Its descendants can register, update and remove host-managed progress through `useContext(TaskNoticeHandleContext)`. Keep pushed progress separate from polling.
+- See [Internationalization](../guide/i18n) for global language and copy overrides.
+- `chatOptions.onQuickInputUsed` observes shortcuts. `conversation.onQuickInputSelect` replaces the default draft insertion.
+
+### ConsoleChatOptions
+
+| Property             | Description                                                                                              | Type                                                            | Default                |
+| -------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------------- |
+| onSessionStateChange | Receive readiness and activity of the current session.                                                   | `(state: {id?: string; ready: boolean; busy: boolean}) => void` | -                      |
+| scopeKey             | Isolation key for dynamic identities                                                                     | `string`                                                        | Inherited from Console |
+| service              | Chat and session adapter; keep its reference stable                                                      | `ConsoleChatService`                                            | Native service         |
+| activation           | Check library access and start the Bot from Console                                                      | `ConsoleBotActivation`                                          | Optional               |
+| onQuickInputUsed     | Shortcut click notification; preserves built-in draft filling                                            | `(input: VikingBotQuickInput) => void`                          | Optional               |
+| hitl                 | Automatic questions, field validation and custom cards                                                   | `ConsoleHitlOptions \| false`                                   | Built-in cards enabled |
+| referenceSelection   | Controlled selection for the built-in `@` picker, with optional `replaceRef` for host actions while idle | `ConsoleChatOptions['referenceSelection']`                      | Optional               |
+| autoMemoryCommit     | Automatic commits and page-exit recovery scope                                                           | `{ recoveryKey: string }`                                       | Off                    |
+
+### ConsoleBotActivation
+
+| Property      | Description                                                                           | Type                                                                          | Default               |
+| ------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | --------------------- |
+| initialState  | Use a startup result already resolved by the host and skip the initial lookup         | `{ status: 'ready' \| 'not-started' } \| { status: 'error'; error: unknown }` | Optional              |
+| isEligible    | Confirm whether the current scope allows Bot access; false keeps the tab hidden       | `(signal: AbortSignal) => Promise<boolean>`                                   | Required              |
+| getStatus     | Read the runtime state after eligibility is confirmed                                 | `(signal: AbortSignal) => Promise<'not-started' \| 'ready'>`                  | Required              |
+| start         | Start the runtime after the user selects Enable; Console rechecks its state afterward | `(signal: AbortSignal) => Promise<void>`                                      | Required              |
+| startDisabled | Disable activation and start retries while allowing status retries                    | `boolean`                                                                     | Optional              |
+| onBeforeStart | Validate an Enable click; return `false` to keep the current view and stop activation | `() => boolean`                                                               | Optional              |
+| media         | Introductory media shown in the activation card                                       | `ReactNode`                                                                   | Built-in illustration |
+
+### ConsoleActivationPanelProps
+
+Props for using `ConsoleActivationPanel` standalone (import `@openviking/react/modules/console/activation-card/style.css`).
+
+| Property           | Description                                                                             | Type                                                           | Default |
+| ------------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------- |
+| scopeKey           | Change when the account or service changes to isolate activation state                  | `string`                                                       | -       |
+| activation         | Activation adapter (including `media`, `startDisabled`, `onBeforeStart`); omit if ready | `ConsoleBotActivation`                                         | -       |
+| activationDisabled | Skip activation checks                                                                  | `boolean`                                                      | `false` |
+| signal             | Host cancellation signal                                                                | `AbortSignal`                                                  | -       |
+| slots              | Custom action slot (`ConsoleActivationPanelSlots`: `{ actions? }`)                      | `ConsoleActivationPanelSlots`                                  | -       |
+| onReady            | Called when the current scope becomes ready                                             | `() => void`                                                   | -       |
+| onError            | Called on failure; `phase` is `'collection-error' \| 'load-error' \| 'start-error'`     | `(error: unknown, phase: ConsoleActivationErrorPhase) => void` | -       |
+
+:::details Human input and chat services
+
+### ConsoleHitlOptions
+
+| Property      | Description                                                                | Type                                                             | Default |
+| ------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------- |
+| cards         | Configure built-in cards or register new `card_type` values                | `Record<string, ConsoleHitlCardOptions>`                         | -       |
+| configureCard | Configure a question dynamically; its result takes precedence over `cards` | `(card: ConsoleHitlCard) => ConsoleHitlCardOptions \| undefined` | -       |
+
+### ConsoleHitlCard
+
+| Property | Description                                         | Type                                | Default  |
+| -------- | --------------------------------------------------- | ----------------------------------- | -------- |
+| id       | Tool call ID, a colon and the zero-based card index | `string`                            | Required |
+| cardType | The server's `card_type`                            | `string`                            | Required |
+| title    | The server's question title                         | `string`                            | Required |
+| payload  | The server's question parameters                    | `Readonly<Record<string, unknown>>` | Required |
+
+### ConsoleHitlCardOptions
+
+| Property      | Description                                                  | Type                                                                     | Default             |
+| ------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------ | ------------------- |
+| fields        | Labels, validators and control renderers for built-in fields | `VikingBotInteractionFields`                                             | -                   |
+| createRequest | Create or replace a question; required for new types         | `(card: ConsoleHitlCard) => VikingBotInteractionRequest`                 | Built-in adapter    |
+| serialize     | Convert an answer into the card's protocol `value`           | `(answer: VikingBotInteractionAnswer, card: ConsoleHitlCard) => unknown` | Built-in conversion |
+| summarize     | Format values for bubbles and copying, including history     | `(value: unknown, card: ConsoleHitlCard) => string`                      | Built-in summary    |
+
+#### Built-in cards
+
+| card_type           | Default form fields                                    | Protocol value                                                                      |
+| ------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| compile_name        | `value`, text                                          | `string`                                                                            |
+| compile_output_type | `value`, single choice                                 | The option's `value`                                                                |
+| compile_source      | `value`, multiple folders                              | A `string[]` with blank entries and duplicates removed                              |
+| compile_target      | `value`, suggested or custom directory                 | `string`                                                                            |
+| compile_skill       | `value`, suggested or custom Skill                     | `string`                                                                            |
+| compile_instruction | `value`, optional multiline text; empty string allowed | `string`                                                                            |
+| compile_schedule    | `mode`, `time`, `weekday`                              | `{ frequency: 'disabled' }` or an object with frequency, time, weekday and timezone |
+
+Tool results may be direct JSON, MCP `structuredContent`, or text `content` with `schema_version: '1.0'`. Structured content takes precedence. If any card is invalid or unregistered, the entire group remains an ordinary tool result. Custom adapters should preserve unique tool call IDs and normalize the server to `openviking-mcp` and the tool name to `request_user_input`.
+
+Return `kind: 'custom'` from `createRequest` to render a component that submits an object or another value through `context.submit(value)` and owns its field validation. Use `serialize` for the server's value schema and `summarize` for readable output. New types require `createRequest` before they can activate an interaction.
+
+### VikingBotChatInput
+
+| Property    | Description               | Type                             | Default  |
+| ----------- | ------------------------- | -------------------------------- | -------- |
+| sessionId   | Session ID                | `string`                         | Required |
+| text        | Submitted text            | `string`                         | Required |
+| attachments | Attachments ready to send | `readonly VikingBotAttachment[]` | Required |
+| references  | Resource references       | `readonly VikingBotReference[]`  | -        |
+
+### VikingBotChatService
+
+`ConsoleChatService` extends both `VikingBotChatService` and `VikingBotSessionService`. Every adapter method receives an `AbortSignal`, must honor cancellation, and should throw on failure. Omit `saveMessage` when the backend persists automatically, and mark known interrupted replies with `interrupted: true` in `loadMessages`. Adapters with `watchMessages` yield successive snapshots (`status: 'streaming'` while processing, then `'idle'`); send streams may emit `recovered-history` to replace a partial timeline with persisted messages.
+
+| Property             | Description                                                                                                                                                                         | Type                                                                                                                                | Default  |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| stream               | Streaming request; call `onAccepted` once the backend accepts the turn, throw an `Error` with `code: 'BOT_DELIVERY_UNKNOWN'` when delivery is uncertain; must emit a terminal event | `(input: VikingBotChatInput, signal: AbortSignal, onAccepted?: () => void) => AsyncIterable<VikingBotChatEvent>`                    | Required |
+| createSession        | Create a session                                                                                                                                                                    | `(signal: AbortSignal) => Promise<VikingBotSession>`                                                                                | Required |
+| loadMessages         | Read complete session history                                                                                                                                                       | `(id: string, signal: AbortSignal) => Promise<readonly VikingBotMessage[]>`                                                         | -        |
+| watchMessages        | Read history and continue following a turn that is still running                                                                                                                    | `(id: string, signal: AbortSignal) => AsyncIterable<{ messages: readonly VikingBotMessage[]; status: 'streaming' \| 'idle'; ... }>` | Optional |
+| attachmentUpload     | Enables the add-resource button; `upload` returns the ID provided as `attachment.uploadId` when sending                                                                             | `VikingBotAttachmentUpload`                                                                                                         | Optional |
+| saveMessage          | Save a message; omit when the backend persists automatically                                                                                                                        | `(id: string, message: VikingBotMessage, signal: AbortSignal) => Promise<void>`                                                     | Optional |
+| getSessionCommitTask | Read the submission task that covers the latest loaded messages                                                                                                                     | `(id: string, signal: AbortSignal) => Promise<TaskReference \| undefined>`                                                          | Optional |
+| commitSession        | Commit the current session for memory extraction                                                                                                                                    | `(id: string, signal: AbortSignal) => Promise<{ status: 'accepted'; taskId: string } \| { status: 'skipped'; reason?: string }>`    | Optional |
+| interrupt            | Interrupt backend generation; distinct from local connection cleanup                                                                                                                | `(id: string, signal: AbortSignal) => Promise<{ interrupted: boolean }>`                                                            | Optional |
+| steer                | Append input to the active stream; acceptance is not completion                                                                                                                     | `(input: VikingBotChatInput, signal: AbortSignal) => Promise<{ accepted: boolean }>`                                                | Optional |
+
+`VikingBotAttachmentUpload` accepts an optional file picker filter, `accept`, and a required `upload(file, signal)` function that resolves to the uploaded file ID. Validate files in the adapter as the picker filter does not apply to dropped files. Console waits for files to upload before letting the user send. Removing a file aborts its upload; changing the account, request identity or session, or cancelling the request signal, aborts pending uploads and clears managed attachments. Echoing a newly created session ID through `conversation.sessions.activeKey` preserves uploads for that conversation. If the host supplies its own draft attachments or file handler, Console uses those instead.
+
+### VikingBotSessionService
+
+Session history requires `listSessions` (or `conversation.sessions`) together with `loadMessages` or `watchMessages`. Built-in deletion appears only when `removeSession` is provided.
+
+| Property      | Description                                              | Type                                                                | Default  |
+| ------------- | -------------------------------------------------------- | ------------------------------------------------------------------- | -------- |
+| listSessions  | List sessions                                            | `(signal: AbortSignal) => Promise<readonly VikingBotSession[]>`     | -        |
+| createSession | Create a session                                         | `(signal: AbortSignal) => Promise<VikingBotSession>`                | Required |
+| removeSession | Delete a session                                         | `(id: string, signal: AbortSignal) => Promise<void>`                | -        |
+| renameSession | Persist a session title and enable renaming from history | `(id: string, title: string, signal: AbortSignal) => Promise<void>` | Optional |
+
+### VikingBotChatEvent
+
+| Property          | Description                                                                            | Type                                                                                                                      | Default |
+| ----------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------- |
+| reasoning         | delta=true appends, false replaces; optional stable id updates the same reasoning item | `{ type: 'reasoning'; text: string; delta: boolean; id?: string }`                                                        | -       |
+| text              | Append text for delta=true; otherwise replace the current text segment                 | `{ type: 'text'; text: string; delta: boolean }`                                                                          | -       |
+| iteration         | Next model iteration boundary; accepted follow-ups start a new segment                 | `{ type: 'iteration'; iteration: number }`                                                                                | -       |
+| tool              | Unique ID for every actual call, including identical arguments                         | `{ type: 'tool'; part: VikingBotToolPart }`                                                                               | -       |
+| tool-result       | Match calls by id; native ID-less events pair in FIFO order                            | `{ type: 'tool-result'; id: string; output: string; isError?: boolean; tasks?: readonly ConsoleTaskSnapshot[] }`          | -       |
+| complete          | Normal terminal event; optional text is the final text snapshot                        | `{ type: 'complete'; text?: string }`                                                                                     | -       |
+| recovered-history | Replaces the partial timeline with persisted messages and reports the terminal outcome | `{ type: 'recovered-history'; messages: readonly VikingBotMessage[]; outcome: 'completed' \| 'interrupted' \| 'failed' }` | -       |
+| interrupted       | Interrupted terminal event; retains content                                            | `{ type: 'interrupted' }`                                                                                                 | -       |
+
+Console derives stop and follow-up capabilities from method presence. Tool results within an iteration match by `tool_call_id`; concurrent calls need distinct IDs. `accepted: false` rejects follow-up input without adding a user message. Ending a stream without a terminal event produces `BOT_STREAM_TRUNCATED`.
+
+Declare tasks started by a tool in `tool-result.tasks`, with a required `id` and optional `kind`, `uri` and `status`. The native adapter extracts IDs from structured results of known submission tools; other adapters supply `tasks` directly. Tool completion, chat completion and background task completion remain separate, and tool parts expose task snapshots while preserving their original output.
+
+### Helper functions
+
+Custom `ConsoleChatService` adapters can reuse these helpers exported from `@openviking/react/modules/console`:
+
+| Function                       | Description                                                                                             | Signature                                                                                                                              |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| buildVikingBotMessage          | Wraps text and resource references in Console's standard prompt envelope; returns text as-is if none    | `(text: string, references?: VikingBotDraft['references']) => string`                                                                  |
+| isVikingBotMessage             | Checks whether a persisted message string starts with Console's reference envelope                      | `(message: string) => boolean`                                                                                                         |
+| readVikingBotMemoryWriteResult | Parses `remember` / `session commit` tool outputs by contract and reports write/failure/task ID/URI     | `(input: { name?; path?; output?; content?; isError?; resultStatus? }) => { written; failed?; taskId?; completedTaskId?; memoryUri? }` |
+| readVikingBotTaskReferences    | Extracts explicit task references from structured submission results (resource, skill, memory, compile) | `(operation: string, payload: unknown) => TaskReference[]`                                                                             |
+
+### Standard model protocol adapters
+
+When integrating OpenAI Responses API, Anthropic Messages API, or OpenAI Chat Completions streams, import these adapters from `@openviking/react/modules/console` to convert a `fetch` `Response`, raw `ReadableStream<Uint8Array>`, or decoded `AsyncIterable<OvStreamEvent>` directly into `VikingBotChatEvent` streams.
+
+| Function                                 | Description                                                                                             | Signature                                                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| readVikingBotOpenAIResponsesEvents       | Parses OpenAI Responses API SSE streams into text, refusal, reasoning arrays, and tool calls/results    | `(source: VikingBotProtocolStreamInput, options?: VikingBotProtocolAdapterOptions) => AsyncGenerator<VikingBotChatEvent>` |
+| readVikingBotAnthropicMessagesEvents     | Parses Anthropic Messages API SSE streams into text, thinking blocks, tool uses, and tool result blocks | `(source: VikingBotProtocolStreamInput, options?: VikingBotProtocolAdapterOptions) => AsyncGenerator<VikingBotChatEvent>` |
+| readVikingBotOpenAIChatCompletionsEvents | Parses OpenAI Chat Completions SSE streams into text, reasoning extensions, and indexed tool calls      | `(source: VikingBotProtocolStreamInput, options?: VikingBotProtocolAdapterOptions) => AsyncGenerator<VikingBotChatEvent>` |
+
+- `VikingBotProtocolStreamInput`: `Response | ReadableStream<Uint8Array> | AsyncIterable<OvStreamEvent>`.
+- `VikingBotProtocolAdapterOptions`: `{ signal?: AbortSignal }`. When `signal` aborts, pending reads wake immediately, the underlying stream is released, and iteration ends quietly.
+- For `Response` inputs, HTTP errors and explicit non-`text/event-stream` content types throw an `Error` with server details. Streams that close without a terminal protocol event or `[DONE]` do not synthesize `complete`, preserving `BOT_STREAM_TRUNCATED` detection.
+
+```tsx
+import {
+  buildVikingBotMessage,
+  Console,
+  readVikingBotOpenAIResponsesEvents,
+  type ConsoleChatService,
+} from '@openviking/react/modules/console';
+
+const chatService: ConsoleChatService = {
+  async createSession(signal) {
+    signal.throwIfAborted();
+    return { id: crypto.randomUUID(), title: 'New session' };
+  },
+  async *stream(input, signal, onAccepted) {
+    const response = await fetch('/api/responses', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        stream: true,
+        input: buildVikingBotMessage(input.text, input.references),
+      }),
+      signal,
+    });
+    onAccepted?.();
+    yield* readVikingBotOpenAIResponsesEvents(response, { signal });
+  },
+};
+
+export function StandardProtocolConsole() {
+  return <Console chatOptions={{ service: chatService }} />;
+}
+```
+
+:::
+
+:::details Tasks and notifications
+
+### ConsoleTaskService
+
+| Property | Description                                                                               | Type                                                                | Default  |
+| -------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | -------- |
+| getTask  | Query a task, returning the same ID and an explicit task status; respect the abort signal | `(id: string, signal: AbortSignal) => Promise<ConsoleTaskSnapshot>` | Required |
+
+### TaskNoticeCenterProps
+
+| Property            | Description                                                                               | Type                            | Default |
+| ------------------- | ----------------------------------------------------------------------------------------- | ------------------------------- | ------- |
+| service             | Task status lookup service                                                                | `ConsoleTaskService`            | -       |
+| trackedTasks        | Host-discovered tasks retained until a terminal status; removing a task stops tracking it | `readonly ConsoleTrackedTask[]` | -       |
+| notices             | Notification copy and action overrides                                                    | `ConsoleTaskNoticeOptions`      | -       |
+| onOpenUri           | Open a task artifact                                                                      | `(uri: string) => void`         | -       |
+| children            | Children read the task handle from TaskNoticeHandleContext.                               | `ReactNode`                     | -       |
+| extraNotices        | Stack host notices alongside task notifications                                           | `readonly NotificationItem[]`   | -       |
+| onRemoveExtraNotice | Receive the original notice ID on dismissal. Omit to manage its lifetime in the host.     | `(id: string) => void`          | -       |
+
+Mount TaskNoticeCenter at page level and pass `trackedTasks` to keep polling through completion when child routes change or running hints are dismissed. Completed tasks stop polling, and their notifications remain until dismissed. Tasks and notifications are not persisted across page reloads.
+
+With `trackedTasks`, native requests in the current scope are used unless a task service is supplied. A page-level `TaskNoticeCenter` owns notifications and takes precedence over child presentation options. Registrations with the same request identity and task ID share a query. List-only tasks stop when the last registration is removed. Removing a list does not cancel a task also tracked by a command or tool. Update `scopeKey` when switching identities.
+
+### ConsoleTaskNoticeOptions
+
+Customize per-task deduplication, host delegation, copy, and action buttons via `Console.tasks.notices` or `TaskNoticeCenter.notices`.
+
+| Property   | Description                                                                                                                         | Type                                                                                   | Default |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------- |
+| getKey     | Resolves a shared display key for equivalent task notices                                                                           | `(task: ConsoleTrackedTask) => string`                                                 | -       |
+| delegate   | Return `true` when the host owns rendering of this task so the built-in scheduler skips showing its notice                          | `(task: ConsoleTrackedTask) => boolean`                                                | -       |
+| getContent | Returns display overrides from `ConsoleTaskNoticeContext` (`locale`, `task`, `defaults`); return `null` to hide while still polling | `(context: ConsoleTaskNoticeContext) => ConsoleTaskNoticeContent \| null \| undefined` | -       |
+| onAction   | Called when the user clicks an action declared in `getContent().actions`                                                            | `(actionId: string, task: ConsoleTrackedTask) => void`                                 | -       |
+
+`ConsoleTaskNoticeContent` supports per-field overrides for `type` (`'info' | 'success' | 'warning' | 'error' | 'loading'`), `title`, `description`, `actions` (`readonly ConsoleTaskNoticeAction[]` with `id`, `label`, and optional `primary` / `dismissOnClick`; pass `[]` to hide the action bar), and `resourceUriDisabled`. Omitted or `undefined` fields keep the defaults.
+
+### ConsoleTaskTrackingHandle
+
+Read via `useContext(TaskNoticeHandleContext)` inside a `TaskNoticeCenter` subtree to register tasks and push host-computed snapshots.
+
+| Method  | Description                                                          | Type                                                            | Default  |
+| ------- | -------------------------------------------------------------------- | --------------------------------------------------------------- | -------- |
+| track   | Registers a task and returns the key used for `update` and `untrack` | `(reference: ConsoleTrackedTaskReference) => string`            | Required |
+| update  | Updates a registered task in place with a host-computed snapshot     | `(key: string, snapshot: Partial<ConsoleTaskSnapshot>) => void` | Required |
+| untrack | Stops tracking and removes the task                                  | `(key: string) => void`                                         | Required |
+
+### StackedNotificationProps
+
+For standalone stacked notifications, import `StackedNotification` and its `style.css` from `@openviking/react/modules/console/stacked-notification`.
+
+| Property  | Description                                                           | Type                                                                      | Default   |
+| --------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------- | --------- |
+| notices   | Host-managed notice list; each item needs `id`, `type`, and `content` | `NotificationItem[]`                                                      | Required  |
+| onRemove  | Called with the dismissed or expired ID so the host removes it        | `(id: string) => void`                                                    | Required  |
+| container | Optional portal mount target                                          | `HTMLElement \| null`                                                     | -         |
+| labels    | Override stack (`more`), collapse (`collapse`), and close labels      | `{ more?: (count: number) => string; collapse?: string; close?: string }` | From i18n |
+
+### NotificationItem
+
+| Property  | Description                                                                         | Type                                                                   | Default  |
+| --------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | -------- |
+| id        | Unique stable ID within the list                                                    | `string`                                                               | Required |
+| type      | Visual status variant                                                               | `'info' \| 'success' \| 'warning' \| 'error' \| 'normal' \| 'loading'` | Required |
+| content   | Body content; place action buttons in `btn` rather than embedding them in `content` | `ReactNode`                                                            | Required |
+| title     | Optional heading                                                                    | `ReactNode`                                                            | -        |
+| btn       | Right-aligned action area                                                           | `ReactNode`                                                            | -        |
+| duration  | Auto-dismiss delay in ms; `0` stays open; same-ID updates preserve the timer        | `number`                                                               | -        |
+| closable  | Show close button                                                                   | `boolean`                                                              | `true`   |
+| onDismiss | Called on manual close or auto-dismiss                                              | `() => void`                                                           | -        |
+| onClose   | Called once after removal from the list (folding does not trigger it)               | `() => void`                                                           | -        |
+
+### ConsoleTaskSnapshot
+
+| Property   | Description                                                   | Type                                                                               | Default  |
+| ---------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------- |
+| id         | Background task ID                                            | `string`                                                                           | Required |
+| status     | Task status; required in query results                        | `'pending' \| 'running' \| 'cancelling' \| 'completed' \| 'failed' \| 'cancelled'` | -        |
+| kind       | Task category used for notification titles                    | `'resource' \| 'skill' \| 'memory' \| 'compile'`                                   | -        |
+| uri        | Associated resource URI                                       | `string`                                                                           | -        |
+| stage      | Execution stage returned by the server                        | `string`                                                                           | -        |
+| result     | Server task result                                            | `unknown`                                                                          | -        |
+| error      | Server task error                                             | `string`                                                                           | -        |
+| queryError | Scheduler query error; the last known task state is preserved | `{ code: 'request' \| 'invalid-response'; message?: string }`                      | -        |
+
+Active tasks are queried every 3 seconds, with one query per scope and task ID and up to 4 concurrent requests. Query failures use exponential backoff capped at 30 seconds. Terminal states stop polling. Terminal tracks task IDs returned by `add-resource`, `add-skill`, `add-memory`, `session commit` and `compile`. Tasks referenced only by Terminal show progress, completion and errors in their command records without separate notifications. Query failures keep the last known task status and display the query error in the record. Tasks also referenced by VikingBot retain their notifications.
+
+The task snapshot uses the completed result's resource URI when available and retains the submission URI as a fallback. A custom task service can provide the final resource directly in `uri`. When a task completes with a resource URI, its command record preserves the original output and adds a link to the final resource if that URI is not already shown. Resource links use `Console.onOpenUri` when provided and otherwise follow the native link.
+
+Changing modes or chat sessions, clearing terminal history and dismissing notifications do not cancel backend tasks. Dismissing a notification leaves its records updating. Identity changes and Console unmount abort queries and discard stale responses. Task state and notifications are not persisted across page reloads.
+
+Adapt other backends through a stable `tasks.service`. Different services, identities and `scopeKey` values are tracked separately. A host that fully controls `conversation` also supplies its task presentation state.
+
+:::
+
+:::details Commands and slots
+
+### ConsoleCommandOptions
+
+Use `hostCommands` for commands implemented by the host. Each entry is a command definition with an async `execute(argumentsText, signal)` handler that returns record content. Argument text preserves the original quoting. `allowCommand` applies to host commands too, and built-in commands take precedence.
+
+| Property                    | Description                                                                                                                   | Type                                                                      | Default                                   |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------- |
+| `historyKey`                | Store command history in the browser, scoped by the host’s environment, library, and user key.                                | `string`                                                                  | -                                         |
+| `adminCommandsEnabled`      | Show `ov backup` and `ov restore` in the command list and enable their execution. The server still checks permissions.        | `boolean`                                                                 | `false`                                   |
+| `hostCommands`              | Register host-implemented commands with an async `execute(argumentsText, signal)` handler. Built-in commands take precedence. | `readonly (CommandConsoleCommandDefinition & { execute: ... })[]`         | -                                         |
+| `allowCommand`              | Filter which built-in and host commands are visible and runnable by name.                                                     | `(name: string) => boolean`                                               | -                                         |
+| `onOpenLocalResourceImport` | Open the host’s local upload page for `ov add-resource` without flags, with or without a local path.                          | `() => void`                                                              | -                                         |
+| `choosePackFile`            | Choose a local archive for `ov import` given the target URI. Return `undefined` to cancel.                                    | `(targetUri: string, signal?: AbortSignal) => Promise<File \| undefined>` | Browser file picker filtered to `.ovpack` |
+| `onPackImported`            | Called with the URI returned by a successful `ov import`.                                                                     | `(uri: string) => void`                                                   | -                                         |
+
+### ConsoleSlots
+
+| Property          | Description                                                                                                                          | Type                                            | Default |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- | ------- |
+| errorFallback     | Replaces rendering-error content in this block and its nested regions                                                                | `ComponentType<ErrorFallbackSlotProps> \| null` | -       |
+| toolbar           | Content between the mode switch and the action buttons in the toolbar, shown in both modes                                           | `ReactNode`                                     | -       |
+| commandHelp       | Content above the command console in command mode                                                                                    | `ReactNode`                                     | -       |
+| activationActions | Appends host controls (such as an agreement checkbox) to the activation action bar; pair with `chatOptions.activation.startDisabled` | `ReactNode`                                     | -       |
+
+:::
+
+:::details Commands
+
+## Commands
+
+Command mode runs built-in commands and any commands registered via `commandOptions.hostCommands`. Type `/` or run `ov help` to see compact command names and summaries, grouped as Core workflow, Filesystem, Search & context, File transfer, Sessions and Config & status. Highlight a command in the `/` suggestion list to see its full syntax and options in the parameter guide.
+
+### Syntax
+
+- Write a command as `ov find`, `/find` or just `find`.
+- Wrap arguments that contain spaces in single or double quotes; a backslash also escapes a character.
+- Quote values that start with `--`, as in `ov write viking://resources/a.md --content "--heading"`. Use `--` to end option parsing before a positional value. Short options are case-sensitive. In `tree`, `-L` sets tree depth and `-l` sets the abstract length limit.
+- Arguments are parsed as data and no shell runs. Unquoted `| ; & < > $` and backticks are rejected, so quote URLs that contain `&`.
+- Unknown options, repeated single-value options, missing arguments, invalid resource URIs and unclosed quotes produce a failed record without sending a request.
+
+### Supported commands
+
+| Capability      | Commands                                                                                                                                                                                                                                      |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add and compile | `add-resource [path-or-url]`, `add-skill [skill-content-or-url]`, `add-memory <content> --session-id <id>`, `compile create --compile-name <name> --from <source-uri> --to <target-uri> --skill <skill-uri>`, `compile --compile-name <name>` |
+| Local           | `help`, `clear`                                                                                                                                                                                                                               |
+| Service         | `health`, `status`                                                                                                                                                                                                                            |
+| Browse          | `ls [uri]`, `tree <uri>`, `stat <uri>`                                                                                                                                                                                                        |
+| Content         | `read <uri>`, `abstract <uri>`, `overview <uri>`                                                                                                                                                                                              |
+| Search          | `find [query]`, `search [query]`, `grep <pattern>`, `glob <pattern>`                                                                                                                                                                          |
+| Write           | `mkdir <uri>`, `write <uri> --content <text>`, `cp <from-uri> <to-uri>`, `mv <from-uri> <to-uri>`, `rm <uri>`                                                                                                                                 |
+| Tasks           | `task list [--task-type <type>] [--status <status>]`, `task status <task-id>`, `task cancel <task-id>`                                                                                                                                        |
+
+- `ls` defaults to `viking://`. Both `ls` and `tree` use `-n` or `--node-limit` to cap results, with a default of 256, and `-a` or `--all` to include hidden files. Use `-r` or `--recursive` and `-s` or `--simple` with `ls`. Set depth with `ov tree viking://resources -L 2` or `ov tree viking://resources --level-limit 2`. Tree depth defaults to 3. The existing `--offset` option also works for paging.
+- For ranked `find` and `search`, use `-u` or `--uri` to scope the results, `-n` or `--node-limit` to cap them, and `-t` or `--threshold` to set a minimum score. Both accept `--image <url>` to search by image and `--after` or `--before` to filter by time. Use `--mode context` with `search` to assemble context. `grep` accepts `-i` or `--ignore-case`, `-x` or `--exclude-uri`, and `-L` or `--level-limit`.
+- `write` replaces existing content by default. Choose `--mode create` to create a file or `--append` to append text. Pass a quoted JSON object to `--acl` on `mkdir` or `write`, as in `ov mkdir viking://resources/demo --acl '{"acl_mode":"inherit","entries":[]}'`. Use `-r` or `--recursive` when copying or removing a directory tree.
+- `add-resource` accepts a remote address with optional `--include` and `--exclude` filters. Both `add-resource` and `add-skill` accept `--temp-file-id <id>` for a file uploaded by the host application. `add-skill` also accepts inline Skill content and uses `-p` or `--target-uri` to set the destination.
+- `add-memory` appends the content to the session given by `--session-id` as a user message, then commits that session.
+- Save a named configuration with `compile create`, then run it with `compile --compile-name <name>`. Repeat `--from` or separate source directory URIs with commas. Use `--instruction` for extra instructions and `--args` for model and scheduling options as a JSON object. `task status <task-id>` checks the returned task ID.
+- `task cancel` asks the server for cooperative cancellation, so a task may not stop immediately.
+- Imports, compiles and memory commits returning task IDs are tracked automatically. Task state is separate from submission results, and the terminal unlocks when submission returns.
+- `session` supports creation, listing, details, context, archives, message writes, commits, and configuration. Use `ov session add-messages <session-id> '<messages-json>'` for batches.
+- `ov get <uri> <local-path>` and `ov export <uri> <output.ovpack>` use browser downloads. The last segment of the output path becomes the filename. `export` and `backup` accept `--include-vectors`.
+- `ov import <file.ovpack> <target-uri>` opens a file picker and accepts `--on-conflict` and `--vector-mode`. Hosts can reuse their file browser's import dialog through `commandOptions.choosePackFile`. The dialog accepts valid `.ovpack` archives.
+- Local `add-resource` sources use browser file selection by default. With `onOpenLocalResourceImport`, users select sources and set import options on the host’s upload page. To apply command flags to an uploaded file, use `--temp-file-id`. `write --from-file` uses browser file selection. The host owns local configuration and sign-in. Authorized hosts can opt in to `backup` and `restore` with `commandOptions.adminCommandsEnabled`.
+
+:::
+
+:::details Notes
+
+## Notes
+
+Failed questions and client-only errors stay in the message list. If no session was created, the next send creates one and carries undelivered user inputs as context in a single chat request, while saving the original user messages separately. Errors are excluded from persistence and model input. The native gateway accepts one `message`; writing session records alone does not restore model context. Undelivered inputs stay queued until the first stream event acknowledges delivery. A failure before that event preserves them for the next send; once generation starts, subsequent sends do not replay those inputs.
+
+- Console sends native VikingBot chat requests by default. Providing `conversation.messages` or `conversation.onSend` gives the host ownership of chat and attachment state.
+- Set `conversation.unavailable` and `conversation.unavailableMessage` from the Bot status your app queries; when the Bot is unavailable, the composer is disabled and shows the message.
+- Commands send requests only when the user submits them, never on mount. An instance runs one command at a time and disables the input while it runs.
+- A failed command shows its error in its own record; fix the command and submit it again. A failed write may already have been accepted by the server, so check the result before you resubmit.
+- The New session button in command mode aborts the in-flight request, ignores a late response, and clears the command records, error and input; operations the server already accepted are not undone, and no server data is deleted. The `clear` command only clears the local records.
+- The command history lists the records of this panel, newest first, with the local time of submission (`YYYY-MM-DD HH:mm`); clicking one fills the command back into the input without running it.
+- `scopeKey` identifies the terminal and is the default chat scope. An explicit `chatOptions.scopeKey` takes precedence for chat. Update both keys on account changes. For example, use `JSON.stringify([scopeKey, revision])` for chat to reset the conversation without resetting terminal history.
+- With `commandOptions.historyKey`, Console stores submitted command text and timestamps in browser local storage. The history menu and arrow keys recall the same entries after a reload. When browser storage reaches its quota, new entries replace the oldest entries in the current scope as needed. If the new entry still cannot fit, Console skips saving it and keeps the existing history. New session clears visible output records while keeping that scope’s command history.
+- When an identity field is a function, keep the function reference stable and update `scopeKey` when the identity changes, or key the component by identity.
+- Console fills the width and height of its parent, so give the parent an explicit height or a flex layout that can stretch it.
+- Changing the application language updates the command help, argument errors and cancellation notices already in the records, and keeps the records and drafts; content returned by the server stays as is.
+- Your app handles authentication, account switching and page layout. `onOpenUri` only reports the intent to open a resource link, and your app does the navigation.
+- Types are exported from `@openviking/react/modules/console`; the package root exports only `Console` and `ConsoleProps`.
+
+Native VikingBot validates attachments before sending a request. Toast explains an invalid image type or URL, and the composer retains its draft. A custom `chatOptions.service` owns its attachment contract.
+
+:::
+
+## Analytics
+
+Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.

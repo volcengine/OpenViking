@@ -7,8 +7,10 @@ from __future__ import annotations
 import json
 import re
 import threading
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from openviking.observability.log_safety import short_hash
 from openviking.storage.vectordb.collection.collection import ICollection
 from openviking.storage.vectordb.collection.result import (
     AggregateResult,
@@ -27,6 +29,7 @@ from openviking_cli.utils.config.vectordb_config import (
 from .catalog import (
     _try_make_metadata_table_distributed,
 )
+from .connection import autocommit_read_operation, read_operation
 from .fulltext import OpenGaussFulltextMixin
 from .metadata import BUILD_KEYS, SEARCH_KEYS, migrate_persisted_index_meta
 from .retrieval import (
@@ -60,6 +63,14 @@ from .sql import (
 )
 
 logger = get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class _PreparedUpsert:
+    collection: OpenGaussCollection
+    all_columns: frozenset[str]
+    column_types: Dict[str, str]
+    records: list[tuple[str, list[str], list[str], list[Any]]]
 
 
 class _PgIndex(IIndex):
@@ -142,7 +153,9 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         self._dim = dim
         self._distance = distance
         self._distributed = distributed
-        self._lock = threading.RLock()
+        # Serialize writes and schema changes. Scalar/fetch/aggregate reads use
+        # independent pooled transactions so scans do not hold this lock.
+        self._lock = self._make_lock(conn)
         self._field_names = {
             _validate_identifier(
                 field.get("FieldName") or field.get("field_name") or field.get("name", ""),
@@ -179,8 +192,15 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
     # Internal helpers
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _make_lock(conn):
+        return threading.RLock()
+
     def _cursor(self):
         return self._conn.cursor()
+
+    def _upsert_lock(self, records):
+        return self._lock
 
     def _execute(self, sql: str, params=None, fetch: bool = False):
         with self._lock:
@@ -297,67 +317,13 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         if self._distributed:
             _try_make_metadata_table_distributed(self._conn, idx_table, "index_name")
 
-    def _save_index_meta(self, index_name: str, meta: Dict[str, Any]):
-        self._ensure_index_meta_table()
-        idx_table = _quote_identifier(
-            self._index_catalog_table(), kind="openGauss index metadata table"
-        )
-        meta_json = json.dumps(meta)
-        # Use UPDATE -> INSERT for distributed compatibility
-        with self._lock:
-            cur = self._cursor()
-            try:
-                cur.execute(
-                    f"UPDATE {idx_table} SET meta_json = %s WHERE index_name = %s",
-                    (meta_json, index_name),
-                )
-                if cur.rowcount == 0:
-                    cur.execute(
-                        f"INSERT INTO {idx_table} (index_name, meta_json) VALUES (%s, %s)",
-                        (index_name, meta_json),
-                    )
-                self._conn.commit()
-            except Exception as error:
-                self._conn.rollback()
-                if getattr(error, "pgcode", None) != "23505":
-                    raise
-                retry_cursor = self._cursor()
-                try:
-                    retry_cursor.execute(
-                        f"UPDATE {idx_table} SET meta_json = %s WHERE index_name = %s",
-                        (meta_json, index_name),
-                    )
-                    if retry_cursor.rowcount != 1:
-                        raise RuntimeError(
-                            f"openGauss index metadata race recovery failed for {index_name!r}"
-                        ) from error
-                    self._conn.commit()
-                except Exception:
-                    self._conn.rollback()
-                    raise
-                finally:
-                    retry_cursor.close()
-            finally:
-                cur.close()
-
-    def _delete_index_meta(self, index_name: str):
-        idx_table = _quote_identifier(
-            self._index_catalog_table(), kind="openGauss index metadata table"
-        )
-        try:
-            self._execute(
-                f"DELETE FROM {idx_table} WHERE index_name = %s",
-                (index_name,),
-            )
-        except Exception as error:
-            # Nothing to delete when the metadata table was never created.
-            if _is_undefined_table_error(error):
-                return
-            raise
-
     def _get_all_columns(self) -> List[str]:
         """Return all non-system column names of the collection table."""
-        rows = self._execute(
+        _, rows = self._query_rows(*self._all_columns_query())
+        return [row[0] for row in rows]
+
+    def _all_columns_query(self):
+        return (
             """
             SELECT column_name
             FROM information_schema.columns
@@ -366,13 +332,11 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             ORDER BY ordinal_position
             """,
             (self._name,),
-            fetch=True,
         )
-        return [row[0] for row in rows] if rows else []
 
     def _get_column_types(self) -> Dict[str, str]:
         """Return column name to data type mapping."""
-        rows = self._execute(
+        _, rows = self._query_rows(
             """
             SELECT column_name, data_type
             FROM information_schema.columns
@@ -380,7 +344,6 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
               AND table_schema = current_schema()
             """,
             (self._name,),
-            fetch=True,
         )
         return {row[0]: row[1] for row in rows} if rows else {}
 
@@ -436,8 +399,21 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             columns = self._get_all_columns()
         return _UNSTORED_FIELDS - set(columns)
 
-    def _select_output_columns(self, output_fields: Optional[List[str]]) -> str:
-        """Build the projection; None and [] both retain the all-fields contract."""
+    def _select_output_columns(
+        self,
+        output_fields: Optional[List[str]],
+        *,
+        physical_columns=None,
+        probe_unstored=True,
+    ) -> str:
+        """Build the projection; None and [] both retain the all-fields contract.
+
+        ``physical_columns`` may be supplied from a cached catalog snapshot to
+        preserve ``_ov_content_empty`` projection without a per-query catalog
+        read. With ``probe_unstored=False`` and no supplied columns, callers on
+        a hot path project declared fields directly and surface the database's
+        missing-column error instead of substituting NULL.
+        """
         _validate_output_fields(output_fields)
         if not output_fields:
             return "*"
@@ -445,10 +421,16 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         unknown_fields = sorted(set(output_fields) - allowed_fields)
         if unknown_fields:
             raise ValueError(f"Unknown openGauss output fields: {unknown_fields}")
-        physical_columns = (
-            set(self._get_all_columns()) if _UNSTORED_FIELDS.intersection(output_fields) else set()
-        )
-        unstored_fields = self._unstored_fields(physical_columns)
+        if probe_unstored:
+            if physical_columns is None:
+                physical_columns = (
+                    set(self._get_all_columns())
+                    if _UNSTORED_FIELDS.intersection(output_fields)
+                    else set()
+                )
+            unstored_fields = self._unstored_fields(physical_columns)
+        else:
+            unstored_fields = frozenset()
         cols = [_quote_identifier("id")]
         for field in output_fields:
             if field == "id":
@@ -461,7 +443,11 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 cols.append(f"NULL AS {quoted}")
             else:
                 cols.append(quoted)
-        if "content" in output_fields and "_ov_content_empty" in physical_columns:
+        if (
+            "content" in output_fields
+            and physical_columns is not None
+            and "_ov_content_empty" in physical_columns
+        ):
             cols.append('"_ov_content_empty"')
         return ", ".join(cols)
 
@@ -861,18 +847,27 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 return False
         return True
 
+    def _scalar_index_definitions(
+        self, index_name: str, scalar_field: str
+    ) -> list[tuple[str, str]]:
+        name = _bounded_identifier(
+            f"idx_{self._name}_{index_name}_{scalar_field}",
+            kind="openGauss scalar index name",
+        )
+        return [(name, _quote_identifier(scalar_field))]
+
+    def _lock_index_lifecycle_on_cursor(self, cursor) -> None:
+        """Backend hook for coordinating index mutations with explicit upgrades."""
+
     def _create_scalar_indexes(self, index_name: str, index_meta: Dict[str, Any]) -> None:
         for scalar_field in index_meta.get("ScalarIndex", []):
             if scalar_field not in self._field_names:
                 raise ValueError(f"Unknown openGauss scalar index field: {scalar_field!r}")
-            scalar_index_name = _bounded_identifier(
-                f"idx_{self._name}_{index_name}_{scalar_field}",
-                kind="openGauss scalar index name",
-            )
-            self._execute(
-                f"CREATE INDEX IF NOT EXISTS {_quote_identifier(scalar_index_name)} "
-                f"ON {_quote_identifier(self._name)} ({_quote_identifier(scalar_field)})"
-            )
+            for name, expression in self._scalar_index_definitions(index_name, scalar_field):
+                self._execute(
+                    f"CREATE INDEX IF NOT EXISTS {_quote_identifier(name)} "
+                    f"ON {_quote_identifier(self._name)} ({expression})"
+                )
 
     def _persist_index_meta_and_scalar_indexes(
         self,
@@ -891,17 +886,13 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         meta_json = json.dumps(index_meta)
 
         def execute_transaction(cursor, *, allow_insert: bool) -> None:
+            self._lock_index_lifecycle_on_cursor(cursor)
             for scalar_field in scalar_fields:
-                scalar_index_name = _bounded_identifier(
-                    f"idx_{self._name}_{index_name}_{scalar_field}",
-                    kind="openGauss scalar index name",
-                )
-                cursor.execute(
-                    f"CREATE INDEX IF NOT EXISTS "
-                    f"{_quote_identifier(scalar_index_name)} "
-                    f"ON {_quote_identifier(self._name)} "
-                    f"({_quote_identifier(scalar_field)})"
-                )
+                for name, expression in self._scalar_index_definitions(index_name, scalar_field):
+                    cursor.execute(
+                        f"CREATE INDEX IF NOT EXISTS {_quote_identifier(name)} "
+                        f"ON {_quote_identifier(self._name)} ({expression})"
+                    )
             cursor.execute(
                 f"UPDATE {idx_table} SET meta_json = %s WHERE index_name = %s",
                 (meta_json, index_name),
@@ -923,7 +914,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 self._conn.commit()
             except Exception as error:
                 self._conn.rollback()
-                if getattr(error, "pgcode", None) != "23505":
+                if (getattr(error, "pgcode", None) or getattr(error, "sqlstate", None)) != "23505":
                     raise
                 retry_cursor = self._cursor()
                 try:
@@ -1127,14 +1118,12 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         with self._lock:
             cursor = self._cursor()
             try:
+                self._lock_index_lifecycle_on_cursor(cursor)
                 if physical_index_name:
                     cursor.execute(f"DROP INDEX IF EXISTS {_quote_identifier(physical_index_name)}")
                 for scalar_field in index_meta.get("ScalarIndex", []):
-                    scalar_index_name = _bounded_identifier(
-                        f"idx_{self._name}_{index_name}_{scalar_field}",
-                        kind="openGauss scalar index name",
-                    )
-                    cursor.execute(f"DROP INDEX IF EXISTS {_quote_identifier(scalar_index_name)}")
+                    for name, _ in self._scalar_index_definitions(index_name, scalar_field):
+                        cursor.execute(f"DROP INDEX IF EXISTS {_quote_identifier(name)}")
                 cursor.execute(
                     f"DELETE FROM {idx_table} WHERE index_name = %s",
                     (index_name,),
@@ -1160,12 +1149,10 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         with self._lock:
             cursor = self._cursor()
             try:
+                self._lock_index_lifecycle_on_cursor(cursor)
                 for scalar_field in index_meta.get("ScalarIndex", []):
-                    scalar_index_name = _bounded_identifier(
-                        f"idx_{self._name}_{index_name}_{scalar_field}",
-                        kind="openGauss scalar index name",
-                    )
-                    cursor.execute(f"DROP INDEX IF EXISTS {_quote_identifier(scalar_index_name)}")
+                    for name, _ in self._scalar_index_definitions(index_name, scalar_field):
+                        cursor.execute(f"DROP INDEX IF EXISTS {_quote_identifier(name)}")
                 cursor.execute(
                     f"DELETE FROM {idx_table} WHERE index_name = %s",
                     (index_name,),
@@ -1202,6 +1189,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         with self._lock:
             cursor = self._cursor()
             try:
+                self._lock_index_lifecycle_on_cursor(cursor)
                 cursor.execute(
                     f"SELECT meta_json FROM {idx_table} WHERE index_name = %s FOR UPDATE",
                     (index_name,),
@@ -1220,21 +1208,28 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 removed_fields = sorted(set(old_scalar_fields) - set(new_scalar_fields))
                 added_fields = sorted(set(new_scalar_fields) - set(old_scalar_fields))
                 for scalar_field in removed_fields:
-                    scalar_index_name = _bounded_identifier(
-                        f"idx_{self._name}_{index_name}_{scalar_field}",
-                        kind="openGauss scalar index name",
-                    )
-                    cursor.execute(f"DROP INDEX IF EXISTS {_quote_identifier(scalar_index_name)}")
+                    for name, _ in self._scalar_index_definitions(index_name, scalar_field):
+                        cursor.execute(f"DROP INDEX IF EXISTS {_quote_identifier(name)}")
                 for scalar_field in added_fields:
-                    scalar_index_name = _bounded_identifier(
-                        f"idx_{self._name}_{index_name}_{scalar_field}",
-                        kind="openGauss scalar index name",
-                    )
-                    cursor.execute(
-                        f"CREATE INDEX {_quote_identifier(scalar_index_name)} "
-                        f"ON {_quote_identifier(self._name)} "
-                        f"({_quote_identifier(scalar_field)})"
-                    )
+                    for name, expression in self._scalar_index_definitions(
+                        index_name, scalar_field
+                    ):
+                        cursor.execute(
+                            f"CREATE INDEX {_quote_identifier(name)} "
+                            f"ON {_quote_identifier(self._name)} ({expression})"
+                        )
+                if scalar_index is not None:
+                    # An explicit update also repairs backend-specific indexes
+                    # for retained fields from older collection versions.
+                    retained_fields = sorted(set(old_scalar_fields) & set(new_scalar_fields))
+                    for scalar_field in retained_fields:
+                        for name, expression in self._scalar_index_definitions(
+                            index_name, scalar_field
+                        )[1:]:
+                            cursor.execute(
+                                f"CREATE INDEX IF NOT EXISTS {_quote_identifier(name)} "
+                                f"ON {_quote_identifier(self._name)} ({expression})"
+                            )
                 cursor.execute(
                     f"UPDATE {idx_table} SET meta_json = %s WHERE index_name = %s",
                     (json.dumps(updated_meta), index_name),
@@ -1282,6 +1277,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         op = _DISTANCE_OP.get(distance, "<=>")
         return distance, op
 
+    @read_operation
     def search_by_vector(
         self,
         index_name: str,
@@ -1355,6 +1351,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             items.append(SearchItemResult(id=record_id, fields=record, score=similarity))
         return SearchResult(data=items)
 
+    @autocommit_read_operation
     def search_by_scalar(
         self,
         index_name: str,
@@ -1389,20 +1386,9 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         params = where_params + [limit, offset]
 
         try:
-            with self._lock:
-                cur = self._cursor()
-                try:
-                    cur.execute(sql, params)
-                    col_names = [desc[0] for desc in cur.description]
-                    rows = cur.fetchall()
-                    self._conn.commit()
-                except Exception:
-                    self._conn.rollback()
-                    raise
-                finally:
-                    cur.close()
+            col_names, rows = self._query_rows(sql, params)
         except Exception as error:
-            logger.error("opengauss_adapter: search_by_scalar failed: %s", error)
+            logger.debug("opengauss_adapter: search_by_scalar failed: %s", type(error).__name__)
             raise
 
         items = []
@@ -1417,6 +1403,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             items.append(SearchItemResult(id=record_id, fields=record, score=score_float))
         return SearchResult(data=items)
 
+    @autocommit_read_operation
     def search_by_random(
         self,
         index_name: str,
@@ -1448,20 +1435,9 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         params = where_params + [limit, offset]
 
         try:
-            with self._lock:
-                cur = self._cursor()
-                try:
-                    cur.execute(sql, params)
-                    col_names = [desc[0] for desc in cur.description]
-                    rows = cur.fetchall()
-                    self._conn.commit()
-                except Exception:
-                    self._conn.rollback()
-                    raise
-                finally:
-                    cur.close()
+            col_names, rows = self._query_rows(sql, params)
         except Exception as error:
-            logger.error("opengauss_adapter: search_by_random failed: %s", error)
+            logger.debug("opengauss_adapter: search_by_random failed: %s", type(error).__name__)
             raise
 
         items = []
@@ -1471,6 +1447,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             items.append(SearchItemResult(id=record_id, fields=record, score=0.0))
         return SearchResult(data=items)
 
+    @read_operation
     def search_by_keywords(
         self,
         index_name: str,
@@ -1482,11 +1459,16 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         output_fields: Optional[List[str]] = None,
         mode: Optional[str] = None,
         fields: Optional[List[str]] = None,
+        bm25_k1: Optional[float] = None,
+        bm25_b: Optional[float] = None,
+        advance: Optional[Dict[str, Any]] = None,
     ) -> SearchResult:
         if mode not in (None, "bm25"):
             raise ValueError("openGauss keyword search mode must be bm25")
         if fields is not None and fields != ["content"]:
             raise ValueError("openGauss keyword search supports the content field only")
+        if bm25_k1 is not None or bm25_b is not None or advance is not None:
+            raise ValueError("openGauss keyword search does not support advanced args")
         return OpenGaussFulltextMixin.search_by_keywords(
             self,
             index_name,
@@ -1499,6 +1481,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             engine=mode or "bm25",
         )
 
+    @read_operation
     def search_by_id(
         self,
         index_name: str,
@@ -1517,9 +1500,9 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 fetch=True,
             )
         except Exception as error:
-            logger.error(
+            logger.debug(
                 "opengauss_adapter: search_by_id failed to fetch source vector: %s",
-                error,
+                type(error).__name__,
             )
             raise
 
@@ -1542,6 +1525,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         result.data = candidates[offset : offset + limit]
         return result
 
+    @read_operation
     def search_by_multimodal(
         self,
         index_name: str,
@@ -1564,13 +1548,35 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
     def upsert_data(self, data_list: List[Dict[str, Any]], ttl: int = 0):
         if not data_list:
             return
+        self.upsert_prepared_data(self.prepare_upsert_data(data_list))
 
+    def prepare_upsert_data(self, data_list: List[Dict[str, Any]]) -> _PreparedUpsert:
+        """Snapshot the schema and encode values without retaining a cursor or transaction.
+
+        Supported schema updates only add columns; they cannot change the types
+        used by this snapshot. Destructive external DDL fails at commit and rolls
+        back through the usual upsert error path.
+        """
+        column_types = self._upsert_column_types(data_list)
+        # The type query includes every physical column; avoid a second catalog round trip.
+        all_columns = frozenset(column_types)
+        return _PreparedUpsert(
+            self,
+            all_columns,
+            column_types,
+            self._prepare_upsert_records(data_list, all_columns, column_types),
+        )
+
+    def _upsert_column_types(self, data_list):
+        return self._get_column_types()
+
+    def _execute_first_upsert_update(self, cursor, statement, params, prepared, table):
+        cursor.execute(statement, params)
+
+    def _prepare_upsert_records(self, data_list, all_columns, column_types):
         import uuid
 
-        all_columns = set(self._get_all_columns())
         unstored_fields = self._unstored_fields(all_columns)
-        maintain_sparse = "sparse_vector" in all_columns and not self._distributed
-        column_types = self._get_column_types()
         prepared_records: list[tuple[str, list[str], list[str], list[Any]]] = []
 
         for record_index, record in enumerate(data_list):
@@ -1628,11 +1634,48 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
 
             prepared_records.append((str(record_id), column_names, placeholders, values))
 
+        return prepared_records
+
+    def upsert_prepared_data(
+        self, prepared: _PreparedUpsert, fields: Optional[Dict[str, Any]] = None
+    ):
+        """Commit encoded records, encoding only the fields resolved under the ACL lease."""
+        if prepared.collection is not self:
+            raise ValueError("Prepared upsert belongs to a different collection")
+        prepared_records = prepared.records
+        if not prepared_records:
+            return
+        if fields:
+            prepared_records = []
+            for record_id, column_names, placeholders, values in prepared.records:
+                _, extra_names, extra_placeholders, extra_values = self._prepare_upsert_records(
+                    [{**fields, "id": record_id}], prepared.all_columns, prepared.column_types
+                )[0]
+                merged = dict(
+                    zip(column_names, zip(placeholders, values, strict=True), strict=True)
+                )
+                merged.update(
+                    zip(
+                        extra_names, zip(extra_placeholders, extra_values, strict=True), strict=True
+                    )
+                )
+                prepared_records.append(
+                    (
+                        record_id,
+                        list(merged),
+                        [item[0] for item in merged.values()],
+                        [item[1] for item in merged.values()],
+                    )
+                )
+        maintain_sparse = "sparse_vector" in prepared.all_columns and not self._distributed
+        sparse_ids: list[str] = []
         table_identifier = _quote_identifier(self._name, kind="openGauss collection name")
-        with self._lock:
+        with self._upsert_lock(prepared_records):
             cursor = self._cursor()
             try:
-                for record_id, column_names, placeholders, values in prepared_records:
+                for index, (record_id, column_names, placeholders, values) in enumerate(
+                    prepared_records
+                ):
                     update_columns = [
                         column_name for column_name in column_names if column_name != "id"
                     ]
@@ -1653,19 +1696,15 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                         if column_name != "id"
                     ] + [record_id]
 
-                    if not update_set:
-                        cursor.execute(
-                            f'UPDATE {table_identifier} SET "id" = "id" WHERE "id" = %s',
-                            [record_id],
+                    assignments = update_set or '"id" = "id"'
+                    statement = f'UPDATE {table_identifier} SET {assignments} WHERE "id" = %s'
+                    if index == 0:
+                        self._execute_first_upsert_update(
+                            cursor, statement, update_values, prepared, table_identifier
                         )
-                        updated = cursor.rowcount
                     else:
-                        cursor.execute(
-                            f"UPDATE {table_identifier} SET {update_set} "
-                            f"WHERE {_quote_identifier('id')} = %s",
-                            update_values,
-                        )
-                        updated = cursor.rowcount
+                        cursor.execute(statement, update_values)
+                    updated = cursor.rowcount
                     if updated == 0:
                         columns_sql = ", ".join(
                             _quote_identifier(column_name) for column_name in column_names
@@ -1681,7 +1720,9 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                         except Exception as error:
                             # Only a unique race is recoverable inside this transaction.
                             # A disconnected cursor must not obscure the original failure.
-                            if getattr(error, "pgcode", None) != "23505":
+                            if (
+                                getattr(error, "pgcode", None) or getattr(error, "sqlstate", None)
+                            ) != "23505":
                                 raise
                             cursor.execute("ROLLBACK TO SAVEPOINT ov_upsert_insert")
                             if update_set:
@@ -1700,28 +1741,35 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                                     f"openGauss concurrent upsert recovery failed for {record_id!r}"
                                 ) from error
                         cursor.execute("RELEASE SAVEPOINT ov_upsert_insert")
-                if maintain_sparse:
-                    self._sync_sparse_postings_on_cursor(
-                        cursor, [row[0] for row in prepared_records]
-                    )
+                    if maintain_sparse and "sparse_vector" in column_names:
+                        sparse_ids.append(record_id)
+                if sparse_ids:
+                    self._sync_sparse_postings_on_cursor(cursor, sparse_ids)
                 self._conn.commit()
             except Exception:
                 try:
                     self._conn.rollback()
-                except Exception:
-                    logger.warning("openGauss upsert rollback failed during error cleanup", exc_info=True)
+                except Exception as _log_error:
+                    logger.info(
+                        "openGauss upsert rollback failed during error cleanup error_type=%s",
+                        type(_log_error).__name__,
+                    )
                 try:
                     cursor.close()
-                except Exception:
-                    logger.warning("openGauss upsert cursor close failed during error cleanup", exc_info=True)
+                except Exception as _log_error:
+                    logger.info(
+                        "openGauss upsert cursor close failed during error cleanup error_type=%s",
+                        type(_log_error).__name__,
+                    )
                 raise
             else:
                 cursor.close()
         try:
             self._materialize_pending_indexes()
-        except Exception:
-            logger.exception(
-                "opengauss_adapter: data committed but pending ANN index materialization failed"
+        except Exception as _log_error:
+            logger.error(
+                "opengauss_adapter: data committed but pending ANN index materialization failed error_type=%s",
+                type(_log_error).__name__,
             )
 
     def update_data(self, data_list: List[Dict[str, Any]]):
@@ -1737,6 +1785,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         maintain_sparse = "sparse_vector" in all_columns and not self._distributed
         column_types = self._get_column_types()
         prepared_updates: list[tuple[str, list[str], list[Any]]] = []
+        sparse_ids: list[str] = []
 
         for record_index, record in enumerate(data_list):
             record = self._content_write_record(record, all_columns)
@@ -1782,6 +1831,8 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                     assignments.append(f"{_quote_identifier(field_name)} = %s")
                 values.append(field_value)
             prepared_updates.append((primary_key, assignments, values))
+            if maintain_sparse and "sparse_vector" in record:
+                sparse_ids.append(primary_key)
 
         table_identifier = _quote_identifier(
             self._name,
@@ -1809,10 +1860,8 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                         missing_ids.append(primary_key)
                 if missing_ids:
                     raise ValueError(f"record not found for primary key(s): {missing_ids}")
-                if maintain_sparse:
-                    self._sync_sparse_postings_on_cursor(
-                        cursor, [row[0] for row in prepared_updates]
-                    )
+                if sparse_ids:
+                    self._sync_sparse_postings_on_cursor(cursor, sparse_ids)
                 self._conn.commit()
                 return [primary_key for primary_key, _, _ in prepared_updates]
             except Exception:
@@ -1821,29 +1870,26 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             finally:
                 cursor.close()
 
-    def fetch_data(self, primary_keys: List[Any]) -> FetchDataInCollectionResult:
+    @autocommit_read_operation
+    def fetch_data(
+        self, primary_keys: List[Any], output_fields: Optional[List[str]] = None
+    ) -> FetchDataInCollectionResult:
         if not primary_keys:
             return FetchDataInCollectionResult(items=[], ids_not_exist=[])
 
         str_keys = [str(k) for k in primary_keys]
+        select_cols = (
+            _quote_identifier("id")
+            if output_fields is not None and len(output_fields) == 0
+            else self._select_output_columns(output_fields)
+        )
         placeholders = ", ".join(["%s"] * len(str_keys))
-        sql = f'SELECT * FROM "{self._name}" WHERE id IN ({placeholders})'
+        sql = f'SELECT {select_cols} FROM "{self._name}" WHERE id IN ({placeholders})'
 
         try:
-            with self._lock:
-                cur = self._cursor()
-                try:
-                    cur.execute(sql, str_keys)
-                    col_names = [desc[0] for desc in cur.description]
-                    rows = cur.fetchall()
-                    self._conn.commit()
-                except Exception:
-                    self._conn.rollback()
-                    raise
-                finally:
-                    cur.close()
+            col_names, rows = self._query_rows(sql, str_keys)
         except Exception as error:
-            logger.error("opengauss_adapter: fetch_data failed: %s", error)
+            logger.debug("opengauss_adapter: fetch_data failed: %s", type(error).__name__)
             raise
 
         found_ids = set()
@@ -1889,6 +1935,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             finally:
                 cursor.close()
 
+    @autocommit_read_operation
     def aggregate_data(
         self,
         index_name: str,
@@ -1912,9 +1959,12 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                     GROUP BY {quoted_field}
                 """
                 try:
-                    rows = self._execute(sql, where_params, fetch=True)
+                    _, rows = self._query_rows(sql, where_params)
                 except Exception as error:
-                    logger.error("opengauss_adapter: aggregate_data (grouped) failed: %s", error)
+                    logger.debug(
+                        "opengauss_adapter: aggregate_data (grouped) failed: %s",
+                        type(error).__name__,
+                    )
                     raise
 
                 agg: Dict[str, Any] = {}
@@ -1938,12 +1988,14 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             else:
                 sql = f'SELECT COUNT(*) FROM "{self._name}" {where_clause}'
                 try:
-                    rows = self._execute(sql, where_params, fetch=True)
+                    _, rows = self._query_rows(sql, where_params)
                     total = rows[0][0] if rows else 0
                 except Exception as error:
-                    logger.error("opengauss_adapter: aggregate_data (count) failed: %s", error)
+                    logger.debug(
+                        "opengauss_adapter: aggregate_data (count) failed: %s", type(error).__name__
+                    )
                     raise
                 return AggregateResult(agg={"_total": int(total)}, op=op, field=None)
 
-        logger.warning("opengauss_adapter: unsupported aggregate op=%r", op)
+        logger.info("opengauss_adapter: unsupported aggregate op=%s", short_hash(str(op)))
         return AggregateResult(agg={"_total": 0}, op=op, field=field)

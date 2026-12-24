@@ -6,13 +6,29 @@ Session Extract Context Provider - 会话提取 Provider 实现
 从会话消息中提取记忆的实现。
 """
 
-import re
+import json
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from pydantic import BaseModel, Field, create_model
+
+from openviking.core.namespace import classify_uri
+from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.message.part import TextPart, ToolPart
 from openviking.server.identity import RequestContext, ToolContext
 from openviking.session.memory.core import ExtractContextProvider
-from openviking.session.memory.dataclass import MemoryFile
+from openviking.session.memory.dataclass import (
+    DirectoryOperation,
+    MemoryFile,
+    MemoryTypeSchema,
+)
+from openviking.session.memory.extraction_output_protocol.prompt_fragments import (
+    DIRECTORY_INSPECTION_RULES,
+    DIRECTORY_SELECTION_RULES,
+)
+from openviking.session.memory.image_bucket import (
+    contains_memory_bucket_image_uri,
+    is_memory_bucket_image_uri,
+)
 from openviking.session.memory.memory_isolation_handler import (
     MemoryIsolationHandler,
     RoleScope,
@@ -26,6 +42,7 @@ from openviking.session.memory.merge_policy import MEMORY_MERGE_POLICY
 from openviking.session.memory.tools import (
     add_tool_call_pair_to_messages,
     get_tool,
+    list_memory_directory_entries,
 )
 from openviking.session.memory.utils.resource_refs import contains_resource_uri
 from openviking.session.memory.utils.uri import render_template
@@ -35,6 +52,7 @@ from openviking.session.memory.vision_message_normalizer import (
 from openviking.storage.viking_fs import VikingFS
 from openviking.telemetry import tracer
 from openviking.utils.time_utils import parse_iso_datetime
+from openviking_cli.exceptions import InvalidURIError, NotFoundError
 from openviking_cli.utils import get_logger
 from openviking_cli.utils.config import get_openviking_config
 
@@ -48,9 +66,6 @@ _PREFETCH_SEARCH_QUERY_MAX_CHARS = 5000
 _PREFETCH_SEARCH_TEXT_PART_MAX_CHARS = 1000
 _PREFETCH_SEARCH_ASSISTANT_TEXT_PART_MAX_CHARS = 500
 _PREFETCH_SEARCH_TOOL_FIELD_MAX_CHARS = 500
-_RESOURCE_REASON_LANGUAGE_RE = re.compile(
-    r"(?im)^\s*(?:User reason|用户说明|用户原因|用户理由)[:：]\s*(.+?)\s*$"
-)
 
 
 class SessionExtractContextProvider(ExtractContextProvider):
@@ -72,11 +87,17 @@ class SessionExtractContextProvider(ExtractContextProvider):
         *,
         source_archive_uri: str = "",
         extraction_scope: str = "",
+        output_language_override: str | None = None,
     ):
         self.messages = list(messages) if isinstance(messages, list) else messages
         self.latest_archive_overview = latest_archive_overview
         self._source_archive_uri = source_archive_uri
         self._extraction_scope = extraction_scope
+        self._output_language_override = (
+            get_openviking_config().output_language_override
+            if output_language_override is None
+            else output_language_override
+        )
         self._output_language = self._detect_language()
         self._registry = memory_registry  # Lazy defaults if no account snapshot was supplied.
         self._schema_directories = None
@@ -94,10 +115,22 @@ class SessionExtractContextProvider(ExtractContextProvider):
         self._link_enabled = config.memory.link_enabled if config.memory else False
         self._vision_messages_prepared = False
         self._vision_vlm = None
+        self._directory_schemas: dict[str, MemoryTypeSchema] = {}
+        self._directory_roots: dict[str, MemoryTypeSchema] = {}
+        self._directory_inventory: dict[str, dict[str, Any]] = {}
+        self._selected_directory_operations: list[DirectoryOperation] = []
 
     @property
     def read_file_contents(self) -> Dict[str, MemoryFile]:
         return self._read_file_contents
+
+    @property
+    def directory_operations(self) -> tuple[str, ...]:
+        if not self._directory_schemas:
+            return ()
+        if any(schema.mutable_directory_field for schema in self._directory_schemas.values()):
+            return ("merge", "rename")
+        return ("merge",)
 
     def get_conversation_text(self) -> str:
         """Get the full conversation text for match_text validation."""
@@ -134,9 +167,10 @@ class SessionExtractContextProvider(ExtractContextProvider):
                 self.messages,
                 get_vlm=self._get_vision_vlm,
                 logger=logger,
+                viking_fs=self._viking_fs,
+                ctx=self._ctx,
             )
             self._extract_context = None
-            self._output_language = self._detect_language()
         self._vision_messages_prepared = True
 
     def _get_vision_vlm(self):
@@ -165,28 +199,15 @@ class SessionExtractContextProvider(ExtractContextProvider):
         for message in self.messages or []:
             for part in getattr(message, "parts", []):
                 if isinstance(part, TextPart) and part.text:
-                    text = self._language_signal_text(
-                        part.text,
-                        strip_language_detection_noise=strip_language_detection_noise,
-                    )
+                    text = strip_language_detection_noise(part.text)
                     all_text_parts.append(text)
                     if getattr(message, "role", "") == "user":
                         user_text_parts.append(text)
 
         text_parts = user_text_parts or all_text_parts
-        return resolve_output_language("\n".join(text_parts))
-
-    @staticmethod
-    def _language_signal_text(text: str, *, strip_language_detection_noise) -> str:
-        """Keep user-authored language signal and drop machine-oriented URI noise."""
-        reason_lines = [
-            match.group(1).strip()
-            for match in _RESOURCE_REASON_LANGUAGE_RE.finditer(text or "")
-            if match.group(1).strip()
-        ]
-        if reason_lines:
-            return "\n".join(reason_lines)
-        return strip_language_detection_noise(text)
+        return resolve_output_language(
+            "\n".join(text_parts), output_language_override=self._output_language_override
+        )
 
     def get_output_language(self) -> str:
         return self._output_language
@@ -202,8 +223,45 @@ class SessionExtractContextProvider(ExtractContextProvider):
                     return True
         return False
 
+    def _memory_bucket_owner_id(self) -> Optional[str]:
+        return getattr(getattr(self._ctx, "user", None), "user_id", None)
+
+    def _conversation_contains_memory_bucket_image_uri(self) -> bool:
+        user_id = self._memory_bucket_owner_id()
+        for message in self.messages or []:
+            content = getattr(message, "content", None)
+            if content and contains_memory_bucket_image_uri(content, user_id=user_id):
+                return True
+            for part in getattr(message, "parts", []) or []:
+                text = getattr(part, "text", None)
+                if text and contains_memory_bucket_image_uri(text, user_id=user_id):
+                    return True
+                url = getattr(part, "url", None)
+                if isinstance(url, str) and is_memory_bucket_image_uri(url, user_id=user_id):
+                    return True
+        return False
+
     def instruction(self) -> str:
         output_language = self._output_language
+        tools = "the available tools (read/search)"
+        tool_rule = "ONLY read and search tools are available - DO NOT use write tool"
+        edit_rule = (
+            "Before editing ANY existing memory file, you MUST first read its complete content"
+        )
+        directory_maintenance = bool(self._directory_schemas)
+        directory_inspection = ""
+        if directory_maintenance:
+            tools = "the native tools supplied with this request"
+            tool_rule = "Use the supplied tools for inspection and the output contract for changes"
+            edit_rule = (
+                "Use the complete content of an existing memory file before editing it. "
+                "Use a complete pre-fetched record directly."
+            )
+            directory_inspection = DIRECTORY_SELECTION_RULES + DIRECTORY_INSPECTION_RULES
+            for schema in self._directory_schemas.values():
+                rules = schema.directory_maintenance.instructions.strip()
+                if rules:
+                    directory_inspection += f"\n\n### {schema.memory_type} directory rules\n{rules}"
         contains_resource_uri = self._conversation_contains_resource_uri()
         resource_uri_handling = (
             """
@@ -211,8 +269,6 @@ class SessionExtractContextProvider(ExtractContextProvider):
 ## Resource URI Handling
 - If the conversation contains a resource URI (`viking://resources/...`, `viking://user/{user_id}/resources/...`, or `viking://user/{user_id}/peers/{peer_id}/resources/...`) and the user says a durable fact, judgment, preference, or event about it, extract that memory into whichever enabled memory type its schema best fits.
 - Preserve resource references as markdown links in visible memory content when useful. Example: user said "The user saved a Ryoma Echizen photo viking://resources/images/ryoma" -> write "The user saved a [Ryoma Echizen photo](viking://resources/images/ryoma)".
-- For `## Resource Addition` blocks, use `User reason` as the user's intent and `Resource abstract` only as optional context. Do not copy raw fields such as `Resource URI`, `Added at`, `Resource abstract`, or `User reason` into visible memory content.
-- For `## Resource Deletion` blocks, update existing mutable memories that mention or depend on the deleted resource. Do not create a new event solely for this maintenance action.
 - Use descriptive link text such as `[Ryoma Echizen photo](viking://resources/...)`; avoid visible wording like `resource URI is` or `Resource URI`.
 - If the user already wrote a markdown link to a resource URI, keep the same resource link intent.
 - Do NOT claim you inspected, summarized, OCRed, or opened the resource file unless the conversation explicitly provides that fact.
@@ -220,38 +276,53 @@ class SessionExtractContextProvider(ExtractContextProvider):
             if contains_resource_uri
             else ""
         )
-        resource_deletion_read_source = (
-            ", or listed under the system-generated `## Resource Deletion` block's `Affected memory URIs`"
-            if contains_resource_uri
+        memory_image_uri_handling = (
+            """
+
+## Image URI Handling
+- Image links such as `[Image](viking://buckets/user/{user_id}/memory/...)` reference original images stored from this conversation. If the user says a durable fact, judgment, preference, or event about an image, extract that memory into whichever enabled memory type its schema best fits.
+- Preserve image references as markdown links in visible memory content when useful. Example: the conversation contains `[Image](viking://buckets/user/{user_id}/memory/2026/01/02/0123456789abcdef.png)` and the user asks to remember it -> write the same `[Image](viking://buckets/user/...)` markdown link.
+- Keep the `viking://buckets/user/{user_id}/memory/...` URI intact when preserving an image link.
+- Do NOT claim you inspected, OCRed, or opened the image file unless the conversation explicitly provides that fact.
+"""
+            if self._conversation_contains_memory_bucket_image_uri()
             else ""
         )
+        read_rule = ""
+        if not (directory_maintenance and self._eager_prefetch):
+            read_rule = (
+                "\n- ONLY read URIs that are explicitly listed in ls/search tool results "
+                "or returned by previous tool calls."
+            )
         goal = f"""You are a memory extraction and maintenance agent. Analyze the conversation together with the pre-fetched existing memories, then produce a single atomic plan to create, update, delete, or reorganize memories so that the final memory collection conforms to all enabled memory schemas.
 
 ## Workflow
 1. Analyze the conversation and pre-fetched context
-2. If you need more information, use the available tools (read/search)
+2. If you need more information, use {tools}
 3. When you have enough information, output ONLY a JSON object (no extra text before or after)
 
 ## Critical
-- ONLY read and search tools are available - DO NOT use write tool
-- Before editing ANY existing memory file, you MUST first read its complete content
-- ONLY read URIs that are explicitly listed in ls/search tool results, returned by previous tool calls{resource_deletion_read_source}
+- {tool_rule}
+- {edit_rule}{read_rule}{directory_inspection}
 
 ## Target Output Language
 All memory content MUST be written in {output_language}.
 
 ## URI Handling
 The system automatically generates URIs based on memory_type and fields. Just provide correct memory_type and fields.
-{resource_uri_handling}
+{resource_uri_handling}{memory_image_uri_handling}
 
 ## Self and Peer Memory
 When a memory item describes the current user, omit peer_id.
 When a memory item describes a peer, set peer_id to one of the peer_id values allowed by
 the output schema. Do not invent peer_id values.
 For memory items that carry a message-range field, the system derives self/peer targets from that range.
-Message role is authoritative for newly extracted facts: attribute each fact to the speaker whose
+Message role is authoritative for newly extracted facts about the speaker: attribute each fact to the speaker whose
 message states it, and follow each enabled memory type's own schema rules for which role its content
 comes from. Do not infer ownership from neighboring messages.
+Distinguish the speaker from the person described. The assistant's "I" and the user's "you"
+can both refer to the assistant. Do not save the assistant's own traits, plans or preferences
+in a user's memories.
 Facts already stored in pre-fetched or explicitly read memories remain valid sources for
 maintenance and may be preserved, normalized, merged, split, or moved between enabled memory
 types when required by their schemas.
@@ -441,7 +512,12 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return result
         except Exception as e:
             if not self._is_expected_read_not_found(e):
-                tracer.error(f"Failed to read {uri}: {e}")
+                logger.info(
+                    "memory operation failed stage=%s error_type=%s",
+                    "read_file",
+                    type(e).__name__,
+                    extra={"degraded": True, "error_type": type(e).__name__},
+                )
             return None
 
     async def search_files(
@@ -464,7 +540,12 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 return [m.get("uri", "") for m in result.get("memories", []) if m.get("uri")]
             return []
         except Exception as e:
-            tracer.error(f"Failed to search: {e}")
+            logger.info(
+                "memory operation failed stage=%s error_type=%s",
+                "search_files",
+                type(e).__name__,
+                extra={"degraded": True, "error_type": type(e).__name__},
+            )
             return []
 
     async def _append_structured_read_result(
@@ -485,6 +566,206 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return call_id + 1
         return call_id
 
+    async def _directory_listing(self, uri: str) -> dict[str, Any]:
+        if uri in self._directory_inventory:
+            return self._directory_inventory[uri]
+        try:
+            listing = await list_memory_directory_entries(self.create_tool_context(), uri)
+        except (NotFoundError, FileNotFoundError):
+            if uri not in self._directory_roots:
+                return {"error": "Memory directory no longer exists"}
+            listing = {"entries": [], "truncated": False}
+        except Exception as exc:
+            logger.info(
+                "memory directory listing failed error_type=%s",
+                type(exc).__name__,
+                extra={"degraded": True},
+            )
+            return {"error": "Directory listing unavailable"}
+        self._directory_inventory[uri] = listing
+        return listing
+
+    def _register_directory_root(self, uri: str, schema: MemoryTypeSchema) -> None:
+        scope = classify_uri(uri)
+        if (
+            scope.scope == "user"
+            and scope.is_memory
+            and scope.content_index is not None
+            and len(scope.parts) == scope.content_index + 2
+            and scope.parts[1] == self._ctx.user.user_id
+            and (scope.content_index != 4 or self._isolation_handler.peer_memory_enabled)
+        ):
+            self._directory_roots[uri.rstrip("/")] = schema
+
+    async def _build_directory_inventory(self) -> dict[str, Any]:
+        inventory = {}
+        for uri in sorted(self._directory_roots):
+            listing = await self._directory_listing(uri)
+            if "error" in listing:
+                continue
+            inventory[uri] = {
+                "memory_type": self._directory_roots[uri].memory_type,
+                "directories": [entry["name"] for entry in listing["entries"] if entry["isDir"]],
+                "truncated": listing["truncated"],
+            }
+        return inventory
+
+    def _visible_directory_root(self, uri: str) -> str | None:
+        root = uri.rpartition("/")[0]
+        entries = self._directory_inventory.get(root, {}).get("entries", ())
+        if root in self._directory_roots and any(
+            entry["uri"] == uri and entry["isDir"] for entry in entries
+        ):
+            return root
+        return None
+
+    @staticmethod
+    def _directories_to_inspect(plan: DirectoryOperation) -> set[str]:
+        if plan.operation == "merge":
+            return {plan.source_uri, plan.target_uri}
+        return {plan.source_uri}
+
+    def directory_inspection_paths(self) -> set[str]:
+        return {
+            uri
+            for plan in self._selected_directory_operations
+            for uri in self._directories_to_inspect(plan)
+        }
+
+    async def _execute_directory_ls(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        if arguments.get("recursive"):
+            return {"error": "Session memory directory listing is shallow"}
+        try:
+            uri = validate_request_viking_uri(arguments.get("uri"), self._ctx).rstrip("/")
+        except InvalidURIError:
+            return {"error": "Invalid memory directory URI"}
+        if not any(
+            uri in self._directories_to_inspect(plan)
+            for plan in self._selected_directory_operations
+        ):
+            return {"error": "List only the directories requested for a proposed merge or rename"}
+        return await self._directory_listing(uri)
+
+    def directory_collision_groups(self, plans: list[DirectoryOperation]) -> list[set[str]]:
+        """Group cards with matching filenames within each merge destination."""
+        by_target: dict[str, set[str]] = {}
+        for plan in plans:
+            if plan.operation == "merge":
+                by_target.setdefault(plan.target_uri, set()).update(
+                    self._directories_to_inspect(plan)
+                )
+        groups = []
+        for target, directories in by_target.items():
+            target_listing = self._directory_inventory.get(target)
+            if not target_listing or target_listing["truncated"]:
+                continue
+            by_name: dict[str, list[str]] = {}
+            for directory in directories:
+                listing = self._directory_inventory.get(directory)
+                if not listing or listing["truncated"]:
+                    continue
+                for entry in listing["entries"]:
+                    name = entry["name"]
+                    if not entry["isDir"] and name.endswith(".md"):
+                        by_name.setdefault(name.casefold(), []).append(entry["uri"])
+            groups.extend(
+                set(uris)
+                for uris in by_name.values()
+                if len({uri.rpartition("/")[0] for uri in uris}) > 1
+            )
+        return groups
+
+    def _unread_directory_collisions(self) -> set[str]:
+        return {
+            uri
+            for group in self.directory_collision_groups(self._selected_directory_operations)
+            for uri in group
+            if uri not in self.read_file_contents
+        }
+
+    def _resolve_directory_merge(self, operation: DirectoryOperation) -> DirectoryOperation | None:
+        try:
+            source = validate_request_viking_uri(operation.source_uri, self._ctx).rstrip("/")
+            target = validate_request_viking_uri(operation.target_uri, self._ctx).rstrip("/")
+        except InvalidURIError:
+            return None
+        root = self._visible_directory_root(source)
+        target_root, _, target_name = target.rpartition("/")
+        if not root or target_root != root or target_name.startswith(".") or source == target:
+            return None
+        schema = self._directory_roots[root]
+        plan = operation.model_copy(update={"source_uri": source, "target_uri": target})
+        plan._memory_type = schema.memory_type
+        if schema.mutable_directory_field is None and (
+            plan.operation != "merge" or source.rsplit("/", 1)[-1].lower() != target_name
+        ):
+            return None
+        if plan.is_case_only_merge and target_name != target_name.lower():
+            return None
+        if operation.operation == "rename":
+            entries = self._directory_inventory[root]["entries"]
+            if sum(entry["isDir"] for entry in entries) <= 1 or any(
+                entry["name"].casefold() == target_name.casefold() for entry in entries
+            ):
+                return None
+        elif root != self._visible_directory_root(target):
+            return None
+        return plan
+
+    def select_directory_operations(self, operations: list[DirectoryOperation]) -> str:
+        """Limit further inspection to candidates proposed in the extraction output."""
+        self._selected_directory_operations = self._validate_directory_operations(operations)
+        if not self._selected_directory_operations:
+            return ""
+        return "## Selected Directory Operations\n" + json.dumps(
+            [plan.model_dump() for plan in self._selected_directory_operations],
+            ensure_ascii=False,
+        )
+
+    def _validate_directory_operations(
+        self, operations: list[DirectoryOperation]
+    ) -> list[DirectoryOperation]:
+        plans: list[DirectoryOperation] = []
+        for operation in operations:
+            plan = self._resolve_directory_merge(operation)
+            if plan is None or any(
+                existing.source_uri in {plan.source_uri, plan.target_uri}
+                or (
+                    existing.target_uri == plan.source_uri
+                    and (existing.operation != "merge" or plan.operation != "rename")
+                )
+                or (
+                    existing.target_uri == plan.target_uri
+                    and "rename" in {existing.operation, plan.operation}
+                )
+                for existing in plans
+            ):
+                continue
+            plans.append(plan)
+        return plans
+
+    def resolve_directory_merges(
+        self, operations: list[DirectoryOperation]
+    ) -> list[DirectoryOperation]:
+        requested = {
+            (plan.operation, plan.source_uri.rstrip("/"), plan.target_uri.rstrip("/"))
+            for plan in operations
+        }
+        ready = []
+        deferred_targets = set()
+        for plan in self._selected_directory_operations:
+            if (plan.operation, plan.source_uri, plan.target_uri) not in requested:
+                continue
+            directories = self._directories_to_inspect(plan)
+            if plan.source_uri in deferred_targets or any(
+                uri not in self._directory_inventory or self._directory_inventory[uri]["truncated"]
+                for uri in directories
+            ):
+                deferred_targets.add(plan.target_uri)
+                continue
+            ready.append(plan.model_copy(deep=True))
+        return ready
+
     async def prefetch(self) -> List[Dict]:
         """
         执行 prefetch - 从会话消息中提取相关记忆上下文
@@ -495,7 +776,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         messages = self.messages
 
         if not isinstance(messages, list):
-            tracer.error(f"Expected List[Message], got {type(messages)}")
+            logger.info("memory operation failed stage=%s", "prefetch", extra={"degraded": True})
             return []
 
         # 先构建 Conversation History user message
@@ -503,13 +784,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         pre_fetch_messages.append(self._build_conversation_message())
 
         # 触发 registry 加载，过滤掉 agent stage 的 schema（trajectory/experience 由执行提取处理）
-        schemas = [
-            s
-            for s in self._get_registry().list_all(include_disabled=False)
-            if getattr(s, "stage", "user") == "user"
-        ]
-        if self._isolation_handler:
-            schemas = [s for s in schemas if self._isolation_handler.allows_schema(s)]
+        schemas = self.get_memory_schemas(self._ctx)
 
         # Step 1: Separate schemas into multi-file (ls) and single-file (direct read)
         ls_dirs = set()  # directories to ls (for multi-file schemas)
@@ -544,10 +819,23 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             if schema.filename_has_variables():
                 for dir_path in schema_dirs:
                     ls_dirs.add(dir_path)
+                    if self._directory_schemas and schema.memory_type in self._directory_schemas:
+                        self._register_directory_root(dir_path, schema)
             else:
                 for dir_path in schema_dirs:
                     file_uri = f"{dir_path}/{schema.filename_template}"
                     read_files.add(file_uri)
+
+        if self._directory_roots:
+            inventory = await self._build_directory_inventory()
+            if inventory:
+                pre_fetch_messages.append(
+                    {
+                        "role": "user",
+                        "content": "## Prefetched Memory Directory Inventory\n"
+                        + json.dumps(inventory, ensure_ascii=False),
+                    }
+                )
 
         call_id_seq = 0
         # Step 2: Execute search for each ls directory (instead of ls)
@@ -567,6 +855,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             search_uris = await self.search_files(
                 query=search_query,
                 search_uris=dir_list,
+                limit=max(5, self._prefetch_search_topn),
             )
             result_value = search_uris
             if self._eager_prefetch:
@@ -607,10 +896,36 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         self,
         tool_call,
     ) -> Any:
+        if tool_call.name == "ls" and self._directory_schemas:
+            arguments = tool_call.arguments or {}
+            if not isinstance(arguments, dict):
+                return {"error": "Directory tool arguments must be an object"}
+            return await self._execute_directory_ls(arguments)
+        if tool_call.name == "ls" and tool_call.name not in self.get_tools():
+            return {"error": f"Unknown tool: {tool_call.name}"}
         tool = get_tool(tool_call.name)
         if not tool:
             return {"error": f"Unknown tool: {tool_call.name}"}
-        result = await tool.execute(self.create_tool_context(), **tool_call.arguments)
+        arguments = tool_call.arguments
+        # Model calls have an ID. Existing server-side refetches use an empty ID.
+        if (
+            tool_call.name == "read"
+            and tool_call.id
+            and self._directory_schemas
+            and (self._eager_prefetch or self._selected_directory_operations)
+        ):
+            if not isinstance(arguments, dict):
+                return {"error": "Read tool arguments must be an object"}
+            try:
+                uri = validate_request_viking_uri(arguments.get("uri"), self._ctx)
+            except InvalidURIError:
+                return {"error": "Invalid memory file URI"}
+            if uri not in self._unread_directory_collisions():
+                return {
+                    "error": "Use the context already provided. Read only unread directory collisions."
+                }
+            arguments = {"uri": uri}
+        result = await tool.execute(self.create_tool_context(), **arguments)
         is_expected_read_not_found = (
             tool_call.name == "read"
             and isinstance(result, dict)
@@ -623,12 +938,48 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
 
     def get_tools(self) -> List[str]:
         """获取可用的工具列表"""
-        if self._eager_prefetch:
-            # eager_prefetch 模式下不提供工具，所有内容已在 prefetch 中加载
-            return []
-        return ["read"]
+        if not self._selected_directory_operations:
+            return [] if self._eager_prefetch else ["read"]
+        tools = []
+        if self.directory_inspection_paths() - self._directory_inventory.keys():
+            tools.append("ls")
+        if self._unread_directory_collisions():
+            tools.append("read")
+        return tools
 
-    def get_memory_schemas(self, ctx: RequestContext) -> List[Any]:
+    def extend_operations_model(
+        self, operations_model: type[BaseModel], schemas: list[MemoryTypeSchema]
+    ) -> type[BaseModel]:
+        self._directory_schemas.clear()
+        # Specialized providers define their own tools and prefetch flows.
+        if (
+            type(self) is not SessionExtractContextProvider
+            or self._isolation_handler is None
+            or "directory_merges" in operations_model.model_fields
+        ):
+            return operations_model
+        self._directory_schemas = {
+            schema.memory_type: schema
+            for schema in schemas
+            if schema.directory_maintenance is not None
+            and schema.operation_mode != "add_only"
+            and schema.filename_has_variables()
+        }
+        if not self._directory_schemas:
+            return operations_model
+        return create_model(
+            operations_model.__name__,
+            __base__=operations_model,
+            directory_merges=(
+                list[DirectoryOperation],
+                Field(
+                    default_factory=list,
+                    description="Directory maintenance operations for this extraction.",
+                ),
+            ),
+        )
+
+    def get_memory_schemas(self, ctx: RequestContext) -> List[MemoryTypeSchema]:
         """获取需要参与的 memory schemas（内部自动加载）"""
         schemas = [
             s

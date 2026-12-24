@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Resolve package-level Skill results without changing other context types."""
 
+import asyncio
 from typing import Any, Dict, List, Sequence
 
 from openviking.core.namespace import classify_uri
@@ -104,9 +105,8 @@ class SkillResultResolver:
     async def _root_readable(self, root: str) -> bool:
         if root not in self._root_access:
             try:
-                # stat() checks read permission and existence; skip_count avoids
-                # an unnecessary vector-store count query.
-                info = await self.fs.stat(root, ctx=self.ctx, skip_count=True)
+                # stat() checks read permission and existence without querying count.
+                info = await self.fs.stat(root, ctx=self.ctx)
                 self._root_access[root] = bool(info and info.get("isDir", False))
             except Exception as exc:
                 if isinstance(exc, PermissionDeniedError) or is_not_found_error(exc):
@@ -116,12 +116,20 @@ class SkillResultResolver:
         return self._root_access[root]
 
     async def resolve(self, matches: Sequence[MatchedContext]) -> List[MatchedContext]:
-        resolved = []
-        for matched in merge_skill_results(matches):
-            if matched.context_type != ContextType.SKILL:
-                resolved.append(matched)
-                continue
-            root = skill_root_uri(matched.uri)
-            if await self._root_readable(root):
-                resolved.append(matched)
-        return resolved
+        merged = merge_skill_results(matches)
+        pending_roots = list(
+            dict.fromkeys(
+                root
+                for matched in merged
+                if matched.context_type == ContextType.SKILL
+                and (root := skill_root_uri(matched.uri)) not in self._root_access
+            )
+        )
+        if pending_roots:
+            await asyncio.gather(*(self._root_readable(root) for root in pending_roots))
+        return [
+            matched
+            for matched in merged
+            if matched.context_type != ContextType.SKILL
+            or self._root_access.get(skill_root_uri(matched.uri), False)
+        ]

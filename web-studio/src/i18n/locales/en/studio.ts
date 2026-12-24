@@ -1,11 +1,11 @@
 const studio = {
   credentialStorage: {
-    plaintext:
-      'Encrypted credential storage is unavailable. Connections are saved unencrypted in this browser so they remain available after reload. Use HTTPS and allow browser storage for automatic encryption.',
     sessionOnly:
-      'Secure credential storage is unavailable. Connections last only for this page; reconfigure after refreshing or closing it. Existing records are preserved. Use HTTPS for automatic encrypted storage.',
+      'Connection changes cannot be saved in this environment and will be lost after refreshing or closing this page. Existing local records are preserved.',
     startError:
       'Cannot read encrypted local credentials. Use HTTPS or localhost, allow browser storage for this site, and reload. Existing credentials have not been cleared.',
+    conflictError:
+      'Another tab has updated the connection settings. Changes on this page have not been saved. Confirm the latest settings before reopening this page.',
     saveError:
       'Credentials have not been saved locally. Keep this page open, check browser storage permissions, and retry saving.',
   },
@@ -58,8 +58,6 @@ const studio = {
     details: 'Technical details',
 
     botHealth: 'Bot health check failed ({{status}})',
-    botSteer: 'Bot steer failed ({{status}})',
-    botInterrupt: 'Bot interrupt failed ({{status}})',
     expectedEventStream: 'Expected {{contentType}} response',
     sseFailed: 'SSE request failed ({{status}}): {{detail}}',
     imageLoadFailed: 'Image failed to load',
@@ -80,6 +78,7 @@ const studio = {
     modelResponseUnavailable: 'Model configuration response is unavailable',
     invalidTaskResponse: 'Invalid task response',
     invalidDirectoryResponse: 'Invalid fs/ls response',
+    invalidExperienceResponse: 'Invalid experience analysis response',
     emptyBlob: 'empty blob',
     invalidSvg: 'Mermaid returned invalid SVG markup.',
     invalidConfigObject: 'ov.conf must contain a JSON object',
@@ -228,9 +227,9 @@ const studio = {
         'This service uses trusted authentication. Configure its Root API Key in connection settings, then select an Account and User ID without a User API Key.',
     },
     gatewayAuthMode: {
-      title: 'Gateway requires API key authentication',
+      title: 'Context API requires API key authentication',
       description:
-        'Connect to an open-source service in API key mode using a verified management key. Trusted mode is not supported by Gateway user binding.',
+        'Connect to an open-source service in API key mode using a verified management key. Trusted mode is not supported by Context API user binding.',
     },
     checking: {
       title: 'Checking availability',
