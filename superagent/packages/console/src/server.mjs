@@ -771,7 +771,7 @@ export async function createUpgradeServer({
   // A whole upgrade in one piece, for a caller that cannot come back after the
   // console restarts (a page, or an `ovsa` from before jobs): publish, roll the
   // apps, and say which release this console has to move onto afterwards.
-  // `keepNewer`: a published preview older than what is installed rolls nothing.
+  // `keepNewer`: a published release older than what is installed rolls nothing.
   async function publishAndUpgrade(jobId, target, { pm2Env, keepNewer = false, onRolling = null }) {
     const state = await updateSelf({ upgrade: true });
     if (keepNewer && state.skippedOlder) {

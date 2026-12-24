@@ -99,7 +99,7 @@ test('the console hands the Windows publication to the shipped installer', async
   assert.equal(publish.previousVersion, VERSION_A);
 });
 
-test('keeps the installed release when the published preview is older', async (t) => {
+test('keeps the installed release when the published release is older', async (t) => {
   const { root, baseDir, releasesRoot, release, installerPath } = await fixture(VERSION_A, { builtAt: '2026-12-07T00:00:00.000Z' });
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   // The machine's own rollback target, from before this attempt.

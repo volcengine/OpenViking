@@ -10,7 +10,7 @@ After completing this guide, a local SuperAgent instance (named `primary` by def
 
 | Item | Requirement |
 | --- | --- |
-| **OS and base tools** | macOS / Linux / WSL2 (x64 or arm64) with `sh`, `curl`, `tar`, and `sha256sum` (or `shasum`); musl / Alpine is not supported. Windows 10/11 x64 (preview) needs PowerShell 5.1 or 7 under an ordinary user account (no administrator rights). Node, npm, PM2, and `lark-cli` are bundled automatically. |
+| **OS and base tools** | macOS / Linux / WSL2 (x64 or arm64) with `sh`, `curl`, `tar`, and `sha256sum` (or `shasum`); musl / Alpine is not supported. Windows 10/11 x64 needs PowerShell 5.1 or 7 under an ordinary user account (no administrator rights). Node, npm, PM2, and `lark-cli` are bundled automatically. |
 | **OpenViking service** | A local or remote OpenViking instance reachable from this machine, with URL and credentials ready (or imported from existing local config). See [Quickstart](../getting-started/quickstart.md) if you need to deploy one. |
 | **Coding agent (Runtime)** | At least one working coding agent from the table below. |
 | **Chat account** | Feishu requires a phone-registered or enterprise account; Feishu accounts signed in through Doubao cannot obtain app credentials (`tenant_access_token`). Prepare bot credentials for other channels as guided by setup. |
@@ -42,7 +42,7 @@ Never place API keys directly in `config.json` or commit them to a repository.
 curl -fsSL https://openviking.ai/superagent/install | sh
 ```
 
-```powershell [Windows PowerShell (preview)]
+```powershell [Windows PowerShell]
 irm https://openviking.ai/superagent/install.ps1 | iex
 ```
 
@@ -127,4 +127,4 @@ On Feishu, command responses render as interactive cards; other channels receive
 
 ## Moving from a pre-release {#migrate-from-pre-release}
 
-Earlier previews installed under `~/.vika`, `~/.ovsa`, or `~/.superagent` do not migrate in place. The installer stops old processes and autostart entries before installing cleanly into `~/.ov-superagent`; old directories remain untouched so you can inspect or remove them manually.
+Earlier releases installed under `~/.vika`, `~/.ovsa`, or `~/.superagent` do not migrate in place. The installer stops old processes and autostart entries before installing cleanly into `~/.ov-superagent`; old directories remain untouched so you can inspect or remove them manually.

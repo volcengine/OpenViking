@@ -10,21 +10,27 @@ name: OpenViking SuperAgent Release
 #                                 (pre-releases until a stable one)
 #   <prefix>/windows-preview/<windows version>/  the Windows ZIP (+ .sha256),
 #                                 install.ps1, install-preview.ps1, README.md,
-#                                 release.json
+#                                 release.json. The path keeps its historical
+#                                 name so installed releases keep finding the
+#                                 updates their own installer looks for.
 #   <prefix>/windows-preview/latest/, <prefix>/install.ps1, <prefix>/bootstrap.ps1
 #                                 rewritten by every Windows publish, with
 #                                 windows-preview/latest/version last
 # A pull request that touches superagent/ tests and builds linux-x64 and publishes
-# nothing. A manual run publishes the chosen branch as <version>-<commit>, a
-# preview that `latest` never points to.
+# nothing. A manual run publishes the chosen branch as <version>-<commit>, which
+# `latest` never points to.
+#
+# A tag names the version on both platforms: a Windows package of 0.6.0 is
+# 0.6.0, as the macOS/Linux archives are.
 #
 # A tag push also publishes to GitHub Releases, so clients can download from
 # either source (https://github.com/<repo>/releases/download/<tag>/<file>):
 #   openviking-superagent@<version>/  the POSIX archives (+ .sha256), install.sh
 #                                     and release.json; a pre-release when the
 #                                     version has a "-"
-#   openviking-superagent-windows@<windows version>/  a pre-release with the
-#                                     files of windows-preview/<windows version>/
+#   openviking-superagent-windows@<windows version>/  the Windows package: the
+#                                     files of windows-preview/<windows version>/;
+#                                     a pre-release only when the version has a "-"
 #   openviking-superagent-latest/     rolling pre-release: latest, install.sh and
 #                                     bootstrap.sh when TOS latest moves;
 #                                     windows-preview-version, install.ps1 and
@@ -47,12 +53,12 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: "POSIX platforms to build (Windows preview is also built)"
+        description: "POSIX platforms to build (the Windows package is also built)"
         type: choice
         options: [all, linux-x64]
         default: all
       windows_preview_only:
-        description: "Build and publish only the Windows preview"
+        description: "Build and publish only the Windows package"
         type: boolean
         default: false
   pull_request:
@@ -333,7 +339,7 @@ jobs:
             echo "curl -fsSL ${OV_SUPERAGENT_DOWNLOAD_BASE}/releases/${VERSION}/install.sh | sh -s -- --version ${VERSION}"
             echo '```'
             echo
-            echo 'Windows users: use the PowerShell one-line installer in the shared guide below. Windows previews are published separately; this command and these release assets are for macOS / Linux.'
+            echo 'Windows users: use the PowerShell one-line installer in the shared guide below. The Windows package is published separately; this command and these release assets are for macOS / Linux.'
             echo
             echo "[Installation and setup guide](https://github.com/${GITHUB_REPOSITORY}/blob/main/superagent/install.md)"
           } > "${RUNNER_TEMP}/superagent-release-notes.md"
@@ -372,7 +378,7 @@ jobs:
           echo "Updated ${ROLLING_TAG} to $(cat "${RUNNER_TEMP}/rolling/latest")"
 
   windows-preview:
-    name: Windows x64 preview
+    name: Windows x64 package
     # Packages are built only for a release (tag or manual run); a pull request only tests.
     if: github.event_name != 'pull_request'
     runs-on: windows-2022
@@ -403,9 +409,28 @@ jobs:
           $env:POWERSHELL_EXE = 'powershell.exe'
           node scripts/windows/test-install-online.mjs
           if ($LASTEXITCODE -ne 0) { throw 'PowerShell 5.1 online installer tests failed' }
-      - name: Build committed Windows preview
+      - name: Validate release tag
+        if: github.event_name == 'push'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          node scripts/build-windows-preview.mjs "$env:RUNNER_TEMP/superagent-windows-dist"
+          $version = $env:RELEASE_TAG -replace '^openviking-superagent@', ''
+          $package = node -p "require('./package.json').version"
+          if ($version -ne $package) { throw "$($env:RELEASE_TAG) does not name package.json version $package" }
+      - name: Build the Windows package
+        env:
+          # A tag names the version, as it does for the macOS/Linux archives; any
+          # other run appends the commit, so a branch build of a published
+          # version stays its own release directory.
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          $version = if ($env:RELEASE_TAG) { $env:RELEASE_TAG -replace '^openviking-superagent@', '' } else { '' }
+          $dist = "$env:RUNNER_TEMP/superagent-windows-dist"
+          if ($version) {
+            node scripts/build-windows-package.mjs "$dist" --version "$version"
+          } else {
+            node scripts/build-windows-package.mjs "$dist"
+          }
           if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
       - name: Install and check relocated package without global Node or PM2
         run: |
@@ -438,7 +463,7 @@ jobs:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         run: |
           @"
-          ## Windows x64 preview
+          ## Windows x64 package
           [Download ZIP + SHA-256 + installer + instructions]($env:ARTIFACT_URL)
 
           Extract the Actions artifact first, then follow README.md.
@@ -447,10 +472,10 @@ jobs:
           "@ >> $env:GITHUB_STEP_SUMMARY
 
   windows-preview-publish:
-    name: Publish Windows preview to TOS
+    name: Publish the Windows package to TOS
     needs: windows-preview
     # Same triggers as the POSIX publisher, but never touches the stable
-    # `latest` pointer: Windows stays a preview channel under its own prefix.
+    # `latest` pointer: Windows keeps its own channel under its own prefix.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     # The ~100 MB ZIP goes up twice (versioned and latest) and a
@@ -487,7 +512,7 @@ jobs:
           python -m pip install --upgrade awscli
           aws configure set default.s3.addressing_style virtual
 
-      - name: Upload Windows preview
+      - name: Upload the Windows package
         id: tos
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.TOS_ACCESS_KEY }}
@@ -530,7 +555,7 @@ jobs:
           shopt -s nullglob
           zips=(superagent-*-win32-x64.zip)
           if [ "${#zips[@]}" -ne 1 ]; then
-            echo "::error::Expected exactly one Windows preview ZIP, found ${#zips[@]}"
+            echo "::error::Expected exactly one Windows ZIP, found ${#zips[@]}"
             exit 1
           fi
           ZIP="${zips[0]}"
@@ -568,7 +593,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           {
-            echo "## Windows x64 preview on TOS"
+            echo "## Windows x64 on TOS"
             echo "Version: \`${VERSION}\`"
             echo '```powershell'
             echo "irm ${OV_SUPERAGENT_DOWNLOAD_BASE}/install.ps1 | iex"
@@ -578,10 +603,10 @@ jobs:
             echo "Stable \`latest\` for macOS/Linux is unchanged."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Tag pushes only: a manual preview gets no GitHub Release. The files are
+      # Tag pushes only: a manual run gets no GitHub Release. The files are
       # those of TOS windows-preview/<version>/. A re-run replaces the assets
-      # of a pre-release an earlier attempt created.
-      - name: Create Windows GitHub pre-release
+      # of a release an earlier attempt created.
+      - name: Create the Windows GitHub release
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -597,9 +622,9 @@ jobs:
             exit 0
           fi
           {
-            echo "Windows x64 preview of OpenViking SuperAgent, built for \`${RELEASE_TAG}\` from ${GITHUB_SHA}."
+            echo "Windows x64 package of OpenViking SuperAgent, built for \`${RELEASE_TAG}\` from ${GITHUB_SHA}."
             echo
-            echo 'Install the current Windows preview:'
+            echo 'Install the current Windows package:'
             echo
             echo '```powershell'
             echo "irm ${OV_SUPERAGENT_DOWNLOAD_BASE}/install.ps1 | iex"
@@ -609,16 +634,19 @@ jobs:
             echo
             echo "[Installation and setup guide](https://github.com/${GITHUB_REPOSITORY}/blob/main/superagent/install.md)"
           } > "${RUNNER_TEMP}/superagent-windows-release-notes.md"
+          # As for the POSIX release, a version with a "-" is a pre-release.
+          PRERELEASE=()
+          case "${VERSION}" in *-*) PRERELEASE=(--prerelease) ;; esac
           gh release create "${TAG}" "${FILES[@]}" \
             --repo "${GITHUB_REPOSITORY}" \
             --target "${GITHUB_SHA}" \
-            --prerelease \
             --latest=false \
-            --title "OpenViking SuperAgent Windows preview ${VERSION}" \
+            ${PRERELEASE[@]+"${PRERELEASE[@]}"} \
+            --title "OpenViking SuperAgent Windows ${VERSION}" \
             --notes-file "${RUNNER_TEMP}/superagent-windows-release-notes.md"
 
       # The GitHub mirror of TOS install.ps1, bootstrap.ps1 and
-      # windows-preview/latest/version, after both TOS and the pre-release are
+      # windows-preview/latest/version, after both TOS and the release are
       # complete; the version file goes up last.
       - name: Update rolling GitHub release
         if: github.event_name == 'push'
@@ -642,4 +670,4 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" --clobber
           gh release upload "${ROLLING_TAG}" "${RUNNER_TEMP}/rolling/windows-preview-version" \
             --repo "${GITHUB_REPOSITORY}" --clobber
-          echo "Updated ${ROLLING_TAG} to Windows preview ${VERSION}"
+          echo "Updated ${ROLLING_TAG} to Windows ${VERSION}"

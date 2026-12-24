@@ -4,7 +4,7 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 
 ## Prerequisites
 
-- **System:** macOS / Linux / WSL2 (x64 or arm64), or Windows 10/11 (x64, preview). macOS / Linux needs sh, curl, tar, and sha256sum (or shasum); musl / Alpine is unsupported. Native Windows needs PowerShell 5.1 or 7 and a normal user account, without administrator rights. Node, npm, PM2, and lark-cli are bundled.
+- **System:** macOS / Linux / WSL2 (x64 or arm64), or Windows 10/11 (x64). macOS / Linux needs sh, curl, tar, and sha256sum (or shasum); musl / Alpine is unsupported. Native Windows needs PowerShell 5.1 or 7 and a normal user account, without administrator rights. Node, npm, PM2, and lark-cli are bundled.
 - **Windows runtimes:** Pi requires Git Bash. Slack needs a separately installed CLI configured with `SLACK_CLI_BIN`.
 - **OpenViking:** a reachable OV service is required, either local or remote. Have its address and required credentials ready, or import an existing configuration during setup. There is no skip option.
 - **Runtime:** choose one below and prepare its model authentication or API configuration.
@@ -49,7 +49,7 @@ irm https://openviking.ai/superagent/install.ps1 | iex
 irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
-This downloads the latest Windows x64 preview. No separate ZIP or setup wrapper is needed. See [installer options](docs/installation-reference.md#one-command-installation) to pin a Windows version.
+This downloads the latest Windows x64 package. No separate ZIP or setup wrapper is needed. See [installer options](docs/installation-reference.md#one-command-installation) to pin a Windows version.
 
 Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers measure how fast each serves the package, download from the faster one, and fall back to the other. Both installers verify the downloaded archive, install it under `~/.ov-superagent/releases/`, and open `ovsa setup` on a first interactive installation. Follow the same setup steps below on either platform. If your shell cannot find `ovsa`, reopen the terminal. On macOS / Linux you can also use `~/.ov-superagent/bin/ovsa`; on Windows the launcher is `bin\ovsa.cmd` under the OpenViking SuperAgent home (`$env:HOME` when set, otherwise `$env:USERPROFILE`).
 
@@ -81,7 +81,7 @@ Open `http://127.0.0.1:3737` for the console and its activity trace. Send a spec
 - Add or edit instances and channels, or remove an instance: `ovsa setup`.
 - Renew expired authentication: `ovsa login <channel> [instance]`.
 - Restart: `ovsa restart primary` hands the restart to the console and returns; add `--wait` to follow it. The instance's owner gets a message in their IM once it is back, also when the instance restarted itself.
-- Upgrade: `ovsa upgrade primary` (`--wait` to follow it, or `ovsa job <id>` later); the instance's owner gets a message in their IM when it has finished. It works on macOS / Linux and on Windows, where it installs the newest Windows preview through the PowerShell installer the release ships. See [upgrade and rollback](docs/installation-reference.md#upgrade-and-rollback).
+- Upgrade: `ovsa upgrade primary` (`--wait` to follow it, or `ovsa job <id>` later); the instance's owner gets a message in their IM when it has finished. It works on macOS / Linux and on Windows, where it installs the newest Windows package through the PowerShell installer the release ships. See [upgrade and rollback](docs/installation-reference.md#upgrade-and-rollback).
   For native Termux arm64, see [Termux updates](docs/termux.md#updates).
 - Enable startup at login: `ovsa autostart enable`. On Linux, use `loginctl enable-linger` if the service must continue after logout; on Windows it adds a per-user Startup-folder entry, with no service or administrator.
 - Change the interface language: `ovsa --lang zh` or `ovsa --lang en`.

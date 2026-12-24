@@ -1018,7 +1018,7 @@ if ($metadata) {
     }
     if ($metadata.channel -and $metadata.channel -ne 'windows-preview') {
         $found = $metadata.channel
-        Die (M "安装包不是 Windows 预览包：$found" "the package is not a Windows preview: $found")
+        Die (M "安装包不是 Windows 包：$found" "the package is not a Windows package: $found")
     }
     $version = $metadata.version
 }

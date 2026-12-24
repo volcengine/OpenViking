@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import { hostPlatform } from './artifacts.mjs';
 import { activateRelease, currentRelease, readReleaseMetadata, setReleaseLinks } from './publisher.mjs';
 
-// A Windows release is a ZIP preview with its own channel
+// A Windows release is a ZIP with its own channel
 // (<base>/windows-preview/latest and <base>/windows-preview/<version>, and the
 // same versions on GitHub Releases), so the console does not download or unpack
 // it: the installer the release ships does. It picks between TOS and GitHub as
@@ -120,8 +120,8 @@ export async function publishWithInstaller({
   if (version && metadata.version !== version) {
     throw new Error(`the Windows installer published ${metadata.version}, not the requested ${version}`);
   }
-  // The Windows preview channel publishes only some builds, so its newest
-  // entry can still be older than the release this machine already runs.
+  // The Windows channel publishes only some builds, so its newest entry can
+  // still be older than the release this machine already runs.
   // Installing it would downgrade - and an older release that predates the
   // console job API would leave the command unable to finish. Keep the newer
   // release and report it, rather than move `current` backwards.

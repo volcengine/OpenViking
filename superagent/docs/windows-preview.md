@@ -2,39 +2,44 @@
 
 For installation and first-run setup, use the shared [installation guide](../install.md). This page covers Windows build artifacts, offline installation and validation.
 
-The **Windows x64 preview** job in **OpenViking SuperAgent Release** builds a separate, experimental ZIP.
+The **Windows x64 package** job in **OpenViking SuperAgent Release** builds the Windows ZIP.
 It shares the POSIX workflow's pull-request, manual and `openviking-superagent@*` tag
-triggers; Windows output is always a preview artifact, including on a release tag.
+triggers. A release tag names the version, so the Windows package of `0.6.0` is
+`0.6.0`, as its macOS/Linux archives are; any other run is
+`<package version>-<commit>`.
 Manual and tag runs also publish it to the release bucket under
 `superagent/windows-preview/` (see [Download and install](#download-and-install));
 PR runs only keep the GitHub Actions artifact (sign-in required, expires after
-14 days). It is not an entry in the stable release feed: `superagent/latest` is
-only for macOS/Linux releases, so a Windows `ovsa upgrade` follows this
-preview channel (see [Upgrade and rollback](installation-reference.md#upgrade-and-rollback))
-instead of the stable `latest` pointer.
+14 days). It has its own feed: `superagent/latest` is only for macOS/Linux
+releases, so a Windows `ovsa upgrade` follows the Windows channel (see
+[Upgrade and rollback](installation-reference.md#upgrade-and-rollback))
+instead of the stable `latest` pointer. The bucket path, the package's
+`windows-preview.json` and its `channel` value keep their historical names:
+installers in earlier releases read them, and a machine that already knows the
+path keeps finding its updates. Neither names a release status.
 The package's `release.json` identifies the exact built commit (a PR run normally
 builds GitHub's merge commit), Node version and ZIP SHA-256.
 For a manual Windows-only test run, select the branch under **OpenViking SuperAgent Release → Run
 workflow** and enable `windows_preview_only`. This skips the POSIX build and POSIX TOS
-publisher; the Windows preview is still published to TOS. Leaving that option off preserves the existing manual POSIX publishing
+publisher; the Windows package is still published to TOS. Leaving that option off preserves the existing manual POSIX publishing
 behavior as well as building the Windows artifact.
 
 The ZIP includes committed OpenViking SuperAgent source, Windows Node/npm, production dependencies,
 PM2 and the pinned Windows lark-cli. It needs no system Node/npm/PM2 installation.
 It does not install OpenViking, model runtimes or credentials. Pi requires Git
 Bash. Slack still needs an explicit, separately
-validated CLI. The preview does not restore fixes removed from the slim Windows
+validated CLI. The package does not restore fixes removed from the slim Windows
 branch; pinned lark-cli/preflight compatibility still needs real-account testing.
 
 ## Download and install
 
-The newest preview is always at
+The newest Windows package is always at
 `https://ovrelease.tos-cn-beijing.volces.com/superagent/windows-preview/latest/`
 (the build's version is in `latest/version`; every build also stays at
 `superagent/windows-preview/<version>/`). No GitHub account is needed. Tag
 releases are also attached to the `openviking-superagent-windows@<version>`
 GitHub release, and the `openviking-superagent-latest` release carries the
-newest version in `windows-preview-version`; manual previews are on TOS only.
+newest version in `windows-preview-version`; manual runs are on TOS only.
 
 Use a normal, non-administrator Windows 10/11 x64 account. Paste this into
 PowerShell 7 or Windows PowerShell 5.1:
@@ -54,7 +59,7 @@ self-check, PATH and first-run setup steps as the local installer. Download or
 verification failure leaves the installed release unchanged. Temporary downloads
 are removed on success and failure. The current terminal can run `ovsa` afterwards.
 
-To pin a preview version or pass options without `iex`:
+To pin a version or pass options without `iex`:
 
 ```powershell
 & ([scriptblock]::Create((irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1))) -Version '<version>' -NoSetup -Lang en
@@ -181,10 +186,10 @@ authenticate to a model or connector. On your machine, verify
 actual PIDs, the configured `/ready` response and connector state, then one
 uniquely labelled message/reply with no duplicate delivery. Report the commit,
 Windows/PowerShell versions, results and sanitized errors. `ovsa upgrade <instance|all>`
-installs the newest preview through the `install-preview.ps1` inside the installed
+installs the newest Windows package through the `install-preview.ps1` inside the installed
 release, restarts the instances and rolls a release back if it cannot start; see
 [Upgrade and rollback](installation-reference.md#upgrade-and-rollback). Only a
-release that ships the console can run this: an older preview install updates by
+release that ships the console can run this: an older install updates by
 running `install.ps1` once from a newer package, after which `upgrade` works. A default install keeps
 the version it replaced under `~\.ov-superagent\releases` and names it in
 `~\.ov-superagent\rollback`, so a manual rollback means installing that version again

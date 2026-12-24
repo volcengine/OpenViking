@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { assertSha256, checksumFor, download, fetchText, sha256File } from '../packages/console/src/artifacts.mjs';
+import { assertSha256, assertVersion, checksumFor, download, fetchText, sha256File } from '../packages/console/src/artifacts.mjs';
 
 // Same walk and byte layout as the installer's release digest: relative path,
 // NUL, byte length, NUL, bytes. windows-preview.json carries the result, so it
@@ -33,17 +33,27 @@ function treeDigest(root) {
 }
 
 if (process.platform !== 'win32' || process.arch !== 'x64') {
-  throw new Error('Build Windows previews on a Windows x64 runner');
+  throw new Error('Build Windows packages on a Windows x64 runner');
 }
-if (process.argv.length !== 3) throw new Error('Usage: node scripts/build-windows-preview.mjs <output-directory>');
+// Usage: node scripts/build-windows-package.mjs <output-directory> [--version <version>]
+const args = process.argv.slice(2);
+const versionFlag = args.indexOf('--version');
+const requested = versionFlag === -1 ? '' : (args.splice(versionFlag, 2)[1] || '');
+if (args.length !== 1 || (versionFlag !== -1 && !requested)) {
+  throw new Error('Usage: node scripts/build-windows-package.mjs <output-directory> [--version <version>]');
+}
 const source = fileURLToPath(new URL('..', import.meta.url));
-const out = path.resolve(process.argv[2]);
+const out = path.resolve(args[0]);
 if (fs.existsSync(out)) throw new Error(`Output already exists: ${out}`);
 const run = (cmd, args, cwd = source) => execFileSync(cmd, args, { cwd, stdio: 'inherit' });
 const git = (...args) => execFileSync('git', args, { cwd: source, encoding: 'utf8' }).trim();
 const commit = git('rev-parse', 'HEAD');
 const pkg = JSON.parse(git('show', 'HEAD:./package.json'));
-const version = `${pkg.version}-windows-preview-${commit.slice(0, 12)}`;
+// The workflow names a release tag's version, so the Windows package of 0.6.0
+// is 0.6.0, the version the macOS/Linux archives carry. Any other run appends
+// the commit, so a branch build of a published version is its own release
+// directory and never replaces the one a tag built.
+const version = assertVersion(requested || `${pkg.version}-${commit.slice(0, 12)}`);
 const name = `superagent-${version}-win32-x64`;
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-win-build-'));
 const root = path.join(work, name);
@@ -77,10 +87,12 @@ try {
     fs.cpSync(workspaceDir, link, { recursive: true });
   }
   fs.copyFileSync(path.join(root, 'scripts', 'windows', 'superagent-preview.ps1'), path.join(root, 'superagent-preview.ps1'));
-  // Ship the repository license alongside this source-containing preview.
+  // Ship the repository license alongside this source-containing package.
   fs.writeFileSync(path.join(root, 'LICENSE'), git('show', 'HEAD:LICENSE'));
   // A reinstall compares this digest, so an equal-length change in the installed
   // tree is still a conflict without hashing 24k files through PowerShell.
+  // `channel` is the install protocol's id for the Windows package, which
+  // installers shipped in earlier releases check; it is not a release status.
   const metadata = { name: 'superagent', version, commit, platform: 'win32-x64', channel: 'windows-preview',
     node: pkg.superagent.node, builtAt: new Date().toISOString(), treeSha256: treeDigest(root) };
   fs.writeFileSync(path.join(root, 'windows-preview.json'), `${JSON.stringify(metadata, null, 2)}\n`);

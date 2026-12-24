@@ -15,7 +15,7 @@ $work = Join-Path ([IO.Path]::GetTempPath()) ('superagent-installer-test-' + [gu
 $testHome = Join-Path $work 'home'
 [IO.Directory]::CreateDirectory($testHome) | Out-Null
 
-# A package laid out like build-windows-preview.mjs makes one: metadata, the
+# A package laid out like build-windows-package.mjs makes one: metadata, the
 # preview script the installer runs as its self-check, a bundled node and the
 # CLI entry point, plus its .sha256.
 function New-Fixture {
@@ -146,7 +146,7 @@ try {
     Expect-Failure 'platform' @('-File', $wrong, '-Destination', (Join-Path $work 'wrong'), '-Lang', 'en') 'the package is not for win32-x64: linux-x64' | Out-Null
 
     $channel = New-Fixture 'wrong-channel' -Channel 'stable'
-    Expect-Failure 'channel' @('-File', $channel, '-Destination', (Join-Path $work 'channel'), '-Lang', 'en') 'the package is not a Windows preview: stable' | Out-Null
+    Expect-Failure 'channel' @('-File', $channel, '-Destination', (Join-Path $work 'channel'), '-Lang', 'en') 'the package is not a Windows package: stable' | Out-Null
 
     $broken = New-Fixture 'broken-runtime' -Check "throw 'runtime check failed'"
     $failed = Expect-Failure 'runtime' @('-File', $broken, '-Destination', (Join-Path $work 'broken'), '-Lang', 'en') 'this machine cannot run this release'
