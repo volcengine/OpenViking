@@ -176,15 +176,16 @@ describe('conversation policy assemble', () => {
     const router = assembleConversationPolicy({ connectors: ['lark'] });
     const worker = assembleWorkerPolicy({ connectors: ['lark'] });
     for (const policy of [router, worker]) {
-      assert.match(policy, /standing preferences about which materials may be shared with whom/);
       assert.match(policy, /source, actual contents and intended audience/);
       assert.match(policy, /including the existence of another conversation, say only that some content was omitted/);
       assert.doesNotMatch(policy, /experiment configurations|evaluation traces|experiment platform/i);
-      assert.match(policy, /Redact protected content by default and share the rest when possible/);
+      assert.match(policy, /In all groups, redact credentials.*by default/);
       assert.doesNotMatch(policy, /never reveal [^\n]*configurations, raw logs/);
     }
-    assert.match(router, /preserve the specified sources, materials, audience and duration/);
-    assert.match(router, /Never save an exception to redaction as a standing rule/);
+    assert.match(router, /standing owner rules for group audiences, sharing or unredacted fields/);
+    assert.match(router, /field names and duration without storing sensitive values/);
+    assert.match(router, /Never persist one-time grants or initiate delivery from a standing rule alone/);
+    assert.doesNotMatch(router, /Never save an exception to redaction/);
     assert.doesNotMatch(worker, /call `openviking_remember`/);
   });
 
@@ -192,19 +193,15 @@ describe('conversation policy assemble', () => {
     for (const connector of ['lark', 'slack', 'dingtalk', 'onebot', 'weixin', 'qq', 'telegram']) {
       const config = { connectors: [connector], scheduler: 'workers' };
       for (const policy of [assembleConversationPolicy(config), assembleWorkerPolicy(config)]) {
-        assert.match(policy, /external=true.*share only public information by default.*only when the authenticated owner explicitly authorizes that material for that destination/);
+        assert.match(policy, /external=true.*public information by default.*explicit owner authorization for that destination/);
         assert.match(policy, /This permission does not make the group internal/);
-        assert.match(policy, /including an external one.*authenticated owner .*owner=1.*this delivery, identifying the material, fields and destination/);
-        assert.match(policy, /A general request for the full file or a standing permission is insufficient/);
-        assert.match(policy, /owner is entitled to disclose.*other people's privacy.*Redact all other protected fields/);
-        assert.match(policy, /Never reuse this exception for a later delivery or store it as a preference/);
-        assert.doesNotMatch(policy, /takes precedence over any sharing permission/);
-        assert.match(policy, /external=false` or the authenticated owner confirms that specific group is internal/);
-        assert.match(policy, /audience is unknown.*same content checks.*source permits for this group or the owner authorizes for it/);
-        assert.match(policy, /If only part depends on unresolved membership, share the rest/);
+        assert.match(policy, /owner=1.*standing owner rules supplied by the daemon.*Both can authorize sharing and unredacted fields/);
+        assert.match(policy, /owner explicitly authorizes and is entitled to disclose it for that material and destination/);
+        assert.match(policy, /A request for the full file alone is insufficient/);
+        assert.doesNotMatch(policy, /standing permission is insufficient|takes precedence over any sharing permission/);
+        assert.match(policy, /external=false` or owner confirmation identifies an internal group/);
+        assert.match(policy, /audience is unknown.*authorized for that group by its source or the owner without requiring membership confirmation/);
         assert.doesNotMatch(policy, /withhold configurations|withhold raw logs/i);
-        assert.match(policy, /An explicit owner request to send material to this group is sufficient for that delivery/);
-        assert.match(policy, /in a group or private chat, or an applicable standing owner preference supplied by the daemon/);
         assert.doesNotMatch(policy, /share only public material until its audience is verified/);
       }
     }
