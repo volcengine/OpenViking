@@ -37,7 +37,7 @@ ovsa dsh model --instance <实例>
 
 每个实例最多一个 DSH 进程（`dsh --profile sdk-preset --patch <dataDir>/dsh/run/ovsa-overlay.json`），router 和 worker 都在这个进程里开会话，`ovsa-router` 和 `ovsa-worker` 两个 preset 由 overlay 声明。建会话和 resume 之前先 `ovsa/session/bind`，插件据此决定角色；会话 id 由 daemon 指定，resume 时 preset 从会话日志里恢复。worker 的会话会被后续轮次复用，但 authority token 只在一轮内有效：daemon 在每轮 `session/prompt` 前用 `ovsa/session/authority` 把会话里 MCP 闭包的 token 换成该轮新 token，避免第二轮起工具调用带着已作废的旧 token。
 
-DSH 的 release 只能封存：会话被 `tools.guard` 拒绝、子会话排空，但仍留在进程的表里，同进程也不能 resume。所以没有存活会话、且封存数达到阈值（默认 64）时，daemon 在空闲边界换一个新进程，正在跑的轮次不被打断。
+DSH 的 release 只能封存：会话被 `tools.guard` 拒绝、子会话排空，但仍留在进程的表里，同进程也不能 resume。所以封存数达到阈值（`OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS`，默认 64）时 daemon 换一个新进程。边界是"没有正在跑的轮次"，不要求所有会话都已释放：换下来的会话 id 记在 ledger 里，下一轮在新进程上按 id resume；随进程一起结束的租约按丢失处理，正在飞行的控制请求以连接丢失结束，由调用方重试（worker 本来就按瞬态错误重试）。进程只要还活着又闲置超过 `OV_SUPERAGENT_DSH_RECYCLE_IDLE_MS`（默认 10 分钟），也会被换掉，长寿进程不会一直攒旧会话。任务离开 dsh（切换 runtime）时它的租约当场封存，不留常驻会话。
 
 排队、任务状态、重试和消息投递仍由 SuperAgent 负责。崩溃时连接丢失会上报给 Engine，由它归类并重建会话。
 
