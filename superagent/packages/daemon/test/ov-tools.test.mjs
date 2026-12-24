@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { zipSync, strToU8 } from 'fflate';
 import { OVRecall } from '../src/ov-recall.mjs';
-import { OV_DEFAULT_PARENT, OVToolClient, reservedTarget } from '../src/ov-tools.mjs';
+import { OV_DEFAULT_PARENT, OVToolClient, projectGlobPatternsForSubtree, reservedTarget } from '../src/ov-tools.mjs';
 import { chatEvent } from './event-fixture.mjs';
 import { fakeOV } from './ov-server-fixture.mjs';
 
@@ -1072,6 +1072,155 @@ describe('OpenViking tool client', () => {
     // Default list keeps output=original untouched
     await tools.list({ uri: 'viking://user/owner/resources' });
     assert.equal(requests(ov, 'GET /api/v1/fs/ls').at(-1).query.output, 'original');
+  });
+
+  it('preserves pagination offset and limit when L0/L1 summary fallback degrades to L2 on multi-page files', async (t) => {
+    const ov = await fakeOV(t);
+    const tools = client(ov, {}, { user: 'owner' });
+    const longUri = 'viking://user/owner/resources/long-doc.md';
+    const content = Array.from({ length: 450 }, (_, idx) => `line-${idx}: payload`).join('\n');
+    ov.state.files.set(longUri, content);
+
+    // Page 1 via level="l1" falls back to L2 lines 0..199 and hints level="l2" + offset=200.
+    const page1 = await tools.read({ uri: longUri, level: 'l1' });
+    assert.equal(page1.data.degraded, true);
+    assert.equal(page1.data.requested_level, 'l1');
+    assert.equal(page1.data.level, 'l2');
+    assert.equal(page1.data.offset, 0);
+    assert.equal(page1.data.lines, 200);
+    assert.equal(page1.data.next_offset, 200);
+    assert.match(page1.text, /continue with level="l2" and offset=200/);
+    assert.match(page1.text, /line-0: payload/);
+    assert.match(page1.text, /line-199: payload/);
+    assert.doesNotMatch(page1.text, /line-200: payload/);
+
+    // Continuing with level="l1" and offset=200 advances to lines 200..399 (never repeats page 1).
+    const page2 = await tools.read({ uri: longUri, level: 'l1', offset: 200 });
+    assert.equal(page2.data.degraded, true);
+    assert.equal(page2.data.offset, 200);
+    assert.equal(page2.data.lines, 200);
+    assert.equal(page2.data.next_offset, 400);
+    assert.match(page2.text, /fell back to L2 at offset=200; continue with level="l2" and offset=400/);
+    assert.match(page2.text, /line-200: payload/);
+    assert.match(page2.text, /line-399: payload/);
+    assert.doesNotMatch(page2.text, /line-0: payload/);
+
+    // Continuing with level="l1" and offset=400 reaches the final 50 lines with next_offset=null.
+    const page3 = await tools.read({ uri: longUri, level: 'l1', offset: 400 });
+    assert.equal(page3.data.degraded, true);
+    assert.equal(page3.data.offset, 400);
+    assert.equal(page3.data.lines, 50);
+    assert.equal(page3.data.next_offset, null);
+    assert.match(page3.text, /line-400: payload/);
+    assert.match(page3.text, /line-449: payload/);
+
+    // Custom limit > 200 and non-zero offset are preserved on level="l0" fallback as well.
+    const custom = await tools.read({ uri: longUri, level: 'l0', offset: 150, limit: 250 });
+    assert.equal(custom.data.degraded, true);
+    assert.equal(custom.data.requested_level, 'l0');
+    assert.equal(custom.data.offset, 150);
+    assert.equal(custom.data.lines, 250);
+    assert.equal(custom.data.next_offset, 400);
+    assert.match(custom.text, /line-150: payload/);
+    assert.match(custom.text, /line-399: payload/);
+
+    // Switching to level="l2" as hinted skips /fs/stat and /content/overview completely.
+    const beforeL2 = ov.state.requests.length;
+    const directL2 = await tools.read({ uri: longUri, level: 'l2', offset: 200, limit: 200 });
+    assert.equal(directL2.data.offset, 200);
+    assert.equal(directL2.data.next_offset, 400);
+    assert.deepEqual(ov.state.requests.slice(beforeL2).map((r) => r.route), ['GET /api/v1/content/read']);
+  });
+
+  it('preserves root-relative glob depth and segment semantics when fanning out across subtrees', async (t) => {
+    // Pure projection unit checks across representative glob patterns.
+    assert.deepEqual(projectGlobPatternsForSubtree('*/deploy-*.yaml', 'resources'), ['deploy-*.yaml']);
+    assert.deepEqual(projectGlobPatternsForSubtree('*/deploy-*.yaml', 'memories'), ['deploy-*.yaml']);
+    assert.deepEqual(projectGlobPatternsForSubtree('*/*/deploy-*.yaml', 'resources'), ['*/deploy-*.yaml']);
+    assert.deepEqual(projectGlobPatternsForSubtree('**/deploy-*.yaml', 'resources'), ['**/deploy-*.yaml']);
+    assert.deepEqual(projectGlobPatternsForSubtree('**/resources/*.yaml', 'resources'), ['**/resources/*.yaml', '*.yaml']);
+    assert.deepEqual(projectGlobPatternsForSubtree('**/resources/*.yaml', 'memories'), ['**/resources/*.yaml']);
+    assert.deepEqual(projectGlobPatternsForSubtree('**/*/*.yaml', 'resources'), ['**/*/*.yaml', '*.yaml']);
+    assert.deepEqual(projectGlobPatternsForSubtree('resources/deploy/*.yaml', 'resources'), ['deploy/*.yaml']);
+    assert.deepEqual(projectGlobPatternsForSubtree('resources/deploy/*.yaml', 'memories'), []);
+    assert.deepEqual(projectGlobPatternsForSubtree('r*/deploy-*.yaml', 'resources'), ['deploy-*.yaml']);
+    assert.deepEqual(projectGlobPatternsForSubtree('r*/deploy-*.yaml', 'skills'), []);
+    assert.deepEqual(projectGlobPatternsForSubtree('{memories,resources}/*.md', 'memories'), ['*.md']);
+    assert.deepEqual(projectGlobPatternsForSubtree('{memories,resources}/*.md', 'skills'), []);
+    assert.deepEqual(projectGlobPatternsForSubtree('sessions/*.jsonl', 'resources'), []);
+    assert.deepEqual(projectGlobPatternsForSubtree('*.yaml', 'resources'), []);
+    assert.deepEqual(projectGlobPatternsForSubtree('**/**/deploy-*.yaml', 'resources'), ['**/deploy-*.yaml']);
+
+    const ov = await fakeOV(t);
+    const tools = client(ov, {}, { user: 'owner' });
+    // Root-level file via fs/ls listing
+    ov.state.files.set('viking://user/owner/SOUL.md', 'You are calm.\n');
+    ov.state.listings.set('viking://user/owner', {
+      entries: [
+        { name: 'SOUL.md', isDir: false, uri: 'viking://user/owner/SOUL.md' },
+        { name: 'memories', isDir: true, uri: 'viking://user/owner/memories' },
+        { name: 'resources', isDir: true, uri: 'viking://user/owner/resources' },
+        { name: 'sessions', isDir: true, uri: 'viking://user/owner/sessions' },
+      ],
+      has_more: false,
+    });
+    // Depth 1 under user root (direct children of resources/memories) and shared viking://resources
+    ov.state.files.set('viking://user/owner/resources/deploy-root-level.yaml', 'depth: 1\n');
+    ov.state.files.set('viking://user/owner/memories/deploy-mem-level.yaml', 'depth: 1\n');
+    ov.state.files.set('viking://resources/deploy-shared-level.yaml', 'depth: 1 shared\n');
+    // Depth 2 under user root and shared viking://resources
+    ov.state.files.set('viking://user/owner/resources/deploy/deploy-nested.yaml', 'depth: 2\n');
+    ov.state.files.set('viking://resources/shared/deploy-shared-nested.yaml', 'depth: 2 shared\n');
+    // Depth 3 under user root + nested directory named "resources"
+    ov.state.files.set('viking://user/owner/resources/deploy/sub/deploy-deep.yaml', 'depth: 3\n');
+    ov.state.files.set('viking://user/owner/resources/nested/resources/inner.yaml', 'nested resources\n');
+    // Excluded sessions files at depth 1 and 2
+    ov.state.files.set('viking://user/owner/sessions/deploy-session.yaml', 'blocked\n');
+    ov.state.files.set('viking://user/owner/sessions/s1/deploy-session-2.yaml', 'blocked\n');
+
+    // "*/deploy-*.yaml" under viking://~/ matches ONLY depth-1 files (no miss on depth-1, no false positive on depth-2/3).
+    const depth1Own = await tools.search({ query: '*/deploy-*.yaml', search_type: 'glob', target_uri: 'viking://~/' });
+    assert.deepEqual(depth1Own.data.matches.sort(), [
+      'viking://user/owner/memories/deploy-mem-level.yaml',
+      'viking://user/owner/resources/deploy-root-level.yaml',
+    ]);
+
+    // Default scope "*/deploy-*.yaml" also includes depth-1 shared viking://resources file, never depth-2 nested files.
+    const depth1Default = await tools.search({ query: '*/deploy-*.yaml', search_type: 'glob' });
+    assert.deepEqual(depth1Default.data.matches.sort(), [
+      'viking://resources/deploy-shared-level.yaml',
+      'viking://user/owner/memories/deploy-mem-level.yaml',
+      'viking://user/owner/resources/deploy-root-level.yaml',
+    ]);
+
+    // "*/*/deploy-*.yaml" under viking://~/ matches ONLY depth-2 files (not depth-1, not depth-3).
+    const depth2Own = await tools.search({ query: '*/*/deploy-*.yaml', search_type: 'glob', target_uri: 'viking://~/' });
+    assert.deepEqual(depth2Own.data.matches, ['viking://user/owner/resources/deploy/deploy-nested.yaml']);
+
+    // "**/resources/*.yaml" under viking://~/ matches both 0-segment (**="") and deeper nested resources/ dirs.
+    const starStarResources = await tools.search({ query: '**/resources/*.yaml', search_type: 'glob', target_uri: 'viking://~/' });
+    assert.deepEqual(starStarResources.data.matches.sort(), [
+      'viking://user/owner/resources/deploy-root-level.yaml',
+      'viking://user/owner/resources/nested/resources/inner.yaml',
+    ]);
+
+    // Single-segment root pattern "*.md" under viking://~/ matches only direct user root files (not nested subtree files).
+    ov.state.files.set('viking://user/owner/resources/nested-doc.md', '# nested\n');
+    const directRoot = await tools.search({ query: '*.md', search_type: 'glob', target_uri: 'viking://~/' });
+    assert.deepEqual(directRoot.data.matches, ['viking://user/owner/SOUL.md']);
+
+    // Pattern targeting blocked subtree ("sessions/*.yaml") under viking://~/ sends 0 glob calls and returns empty.
+    const beforeBlocked = requests(ov, 'POST /api/v1/search/glob').length;
+    const blockedSubtree = await tools.search({ query: 'sessions/*.yaml', search_type: 'glob', target_uri: 'viking://~/' });
+    assert.deepEqual(blockedSubtree.data.matches, []);
+    assert.equal(requests(ov, 'POST /api/v1/search/glob').length, beforeBlocked);
+
+    // context_type="resource" keeps pattern relative to resources/ (no extra root segment peeled).
+    const resScope = await tools.search({ query: 'deploy-*.yaml', search_type: 'glob', context_type: 'resource' });
+    assert.deepEqual(resScope.data.matches.sort(), [
+      'viking://resources/deploy-shared-level.yaml',
+      'viking://user/owner/resources/deploy-root-level.yaml',
+    ]);
   });
 
   it('maps an explicit keyword capability failure and keeps unrelated failures distinct', async () => {

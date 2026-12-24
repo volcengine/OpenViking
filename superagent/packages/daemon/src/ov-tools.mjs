@@ -352,6 +352,95 @@ function clampNodeLimit(limit) {
   return Math.min(GREP_GLOB_MAX_NODE_LIMIT, n);
 }
 
+function expandSimpleBraces(segment, limit = 16) {
+  const queue = [segment];
+  const out = [];
+  while (queue.length && out.length < limit) {
+    const current = queue.shift();
+    const match = /\{([^{}]+)\}/.exec(current);
+    if (!match) {
+      out.push(current);
+      continue;
+    }
+    const prefix = current.slice(0, match.index);
+    const suffix = current.slice(match.index + match[0].length);
+    for (const alt of match[1].split(',')) {
+      if (queue.length + out.length >= limit) break;
+      queue.push(`${prefix}${alt}${suffix}`);
+    }
+  }
+  return out;
+}
+
+function segmentGlobToRegExp(segment) {
+  let out = '^';
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i];
+    if (ch === '\\' && i + 1 < segment.length) {
+      i += 1;
+      out += segment[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    } else if (ch === '*') {
+      out += '.*';
+    } else if (ch === '?') {
+      out += '.';
+    } else if (ch === '[') {
+      const close = segment.indexOf(']', i + 1);
+      if (close > i + 1) {
+        let cls = segment.slice(i + 1, close);
+        if (cls.startsWith('!')) cls = `^${cls.slice(1)}`;
+        out += `[${cls}]`;
+        i = close;
+      } else {
+        out += '\\[';
+      }
+    } else if (/[.+^${}()|[\]\\]/.test(ch)) {
+      out += `\\${ch}`;
+    } else {
+      out += ch;
+    }
+  }
+  return new RegExp(`${out}$`);
+}
+
+function matchGlobSegment(segmentPattern, name) {
+  return expandSimpleBraces(segmentPattern).some((alt) => segmentGlobToRegExp(alt).test(name));
+}
+
+// Project a root-relative glob pattern (e.g. relative to viking://~/) onto a
+// direct child subtree (memories / resources / skills) so fanning out across
+// allowed subtrees preserves the exact depth and path semantics of `pattern`.
+export function projectGlobPatternsForSubtree(pattern, subtree) {
+  const normalized = String(pattern ?? '').replace(/^(?:\.\/)+/, '').replace(/^\/+/, '');
+  const rawSegments = normalized.split('/').filter(Boolean);
+  if (rawSegments.length === 0) return [];
+  const trailingSlash = normalized.endsWith('/') ? '/' : '';
+  const segments = [];
+  for (const seg of rawSegments) {
+    if (seg === '**' && segments.at(-1) === '**') continue;
+    segments.push(seg);
+  }
+  const [first, ...rest] = segments;
+  if (first === '**') {
+    if (rest.length === 0) return ['**'];
+    const projected = [`${segments.join('/')}${trailingSlash}`];
+    // "**" can match 0 segments, in which case rest[0] matches `subtree`.
+    if (rest.length >= 2 && matchGlobSegment(rest[0], subtree)) {
+      const remainder = `${rest.slice(1).join('/')}${trailingSlash}`;
+      if (remainder === '**') return ['**'];
+      if (!projected.includes(remainder)) projected.push(remainder);
+    }
+    return projected;
+  }
+  if (rest.length === 0) {
+    // Single-segment pattern without "/": matches only direct children of the
+    // root, never files nested inside a subtree (unless it contains "**").
+    if (first.includes('**')) return [`${first}${trailingSlash}`];
+    return [];
+  }
+  if (!matchGlobSegment(first, subtree)) return [];
+  return [`${rest.join('/')}${trailingSlash}`];
+}
+
 function formatGrepMatches(result, { uri, scopeLabel = uri, nodeLimit, excludeSessions = false, searchedUris = null }) {
   const raw = Array.isArray(result?.matches) ? result.matches : [];
   const matches = [];
@@ -699,27 +788,56 @@ export class OVToolClient {
     if (fanOutUserRoot || includeSharedResources) {
       // Backend /api/v1/search/glob does not support exclude_uri; scanning the
       // user root directly can fill node_limit with session/peer files and drop
-      // real documents. Scan the allowed non-session subtrees (and shared
-      // viking://resources on default/resource scope) and merge instead.
+      // real documents. Project root-relative patterns onto allowed subtrees
+      // (and shared viking://resources on default/resource scope) so depth and
+      // segment semantics match the original target root.
       const baseRoot = uri.replace(/\/$/, '');
-      const explicitSubtree = fanOutUserRoot ? /^(memories|resources|skills)\/(.+)$/.exec(pattern) : null;
+      const normalizedPattern = pattern.replace(/^(?:\.\/)+/, '').replace(/^\/+/, '');
+      const patternSegments = normalizedPattern.split('/').filter(Boolean);
+      const isDirectRootPattern = fanOutUserRoot && patternSegments.length === 1 && !patternSegments[0].includes('**');
       const targets = [];
       if (fanOutUserRoot) {
-        if (explicitSubtree) {
-          targets.push({ subUri: `${baseRoot}/${explicitSubtree[1]}`, subPattern: explicitSubtree[2], shared: false });
-        } else {
-          for (const sub of USER_ROOT_SEARCH_SUBTREES) {
-            targets.push({ subUri: `${baseRoot}/${sub}`, subPattern: pattern, shared: false });
+        for (const sub of USER_ROOT_SEARCH_SUBTREES) {
+          for (const subPattern of projectGlobPatternsForSubtree(pattern, sub)) {
+            targets.push({ subUri: `${baseRoot}/${sub}`, subPattern, shared: false });
           }
         }
       } else {
         targets.push({ subUri: uri, subPattern: pattern, shared: false });
       }
       if (includeSharedResources) {
-        if (!explicitSubtree) {
+        if (fanOutUserRoot) {
+          for (const subPattern of projectGlobPatternsForSubtree(pattern, 'resources')) {
+            targets.push({ subUri: SHARED_RESOURCES_ROOT, subPattern, shared: true });
+          }
+        } else {
           targets.push({ subUri: SHARED_RESOURCES_ROOT, subPattern: pattern, shared: true });
-        } else if (explicitSubtree[1] === 'resources') {
-          targets.push({ subUri: SHARED_RESOURCES_ROOT, subPattern: explicitSubtree[2], shared: true });
+        }
+      }
+      const rootDirectMatches = [];
+      let rootDirectTruncated = false;
+      if (isDirectRootPattern) {
+        try {
+          const listing = await this.call(
+            `/api/v1/fs/ls?uri=${encodeURIComponent(baseRoot)}&recursive=false&node_limit=${nodeLimit}&offset=0&output=original`,
+            undefined,
+            this.readTimeoutMs,
+          );
+          if (listing?.has_more) rootDirectTruncated = true;
+          const entries = Array.isArray(listing?.result) ? listing.result : [];
+          const wantDirs = normalizedPattern.endsWith('/');
+          for (const entry of entries) {
+            const entryUri = String(entry?.uri ?? '');
+            const leaf = String(entry?.name ?? entryUri.split('/').filter(Boolean).pop() ?? '');
+            if (!entryUri || !leaf) continue;
+            if (BLOCKED_USER_SUBTREES.has(leaf) || USER_EXCLUDED_SUBTREES.test(entryUri)) continue;
+            if (wantDirs ? !entry?.isDir : entry?.isDir) continue;
+            if (matchGlobSegment(patternSegments[0], leaf)) {
+              rootDirectMatches.push(entryUri);
+            }
+          }
+        } catch (error) {
+          if (error?.code !== 'openviking_not_found') throw error;
         }
       }
       const settled = await Promise.all(targets.map(async ({ subUri, subPattern, shared }) => {
@@ -733,7 +851,13 @@ export class OVToolClient {
       }));
       const merged = [];
       const seen = new Set();
-      let limitReached = false;
+      let limitReached = rootDirectTruncated;
+      for (const matchUri of rootDirectMatches) {
+        if (seen.has(matchUri)) continue;
+        seen.add(matchUri);
+        if (merged.length < nodeLimit) merged.push(matchUri);
+        else limitReached = true;
+      }
       for (const subResult of settled) {
         if (!subResult) continue;
         const subRaw = Array.isArray(subResult?.matches) ? subResult.matches : [];
@@ -753,9 +877,13 @@ export class OVToolClient {
           }
         }
       }
+      const searchedUris = [
+        ...(isDirectRootPattern ? [baseRoot] : []),
+        ...new Set(targets.map((t) => t.subUri)),
+      ];
       return formatGlobMatches(
         { matches: merged, count: merged.length, limit_reached: limitReached },
-        { uri, scopeLabel, pattern, nodeLimit, excludeSessions, searchedUris: targets.map((t) => t.subUri) },
+        { uri, scopeLabel, pattern, nodeLimit, excludeSessions, searchedUris },
       );
     }
     const body = { uri, pattern, node_limit: nodeLimit };
@@ -846,11 +974,18 @@ export class OVToolClient {
       }
       // Summary unavailable (vectors_only / not generated / 400 / 404): degrade
       // directly to an L2 preview (16KB cap) for files, or ls for directories.
+      // Preserve caller offset/limit so continuing pagination after a fallback
+      // advances past page 1 even if the caller keeps level="l0" or "l1".
+      const fallbackOffset = Math.max(0, Number(offset) || 0);
+      const fallbackLimit = Math.max(1, Number(limit) || 200);
       if (isDir !== true) {
         try {
-          const preview = await this.read({ uri: target, offset: 0, limit: Math.min(200, Math.max(1, Number(limit) || 200)), level: 'l2' });
+          const preview = await this.read({ uri: target, offset: fallbackOffset, limit: fallbackLimit, level: 'l2' });
+          const continueHint = preview.data.next_offset !== null
+            ? `; continue with level="l2" and offset=${preview.data.next_offset}`
+            : '';
           return {
-            text: `(${requestedLevel.toUpperCase()} summary unavailable for ${target}; fell back to L2 preview)\n${preview.text}`,
+            text: `(${requestedLevel.toUpperCase()} summary unavailable for ${target}; fell back to L2${fallbackOffset > 0 ? ` at offset=${fallbackOffset}` : ' preview'}${continueHint})\n${preview.text}`,
             data: { ...preview.data, requested_level: requestedLevel, level: 'l2', degraded: true },
           };
         } catch (readError) {
@@ -861,7 +996,7 @@ export class OVToolClient {
         }
       }
       try {
-        const listed = await this.list({ uri: target, limit: 50, offset: 0, view: 'ls', include_abstract: false });
+        const listed = await this.list({ uri: target, limit: 50, offset: fallbackOffset, view: 'ls', include_abstract: false });
         if (isDir === true || listed.data.entries.length > 0 || !summaryError) {
           return {
             text: `(${requestedLevel.toUpperCase()} summary unavailable for directory ${target}; listing entries instead)\n${listed.text}`,
