@@ -1373,7 +1373,10 @@ export class OVToolClient {
       if (error?.httpStatus !== 404) throw toolError(error);
       try { await write('create'); } catch (again) { throw toolError(again); }
     }
-    return { text: `Stored at ${uri}. It takes effect from the next line this person sends.`, data: { stored: true, uri, directory } };
+    const effect = person.owner
+      ? "The owner's standing rule applies to future requests within its scope, including requests from others."
+      : 'It takes effect from the next line this person sends.';
+    return { text: `Stored at ${uri}. ${effect}`, data: { stored: true, uri, directory } };
   }
 
   // One text file, written whole or appended to. A release that refuses

@@ -178,17 +178,29 @@ describe('conversation policy assemble', () => {
     for (const policy of [router, worker]) {
       assert.match(policy, /standing preferences about which materials may be shared with whom/);
       assert.match(policy, /source, actual contents and intended audience/);
-      assert.match(policy, /`external=false` identifies an internal group/);
-      assert.match(policy, /If the audience is unknown,[^\n]*withhold configurations and raw logs/);
-      assert.match(policy, /Other authorized material may be shared without confirming membership/);
-      assert.doesNotMatch(policy, /share only public material until its audience is verified/);
       assert.match(policy, /including the existence of another conversation, say only that some content was omitted/);
       assert.doesNotMatch(policy, /experiment configurations|evaluation traces|experiment platform/i);
       assert.match(policy, /Redact protected content and share the rest when possible/);
       assert.doesNotMatch(policy, /never reveal [^\n]*configurations, raw logs/);
     }
-    assert.match(router, /preserve the specified sources, materials and audience within the Information boundary/);
+    assert.match(router, /preserve the specified sources, materials, audience and duration/);
     assert.doesNotMatch(worker, /call `openviking_remember`/);
+  });
+
+  it('allows scoped owner instructions on untagged channels in both policies', () => {
+    for (const connector of ['lark', 'slack', 'dingtalk', 'onebot', 'weixin', 'qq', 'telegram']) {
+      const config = { connectors: [connector], scheduler: 'workers' };
+      for (const policy of [assembleConversationPolicy(config), assembleWorkerPolicy(config)]) {
+        assert.match(policy, /external=true.*share only what can be public.*takes precedence over any sharing permission/);
+        assert.match(policy, /external=false` or the authenticated owner confirms that specific group is internal/);
+        assert.match(policy, /audience is unknown.*same content checks.*source permits for this group or the owner authorizes for it/);
+        assert.match(policy, /If only part depends on unresolved membership, share the rest/);
+        assert.doesNotMatch(policy, /withhold configurations|withhold raw logs/i);
+        assert.match(policy, /An explicit owner request to send material to this group is sufficient for that delivery/);
+        assert.match(policy, /in a group or private chat, or an applicable standing owner preference supplied by the daemon/);
+        assert.doesNotMatch(policy, /share only public material until its audience is verified/);
+      }
+    }
   });
 
   it('routes @mentions by the authenticated mention= marker, by name only without it', () => {
