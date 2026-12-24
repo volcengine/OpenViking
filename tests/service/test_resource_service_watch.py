@@ -719,13 +719,11 @@ class TestAddResourceArgs:
         assert (task.next_execution_time is not None) is (is_active is not False)
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("use_parent", [False, True])
     async def test_native_feishu_preflight_failure_does_not_create_watch(
         self,
         monkeypatch: pytest.MonkeyPatch,
         resource_service: ResourceService,
         request_context: RequestContext,
-        use_parent,
     ):
         to_uri = "viking://resources/failed_feishu"
 
@@ -741,8 +739,7 @@ class TestAddResourceArgs:
             await resource_service.add_resource(
                 path="https://example.feishu.cn/docx/doc_token",
                 ctx=request_context,
-                to=None if use_parent else to_uri,
-                parent="viking://resources" if use_parent else None,
+                to=to_uri,
                 watch_interval=30,
                 is_active=False,
                 args={"feishu_preflight": True},

@@ -2,17 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for shared model retry helpers."""
 
-import asyncio
 import logging
-import time
 
 import httpx
 import openai
 import pytest
 
 from openviking.models.model_error import ModelError, ModelErrorKind, model_error_boundary
-from openviking.utils.adaptive_rate_limit import AdaptiveRateLimiter
-from openviking.utils.aimd import AimdState
 from openviking.utils.exceptions import AllCredentialsFailedError
 from openviking.utils.model_retry import (
     extract_metric_error_code,
@@ -346,101 +342,3 @@ async def test_exhausted_model_recovery_does_not_retry_entire_step():
     with pytest.raises(ModelRecoveryExhausted):
         await retry_async(extract, max_retries=3, base_delay=0, max_delay=0)
     assert calls == 1
-
-
-def test_aimd_state_preserves_epoch_during_growth_and_configuration():
-    state = AimdState(7)
-    assert state.limited(0) and not state.limited(0)
-    assert (state.limit, state.epoch) == (3, 1)
-    assert state.increase(1) and not state.increase(0)
-    state.configure(2)
-    state.configure(7)
-    assert (state.limit, state.ceiling, state.epoch) == (2, 7, 1)
-    assert state.limited(1) and state.limited(2)
-    assert (state.limit, state.epoch) == (1, 3)
-    state.configure(1)
-    assert not state.increase(3)
-
-
-def test_adaptive_limit_ignores_stale_decrease_but_preserves_reset(monkeypatch):
-    now = [100.0]
-    monkeypatch.setattr("openviking.utils.adaptive_rate_limit.monotonic", lambda: now[0])
-    limiter = AdaptiveRateLimiter(10)
-    ticket = limiter.acquire(110)
-    limiter.feedback(ticket, limited=True)
-    now[0] = 100.5
-    limiter.feedback(ticket, limited=True)
-    assert (limiter.state.limit, limiter.state.epoch, limiter.rate) == (10, 1, 5)
-    assert limiter.blocked_until == 101
-    limiter.feedback(ticket, limited=True, retry_after=4)
-    limiter.feedback(ticket, success=True)
-    assert limiter.blocked_until == 104.5
-    now[0] = 104.5
-    current = limiter.acquire(110)
-    assert (current.window, current.epoch, current.saturated) == (10, 1, False)
-
-
-@pytest.mark.parametrize("loaded", [False, True])
-async def test_adaptive_growth_requires_continuous_token_pressure(monkeypatch, loaded):
-    now = [100.0]
-    monkeypatch.setattr("openviking.utils.adaptive_rate_limit.monotonic", lambda: now[0])
-    limiter = AdaptiveRateLimiter(20)
-    old = limiter.acquire(120)
-    limiter.feedback(old, limited=True)
-    now[0] = 101
-    limiter.acquire(120)
-    for _ in range(12):
-        if loaded:
-            pending = asyncio.create_task(limiter.acquire_async(120))
-            await asyncio.sleep(0)
-            now[0] += 0.1
-            limiter.notify_waiters()
-            ticket = await asyncio.wait_for(pending, 1)
-        else:
-            now[0] += 1
-            ticket = limiter.acquire(120)
-        limiter.feedback(old, success=True)
-    assert limiter.state.limit == 10
-    limiter.feedback(ticket, success=True)
-    assert (limiter.state.limit, limiter.state.epoch) == (11 if loaded else 10, 1)
-    limiter.feedback(ticket, success=True)
-    assert limiter.state.limit == (11 if loaded else 10)
-
-
-def test_adaptive_capacity_one_and_fixed_deadline():
-    limiter = AdaptiveRateLimiter(1)
-    deadline = time.monotonic() + 0.01
-    limiter.acquire(deadline)
-    with pytest.raises(TimeoutError):
-        limiter.acquire(deadline)
-    assert time.monotonic() >= deadline
-    with pytest.raises(TimeoutError):
-        limiter.acquire(deadline)
-
-
-async def test_adaptive_cancel_race_preserves_token_and_fifo(monkeypatch):
-    now = [100.0]
-    monkeypatch.setattr("openviking.utils.adaptive_rate_limit.monotonic", lambda: now[0])
-    limiter = AdaptiveRateLimiter(10)
-    limiter.acquire(110)
-    cancelled = asyncio.create_task(limiter.acquire_async(110))
-    await asyncio.sleep(0)
-    await asyncio.sleep(0)
-    now[0] = 101
-    limiter.notify_waiters()
-    await asyncio.sleep(0)
-    asyncio.get_running_loop().call_soon(cancelled.cancel)
-    with pytest.raises(asyncio.CancelledError):
-        await cancelled
-    assert limiter.acquire(110).started_at == 101
-    first = asyncio.create_task(limiter.acquire_async(110))
-    await asyncio.sleep(0)
-    second = asyncio.create_task(limiter.acquire_async(110))
-    await asyncio.sleep(0)
-    now[0] = 101.1
-    limiter.notify_waiters()
-    assert (await asyncio.wait_for(first, 1)).started_at == 101.1
-    assert not second.done()
-    now[0] = 101.2
-    limiter.notify_waiters()
-    assert (await asyncio.wait_for(second, 1)).started_at == 101.2

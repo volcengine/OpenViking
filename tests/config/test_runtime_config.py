@@ -964,13 +964,23 @@ def test_feishu_cluster_patch_rejects_unknown_fields():
 
 
 def test_feishu_config_validates_constructor_values():
+    from types import SimpleNamespace
+
+    from openviking.config.account_config import AccountFeishuConfig
+    from openviking.config.feishu import resolve_feishu_config
     from openviking_cli.utils.config.parser_config import FeishuConfig
 
-    assert FeishuConfig().max_qps == {}
-    with pytest.raises(ValueError, match="request_timeout"):
-        FeishuConfig(request_timeout=0)
-    with pytest.raises(ValueError, match="domain"):
-        FeishuConfig(domain="   ")
+    assert FeishuConfig().max_concurrent == 4
+    resolved = resolve_feishu_config(
+        SimpleNamespace(
+            cluster=SimpleNamespace(feishu=FeishuConfig(max_concurrent=8)),
+            account=SimpleNamespace(feishu=AccountFeishuConfig(app_id="acct-app")),
+        )
+    )
+    assert resolved.max_concurrent == 8
+    for bad in ({"max_concurrent": 0}, {"max_concurrent": True}, {"request_timeout": 0}, {"domain": "   "}):
+        with pytest.raises(ValueError):
+            FeishuConfig(**bad)
 
 
 def test_manager_resolves_account_override_fallback_and_no_fallback():
@@ -1503,46 +1513,3 @@ def test_git_gc_config_defaults_and_minimum():
     assert GitSnapshotConfig().gc.grace_seconds == 3600
     with pytest.raises(ValidationError):
         GitSnapshotGcConfig(grace_seconds=599)
-
-
-def test_feishu_application_lists_and_cluster_quotas():
-    from types import SimpleNamespace
-
-    from openviking.config.account_config import AccountFeishuConfig
-    from openviking.config.feishu import resolve_feishu_config
-    from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
-    from openviking_cli.utils.config.parser_config import FeishuConfig
-
-    quotas = {"docx.v1.document_block.list": 2.5}
-    cluster = FeishuConfig(app_id=[" app-a ", "app-b", "app-a"], max_qps=quotas)
-    account = AccountFeishuConfig(app_id=[" account-app ", "account-app"])
-    config = resolve_feishu_config(
-        SimpleNamespace(
-            cluster=SimpleNamespace(feishu=cluster), account=SimpleNamespace(feishu=account)
-        )
-    )
-    assert cluster.app_id == ["app-a", "app-b"]
-    assert config.app_id == ["account-app"] and config.max_qps == quotas
-    for model in (AccountConfig, OpenVikingConfig):
-        with pytest.raises(ConfigPatchError):
-            validate_patch(model, {"feishu": {"max_qps": quotas}})
-
-
-@pytest.mark.parametrize(
-    "options",
-    [
-        {"app_id": [1]},
-        {"max_qps": {"docx.blocks": 4}},
-        {"max_qps": {"docx.v1.document_block.list": 0}},
-        {"max_qps": {"docx.v1.document_block.list": True}},
-        {"max_qps": {"docx.v1.document_block.list": float("inf")}},
-    ],
-)
-def test_feishu_rejects_invalid_application_and_quota_configuration(options):
-    from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
-    from openviking_cli.utils.config.parser_config import FeishuConfig
-
-    with pytest.raises(ValueError):
-        FeishuConfig(**options)
-    with pytest.raises(ValueError):
-        OpenVikingConfig.from_dict({"feishu": options})

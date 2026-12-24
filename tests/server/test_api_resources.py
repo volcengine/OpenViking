@@ -6,7 +6,6 @@
 import asyncio
 import json
 import zipfile
-from contextlib import nullcontext
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -14,9 +13,6 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from openviking.parse.accessors.feishu_accessor import FeishuAccessor
-from openviking.parse.accessors.feishu_retry import run_feishu_sync
-from openviking.parse.accessors.feishu_session import FeishuApiSession
 from openviking.server.identity import RequestContext, Role
 from openviking.server.routers.resources import AddResourceRequest
 from openviking.storage.queuefs.named_queue import QueueError, QueueStatus
@@ -948,60 +944,3 @@ async def test_add_resource_rejects_temp_file_id_symlink(
     body = resp.json()
     assert body["status"] == "error"
     assert body["error"]["code"] == "PERMISSION_DENIED"
-
-
-@pytest.mark.usefixtures("public_resource_dns")
-async def test_http_feishu_recovers_in_existing_background_queue(client, monkeypatch):
-    from lark_oapi.api.docx.v1 import ListDocumentBlockRequest
-
-    from openviking_cli.utils.config.open_viking_config import get_openviking_config
-
-    monkeypatch.setenv("FEISHU_APP_SECRET", "api-secret")
-    monkeypatch.setattr(get_openviking_config().feishu, "app_id", "configured-app")
-    monkeypatch.setattr(
-        FeishuApiSession, "tenant_token_cache_scope", lambda _: nullcontext("token")
-    )
-    monkeypatch.setattr(
-        "openviking.parse.accessors.feishu_retry._sleep",
-        lambda *_: pytest.fail("managed throttling must use the bucket"),
-    )
-    monkeypatch.setattr("openviking.parse.accessors.feishu_retry._registry", {})
-    calls = []
-
-    async def fetch(self, url, **_kwargs):
-        def invoke(_request, _option):
-            calls.append(1)
-            code = 99991400 if len(calls) == 1 else 0
-            return SimpleNamespace(
-                code=code,
-                raw=SimpleNamespace(status_code=400 if code else 200, headers={}),
-                success=lambda: code == 0,
-            )
-
-        req = ListDocumentBlockRequest.builder().document_id("doc").build()
-        assert (await run_feishu_sync(self._call_api, invoke, req)).success()
-        return SimpleNamespace(
-            doc_type="docx",
-            token="doc",
-            title="Queue recovery",
-            meta={},
-            media_download_extras={},
-            markdown_content="# Queue recovery\nImported body.",
-        )
-
-    monkeypatch.setattr(FeishuAccessor, "_fetch_document", fetch)
-    monkeypatch.setattr(
-        FeishuAccessor, "preflight_source", lambda *_a, **_k: pytest.fail("default skips preflight")
-    )
-    reply = await client.post(
-        "/api/v1/resources",
-        json={
-            "path": "https://example.feishu.cn/docx/doc",
-            "to": "viking://resources/feishu-recovery",
-            "wait": True,
-            "processing_mode": "vectors_only",
-        },
-    )
-    assert reply.status_code == 200, reply.text
-    assert calls == [1, 1]
-    assert reply.json()["result"]["root_uri"].startswith("viking://resources/feishu-recovery")

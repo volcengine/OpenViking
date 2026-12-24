@@ -8,9 +8,7 @@ scattered across different modules. All configurations inherit from ParserConfig
 and can be loaded from ov.conf files.
 """
 
-import math
-import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
@@ -533,108 +531,27 @@ class TextConfig(ParserConfig):
             raise ValueError("max_paragraph_length must be positive")
 
 
-# Identifiers follow the official Python SDK's domain.version.resource.method.
-# Templates match both SDK placeholders and interpolated raw HTTP paths.
-# Built-in ceilings reserve 20% below the published application quotas:
-# docx: 5/s, https://open.feishu.cn/document/server-docs/docs/docs/docx-v1/document/list
-# wiki: 100/min, https://open.feishu.cn/document/server-docs/docs/wiki-v2/space-node/list
-# drive: 5/s, https://open.feishu.cn/document/server-docs/docs/drive-v1/download/download
-FEISHU_APIS: dict[str, tuple[str, float | None]] = {
-    "docx.v1.document_block.list": ("GET /open-apis/docx/v1/documents/:document_id/blocks", 4.0),
-    "docx.v1.document_block.get": (
-        "GET /open-apis/docx/v1/documents/:document_id/blocks/:block_id",
-        None,
-    ),
-    "wiki.v2.space_node.list": ("GET /open-apis/wiki/v2/spaces/:space_id/nodes", 80 / 60),
-    "wiki.v2.space.get_node": ("GET /open-apis/wiki/v2/spaces/get_node", None),
-    "drive.v1.file.download": ("GET /open-apis/drive/v1/files/:file_token/download", 4.0),
-    "drive.v1.file.list": ("GET /open-apis/drive/v1/files", None),
-    "drive.v1.media.download": ("GET /open-apis/drive/v1/medias/:file_token/download", None),
-    "drive.v1.export_task.create": ("POST /open-apis/drive/v1/export_tasks", None),
-    "drive.v1.export_task.get": ("GET /open-apis/drive/v1/export_tasks/:ticket", None),
-    "drive.v1.export_task.download": (
-        "GET /open-apis/drive/v1/export_tasks/file/:file_token/download",
-        None,
-    ),
-    "bitable.v1.app_table.list": ("GET /open-apis/bitable/v1/apps/:app_token/tables", None),
-    "bitable.v1.app_table_field.list": (
-        "GET /open-apis/bitable/v1/apps/:app_token/tables/:table_id/fields",
-        None,
-    ),
-    "bitable.v1.app_table_record.list": (
-        "GET /open-apis/bitable/v1/apps/:app_token/tables/:table_id/records",
-        None,
-    ),
-    "board.v1.whiteboard_node.list": (
-        "GET /open-apis/board/v1/whiteboards/:whiteboard_id/nodes",
-        None,
-    ),
-    "board.v1.whiteboard.download_as_image": (
-        "GET /open-apis/board/v1/whiteboards/:whiteboard_id/download_as_image",
-        None,
-    ),
-}
-
-FEISHU_API_PATTERNS = tuple(
-    (name, re.compile(re.sub(r":[A-Za-z_]\w*", "[^/]+", re.escape(route))), rate)
-    for name, (route, rate) in FEISHU_APIS.items()
-)
-
-
-def normalize_feishu_max_qps(value: Any) -> dict[str, float]:
-    """Reject misspelled API names and retain only finite positive JSON numbers."""
-    if not isinstance(value, dict):
-        raise ValueError("feishu.max_qps must be an object keyed by official API identifiers")
-    result = {}
-    for name, rate in value.items():
-        if not isinstance(name, str) or name not in FEISHU_APIS:
-            raise ValueError(f"Unknown feishu.max_qps API identifier: {name!r}")
-        if isinstance(rate, bool) or not isinstance(rate, (int, float)) or rate <= 0:
-            raise ValueError(f"feishu.max_qps[{name!r}] must be a finite positive number")
-        try:
-            rate = float(rate)
-        except OverflowError as exc:
-            raise ValueError(f"feishu.max_qps[{name!r}] must be finite") from exc
-        if not math.isfinite(rate):
-            raise ValueError(f"feishu.max_qps[{name!r}] must be finite")
-        if rate / 20 == 0:
-            raise ValueError(f"feishu.max_qps[{name!r}] is too small for the 20-step AIMD window")
-        result[name] = rate
-    return result
-
-
-def normalize_feishu_app_id(value: Union[str, list[str]]) -> Union[str, list[str]]:
-    """Preserve the config shape while validating and normalizing application IDs."""
-    if isinstance(value, str):
-        return value.strip()
-    if not isinstance(value, list) or any(
-        not isinstance(item, str) or not item.strip() for item in value
-    ):
-        raise ValueError("app_id must be a string or a list of non-empty strings")
-    return list(dict.fromkeys(item.strip() for item in value))
-
-
 @dataclass
 class FeishuConfig(ParserConfig):
     """
     Configuration for Feishu/Lark document parsing.
 
     Attributes:
-        app_id: App ID or controlled ID list; the first ID is the default.
+        app_id: Feishu app ID (can also be set via FEISHU_APP_ID env var)
         app_secret: Feishu app secret (can also be set via FEISHU_APP_SECRET env var)
         domain: Feishu API domain
+        max_concurrent: Cluster-owned per-identity in-flight Feishu API request ceiling
         max_rows_per_sheet: Maximum rows per sheet for spreadsheets
         max_records_per_table: Maximum records per table for bitable
         download_images: Whether to download images from documents
         request_timeout: HTTP request timeout in seconds
-        max_qps: Cluster-owned ceilings keyed by official API identifier; restart to apply.
     """
 
-    app_id: Union[str, list[str]] = ""
+    app_id: str = ""
     app_secret: str = ""
     domain: str = "https://open.feishu.cn"
     oauth_base_url: Optional[str] = None
-    max_qps: Dict[str, Any] = field(default_factory=dict)
+    max_concurrent: int = 4
     max_rows_per_sheet: int = 1000
     max_records_per_table: int = 1000
     download_images: bool = True
@@ -654,12 +571,16 @@ class FeishuConfig(ParserConfig):
         """
         super().validate()
 
-        self.app_id = normalize_feishu_app_id(self.app_id)
-        self.max_qps = normalize_feishu_max_qps(self.max_qps)
-
         if not isinstance(self.domain, str) or not self.domain.strip():
             raise ValueError("domain cannot be empty")
         self.domain = self.domain.strip()
+
+        if (
+            isinstance(self.max_concurrent, bool)
+            or not isinstance(self.max_concurrent, int)
+            or self.max_concurrent <= 0
+        ):
+            raise ValueError("max_concurrent must be positive")
 
         if (
             isinstance(self.max_rows_per_sheet, bool)

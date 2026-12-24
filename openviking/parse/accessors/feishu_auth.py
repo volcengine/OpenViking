@@ -47,17 +47,6 @@ class FeishuAppCredentials:
         )
 
 
-def configured_feishu_app_ids(config) -> tuple[str, ...]:
-    """Return server-controlled identities, including the environment fallback."""
-    from openviking_cli.utils.config.parser_config import normalize_feishu_app_id
-
-    value = normalize_feishu_app_id(config.app_id)
-    if value:
-        return tuple(value) if isinstance(value, list) else (value,)
-    fallback = os.getenv("FEISHU_APP_ID", "").strip()
-    return (fallback,) if fallback else ()
-
-
 def resolve_feishu_app_credentials(
     *,
     config,
@@ -77,8 +66,7 @@ def resolve_feishu_app_credentials(
         if app_secret is not None and not secret:
             raise ValueError("Feishu request app_secret must be a non-empty string")
     else:
-        configured_ids = configured_feishu_app_ids(config)
-        resolved_id = configured_ids[0] if configured_ids else ""
+        resolved_id = (config.app_id or os.getenv("FEISHU_APP_ID", "")).strip()
         secret = (config.app_secret or os.getenv("FEISHU_APP_SECRET", "")).strip()
     if not resolved_id:
         raise ValueError("Feishu credentials not configured: an app_id is required")
