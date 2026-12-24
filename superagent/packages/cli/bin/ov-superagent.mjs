@@ -18,8 +18,10 @@ const commands = () => {
   const target = t('[实例|console]', '[instance|console]');
   return [
     [t('配置', 'Set up'), [
-      ['setup', '', t('添加、修改或删除实例：接入消息渠道、设主渠道等',
-        'Add, change or remove an instance: connect messaging channels, pick the primary channel')],
+      ['setup', '', t('添加或修改实例：接入消息渠道、设主渠道等',
+        'Add or change an instance: connect messaging channels, pick the primary channel')],
+      ['', '', t('删除实例也用 setup：运行后选“删除一个实例”；工作目录、历史和记忆会保留',
+        'To remove an instance, run setup too and choose "Remove an instance"; workspace, history and memories are kept')],
       ['login', '<lark|weixin|email|telegram|slack|qq|onebot|dingtalk>', t('登录过期或改了密码后重新授权；后面可加实例名',
         'Authorize again after a login expired or a password changed; an instance name may follow')],
     ]],
