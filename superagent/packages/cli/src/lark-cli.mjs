@@ -107,11 +107,45 @@ export class LarkCli {
     return { url, deviceCode };
   }
 
-  // Blocks until the QR code is confirmed or expires.
+  // Blocks until the QR code is confirmed or expires. Exit code 3 is overloaded:
+  // it covers ordinary auth/config failures and a completed device flow where
+  // enterprise policy withheld requested scopes. Only the latter carries the
+  // authorization_complete/missing_scope payload; callers must still verify
+  // the stored identity and scopes.
   async finishUserLogin({ profile, deviceCode }) {
     const result = await this.run(['--profile', profile, 'auth', 'login', '--device-code', deviceCode, '--json'],
       { timeoutMs: 15 * 60_000 });
-    if (result.code !== 0) throw new Error(`lark-cli authorization did not finish: ${failure(result)}`);
+    const completed = parseJson(result.stdout);
+    if (result.code === 3) {
+      if (completed?.event !== 'authorization_complete'
+          || completed.warning?.type !== 'missing_scope'
+          || typeof completed.user_open_id !== 'string'
+          || !completed.user_open_id) {
+        throw new Error(`lark-cli authorization did not finish (exit ${result.code}): ${failure(result)}`);
+      }
+      const missingScopes = Array.isArray(completed.missing)
+        ? completed.missing.filter((scope) => typeof scope === 'string' && scope)
+        : [];
+      const requestedScopes = Array.isArray(completed.requested)
+        ? completed.requested.filter((scope) => typeof scope === 'string' && scope)
+        : [];
+      if (missingScopes.length === 0
+          || (requestedScopes.length > 0 && missingScopes.length >= requestedScopes.length)) {
+        throw new Error(`lark-cli authorization did not finish (exit ${result.code}): ${failure(result)}`);
+      }
+      return {
+        partialScopes: true,
+        code: result.code,
+        userOpenId: completed.user_open_id,
+        requestedScopes,
+        missingScopes,
+      };
+    }
+    if (result.code !== 0) throw new Error(`lark-cli authorization did not finish (exit ${result.code}): ${failure(result)}`);
+    return {
+      partialScopes: false,
+      userOpenId: typeof completed?.user_open_id === 'string' && completed.user_open_id ? completed.user_open_id : undefined,
+    };
   }
 
   // Every profile with its app: [{ name, appId }]; none when it cannot be read.
@@ -133,9 +167,16 @@ export class LarkCli {
     return { code: body?.error?.code ?? -1, msg: body?.error?.message ?? failure(result) };
   }
 
-  async userOpenId({ profile }) {
+  async userIdentity({ profile }) {
     const result = await this.run(['--profile', profile, 'auth', 'status', '--json'], { timeoutMs: 30_000 });
-    return parseJson(result.stdout)?.identities?.user?.openId ?? null;
+    if (result.code !== 0) return null;
+    const user = parseJson(result.stdout)?.identities?.user;
+    if (!user || user.available !== true || typeof user.openId !== 'string' || !user.openId) return null;
+    return user;
+  }
+
+  async userOpenId({ profile }) {
+    return (await this.userIdentity({ profile }))?.openId ?? null;
   }
 
   // The scopes the owner's login carries; null when there is no login or it

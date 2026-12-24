@@ -106,6 +106,8 @@ lark-cli refuses to configure a profile while it believes it runs inside another
 
 Uploads require `im:resource`, sends require `im:message:send_as_bot`, card reading requires `im:message:readonly`, and answered-card updates require `im:message:update`. These scopes are in the permission list. Use lark-cli with `card.action.trigger` support; this implementation was validated against 1.0.94 commands and event schemas. A working CLI does not prove callbacks are enabled in the developer console. No public callback URL is needed: the CLI ACKs promptly and the model processes the answer asynchronously.
 
+`lark-cli auth login` may exit 3 after a completed device login when enterprise policy withholds some requested user scopes. CLI setup and the console treat that as a partial success only when the CLI returns its structured `authorization_complete` payload with a non-empty `missing_scope` warning and an available owner through `auth status`. CLI setup reports the missing scopes; the console shows a partial-scope warning. An empty missing list, a payload with every requested scope missing, and other exit-code-3 authentication or configuration failures remain fatal.
+
 `permission.json` lists the full feature set, not minimum privileges. Restrict scopes and visibility for production use.
 
 ## Running from source

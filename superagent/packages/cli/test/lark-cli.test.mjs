@@ -60,3 +60,93 @@ test('logoutUser fails closed when lark-cli cannot revoke an existing login', as
   await assert.rejects(new LarkCli('lark-cli', { spawnImpl: failed }).logoutUser({ profile: 'superagent-asd' }),
     /lark-cli auth logout failed: token revoke failed/);
 });
+
+test('finishUserLogin treats a structured missing-scope completion as partial success', async () => {
+  const partial = spawnResult({
+    code: 3,
+    stdout: JSON.stringify({
+      event: 'authorization_complete',
+      user_open_id: 'ou_owner',
+      requested: ['scope:ok', 'scope:missing'],
+      missing: ['scope:missing'],
+      warning: { type: 'missing_scope' },
+    }) + '\n',
+    stderr: '[lark-cli] device-flow: token response received\n',
+  });
+  const outcome = await new LarkCli('lark-cli', { spawnImpl: partial }).finishUserLogin({
+    profile: 'superagent-asd', deviceCode: 'device-code',
+  });
+  assert.deepEqual(outcome, {
+    partialScopes: true,
+    code: 3,
+    userOpenId: 'ou_owner',
+    requestedScopes: ['scope:ok', 'scope:missing'],
+    missingScopes: ['scope:missing'],
+  });
+});
+
+test('finishUserLogin still fails for a real authorization error', async () => {
+  const failed = spawnResult({ code: 1, stderr: 'authorization denied\n' });
+  await assert.rejects(
+    new LarkCli('lark-cli', { spawnImpl: failed }).finishUserLogin({
+      profile: 'superagent-asd', deviceCode: 'device-code',
+    }),
+    /lark-cli authorization did not finish \(exit 1\): authorization denied/,
+  );
+});
+
+test('finishUserLogin rejects exit code 3 without a completed authorization payload', async () => {
+  const failed = spawnResult({ code: 3, stderr: 'authorization failed\n' });
+  await assert.rejects(
+    new LarkCli('lark-cli', { spawnImpl: failed }).finishUserLogin({
+      profile: 'superagent-asd', deviceCode: 'device-code',
+    }),
+    /lark-cli authorization did not finish \(exit 3\): authorization failed/,
+  );
+});
+
+test('userOpenId ignores an unavailable identity', async () => {
+  const unavailable = spawnResult({
+    stdout: JSON.stringify({ identities: { user: { openId: 'ou_stale', available: false } } }) + '\n',
+  });
+  assert.equal(await new LarkCli('lark-cli', { spawnImpl: unavailable }).userOpenId({
+    profile: 'superagent-asd',
+  }), null);
+});
+
+test('finishUserLogin rejects code 3 when the missing scope list is empty', async () => {
+  const failed = spawnResult({
+    code: 3,
+    stdout: JSON.stringify({
+      event: 'authorization_complete',
+      user_open_id: 'ou_owner',
+      missing: [],
+      warning: { type: 'missing_scope' },
+    }) + '\n',
+  });
+  await assert.rejects(
+    new LarkCli('lark-cli', { spawnImpl: failed }).finishUserLogin({
+      profile: 'superagent-asd', deviceCode: 'device-code',
+    }),
+    /lark-cli authorization did not finish \(exit 3\)/,
+  );
+});
+
+test('finishUserLogin rejects code 3 when every requested scope is missing', async () => {
+  const failed = spawnResult({
+    code: 3,
+    stdout: JSON.stringify({
+      event: 'authorization_complete',
+      user_open_id: 'ou_owner',
+      requested: ['scope:missing'],
+      missing: ['scope:missing'],
+      warning: { type: 'missing_scope' },
+    }) + '\n',
+  });
+  await assert.rejects(
+    new LarkCli('lark-cli', { spawnImpl: failed }).finishUserLogin({
+      profile: 'superagent-asd', deviceCode: 'device-code',
+    }),
+    /lark-cli authorization did not finish \(exit 3\)/,
+  );
+});
