@@ -16,13 +16,15 @@ test('a failed replacement list preserves composer DOM and draft; input failure 
     return h(VikingBot, {
       messages: [],
       listKey: 'session-one',
-      messageList: brokenList ? h(Crash) : h('p', null, 'Healthy list'),
-      composer: brokenInput
-        ? h(Crash)
-        : h('textarea', {
-            value: draft,
-            onChange: (event) => setDraft(event.target.value),
-          }),
+      slots: {
+        messageList: brokenList ? h(Crash) : h('p', null, 'Healthy list'),
+        composer: brokenInput
+          ? h(Crash)
+          : h('textarea', {
+              value: draft,
+              onChange: (event) => setDraft(event.target.value),
+            }),
+      },
     });
   }
   const host = await mount(h(Host));

@@ -1,0 +1,53 @@
+# ErrorContent 错误展示
+
+统一的局部错误展示组件，支持页面大区块、弹窗/面板紧凑区、行内轻提示与灰底卡片四种尺寸，以及可展开和一键复制的技术详情面板。
+
+## 交互演示
+
+切换 `size` 查看四种容器布局；开启「附带技术详情」可体验展开与复制诊断信息。
+
+```tsx file="../../_demos/error-content-basic.tsx" preview
+
+```
+
+## 样式与导入
+
+```tsx
+import { ErrorContent } from '@openviking/react/components/error-content';
+import '@openviking/react/components/error-content/style.css';
+```
+
+## API
+
+### ErrorContent
+
+| 参数             | 说明                                                                                               | 类型                                                  | 默认值      |
+| ---------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------- |
+| title            | 主标题                                                                                             | `ReactNode`                                           | 必填        |
+| description      | 副说明，省略时不渲染                                                                               | `ReactNode`                                           | -           |
+| details          | 技术详情原文；传入时自动渲染「查看详情」与复制按钮                                                 | `string`                                              | -           |
+| size             | 容器尺寸：`default` 页面区块、`compact` 局部弹窗/模块、`inline` 纯文本行内、`inline-card` 灰底卡片 | `'default' \| 'compact' \| 'inline' \| 'inline-card'` | `'default'` |
+| illustration     | 插画或图标；`default`/`compact` 支持内置插画名或 `ReactNode`，传 `null` 隐藏                       | `ErrorContentIllustration`                            | 随尺寸默认  |
+| actions          | 操作区，可放入重试按钮或任意控件组合                                                               | `ReactNode`                                           | -           |
+| labels           | 覆盖内置技术详情与复制控件文案                                                                     | `ErrorContentLabels`                                  | 随 i18n     |
+| role             | 无障碍语义角色；中性状态（如 404 / 无法预览）可传 `'status'`                                       | `'alert' \| 'status'`                                 | `'alert'`   |
+| className、style | 附加样式类与内联样式                                                                               | `string`、`CSSProperties`                             | -           |
+
+:::details 插画名称与 ErrorContentLabels 字段
+
+**内置插画名**（仅 `size="default"` 与 `size="compact"` 生效，默认 `'load-failed'`）：
+
+`'load-failed'`、`'network-error'`、`'forbidden'`、`'unavailable'`、`'crash'`、`'documents'`、`'folder'`、`'chart'`、`'conversation'`、`'people'`、`'search'`、`'tray'`。
+
+**ErrorContentLabels**：
+
+| 字段         | 说明             | 类型     | 默认值       |
+| ------------ | ---------------- | -------- | ------------ |
+| details      | 展开详情按钮文案 | `string` | `'查看详情'` |
+| hideDetails  | 收起详情按钮文案 | `string` | `'收起详情'` |
+| detailsTitle | 详情区标题       | `string` | `'诊断信息'` |
+| copyDetails  | 复制详情按钮文案 | `string` | `'复制详情'` |
+| copied       | 复制成功反馈文案 | `string` | `'已复制'`   |
+| copyFailed   | 复制失败反馈文案 | `string` | `'复制失败'` |
+
+:::

@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { VikingBotQuickInput } from '../../components/viking-bot/capabilities.js';
-import type { VikingBotProps } from '../../components/viking-bot/types.js';
+import type { ConversationViewProps } from '../../components/viking-bot/types.js';
 import { VikingBotIcon } from '../../icons/viking-bot-icons.js';
 import { i18next } from '../../i18n/instance.js';
 import { useI18nRevision } from '../../shared/locale-context.js';
@@ -38,25 +38,27 @@ export function useCompileQuickInputProps({
   managedDraft,
   busy,
   setDraft,
-  onSelect,
+  onUsed,
 }: {
-  conversation?: Partial<VikingBotProps>;
+  conversation?: Partial<ConversationViewProps>;
   enabled: boolean;
   managedDraft: string;
   busy: boolean;
   setDraft: (value: string) => void;
-  onSelect?: VikingBotProps['onQuickInputSelect'];
-}): Pick<VikingBotProps, 'quickInputs' | 'onQuickInputSelect'> {
+  onUsed?: ConversationViewProps['onQuickInputSelect'];
+}): Pick<
+  ConversationViewProps,
+  'quickInputs' | 'onQuickInputSelect' | 'onQuickInputUsed'
+> {
   const previousPreset = useRef<string | undefined>(undefined);
   useI18nRevision();
   if (!enabled) return {};
   if (conversation?.quickInputs !== undefined)
     return {
       quickInputs: conversation.quickInputs,
-      onQuickInputSelect: (input) => {
-        conversation.onQuickInputSelect?.(input);
-        onSelect?.(input);
-      },
+      // Leave insertion to the editor unless the host explicitly replaces it.
+      onQuickInputSelect: conversation.onQuickInputSelect,
+      onQuickInputUsed: onUsed,
     };
   if (busy) return { quickInputs: [] };
   const copy = getCompileQuickInputsCopy().compileQuickInputs;
@@ -99,7 +101,7 @@ export function useCompileQuickInputProps({
           conversation?.onDraftChange?.(input.prompt);
         }
       }
-      onSelect?.(input);
+      onUsed?.(input);
     },
   };
 }

@@ -25,7 +25,7 @@ test('native history combines archives and full active JSONL in order, deduplica
     ],
   });
   const client = createOvClient({
-    baseURL: 'https://demo.invalid',
+    baseUrl: 'https://demo.invalid',
     fetch: async (url) => {
       const parsed = new URL(url);
       const path = parsed.pathname;
@@ -69,7 +69,7 @@ test('native history combines archives and full active JSONL in order, deduplica
 test('native draft preserves references and image payload; transient reasoning is not persisted', async () => {
   const calls = [];
   const client = createOvClient({
-    baseURL: 'https://demo.invalid',
+    baseUrl: 'https://demo.invalid',
     fetch: async (url, init) => {
       calls.push({ url, body: JSON.parse(init.body) });
       return url.endsWith('/stream')

@@ -22,7 +22,6 @@ import { HARNESS_CONFIG_KEYS, HARNESS_KEYS, harnessKey, KNOB_BY_NAME, pluginConf
 import { expandHome as expandLeadingTilde, userHome, userOvDir } from "./home.mjs";
 import { buildOvHeaders } from "./ov-http.mjs";
 import { resolveWorkspaceSettings } from "./plugin-config.mjs";
-import { peerScopeMemoPath } from "./recall-core.mjs";
 import { CONFIG_DIR_NAME, LOCAL_FILE, TEAM_FILE, workspaceConfigPaths } from "./workspace-config.mjs";
 import { findWorkspaceRoot, resolveWorkspaceIdentity } from "./workspace-identity.mjs";
 import { resolveEffectivePeerId } from "./workspace-peer.mjs";
@@ -816,28 +815,6 @@ export function readStateFiles(stateDir, names) {
 }
 
 /**
- * `peer_scope: "actor"` narrows recall to this workspace's own peer. A server
- * that predates the field rejects it, and the plugin retries without it — so
- * recall quietly runs against every peer under the user instead. `postRecall`
- * records that in a state file; without this the widening is invisible.
- */
-export function lintPeerScopeDowngrade(path = peerScopeMemoPath(), now = Date.now()) {
-  let data;
-  try {
-    data = JSON.parse(readFileSync(path, "utf-8"));
-  } catch {
-    return [];
-  }
-  if (!data?.legacyUntil || Number(data.legacyUntil) <= now) return [];
-  return [{
-    level: "warn",
-    message: `recall peer_scope "${str(data.scope, "actor")}" was rejected by the server (HTTP ${Number(data.status) || 0})`,
-    detail: "recall runs against every peer under this user, not just this workspace's",
-    fix: 'upgrade the OpenViking server, or set recallPeerScope to "all" so the wider search is deliberate',
-  }];
-}
-
-/**
  * `.openviking/` is also the parser's scratch directory, and the reflex is to
  * ignore the whole thing — which silently stops a team's `config.json` from
  * ever being committed. Catch the bare rule; narrower ones are fine.
@@ -1367,7 +1344,6 @@ export function reportPeer(report, cfg, { cwd = process.cwd() } = {}) {
         : "already covered by the server's cross-peer sweep under peer_scope all",
     );
   }
-  for (const p of lintPeerScopeDowngrade()) report[p.level](p.message, p.detail, p.fix);
   return peer;
 }
 

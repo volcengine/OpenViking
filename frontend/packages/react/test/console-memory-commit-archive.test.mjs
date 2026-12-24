@@ -71,11 +71,11 @@ test('restores a submitted session on remount and allows submission after new me
   }
   const tree = createElement(
     OpenVikingProvider,
-    { fetch, baseURL: 'https://ov.test' },
+    { fetch, baseUrl: 'https://ov.test' },
     createElement(Host),
   );
   const select = async () => {
-    await act(async () => view.sessions.onSelect('demo'));
+    await act(async () => view.sessions.onActiveChange('demo'));
     await settle();
   };
   const status = () => view.messages.at(-1)?.actions?.[0]?.action.status;

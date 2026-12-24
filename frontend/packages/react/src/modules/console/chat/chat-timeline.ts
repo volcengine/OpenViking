@@ -1,3 +1,4 @@
+import { createChatId } from './chat-id.js';
 import type {
   VikingBotDraft,
   VikingBotMessage,
@@ -10,10 +11,9 @@ export type AppendInput = (
   draft: VikingBotDraft,
   accepted: Promise<boolean>,
 ) => Promise<boolean>;
-const id = () => globalThis.crypto.randomUUID();
 const userMessage = (draft: VikingBotDraft): VikingBotMessage => ({
-  id: id(),
-  turnId: id(),
+  id: createChatId(),
+  turnId: createChatId(),
   role: 'user',
   createdAt: new Date().toISOString(),
   parts: draftParts(draft),
@@ -46,7 +46,7 @@ export function createChatTimeline(
     const parts = accumulator.finish();
     if (parts.length) {
       messages.push({
-        id: id(),
+        id: createChatId(),
         turnId,
         role: 'assistant',
         ...(sourceEventId && { sourceEventId }),

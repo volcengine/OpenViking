@@ -18,7 +18,7 @@ import type { useConsole } from './use-console.js';
 
 const loadCommandConsole = () =>
   import('../../components/command-console/command-console.js').then(
-    ({ CommandConsole }) => ({ default: CommandConsole }),
+    ({ InternalCommandConsole }) => ({ default: InternalCommandConsole }),
   );
 
 export function ConsoleCommandPanel({
@@ -30,15 +30,10 @@ export function ConsoleCommandPanel({
   locale,
   labels,
   scopeKey,
-  quickCommands,
-  commandOptions,
   onOpenUri,
   help,
   errorMessage,
-}: Pick<
-  ConsoleProps,
-  'scopeKey' | 'quickCommands' | 'commandOptions' | 'onOpenUri'
-> & {
+}: Pick<ConsoleProps, 'scopeKey' | 'onOpenUri'> & {
   id: string;
   panelRef: RefObject<HTMLDivElement | null>;
   inputRef: (_node: HTMLTextAreaElement | null) => void;
@@ -87,14 +82,12 @@ export function ConsoleCommandPanel({
               history: state.history,
               value: state.command,
               commands: state.commands,
-              commandGroups: consoleCommandGroups(locale, commandOptions),
-              locale,
+              commandGroups: consoleCommandGroups(locale),
               busy: state.isExecuting,
-              quickCommands: quickCommands ?? consoleQuickCommands(locale),
-              onValueChange: state.setCommand,
+              quickCommands: consoleQuickCommands(locale),
+              onChange: state.setCommand,
               onSubmit: (next) => void state.execute(next),
               onOpenUri,
-              labels: labels.commandConsole,
             }}
           />
         </ErrorBoundary>

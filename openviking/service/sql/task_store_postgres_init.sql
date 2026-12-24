@@ -59,6 +59,7 @@ CREATE TABLE ov_tasks_works (
 CREATE INDEX ix_ov_tasks_works_owner ON ov_tasks_works (service_name, account_id, user_id);
 CREATE INDEX ix_ov_tasks_works_queue ON ov_tasks_works (service_name, task_id, queue_name);
 CREATE INDEX ix_ov_tasks_works_state ON ov_tasks_works (service_name, task_id, state);
+CREATE INDEX ix_ov_tasks_works_acct_state ON ov_tasks_works (service_name, account_id, state);
 
 CREATE TABLE ov_tasks_execution_events (
     service_name VARCHAR(255) COLLATE "C" NOT NULL,

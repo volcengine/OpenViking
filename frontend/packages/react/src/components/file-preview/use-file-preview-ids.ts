@@ -1,5 +1,12 @@
 import { useId } from 'react';
 
+/** Preserve opaque keys. Whitespace splits IDREFs and literal percent signs must not collide with escapes. */
+export function tabDomId(prefix: string, key: string) {
+  return (
+    prefix + '-' + key.replace(/[%\s]/gu, (char) => encodeURIComponent(char))
+  );
+}
+
 /**
  * 页签与面板的 DOM id 生成器，带实例前缀。
  *
@@ -16,8 +23,8 @@ import { useId } from 'react';
  */
 export function useFilePreviewIds(activeKey: string) {
   const instanceId = useId();
-  const tabId = (key: string) => `${instanceId}-tab-${key}`;
-  const panelId = (key: string) => `${instanceId}-panel-${key}`;
+  const tabId = (key: string) => tabDomId(instanceId + '-tab', key);
+  const panelId = (key: string) => tabDomId(instanceId + '-panel', key);
   return {
     tabId,
     panelId,

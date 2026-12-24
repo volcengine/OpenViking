@@ -1,4 +1,5 @@
-import type { VikingBotInteractionProps } from '../../../components/viking-bot/index.js';
+import type { InteractionViewProps } from '../../../components/viking-bot/interaction/types.js';
+
 import type { Locale } from '../../../shared/locale.js';
 import type { HitlCard } from './types.js';
 import { compileCardTitle, hitlLabels } from './locales.js';
@@ -27,7 +28,7 @@ export function presentCard(
     kept = false,
     output,
   }: { userId?: string; kept?: boolean; output?: string } = {},
-): Pick<VikingBotInteractionProps, 'request' | 'fields' | 'className'> {
+): Pick<InteractionViewProps, 'request' | 'fields' | 'className'> {
   if (card.options?.createRequest) {
     return { request: card.request, fields: card.options.fields };
   }
@@ -42,7 +43,7 @@ export function presentCard(
     !kept &&
     scope.client
   ) {
-    request.initialValue = request.options.find(
+    request.defaultValue = request.options.find(
       ({ value }) => value === card.payload.suggested_value,
     )?.value;
   }
@@ -59,7 +60,7 @@ export function presentCard(
   if (card.cardType === 'compile_target' && request.kind === 'text') {
     // A value the user picked stays when they step back to it, even outside the
     // recommendations; a fresh card defaults to the first available recommendation.
-    const suggested = parseCompileUri(request.initialValue ?? '');
+    const suggested = parseCompileUri(request.defaultValue ?? '');
     const validSuggested =
       suggested && !compileTargetError(suggested) ? suggested : undefined;
     const validRecommendations = recommendations.filter((value) => {
@@ -87,12 +88,12 @@ export function presentCard(
         };
       }
     }
-    request.initialValue = kept
+    request.defaultValue = kept
       ? validSuggested || availableRecommendations[0]
       : availableRecommendations[0];
   }
   if (card.cardType === 'compile_source' && request.kind === 'text') {
-    request.initialValue = withoutSystemSourceUris(request.initialValue ?? '');
+    request.defaultValue = withoutSystemSourceUris(request.defaultValue ?? '');
   }
   return {
     request,

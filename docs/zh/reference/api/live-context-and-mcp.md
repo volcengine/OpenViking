@@ -2,7 +2,7 @@
 description: 注册、同步、挂载和调用 MCP 服务及实时上下文能力的接口参考。
 ---
 
-# MCP 与实时上下文 API
+# MCP 与实时上下文
 
 本页提供在 OpenViking 中注册 Streamable HTTP MCP Server、语义检索工具目录、代理调用工具及挂载实时上下文节点的 HTTP 与 SDK 契约。所有路径以 `/api/v1/mcps` 开头，遵循[标准响应格式](overview.md)。本页不涉及 OpenViking 对外提供给外部 MCP 客户端的接口，也不涉及 VikingBot 的 `bot.tools.mcp_servers`。
 

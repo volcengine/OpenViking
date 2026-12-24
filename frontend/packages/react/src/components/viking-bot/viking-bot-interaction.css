@@ -543,10 +543,9 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.ov-viking-bot__compile-card--compile_schedule .arco-select,
+.ov-viking-bot__compile-card--compile_schedule .arco-select-view,
 .ov-viking-bot__compile-card--compile_schedule .arco-picker {
-  --ov-ui-select-height: 36px;
-  --ov-ui-input-height: 36px;
+  min-height: 36px;
 }
 .ov-viking-bot__compile-selector.arco-btn {
   display: flex;

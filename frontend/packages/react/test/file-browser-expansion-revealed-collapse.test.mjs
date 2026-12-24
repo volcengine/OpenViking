@@ -18,17 +18,22 @@ function queryClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
 }
 
-function browser(fetch, rootUri, defaultExpandedUris, persist, client) {
-  return (uri) =>
+function browser(fetch, rootUri, initialUris, persist, client) {
+  return (uri = null) =>
     h(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test', queryClient: client },
+      { fetch, baseUrl: 'https://ov.test', queryClient: client },
       h(FileBrowser, {
         rootUri,
         uri,
-        dashboardKinds: [],
-        defaultExpandedUris,
-        onExpandedUrisChange: persist,
+        onNavigate() {},
+        slots: { dashboard: null },
+        defaultExpansion: initialUris && {
+          expandedUris: initialUris,
+          collapsedUris: [],
+        },
+        onExpansionSnapshotChange: ({ expandedUris }) =>
+          persist?.(expandedUris),
       }),
     );
 }

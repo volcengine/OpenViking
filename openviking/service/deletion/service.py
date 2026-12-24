@@ -10,8 +10,11 @@ import time
 from typing import Any, Optional
 from uuid import uuid4
 
-from openviking.core.namespace import canonical_user_root
-from openviking.observability.log_safety import safe_uri_for_log
+from openviking.core.namespace import (
+    BUCKET_TEMP_ROOT,
+    BUCKET_USER_ROOT,
+    canonical_user_root,
+)
 from openviking.pyagfs.exceptions import AGFSNotSupportedError
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
@@ -19,9 +22,10 @@ from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TA
 from openviking.service.task.tracker import TaskStatus, get_task_tracker
 from openviking.service.task.tracker_concurrency import OwnerLoopDispatcher, run_to_completion
 from openviking.service.task.work_index import bind_task_context, extract_task_metadata
+from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
+from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessResult
-from openviking.storage.viking_fs import LS_ALL_NODES
 from openviking_cli.exceptions import NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.logger import get_logger
@@ -29,7 +33,7 @@ from openviking_cli.utils.logger import get_logger
 logger = get_logger(__name__)
 
 _CANCEL_WAIT_SECONDS = 10 * 60
-_SHARED_UPLOAD_ROOT = "viking://upload"
+_CLEANUP_LOCK_TIMEOUT_SECONDS = 5.0
 _ACTIVE_TASK_STATUSES = (
     TaskStatus.PENDING,
     TaskStatus.RUNNING,
@@ -87,10 +91,13 @@ class DeletionService:
 
     async def initialize(self) -> None:
         """Bind the queue consumer and reconcile persisted deletion fences."""
-        self._service.viking_fs.set_deletion_guard(self._is_deleting)
         creation_guard = (
             self._creation_blocked if self._require_registered_identity else self._is_deleting
         )
+        # File writes only need the deletion fence. Checking registered identity
+        # here would add a get_user lookup to every non-ROOT write on the hot path;
+        # missing-identity rejection stays at creation boundaries instead.
+        self._service.viking_fs.set_deletion_guard(self._is_deleting)
         get_task_tracker().set_deletion_guard(creation_guard)
         compile_service = getattr(self._service, "compile", None)
         lifecycle = getattr(compile_service, "lifecycle", None)
@@ -307,12 +314,76 @@ class DeletionService:
                 )
             )
 
-    async def _delete_user_files(self, ctx: RequestContext, task_id: str) -> None:
+    async def _delete_user_storage(self, ctx: RequestContext, task_id: str) -> None:
+        """Delete every user-owned storage tree under one short-wait lock."""
+        viking_fs = self._service.viking_fs
+        user_id = ctx.user.user_id
+        active = await get_task_tracker().list_tasks(
+            account_id=ctx.account_id,
+            user_id=user_id,
+            statuses=tuple(status.value for status in _ACTIVE_TASK_STATUSES),
+            limit=None,
+        )
+        if active:
+            raise RuntimeError(
+                f"Cannot delete user storage while {len(active)} active tasks are running"
+            )
         configs = self._service.privacy_configs
         assert configs is not None
         policies = configs.data_policies
-        async with policies.authorize_user_deletion(ctx.account_id, ctx.user.user_id, task_id):
-            await self._service.viking_fs.rm(canonical_user_root(ctx), recursive=True, ctx=ctx)
+        bucket_uris = (
+            f"{BUCKET_TEMP_ROOT}/{user_id}",
+            f"{BUCKET_USER_ROOT}/{user_id}",
+        )
+        user_root = canonical_user_root(ctx)
+        async with policies.authorize_user_deletion(ctx.account_id, user_id, task_id):
+            guard = PathLockGuard(viking_fs.async_agfs)
+            try:
+                requests = [
+                    {"path": viking_fs._uri_to_path(uri, ctx=ctx), "kind": "tree"}
+                    for uri in (*bucket_uris, user_root)
+                ]
+                try:
+                    await guard.acquire(
+                        lambda: viking_fs.async_agfs.pathlock_acquire_batch(
+                            requests,
+                            timeout_secs=_CLEANUP_LOCK_TIMEOUT_SECONDS,
+                            fs_ctx={"account_id": ctx.account_id},
+                        )
+                    )
+                except LockAcquisitionError as exc:
+                    raise ResourceBusyError(
+                        f"User storage is being processed: {user_id}",
+                        uri=bucket_uris[1],
+                    ) from exc
+                for uri in bucket_uris:
+                    try:
+                        await viking_fs.remove_files(
+                            uri,
+                            recursive=True,
+                            ctx=ctx,
+                            lease_ref=guard.lease,
+                            auto_pathlock=False,
+                        )
+                    except Exception as exc:
+                        if not is_not_found_error(exc):
+                            raise
+                try:
+                    await viking_fs.rm(
+                        user_root,
+                        recursive=True,
+                        ctx=ctx,
+                        lease_ref=guard.lease,
+                        auto_pathlock=False,
+                    )
+                except Exception as exc:
+                    if not is_not_found_error(exc):
+                        raise
+                for uri in (*bucket_uris, user_root):
+                    if await viking_fs.exists(uri, ctx=ctx, bypass_cache=True):
+                        raise RuntimeError(f"User storage still exists after deletion: {uri}")
+            finally:
+                await guard.close()
 
     async def _process(self, message: dict[str, Any]) -> Optional[str]:
         task_id = message["task_id"]
@@ -399,8 +470,7 @@ class DeletionService:
                 await run_to_completion(lambda: self._delete_account_files(account_id))
                 await run_to_completion(lambda: self._delete_account_snapshots(account_id))
             else:
-                await run_to_completion(lambda: self._delete_uploads(ctx))
-                await run_to_completion(lambda: self._delete_user_files(ctx, task_id))
+                await run_to_completion(lambda: self._delete_user_storage(ctx, task_id))
 
             compile_service = getattr(self._service, "compile", None)
             lifecycle = getattr(compile_service, "lifecycle", None)
@@ -502,53 +572,6 @@ class DeletionService:
             except KeyError:
                 # A Task created concurrently with this deletion withdraws itself.
                 continue
-
-    async def _delete_uploads(self, ctx: RequestContext) -> None:
-        viking_fs = self._service.viking_fs
-        try:
-            uploads = await viking_fs.ls(
-                _SHARED_UPLOAD_ROOT,
-                show_all_hidden=True,
-                node_limit=LS_ALL_NODES,
-                ctx=ctx,
-            )
-        except NotFoundError:
-            return
-
-        skipped_uploads = 0
-        for upload in uploads:
-            uri = str(upload.get("uri") or "").rstrip("/")
-            if not uri or uri == _SHARED_UPLOAD_ROOT:
-                continue
-            upload_id = uri.removeprefix(f"{_SHARED_UPLOAD_ROOT}/")
-            if (
-                not upload.get("isDir")
-                or not uri.startswith(f"{_SHARED_UPLOAD_ROOT}/")
-                or not upload_id
-                or "/" in upload_id
-            ):
-                continue
-            meta_uri = f"{uri}/meta"
-            try:
-                meta = json.loads(await viking_fs.read_file(meta_uri, ctx=ctx))
-            except Exception as exc:
-                skipped_uploads += 1
-                logger.debug(
-                    "Shared upload metadata unreadable; skipping upload",
-                    extra={
-                        "target_id": safe_uri_for_log(meta_uri),
-                        "error_type": type(exc).__name__,
-                    },
-                )
-                continue
-            if meta.get("account") == ctx.account_id and meta.get("user") == ctx.user.user_id:
-                await viking_fs.rm(uri, recursive=True, ctx=ctx)
-
-        if skipped_uploads:
-            logger.info(
-                "Shared uploads skipped during identity cleanup",
-                extra={"total": len(uploads), "skipped": skipped_uploads},
-            )
 
 
 class _DeletionProcessor(DequeueHandlerBase):

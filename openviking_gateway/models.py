@@ -3,7 +3,15 @@
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from openviking.core.peer_id import normalize_peer_id
 
@@ -116,6 +124,8 @@ class Upstream(BaseModel):
     protocol: ProtocolName
     base_url: str
     append_endpoint_path: bool = True
+    # Full address of the model list; None derives it from base_url.
+    models_url: str | None = None
     api_key: str = ""
     key_header: Literal["authorization", "api-key", "x-api-key"] = "authorization"
     auth_mode: Literal["managed", "passthrough"] = "managed"
@@ -151,9 +161,11 @@ class Upstream(BaseModel):
             raise ValueError("model context windows must be at least 1024 tokens")
         return value
 
-    @field_validator("base_url")
+    @field_validator("base_url", "models_url")
     @classmethod
-    def validate_url(cls, value: str) -> str:
+    def validate_url(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is None:
+            return None
         parsed = urlsplit(value)
         if (
             parsed.scheme not in {"http", "https"}
@@ -165,7 +177,11 @@ class Upstream(BaseModel):
             raise ValueError("expected an HTTP(S) upstream URL without credentials or fragment")
         rest = value.replace(KEY_PLACEHOLDER, "")
         if "{" in rest or "}" in rest or "{" in parsed.netloc:
-            raise ValueError("base_url may only use the {api_key} placeholder, outside the host")
+            raise ValueError(
+                f"{info.field_name} may only use the {KEY_PLACEHOLDER} placeholder, outside the host"
+            )
+        if info.field_name == "models_url":
+            return value
         base, mark, query = value.partition("?")
         return base.rstrip("/") + mark + query
 

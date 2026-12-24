@@ -32,14 +32,11 @@ test('new session remains available when empty and cancels pending work without 
 });
 
 test('scope, identity and new-session resets cannot restore a prior keyboard draft', async () => {
-  const quickCommands = [{ name: 'status', value: 'ov status ' }];
-  const host = await mount(async () => ok({ state: 'ready' }), {
-    quickCommands,
-  });
+  const host = await mount(async () => ok({ state: 'ready' }));
   try {
     for (const reset of [
-      () => host.render({ scopeKey: 'next', quickCommands }),
-      () => host.render({ quickCommands }, { userId: 'next-user' }),
+      () => host.render({ scopeKey: 'next' }),
+      () => host.render({}, { userId: 'next-user' }),
       () => host.press('New session'),
       () => host.execute('ov clear'),
     ]) {
@@ -49,11 +46,11 @@ test('scope, identity and new-session resets cannot restore a prior keyboard dra
       assert.equal(host.input.value, 'ov status');
       await reset();
       assert.equal(host.input.value, '');
-      const status = [
+      const find = [
         ...host.container.querySelectorAll('.ov-command-console__empty-action'),
-      ].find((button) => button.textContent.includes('status'));
-      await click(status);
-      assert.equal(host.input.value, 'ov status ');
+      ].find((button) => button.textContent.includes('find'));
+      await click(find);
+      assert.match(host.input.value, /^ov find /);
       await key(host.input, 'Enter', { ctrlKey: true });
       await host.press('Command history');
       await click(

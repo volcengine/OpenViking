@@ -1,10 +1,10 @@
 ---
-description: Look up every OpenViking Gateway configuration field, environment variable, storage provider, context profile setting, and upstream setting.
+description: Look up every OpenViking Context API configuration field, environment variable, storage provider, context profile setting, and upstream setting.
 ---
 
-# OpenViking Gateway Configuration
+# OpenViking Context API Configuration
 
-This reference covers every field in embedded (`ov.conf` `gateway` section) and standalone (`gateway.conf`) OpenViking Gateway deployments, environment-variable overrides, context profile fields, and upstream settings. For conceptual workflows and Studio instructions, see [Gateway Overview](../../agents/gateway/overview.md), [Studio Management](../../agents/gateway/studio-management.md), and [Gateway Operations](../../agents/gateway/operations.md).
+This reference covers every field in embedded (`ov.conf` `gateway` section) and standalone (`gateway.conf`) OpenViking Context API deployments, environment-variable overrides, context profile fields, and upstream settings. For conceptual workflows and Studio instructions, see [Gateway Overview](../../agents/gateway/overview.md), [Studio Management](../../agents/gateway/studio-management.md), and [Gateway Operations](../../agents/gateway/operations.md).
 
 > **Complete JSON Schema**: [`gateway.conf.schema.json`](/schemas/gateway.conf.schema.json) for standalone deployments (or the `gateway` section in [`ov.conf.schema.json`](/schemas/ov.conf.schema.json) for embedded mode), auto-exported from Pydantic models and verified in CI. Map it via editor `json.schemas` settings rather than adding an inline `"$schema"` key to `gateway.conf`.
 
@@ -76,12 +76,12 @@ Example standalone `gateway.conf` routing OpenViking keys before any account is 
     <tr>
       <td class="ov-key"><code>public_url</code></td>
       <td class="ov-def">empty</td>
-      <td>External address without <code>/gateway</code> (auto-appended); embedded falls back to <code>server.public_base_url</code></td>
+      <td>External address without <code>/context</code> (auto-appended); embedded falls back to <code>server.public_base_url</code></td>
     </tr>
     <tr>
       <td class="ov-key"><code>mcp_file_links</code></td>
       <td class="ov-def"><code>"proxy"</code></td>
-      <td><code>"proxy"</code> rewrites to <code>public_url/gateway/{uploads,downloads}</code>; <code>"direct"</code> passes server links through</td>
+      <td><code>"proxy"</code> rewrites to <code>public_url/context/{uploads,downloads}</code>; <code>"direct"</code> passes server links through</td>
     </tr>
     <tr>
       <td class="ov-key"><code>min_server_version</code></td>
@@ -625,7 +625,7 @@ In Studio: **Upstreams** → select an upstream. See [Studio Management](../../a
     </tr>
     <tr>
       <td class="ov-key"><code>vendor</code></td>
-      <td>Provider</td>
+      <td>Provider family</td>
       <td class="ov-def"><code>"generic"</code></td>
       <td><code>ark</code>, <code>byteplus</code>, <code>openai</code>, <code>anthropic</code>, <code>deepseek</code>, <code>generic</code></td>
     </tr>
@@ -646,6 +646,12 @@ In Studio: **Upstreams** → select an upstream. See [Studio Management](../../a
       <td>Append protocol path</td>
       <td class="ov-def"><code>true</code></td>
       <td>Append protocol path; <code>false</code> sends requests directly to <code>base_url</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>models_url</code></td>
+      <td>Model list URL</td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Full model-list URL for fetching models and the connection test, sent with the same credentials; when unset, derived from <code>base_url</code>. Studio fills it in for providers that need it and resets it when <code>base_url</code> changes</td>
     </tr>
   </tbody>
 </table>

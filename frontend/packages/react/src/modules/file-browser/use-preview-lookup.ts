@@ -86,3 +86,40 @@ export function usePreviewLookup({
     };
   }, [client, uri, wikiSave, cache, cacheableIdentity]);
 }
+
+export interface PreviewMetadata {
+  lookup: ReturnType<typeof usePreviewLookup>;
+  updatedAt?: string;
+  expiresAt?: string | null;
+}
+
+/** A late stat can update the footer only while its preview is still active. */
+export function publishPreviewMetadata(
+  lookup: PreviewMetadata['lookup'],
+  metadata: ReturnType<typeof readPreviewStat> | undefined,
+  signal: AbortSignal,
+  publish: (value: PreviewMetadata) => void,
+) {
+  void metadata?.then((result) => {
+    if (!signal.aborted && result)
+      publish({
+        lookup,
+        updatedAt: result.updatedAt,
+        expiresAt: result.expiresAt,
+      });
+  });
+}
+
+export function previewDates(
+  value: PreviewMetadata | undefined,
+  lookup: PreviewMetadata['lookup'],
+  updatedAt?: string,
+  expiresAt?: string | null,
+) {
+  const stat = value?.lookup === lookup ? value : undefined;
+  return {
+    updatedAt: stat?.updatedAt ?? updatedAt,
+    // A present null clears the listing expiry. Only undefined inherits.
+    expiresAt: stat?.expiresAt !== undefined ? stat.expiresAt : expiresAt,
+  };
+}

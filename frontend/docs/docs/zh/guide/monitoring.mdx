@@ -1,5 +1,7 @@
 # 前端监控
 
+[接入监控](#接入) · [排查一次失败](#定位组件与还原链路) · [查事件与字段](./monitoring-events)
+
 通过 `OpenVikingProvider.monitoring` 接收组件异常、前端请求质量和区块加载结果，并从失败事件还原库内前端链路。
 
 请求采集覆盖库内业务组件和区块绑定到当前 Provider 的调用。独立使用 `createOvClient` 和宿主自己的网络请求由宿主监控。
@@ -25,7 +27,11 @@ const monitoring: OpenVikingMonitoringOptions = {
   },
 };
 
-<OpenVikingProvider monitoring={monitoring}>{children}</OpenVikingProvider>;
+export function MonitoredApp({ children }: { children: React.ReactNode }) {
+  return (
+    <OpenVikingProvider monitoring={monitoring}>{children}</OpenVikingProvider>
+  );
+}
 ```
 
 业务组件和区块的 Props 保持原有交互语义，监控只从 Provider 接入。独立使用的业务组件也可以包在 Provider 内。
@@ -87,6 +93,8 @@ type DirectoryFailure =
 | diagnostics                    | 宿主显式返回并通过预算校验的脱敏诊断                            |
 
 ## 定位组件与还原链路
+
+例如，收到 [file_browser_directory_load_fail](./monitoring-events#区块与正文处理) 时，先看 `source.component` 确认出错区域，再用 `params.traceSnapshot` 查找失败前的请求和处理步骤。
 
 `source.component` 包含组件的 `name`、`instanceId` 和 `region`。`module` 是最近的 `FileBrowser`、`Console` 或 `ScopeCascade`，独立业务组件为 `null`。`componentPath` 按外到内排列库内组件；`affectedComponents` 表示同一故障向外传播时已知的受影响组件。
 

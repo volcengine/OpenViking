@@ -429,9 +429,9 @@ async def test_group_memberships_keyset_pagination_and_empty_groups(authority, b
 @pytest.mark.asyncio
 async def test_redis_export_bypasses_cache_and_deleting_skips_scans(authority):
     reader = object.__new__(RedisMySQLAccountStore)
-    reader._mysql = authority.store
+    reader._authority = authority.store
     reader._closing = False
-    reader._mysql_tasks = set()
+    reader._sql_tasks = set()
     reader._redis_runtime = SimpleNamespace(run=run_inline)
     reader._read_through = AsyncMock(side_effect=AssertionError("Redis cache read"))
     reader._cache_runtime = SimpleNamespace(
@@ -476,16 +476,16 @@ async def test_redis_export_bypasses_cache_and_deleting_skips_scans(authority):
         assert len(authority.queries) == 1
     reader._read_through.assert_not_awaited()
     reader._cache_runtime.execute_script.assert_not_awaited()
-    reader._mysql = SimpleNamespace(create_users=AsyncMock(), set_frozen_file=AsyncMock())
+    reader._authority = SimpleNamespace(create_users=AsyncMock(), set_frozen_file=AsyncMock())
     reader._bump_generation = AsyncMock()
     await reader.create_users("acme", [UserCreate(**record) for record in []])
-    reader._mysql.create_users.assert_not_awaited()
+    reader._authority.create_users.assert_not_awaited()
     await reader.set_frozen_file("acme", "alice", "settings/locked.md", True)
     reader._bump_generation.assert_awaited_once()
     await reader.create_users(
         "acme", [UserCreate(**record) for record in [{"user_id": "bob", "role": "user"}]]
     )
-    reader._mysql.create_users.side_effect = RuntimeError("failed")
+    reader._authority.create_users.side_effect = RuntimeError("failed")
     with pytest.raises(RuntimeError):
         await reader.create_users(
             "acme", [UserCreate(**record) for record in [{"user_id": "bob", "role": "user"}]]

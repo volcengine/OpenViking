@@ -17,6 +17,31 @@ from openviking.storage.vectordb_adapters.opengauss.connection import (
 from openviking_cli.utils.config.vectordb_config import PgvectorConfig
 
 
+@pytest.mark.parametrize(
+    "maximum, write, size, expected",
+    [
+        (1, 0, None, 64),
+        (32, 0, None, 64),
+        (33, 0, None, 64),
+        (35, 2, None, 64),
+        (4, 2, 128, 128),
+        (256, 0, 0, 64),
+        (256, 0, 1, 1),
+    ],
+)
+def test_async_pool_size_is_independent(maximum, write, size, expected):
+    config = PgvectorConfig(
+        connection_pool_max_size=maximum,
+        connection_pool_write_size=write,
+        **({} if size is None else {"async_read_pool_size": size}),
+    )
+    assert config.async_read_pool_size == expected
+    assert (
+        PgvectorConfig.model_validate(config.model_dump(exclude_unset=True)).async_read_pool_size
+        == expected
+    )
+
+
 class _SingleConnectionPool:
     def __init__(self):
         self.connection = Mock(closed=False)
@@ -43,6 +68,7 @@ class _SingleConnectionPool:
 
 @pytest.fixture
 def router():
+    pytest.importorskip("psycopg2.pool", reason="openGauss synchronous proxy")
     read, write = _SingleConnectionPool(), _SingleConnectionPool()
     conn = _ReadWriteConnectionProxy(
         _PooledConnectionProxy(read, timeout=0.05),
@@ -175,77 +201,73 @@ def test_read_decorator_restores_scope_after_error(router):
 @pytest.mark.parametrize(
     "minimum,maximum,reserved,expected",
     [
+        (None, 32, 0, [(32, 32)]),
+        (None, 64, 0, [(32, 64)]),
+        (None, 10, 2, [(8, 8), (2, 2)]),
+        (None, 2, 0, [(2, 2)]),
         (1, 10, 0, [(1, 10)]),
         (1, 10, 2, [(1, 8), (1, 2)]),
         (10, 10, 2, [(8, 8), (2, 2)]),
         (5, 10, 2, [(4, 8), (1, 2)]),
-        (1, 10, 9, [(1, 1), (1, 9)]),
+        (1, 10, 8, [(1, 2), (1, 8)]),
     ],
 )
-def test_pool_budget_and_catalog_use_write_pool(monkeypatch, minimum, maximum, reserved, expected):
-    pools = [Mock() for _ in expected]
-    for pool in pools:
-        connection = Mock(closed=False)
-        connection.cursor.return_value.fetchone.return_value = ("0.8.0",)
-        pool.getconn.return_value = connection
-    driver = Mock()
-    driver.pool.ThreadedConnectionPool.side_effect = pools
-    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
-    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
-    monkeypatch.setenv("OV_POSTGRES_DSN", "test DSN")
-    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
-        pgvector_adapter.PgvectorCollectionAdapter
-    )
-    adapter._config = PgvectorConfig(
-        connection_pool_min_size=minimum,
+def test_general_pool_budgets(minimum, maximum, reserved, expected):
+    pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
+    config = PgvectorConfig(
+        **({"connection_pool_min_size": minimum} if minimum is not None else {}),
         connection_pool_max_size=maximum,
         connection_pool_write_size=reserved,
+        host="localhost",
     )
-    adapter._connect()
-    try:
-        assert [call.args for call in driver.pool.ThreadedConnectionPool.call_args_list] == expected
-        pools[-1].getconn.assert_called_once()
-        if reserved:
-            pools[0].getconn.assert_not_called()
-    finally:
-        adapter._conn.close()
-    for pool in pools:
-        pool.closeall.assert_called_once()
+    adapter = pgvector_adapter.PgvectorCollectionAdapter("test", config, defer_open=True)
+    ops = adapter._conn
+    pools = [ops.read, ops.write] if reserved else [ops.write]
+    assert [(p.min_size, p.max_size) for p in pools] == expected
+    assert all(p.closed for p in pools)
 
 
-@pytest.mark.parametrize("failure", ["second_pool", "second_proxy", "catalog"])
+@pytest.mark.parametrize("failure", ["read_open", "catalog"])
 @pytest.mark.parametrize("cleanup_fails", [False, True])
-def test_split_initialization_preserves_error_and_closes_created_pools(
+async def test_failed_initialization_releases_pools_and_runtime(
     monkeypatch, failure, cleanup_fails
 ):
-    error = RuntimeError("initialization failed")
-    read, write = Mock(), Mock()
-    driver = Mock()
-    driver.pool.ThreadedConnectionPool.side_effect = [
-        read,
-        error if failure == "second_pool" else write,
-    ]
-    if cleanup_fails:
-        read.closeall.side_effect = RuntimeError("cleanup failed")
-    if failure == "second_proxy":
+    pytest.importorskip("openviking.storage.vectordb_adapters.pgvector_operations")
+    from unittest.mock import AsyncMock
+
+    config = PgvectorConfig(host="localhost", connection_pool_write_size=2)
+    adapter = pgvector_adapter.PgvectorCollectionAdapter("test", config, defer_open=True)
+    ops = adapter._conn
+    err = RuntimeError("init failed")
+    for pool in ops.pools:
         monkeypatch.setattr(
-            pgvector_adapter, "_PooledConnectionProxy", Mock(side_effect=[Mock(), error])
+            pool,
+            "open",
+            AsyncMock(side_effect=err if failure == "read_open" and pool is ops.read else None),
         )
-    if failure == "catalog":
-        connection = Mock(closed=False)
-        connection.cursor.return_value.fetchone.return_value = ("0.8.0",)
-        write.getconn.return_value = connection
-        monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock(side_effect=error))
-    monkeypatch.setenv("OV_POSTGRES_DSN", "test DSN")
-    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
-    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
-        pgvector_adapter.PgvectorCollectionAdapter
-    )
-    adapter._config = PgvectorConfig(connection_pool_write_size=2)
+        monkeypatch.setattr(
+            pool,
+            "close",
+            AsyncMock(
+                side_effect=RuntimeError("close failed")
+                if cleanup_fails and pool is ops.read
+                else None
+            ),
+        )
+    ops._initialize = Mock(side_effect=err)
     with pytest.raises(RuntimeError) as caught:
-        adapter._connect()
-    assert caught.value is error
-    read.closeall.assert_called_once()
-    if failure != "second_pool":
-        write.closeall.assert_called_once()
-    assert adapter._conn is None and adapter._pool is None
+        await ops.runtime.run(ops.open)
+    assert caught.value is err
+    for pool in ops.pools:
+        pool.close.assert_awaited_once()
+
+    # A transient cold-start failure must not disable a tenant until restart.
+    replacement = Mock(open=AsyncMock(), close=AsyncMock())
+    ops._make_pools = lambda: (replacement, replacement)
+    ops._initialize = Mock()
+    try:
+        await ops.runtime.run(ops.open)
+        ops._initialize.assert_called_once()
+    finally:
+        await adapter.aclose()
+    replacement.close.assert_awaited_once()
