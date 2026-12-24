@@ -1567,10 +1567,8 @@ export class ActionService {
   // live, so routing rules (a source that may also reach a group, say) can be
   // added here later. Today a non-chat event may only reach the owner: a
   // notice, or a draft the owner approves.
-  authorize(fence, { toOwner = false, mailReply = false } = {}) {
-    // send_directly: the Soul or the owner let a mail be answered without
-    // their press, so the mail event itself may send its reply.
-    if (!fence.conv_key && !toOwner && !mailReply) {
+  authorize(fence, { toOwner = false } = {}) {
+    if (!fence.conv_key && !toOwner) {
       if (this.isTimerReminder(fence)) return;
       throw blocked('owner_only', `Delivery blocked: a non-chat event can only notify the owner; use notify_owner. ${NO_ACTION}`);
     }
@@ -1910,11 +1908,7 @@ export class ActionService {
     const chatId = target ? target.chat_id : fence.chat_id;
     const interim = this.interim(input, caller, fence, connector, target?.conv_key ?? null, spec);
     this.authorizeTimerDelivery(fence, { connector, action: 'message.reply', chatId });
-    if (spec.approval) {
-      return input.send_directly === true
-        ? this.replyToMail(input, caller, connector, fence)
-        : this.proposeReply(input, caller, connector, fence);
-    }
+    if (spec.approval) return this.proposeReply(input, caller, connector, fence);
     this.authorize(fence);
     const responseTo = this.attribution(caller, input.response_to_id, fence, { connector, messageId: input.message_id });
     const content = await this.content(input, connector, 'message.reply', { chatId, fence, caller });
@@ -1946,10 +1940,10 @@ export class ActionService {
     }
   }
 
-  // The reply to a mail as it would go out: its text, and the recipients and
-  // subject the mail itself fixes. Shared by the draft the owner approves and
-  // by a reply sent directly (send_directly).
-  mailReplyDraft(input, connector) {
+  // A reply the owner must approve (a mail): the draft goes to the owner on a
+  // card, never to the target. Any decision may propose one, the mail itself
+  // included; the owner's press on that card is what sends it.
+  async proposeReply(input, caller, connector, fence) {
     // As mentions() refuses it off OneBot; a mail is never a OneBot chat.
     const qq = (input.mention_user_ids ?? []).find((id) => QQ_NUMBER.test(id));
     if (qq !== undefined) {
@@ -1959,65 +1953,6 @@ export class ActionService {
     if (!target || target.chat_id) {
       throw blocked('invalid_target', `message_id must be a mail this daemon received (its message_id= value). ${NO_ACTION}`);
     }
-    let text;
-    try {
-      const content = resolveContent(input, { workspace: this.config.workspace, maxTextChars: this.config.maxReplyChars,
-        tempDir: this.config.tempDir });
-      content.cleanup();
-      if (content.type !== 'markdown') throw new Error(`${connector} replies are plain text only; use markdown`);
-      text = content.payload.text;
-    } catch (error) {
-      throw blocked('invalid_content', error.message);
-    }
-    // Every recipient is known in full, and exactly those are sent to.
-    const reply = JSON.parse(target.event_json).data?.reply ?? {};
-    if (!Array.isArray(reply.to)) {
-      throw blocked('unsupported', `This mail asks for replies to go to ${reply.recipients ?? 'more'} addresses, more than a reply here lists in full, so it cannot be answered here. Tell the owner instead. ${NO_ACTION}`);
-    }
-    if (reply.to.length === 0) throw blocked('invalid_target', `This mail has no address to reply to. ${NO_ACTION}`);
-    return {
-      target,
-      draft: {
-        connector, action: 'message.reply', message_id: input.message_id, text,
-        to: reply.to, subject: reply.subject,
-        ...(typeof reply.from === 'string' ? { from: reply.from } : {}),
-      },
-    };
-  }
-
-  // send_directly: the reply goes out as the owner without their press on a
-  // card. Whether the agent may ask for that is the Soul's to say. Any decision may send one, the mail itself included. SMTP
-  // has no idempotency key, so an uncertain send is reported, never retried.
-  async replyToMail(input, caller, connector, fence) {
-    const { target, draft } = this.mailReplyDraft(input, connector);
-    this.authorize(fence, { mailReply: true });
-    const responseTo = this.attribution(caller, input.response_to_id, fence, { connector, messageId: input.message_id });
-    const recipients = draft.to.map((recipient) => recipient.address);
-    const result = await this.deliver({
-      caller, connector, action: 'message.reply',
-      input: { message_id: input.message_id, content: { type: 'markdown', text: draft.text }, to: recipients },
-      key: this.key(input.idempotency_key, 'mail-reply', connector, deliveryRef(fence), deliveryRef(responseTo),
-        input.message_id, draft.text),
-      summary: draft.text,
-      scope: {},
-      fence,
-      inboundSeq: responseTo.seq,
-      metadata: { event: JSON.parse(target.event_json) },
-    });
-    if (result.dry_run) return this.deliveryResult(result, 'mail reply');
-    return {
-      text: result.duplicate
-        ? 'This reply was already sent earlier. No new mail went out.'
-        : `Mail reply sent to ${recipients.join(', ')}, subject "${draft.subject ?? ''}". It went out as the owner without their confirmation: tell them in their direct chat what you sent when they would want to know. Do not send it again.`,
-      data: result,
-    };
-  }
-
-  // A reply the owner must approve (a mail): the draft goes to the owner on a
-  // card, never to the target. Any decision may propose one, the mail itself
-  // included; the owner's press on that card is what sends it.
-  async proposeReply(input, caller, connector, fence) {
-    const { draft: reply } = this.mailReplyDraft(input, connector);
     // The owner answers on their primary IM: a card where it can show one,
     // else a numbered message.
     const { connector: im, owner } = this.ownerRoute(fence, undefined, caller);
@@ -2025,8 +1960,27 @@ export class ActionService {
     const byCard = Boolean(this.manifest(im).actions['message.send'].content?.includes('card'));
     this.authorize(fence, { toOwner: true });
     const responseTo = this.attribution(caller, input.response_to_id, fence, { connector, messageId: input.message_id });
-    const draftText = reply.text;
-    const draft = { ...reply, responseSeq: responseTo.seq };
+    let draftText;
+    try {
+      const content = resolveContent(input, { workspace: this.config.workspace, maxTextChars: this.config.maxReplyChars,
+        tempDir: this.config.tempDir });
+      content.cleanup();
+      if (content.type !== 'markdown') throw new Error(`${connector} replies are plain text only; use markdown`);
+      draftText = content.payload.text;
+    } catch (error) {
+      throw blocked('invalid_content', error.message);
+    }
+    // The draft shows every recipient, and exactly those are sent to.
+    const reply = JSON.parse(target.event_json).data?.reply ?? {};
+    if (!Array.isArray(reply.to)) {
+      throw blocked('unsupported', `This mail asks for replies to go to ${reply.recipients ?? 'more'} addresses, more than an approval draft shows in full, so it cannot be answered here. Tell the owner instead. ${NO_ACTION}`);
+    }
+    if (reply.to.length === 0) throw blocked('invalid_target', `This mail has no address to reply to. ${NO_ACTION}`);
+    const draft = {
+      connector, action: 'message.reply', message_id: input.message_id, text: draftText,
+      to: reply.to, subject: reply.subject, responseSeq: responseTo.seq,
+      ...(typeof reply.from === 'string' ? { from: reply.from } : {}),
+    };
     const key = this.key(input.idempotency_key, 'approval', connector, eventRef(fence), input.message_id, draftText);
     const delivery = { caller, connector: im, action: 'message.send', key,
       summary: `[mail reply draft for the owner to approve] ${draftText}`,

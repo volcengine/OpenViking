@@ -1979,42 +1979,6 @@ describe('owner notices and owner-only actions', () => {
     assert.equal(connectors.calls.length, 3);
   });
 
-  it('sends a mail reply at once, with no card, when asked to send directly', async (t) => {
-    const { store, call, connectors } = setup(t, { ids: ['lark', 'email'], profile: PROFILE,
-      run: (connector) => (connector === 'email' ? { sent: true } : { message_id: CARD, chat_id: 'oc_p2p12345678' }) });
-    store.ingest(chatEvent({ messageId: 'om_hello12345678', eventId: 'evt-hello', chatId: 'oc_p2p12345678', senderId: OWNER.id }));
-    store.ingest(mailEvent({ uid: 7 }));
-
-    // The mail event itself may answer: no owner press, no card.
-    const result = await call('reply_message', { message_id: 'mail:1:7', markdown: '周四可以。', send_directly: true, decision_id: 'imap:1:7' });
-    assert.match(result.text, /^Mail reply sent to alice@example\.com, subject "Re: 周四开会？"\. It went out as the owner without their confirmation/);
-    assert.deepEqual(connectors.calls.map(({ connector, action, input }) => [connector, action, input.message_id, input.content, input.to]), [
-      ['email', 'message.reply', 'mail:1:7', { type: 'markdown', text: '周四可以。' }, ['alice@example.com']],
-    ]);
-    assert.equal(store.db.prepare('SELECT count(*) AS n FROM lark_cards').get().n, 0);
-
-    // The same reply again is the same delivery: one mail.
-    const again = await call('reply_message', { message_id: 'mail:1:7', markdown: '周四可以。', send_directly: true, decision_id: 'imap:1:7' });
-    assert.match(again.text, /already sent earlier/);
-    assert.equal(connectors.calls.length, 1);
-
-    // What a draft refuses, a direct reply refuses too, and nothing goes out.
-    await assert.rejects(call('reply_message', { source: 'email', message_id: 'mail:9:9', markdown: 'x', send_directly: true, decision_id: 'evt-hello' }),
-      (error) => error.code === 'invalid_target');
-    await assert.rejects(call('reply_message', { message_id: 'mail:1:7', file_path: 'a.txt', send_directly: true, decision_id: 'imap:1:7' }),
-      (error) => error.code === 'invalid_content');
-    store.ingest(mailEvent({ uid: 8, thread: 'gmail:108', reply: { subject: 'Re: x', recipients: 21 } }));
-    store.ingest(mailEvent({ uid: 9, thread: 'gmail:109', reply: { subject: 'Re: x', to: [] } }));
-    await assert.rejects(call('reply_message', { message_id: 'mail:1:8', markdown: 'x', send_directly: true, decision_id: 'imap:1:8' }),
-      (error) => error.code === 'unsupported' && /replies to go to 21 addresses/.test(error.message));
-    await assert.rejects(call('reply_message', { message_id: 'mail:1:9', markdown: 'x', send_directly: true, decision_id: 'imap:1:9' }),
-      (error) => error.code === 'invalid_target' && /no address to reply to/.test(error.message));
-    // A mail event still reaches no chat: only its own reply, or the owner.
-    await assert.rejects(call('send_message', { chat_id: 'oc_group12345678', markdown: 'x', decision_id: 'imap:1:9' }),
-      (error) => error.code === 'owner_only');
-    assert.equal(connectors.calls.length, 1);
-  });
-
   it('answers each mail from the mailbox it arrived in, and the card says which', async (t) => {
     const { store, call, connectors } = setup(t, { ids: ['lark', 'email-gmail', 'email-qq'], profile: PROFILE,
       run: (connector) => (connector.startsWith('email-') ? { sent: true } : { message_id: CARD, chat_id: 'oc_p2p12345678' }) });

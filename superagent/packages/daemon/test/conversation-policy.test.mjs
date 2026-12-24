@@ -271,7 +271,7 @@ describe('conversation policy assemble', () => {
     for (const connectors of [['lark', 'email'], ['weixin', 'email']]) {
       const text = assembleConversationPolicy({ connectors });
       assert.match(text, /^## Email$/m);
-      assert.match(text, /Whether a reply waits for the owner's confirmation follows the Soul/);
+      assert.match(text, /A reply to a mail is a draft the owner confirms/);
     }
   });
 
