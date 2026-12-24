@@ -381,47 +381,6 @@ def skipped_sources(manifest) -> dict:
     return skipped
 
 
-async def output_problems(runtime, output_root, sources, *, merging: bool) -> list[str]:
-    """Check the worker's pages against its assigned source catalog.
-
-    Map workers can explain skipped sources. A merge must retain every cited source.
-    Output paths, directories, and frontmatter types are governed by the Skill, not here.
-    """
-    sandbox = runtime.files.sandbox
-    pages, manifest = "", None
-    for entry in await sandbox.list_files(output_root, max_entries=None):
-        content = (await sandbox.read_file_bytes(entry.path)).decode("utf-8", "replace")
-        if entry.path == f"{output_root}/{RESULT_JSON}":
-            try:
-                manifest = json.loads(content)
-            except ValueError:
-                manifest = None
-        elif entry.path.lower().endswith(".md"):
-            pages += content
-    problems = []
-    skipped = {} if merging else skipped_sources(manifest)
-    # Before citation resolution runs a page cites by marker; after it, by link.
-    cited = citations.cited_uris(pages)
-    uncited = [
-        citations.marker(source.number)
-        for source in sources
-        if source.uri not in cited
-        and citations.marker(source.number) not in pages
-        and source.uri not in skipped
-    ]
-    if uncited:
-        problems.append(
-            "No page you wrote cites these assigned sources: "
-            + ", ".join(uncited)
-            + (
-                ". Keep each citation."
-                if merging
-                else ". Cite each or list it under skipped in result.json."
-            )
-        )
-    return problems
-
-
 async def resolve_output_citations(
     runtime, output_root: str, sources: dict[int, citations.Source]
 ) -> None:

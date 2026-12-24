@@ -33,7 +33,6 @@ from vikingbot.compile.page_plan import SourcePlan, TopicCluster
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.pipeline_agent import (
     StoredPageTool,
-    output_problems,
     resolve_output_citations,
     worker_tools,
 )
@@ -97,11 +96,6 @@ SKILL_MD = (
 LLM_WIKI_SCRIPTS = (
     Path(__file__).parents[2] / "openviking/system_assets/compile/example-skills/llm-wiki/scripts"
 )
-
-
-async def give_skill_a_citation_script(pipeline):
-    """No-op: marker citation resolution is enabled uniformly for all resource targets."""
-    return None
 
 
 def skill_file(path, content):
@@ -780,7 +774,6 @@ async def test_cached_map_draft_restores_skipped_sources(pipeline, tmp_path):
 
 
 async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline):
-    await give_skill_a_citation_script(pipeline)
     uri = "viking://resources/source/a b.md"
     pipeline.evidence["source"] = {"uri": uri}
     pipeline.titles = {uri: "One"}
@@ -1575,7 +1568,6 @@ async def test_custom_paths_types_and_final_relink(pipeline):
     await sb.write_file("out-r/d1/d2/b.md", "---\ntype: custom\n---\n\n# B\n")
     await sb.write_file("out-r/架构/认证.md", "---\ntype: custom\n---\n\n# 认证\n")
     await sb.write_file("out-r/index.md", "---\ntype: index\n---\n\n# Index\n")
-    assert await output_problems(pipeline, "out-r", [], merging=False) == []
     docs = [
         Document("d1/d2/a.md", "out-r/d1/d2/a.md"),
         Document("d1/d2/b.md", "out-r/d1/d2/b.md"),
@@ -1596,12 +1588,7 @@ async def test_custom_paths_types_and_final_relink(pipeline):
 @pytest.mark.asyncio
 async def test_worker_rollback_and_citation_checks(pipeline):
     sb = pipeline.files.sandbox
-    await sb.write_file(
-        "out-l/a.md",
-        "---\ntype: entity\n---\n\n# A\n\n[B](b.md) [I](../index.md) [1](viking://resources/a.md).\n",
-    )
     src = {1: citations.Source(1, "viking://resources/a.md", "A")}
-    assert await output_problems(pipeline, "out-l", [src[1]], merging=False) == []
 
     ctx = ToolContext(
         session_key=pipeline.session_key, sandbox_manager=pipeline.loop.sandbox_manager

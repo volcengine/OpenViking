@@ -9,9 +9,7 @@ incremental citations intact.
 from __future__ import annotations
 
 import json
-import posixpath
 import re
-from collections.abc import Iterable
 from dataclasses import dataclass
 
 MARKER = re.compile(r"\[\[\s*s(\d+)\s*\]\]")
@@ -80,39 +78,6 @@ def cited_uris(text: str) -> set[str]:
         for target in link_targets(text)
         if target.startswith("viking://")
     }
-
-
-def resolve_source_links(
-    text: str, sources: Iterable[str], roots: Iterable[str] = (), *, relative: bool = True
-) -> set[str]:
-    """Return the source URIs a page cites, mapping unique relative links to source URIs."""
-    known = set(sources)
-    cited = {uri for uri in cited_uris(text) if uri in known}
-    if not relative:
-        return cited
-    normalized_roots = [root.rstrip("/") for root in roots if root]
-    for target in link_targets(text):
-        path = target.split("#", 1)[0].split("?", 1)[0]
-        if path in cited:
-            continue
-        if path in known:
-            cited.add(path)
-            continue
-        if not path or "://" in path:
-            continue
-        relative_path = posixpath.normpath(path.lstrip("/"))
-        if relative_path in ("", ".") or relative_path.startswith(".."):
-            continue
-        candidates = {
-            f"{root}/{relative_path}"
-            for root in normalized_roots
-            if f"{root}/{relative_path}" in known
-        }
-        if not candidates:
-            candidates = {uri for uri in known if uri.endswith("/" + relative_path)}
-        if len(candidates) == 1:
-            cited.add(candidates.pop())
-    return cited
 
 
 def _label_of(title: str, uri: str) -> str:
@@ -324,7 +289,6 @@ __all__ = [
     "link_targets",
     "marker",
     "resolve",
-    "resolve_source_links",
     "sources_of",
     "strip_sources_section",
     "to_markers",

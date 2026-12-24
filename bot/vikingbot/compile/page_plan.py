@@ -401,14 +401,11 @@ def shard_clusters(
     current: list[dict[str, Any]] = []
     size = 0
     for cluster in clusters:
-        parts = plan_batches([cluster], max_chars, sizes)
-        for part_number, part in enumerate(parts, 1):
+        for part in plan_batches([cluster], max_chars, sizes):
             entry = {
                 "cluster_id": cluster.cluster_id,
                 "topic": part.topic,
                 "documents": list(part.documents),
-                "part": part_number,
-                "parts": len(parts),
             }
             part_size = sum(sizes.get(document, 0) for document in part.documents)
             if current and size + part_size > max_chars:
@@ -535,7 +532,6 @@ def clusters_for(
                     "cluster_id": cluster.cluster_id,
                     "topic": cluster.topic,
                     "documents": documents,
-                    "all_documents": len(cluster.documents),
                 }
             )
     unplanned = [document for document in grouped if plan.assigned(document) is None]

@@ -172,11 +172,12 @@ def test_shards_keep_a_cluster_whole_and_share_cluster_id_when_split():
         TopicCluster(topic="Y", documents=["d"]),
     ]
     shards = shard_clusters(clusters, {"a": 30, "b": 30, "c": 5, "d": 20}, max_chars=40)
-    assert [[(c["topic"], c["part"], c["parts"]) for c in shard] for shard in shards] == [
-        [("X", 1, 2)],
-        [("X", 2, 2)],
-        [("Y", 1, 1)],
+    assert [[(c["topic"], c["documents"]) for c in shard] for shard in shards] == [
+        [("X", ["a"])],
+        [("X", ["b", "c"])],
+        [("Y", ["d"])],
     ]
+    assert all("part" not in c and "parts" not in c for shard in shards for c in shard)
     assert shards[0][0]["cluster_id"] == shards[1][0]["cluster_id"]
     assert shards[0][0]["cluster_id"] != shards[2][0]["cluster_id"]
 
