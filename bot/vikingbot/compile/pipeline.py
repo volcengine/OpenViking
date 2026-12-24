@@ -590,11 +590,11 @@ class Pipeline:
                 manifest = json.loads(raw.decode("utf-8"))
                 continue
             if not path.lower().endswith(".md"):
-                logger.info("Compile ignored non-Markdown worker artifact: {}", path)
+                logger.debug("Compile ignored non-Markdown worker artifact: {}", path)
                 continue
             content = raw.decode("utf-8")
             if not content.strip():
-                logger.info("Compile ignored empty Markdown worker artifact: {}", path)
+                logger.debug("Compile ignored empty Markdown worker artifact: {}", path)
                 continue
             hashes[path] = content_hash(content)
             documents.append(Document(path, entry.path, list(source_refs), summary, manifest=None))
@@ -888,8 +888,8 @@ class Pipeline:
                 "not run on them"
             )
         known = {metadata["uri"] for metadata in self.evidence.values() if metadata.get("uri")}
-        relative = not (self.profile and self.profile.cite_markers)
-        cited = citations.resolve_source_links(text, known, self.request.from_, relative=relative)
+        strict = bool(self.profile and self.profile.cite_markers)
+        cited = citations.resolve_source_links(text, known, self.request.from_, relative=not strict)
         skipped = {}
         for document in self.artifacts:
             skipped.update(skipped_sources(document.manifest))
@@ -902,7 +902,7 @@ class Pipeline:
                 self.warnings.append(
                     f"Source range skipped by a worker: {uri}: {self.skipped_ranges[ref]}"[:400]
                 )
-            elif uri not in skipped and uri not in cited:
+            elif strict and uri not in skipped and uri not in cited:
                 self.status[ref] = "unreferenced"
                 uncited.append(uri)
         for uri, reason in sorted(skipped.items()):

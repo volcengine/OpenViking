@@ -719,10 +719,12 @@ async def test_service_reports_each_source_no_page_cites(pipeline, monkeypatch):
     task = SimpleNamespace(status="running", meta={}, result=None)
     service = compile_service_for_test(pipeline, task)
     await service._run_pipeline("test", pipeline, [pipeline.request.from_[0] + "/one.md"])
-    assert task.status == "completed" and task.result.completion_status == "partial"
-    assert task.result.warnings == [
-        "Sources not cited by any page: viking://resources/source/one.md"
-    ]
+    assert task.status == "completed" and task.result.completion_status is None
+    assert task.result.warnings == []
+
+    pipeline.profile = CompileProfile(map=["write.md"], cite_markers=True)
+    pipeline.check_citations(["# Topic\n"])
+    assert pipeline.warnings == ["Sources not cited by any page: viking://resources/source/one.md"]
 
 
 def test_relative_source_links_require_unique_match_and_marker_skills_stay_strict(pipeline):
