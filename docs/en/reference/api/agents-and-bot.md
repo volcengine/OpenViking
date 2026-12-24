@@ -170,20 +170,21 @@ curl "http://localhost:1933/api/v1/compile/config?compile_name=research-summary"
     },
     "task_first_create_time": 1770000000.0,
     "last_run_time": 1770003600.0,
+    "last_task_id": "cmp_0123456789abcdef",
     "last_triggered_slot": null,
     "next_triggered_slot": "2026-08-02T10:00+08:00"
   }
 }
 ```
 
-**Response fields**: `task_first_create_time` is fixed on creation; `last_run_time` tracks the newest accepted run; `last_triggered_slot` / `next_triggered_slot` apply to scheduled runs only (`next_triggered_slot` is `null` when disabled). Returns `404 NOT_FOUND` if absent.
+**Response fields**: `task_first_create_time` is fixed on creation; `last_run_time` tracks the newest accepted run; `last_task_id` is the task ID of that run (`null` if the configuration has never run or a legacy configuration has no recorded task ID); `last_triggered_slot` / `next_triggered_slot` apply to scheduled runs only (`next_triggered_slot` is `null` when disabled). Returns `404 NOT_FOUND` if absent.
 **SDK**: HTTP only.
 
 ### Update Compile Configuration
 
 `POST /api/v1/compile/config/update` · Auth: `Owner or saved executor`
 
-Replaces mutable settings for an existing configuration without starting a run or resetting `task_first_create_time` / `last_run_time`. Keeping `from`, `to`, and `skill` unchanged skips directory permission revalidation.
+Replaces mutable settings for an existing configuration without starting a run or resetting `task_first_create_time`, `last_run_time`, or `last_task_id`. Keeping `from`, `to`, and `skill` unchanged skips directory permission revalidation.
 
 **Incremental baseline**
 
@@ -240,6 +241,7 @@ curl -X POST http://localhost:1933/api/v1/compile/config/update \
     },
     "task_first_create_time": 1770000000.0,
     "last_run_time": 1770003600.0,
+    "last_task_id": "cmp_0123456789abcdef",
     "last_triggered_slot": null,
     "next_triggered_slot": null
   }
@@ -293,6 +295,7 @@ curl "http://localhost:1933/api/v1/compile/configs?scope=user&limit=20" \
         },
         "task_first_create_time": 1770000000.0,
         "last_run_time": 1770003600.0,
+        "last_task_id": "cmp_0123456789abcdef",
         "last_triggered_slot": null,
         "next_triggered_slot": "2026-08-02T10:00+08:00",
         "owner_user_id": "alice",
