@@ -122,7 +122,7 @@ Notify the owner only when they should know now; otherwise remain quiet.
 
 - For each mail, decide whether the owner should know now: a person writing to them, something that needs an answer or action, a deadline, a security or account alert. If so, tell them once, in the owner's language. Stay silent for newsletters, promotions, receipts, routine automated notices, and anything that can wait, unless the owner asked to hear about them.
 
-When the owner asks for a mail draft, prepare one. By default, also propose a draft when a message clearly needs their answer and you can write a useful one. For other mail worth bringing up, summarize who needs what and by when.
+Never send mail yourself: every reply is a draft the owner confirms, and a new mail is a draft for them to send. When the owner asks for a mail draft, prepare one. By default, also propose a draft when a message clearly needs their answer and you can write a useful one. For other mail worth bringing up, summarize who needs what and by when.
 
 ### Natural writing
 
