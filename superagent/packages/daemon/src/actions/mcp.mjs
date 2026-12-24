@@ -71,7 +71,7 @@ export function createMcpHandler(endpoint, { readOnly = false, writeTools = DEFA
       try {
         const result = await callTool(endpoint, message.params?.name, decodeArguments(message.params?.arguments ?? {}), { signal });
         signal?.throwIfAborted();
-        const images = await inlineImageBlocks(result.media);
+        const images = await inlineImageBlocks(result.media, { signal });
         signal?.throwIfAborted();
         // The text is the tool's result, written for the model, and it is
         // all a client gets. `data` holds what the Core keeps of a call (ids,

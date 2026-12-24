@@ -6,12 +6,13 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { McpClient, StdioTransport } from '@earendil-works/pi-mcp';
 import { createMcpHandler, serveMcp } from '../src/actions/mcp.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
+import { inlineImageBlocks } from '../src/inline-images.mjs';
 
 const mcpPath = fileURLToPath(new URL('../src/actions/mcp.mjs', import.meta.url));
 const deferred = () => Promise.withResolvers();
@@ -158,4 +159,99 @@ test('a failed tools/list returns a correlated error and does not kill other req
   });
   assert.equal(responses.find(({ id }) => id === 1).error.code, -32603);
   assert.deepEqual(responses.find(({ id }) => id === 2).result, {});
+});
+
+
+test('MCP cancellation and client timeout remove queued image work after Core replies', { timeout: 10_000 }, async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-image-cancel-'));
+  const socketPath = localSocketPath(root);
+  const media = (name, width) => {
+    const bytes = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="1"></svg>`);
+    const file = path.join(root, name);
+    fs.writeFileSync(file, bytes);
+    return { path: file, name, mime_type: 'image/svg+xml', size: bytes.length };
+  };
+  const wide = media('wide.svg', 2001);
+  const queued = media('queued.svg', 1);
+  const fresh = media('fresh.svg', 1);
+  const gate = deferred();
+  const started = deferred();
+  let workers = 0;
+  const held = { resizer: async () => async () => {
+    if (++workers === 2) started.resolve();
+    await gate.promise;
+    return null;
+  } };
+  const busy = [inlineImageBlocks([wide], held), inlineImageBlocks([wide], held)];
+  const server = http.createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    const { tool } = JSON.parse(body);
+    response.end(JSON.stringify({ ok: true, result: { text: tool, media: [tool === 'fresh' ? fresh : queued] } }));
+  });
+  const input = new PassThrough();
+  let receive;
+  let closed;
+  const finished = new Map();
+  const handle = createMcpHandler({ socketPath, authority: 'fixture', client: 'test' });
+  const serving = serveMcp({ input, output: { write: (line) => receive?.(JSON.parse(line)) },
+    handle: async (message, context) => {
+      try { return await handle(message, context); }
+      finally { finished.get(message.params?.name)?.resolve(); }
+    },
+  });
+  // Real client deadlines/cancellation and LF framing, in the same process so
+  // deterministic resizers can occupy the actual module's shared two slots.
+  const client = new McpClient({ clientInfo: { name: 'image-cancel-test', version: '1' }, requestTimeoutMs: 3_000 });
+  const transport = {
+    start: async () => {},
+    send: async (message) => { input.write(JSON.stringify(message) + '\n'); },
+    close: async () => { input.end(); await serving; closed?.(); },
+    onMessage: (listener) => { receive = listener; return () => { receive = null; }; },
+    onError: () => () => {},
+    onClose: (listener) => { closed = listener; return () => { closed = null; }; },
+  };
+  t.after(async () => {
+    gate.resolve();
+    await Promise.allSettled(busy);
+    await client.close();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  await started.promise;
+  await new Promise((resolve) => server.listen(socketPath, resolve));
+  await client.connect(transport);
+  const originalRequest = http.request;
+  let coreRead;
+  t.mock.method(http, 'request', (...args) => {
+    const end = coreRead;
+    const request = originalRequest(...args);
+    request.once('response', (response) => response.once('end', () => end?.resolve()));
+    return request;
+  });
+  const originalRead = fs.readFileSync;
+  let queuedReads = 0;
+  t.mock.method(fs, 'readFileSync', (filename, ...args) => {
+    if (filename === queued.path) queuedReads += 1;
+    return originalRead(filename, ...args);
+  });
+  for (const mode of ['cancel', 'timeout']) {
+    coreRead = deferred();
+    const complete = deferred();
+    finished.set(mode, complete);
+    const controller = new AbortController();
+    const call = client.callTool(mode, {}, { signal: controller.signal, timeoutMs: mode === 'timeout' ? 1_000 : 3_000 });
+    const rejected = assert.rejects(call, mode === 'timeout' ? /timed out|timeout/i : /abort/i);
+    await coreRead.promise;
+    await new Promise(setImmediate); // Core's body has reached the handler; both image slots remain held.
+    if (mode === 'cancel') controller.abort();
+    await rejected;
+    await complete.promise; // Adapter cleanup must finish before either resize is released.
+    assert.equal(queuedReads, 0);
+  }
+  const next = client.callTool('fresh', {});
+  gate.resolve();
+  assert.equal((await next).content[1].type, 'image');
+  assert.equal(queuedReads, 0, 'old requests must not read queued images after fresh work resumes');
 });
