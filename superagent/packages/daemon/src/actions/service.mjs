@@ -14,6 +14,7 @@ import { OVUnavailableError } from '../ov-connection.mjs';
 import { OVSessionClient } from '../ov-session-context.mjs';
 import { OVHistoryReader } from './ov-history.mjs';
 import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
+import { OV_NIGHTLY_INBOX_JOB, OV_NIGHTLY_INBOX_TIMER_ID } from '../ov-nightly-inbox.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
@@ -1259,7 +1260,7 @@ export class ActionService {
   // decision_id is the freshness fence, as on any action; the checks below are
   // on the input the operation carries out, response_to_id (decision_id when
   // left out), so an owner request someone else wrote after still works.
-  ownerOrTimerDecision(input, caller) {
+  ownerOrTimerDecision(input, caller, { allowNightlyInbox = false } = {}) {
     let fence;
     try {
       fence = this.fence(input, caller);
@@ -1275,6 +1276,14 @@ export class ActionService {
     }
     if (this.isTimerReminder(row)) {
       const envelope = JSON.parse(row.event_json);
+      if (allowNightlyInbox
+        && envelope.connector === 'timer'
+        && envelope.subject?.id === OV_NIGHTLY_INBOX_TIMER_ID
+        && envelope.data?.timer?.system_job === OV_NIGHTLY_INBOX_JOB
+        && Number.isSafeInteger(envelope.data?.timer?.scheduled_time_ms)
+        && row.event_id === `ov-nightly-inbox:${envelope.data.timer.scheduled_time_ms}`) {
+        return { row, nightlyInbox: true };
+      }
       const occurrence = envelope.data?.timer?.occurrence_id;
       const check = envelope.connector === 'timer' && typeof occurrence === 'string'
         ? this.timers?.getOccurrenceCheck(occurrence) : null;
@@ -2906,7 +2915,8 @@ export class ActionService {
   // One text file in OpenViking (the soul, notes), written whole or appended to,
   // or a resource move under viking://~/resources/ when move_from is passed.
   async openvikingWrite(input, caller) {
-    const { row, check } = this.ownerOrTimerDecision(input, caller);
+    const isMove = Boolean(input.move_from) && input.content === undefined;
+    const { row, check, nightlyInbox } = this.ownerOrTimerDecision(input, caller, { allowNightlyInbox: isMove });
     if (input.move_from) {
       if (input.content !== undefined) {
         throw blocked('invalid_input', 'Pass either content (to write) or move_from (to move), not both.');
@@ -2914,9 +2924,16 @@ export class ActionService {
       if (check) {
         throw blocked('owner_required', 'Moving an OpenViking resource requires an authenticated owner request.');
       }
-      const event = normalizeEvent(JSON.parse(row.event_json));
-      if (event.external) {
-        throw blocked('external_chat_forbidden', 'Moving OpenViking resources is not allowed in external chats.');
+      if (nightlyInbox) {
+        const normalizedFrom = normalizeOVUri(input.move_from);
+        if (!/^viking:\/\/(?:~|user\/[^/]+)\/resources\/inbox\/.+/.test(normalizedFrom)) {
+          throw blocked('invalid_input', 'Nightly inbox organization may only move items out of viking://~/resources/inbox/.');
+        }
+      } else {
+        const event = normalizeEvent(JSON.parse(row.event_json));
+        if (event.external) {
+          throw blocked('external_chat_forbidden', 'Moving OpenViking resources is not allowed in external chats.');
+        }
       }
       caller.trace.invoked = true;
       return await this.ovToolClient().moveResource({ from_uri: input.move_from, to_uri: input.uri });

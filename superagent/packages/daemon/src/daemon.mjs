@@ -59,6 +59,7 @@ import { loadSoul, rolePrompt } from './conversation-policy.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
 import { Onboarding } from './onboarding.mjs';
 import { OVTimerRepository } from './ov-timers.mjs';
+import { OVNightlyInboxScheduler } from './ov-nightly-inbox.mjs';
 import { updateRuntimePreference } from './runtime-preference.mjs';
 import {
   MeetingPlugin,
@@ -101,6 +102,7 @@ export class PersonalAgentDaemon {
     this.meeting = null;
     this.timers = null;
     this.timerConnector = null;
+    this.ovNightlyInbox = null;
     this.liveness = null;
     this.roster = null;
     this.chatNames = null;
@@ -639,6 +641,14 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'timer' }),
         occurrenceCheckDelayMs: this.config.timerOccurrenceCheckDelayMs,
       });
+      if (this.ovTools) {
+        this.ovNightlyInbox = new OVNightlyInboxScheduler({
+          ovTools: this.ovTools,
+          store: this.store,
+          submitEvent: (event) => this.harness.handleConnectorEvent(event),
+          logger: this.logger.child({ component: 'ov-nightly-inbox' }),
+        });
+      }
       void this.meeting.start().catch((error) => {
         this.logger.warn('meeting_plugin_start_failed', { error: safeError(error) });
       });
@@ -1221,6 +1231,7 @@ export class PersonalAgentDaemon {
       this.profileCheckTimer = null;
       this.larkMessageEdits?.stop();
       this.timerConnector?.stop();
+      this.ovNightlyInbox?.stop();
       this.ovContext?.stop();
       this.maintenanceTimer = null;
       registerNameResolver(null);

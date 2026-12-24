@@ -14,6 +14,11 @@ import {
   OVToolClient,
 } from '../src/ov-tools.mjs';
 import { executeOVCommand } from '../src/ov-commands.mjs';
+import {
+  OVNightlyInboxScheduler,
+  buildNightlyInboxEvent,
+  computeInboxFingerprint,
+} from '../src/ov-nightly-inbox.mjs';
 import { parseCommand } from '../src/commands.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { normalizeEvent } from '../src/event.mjs';
@@ -893,5 +898,143 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
       }, { authority }),
       (err) => err.code === 'invalid_input',
     );
+  });
+
+  it('OVNightlyInboxScheduler light-probes inbox/ before waking Agent: skips <3, skips unchanged, triggers on >=3 changed items, and handles errors', async (t) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-nightly-sched-'));
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const store = new Store(path.join(tmp, 'state.db'));
+    t.after(() => store.close());
+
+    let mockEntries = [
+      { uri: 'viking://~/resources/inbox/a', isDir: true, tags: ['topic=k8s'] },
+      { uri: 'viking://~/resources/inbox/b', isDir: true, tags: ['topic=k8s'] },
+    ];
+    let shouldFail = false;
+    const submitted = [];
+    const ovTools = {
+      async list() {
+        if (shouldFail) throw new Error('OV offline');
+        return { data: { entries: mockEntries } };
+      },
+    };
+    const scheduler = new OVNightlyInboxScheduler({
+      ovTools,
+      store,
+      submitEvent: async (ev) => { submitted.push(ev); },
+      timezone: 'Asia/Shanghai',
+      autoStart: false,
+    });
+
+    // 1. < 3 items -> skipped (0 LLM wakeups)
+    const r1 = await scheduler.runOnce({ scheduledTimeMs: 1_700_000_000_000, nowMs: 1_700_000_000_000 });
+    assert.equal(r1.triggered, false);
+    assert.equal(r1.reason, 'below_threshold');
+    assert.equal(submitted.length, 0);
+
+    // 2. >= 3 items (ignoring .abstract.md/.overview.md) -> triggers once and persists fingerprint
+    mockEntries = [
+      { uri: 'viking://~/resources/inbox/a', isDir: true, tags: ['topic=k8s'] },
+      { uri: 'viking://~/resources/inbox/b', isDir: true, tags: ['topic=k8s'] },
+      { uri: 'viking://~/resources/inbox/c', isDir: true, tags: ['topic=k8s'] },
+      { uri: 'viking://~/resources/inbox/.abstract.md', isDir: false },
+    ];
+    const r2 = await scheduler.runOnce({ scheduledTimeMs: 1_700_086_400_000, nowMs: 1_700_086_400_000 });
+    assert.equal(r2.triggered, true);
+    assert.equal(r2.count, 3);
+    assert.equal(submitted.length, 1);
+    assert.equal(submitted[0].connector, 'timer');
+    assert.equal(submitted[0].data.timer.system_job, 'ov_nightly_inbox');
+    assert.equal(submitted[0].id, 'ov-nightly-inbox:1700086400000');
+
+    // 3. Same inbox state next night -> skipped (unchanged fingerprint)
+    const r3 = await scheduler.runOnce({ scheduledTimeMs: 1_700_172_800_000, nowMs: 1_700_172_800_000 });
+    assert.equal(r3.triggered, false);
+    assert.equal(r3.reason, 'unchanged');
+    assert.equal(submitted.length, 1);
+
+    // 4. New item added -> fingerprint changes -> triggers again
+    mockEntries = [
+      ...mockEntries,
+      { uri: 'viking://~/resources/inbox/d', isDir: true, tags: ['topic=rust'] },
+    ];
+    assert.notEqual(computeInboxFingerprint(mockEntries), r2.fingerprint);
+    const r4 = await scheduler.runOnce({ scheduledTimeMs: 1_700_259_200_000, nowMs: 1_700_259_200_000 });
+    assert.equal(r4.triggered, true);
+    assert.equal(r4.count, 4);
+    assert.equal(submitted.length, 2);
+
+    // 5. Probe failure -> skipped gracefully without throwing
+    shouldFail = true;
+    const r5 = await scheduler.runOnce({ scheduledTimeMs: 1_700_345_600_000, nowMs: 1_700_345_600_000 });
+    assert.equal(r5.triggered, false);
+    assert.equal(r5.reason, 'probe_failed');
+  });
+
+  it('ActionService nightly inbox timer event allows only inbox/ moves and stay_silent; blocks outside moves, file writes, and add_resource', async (t) => {
+    const ov = await makeFakeOVServer(t);
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-nightly-auth-'));
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const store = new Store(path.join(tmp, 'state.db'));
+    t.after(() => store.close());
+    const authority = 'auth_nightly_test';
+    store.initializeCognition('pi', authority);
+
+    const scheduledTimeMs = 1_700_086_400_000;
+    const nightlyRaw = buildNightlyInboxEvent({ scheduledTimeMs, nowMs: scheduledTimeMs, count: 3 });
+    const ingested = store.ingest(normalizeEvent(nightlyRaw)).inbound;
+    const nightlyRow = store.db.prepare('SELECT seq, event_id FROM connector_events WHERE seq = ?').get(ingested.seq);
+
+    const service = new ActionService({
+      config: { workspace: tmp, dataDir: tmp, openVikingConfigPath: ov.configPath, connectors: ['lark'] },
+      store,
+      logger: { info() {}, warn() {}, error() {}, debug() {} },
+      connectors: { isOwner: () => false, owner: () => ({ id: 'ou_owner', name: 'Owner' }), manifests: () => [] },
+      hasTurnInput: (seq) => seq === nightlyRow.seq,
+    });
+
+    // 1. Moving an item OUT of inbox/ succeeds
+    const moved = await service.call('openviking_write', {
+      move_from: 'viking://~/resources/inbox/k8s-a',
+      uri: 'viking://~/resources/k8s/k8s-a',
+      decision_id: nightlyRow.event_id,
+    }, { authority });
+    assert.equal(moved.data.to_uri, 'viking://~/resources/k8s/k8s-a');
+
+    // 2. Moving an item OUTSIDE inbox/ is blocked
+    await assert.rejects(
+      () => service.call('openviking_write', {
+        move_from: 'viking://~/resources/k8s/existing',
+        uri: 'viking://~/resources/other/existing',
+        decision_id: nightlyRow.event_id,
+      }, { authority }),
+      (err) => err.code === 'invalid_input',
+    );
+
+    // 3. Writing text content (e.g. SOUL.md) is blocked (ownerOrTimerDecision does not authorize)
+    await assert.rejects(
+      () => service.call('openviking_write', {
+        uri: 'viking://~/resources/SOUL.md',
+        content: 'pwned',
+        decision_id: nightlyRow.event_id,
+      }, { authority }),
+      (err) => err.code === 'inactive_occurrence',
+    );
+
+    // 4. Adding a resource is blocked
+    await assert.rejects(
+      () => service.call('openviking_add_resource', {
+        url: 'https://example.com/doc',
+        decision_id: nightlyRow.event_id,
+      }, { authority }),
+      (err) => err.code === 'inactive_occurrence',
+    );
+
+    // 5. Finishing silently with stay_silent succeeds cleanly
+    const silent = await service.call('stay_silent', {
+      decision_id: nightlyRow.event_id,
+      reason: 'Organized 3 k8s items into viking://~/resources/k8s/',
+    }, { authority });
+    assert.equal(silent.data.silent, true);
   });
 });
