@@ -283,6 +283,39 @@ class TestExtractBookmarks:
 class TestConvertLocalBookmarks:
     """Test bookmark injection behavior in local PDF conversion."""
 
+    def test_local_pdf_prefers_single_glyph_actual_text_for_radicals(self, tmp_path):
+        from tests.parse.test_parser_config_wiring import write_pdf_stream
+
+        # Reproduce Chromium's radical mappings for 门 and 户. Only the first
+        # occurrence of B has an unambiguous single-glyph replacement.
+        cmap = (
+            b"begincmap 1 begincodespacerange <00> <FF> endcodespacerange "
+            b"3 beginbfchar <41> <2ED4> <42> <2F3E> <43> <6587> endbfchar endcmap"
+        )
+        path = tmp_path / "portal.pdf"
+        write_pdf_stream(
+            path,
+            b"BT /F1 12 Tf 20 TL 50 750 Td "
+            b"/P <</MCID 0>> BDC (A) Tj /Span <</ActualText <FEFF6237>>> BDC (B) Tj EMC EMC "
+            b"T* (AB) Tj "
+            b"T* /Span <</ActualText <FEFF6237>>> BDC (AB) Tj EMC "
+            b"T* /Span <</ActualText <FEFF623795E8>>> BDC (B) Tj EMC "
+            b"T* /Span <</ActualText <FEFFD800>>> BDC (B) Tj EMC "
+            b"T* /Span <</ActualText <FEFF6237>>> BDC (C) Tj EMC ET",
+            cmap,
+        )
+
+        markdown, _ = PDFParser()._convert_local_sync(path, storage=MagicMock())
+        assert markdown.splitlines() == [
+            "<!-- Page 1 -->",
+            "门户",
+            "门戶",
+            "门戶",
+            "戶",
+            "戶",
+            "文",
+        ]
+
     @pytest.mark.asyncio
     async def test_convert_local_keeps_multiline_cells_in_one_table_row(self):
         parser = PDFParser()

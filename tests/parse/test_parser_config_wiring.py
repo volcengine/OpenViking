@@ -18,14 +18,21 @@ def write_text_pdf(path: Path, lines: list[str]) -> None:
     stream = (
         "BT /F1 12 Tf 20 TL 50 750 Td " + " T* ".join(f"({line}) Tj" for line in lines) + " ET"
     ).encode("ascii")
+    write_pdf_stream(path, stream)
+
+
+def write_pdf_stream(path: Path, stream: bytes, cmap: bytes = b"") -> None:
+    to_unicode = b" /ToUnicode 6 0 R" if cmap else b""
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] "
         b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica" + to_unicode + b" >>",
         b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
     ]
+    if cmap:
+        objects.append(b"<< /Length %d >>\nstream\n" % len(cmap) + cmap + b"\nendstream")
     payload = bytearray(b"%PDF-1.4\n")
     offsets = [0]
     for index, obj in enumerate(objects, 1):
