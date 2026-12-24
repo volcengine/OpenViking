@@ -49,6 +49,7 @@ from vikingbot.compile.page_plan import (
     split_oversize_pages,
 )
 from vikingbot.compile.pipeline_agent import (
+    LONG_WRITE_GUIDANCE,
     InvalidDraft,
     WorkerTurnBudget,
     skipped_sources,
@@ -297,8 +298,8 @@ class Pipeline:
                     # A cut reply is not kept, so the worker resumes after its last tool result
                     # and repeats the step that was cut with a smaller reply.
                     notice = (
-                        "Your previous response was cut off by the output limit. Continue with "
-                        "one write_file or edit_file call per response."
+                        "Your previous response was cut off by the output limit. "
+                        + LONG_WRITE_GUIDANCE
                         if registry.get("write_file") is not None
                         else "Your previous response was cut off by the output limit. Return a "
                         "shorter valid JSON object."

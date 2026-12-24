@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from copy import copy
 
 from openviking.core.namespace import classify_uri
+from openviking.utils.token_estimation import estimate_text_tokens
 from vikingbot.agent.tools.base import Tool
 from vikingbot.agent.tools.compile import CompileChildTool, CompileImageReadTool
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
@@ -23,6 +24,13 @@ from vikingbot.compile.renderer import (
     validate_resource_markdown,
 )
 from vikingbot.compile.skill_resources import EvidenceReader
+
+LONG_WRITE_GUIDANCE = (
+    "Write only the next one or two Markdown sections per tool call. For a new long page, "
+    "write its first sections with a unique temporary end marker. Then use edit_file to replace "
+    "the marker with the next sections and the marker. Remove it in the last edit. "
+    "Do not regenerate the whole page or omit facts just to fit a single tool call. "
+)
 
 
 class InvalidDraft(ValueError):
@@ -463,6 +471,9 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     inputs = data.get("inputs", [])
     documents = data.get("documents", [])
     drafts = [await sandbox.read_file(doc["workspace_path"]) for doc in documents]
+    if stage == "reduce" and sum(map(estimate_text_tokens, drafts)) >= 25_000:
+        system += "\nFor each long output page, write it in sections from the start. "
+        system += LONG_WRITE_GUIDANCE
     markers = uses_markers(runtime)
     numbered = assigned_sources(runtime, inputs, drafts) if markers or inputs else {}
     sources = (

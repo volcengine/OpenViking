@@ -85,8 +85,7 @@ async def run(runtime, node, groups):
         A level that does not reduce the page count has reached a stable result and is accepted.
         """
         documents = group.documents
-        if len(documents) == 1 and runtime.profile and runtime.profile.map:
-            # A declared Skill has its Map workers write finished pages.
+        if len(documents) <= 1 and group.group_id != "all" and not group.target_uris:
             return documents
         limit = runtime.limits.merge_batch_tokens
         sizes = {}
