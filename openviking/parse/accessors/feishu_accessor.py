@@ -34,7 +34,7 @@ from openviking_cli.exceptions import InvalidArgumentError, OpenVikingError
 from openviking_cli.utils.logger import get_logger
 
 from .base import DataAccessor, LocalResource, SourceType
-from .feishu_retry import call_feishu, call_feishu_async, default_app_id, run_feishu_sync
+from .feishu_retry import call_feishu, call_feishu_async, feishu_execution_enabled, run_feishu_sync
 from .feishu_session import FeishuAccessContext, FeishuApiSession, normalize_lark_file
 from .mime_types import get_preferred_extension
 
@@ -1981,8 +1981,7 @@ class FeishuAccessor(DataAccessor):
             )
 
     def _adaptive_identity(self):
-        app_id = default_app_id()
-        if app_id is None:
+        if not feishu_execution_enabled():
             return {}
         session = self._require_session()
         if session.tenant_access_token:
@@ -1990,9 +1989,8 @@ class FeishuAccessor(DataAccessor):
         credentials = session.application_credentials()
         from .feishu_auth import configured_feishu_app_ids
 
-        if credentials.app_id != app_id or app_id not in configured_feishu_app_ids(
-            session.context.config
-        ):
+        app_id = credentials.app_id
+        if app_id not in configured_feishu_app_ids(session.context.config):
             return {}
         identity: dict[str, Any] = {"domain": credentials.domain, "app_id": app_id}
         if session.context.config.max_qps:

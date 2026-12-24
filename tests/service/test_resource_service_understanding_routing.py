@@ -472,65 +472,34 @@ async def test_preflight_requires_a_boolean(monkeypatch, value):
 
 
 @pytest.mark.parametrize(
-    "options,expected",
-    [
-        ({"feishu_access_token": "token"}, None),
-        ({"lark_file": {"tenant_access_token": "tenant"}}, None),
-    ],
+    "options",
+    [{"feishu_access_token": "token"}, {"lark_file": {"tenant_access_token": "tenant"}}],
 )
-async def test_explicit_tokens_do_not_receive_adaptive_proof(monkeypatch, options, expected):
+async def test_explicit_tokens_are_persisted_privately(monkeypatch, options):
     config = FeishuConfig(app_id="configured-app", app_secret="secret")
     result = await _plan_feishu_source(
         _make_feishu_policy_service(monkeypatch, config),
         options,
         "https://example.feishu.cn/docx/doc",
     )
-    assert result.task_auth.get("feishu_default_app") == expected
-    assert "feishu_default_app" not in result.processor_args
     assert "token" not in str(result.processor_args)
     assert "tenant" not in str(result.processor_args)
 
 
-async def test_environment_default_application_is_marked(monkeypatch):
+async def test_default_application_does_not_persist_flow_control_state(monkeypatch):
     monkeypatch.setenv("FEISHU_APP_ID", "environment-app")
     monkeypatch.setenv("FEISHU_APP_SECRET", "secret")
     result = await _plan_feishu_source(
         _make_feishu_policy_service(monkeypatch), {}, "https://example.feishu.cn/docx/doc"
     )
-    assert result.task_auth["feishu_default_app"] == "environment-app"
+    assert result.task_auth == {}
+    legacy = {"provider": "feishu_default", "feishu_default_app": "old-app"}
+    assert ResourceService()._restore_source_task_auth(
+        SimpleNamespace(watch_interval=0, skip_watch_management=False), legacy
+    ) == ({}, None)
 
 
-@pytest.mark.parametrize(
-    "selected,expected",
-    [(None, "app-a"), ("app-a", "app-a"), ("app-b", "app-b"), ("outside", None)],
-)
-async def test_configured_application_list_controls_adaptive_membership(
-    monkeypatch, selected, expected
-):
-    config = FeishuConfig(app_id=["app-a", "app-b"], app_secret="default-secret")
-    if selected:
-        monkeypatch.setattr(
-            "openviking.parse.accessors.feishu_auth.application_auth_state_for_request",
-            lambda **_: {
-                "provider": "feishu_application",
-                "app_id": selected,
-                "auth_source": "client_assertion",
-            },
-        )
-    options = {"feishu_app_id": selected} if selected else {}
-    result = await _plan_feishu_source(
-        _make_feishu_policy_service(monkeypatch, config),
-        options,
-        "https://example.feishu.cn/docx/doc",
-    )
-    assert result.task_auth.get("feishu_default_app") == expected
-    assert "feishu_default_app" not in result.processor_args
-    if selected:
-        assert result.task_auth["app_id"] == selected
-        assert "feishu_app_id" not in result.processor_args
-
-
-async def test_normalized_request_application_gets_its_configured_bucket(monkeypatch):
+async def test_normalized_request_application_is_persisted(monkeypatch):
     from openviking.parse.accessors import feishu_auth
 
     binding = feishu_auth.FeishuClientAssertionBinding(
@@ -542,15 +511,11 @@ async def test_normalized_request_application_gets_its_configured_bucket(monkeyp
         {"feishu_app_id": " app-b "},
     )
     assert result.task_auth["app_id"] == "app-b"
-    assert result.task_auth["feishu_default_app"] == "app-b"
 
 
 def test_listed_application_identity_is_accepted_and_removed_identity_is_rejected(monkeypatch):
     from openviking.parse.accessors import feishu_auth
-    from openviking.parse.accessors.feishu_retry import (
-        feishu_execution_scope,
-        feishu_identity_scope,
-    )
+    from openviking.parse.accessors.feishu_retry import feishu_execution_scope
 
     binding = feishu_auth.FeishuClientAssertionBinding(
         SimpleNamespace(retrieve_token=lambda _: SimpleNamespace(value="assertion")), "runtime"
@@ -560,7 +525,8 @@ def test_listed_application_identity_is_accepted_and_removed_identity_is_rejecte
     accessor = FeishuAccessor()._new_operation(
         "https://example.feishu.cn/docx/doc", config=config, auth_options={"feishu_app_id": "app-b"}
     )
-    with feishu_execution_scope(), feishu_identity_scope("app-b"):
+    assert accessor._adaptive_identity() == {}
+    with feishu_execution_scope():
         assert accessor._adaptive_identity() == {"domain": config.domain, "app_id": "app-b"}
         config.app_id = ["app-a"]
         assert accessor._adaptive_identity() == {}

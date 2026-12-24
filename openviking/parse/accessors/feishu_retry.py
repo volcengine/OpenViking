@@ -19,7 +19,6 @@ from openviking_cli.utils.config.parser_config import FEISHU_API_PATTERNS
 FEISHU_RETRY_SECONDS = 60.0
 FEISHU_BACKOFF_RETRIES = 3
 _execution: ContextVar["_Execution | None"] = ContextVar("feishu_execution", default=None)
-_identity: ContextVar[str | None] = ContextVar("feishu_default_identity", default=None)
 _registry_lock = threading.Lock()
 _registry: dict[tuple[str, str, str], "_Bucket"] = {}
 _last_sweep = 0.0
@@ -39,13 +38,8 @@ def feishu_execution_scope():
         _execution.reset(token)
 
 
-@contextmanager
-def feishu_identity_scope(app_id: str | None):
-    token = _identity.set(app_id if isinstance(app_id, str) and app_id else None)
-    try:
-        yield
-    finally:
-        _identity.reset(token)
+def feishu_execution_enabled():
+    return _execution.get() is not None
 
 
 async def run_feishu_sync(func, *args, **kwargs):
@@ -173,7 +167,7 @@ class _Bucket:
 def _borrow(request, domain, app_id, max_qps=None):
     global _last_sweep
     execution = _execution.get()
-    if execution is None or not app_id or app_id != _identity.get():
+    if execution is None or not app_id:
         yield None
         return
     group, rate = _quota(request, max_qps)
@@ -324,8 +318,3 @@ async def call_feishu_async(invoke, request, *, domain="", app_id=None, max_qps=
             if delay:
                 await asyncio.sleep(delay)
         return attempt.result()
-
-
-def default_app_id():
-    """Return trusted identity only inside server-created execution context."""
-    return _identity.get() if _execution.get() is not None else None

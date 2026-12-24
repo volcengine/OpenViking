@@ -129,11 +129,9 @@ async def run_watch_now(monkeypatch, resource_service, watch_vfs, task):
     assert await manager.trigger(task.task_id)
 
 
-@pytest.mark.parametrize(
-    "selected,expected", [("configured-app", "configured-app"), ("outside", None)]
-)
-async def test_watch_refresh_marks_only_configured_applications(
-    monkeypatch, resource_service, request_context, selected, expected
+@pytest.mark.parametrize("selected", ["configured-app", "outside"])
+async def test_watch_refresh_preserves_only_application_credentials(
+    monkeypatch, resource_service, request_context, selected
 ):
     from openviking_cli.utils.config.parser_config import FeishuConfig
     from tests.parse.test_feishu_unified_import import _runtime_config_manager
@@ -163,7 +161,11 @@ async def test_watch_refresh_marks_only_configured_applications(
         watch_interval=30,
         feishu_app_id=selected,
     )
-    assert source_plan.await_args.kwargs["watch_auth_state"].get("feishu_default_app") == expected
+    assert source_plan.await_args.kwargs["watch_auth_state"] == {
+        "provider": "feishu_application",
+        "app_id": selected,
+        "auth_source": "client_assertion",
+    }
 
 
 def disable_task_tracker(monkeypatch: pytest.MonkeyPatch) -> None:

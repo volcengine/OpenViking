@@ -88,7 +88,7 @@ def test_backoff_budget_without_a_bucket(backoff, uri, managed):
     calls = []
     failed = response(99991400, 400)
     identity = {"domain": "https://open.feishu.cn", "app_id": "test-app"} if managed else {}
-    with module.feishu_execution_scope(), module.feishu_identity_scope("test-app"):
+    with module.feishu_execution_scope():
         assert (
             module.call_feishu(lambda: calls.append(1) or failed, request(uri=uri), **identity)
             is failed
@@ -160,7 +160,7 @@ def test_managed_identity_uses_one_shared_bucket_without_extra_backoff(monkeypat
     quotas = {"drive.v1.media.download": 2.5} if configured else {}
     req = request(uri="/open-apis/drive/v1/medias/media/download") if configured else request()
     failed = response(99991400, 400, {"x-ogw-ratelimit-reset": "120"})
-    with module.feishu_execution_scope(), module.feishu_identity_scope("configured-app"):
+    with module.feishu_execution_scope():
         assert (
             module.call_feishu(
                 lambda: failed,
@@ -279,7 +279,7 @@ def test_sdk_prepared_token_and_authentication_interruption(
 
     monkeypatch.setattr(Transport, "execute", execute)
     monkeypatch.setattr(AdaptiveRateLimiter, "acquire", acquire)
-    with module.feishu_execution_scope(), module.feishu_identity_scope("test-app"):
+    with module.feishu_execution_scope():
         with module._borrow(
             req, "https://open.feishu.cn", "test-app", accessor._get_config().max_qps
         ) as limiter:
@@ -408,7 +408,7 @@ async def test_post_admission_state_is_checked_before_invoking(
         return invoke()
 
     error = ResourceExhaustedError if interruption == "limited" else asyncio.CancelledError
-    with module.feishu_execution_scope(), module.feishu_identity_scope("server-app"):
+    with module.feishu_execution_scope():
         with pytest.raises(error):
             if asynchronous:
                 await module.call_feishu_async(

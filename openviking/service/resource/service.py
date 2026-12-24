@@ -996,55 +996,52 @@ class ResourceService:
 
                 internal_kwargs[PREPARED_FILE_ID_ARG] = msg.understanding_file_id
             try:
-                from openviking.parse.accessors.feishu_retry import feishu_identity_scope
-
-                with feishu_identity_scope((task_auth or {}).get("feishu_default_app")):
-                    async with feishu_auth_scope(
-                        self._connector,
+                async with feishu_auth_scope(
+                    self._connector,
+                    path=msg.path,
+                    ctx=ctx,
+                    args=internal_kwargs,
+                    state=task_auth,
+                    prepared=(
+                        msg.understanding_response_id is not None
+                        or msg.understanding_file_id is not None
+                        or bool(internal_kwargs.get("understanding_response_id"))
+                    ),
+                ) as auth_state:
+                    auth_kwargs, watch_auth_state = self._restore_source_task_auth(
+                        msg, auth_state or {}
+                    )
+                    internal_kwargs.update(auth_kwargs)
+                    result = await self._execute_resource_ingestion(
                         path=msg.path,
                         ctx=ctx,
-                        args=internal_kwargs,
-                        state=task_auth,
-                        prepared=(
-                            msg.understanding_response_id is not None
-                            or msg.understanding_file_id is not None
-                            or bool(internal_kwargs.get("understanding_response_id"))
-                        ),
-                    ) as auth_state:
-                        auth_kwargs, watch_auth_state = self._restore_source_task_auth(
-                            msg, auth_state or {}
-                        )
-                        internal_kwargs.update(auth_kwargs)
-                        result = await self._execute_resource_ingestion(
-                            path=msg.path,
-                            ctx=ctx,
-                            to=target_uri,
-                            parent=parent_uri,
-                            to_is_directory=msg.to_is_directory,
-                            reason=msg.reason,
-                            instruction=msg.instruction,
-                            defer_post_processing=False,
-                            build_index=msg.build_index,
-                            summarize=msg.summarize,
-                            processing_mode=msg.processing_mode,
-                            parse_mode=msg.parse_mode,
-                            watch_interval=msg.watch_interval,
-                            is_active=msg.is_active,
-                            manage_watch=not msg.skip_watch_management,
-                            acl=msg.acl,
-                            tags=msg.tags,
-                            tag_mode=msg.tag_mode,
-                            allow_local_path_resolution=msg.allow_local_path_resolution,
-                            enforce_public_remote_targets=msg.enforce_public_remote_targets,
-                            resource_lock=resource_lock,
-                            stage_callback=stage_callback,
-                            watch_auth_state=watch_auth_state,
-                            prepared_resource=prepared_resource,
-                            internal_task=msg.internal_task,
-                            on_watch_ready=lambda task_id: setattr(msg, "watch_task_id", task_id),
-                            task_id=msg.task_id,
-                            **internal_kwargs,
-                        )
+                        to=target_uri,
+                        parent=parent_uri,
+                        to_is_directory=msg.to_is_directory,
+                        reason=msg.reason,
+                        instruction=msg.instruction,
+                        defer_post_processing=False,
+                        build_index=msg.build_index,
+                        summarize=msg.summarize,
+                        processing_mode=msg.processing_mode,
+                        parse_mode=msg.parse_mode,
+                        watch_interval=msg.watch_interval,
+                        is_active=msg.is_active,
+                        manage_watch=not msg.skip_watch_management,
+                        acl=msg.acl,
+                        tags=msg.tags,
+                        tag_mode=msg.tag_mode,
+                        allow_local_path_resolution=msg.allow_local_path_resolution,
+                        enforce_public_remote_targets=msg.enforce_public_remote_targets,
+                        resource_lock=resource_lock,
+                        stage_callback=stage_callback,
+                        watch_auth_state=watch_auth_state,
+                        prepared_resource=prepared_resource,
+                        internal_task=msg.internal_task,
+                        on_watch_ready=lambda task_id: setattr(msg, "watch_task_id", task_id),
+                        task_id=msg.task_id,
+                        **internal_kwargs,
+                    )
             except BaseException:
                 if msg.cleanup_empty_target_on_failure and resource_lock is not None:
                     await self._cleanup_reserved_target_if_empty(
@@ -1102,6 +1099,7 @@ class ResourceService:
         if task_auth.get("provider") == "feishu_explicit":
             return explicit_kwargs, None
         if task_auth.get("provider") == "feishu_default":
+            # Legacy tasks stored only a flow-control marker; use current credentials.
             return {}, None
         creating_watch = msg.watch_interval > 0 and not msg.skip_watch_management
         if is_external_feishu_auth(task_auth):
@@ -1309,10 +1307,7 @@ class ResourceService:
             )
             feishu_kwargs = dict(processor_kwargs)
             feishu_kwargs["feishu_config"] = feishu_config
-            from openviking.parse.accessors.feishu_auth import (
-                application_auth_state_for_request,
-                configured_feishu_app_ids,
-            )
+            from openviking.parse.accessors.feishu_auth import application_auth_state_for_request
             from openviking.parse.accessors.feishu_session import normalize_lark_file
 
             explicit_auth = normalize_lark_file(processor_kwargs) or {}
@@ -1326,19 +1321,6 @@ class ResourceService:
             if explicit_auth and processor_kwargs.get("lark_file") is not None:
                 task_auth = {**task_auth, "lark_file": explicit_auth}
                 task_auth.setdefault("provider", "feishu_explicit")
-            if not explicit_auth and not any(
-                key in processor_kwargs
-                for key in (FEISHU_ACCESS_TOKEN_ARG, "lark_file", OAUTH_REF_ARG)
-            ):
-                configured_ids = configured_feishu_app_ids(feishu_config)
-                selected_app = (
-                    task_auth.get("app_id")
-                    or processor_kwargs.get(FEISHU_APP_ID_ARG)
-                    or (configured_ids[0] if configured_ids else None)
-                )
-                if selected_app in configured_ids:
-                    task_auth = {**task_auth, "feishu_default_app": selected_app}
-                    task_auth.setdefault("provider", "feishu_default")
             if doc_type == "base":
                 source_query = parse_qs(urlparse(path).query)
                 if source_query.get("view") and not source_query.get("table"):
@@ -2413,22 +2395,8 @@ class ResourceService:
                 isinstance(watch_auth_state, dict)
                 and watch_auth_state.get("provider") == "feishu_application"
             ):
-                from openviking.config.feishu import get_effective_feishu_config
-                from openviking.parse.accessors.feishu_auth import (
-                    application_auth_args,
-                    configured_feishu_app_ids,
-                )
+                from openviking.parse.accessors.feishu_auth import application_auth_args
 
-                if self._runtime_config_manager is None:
-                    raise RuntimeError("Runtime config manager is not initialized")
-                config = await get_effective_feishu_config(
-                    self._runtime_config_manager, ctx.account_id
-                )
-                if watch_auth_state["app_id"] in configured_feishu_app_ids(config):
-                    watch_auth_state = {
-                        **watch_auth_state,
-                        "feishu_default_app": watch_auth_state["app_id"],
-                    }
                 kwargs.update(application_auth_args(watch_auth_state))
             normalized_args.watch_auth_state = watch_auth_state
             # These sources derive their final file/title target during parsing.
