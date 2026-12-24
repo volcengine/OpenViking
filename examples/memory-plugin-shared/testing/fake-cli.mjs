@@ -15,8 +15,11 @@
  */
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { stripTomlTable } from "../installer/hosts/codex.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 
@@ -126,6 +129,25 @@ const matches = (response, argv) => response.prefix.every((a, i) => a === argv[i
 
 const result = (stdout = "", exit = 0, stderr = "") => ({ stdout, stderr, exit });
 
+/** The files the installer reads what is installed from; only with a state directory, so in a test's own home. */
+function writeHostRecords(spec, state) {
+  if (!state.file) return;
+  const { marketplaces = [], plugins = [] } = state.value;
+  const json = (file, value) => writeText(file, `${JSON.stringify(value, null, 2)}\n`);
+  if (spec.name === "claude") {
+    const dir = path.join(homedir(), ".claude", "plugins");
+    json(path.join(dir, "installed_plugins.json"), { version: 2, plugins: Object.fromEntries(plugins.map((id) => [id, [{ scope: "user" }]])) });
+    json(path.join(dir, "known_marketplaces.json"), Object.fromEntries(marketplaces.map((m) => [m.name, { source: { source: "directory", path: m.path } }])));
+  }
+  if (spec.name === "codex") {
+    const file = path.join(homedir(), ".codex", "config.toml");
+    let text = existsSync(file) ? readFileSync(file, "utf8") : "";
+    if (!plugins.length) text = stripTomlTable(text, `plugins."openviking-memory@${MARKETPLACE}"`);
+    text = stripTomlTable(text, `marketplaces.${MARKETPLACE}`);
+    writeText(file, `${text}${marketplaces.map((m) => `\n[marketplaces.${m.name}]\nsource = ${JSON.stringify(m.path)}\n`).join("")}`);
+  }
+}
+
 // A Claude/Codex/CodeBuddy/Qoder-style `<sub> marketplace|install|list ...`.
 function pluginHost(spec, argv, state) {
   if (argv[0] === "--version" || argv[0] === "-v") return result(`${spec.version}\n`);
@@ -185,6 +207,13 @@ function pluginHost(spec, argv, state) {
   return result();
 }
 
+/** The profile's manifest, where the installer looks for the plugin. */
+function writeDshProfile(state, profile) {
+  if (!state.file) return;
+  const dependencies = Object.fromEntries(state.value[profile].map((spec) => [spec.replace(/(.)@[^@/]*$/u, "$1"), "latest"]));
+  writeText(path.join(homedir(), ".dsh", "profiles", profile, "package.json"), `${JSON.stringify({ dependencies }, null, 2)}\n`);
+}
+
 // `dsh plugin [--profile <p>] add|ls|rm <spec>`.
 function dsh(spec, argv, state) {
   if (argv[0] === "--version" || argv[0] === "-v") return result(`${spec.version}\n`);
@@ -202,11 +231,13 @@ function dsh(spec, argv, state) {
   if (op === "add") {
     if (!s[profile].includes(pkg)) s[profile].push(pkg);
     saveState(state);
+    writeDshProfile(state, profile);
     return result(`Added ${pkg} to ${profile}\n`);
   }
   if (op === "rm" || op === "remove") {
     s[profile] = s[profile].filter((p) => p !== pkg && !p.startsWith(`${pkg}@`));
     saveState(state);
+    writeDshProfile(state, profile);
     return result();
   }
   if (op === "ls" || op === "list") return result(s[profile].map((p) => `${p}\n`).join(""));
@@ -251,7 +282,12 @@ function npm(spec, argv, shimDir) {
 
 function behave(spec, argv, shimDir) {
   switch (spec.behavior) {
-    case "plugin-host": return pluginHost(spec, argv, loadState(spec));
+    case "plugin-host": {
+      const state = loadState(spec);
+      const out = pluginHost(spec, argv, state);
+      if (state.value.plugins) writeHostRecords(spec, state);
+      return out;
+    }
     case "dsh": return dsh(spec, argv, loadState(spec));
     case "npm": return npm(spec, argv, shimDir);
     case "ov":

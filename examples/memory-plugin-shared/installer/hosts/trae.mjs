@@ -38,7 +38,7 @@ export default createConfigHost({
     sel.paths.hooks, sel.paths.mcp, ctx.paths.integration(sel.id),
     ...[existingLegacyMcp(ctx, sel)].filter(Boolean),
   ],
-  configFiles: (ctx, sel) => ({ hooks: sel.paths.hooks, mcp: sel.paths.mcp }),
+  configFiles: (ctx, sel) => ({ hooks: sel.paths.hooks, mcp: sel.paths.mcp, legacyMcp: existingLegacyMcp(ctx, sel) }),
   writeConfigs(ctx, sel, root) {
     writeConfigs(ctx, { kind: "trae", clientId: sel.id, hooksPath: sel.paths.hooks, mcpPath: sel.paths.mcp, root });
     removeLegacyMcp(ctx, sel);

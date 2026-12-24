@@ -4,6 +4,7 @@
 import fs from "node:fs";
 
 import { CLI_PACKAGE } from "../catalog.mjs";
+import { planRemoval } from "../steps/uninstall.mjs";
 import { rerunText } from "./opencode.mjs";
 
 const NPM_FLAGS = ["--ignore-scripts", "--no-audit", "--no-fund"];
@@ -100,18 +101,25 @@ export function createCliHost({ access = fs.accessSync } = {}) {
   };
   const fallbackPrefix = (ctx, sel) => ctx.platform.resolvePath(sel.spec.paths.fallbackPrefix);
 
+  /** Without npm this is the catalog fallback, the only place left to look for an uninstall. */
+  const findPrefix = async (ctx, sel) => {
+    const state = facts(ctx);
+    const result = await ctx.runCli("npm", ["prefix", "-g"], { readOnly: true, timeoutMs: 60_000 });
+    const fallback = fallbackPrefix(ctx, sel);
+    state.prefix = chooseCliPrefix(ctx.platform, result.stdout, fallback, access);
+    state.passPrefix = passesPrefix(ctx.platform, state.prefix, result.stdout, fallback);
+    ctx.state.cliPrefix = state.prefix;
+  };
+  const packageDir = (ctx) => ctx.platform.path.join(npmGlobalDirs(ctx.platform, facts(ctx).prefix)[0], ...CLI_PACKAGE.split("/"));
+  const uninstallText = (ctx) => cliUninstallCommand(ctx.platform, facts(ctx).prefix, facts(ctx).passPrefix);
+
   const host = {
     ids: ["cli"],
 
     async prepare(ctx, sel) {
       const state = facts(ctx);
       state.prepared = true;
-      if (!cliSupported(ctx.platform, sel.spec) || !ctx.hasCli("npm")) return;
-      const result = await ctx.runCli("npm", ["prefix", "-g"], { readOnly: true, timeoutMs: 60_000 });
-      const fallback = fallbackPrefix(ctx, sel);
-      state.prefix = chooseCliPrefix(ctx.platform, result.stdout, fallback, access);
-      state.passPrefix = passesPrefix(ctx.platform, state.prefix, result.stdout, fallback);
-      ctx.state.cliPrefix = state.prefix;
+      if (cliSupported(ctx.platform, sel.spec) && ctx.hasCli("npm")) await findPrefix(ctx, sel);
     },
 
     plan(ctx, sel) {
@@ -185,9 +193,24 @@ export function createCliHost({ access = fs.accessSync } = {}) {
       return { status: "done" };
     },
 
-    // The CLI stays; the uninstall prints how to remove it.
-    async uninstall(ctx) {
-      ctx.info(`${ctx.t("The CLI is removed with:", "CLI 用这条命令卸载：")} npm uninstall -g ${CLI_PACKAGE}`);
+    async installed(ctx, sel) {
+      await findPrefix(ctx, sel);
+      return ctx.platform.probe.exists(packageDir(ctx));
+    },
+
+    planUninstall(ctx, sel) {
+      planRemoval(ctx, sel, { commands: [uninstallText(ctx)] });
+    },
+
+    // The display language stays with ovcli.conf: it is the user's setting, and an ov from pip or cargo reads it too.
+    async uninstall(ctx, sel) {
+      if (!(await host.installed(ctx, sel))) return { status: "skipped" };
+      const { prefix, passPrefix } = facts(ctx);
+      const args = ["uninstall", "-g", CLI_PACKAGE];
+      if (passPrefix) args.push("--prefix", prefix);
+      const npm = await ctx.runCli("npm", args, { timeoutMs: 600_000, echo: true });
+      if (npm.status !== 0) return { status: "failed", manual: uninstallText(ctx) };
+      ctx.info(ctx.t("Removed the CLI (ov).", "已移除 CLI (ov)。"));
       return { status: "done" };
     },
 
@@ -204,7 +227,6 @@ export function createCliHost({ access = fs.accessSync } = {}) {
         next: ctx.t("run ov health, which uses the same credentials", "运行 ov health，它使用同一份凭据"),
         updates: rerunText(ctx),
         verify: null,
-        uninstall: cliUninstallCommand(ctx.platform, state.prefix, state.passPrefix),
       };
     },
   };

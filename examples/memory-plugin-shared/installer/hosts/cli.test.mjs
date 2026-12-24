@@ -15,7 +15,7 @@ const SPEC = harness("cli");
 const quiet = { stdout: { write() {} }, stderr: { write() {} } };
 
 // No bar test installs the CLI: a fake npm whose `install -g` drops a fake ov into the prefix it was given.
-test("POSIX: npm -g into npm's writable prefix, or into ~/.local passed as --prefix when it is not writable",
+test("POSIX: npm -g into npm's writable prefix, or into ~/.local passed as --prefix when it is not writable; uninstalled from the same one",
   { skip: process.platform === "win32" && "fake CLIs are #! scripts Windows cannot start" }, async (t) => {
     const parent = mkdtempSync(path.join(tmpdir(), "ov-cli-"));
     t.after(() => rmSync(parent, { recursive: true, force: true }));
@@ -30,11 +30,15 @@ test("POSIX: npm -g into npm's writable prefix, or into ~/.local passed as --pre
 const fs = require("node:fs"); const path = require("node:path"); const argv = process.argv.slice(2);
 if (argv[0] === "prefix") { console.log(process.env.FAKE_NPM_PREFIX); process.exit(0); }
 const at = argv.indexOf("--prefix");
-const ov = path.join(at === -1 ? process.env.FAKE_NPM_PREFIX : argv[at + 1], "bin", "ov");
+const root = at === -1 ? process.env.FAKE_NPM_PREFIX : argv[at + 1];
+const ov = path.join(root, "bin", "ov"); const pkg = path.join(root, "lib", "node_modules", "@openviking", "cli");
+if (argv[0] === "uninstall") { fs.rmSync(ov); fs.rmSync(pkg, { recursive: true }); process.exit(0); }
+fs.mkdirSync(pkg, { recursive: true });
 fs.mkdirSync(path.dirname(ov), { recursive: true });
 fs.writeFileSync(ov, "#!" + process.execPath + "\\n" + ${JSON.stringify(logLine)} + "\\n");
 fs.chmodSync(ov, 0o755);\n`);
     chmodSync(path.join(bin, "npm"), 0o755);
+    const logged = () => readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
     const run = async (access) => {
       writeFileSync(log, "");
       const platform = createPlatform({ env: { HOME: home, FAKE_LOG: log, FAKE_NPM_PREFIX: prefix, PATH: `${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin` } });
@@ -44,7 +48,16 @@ fs.chmodSync(ov, 0o755);\n`);
       await host.prepare(ctx, sel);
       ctx.confirm();
       assert.deepEqual(await host.install(ctx, sel), { status: "done" });
-      return { calls: readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)), uninstall: host.nextSteps(ctx, sel).uninstall };
+      return { host, ctx, sel, calls: logged() };
+    };
+    const removes = async ({ host, ctx, sel }, uninstall) => {
+      assert.equal(await host.installed(ctx, sel), true);
+      host.planUninstall(ctx, sel);
+      assert.deepEqual(ctx.records.plan.at(-1).commands, [uninstall]);
+      assert.deepEqual(await host.uninstall(ctx, sel), { status: "done" });
+      const call = logged().at(-1);
+      assert.deepEqual([await host.installed(ctx, sel), await host.uninstall(ctx, sel)], [false, { status: "skipped" }]);
+      return call;
     };
 
     const writable = await run();
@@ -54,12 +67,12 @@ fs.chmodSync(ov, 0o755);\n`);
       ["ov", "language", "zh-CN"],
       ["ov", "--version"],
     ]);
-    assert.equal(writable.uninstall, "npm uninstall -g @openviking/cli");
+    assert.deepEqual(await removes(writable, "npm uninstall -g @openviking/cli"), ["npm", "uninstall", "-g", "@openviking/cli"]);
 
     const local = await run(() => { throw Object.assign(new Error("EACCES"), { code: "EACCES" }); });
     assert.deepEqual(local.calls[1].slice(-2), ["--prefix", path.join(home, ".local")]);
     assert.ok(existsSync(path.join(home, ".local", "bin", "ov")));
-    assert.equal(local.uninstall, "npm uninstall -g --prefix ~/.local @openviking/cli");
+    assert.deepEqual(await removes(local, "npm uninstall -g --prefix ~/.local @openviking/cli"), ["npm", "uninstall", "-g", "@openviking/cli", "--prefix", path.join(home, ".local")]);
   });
 
 /** A win32 machine with Node.js in Program Files; `npm prefix -g` prints `npmPrefix`, runCli is recorded. */
@@ -119,7 +132,8 @@ test("win32: a Program Files npm prefix falls back to %APPDATA%\\npm as a quoted
   const { host, result } = await install(pf, createCliHost({ access: () => {} }));
   assert.deepEqual(result, { status: "done" });
   assert.deepEqual(pf.calls[1].args.slice(-2), ["--prefix", pf.npmDefault]);
-  assert.equal(host.nextSteps(pf.ctx, pf.sel).uninstall, `npm uninstall -g --prefix "${pf.npmDefault}" @openviking/cli`);
+  host.planUninstall(pf.ctx, pf.sel);
+  assert.equal(pf.ctx.records.plan.at(-1).commands[0], `npm uninstall -g --prefix "${pf.npmDefault}" @openviking/cli`);
 
   const target = "C:\\Users\\Jane Doe\\AppData\\Local\\nvm\\v22.12.0";
   const nvm = winRun({
@@ -136,4 +150,14 @@ test("win32 arm64 has no CLI build: skipped, nothing run", async () => {
   assert.deepEqual((await install(run)).result, { status: "skipped" });
   assert.deepEqual(run.calls, []);
   assert.equal(run.ctx.records.notDone.length, 1);
+});
+
+test("win32: a CLI npm cannot remove is reported with the command", async () => {
+  const npmPrefix = "C:\\Users\\Jane Doe\\AppData\\Roaming\\npm";
+  const run = winRun({ dirs: [`${npmPrefix}\\node_modules\\@openviking\\cli`] });
+  // npm is gone: no prefix to ask for, and nothing to run.
+  run.ctx.runCli = async () => ({ status: null, stdout: "", stderr: "" });
+  const host = createCliHost();
+  assert.equal(await host.installed(run.ctx, run.sel), true);
+  assert.deepEqual(await host.uninstall(run.ctx, run.sel), { status: "failed", manual: `npm uninstall -g --prefix "${npmPrefix}" @openviking/cli` });
 });
