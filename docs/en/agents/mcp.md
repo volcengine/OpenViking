@@ -68,7 +68,21 @@ Or in `.mcp.json`:
 }
 ```
 
-> For automatic pre-prompt recall and turn capture without manual tool calls, use the [Claude Code plugin](claude-code.md) instead. For Codex, use the [Codex plugin](codex.md) so its stdio proxy stays aligned with lifecycle hooks.
+> For automatic pre-prompt recall and turn capture without manual tool calls, use the [Claude Code plugin](claude-code.md) instead.
+
+### Codex
+
+To look up memories and save selected decisions on demand, connect Codex directly to `/mcp`. No plugin is required. The connection itself does not automatically recall memories or capture conversation turns.
+
+In API Key mode, set `OPENVIKING_API_KEY` in the environment where you run Codex and replace the example URL with your server's endpoint.
+
+```bash
+codex mcp add openviking --url https://your-server.com/mcp --bearer-token-env-var OPENVIKING_API_KEY
+```
+
+For explicit requests only, skip the model instructions below. They ask the model to search and save proactively.
+
+If you already use the [Codex plugin](codex.md), its MCP tools work with hooks off. You can skip the direct connection. Enable the plugin's hooks for automatic recall and capture.
 
 ### OpenCode
 

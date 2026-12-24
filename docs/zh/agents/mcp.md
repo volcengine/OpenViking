@@ -68,7 +68,21 @@ claude mcp add --transport http openviking \
 }
 ```
 
-> 如需免手动调工具的自动召回与自动捕获，请优先使用 [Claude Code 插件](claude-code.md)。Codex 用户请使用 [Codex 插件](codex.md)以保证 stdio 代理与 Hook 共用凭据。
+> 如需免手动调工具的自动召回与自动捕获，请优先使用 [Claude Code 插件](claude-code.md)。
+
+### Codex
+
+如果只想按需查询记忆、保存选定的决策，可以让 Codex 直连 `/mcp`，无需安装插件。直连本身不会自动召回记忆或捕获对话。
+
+在 API Key 模式下，先在运行 Codex 的环境中设置 `OPENVIKING_API_KEY`，再将示例地址替换为你的服务端点。
+
+```bash
+codex mcp add openviking --url https://your-server.com/mcp --bearer-token-env-var OPENVIKING_API_KEY
+```
+
+如果只希望模型在你明确要求时查询或保存记忆，请跳过下方引导模型主动查询和保存的提示词。
+
+如果已安装 [Codex 插件](codex.md)，关闭 hooks 后仍可使用插件的 MCP 工具，无需再配置直连。需要自动召回和捕获时，启用插件的 hooks 即可。
 
 ### OpenCode
 

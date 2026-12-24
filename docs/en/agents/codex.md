@@ -6,6 +6,8 @@ description: "Give Codex cross-session context from OpenViking. Hooks handle aut
 
 Give [Codex](https://developers.openai.com/codex) cross-session context from OpenViking. Hooks handle automatic recall, capture, and session commits; MCP tools let the model search, read, and manage memories.
 
+For on-demand lookups and saves without installing the plugin, [connect Codex directly over MCP](mcp.md#codex).
+
 Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (Codex files under [hosts/codex](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/codex)) | [Blog: Motivation & demo](https://blog.openviking.ai/post/openviking-coding-agent/)
 
 ## Install

@@ -6,6 +6,8 @@ description: "为 Codex 提供跨会话上下文。插件通过 hooks 自动召�
 
 为 [Codex](https://developers.openai.com/codex) 提供跨会话上下文。插件通过 hooks 自动召回、捕获和提交对话，通过 MCP 提供检索、读取和记忆管理工具。
 
+如果只想按需查询和保存记忆，可以[让 Codex 直连 MCP](mcp.md#codex)，无需安装插件。
+
 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)（Codex 专属文件在 [hosts/codex](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/codex)） | [博客：动机与效果展示](https://blog.openviking.ai/post/openviking-coding-agent/)
 
 ## 安装
