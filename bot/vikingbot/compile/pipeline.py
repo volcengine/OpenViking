@@ -585,12 +585,17 @@ class Pipeline:
             if not entry.path.startswith(prefix):
                 raise ValueError("Worker output is outside its private output directory")
             path = validate_relative_file_path(entry.path[len(prefix) :])
-            content = (await self.files.sandbox.read_file_bytes(entry.path)).decode("utf-8")
+            raw = await self.files.sandbox.read_file_bytes(entry.path)
             if path == RESULT_JSON:
-                manifest = json.loads(content)
+                manifest = json.loads(raw.decode("utf-8"))
                 continue
-            if not path.lower().endswith(".md") or not content.strip():
-                raise ValueError(f"Output must be nonempty Markdown: {path}")
+            if not path.lower().endswith(".md"):
+                logger.info("Compile ignored non-Markdown worker artifact: {}", path)
+                continue
+            content = raw.decode("utf-8")
+            if not content.strip():
+                logger.info("Compile ignored empty Markdown worker artifact: {}", path)
+                continue
             hashes[path] = content_hash(content)
             documents.append(Document(path, entry.path, list(source_refs), summary, manifest=None))
         if not documents and not (has_directory_plan(self.changes) and self.changes.get("head")):
