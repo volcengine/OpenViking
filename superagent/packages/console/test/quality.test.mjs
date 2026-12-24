@@ -547,7 +547,8 @@ test('OV failures are classified by status or network cause, never by the server
   const {db,agent} = fixture(t);
   const add = activities(db);
   const keywords = '(HTTP 400): INVALID_ARGUMENT: Keyword search is not supported by the configured vector backend, '
-    + 'or full-text indexing is not enabled for the content field. For semantic matches use openviking_find.';
+    + 'or full-text indexing is not enabled for the content field. For semantic matches use openviking_find. '
+    + 'For exact text matches use openviking_search with search_type="grep".';
   const errors = [
     [1,'openviking_search',keywords],
     [2,'openviking_find','(HTTP 500): INTERNAL: value must be a string'],
@@ -569,6 +570,21 @@ test('OV failures are classified by status or network cause, never by the server
   assert.deepEqual(hits('toolDenied'),[6]);
   assert.deepEqual(hits('toolTimeout'),[4]);
   assert.deepEqual(hits('toolUnavailable'),[5,3,2]);
+});
+
+test('consecutive empty grep and glob searches trigger searchEmpty', async (t) => {
+  const {db,agent} = fixture(t);
+  const add = activities(db);
+  for (const [id,output] of [
+    ['g1','No grep matches found under viking://~/.'],
+    ['g2','No files matched "*.yaml" under viking://~/.'],
+  ]) {
+    const info = {runtime:'pi',toolId:id,toolName:'openviking_search'};
+    add(1,'agent.tool_called','RUNNING',info);
+    add(1,'agent.tool_completed','COMPLETED',{...info,output});
+  }
+  const hits = await check(db,agent);
+  assert.deepEqual(hits('searchEmpty'),[1]);
 });
 
 test('first response excludes daemon notices and reactions, feedback requires a direct address', async (t) => {

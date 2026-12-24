@@ -1293,6 +1293,55 @@ describe('OpenViking tools', () => {
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'], openVikingConfigPath: '/nonexistent/ov.conf' }).service), OV_TOOLS);
   });
 
+  it('exposes openviking_search grep/glob without adding tools', async (t) => {
+    const calls = [];
+    const ovTools = fakeOvTools({
+      search: async (input) => {
+        calls.push(input);
+        return { text: `ok:${input.search_type ?? 'semantic'}`, data: { hits: [], total: 0 } };
+      },
+    });
+    const enabled = setup(t, { ids: ['weixin'], ovTools });
+    assert.deepEqual(ovNames(enabled.service), OV_TOOLS);
+    const enabledTool = enabled.service.tools().find((tool) => tool.name === 'openviking_search');
+    const enabledFind = enabled.service.tools().find((tool) => tool.name === 'openviking_find');
+    assert.deepEqual(enabledTool.inputSchema.properties.search_type.enum, ['semantic', 'keywords', 'grep', 'glob']);
+    assert.equal(enabledTool.inputSchema.properties.case_insensitive.type, 'boolean');
+    assert.equal(enabledTool.inputSchema.properties.limit.default, undefined);
+    assert.equal(enabledTool.inputSchema.properties.limit.maximum, 256);
+    assert.match(enabledTool.inputSchema.properties.limit.description, /Defaults to 10 \(max 50\).*50 \(max 256\)/);
+    assert.match(enabledTool.inputSchema.properties.query.description, /regular expression for grep.*escape/i);
+    assert.match(enabledTool.inputSchema.properties.search_type.description, /unranked regex/i);
+    assert.match(enabledFind.inputSchema.properties.query.description, /grep/);
+    assert.match(enabledFind.inputSchema.properties.query.description, /glob/);
+    await enabled.call('openviking_search', { query: 'ERR_42', search_type: 'grep', case_insensitive: true, limit: 120 });
+    await enabled.call('openviking_search', { query: '**/*.yaml', search_type: 'glob' });
+    assert.deepEqual(calls.map((item) => item.search_type), ['grep', 'glob']);
+    assert.equal((await enabled.call('openviking_search', { query: 'hello' })).text, 'ok:semantic');
+  });
+
+  it('exposes openviking_read level and openviking_list tree/abstract without adding tools', async (t) => {
+    const reads = [];
+    const lists = [];
+    const ovTools = fakeOvTools({
+      read: async (input) => { reads.push(input); return { text: `read:${input.level ?? 'l2'}`, data: { next_offset: null } }; },
+      list: async (input) => { lists.push(input); return { text: `list:${input.view ?? 'ls'}`, data: { entries: [], has_more: false } }; },
+    });
+    const enabled = setup(t, { ids: ['weixin'], ovTools });
+    assert.deepEqual(ovNames(enabled.service), OV_TOOLS);
+    const readTool = enabled.service.tools().find((tool) => tool.name === 'openviking_read');
+    const listTool = enabled.service.tools().find((tool) => tool.name === 'openviking_list');
+    assert.deepEqual(readTool.inputSchema.properties.level.enum, ['l0', 'l1', 'l2', 'meta']);
+    assert.deepEqual(listTool.inputSchema.properties.view.enum, ['ls', 'tree']);
+    assert.equal(listTool.inputSchema.properties.include_abstract.type, 'boolean');
+    await enabled.call('openviking_read', { uri: 'viking://~/resources/a.md', level: 'l1' });
+    await enabled.call('openviking_list', { uri: 'viking://~/resources', view: 'tree', include_abstract: true });
+    assert.equal(reads[0].level, 'l1');
+    assert.equal(lists[0].view, 'tree');
+    assert.equal((await enabled.call('openviking_read', { uri: 'viking://~/resources/a.md' })).text, 'read:l2');
+    assert.equal((await enabled.call('openviking_list', { uri: 'viking://~/resources' })).text, 'list:ls');
+  });
+
   it('validates the tool input before any OpenViking call', async (t) => {
     const { call } = setup(t, { ids: ['weixin'], ovTools: fakeOvTools() });
     await assert.rejects(() => call('openviking_find', {}), /query is required/);

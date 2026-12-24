@@ -65,7 +65,7 @@ function toolSignals(messages, flag) {
     const signature = call?.hash && JSON.stringify([seq,d.runtime,d.toolName,call.hash]);
     if (isSearch(tool)) {
       if (a.status === 'FAILED') flag(seq,'searchFailed',a.id);
-      if (a.status === 'COMPLETED' && /^(?:No matching context found|Found 0 item|No results? found)/i.test(String(d.output).trim())) {
+      if (a.status === 'COMPLETED' && /^(?:No matching context found|Found 0 item|No results? found|No grep matches found|No files matched)/i.test(String(d.output).trim())) {
         const prior = emptySearches.get(seq);
         if (prior && a.at-prior.at <= 5*minute) flag(seq,'searchEmpty',{first:prior.id,last:a.id});
         emptySearches.set(seq,a);
