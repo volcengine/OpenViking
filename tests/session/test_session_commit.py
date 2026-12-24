@@ -53,15 +53,18 @@ async def _marker_exists(session, archive_uri: str, name: str) -> bool:
 class TestCommit:
     """Test commit"""
 
-    async def test_commit_completes_after_memory_parse_retries(
-        self, session_with_messages, monkeypatch
+    @pytest.mark.parametrize(
+        ("model_output", "expected_skips"), [("invalid code!", 1), ("sdk.commit()", 0)]
+    )
+    async def test_commit_reports_memory_parse_exhaustion(
+        self, session_with_messages, monkeypatch, model_output, expected_skips
     ):
         from openviking.session.memory.session_extract_context_provider import (
             SessionExtractContextProvider,
         )
 
         session = session_with_messages
-        completion = AsyncMock(return_value="invalid code!")
+        completion = AsyncMock(return_value=model_output)
         vlm = SimpleNamespace(model="local-test", max_tokens=4096, get_completion_async=completion)
         resolver = session._session_compressor.vlm_resolver
         monkeypatch.setattr(resolver, "get_vlm", AsyncMock(return_value=vlm))
@@ -70,7 +73,13 @@ class TestCommit:
         task = await _wait_for_task(result["task_id"])
         assert task["status"] == "completed", task
         assert not any(task["result"]["memories_extracted"].values())
-        assert completion.await_count >= 2
+        extraction = task["result"]["memory_extraction"]
+        assert extraction["skipped"] == expected_skips
+        assert [item["reason_code"] for item in extraction["skipped_operations"]] == (
+            ["parse_error"] * expected_skips
+        )
+        if expected_skips:
+            assert completion.await_count >= 2
         assert await _marker_exists(session, result["archive_uri"], ".done")
         assert not await _marker_exists(session, result["archive_uri"], ".failed.json")
 
