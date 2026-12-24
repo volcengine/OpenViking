@@ -15,14 +15,20 @@ import {
 } from '../src/ov-tools.mjs';
 import { executeOVCommand } from '../src/ov-commands.mjs';
 import {
-  OVNightlyInboxScheduler,
-  buildNightlyInboxEvent,
+  OV_NIGHTLY_INBOX_JOB,
+  OV_NIGHTLY_INBOX_TIMER_ID,
   computeInboxFingerprint,
+  createOVNightlyInboxFilter,
+  ensureOVNightlyInboxTimer,
 } from '../src/ov-nightly-inbox.mjs';
+import { TimerConnector, TimerRepository, isSystemTimer } from '../src/timers.mjs';
 import { parseCommand } from '../src/commands.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { normalizeEvent } from '../src/event.mjs';
 import { Store } from '../src/store.mjs';
+import { fakeConnectors } from './action-fixture.mjs';
+import { chatEvent } from './event-fixture.mjs';
+import { startMockEnv } from './mock-env.mjs';
 
 function makeFakeOVServer(t, { user = 'owner' } = {}) {
   const state = {
@@ -329,11 +335,11 @@ describe('Advanced OpenViking ingest, watch, tasks, and guardrails', () => {
     const autoDegraded = await client.addResource({ url: 'https://example.com/overflow-auto' });
     assert.equal(autoDegraded.data.watch_enabled, false);
     assert.equal(autoDegraded.data.watch_limit_degraded, true);
-    // Explicit watch_interval still enforces the Watch quota cap
-    await assert.rejects(
-      () => client.addResource({ url: 'https://example.com/overflow', watch_interval: 1440 }),
-      (err) => err.code === 'openviking_limit_exceeded',
-    );
+    // Model-chosen positive watch_interval also soft-degrades cleanly at the 50-watch cap
+    const explicitDegraded = await client.addResource({ url: 'https://example.com/overflow', watch_interval: 1440 });
+    assert.equal(explicitDegraded.data.watch_enabled, false);
+    assert.equal(explicitDegraded.data.watch_limit_degraded, true);
+    assert.match(explicitDegraded.text, /Watch limit \(50\) reached.*one-off snapshot/i);
   });
 
   it('sanitizes taskStatus errors', async (t) => {
@@ -570,10 +576,10 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
     assert.equal(degraded.data.watch_enabled, false);
     assert.equal(degraded.data.watch_limit_degraded, true);
     assert.ok(degraded.text.includes('Watch limit'));
-    await assert.rejects(
-      () => client.addResource({ url: 'https://example.com/new-explicit', watch_interval: 60 }),
-      (err) => err.code === 'openviking_limit_exceeded',
-    );
+    const degradedExplicit = await client.addResource({ url: 'https://example.com/new-explicit', watch_interval: 60 });
+    assert.equal(degradedExplicit.data.watch_enabled, false);
+    assert.equal(degradedExplicit.data.watch_limit_degraded, true);
+    assert.ok(degradedExplicit.text.includes('Watch limit'));
   });
 
   it('unifies /ov commands with /ov resources and eliminates /w prefix conflict (P2 #8, #9, #10)', async (t) => {
@@ -900,98 +906,210 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
     );
   });
 
-  it('OVNightlyInboxScheduler light-probes inbox/ before waking Agent: skips <3, skips unchanged, triggers on >=3 changed items, and handles errors', async (t) => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-nightly-sched-'));
+  it('TimerConnector + ov_nightly_inbox filter plugin reuses TimerRepository: skips <3, retries unsettled, skips settled unchanged, clears on <3, paginates has_more, and handles probe errors', async (t) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-nightly-plugin-'));
     t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
     const store = new Store(path.join(tmp, 'state.db'));
     t.after(() => store.close());
+    const timers = new TimerRepository(store.db);
 
     let mockEntries = [
       { uri: 'viking://~/resources/inbox/a', isDir: true, tags: ['topic=k8s'] },
       { uri: 'viking://~/resources/inbox/b', isDir: true, tags: ['topic=k8s'] },
     ];
     let shouldFail = false;
+    let pageSizeOverride = null;
     const submitted = [];
+    const logs = [];
+    const logger = { info: (msg, fields) => logs.push({ msg, fields }), warn() {}, debug() {} };
     const ovTools = {
-      async list() {
+      async list({ offset = 0, limit = 200 } = {}) {
         if (shouldFail) throw new Error('OV offline');
-        return { data: { entries: mockEntries } };
+        const step = pageSizeOverride ?? limit;
+        const slice = mockEntries.slice(offset, offset + step);
+        const hasMore = offset + slice.length < mockEntries.length;
+        return { data: { entries: slice, has_more: hasMore } };
       },
     };
-    const scheduler = new OVNightlyInboxScheduler({
-      ovTools,
-      store,
+
+    // Register built-in 02:00 system timer idempotently in the shared timers table
+    let currentNow = Date.parse('2026-12-24T01:30:00+08:00');
+    const reg1 = await ensureOVNightlyInboxTimer(timers, { timezone: 'Asia/Shanghai', nowMs: currentNow, logger });
+    const reg2 = await ensureOVNightlyInboxTimer(timers, { timezone: 'Asia/Shanghai', nowMs: currentNow, logger });
+    assert.equal(reg1.timerId, OV_NIGHTLY_INBOX_TIMER_ID);
+    assert.equal(reg2.timerId, OV_NIGHTLY_INBOX_TIMER_ID);
+    assert.equal(isSystemTimer(reg1), true);
+    assert.equal(reg1.nextRunAtMs, Date.parse('2026-12-24T02:00:00+08:00'));
+    const schedLog = logs.find((entry) => entry.msg === 'ov_nightly_inbox_scheduled');
+    assert.equal(schedLog?.fields?.timezone, 'Asia/Shanghai');
+    assert.equal(schedLog?.fields?.time, '02:00');
+
+    const connector = new TimerConnector({
+      repository: timers,
       submitEvent: async (ev) => { submitted.push(ev); },
-      timezone: 'Asia/Shanghai',
+      now: () => currentNow,
+      logger,
+      filters: new Map([[OV_NIGHTLY_INBOX_JOB, createOVNightlyInboxFilter({ ovTools, store, logger })]]),
       autoStart: false,
     });
 
-    // 1. < 3 items -> skipped (0 LLM wakeups)
-    const r1 = await scheduler.runOnce({ scheduledTimeMs: 1_700_000_000_000, nowMs: 1_700_000_000_000 });
-    assert.equal(r1.triggered, false);
-    assert.equal(r1.reason, 'below_threshold');
+    // 1. Due at 02:00 with < 3 items -> filter skips (0 LLM wakeups) and advances to next day 02:00
+    currentNow = Date.parse('2026-12-24T02:00:00+08:00');
+    assert.equal(await connector.fireDueOnce(), true);
     assert.equal(submitted.length, 0);
+    assert.equal(timers.get(OV_NIGHTLY_INBOX_TIMER_ID).nextRunAtMs, Date.parse('2026-12-25T02:00:00+08:00'));
 
-    // 2. >= 3 items (ignoring .abstract.md/.overview.md) -> triggers once and persists fingerprint
+    // 2. Next night >= 3 items (ignoring .abstract.md) -> triggers once, no occurrence check created
     mockEntries = [
       { uri: 'viking://~/resources/inbox/a', isDir: true, tags: ['topic=k8s'] },
       { uri: 'viking://~/resources/inbox/b', isDir: true, tags: ['topic=k8s'] },
       { uri: 'viking://~/resources/inbox/c', isDir: true, tags: ['topic=k8s'] },
       { uri: 'viking://~/resources/inbox/.abstract.md', isDir: false },
     ];
-    const r2 = await scheduler.runOnce({ scheduledTimeMs: 1_700_086_400_000, nowMs: 1_700_086_400_000 });
-    assert.equal(r2.triggered, true);
-    assert.equal(r2.count, 3);
+    currentNow = Date.parse('2026-12-25T02:00:00+08:00');
+    assert.equal(await connector.fireDueOnce(), true);
     assert.equal(submitted.length, 1);
     assert.equal(submitted[0].connector, 'timer');
-    assert.equal(submitted[0].data.timer.system_job, 'ov_nightly_inbox');
-    assert.equal(submitted[0].id, 'ov-nightly-inbox:1700086400000');
+    assert.equal(submitted[0].data.timer.system, true);
+    assert.equal(submitted[0].data.timer.system_job, OV_NIGHTLY_INBOX_JOB);
+    assert.equal(submitted[0].data.timer.delivery.mode, 'silent');
+    assert.equal(submitted[0].id, `timer:${OV_NIGHTLY_INBOX_TIMER_ID}:${Date.parse('2026-12-25T02:00:00+08:00')}`);
+    assert.equal(timers.getOccurrenceCheck(submitted[0].data.timer.occurrence_id), null);
 
-    // 3. Same inbox state next night -> skipped (unchanged fingerprint)
-    const r3 = await scheduler.runOnce({ scheduledTimeMs: 1_700_172_800_000, nowMs: 1_700_172_800_000 });
-    assert.equal(r3.triggered, false);
-    assert.equal(r3.reason, 'unchanged');
-    assert.equal(submitted.length, 1);
+    // 2b. Previous turn did NOT settle in SQLite -> retries next night instead of permanently skipping
+    currentNow = Date.parse('2026-12-26T02:00:00+08:00');
+    assert.equal(await connector.fireDueOnce(), true);
+    assert.equal(submitted.length, 2);
 
-    // 4. New item added -> fingerprint changes -> triggers again
+    // 3. Once settled in decisions ledger -> same inbox state next night is skipped (unchanged)
+    const settledInbound = store.ingest(normalizeEvent(submitted.at(-1))).inbound;
+    const settledRow = store.db.prepare('SELECT * FROM connector_events WHERE seq = ?').get(settledInbound.seq);
+    store.recordDecision({ row: settledRow, outcome: 'silent', coveredBy: null });
+    currentNow = Date.parse('2026-12-27T02:00:00+08:00');
+    assert.equal(await connector.fireDueOnce(), true);
+    assert.equal(submitted.length, 2);
+
+    // 3b. Dropping below 3 items clears persisted fingerprint so re-entering identical items later re-triggers
+    const savedEntries = [...mockEntries];
+    mockEntries = [savedEntries[0]];
+    currentNow = Date.parse('2026-12-28T02:00:00+08:00');
+    assert.equal(await connector.fireDueOnce(), true);
+    assert.equal(submitted.length, 2);
+    mockEntries = savedEntries;
+    currentNow = Date.parse('2026-12-29T02:00:00+08:00');
+    assert.equal(await connector.fireDueOnce(), true);
+    assert.equal(submitted.length, 3);
+
+    // 4. Paginated scan follows has_more across pages and detects changes beyond page 1
+    pageSizeOverride = 2;
     mockEntries = [
       ...mockEntries,
       { uri: 'viking://~/resources/inbox/d', isDir: true, tags: ['topic=rust'] },
     ];
-    assert.notEqual(computeInboxFingerprint(mockEntries), r2.fingerprint);
-    const r4 = await scheduler.runOnce({ scheduledTimeMs: 1_700_259_200_000, nowMs: 1_700_259_200_000 });
-    assert.equal(r4.triggered, true);
-    assert.equal(r4.count, 4);
-    assert.equal(submitted.length, 2);
+    assert.notEqual(computeInboxFingerprint(mockEntries), computeInboxFingerprint(savedEntries));
+    currentNow = Date.parse('2026-12-30T02:00:00+08:00');
+    assert.equal(await connector.fireDueOnce(), true);
+    assert.equal(submitted.length, 4);
+    assert.match(submitted.at(-1).content.text, /4 items/);
+    pageSizeOverride = null;
 
-    // 5. Probe failure -> skipped gracefully without throwing
+    // 5. Probe failure -> skipped gracefully without throwing and advances timer
     shouldFail = true;
-    const r5 = await scheduler.runOnce({ scheduledTimeMs: 1_700_345_600_000, nowMs: 1_700_345_600_000 });
-    assert.equal(r5.triggered, false);
-    assert.equal(r5.reason, 'probe_failed');
+    currentNow = Date.parse('2026-12-31T02:00:00+08:00');
+    assert.equal(await connector.fireDueOnce(), true);
+    assert.equal(submitted.length, 4);
+    assert.equal(timers.get(OV_NIGHTLY_INBOX_TIMER_ID).nextRunAtMs, Date.parse('2027-01-01T02:00:00+08:00'));
   });
 
-  it('ActionService nightly inbox timer event allows only inbox/ moves and stay_silent; blocks outside moves, file writes, and add_resource', async (t) => {
+  it('PersonalAgentDaemon registers built-in nightly inbox system timer & filter on shared TimerConnector only when OpenViking is configured', async () => {
+    const envWithOV = await startMockEnv();
+    try {
+      const sysTimer = envWithOV.daemon.timerConnector.getSystemTimer(OV_NIGHTLY_INBOX_TIMER_ID);
+      assert.ok(sysTimer, 'built-in nightly inbox system timer should be registered on shared TimerConnector');
+      assert.equal(isSystemTimer(sysTimer), true);
+      assert.equal(sysTimer.delivery.mode, 'silent');
+      assert.equal(sysTimer.delivery.filter, OV_NIGHTLY_INBOX_JOB);
+      assert.ok(sysTimer.nextRunAtMs > Date.now(), 'nextRunAtMs should be scheduled in the future');
+      assert.equal(envWithOV.daemon.timerConnector.filters.has(OV_NIGHTLY_INBOX_JOB), true);
+      // Built-in system timer does not pollute the user timer repository
+      assert.equal(envWithOV.daemon.timers.get(OV_NIGHTLY_INBOX_TIMER_ID), null);
+    } finally {
+      await envWithOV.stop();
+    }
+
+    const envWithoutOV = await startMockEnv({ config: { openVikingConfigPath: '' } });
+    try {
+      assert.equal(envWithoutOV.daemon.timerConnector.getSystemTimer(OV_NIGHTLY_INBOX_TIMER_ID), null);
+      assert.equal(envWithoutOV.daemon.timerConnector.filters.has(OV_NIGHTLY_INBOX_JOB), false);
+    } finally {
+      await envWithoutOV.stop();
+    }
+  });
+
+  it('ActionService hides system timers from list_timers, blocks cancel_timer, and isolates nightly inbox events to inbox/ moves + stay_silent', async (t) => {
     const ov = await makeFakeOVServer(t);
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-nightly-auth-'));
     t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
     const store = new Store(path.join(tmp, 'state.db'));
     t.after(() => store.close());
+    const timers = new TimerRepository(store.db);
     const authority = 'auth_nightly_test';
     store.initializeCognition('pi', authority);
 
-    const scheduledTimeMs = 1_700_086_400_000;
-    const nightlyRaw = buildNightlyInboxEvent({ scheduledTimeMs, nowMs: scheduledTimeMs, count: 3 });
-    const ingested = store.ingest(normalizeEvent(nightlyRaw)).inbound;
+    // Register the built-in system timer and fire it via TimerConnector to produce a real event
+    const scheduledTimeMs = Date.parse('2026-12-24T02:00:00+08:00');
+    await ensureOVNightlyInboxTimer(timers, { timezone: 'Asia/Shanghai', nowMs: scheduledTimeMs - 60_000 });
+    const fired = [];
+    const tc = new TimerConnector({
+      repository: timers,
+      submitEvent: async (ev) => { fired.push(ev); },
+      now: () => scheduledTimeMs,
+      filters: new Map([[OV_NIGHTLY_INBOX_JOB, async () => ({ allow: true, text: 'Nightly check: 3 items in inbox/' })]]),
+      autoStart: false,
+    });
+    await tc.fireDueOnce();
+    assert.equal(fired.length, 1);
+
+    const ingested = store.ingest(normalizeEvent(fired[0])).inbound;
     const nightlyRow = store.db.prepare('SELECT seq, event_id FROM connector_events WHERE seq = ?').get(ingested.seq);
 
+    // Also ingest an owner DM event to test list_timers & cancel_timer protection
+    const ownerInbound = store.ingest(chatEvent({
+      messageId: 'om_owner_dm_1',
+      eventId: 'evt_owner_timer_check',
+      chatId: 'oc_owner_dm',
+      chatType: 'p2p',
+      senderId: 'ou_owner',
+      text: 'check my timers',
+    })).inbound;
+
     const service = new ActionService({
-      config: { workspace: tmp, dataDir: tmp, openVikingConfigPath: ov.configPath, connectors: ['lark'] },
+      config: { workspace: tmp, dataDir: tmp, openVikingConfigPath: ov.configPath, connectors: ['lark'], channel: 'lark', scheduler: 'workers' },
       store,
+      timers,
       logger: { info() {}, warn() {}, error() {}, debug() {} },
-      connectors: { isOwner: () => false, owner: () => ({ id: 'ou_owner', name: 'Owner' }), manifests: () => [] },
-      hasTurnInput: (seq) => seq === nightlyRow.seq,
+      connectors: fakeConnectors({
+        ids: ['lark'],
+        owners: { lark: { id: 'ou_owner', target: { user_id: 'ou_owner' } } },
+      }),
+      hasTurnInput: (seq) => seq === nightlyRow.seq || seq === ownerInbound.seq,
     });
+    service.tasks = {
+      workerFor: () => null,
+      settleReports: () => 0,
+      get: () => ({ id: 't1', origin_chat: 'oc_some_group', round: 1 }),
+      liveHolder: () => null,
+      create: () => { throw new Error('should never create task from nightly inbox event'); },
+      route: () => { throw new Error('should never route nightly inbox event to task'); },
+    };
+
+    // 0. list_timers hides built-in system timers; cancel_timer refuses to delete built-in system timers
+    const listedTimers = await service.call('list_timers', { decision_id: 'evt_owner_timer_check' }, { authority });
+    assert.deepEqual(listedTimers.data.timers, []);
+    await assert.rejects(
+      () => service.call('cancel_timer', { timer_id: OV_NIGHTLY_INBOX_TIMER_ID, decision_id: 'evt_owner_timer_check' }, { authority }),
+      (err) => err.code === 'timer_scope' && /system timers cannot be cancelled/i.test(err.message),
+    );
 
     // 1. Moving an item OUT of inbox/ succeeds
     const moved = await service.call('openviking_write', {
@@ -1030,7 +1148,65 @@ describe('PR #9792 Round 1 review fixes & /ov resources', () => {
       (err) => err.code === 'inactive_occurrence',
     );
 
-    // 5. Finishing silently with stay_silent succeeds cleanly
+    // 5. notify_owner is blocked with explicit silent-mode guidance pointing to stay_silent
+    await assert.rejects(
+      () => service.call('notify_owner', {
+        markdown: 'Organized 3 k8s items',
+        decision_id: nightlyRow.event_id,
+      }, { authority }),
+      (err) => err.code === 'timer_delivery_target'
+        && /silent/i.test(err.message)
+        && /stay_silent/.test(err.message)
+        && !/unknown chat unknown/i.test(err.message),
+    );
+
+    // 6. send_message is blocked with explicit silent-mode guidance pointing to stay_silent
+    await assert.rejects(
+      () => service.call('send_message', {
+        chat_id: 'oc_some_group',
+        markdown: 'Organized 3 k8s items',
+        decision_id: nightlyRow.event_id,
+      }, { authority }),
+      (err) => err.code === 'timer_delivery_target'
+        && /silent/i.test(err.message)
+        && /stay_silent/.test(err.message)
+        && !/unknown chat unknown/i.test(err.message),
+    );
+
+    // 7. react_to_message, retract_message, task_create, and task_route are all hard-blocked
+    await assert.rejects(
+      () => service.call('react_to_message', {
+        message_id: 'om_external_msg_1',
+        emoji_type: 'THUMBSUP',
+        decision_id: nightlyRow.event_id,
+      }, { authority }),
+      (err) => err.code === 'timer_delivery_target' && /stay_silent/.test(err.message),
+    );
+    await assert.rejects(
+      () => service.call('retract_message', {
+        message_id: 'om_sent_msg_1',
+        decision_id: nightlyRow.event_id,
+      }, { authority }),
+      (err) => err.code === 'timer_delivery_target' && /stay_silent/.test(err.message),
+    );
+    await assert.rejects(
+      () => service.call('task_create', {
+        title: 'Escaped worker',
+        note: 'Should be blocked',
+        trigger_ids: [nightlyRow.event_id],
+      }, { authority }),
+      (err) => err.code === 'timer_delivery_target' && /stay_silent/.test(err.message),
+    );
+    await assert.rejects(
+      () => service.call('task_route', {
+        task_id: 't1',
+        role: 'owner',
+        trigger_ids: [nightlyRow.event_id],
+      }, { authority }),
+      (err) => err.code === 'timer_delivery_target' && /stay_silent/.test(err.message),
+    );
+
+    // 8. Finishing silently with stay_silent succeeds cleanly
     const silent = await service.call('stay_silent', {
       decision_id: nightlyRow.event_id,
       reason: 'Organized 3 k8s items into viking://~/resources/k8s/',

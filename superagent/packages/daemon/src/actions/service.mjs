@@ -18,7 +18,7 @@ import { OV_NIGHTLY_INBOX_JOB, OV_NIGHTLY_INBOX_TIMER_ID } from '../ov-nightly-i
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
-import { TimerSchedule, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
+import { TimerSchedule, deferredTaskText, isSystemTimer, timerRecordUri, zonedDateTime } from '../timers.mjs';
 import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
   parseApprovalReply, settledApprovalCard,
@@ -231,6 +231,25 @@ function timerDelivery(row) {
   } catch {
     return null;
   }
+}
+
+function isNightlyInboxEvent(row) {
+  if (!row || row.connector_instance !== 'timer' || row.kind !== 'reminder.due' || !row.event_json) return false;
+  try {
+    const envelope = JSON.parse(row.event_json);
+    const scheduled = envelope.data?.timer?.scheduled_time_ms;
+    return envelope.connector === 'timer'
+      && envelope.subject?.id === OV_NIGHTLY_INBOX_TIMER_ID
+      && envelope.data?.timer?.system_job === OV_NIGHTLY_INBOX_JOB
+      && Number.isSafeInteger(scheduled)
+      && row.event_id === `timer:${OV_NIGHTLY_INBOX_TIMER_ID}:${scheduled}`;
+  } catch {
+    return false;
+  }
+}
+
+function isSilentTimerEvent(row) {
+  return isNightlyInboxEvent(row) || timerDelivery(row)?.mode === 'silent';
 }
 
 // A message's time is shown only when the connector gives it with a zone
@@ -534,6 +553,9 @@ export class ActionService {
   async taskCreate(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
+    if (rows.some((row) => isSilentTimerEvent(row))) {
+      throw blocked('timer_delivery_target', `Not created: silent nightly inbox events cannot spawn background tasks. Handle inbox moves in this turn and call stay_silent. ${NO_ACTION}`);
+    }
     // The runtime, model and effort asked for this task's worker, over the
     // workers' settings (agents[].taskWorkerChoice; call() refuses them where
     // it is off). They spend the owner's quota: only the owner's request
@@ -604,6 +626,9 @@ export class ActionService {
   async taskRoute(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
+    if (rows.some((row) => isSilentTimerEvent(row))) {
+      throw blocked('timer_delivery_target', `Not routed: silent nightly inbox events cannot be routed to background tasks. Handle inbox moves in this turn and call stay_silent. ${NO_ACTION}`);
+    }
     const target = tasks.get(input.task_id);
     // A task's worker reports to the chat it was asked in: lines from another
     // chat join it only when the owner wrote them.
@@ -1275,15 +1300,10 @@ export class ActionService {
       throw blocked('inactive_decision', `This operation requires an undecided input in the current turn. ${NO_ACTION}`);
     }
     if (this.isTimerReminder(row)) {
-      const envelope = JSON.parse(row.event_json);
-      if (allowNightlyInbox
-        && envelope.connector === 'timer'
-        && envelope.subject?.id === OV_NIGHTLY_INBOX_TIMER_ID
-        && envelope.data?.timer?.system_job === OV_NIGHTLY_INBOX_JOB
-        && Number.isSafeInteger(envelope.data?.timer?.scheduled_time_ms)
-        && row.event_id === `ov-nightly-inbox:${envelope.data.timer.scheduled_time_ms}`) {
+      if (allowNightlyInbox && isNightlyInboxEvent(row)) {
         return { row, nightlyInbox: true };
       }
+      const envelope = JSON.parse(row.event_json);
       const occurrence = envelope.data?.timer?.occurrence_id;
       const check = envelope.connector === 'timer' && typeof occurrence === 'string'
         ? this.timers?.getOccurrenceCheck(occurrence) : null;
@@ -1551,6 +1571,9 @@ export class ActionService {
   authorizeTimerDelivery(fence, { connector, action, chatId = null, toOwner = false }) {
     const delivery = timerDelivery(fence);
     if (!delivery) return;
+    if (delivery.mode === 'silent') {
+      throw blocked('timer_delivery_target', `Delivery blocked: this timer occurrence is silent and must not send messages or notify the owner. Call stay_silent instead. ${NO_ACTION}`);
+    }
     if (delivery.mode === 'owner') {
       if (toOwner) return;
       throw blocked('timer_delivery_target', `Delivery blocked: this timer occurrence is configured for the owner. Use notify_owner. ${NO_ACTION}`);
@@ -1810,6 +1833,9 @@ export class ActionService {
     }
     const fence = this.fence(input, caller);
     this.authorize(fence);
+    if (isSilentTimerEvent(fence)) {
+      throw blocked('timer_delivery_target', `Delivery blocked: this timer occurrence is silent and must not react to messages. Call stay_silent instead. ${NO_ACTION}`);
+    }
     this.authorizeTimerDelivery(fence, { connector, action: 'message.send', chatId: input.chat_id });
     // A plain send lands in the chat's main conversation.
     const interim = this.interim(input, caller, fence, connector,
@@ -2111,6 +2137,9 @@ export class ActionService {
     if (temporary && input.emoji_type !== 'OnIt') throw blocked('invalid_input', 'temporary reactions must use the OnIt emoji');
     const fence = this.fence(input, caller);
     this.authorize(fence);
+    if (isSilentTimerEvent(fence)) {
+      throw blocked('timer_delivery_target', `Delivery blocked: this timer occurrence is silent and must not react to messages. Call stay_silent instead. ${NO_ACTION}`);
+    }
     if (temporary && !fence.conv_key) throw blocked('invalid_input', 'temporary reaction scope could not be verified');
     const target = this.messageScope(connector, input.message_id);
     const responseTo = this.attribution(caller, input.response_to_id, fence, { connector, messageId: input.message_id });
@@ -2145,6 +2174,9 @@ export class ActionService {
       throw blocked('invalid_input', `Delivery blocked: covers needs decision_id. ${NO_ACTION}`);
     }
     const fence = input.decision_id === undefined ? null : this.fence(input, caller);
+    if (fence && isSilentTimerEvent(fence)) {
+      throw blocked('timer_delivery_target', `Delivery blocked: this timer occurrence is silent and must not retract messages. Call stay_silent instead. ${NO_ACTION}`);
+    }
     const target = this.store.deliveredMessage(input.message_id, connector);
     const result = await this.deliver({
       caller, connector, action: 'message.retract',
@@ -2660,7 +2692,9 @@ export class ActionService {
   listTimers(input, caller) {
     if (!this.timers) throw blocked('unknown_tool', 'timer tools are not available');
     const { check } = this.ownerOrTimerDecision(input, caller);
-    const active = check ? [this.timers.get(check.event.data.timer.id)].filter(Boolean) : this.timers.listActive();
+    const active = check
+      ? [this.timers.get(check.event.data.timer.id)].filter(Boolean)
+      : this.timers.listActive().filter((timer) => !isSystemTimer(timer));
     const timers = active.map((timer) => ({
       timer_id: timer.timerId,
       title: timer.title,
@@ -2682,6 +2716,10 @@ export class ActionService {
     const { check } = this.ownerOrTimerDecision(input, caller);
     if (check && input.timer_id !== check.event.data.timer.id) {
       throw blocked('timer_scope', 'A reminder can cancel only itself.');
+    }
+    const existing = this.timers.get(input.timer_id);
+    if (existing && isSystemTimer(existing)) {
+      throw blocked('timer_scope', 'Built-in system timers cannot be cancelled.');
     }
     let cancelled;
     try {

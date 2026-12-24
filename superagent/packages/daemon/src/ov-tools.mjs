@@ -822,14 +822,10 @@ export class OVToolClient {
           existingWatch = duplicate;
           effectiveWatchInterval = 0;
         } else if (watches.length >= OV_MAX_WATCHES_PER_INSTANCE) {
-          if (explicitWatchRequested) {
-            throw ovError('openviking_limit_exceeded', `Watch limit reached (${OV_MAX_WATCHES_PER_INSTANCE}); delete an unused Watch before adding another`);
-          }
           watchLimitDegraded = true;
           effectiveWatchInterval = 0;
         }
-      } catch (error) {
-        if (error?.code === 'openviking_limit_exceeded') throw error;
+      } catch {
         // If watches API is unavailable or watch scheduler is disabled, fall through and let server decide.
       }
     }
@@ -858,7 +854,7 @@ export class OVToolClient {
       : existingWatch
         ? ` Existing ${existingWatch.is_active === false ? 'paused ' : ''}Watch (${existingWatch.task_id}${existingWatch.to_uri ? ` -> ${existingWatch.to_uri}` : ''}) already monitors this source; skipped creating a duplicate Watch.`
         : watchLimitDegraded
-          ? ` Watch limit (${OV_MAX_WATCHES_PER_INSTANCE}) reached; ingested without auto-enabling Watch.`
+          ? ` Watch limit (${OV_MAX_WATCHES_PER_INSTANCE}) reached; ingested as a one-off snapshot without creating a new Watch (delete an unused Watch first if periodic sync is needed).`
           : embeddedCredentialsAllowed && !explicitWatchRequested
             ? ' Saved as a one-off snapshot (Watch not auto-enabled for URLs carrying embedded credentials).'
             : '';

@@ -59,7 +59,11 @@ import { loadSoul, rolePrompt } from './conversation-policy.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
 import { Onboarding } from './onboarding.mjs';
 import { OVTimerRepository } from './ov-timers.mjs';
-import { OVNightlyInboxScheduler } from './ov-nightly-inbox.mjs';
+import {
+  OV_NIGHTLY_INBOX_JOB,
+  buildOVNightlyInboxTimerSpec,
+  createOVNightlyInboxFilter,
+} from './ov-nightly-inbox.mjs';
 import { updateRuntimePreference } from './runtime-preference.mjs';
 import {
   MeetingPlugin,
@@ -102,7 +106,6 @@ export class PersonalAgentDaemon {
     this.meeting = null;
     this.timers = null;
     this.timerConnector = null;
-    this.ovNightlyInbox = null;
     this.liveness = null;
     this.roster = null;
     this.chatNames = null;
@@ -635,18 +638,35 @@ export class PersonalAgentDaemon {
       this.harness.listen.resume();
       this.tasks?.restore();
       this.tasks?.startSweeps();
+      const timerFilters = new Map();
+      const systemTimers = [];
+      let nightlyLogger = null;
+      if (this.config.openVikingConfigPath && this.actions?.ovToolClient) {
+        nightlyLogger = this.logger.child({ component: 'ov-nightly-inbox' });
+        timerFilters.set(OV_NIGHTLY_INBOX_JOB, createOVNightlyInboxFilter({
+          ovTools: this.actions.ovToolClient(),
+          store: this.store,
+          logger: nightlyLogger,
+        }));
+        systemTimers.push(buildOVNightlyInboxTimerSpec({
+          timezone: this.config.timezone || undefined,
+        }));
+      }
       this.timerConnector = new TimerConnector({
         repository: this.timers,
         submitEvent: (event) => this.harness.handleConnectorEvent(event),
         logger: this.logger.child({ component: 'timer' }),
         occurrenceCheckDelayMs: this.config.timerOccurrenceCheckDelayMs,
+        filters: timerFilters,
+        systemTimers,
       });
-      if (this.ovTools) {
-        this.ovNightlyInbox = new OVNightlyInboxScheduler({
-          ovTools: this.ovTools,
-          store: this.store,
-          submitEvent: (event) => this.harness.handleConnectorEvent(event),
-          logger: this.logger.child({ component: 'ov-nightly-inbox' }),
+      if (nightlyLogger) {
+        const reg = this.timerConnector.getSystemTimer(systemTimers[0].timerId);
+        nightlyLogger.info('ov_nightly_inbox_scheduled', {
+          timerId: reg?.timerId,
+          timezone: reg?.timezone,
+          time: reg?.schedule?.time,
+          nextRunAt: reg?.nextRunAtMs ? new Date(reg.nextRunAtMs).toISOString() : null,
         });
       }
       void this.meeting.start().catch((error) => {
@@ -1231,7 +1251,6 @@ export class PersonalAgentDaemon {
       this.profileCheckTimer = null;
       this.larkMessageEdits?.stop();
       this.timerConnector?.stop();
-      this.ovNightlyInbox?.stop();
       this.ovContext?.stop();
       this.maintenanceTimer = null;
       registerNameResolver(null);
