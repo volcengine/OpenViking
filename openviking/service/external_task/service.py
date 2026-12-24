@@ -237,10 +237,6 @@ class ExternalTaskService:
         so a later submission with the same key can deliver it.
         """
 
-        from openviking.service.view.operations import check_task
-
-        check_task(ctx, resource_id, payload)
-
         async def create_task():
             return await self._create(
                 task_type,

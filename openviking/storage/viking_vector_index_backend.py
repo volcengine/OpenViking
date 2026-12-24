@@ -4148,12 +4148,21 @@ class VikingVectorIndexBackend:
     ) -> Optional[FilterExpr]:
         if isinstance(target_directories, ScopedTargets):
             branches = []
-            for source_ctx, paths in target_directories.branches:
+            for source_ctx, paths, hidden in target_directories.branches:
                 if source_ctx.account_id != ctx.account_id or not paths or not all(paths):
                     raise InvalidArgumentError("Invalid retrieval scope")
-                branches.append(
-                    self._build_scope_filter(source_ctx, None, paths, None, acl_enabled=acl_enabled)
+                branch = self._build_scope_filter(
+                    source_ctx, None, paths, None, acl_enabled=acl_enabled
                 )
+                # Exclude here, not after ranking, so hidden paths take no result slots.
+                # SQL backends match a subtree only when a condition has a single path.
+                outside = [
+                    RawDSL({"op": "must_not", "field": "uri", "conds": [path], "para": "-d=-1"})
+                    for path in hidden
+                ]
+                if outside:
+                    branch = And([branch, *outside])
+                branches.append(branch)
             if not branches:
                 raise InvalidArgumentError("Empty retrieval scope")
             # The engine requires unconditional tenant equality outside the OR.

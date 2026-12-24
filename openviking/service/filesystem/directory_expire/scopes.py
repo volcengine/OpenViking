@@ -45,11 +45,16 @@ class DirectoryTaskScope(str, Enum):
     ALL = "all"
 
 
-AVAILABLE_SCOPES: tuple[DirectoryTaskScope, ...] = (
-    DirectoryTaskScope.EVENTS,
-    DirectoryTaskScope.SESSIONS,
-    DirectoryTaskScope.TEMP,
-)
+# Workers and access checks both read these scan roots. A scope missing here is unavailable.
+_SCAN_ROOTS: dict[DirectoryTaskScope, Callable[[RequestContext], tuple[str, ...]]] = {
+    DirectoryTaskScope.EVENTS: lambda ctx: (
+        f"{canonical_user_root(ctx)}/memories/events",
+        f"{canonical_user_root(ctx)}/peers",
+    ),
+    DirectoryTaskScope.SESSIONS: lambda ctx: (canonical_session_root(ctx),),
+    DirectoryTaskScope.TEMP: lambda ctx: (f"viking://buckets/temp/{ctx.user.user_id}",),
+}
+AVAILABLE_SCOPES: tuple[DirectoryTaskScope, ...] = tuple(_SCAN_ROOTS)
 
 
 @dataclass
@@ -205,14 +210,7 @@ def resolve_scopes(scope: DirectoryTaskScope | str) -> tuple[DirectoryTaskScope,
 
 def directory_task_roots(ctx: RequestContext, scope: DirectoryTaskScope | str) -> list[str]:
     """Roots scanned by the worker, both for submission and persisted task access."""
-    scopes = resolve_scopes(scope)
-    roots = []
-    if DirectoryTaskScope.EVENTS in scopes:
-        user = canonical_user_root(ctx)
-        roots.extend((f"{user}/memories/events", f"{user}/peers"))
-    if DirectoryTaskScope.SESSIONS in scopes:
-        roots.append(canonical_session_root(ctx))
-    return roots
+    return [root for item in resolve_scopes(scope) for root in _SCAN_ROOTS[item](ctx)]
 
 
 def parse_older_than_days(value: str) -> int:

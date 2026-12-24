@@ -333,29 +333,38 @@ class RequestContext:
             ):
                 raise ValueError("Delegated data access requires GLOBAL READ without ACL bypass")
 
-    def require_native_roots(self) -> None:
-        if self.view is not None and not self.view.table.has_native_roots:
-            raise PermissionDeniedError("This operation requires all four native roots")
-
     def require_no_view(self) -> None:
         if self.view is not None:
-            raise PermissionDeniedError("Use a client without a selected view")
+            raise PermissionDeniedError(
+                "This operation covers the whole account or server. "
+                "Use a client without a selected view"
+            )
 
-    def require_native(self, *uris: str) -> None:
-        """Validate all business targets before starting an operation with side effects."""
-        if self.view is not None:
-            self.view.require_native(*uris)
+    def native_for(self, *uris: str, write: bool = True) -> RequestContext:
+        """Delegate a validated operation, including its derived storage and index work.
 
-    def native_for(self, *uris: str) -> RequestContext:
-        """Delegate a validated operation, including its derived storage and index work."""
+        It runs on the owner's own files. Subscriptions inside a directory are not included.
+        """
         if self.view is None:
             return self
-        self.view.require_native(*uris)
+        (self.view.require_native if write else self.view.require_visible)(*uris)
         return replace(self, view=None)
+
+    def visible_entries(self, uri: str) -> list[str]:
+        """The owner's directory, or the whole skills or tools in it that the view includes."""
+        if self.view is None or self.view.covers(uri):
+            return [uri]
+        children = self.view.table.children.get(uri, ())
+        return [child for child in children if self.view.covers(child)]
 
     @property
     def account_id(self) -> str:
         return self.user.account_id
+
+
+def without_view(ctx: RequestContext) -> RequestContext:
+    """Continue on the owner's own files after the view was checked."""
+    return replace(ctx, view=None) if getattr(ctx, "view", None) is not None else ctx
 
 
 @dataclass

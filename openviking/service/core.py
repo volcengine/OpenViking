@@ -1262,7 +1262,7 @@ class OpenVikingService:
         if not self._initialized:
             await self.initialize()
 
-        effective_ctx = ctx or RequestContext(user=self.user, role=Role.ROOT)
+        effective_ctx = (ctx or RequestContext(user=self.user, role=Role.ROOT)).native_for(uri)
         from openviking.service.search.reindex import ReindexExecutor
 
         executor = ReindexExecutor()
@@ -1295,7 +1295,9 @@ class OpenVikingService:
         if not self._viking_fs:
             raise NotInitializedError("VikingFS")
 
-        effective_ctx = ctx or RequestContext(user=self.user, role=Role.ROOT)
+        effective_ctx = (ctx or RequestContext(user=self.user, role=Role.ROOT)).native_for(
+            uri, write=False
+        )
         stat = await self._viking_fs.stat(uri, ctx=effective_ctx)
         if not stat.get("isDir", False):
             raise InvalidArgumentError("Consistency check only supports directory URIs.")

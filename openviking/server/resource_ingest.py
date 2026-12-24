@@ -115,29 +115,6 @@ class AddResourceRequest(BaseModel):
         return self
 
 
-async def resolve_resource_ingest_targets(
-    ctx: RequestContext,
-    *,
-    to: str | None = None,
-    parent: str | None = None,
-    watch_interval: float = 0,
-) -> tuple[str, str, str | None]:
-    """Normalize resource target URIs (expanding ~), validate them, and run view ingest check."""
-    to_uri = resolve_path_variables(to).strip() if to else ""
-    if to_uri:
-        to_uri = validate_content_target_uri(to_uri, ctx, kind="resource", field_name="to")
-    parent_uri = resolve_path_variables(parent).strip() if parent else ""
-    if parent_uri:
-        parent_uri = validate_content_target_uri(
-            parent_uri,
-            ctx,
-            kind="resource",
-            field_name="parent",
-        )
-    target = await check_ingest(ctx, to=to_uri, parent=parent_uri, watch_interval=watch_interval)
-    return to_uri, parent_uri, target
-
-
 async def ingest_resource_request(
     request: AddResourceRequest,
     ctx: RequestContext,
@@ -148,12 +125,19 @@ async def ingest_resource_request(
     internal_task: bool,
 ) -> dict[str, Any]:
     """Validate, resolve, and import one resource request."""
-    to_uri, parent_uri, _ = await resolve_resource_ingest_targets(
-        ctx,
-        to=request.to,
-        parent=request.parent,
-        watch_interval=request.watch_interval,
-    )
+    to_uri = resolve_path_variables(request.to).strip() if request.to else ""
+    if to_uri:
+        to_uri = validate_content_target_uri(to_uri, ctx, kind="resource", field_name="to")
+    parent_uri = resolve_path_variables(request.parent).strip() if request.parent else ""
+    if parent_uri:
+        parent_uri = validate_content_target_uri(
+            parent_uri,
+            ctx,
+            kind="resource",
+            field_name="parent",
+        )
+    await check_ingest(ctx, to=to_uri, parent=parent_uri)
+
     path = request.path
     allow_local_path_resolution = False
     original_filename = None
@@ -252,7 +236,6 @@ async def ingest_temp_upload(
     *,
     to: str = "",
     parent: str = "",
-    pinned: bool = False,
     reason: str = "",
     args: Optional[dict[str, Any]] = None,
     processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
@@ -296,7 +279,6 @@ async def ingest_temp_upload(
                 to=to or None,
                 parent=parent or None,
                 create_parent=bool(parent),
-                target_pinned=pinned,
                 reason=reason,
                 source_name=source_name,
                 wait=False,

@@ -3,7 +3,6 @@
 """Semantic retrieval mixin for VikingFS."""
 
 import asyncio
-from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Union
 
@@ -156,6 +155,7 @@ class _SemanticMixin:
         level: Optional[List[int]],
         search_type: SearchType,
         args: Optional[Dict[str, Any]],
+        scoped_targets: ScopedTargets | None = None,
     ) -> FindResult:
         """Ask the storage engine for ordered Item groups, then assemble FindResult."""
         from openviking.models.embedder.base import embed_compat, embedder_supports_multimodal
@@ -188,7 +188,7 @@ class _SemanticMixin:
             ctx,
             query_vector=query_vector,
             sparse_query_vector=sparse_query_vector,
-            target_directories=target_directories,
+            target_directories=scoped_targets or target_directories,
             extra_filter=filter,
             level=level,
             limit=limit,
@@ -304,6 +304,8 @@ class _SemanticMixin:
 
         real_ctx = self.authorize_read(real_ctx, retrieval_targets.target_directories)
         if real_ctx.data_access is not None:
+            from dataclasses import replace
+
             retrieval_targets = replace(
                 retrieval_targets, target_directories=list(real_ctx.data_access.effective_targets)
             )
@@ -320,6 +322,7 @@ class _SemanticMixin:
                 level=level,
                 search_type=search_type,
                 args=args,
+                scoped_targets=scoped_targets,
             )
 
         if filter_only:
@@ -489,13 +492,13 @@ class _SemanticMixin:
         image_url,
         context_types,
         *,
-        plans=None,
+        read_abstract=None,
     ):
+        """Rewrite the query from the session. A view plans once for all its readers."""
         from openviking.retrieve.intent_analyzer import IntentAnalyzer
         from openviking_cli.retrieve import QueryPlan, TypedQuery
 
         telemetry = get_current_telemetry()
-
         primary_target_uri = retrieval_targets.first_explicit_directory
 
         session_summary = (
@@ -531,7 +534,14 @@ class _SemanticMixin:
                 )
             ]
         elif retrieval_config.enable_intent and (session_summary or current_messages):
-            constraint = context_types[0] if context_types and len(context_types) == 1 else None
+            target_abstract = ""
+            if primary_target_uri:
+                try:
+                    with telemetry.measure("search.target_abstract"):
+                        read = read_abstract or self.abstract
+                        target_abstract = await read(primary_target_uri, ctx=real_ctx)
+                except Exception:
+                    target_abstract = ""
             try:
                 if self._vlm_resolver is None:
                     raise RuntimeError(
@@ -540,24 +550,16 @@ class _SemanticMixin:
                 analyzer = IntentAnalyzer(
                     max_recent_messages=5,
                     query_planner=await self._vlm_resolver.get_query_planner(real_ctx.account_id),
-                    plans=plans,
                 )
-                target_abstract = ""
-                if primary_target_uri and (
-                    plans is None or constraint or analyzer.uses_untyped_abstract()
-                ):
-                    try:
-                        with telemetry.measure("search.target_abstract"):
-                            target_abstract = await self.abstract(primary_target_uri, ctx=real_ctx)
-                    except Exception:
-                        pass
                 with telemetry.measure("search.intent_analysis"):
                     query_plan = await asyncio.wait_for(
                         analyzer.analyze(
                             compression_summary=session_summary or "",
                             messages=current_messages or [],
                             current_message=query,
-                            context_type=constraint,
+                            context_type=context_types[0]
+                            if context_types and len(context_types) == 1
+                            else None,
                             target_abstract=target_abstract,
                         ),
                         timeout=retrieval_config.recall_intent_timeout_s,
@@ -569,16 +571,12 @@ class _SemanticMixin:
                     type(exc).__name__,
                 )
             else:
-                # The cached plan describes intent only. Bind a fresh scope for each reader.
-                typed_queries = [
-                    replace(tq, target_directories=list(retrieval_targets.target_directories))
-                    for tq in query_plan.queries
-                ]
-                query_plan = replace(query_plan, queries=typed_queries)
+                typed_queries = query_plan.queries
                 for tq in typed_queries:
+                    tq.target_directories = retrieval_targets.target_directories
                     # Caller scope is authoritative even when the planner ignores its prompt.
-                    if constraint:
-                        tq.context_type = constraint
+                    if context_types and len(context_types) == 1:
+                        tq.context_type = context_types[0]
                     elif context_types and tq.context_type not in context_types:
                         # The existing scope filter searches only the caller's allowed types.
                         tq.context_type = None
@@ -630,6 +628,8 @@ class _SemanticMixin:
             real_ctx, retrieval_targets.target_directories
         )
         if real_ctx.data_access is not None:
+            from dataclasses import replace
+
             retrieval_targets = replace(
                 retrieval_targets, target_directories=list(real_ctx.data_access.effective_targets)
             )
@@ -646,6 +646,7 @@ class _SemanticMixin:
                 level=level,
                 search_type=search_type,
                 args=args,
+                scoped_targets=scoped_targets,
             )
 
         from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever

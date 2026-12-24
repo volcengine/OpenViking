@@ -22,7 +22,7 @@ from openviking.service.pack.full_dump import FULL_DUMP_TASK_TYPES
 from openviking.service.task.domain import TaskRecord, TaskStatus
 from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
 from openviking.service.task.tracker import get_task_tracker
-from openviking.service.view.operations import check_task_record
+from openviking.service.view.operations import check_task_record, task_visible
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
@@ -34,29 +34,32 @@ router = APIRouter(prefix="/api/v1", tags=["tasks"])
 
 
 async def _list_user_tasks(tracker, ctx, *, before=None, limit, **filters):
-    """Skip ROOT tasks without consuming the caller's page or exposing a cursor for one."""
-    if filters.get("task_type") in FULL_DUMP_TASK_TYPES:
+    """Skip hidden tasks without consuming the caller's page or exposing a cursor for one."""
+    hidden_types = () if ctx.role == Role.ROOT else FULL_DUMP_TASK_TYPES
+    if filters.get("task_type") in hidden_types:
         return []
     visible: list[TaskRecord] = []
-    while len(visible) < limit:
+    batch = limit
+    while True:
         page = await tracker.list_tasks(
             account_id=ctx.account_id,
             user_id=ctx.user.user_id,
-            limit=limit - len(visible),
+            limit=batch,
             **({"before": before} if before is not None else {}),
             **filters,
         )
-        remaining = limit - len(visible)
-        visible.extend(task for task in page if task.task_type not in FULL_DUMP_TASK_TYPES)
-        if len(page) < remaining:
-            break
+        visible.extend(
+            task for task in page if task.task_type not in hidden_types and task_visible(ctx, task)
+        )
+        if len(visible) >= limit or len(page) < batch:
+            return visible[:limit]
         before = (page[-1].created_at, page[-1].task_id)
-    return visible
+        # A view can hide most tasks, and the file store rescans them for every batch.
+        batch = limit - len(visible) if ctx.view is None else min(1000, batch * 2)
 
 
-def _list_item(task: TaskRecord, ctx: RequestContext) -> dict:
+def _list_item(task: TaskRecord) -> dict:
     """Return a task list entry with Compile rollback bookkeeping reserved for task details."""
-    check_task_record(ctx, task)
     item = task.to_dict()
     if task.task_type == "compile":
         item["meta"].pop("rollback_lock_retries", None)
@@ -249,7 +252,7 @@ async def list_tasks(
                 include_internal=include_internal,
                 q=q,
             )
-            if _ctx.role == Role.ROOT
+            if _ctx.role == Role.ROOT and _ctx.view is None
             else _list_user_tasks(
                 tracker,
                 _ctx,
@@ -264,7 +267,7 @@ async def list_tasks(
         )
         tasks = await list_call
         more = len(tasks) > limit
-        items = [_list_item(t, _ctx) for t in tasks[:limit]]
+        items = [_list_item(t) for t in tasks[:limit]]
         return Response(
             status="ok",
             result={
@@ -273,7 +276,7 @@ async def list_tasks(
                 "next_cursor": encode_cursor(items[-1], scope) if more else None,
             },
         )
-    if _ctx.role == Role.ROOT:
+    if _ctx.role == Role.ROOT and _ctx.view is None:
         system_tasks = await tracker.list_tasks(
             task_type=task_type,
             status=status,
@@ -303,4 +306,4 @@ async def list_tasks(
             limit=limit,
             include_internal=include_internal,
         )
-    return Response(status="ok", result=[_list_item(t, _ctx) for t in tasks])
+    return Response(status="ok", result=[_list_item(t) for t in tasks])

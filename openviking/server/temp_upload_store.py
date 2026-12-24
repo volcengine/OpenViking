@@ -21,7 +21,7 @@ from openviking.resource.shared_source import copy_shared_upload_to_file
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.dependencies import get_service_or_none
 from openviking.server.error_mapping import is_not_found_error
-from openviking.server.identity import RequestContext, Role
+from openviking.server.identity import RequestContext, Role, without_view
 from openviking.server.local_input_guard import _read_upload_meta
 from openviking.service.filesystem.directory_expire.scopes import DirectoryTaskScope
 from openviking.storage.pathlock_transfer import PathLockGuard
@@ -236,7 +236,7 @@ class TempUploadStore:
         if upload_mode == "local":
             return await self._save_local(upload_file, ctx)
         if upload_mode == "shared":
-            return await self._save_shared(upload_file, ctx)
+            return await self._save_shared(upload_file, without_view(ctx))
         raise InvalidArgumentError("upload_mode must be 'local' or 'shared'.")
 
     async def save_full_restore_upload(self, upload_file: Any, ctx: RequestContext) -> str:
@@ -257,7 +257,9 @@ class TempUploadStore:
         shared_id = _parse_shared_temp_file_id(temp_file_id)
         if shared_id is None:
             return await asyncio.to_thread(self._resolve_local, temp_file_id, ctx)
-        return await self._resolve_shared(temp_file_id, shared_id, ctx, _shared_meta=_shared_meta)
+        return await self._resolve_shared(
+            temp_file_id, shared_id, without_view(ctx), _shared_meta=_shared_meta
+        )
 
     async def resolve_shared_reference(
         self,
@@ -276,6 +278,7 @@ class TempUploadStore:
         shared_id = _parse_shared_temp_file_id(temp_file_id)
         if shared_id is None:
             return None
+        ctx = without_view(ctx)
         meta = await self._read_shared_meta(shared_id, ctx)
         self._validate_shared_meta(meta, temp_file_id, ctx)
         content_uri = meta["storage_uri"]
@@ -384,6 +387,8 @@ class TempUploadStore:
         self, uri: str, task_id: str, ctx: RequestContext, *, lease_ref: dict
     ) -> None:
         """Record the owning user for an OVPack task while holding the upload directory lease."""
+        if uri.startswith(f"{_BUCKET_TEMP_ROOT}/"):
+            ctx = without_view(ctx)
         await get_viking_fs().write_file_bytes(
             f"{uri}/{_OVPACK_TASK_REFS}/{task_id}",
             ctx.user.user_id.encode(),
@@ -394,6 +399,8 @@ class TempUploadStore:
     @staticmethod
     @asynccontextmanager
     async def _lock_shared_upload_dir(uri: str, ctx: RequestContext):
+        if uri.startswith(f"{_BUCKET_TEMP_ROOT}/"):
+            ctx = without_view(ctx)
         vfs = get_viking_fs()
         guard = PathLockGuard(vfs.async_agfs)
         try:
@@ -794,6 +801,10 @@ class TempUploadStore:
             raise PermissionDeniedError("Temporary upload does not belong to current account.")
         if meta.get("user") != ctx.user.user_id:
             raise PermissionDeniedError("Temporary upload does not belong to current user.")
+        upload_id = _parse_shared_temp_file_id(temp_file_id) or ""
+        content_uri = f"{_shared_upload_dir_uri(ctx.user.user_id, upload_id)}/content"
+        if meta.get("storage_uri") != content_uri:
+            raise PermissionDeniedError("Temporary upload metadata is invalid or missing.")
 
     def _validate_admin_meta(
         self,

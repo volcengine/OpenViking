@@ -16,7 +16,7 @@ from openviking.core.namespace import (
     uri_leaf_name,
 )
 from openviking.core.path_variables import resolve_path_variables
-from openviking.core.uri_validation import validate_request_viking_uri, validate_visible_uri
+from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.pyagfs.exceptions import AGFSClientError, AGFSNotFoundError
 from openviking.resource.processing_mode import DEFAULT_PROCESSING_MODE, ProcessingMode
 from openviking.server.auth import (
@@ -192,7 +192,7 @@ async def read(
     if is_vector_record_id(uri):
         resolved = uri
     else:
-        resolved = validate_visible_uri(resolve_path_variables(uri), _ctx)
+        resolved = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
         if raw:
             read_result = await service.fs.read(
@@ -229,7 +229,7 @@ async def abstract(
 ):
     """Read a directory's L0 summary or a file's stored index abstract."""
     service = get_service()
-    uri = validate_visible_uri(resolve_path_variables(uri), _ctx)
+    uri = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
         result = await service.fs.abstract(uri, ctx=_ctx)
     except AGFSNotFoundError:
@@ -249,7 +249,7 @@ async def overview(
 ):
     """Read L1 overview."""
     service = get_service()
-    uri = validate_visible_uri(resolve_path_variables(uri), _ctx)
+    uri = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
         result = await service.fs.overview(uri, ctx=_ctx)
     except AGFSNotFoundError:
@@ -305,7 +305,7 @@ async def write(
 ):
     """Write text content to a file (replace, append, or create) and refresh semantics/vectors."""
     service = get_service()
-    uri = validate_visible_uri(resolve_path_variables(request.uri), _ctx)
+    uri = validate_request_viking_uri(resolve_path_variables(request.uri), _ctx)
     execution = await run_operation(
         operation="content.write",
         telemetry=request.telemetry,

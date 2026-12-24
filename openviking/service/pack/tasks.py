@@ -132,7 +132,10 @@ class PackTasks(DequeueHandlerBase):
     async def submit(
         self, operation: str, args: dict[str, Any], ctx: RequestContext
     ) -> dict[str, str]:
-        ctx.require_native(args.get("uri") or args.get("parent") or "viking://")
+        # Export only reads. Its archive is kept outside the exported directory.
+        ctx = ctx.native_for(
+            args.get("uri") or args.get("parent") or "viking://", write=operation != "export"
+        )
         transfer = None
         if operation in _FULL_OPERATIONS:
             transfer = self._full_transfer(operation, ctx)
@@ -166,7 +169,7 @@ class PackTasks(DequeueHandlerBase):
             task = await tracker.create(
                 f"pack_{operation}",
                 resource_id=resource_id,
-                meta={"parent": args["parent"]} if ctx.view and operation == "import" else None,
+                meta={"parent": args["parent"]} if operation == "import" else None,
                 **owner,
             )
             payload = {
@@ -219,11 +222,11 @@ class PackTasks(DequeueHandlerBase):
         self, operation: str, args: dict[str, Any], ctx: RequestContext
     ) -> dict[str, Any]:
         """Run an archive job synchronously while storing downloadable artifacts under a durable task."""
+        ctx = ctx.native_for(args.get("uri") or "viking://", write=False)
         if operation == "export":
             validate_export_source_uri(args["uri"])
             await self._pack._ensure_initialized().stat(args["uri"], ctx=ctx)
         normalize_max_part_size(args.get("max_part_size"))
-        ctx = ctx.native_for(args.get("uri") or "viking://")
 
         tracker = get_task_tracker()
         owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
@@ -549,7 +552,7 @@ class PackTasks(DequeueHandlerBase):
         if task.task_type == "pack_backup" and ctx.role not in {Role.ROOT, Role.ADMIN}:
             raise PermissionDeniedError("OVPack backups require ROOT or ADMIN role")
         # Check the original target at download time, then read the private artifact.
-        ctx = ctx.native_for(task.resource_id or "viking://")
+        ctx = ctx.native_for(task.resource_id or "viking://", write=False)
         if task.status != TaskStatus.COMPLETED or not task.result:
             raise FailedPreconditionError("OVPack archive is available after the task completes.")
         if time.time() >= task.updated_at + tracker.TTL_COMPLETED:

@@ -27,9 +27,12 @@ class ResolvedRetrievalTargets:
 
 @dataclass(frozen=True)
 class ScopedTargets:
-    """Alternative path sets, each bound to its own authorized reader."""
+    """Alternative path sets, each bound to its own authorized reader.
 
-    branches: tuple[tuple[RequestContext, list[str]], ...]
+    The last item of a branch lists directories inside its paths that it must not match.
+    """
+
+    branches: tuple[tuple[RequestContext, list[str], list[str]], ...]
     planned_query: TypedQuery | None = None
 
 

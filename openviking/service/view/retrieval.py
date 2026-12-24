@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from openviking.core.namespace import canonical_user_root
-from openviking.core.namespace_policy import is_system_uri
+from openviking.core.namespace_policy import is_file_only_namespace
 from openviking.core.retrieval_targets import (
     ScopedTargets,
     default_target_directories,
@@ -17,19 +17,8 @@ from openviking.models.embedder.base import query_embed_cache_scope
 from openviking.service.view.model import ROOT, contains, path_key
 from openviking.service.view.operations import check_options, summary_text
 from openviking.service.view.traversal import window
-from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.exceptions import NotFoundError, PermissionDeniedError
 from openviking_cli.retrieve import FindResult
-
-
-def intersect(table, paths):
-    for path in paths:
-        for mount in table.mounts.values():
-            if not mount.native:
-                continue
-            if contains(mount.target, path):
-                yield mount, path
-            elif contains(path, mount.target):
-                yield mount, mount.target
 
 
 def distinct_paths(routes):
@@ -43,71 +32,98 @@ def distinct_paths(routes):
 
 
 def scopes(ctx, targets):
+    """Yield every (mount, path) to search. A path never covers the mounts inside it."""
     table = ctx.view.table
-    if not targets:
-        yield from intersect(table, default_target_directories(ctx))
-        for mount in table.mounts.values():
-            if not mount.native and not is_system_uri(mount.source):
+    for path in targets:
+        if path != ROOT and (mount := table.lookup(path)):
+            yield mount, path
+    for path in targets:
+        for mount in table.descendants(path):
+            # Files without a search index are skipped unless the request names them.
+            if not is_file_only_namespace(mount.source):
                 yield mount, mount.target
-    for uri in targets:
-        mount = table.lookup(uri)
-        if mount:
-            yield mount, uri
-        else:
-            for child in table.descendants(uri):
-                if not is_system_uri(child.source):
-                    yield child, child.target
+
+
+def search_targets(ctx, target_uri):
+    """Return the directories to search and whether they are the native defaults.
+
+    Naming viking:// searches whatever the view mounts. Naming nothing searches the
+    mounted part of the native defaults, which can be empty.
+    """
+    given = [target_uri] if isinstance(target_uri, str) else (target_uri or [])
+    given = [uri for uri in given if uri]
+    named = [uri for uri in given if uri != "/" and path_key(uri) != ROOT]
+    if len(named) < len(given):
+        # viking:// includes every mounted directory, but not a named one that is not mounted.
+        for uri in named:
+            ctx.view.table.lookup(uri)
+        return [ROOT], False
+    if given:
+        return given, False
+    defaults = default_target_directories(ctx)
+    if not defaults:
+        return [ROOT], False
+    return ctx.view.table.mounted(defaults), ctx.view.covers(*defaults)
 
 
 async def retrieve(service, native, ctx, *, target_uri, **opts):
     check_options(ctx, filter=opts["filter"])
-    targets = [target_uri] if isinstance(target_uri, str) else (target_uri or [])
-    targets = [t for t in targets if t and t != ROOT]
+    targets, full_default = search_targets(ctx, target_uri)
+    table = ctx.view.table
     paths = list(distinct_paths(scopes(ctx, targets)))
-    defaults = default_target_directories(ctx)
-    full_default = not targets and bool(defaults) and [p for m, p in paths if m.native] == defaults
-    if opts["image_url"]:
-        opts["image_url"] = await service._resolve_image_url(opts["image_url"], ctx)
-    if opts["search_as_item"] and (not paths or any(not m.native for m, _ in paths)):
-        raise InvalidArgumentError("Item search requires a native view scope")
+    paths = [(m, p) for m, p in paths if m.grant is None or m.grant not in ctx.view.skipped]
     if not paths:
         from openviking.service.search.service import _validate_query
 
-        service._validate_options(
-            **{
-                k: opts[k]
-                for k in (
-                    "query",
-                    "search_type",
-                    "image_url",
-                    "limit",
-                    "args",
-                    "search_as_item",
-                    "events_time_decay_protection",
-                )
-            }
-        )
-        _validate_query(
-            opts["query"], opts["image_url"], opts["filter"] if "session" not in opts else None
-        )
+        # An empty result must not hide a request that the native search rejects.
+        search = "session" in opts
+        _validate_query(opts["query"], opts["image_url"], None if search else opts["filter"])
+        if search and opts["search_type"] == "keywords" and not opts["search_as_item"]:
+            await service.ensure_keywords_search_supported(ctx)
         return FindResult(memories=[], resources=[], skills=[])
-    if all(m.native for m, p in paths) and (
-        full_default or (targets and all(ctx.view.table.lookup(t) for t in targets))
+    hidden = {
+        path: [m.target for m in table.descendants(path) if not m.in_place]
+        for mount, path in paths
+        if mount.in_place
+    }
+    if opts["image_url"]:
+        opts["image_url"] = await service._resolve_image_url(opts["image_url"], ctx)
+    if (
+        all(m.in_place for m, _ in paths)
+        and not any(hidden.values())
+        and all(path != ROOT and table.lookup(path) for path in targets)
     ):
+        # An empty target means every default, so name the mounted ones unless all of them are.
+        target_uri = "" if full_default else targets
         return await native(ctx=replace(ctx, view=None), target_uri=target_uri, **opts)
     # Every range participates in ranking. Validate each reader independently
     # before any index call, including when the same reader has many aliases.
     readers = {}
     for mount, path in paths:
-        readers.setdefault(mount.grant, []).append((mount, path))
+        # A moved directory may show what an inner mount hides at the original path.
+        readers.setdefault((mount.grant, mount.in_place), []).append((mount, path))
     fs = service._ensure_initialized()
     session = opts.get("session")
     session_info = None
-    if session is not None and service.is_intent_enabled() and not opts["image_url"]:
+    if (
+        session is not None
+        and service.is_intent_enabled()
+        and not opts["image_url"]
+        and not opts["search_as_item"]
+    ):
         session_info = await session.get_context_for_search(opts["query"])
         opts["session"] = None
 
     async def prepare(routes):
+        grant = routes[0][0].grant
+        try:
+            return await prepare_source(routes)
+        except (PermissionDeniedError, NotFoundError):
+            if grant:
+                ctx.view.skipped.add(grant)
+            raise
+
+    async def prepare_source(routes):
         source_ctx = (await ctx.view.bind(routes[0][1], ctx)).ctx
         sources = {}
         for mount, path in routes:
@@ -116,51 +132,46 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
                 source = canonical_user_root(source_ctx)
             sources.setdefault(path_key(source), []).append(mount)
         target = list(sources)
-        if full_default and all(m.native for m, _ in routes):
+        if full_default and all(m.in_place for m, _ in routes):
             target = ""
         resolved = resolve_retrieval_targets(target, source_ctx)
         await fs._ensure_retrieval_scope(resolved.target_directories, source_ctx)
-        return source_ctx, target, resolved, sources
+        inside = [uri for _, path in routes for uri in hidden.get(path, ())]
+        return source_ctx, target, resolved, sources, inside
 
-    accounts = {}
-    plans = {}
-    await ctx.view.preload_source_users(readers)
+    await ctx.view.preload_source_users(grant for grant, _ in readers)
     jobs = list(readers.values())
+    prepared = []
     for start in range(0, len(jobs), 8):
-        for branch in await window(jobs[start : start + 8], prepare):
-            source_ctx, target, resolved, _ = branch
-            queries = [None]
-            if session_info:
-                queries, _ = await fs._plan_search(
-                    opts["query"],
-                    source_ctx,
-                    resolved,
-                    session_info,
-                    opts["image_url"],
-                    opts["context_types"],
-                    plans=plans.setdefault(source_ctx.account_id, {}),
-                )
-            for query in queries:
-                plan = (
-                    (
-                        query.query,
-                        query.context_type,
-                        query.image_query,
-                        repr(query.embedding_input),
-                    )
-                    if query
-                    else None
-                )
-                key = source_ctx.account_id, bool(opts["image_url"] and not target), plan
-                _, members = accounts.setdefault(key, (query, []))
-                if not members or members[-1] is not branch:
-                    members.append(branch)
+        prepared += await window(jobs[start : start + 8], prepare)
+    queries, query_plan = [None], None
+    if session_info:
+
+        async def read_abstract(uri, ctx):
+            return summary_text(await fs.abstract(uri, ctx=prepared[0][0]), jobs[0][0][0], table)
+
+        # As without a view, the owner's planner rewrites the owner's query once.
+        queries, query_plan = await fs._plan_search(
+            opts["query"],
+            replace(ctx, view=None),
+            prepared[0][2],
+            session_info,
+            opts["image_url"],
+            opts["context_types"],
+            read_abstract=read_abstract,
+        )
+    accounts = {}
+    for branch in prepared:
+        source_ctx, target = branch[:2]
+        key = source_ctx.account_id, bool(opts["image_url"] and not target)
+        accounts.setdefault(key, []).append(branch)
 
     rerank = None
     limit = opts["limit"]
     if (
         "session" in opts
         and not opts["image_url"]
+        and not opts["search_as_item"]
         and fs.rerank_config
         and fs.rerank_config.is_available()
     ):
@@ -176,23 +187,29 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
         threshold = opts["score_threshold"]
         opts["score_threshold"] = float("-inf")
 
-    best = {}
-    provenance = []
+    # Each rewritten query keeps its own candidates, rerank and limit, as without a view.
+    best = [{} for _ in queries]
+    details = [None for _ in queries]
+    searched = []
     async with query_embed_cache_scope(share_profiles=True):
-        for query, branches in accounts.values():
-            source_ctx, target, _, _ = branches[0]
-            if len(branches) > 1 or rerank or query:
-                opts["scoped_targets"] = ScopedTargets(
-                    tuple((c, resolved.target_directories) for c, _, resolved, _ in branches), query
-                )
-            else:
-                opts["scoped_targets"] = None
-            result = await native(ctx=source_ctx, target_uri=target, **opts)
+        for branches in accounts.values():
+            source_ctx, target, _, _, inside = branches[0]
+            scope = tuple(
+                # Without an explicit target the reader's own defaults still apply.
+                (c, resolved.target_directories, inside)
+                for c, _, resolved, _, inside in branches
+            )
+            calls = []
+            for query in queries:
+                scoped = len(branches) > 1 or rerank or query or inside
+                scoped = ScopedTargets(scope, query) if scoped else None
+                calls.append(dict(opts, ctx=source_ctx, target_uri=target, scoped_targets=scoped))
+            results = await window(calls, lambda call: native(**call))
+            traced = any(result.query_results for result in results)
             projections = {}
-            visible_dirs = []
-            for _, _, resolved, sources in branches:
+            for _, _, resolved, sources, _ in branches:
                 matched = {}
-                if result.query_results:
+                if traced:
                     for d in resolved.target_directories:
                         ancestor = path_key(d)
                         while ancestor.startswith(ROOT) and ancestor != ROOT:
@@ -201,45 +218,45 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
                             ancestor = ancestor.rpartition("/")[0]
                 for source, mounts in sources.items():
                     projections.setdefault(source, []).extend(mounts)
-                    if result.query_results:
+                    if traced:
                         dirs = (
                             resolved.target_directories
                             if source == ROOT
                             else matched.get(source, ())
                         )
-                        visible_dirs.extend(m.project(d) for d in dirs for m in mounts)
-            projected = {}
-            for category in ("memories", "resources", "skills"):
-                for hit in getattr(result, category):
-                    source = path_key(hit.uri)
-                    while source.startswith(ROOT) and source != ROOT:
-                        for mount in projections.get(source, ()):
-                            visible = mount.project(hit.uri)
-                            key = path_key(visible)
-                            if result.query_results:
-                                projected.setdefault(id(hit), []).append(key)
-                            if key not in best or best[key][1].score < hit.score:
-                                best[key] = (
-                                    category,
-                                    replace(
-                                        hit,
-                                        uri=visible,
-                                        abstract=summary_text(hit.abstract, mount),
-                                        overview=summary_text(hit.overview, mount),
-                                    ),
-                                )
-                        source = source.rpartition("/")[0]
-            for detail in result.query_results or ():
-                keys = dict.fromkeys(
-                    k for h in detail.matched_contexts for k in projected.get(id(h), ())
-                )
-                provenance.append((detail, list(dict.fromkeys(visible_dirs)), keys))
+                        searched.extend(m.project(d) for d in dirs for m in mounts)
+            for index, result in enumerate(results):
+                for detail in result.query_results or ():
+                    details[index] = details[index] or detail
+                for category in ("memories", "resources", "skills"):
+                    for hit in getattr(result, category):
+                        source = path_key(hit.uri)
+                        while source.startswith(ROOT) and source != ROOT:
+                            for mount in projections.get(source, ()):
+                                if mount.in_place and table.hides(mount, hit.uri):
+                                    continue
+                                visible = mount.project(hit.uri)
+                                key = path_key(visible)
+                                known = best[index].get(key)
+                                if known is None or known[1].score < hit.score:
+                                    best[index][key] = (
+                                        category,
+                                        replace(
+                                            hit,
+                                            uri=visible,
+                                            abstract=summary_text(hit.abstract, mount, table),
+                                            overview=summary_text(hit.overview, mount, table),
+                                        ),
+                                    )
+                            source = source.rpartition("/")[0]
 
-    ranked = sorted(best.values(), key=lambda pair: -pair[1].score)
-    if rerank and ranked:
+    async def rank(index):
+        ranked = sorted(best[index].values(), key=lambda pair: -pair[1].score)
+        if not rerank or not ranked:
+            return ranked[:limit]
         candidates = ranked[: opts["limit"]]
         scores = await rerank.score(
-            opts["query"],
+            queries[index].query if queries[index] else opts["query"],
             [h.abstract or "" for _, h in candidates],
             [h.score for _, h in candidates],
         )
@@ -250,27 +267,39 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
             cutoff = threshold if threshold is not None else (rerank.threshold if used else 0)
             if score > cutoff:
                 ranked.append((category, replace(hit, score=score)))
-        ranked.sort(key=lambda pair: -pair[1].score)
+        return sorted(ranked, key=lambda pair: -pair[1].score)[:limit]
+
     buckets = {"memories": [], "resources": [], "skills": []}
-    for category, hit in ranked[:limit]:
-        buckets[category].append(hit)
-    details = [
-        replace(
-            detail,
-            searched_directories=dirs,
-            matched_contexts=[h for _, h in ranked[:limit] if path_key(h.uri) in keys],
-        )
-        for detail, dirs, keys in provenance
-    ]
-    return FindResult(**buckets, query_results=details or None)
+    order = {path_key(path): place for place, (_, path) in enumerate(paths)}
+    searched = sorted(dict.fromkeys(searched), key=lambda uri: order.get(path_key(uri), len(order)))
+    for index, ranked in enumerate(await window(range(len(queries)), rank)):
+        for category, hit in ranked:
+            buckets[category].append(hit)
+        if details[index]:
+            details[index] = replace(
+                details[index],
+                searched_directories=searched,
+                matched_contexts=[hit for _, hit in ranked],
+            )
+    return FindResult(
+        **buckets, query_plan=query_plan, query_results=list(filter(None, details)) or None
+    )
 
 
-def native_targets(ctx, target_uri):
-    """Reduce an assembler bucket to the native part of its existing search scope."""
-    targets = [target_uri] if isinstance(target_uri, str) else (target_uri or [])
-    targets = [t for t in targets if t and t != ROOT]
-    paths = targets or default_target_directories(ctx)
-    visible = [p for _, p in distinct_paths(intersect(ctx.view.table, paths))]
-    if not visible:
-        return None
-    return target_uri if visible == paths else visible
+def recall_targets(ctx, target_uri):
+    """Keep the mounted part of a recall scope and add the same memories of subscribed users."""
+    targets = [target_uri] if isinstance(target_uri, str) else target_uri
+    root = canonical_user_root(ctx)
+    visible = ctx.view.table.mounted(targets)
+    for target in targets:
+        if not contains(f"{root}/memories", target):
+            continue
+        for mount in ctx.view.table.mounts.values():
+            if mount.grant is None or mount.grant.admin:
+                continue
+            source = f"viking://user/{mount.grant.user}{path_key(target)[len(root) :]}"
+            if contains(mount.source, source):
+                visible.append(mount.target + source[len(mount.source) :])
+            elif contains(source, mount.source):
+                visible.append(mount.target)
+    return list(dict.fromkeys(visible))

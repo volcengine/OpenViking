@@ -13,7 +13,7 @@ from openviking.core.item_search import validate_item_search_options
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.retrieval_types import SearchType
 from openviking.core.search_args import validate_search_args
-from openviking.core.uri_validation import validate_visible_uri
+from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.retrieve.context_assembler import (
     DEFAULT_LIMIT,
     DEFAULT_MAX_TOKENS,
@@ -31,7 +31,7 @@ from openviking.retrieve.context_assembler.recall_preset import (
 )
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, without_view
 from openviking.server.models import Response
 from openviking.server.telemetry import run_operation
 from openviking.service.view.operations import check_options
@@ -106,12 +106,12 @@ def _resolve_uri_or_uris(uri: Union[str, List[str]], ctx: RequestContext) -> Uni
         return _resolve_uri_list(uri, ctx)
     if not uri:
         return ""
-    return validate_visible_uri(resolve_path_variables(uri), ctx)
+    return validate_request_viking_uri(resolve_path_variables(uri), ctx)
 
 
 def _resolve_uri_list(uris: Sequence[str], ctx: RequestContext) -> list[str]:
     scopes = [uris] if isinstance(uris, str) else uris
-    return [validate_visible_uri(resolve_path_variables(uri), ctx) for uri in scopes]
+    return [validate_request_viking_uri(resolve_path_variables(uri), ctx) for uri in scopes]
 
 
 def _resolve_image_url(
@@ -123,7 +123,7 @@ def _resolve_image_url(
         return image_url
     resolved = resolve_path_variables(image_url)
     if is_viking_uri(resolved):
-        return validate_visible_uri(resolved, ctx, field_name="image_url")
+        return validate_request_viking_uri(resolved, ctx, field_name="image_url")
     return resolved
 
 
@@ -400,7 +400,6 @@ async def find(
     """Semantic search without session context."""
     service = get_service()
     actual_limit = _resolve_search_limit(request.limit, request.node_limit)
-    check_options(_ctx, tags=request.tags, filter=request.filter)
     effective_filter = resolve_search_filter(
         request.filter,
         request.context_type,
@@ -512,7 +511,9 @@ async def search(
     """Semantic search with optional session context."""
     service = get_service()
     actual_limit = _resolve_search_limit(request.limit, request.node_limit)
-    check_options(_ctx, tags=request.tags, filter=request.filter)
+    # Recall only uses a session it can read, so its session_id adds no requirement.
+    session_id = request.session_id if request.mode == "list" else None
+    check_options(_ctx, tags=request.tags, filter=request.filter, session_id=session_id)
     effective_filter = resolve_search_filter(
         request.filter,
         request.context_type,
@@ -537,7 +538,7 @@ async def search(
     async def _search():
         session = None
         if not request.search_as_item and request.session_id and service.search.is_intent_enabled():
-            session = service.sessions.session(_ctx, request.session_id)
+            session = service.sessions.session(without_view(_ctx), request.session_id)
             await session.load()
         return await service.search.search(
             query=request.query,
@@ -611,17 +612,10 @@ async def grep(
 ):
     """Search content; matches include complete file size in bytes, or null if unknown."""
     service = get_service()
-    check_options(
-        _ctx,
-        tags=request.tags,
-        include_tags=request.include_tags,
-        extra_fields=getattr(request, "extra_fields", None),
-        scopes=request.uri,
-    )
     resolved_scopes = _resolve_uri_list(request.uri, _ctx)
     resolved_exclude_uri = None
     if request.exclude_uri:
-        resolved_exclude_uri = validate_visible_uri(
+        resolved_exclude_uri = validate_request_viking_uri(
             resolve_path_variables(request.exclude_uri), _ctx, field_name="exclude_uri"
         )
     result = await service.fs.grep(
@@ -649,13 +643,6 @@ async def glob(
 ):
     """File pattern matching."""
     service = get_service()
-    check_options(
-        _ctx,
-        tags=request.tags,
-        include_tags=request.include_tags,
-        extra_fields=getattr(request, "extra_fields", None),
-        scopes=request.uri,
-    )
     result = await service.fs.glob(
         request.pattern,
         ctx=_ctx,

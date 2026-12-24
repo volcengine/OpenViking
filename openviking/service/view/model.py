@@ -2,50 +2,41 @@
 # SPDX-License-Identifier: AGPL-3.0
 from __future__ import annotations
 
-import asyncio
 import re
-from dataclasses import dataclass, field, replace
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Literal, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from openviking.core.namespace import resolve_request_uri, uri_parts
+from openviking.core.namespace import (
+    canonical_user_root,
+    resolve_request_uri,
+    uri_parts,
+)
 from openviking.server.identity import RequestContext, Role
-from openviking.utils.path_safety import sanitize_relative_viking_path
-from openviking_cli.exceptions import InvalidArgumentError, InvalidURIError, PermissionDeniedError
+from openviking.storage.internal_names import is_storage_internal_name
+from openviking.utils.path_safety import validate_safe_viking_uri_path
+from openviking_cli.exceptions import (
+    InvalidArgumentError,
+    InvalidURIError,
+    OpenVikingError,
+    PermissionDeniedError,
+)
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.uri import VikingURI
 
 ROOT = "viking://"
-_RETRY = object()
+_PERSONAL_DIRECTORIES = frozenset(
+    ("memories", "peers", "privacy", "resources", "sessions", "settings", "skills", "tools")
+)
 
 
 def view_name(name: str) -> str:
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", name):
         raise InvalidArgumentError("Invalid view name")
     return name
-
-
-def visible_uri(uri: str, ctx: RequestContext, *, source: bool = False) -> str:
-    if uri == ROOT:
-        return ROOT
-    try:
-        if not uri.startswith(ROOT) or "?" in uri or "\x00" in uri:
-            raise ValueError
-        path = uri[len(ROOT) :].rstrip("/")
-        if sanitize_relative_viking_path(path) != path or any(
-            x in ("", ".", "..") for x in path.split("/")
-        ):
-            raise ValueError
-        scope = path.split("/", 1)[0]
-        if scope in VikingURI.INTERNAL_SCOPES or scope in VikingURI.LEGACY_SCOPES:
-            raise ValueError
-        if source or scope in VikingURI.VISITABLE_SCOPES:
-            return resolve_request_uri(ROOT + path, ctx)
-        return ROOT + path
-    except ValueError:
-        raise InvalidURIError(uri, "Invalid view path") from None
 
 
 class MountSpec(BaseModel):
@@ -57,17 +48,113 @@ class MountSpec(BaseModel):
 
 
 class ViewDefinition(BaseModel):
+    """The one format for input, storage and output. Stored definitions have every field set."""
+
     model_config = ConfigDict(extra="forbid", strict=True)
     name: str = Field(alias="Name")
     description: str | None = Field(None, alias="Description")
     mounts: list[MountSpec] = Field(alias="Mounts")
 
 
+@contextmanager
+def mount_errors(index: int, field: str = ""):
+    """Point an error at the mount and field that caused it."""
+    place = f"Mounts[{index}]" + (f".{field}" if field else "")
+    try:
+        yield
+    except OpenVikingError as exc:
+        exc.message = f"{place}: {exc.message}"
+        exc.args = (exc.message,)
+        exc.details = {**exc.details, "mount": index, **({"field": field} if field else {})}
+        raise
+
+
+def _mount_uri(uri: str, ctx: RequestContext) -> str:
+    scope = uri.removeprefix(ROOT).partition("/")[0]
+    if uri.startswith(ROOT) and scope and scope not in VikingURI.PUBLIC_SCOPES | {"~"}:
+        roots = ", ".join(sorted(VikingURI.PUBLIC_SCOPES))
+        raise InvalidURIError(uri, f"The top-level directory must be one of: {roots}")
+    try:
+        if not uri.startswith(ROOT) or "\x00" in uri:
+            raise ValueError("Use a viking:// directory")
+        resolved = path_key(resolve_request_uri(validate_safe_viking_uri_path(uri), ctx))
+    except ValueError as exc:
+        raise InvalidURIError(uri, str(exc)) from None
+    parts = uri_parts(resolved)
+    if not parts:
+        raise InvalidArgumentError("List each top-level directory instead of viking://")
+    if any(is_storage_internal_name(part) for part in parts):
+        raise InvalidURIError(uri, "Reserved name")
+    return resolved
+
+
+def source_user(spec: MountSpec, account: str, user: str) -> tuple[str, str | None] | None:
+    """Whose directory this is: None for the view owner's. An account has no single user.
+
+    Two accounts can use the same path, so never compare From with To here.
+    """
+    if spec.account not in (None, account):
+        return spec.account, None
+    parts = uri_parts(spec.source)
+    if parts[0] == "user" and len(parts) > 1 and parts[1] != user:
+        return account, parts[1]
+    return None
+
+
+def normalize_mount(spec: MountSpec, ctx: RequestContext, index: int) -> MountSpec:
+    """Fill defaults and check where one directory may be mounted."""
+    with mount_errors(index, "From"):
+        source = _mount_uri(spec.source, ctx)
+    with mount_errors(index, "To"):
+        target = _mount_uri(spec.target, ctx) if spec.target else source
+    account = spec.account or ctx.account_id
+    explicit = "access" in spec.model_fields_set
+    spec = MountSpec(From=source, To=target, Account=account, Access=spec.access)
+    subscribed = source_user(spec, ctx.account_id, ctx.user.user_id)
+    personal = f"{canonical_user_root(ctx)}/resources/"
+    in_resources = target.startswith((f"{ROOT}resources/", personal))
+    if subscribed:
+        if explicit and spec.access != "ro":
+            with mount_errors(index, "Access"):
+                raise InvalidArgumentError("Another user's directory is read-only. Use ro")
+        spec = spec.model_copy(update={"access": "ro"})
+        if subscribed[1] is None and uri_parts(source)[0] != "resources":
+            with mount_errors(index, "From"):
+                raise PermissionDeniedError(
+                    "Only viking://resources of another account can be mounted"
+                )
+        if not in_resources:
+            with mount_errors(index, "To"):
+                raise InvalidArgumentError(
+                    f"Mount another user's directory under viking://resources/ or {personal}, "
+                    f"not at {target}"
+                )
+    elif source != target and not (
+        in_resources and (contains(f"{ROOT}resources", source) or contains(personal, source))
+    ):
+        with mount_errors(index, "To"):
+            raise InvalidArgumentError(
+                f"Omit To to keep {source} at its original path. Only resource directories "
+                f"can move, and only to viking://resources/ or {personal}"
+            )
+    return spec
+
+
+def may_be_missing(source: str) -> bool:
+    """Directories the server creates on first use, such as a user's first skill."""
+    parts = uri_parts(source)
+    if parts[0] == "user":
+        return len(parts) < 3 or (len(parts) == 3 and parts[2] in _PERSONAL_DIRECTORIES)
+    return len(parts) == 1 or (parts[0] == "agent" and parts[1:] in (["skills"], ["tools"]))
+
+
 @dataclass(frozen=True)
 class Grant:
+    """The source user a subscription reads as. user_pk rejects a recreated namesake."""
+
     account: str
     user: str
-    fingerprint: str = field(repr=False)
+    user_pk: int
     admin: bool = False
 
     @property
@@ -97,8 +184,14 @@ class Mount:
     grant: Grant | None = None
 
     @property
+    def in_place(self):
+        """The owner's own directory at its original path. A source in another account is not."""
+        return self.grant is None and self.source == self.target
+
+    @property
     def native(self):
-        return self.source == self.target and self.grant is None and self.access != "ro"
+        """In place and writable."""
+        return self.in_place and self.access != "ro"
 
     def source_uri(self, uri: str) -> str:
         # Same-name mounts can delegate the exact request to the native service.
@@ -120,69 +213,85 @@ class Mount:
         return visible + ("/" if uri.endswith("/") and not visible.endswith("/") else "")
 
 
-class OutsideViewError(PermissionDeniedError):
-    """No mount or virtual directory covers the requested path."""
-
-
 @dataclass(frozen=True)
 class MountTable:
+    """Mounts by target, and the names each directory gains from mounts below it."""
+
     name: str
     mounts: Mapping[str, Mount]
     children: Mapping[str, tuple[str, ...]]
 
     @classmethod
     def compile(cls, name: str, mounts: list[Mount]):
-        leaves = {}
-        children = {ROOT: {}}
-        for m in mounts:
-            parent = ROOT
-            for part in uri_parts(m.target):
-                if parent in leaves:
-                    raise InvalidArgumentError("Nested mount targets are not supported")
-                path = parent + ("" if parent == ROOT else "/") + part
-                children.setdefault(parent, {})[path] = None
-                parent = path
-            if parent in children or parent in leaves:
-                raise InvalidArgumentError("Duplicate or nested mount target")
-            leaves[parent] = m
+        table: dict[str, Mount] = {}
+        indexes = {}
+        children: dict[str, dict[str, None]] = {ROOT: {}}
+        for index, mount in enumerate(mounts):
+            if mount.target in table:
+                with mount_errors(index, "To"):
+                    raise InvalidArgumentError(
+                        f"{mount.target} is already used by Mounts[{indexes[mount.target]}]"
+                    )
+            table[mount.target], indexes[mount.target] = mount, index
+        for index, mount in enumerate(mounts):
+            path = mount.target
+            while path != ROOT:
+                child, path = path, path.rpartition("/")[0]
+                path = ROOT if path == "viking:/" else path
+                children.setdefault(path, {})[child] = None
+                outer = table.get(path)
+                if outer and (mount.in_place or not outer.in_place):
+                    with mount_errors(index, "To"):
+                        raise InvalidArgumentError(
+                            f"{mount.target} is inside {path} of Mounts[{indexes[path]}]. Only a "
+                            "moved directory or another user's directory can be placed inside a "
+                            "directory mounted at its original path"
+                        )
         return cls(
             name,
-            MappingProxyType(leaves),
+            MappingProxyType(table),
             MappingProxyType({p: tuple(sorted(v)) for p, v in children.items()}),
         )
 
-    @property
-    def original_roots(self):
-        return all(
-            (m := self.mounts.get(ROOT + scope)) is not None
-            and m.grant is None
-            and m.source == m.target
-            for scope in VikingURI.PUBLIC_SCOPES
-        )
-
-    @property
-    def native_root(self):
-        return len(self.mounts) == len(VikingURI.PUBLIC_SCOPES) and self.has_native_roots
-
-    @property
-    def has_native_roots(self):
-        return all(
-            (mount := self.mounts.get(ROOT + scope)) is not None and mount.native
-            for scope in VikingURI.PUBLIC_SCOPES
-        )
+    @classmethod
+    def load(cls, definition: dict, grantors: list[dict], account: str, user: str):
+        """Build the table from a stored definition without validating it again."""
+        grants = {}
+        for item in grantors:
+            admin = item["account"] != account
+            grants[item["account"], None if admin else item["user"]] = Grant(**item, admin=admin)
+        mounts = []
+        for mount in definition["Mounts"]:
+            spec = MountSpec.model_construct(source=mount["From"], account=mount["Account"])
+            owner = source_user(spec, account, user)
+            grant = grants[owner] if owner else None
+            mounts.append(Mount(mount["From"], mount["To"], mount["Access"], grant))
+        return cls.compile(definition["Name"], mounts)
 
     def lookup(self, uri: str) -> Mount | None:
-        path = path_key(uri)
-        if path in self.children:
-            return None
+        """Return the innermost mount, or None for a directory that only holds mounts."""
+        path = key = path_key(uri)
         while path.startswith(ROOT) and path != ROOT:
             mount = self.mounts.get(path)
             if mount is not None:
                 return mount
             path = path.rpartition("/")[0]
-        raise OutsideViewError("Path is outside the selected view", resource=uri)
+        if key in self.children:
+            return None
+        raise PermissionDeniedError("Path is outside the selected view", resource=uri)
 
-    def walk(self, uri: str, *, depth=None, descending=False):
+    def mounted(self, uris) -> list[str]:
+        """Keep the fixed search locations that are mounted or have mounts below them."""
+        kept = []
+        for uri in uris:
+            try:
+                self.lookup(uri)
+            except PermissionDeniedError:
+                continue
+            kept.append(uri)
+        return kept
+
+    def walk(self, uri: str, *, depth=None):
         stack = [(uri, 0)]
         while stack:
             path, level = stack.pop()
@@ -190,14 +299,17 @@ class MountTable:
                 yield path, level
             if depth is None or level < depth:
                 children = self.children.get(path_key(path), ())
-                stack.extend(
-                    (p, level + 1) for p in (children if descending else reversed(children))
-                )
+                stack.extend((p, level + 1) for p in reversed(children))
 
     def descendants(self, uri: str):
+        """Mounts strictly below a path. They hide the same paths of an outer mount."""
         for child, _ in self.walk(uri):
             if child in self.mounts:
                 yield self.mounts[child]
+
+    def hides(self, mount: Mount, uri: str) -> bool:
+        """Whether an inner mount replaces this path of an outer one."""
+        return contains(mount.target, uri) and self.lookup(uri) is not mount
 
 
 @dataclass(frozen=True)
@@ -211,36 +323,77 @@ class RequestView:
     def __init__(self, table: MountTable, manager: Any):
         self.table = table
         self.manager = manager
-        self._source_users: dict[tuple[str, str], asyncio.Future] = {}
+        self._source_users: dict[tuple[str, str], tuple | None] = {}
         self._approved: set[Grant] = set()
+        # Subscriptions that recall leaves out after their source rejected this request.
+        self.skipped: set[Grant | None] = set()
 
     def approved(self, grant: Grant | None) -> bool:
         """Only a successful grant check may open a traversal window."""
         return grant is None or grant in self._approved
 
-    def require_native(self, *uris: str):
-        for uri in uris:
-            if uri == ROOT and self.table.native_root:
-                continue
-            m = self.table.lookup(uri)
-            if m is None or not m.native:
-                raise PermissionDeniedError(
-                    "Operation requires a mount at the original path", resource=uri
-                )
+    @property
+    def complete(self) -> bool:
+        """Exactly the owner's workspace, so no subscription or moved directory hides anything."""
+        return len(self.table.mounts) == len(VikingURI.PUBLIC_SCOPES) and self.covers(ROOT)
 
-    def can_read_native(self, *uris: str) -> bool:
+    @property
+    def whole(self) -> bool:
+        """The complete workspace without Access: ro, so any path can use the native service."""
+        return self.complete and self.covers(ROOT, write=True)
+
+    def _gap(self, uri: str, *, write: bool) -> str:
+        """Why a directory of the owner is not usable at its original path, or nothing."""
         try:
-            self.require_native(*uris)
+            mount = self.table.lookup(uri)
+        except PermissionDeniedError:
+            mount = None
+        if mount is None:
+            return f"The selected view does not include {uri} at its original path"
+        if mount.grant:
+            return f"{uri} is another user's directory and is read-only"
+        if not mount.in_place:
+            return f"{mount.target} was moved. Mount {mount.source} at its original path"
+        if write and not mount.native:
+            return f"{mount.target} is mounted with Access: ro"
+        return ""
+
+    def require(self, uris, *, write: bool):
+        """Require the owner's directories at their original paths. Name every missing one."""
+        paths = []
+        for uri in uris:
+            # The whole workspace needs every top-level directory.
+            whole = path_key(uri) == ROOT
+            paths += [ROOT + s for s in sorted(VikingURI.PUBLIC_SCOPES)] if whole else [uri]
+        missing = {path: gap for path in paths if (gap := self._gap(path, write=write))}
+        if not missing:
+            return
+        first, reason = next(iter(missing.items()))
+        if len(missing) > 1:
+            reason = "The selected view needs these directories at their original paths"
+            reason += (" without Access: ro: " if write else ": ") + ", ".join(missing)
+        error = PermissionDeniedError(reason, resource=first)
+        error.details["missing"] = list(missing)
+        raise error
+
+    def plain(self, uri: str) -> bool:
+        """Whether a directory is the owner's at its original path, with no mount inside."""
+        return self.covers(uri) and path_key(uri) not in self.table.children
+
+    def require_native(self, *uris: str):
+        """Require the owner's directories at their original paths, writable."""
+        self.require(uris, write=True)
+
+    def require_visible(self, *uris: str):
+        """Require the owner's directories at their original paths, writable or not."""
+        self.require(uris, write=False)
+
+    def covers(self, *uris: str, write: bool = False) -> bool:
+        try:
+            self.require(uris, write=write)
         except PermissionDeniedError:
             return False
         return True
-
-    def _invalidate(self, pending: dict[tuple[str, str], asyncio.Future]) -> None:
-        for key, fut in pending.items():
-            if self._source_users.get(key) is fut:
-                del self._source_users[key]
-            if not fut.done():
-                fut.set_result(_RETRY)
 
     async def preload_source_users(self, grants) -> None:
         missing = list(
@@ -255,42 +408,22 @@ class RequestView:
         batch = getattr(self.manager, "view_sources", None)
         if batch is None:
             return
-        loop = asyncio.get_running_loop()
-        pending = {key: loop.create_future() for key in missing}
-        self._source_users.update(pending)
         try:
             snapshots = await batch(missing)
         except Exception:
-            self._invalidate(pending)
+            # Each grant is then read on its own when it is first used.
             return
-        except BaseException:
-            self._invalidate(pending)
-            raise
-        for key, fut in pending.items():
-            if not fut.done():
-                fut.set_result(snapshots.get(key))
+        self._source_users.update((key, snapshots.get(key)) for key in missing)
 
     async def _source_user(self, grant: Grant, ctx: RequestContext) -> RequestContext:
         key = grant.source_user
-        while True:
-            fut = self._source_users.get(key)
-            if fut is None:
-                fut = asyncio.get_running_loop().create_future()
-                self._source_users[key] = fut
-                try:
-                    snapshot = await self.manager.view_source(*key)
-                except BaseException:
-                    self._invalidate({key: fut})
-                    raise
-                if not fut.done():
-                    fut.set_result(snapshot)
-                break
-            snapshot = fut.result() if fut.done() else await asyncio.shield(fut)
-            if snapshot is not _RETRY:
-                break
+        if key not in self._source_users:
+            # Concurrent first reads of one grant may repeat the query. They read the same rows.
+            self._source_users[key] = (await self.manager.view_sources([key]))[key]
+        snapshot = self._source_users[key]
         if (
             not snapshot
-            or snapshot[2] != grant.fingerprint
+            or snapshot[2] != grant.user_pk
             or (grant.admin and snapshot[0] != Role.ADMIN)
         ):
             raise PermissionDeniedError("View source authorization expired. Recreate the view.")
@@ -306,8 +439,8 @@ class RequestView:
         mount = self.table.lookup(uri)
         if mount is None:
             raise InvalidArgumentError("Select a mounted directory or file")
-        if write and (mount.access == "ro" or mount.grant):
-            raise PermissionDeniedError("Read-only view mount", resource=uri)
+        if write and mount.access == "ro":
+            raise PermissionDeniedError(f"{mount.target} is read-only in this view", resource=uri)
         source_ctx = (
             await self._source_user(mount.grant, ctx) if mount.grant else replace(ctx, view=None)
         )

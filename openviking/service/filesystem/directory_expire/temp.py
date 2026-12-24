@@ -9,8 +9,10 @@ from typing import TYPE_CHECKING, AsyncIterator
 
 from openviking.server.error_mapping import is_not_found_error
 from openviking.service.filesystem.directory_expire.scopes import (
+    DirectoryTaskScope,
     ScopeStats,
     async_iter_expired_calendar_days,
+    directory_task_roots,
     record_cleanup_failure,
 )
 from openviking.service.task.tracker import get_task_tracker
@@ -40,7 +42,7 @@ class TempBucketCleanup:
             cutoff_date = datetime.fromtimestamp(cutoff_ms / 1000, tz=timezone.utc).date()
         except (OverflowError, OSError, ValueError):
             return
-        root = f"viking://buckets/temp/{ctx.user.user_id}"
+        (root,) = directory_task_roots(ctx, DirectoryTaskScope.TEMP)
         try:
             await self._clean_root(root, ctx, cutoff_date, stats)
         except Exception as exc:

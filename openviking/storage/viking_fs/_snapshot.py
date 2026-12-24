@@ -81,7 +81,6 @@ class _SnapshotMixin:
                 "Managing snapshot ignore rules requires an administrator",
                 resource=".ovgitignore",
             )
-        ctx.require_no_view()
 
     def _ensure_snapshot_scope_boundaries(
         self,

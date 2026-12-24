@@ -26,9 +26,7 @@ from openviking.server.identity import RequestContext
 from openviking.server.resource_ingest import (
     AddResourceRequest,
     ingest_resource_request,
-    resolve_resource_ingest_targets,
 )
-from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.filesystem.service import FSService
 from openviking.service.resource.service import ResourceService
 from openviking.service.rule.jev import (
@@ -582,25 +580,6 @@ class RuleService:
             raise InvalidArgumentError("; ".join(error["msg"] for error in exc.errors())) from exc
         self._dependencies()
         root = canonical_rules_root(ctx)
-        if ctx.view:
-            ctx.require_native(root)
-            for source in request.sources:
-                if isinstance(source, RuleResourceReference):
-                    validate_request_viking_uri(source.resource_uri, ctx)
-                else:
-                    if source.temp_file_id:
-                        from openviking.server.dependencies import get_server_config
-
-                        uploads = TempUploadStore.build(get_server_config())
-                        if not await uploads.resolve_shared_reference(source.temp_file_id, ctx):
-                            await uploads.resolve_for_consume(source.temp_file_id, ctx)
-                    _, _, target = await resolve_resource_ingest_targets(
-                        ctx,
-                        to=source.to,
-                        parent=source.parent,
-                    )
-                    if target and not source.to and not source.parent:
-                        source.parent = target
         tracker = get_task_tracker()
         task = await tracker.create(
             self.task_type,

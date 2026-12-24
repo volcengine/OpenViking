@@ -223,14 +223,6 @@ async def get_request_context(
     )
 
 
-async def require_workspace(ctx: RequestContext = Depends(get_request_context)) -> None:
-    ctx.require_native_roots()
-
-
-async def require_no_view(ctx: RequestContext = Depends(get_request_context)) -> None:
-    ctx.require_no_view()
-
-
 async def get_session_request_context(
     request: Request,
     identity: ResolvedIdentity = Depends(resolve_identity),

@@ -1,18 +1,16 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 import asyncio
-import json
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, model_validator
 
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
 from openviking.server.models import Response
 from openviking.service.view.management import create_view, repository
-from openviking.service.view.model import MountSpec, ViewDefinition, view_name
-from openviking_cli.exceptions import InvalidArgumentError
+from openviking.service.view.model import ViewDefinition, view_name
 
 router = APIRouter(prefix="/api/v1/views", tags=["views"])
 
@@ -22,29 +20,21 @@ class CreateViewRequest(BaseModel):
     view: ViewDefinition
     source_keys: list[SecretStr] = Field(default_factory=list, repr=False, exclude=True)
 
-
-async def _unique_fields(request: Request):
-    def check(pairs):
-        seen = set()
-        for field, _ in pairs:
-            if field in seen:
-                known = any(
-                    field == (f.alias or name)
-                    for model in (CreateViewRequest, ViewDefinition, MountSpec)
-                    for name, f in model.model_fields.items()
-                )
-                raise InvalidArgumentError(
-                    f"Duplicate view field: {field}" if known else "Duplicate view field"
-                )
-            seen.add(field)
-
-    try:
-        json.loads(await request.body(), object_pairs_hook=check)
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return  # FastAPI handles malformed bodies.
+    @model_validator(mode="wrap")
+    @classmethod
+    def _name_the_mount(cls, data, handler):
+        try:
+            return handler(data)
+        except ValidationError as exc:
+            error = exc.errors(include_url=False, include_input=False, include_context=False)[0]
+            place = error["loc"]
+            if place[:2] != ("view", "Mounts") or len(place) < 3:
+                raise
+            field = f".{place[3]}" if len(place) > 3 else ""
+            raise ValueError(f"Mounts[{place[2]}]{field}: {error['msg']}") from None
 
 
-@router.post("", dependencies=[Depends(_unique_fields)])
+@router.post("")
 async def create(
     body: CreateViewRequest, request: Request, ctx: RequestContext = Depends(get_request_context)
 ):
@@ -55,7 +45,7 @@ async def create(
         body.view,
         [k.get_secret_value() for k in body.source_keys],
     )
-    return Response(status="ok", result=definition.model_dump(by_alias=True))
+    return Response(status="ok", result=definition)
 
 
 @router.get("")

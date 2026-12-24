@@ -31,7 +31,11 @@ from openviking.retrieve.rerank_scoring import Reranker, RerankScores
 from openviking.retrieve.skill_results import package_abstract, skill_root_uri
 from openviking.server.identity import RequestContext
 from openviking.utils.search_filters import merge_context_type_filter
-from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
+from openviking_cli.exceptions import (
+    InvalidArgumentError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from openviking_cli.retrieve import ContextType
 from openviking_cli.utils.logger import get_logger
 
@@ -193,6 +197,16 @@ def dedupe_keep_best(items: Sequence[Any]) -> List[Any]:
     return out
 
 
+def _name_source_categories(view: Any, result: Any) -> Any:
+    """Categorize subscribed memories by their source: the mounted path does not show it."""
+    for item in _extract(result, "memories"):
+        mount = view.table.lookup(_uri(item))
+        if mount.grant:
+            source = {"uri": mount.source_uri(_uri(item)), "category": item.category}
+            item.category = category_for(source, None)
+    return result
+
+
 async def _safe_find(
     service: Any,
     errors: List[str],
@@ -210,19 +224,25 @@ async def _safe_find(
     caller mistake behind a 200 with an empty block, so it propagates and gets
     the same 400 ``mode="list"`` returns.
     """
-    ctx = kwargs["ctx"]
-    if getattr(ctx, "view", None) is not None:
-        from openviking.service.view.retrieval import native_targets
+    view = getattr(kwargs["ctx"], "view", None)
+    if view is not None and kwargs["target_uri"]:
+        from openviking.service.view.retrieval import recall_targets
 
-        targets = native_targets(ctx, kwargs["target_uri"])
-        if targets is None:
+        kwargs["target_uri"] = recall_targets(kwargs["ctx"], kwargs["target_uri"])
+        if not kwargs["target_uri"]:
+            # Nothing here is mounted. An empty target would search the defaults instead.
             return None
-        kwargs["target_uri"] = targets
-        if kwargs.get("image_url"):
-            kwargs["image_url"] = await service.search._resolve_image_url(kwargs["image_url"], ctx)
-        kwargs["ctx"] = replace(ctx, view=None)
     try:
-        return await getattr(service.search, method)(**kwargs)
+        while True:
+            skipped = len(view.skipped) if view else 0
+            try:
+                result = await getattr(service.search, method)(**kwargs)
+                return _name_source_categories(view, result) if view else result
+            except (PermissionDeniedError, NotFoundError) as exc:
+                # One unavailable subscription must not hide everything else.
+                if view is None or len(view.skipped) == skipped:
+                    raise
+                errors.append(f"{type(exc).__name__}: {exc}"[:200])
     except InvalidArgumentError:
         raise
     except NotFoundError:

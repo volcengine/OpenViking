@@ -8,10 +8,11 @@ import json
 from datetime import timezone
 from typing import TYPE_CHECKING, Any, AsyncIterator, Optional
 
-from openviking.core.namespace import canonical_session_root
 from openviking.server.error_mapping import is_not_found_error
 from openviking.service.filesystem.directory_expire.scopes import (
+    DirectoryTaskScope,
     ScopeStats,
+    directory_task_roots,
     record_cleanup_failure,
 )
 from openviking.service.task.domain import ACTIVE_TASK_STATUSES
@@ -84,7 +85,7 @@ class SessionCleanup:
         cutoff_ms: int,
         stats: ScopeStats,
     ) -> None:
-        session_root = canonical_session_root(ctx)
+        (session_root,) = directory_task_roots(ctx, DirectoryTaskScope.SESSIONS)
         candidates: list[tuple[str, str, Any]] = []
         async for session_id, session_uri, entry_mod_time in self._iter_session_entries(
             session_root, ctx

@@ -131,7 +131,6 @@ def _validate_pack_upload_input(body: ImportRequest | RestoreRequest) -> bool:
 
 async def _require_single_admin_account(request: Request, ctx: RequestContext) -> None:
     """Restrict backup/restore endpoints to accounts with a single active admin."""
-    ctx.require_no_view()
     manager = get_api_key_manager_or_raise(request)
     account = await manager.get_account(ctx.account_id)
     if account is None or account.get("user_count") != 1:
@@ -185,7 +184,7 @@ async def export_ovpack(
         await service.pack.export_ovpack(
             uri,
             temp_file,
-            ctx=ctx,
+            ctx=ctx.native_for(uri, write=False),
             include_vectors=body.include_vectors,
         )
 
@@ -288,6 +287,7 @@ async def import_ovpack(
     parent = validate_request_viking_uri(
         resolve_path_variables(body.parent), ctx, field_name="parent"
     )
+    ctx.native_for(parent)
     if not body.wait:
         args = body.model_dump(exclude={"wait"}, exclude_none=True)
         args["parent"] = parent
@@ -303,7 +303,7 @@ async def import_ovpack(
             result = await service.pack.import_ovpack_bundle(
                 manifest_resolved.local_path,
                 parent,
-                ctx=ctx,
+                ctx=ctx.native_for(parent),
                 resolve_part=part_resolver,
                 expected_part_count=len(body.part_temp_file_ids),
                 on_conflict=body.on_conflict,
@@ -319,7 +319,7 @@ async def import_ovpack(
         result = await service.pack.import_ovpack(
             resolved.local_path,
             parent,
-            ctx=ctx,
+            ctx=ctx.native_for(parent),
             on_conflict=body.on_conflict,
             vector_mode=body.vector_mode,
         )

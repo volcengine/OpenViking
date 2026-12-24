@@ -59,7 +59,7 @@ from openviking.resource.processing_mode import (
     ProcessingMode,
     normalize_processing_mode,
 )
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, without_view
 from openviking.server.local_input_guard import (
     is_remote_resource_source,
     require_remote_resource_source,
@@ -1857,8 +1857,6 @@ class ResourceService:
         **kwargs,
     ) -> Dict[str, Any]:
         """Accept and route a new resource-add request."""
-        if watch_interval > 0:
-            ctx.require_native_roots()
         normalized_item_attrs = validate_item_declaration(as_item, item_attrs)
         kwargs["as_item"] = as_item
         if normalized_item_attrs is not None:
@@ -2133,12 +2131,12 @@ class ResourceService:
                 "sitemap / RSS source instead, or re-add the resource when the "
                 "source changes."
             )
-        if not kwargs.pop("target_pinned", False) and not to and not parent:
+        if not to and not parent:
             from openviking.server.dependencies import get_server_config
 
             default_parent = await effective_resource_add_target(
                 viking_fs=self._viking_fs,
-                ctx=replace(ctx, view=None) if ctx.view else ctx,
+                ctx=without_view(ctx),
                 server_config=get_server_config(),
             )
             if default_parent:
@@ -2879,7 +2877,6 @@ class ResourceService:
             Processing result
         """
         self._ensure_initialized()
-        ctx.require_native_roots()
         validate_item_declaration(as_item)
         if as_item:
             await self.require_item_support(ctx)
@@ -2888,15 +2885,11 @@ class ResourceService:
 
             target_uri = await effective_skill_add_target(
                 viking_fs=self._viking_fs,
-                ctx=replace(ctx, view=None) if ctx.view else ctx,
+                ctx=without_view(ctx),
                 server_config=get_server_config(),
             )
-        skill_root = None
-        if ctx.view:
-            from openviking.utils.skill_processor import SkillProcessor
-
-            skill_root = SkillProcessor._resolve_skill_root_uri(ctx, target_uri)
-            ctx = ctx.native_for(skill_root)
+        skill_root = SkillProcessor._resolve_skill_root_uri(ctx, target_uri)
+        ctx = ctx.native_for(skill_root)
         from openviking.service.task.tracker import get_task_tracker
         from openviking.service.task.tracker_concurrency import run_to_completion
         from openviking.service.task.work_index import bind_task_context
@@ -2914,7 +2907,7 @@ class ResourceService:
                 nonlocal task
                 task = await task_tracker.create(
                     "add_skill",
-                    meta={"target_uri": skill_root} if skill_root else None,
+                    meta={"target_uri": skill_root},
                     account_id=ctx.account_id,
                     user_id=ctx.user.user_id,
                     task_id=task_id,

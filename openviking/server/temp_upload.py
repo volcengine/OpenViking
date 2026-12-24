@@ -16,7 +16,6 @@ from openviking.server.responses import response_from_result
 from openviking.server.skill_ingest import ingest_temp_upload_skill
 from openviking.server.telemetry import run_operation
 from openviking.server.temp_upload_store import TempUploadStore
-from openviking.service.view.ingest import check_ingest
 from openviking_cli.exceptions import InvalidArgumentError
 
 
@@ -36,16 +35,6 @@ TEMP_UPLOAD_OPENAPI = {
 
 async def handle_temp_upload(request: Request, ctx: RequestContext, *, full_restore: bool = False):
     """Parse and process the upload after the calling route has authorized the request."""
-    signed = getattr(request.state, "signed_upload", None)
-    if signed:
-        await check_ingest(
-            ctx,
-            to=signed.skill_target_uri if signed.kind == "skill" else signed.to,
-            parent=signed.parent
-            or ("viking://resources" if signed.kind != "skill" and not signed.to else ""),
-            skill=signed.kind == "skill",
-            list_only=signed.list_only,
-        )
     # Declaring File/Form parameters would make FastAPI parse before running auth.
     try:
         form = await request.form()
@@ -111,7 +100,6 @@ async def _save_temp_upload(
             ctx,
             to=signed.to,
             parent=signed.parent,
-            pinned=bool(signed.view_name),
             reason=signed.reason,
             processing_mode=signed.processing_mode,
             tags=signed.tags,

@@ -61,8 +61,6 @@ async def commit(
         if request.paths is not None
         else None
     )
-    if not paths:
-        _ctx.require_native("viking://")
     try:
         result = await service.fs.commit(
             message=request.message,
@@ -104,8 +102,6 @@ async def log(
         if paths is not None
         else None
     )
-    if not canonical_paths:
-        _ctx.require_native("viking://")
     try:
         result = await service.fs.log(
             branch=branch, limit=limit, offset=offset, paths=canonical_paths, ctx=_ctx
@@ -186,8 +182,6 @@ async def restore(
         else None
     )
     reject_generic_skill_mutation(project_dir, "snapshot restore")
-    if not project_dir and request.path is None:
-        _ctx.require_native("viking://")
     try:
         if request.path is not None:
             path = validate_request_viking_uri(request.path, _ctx, field_name="path")
@@ -253,8 +247,6 @@ async def show(
     canonical_path = (
         validate_request_viking_uri(path, _ctx, field_name="path") if path is not None else None
     )
-    if not canonical_path:
-        _ctx.require_native("viking://")
     try:
         if canonical_path is None:
             result = await service.fs.show(target_ref, ctx=_ctx)

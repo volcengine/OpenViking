@@ -50,7 +50,7 @@ from openviking.pyagfs.exceptions import (
 )
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
-from openviking.server.identity import RequestContext, Role
+from openviking.server.identity import RequestContext, Role, without_view
 from openviking.server.user_config import ResolvedPrivacyConfig
 from openviking.service.filesystem.directory_expire.calendar import CalendarCleanup
 from openviking.service.filesystem.directory_expire.message import DirectoryTaskMessage
@@ -799,7 +799,8 @@ class FSService:
         ctx: RequestContext,
     ) -> Dict[str, Any]:
         """Copy a resource without exposing a cancellable partial transaction."""
-        ctx = ctx.native_for(from_uri, to_uri)
+        ctx.native_for(to_uri)
+        ctx = ctx.native_for(from_uri, write=False)
         from_uri = VikingFS._normalize_transfer_uri(from_uri)
         to_uri = VikingFS._normalize_transfer_uri(to_uri)
         self._reject_storage_internal_target(to_uri)
@@ -1386,9 +1387,7 @@ class FSService:
         try:
             user_settings = (
                 await self._privacy_config_service.get_settings(
-                    self._privacy_sanitizer._privacy_read_context(
-                        replace(ctx, view=None) if ctx.view else ctx
-                    )
+                    self._privacy_sanitizer._privacy_read_context(without_view(ctx))
                 )
                 if self._privacy_sanitizer is not None
                 and self._privacy_config_service is not None
@@ -1410,9 +1409,7 @@ class FSService:
                 except Exception:
                     pass
 
-        from openviking.service.view.traversal import read_batch
-
-        await read_batch(ctx, unique_uris, lambda i: _read(unique_uris[i]))
+        await asyncio.gather(*(_read(uri) for uri in unique_uris))
         return contents
 
     async def _visible_read_settings(
@@ -1908,11 +1905,9 @@ class FSService:
             from openviking.core.path_variables import resolve_path_variables
             from openviking.core.uri_validation import validate_request_viking_uri
 
-            for uri in uris:
-                validate_safe_viking_uri_path(
-                    validate_request_viking_uri(resolve_path_variables(uri), ctx)
-                )
-            ctx = replace(ctx, view=None)
+            ctx = ctx.native_for(
+                *(validate_request_viking_uri(resolve_path_variables(u), ctx) for u in uris)
+            )
         viking_fs = self._ensure_initialized()
         coordinator = ContentWriteCoordinator(
             viking_fs=viking_fs,
@@ -1926,9 +1921,9 @@ class FSService:
             ctx=ctx,
         )
 
+    @views.operation(views.attrs)
     async def attrs(self, uri: str, ctx: RequestContext) -> Dict[str, Any]:
         """读取单 URI 的标签及记忆属性，复用现有 stat/read 权限检查。"""
-        ctx = ctx.native_for(uri)
         stat_result = await self.stat(uri, ctx=ctx)
         namespace_policy = namespace_policy_for_uri(uri)
         tags = (
@@ -2236,7 +2231,7 @@ class FSService:
         return not missing and expected <= tagged
 
     async def get_acl(self, uri: str, ctx: RequestContext) -> Dict[str, Any]:
-        return await self._ensure_initialized().get_acl(uri, ctx=ctx)
+        return await self._ensure_initialized().get_acl(uri, ctx=ctx.native_for(uri))
 
     async def set_acl(
         self,
@@ -2245,18 +2240,21 @@ class FSService:
         ctx: RequestContext,
         acl_mode: Optional[AclMode] = None,
     ) -> Dict[str, Any]:
+        ctx = ctx.native_for(uri)
         return await self._ensure_initialized().set_acl(uri, entries, ctx=ctx, acl_mode=acl_mode)
 
     async def grant_acl(
         self, uri: str, principal: str, level: str, ctx: RequestContext
     ) -> Dict[str, Any]:
+        ctx = ctx.native_for(uri)
         return await self._ensure_initialized().grant_acl(uri, principal, level, ctx=ctx)
 
     async def revoke_acl(self, uri: str, principal: str, ctx: RequestContext) -> Dict[str, Any]:
+        ctx = ctx.native_for(uri)
         return await self._ensure_initialized().revoke_acl(uri, principal, ctx=ctx)
 
     async def delete_acl(self, uri: str, ctx: RequestContext) -> Dict[str, Any]:
-        return await self._ensure_initialized().delete_acl(uri, ctx=ctx)
+        return await self._ensure_initialized().delete_acl(uri, ctx=ctx.native_for(uri))
 
     async def commit(
         self,
@@ -2269,6 +2267,7 @@ class FSService:
         author_email: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Forward to VikingFS.commit. See viking_fs.commit for semantics."""
+        ctx = ctx.native_for(*(paths or ["viking://"]))
         viking_fs = self._ensure_initialized()
         return await viking_fs.commit(
             message=message,
@@ -2299,6 +2298,7 @@ class FSService:
         author_email: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Forward to VikingFS.restore. See viking_fs.restore for semantics."""
+        ctx = ctx.native_for(project_dir or "viking://")
         viking_fs = self._ensure_initialized()
         return await viking_fs.restore(
             project_dir=project_dir,
@@ -2315,6 +2315,7 @@ class FSService:
         self, uri: str, ctx: RequestContext, *, limit: int, before: Optional[str] = None
     ) -> Dict[str, Any]:
         """Page native commits changing a file, excluding an optional snapshot cursor."""
+        ctx = ctx.native_for(uri, write=False)
         viking_fs = self._ensure_initialized()
         await viking_fs._ensure_access(uri, ctx, action=AclAction.READ)
         history = await viking_fs.log(
@@ -2343,6 +2344,7 @@ class FSService:
         dry_run: bool = False,
     ) -> Dict[str, Any]:
         """Restore and snapshot content; a supplied commit also rejects uncommitted edits."""
+        ctx = ctx.native_for(uri)
         viking_fs = self._ensure_initialized()
         await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
 
@@ -2420,6 +2422,7 @@ class FSService:
         path: Optional[str] = None,
     ) -> Any:
         """Forward to VikingFS.show. Returns dict (metadata) or bytes (blob)."""
+        ctx = ctx.native_for(path or "viking://", write=False)
         viking_fs = self._ensure_initialized()
         return await viking_fs.show(target_ref, path=path, ctx=ctx)
 
@@ -2431,6 +2434,7 @@ class FSService:
         path: str,
     ) -> Dict[str, Any]:
         """Return an authorized blob with its resolved commit ID and committer Unix seconds."""
+        ctx = ctx.native_for(path, write=False)
         viking_fs = self._ensure_initialized()
         return await viking_fs.show_blob_raw(target_ref, path=path, ctx=ctx)
 
@@ -2444,6 +2448,7 @@ class FSService:
         ctx: RequestContext,
     ) -> Dict[str, Any]:
         """Return a unified text diff for one path between two snapshots."""
+        ctx = ctx.native_for(path, write=False)
         viking_fs = self._ensure_initialized()
         return await viking_fs.diff(
             path=path,
@@ -2466,6 +2471,7 @@ class FSService:
         """
         Page changed source URIs between snapshots; a null base means an empty tree.
         """
+        ctx = ctx.native_for(*(paths or ["viking://"]), write=False)
         viking_fs = self._ensure_initialized()
         if not paths or not to_ref.strip() or (from_ref is not None and not from_ref.strip()):
             raise InvalidArgumentError("paths and non-empty snapshot refs are required")
@@ -2502,6 +2508,7 @@ class FSService:
         paths: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
         """Forward to VikingFS.log. Walks parents[0] up to limit commits, skipping offset."""
+        ctx = ctx.native_for(*(paths or ["viking://"]), write=False)
         viking_fs = self._ensure_initialized()
         return await viking_fs.log(branch=branch, limit=limit, offset=offset, paths=paths, ctx=ctx)
 
@@ -2541,7 +2548,7 @@ class FSService:
         days = parse_older_than_days(older_than)
         # Workers run without the request view. Check their scan roots before enqueueing.
         if ctx.view is not None:
-            ctx.require_native(*directory_task_roots(ctx, selected_scope))
+            ctx.native_for(*directory_task_roots(ctx, selected_scope))
         cutoff_ms = compute_cutoff_ms(int(time.time() * 1000), days)
         tracker = get_task_tracker()
 

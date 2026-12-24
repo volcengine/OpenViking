@@ -6,15 +6,22 @@ import json
 import sqlite3
 from collections import OrderedDict
 from contextlib import contextmanager
-from dataclasses import asdict
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
 from uuid import uuid4
 
-from openviking.service.view.model import Grant, Mount, MountTable, ViewDefinition
+from openviking.service.view.model import MountTable
 from openviking_cli.exceptions import NotFoundError, PermissionDeniedError
 
 Key = tuple[int, str]
+# grantors identifies the owners of the keys given at creation.
+_TABLE = """CREATE TABLE IF NOT EXISTS ov_workspace_views (
+ service_name TEXT NOT NULL, user_pk INTEGER NOT NULL, name TEXT NOT NULL, version TEXT NOT NULL,
+ definition TEXT NOT NULL, grantors TEXT NOT NULL, created_at TEXT NOT NULL,
+ PRIMARY KEY(service_name,user_pk,name),
+ FOREIGN KEY(service_name,user_pk) REFERENCES ov_accounts_users(service_name,user_pk)
+ ON DELETE CASCADE)"""
 
 
 class ViewStore:
@@ -32,11 +39,7 @@ class ViewStore:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             db = sqlite3.connect(self.path, check_same_thread=False, timeout=5)
             db.execute("PRAGMA foreign_keys=ON")
-            db.execute("""CREATE TABLE IF NOT EXISTS ov_workspace_views (
-             service_name TEXT NOT NULL, user_pk INTEGER NOT NULL, name TEXT NOT NULL, version TEXT NOT NULL,
-             definition TEXT NOT NULL, mounts TEXT NOT NULL, PRIMARY KEY(service_name,user_pk,name),
-             FOREIGN KEY(service_name,user_pk) REFERENCES ov_accounts_users(service_name,user_pk)
-             ON DELETE CASCADE)""")
+            db.execute(_TABLE)
             self._db = db
         return self._db
 
@@ -80,31 +83,33 @@ class ViewStore:
         while len(self._tables) > 128:
             self._tables.popitem(last=False)
 
-    def save(self, key: Key, definition: ViewDefinition, table: MountTable):
+    def save(self, key: Key, definition: dict, grantors: list[dict], table: MountTable):
         version = uuid4().hex
-        payload = definition.model_dump_json(by_alias=True)
-        mounts = json.dumps([asdict(m) for m in table.mounts.values()], ensure_ascii=False)
+        payload = [json.dumps(value, ensure_ascii=False) for value in (definition, grantors)]
+        created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self._lock:
             with self._transaction(key[0], write=True) as db:
                 db.execute(
-                    "INSERT OR REPLACE INTO ov_workspace_views VALUES (?,?,?,?,?,?)",
-                    (self.service, *key, version, payload, mounts),
+                    "INSERT OR REPLACE INTO ov_workspace_views VALUES (?,?,?,?,?,?,?)",
+                    (self.service, *key, version, *payload, created_at),
                 )
             self._remember(key, version, table)
 
-    def select(self, key: Key) -> MountTable:
+    def select(self, key: Key, account: str, user: str) -> MountTable:
         with self._lock:
             cached = self._tables.get(key)
+            known = cached[0] if cached else None
             # Check the current identity and version in one snapshot. A cache hit
             # does not load or decode the mount table, even for very large views.
             row = (
                 self._connection()
                 .execute(
-                    "SELECT v.version, CASE WHEN v.version=? THEN NULL ELSE v.mounts END FROM ("
+                    "SELECT v.version, CASE WHEN v.version=? THEN NULL ELSE v.definition END,"
+                    " CASE WHEN v.version=? THEN NULL ELSE v.grantors END FROM ("
                     + self._active
                     + " AND u.user_pk=?) owner LEFT JOIN ov_workspace_views v ON v.user_pk=owner.user_pk"
                     " AND v.service_name=? AND v.name=?",
-                    (cached[0] if cached else None, self.service, key[0], self.service, key[1]),
+                    (known, known, self.service, key[0], self.service, key[1]),
                 )
                 .fetchone()
             )
@@ -115,30 +120,19 @@ class ViewStore:
             if cached and row[0] == cached[0]:
                 self._tables.move_to_end(key)
                 return cached[1]
-            mounts = []
-            for spec in json.loads(row[1]):
-                if spec["grant"]:
-                    spec["grant"] = Grant(**spec["grant"])
-                mounts.append(Mount(**spec))
-            table = MountTable.compile(key[1], mounts)
+            table = MountTable.load(json.loads(row[1]), json.loads(row[2]), account, user)
             self._remember(key, row[0], table)
             return table
 
     def get(self, key: Key):
         with self._lock, self._transaction(key[0]) as db:
             row = db.execute(
-                "SELECT definition, mounts FROM ov_workspace_views WHERE service_name=? AND user_pk=? AND name=?",
+                "SELECT definition FROM ov_workspace_views WHERE service_name=? AND user_pk=? AND name=?",
                 (self.service, *key),
             ).fetchone()
         if not row:
             raise NotFoundError(key[1], "view")
-        definition = json.loads(row[0])
-        # Older views stored inherit even for read-only external grants.
-        external = {m["target"] for m in json.loads(row[1]) if m["grant"]}
-        for mount in definition["Mounts"]:
-            if mount["To"] in external:
-                mount["Access"] = "ro"
-        return definition
+        return json.loads(row[0])
 
     def list(self, owner: int):
         with self._lock, self._transaction(owner) as db:

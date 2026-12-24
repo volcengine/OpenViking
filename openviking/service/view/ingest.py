@@ -7,13 +7,9 @@ from dataclasses import replace
 from openviking.server.identity import RequestContext
 
 
-async def check_ingest(
-    ctx: RequestContext, *, to="", parent="", skill=False, list_only=False, watch_interval=0
-):
+async def check_ingest(ctx: RequestContext, *, to="", parent="", skill=False, list_only=False):
     if ctx.view is None or list_only:
         return
-    if skill or watch_interval > 0:
-        ctx.require_native_roots()
     from openviking.server.dependencies import get_server_config, get_service
     from openviking.server.user_config import (
         effective_resource_add_target,
@@ -33,8 +29,5 @@ async def check_ingest(
         from openviking.utils.skill_processor import SkillProcessor
 
         target = SkillProcessor._resolve_skill_root_uri(ctx, target)
-    resolved = target
-    target = target or "viking://resources"
-    native = ctx.native_for(target, *([parent] if to and parent else []))
-    await get_service().fs.ensure_write_access(target, native)
-    return resolved
+    ctx.native_for(target or "viking://resources", *([parent] if to and parent else []))
+    return target

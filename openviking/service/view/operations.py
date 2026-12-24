@@ -9,9 +9,10 @@ from dataclasses import replace
 from functools import partial, wraps
 from inspect import signature
 
+from openviking.core.namespace import canonical_user_root
 from openviking.service.view.model import ROOT, Mount, contains, path_key
 from openviking.storage.vector_ids import is_vector_record_id
-from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
 
 
 def operation(plan):
@@ -51,11 +52,7 @@ def operation(plan):
                     except PermissionDeniedError:
                         mounts = ()
                     else:
-                        mounts = (
-                            (matched,)
-                            if matched
-                            else (m for m in mounts if contains(uri, m.target))
-                        )
+                        mounts = [m for m in mounts if m is matched or contains(uri, m.target)]
                 for mount in mounts:
                     if mount.native:
                         continue
@@ -78,16 +75,23 @@ def operation(plan):
 
 
 def check_options(
-    ctx, *, tags=None, include_tags=False, extra_fields=None, scopes=None, filter=None
+    ctx,
+    *,
+    tags=None,
+    include_tags=False,
+    extra_fields=None,
+    filter=None,
+    session_id=None,
 ):
     if getattr(ctx, "view", None) is None:
         return
+    if session_id:
+        ctx.native_for(canonical_user_root(ctx))
     if tags or include_tags or "tags" in (extra_fields or ()) or _tag_filter(filter):
         raise InvalidArgumentError(
-            "Tags are unavailable in a view. Use a narrower URI before removing tag filters to avoid widening the search."
+            "Tags are unavailable in a view. Choose a narrower URI, then retry without tags, "
+            "tag filters or include_tags. Without them the same URI returns more results."
         )
-    if isinstance(scopes, (list, tuple)) and len(scopes) != 1:
-        raise InvalidArgumentError("Specify exactly one start directory in a view")
 
 
 def _tag_filter(expr):
@@ -103,7 +107,7 @@ def directory(uri):
     return {"uri": uri, "name": uri.rsplit("/", 1)[-1], "isDir": True, "size": 0}
 
 
-def project(entry, mount: Mount, prefix="", *, display_root=None):
+def project(entry, mount: Mount, *, display_root=None):
     if isinstance(entry, str):
         return mount.project(entry, display_root=display_root)
     result = dict(entry)
@@ -122,24 +126,23 @@ def project(entry, mount: Mount, prefix="", *, display_root=None):
             if contains(mount.source, entry["root_uri"])
             else mount.target
         )
-    if prefix and entry.get("rel_path"):
-        result["rel_path"] = prefix + "/" + entry["rel_path"]
     return result
 
 
 async def _resolve(service, ctx, uri):
     if is_vector_record_id(uri):
         uri = await service._resolve_uri(uri, ctx)
-        ctx.view.require_native(uri)
+        ctx.view.require_visible(uri)
     return uri
 
 
 async def read(service, native, ctx, *, uri, **options):
     bound = await ctx.view.bind(await _resolve(service, ctx, uri), ctx)
+    table = ctx.view.table
     if bound.mount.grant and "bypass_acl" in options:
         options.update(user_settings=None, bypass_acl=False)
     if (
-        bound.mount.native
+        (bound.mount.in_place and bound.mount.target not in table.children)
         or "offset" not in options
         or not bound.uri.endswith(("/.overview.md", "/.abstract.md"))
     ):
@@ -148,7 +151,7 @@ async def read(service, native, ctx, *, uri, **options):
     # A page may start below the navigation heading. Project before slicing.
     offset, limit = options["offset"], options["limit"]
     result = await native(uri=bound.uri, ctx=bound.ctx, **dict(options, offset=0, limit=-1))
-    text = summary_text(result.content if options["with_meta"] else result, bound.mount)
+    text = summary_text(result.content if options["with_meta"] else result, bound.mount, table)
     if offset or limit != -1:
         lines = text.splitlines(keepends=True)
         text = "".join(lines[offset:] if limit == -1 else lines[offset : offset + limit])
@@ -157,13 +160,24 @@ async def read(service, native, ctx, *, uri, **options):
 
 async def stat(service, native, ctx, *, uri, **options):
     uri = await _resolve(service, ctx, uri)
-    if uri == ROOT and ctx.view.table.native_root:
+    if path_key(uri) == ROOT and ctx.view.covers(ROOT):
         return await native(uri=uri, ctx=replace(ctx, view=None), **options)
-    if path_key(uri) in ctx.view.table.children:
+    if ctx.view.table.lookup(uri) is None:
         return directory(uri)
     bound = await ctx.view.bind(uri, ctx)
-    result = await native(uri=bound.uri, ctx=bound.ctx, **options)
+    try:
+        result = await native(uri=bound.uri, ctx=bound.ctx, **options)
+    except NotFoundError:
+        # The directory exists only as a parent of another mount.
+        if path_key(uri) not in ctx.view.table.children:
+            raise
+        return directory(uri)
     return result if bound.mount.native else project(result, bound.mount, display_root=uri)
+
+
+async def attrs(service, native, ctx, *, uri):
+    bound = await ctx.view.bind(uri, ctx)
+    return project(await native(uri=bound.uri, ctx=bound.ctx), bound.mount)
 
 
 async def write(service, native, ctx, *, uri, **options):
@@ -184,11 +198,29 @@ async def write(service, native, ctx, *, uri, **options):
     return project(result, bound.mount)
 
 
-def summary_text(value, mount, limit=None):
+def clip(text, limit):
+    if text is None or limit is None or len(text) <= limit:
+        return text
+    return "." * limit if limit <= 3 else text[: limit - 3] + "..."
+
+
+def summary_text(value, mount, table, limit=None):
+    """Make a generated summary name visible paths only. Free text stays as written."""
     from openviking.storage.abstract_overview import rewrite_viking_uri_references
 
-    if not value or (mount.native and limit is None):
-        return value
+    if not value or (mount.in_place and mount.target not in table.children):
+        return clip(value, limit)
+    if mount.in_place:
+        # Summaries of an outer directory can still link to entries an inner mount hides.
+        from urllib.parse import unquote
+
+        def visible_link(match):
+            return "" if table.hides(mount, unquote(match["uri"])) else match[0]
+
+        link = r"\[[^\]\n]*\]\((?P<uri>viking://[^)\s]+)\)"
+        for pattern in (rf"(?m)^[ \t]*[-*] {link}.*\n?", link):
+            value = re.sub(pattern, visible_link, value)
+        return clip(value, limit)
     if re.fullmatch(
         r"# viking://[^\n]+(?: |\n\n)\[Directory (?:abstract|overview) is not ready\]", value
     ):
@@ -209,15 +241,22 @@ def summary_text(value, mount, limit=None):
             project_section,
             value,
         )
-    if limit is not None and len(value) > limit:
-        return "." * limit if limit <= 3 else value[: limit - 3] + "..."
-    return value
+    return clip(value, limit)
 
 
 async def summary(service, native, ctx, *, uri):
     bound = await ctx.view.bind(uri, ctx)
     value = await native(uri=bound.uri, ctx=bound.ctx)
-    return summary_text(value, bound.mount)
+    return summary_text(value, bound.mount, ctx.view.table)
+
+
+def task_visible(ctx, task):
+    """Whether a task list includes this task."""
+    try:
+        check_task_record(ctx, task)
+    except PermissionDeniedError:
+        return False
+    return True
 
 
 def check_task_record(ctx, task):
@@ -232,49 +271,42 @@ def check_task_record(ctx, task):
 
     if (task.account_id, task.user_id) != (ctx.account_id, ctx.user.user_id):
         raise PermissionDeniedError("Task belongs to another identity")
-    # All native roots cover the owner's tasks, including older rows without a target.
-    if ctx.view.table.has_native_roots:
+    if ctx.view.complete:
         return
-    target = task.resource_id
     if task.task_type == DIRECTORY_EXPIRE_TASK_TYPE:
         try:
             roots = directory_task_roots(ctx, task.meta.get("scope"))
         except InvalidArgumentError as exc:
             raise PermissionDeniedError("Unknown directory task scope") from exc
-        ctx.require_native(*roots)
+        ctx.view.require_visible(*roots)
         return
+    # An import without a resolved target records its parent directory.
+    target = task.resource_id or task.meta.get("parent")
     if task.task_type == "session_commit" and target:
         target = canonical_session_uri(ctx, target)
-    elif task.task_type == "pack_import":
-        # The resource ID tracks temporary upload leases, not the import destination.
-        target = None
-    elif task.task_type == "snapshot_restore_reindex" and target == "*":
-        ctx.require_native_roots()
-        return
-    check_task(ctx, target, task.meta, task.meta.get("request"), task.result)
+    elif task.task_type == "compile":
+        # resource_id names the sources.
+        target = (task.meta.get("request") or {}).get("to")
+    elif task.task_type == "add_skill":
+        target = task.meta.get("target_uri")
+    elif task.task_type in ("pack_import", "pack_restore", "pack_restore_full"):
+        # resource_id names the temporary upload. A restore writes the whole account.
+        target = task.meta.get("parent")
+    # Older records may name no target. Only the whole workspace covers those.
+    known = isinstance(target, str) and target.startswith(ROOT)
+    ctx.view.require_visible(target if known else ROOT)
 
 
-def check_task(ctx, resource_id, *records):
-    """Check actual targets before submitting a job or exposing its persisted record."""
-    if getattr(ctx, "view", None) is None:
-        return
-    paths = [resource_id]
-    for record in records:
-        if not isinstance(record, dict):
-            continue
-        for field in (
-            "from",
-            "to",
-            "parent",
-            "skill",
-            "uri",
-            "root_uri",
-            "to_uri",
-            "target_uri",
-        ):
-            value = record.get(field)
-            paths.extend(value if isinstance(value, list) else [value])
-    targets = [p for p in paths if isinstance(p, str) and p.startswith(ROOT)]
-    if not targets:
-        raise PermissionDeniedError("Task has no verifiable target")
-    ctx.require_native(*targets)
+async def visible_page(fetch, visible, limit, cursor):
+    """Fill a page with visible rows. Return a cursor only when another one follows."""
+    items, resume = [], None
+    while True:
+        rows, cursor = await fetch(cursor, limit - len(items) or 100)
+        shown = [row for row in rows if visible(row)]
+        if len(items) == limit and shown:
+            return items, resume
+        items += shown
+        if cursor is None:
+            return items, None
+        if len(items) == limit and resume is None:
+            resume = cursor

@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Callable, Optional
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
@@ -17,7 +17,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.exceptions import ExceptionMiddleware
 
 from openviking.observability.http_error_context import capture_public_http_error
-from openviking.server.auth import require_no_view, require_workspace
 from openviking.server.config import (
     ServerConfig,
     load_bot_gateway_token,
@@ -446,13 +445,11 @@ def create_app(
         logger.info("Bot API proxy disabled (use --with-bot to enable)")
 
     # Register routers
-    workspace = [Depends(require_workspace)]
-    unselected = [Depends(require_no_view)]
     app.include_router(views_router)
     app.include_router(acl_router)
-    app.include_router(admin_router, dependencies=unselected)
+    app.include_router(admin_router)
     app.include_router(agent_evolution_router)
-    app.include_router(compile_router, dependencies=workspace)
+    app.include_router(compile_router)
     app.include_router(resources_router)
     app.include_router(rules_router)
     app.include_router(filesystem_router)
@@ -461,21 +458,21 @@ def create_app(
     app.include_router(console_router)
     app.include_router(search_router)
     app.include_router(privacy_configs_router)
-    app.include_router(skills_router, dependencies=workspace)
+    app.include_router(skills_router)
     app.include_router(sessions_router)
-    app.include_router(snapshot_router, dependencies=workspace)
+    app.include_router(snapshot_router)
     app.include_router(stats_router)
     app.include_router(pack_router)
-    app.include_router(full_pack_router, dependencies=unselected)
+    app.include_router(full_pack_router)
     app.include_router(debug_router)
     app.include_router(observer_router)
     app.include_router(openviking_assets_router)
     app.include_router(tasks_router)
     app.include_router(user_settings_router)
-    app.include_router(watches_router, dependencies=workspace)
+    app.include_router(watches_router)
     app.include_router(webdav_router)
     app.include_router(bot_router, prefix="/bot/v1")
-    app.include_router(bot_studio_router, dependencies=unselected)
+    app.include_router(bot_studio_router)
 
     # OAuth 2.1: when enabled, mount the official MCP SDK auth routes
     # (DCR / authorize / token / metadata) plus our authorize page + consent /

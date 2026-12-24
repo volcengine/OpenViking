@@ -11,7 +11,7 @@ from typing import List, Optional
 from openviking.config.vlm import VLMHandle
 from openviking.message import Message
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
-from openviking.prompts import get_manager, render_prompt
+from openviking.prompts import render_prompt
 from openviking_cli.retrieve.types import ContextType, QueryPlan, TypedQuery
 from openviking_cli.utils.llm import parse_json_from_response
 from openviking_cli.utils.logger import get_logger
@@ -50,21 +50,12 @@ class IntentAnalyzer:
     # Limit content length (about 10000 tokens)
     MAX_COMPRESSION_SUMMARY_CHARS = 30000
 
-    def __init__(
-        self, max_recent_messages: int = 5, *, query_planner: VLMHandle, plans: dict | None = None
-    ):
+    def __init__(self, max_recent_messages: int = 5, *, query_planner: VLMHandle):
         """Initialize intent analyzer."""
         if query_planner is None:
             raise ValueError("IntentAnalyzer requires an explicitly resolved query planner")
         self.max_recent_messages = max_recent_messages
         self.query_planner = query_planner
-        self.plans = plans
-
-    @staticmethod
-    def uses_untyped_abstract() -> bool:
-        # Only the bundled templates guarantee that target_abstract is guarded by context_type.
-        manager = get_manager()
-        return manager.templates_dir != manager._get_bundled_templates_dir()
 
     async def analyze(
         self,
@@ -87,38 +78,14 @@ class IntentAnalyzer:
 
         # Build context prompt. Some fine-tuned planner models expect a compact
         # prompt/output contract, selected by exact model mapping above.
-        prompt_id = resolve_intent_analysis_prompt_id(query_planner)
         prompt = self._build_context_prompt(
             compression_summary,
             messages,
             current_message,
             context_type,
             target_abstract,
-            prompt_id=prompt_id,
+            prompt_id=resolve_intent_analysis_prompt_id(query_planner),
         )
-
-        if self.plans is not None:
-            # One account in one request. Compare the rendered input, including template overrides.
-            profile = tuple(
-                getattr(query_planner, field, None)
-                for field in (
-                    "provider",
-                    "api_base",
-                    "model",
-                    "deployment",
-                    "temperature",
-                    "thinking",
-                    "max_tokens",
-                )
-            )
-            key = (type(query_planner), profile, prompt_id, prompt)
-            if key in self.plans:
-                cached = self.plans[key]
-                if cached is None:
-                    raise ValueError("Intent analysis previously failed")
-                return cached
-            # A failed or timed-out prompt falls back once for the whole request.
-            self.plans[key] = None
 
         with bind_dashboard_token_source_type("semantic_search"):
             response = await query_planner.get_completion_async(prompt)
@@ -167,14 +134,11 @@ class IntentAnalyzer:
             extra={"total": len(queries)},
         )
 
-        plan = QueryPlan(
+        return QueryPlan(
             queries=queries,
             session_context=self._summarize_context(compression_summary, current_message),
             reasoning=reasoning,
         )
-        if self.plans is not None:
-            self.plans[key] = plan
-        return plan
 
     def _build_context_prompt(
         self,

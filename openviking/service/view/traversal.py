@@ -5,13 +5,19 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import aclosing
 from dataclasses import replace
 from fnmatch import fnmatchcase
-from itertools import groupby, islice
 
 from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_policy_for_uri
 from openviking.service.view.model import ROOT, contains, path_key
-from openviking.service.view.operations import check_options, directory, project, summary_text
+from openviking.service.view.operations import (
+    check_options,
+    clip,
+    directory,
+    project,
+    summary_text,
+)
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
 from openviking_cli.utils.uri import VikingURI
 
@@ -30,18 +36,18 @@ async def window(jobs, run):
 WINDOW_SIZE = 8
 
 
-async def batches(view, jobs, run, remaining, *, width=WINDOW_SIZE):
+async def batches(view, jobs, run, remaining, *, width=WINDOW_SIZE, stop=None):
     """Drain each ordered window before opening another authorization range."""
     pending = iter(jobs)
     job = next(pending, None)
-    while job is not None:
+    while job is not None and not (stop and stop(job)):
         room = remaining()
         if room is not None and room <= 0:
             break
         capacity = width if room is None else min(width, room)
         grant = job[0]
         batch = []
-        while job is not None and len(batch) < capacity:
+        while job is not None and len(batch) < capacity and not (stop and stop(job)):
             if job[0] != grant and not (view.approved(grant) and view.approved(job[0])):
                 break
             batch.append(job)
@@ -53,96 +59,243 @@ def relative(root, path):
     return path_key(path)[len(path_key(root)) :].lstrip("/")
 
 
-class MissingAbstract(str):
-    pass
+def project_row(entry, mount, table, opts, *, display_root=None):
+    """Project one finished listing row, clipping its summaries after projection."""
+    row = project(entry, mount, display_root=display_root)
+    if not isinstance(row, dict):
+        return row
+    for key, limit in (("abstract", "abs_limit"), ("overview", "overview_limit")):
+        if key not in row or (not row.get("isDir") and key == "overview"):
+            continue
+        if mount.in_place and not row.get("isDir"):
+            row[key] = clip(row[key], opts[limit])
+            continue
+        row[key] = summary_text(row[key], mount, table, opts[limit])
+    return row
 
 
-class SavedAbstract(str):
-    """A stored summary that looks like the placeholder only after projection."""
-
-
-def listing_nodes(table, root, options):
-    depth = options["level_limit"] if options["recursive"] else 1
-    descending = options["sort_by"] == "name" and options["sort_order"] == "desc"
-    if depth == 1:
-        children = table.children[path_key(root)]
-        paths = ((p, 1) for p in (reversed(children) if descending else children))
-    else:
-        paths = table.walk(root, depth=depth, descending=descending)
-    for path, level in paths:
-        mount = table.mounts.get(path)
-        yield (mount.grant if mount else None, path, level)
-
-
-async def mapped_page(native, bound, opts, prefix="", *, display_root=None):
+async def mapped_page(native, bound, table, opts, *, display_root=None):
     from openviking.service.filesystem.service import ListingPage
 
-    if bound.mount.native and not prefix:
+    if bound.mount.native:
         return await native(uri=bound.uri, ctx=bound.ctx, **opts)
-    options = (
-        opts if bound.mount.native else dict(opts, abs_limit=2**31 - 1, overview_limit=2**31 - 1)
-    )
+    options = dict(opts, abs_limit=2**31 - 1, overview_limit=2**31 - 1)
     page = await native(uri=bound.uri, ctx=bound.ctx, **options)
-    rows = []
-    for entry in page.entries:
-        row = project(entry, bound.mount, prefix, display_root=display_root)
-        if isinstance(row, dict):
-            for key, limit in (("abstract", "abs_limit"), ("overview", "overview_limit")):
-                if key not in row or (
-                    not row.get("isDir") and (key == "overview" or bound.mount.native)
-                ):
-                    continue
-                text = summary_text(row[key], bound.mount, opts[limit])
-                if key == "abstract" and row.get("isDir"):
-                    # Preserve the source distinction through projection and clipping for MCP.
-                    if row[key] == f"# {entry['uri']} [Directory abstract is not ready]":
-                        text = MissingAbstract(text)
-                    elif row[key] == f"# {row['uri']} [Directory abstract is not ready]":
-                        text = SavedAbstract(text)
-                row[key] = text
-        rows.append(row)
+    rows = [
+        project_row(e, bound.mount, table, opts, display_root=display_root) for e in page.entries
+    ]
     return ListingPage(rows, page.has_more)
 
 
-async def _covers_native_directory(native, ctx, uri, show_hidden):
-    """Only an exhaustive set of local, same-name mounts can use the native window."""
-    table = ctx.view.table
-    if uri == ROOT:
-        return table.original_roots and len(table.mounts) == len(VikingURI.PUBLIC_SCOPES)
-    children = table.children[path_key(uri)]
-    if not children or not all(
-        (mount := table.mounts.get(path)) and mount.source == path and mount.grant is None
-        for path in children
-    ):
-        return False
-    # A sibling outside the view changes what an offset counts. Compare only
-    # immediate names under the caller's own permissions, without summaries.
-    try:
-        names = await native(
-            uri=uri,
-            ctx=replace(ctx, view=None),
-            simple=True,
-            show_all_hidden=show_hidden,
-            node_limit=len(children),
+class _MergedListing:
+    """Walk one directory in native order, replacing the paths that inner mounts provide.
+
+    Rows are (mount, source row, visible path). A row without a source is a directory
+    that only the view defines, or the root of a mount.
+    """
+
+    def __init__(self, native, stat, ctx, root, options, need):
+        self.native, self.stat, self.ctx, self.table = native, stat, ctx, ctx.view.table
+        self.root, self.need = root, need
+        self.found = 0
+        self.levels = options["level_limit"] if options["recursive"] else 1
+        self.recursive = options["recursive"]
+        self.by_time = options["sort_by"] == "mtime"
+        self.descending = options["sort_order"] == "desc" and options["sort_by"] is not None
+        # Summaries are loaded later, for the selected rows only.
+        self.options = dict(
+            options,
+            simple=False,
+            output="original",
+            extra_fields=None,
+            include_abstract=False,
+            include_overview=False,
         )
-    except (NotFoundError, PermissionDeniedError):
-        return False
-    return not names.has_more and {path_key(p) for p in names.entries} == set(children)
+        self.tasks = {}
+        # Directories that are certain to produce a row, so has_more needs no further read.
+        whole = self.root == ROOT and self.ctx.view.covers(ROOT)
+        self.waiting = {
+            path
+            for path, _ in self.table.walk(self.root, depth=self.levels)
+            if not (whole and path in self.table.mounts and self.table.mounts[path].in_place)
+        }
+
+    async def rows(self):
+        out = []
+        try:
+            async with aclosing(self._walk(self.root)) as walk:
+                async for row in walk:
+                    out.append(row)
+                    self.found = len(out)
+                    self.waiting.discard(row[2])
+                    if self.need is not None and self.found >= self.need:
+                        break
+        finally:
+            for task in self.tasks.values():
+                task.cancel()
+            await asyncio.gather(*self.tasks.values(), return_exceptions=True)
+        return out
+
+    def _depth(self, path):
+        return relative(self.root, path).count("/") + 1
+
+    def _in_range(self, path):
+        return self.levels is None or self._depth(path) <= self.levels
+
+    def _key(self, path):
+        name = path.rsplit("/", 1)[-1]
+        return name.lower(), name
+
+    def _replaces(self, path, row):
+        """Whether a mount hides an entry created at its path after the view."""
+        inner = self.table.mounts.get(path)
+        if inner and not inner.in_place:
+            return True
+        return path in self.table.children and not row.get("isDir")
+
+    def _precedes(self, path, row):
+        """Whether a view directory sorts before a native sibling. It has no timestamp."""
+        if not row.get("isDir"):
+            return True
+        if self.by_time:
+            return not self.descending
+        name = row["name"]
+        ours, theirs = self._key(path), (name.lower(), name)
+        return ours > theirs if self.descending else ours < theirs
+
+    async def _exists(self, path):
+        try:
+            row = await self.stat(path, ctx=replace(self.ctx, view=None))
+        except (NotFoundError, PermissionDeniedError):
+            return False
+        return row["isDir"]
+
+    async def _added(self, parent, native):
+        """Directories that mounts add below one directory, in listing order."""
+        paths = [p for p in self.table.children.get(parent, ()) if self._in_range(p)]
+        if native:
+            # Storage already lists the owner's directories, unless they only exist as parents.
+            paths = [
+                p
+                for p in paths
+                if p not in self.table.mounts
+                or not self.table.mounts[p].in_place
+                or p in self.table.children
+            ]
+            if self.by_time:
+                # Position by name finds a stored directory in passing. A timestamp does not.
+                paths = [
+                    p
+                    for p in paths
+                    if self._replaces(p, {"isDir": True}) or not await self._exists(p)
+                ]
+        return sorted(paths, key=self._key, reverse=self.descending and not self.by_time)
+
+    async def _first(self, path):
+        """Open several inner mounts at once, without speculating on an unchecked grant."""
+        if path not in self.tasks:
+            view = self.ctx.view
+            grant = self.table.mounts[path].grant
+            waiting = [
+                m.target
+                for m in self.table.descendants(self.root)
+                if m.target not in self.tasks
+                and m.target not in self.table.children
+                and self._in_range(m.target)
+                and (m.grant == grant or (view.approved(m.grant) and view.approved(grant)))
+            ]
+            start = waiting.index(path)
+            size = WINDOW_SIZE if self.need is None or self.need > 32 else 1
+            for target in waiting[start : start + size]:
+                self.tasks[target] = asyncio.create_task(self._page(target, 0))
+        return await self.tasks[path]
+
+    async def _page(self, path, offset):
+        levels = self.levels
+        if self.recursive and levels is not None and path != self.root:
+            levels -= self._depth(path)
+        limit = 1000 if self.need is None else max(1, self.need - self.found)
+        if offset:
+            # Every page skips from the start again and scans at least 256 entries.
+            limit = max(limit, 256, min(offset, 4096))
+        try:
+            if path == ROOT:
+                source, ctx = ROOT, replace(self.ctx, view=None)
+            else:
+                bound = await self.ctx.view.bind(path, self.ctx)
+                source, ctx = bound.uri, bound.ctx
+            return await self.native(
+                uri=source,
+                ctx=ctx,
+                **dict(self.options, level_limit=levels, offset=offset, node_limit=limit),
+            )
+        except NotFoundError:
+            return None
+
+    async def _native(self, path):
+        inner = path in self.table.mounts and path not in self.table.children
+        page = await (self._first(path) if inner else self._page(path, 0))
+        offset = 0
+        while page:
+            for row in page.entries:
+                yield row
+            if not page.has_more:
+                return
+            if not page.entries:
+                raise InvalidArgumentError("Listing returned no progress")
+            offset += len(page.entries)
+            page = await self._page(path, offset)
+
+    async def _add(self, path):
+        yield self.table.mounts.get(path), None, path
+        if self.need and self.found == self.need - 1 and self.waiting:
+            yield None, None, path
+            return
+        if self.recursive and self._in_range(path + "/x"):
+            async with aclosing(self._walk(path)) as walk:
+                async for row in walk:
+                    yield row
+
+    async def _walk(self, path):
+        mount = None if path == ROOT else self.table.lookup(path)
+        native = bool(mount) or (path == ROOT and self.ctx.view.covers(ROOT))
+        added = {path: await self._added(path, native)}
+        opened, hidden = [path], None
+        if native:
+            async with aclosing(self._native(path)) as rows:
+                async for row in rows:
+                    owner = mount or self.table.lookup(row["uri"])
+                    visible = path_key(owner.project(row["uri"]))
+                    # Listing a file returns the file itself. Here it hides behind a view directory.
+                    if visible == path or (hidden and contains(hidden, visible)):
+                        continue
+                    parent = _parent(visible)
+                    while opened[-1] != parent and not contains(opened[-1], parent):
+                        for child in added.pop(opened.pop()):
+                            async for item in self._add(child):
+                                yield item
+                    if self._replaces(visible, row):
+                        hidden = visible
+                        continue
+                    siblings = added.get(parent, [])
+                    while siblings and siblings[0] != visible and self._precedes(siblings[0], row):
+                        async for item in self._add(siblings.pop(0)):
+                            yield item
+                    if visible in siblings:
+                        siblings.remove(visible)
+                    yield owner, row, visible
+                    if self.recursive and row.get("isDir") and visible in self.table.children:
+                        opened.append(visible)
+                        added[visible] = await self._added(visible, native)
+        while opened:
+            for child in added.pop(opened.pop()):
+                async for item in self._add(child):
+                    yield item
 
 
-async def pages(fetch, options, limit):
-    """Consume native continuations up to the visible page budget."""
-    taken = 0
-    while limit is None or taken < limit:
-        page = await fetch(
-            dict(options, offset=taken, node_limit=1000 if limit is None else limit - taken)
-        )
-        yield page
-        if not page.has_more:
-            break
-        if not page.entries:
-            raise InvalidArgumentError("Listing returned no progress")
-        taken += len(page.entries)
+def _parent(path):
+    parent = path.rpartition("/")[0]
+    return ROOT if parent == "viking:/" else parent
 
 
 async def listing(service, native, ctx, *, uri, **opts):
@@ -153,159 +306,78 @@ async def listing(service, native, ctx, *, uri, **opts):
     )
     table = ctx.view.table
     auto = opts.pop("auto_abstract", False)
-    if uri == ROOT and table.native_root:
+    root = path_key(uri)
+    if root == ROOT and ctx.view.whole:
         return await native(uri=uri, ctx=replace(ctx, view=None), **opts)
-    if table.lookup(uri):
+    if root not in table.children:
         bound = await ctx.view.bind(uri, ctx)
-        return await mapped_page(native, bound, opts, display_root=uri)
-
+        return await mapped_page(native, bound, table, opts, display_root=uri)
     offset, limit = opts["offset"], opts["node_limit"]
     if limit == 0:
         return ListingPage([], False)
-    if limit < 0 and await _covers_native_directory(native, ctx, uri, opts["show_all_hidden"]):
-        page = await native(uri=uri, ctx=replace(ctx, view=None), **opts)
-        for row in page.entries:
-            # Recheck even simple paths in case the directory changed since the probe.
-            mount = table.lookup(row if isinstance(row, str) else row["uri"])
-            if isinstance(row, dict):
-                row.update(project(row, mount))
-        return page
 
-    # Merged pages use visible offsets. A negative limit consumes every
-    # contributing page, including any continuations of the native roots.
+    # One extra row establishes has_more. Order, offset and limit apply to the merged rows.
     end = offset + limit if limit > 0 else None
-    entries = []
+    rows = await _MergedListing(native, service.stat, ctx, root, opts, end and end + 1).rows()
+    more = end is not None and len(rows) > end
+    rows = rows[offset:end]
+    if opts["simple"] and not opts["extra_fields"]:
+        return ListingPage([visible for _, _, visible in rows], more)
 
-    def remaining():
-        return None if end is None else end - len(entries)
-
-    simple = opts["simple"] and not opts["extra_fields"]
     want_abstract = opts["include_abstract"]
     if want_abstract is None:
         want_abstract = opts["output"] == "agent"
-    want_details = want_abstract or opts["include_overview"] or opts["extra_fields"]
+    want_overview = bool(opts["include_overview"])
+    details = want_abstract or want_overview or opts["extra_fields"]
+    storage = service._ensure_initialized()
+    result = [None] * len(rows)
 
-    async def expand(job):
-        _, path, depth = job
-        if path in roots:
-            return roots[path], page_more
-        prefix = relative(uri, path)
-        row = directory(path)
-        if opts["recursive"]:
-            row["rel_path"] = prefix
-        rows = [path if simple else row]
-        bound = None
-        mount = table.mounts.get(path)
+    def jobs():
+        groups = {}
+        for index, (mount, row, visible) in enumerate(rows):
+            if row is None:
+                result[index] = directory(visible)
+                if opts["recursive"]:
+                    result[index]["rel_path"] = relative(root, visible)
+                if not (mount and details):
+                    continue
+            groups.setdefault((mount, row is None), []).append(index)
+        for (mount, is_root), indexes in groups.items():
+            yield mount.grant, mount, is_root, indexes
+
+    async def finish(job):
+        _, mount, is_root, indexes = job
         file_only = (
-            auto
-            and mount
-            and namespace_policy_for_uri(mount.source).processing_mode
+            namespace_policy_for_uri(mount.source).processing_mode
             is NamespaceProcessingMode.FILE_ONLY
         )
-        if not simple and want_details and mount and not file_only:
-            bound = await ctx.view.bind(path, ctx)
-            storage = service._ensure_initialized()
-            # Native summary loading assumes a previously authorized directory.
+        if is_root and file_only:
+            return
+        bound = await ctx.view.bind(mount.target, ctx)
+        entries = [directory(mount.source) if is_root else dict(rows[i][1]) for i in indexes]
+        if is_root:
+            # Loading summaries assumes a previously authorized directory.
             await storage._ensure_access(bound.uri, bound.ctx)
-            source_row = directory(bound.uri)
+        entries = await storage._finalize_listing_entries(
+            entries,
+            "original" if is_root else opts["output"],
+            2**31 - 1,
+            opts["extra_fields"],
+            opts["recursive"] and not is_root,
+            ctx=bound.ctx,
+            include_abstract=want_abstract and not (auto and file_only),
+            include_overview=want_overview and not file_only,
+            overview_limit=2**31 - 1,
+        )
+        for index, entry in zip(indexes, entries, strict=True):
+            row = project_row(entry, mount, table, opts)
             if opts["recursive"]:
-                source_row["rel_path"] = prefix
-            details = await storage._finalize_listing_entries(
-                [source_row],
-                "original",
-                2**31 - 1,
-                opts["extra_fields"],
-                opts["recursive"],
-                ctx=bound.ctx,
-                include_abstract=want_abstract,
-                include_overview=bool(opts["include_overview"]),
-                overview_limit=2**31 - 1,
-            )
-            rows[0] = project(details[0], bound.mount)
-            for field, limit_key in (("abstract", "abs_limit"), ("overview", "overview_limit")):
-                if field in rows[0]:
-                    rows[0][field] = summary_text(rows[0][field], bound.mount, opts[limit_key])
-        levels = opts["level_limit"]
-        if (
-            not opts["recursive"]
-            or path not in table.mounts
-            or (levels is not None and depth >= levels)
-        ):
-            return rows, False
-        # A later sibling establishes has_more without entering this mount.
-        if remaining() == 1 and path != last_path:
-            return rows, True
-        bound = bound or await ctx.view.bind(path, ctx)
-        child_opts = dict(opts, level_limit=None if levels is None else levels - depth)
-        if file_only:
-            child_opts["include_abstract"] = False
-        budget = None if end is None else max(1, remaining() - len(rows))
-        try:
-            async for page in pages(
-                lambda options: mapped_page(native, bound, options, prefix), child_opts, budget
-            ):
-                rows.extend(page.entries)
-        except NotFoundError:
-            return rows, False
-        return rows, page.has_more
+                row["rel_path"] = relative(root, rows[index][2])
+            result[index] = row
 
-    nodes = listing_nodes(table, uri, opts)
-    roots = {}
-    if uri == ROOT and table.has_native_roots:
-        # Native roots may not exist yet. Keep their actual rows and subtrees.
-        caller = replace(ctx, view=None)
-        async for page in pages(lambda options: native(uri=uri, ctx=caller, **options), opts, end):
-            for entry in page.entries:
-                path = entry if isinstance(entry, str) else entry["uri"]
-                roots.setdefault(table.lookup(path).target, []).append(entry)
-            page_more = page.has_more
-        scopes = {ROOT + s for s in VikingURI.PUBLIC_SCOPES}
-        nodes = [n for n in nodes if n[1] not in scopes or n[1] in roots]
-        if opts["sort_by"] == "mtime":
-            # Virtual directories have no timestamp. Preserve storage's full
-            # precision ordering of real roots, including ties.
-            real = [(None, path, 1) for path in roots]
-            virtual = [n for n in nodes if n[1] not in roots]
-            nodes = real + virtual if opts["sort_order"] == "desc" else virtual + real
-    if opts["recursive"]:
-        nodes = list(nodes)
-    else:
-        # A single lookahead establishes has_more without expanding the next mount.
-        size = len(table.children[path_key(uri)])
-        stop = min(size, end + 1) if end is not None else size
-        nodes = islice(nodes, min(size, offset), stop)
-        if simple:
-            # Virtual names need no I/O. Native roots already have their actual rows.
-            for _, path, _ in nodes:
-                if path in roots:
-                    entries.extend(roots[path])
-                else:
-                    entries.append(path)
-                if limit > 0 and len(entries) >= limit:
-                    more = (
-                        len(entries) > limit
-                        or (path in roots and page_more)
-                        or next(nodes, None) is not None
-                    )
-                    return ListingPage(entries[:limit], more)
-            return ListingPage(entries, False)
-        nodes = list(nodes)
-        offset = 0
-        end = limit if limit > 0 else None
-    last_path = nodes[-1][1] if nodes else None
-    more = False
-    processed = 0
-    width = WINDOW_SIZE
-    if opts["recursive"] and end is not None and end <= 32:
-        width = 1 if end <= 2 else 2
-    async for group in batches(ctx.view, nodes, expand, remaining, width=width):
-        for rows, has_more in group:
-            processed += 1
-            entries.extend(rows)
-            if end and len(entries) >= end:
-                more = has_more or len(entries) > end or processed < len(nodes)
-                break
-    return ListingPage(entries[offset:end], more)
+    async for _ in batches(ctx.view, jobs(), finish, lambda: None):
+        pass
+    return ListingPage(result, more)
 
 
 def _segment_matches(segment, pattern):
@@ -350,67 +422,78 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
         tags=opts["tags"],
         include_tags=opts["include_tags"],
         extra_fields=opts.get("extra_fields"),
-        scopes=uri,
     )
-    start = uri if isinstance(uri, str) else uri[0]
+    scopes = [uri] if isinstance(uri, str) else list(dict.fromkeys(uri))
+    many = len(scopes) != 1
+    start = scopes[0] if scopes else ROOT
     grep = "strict" in opts
     key = "files" if opts.get("files_with_matches") else "matches"
     limit = opts["node_limit"]
     hits = {}
     stats = {}
     table = ctx.view.table
-    if start == ROOT and table.original_roots and len(table.mounts) == len(VikingURI.PUBLIC_SCOPES):
+    mounts = [table.lookup(scope) for scope in scopes]
+    own = ctx.view.covers(*scopes, write=True) and all(map(ctx.view.plain, scopes))
+    if (many and own) or (ctx.view.whole and (many or path_key(start) == ROOT)):
         return await native(uri=uri, ctx=replace(ctx, view=None), **opts)
-    one = table.lookup(start)
+    top = mounts[0]
+    one = top if not many and path_key(start) not in table.children else None
 
     def remaining():
         return limit - len(hits) if limit and limit > 0 else None
 
     native_dirs = None
-    if not grep and start == ROOT and table.has_native_roots and not one:
+    if not (grep or many) and path_key(start) == ROOT and ctx.view.covers(ROOT):
         # Root scopes that do not exist in storage must not appear in a glob.
         page = await service.ls(ROOT, ctx=replace(ctx, view=None), simple=True)
         native_dirs = {path_key(p) for p in page.entries}
 
-    def jobs():
-        if one:
-            paths = [start]
-        elif grep:
-            paths = (mount.target for mount in table.descendants(start))
-        else:
-            paths = (path for path, _ in table.walk(start))
-        for path in paths:
-            mount = one or table.mounts.get(path)
-            if (
-                native_dirs is not None
-                and path[len(ROOT) :] in VikingURI.PUBLIC_SCOPES
-                and path not in native_dirs
-            ):
-                continue
-            prefix = relative(start, path)
-            exclude = opts.get("exclude_uri")
-            if exclude and contains(exclude, path):
-                continue
-            if grep:
-                levels = opts["level_limit"]
-                if prefix and levels is not None and levels >= 0:
-                    levels -= len(prefix.split("/"))
-                    if levels < 0:
-                        continue
-                translated = (
-                    mount.source_uri(exclude) if exclude and contains(path, exclude) else None
-                )
-                yield mount.grant, path, dict(opts, level_limit=levels, exclude_uri=translated), ()
-            else:
-                patterns = list(_patterns(opts["pattern"], prefix)) if prefix else [opts["pattern"]]
-                if patterns and not patterns[0]:
-                    yield None, path, None, ()
-                    patterns.pop(0)
-                if mount and patterns:
-                    yield mount.grant, path, dict(opts, pattern=patterns[0]), patterns[1:]
+    def jobs(path):
+        """Searches of one mount and of the directory name the view gives it."""
+        mount = one or table.mounts.get(path) or (top if path == start else None)
+        if native_dirs is not None and path[len(ROOT) :] in VikingURI.PUBLIC_SCOPES:
+            if path not in native_dirs and path not in table.children:
+                return
+        prefix = relative(start, path)
+        exclude = opts.get("exclude_uri")
+        if exclude and contains(exclude, path):
+            return
+        if grep:
+            levels = opts["level_limit"]
+            if prefix and levels is not None and levels >= 0:
+                levels -= len(prefix.split("/"))
+                if levels < 0:
+                    return
+            if mount:
+                hides = exclude and contains(path, exclude) and table.lookup(exclude) is mount
+                translated = mount.source_uri(exclude) if hides else None
+                yield mount, path, dict(opts, level_limit=levels, exclude_uri=translated), ()
+            return
+        patterns = list(_patterns(opts["pattern"], prefix)) if prefix else [opts["pattern"]]
+        if patterns and not patterns[0]:
+            yield None, path, None, ()
+            patterns.pop(0)
+        if mount and patterns:
+            yield mount, path, dict(opts, pattern=patterns[0]), patterns[1:]
 
-    async def run(job):
-        _, path, options, suffixes = job
+    def clusters():
+        """Group a directory's glob with the mounts inside it: their results interleave."""
+        paths = [start] if top else []
+        if not one:
+            paths += [path for path, _ in table.walk(start)]
+        while paths:
+            group = [paths.pop(0)]
+            if not grep and (top or group[0] in table.mounts):
+                while paths and contains(group[0], paths[0]):
+                    group.append(paths.pop(0))
+            parts = [job for path in group for job in jobs(path)]
+            if len(group) == 1:
+                yield from ((job[0].grant if job[0] else None, [job]) for job in parts)
+            elif parts:
+                yield None, parts
+
+    async def search(job):
+        mount, path, options, suffixes = job
         if options is None:
             entry = path + "/" if opts.get("extra_fields") is None else directory(path)
             return {key: [entry]}
@@ -421,8 +504,29 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
                 options["node_limit"] = None
             else:
                 options["node_limit"] = remaining()
-        try:
+        inner = path_key(path) in table.children
+
+        async def fetch():
             result = await native(uri=bound.uri, ctx=bound.ctx, **options)
+            if not inner:
+                return result
+
+            # Drop what inner mounts replace, then refill a page that lost matches.
+            def shown(entry):
+                return not table.hides(mount, entry if isinstance(entry, str) else entry["uri"])
+
+            matches = [entry for entry in result[key] if shown(entry)]
+            if options["node_limit"] and len(matches) < min(
+                len(result[key]), options["node_limit"]
+            ):
+                result = await native(
+                    uri=bound.uri, ctx=bound.ctx, **dict(options, node_limit=None)
+                )
+                matches = [entry for entry in result[key] if shown(entry)]
+            return {**result, key: matches}
+
+        try:
+            result = await fetch()
             if suffixes:
                 from openviking.storage.viking_fs._ops import _rel_path_sort_key
 
@@ -431,8 +535,7 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
                 matches = list(result[key])
                 for pattern in suffixes:
                     options["pattern"] = pattern
-                    page = await native(uri=bound.uri, ctx=bound.ctx, **options)
-                    matches.extend(page[key])
+                    matches.extend((await fetch())[key])
                 matches.sort(
                     key=lambda m: _rel_path_sort_key(
                         m if isinstance(m, str) else m["uri"], bound.uri
@@ -456,7 +559,41 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
             key: [project(e, bound.mount, display_root=display_root) for e in result[key]],
         }
 
-    async for group in batches(ctx.view, jobs(), run, remaining):
+    async def run(cluster):
+        _, parts = cluster
+        if len(parts) == 1:
+            return await search(parts[0])
+        from openviking.storage.viking_fs._ops import _rel_path_sort_key
+
+        def order(entry):
+            return _rel_path_sort_key(entry if isinstance(entry, str) else entry["uri"], start)
+
+        matches = {}
+
+        def full(item):
+            """A mount cannot contribute once enough matches sort before all of its paths."""
+            before = _rel_path_sort_key(item[1][1], start)
+            return limit and limit > 0 and sum(order(m) < before for m in matches.values()) >= limit
+
+        ordered = (
+            (job[0].grant if job[0] else None, job)
+            for job in sorted(parts, key=lambda job: _rel_path_sort_key(job[1], start))
+        )
+        async for group in batches(
+            ctx.view, ordered, lambda item: search(item[1]), lambda: None, stop=full
+        ):
+            for result in group:
+                for entry in result[key]:
+                    uri = entry if isinstance(entry, str) else entry["uri"]
+                    matches.setdefault(path_key(uri), entry)
+        return {key: sorted(matches.values(), key=order)}
+
+    async def each():
+        """Like the native service, search every start directory and keep their order."""
+        for scope in scopes:
+            yield [await pattern_search(service, native, ctx, uri=scope, **opts)]
+
+    async for group in each() if many else batches(ctx.view, clusters(), run, remaining):
         if one and len(group) == 1:
             return group[0]
         for result in group:
@@ -494,38 +631,3 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
         if limit and limit > 0 and len(page) >= limit:
             stats["limit_reached"] = True
     return {key: page, "count": len(page), **stats}
-
-
-def read_groups(ctx, uris):
-    """Group consecutive reads without authorizing a later source user during planning."""
-    from openviking_cli.exceptions import PermissionDeniedError
-
-    if getattr(ctx, "view", None) is None:
-        yield range(len(uris))
-        return
-
-    def jobs():
-        for index, uri in enumerate(uris):
-            try:
-                mount = ctx.view.table.lookup(uri) if uri is not None else None
-            except PermissionDeniedError:
-                # The per-item read renders individual errors alongside successful reads.
-                mount = None
-            yield mount.grant if mount else None, index
-
-    for _, group in groupby(jobs(), key=lambda job: job[0]):
-        while indices := [index for _, index in islice(group, WINDOW_SIZE)]:
-            yield indices
-
-
-async def read_window(ctx, indices, run):
-    if getattr(ctx, "view", None) is None:
-        return await asyncio.gather(*(run(i) for i in indices))
-    return await window(indices, run)
-
-
-async def read_batch(ctx, uris, run):
-    results = []
-    for indices in read_groups(ctx, uris):
-        results.extend(await read_window(ctx, indices, run))
-    return results

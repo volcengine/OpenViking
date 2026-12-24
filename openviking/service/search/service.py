@@ -16,7 +16,7 @@ from openviking.core.retrieval_types import SearchType
 from openviking.core.search_args import validate_search_args
 from openviking.models.rerank import RerankClient
 from openviking.retrieve.rerank_scoring import Reranker
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, without_view
 from openviking.service.view.operations import operation
 from openviking.service.view.retrieval import retrieve
 from openviking.storage.acl import AclAction
@@ -332,6 +332,12 @@ class SearchService:
         _validate_query(query)
         _reject_system_targets(target_uri)
         fs = self._ensure_initialized()
+        if ctx.view is not None:
+            roots = [target_uri] if isinstance(target_uri, str) else target_uri
+            target_uri = [uri for root in roots for uri in ctx.visible_entries(root)]
+            if not target_uri:
+                return FindResult(memories=[], resources=[], skills=[])
+            ctx = without_view(ctx)
         targets = resolve_retrieval_targets(target_uri, ctx).target_directories
         await fs._ensure_retrieval_scope(targets, ctx)
         storage, embedder = fs._get_vector_store(), fs._get_embedder(ctx)
