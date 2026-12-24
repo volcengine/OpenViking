@@ -695,7 +695,7 @@ export const TOOLS = [
     name: 'openviking_add_resource',
     openviking: true,
     title: 'Add an OpenViking resource',
-    description: 'Store a remote URL (web page/site, Git repo, Feishu doc/Wiki) or one workspace file the owner explicitly asked to keep. Asynchronous: returns a task_id immediately; reply to the owner right away instead of polling or sleeping — only check later with openviking_task_status if asked, and never resubmit blindly. Remote URLs enable daily Watch (1440 min) by default unless watch_interval=0; static file uploads never enable Watch. Without to/parent it lands in the private inbox (viking://~/resources/inbox), not the shared area. Requires an authenticated owner request in a non-external chat (pass decision_id).',
+    description: 'Store a remote URL (web page/site, Git repo, Feishu doc/Wiki) or one workspace file the owner explicitly asked to keep. Asynchronous: returns a task_id immediately; reply to the owner right away instead of polling or sleeping — only check later with openviking_task_status if asked, and never resubmit blindly. For remote URLs, pick watch_interval by source update cadence (falls back to 1440 min daily if omitted; 0 disables Watch); static file uploads never enable Watch. Without to/parent it lands in the private inbox (viking://~/resources/inbox), not the shared area. Requires an authenticated owner request in a non-external chat (pass decision_id).',
     inputSchema: schema({
       url: { type: 'string', maxLength: 4096, pattern: '^https?://\\S+$', description: 'Remote http(s) address (web page/site, Git repo, Feishu doc/Wiki). URLs with embedded username/password or sensitive query/fragment params (token, api_key, signature, etc.) are blocked by default.' },
       file_path: { type: 'string', maxLength: 1024, description: 'One workspace file, relative to the workspace; uploaded as a static snapshot (Watch is not allowed).' },
@@ -712,7 +712,7 @@ export const TOOLS = [
       feishu_max_nodes: { type: 'integer', minimum: 1, maximum: 200, description: 'Max child nodes for Feishu Wiki import (1-200).' },
       crawl_depth: { type: 'integer', minimum: 0, maximum: 3, description: 'Max crawl depth for multi-page websites (0-3; unlimited is forbidden).' },
       crawl_max_pages: { type: 'integer', minimum: 1, maximum: 50, description: 'Max pages to crawl for multi-page websites (1-50; unlimited is forbidden).' },
-      watch_interval: { type: 'number', minimum: 0, maximum: 43200, description: 'Watch refresh interval in minutes (1-43200). Omit for default daily (1440) on remote URLs; pass 0 to disable Watch.' },
+      watch_interval: { type: 'number', minimum: 0, maximum: 43200, description: 'Watch refresh interval in minutes (1-43200, or 0 to disable). Pick by source cadence (e.g. 60-360 active repo/doc, 1440 regular, 10080 low-freq reference, 0 static snapshot); falls back to 1440 on remote URLs if omitted.' },
       allow_embedded_credentials: { type: 'boolean', description: 'Allow saving a URL that contains embedded username/password or sensitive query/fragment params. Default false (blocked by default); ONLY set true after warning the owner what credential is present and the owner explicitly insists on saving it anyway. Defaults to watch_interval=0 (one-off snapshot) unless watch_interval > 0 is explicitly set.' },
       ...OWNER_FIELDS,
     }, ['decision_id']),
