@@ -37,7 +37,7 @@ Saves a named Compile configuration (and optional schedule) and creates `to` if 
 | `to` | Body | string | Yes | `—` | Writable output directory URI disjoint from `from` |
 | `skill` | Body | string | Yes | `—` | Readable Skill directory or `SKILL.md` URI |
 | `instruction` | Body | string \| null | No | `null` | Extra prompt instructions (`null` uses Skill default) |
-| `args` | Body | object | No | `null` | Runtime args; `owner_user_id` is GLOBAL-only (`403` for users); `auto_update` / `update_schedule` (`frequency`: `"daily"`\|`"weekly"`, `Asia/Shanghai`, optional `weekday` 1–7, `hour` 0–23, `minute` 0–59) require `compile_api.scheduler_enabled=true` and Redis CacheRuntime |
+| `args` | Body | object | No | `null` | Runtime args; `owner_user_id` is GLOBAL-only (`403` for users); `auto_update` / `update_schedule` (`frequency`: `"daily"`\|`"weekly"`\|`"hourly"`, `Asia/Shanghai`, `interval_hours` 1–23 required for `hourly`, optional `weekday` 1–7, `hour` 0–23, `minute` 0–59) require `compile_api.scheduler_enabled=true` and Redis CacheRuntime |
 
 **Request**
 
@@ -69,7 +69,7 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 }
 ```
 
-**Response fields**: Returns `200 OK` with normalized `result.compile_name`. Schedule controls are stored separately from Runtime `args`; supplying only `frequency` assigns a fixed time between `00:00` and `03:59` (`Asia/Shanghai`).
+**Response fields**: Returns `200 OK` with normalized `result.compile_name`. Schedule controls are stored separately from Runtime `args`. For `daily` and `weekly`, supplying only `frequency` assigns a fixed time between `00:00` and `03:59` (`Asia/Shanghai`). For `hourly`, `interval_hours` sets the interval in hours (1–23). If `minute` is omitted, the server randomly assigns a fixed minute (0–59).
 **SDK**: Python `client.create_compile_task(from_uris, to, skill, compile_name=..., options=...)` · TypeScript `client.createCompileTask(input)` · Go `client.CreateCompileTask(ctx, compileName, input)`
 
 ### Trigger Compile Run
@@ -202,7 +202,7 @@ Replaces mutable settings for an existing configuration without starting a run o
 | `to` | Body | string \| null | No | Saved `to` | New output directory (`null`/omitted preserves saved `to`) |
 | `instruction` | Body | string \| null | No | `null` | Replaces saved instructions |
 | `args` | Body | object \| null | No | `null` | Runtime args (must not include `auto_update`/`update_schedule`; redacted private subtrees persist unless that subtree changes) |
-| `update_schedule` | Body | object \| null | No | Saved schedule | Top-level schedule (`frequency`, optional `weekday`, `hour`, `minute`) |
+| `update_schedule` | Body | object \| null | No | Saved schedule | Top-level schedule (`frequency`, `interval_hours` required for `hourly`, optional `weekday`, `hour`, `minute`) |
 | `expected_revision` | Body | string \| null | No | `null` | Pass saved `revision` for optimistic concurrency control; returns `409` without modifying if execution inputs or scheduling settings changed (omitting skips the check) |
 | `updated_by` | Body | string \| null | No | Caller `user_id` | Audit user ID (≤ 255 Unicode chars) |
 

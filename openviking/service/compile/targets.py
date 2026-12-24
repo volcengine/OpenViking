@@ -223,6 +223,15 @@ def execution_signature(record: Mapping[str, Any]) -> str:
 
 
 @with_config(ConfigDict(extra="forbid"))
+class HourlySchedule(TypedDict):
+    """Run every 1–23 hours at a fixed minute, assigned per configuration if omitted."""
+
+    frequency: Literal["hourly"]
+    interval_hours: Annotated[StrictInt, Field(ge=1, le=23)]
+    minute: NotRequired[Annotated[StrictInt, Field(ge=0, le=59)]]
+
+
+@with_config(ConfigDict(extra="forbid"))
 class ScheduleTime(TypedDict, total=False):
     """Beijing wall-clock time. Omit both parts to assign a minute before 04:00."""
 
@@ -243,18 +252,30 @@ class WeeklySchedule(ScheduleTime):
     weekday: NotRequired[Annotated[StrictInt, Field(ge=1, le=7)]]
 
 
-UpdateSchedule = Annotated[Union[DailySchedule, WeeklySchedule], Field(discriminator="frequency")]
+UpdateSchedule = Annotated[
+    Union[HourlySchedule, DailySchedule, WeeklySchedule], Field(discriminator="frequency")
+]
+
+_UPDATE_SCHEDULE: TypeAdapter[UpdateSchedule] = TypeAdapter(UpdateSchedule)
 
 
-def parse_schedule(value: Any, schedule_key: tuple[str, str, str]) -> dict:
-    """Validate the rule and fill omitted fields from the stable (account, owner, name) seed."""
+def validate_schedule(value: Any) -> UpdateSchedule:
+    """Return a validated schedule without defaults, raising InvalidArgumentError for invalid fields."""
     try:
-        schedule: UpdateSchedule = TypeAdapter(UpdateSchedule).validate_python(value)
+        return _UPDATE_SCHEDULE.validate_python(value)
     except ValidationError as exc:
         raise InvalidArgumentError(
             f"Invalid update_schedule: {exc.errors(include_url=False)[0]['msg']}"
         ) from exc
+
+
+def parse_schedule(value: Any, schedule_key: tuple[str, str, str]) -> dict:
+    """Validate the rule and fill omitted fields from the stable (account, owner, name) seed."""
+    schedule = validate_schedule(value)
     rng = random.Random(json.dumps(schedule_key))
+    if schedule["frequency"] == "hourly":
+        schedule.setdefault("minute", rng.randrange(60))
+        return dict(schedule)
     if schedule["frequency"] == "weekly":
         schedule.setdefault("weekday", rng.randint(1, 7))
     hour, minute = divmod(rng.randrange(4 * 60), 60)

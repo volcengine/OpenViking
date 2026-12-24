@@ -95,11 +95,13 @@ def make_compile_tables(
         Column("args", json_type, nullable=False),
         Column("auto_update", Boolean, nullable=False),
         Column(
-            "schedule_frequency", mysql.ENUM("daily", "weekly") if is_mysql else unicode_text(6)
+            "schedule_frequency",
+            mysql.ENUM("daily", "weekly", "hourly") if is_mysql else unicode_text(6),
         ),
         Column("schedule_hour", schedule_number),
         Column("schedule_minute", schedule_number),
         Column("schedule_weekday", schedule_number),
+        Column("schedule_interval_hours", schedule_number),
         Column("task_first_create_time", timestamp, nullable=False),
         Column("last_run_time", timestamp),
         Column("last_triggered_slot", unicode_text(40)),

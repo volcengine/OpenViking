@@ -41,11 +41,13 @@ def now_iso(now: Optional[datetime] = None) -> str:
 
 
 def _period(schedule: Dict[str, Any]) -> timedelta:
+    if schedule["frequency"] == "hourly":
+        return timedelta(hours=schedule["interval_hours"])
     return timedelta(days=7 if schedule["frequency"] == "weekly" else 1)
 
 
 def current_slot(schedule: Dict[str, Any], now: datetime) -> datetime:
-    """Most recent Beijing-time trigger of ``schedule`` not after ``now``."""
+    """Most recent daily or weekly Beijing-time trigger not after ``now``."""
     local = now.astimezone(TZ)
     slot = local.replace(hour=schedule["hour"], minute=schedule["minute"], second=0, microsecond=0)
     if schedule["frequency"] == "weekly":
@@ -54,18 +56,30 @@ def current_slot(schedule: Dict[str, Any], now: datetime) -> datetime:
 
 
 def next_slot(schedule: Dict[str, Any], now: datetime) -> datetime:
+    """Return the first slot after activation. Hourly schedules start at the next matching minute."""
+    if schedule["frequency"] == "hourly":
+        local = now.astimezone(TZ)
+        slot = local.replace(minute=schedule["minute"], second=0, microsecond=0)
+        return slot if slot > local else slot + timedelta(hours=1)
     return current_slot(schedule, now) + _period(schedule)
+
+
+def _due_slot(record: Dict[str, Any], now: datetime) -> Optional[datetime]:
+    """Return the latest unclaimed slot by advancing the saved time over missed periods."""
+    if not record.get("auto_update") or not record.get("next_triggered_slot"):
+        return None
+    due = datetime.fromisoformat(record["next_triggered_slot"])
+    if due > now:
+        return None
+    period = _period(record["update_schedule"])
+    slot = due + ((now - due) // period) * period
+    previous = record.get("last_triggered_slot")
+    return slot if previous is None or datetime.fromisoformat(previous) < slot else None
 
 
 def is_due(record: Dict[str, Any], now: datetime) -> bool:
     """Return whether the saved schedule has an unclaimed slot at or before ``now``."""
-    if not record.get("auto_update") or not record.get("next_triggered_slot"):
-        return False
-    if datetime.fromisoformat(record["next_triggered_slot"]) > now:
-        return False
-    slot = current_slot(record["update_schedule"], now)
-    previous = record.get("last_triggered_slot")
-    return previous is None or datetime.fromisoformat(previous) < slot
+    return _due_slot(record, now) is not None
 
 
 async def encrypt_credential(encryptor: Any, ctx: RequestContext) -> Dict[str, str]:
@@ -232,12 +246,12 @@ class CompileScheduler:
         async with self._compile._require_lifecycle().edit_config(
             account_id, owner_user_id, compile_name
         ) as record:
-            if not is_due(record, now):
+            slot = _due_slot(record, now)
+            if slot is None:
                 await self.reschedule(
                     account_id, owner_user_id, compile_name, record, raise_on_error=True
                 )
                 return "not_due"
-            slot = current_slot(record["update_schedule"], now)
             slot_iso = slot.isoformat()
             ctx, connection = await self._executor(record)
             await self._compile.create(
@@ -250,7 +264,7 @@ class CompileScheduler:
                 scheduled_slot=slot_iso,
             )
             record["last_triggered_slot"] = slot_iso
-            record["next_triggered_slot"] = next_slot(record["update_schedule"], now).isoformat()
+            record["next_triggered_slot"] = (slot + _period(record["update_schedule"])).isoformat()
         await self.reschedule(account_id, owner_user_id, compile_name, record, raise_on_error=True)
         return "submitted"
 

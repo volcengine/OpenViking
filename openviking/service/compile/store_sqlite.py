@@ -67,6 +67,14 @@ class SQLiteCompileStore(SQLCompileStore):
                 await connection.execute(text("BEGIN IMMEDIATE"))
                 await connection.run_sync(self._configs.metadata.create_all)
                 # create_all never alters an existing table.
+                columns = await connection.execute(text(f"PRAGMA table_info({self._configs.name})"))
+                if "schedule_interval_hours" not in {row[1] for row in columns}:
+                    await connection.execute(
+                        text(
+                            f"ALTER TABLE {self._configs.name} "
+                            "ADD COLUMN schedule_interval_hours SMALLINT"
+                        )
+                    )
                 columns = await connection.execute(text(f"PRAGMA table_info({self._runs.name})"))
                 if "noop_reason" not in {row[1] for row in columns}:
                     await connection.execute(

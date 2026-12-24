@@ -27,6 +27,7 @@ from openviking.service.compile.targets import (
     CompileConfigKey,
     same_json_value,
     validate_compile_name,
+    validate_schedule,
     validate_task_id,
 )
 from openviking.storage.sql_runtime import (
@@ -40,7 +41,7 @@ from openviking_cli.utils.config.config_utils import normalize_service_name
 
 _PAGE_SIZE = 128
 _RUN_STATUSES = TERMINAL | {"queued", "running", "committing"}
-_SCHEDULE = ("frequency", "hour", "minute", "weekday")
+_SCHEDULE = ("frequency", "hour", "minute", "weekday", "interval_hours")
 _RUN_META = (
     "trigger",
     "mode",
@@ -110,23 +111,14 @@ def _config_values(changes: Mapping[str, Any], owner: str) -> dict:
         if key == "execution_context" and value.get("owner_user_id") != owner:
             raise InvalidArgumentError("Compile configuration owner cannot change")
         if key == "update_schedule":
-            rule = {} if value is None else value
-            if value is not None:
-                frequency = rule.get("frequency")
-                if (
-                    rule.keys() - set(_SCHEDULE)
-                    or frequency not in ("daily", "weekly")
-                    or type(rule.get("hour")) is not int
-                    or not 0 <= rule["hour"] < 24
-                    or type(rule.get("minute")) is not int
-                    or not 0 <= rule["minute"] < 60
-                    or (
-                        frequency == "weekly"
-                        and (type(rule.get("weekday")) is not int or not 1 <= rule["weekday"] <= 7)
-                    )
-                    or (frequency == "daily" and "weekday" in rule)
-                ):
-                    raise InvalidArgumentError("Invalid Compile schedule")
+            rule: Mapping[str, Any] = {} if value is None else validate_schedule(value)
+            # Persist only resolved schedules so reloading never assigns a new time.
+            if rule and (
+                "minute" not in rule
+                or (rule["frequency"] != "hourly" and "hour" not in rule)
+                or (rule["frequency"] == "weekly" and "weekday" not in rule)
+            ):
+                raise InvalidArgumentError("Invalid Compile schedule")
             values.update({f"schedule_{part}": rule.get(part) for part in _SCHEDULE})
         else:
             values[_CONFIG_COLUMNS[key][0]] = value

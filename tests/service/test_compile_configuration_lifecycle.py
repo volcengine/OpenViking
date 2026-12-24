@@ -1039,13 +1039,20 @@ async def test_sqlite_store_upgrades_older_table_and_records_noop_reason(setup, 
     async with engine.begin() as connection:
         tables = make_compile_tables("ov_compile", "sqlite")
         await connection.run_sync(tables[2].metadata.create_all)
+        await connection.execute(
+            text("ALTER TABLE ov_compile_configs DROP COLUMN schedule_interval_hours")
+        )
         await connection.execute(text("ALTER TABLE ov_compile_runs DROP COLUMN noop_reason"))
     await engine.dispose()
     store = SQLiteCompileStore({"path": str(path)}, "test")
     await store.load()
-    await store.create_config("acme", "alice", "wiki", new_record(PARAMS))
+    rule = {"frequency": "hourly", "interval_hours": 23, "minute": 0}
+    await store.create_config(
+        "acme", "alice", "wiki", new_record({**PARAMS, "update_schedule": rule})
+    )
     lifecycle = CompileLifecycle(store, setup.fs)
     record = await lifecycle.get_config("acme", "alice", "wiki")
+    assert record["update_schedule"] == rule
     task = make_task(setup, compile_name="wiki", record=record)
     setup.fs.source_counts = {SOURCE: 0}
     setup.files.files[f"{setup.fs._uri_to_path(SOURCE)}/.abstract.md"] = "body"

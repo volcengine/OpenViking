@@ -37,7 +37,7 @@ OpenViking 负责 Compile 配置、快照、回滚恢复与任务生命周期管
 | `to` | Body | string | 是 | `—` | 可写且与 `from` 不重叠的输出目录 URI |
 | `skill` | Body | string | 是 | `—` | 可读 Skill 目录或 `SKILL.md` URI |
 | `instruction` | Body | string \| null | 否 | `null` | 补充提示指令（`null` 使用 Skill 默认行为） |
-| `args` | Body | object | 否 | `null` | Runtime 参数；`owner_user_id` 仅 GLOBAL 可用（普通用户报 `403`）；`auto_update` / `update_schedule`（`frequency`：`"daily"`\|`"weekly"`，`Asia/Shanghai`，可选 `weekday` 1–7、`hour` 0–23、`minute` 0–59）需开启 `compile_api.scheduler_enabled=true` 与 Redis CacheRuntime |
+| `args` | Body | object | 否 | `null` | Runtime 参数；`owner_user_id` 仅 GLOBAL 可用（普通用户报 `403`）；`auto_update` / `update_schedule`（`frequency`：`"daily"`\|`"weekly"`\|`"hourly"`，`Asia/Shanghai`，`hourly` 必填 `interval_hours` 1–23，可选 `weekday` 1–7、`hour` 0–23、`minute` 0–59）需开启 `compile_api.scheduler_enabled=true` 与 Redis CacheRuntime |
 
 **请求示例**
 
@@ -69,7 +69,7 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 }
 ```
 
-**返回字段**：返回 `200 OK` 及规范化后的 `result.compile_name`。调度字段与 Runtime `args` 分开存储；仅传 `frequency` 时服务端分配 `00:00`–`03:59`（`Asia/Shanghai`）内的固定时段。
+**返回字段**：返回 `200 OK` 及规范化后的 `result.compile_name`。调度字段与 Runtime `args` 分开存储。`daily` / `weekly` 仅传 `frequency` 时服务端分配 `00:00`–`03:59`（`Asia/Shanghai`）内的固定时段。`hourly` 通过 `interval_hours`（1–23）指定小时间隔，省略 `minute` 时服务端随机分配一个固定分钟（0–59）。
 **SDK**：Python `client.create_compile_task(from_uris, to, skill, compile_name=..., options=...)` · TypeScript `client.createCompileTask(input)` · Go `client.CreateCompileTask(ctx, compileName, input)`
 
 ### 触发 Compile 运行
@@ -202,7 +202,7 @@ curl "http://localhost:1933/api/v1/compile/config?compile_name=research-summary"
 | `to` | Body | string \| null | 否 | 原 `to` | 新输出目录（省略或 `null` 保留原值） |
 | `instruction` | Body | string \| null | 否 | `null` | 替换已保存指令 |
 | `args` | Body | object \| null | 否 | `null` | Runtime 参数（勿放 `auto_update`/`update_schedule`；子树未变时保留已加密私有字段） |
-| `update_schedule` | Body | object \| null | 否 | 原计划 | 顶层定时计划（`frequency`，可选 `weekday`、`hour`、`minute`） |
+| `update_schedule` | Body | object \| null | 否 | 原计划 | 顶层定时计划（`frequency`，`hourly` 必填 `interval_hours`，可选 `weekday`、`hour`、`minute`） |
 | `expected_revision` | Body | string \| null | 否 | `null` | 传入配置的 `revision` 用于并发冲突校验；若执行输入或调度配置已变更则返回 `409` 且不修改原配置（省略则跳过校验） |
 | `updated_by` | Body | string \| null | 否 | 调用方 `user_id` | 变更操作人 ID（≤ 255 Unicode 字符） |
 

@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
-from openviking.service.compile.scheduler import CompileScheduler
+from openviking.service.compile.scheduler import TZ, CompileScheduler, next_slot
 from openviking.service.compile.service import (
     CompileConfigUpdate,
     CompileCreateRequest,
@@ -356,6 +356,10 @@ async def test_creation_rejects_invalid_input_before_side_effects(
         ),
         (
             {"auto_update": True, "update_schedule": {"frequency": "weekly", "weekday": True}},
+            "Invalid update_schedule:",
+        ),
+        (
+            {"update_schedule": {"frequency": "hourly", "interval_hours": 24}},
             "Invalid update_schedule:",
         ),
         (
@@ -1092,6 +1096,16 @@ def test_omitted_schedule_fields_spread_across_plans(rule):
         assert {slot["weekday"] for slot in slots} == set(range(1, 8))
 
 
+def test_hourly_schedule_starts_at_next_matching_minute():
+    rule = {"frequency": "hourly", "interval_hours": 5}
+    key = ("account", "owner", "wiki")
+    schedule = parse_schedule(rule, key)
+    assert 0 <= schedule["minute"] <= 59 and parse_schedule(rule, key) == schedule
+    for minute, hour in ((10, 10), (15, 11), (50, 11)):
+        start = datetime(2026, 1, 1, 10, minute, tzinfo=TZ)
+        assert next_slot({**rule, "minute": 15}, start) == start.replace(hour=hour, minute=15)
+
+
 async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, app, monkeypatch):
     ctx, _ = await prepare(service, app, monkeypatch)
     store = service.compile.lifecycle.store
@@ -1147,7 +1161,7 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
             == "not_due"
         )
     after = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
-    plan = {**before["update_schedule"], "hour": 9}
+    plan = {"frequency": "hourly", "interval_hours": 5, "minute": 15}
     other_owner = "another-owner"
     global_ctx = RequestContext(user=ctx.user, role=Role.GLOBAL)
     await service.compile.create_compile_task(
@@ -1161,11 +1175,15 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     )
     scheduled_identity = scheduler._expiry.report.await_args.args[0].identity
     assert scheduled_identity.user_id == other_owner
-    assert (await store.get(ctx.account_id, other_owner, compile_name))["updated_by"] == other_owner
-    assert (
-        await scheduler.trigger_if_due(ctx.account_id, other_owner, compile_name, due)
-        == "submitted"
-    )
+    scope = (ctx.account_id, other_owner, compile_name)
+    other = await store.get(*scope)
+    assert other["updated_by"] == other_owner
+    # A callback 26 hours late claims the latest five-hour slot across midnight.
+    first = datetime.fromisoformat(other["next_triggered_slot"])
+    assert await scheduler.trigger_if_due(*scope, first + timedelta(hours=26)) == "submitted"
+    other = await store.get(*scope)
+    assert other["last_triggered_slot"] == (first + timedelta(hours=25)).isoformat()
+    assert other["next_triggered_slot"] == (first + timedelta(hours=30)).isoformat()
     other_runs = await store.list_runs(ctx.account_id, other_owner, compile_name)
     assert len(other_runs) == 1 and other_runs[0]["task_id"] != runs[0]["task_id"]
     assert other_runs[0]["actor"] == executor.user.user_id
