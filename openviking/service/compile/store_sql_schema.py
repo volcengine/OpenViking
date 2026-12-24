@@ -104,6 +104,7 @@ def make_compile_tables(
         Column("schedule_interval_hours", schedule_number),
         Column("task_first_create_time", timestamp, nullable=False),
         Column("last_run_time", timestamp),
+        Column("last_task_id", ascii_text(68)),
         Column("last_triggered_slot", unicode_text(40)),
         Column("next_triggered_slot", unicode_text(40)),
         Column("progress", json_type, nullable=False),

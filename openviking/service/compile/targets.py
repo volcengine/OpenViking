@@ -163,6 +163,7 @@ STATE_FIELDS = frozenset(
         "update_schedule",
         "task_first_create_time",
         "last_run_time",
+        "last_task_id",
         "last_triggered_slot",
         "next_triggered_slot",
         "progress",
@@ -205,6 +206,7 @@ def new_record(payload: Mapping[str, Any], execution_context: Optional[dict] = N
         "update_schedule": deepcopy(payload.get("update_schedule")),
         "task_first_create_time": None,
         "last_run_time": None,
+        "last_task_id": None,
         "last_triggered_slot": None,
         "next_triggered_slot": None,
         "progress": {},
@@ -675,7 +677,10 @@ class CompileStateStore:
         )
 
     async def get(self, account_id: str, owner_user_id: str, compile_name: str) -> Optional[dict]:
-        return await self.read_json(self._record_path(account_id, owner_user_id, compile_name))
+        record = await self.read_json(self._record_path(account_id, owner_user_id, compile_name))
+        if record is not None:
+            record.setdefault("last_task_id", None)
+        return record
 
     @asynccontextmanager
     async def edit(
@@ -684,7 +689,7 @@ class CompileStateStore:
         """Persist only changed JSON under the configuration lock; failed bodies leave it unchanged."""
         path = self._record_path(account_id, owner_user_id, compile_name)
         async with self.locked(path) as lease:
-            record = await self.read_json(path)
+            record = await self.get(account_id, owner_user_id, compile_name)
             if record is None:
                 raise NotFoundError(compile_name, "compile configuration")
             original_json = json.dumps(record, ensure_ascii=False, sort_keys=True)
@@ -1376,6 +1381,7 @@ class CompileLifecycle:
             )
             if initial is not None:
                 locked_record["last_run_time"] = initial["created_at"]
+                locked_record["last_task_id"] = initial["task_id"]
         if run is None:
             run = new_run(task, executor_user_id)
             if locked_record["last_run_time"] is None:
@@ -1389,9 +1395,11 @@ class CompileLifecycle:
                 if existing is None:
                     raise NotFoundError(task.task_id, "compile run")
                 run = existing
-        locked_record["last_run_time"] = max(
-            locked_record["last_run_time"] or task.created_at, task.created_at
-        )
+        last_time = locked_record["last_run_time"]
+        last_task_id = locked_record["last_task_id"] or ""
+        if last_time is None or (task.created_at, task.task_id) > (last_time, last_task_id):
+            locked_record["last_run_time"] = task.created_at
+            locked_record["last_task_id"] = task.task_id
         return run
 
     @asynccontextmanager

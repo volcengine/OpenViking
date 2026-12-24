@@ -1139,6 +1139,7 @@ class CompileService:
             "update_schedule",
             "task_first_create_time",
             "last_run_time",
+            "last_task_id",
             "last_triggered_slot",
             "next_triggered_slot",
         )
@@ -1261,7 +1262,7 @@ class CompileService:
                 )
             else:
                 replacement["execution_context"].pop("private_args", None)
-            for field in ("task_first_create_time", "last_run_time"):
+            for field in ("task_first_create_time", "last_run_time", "last_task_id"):
                 replacement[field] = record[field]
             if (record["auto_update"], record["update_schedule"]) == (
                 replacement["auto_update"],

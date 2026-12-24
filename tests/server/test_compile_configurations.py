@@ -324,6 +324,7 @@ async def test_compile_submission_with_lost_state_lease(service, app, client, mo
             state = await store.get(*scope)
             assert state["task_first_create_time"] == created_at
             assert state["last_run_time"] == (None if index == 0 else run["created_at"])
+            assert state["last_task_id"] == (None if index == 0 else run["task_id"])
         assert sum("task_id" not in call.kwargs for call in scan.await_args_list) == 3
         assert all(call.args == scope for call in scan.await_args_list)
         assert first["meta"]["trigger"] == "initial"
@@ -506,6 +507,7 @@ async def test_same_name_configuration_and_runs_are_user_scoped(service, app, cl
             (name, actor.user.user_id)
         ]
         assert configs[0]["executor_user_id"] == actor.user.user_id
+        assert configs[0]["last_task_id"] is None
         accepted = await client.post(
             "/api/v1/compile",
             json={"compile_name": name},
@@ -526,6 +528,8 @@ async def test_same_name_configuration_and_runs_are_user_scoped(service, app, cl
         task = cancelled.json()["result"]
         run = await service.compile.get_run(name, task_ids[-1], actor)
         assert task["status"] == run["status"] == "cancelled"
+        configs = (await client.get("/api/v1/compile/configs")).json()["result"]["configs"]
+        assert configs[0]["last_task_id"] == task_ids[-1]
         assert run["finished_at"] == task["updated_at"]
         assert (await client.post(cancel_path)).status_code == 200
         assert await service.compile.get_run(name, task_ids[-1], actor) == run
@@ -1051,6 +1055,7 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     after_failure = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
     assert after_failure["progress"] == state_before_full["progress"]
     assert after_failure["last_run_time"] == failed.created_at
+    assert after_failure["last_task_id"] == failed.task_id
     assert await service.fs.read(f"{TARGET}/page.md", ctx) == preserved
     assert not await service.viking_fs.exists(f"{TARGET}/partial.md", ctx=ctx)
     failed_run = await store.get_run(ctx.account_id, ctx.user.user_id, compile_name, failed.task_id)
@@ -1145,6 +1150,7 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     runs = await store.list_runs(ctx.account_id, ctx.user.user_id, compile_name)
     assert len(runs) == 1 and runs[0]["meta"]["trigger"] == "initial"
     assert after["last_run_time"] == runs[0]["created_at"]
+    assert after["last_task_id"] == runs[0]["task_id"]
     assert runs[0]["actor"] == executor.user.user_id
     assert await store.get(ctx.account_id, executor.user.user_id, compile_name) is None
     assert runs[0]["task_id"] == retry.args[1]["task_id"]
@@ -1268,6 +1274,7 @@ async def test_configuration_update_preserves_times_and_retry_payload(service, a
     assert updated["execution_context"]["executor"]["user_id"] == ctx.user.user_id
     assert updated["task_first_create_time"] == created_at
     assert updated["last_run_time"] == task.created_at
+    assert updated["last_task_id"] == task.task_id
     assert updated["progress"] == {"source_commit": "old-success"}
     assert "conflict_num" not in updated
     assert updated["to"] == TARGET
@@ -1383,6 +1390,7 @@ async def test_owned_run_metadata_and_output_permissions(service, app, client, m
     assert run == await store.get_run(ctx.account_id, ctx.user.user_id, name, task.task_id)
     history = await compiler.list_runs(name, ctx, limit=20, cursor=None)
     assert config["to"] == TARGET
+    assert config["last_task_id"] == task.task_id
     assert history["runs"] == [run]
 
     for start, finish in ((None, "head"), ("base", None), ("base", "head")):

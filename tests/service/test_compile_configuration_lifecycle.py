@@ -436,6 +436,7 @@ def legacy_execution(setup, registered):
             + f"/runs/{task.task_id}.json"
         )
         if configured:
+            record.pop("last_task_id")
             setup.files.files[setup.store._record_path("acme", "alice", name)] = json.dumps(
                 record
             ).encode()
@@ -508,8 +509,9 @@ async def test_legacy_execution_recovery(setup, legacy_execution, configured, ph
         assert outcome.result == {"created": 1, "updated": 0, "deleted": 0}
     if configured:
         assert json.loads(setup.files.files[path]) == run
-        progress = (await setup.store.get("acme", "alice", "wiki"))["progress"]
-        assert progress.get("source_commit") == (
+        state = await setup.store.get("acme", "alice", "wiki")
+        assert state["last_task_id"] == task.task_id
+        assert state["progress"].get("source_commit") == (
             None if expected_status == "cancelled" else run["meta"]["start_snapshot"]
         )
     else:
@@ -971,22 +973,29 @@ async def test_concurrent_creators_with_same_name_remain_discoverable(setup):
 
 async def test_acceptance_times_are_idempotent_and_never_move_backwards(setup, registered):
     record, compile_name, first = registered
-    later = make_task(
-        setup, compile_name=compile_name, record=record, created_at=300, trigger="scheduled"
-    )
+    same_time = {"compile_name": compile_name, "record": record, "created_at": 300}
+    tied = make_task(setup, **same_time, task_id="cmp_" + "a" * 32)
+    later = make_task(setup, **same_time, task_id="cmp_" + "b" * 32, trigger="scheduled")
     delayed = make_task(setup, compile_name=compile_name, record=record, created_at=200)
     await setup.lifecycle.record_queued(first)
+    assert await setup.lifecycle.on_start(first) == "proceed"
+    await setup.lifecycle.record_queued(tied)
     await asyncio.gather(
         setup.lifecycle.record_queued(later), setup.lifecycle.record_queued(delayed)
     )
+    await setup.lifecycle.record_queued(tied)
     await setup.lifecycle.record_queued(first)
     current = await setup.store.get("acme", "alice", compile_name)
     assert current["task_first_create_time"] == record["task_first_create_time"]
     assert current["last_run_time"] == 300
     runs = await setup.store.list_runs("acme", "alice", compile_name)
-    assert [run["meta"]["trigger"] for run in runs] == ["scheduled", "manual", "initial"]
+    assert current["last_task_id"] == runs[0]["task_id"] == later.task_id
+    assert runs[0]["status"] == "queued"
+    assert [run["meta"]["trigger"] for run in runs] == ["scheduled", "manual", "manual", "initial"]
     older = await setup.store.list_runs("acme", "alice", compile_name, cursor=delayed.task_id)
     assert older == [runs[-1]]
+    await setup.lifecycle.on_finish(first, ExternalTaskSnapshot(status="completed"))
+    assert (await setup.store.get("acme", "alice", compile_name))["last_task_id"] == later.task_id
 
 
 @pytest.mark.parametrize(
@@ -1042,6 +1051,7 @@ async def test_sqlite_store_upgrades_older_table_and_records_noop_reason(setup, 
         await connection.execute(
             text("ALTER TABLE ov_compile_configs DROP COLUMN schedule_interval_hours")
         )
+        await connection.execute(text("ALTER TABLE ov_compile_configs DROP COLUMN last_task_id"))
         await connection.execute(text("ALTER TABLE ov_compile_runs DROP COLUMN noop_reason"))
     await engine.dispose()
     store = SQLiteCompileStore({"path": str(path)}, "test")
@@ -1053,6 +1063,7 @@ async def test_sqlite_store_upgrades_older_table_and_records_noop_reason(setup, 
     lifecycle = CompileLifecycle(store, setup.fs)
     record = await lifecycle.get_config("acme", "alice", "wiki")
     assert record["update_schedule"] == rule
+    assert record["last_task_id"] is None
     task = make_task(setup, compile_name="wiki", record=record)
     setup.fs.source_counts = {SOURCE: 0}
     setup.files.files[f"{setup.fs._uri_to_path(SOURCE)}/.abstract.md"] = "body"
@@ -1060,6 +1071,7 @@ async def test_sqlite_store_upgrades_older_table_and_records_noop_reason(setup, 
     snapshot = await lifecycle.on_start(task)
 
     assert snapshot.status == "completed"
+    assert (await lifecycle.get_config("acme", "alice", "wiki"))["last_task_id"] == task.task_id
     runs = await store.list_runs("acme", "alice", "wiki", task_id=task.task_id)
     assert runs[0]["meta"]["noop_reason"] == "empty_sources"
 

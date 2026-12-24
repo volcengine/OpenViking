@@ -21,6 +21,7 @@ CREATE TABLE ov_compile_configs (
     schedule_interval_hours SMALLINT NULL,
     task_first_create_time DOUBLE PRECISION NOT NULL,
     last_run_time DOUBLE PRECISION NULL,
+    last_task_id VARCHAR(68) COLLATE "C" NULL,
     last_triggered_slot VARCHAR(40) COLLATE "C" NULL,
     next_triggered_slot VARCHAR(40) COLLATE "C" NULL,
     progress JSONB NOT NULL,

@@ -68,11 +68,18 @@ class SQLiteCompileStore(SQLCompileStore):
                 await connection.run_sync(self._configs.metadata.create_all)
                 # create_all never alters an existing table.
                 columns = await connection.execute(text(f"PRAGMA table_info({self._configs.name})"))
-                if "schedule_interval_hours" not in {row[1] for row in columns}:
+                config_columns = {row[1] for row in columns}
+                if "schedule_interval_hours" not in config_columns:
                     await connection.execute(
                         text(
                             f"ALTER TABLE {self._configs.name} "
                             "ADD COLUMN schedule_interval_hours SMALLINT"
+                        )
+                    )
+                if "last_task_id" not in config_columns:
+                    await connection.execute(
+                        text(
+                            f"ALTER TABLE {self._configs.name} ADD COLUMN last_task_id VARCHAR(68)"
                         )
                     )
                 columns = await connection.execute(text(f"PRAGMA table_info({self._runs.name})"))
