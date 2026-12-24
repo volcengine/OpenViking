@@ -6,6 +6,8 @@
 // lease, and answers each prompt with a completed turn. No DSH process exists.
 
 import { randomUUID } from 'node:crypto';
+import { DshEventStream, DSH_OVSA_NOTIFICATIONS } from '../../src/dsh-event-stream.mjs';
+import { ovsaPayload } from '../dsh-ovsa-fixture.mjs';
 
 export function createReviewDshClient({ running = false, reply = null } = {}) {
   let sessionSeq = 0;
@@ -43,6 +45,8 @@ export function createReviewDshClient({ running = false, reply = null } = {}) {
         authority: spec.authority,
         notifications: new Set(),
         releases: 0,
+        eventStream: null,
+        ovsaSeq: 0,
         opens: 0,
         resumes: [],
         async open() {
@@ -88,10 +92,21 @@ export function createReviewDshClient({ running = false, reply = null } = {}) {
           lease.releases += 1;
         },
         emit(event) {
-          const params = { sessionId: lease.sessionId, event };
-          for (const fn of [...lease.notifications]) fn({ method: 'session.event', params });
+          // S1: the wire layer allocates the OVSA seq before translating; the
+          // stand-in does the same, so the daemon's continuity tracker sees a
+          // dense 1,2,3… stream and the lease only receives OVSA notifications.
+          const type = event.type;
+          const seq = ++lease.ovsaSeq;
+          const params = {
+            sessionId: lease.sessionId, seq, sourceSeq: seq,
+            turnId: type === 'user/message' ? null : 1,
+            type, payload: ovsaPayload(type, event.data ?? event.payload ?? {}),
+          };
+          if (!lease.eventStream.observeEvent(params)) return;
+          for (const fn of [...lease.notifications]) fn({ method: DSH_OVSA_NOTIFICATIONS.event, params });
         },
       };
+      lease.eventStream = new DshEventStream({ sessionId: lease.sessionId });
       client.leases.push(lease);
       return lease;
     },
