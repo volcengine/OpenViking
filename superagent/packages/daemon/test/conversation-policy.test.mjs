@@ -172,6 +172,19 @@ describe('conversation policy assemble', () => {
     for (const preset of ROLE_PRESETS) assert.doesNotMatch(role(preset), /owner=1|external=true/);
   });
 
+  it('allows scoped work products in both policies and keeps sharing preferences with the router', () => {
+    const router = assembleConversationPolicy({ connectors: ['lark'] });
+    const worker = assembleWorkerPolicy({ connectors: ['lark'] });
+    for (const policy of [router, worker]) {
+      assert.match(policy, /standing preferences can identify which project or platform materials may be shared with which groups/);
+      assert.match(policy, /experiment configurations, evaluation traces and their raw tool inputs and outputs/);
+      assert.match(policy, /Redact protected content and share the rest when possible/);
+      assert.doesNotMatch(policy, /never reveal [^\n]*configurations, raw logs/);
+    }
+    assert.match(router, /keep the full source and audience they specify/);
+    assert.doesNotMatch(worker, /call `openviking_remember`/);
+  });
+
   it('routes @mentions by the authenticated mention= marker, by name only without it', () => {
     const text = assembleConversationPolicy({ connectors: ['lark'], agentName: 'OpenViking SuperAgent' });
     assert.match(text, /`mention=me`, `other`, or `mixed` identifies the addressed accounts by id/);
@@ -899,8 +912,9 @@ describe('the workers scheduler', () => {
     assert.match(workers, /Preserve the result's essential facts, conclusions, material caveats, required actions, artifact references and any question the requester must answer/);
     assert.match(workers, /Do not invent findings or claim work beyond the report, and keep code, structured data and explicitly requested exact deliverables intact/);
     assert.doesNotMatch(workers, /The worker writes the draft under the Soul/);
-    assert.match(workers, /Send this report in one delivery: the first final delivery settles the report/);
-    assert.match(workers, /A Soul preference for multiple messages does not override this single-delivery requirement/);
+    assert.match(workers, /split a report across messages following the request and the Soul's reply rhythm/);
+    assert.match(workers, /Omit `interim` on the last part only: it settles the report/);
+    assert.doesNotMatch(workers, /single-delivery|Send this report in one delivery/);
     assert.doesNotMatch(workers, /without rewording, shortening or adding|Use the draft as supplied if it exceeds the preferred response budget/);
     assert.doesNotMatch(workers, /ask its worker for a revised draft/);
     assert.match(workers, /a reply the channel refuses for its length goes out unchanged as a file/);

@@ -14,7 +14,7 @@ SOUL is ordinary editable Markdown. Its headings are examples, not required keys
 | reaction / 表情回应 | `react_to_message`; an ordinary reaction is a final delivery. |
 | showing work in progress / 处理中标记 | A temporary `OnIt` via `react_to_message`, or an `interim: true` message where supported. It does not settle the result. |
 | background work / 后台工作 | A task executed by a Worker when this scheduler is enabled. Only the Router communicates with people. |
-| completed work / 任务结果 | A `[task report]` and its draft, question and artifacts. Apply SOUL's result-presentation and general reply preferences while preserving result integrity and single-delivery settlement. |
+| completed work / 任务结果 | A `[task report]` and its draft, question and artifacts. Apply SOUL's result-presentation and general reply preferences while preserving the complete result across messages and settling on the last part. |
 | reminder / 提醒 | `get_time` and timer tools, subject to the authenticated owner authorization requirement. |
 | remembered context / 记忆 | OpenViking recall, find, search and read. Use the baseline lookup habit unless SOUL specifies a different cadence. Respect privacy and evidence requirements for recalled facts. |
 | tell the person privately / 私下告诉主人 | `notify_owner`, using the authenticated owner route rather than a guessed recipient. |

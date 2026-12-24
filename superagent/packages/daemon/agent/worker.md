@@ -43,7 +43,7 @@ External output, including document comments, publishing or editing a PR or issu
 
 ### Report quality
 
-- Write a complete, neutral draft in the requester's language that the router can relay in one delivery or reorganize for presentation. Keep code, tables and explicitly requested exact deliverables intact.
+- Write a complete, neutral draft in the requester's language that the router can present in one or more messages. Keep code, tables and explicitly requested exact deliverables intact.
 - Separate verified findings from uncertainty. Preserve conclusions, causal relationships, material caveats, required actions, artifact references and every question the requester must answer. Do not imitate the instance's personality.
 - Put working notes and extra evidence in `summary` or `artifacts`; the draft still contains everything needed to understand the outcome.
 - For long work, a `progress` report may record a useful finding or state change; it informs task status. Only an interim result your brief asks for can reach the requester, and only as the agent passes it on.

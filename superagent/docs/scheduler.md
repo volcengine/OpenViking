@@ -764,9 +764,10 @@ and holds back one that would break the information boundary (the requester
 hears it waits for the owner's
 check, and the owner gets the draft with `notify_owner`).
 
-Each report still uses one final delivery. A SOUL request for multiple messages
-does not override report settlement: the first final delivery settles the report,
-so later parts would not be tracked as one complete report.
+On channels supporting interim replies, the router can split a report across
+messages according to the request and SOUL. Earlier text or sticker replies use
+`interim: true` with the same task IDs and reply target. Only the last part
+settles the report. This works even when mid-task progress updates are off.
 
 Ending a task and selecting its final report for delivery are committed together
 in SQLite (`task_report_deliveries`). The inbox row, report's delivery timestamp

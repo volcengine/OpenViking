@@ -202,6 +202,28 @@ test('the router sends it in its own words as an interim reply to the request; t
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
 });
 
+test('a completed report can span replies with progress disabled and settles only on the last part', async (t) => {
+  const s = setup(t, { enabled: false });
+  const id = await s.start();
+  await s.report({ state: 'done', draft: 'Findings and evidence' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  const target = {
+    source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
+    decision_id: s.accepted.eventId, covers: [s.accepted.eventId], task_ids: [id],
+  };
+  const delivery = () => s.tasks.delivery(s.tasks.get(id)).state;
+  const pending = delivery();
+  assert.notEqual(pending, 'sent');
+  const first = { ...target, markdown: 'Findings', interim: true };
+  await s.call('reply_message', first);
+  assert.equal(delivery(), pending);
+  assert.equal((await s.call('reply_message', first)).data.duplicate, true);
+  await s.call('reply_message', { ...target, markdown: 'Evidence' });
+  assert.equal(delivery(), 'sent');
+  assert.deepEqual(s.replies().map(({ input }) => input.content.text), ['Findings', 'Evidence']);
+});
+
 test('a later one waits five minutes from the last one handed over, and a newer one replaces the one waiting', async (t) => {
   const s = setup(t);
   const id = await s.start();
