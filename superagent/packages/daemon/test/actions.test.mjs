@@ -1174,6 +1174,26 @@ describe('agent tools', () => {
     assert.equal(body, JSON.stringify({ matches, searched_sessions: 1, failed_sessions: 0, truncated: false }));
   });
 
+  it('keeps emoji intact on every OV page, even with max_chars=1', async (t) => {
+    const context = { messages: ['a😀🚀中'] };
+    const expected = JSON.stringify(context);
+    const { store, call } = setup(t, { ovClient: { async context() { return context; } } });
+    store.ovSessionFor = () => ({ session_id: 's', uri: 'viking://session/s' });
+    for (let size = 1; size <= expected.length; size++) {
+      let input = { max_chars: size };
+      let body = '';
+      do {
+        const { text, data } = await call('read_openviking_session_context', input);
+        assert.ok(text.isWellFormed());
+        assert.equal(data.offset, body.length);
+        assert.ok(data.text.length > 0 && data.text.length <= Math.max(2, size));
+        body += data.text;
+        input = { cursor: data.next_cursor };
+      } while (input.cursor);
+      assert.equal(body, expected);
+    }
+  });
+
   it('skips empty OV batches in one tool call with bounded concurrency and keeps partial failures', async (t) => {
     const sessions = Array.from({ length: 29 }, (_, i) => ({
       epoch: 29 - i, session_id: String(i), uri: 'viking://session/' + i,
