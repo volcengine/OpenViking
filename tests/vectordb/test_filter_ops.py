@@ -5,6 +5,8 @@
 import shutil
 import unittest
 
+import pytest
+
 from openviking.storage.vectordb.collection.local_collection import get_or_create_local_collection
 
 db_path_basic = "./test_data/db_test_filters_basic/"
@@ -392,6 +394,56 @@ def test_scalar_filters_follow_updates_and_deletes_after_reopen(tmp_path):
         assert matching_ids(reopened, {"op": "must", "field": "id", "conds": [1]}) == []
     finally:
         reopened.close()
+
+
+@pytest.mark.parametrize("order", ["asc", "desc"])
+def test_scalar_sort_order_of_ties_and_missing_values_ignores_the_filter(order):
+    # Three dates shared by many rows; every tenth row and the last one have no date.
+    rows = [
+        {"id": i, "embedding": [1.0, 0.0, 0.0, 0.0], "date": f"2026-12-0{i % 3 + 1}T00:00:00Z"}
+        for i in range(40)
+    ]
+    for row in rows[::10] + rows[-1:]:
+        del row["date"]
+    rows[5]["date"] = "1960-01-01T00:00:00Z"
+    collection = get_or_create_local_collection(
+        meta_data={
+            "CollectionName": "sort_ties",
+            "Fields": [
+                {"FieldName": "id", "FieldType": "int64", "IsPrimaryKey": True},
+                {"FieldName": "embedding", "FieldType": "vector", "Dim": 4},
+                {"FieldName": "date", "FieldType": "date_time"},
+            ],
+        },
+    )
+    try:
+        collection.create_index(
+            "default",
+            {
+                "IndexName": "default",
+                "VectorIndex": {"IndexType": "flat"},
+                "ScalarIndex": ["id", "date"],
+            },
+        )
+        collection.upsert_data([dict(row) for row in rows])
+        # Rewriting rows in another order must not move them within their date.
+        collection.upsert_data([dict(rows[i]) for i in (25, 7, 34, 1, 16)])
+
+        def sorted_ids(filters=None):
+            result = collection.search_by_scalar(
+                "default", "date", order, limit=len(rows), filters=filters
+            )
+            return [item.id for item in result.data]
+
+        expected = [row["id"] for row in sorted(rows, key=lambda row: row.get("date", ""))]
+        if order == "desc":
+            expected.reverse()
+        assert sorted_ids() == [i for i in expected if "date" in rows[i]]
+        for first in (0, 7, 20):
+            matching = {"op": "range", "field": "id", "gte": first}
+            assert sorted_ids(matching) == [i for i in expected if i >= first]
+    finally:
+        collection.close()
 
 
 class TestFilterOpsPath(unittest.TestCase):

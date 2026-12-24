@@ -91,14 +91,23 @@ int RangedMap::add_offset_and_score(uint32_t offset, double value) {
   if (slot_idx == -1) {
     slot_idx = 0;
   }
+  // Keep equal values in offset order, also when they span several slots.
+  while (slot_idx > 0 && slots_[slot_idx].left == value &&
+         slots_[slot_idx].offset_vec.front() > offset) {
+    slot_idx--;
+  }
 
   SlotMeta* add_slot = &slots_[slot_idx];
   add_slot->bitmap->Set(offset);
   const auto& vec_it = std::upper_bound(add_slot->value_vec.begin(),
                                         add_slot->value_vec.end(), value);
   size_t vec_idx = vec_it - add_slot->value_vec.begin();
+  while (vec_idx > 0 && add_slot->value_vec[vec_idx - 1] == value &&
+         add_slot->offset_vec[vec_idx - 1] > offset) {
+    vec_idx--;
+  }
   // This has significant memory movement overhead
-  add_slot->value_vec.insert(vec_it, value);
+  add_slot->value_vec.insert(add_slot->value_vec.begin() + vec_idx, value);
   add_slot->offset_vec.insert(add_slot->offset_vec.begin() + vec_idx, offset);
 
   add_slot->left = std::min(value, add_slot->left);
