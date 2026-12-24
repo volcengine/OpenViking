@@ -313,46 +313,16 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
     fuzzy_threshold = 0.8
     buffer_lines = 40
 
-    # Convert StrPatch blocks to internal match format
-    matches = []
-    for block in patch.blocks:
-        start_line = getattr(block, "start_line", None) or 0
-        matches.append(
-            {
-                "startLine": start_line,
-                "searchContent": block.search,
-                "replaceContent": block.replace,
-            }
-        )
-
-    if not matches:
-        return original_content
-
     # Detect line ending from original content
     line_ending = "\r\n" if "\r\n" in original_content else "\n"
     result_lines = re.split(r"\r?\n", original_content)
     diff_results = []
     applied_count = 0
 
-    # Sort replacements by start_line
-    replacements = [
-        {
-            "startLine": int(m.get("startLine", 0)),
-            "searchContent": m.get("searchContent", ""),
-            "replaceContent": m.get("replaceContent", ""),
-        }
-        for m in matches
-    ]
-    replacements.sort(key=lambda x: x["startLine"])
-
-    for replacement in replacements:
-        search_content = replacement["searchContent"]
-        replace_content = replacement["replaceContent"]
-        start_line = replacement["startLine"]
-
-        # Unescape markers
-        search_content = unescape_markers(search_content)
-        replace_content = unescape_markers(replace_content)
+    for block in sorted(patch.blocks, key=lambda b: getattr(b, "start_line", None) or 0):
+        search_content = unescape_markers(block.search)
+        replace_content = unescape_markers(block.replace)
+        start_line = getattr(block, "start_line", None) or 0
 
         # Strip line numbers if present
         has_all_line_numbers = (
