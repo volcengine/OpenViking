@@ -76,17 +76,14 @@ def _truncate_abstract_bytes(abstract: str) -> str:
 
 def memory_index_texts(uri: str, content: str) -> tuple[str, str]:
     """Return the recall abstract and the plain text used by embedding templates."""
-    from openviking.session.memory.image_bucket import is_memory_bucket_image_uri
+    from openviking.session.memory.image_bucket import keep_owned_memory_image_links
     from openviking.session.memory.utils.link_renderer import LinkRenderer
 
     plain = _truncate_abstract_bytes(LinkRenderer.strip_all_links(content))
     if BUCKET_USER_ROOT not in content:
         return plain, plain
 
-    owner = owner_space_for_uri(uri)
-    linked = LinkRenderer.strip_matching_links(
-        content, lambda target: not is_memory_bucket_image_uri(target, user_id=owner)
-    )
+    linked = keep_owned_memory_image_links(uri, content)
     # Never truncate a bucket URI or displace text to make room for it.
     if len(linked.encode("utf-8")) > _ABSTRACT_MAX_BYTES:
         return plain, plain
@@ -720,16 +717,13 @@ async def vectorize_file(
             if not vector_text:
                 return False
             if BUCKET_USER_ROOT in vector_text or BUCKET_USER_ROOT in summary:
-                from openviking.session.memory.image_bucket import is_memory_bucket_image_uri
-                from openviking.session.memory.utils.link_renderer import LinkRenderer
+                from openviking.session.memory.image_bucket import strip_memory_image_links
 
                 # Rebuild image references from the current card, even with a cached abstract.
                 context.abstract, _ = memory_index_texts(
                     file_path, memory_content if body else summary
                 )
-                vector_text = LinkRenderer.strip_matching_links(
-                    vector_text, is_memory_bucket_image_uri
-                )
+                vector_text = strip_memory_image_links(vector_text)
             else:
                 context.abstract = _truncate_abstract_bytes(summary or memory_content or body)
             context.level = ContextLevel.DETAIL

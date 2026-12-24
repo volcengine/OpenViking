@@ -153,6 +153,27 @@ async def test_retrieve_reranks_global_candidates_once(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_retrieve_reranks_memory_image_labels_and_returns_original_links():
+    image = "[Diagram](viking://buckets/user/user1/memory/2026/12/23/0123456789abcdef.png)"
+    doc = "[Docs](https://example.org)"
+    card = _result(
+        "viking://user/user1/memories/entities/project/ov.md",
+        0.9,
+        context_type="memory",
+        abstract=f"{image} {doc}",
+    )
+    retriever = HierarchicalRetriever(DummyStorage([card]))
+    client = FakeRerankClient([0.8])
+    retriever._rerank_client = client
+    query = TypedQuery(query="OV", context_type=ContextType.MEMORY, intent="")
+
+    result = await retriever.retrieve(query, ctx=_ctx(), query_vector=[1.0])
+
+    assert client.calls == [("OV", [f"Diagram {doc}"])]
+    assert result.matched_contexts[0].abstract == f"{image} {doc}"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "oversized_document",
     [

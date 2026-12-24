@@ -7,7 +7,6 @@ import math
 from dataclasses import dataclass
 from typing import Any, List, Optional
 
-from openviking.core.namespace import BUCKET_USER_ROOT
 from openviking.models.rerank import RerankBase
 from openviking.utils.token_estimation import (
     estimate_text_tokens,
@@ -58,17 +57,6 @@ def finite_score(value: Any, default: float = 0.0) -> float:
     return score if math.isfinite(score) else default
 
 
-def _rerank_text(document: str) -> str:
-    """Keep memory image labels in the scoring input without sending bucket addresses."""
-    if BUCKET_USER_ROOT not in document:
-        return document
-
-    from openviking.session.memory.image_bucket import is_memory_bucket_image_uri
-    from openviking.session.memory.utils.link_renderer import LinkRenderer
-
-    return LinkRenderer.strip_matching_links(document, is_memory_bucket_image_uri)
-
-
 async def rerank_scores(
     client: Optional[RerankBase],
     query: str,
@@ -81,9 +69,13 @@ async def rerank_scores(
     if not client or not documents:
         return fallback
 
+    from openviking.session.memory.image_bucket import strip_memory_image_links
+
     rerank_query = query
     rerank_documents = [
-        (index, text) for index, text in enumerate(map(_rerank_text, documents)) if text.strip()
+        (index, text)
+        for index, text in enumerate(map(strip_memory_image_links, documents))
+        if text.strip()
     ]
     if not rerank_documents:
         return fallback
