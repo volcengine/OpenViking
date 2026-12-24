@@ -1595,11 +1595,17 @@ export class ActionService {
   // group) goes through. There is deliberately no opt-out for a new top-level
   // message in the same chat asked for from a thread; add one if it is needed.
   assertStaysInThread(fence, connector, chatId) {
-    if (!fence.thread_id || connector !== fence.connector_instance || chatId !== fence.chat_id) return;
+    if (connector !== fence.connector_instance || chatId !== fence.chat_id) return;
     // A card action's message_id= is internal (ca_...); replies go to its card= id.
     const target = ['card_action', 'reaction'].includes(fence.message_type) ? fence.parent_id : fence.message_id;
+    // The decision may be a message that arrived outside any thread while a
+    // reply has since opened one under it: its own row cannot show that, the
+    // records of that reply do. Both are the same mistake for the user.
+    const threadId = fence.thread_id ?? this.store.threadUnder(connector, chatId, target);
+    if (!threadId) return;
+    const thread = typeof threadId === 'string' ? ` (thread=${threadId})` : '';
     throw blocked('thread_target_mismatch',
-      `Delivery blocked: decision_id is a message inside a thread, and send_message to its chat posts outside that thread. Answer inside the thread with reply_message, message_id=${target}, reply_in_thread=true. If this message does not answer that thread but carries out a request made in another conversation, decide on the newest input where that request was made instead. ${NO_ACTION}`);
+      `Delivery blocked: decision_id is a message inside a thread${thread}, and send_message to its chat posts outside that thread. Answer inside the thread with reply_message, message_id=${target}, reply_in_thread=true. If this message does not answer that thread but carries out a request made in another conversation, decide on the newest input where that request was made instead. ${NO_ACTION}`);
   }
 
   isTimerReminder(fence) {
@@ -1898,10 +1904,17 @@ export class ActionService {
     if (input.card_images !== undefined && !spec.card_images) {
       throw blocked('unsupported', `card_images is supported only by Lark card deliveries. ${NO_ACTION}`);
     }
-    const inThread = input.reply_in_thread === true;
-    if (inThread && !spec.thread) {
+    const explicitThread = input.reply_in_thread;
+    if (explicitThread === true && !spec.thread) {
       throw blocked('unsupported', `${connector} does not support thread replies. ${NO_ACTION}`);
     }
+    // A reply that says nothing about threads continues the one its target is
+    // already in, including a thread a reply opened under it later, ours or
+    // someone else's. The inbound row keeps where the message arrived; the
+    // records of those replies show the rest.
+    const threadTarget = target?.thread_id ?? this.store.threadUnder(connector, target?.chat_id, input.message_id);
+    const inThread = explicitThread === true
+      || (explicitThread === undefined && Boolean(threadTarget) && Boolean(spec.thread));
     const fence = this.fence(input, caller);
     // The reply lands where its target is. A target outside any chat (a mail)
     // has no chat: it never borrows the decision's.
@@ -1916,10 +1929,14 @@ export class ActionService {
       const result = await this.deliver({
         caller, connector, action: 'message.reply',
         input: { message_id: input.message_id, content: content.payload, reply_in_thread: inThread },
+        // The key is the call as written, not where it resolved: a retry of the
+        // same call keeps its key even when a thread was learned in between, so
+        // the outbox answers it as a duplicate instead of sending it again.
         key: this.key(input.idempotency_key, 'reply', connector, deliveryRef(fence), deliveryRef(responseTo),
-          input.message_id, inThread, content.canonical),
+          input.message_id, input.reply_in_thread === true, content.canonical),
         summary: content.summary,
-        scope: { chatId, threadId: target?.thread_id ?? null, convKey: target ? target.conv_key : responseTo.conv_key },
+        scope: { chatId, threadId: target?.thread_id ?? (inThread && typeof threadTarget === 'string' ? threadTarget : null),
+          convKey: target ? target.conv_key : responseTo.conv_key },
         fence,
         inboundSeq: responseTo.seq,
         // Non-chat history is rendered from the event it answers.
@@ -2194,9 +2211,12 @@ export class ActionService {
   deliveryResult(result, what, warning = null) {
     if (result.dry_run) return { text: `Dry run only: no ${what} was delivered.`, data: result };
     const remote = result.message_id ? ` message_id=${result.message_id}` : '';
+    // The model only sees this text: a thread it cannot read back is a thread
+    // it cannot stay in on the next message.
+    const thread = typeof result.thread_id === 'string' && result.thread_id ? ` thread=${result.thread_id}` : '';
     const text = result.duplicate
-      ? `Already delivered earlier: ${what}.${remote} No new message was sent.`
-      : `Delivered ${what}.${remote}${warning ? ` Warning: ${warning}` : ''}`;
+      ? `Already delivered earlier: ${what}.${remote}${thread} No new message was sent.`
+      : `Delivered ${what}.${remote}${thread}${warning ? ` Warning: ${warning}` : ''}`;
     return { text, data: { ...result, ...(warning ? { delivery_warning: warning } : {}) } };
   }
 

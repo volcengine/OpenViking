@@ -1802,6 +1802,30 @@ export class Store {
       WHERE remote_message_id = ? AND connector = ? ORDER BY id DESC LIMIT 1`).get(messageId, connector) ?? null;
   }
 
+  // The thread a message sits in or has under it when its own row cannot say:
+  // the inbound row keeps where a message arrived, and a reply can open a
+  // thread under it later. Records we already keep show it: a reply someone
+  // posted inside that thread (its thread_root_id names the message), or a
+  // reply we sent to it with reply_in_thread, which also puts our own message
+  // in the thread. Returns the thread id when a record carries it, true when
+  // only the thread is known, else null. Only a SENT reply counts: a refused
+  // one opened nothing. Replies come after their root, so the scan of the
+  // chat starts at the message's own first row when it has one.
+  threadUnder(connector, chatId, messageId) {
+    if (!connector || !chatId || !messageId) return null;
+    const inbound = this.db.prepare(`SELECT thread_id FROM connector_events
+      WHERE chat_id = ? AND connector_instance = ? AND thread_root_id = ? AND thread_id IS NOT NULL
+        AND seq > COALESCE((SELECT MIN(seq) FROM connector_events WHERE connector_instance = ? AND message_id = ?), 0)
+      ORDER BY seq DESC LIMIT 1`).get(chatId, connector, messageId, connector, messageId);
+    if (inbound) return inbound.thread_id;
+    const outbound = this.db.prepare(`SELECT json_extract(result_json, '$.thread_id') AS thread_id FROM outbox
+      WHERE chat_id = ? AND connector = ? AND action = 'message.reply' AND status = 'SENT'
+        AND json_extract(payload_json, '$.reply_in_thread') = 1
+        AND (remote_message_id = ? OR json_extract(payload_json, '$.message_id') = ?)
+      ORDER BY id DESC LIMIT 1`).get(chatId, connector, messageId, messageId);
+    return outbound ? (outbound.thread_id || true) : null;
+  }
+
   prune(retentionMs, now = Date.now()) {
     const cutoff = now - retentionMs;
     const removed = this.transaction(() => {
