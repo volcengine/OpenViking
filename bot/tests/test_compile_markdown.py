@@ -40,11 +40,13 @@ from vikingbot.compile.pipeline_agent import (
 from vikingbot.compile.pipeline_io import PipelineResume
 from vikingbot.compile.plan import (
     CompileProfile,
+    CompileStrategy,
     Contract,
     PlanProposal,
     Routing,
     Transform,
-    parse_plan,
+    build_nodes,
+    proposal_from_strategy,
 )
 from vikingbot.compile.renderer import (
     RenderedBundle,
@@ -65,13 +67,7 @@ from vikingbot.session.manager import SessionManager
 from openviking.utils.compile_recovery import source_set_digest
 from openviking_cli.exceptions import NotFoundError
 
-MAP_ONLY = "drafts = p.map(sources, task=contract.extract)\np.finalize(drafts, into=target)"
 INVALID_FRONTMATTER = "---\ntype: concept\ntitle: Rules\n description: invalid\n---\n"
-MERGE = (
-    "drafts = p.map(sources, task=contract.extract)\n"
-    "groups = p.shuffle(drafts, by=contract.routing)\n"
-    "files = p.reduce(groups, task=contract.reduce)\np.finalize(files, into=target)"
-)
 
 
 def contract(merge=False):
@@ -195,38 +191,49 @@ async def test_existing_target_paths_stops_after_a_partial_page(pipeline):
     assert pipeline.client.tree.call_args.kwargs["level_limit"] >= path.count("/") + 1
 
 
-def test_plan_selects_optional_routing_and_has_no_record_configuration():
-    assert [n.op for n in parse_plan(MAP_ONLY, contract())] == ["map", "finalize"]
-    assert [n.op for n in parse_plan(MERGE, contract(True))] == [
+def test_plan_selects_optional_routing_and_validates_strategy():
+    assert [n.op for n in build_nodes(PlanProposal(contract=contract()))] == ["map", "finalize"]
+    assert [n.op for n in build_nodes(PlanProposal(contract=contract(True), consolidate=True))] == [
         "map",
         "shuffle",
         "reduce",
         "finalize",
     ]
+    for mode, shards, has_content, ops, against in (
+        ("independent", 2, False, ["map", "finalize"], False),
+        ("semantic", 2, False, ["map", "shuffle", "reduce", "finalize"], False),
+        ("all", 2, True, ["map", "shuffle", "reduce", "finalize"], True),
+    ):
+        proposal = proposal_from_strategy(
+            CompileStrategy(routing_mode=mode),
+            shard_count=shards,
+            target_has_content=has_content,
+            skill_target=False,
+        )
+        nodes = build_nodes(proposal)
+        assert [n.op for n in nodes] == ops
+        assert all(n.against_target is against for n in nodes if n.op == "shuffle")
     with pytest.raises(ValidationError):
         Transform(instructions="x", output="records")
-
-
-@pytest.mark.parametrize(
-    "program",
-    [
-        "import os\n" + MAP_ONLY,
-        "drafts = p.map(sources, task=contract.extract)\ngroups = p.shuffle(drafts, by=contract.routing)\np.finalize(groups, into=target)",
-        "drafts = p.map(sources, task=contract.extract)\nother = p.map(sources, task=contract.extract)\np.finalize(other, into=target)",
-        "drafts = p.map(sources, task=contract.extract)\np.finalize(drafts, into=sources)",
-    ],
-)
-def test_plan_rejects_unsafe_or_invalid_flows(program):
-    with pytest.raises(ValueError):
-        parse_plan(program, contract(True))
+    with pytest.raises(ValidationError):
+        PlanProposal(contract=contract(), consolidate=True)
+    with pytest.raises(ValidationError):
+        CompileStrategy(summary_paths=["index.md"])
 
 
 async def configure_pipeline(
     pipeline, monkeypatch, fail_second=False, invalid_sibling=False, cited=True
 ):
     """Write real worker drafts while keeping planner and worker responses deterministic."""
-    proposal = PlanProposal(contract=contract(), plan=MAP_ONLY)
-    pipeline.loop.provider.chat = AsyncMock(return_value=LLMResponse(proposal.model_dump_json()))
+    strategy = CompileStrategy(routing_mode="independent")
+
+    async def chat(messages, **kwargs):
+        if messages[0]["content"].startswith("You group source documents"):
+            docs = json.loads(messages[1]["content"])["documents"]
+            return LLMResponse(json.dumps({"clusters": [{"topic": "T", "documents": list(docs)}]}))
+        return LLMResponse(strategy.model_dump_json())
+
+    pipeline.loop.provider.chat = AsyncMock(side_effect=chat)
 
     async def worker(runtime, system, data, *, worker, **labels):
         root = f"__compile_staging__/drafts/{worker}/output"
@@ -257,19 +264,14 @@ ONE_SOURCE_SHARD = len("Updated source fact")
 
 async def test_plan_retries_after_an_invalid_reply(pipeline):
     pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 2})
-    invalid = PlanProposal(
-        contract=contract(), plan=MAP_ONLY.replace("finalize(drafts", "finalize(missing")
-    )
-    valid = PlanProposal(contract=contract(), plan=MAP_ONLY)
+    valid = CompileStrategy(routing_mode="semantic")
     pipeline.loop.provider.chat = AsyncMock(
-        side_effect=[LLMResponse(plan.model_dump_json()) for plan in (invalid, valid)]
+        side_effect=[LLMResponse('{"routing_mode": "bogus"}'), LLMResponse(valid.model_dump_json())]
     )
-    decision = await pipeline.ask(
-        "plan", "Choose a plan", {}, PlanProposal, lambda p: parse_plan(p.plan, p.contract)
-    )
+    decision = await pipeline.ask("plan_strategy", "Classify", {}, CompileStrategy)
     assert decision == valid
     retry = pipeline.loop.provider.chat.await_args.kwargs["messages"]
-    assert any("Unbound or multiply consumed dataset: missing" in m["content"] for m in retry)
+    assert any("Correct the JSON result" in m["content"] for m in retry)
 
 
 async def test_complex_followup_replans_after_target_changes(pipeline, monkeypatch):
@@ -278,13 +280,13 @@ async def test_complex_followup_replans_after_target_changes(pipeline, monkeypat
     content = pipeline.request.model_dump(by_alias=True, exclude_none=True)
     prior = content | {"to": "viking://resources/other"}
     await pipeline.loop.record(previous, json.dumps(prior), role="user")
-    proposal = PlanProposal(contract=contract(), plan=MAP_ONLY)
+    proposal = PlanProposal(contract=contract())
     await pipeline.loop.record(previous, proposal.model_dump_json(), stage="plan", kind="decision")
     await pipeline.loop.record(pipeline.session_key, json.dumps(content), role="user")
     pipeline.request.conversation_id = previous.chat_id
     await pipeline.run(sources(1))
     first = pipeline.loop.provider.chat.await_args_list[0].kwargs["messages"]
-    assert first[0]["content"].startswith("Choose")
+    assert first[0]["content"].startswith("Classify")
     assert "previous_task_handoff" not in json.loads(first[1]["content"])
 
 
@@ -472,7 +474,7 @@ async def test_markdown_routing_uses_content_and_checks_foreign_decisions(pipeli
         return LLMResponse(RouteResponse(decisions=decisions).model_dump_json())
 
     pipeline.loop.provider.chat = AsyncMock(side_effect=chat)
-    node = parse_plan(MERGE, pipeline.contract)[1]
+    node = build_nodes(PlanProposal(contract=pipeline.contract, consolidate=True))[1]
     groups = await Shuffle(pipeline).run(node, docs)
     assert len(groups) == 1 and groups[0].documents == docs
 
@@ -525,7 +527,7 @@ async def test_failed_routes_keep_completed_drafts_through_finalization(
         return response
 
     pipeline.ask = ask
-    nodes = parse_plan(MERGE, pipeline.contract)
+    nodes = build_nodes(PlanProposal(contract=pipeline.contract, consolidate=True))
     groups = await Shuffle(pipeline).run(nodes[1], docs)
     expected = [[doc] for doc in docs] if fail_all else [[docs[0]], docs[1:]]
     assert [group.documents for group in groups] == expected
@@ -944,12 +946,15 @@ async def test_complex_recovery_requires_read_evidence_for_unchanged_drafts(
         side_effect=lambda uri: pages[uri.rsplit("/", 1)[1]].encode()
     )
     pipeline.client.git_show_bytes = AsyncMock(return_value=b"source fact")
-    proposal = PlanProposal(contract=contract(), plan=MAP_ONLY)
+    strategy = CompileStrategy(routing_mode="independent")
 
     async def chat(**kwargs):
         messages = kwargs["messages"]
-        if messages[0]["content"].startswith("Choose"):
-            return LLMResponse(proposal.model_dump_json())
+        if messages[0]["content"].startswith("You group source documents"):
+            docs = json.loads(messages[1]["content"])["documents"]
+            return LLMResponse(json.dumps({"clusters": [{"topic": "T", "documents": list(docs)}]}))
+        if messages[0]["content"].startswith("Classify"):
+            return LLMResponse(strategy.model_dump_json())
         results = [message for message in messages if message.get("role") == "tool"]
         if not results:
             read = ToolCallRequest("a", "read_file", {"path": "assignment.json"}, 0)
@@ -1037,7 +1042,7 @@ async def test_reduce_failure_keeps_map_drafts_out_of_final_outputs(pipeline):
 
     outputs = await reduce.run(
         pipeline,
-        parse_plan(MERGE, pipeline.contract)[2],
+        build_nodes(PlanProposal(contract=pipeline.contract, consolidate=True))[2],
         [Group("all", [Document("topic.md", "map/topic.md", ["input"])])],
     )
     assert outputs == [] and pipeline.status["input"] == "failed"
@@ -1157,7 +1162,7 @@ async def test_declared_skill_fixes_the_stages_without_a_planner(pipeline, monke
     ):
         pipeline.target_has_content = has_content
         proposal = await pipeline.declared_plan(shards)
-        nodes = parse_plan(proposal.plan, proposal.contract)
+        nodes = build_nodes(proposal)
         assert [n.op for n in nodes] == expected
         assert all(n.against_target is against for n in nodes if n.op == "shuffle")
     assert (
@@ -1324,7 +1329,7 @@ async def test_complex_resume_across_map_and_reduce_failures(
     """Retry failed stages from disk and preserve target edits while rechecking live sources."""
     service, request = conversation_service
     service.limits = service.limits.model_copy(update={"shard_chars": ONE_SOURCE_SHARD})
-    proposal = PlanProposal(contract=contract(True), plan=MERGE)
+    strategy = CompileStrategy(routing_mode="semantic")
     calls = []
     failed_job = None
     targets = {}
@@ -1333,9 +1338,12 @@ async def test_complex_resume_across_map_and_reduce_failures(
 
     async def chat(messages, **kwargs):
         system = messages[0]["content"]
-        if system.startswith("Choose"):
+        if system.startswith("You group source documents"):
+            docs = json.loads(messages[1]["content"])["documents"]
+            return LLMResponse(json.dumps({"clusters": [{"topic": "T", "documents": list(docs)}]}))
+        if system.startswith("Classify"):
             calls.append("plan")
-            return LLMResponse(proposal.model_dump_json())
+            return LLMResponse(strategy.model_dump_json())
         if not system.startswith("Group Markdown"):
             pytest.fail(f"Unexpected model call: {system[:80]}")
         calls.append("route")
@@ -1403,6 +1411,7 @@ async def test_complex_resume_across_map_and_reduce_failures(
     client.stat.side_effect = stat
     client.download_bytes.side_effect = download
     client.batch_write.side_effect = publish
+    client.find = AsyncMock(return_value={"resources": []})
     monkeypatch.setattr(compile_pipeline, "write_drafts", worker)
     monkeypatch.setattr(
         Shuffle, "vectors", AsyncMock(side_effect=lambda texts: [[1.0]] * len(texts))

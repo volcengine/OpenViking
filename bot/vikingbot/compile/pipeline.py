@@ -62,13 +62,15 @@ from vikingbot.compile.pipeline_io import (
 )
 from vikingbot.compile.plan import (
     DECLARED_ROUTING,
-    PLANNING_RULES,
+    STRATEGY_PROMPT,
     CompileProfile,
+    CompileStrategy,
     Contract,
     PlanProposal,
     Routing,
     Transform,
-    parse_plan,
+    build_nodes,
+    proposal_from_strategy,
 )
 from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
@@ -79,20 +81,6 @@ from vikingbot.compile.renderer import (
     validate_relative_file_path,
 )
 from vikingbot.compile.results import Document, Source
-
-_PLANNER = (
-    """Choose the simplest stage sequence that fulfills the authoritative Skill and
-user instruction. Sources are prepared text ranges and image references. Only their
-statistics are provided here; execution reads actual materials. Preserve source citations,
-conditions, exceptions and version differences. Choose Markdown file organization from the Skill.
-Skip Shuffle and Reduce when outputs are independent. Use both when cross-source
-consolidation or integration with existing target content is required.
-The changes field, when present, fixes full or incremental execution; do not change its mode.
-Deleted sources in deleted_sources are deletion notices, not source bodies or evidence for new
-facts; plan work that revises affected target pages.
-"""
-    + PLANNING_RULES
-)
 
 
 class Pipeline:
@@ -139,6 +127,7 @@ class Pipeline:
         # the workers of a compile do not each read and materialize the same package.
         self.skill_runtime: SkillRuntimeContext | None = None
         self.skill_dir: str | None = None
+        self.skill_files: list[str] = []
         self.profile: CompileProfile | None = None
         self.contract: Contract | None = None
         self.timestamp, self.time_unix = None, None
@@ -176,6 +165,16 @@ class Pipeline:
             await runtime.close()
             raise
         self.skill_runtime = runtime
+        try:
+            entries = await self.files.sandbox.list_files(self.skill_dir, max_entries=50)
+            prefix = self.skill_dir.rstrip("/") + "/"
+            self.skill_files = sorted(
+                entry.path[len(prefix) :]
+                for entry in entries
+                if entry.path.startswith(prefix) and entry.path[len(prefix) :] != "SKILL.md"
+            )
+        except Exception:  # noqa: BLE001 - listing skill files is advisory
+            self.skill_files = []
 
     async def close(self) -> None:
         """Release what the task-level Skill context holds."""
@@ -210,17 +209,11 @@ class Pipeline:
             output_format="files" if self.skill_target else "wiki",
             root_index=profile.root_index and not self.skill_target,
         )
-        plan = "drafts = p.map(sources, task=contract.extract)\n"
-        if merge:
-            against = ", against=target" if self.target_has_content else ""
-            plan += (
-                f"groups = p.shuffle(drafts, by=contract.routing{against})\n"
-                "files = p.reduce(groups, task=contract.reduce)\n"
-                "p.finalize(files, into=target)"
-            )
-        else:
-            plan += "p.finalize(drafts, into=target)"
-        return PlanProposal(contract=contract, plan=plan)
+        return PlanProposal(
+            contract=contract,
+            consolidate=merge,
+            against_target=merge and self.target_has_content,
+        )
 
     @property
     def skill_body(self):
@@ -455,6 +448,8 @@ class Pipeline:
                 else "\n"
             )
         )
+        if self.skill_files:
+            guidance += f"Available Skill files: {', '.join(self.skill_files)}.\n"
         draft_only = data.get("draft_only") and not self.skill_target
         if "summary_inventory" in data:
             guidance += "Work only from the wiki inventory in the assignment.\n"
@@ -616,12 +611,13 @@ class Pipeline:
         match. Planning knows nothing about output paths, directories, or page types.
         """
         self.source_plan = None
-        if (not uris and not deleted) or classify_uri(self.target).context_type != "resource":
+        if (
+            (not uris and not deleted)
+            or classify_uri(self.target).context_type != "resource"
+            or (sizes is not None and sum(sizes.values()) <= self.limits.shard_chars)
+        ):
             return None
-        profile = CompileProfile.from_skill(self.skill)
-        if profile is None or not profile.map:
-            return None
-        self.profile = profile
+        self.profile = CompileProfile.from_skill(self.skill)
         described = await describe_documents(
             self.client,
             uris,
@@ -738,7 +734,7 @@ class Pipeline:
             )
 
             def validate(proposal):
-                parse_plan(proposal.plan, proposal.contract)
+                build_nodes(proposal)
                 if self.skill_target and proposal.contract.output_format != "files":
                     raise ValueError("Skill packages require output_format=files")
 
@@ -764,40 +760,38 @@ class Pipeline:
             if self.target_has_content and not self.existing_target_uris:
                 await self.existing_target_paths()
             if proposal is None:
-                declared = await self.declared_plan(len(shards))
-            else:
-                declared = None
-            if declared is not None:
-                validate(declared)
+                proposal = await self.declared_plan(len(shards))
+                if proposal is None:
+                    if self.skill_target:
+                        strategy = CompileStrategy(routing_mode="independent")
+                    else:
+                        context = {
+                            "skill": self.skill,
+                            "request": {"to": self.target, "instruction": self.request.instruction},
+                            "source_summary": self.summarize_sources(sources),
+                            "target_has_content": self.target_has_content,
+                        }
+                        if self.deleted_sources:
+                            context["deleted_sources"] = self.deleted_sources
+                        strategy = await self.ask(
+                            "plan_strategy", STRATEGY_PROMPT, context, CompileStrategy
+                        )
+                    proposal = proposal_from_strategy(
+                        strategy,
+                        shard_count=len(shards),
+                        target_has_content=self.target_has_content,
+                        skill_target=self.skill_target,
+                    )
+                validate(proposal)
                 await self.loop.record(
                     self.session_key,
-                    declared.model_dump_json(),
+                    proposal.model_dump_json(),
                     kind="decision",
                     stage="plan",
                     skill_hash=content_hash(self.skill),
                 )
-                proposal = declared
-            if proposal is None:
-                context = {
-                    "skill": self.skill,
-                    "runtime": {"time": self.timestamp},
-                    "request": {"to": self.target, "instruction": self.request.instruction},
-                    "source_summary": self.summarize_sources(sources),
-                    "target_has_content": self.target_has_content,
-                    "changes": self.changes,
-                }
-                if self.deleted_sources:
-                    context["deleted_sources"] = self.deleted_sources
-                proposal = await self.ask(
-                    "plan",
-                    _PLANNER + self.output_instructions,
-                    context,
-                    PlanProposal,
-                    validate,
-                    record_fields={"skill_hash": content_hash(self.skill)},
-                )
             self.contract = proposal.contract
-            nodes = parse_plan(proposal.plan, self.contract)
+            nodes = build_nodes(proposal)
             await self.prepare_skill()
             data = {"sources": shards}
             for node in nodes:
