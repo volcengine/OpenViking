@@ -172,8 +172,6 @@ X-OpenViking-Profile: {"max_tokens":3000,"client_overrides":false}
 
 开启 `snapshot_interval_seconds: 60` 按周期输出状态行，建议告警：`store_unavailable`、`upstream_timeout`/`unreachable`、`openviking.state != ok`、`rejected_overload`、`records_dropped`、`capture.failed` 及**首次调用缓存命中率**骤降。
 
-**可信前置服务的观测回执**。仅在可信边界内使用 `trusted_host_headers`，由前置服务覆盖所有外部指标头。通过密钥管理向全部副本提供至少 32 字节的稳定 `OPENVIKING_GATEWAY_SESSION_HMAC_KEY`，缺少时省略会话摘要。内嵌网关复用已启用的服务器事件上报器。独立部署时从文件或标准输出只提取 `dashboard_event` 对象，不采集完整管理日志。
-
 ## 升级与迁移 {#upgrades}
 
 - **顺序**：独立部署先升 OpenViking Server（≥ `0.4.16`）；启用 `prices`/`currency`/`failover` 前先升齐所有网关副本。

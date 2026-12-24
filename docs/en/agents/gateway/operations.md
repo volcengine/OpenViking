@@ -172,8 +172,6 @@ Select metadata log output via `request_log_sink` (no Prometheus metrics):
 
 Enable `snapshot_interval_seconds: 60` for periodic status summaries. Alert on: `store_unavailable`, `upstream_timeout`/`unreachable`, `openviking.state != ok`, `rejected_overload`, `records_dropped`, `capture.failed`, and drops in **First-call cache hit rate**.
 
-**Trusted host observations**. Use `trusted_host_headers` only behind a host that replaces all external metrics headers. Provision the same stable `OPENVIKING_GATEWAY_SESSION_HMAC_KEY` of at least 32 bytes on all replicas. Without it, the session digest is omitted. Embedded gateways reuse the enabled server event reporter. For standalone deployments, export only the `dashboard_event` object from the file or stdout sink. Never forward entire management logs.
-
 ## Upgrades and migration {#upgrades}
 
 - **Order**: upgrade OpenViking Server before standalone gateways (requires ≥ `0.4.16`); upgrade all replicas before enabling `prices`, `currency`, or `failover`.
