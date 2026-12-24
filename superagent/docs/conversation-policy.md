@@ -200,11 +200,9 @@ other CLI/API routes.
 Group rules distinguish authenticated addressing, fixed participation guardrails,
 and presentation preferences. Addressing is resolved from metadata and the current
 conversation; private context elsewhere cannot identify a group message's target.
-The current guardrails still leave other people's exchanges alone, allow only
-material verified corrections as an exception, prohibit starting a task solely
-for unsolicited correction, and remain silent on unclear group inputs. These are
-retained product choices, not consequences of the transport format. Changing them
-requires reviewing the participation priority rules too.
+SOUL determines whether to clarify ambiguous group messages, when to offer
+unsolicited corrections, and how to explain omissions. Corrections still require
+direct verification without starting a task. Explanations must preserve privacy.
 
 Correction wording, quoting style, brevity and permission-request wording belong
 to SOUL. The information boundary still decides whether disclosure is authorized,
@@ -216,7 +214,7 @@ the absence of implementation vocabulary does not make it an editable preference
 The Soul decides whether to take up eligible messages to the whole group and
 whether to participate in open group discussions. Authenticated mentions and replies
 still determine whom a message is for. The agent leaves others' exchanges
-alone, subject to the verified correction exception in the system policy, and
+alone unless the Soul calls for a verified correction, and
 interprets group references using only the same chat or thread. Workers keep
 the shared privacy boundary and leave speaking decisions to the router.
 
