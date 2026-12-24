@@ -3844,7 +3844,7 @@ dependencies = [
     { name = "urllib3" },
     { name = "uvicorn" },
     { name = "volcengine" },
-    { name = "volcengine-python-sdk" },
+    { name = "volcengine-ark-runtime" },
     { name = "xxhash" },
 ]
 
@@ -4136,7 +4136,7 @@ requires-dist = [
     { name = "uvicorn", specifier = ">=0.39.0" },
     { name = "uvloop", marker = "sys_platform != 'win32' and extra == 'gateway-fast'", specifier = ">=0.21" },
     { name = "volcengine", specifier = ">=1.0.216" },
-    { name = "volcengine-python-sdk", extras = ["ark"], specifier = ">=5.0.65" },
+    { name = "volcengine-ark-runtime", specifier = ">=5.0.65" },
     { name = "websocket-client", marker = "extra == 'bot'", specifier = ">=1.6.0" },
     { name = "websockets", marker = "extra == 'bot'", specifier = ">=12.0" },
     { name = "wheel", marker = "extra == 'build'" },
