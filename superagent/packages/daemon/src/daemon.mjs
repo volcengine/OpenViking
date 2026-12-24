@@ -34,6 +34,7 @@ import { ChatNameTracker } from './chat-names.mjs';
 import { FailurePolicy } from './notices.mjs';
 import { DecisionPolicy } from './decisions.mjs';
 import { startHttpApi } from './http-api.mjs';
+import { executeOVCommand } from './ov-commands.mjs';
 import { createConsoleRouter } from './console-router.mjs';
 import { resolveRouterModel } from './runtime-catalog.mjs';
 import { InstanceLock } from './lock.mjs';
@@ -58,6 +59,11 @@ import { loadSoul, rolePrompt } from './conversation-policy.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
 import { Onboarding } from './onboarding.mjs';
 import { OVTimerRepository } from './ov-timers.mjs';
+import {
+  OV_NIGHTLY_INBOX_JOB,
+  buildOVNightlyInboxTimerSpec,
+  createOVNightlyInboxFilter,
+} from './ov-nightly-inbox.mjs';
 import { updateRuntimePreference } from './runtime-preference.mjs';
 import {
   MeetingPlugin,
@@ -632,13 +638,38 @@ export class PersonalAgentDaemon {
       this.harness.listen.resume();
       this.tasks?.restore();
       this.tasks?.startSweeps();
+      const timerFilters = new Map();
+      const systemTimers = [];
+      let nightlyLogger = null;
+      if (this.config.openVikingConfigPath && this.actions?.ovToolClient) {
+        nightlyLogger = this.logger.child({ component: 'ov-nightly-inbox' });
+        timerFilters.set(OV_NIGHTLY_INBOX_JOB, createOVNightlyInboxFilter({
+          ovTools: this.actions.ovToolClient(),
+          store: this.store,
+          logger: nightlyLogger,
+        }));
+        systemTimers.push(buildOVNightlyInboxTimerSpec({
+          timezone: this.config.timezone || undefined,
+        }));
+      }
       this.timerConnector = new TimerConnector({
         repository: this.timers,
         submitEvent: (event) => this.harness.handleConnectorEvent(event),
         logger: this.logger.child({ component: 'timer' }),
         config: this.config,
         occurrenceCheckDelayMs: this.config.timerOccurrenceCheckDelayMs,
+        filters: timerFilters,
+        systemTimers,
       });
+      if (nightlyLogger) {
+        const reg = this.timerConnector.getSystemTimer(systemTimers[0].timerId);
+        nightlyLogger.info('ov_nightly_inbox_scheduled', {
+          timerId: reg?.timerId,
+          timezone: reg?.timezone,
+          time: reg?.schedule?.time,
+          nextRunAt: reg?.nextRunAtMs ? new Date(reg.nextRunAtMs).toISOString() : null,
+        });
+      }
       void this.meeting.start().catch((error) => {
         this.logger.warn('meeting_plugin_start_failed', { error: safeError(error) });
       });
@@ -812,6 +843,10 @@ export class PersonalAgentDaemon {
             availability: this.runtimesAvailableHere(), defaults: this.workerDefaults?.() ?? null });
         },
         skills: () => this.executeSkillsCommand(event),
+        ov: (parsed) => executeOVCommand(parsed, {
+          event, connectors: this.connectors,
+          ovTools: this.config.openVikingConfigPath && this.actions?.ovToolClient ? this.actions.ovToolClient() : null,
+        }),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks), listenStatusText(listen)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
         runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime], this.config),

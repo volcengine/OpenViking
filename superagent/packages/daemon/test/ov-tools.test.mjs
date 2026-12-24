@@ -39,7 +39,11 @@ function requests(ov, route) {
 // through the abort signal the client passes, the way a real fetch would.
 function hangingFetch() {
   return (input, init) => new Promise((resolve, reject) => {
-    init?.signal?.addEventListener('abort', () => reject(init.signal.reason));
+    const hold = setTimeout(() => {}, 60_000);
+    init?.signal?.addEventListener('abort', () => {
+      clearTimeout(hold);
+      reject(init.signal.reason);
+    });
   });
 }
 
@@ -284,7 +288,7 @@ describe('OpenViking tool client', () => {
     const added = await client(ov).addResource({ url: 'https://example.com/post', description: 'worth keeping' });
     const request = requests(ov, 'POST /api/v1/resources').at(-1);
     assert.deepEqual(request.body, {
-      path: 'https://example.com/post', parent: OV_DEFAULT_PARENT, reason: 'worth keeping', wait: false, create_parent: true,
+      path: 'https://example.com/post', parent: OV_DEFAULT_PARENT, reason: 'worth keeping', wait: false, create_parent: true, watch_interval: 1440,
     });
     assert.equal(added.data.task_id, 'task-1');
     // The server answers with the canonical form of the private home alias.
@@ -814,7 +818,7 @@ describe('OpenViking tool client', () => {
     const source = 'https://ov.test/file?signature=private';
     const error = { code: 'UNAVAILABLE', message: `Source URL returned HTTP 503: ${source}`, details: { source } };
     const ov = client({ url: 'http://ov.test' }, { fetch: async () => Response.json({ error }, { status: 503 }) });
-    await assert.rejects(ov.addResource({ url: source }), {
+    await assert.rejects(ov.addResource({ url: source, allow_embedded_credentials: true }), {
       code: 'openviking_unavailable', message: 'OpenViking request failed (HTTP 503): UNAVAILABLE: Source URL returned HTTP 503: [URL]',
     });
   });

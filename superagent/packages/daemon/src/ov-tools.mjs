@@ -22,10 +22,19 @@ import { OVConnection, OVUnavailableError, readOVConfig } from './ov-connection.
 import { OV_PREFERENCES, OWNER_DIRECTORY, directoryPerson, findPersonDirectory, topicFile } from './ov-person.mjs';
 import { SKILLS_ROOT, skillDefinitionUri, validSkills } from './ov-skills.mjs';
 import { readWorkspaceFile } from './workspace-file.mjs';
+import { redactSensitive } from './logger.mjs';
 
 // Where add_resource lands when the caller names no target: the instance's
 // private inbox, never the account-shared viking://resources/ root.
 export const OV_DEFAULT_PARENT = 'viking://~/resources/inbox';
+export const OV_DEFAULT_WATCH_INTERVAL_MINUTES = 1440;
+export const OV_MIN_WATCH_INTERVAL_MINUTES = 1;
+export const OV_MAX_WATCH_INTERVAL_MINUTES = 43_200;
+export const OV_MAX_CRAWL_DEPTH = 3;
+export const OV_MAX_CRAWL_PAGES = 50;
+export const OV_MAX_FEISHU_DEPTH = 10;
+export const OV_MAX_FEISHU_NODES = 200;
+export const OV_MAX_WATCHES_PER_INSTANCE = 50;
 
 // People's preferences, one directory per person, one file per topic.
 export { OV_PREFERENCES } from './ov-person.mjs';
@@ -45,31 +54,133 @@ const SKILL_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 const SKILL_MAX_FILES = 512;
 const SKILL_CACHE = '.openviking-skills';
 const SKILL_NAME = /^[A-Za-z0-9_-]+$/;
+const SENSITIVE_URL_QUERY_KEY = /^(?:access_token|api_?key|auth(?:_?token)?|bearer|client_secret|gh_token|github_token|id_token|passwd|password|private_token|refresh_token|secret(?:_?key)?|session_token|sig(?:nature)?|token|x-amz-(?:credential|security-token|signature)|x-api-key)$/i;
+
+function detectUrlCredentials(parsedUrl) {
+  const findings = [];
+  if (parsedUrl.username || parsedUrl.password) findings.push('embedded username/password');
+  const seenQueryKeys = new Set();
+  for (const key of parsedUrl.searchParams.keys()) {
+    const normalized = key.toLowerCase();
+    if (SENSITIVE_URL_QUERY_KEY.test(key) && !seenQueryKeys.has(normalized)) {
+      seenQueryKeys.add(normalized);
+      findings.push(`query parameter "${key}"`);
+    }
+  }
+  const rawHash = parsedUrl.hash ? parsedUrl.hash.slice(1) : '';
+  if (rawHash && rawHash.includes('=')) {
+    const seenHashKeys = new Set();
+    const hashCandidates = [rawHash];
+    const qIdx = rawHash.indexOf('?');
+    if (qIdx !== -1) hashCandidates.push(rawHash.slice(qIdx + 1));
+    for (const candidate of hashCandidates) {
+      for (const key of new URLSearchParams(candidate).keys()) {
+        const normalized = key.toLowerCase();
+        if (SENSITIVE_URL_QUERY_KEY.test(key) && !seenHashKeys.has(normalized)) {
+          seenHashKeys.add(normalized);
+          findings.push(`fragment parameter "${key}"`);
+        }
+      }
+    }
+  }
+  return findings;
+}
+
+// OpenViking requires strict single-'=' k=v retrieval tags with unique keys
+// (backend deduplicates by key via OrderedDict). Normalize at most one plain
+// topic word ("k8s" -> "topic=k8s") and reject duplicate keys explicitly.
+function normalizeTags(tags) {
+  if (tags === undefined) return undefined;
+  if (!Array.isArray(tags) || tags.length > 20) {
+    throw ovError('invalid_input', 'tags must be an array of at most 20 strings');
+  }
+  const normalized = [];
+  const seenKeys = new Map();
+  for (const raw of tags) {
+    const t = trimmed(raw);
+    if (!t || t.length > 64) {
+      throw ovError('invalid_input', 'Each tag must be a non-empty string of at most 64 characters');
+    }
+    let key;
+    let value;
+    if (!t.includes('=')) {
+      key = 'topic';
+      value = t;
+    } else {
+      const parts = t.split('=');
+      if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) {
+        throw ovError('invalid_input', `Each tag must use strict "key=value" format (got "${t}")`);
+      }
+      key = parts[0].trim();
+      value = parts[1].trim();
+    }
+    const keyLower = key.toLowerCase();
+    if (seenKeys.has(keyLower)) {
+      throw ovError(
+        'invalid_input',
+        `Duplicate tag key "${keyLower}" (${seenKeys.get(keyLower)} vs ${key}=${value}): OpenViking keeps only one value per tag key (plain words without "=" all map to "topic="). Use distinct keys such as ["topic=k8s", "project=ov"].`,
+      );
+    }
+    const formatted = `${key}=${value}`;
+    seenKeys.set(keyLower, formatted);
+    normalized.push(formatted);
+  }
+  return normalized;
+}
 
 const trimmed = (value) => (typeof value === 'string' ? value.trim() : '');
 
 // A refusal the model can act on; `code` is what logs and activities record.
-function ovError(code, message) {
-  return Object.assign(new Error(message), { code });
+function ovError(code, message, extra = null) {
+  return Object.assign(new Error(message), { code }, extra || {});
+}
+
+function sanitizeTaskError(raw, maxLen = 400) {
+  const value = trimmed(raw);
+  if (!value) return null;
+  return redactSensitive(
+    value
+      .replace(/(?:https?|ssh|file):\/\/[^\s"'<>]+/gi, '[URL]')
+      .replace(/\bgit@[^\s"'<>]+/gi, '[URL]')
+      .replace(/\/(?:home|data\d*|Users|tmp|var|etc|opt|srv|root|mnt|app)\/[^\s"'<>]+/g, '[PATH]'),
+  ).slice(0, maxLen);
+}
+
+function isMovableResourceUri(uri, configuredUser = '') {
+  const match = /^viking:\/\/(~|user\/([^/]+))\/resources\/(.+)$/.exec(uri);
+  if (!match) return false;
+  if (match[2] && configuredUser && match[2] !== configuredUser) return false;
+  const rel = match[3].replace(/\/+$/, '');
+  return Boolean(rel) && rel !== 'inbox';
+}
+
+function isCreatableResourceParentUri(uri, configuredUser = '') {
+  const match = /^viking:\/\/(~|user\/([^/]+))\/resources\/(.+)$/.exec(uri);
+  if (!match) return false;
+  if (match[2] && configuredUser && match[2] !== configuredUser) return false;
+  const rel = match[3].replace(/\/+$/, '');
+  return Boolean(rel);
 }
 
 // One model-readable code per failure of the shared connection.
 function toolError(error) {
   if (error?.code) return error;
   const status = error?.httpStatus;
+  const extra = status != null ? { httpStatus: status } : null;
   const message = error instanceof OVUnavailableError ? error.message : 'OpenViking request failed';
   if (error?.keywordsUnavailable) {
     // Console quality signals recognize this suffix: no argument error.
-    return ovError('openviking_keywords_unavailable', `${message} For semantic matches use openviking_find.`);
+    return ovError('openviking_keywords_unavailable', `${message} For semantic matches use openviking_find.`, extra);
   }
-  if (status === 400 || status === 422) return ovError('openviking_invalid_input', message);
-  if (status === 401) return ovError('openviking_unauthorized', message);
-  if (status === 403) return ovError('openviking_forbidden', message);
-  if (status === 404) return ovError('openviking_not_found', message);
+  if (status === 400 || status === 422) return ovError('openviking_invalid_input', message, extra);
+  if (status === 401) return ovError('openviking_unauthorized', message, extra);
+  if (status === 403) return ovError('openviking_forbidden', message, extra);
+  if (status === 404) return ovError('openviking_not_found', message, extra);
+  if (status === 409) return ovError('openviking_conflict', message, extra);
   if (error?.timedOut || status == null || status === 408 || status === 429 || status >= 500) {
-    return ovError('openviking_unavailable', message);
+    return ovError('openviking_unavailable', message, extra);
   }
-  return ovError('openviking_failed', message);
+  return ovError('openviking_failed', message, extra);
 }
 
 // A viking:// uri the way the server reads it: repeated slashes collapse, so
@@ -287,10 +398,12 @@ function formatHits(result) {
     for (const entry of result?.[category] ?? []) {
       if (!entry?.uri) continue;
       const uri = hitTypeUri(type, String(entry.uri));
+      const entryTags = Array.isArray(entry.tags) ? entry.tags.filter(Boolean) : Array.isArray(entry.search_tags) ? entry.search_tags.filter(Boolean) : [];
       const hit = {
         type, uri,
         score: Number(entry.score ?? 0),
         abstract: truncate(trimmed(entry.abstract) || trimmed(entry.overview), ABSTRACT_MAX_CHARS),
+        ...(entryTags.length ? { tags: entryTags } : {}),
         ...(personOf(uri) ? { person: personOf(uri) } : {}),
       };
       const previous = seen.get(uri);
@@ -303,7 +416,7 @@ function formatHits(result) {
     }
   }
   if (hits.length === 0) return { text: 'No matching context found.', data: { hits: [], total: 0 } };
-  const lines = hits.map((hit) => `- [${hit.type}${hit.person ? `, preferences of ${hit.person}` : ''}, ranking score=${hit.score}] ${hit.uri}\n    ${hit.abstract || '(no abstract)'}`);
+  const lines = hits.map((hit) => `- [${hit.type}${hit.person ? `, preferences of ${hit.person}` : ''}, ranking score=${hit.score}] ${hit.uri}${hit.tags?.length ? ` [tags: ${hit.tags.join(', ')}]` : ''}\n    ${hit.abstract || '(no abstract)'}`);
   let text = `Found ${hits.length} item(s):\n\n${lines.join('\n')}\n\nUse openviking_read to expand a URI.`;
   if (text.length > FIND_TEXT_MAX_CHARS) {
     const note = '\n\n(Result truncated; narrow the query or lower the limit.)';
@@ -316,12 +429,14 @@ export class OVToolClient {
   // `timeoutMs` bounds one request; the faster read/list paths get half of
   // it. `uploadMaxBytes` bounds one add_resource file.
   constructor({ configPath, fetch: fetchImpl = globalThis.fetch, timeoutMs = 20_000,
-    readTimeoutMs = Math.floor(timeoutMs / 2), uploadMaxBytes = UPLOAD_MAX_BYTES } = {}) {
+    readTimeoutMs = Math.floor(timeoutMs / 2), uploadMaxBytes = UPLOAD_MAX_BYTES,
+    defaultDailyWatch = true } = {}) {
     this.configPath = configPath;
     this.fetchImpl = fetchImpl;
     this.timeoutMs = timeoutMs;
     this.readTimeoutMs = readTimeoutMs;
     this.uploadMaxBytes = uploadMaxBytes;
+    this.defaultDailyWatch = defaultDailyWatch;
     this.connection = null;
   }
 
@@ -346,13 +461,15 @@ export class OVToolClient {
     }
   }
 
-  searchBody({ query, limit, target_uri, context_type, min_score, search_type } = {}) {
+  searchBody({ query, limit, target_uri, context_type, min_score, search_type, tags } = {}) {
     const body = { query: String(query ?? ''), limit: Number(limit ?? 10) };
     if (target_uri) body.target_uri = String(target_uri);
     if (context_type) body.context_type = String(context_type);
     else if (!target_uri) body.context_type = [...GENERAL_CONTEXT_TYPES];
     if (min_score !== undefined) body.score_threshold = Number(min_score);
     if (search_type) body.search_type = String(search_type);
+    const normalizedTags = normalizeTags(tags);
+    if (normalizedTags?.length) body.tags = normalizedTags;
     return body;
   }
 
@@ -414,9 +531,17 @@ export class OVToolClient {
   }
 
   // One page of directory entries; entries keep the endpoint's own shapes.
-  async list({ uri, limit = 100, offset = 0, recursive = false } = {}) {
+  async list({ uri, limit = 100, offset = 0, recursive = false, tags } = {}) {
+    const normalizedTags = normalizeTags(tags);
+    const tagQuery = normalizedTags?.length
+      ? normalizedTags.map((t) => `&tags=${encodeURIComponent(t)}`).join('')
+      : '';
+    // OpenViking's viking://system namespace is FILE_ONLY (supports_tags=False)
+    // and rejects include_tags=true with HTTP 400; omit it unless tags were requested.
+    const isSystemNs = /^viking:\/\/system(?:\/|$)/i.test(String(uri ?? '').trim());
+    const includeTagsParam = (!isSystemNs || normalizedTags?.length) ? '&include_tags=true' : '';
     const data = await this.call(`/api/v1/fs/ls?uri=${encodeURIComponent(uri)}&recursive=${recursive ? 'true' : 'false'}`
-      + `&node_limit=${Number(limit) || 100}&offset=${Math.max(0, Number(offset) || 0)}&output=original`,
+      + `&node_limit=${Number(limit) || 100}&offset=${Math.max(0, Number(offset) || 0)}&output=original${includeTagsParam}${tagQuery}`,
     undefined, this.readTimeoutMs);
     const page = (Array.isArray(data.result) ? data.result : []).slice(0, 200);
     const hasMore = Boolean(data.has_more);
@@ -426,7 +551,8 @@ export class OVToolClient {
       const name = String(entry?.name ?? entry?.rel_path ?? leaf);
       const kind = entry?.isDir ? 'dir' : 'file';
       const size = entry?.isDir || entry?.size === undefined ? '' : ` | ${entry.size} B`;
-      return `- [${kind}] ${name}${size} | ${entry?.uri ?? ''}`;
+      const entryTags = Array.isArray(entry?.tags) && entry.tags.length ? ` | tags: ${entry.tags.join(', ')}` : '';
+      return `- [${kind}] ${name}${size} | ${entry?.uri ?? ''}${entryTags}`;
     });
     return {
       text: `Entries under ${uri} (${page.length}):\n${lines.join('\n')}`
@@ -523,9 +649,15 @@ export class OVToolClient {
   }
 
   // Add one resource the user asked to keep: a remote URL the server fetches
-  // itself, or one workspace file uploaded first. Asynchronous: the task lands
-  // in the background and the caller gets its ids, never a wait.
-  async addResource({ url, file_path, to, parent, description, workspace } = {}) {
+  // itself (defaulting to daily Watch unless watch_interval=0), or one workspace
+  // file uploaded as a static snapshot (Watch is never allowed). Asynchronous:
+  // the task lands in the background and the caller gets its ids, never a wait.
+  async addResource({
+    url, file_path, to, parent, description, workspace,
+    tags, tag_mode, ignore_dirs, include, exclude,
+    feishu_recursive, feishu_max_depth, feishu_max_nodes,
+    crawl_depth, crawl_max_pages, watch_interval, allow_embedded_credentials = false,
+  } = {}) {
     if (Boolean(url) === Boolean(file_path)) throw ovError('invalid_input', 'Pass exactly one of url or file_path');
     if (to && parent) throw ovError('invalid_input', 'Pass at most one of to or parent');
     if (to) to = normalizeOVUri(to);
@@ -534,9 +666,68 @@ export class OVToolClient {
     if (reserved) {
       throw ovError('openviking_reserved_target', `${reserved}/ is kept by the daemon; store resources elsewhere, such as under ${OV_DEFAULT_PARENT}`);
     }
+
+    const normalizedTags = normalizeTags(tags);
+    if (tag_mode !== undefined && !['replace', 'append'].includes(tag_mode)) {
+      throw ovError('invalid_input', 'tag_mode must be replace or append');
+    }
+
+    // Guardrails for recursive web crawl and Feishu Wiki recursion
+    const args = {};
+    if (crawl_depth !== undefined) {
+      if (!Number.isInteger(crawl_depth) || crawl_depth < 0 || crawl_depth > OV_MAX_CRAWL_DEPTH) {
+        throw ovError('invalid_input', `crawl_depth must be an integer between 0 and ${OV_MAX_CRAWL_DEPTH} (unlimited crawling is not allowed)`);
+      }
+      args.depth = crawl_depth;
+    }
+    if (crawl_max_pages !== undefined) {
+      if (!Number.isInteger(crawl_max_pages) || crawl_max_pages < 1 || crawl_max_pages > OV_MAX_CRAWL_PAGES) {
+        throw ovError('invalid_input', `crawl_max_pages must be an integer between 1 and ${OV_MAX_CRAWL_PAGES} (unlimited crawling is not allowed)`);
+      }
+      args.max_pages = crawl_max_pages;
+    }
+    if (feishu_recursive !== undefined && typeof feishu_recursive !== 'boolean') {
+      throw ovError('invalid_input', 'feishu_recursive must be a boolean');
+    }
+    if (feishu_max_depth !== undefined && (!Number.isInteger(feishu_max_depth) || feishu_max_depth < 1 || feishu_max_depth > OV_MAX_FEISHU_DEPTH)) {
+      throw ovError('invalid_input', `feishu_max_depth must be an integer between 1 and ${OV_MAX_FEISHU_DEPTH}`);
+    }
+    if (feishu_max_nodes !== undefined && (!Number.isInteger(feishu_max_nodes) || feishu_max_nodes < 1 || feishu_max_nodes > OV_MAX_FEISHU_NODES)) {
+      throw ovError('invalid_input', `feishu_max_nodes must be an integer between 1 and ${OV_MAX_FEISHU_NODES}`);
+    }
+    if (feishu_recursive === true) {
+      args.feishu_recursive = true;
+      args.feishu_max_depth = feishu_max_depth ?? 5;
+      args.feishu_max_nodes = feishu_max_nodes ?? 100;
+    }
+
+    // Validate watch_interval & apply default daily Watch for dynamic remote URLs
+    let effectiveWatchInterval = 0;
+    const explicitWatchRequested = watch_interval !== undefined && watch_interval !== null && Number(watch_interval) > 0;
+    if (file_path) {
+      if (explicitWatchRequested) {
+        throw ovError('invalid_input', 'watch_interval cannot be enabled for static file uploads');
+      }
+      effectiveWatchInterval = 0;
+    } else if (watch_interval !== undefined && watch_interval !== null) {
+      const num = Number(watch_interval);
+      if (!Number.isFinite(num) || num < 0 || (num > 0 && (num < OV_MIN_WATCH_INTERVAL_MINUTES || num > OV_MAX_WATCH_INTERVAL_MINUTES))) {
+        throw ovError('invalid_input', `watch_interval must be 0 (disabled) or between ${OV_MIN_WATCH_INTERVAL_MINUTES} and ${OV_MAX_WATCH_INTERVAL_MINUTES} minutes`);
+      }
+      effectiveWatchInterval = num;
+    } else {
+      effectiveWatchInterval = this.defaultDailyWatch ? OV_DEFAULT_WATCH_INTERVAL_MINUTES : 0;
+    }
+
+    if (allow_embedded_credentials !== undefined && typeof allow_embedded_credentials !== 'boolean') {
+      throw ovError('invalid_input', 'allow_embedded_credentials must be a boolean');
+    }
+
     const reason = trimmed(description);
     const target = to ? { to } : parent ? { parent } : { parent: OV_DEFAULT_PARENT };
+    const inInbox = !to && normalizeOVUri(target.parent) === OV_DEFAULT_PARENT;
     let source;
+    let embeddedCredentialsAllowed = false;
     if (file_path) {
       const file = readWorkspaceFile(String(file_path), workspace, this.uploadMaxBytes);
       let upload;
@@ -551,17 +742,289 @@ export class OVToolClient {
     } else {
       const value = String(url);
       if (!/^https?:\/\//i.test(value) || value.length > URL_MAX_CHARS) throw ovError('invalid_input', 'url must be an http(s) address');
+      let parsedUrl;
+      try { parsedUrl = new URL(value); } catch {
+        throw ovError('invalid_input', 'url must be a valid http(s) address');
+      }
+      const credFindings = detectUrlCredentials(parsedUrl);
+      if (credFindings.length) {
+        if (!allow_embedded_credentials) {
+          const what = credFindings.join(' and ');
+          throw ovError(
+            'invalid_input',
+            `url contains embedded credentials (${what}); blocked by default to avoid storing secrets in OpenViking. Warn the owner that the URL contains ${what} and cannot be saved by default; only retry with allow_embedded_credentials=true if the owner explicitly insists on saving it anyway.`,
+          );
+        }
+        embeddedCredentialsAllowed = true;
+        // Avoid persisting a credential-bearing URL into the Watch table unless
+        // the owner explicitly requested a positive watch_interval.
+        if (!explicitWatchRequested) {
+          effectiveWatchInterval = 0;
+        }
+      }
       source = { path: value };
     }
-    const result = (await this.call('/api/v1/resources',
-      { ...source, ...target, reason, wait: false, create_parent: true })).result;
+
+    // Best-effort watch quota & duplicate check when enabling Watch
+    let existingWatch = null;
+    let watchLimitDegraded = false;
+    if (effectiveWatchInterval > 0) {
+      try {
+        const existing = await this.listWatches({ active_only: false });
+        const watches = existing?.data?.tasks ?? [];
+        const normTarget = (v) => String(v ?? '').trim().replace(/\/+$/, '').replace(/^viking:\/\/user\/[^/]+\//, 'viking://~/');
+        const explicitParent = parent ? normTarget(parent) : null;
+        const duplicate = watches.find((w) => {
+          if (w.path !== source.path) return false;
+          if (to) return normTarget(w.to_uri) === normTarget(to);
+          if (explicitParent) {
+            const watchTarget = normTarget(w.to_uri);
+            return watchTarget === explicitParent || watchTarget.startsWith(`${explicitParent}/`);
+          }
+          return true;
+        });
+        if (duplicate) {
+          // On exact `to` with an active Watch, re-submitting POST /api/v1/resources
+          // with watch_interval=0 triggers OV's `_handle_watch_task_cancellation`
+          // and silently deactivates the Watch. Update tags (if any) and trigger
+          // the existing Watch directly instead.
+          if (to && duplicate.is_active !== false && duplicate.task_id) {
+            const targetUri = trimmed(duplicate.to_uri) || to;
+            let tagsUpdated = false;
+            if (normalizedTags?.length) {
+              await this.call('/api/v1/fs/attrs/set_tags', {
+                uri: targetUri,
+                tags: normalizedTags,
+                mode: tag_mode || 'replace',
+                recursive: true,
+              });
+              tagsUpdated = true;
+            }
+            await this.call(`/api/v1/watches/${encodeURIComponent(duplicate.task_id)}/trigger`, {});
+            const tagNote = tagsUpdated ? ' Tags updated.' : '';
+            return {
+              text: `Existing active Watch (${duplicate.task_id} -> ${targetUri}) already monitors this source; triggered an immediate refresh instead of re-ingesting with watch_interval=0 (which would deactivate the Watch).${tagNote} `
+                + 'Reply to the owner now without polling or sleeping; inspect later with openviking_list and openviking_read.',
+              data: {
+                task_id: null,
+                root_uri: targetUri,
+                target: targetUri,
+                watch_interval: Number(duplicate.watch_interval ?? effectiveWatchInterval),
+                watch_enabled: true,
+                existing_watch_id: duplicate.task_id,
+                watch_triggered: true,
+                ...(tagsUpdated ? { tags_updated: true } : {}),
+                ...(embeddedCredentialsAllowed ? { embedded_credentials_allowed: true } : {}),
+                in_inbox: false,
+              },
+            };
+          }
+          existingWatch = duplicate;
+          effectiveWatchInterval = 0;
+        } else if (watches.length >= OV_MAX_WATCHES_PER_INSTANCE) {
+          watchLimitDegraded = true;
+          effectiveWatchInterval = 0;
+        }
+      } catch {
+        // If watches API is unavailable or watch scheduler is disabled, fall through and let server decide.
+      }
+    }
+
+    const body = {
+      ...source,
+      ...target,
+      reason,
+      wait: false,
+      create_parent: true,
+      ...(effectiveWatchInterval > 0 ? { watch_interval: effectiveWatchInterval } : {}),
+      ...(normalizedTags?.length ? { tags: normalizedTags } : {}),
+      ...(tag_mode ? { tag_mode } : {}),
+      ...(trimmed(ignore_dirs) ? { ignore_dirs: trimmed(ignore_dirs) } : {}),
+      ...(trimmed(include) ? { include: trimmed(include) } : {}),
+      ...(trimmed(exclude) ? { exclude: trimmed(exclude) } : {}),
+      ...(Object.keys(args).length ? { args } : {}),
+    };
+
+    const result = (await this.call('/api/v1/resources', body)).result;
     const rootUri = trimmed(result?.root_uri) || null;
     const taskId = trimmed(result?.task_id) || null;
     const where = trimmed(target.to ?? target.parent) || OV_DEFAULT_PARENT;
+    const watchNote = effectiveWatchInterval > 0
+      ? ` Watch enabled (every ${effectiveWatchInterval} min).`
+      : existingWatch
+        ? ` Existing ${existingWatch.is_active === false ? 'paused ' : ''}Watch (${existingWatch.task_id}${existingWatch.to_uri ? ` -> ${existingWatch.to_uri}` : ''}) already monitors this source; skipped creating a duplicate Watch.`
+        : watchLimitDegraded
+          ? ` Watch limit (${OV_MAX_WATCHES_PER_INSTANCE}) reached; ingested as a one-off snapshot without creating a new Watch (delete an unused Watch first if periodic sync is needed).`
+          : embeddedCredentialsAllowed && !explicitWatchRequested
+            ? ' Saved as a one-off snapshot (Watch not auto-enabled for URLs carrying embedded credentials).'
+            : '';
     return {
-      text: `Resource accepted${rootUri ? `: ${rootUri}` : ''} (processing in the background${taskId ? `, task_id=${taskId}` : ''}). `
-        + 'Look for it with openviking_list and openviking_read shortly.',
-      data: { task_id: taskId, root_uri: rootUri, target: where },
+      text: `Resource accepted${rootUri ? `: ${rootUri}` : ''} (processing in the background${taskId ? `, task_id=${taskId}` : ''}).${watchNote} `
+        + 'Reply to the owner now without polling or sleeping; only call openviking_task_status later if asked to check progress, or inspect later with openviking_list and openviking_read.',
+      data: {
+        task_id: taskId,
+        root_uri: rootUri,
+        target: where,
+        watch_interval: effectiveWatchInterval,
+        watch_enabled: effectiveWatchInterval > 0,
+        ...(existingWatch ? { existing_watch_id: existingWatch.task_id ?? null } : {}),
+        ...(watchLimitDegraded ? { watch_limit_degraded: true } : {}),
+        ...(embeddedCredentialsAllowed ? { embedded_credentials_allowed: true } : {}),
+        in_inbox: inInbox,
+      },
+    };
+  }
+
+  // Read-only background task status lookup for the model (openviking_task_status).
+  async taskStatus({ task_id, include_events = false } = {}) {
+    const id = trimmed(task_id);
+    if (!id || id.length > 128 || /[\s/\\?#\u0000-\u001f\u007f]/.test(id)) {
+      throw ovError('invalid_input', 'task_id must be a valid task identifier');
+    }
+    const task = (await this.call(
+      `/api/v1/tasks/${encodeURIComponent(id)}?include_events=${include_events ? 'true' : 'false'}`,
+      undefined, this.readTimeoutMs,
+    )).result;
+    const status = String(task?.status ?? 'unknown');
+    const taskType = String(task?.task_type ?? 'task');
+    const safeErr = sanitizeTaskError(task?.error, 400);
+    const rootUri = trimmed(task?.result?.root_uri) || null;
+    let executionEvents = null;
+    if (include_events) {
+      const rawHistory = task?.execution_events;
+      if (rawHistory && typeof rawHistory === 'object' && Array.isArray(rawHistory.items)) {
+        executionEvents = {
+          items: rawHistory.items.map((item) => ({
+            seq: item?.seq ?? null,
+            recorded_at: item?.recorded_at ?? null,
+            kind: item?.kind ?? null,
+            status: item?.status ?? null,
+            stage: item?.stage ?? null,
+            operation: item?.operation ?? null,
+            error: sanitizeTaskError(item?.error, 300),
+          })),
+          dropped_count: Number(rawHistory.dropped_count ?? 0),
+          started_mid_task: Boolean(rawHistory.started_mid_task),
+        };
+      } else if (Array.isArray(task?.events)) {
+        executionEvents = {
+          items: task.events.map((item) => ({
+            seq: item?.seq ?? null,
+            recorded_at: item?.recorded_at ?? null,
+            kind: item?.kind ?? null,
+            status: item?.status ?? null,
+            stage: item?.stage ?? null,
+            operation: item?.operation ?? null,
+            error: sanitizeTaskError(item?.error, 300),
+          })),
+          dropped_count: 0,
+          started_mid_task: false,
+        };
+      }
+    }
+    const stage = trimmed(task?.stage) || null;
+    const processingSeconds = typeof task?.processing_seconds === 'number' ? task.processing_seconds : null;
+    const parts = [`Task ${id} (${taskType}): ${status}`];
+    if (stage) parts.push(`stage=${stage}`);
+    if (rootUri) parts.push(`target=${rootUri}`);
+    if (processingSeconds !== null) parts.push(`elapsed=${processingSeconds.toFixed(1)}s`);
+    if (safeErr) parts.push(`error=${safeErr}`);
+    let text = parts.join(' | ');
+    if (include_events && executionEvents?.items?.length) {
+      const recent = executionEvents.items.slice(-5).map((ev) => {
+        const segs = [
+          ev.seq != null ? `#${ev.seq}` : null,
+          ev.kind || ev.status || 'event',
+          ev.stage ? `(${ev.stage})` : null,
+          ev.error ? `error=${ev.error}` : null,
+        ].filter(Boolean);
+        return `  - ${segs.join(' ')}`;
+      });
+      text += `\nRecent events (${executionEvents.items.length}${executionEvents.dropped_count ? `, ${executionEvents.dropped_count} dropped` : ''}):\n${recent.join('\n')}`;
+    }
+    return {
+      text,
+      data: {
+        task_id: id,
+        task_type: taskType,
+        status,
+        stage,
+        processing_seconds: processingSeconds,
+        resource_id: task?.resource_id ?? null,
+        root_uri: rootUri,
+        error: safeErr,
+        created_at: task?.created_at ?? null,
+        updated_at: task?.updated_at ?? null,
+        finished_at: task?.finished_at ?? null,
+        ...(include_events && executionEvents ? { execution_events: executionEvents } : {}),
+      },
+    };
+  }
+
+  async listTasks({ status, task_type, limit = 20 } = {}) {
+    const params = new URLSearchParams();
+    if (trimmed(status)) params.set('status', trimmed(status));
+    if (trimmed(task_type)) params.set('task_type', trimmed(task_type));
+    params.set('limit', String(Math.max(1, Math.min(200, Number(limit) || 20))));
+    const data = (await this.call(`/api/v1/tasks?${params.toString()}`, undefined, this.readTimeoutMs)).result;
+    const tasks = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : [];
+    return { text: `Found ${tasks.length} OpenViking task(s).`, data: { tasks, total: tasks.length } };
+  }
+
+  async listWatches({ active_only = false } = {}) {
+    const data = (await this.call(
+      `/api/v1/watches?active_only=${active_only ? 'true' : 'false'}`,
+      undefined, this.readTimeoutMs,
+    )).result;
+    const tasks = Array.isArray(data?.tasks) ? data.tasks : [];
+    return { text: `Found ${tasks.length} watch task(s).`, data: { tasks, total: Number(data?.total ?? tasks.length) } };
+  }
+
+  async tree({ uri, level_limit = 3, node_limit = 200, include_abstract = true, include_overview = false, include_tags = true } = {}) {
+    const target = normalizeOVUri(uri);
+    const isSystemNs = target === 'viking://system' || target.startsWith('viking://system/');
+    const data = await this.call(
+      `/api/v1/fs/tree?uri=${encodeURIComponent(target)}&output=agent&level_limit=${Math.max(1, Math.min(10, Number(level_limit) || 3))}`
+      + `&node_limit=${Math.max(1, Math.min(1000, Number(node_limit) || 200))}`
+      + `&include_abstract=${include_abstract ? 'true' : 'false'}&include_overview=${include_overview ? 'true' : 'false'}`
+      + (include_tags && !isSystemNs ? '&include_tags=true' : ''),
+      undefined, this.readTimeoutMs,
+    );
+    const entries = Array.isArray(data?.result) ? data.result : [];
+    return { text: `Tree under ${target} (${entries.length} entries).`, data: { uri: target, entries, has_more: Boolean(data?.has_more) } };
+  }
+
+  // Move or reorganize one file/directory under viking://~/resources/.
+  // Automatically creates the destination parent directory if missing and
+  // relies on OpenViking fs/mv to preserve tags and Watch bindings.
+  async moveResource({ from_uri, to_uri } = {}) {
+    const from = normalizeOVUri(from_uri);
+    const to = normalizeOVUri(to_uri);
+    if (from === to) throw ovError('invalid_input', 'from_uri and to_uri must differ');
+    if (to.startsWith(`${from}/`) || from.startsWith(`${to}/`)) {
+      throw ovError('invalid_input', 'Cannot move a resource into or out of its own subtree');
+    }
+    const reservedFrom = reservedTarget(from, { replaces: true });
+    const reservedTo = reservedTarget(to, { replaces: true });
+    if (reservedFrom || reservedTo) {
+      throw ovError('openviking_reserved_target', `${reservedFrom || reservedTo}/ is kept by the daemon and cannot be moved`);
+    }
+    let configuredUser = '';
+    try { configuredUser = this.conn().user || ''; } catch { /* surfaced on API call */ }
+    if (!isMovableResourceUri(from, configuredUser) || !isMovableResourceUri(to, configuredUser)) {
+      throw ovError('invalid_input', 'Moving resources is restricted to items under your own viking://~/resources/ (and cannot move the inbox root itself)');
+    }
+    await this.call(`/api/v1/fs/stat?uri=${encodeURIComponent(from)}`, undefined, this.readTimeoutMs);
+    const parentUri = to.slice(0, to.lastIndexOf('/'));
+    if (isCreatableResourceParentUri(parentUri, configuredUser) && !reservedTarget(parentUri, { replaces: true })) {
+      await this.call('/api/v1/fs/mkdir', { uri: parentUri }).catch((err) => {
+        if (err?.code !== 'openviking_conflict' && err?.httpStatus !== 409) throw err;
+      });
+    }
+    const result = (await this.call('/api/v1/fs/mv', { from_uri: from, to_uri: to })).result;
+    return {
+      text: `Moved ${from} -> ${to} (tags and any Watch bindings preserved).`,
+      data: { from_uri: from, to_uri: to, result },
     };
   }
 

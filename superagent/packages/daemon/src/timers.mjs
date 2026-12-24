@@ -500,7 +500,12 @@ export class TimerRepository {
   }
 }
 
+export function isSystemTimer(timer) {
+  return Boolean(timer?.delivery?.system === true || timer?.createdFromSource === 'system');
+}
+
 function deliveryText(delivery) {
+  if (delivery?.mode === 'silent') return '';
   if (delivery?.mode === 'chat') {
     const target = delivery.source === 'lark' ? `Lark chat ${delivery.chat_id}` : `${delivery.source ?? 'chat'} ${delivery.chat_id}`;
     return `Delivery target: if this task requires a message, send its final result to ${target}.`;
@@ -531,10 +536,14 @@ export function timerRecordUri(occurrenceId) {
   return `viking://~/resources/reminders/${id}/${time}.md`;
 }
 
-function eventForTimer(timer, nowMs, config = null) {
+function eventForTimer(timer, nowMs, config = null, { text = null } = {}) {
   const scheduledTimeMs = timer.nextRunAtMs;
   const runCount = timer.runCount + 1;
   const occurrenceId = `${timer.timerId}:${scheduledTimeMs}`;
+  const silentSystem = isSystemTimer(timer) && timer.delivery?.mode === 'silent';
+  const bodyText = silentSystem
+    ? (text ?? timer.text)
+    : [text ?? timer.text, deliveryText(timer.delivery), completionReceiptText(occurrenceId, config)].filter(Boolean).join('\n\n');
   return {
     protocol_version: '0.2',
     type: 'EVENT',
@@ -547,7 +556,7 @@ function eventForTimer(timer, nowMs, config = null) {
     actor: null,
     content: {
       title: timer.title,
-      text: [timer.text, deliveryText(timer.delivery), completionReceiptText(occurrenceId, config)].filter(Boolean).join('\n\n'),
+      text: bodyText,
       attachments: [],
     },
     conversation: null,
@@ -564,6 +573,8 @@ function eventForTimer(timer, nowMs, config = null) {
         timezone: timer.timezone,
         occurrence_id: occurrenceId,
         delivery: timer.delivery,
+        ...(silentSystem ? { system: true } : {}),
+        ...(timer.delivery?.system_job ? { system_job: timer.delivery.system_job } : {}),
       },
     },
   };
@@ -607,6 +618,8 @@ export class TimerConnector {
     config = null,
     idlePollMs = 60_000,
     occurrenceCheckDelayMs = DEFAULT_OCCURRENCE_CHECK_DELAY_MS,
+    filters = null,
+    systemTimers = null,
     autoStart = true,
   }) {
     this.repository = repository;
@@ -616,10 +629,72 @@ export class TimerConnector {
     this.config = config;
     this.idlePollMs = idlePollMs;
     this.occurrenceCheckDelayMs = occurrenceCheckDelayMs;
+    this.filters = filters instanceof Map
+      ? new Map(filters)
+      : new Map(filters && typeof filters === 'object' ? Object.entries(filters) : []);
+    this.systemTimers = new Map();
     this.timer = null;
     this.stopped = false;
     this.running = false;
+    if (Array.isArray(systemTimers)) {
+      for (const spec of systemTimers) this.registerSystemTimer(spec);
+    }
     if (autoStart) this.start();
+  }
+
+  registerFilter(name, fn) {
+    if (typeof name === 'string' && name && typeof fn === 'function') {
+      this.filters.set(name, fn);
+    }
+  }
+
+  registerSystemTimer({
+    timerId,
+    title,
+    text,
+    schedule,
+    timezone = null,
+    delivery,
+    nowMs = this.now(),
+  }) {
+    const normalized = TimerSchedule.normalize(schedule, { nowMs, timezone });
+    const timer = {
+      timerId,
+      title,
+      text,
+      timezone: normalized.timezone,
+      schedule: normalized.schedule,
+      nextRunAtMs: normalized.nextRunAtMs,
+      maxRuns: null,
+      delivery: { ...delivery, system: true },
+      createdFromEventId: delivery?.system_job ?? timerId,
+      createdFromSource: 'system',
+      createdAtMs: nowMs,
+      lastRunAtMs: null,
+      runCount: 0,
+    };
+    this.systemTimers.set(timerId, timer);
+    if (!this.stopped && this.timer !== null) this.wake();
+    return timer;
+  }
+
+  getSystemTimer(timerId) {
+    return this.systemTimers.get(timerId) ?? null;
+  }
+
+  nextSystemTimer() {
+    let earliest = null;
+    for (const timer of this.systemTimers.values()) {
+      if (Number.isSafeInteger(timer.nextRunAtMs) && (!earliest || timer.nextRunAtMs < earliest.nextRunAtMs)) {
+        earliest = timer;
+      }
+    }
+    return earliest;
+  }
+
+  nextDueSystemTimer(nowMs) {
+    const next = this.nextSystemTimer();
+    return next && next.nextRunAtMs <= nowMs ? next : null;
   }
 
   start() {
@@ -630,7 +705,10 @@ export class TimerConnector {
   wake(minDelayMs = 0) {
     if (this.stopped) return;
     clearTimeout(this.timer);
-    const nextWakeAtMs = this.repository.nextWakeAtMs();
+    const repoWake = this.repository.nextWakeAtMs();
+    const sysWake = this.nextSystemTimer()?.nextRunAtMs ?? null;
+    const candidates = [repoWake, sysWake].filter((value) => Number.isSafeInteger(value));
+    const nextWakeAtMs = candidates.length === 0 ? null : Math.min(...candidates);
     if (nextWakeAtMs === null && !this.repository.needsRefresh) {
       this.timer = null;
       return;
@@ -662,34 +740,82 @@ export class TimerConnector {
     const cleanupAtMs = this.repository.nextOccurrenceCleanupAtMs();
     if (cleanupAtMs !== null && cleanupAtMs <= nowMs) await this.repository.pruneOccurrenceChecks(nowMs);
     const check = this.repository.nextDueOccurrenceCheck(nowMs);
-    const timer = this.repository.nextDue(nowMs);
+    const repoTimer = this.repository.nextDue(nowMs);
+    const sysTimer = this.nextDueSystemTimer(nowMs);
+    const timer = repoTimer && sysTimer
+      ? (repoTimer.nextRunAtMs <= sysTimer.nextRunAtMs ? repoTimer : sysTimer)
+      : (repoTimer ?? sysTimer);
+    const isInMemorySystem = Boolean(timer && timer === sysTimer);
     if (check && (!timer || check.nextCheckAtMs <= timer.nextRunAtMs)) {
       return this.fireOccurrenceCheck(check, nowMs);
     }
     if (!timer) return false;
-    const event = eventForTimer(timer, nowMs, this.config);
-    const occurrenceId = event.data.timer.occurrence_id;
-    const created = await this.repository.createOccurrenceCheck({
-      occurrenceId,
-      eventId: event.id,
-      nextCheckAtMs: nowMs + this.occurrenceCheckDelayMs,
-      event,
-      timer,
-    });
-    if (!created) return true;
+    const advance = async (runCount) => {
+      if (isInMemorySystem) {
+        const nextRunAtMs = TimerSchedule.nextAfter(timer.schedule, nowMs);
+        if (nextRunAtMs === null) {
+          this.systemTimers.delete(timer.timerId);
+        } else {
+          timer.lastRunAtMs = timer.nextRunAtMs;
+          timer.nextRunAtMs = nextRunAtMs;
+          timer.runCount = runCount;
+        }
+        return;
+      }
+      await this.repository.finishOccurrence(timer, {
+        scheduledTimeMs: timer.nextRunAtMs,
+        completedAtMs: nowMs,
+        runCount,
+      });
+    };
+    let filterVerdict = null;
+    const filterName = timer.delivery?.filter;
+    if (filterName) {
+      const filter = this.filters.get(filterName);
+      if (!filter) {
+        this.logger?.debug?.('timer_filter_missing', { timerId: timer.timerId, filter: filterName });
+        await advance(timer.runCount);
+        return true;
+      }
+      try {
+        filterVerdict = await filter({ timer, scheduledTimeMs: timer.nextRunAtMs, nowMs });
+      } catch (error) {
+        this.logger?.warn?.('timer_filter_failed', {
+          timerId: timer.timerId,
+          filter: filterName,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        await advance(timer.runCount);
+        return true;
+      }
+      if (!filterVerdict?.allow) {
+        await advance(timer.runCount);
+        return true;
+      }
+    }
+    const event = eventForTimer(timer, nowMs, this.config, { text: filterVerdict?.text ?? null });
+    const silentSystem = isSystemTimer(timer) && timer.delivery?.mode === 'silent';
+    if (!silentSystem) {
+      const occurrenceId = event.data.timer.occurrence_id;
+      const created = await this.repository.createOccurrenceCheck({
+        occurrenceId,
+        eventId: event.id,
+        nextCheckAtMs: nowMs + this.occurrenceCheckDelayMs,
+        event,
+        timer,
+      });
+      if (!created) return true;
+    }
     try {
       await this.submitEvent(event);
+      await filterVerdict?.onSubmitted?.(event);
     } catch (error) {
       this.logger?.warn?.('timer_event_submit_failed', {
         timerId: timer.timerId,
         error: error instanceof Error ? error.message : String(error),
       });
     } finally {
-      await this.repository.finishOccurrence(timer, {
-        scheduledTimeMs: timer.nextRunAtMs,
-        completedAtMs: nowMs,
-        runCount: timer.runCount + 1,
-      });
+      await advance(timer.runCount + 1);
     }
     return true;
   }

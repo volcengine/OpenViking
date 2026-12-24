@@ -14,10 +14,11 @@ import { OVUnavailableError } from '../ov-connection.mjs';
 import { OVSessionClient } from '../ov-session-context.mjs';
 import { OVHistoryReader } from './ov-history.mjs';
 import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
+import { OV_NIGHTLY_INBOX_JOB, OV_NIGHTLY_INBOX_TIMER_ID } from '../ov-nightly-inbox.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
-import { TimerSchedule, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
+import { TimerSchedule, deferredTaskText, isSystemTimer, timerRecordUri, zonedDateTime } from '../timers.mjs';
 import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
   parseApprovalReply, settledApprovalCard,
@@ -97,6 +98,7 @@ const HANDLERS = {
   openviking_list: 'openvikingList',
   openviking_download: 'openvikingDownload',
   openviking_add_resource: 'openvikingAddResource',
+  openviking_task_status: 'openvikingTaskStatus',
   openviking_manage_skill: 'openvikingManageSkill',
   openviking_remember: 'openvikingRemember',
   openviking_write: 'openvikingWrite',
@@ -234,6 +236,25 @@ function timerDelivery(row) {
   } catch {
     return null;
   }
+}
+
+function isNightlyInboxEvent(row) {
+  if (!row || row.connector_instance !== 'timer' || row.kind !== 'reminder.due' || !row.event_json) return false;
+  try {
+    const envelope = JSON.parse(row.event_json);
+    const scheduled = envelope.data?.timer?.scheduled_time_ms;
+    return envelope.connector === 'timer'
+      && envelope.subject?.id === OV_NIGHTLY_INBOX_TIMER_ID
+      && envelope.data?.timer?.system_job === OV_NIGHTLY_INBOX_JOB
+      && Number.isSafeInteger(scheduled)
+      && row.event_id === `timer:${OV_NIGHTLY_INBOX_TIMER_ID}:${scheduled}`;
+  } catch {
+    return false;
+  }
+}
+
+function isSilentTimerEvent(row) {
+  return isNightlyInboxEvent(row) || timerDelivery(row)?.mode === 'silent';
 }
 
 // A message's time is shown only when the connector gives it with a zone
@@ -539,6 +560,9 @@ export class ActionService {
   async taskCreate(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
+    if (rows.some((row) => isSilentTimerEvent(row))) {
+      throw blocked('timer_delivery_target', `Not created: silent nightly inbox events cannot spawn background tasks. Handle inbox moves in this turn and call stay_silent. ${NO_ACTION}`);
+    }
     // The runtime, model and effort asked for this task's worker, over the
     // workers' settings (agents[].taskWorkerChoice; call() refuses them where
     // it is off). They spend the owner's quota: only the owner's request
@@ -610,6 +634,9 @@ export class ActionService {
   async taskRoute(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
+    if (rows.some((row) => isSilentTimerEvent(row))) {
+      throw blocked('timer_delivery_target', `Not routed: silent nightly inbox events cannot be routed to background tasks. Handle inbox moves in this turn and call stay_silent. ${NO_ACTION}`);
+    }
     const target = tasks.get(input.task_id);
     // A task's worker reports to the chat it was asked in: lines from another
     // chat join it only when the owner wrote them.
@@ -858,14 +885,36 @@ export class ActionService {
   tools({ authority = null } = {}) {
     const budget = toolCallTimeoutMs(this.config.sendTimeoutMs);
     const publish = (tool) => ({ ...publicTool(this.definition(tool)), timeoutMs: tool.timeoutMs ?? budget });
-    if (this.workerTask(authority)) {
-      return TOOLS.filter((tool) => this.workerMay(tool)).map(publish);
+    const taskId = this.workerTask(authority);
+    if (taskId) {
+      const externalWorker = this.isExternalTask(taskId);
+      return TOOLS.filter((tool) => this.workerMay(tool) && !(externalWorker && tool.name === 'openviking_task_status')).map(publish);
     }
     return TOOLS.filter((tool) => this.offered(tool)).map(publish);
   }
 
   workerTask(authority) {
     return this.tasks?.workerFor(authority) ?? null;
+  }
+
+  isExternalTask(taskId) {
+    if (!taskId || !this.store?.db) return false;
+    try {
+      const rows = this.store.db.prepare(`
+        SELECT e.event_json FROM tasks t
+        JOIN connector_events e ON e.seq = t.origin_seq
+        WHERE t.id = ?
+        UNION
+        SELECT e.event_json FROM task_inputs i
+        JOIN connector_events e ON e.seq = i.seq
+        WHERE i.task_id = ?
+      `).all(taskId, taskId);
+      return rows.some((row) => {
+        try { return Boolean(normalizeEvent(JSON.parse(row.event_json)).external); } catch { return true; }
+      });
+    } catch {
+      return true;
+    }
   }
 
   workerMay(tool) {
@@ -1294,7 +1343,7 @@ export class ActionService {
   // decision_id is the freshness fence, as on any action; the checks below are
   // on the input the operation carries out, response_to_id (decision_id when
   // left out), so an owner request someone else wrote after still works.
-  ownerOrTimerDecision(input, caller) {
+  ownerOrTimerDecision(input, caller, { allowNightlyInbox = false } = {}) {
     let fence;
     try {
       fence = this.fence(input, caller);
@@ -1309,6 +1358,9 @@ export class ActionService {
       throw blocked('inactive_decision', `This operation requires an undecided input in the current turn. ${NO_ACTION}`);
     }
     if (this.isTimerReminder(row)) {
+      if (allowNightlyInbox && isNightlyInboxEvent(row)) {
+        return { row, nightlyInbox: true };
+      }
       const envelope = JSON.parse(row.event_json);
       const occurrence = envelope.data?.timer?.occurrence_id;
       const check = envelope.connector === 'timer' && typeof occurrence === 'string'
@@ -1577,6 +1629,9 @@ export class ActionService {
   authorizeTimerDelivery(fence, { connector, action, chatId = null, toOwner = false }) {
     const delivery = timerDelivery(fence);
     if (!delivery) return;
+    if (delivery.mode === 'silent') {
+      throw blocked('timer_delivery_target', `Delivery blocked: this timer occurrence is silent and must not send messages or notify the owner. Call stay_silent instead. ${NO_ACTION}`);
+    }
     if (delivery.mode === 'owner') {
       if (toOwner) return;
       throw blocked('timer_delivery_target', `Delivery blocked: this timer occurrence is configured for the owner. Use notify_owner. ${NO_ACTION}`);
@@ -1836,6 +1891,9 @@ export class ActionService {
     }
     const fence = this.fence(input, caller);
     this.authorize(fence);
+    if (isSilentTimerEvent(fence)) {
+      throw blocked('timer_delivery_target', `Delivery blocked: this timer occurrence is silent and must not react to messages. Call stay_silent instead. ${NO_ACTION}`);
+    }
     this.authorizeTimerDelivery(fence, { connector, action: 'message.send', chatId: input.chat_id });
     // A plain send lands in the chat's main conversation.
     const interim = this.interim(input, caller, fence, connector,
@@ -2137,6 +2195,9 @@ export class ActionService {
     if (temporary && input.emoji_type !== 'OnIt') throw blocked('invalid_input', 'temporary reactions must use the OnIt emoji');
     const fence = this.fence(input, caller);
     this.authorize(fence);
+    if (isSilentTimerEvent(fence)) {
+      throw blocked('timer_delivery_target', `Delivery blocked: this timer occurrence is silent and must not react to messages. Call stay_silent instead. ${NO_ACTION}`);
+    }
     if (temporary && !fence.conv_key) throw blocked('invalid_input', 'temporary reaction scope could not be verified');
     const target = this.messageScope(connector, input.message_id);
     const responseTo = this.attribution(caller, input.response_to_id, fence, { connector, messageId: input.message_id });
@@ -2171,6 +2232,9 @@ export class ActionService {
       throw blocked('invalid_input', `Delivery blocked: covers needs decision_id. ${NO_ACTION}`);
     }
     const fence = input.decision_id === undefined ? null : this.fence(input, caller);
+    if (fence && isSilentTimerEvent(fence)) {
+      throw blocked('timer_delivery_target', `Delivery blocked: this timer occurrence is silent and must not retract messages. Call stay_silent instead. ${NO_ACTION}`);
+    }
     const target = this.store.deliveredMessage(input.message_id, connector);
     const result = await this.deliver({
       caller, connector, action: 'message.retract',
@@ -2728,7 +2792,9 @@ export class ActionService {
   listTimers(input, caller) {
     if (!this.timers) throw blocked('unknown_tool', 'timer tools are not available');
     const { check } = this.ownerOrTimerDecision(input, caller);
-    const active = check ? [this.timers.get(check.event.data.timer.id)].filter(Boolean) : this.timers.listActive();
+    const active = check
+      ? [this.timers.get(check.event.data.timer.id)].filter(Boolean)
+      : this.timers.listActive().filter((timer) => !isSystemTimer(timer));
     const timers = active.map((timer) => ({
       timer_id: timer.timerId,
       title: timer.title,
@@ -2750,6 +2816,10 @@ export class ActionService {
     const { check } = this.ownerOrTimerDecision(input, caller);
     if (check && input.timer_id !== check.event.data.timer.id) {
       throw blocked('timer_scope', 'A reminder can cancel only itself.');
+    }
+    const existing = this.timers.get(input.timer_id);
+    if (existing && isSystemTimer(existing)) {
+      throw blocked('timer_scope', 'Built-in system timers cannot be cancelled.');
     }
     let cancelled;
     try {
@@ -2892,8 +2962,39 @@ export class ActionService {
   // a write the server took must not be reported failed because the runtime
   // was retired while it landed. Neither is ever retried automatically.
   async openvikingAddResource(input, caller) {
+    const { row, check } = this.ownerOrTimerDecision(input, caller);
+    if (check) {
+      throw blocked('owner_required', 'Adding an OpenViking resource requires an authenticated owner request.');
+    }
+    const event = normalizeEvent(JSON.parse(row.event_json));
+    if (event.external) {
+      throw blocked('external_chat_forbidden', 'Adding OpenViking resources is not allowed in external chats.');
+    }
     caller.trace.invoked = true;
     return await this.ovToolClient().addResource({ ...input, workspace: this.config.workspace });
+  }
+
+  async openvikingTaskStatus(input, caller) {
+    // External chats must not inspect internal OpenViking background tasks.
+    if (caller.task) {
+      if (this.isExternalTask(caller.task)) {
+        throw blocked('external_chat_forbidden', 'Checking internal OpenViking background tasks is not allowed in external chats.');
+      }
+    } else {
+      const recent = this.store?.db
+        ? this.store.db.prepare('SELECT seq, event_json FROM connector_events ORDER BY seq DESC LIMIT 50').all()
+          .filter((row) => this.hasTurnInput(row.seq))
+        : [];
+      if (recent.some((row) => {
+        try { return Boolean(normalizeEvent(JSON.parse(row.event_json)).external); } catch { return true; }
+      })) {
+        throw blocked('external_chat_forbidden', 'Checking internal OpenViking background tasks is not allowed in external chats.');
+      }
+    }
+    caller.trace.invoked = true;
+    const result = await this.ovToolClient().taskStatus(input);
+    this.assertAuthority(caller.authority);
+    return result;
   }
 
   async openvikingManageSkill(input, caller) {
@@ -2951,9 +3052,35 @@ export class ActionService {
     return result;
   }
 
-  // One text file in OpenViking (the soul, notes), written whole or appended to.
+  // One text file in OpenViking (the soul, notes), written whole or appended to,
+  // or a resource move under viking://~/resources/ when move_from is passed.
   async openvikingWrite(input, caller) {
-    const { check } = this.ownerOrTimerDecision(input, caller);
+    const isMove = Boolean(input.move_from) && input.content === undefined;
+    const { row, check, nightlyInbox } = this.ownerOrTimerDecision(input, caller, { allowNightlyInbox: isMove });
+    if (input.move_from) {
+      if (input.content !== undefined) {
+        throw blocked('invalid_input', 'Pass either content (to write) or move_from (to move), not both.');
+      }
+      if (check) {
+        throw blocked('owner_required', 'Moving an OpenViking resource requires an authenticated owner request.');
+      }
+      if (nightlyInbox) {
+        const normalizedFrom = normalizeOVUri(input.move_from);
+        if (!/^viking:\/\/(?:~|user\/[^/]+)\/resources\/inbox\/.+/.test(normalizedFrom)) {
+          throw blocked('invalid_input', 'Nightly inbox organization may only move items out of viking://~/resources/inbox/.');
+        }
+      } else {
+        const event = normalizeEvent(JSON.parse(row.event_json));
+        if (event.external) {
+          throw blocked('external_chat_forbidden', 'Moving OpenViking resources is not allowed in external chats.');
+        }
+      }
+      caller.trace.invoked = true;
+      return await this.ovToolClient().moveResource({ from_uri: input.move_from, to_uri: input.uri });
+    }
+    if (!input.content) {
+      throw blocked('invalid_input', 'Pass content (to write) or move_from (to move a resource).');
+    }
     if (check) {
       const uri = timerRecordUri(check.occurrenceId);
       const soul = (this.config.soulUri?.startsWith('viking://') ? normalizeOVUri(this.config.soulUri) : '').replace(/^viking:\/\/user\/[^/]+\//, 'viking://~/');
