@@ -44,6 +44,7 @@ class FeishuImportPlan:
     nodes: int = 0
     downloaded_bytes: int = 0
     download_exhausted: bool = False
+    include_source_url: bool = False
 
     def visit(self, depth: int) -> None:
         if depth > self.max_depth or self.nodes >= self.max_nodes:
@@ -56,5 +57,7 @@ class FeishuImportPlan:
             raise ValueError("Feishu import download byte limit exceeded")
         self.downloaded_bytes += size
 
-    def add(self, path: Path, url: str, token: str, kind: str, *, doc_type: str | None = None) -> None:
+    def add(
+        self, path: Path, url: str, token: str, kind: str, *, doc_type: str | None = None
+    ) -> None:
         self.entries.append(FeishuContent(path, url, token, kind, doc_type))

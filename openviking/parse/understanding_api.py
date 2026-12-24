@@ -522,12 +522,12 @@ class UnderstandingAPI(BaseParser):
         from openviking.parse.feishu_import import recursive_wiki
 
         doc_type, _ = FeishuAccessor._parse_feishu_url(source)
-        if doc_type in {"folder", "file", "slides"} or (
+        if doc_type in {"folder", "wiki_space", "file", "slides"} or (
             doc_type == "wiki" and recursive_wiki(kwargs)
         ):
             return False
         resolved_type = kwargs.get("_feishu_resolved_type")
-        if resolved_type in {"folder", "file", "slides"}:
+        if resolved_type in {"folder", "wiki_space", "file", "slides"}:
             return False
         if doc_type == "wiki" and not resolved_type:
             return False
@@ -744,9 +744,7 @@ class UnderstandingAPI(BaseParser):
         return self._read_api_response(rsp, context="files api error")
 
     @staticmethod
-    def _build_user_content(
-        content: Dict[str, Any], instruction: str = ""
-    ) -> List[Dict[str, Any]]:
+    def _build_user_content(content: Dict[str, Any], instruction: str = "") -> List[Dict[str, Any]]:
         """Append the per-resource instruction as an input_text content part."""
         messages: List[Dict[str, Any]] = [content]
         if isinstance(instruction, str) and instruction.strip():
@@ -786,9 +784,7 @@ class UnderstandingAPI(BaseParser):
             content["lark_file"] = dict(lark_file)
 
         payload: Dict[str, Any] = {
-            "input": [
-                {"role": "user", "content": self._build_user_content(content, instruction)}
-            ],
+            "input": [{"role": "user", "content": self._build_user_content(content, instruction)}],
             "tools": [{"type": "understanding"}],
             "output_format": "zip",
             "store": True,

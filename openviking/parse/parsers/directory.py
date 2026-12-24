@@ -30,6 +30,7 @@ from openviking.parse.base import (
     ParseResult,
     ResourceNode,
     create_parse_result,
+    format_table_to_markdown,
 )
 from openviking.parse.gitignore import GitignoreMatcher
 from openviking.parse.image_rewrite import IMAGE_MAPPINGS_FILENAME
@@ -387,6 +388,7 @@ class DirectoryParser(BaseParser):
             # ── Phase 2: process each file ────────────────────────────
             file_count = 0
             processed_files: List[Dict[str, Any]] = []
+            source_rows: list[list[str]] = []
             failed_files: List[Dict[str, Any]] = []
             understanding_results: Dict[int, Dict[str, Any]] = {}
 
@@ -505,9 +507,22 @@ class DirectoryParser(BaseParser):
                 if detail["ok"]:
                     file_count += 1
                     processed_files.append(file_entry)
+                    if plan and plan.include_source_url and entry and entry.url:
+                        source_rows.append([cf.rel_path, entry.doc_type or entry.kind, entry.url])
                 else:
                     failed_files.append(file_entry)
                 failed_files.extend(self._nested_failed_files(cf, parser_name, detail))
+
+            # Only successful inputs belong in the manifest. Write it directly to
+            # the artifact so it cannot be split, renamed, or sent to Understanding.
+            if source_rows:
+                name = "_feishu_sources.md"
+                existing = await writer.store.list(writer.ref, target_rel)
+                if not any(item.name.casefold() == name for item in existing):
+                    table = format_table_to_markdown([["Path", "Type", "Source URL"], *source_rows])
+                    await writer.write_text(
+                        f"{target_rel}/{name}", f"# Feishu Source URLs\n\n{table}\n"
+                    )
 
             # Collect unsupported files from scan result
             unsupported_files = [

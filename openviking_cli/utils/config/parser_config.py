@@ -543,6 +543,7 @@ class FeishuConfig(ParserConfig):
         max_rows_per_sheet: Maximum rows per sheet for spreadsheets
         max_records_per_table: Maximum records per table for bitable
         download_images: Whether to download images from documents
+        include_source_url: Include source links in native Markdown and collection manifests
         request_timeout: HTTP request timeout in seconds
     """
 
@@ -553,6 +554,7 @@ class FeishuConfig(ParserConfig):
     max_rows_per_sheet: int = 1000
     max_records_per_table: int = 1000
     download_images: bool = True
+    include_source_url: bool = False
     request_timeout: float = (
         30.0  # TODO: not yet passed to lark-oapi client, reserved for future use
     )

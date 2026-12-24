@@ -213,7 +213,7 @@ class UnifiedResourceProcessor:
         from openviking.parse.feishu_import import recursive_wiki
 
         if FeishuAccessor._is_feishu_url(str(source)) and (
-            FeishuAccessor._parse_feishu_url(str(source))[0] == "folder"
+            FeishuAccessor._parse_feishu_url(str(source))[0] in {"folder", "wiki_space"}
             or (
                 FeishuAccessor._parse_feishu_url(str(source))[0] == "wiki"
                 and recursive_wiki(kwargs)
