@@ -88,6 +88,17 @@ export class DshSessionBook {
     if (this.entries.get(key) === entry) this.entries.delete(key);
   }
 
+  // A task leaves DSH: seal the leases it holds and forget the row, so the
+  // session is not kept resident for a task that no longer runs here.
+  async releaseTask(taskId) {
+    const scope = taskScope(taskId);
+    const entries = this.entriesOf(scope);
+    for (const entry of entries) this.entries.delete(registryKey(entry.scope, entry.owner));
+    this.forgetTask(taskId);
+    await Promise.allSettled(entries.map(entry => entry.lease.release()));
+    return entries.length;
+  }
+
   async closeKind(kind) {
     const entries = [...this.entries.values()].filter(entry => entry.scope.kind === kind);
     for (const entry of entries) this.entries.delete(registryKey(entry.scope, entry.owner));

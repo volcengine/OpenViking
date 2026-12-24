@@ -1071,8 +1071,13 @@ export class TaskManager {
         clip(detail, 600), this.now());
     }
     // A dsh session retired by the move must not be resumed if the task comes
-    // back to dsh later; the handover row above keeps it for the brief.
-    if (from === 'dsh') this.sessionBook?.forgetTask?.(task.id);
+    // back to dsh later; the handover row above keeps it for the brief. Its
+    // lease is sealed too, or the session would stay resident in a process
+    // this task no longer uses.
+    if (from === 'dsh') {
+      if (this.sessionBook?.releaseTask) void this.sessionBook.releaseTask(task.id);
+      else this.sessionBook?.forgetTask?.(task.id);
+    }
     this.db.prepare('UPDATE tasks SET runtime = ?, model = ?, effort = ?, native_session = NULL, last_session = NULL, updated_at_ms = ? WHERE id = ?')
       .run(to, settings.model, settings.effort, this.now(), task.id);
     this.recordActivity('task.runtime_switched', {

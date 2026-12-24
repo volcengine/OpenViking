@@ -1042,14 +1042,18 @@ describe('TaskManager', () => {
       'an existing row with no session is authoritative over the turn result');
   });
 
-  it('retires the dsh ledger row when the task moves to another runtime', (t) => {
-    const forgotten = [];
+  it('retires the dsh ledger row and seals its lease when the task moves to another runtime', (t) => {
+    const released = [];
     const { tasks } = setup(t, {
-      sessionBook: { taskSession: () => null, forgetTask: (id) => forgotten.push(id) },
+      sessionBook: {
+        taskSession: () => null,
+        releaseTask: (id) => { released.push(id); return Promise.resolve(1); },
+      },
     });
     tasks.create({ rows: [row()], title: 'A', runtime: 'dsh' });
     tasks.handOver(tasks.get('t1'), 'pi', { reason: 'test' });
-    assert.deepEqual(forgotten, ['t1'], 'a retired dsh session cannot be resumed if the task comes back');
+    assert.deepEqual(released, ['t1'],
+      'a retired dsh session cannot be resumed if the task comes back, and its lease is sealed');
     assert.equal(tasks.get('t1').runtime, 'pi');
     assert.equal(tasks.get('t1').native_session, null);
   });

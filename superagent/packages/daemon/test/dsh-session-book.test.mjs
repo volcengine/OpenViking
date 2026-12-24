@@ -263,6 +263,22 @@ describe('the lease registry', () => {
     assert.equal(client.leases[0].released, 1);
   });
 
+  it('seals the task lease and forgets its row when the task leaves dsh', async (t) => {
+    const client = fakeClient();
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-book-release-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    t.after(() => { store.close(); removeTempDir(directory); });
+    const book = new DshSessionBook({ client, store });
+    const claim = store.claimScopedSession({ scopeKey: 'task:t1', kind: 'task', taskId: 't1', owner: 'turn-1' });
+    assert.equal(store.publishScopedSession(claim, { sessionId: 'session-left' }), true);
+    const entry = book.createLease(taskScope('t1'), 't1', {});
+    await entry.lease.open();
+    assert.equal(await book.releaseTask('t1'), 1);
+    assert.equal(book.entry(taskScope('t1'), 't1'), null, 'the dead registry entry is gone');
+    assert.equal(client.leases[0].released, 1, 'the lease is sealed, not left resident');
+    assert.equal(book.taskSession('t1'), null, 'the row no longer names the retired session');
+  });
+
   it('drops a lost registry without releasing a lease the process took with it', async () => {
     const client = fakeClient();
     const book = new DshSessionBook({ client });
