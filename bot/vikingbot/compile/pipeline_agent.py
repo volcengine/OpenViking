@@ -378,10 +378,11 @@ def planned_pages(runtime) -> list[str]:
 def linkable_pages(runtime, texts, planned) -> set[str]:
     """Return the pages a worker's links may name.
 
-    A worker writes each of a subject's pages under a type directory of its own choice,
-    so the page of a planned subject counts under every type.
+    A worker writes each page at its subject's planned path, or beside it in the same
+    directory, so every planned path names a page. The directory of a type in front of a
+    planned path counts too, so a link written before the page moved keeps naming it.
     """
-    known_paths = set(texts)
+    known_paths = set(texts) | set(planned)
     for path in planned:
         known_paths.update(f"{kind}/{path}" for kind in PAGE_TYPES)
     if getattr(runtime, "writes_root_index", False) or (
@@ -443,6 +444,25 @@ def _relative_link(match, path, known_paths) -> str:
     return f"](<{target}>)" if match.group(0).startswith("](<") else f"]({target})"
 
 
+def sibling_planned_page(path: str, planned: list[str]) -> str | None:
+    """Return the planned page this page sits beside, or None when it sits elsewhere.
+
+    A subject with several kinds of knowledge has its pages beside the subject's planned path
+    in the same directory, each file name starting with the subject's name, such as
+    ``release/a.md`` and ``release/a-runbook.md``.
+    """
+    directory, _, name = path.rpartition("/")
+    key = (name[:-3] if name.casefold().endswith(".md") else name).casefold()
+    for subject in planned:
+        other_directory, _, other_name = subject.rpartition("/")
+        if other_directory.casefold() != directory.casefold():
+            continue
+        other_key = other_name[:-3] if other_name.casefold().endswith(".md") else other_name
+        if key.startswith(other_key.casefold()) and key != other_key.casefold():
+            return subject
+    return None
+
+
 async def output_problems(runtime, output_root, sources, *, merging: bool) -> list[str]:
     """Check the worker's pages against its source catalog and local link targets.
 
@@ -483,7 +503,9 @@ async def output_problems(runtime, output_root, sources, *, merging: bool) -> li
         )
     planned = planned_pages(runtime)
     if planned and not merging:
-        # A worker puts each page under the directory of the type it declares in the page.
+        # A worker writes each page at its subject's planned path, or beside it in the same
+        # planned directory with the subject's name as a prefix when the subject holds several
+        # kinds of knowledge. The page's type is declared only in its frontmatter.
         subjects = {subject.casefold(): subject for subject in planned}
         misplaced, untyped = {}, []
         for path, text in texts.items():
@@ -492,34 +514,35 @@ async def output_problems(runtime, output_root, sources, *, merging: bool) -> li
             if declared not in PAGE_TYPES:
                 untyped.append(path)
                 continue
-            kind, _, rest = path.partition("/")
-            subject = subjects.get(rest.casefold())
-            if subject is None:
-                # Written without the type directory, or without the subject's own directory.
+            if path.casefold() in subjects or sibling_planned_page(path, planned):
+                continue
+            # Written under a directory of its own, typically the directory of a type in front
+            # of the subject's path: name the planned path of the subject.
+            target = subjects.get(path.partition("/")[2].casefold())
+            if target is None:
                 named = [
                     candidate
                     for key, candidate in subjects.items()
                     if key.rpartition("/")[2] == path.casefold().rpartition("/")[2]
                 ]
-                subject = named[0] if len(named) == 1 else None
-            if subject is not None:
-                if kind.casefold() != declared or subject != rest:
-                    misplaced[path] = f"{declared}/{subject}"
-            elif kind.casefold() != declared:
-                misplaced[path] = f"{declared}/{path}"
+                target = named[0] if len(named) == 1 else None
+            misplaced[path] = target
         if misplaced:
+            targets = ", ".join(sorted({target for target in misplaced.values() if target}))
             problems.append(
-                "These pages are not under the directory of their type: "
+                "These pages are not at the planned path of their subject: "
                 + ", ".join(sorted(misplaced))
-                + ". Write them at "
-                + ", ".join(sorted(set(misplaced.values())))
+                + (". Write them at " + targets if targets else "")
+                + ". Write each page at its subject's planned path, or beside it in the same "
+                "directory with the subject's name as a prefix, with its type only in the "
+                "frontmatter."
             )
         if untyped:
             problems.append(
                 "These pages declare a type other than entity, concept, method, comparison and "
                 "analysis: "
                 + ", ".join(sorted(untyped))
-                + ". Give each page one of these types and write it under that type's directory."
+                + ". Give each page one of these types in its frontmatter."
             )
     if not runtime.target_has_content:
         known_paths = linkable_pages(runtime, texts, planned)

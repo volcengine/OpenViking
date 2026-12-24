@@ -1537,52 +1537,68 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
 
 
 @pytest.mark.asyncio
-async def test_a_page_must_sit_under_the_directory_of_its_type(pipeline):
-    pipeline.page_plan = PagePlan(
-        pages=[Page(path="engineering/release/a.md", title="A", documents=["d1"])]
-    )
-    page = "---\ntype: method\ntitle: A\n---\n\n# A\n"
-    # Written at the subject's path as the assignment gives it, without the type directory.
-    await pipeline.files.sandbox.write_file("out-t1/engineering/release/a.md", page)
-    assert await output_problems(pipeline, "out-t1", [], merging=False) == [
-        "These pages are not under the directory of their type: engineering/release/a.md. "
-        "Write them at method/engineering/release/a.md"
-    ]
-    await pipeline.files.sandbox.write_file("out-t2/method/engineering/release/a.md", page)
-    assert await output_problems(pipeline, "out-t2", [], merging=False) == []
-    # A page whose declared type is not one of the Wiki's types has no directory to live in.
-    await pipeline.files.sandbox.write_file(
-        "out-t3/engineering/release/a.md", "---\ntype: feature\n---\n\n# A\n"
-    )
-    assert await output_problems(pipeline, "out-t3", [], merging=False) == [
-        "These pages declare a type other than entity, concept, method, comparison and "
-        "analysis: engineering/release/a.md. Give each page one of these types and write it "
-        "under that type's directory."
-    ]
-    # A worker counts the parent directories of a page in a deep directory wrong.
-    pipeline.profile = CompileProfile(map=["references/write-pages.md"], root_index=True)
+async def test_a_page_is_written_at_its_planned_path_with_its_type_in_frontmatter(pipeline):
     pipeline.page_plan = PagePlan(
         pages=[
             Page(path="engineering/release/a.md", title="A", documents=["d1"]),
             Page(path="engineering/release/b.md", title="B", documents=["d2"]),
         ]
     )
+    page = "---\ntype: method\ntitle: A\n---\n\n# A\n"
+    # A worker writes the page at the path planned for its subject.
+    await pipeline.files.sandbox.write_file("out-t1/engineering/release/a.md", page)
+    assert await output_problems(pipeline, "out-t1", [], merging=False) == []
+    # A page written under a type directory in front of the subject's path is sent back.
+    await pipeline.files.sandbox.write_file("out-t2/method/engineering/release/a.md", page)
+    assert await output_problems(pipeline, "out-t2", [], merging=False) == [
+        "These pages are not at the planned path of their subject: "
+        "method/engineering/release/a.md. Write them at engineering/release/a.md. "
+        "Write each page at its subject's planned path, or beside it in the same directory "
+        "with the subject's name as a prefix, with its type only in the frontmatter."
+    ]
+    # A subject with several kinds of knowledge writes its pages beside its planned path.
     await pipeline.files.sandbox.write_file(
-        "out-t4/entity/engineering/release/a.md",
-        "---\ntype: entity\n---\n\n# A\n\n[B](../concept/engineering/release/b.md) "
-        "[I](../index.md) [C](b.md#c1) [X](../concept/x.md)\n\n"
-        "<!-- CONFLICTS_CONTENT\n[B](../concept/engineering/release/b.md)\n-->\n",
+        "out-t3/engineering/release/a-runbook.md",
+        "---\ntype: method\ntitle: A runbook\n---\n\n# A runbook\n",
+    )
+    assert await output_problems(pipeline, "out-t3", [], merging=False) == []
+    # A page beside the subject's path without its name as a prefix is sent back.
+    await pipeline.files.sandbox.write_file(
+        "out-t3b/engineering/release/runbook.md",
+        "---\ntype: method\ntitle: A runbook\n---\n\n# A runbook\n",
+    )
+    assert await output_problems(pipeline, "out-t3b", [], merging=False) == [
+        "These pages are not at the planned path of their subject: "
+        "engineering/release/runbook.md. Write each page at its subject's planned path, "
+        "or beside it in the same directory with the subject's name as a prefix, with its "
+        "type only in the frontmatter."
+    ]
+    # A page whose declared type is not one of the Wiki's types is sent back.
+    await pipeline.files.sandbox.write_file(
+        "out-t4/engineering/release/a.md", "---\ntype: feature\n---\n\n# A\n"
     )
     assert await output_problems(pipeline, "out-t4", [], merging=False) == [
-        "These links point to pages that do not exist: "
-        "entity/engineering/release/a.md -> ../concept/x.md. Remove them or link to a page you wrote."
+        "These pages declare a type other than entity, concept, method, comparison and "
+        "analysis: engineering/release/a.md. Give each page one of these types in its "
+        "frontmatter."
     ]
-    await relink_pages(pipeline, "out-t4")
-    assert await pipeline.files.sandbox.read_file("out-t4/entity/engineering/release/a.md") == (
+    # A worker counts the parent directories of a page in a deep directory wrong.
+    pipeline.profile = CompileProfile(map=["references/write-pages.md"], root_index=True)
+    await pipeline.files.sandbox.write_file(
+        "out-t5/engineering/release/a.md",
+        "---\ntype: entity\n---\n\n# A\n\n[B](../engineering/release/b.md) "
+        "[I](../index.md) [C](b.md#c1) [X](../concept/x.md)\n\n"
+        "<!-- CONFLICTS_CONTENT\n[B](../engineering/release/b.md)\n-->\n",
+    )
+    assert await output_problems(pipeline, "out-t5", [], merging=False) == [
+        "These links point to pages that do not exist: "
+        "engineering/release/a.md -> ../concept/x.md. Remove them or link to a page you wrote."
+    ]
+    await relink_pages(pipeline, "out-t5")
+    assert await pipeline.files.sandbox.read_file("out-t5/engineering/release/a.md") == (
         "---\ntype: entity\n---\n\n# A\n\n"
-        "[B](../../../concept/engineering/release/b.md) [I](../../../index.md) "
-        "[C](b.md#c1) [X](../concept/x.md)\n\n"
-        "<!-- CONFLICTS_CONTENT\n[B](../concept/engineering/release/b.md)\n-->\n"
+        "[B](b.md) [I](../../index.md) [C](b.md#c1) [X](../concept/x.md)\n\n"
+        "<!-- CONFLICTS_CONTENT\n[B](../engineering/release/b.md)\n-->\n"
     )
 
 
@@ -1592,14 +1608,14 @@ async def test_worker_rollback_and_planned_links(pipeline):
     pipeline.profile = pipeline.profile.model_copy(update={"root_index": True})
     pipeline.page_plan = PagePlan(
         pages=[
-            # A worker puts each page under the type directory of its content.
+            # A worker writes each page at the path planned for its subject.
             Page(path="a.md", title="A", documents=["d1"]),
             Page(path="b.md", title="B", documents=["d2"]),
         ]
     )
     sb = pipeline.files.sandbox
     await sb.write_file(
-        "out-l/entity/a.md",
+        "out-l/a.md",
         "---\ntype: entity\n---\n\n# A\n\n[B](b.md) [I](../index.md) [1](viking://resources/a.md).\n",
     )
     src = {1: citations.Source(1, "viking://resources/a.md", "A")}
@@ -1609,7 +1625,7 @@ async def test_worker_rollback_and_planned_links(pipeline):
         citations.Source(2, "viking://resources/a.md.txt", "B"),
     ]
     await sb.write_file(
-        "out-l/entity/a.md", "---\ntype: entity\n---\n\n# A\n\n[2](viking://resources/a.md.txt)\n"
+        "out-l/a.md", "---\ntype: entity\n---\n\n# A\n\n[2](viking://resources/a.md.txt)\n"
     )
     assert any(
         "[[s1]]" in problem

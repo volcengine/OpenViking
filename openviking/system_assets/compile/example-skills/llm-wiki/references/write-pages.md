@@ -4,7 +4,7 @@ You own the sources of one shard. Read all of them, then write the pages a reade
 
 ## Plan the pages
 
-The assignment's `pages` lists the subjects this shard contributes to, with the file name, title and documents of each. Read the documents of a subject and write one page for each kind of knowledge in them that a reader would look up on its own. A page's path is `<type>/<path>`: the directory of its type in front of the subject's path in the assignment, so a subject with the path `engineering/release/fermat-build.md` has its pages at `entity/engineering/release/fermat-build.md` and `method/engineering/release/fermat-build.md`. A subject whose documents span several shards is written as a part here; the pipeline joins the parts.
+The assignment's `pages` lists the subjects this shard contributes to, with the path, title and documents of each. Read the documents of a subject and write one page for each kind of knowledge in them that a reader would look up on its own. A page's path is the subject's path in the assignment: pages sit directly in the Wiki's directories (its business directories when the Skill describes them), and the page's type is given only by the `type` key of its frontmatter, never by a directory. When a subject has one page, write it at that path; when it has several pages, write them beside it in the same directory with the subject's name as the file name's prefix, such as `engineering/release/fermat-build.md` and `engineering/release/fermat-build-runbook.md`. A subject whose documents span several shards is written as a part here; the pipeline joins the parts.
 
 A mention that only supports another page stays within that page. When the assignment says `target_has_content` is true, `index.md` of the target lists the existing pages; a listed page is updated on that page, at its existing path.
 
@@ -46,7 +46,7 @@ One or two opening sentences: what the page covers and why a reader opens it.
 - Open with what the topic is and its scope. Organize the body by the questions a reader has about it. Prefer a compact bullet: a bold label, then one or two sentences.
 - The bundle gives each source a number. Cite a source with its marker, such as `[[s3]]`. One marker at the end of a paragraph or bullet list covers the claims before it that come from that source. Do not write a Sources list.
 - A finished page is saved through `scripts/write_wiki.py` with the sources file, which turns its markers into links and writes its Sources list from the citations. Write neither the links nor the list yourself. A worker that hands its pages to a coordinator leaves saving to it.
-- Link the first mention of another page as `[Page title](<path relative to the current page>)`, for example `../concept/data-retention.md`. Link the pages you wrote in this shard and the existing pages named in `index.md`.
+- Link the first mention of another page as `[Page title](<path relative to the current page>)`, for example `../release/fermat-build.md`. Link the pages you wrote in this shard and the existing pages named in `index.md`.
 - Record conflicting claims as the conflict rules describe.
 
 ## Report
