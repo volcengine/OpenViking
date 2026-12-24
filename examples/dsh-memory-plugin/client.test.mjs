@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 test("DSH shows only recalled attachments missing from this turn's answer", async () => {
   const manifest = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
   const client = await readFile(new URL(manifest.exports["./client"], import.meta.url), "utf8");
-  let render;
+  let render, hidden, selection = {};
   const slot = runInNewContext(client, { window: { __ModuleLoader__: { load: entry => entry } } });
   assert.equal(slot.id, manifest.name);
   slot.factory(() => ({ createElement: (...args) => args.at(-1) })).apply({
@@ -14,6 +14,11 @@ test("DSH shows only recalled attachments missing from this turn's answer", asyn
     slots: {
       inject: (_, mount) => mount(),
       register: (spec, component) => {
+        if (spec.name === "conversation.chat.markdown.fence") {
+          assert.equal(spec.key, "ov-images");
+          hidden = component;
+          return;
+        }
         assert.equal(spec.name, "conversation.chat.turnTail");
         render = component;
       },
@@ -34,6 +39,7 @@ test("DSH shows only recalled attachments missing from this turn's answer", asyn
   const chat = { nodes: new Map(nodes.entries()), locations: { getTurn: turn => turn === 2 ? [1, 2, 3] : [] } };
   const show = () => render({
     sessionId: "session", turn: { turn: 2 }, useChat: select => select(chat), t: key => key,
+    useProjection: name => name === "openvikingImages" ? selection : undefined,
     renderFactorySlot: (_, props) => props,
   });
   const gallery = show();
@@ -43,4 +49,17 @@ test("DSH shows only recalled attachments missing from this turn's answer", asyn
   assert.deepEqual([...show().images], [b]);
   answer.text += `\n![second](/attachments/bb/${"b".repeat(64)})`;
   assert.equal(show(), null);
+
+  assert.equal(hidden(), null);
+  answer.text = "Only the selected original should be visible.";
+  chat.nodes.set(2, { kind: "tool-call", data: {
+    root: { kind: "tool-result", name: "mcp__openviking__read", content: [a, b] },
+  } });
+  assert.equal(show(), null);
+  selection = { 2: [] };
+  assert.equal(show(), "unavailable");
+  selection = { 1: [a.attachment], 2: [b.attachment, b.attachment] };
+  const displayed = show().images;
+  assert.equal(displayed.length, 1);
+  assert.deepEqual(displayed[0].attachment, b.attachment);
 });

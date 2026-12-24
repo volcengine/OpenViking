@@ -3,7 +3,7 @@
 Persistent context for DeepSeek Harness, backed by an [OpenViking](https://github.com/volcengine/OpenViking) server. Works in DeepSeek Harness Desktop and in `dsh web`.
 
 - **Recall:** before each step that takes your input, relevant memories and skills are added to the conversation.
-- **Finding past images.** When you ask about a diagram in a new session, the plugin can send the original to a vision model if the recalled memory contains its link. Supported DSH clients show any images missing from the answer just below it. Each link is downloaded once per step. DSH attachment limits apply, and the model uses visual tokens.
+- **Finding past images.** Auto-recall and OpenViking search results can give the model references to earlier images. It can display a known original in supported DSH clients or inspect selected candidates when the description is missing or you ask about visual details. Inspection uses the existing OpenViking `read` tool. Displaying an identified original alone does not send its pixels to the model. DSH attachment limits apply.
 - **Saving conversations.** With automatic capture enabled, the plugin sends your messages and the assistant's replies to OpenViking. Your images are included even if you send no text. The server and its vision model determine what becomes a memory.
 - **Image privacy.** The plugin may queue images locally while offline. Text filters cannot hide sensitive details in a screenshot.
 - **Tools and skills:** the model gets the OpenViking tools (`mcp__openviking__search`, `read`, `remember`, `add_skill`, …) and the `openviking-memory`, `openviking-skills` and `ov-experience-memory` skills.

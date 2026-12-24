@@ -3,6 +3,19 @@ import { extractTextFromPayload } from "./shared/capture-utils.mjs";
 export const OPENVIKING_PLUGIN_SOURCE = "openviking-memory";
 export const OPENVIKING_PLUGIN_KIND = `plugin:${OPENVIKING_PLUGIN_SOURCE}`;
 
+const IMAGE_BLOCK = /^```ov-images[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*$/gm;
+
+export function displayIds(text) {
+  const blocks = [...text.matchAll(IMAGE_BLOCK)];
+  if (blocks.length !== 1 || text.slice(blocks[0].index + blocks[0][0].length).trim()) return [];
+  try {
+    const ids = JSON.parse(blocks[0][1]);
+    return Array.isArray(ids) ? [...new Set(ids.filter(id => typeof id === "string"))] : [];
+  } catch {
+    return [];
+  }
+}
+
 // Tool names kept for results that arrive after their call.
 const KEEP_TOOL_NAMES = 200;
 
@@ -66,11 +79,20 @@ export function decode({ cursor, payload = {}, cfg = {} }) {
     // Nothing to send; the turn only settles the cursor that keeps the name.
     return done([{ role: "assistant", content: "" }]);
   }
-  const message = eventMessage(event);
+  let message = eventMessage(event);
   if (!message || isSyntheticUserMessage(message)) return done([]);
   if (message.source?.kind === "tool" && !tools) return done([]);
   if (event.type === "tool/result") {
-    delete toolNames[String(message.source?.callId)];
+    const id = String(message.source?.callId);
+    delete toolNames[id];
+    if (known[id] === "mcp__openviking__read" && Array.isArray(message.content)
+        && message.content.some(part => part.type === "image")) {
+      return done([{ role: "assistant", content: "" }]);
+    }
+  } else if (event.type === "assistant/message" && Array.isArray(message.content)) {
+    const content = message.content.map(part => part.type === "text" && part.text.includes("```ov-images")
+      ? { ...part, text: part.text.replace(IMAGE_BLOCK, "").trimEnd() } : part);
+    message = { ...message, content };
   }
   const role = message.role;
   // The event's own time: a write replayed from the offline queue must not

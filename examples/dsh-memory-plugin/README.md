@@ -119,11 +119,11 @@ Recall runs on a pre-step whose entering batch contains user-authored input. The
 
 ### Recalled images
 
-For a model that declares image input, auto-recall attaches images from the final recalled cards in order of first appearance. Each distinct memory bucket URI is downloaded once per step and must belong to the card owner. DSH stores the images as session attachments and sends them to the model with the text. This uses visual tokens.
+Auto-recall and OpenViking `search`, `find` and `read` results can supply references to images in a memory card owner's bucket. The plugin assigns session-local IDs to these references. Receiving an ID does not download the image.
 
-The model can show the images inline without calling an MCP tool. In DSH Web and Desktop versions that support the chat turn footer, the plugin also displays any remaining images below the answer. The gallery uses the current turn’s attachments, so even a text-only reply can show the recalled images without another OpenViking request.
+The model decides independently whether to inspect an image and whether to show it. It uses the existing OpenViking `read` tool for visual questions or to distinguish plausible matches when the descriptions are ambiguous. A vision-capable model and MCP are required for inspection. When the user only needs a known original, the model can select its ID without sending pixels to the model.
 
-The plugin respects DSH's per-image size, total size, and image count limits. Images that are unavailable or exceed the limits are skipped. Image preparation has a three-second deadline. The text and original links remain available.
+On supported DSH Web and Desktop hosts the model ends its reply with an `ov-images` fenced JSON array of selected IDs. The client hides the marker and shows those images below the answer. The plugin reuses attachments from this turn's reads or downloads the selected originals with the session's OpenViking credentials. DSH attachment limits and a three-second download deadline apply. The gallery uses DSH session projections and optional plugin records. Only attachment references go into the gallery record. The marker and retrieved image parts are excluded from automatic capture.
 
 ### How the tool surface is mounted
 

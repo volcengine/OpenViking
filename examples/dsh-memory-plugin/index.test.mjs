@@ -5,8 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { createImageRecall } from "./recall-image.mjs";
 import { apply } from "./index.mjs";
-import { collectRecallImages } from "./recall-image.mjs";
 import { listPending } from "./shared/pending-queue.mjs";
 
 const INPUT = { endpoint: "http://127.0.0.1:1933", workspacePeer: false };
@@ -45,19 +45,19 @@ function setup(t, input = {}, services = {}) {
   const warnings = [];
   const plugin = effectCtx();
   const sessions = new Map();
-  let provided = null;
+  let provided = null, tool;
   apply({
     logger: { debug() {}, warn: line => warnings.push(line) },
     ...plugin,
     sessions,
-    tools: { register() {}, getAll: () => [{ name: "mcp__openviking__search" }, { name: "mcp__openviking__remember" }] },
+    tools: { register(def) { tool = def; }, getAll: () => [{ name: "mcp__openviking__search" }, { name: "mcp__openviking__remember" }] },
     plugin() {},
     provide: (key, val) => { if (key === "openvikingMemory") provided = val; },
     get: key => (key === "openvikingMemory" ? provided : services[key]),
     set: (key, val) => { if (key === "openvikingMemory") provided = val; },
     on: (name, handler) => handlers.set(name, handler),
   }, { ...INPUT, ...input });
-  return { handlers, requests, warnings, plugin, sessions, service: provided };
+  return { handlers, requests, warnings, plugin, sessions, service: provided, tool };
 }
 
 function agentFor(id, header = {}) {
@@ -227,176 +227,217 @@ test("image-only turns cannot bypass a required caption", async t => {
   assert.deepEqual(captured(requests), []);
 });
 
-test("pre-step supplies the recalled image on the first model request without a tool call", async t => {
-  const uri = "viking://buckets/user/alice/memory/2026/12/23/d82a13df36cd8e84.jpg";
-  const ref = { attachmentId: "sha256:" + "d".repeat(64), mediaType: "image/jpeg", width: 2, height: 2, bytes: 3 };
-  const services = {
-    attachments: {
-      imageLimits: { maxImagesPerMessage: 2, maxImageBytes: 100, maxMessageImageBytes: 200, mediaTypes: ["image/jpeg"] },
-      async saveImages(images) {
-        assert.deepEqual(images, [{ data: Buffer.from([1, 2, 3]), mediaType: "image/jpeg" }]);
-        return [ref];
-      },
-    },
-    llm: { async resolveModelInfo(provider, model) {
-      assert.deepEqual([provider, model], ["provider", "vision"]);
-      return { inputModalities: ["text", "image"] };
-    } },
-  };
-  const { handlers, service } = setup(t, { user: "alice", authMode: "trusted", apiKey: "test", peerId: "dsh", mcpEnabled: false }, services);
+const idsFrom = text => [...new Set(text.match(/img_[0-9a-f]{12}/g) || [])];
+const root = "viking://buckets/user/alice/memory/2026/12/23/";
+const uri = root + "d82a13df36cd8e84.jpg";
+const secondUri = root + "7777777777777777.jpg";
+const card = "viking://user/alice/peers/dsh/memories/entities/design/overview.md";
+const context = [
+  '<memory uri="viking://user/bob/memories/entities/missing.md" detail="uri" />',
+  `<memory uri="${card}" type="entities" detail="abstract">`,
+  `[external](https://example.org/pic.png) [other](${uri.replace("/alice/", "/bob/")})`,
+  `[architecture](${uri}) [copy](${uri}) [second](${secondUri})`,
+  '</memory>',
+].join("\n");
+const ref = { attachmentId: "sha256:" + "d".repeat(64), mediaType: "image/jpeg", width: 2, height: 2, bytes: 3 };
+
+test("older hosts retain text and read guidance without advertising an unavailable gallery", async t => {
+  const { handlers, tool, service } = setup(t, { user: "alice", authMode: "trusted", apiKey: "test" });
   const agent = agentFor("image-recall");
-  agent.session.requestHeader = () => ({ config: { provider: "provider", model: "vision" } });
-  const rendered = [
-    '<memory uri="viking://user/bob/memories/entities/missing.md" detail="uri" />',
-    '<memory uri="viking://user/alice/peers/dsh/memories/entities/architecture/ov.md" type="entities" detail="abstract">',
-    `[external](https://example.org/pic.png) [other](${uri.replace("/alice/", "/bob/")})`,
-    `[architecture](${uri}) [copy](${uri})`,
-    '</memory>',
-  ].join("\n");
   const calls = [];
-  globalThis.fetch = async (url, init) => {
-    const { pathname, searchParams } = new URL(url);
-    calls.push(pathname);
-    if (pathname === "/api/v1/content/download") {
-      assert.equal(searchParams.get("uri"), uri);
-      assert.equal(init.redirect, "error");
-      assert.equal(init.headers.Authorization, "Bearer test");
-      assert.equal(init.headers["X-OpenViking-User"], "alice");
-      assert.equal(init.headers["X-OpenViking-Actor-Peer"], "dsh");
-      return new Response(Buffer.from([1, 2, 3]));
-    }
-    return Response.json({ status: "ok", result: { rendered } });
+  globalThis.fetch = async url => {
+    calls.push(new URL(url).pathname);
+    return Response.json({ status: "ok", result: { rendered: context } });
   };
   const enter = async () => ({ kind: "enter", messages: [message("Show me the diagram")], startsRequestSeries: true });
   const decision = await handlers.get("agent/pre-step")({ agent, signal: new AbortController().signal }, enter);
-  assert.equal(decision.startsRequestSeries, true);
   const recalled = decision.messages.at(-1);
+  assert.equal(tool, undefined);
+  assert.equal(decision.startsRequestSeries, true);
   assert.equal(recalled.source.form, "recall");
-  assert.match(recalled.content[0].text, /display each image inline/);
-  assert.deepEqual(recalled.content[1], { type: "image", attachment: ref });
+  assert.deepEqual(recalled.content.map(p => p.type), ["text"]);
+  const text = recalled.content[0].text;
+  assert.match(text, /mcp__openviking__read/);
+  assert.doesNotMatch(text, /ov-images/);
+  assert.equal(idsFrom(text).length, 0);
   handlers.get("session/event")(agent.session, { type: "user/message", data: recalled });
   await handlers.get("session/flush")(agent.session);
-  assert.deepEqual(calls, ["/api/v1/search/search", "/api/v1/content/download"]);
+  await handlers.get("agent/turn-stopping")({ agent, turn: 1 });
+  assert.deepEqual(calls, ["/api/v1/search/search"]);
   service.setSessionPolicy(agent.session.id, "off");
   const off = await handlers.get("agent/pre-step")({ agent, signal: new AbortController().signal }, async () => decision);
   assert.equal(off.messages.length, 1);
-  assert.equal(calls.length, 2);
 });
 
-test("pre-step attaches distinct images across cards in recall order within DSH limits", async t => {
-  const uris = Array.from({ length: 7 }, (_, i) =>
-    `viking://buckets/user/alice/memory/2026/12/23/${String(i).padStart(16, "0")}.png`
-  );
-  const card = (name, ids) => [
-    `<memory uri="viking://user/alice/memories/entities/maps/${name}.md" detail="abstract">`,
-    ...ids.map(i => `[Image](${uris[i]})`),
-    "</memory>",
-  ].join("\n");
-  const rendered = [card("first", [0, 1, 2]), card("second", [0, 3, 4, 5, 6])].join("\n");
-  const { handlers } = setup(t, { mcpEnabled: false }, {
-    llm: { async resolveModelInfo() { return { inputModalities: ["image"] }; } },
-    attachments: {
-      imageLimits: { maxImagesPerMessage: 3, maxImageBytes: 5, maxMessageImageBytes: 8, mediaTypes: ["image/png"] },
-      async saveImages([{ data }]) {
-        if (data[0] === 3) throw new Error("corrupt image");
-        return [{ attachmentId: "sha256:" + String(data[0]).repeat(64), mediaType: "image/png", bytes: data.length, width: 1, height: 1 }];
-      },
-    },
-  });
+function imageHarness(t, overrides = {}) {
+  const downloads = [], published = [];
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  globalThis.fetch = async (url, init) => {
+    downloads.push(new URL(url).searchParams.get("uri"));
+    assert.equal(init.redirect, "error");
+    assert.equal(init.headers.Authorization, "Bearer test");
+    assert.equal(init.headers["X-OpenViking-User"], "alice");
+    assert.equal(init.headers["X-OpenViking-Actor-Peer"], "dsh");
+    return new Response(Buffer.from([1, 2, 3]));
+  };
+  const attachments = {
+    imageLimits: { maxImagesPerMessage: 2, maxImageBytes: 5, maxMessageImageBytes: 8, mediaTypes: ["image/jpeg"] },
+    async saveImages() { return [ref]; },
+  };
+  const agent = agentFor("images");
+  const cfg = {
+    baseUrl: INPUT.endpoint, sendIdentityHeaders: true, user: "alice", apiKey: "test", peerId: "dsh", timeoutMs: 1000,
+  };
+  const images = createImageRecall({ get: () => attachments }, () => cfg, overrides.enabled ?? (() => true),
+    (session, type, data) => {
+      assert.equal(session, agent.session);
+      assert.equal(type, "plugin:openviking/images");
+      published.push(data);
+    });
+  const note = images.candidatesFor(agent.session, context);
+  assert.match(note, /ov-images/);
+  const ids = idsFrom(note);
+  assert.equal(ids.length, 2);
+  const finish = async (requested, extra = {}) => {
+    const text = requested ? "Here.\n```ov-images\n" + JSON.stringify(requested) + "\n```" : "Text only.";
+    images.onMessage(agent.session, { turn: 1, message: { content: [{ type: "text", text }] }, ...extra });
+    await images.endTurn({ agent, turn: 1 });
+  };
+  return { agent, images, ids, finish, downloads, published };
+}
+
+test("display is session-scoped, separate from inspecting, and deduplicates repeated IDs", async t => {
+  const { agent, images, ids, finish, downloads, published } = imageHarness(t);
+  const text = "```ov-images\n" + JSON.stringify(ids) + "\n```";
+  const other = agentFor("other");
+  images.onMessage(other.session, { turn: 1, message: { content: [{ type: "text", text }] } });
+  await images.endTurn({ agent: other, turn: 1 });
+  await finish(ids, { interrupted: true });
+  await finish(ids, { message: { content: [{ type: "text", text }, { type: "tool-call" }] } });
+  await finish();
+  assert.deepEqual(published, []);
+  assert.deepEqual(downloads, []);
+  await finish([uri, ids[1], ids[1], "unknown"]);
+  assert.deepEqual(downloads, [secondUri]);
+  assert.deepEqual(published, [{ turn: 1, images: [ref] }]);
+  images.reset(agent.session);
+  await finish(ids);
+  assert.equal(downloads.length, 1);
+});
+
+test("read-only, display-only and read plus display are independent", async t => {
+  const { agent, images, ids, finish, downloads, published } = imageHarness(t);
+  const inspect = () => images.afterTool(
+    { name: "mcp__openviking__read", arguments: { uris: [uri, secondUri] }, agent },
+    { content: [{ type: "text", text: `=== ${uri} ===` }, { type: "image", attachment: ref },
+      { type: "text", text: `=== ${secondUri} ===` }, { type: "text", text: "missing" }] },
+    { kind: "accept" });
+  assert.deepEqual(inspect(), { kind: "accept" });
+  await finish();
+  assert.deepEqual(published, []);
+  inspect();
+  await finish([ids[0]]);
+  assert.deepEqual(downloads, []);
+  assert.deepEqual(published[0].images, [ref]);
+  await finish([ids[0]]);
+  assert.deepEqual(downloads, [uri]);
+});
+
+test("a direct bucket read can supply the first display candidate without a second download", async t => {
+  const { agent, images, ids, finish, downloads, published } = imageHarness(t);
+  images.reset(agent.session);
+  const read = (requested, label) => images.afterTool(
+    { name: "mcp__openviking__read", arguments: { uri: requested }, agent },
+    { content: [{ type: "text", text: "Source: " + label }, { type: "image", attachment: ref }] },
+    { kind: "accept" });
+  assert.deepEqual(read(uri, secondUri), { kind: "accept" });
+  const other = uri.replace("/alice/", "/bob/");
+  assert.deepEqual(read(other, other), { kind: "accept" });
+  assert.deepEqual(read(card, card), { kind: "accept" });
+  const decision = read(uri, uri);
+  assert.deepEqual(idsFrom(decision.additionalContexts[0].content[0].text), [ids[0]]);
+  assert.deepEqual(published, []);
+  await finish([ids[0]]);
+  assert.deepEqual(downloads, []);
+  assert.deepEqual(published[0].images, [ref]);
+});
+
+test("personal resources require a successful read in this turn and cannot trigger downloads", async t => {
+  const { agent, images, finish, downloads, published } = imageHarness(t);
+  const uri = "viking://user/alice/resources/inbox/dashboard.jpg";
+  const read = (url, result) => images.afterTool(
+    { name: "mcp__openviking__read", arguments: { uri: url }, agent },
+    { content: [{ type: "text", text: "Source: " + url }, { type: "image", attachment: ref }], ...result },
+    { kind: "accept" });
+  assert.equal(images.candidatesFor(agent.session, context.replaceAll(secondUri, uri).replaceAll(root, "https://invalid/")), "");
+  assert.deepEqual(read(uri, { isError: true }), { kind: "accept" });
+  assert.deepEqual(read(uri.replace("/alice/", "/bob/")), { kind: "accept" });
+  assert.deepEqual(read(uri.replace("user/alice/", "")), { kind: "accept" });
+  const ids = idsFrom(read(uri).additionalContexts[0].content[0].text);
+  assert.equal(ids.length, 1);
+  await finish(ids);
+  assert.deepEqual(published[0].images, [ref]);
+  await finish(ids);
+  assert.deepEqual(published[1].images, []);
+  assert.deepEqual(downloads, []);
+});
+
+test("display skips unavailable or oversized originals and respects cancellation", async t => {
+  let enabled = true;
+  const { ids, finish, published } = imageHarness(t, { enabled: () => enabled });
+  globalThis.fetch = async url => url.includes("77777777") ? new Response(null, { status: 403 }) : new Response(Buffer.alloc(6));
+  await finish(ids);
+  assert.deepEqual(published[0].images, []);
+  enabled = false;
+  await finish(ids);
+  assert.equal(published.length, 1);
+});
+
+test("a slow download does not discard another image ready at the deadline", async t => {
+  const { ids, finish, published } = imageHarness(t);
+  globalThis.fetch = url => url.includes("77777777") ? new Promise(() => {}) : Promise.resolve(new Response("ok"));
+  const watchdog = setTimeout(() => {}, 2000);
+  try { await finish(ids); } finally { clearTimeout(watchdog); }
+  assert.deepEqual(published[0].images, [ref]);
+});
+
+test("search, find and read share IDs, keep descriptions and require a separate display request", async t => {
+  const agent = agentFor("manual-search");
+  const { images } = imageHarness(t);
+  const card = "viking://user/alice/memories/entities/design/overview.md";
+  const image = "viking://buckets/user/alice/memory/2026/12/23/1111111111111111.png";
+  const other = image.replace(/1{16}/, "2222222222222222");
+  const hit = "- [memory 87%] " + card + " (size=230 bytes)\n    [System overview](" + image + ")";
+  const list = "Found 2 item(s):\n\n" + hit + "\n- [resource 71%] viking://resources/doc\n    [Image](" + other + ")";
   const downloads = [];
   globalThis.fetch = async url => {
-    const { pathname, searchParams } = new URL(url);
-    if (pathname !== "/api/v1/content/download") return Response.json({ status: "ok", result: { rendered } });
-    const id = uris.indexOf(searchParams.get("uri"));
-    downloads.push(id);
-    if (id === 0) await new Promise(resolve => setTimeout(resolve, 20));
-    if (id === 1) return new Response(null, { status: 403 });
-    return new Response(Buffer.alloc([2, 0, 3, 2, 4, 2, 2][id], id));
+    downloads.push(new URL(url).searchParams.get("uri"));
+    return new Response("a");
   };
-  const agent = agentFor("multi-recall");
-  agent.options = { provider: "test", model: "vision" };
-  const decision = await handlers.get("agent/pre-step")({ agent, signal: new AbortController().signal },
-    async () => ({ kind: "enter", messages: [message("Show all diagrams")] }));
-  const [text, ...images] = decision.messages.at(-1).content;
-  // Skip denied, corrupt and over-budget images. Stop downloading after three successes.
-  assert.deepEqual(downloads, [0, 1, 2, 3, 4, 5]);
-  assert.deepEqual(images.map(i => i.attachment.attachmentId), [0, 2, 5].map(id => "sha256:" + String(id).repeat(64)));
-  assert.ok(text.text.includes(`1. ${uris[0]}\n2. ${uris[2]}\n3. ${uris[5]}`));
-});
-
-test("a stalled download cannot discard another image ready at the deadline", async t => {
-  const deadline = new AbortController();
-  const root = "viking://buckets/user/alice/memory/2026/12/23";
-  const context = [
-    "<openviking-context>",
-    '<memory uri="viking://user/alice/memories/entities/diagram.md">',
-    `[slow](${root}/1111111111111111.png) [ready](${root}/2222222222222222.png)`,
-    "</memory>",
-    "</openviking-context>",
-  ].join("\n");
-  const services = {
-    llm: { async resolveModelInfo() { return { inputModalities: ["image"] }; } },
-    attachments: {
-      imageLimits: { maxImagesPerMessage: 2, maxImageBytes: 10, maxMessageImageBytes: 20, mediaTypes: ["image/png"] },
-      async saveImages() {
-        setImmediate(() => deadline.abort());
-        return [{ attachmentId: "ready" }];
-      },
-    },
-  };
-  t.mock.method(globalThis, "fetch", url =>
-    url.includes("1111111111111111") ? new Promise(() => {}) : Promise.resolve(new Response("ready")));
-  const agent = agentFor("deadline");
-  agent.options = { provider: "test", model: "vision" };
-  const result = await collectRecallImages({ get: key => services[key] }, agent, { baseUrl: INPUT.endpoint }, context, deadline.signal);
-  assert.deepEqual(result.map(image => image.attachment.attachmentId), ["ready"]);
-});
-
-test("unavailable or unrelated images leave text recall intact", async t => {
-  const uri = "viking://buckets/user/alice/memory/2026/12/23/d82a13df36cd8e84.jpg";
-  const card = '<memory uri="viking://user/alice/memories/entities/diagram.md" detail="abstract">';
-  let downloads = 0, saves = 0;
-  const { handlers } = setup(t, { mcpEnabled: false, timeoutMs: 1000 }, {
-    attachments: {
-      imageLimits: { maxImagesPerMessage: 1, maxImageBytes: 4, maxMessageImageBytes: 8, mediaTypes: ["image/jpeg"] },
-      async saveImages() { saves++; throw new Error("invalid image"); },
-    },
-    llm: { async resolveModelInfo(_, model) {
-      if (model === "slow") return new Promise(() => {});
-      return { inputModalities: model === "text" ? ["text"] : ["image", "text"] };
-    } },
-  });
-  const enter = async () => ({ kind: "enter", messages: [message("Find my diagram")] });
-  const check = async (model, link, response) => {
-    const agent = agentFor("fallback-" + model);
-    agent.options = { provider: "provider", model };
-    globalThis.fetch = async url => {
-      if (new URL(url).pathname === "/api/v1/content/download") {
-        downloads++;
-        return response;
-      }
-      const rendered = [card, `Diagram [Image](${link})`, "</memory>"].join("\n");
-      return Response.json({ status: "ok", result: { rendered } });
-    };
-    const decision = await handlers.get("agent/pre-step")({ agent, signal: new AbortController().signal }, enter);
-    const { content } = decision.messages.at(-1);
-    assert.deepEqual(content.map(part => part.type), ["text"]);
-    assert.ok(content[0].text.includes(link));
-    assert.ok(!content[0].text.includes("images are attached"));
-  };
-  await check("text", uri);
-  await check("foreign", uri.replace("/alice/", "/bob/"));
-  await check("external", "https://example.org/diagram.jpg");
-  // Keep the event loop alive while the adapter ignores the unref'ed abort timer.
-  const watchdog = setTimeout(() => {}, 2000);
-  try { await check("slow", uri); } finally { clearTimeout(watchdog); }
-  assert.equal(downloads, 0);
-  await check("denied", uri, new Response(null, { status: 403 }));
-  await check("oversized", uri, new Response(Buffer.alloc(5)));
-  assert.equal(saves, 0);
-  await check("invalid", uri, new Response(Buffer.alloc(3)));
-  assert.equal(downloads, 3);
-  assert.equal(saves, 1);
+  async function collect(name, args, text, decision = { kind: "accept" }) {
+    const result = { content: [{ type: "text", text }] };
+    const out = images.afterTool({ agent, name, arguments: args }, result, decision);
+    assert.equal(result.content[0].text, text);
+    const msg = out.additionalContexts?.at(-1);
+    if (!msg) return [];
+    assert.equal(msg.source.kind, "plugin:openviking-memory");
+    assert.match(msg.content[0].text, /ambiguous\/missing descriptions/);
+    return idsFrom(msg.content[0].text);
+  }
+  const ids = await collect("mcp__openviking__find", {}, list);
+  assert.equal(ids.length, 1);
+  assert.deepEqual(await collect("mcp__openviking__search", { mode: "list" }, list), ids);
+  assert.deepEqual(await collect("mcp__openviking__read", { uri: card }, "[Image](" + image + ")"), ids);
+  const both = await collect("mcp__openviking__read", { uris: [card, card + "2"] },
+    "=== " + card + " ===\n[Image](" + image + ")\n\n=== " + card + "2 ===\n[Image](" + other + ")");
+  assert.deepEqual(both.slice(0, 1), ids);
+  assert.equal(both.length, 2);
+  assert.deepEqual(await collect("mcp__other__find", {}, list), []);
+  assert.deepEqual(await collect("mcp__openviking__find", {}, list, { kind: "block" }), []);
+  assert.deepEqual(await collect("mcp__openviking__find", {}, list.replace("/alice/memories", "/bob/memories")), []);
+  assert.deepEqual(await collect("mcp__openviking__find", {}, list, { kind: "accept", content: [] }), []);
+  assert.deepEqual(downloads, []);
 });
 
 test("an older DSH gets one unsupported line and nothing else", async t => {

@@ -56,8 +56,14 @@
     "test": "node --test *.test.mjs",
     "prepublishOnly": "npm run prepack && npm run check && npm test"
   },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-session-store": {
+      "optional": true
+    }
+  },
   "peerDependencies": {
     "@deepseek-ai/dsh-llm": ">=0.1.7-rc.2 <1.0.0-0",
+    "@deepseek-ai/dsh-session-store": ">=0.1.7-rc.2 <1.0.0-0",
     "@deepseek-ai/dsh-mcp-client": ">=0.1.7-rc.2 <1.0.0-0",
     "@deepseek-ai/dsh-skill-filesystem": ">=0.1.7-rc.2 <1.0.0-0"
   },
