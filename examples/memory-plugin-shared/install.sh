@@ -87,7 +87,7 @@
 #   cli        npm install -g @openviking/cli: ov in npm's global bin directory,
 #              or in ~/.local/bin when that needs sudo
 # Cursor, TRAE, TRAE CN, ZCode, Antigravity, GitHub Copilot and MiniMax Code run their hooks from
-# ~/.openviking/agent-integrations, where Kimi Code keeps its uninstall helper and
+# ~/.openviking/agent-integrations, where Kimi Code keeps its install helper and
 # CodeBuddy Code and Qoder CLI their managed marketplaces.
 # The plugin bundle is unpacked to ~/.openviking/memory-plugin-marketplace when
 # a harness installs from it.
@@ -99,11 +99,14 @@
 # check fails. The docs site holds the latest release only, so there the answer
 # names it.
 #
-# Uninstall: Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI,
-# GitHub Copilot and MiniMax Code with
+# Uninstall: every harness above, with
 #   curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness <list>
-# The other harnesses with the commands the install prints at the end, such as
-#   claude plugin uninstall openviking-memory@openviking && claude plugin marketplace remove openviking
+# Without --yes and --harness it asks, with the harnesses that have OpenViking
+# preselected. It lists what it removes before removing it. The CLI is removed
+# only when selected (cli). A harness it cannot finish, such as one whose own
+# CLI is missing, does not stop the others: the command to finish it is printed
+# and the exit status is 1. Once no agent has the plugin, the installer's and the
+# plugins' own files under ~/.openviking go too; ovcli.conf, data and logs stay.
 #
 # Optional check (needs github.com; the install does not): the docs site
 # publishes this script and the core on every change to the main branch as

@@ -221,6 +221,9 @@ test("a Claude-format wrapper sharing Claude Code's config keeps the URL marketp
       `plugin marketplace add ${marketplaceUrl}`,
     ]);
     assert.equal(JSON.parse(readFileSync(join(fake, "marketplaces.json"), "utf8"))[0].path, marketplaceUrl);
+    // What a later uninstall finds the wrapper by.
+    const record = join(home, ".openviking", "agent-integrations", "custom-commands.json");
+    assert.deepEqual(JSON.parse(readFileSync(record, "utf8")), { claude: ["claude-wrap"] });
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
