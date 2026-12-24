@@ -428,6 +428,9 @@ export function createPiDriver({ config, logger, host, timeouts, probe, isolatio
       return applied;
     },
 
+    // Pi answers from the models.json it read at start.
+    modelsAtLaunch: true,
+
     // Null, the catalogue as it was, when Pi cannot say now.
     async listModels() {
       const response = await rpc(link, { type: 'get_available_models' }).catch((error) => {

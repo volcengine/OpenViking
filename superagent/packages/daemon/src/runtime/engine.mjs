@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { assembleConversationPolicy, policyHashOf } from '../conversation-policy.mjs';
 import { safeError as safe } from '../logger.mjs';
+import { findExecutable } from '../platform/index.mjs';
 import { compatibleModelEffort, currentModelEntry, getRuntimeDefinition } from '../runtime-catalog.mjs';
 import { deliveryItem, receiptIds, unstartedInfo, withFailure, withReceiptIds } from '../runtime-input.mjs';
 import { RuntimeProcess, probeProcess } from './runtime-process.mjs';
@@ -15,6 +17,8 @@ const START_STABILITY_MS = 250;
 const CONTROL_TIMEOUT_MS = 15_000;
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_CAP_MS = 30_000;
+// One use of a settings card refreshes the model list several times.
+const MODELS_FRESH_MS = 30_000;
 
 // A live turn is { prompt, steers, acknowledged, cancelling }: the prompt that
 // opened it and the steers written into it since, each { prompt, taken }, where
@@ -45,6 +49,17 @@ function frameTrace(file, runtime, logger, authorityToken) {
       logger.warn('runtime_trace_failed', { runtime, error: safe(error) });
     }
   };
+}
+
+// Which file a launch of `command` runs now: an upgrade of the CLI changes it.
+// Null while there is none, as in the middle of an upgrade.
+function installedCli({ command, env }) {
+  try {
+    const file = fs.realpathSync(path.isAbsolute(command) ? command : findExecutable(command, env));
+    return `${file}:${fs.statSync(file).mtimeMs}`;
+  } catch {
+    return null;
+  }
 }
 
 // What a turn-end callback reports for `items`.
@@ -94,6 +109,8 @@ function outcomeOf(items, error = null) {
  *   process cannot take them, only a launch can; the engine gives the session a new process
  * @property {boolean} [clearsEffort=false] an empty effort resets the native override
  * @property {() => boolean} [needsReload] profile changed; applySettings returns null to relaunch
+ * @property {boolean} [modelsAtLaunch=false]  the CLI reads its models only when it starts, so a
+ *   refresh of the list takes a new process
  * @property {() => Promise<object[]|null>} listModels  contract.mjs ModelEntry; null: nothing
  *   newer than the session's `models`
  * @property {(body: string, turn: TurnHandle) => void} prompt  starts a turn. Never throws: a
@@ -221,6 +238,8 @@ export class SessionRuntime {
 
     this.phase = 'new';
     this.process = null;
+    // The process's command line, the file it ran and when.
+    this.launched = null;
     this.queue = [];
     this.turn = null;
     this.backoffMs = this.reconnectBaseMs;
@@ -282,12 +301,19 @@ export class SessionRuntime {
   }
 
   async listModels() {
-    if (this.phase === 'idle' && this.driver.needsReload?.()) {
-      this._gate();
-      await this.applying;
-    }
+    if (this.phase === 'idle' && this._modelsStale()) this._gate({ relaunch: true });
+    if (this.applying) await this.applying;
     if (this._connected()) this.models = await this.driver.listModels() ?? this.models;
     return this.models;
+  }
+
+  // Whether only a new process can say what the CLI offers now.
+  _modelsStale() {
+    const { command, env, cli, at } = this.launched;
+    const installed = installedCli({ command, env });
+    return Boolean(this.driver.needsReload?.())
+      || (installed !== null && installed !== cli)
+      || Boolean(this.driver.modelsAtLaunch && Date.now() - at > MODELS_FRESH_MS);
   }
 
   // ---- connecting ------------------------------------------------------------
@@ -368,7 +394,11 @@ export class SessionRuntime {
     let opened;
     try {
       await runtimeProcess.start(
-        (dir) => this.driver.launch({ dir, resume, ...params }),
+        (dir) => {
+          const launch = this.driver.launch({ dir, resume, ...params });
+          this.launched = { ...launch, cli: installedCli(launch), at: Date.now() };
+          return launch;
+        },
         async () => { opened = await this._handshake(runtimeProcess, resume, params); },
       );
     } catch (error) {
@@ -552,9 +582,10 @@ export class SessionRuntime {
   // `applying`: the turn that waits gets the settings first. Fallback 4: when
   // they cannot be applied, the inputs waiting behind them fail with that
   // error; the request stays, and the next input tries again.
-  _gate() {
+  _gate({ relaunch = false } = {}) {
     this.phase = 'applying';
-    this.applying = this._applyTarget().then((applied) => applied || this._relaunch()).catch((error) => {
+    this.applying = (relaunch ? this._relaunch()
+      : this._applyTarget().then((applied) => applied || this._relaunch())).catch((error) => {
       this.logger.warn(`${this.runtime}_settings_update_failed`, { error: safe(error) });
       this._failInputs(this.queue.splice(0), error);
     }).then(() => {
