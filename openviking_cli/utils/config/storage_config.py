@@ -14,14 +14,12 @@ from pydantic import (
 from openviking_cli.utils.logger import get_logger
 
 from .agfs_config import AGFSConfig
-from .meta_store_config import MetaStoreConfig
+from .meta_store_config import MetaStoreConfig, reject_legacy_meta_store_config
 from .parse_output_config import ParseOutputConfig
 from .transaction_config import TransactionConfig
 from .vectordb_config import VectorDBBackendConfig
 
 logger = get_logger(__name__)
-
-_DOMAIN_STORES = ("task_store", "watch_store", "compile_store")
 
 
 class TaskStoreConfig(BaseModel):
@@ -150,25 +148,13 @@ class StorageConfig(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def warn_legacy_store_configs(cls, data: Any) -> Any:
-        if isinstance(data, dict) and data.get("meta_store") is None:
-            legacy = [f"storage.{name}" for name in _DOMAIN_STORES if name in data]
-            if legacy:
-                logger.error(
-                    "legacy metadata store configuration (%s) is deprecated and will be "
-                    "removed in the next version; use storage.meta_store instead",
-                    ", ".join(legacy),
-                )
+    def reject_legacy_store_configs(cls, data: Any) -> Any:
+        reject_legacy_meta_store_config(data)
         return data
 
     @model_validator(mode="after")
     def resolve_paths(self):
         """Normalize storage paths and map legacy transaction settings into native pathlock config."""
-        if self.meta_store is not None and self.model_fields_set.intersection(_DOMAIN_STORES):
-            raise ValueError(
-                "storage.meta_store cannot be combined with task_store, watch_store, "
-                "or compile_store"
-            )
         if "lock_timeout" in self.transaction.model_fields_set:
             logger.info(
                 "'transaction.lock_timeout' is deprecated and ignored. The runtime wait timeout is fixed at 0.0 seconds.",
@@ -320,7 +306,6 @@ class StorageConfig(BaseModel):
     @model_serializer(mode="wrap")
     def _serialize_storage(self, handler):
         data = handler(self)
-        if self.meta_store is not None:
-            for field in _DOMAIN_STORES:
-                data.pop(field, None)
+        for field in ("task_store", "watch_store", "compile_store"):
+            data.pop(field, None)
         return data

@@ -132,8 +132,11 @@ def test_postgres_metadata_and_deployment_ddl_share_index_definitions(table_name
 
 
 def test_configuration_builds_postgres_watch_store(tmp_path):
+    params = dict(PARAMS)
+    params["encryption_key"] = params.pop("credential_encryption_key")
     config = StorageConfig(
-        workspace=str(tmp_path), watch_store={"provider": " PostgreS ", "params": PARAMS}
+        workspace=str(tmp_path),
+        meta_store={"provider": " PostgreS ", "params": params},
     )
     store = config.build_watch_store(service_name="deployment", viking_fs=None)
     assert isinstance(store, PostgresWatchStore)

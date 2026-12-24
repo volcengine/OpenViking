@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from openviking.resource.watch_store_sqlite import SQLiteWatchStore
 from openviking.resource.watch_types import WatchPatch, WatchRunResult, WatchTask
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
-from openviking_cli.utils.config.storage_config import StorageConfig, WatchStoreConfig
+from openviking_cli.utils.config.storage_config import WatchStoreConfig
 from tests.resource.test_watch_process import probe
 from tests.resource.test_watch_store import CONNECTOR_AUTH, ENCRYPTION_KEY, OWNER, create
 
@@ -131,9 +131,9 @@ def test_config_uses_workspace_default_without_redis(tmp_path):
         {
             "storage": {
                 "workspace": str(tmp_path),
-                "watch_store": {
+                "meta_store": {
                     "provider": " SQLite ",
-                    "params": {"credential_encryption_key": ENCRYPTION_KEY},
+                    "params": {"encryption_key": ENCRYPTION_KEY},
                 },
             }
         }
@@ -143,19 +143,7 @@ def test_config_uses_workspace_default_without_redis(tmp_path):
     assert store.provider == "sqlite"
     assert store._url.database == str(tmp_path / "_system" / "watch" / "watch.db")
     override = tmp_path / "local" / "override.db"
-    config = StorageConfig(
-        workspace=str(tmp_path),
-        watch_store={
-            "provider": "sqlite",
-            "params": {
-                "path": str(override),
-                "credential_encryption_key": ENCRYPTION_KEY,
-            },
-        },
-    )
-    assert config.build_watch_store(
-        service_name="sqlite-watch", viking_fs=None
-    )._url.database == str(override)
+    assert make_store(override)._url.database == str(override)
 
 
 @pytest.mark.parametrize(
@@ -176,9 +164,9 @@ def test_config_rejects_invalid_sqlite_parameters(params):
 
 
 def test_config_requires_encryption_key(tmp_path):
-    with pytest.raises(ValueError, match="credential_encryption_key"):
+    with pytest.raises(ValueError, match="encryption_key"):
         OpenVikingConfig.from_dict(
-            {"storage": {"workspace": str(tmp_path), "watch_store": {"provider": "sqlite"}}}
+            {"storage": {"workspace": str(tmp_path), "meta_store": {"provider": "sqlite"}}}
         )
 
 

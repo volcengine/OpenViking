@@ -11,6 +11,102 @@ from openviking.server.config import (
     load_bot_gateway_token,
     load_server_config,
 )
+from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
+
+
+@pytest.fixture(params=["server", "openviking"])
+def metadata_config_loader(request, tmp_path):
+    def load(data):
+        if request.param == "openviking":
+            return OpenVikingConfig.from_dict(data)
+        path = tmp_path / "ov.conf"
+        path.write_text(json.dumps(data))
+        return load_server_config(str(path))
+
+    return load
+
+
+@pytest.mark.parametrize("field", ["task_store", "watch_store", "compile_store"])
+@pytest.mark.parametrize(
+    "value", [None, {}, {"provider": "mysql", "params": {"password": "legacy-private-password"}}]
+)
+@pytest.mark.parametrize("unified", [False, True])
+def test_metadata_loaders_reject_explicit_legacy_stores(
+    metadata_config_loader, field, value, unified
+):
+    storage = {field: value}
+    if unified:
+        storage["meta_store"] = {"provider": "file"}
+    with pytest.raises(ValueError) as error:
+        metadata_config_loader({"storage": storage})
+    message = str(error.value)
+    assert f"storage.{field}" in message
+    assert "no longer supported" in message
+    assert "configure storage.meta_store instead" in message
+    assert "legacy-private-password" not in message
+
+
+@pytest.mark.parametrize(
+    "provider",
+    [
+        None,
+        "",
+        "file",
+        "sqlite",
+        "mysql",
+        "postgres",
+        "http",
+        "redis_mysql",
+        "redis_postgres",
+        "unknown",
+    ],
+)
+def test_metadata_loaders_reject_legacy_account_provider(metadata_config_loader, provider):
+    with pytest.raises(ValueError, match=r"server\.account_store\.provider.*storage\.meta_store"):
+        metadata_config_loader({"server": {"account_store": {"provider": provider}}})
+
+
+@pytest.mark.parametrize(
+    "field", ["path", "host", "password", "credential_encryption_key", "mysql", "postgres", "cache"]
+)
+def test_metadata_loaders_reject_legacy_account_backend_params(metadata_config_loader, field):
+    with pytest.raises(ValueError) as error:
+        metadata_config_loader(
+            {"server": {"account_store": {"params": {field: "legacy-private-value"}}}}
+        )
+    assert f"server.account_store.params.{field}" in str(error.value)
+    assert "configure storage.meta_store instead" in str(error.value)
+    assert "legacy-private-value" not in str(error.value)
+
+
+@pytest.mark.parametrize("unified", [False, True])
+def test_metadata_loaders_preserve_account_file_policy(metadata_config_loader, tmp_path, unified):
+    data = {
+        "storage": {"workspace": str(tmp_path)},
+        "server": {
+            "account_store": {
+                "bootstrap_default_account": False,
+                "params": {
+                    "read_only": True,
+                    "watch_enabled": False,
+                    "watch_interval_seconds": 12,
+                },
+            }
+        },
+    }
+    if unified:
+        data["storage"]["meta_store"] = {"provider": "file"}
+    config = metadata_config_loader(data)
+    if isinstance(config, ServerConfig):
+        assert config.account_store.provider == "file"
+        assert not config.account_store.bootstrap_default_account
+        assert config.account_store.params == data["server"]["account_store"]["params"]
+    else:
+        serialized = config.to_dict()
+        assert not {"task_store", "watch_store", "compile_store"} & serialized["storage"].keys()
+        assert (
+            OpenVikingConfig.from_dict(serialized).storage.meta_store == config.storage.meta_store
+        )
 
 
 def test_load_server_config_ignores_unknown_fields(tmp_path):

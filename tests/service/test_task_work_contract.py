@@ -20,7 +20,6 @@ from openviking.service.task.store_base import WorkRegistration
 from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskTracker
 from openviking_cli.exceptions import FailedPreconditionError
-from openviking_cli.utils.config.storage_config import StorageConfig
 from tests.storage.test_transfer_merge_binding import binding_fs as binding_fs
 from tests.test_task_tracker import _FakeAgfs
 
@@ -1104,18 +1103,10 @@ async def test_relational_requeue_and_concurrent_completion_are_durable(
     sqlalchemy, store_class, params, schema_names = _relational_backend(provider, tmp_path)
     from openviking.service.task.store_sql import SQLTaskWorkStore
 
-    config = StorageConfig.model_validate(
-        {
-            "task_store": {
-                "provider": provider,
-                "params": {**params, "service_name": "contract-main"},
-            }
-        }
-    )
-    writer = config.build_task_tracker(None)
+    writer = TaskTracker(store_class(params={**params, "service_name": "contract-main"}))
     second = store_class(params=params, service_name="contract-main")
     observer = TaskTracker(second)
-    isolated = config.build_task_tracker(None, service_name="contract-isolated")
+    isolated = TaskTracker(store_class(params=params, service_name="contract-isolated"))
     first, isolated_store = writer._store, isolated._store
     assert isinstance(first, SQLTaskWorkStore)
     assert isinstance(isolated_store, SQLTaskWorkStore)

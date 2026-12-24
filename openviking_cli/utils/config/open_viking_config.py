@@ -37,6 +37,7 @@ from .grep_config import GrepConfig
 from .ingest_config import IngestConfig
 from .log_config import LogConfig
 from .memory_config import MemoryConfig
+from .meta_store_config import reject_legacy_meta_store_config
 from .oauth_config import OAuthConfig
 from .openviking_gateway_config import EmbeddedGatewayConfig
 from .parser_config import (
@@ -697,6 +698,7 @@ class OpenVikingConfig(BaseModel):
         try:
             # Make a copy to avoid modifying the original
             config_copy = config.copy()
+            reject_legacy_meta_store_config(config_copy.get("storage"), config_copy.get("server"))
             expiry = config_copy.get("expiry")
             if isinstance(expiry, dict) and "redis" in expiry:
                 raise ValueError("expiry.redis is no longer supported; use expiry.cache.instance")

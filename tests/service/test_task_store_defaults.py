@@ -76,11 +76,14 @@ def test_explicit_backend_skips_detection(tmp_path, monkeypatch, provider):
     monkeypatch.setattr(FileTaskWorkStore, "has_task_store", unexpected_detection)
     monkeypatch.setattr(task_store_mysql, "MySQLTaskWorkStore", FakeSQLStore)
     monkeypatch.setattr(task_store_postgres, "PostgresTaskWorkStore", FakeSQLStore)
+    params = {"encryption_key": "a" * 43 + "="} if provider != "file" else {}
+    if provider in {"mysql", "postgres"}:
+        params.update({"host": "localhost", "user": "test", "password": "test", "database": "test"})
     config = StorageConfig(
-        workspace=str(tmp_path), task_store={"provider": f" {provider.upper()} "}
+        workspace=str(tmp_path),
+        meta_store={"provider": f" {provider.upper()} ", "params": params},
     )
-    assert config.task_store.provider == provider
-    assert config.task_store.model_fields_set == {"provider"}
+    assert config.meta_store.provider == provider
     store = config.build_task_tracker(None)._store
     expected = {
         "file": FileTaskWorkStore,
