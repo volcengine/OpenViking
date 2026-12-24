@@ -144,7 +144,7 @@ function fakeChild({ behavior = {} } = {}) {
   return child;
 }
 
-function clientHarness(t, { behaviors = [{}], recycleSealedSessions, timeouts = {} } = {}) {
+function clientHarness(t, { behaviors = [{}], recycleSealedSessions, recycleIdleMs, timeouts = {} } = {}) {
   const spawned = [];
   const losses = [];
   const client = new DshSessionClient({
@@ -159,6 +159,7 @@ function clientHarness(t, { behaviors = [{}], recycleSealedSessions, timeouts = 
       return child;
     },
     ...(recycleSealedSessions === undefined ? {} : { recycleSealedSessions }),
+    ...(recycleIdleMs === undefined ? {} : { recycleIdleMs }),
   });
   client.onConnectionLost((error) => losses.push(error));
   t.after(async () => { await client.stop({ graceMs: 20 }).catch(() => {}); });
@@ -249,25 +250,21 @@ describe('client lifecycle (CL)', () => {
     assert.equal(spawned.length, 2);
   });
 
-  it('CL6: a lease handed out as the recycle commits keeps the process alive', async (t) => {
-    const { client, spawned } = clientHarness(t, { recycleSealedSessions: 0, behaviors: [{}, {}] });
+  it('CL6: an open but idle lease no longer holds the process', async (t) => {
+    const { client, spawned } = clientHarness(t, { recycleSealedSessions: 1, behaviors: [{}, {}] });
     await client.start();
-    const seed = client.lease(bindSpec());
-    const releasing = seed.release();
-    const fresh = client.lease(bindSpec());
-    assert.equal(fresh.state, 'new', 'the client still reported running');
-    await releasing;
-    await delay(30);
-    assert.equal(fresh.state, 'new', 'the recycle did not settle a lease handed out before it stopped');
-    assert.equal(client.stateName, 'running', 'the live lease kept the process');
-    assert.equal(client.sessionCount, 1);
-    assert.equal(spawned.length, 1, 'no process was recycled while a lease was live');
-    // The next idle boundary does recycle.
-    await fresh.release();
+    const live = client.lease(bindSpec());
+    await live.open();
+    const seeded = client.lease(bindSpec());
+    await seeded.release();
     await delay(120);
-    assert.equal(client.stateName, 'running');
-    assert.equal(spawned.length, 2, 'the idle boundary recycles after the lease is released');
-    assert.equal(client.sessionCount, 0);
+    assert.equal(spawned.length, 2, 'the idle boundary recycles with a session still leased');
+    assert.equal(live.state, 'lost', 'the lease the stop settled is reported as gone');
+    // Its session is not lost: a new lease resumes it on the new process by id.
+    const again = client.lease(bindSpec());
+    const resumed = await again.resume(live.sessionId);
+    assert.equal(resumed.sessionId, live.sessionId);
+    assert.equal(client.sessionCount, 1);
   });
 
   it('BOUNDARY CL7: releasing a never-bound lease counts as a sealed resident session', async (t) => {
@@ -282,19 +279,74 @@ describe('client lifecycle (CL)', () => {
       'no release request was sent');
   });
 
-  it('CL8: the recycle decision requires an idle boundary (no live lease)', async (t) => {
+  it('CL8: a turn in flight holds the process; its end opens the boundary', async (t) => {
     const { client, spawned } = clientHarness(t, { recycleSealedSessions: 1, behaviors: [{}, {}] });
     await client.start();
     const live = client.lease(bindSpec());
     await live.open();
+    live.noteTurnStart();
     const sealed = client.lease(bindSpec());
     await sealed.release();
-    await tick();
-    assert.equal(client.stateName, 'running');
-    assert.equal(spawned.length, 1, 'a live lease holds the process');
-    await live.release();
+    await delay(60);
+    assert.equal(spawned.length, 1, 'a turn in flight holds the process');
+    live.takeEventsLost(); // the turn's outcome was taken: nothing is in flight
     await delay(120);
-    assert.equal(spawned.length, 2, 'the idle boundary recycles once no lease is live');
+    assert.equal(spawned.length, 2, 'the boundary opens once the turn has ended');
+    assert.equal(live.state, 'lost');
+  });
+
+  it('CL11: a recycle does not wait for the wire to drain, and the caller retries', async (t) => {
+    const { client, spawned } = clientHarness(t, {
+      recycleSealedSessions: 1,
+      behaviors: [{
+        onFrame: (frame) => {
+          // A control request the process never answers: it is on the wire when
+          // the boundary is crossed.
+          if (frame.method === 'session/prompt') return true;
+          return false;
+        },
+      }, {}],
+    });
+    await client.start();
+    const busy = client.lease(bindSpec());
+    await busy.open();
+    const call = busy.request('session/prompt', { contentBlocks: [{ type: 'text', text: 'x' }] })
+      .then(() => null, error => error);
+    await delay(50);
+    assert.equal(client.peer.pending.size, 1, 'the request is waiting for its answer');
+    const seed = client.lease(bindSpec());
+    await seed.release();
+    await delay(150);
+    assert.equal(spawned.length, 2, 'a busy wire does not keep the process resident for ever');
+    const cut = await call;
+    assert.equal(cut?.code, DSH_ERROR_CODES.connectionLost,
+      'the cut request is the loss the caller already retries');
+  });
+
+  it('CL9: a recycle reports a replacement, never a connection loss', async (t) => {
+    const { client, losses } = clientHarness(t, { recycleSealedSessions: 1, behaviors: [{}, {}] });
+    const replaced = [];
+    client.onProcessReplaced(() => replaced.push(true));
+    await client.start();
+    const seed = client.lease(bindSpec());
+    await seed.release();
+    await delay(120);
+    assert.deepEqual(replaced, [true], 'the recycle told the owners it replaced the process');
+    assert.deepEqual(losses, [], 'a deliberate recycle is not a loss');
+  });
+
+  it('CL10: a process idle past the window is recycled below the sealed count', async (t) => {
+    const { client, spawned } = clientHarness(t, {
+      recycleSealedSessions: 100, recycleIdleMs: 60, behaviors: [{}, {}],
+    });
+    await client.start();
+    const lease = client.lease(bindSpec());
+    await lease.open();
+    await delay(250);
+    assert.equal(spawned.length, 2, 'the idle window recycled the process');
+    assert.equal(client.child, spawned[1], 'the process is the replacement');
+    assert.equal(lease.state, 'lost');
+    assert.equal(client.sealedCount, 0, 'the replacement starts with no remnants');
   });
 });
 

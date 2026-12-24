@@ -35,6 +35,7 @@ function fixture() {
     dshHomeMode: 'isolated',
     dshStartTimeoutMs: 12_345,
     dshRecycleSealedSessions: 7,
+    dshRecycleIdleMs: 90_000,
     dshWorkerConcurrency: 0,
     dshSkillRoots: ['workspace-dsh', 'data-dsh'],
   };
@@ -68,6 +69,7 @@ describe('the daemon owns one native DSH process', { concurrency: false }, () =>
         delete process.env.PERSONAL_AGENT_AUTHORITY;
       }
       assert.equal(client.recycleSealedSessions, 7, 'the D3 threshold comes from config');
+      assert.equal(client.recycleIdleMs, 90_000, 'the idle window comes from config too');
       assert.equal(client.timeouts.startTimeoutMs, 12_345);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });

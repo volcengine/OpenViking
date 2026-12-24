@@ -335,6 +335,33 @@ test('the lease transport routes frames and notifications through one session', 
 // a caller-supplied id. The daemon's `ovsa/session/bind` sits in front of it
 // (R2's bridge); this case pins the arguments and the native session call, so a
 // profile rename or a launch regression fails here.
+test('a process replaced at an idle boundary ends the router transport and its session is resumed by id', async t => {
+  const { client, spec } = fixture(t, { recycleSealedSessions: 1 });
+  await client.start();
+  const transport = new DshLeaseTransport(client);
+  const exited = [];
+  transport.onExit = error => exited.push(error);
+  await transport.start(() => ({ lease: { spec, resumeSessionId: null } }), async () => {});
+  const sessionId = transport.sessionId;
+
+  // A session released while this lease is idle (no turn in flight) crosses the
+  // threshold, so the client replaces the process under the transport.
+  const spare = client.lease(spec);
+  await spare.open();
+  await spare.release();
+  await waitFor(() => exited.length === 1, { label: 'the transport exit' });
+  assert.equal(transport.running, false, 'the transport does not go on using a replaced process');
+  assert.equal(transport.sessionId, sessionId);
+
+  // The next turn opens a transport on the new process and resumes that id.
+  const next = new DshLeaseTransport(client);
+  await next.start(() => ({ lease: { spec, resumeSessionId: sessionId } }), async () => {});
+  assert.equal(next.sessionId, sessionId);
+  assert.equal(next.running, true);
+  await next.stop();
+  await client.stop();
+});
+
 test('real 0.3.0 accepts the profile, the overlay, and a caller-chosen session id', {
   skip: realDsh.ok ? false : realDsh.reason, timeout: 120_000,
 }, async (t) => {

@@ -56,6 +56,7 @@ function fakeClient({ prompt = null, wait = null, consumePrompt = true, holdCanc
         authority: spec.authority,
         state: 'new',
         calls: [],
+        resumes: [],
         authorityUpdates: [],
         notifications: new Set(),
         releases: 0,
@@ -75,6 +76,7 @@ function fakeClient({ prompt = null, wait = null, consumePrompt = true, holdCanc
           return { sessionId: lease.sessionId, cwd: spec.cwd };
         },
         async resume(sessionId) {
+          lease.resumes.push(sessionId);
           lease.sessionId = sessionId;
           if (client.failResume) { lease.state = 'failed'; throw client.failResume; }
           lease.state = 'open';
@@ -165,6 +167,19 @@ function fakeClient({ prompt = null, wait = null, consumePrompt = true, holdCanc
     onConnectionLost(fn) {
       client.lostHandlers.add(fn);
       return () => client.lostHandlers.delete(fn);
+    },
+    replacedHandlers: new Set(),
+    onProcessReplaced(fn) {
+      client.replacedHandlers.add(fn);
+      return () => client.replacedHandlers.delete(fn);
+    },
+    // The client replaced its process at an idle boundary: the leases are gone,
+    // the sessions stay recorded.
+    replace() {
+      for (const lease of client.leases) {
+        if (lease.state === 'open' || lease.state === 'new' || lease.state === 'opening') lease.state = 'lost';
+      }
+      for (const fn of client.replacedHandlers) fn();
     },
     lose(message) {
       const error = lostError(message);
@@ -540,6 +555,27 @@ describe('DshWorkerPool', () => {
     assert.equal(client.leases[0].state, 'open');
     assert.deepEqual(calls(client.leases[0], 'session/prompt').map((call) => call.params.contentBlocks),
       [[{ type: 'text', text: 'again' }]]);
+  });
+
+  it('re-leases a task session by its ledger id after the process was replaced', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient();
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    const first = await pool.start({ task: task({ turns: 2 }), prompt: 'one', authority: 'tok',
+      policy: 'P', model: null, effort: null }).done;
+    assert.equal(first.error, null);
+    const session = first.nativeSession;
+    assert.equal(pool.book.entry(taskScope('t1'), 't1')?.lease.state, 'open', 'the worker keeps its lease');
+
+    client.replace(); // the client recycled the process under an idle boundary
+    assert.equal(pool.book.entry(taskScope('t1'), 't1'), null, 'the dead lease is not kept');
+
+    const next = await pool.start({ task: task({ native_session: session, turns: 3 }), prompt: 'two',
+      authority: 'tok', policy: 'P', model: null, effort: null }).done;
+    assert.equal(next.error, null);
+    assert.equal(client.leases.length, 2, 'the next turn leases the new process');
+    assert.deepEqual(client.leases[1].resumes, [session], 'and resumes the recorded session by id');
   });
 
   it('turns a swept session into a fresh start rather than a failed task', async (t) => {

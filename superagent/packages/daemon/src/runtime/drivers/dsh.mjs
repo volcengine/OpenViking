@@ -92,6 +92,12 @@ export class DshLeaseTransport {
     this.lease = this.entry?.lease ?? client.lease(spec.spec);
     this.unsubscribeLost = typeof client.onConnectionLost === 'function'
       ? client.onConnectionLost(error => this._exit(error)) : null;
+    // A deliberate replacement (the idle recycle) ends this transport the same
+    // way: the engine reconnects on the next turn and resumes the session it
+    // recorded in its ledger.
+    this.unsubscribeReplaced = typeof client.onProcessReplaced === 'function'
+      ? client.onProcessReplaced(() => this._exit(new Error('dsh process was recycled at an idle boundary')))
+      : null;
     this.lease.onNotification(frame => this._emit(frame));
     try {
       const opened = spec.resumeSessionId
@@ -188,6 +194,8 @@ export class DshLeaseTransport {
     this.state = 'ended';
     this.unsubscribeLost?.();
     this.unsubscribeLost = null;
+    this.unsubscribeReplaced?.();
+    this.unsubscribeReplaced = null;
     // A lost process took the lease with it; the registry must not keep the
     // dead entry until the next transport happens to stop.
     this.book?.forget(this.entry);

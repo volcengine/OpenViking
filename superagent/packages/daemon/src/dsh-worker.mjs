@@ -55,6 +55,24 @@ export class DshWorkerPool {
     this.book = book ?? new DshSessionBook({ client, logger });
     this.unsubscribeLost = typeof client.onConnectionLost === 'function'
       ? client.onConnectionLost(error => this._connectionLost(error)) : null;
+    // A replacement at the idle boundary settles the leases but loses no
+    // session: the book drops its entries, the ledger keeps the ids, and the
+    // next turn of each task resumes its session on the new process.
+    this.unsubscribeReplaced = typeof client.onProcessReplaced === 'function'
+      ? client.onProcessReplaced(() => this._processReplaced()) : null;
+  }
+
+  _processReplaced() {
+    // The leases the stop settled are gone; a lease whose next turn already
+    // reached the new process keeps its entry. Sessions stay on disk either
+    // way and are resumed by their ledger id.
+    let dropped = 0;
+    for (const entry of [...this.book.entries.values()]) {
+      if (entry.lease.state === 'open' || entry.lease.state === 'opening') continue;
+      this.book.forget(entry);
+      dropped += 1;
+    }
+    this.logger?.info?.('dsh_worker_process_replaced', { dropped });
   }
 
   /** Turns running now. */
@@ -80,6 +98,8 @@ export class DshWorkerPool {
   async close() {
     this.unsubscribeLost?.();
     this.unsubscribeLost = null;
+    this.unsubscribeReplaced?.();
+    this.unsubscribeReplaced = null;
     await this.book.closeKind('task');
   }
 

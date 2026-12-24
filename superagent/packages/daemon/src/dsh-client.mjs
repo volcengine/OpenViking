@@ -67,7 +67,7 @@ export class DshSessionClient {
     launch, handshake = {}, logger = null, timeouts = {}, recycleSealedSessions = DSH_RECYCLE_SEALED_SESSIONS,
     spawnChild = spawn, initialize = true, helloMethods = DSH_BRIDGE_DAEMON_METHODS,
     helloMismatch = 'incompatible DSH SDK bridge: bridge v5 with protocol ovsa-session/1 and the ovsa/session/bind, abandon and release methods are required',
-    killOnTimeout = false, onSpawn = null, subscribeEvents = initialize,
+    killOnTimeout = false, onSpawn = null, subscribeEvents = initialize, recycleIdleMs = 0,
   } = {}) {
     if (!launch || !Array.isArray(launch.args)) throw new Error('dsh client requires launch args');
     this.launch = launch;
@@ -80,6 +80,13 @@ export class DshSessionClient {
       recycleGraceMs: timeouts.recycleGraceMs ?? 3_000,
     };
     this.recycleSealedSessions = recycleSealedSessions;
+    this.recycleScheduled = false;
+    // Time-based recycling: a process that has been idle this long with
+    // sessions resident is replaced even below the sealed-count threshold, so
+    // memory from long-lived worker/router sessions stays bounded. 0 disables.
+    this.recycleIdleMs = Number.isFinite(recycleIdleMs) && recycleIdleMs > 0 ? recycleIdleMs : 0;
+    this.idleTimer = null;
+    this.lastActivityAt = Date.now();
     this.spawnChild = spawnChild;
     this.initialize = initialize;
     // S1: the daemon client subscribes to OVSA events in its hello. The
@@ -98,6 +105,7 @@ export class DshSessionClient {
     this.leases = new Map();
     this.sealed = new Set();
     this.lostHandlers = new Set();
+    this.replacedHandlers = new Set();
     this.serverRequestHandler = null;
     this.queue = Promise.resolve();
     this.expectedExit = false;
@@ -134,6 +142,17 @@ export class DshSessionClient {
     return () => { this.lostHandlers.delete(fn); };
   }
 
+  /**
+   * A handler for a process the client replaced on purpose (the idle recycle).
+   * The leases it settled are gone; their sessions stay recorded and are
+   * resumed by id on the new process. Unlike a loss, nothing failed.
+   */
+  onProcessReplaced(fn) {
+    if (typeof fn !== 'function') throw new TypeError('onProcessReplaced requires a function');
+    this.replacedHandlers.add(fn);
+    return () => { this.replacedHandlers.delete(fn); };
+  }
+
   /** Observe (and answer) the server's own requests, e.g. approval prompts. */
   onServerRequest(fn) {
     if (typeof fn !== 'function') throw new TypeError('onServerRequest requires a function');
@@ -165,6 +184,8 @@ export class DshSessionClient {
         await this._handshake();
         this.sealed.clear();
         this.state = 'running';
+        this.lastActivityAt = Date.now();
+        this._armIdleSweep();
         return this;
       } catch (error) {
         this._close(new DshConnectionLostError('dsh client stopped'));
@@ -277,6 +298,7 @@ export class DshSessionClient {
   async _call(method, params, timeoutMs) {
     const peer = this.peer;
     if (!peer) throw closedError(this.state);
+    this.lastActivityAt = Date.now();
     try {
       return await retryDshNotReady(
         () => {
@@ -317,6 +339,10 @@ export class DshSessionClient {
   }
 
   _dispatch(frame) {
+    this.lastActivityAt = Date.now();
+    // A frame can be what closes the boundary (a turn's end, a lease settling),
+    // so an attempt the boundary was not yet open for is retried here.
+    if (this.sealed.size >= this.recycleSealedSessions) this._maybeRecycle();
     if (frame.id !== undefined && frame.method) {
       // Unattended: a permission prompt is a decline, every other request refused.
       const reply = frame.method === DSH_NOTIFICATIONS.approvalRequest
@@ -367,6 +393,7 @@ export class DshSessionClient {
 
   // End the process and every lease: a lost connection, a stop, a failed start.
   _close(error) {
+    this._clearIdleSweep();
     const child = this.child;
     this.child = null;
     this.recycling = null;
@@ -388,12 +415,12 @@ export class DshSessionClient {
   }
 
   // `recycle` is the idle boundary's own stop: it re-checks the boundary at the
-  // serialization point, where a lease handed out after the decision is
-  // visible, and it leaves `stopRequested` alone.
-  _stop({ graceMs = this.timeouts.recycleGraceMs, recycle = false } = {}) {
+  // serialization point (a turn may have started since the decision) and it
+  // leaves `stopRequested` alone.
+  _stop({ graceMs = this.timeouts.recycleGraceMs, recycle = false, ready = null } = {}) {
     return this._serial(async () => {
       if (this.state === 'stopped') return;
-      if (recycle && !this._recycleReady()) return null;
+      if (recycle && !(ready ?? (() => this._recycleReady()))()) return null;
       const child = this.child;
       this.state = 'stopping';
       this.expectedExit = true;
@@ -416,12 +443,52 @@ export class DshSessionClient {
     });
   }
 
-  // The idle boundary as it must hold when the recycle actually runs.
+  // The idle boundary as it must hold when the recycle actually runs: no turn
+  // in flight. A leased session may stay open (it is resumed by its id on the
+  // process that replaces this one), and a control request may be in flight:
+  // it fails with the same connection-lost answer a lost process gives, which
+  // its caller already retries. Waiting for an empty wire would leave a busy
+  // pool (a tenant with turns back to back) resident below the threshold for
+  // ever, which is what the D3 bound exists to prevent.
   _recycleReady() {
     return this.state === 'running'
-      && this.leases.size === 0
       && this.sealed.size >= this.recycleSealedSessions
-      && !(this.peer?.pending.size);
+      && !this._turnsInFlight();
+  }
+
+  /** A turn is open on a lease: its outcome has not been taken yet. */
+  _turnsInFlight() {
+    for (const lease of this.leases.values()) if (lease.eventStream?.inTurn === true) return true;
+    return false;
+  }
+
+  /** Resident sessions, sealed or still leased: what an idle process holds. */
+  get residentCount() { return this.leases.size + this.sealed.size; }
+
+  // The time-based boundary: nothing ran for `recycleIdleMs` while the process
+  // still holds sessions. It does not wait for the sealed count.
+  _idleRecycleDue(now = Date.now()) {
+    if (!this.recycleIdleMs) return false;
+    if (this.state !== 'running' || this.peer?.pending.size) return false;
+    if (this._turnsInFlight()) return false;
+    if (this.residentCount === 0) return false;
+    return now - this.lastActivityAt >= this.recycleIdleMs;
+  }
+
+  _armIdleSweep() {
+    if (!this.recycleIdleMs || this.idleTimer) return;
+    // Check a few times per window, bounded so a long window costs nothing and
+    // a short one (tests) still fires promptly.
+    const period = Math.max(10, Math.min(30_000, Math.floor(this.recycleIdleMs / 2)));
+    this.idleTimer = setInterval(() => {
+      if (this._idleRecycleDue()) void this._recycleIfIdle('idle');
+    }, period);
+    this.idleTimer.unref?.();
+  }
+
+  _clearIdleSweep() {
+    if (this.idleTimer) clearInterval(this.idleTimer);
+    this.idleTimer = null;
   }
 
   _waitForExit(timeoutMs) {
@@ -444,24 +511,45 @@ export class DshSessionClient {
     // one is live, so counting it as sealed would also let the idle recycle
     // treat a live session as a candidate.
     if (!this.leases.has(lease.sessionId)) this.sealed.add(lease.sessionId);
-    // The recycle decision is checked here first: `_recycleIfIdle` is async and
-    // on almost every release returns null at its first guard.
-    if (this.leases.size === 0 && this.sealed.size >= this.recycleSealedSessions) void this._recycleIfIdle();
+    this._maybeRecycle();
   }
 
-  // The idle boundary: no live lease, no request in flight, enough remnants.
-  async _recycleIfIdle() {
-    if (this.recycling || !this._recycleReady()) return null;
+  // A sealed session or a finished turn may have opened the recycle window;
+  // the check is deferred so a turn's own bookkeeping settles first. It is
+  // cheap when the threshold is not reached (`_recycleIfIdle`'s first guard).
+  _maybeRecycle() {
+    if (this.state !== 'running' || this.sealed.size < this.recycleSealedSessions) return;
+    // One attempt per event-loop turn: a frame that arrives while an attempt is
+    // already queued does not need a second one.
+    if (this.recycleScheduled) return;
+    this.recycleScheduled = true;
+    const timer = setTimeout(() => {
+      this.recycleScheduled = false;
+      void this._recycleIfIdle();
+    }, 0);
+    timer.unref?.();
+  }
+
+  // The boundary: either enough sealed remnants or a process that sat idle long
+  // enough, with no turn in flight either way.
+  async _recycleIfIdle(kind = 'sealed') {
+    const ready = kind === 'idle'
+      ? () => this._idleRecycleDue()
+      : () => this._recycleReady();
+    if (this.recycling || !ready()) return null;
     this.recycling = (async () => {
       try {
         const stopped = await this._stop({
-          graceMs: this.timeouts.recycleGraceMs, recycle: true,
+          graceMs: this.timeouts.recycleGraceMs, recycle: true, ready,
         });
         // A lease handed out between the decision and the stop aborted it (the
         // re-check returned null); a stop() requested meanwhile also wins over
         // the restart, so the client stays down until someone starts it again.
         if (!stopped || this.stopRequested || this.state !== 'stopped') return false;
         await this.start();
+        // The leases the stop settled are gone, but their sessions are on disk:
+        // tell the book and the transports so they re-lease by id when needed.
+        this._replaced();
         return true;
       } catch (error) {
         this.logger?.warn?.('dsh_recycle_failed', { error: error.message });
@@ -471,6 +559,14 @@ export class DshSessionClient {
       }
     })();
     return this.recycling;
+  }
+
+  _replaced() {
+    for (const fn of this.replacedHandlers) {
+      try { fn(); } catch (error) {
+        this.logger?.warn?.('dsh_replaced_handler_failed', { error: error?.message ?? String(error) });
+      }
+    }
   }
 }
 
@@ -662,10 +758,18 @@ export class SessionLease {
   noteTurnStart() { return this.eventStream.noteTurnStart(); }
 
   /** Close the turn window; later losses are pending for the next turn. */
-  noteTurnEnd() { return this.eventStream.noteTurnEnd(); }
+  noteTurnEnd() {
+    const lost = this.eventStream.noteTurnEnd();
+    this.client._maybeRecycle?.();
+    return lost;
+  }
 
   /** Hand the turn's (and any pending) losses to the caller and clear them. */
-  takeEventsLost() { return this.eventStream.takeEventsLost(); }
+  takeEventsLost() {
+    const lost = this.eventStream.takeEventsLost();
+    this.client._maybeRecycle?.();
+    return lost;
+  }
 
   _notify(frame) {
     const method = frame?.method;

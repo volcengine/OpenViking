@@ -130,6 +130,17 @@ describe('the daemon reads DSH from the environment only', { concurrency: false 
     assert.equal(getConfig().dshWorkerConcurrency, 16, '16 is the ceiling');
     setEnv('OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS', '0');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS/);
+    // The idle half of the same boundary: on by default, off at 0.
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS', undefined);
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_IDLE_MS', undefined);
+    assert.equal(getConfig().dshRecycleIdleMs, 600_000, 'ten idle minutes replace a process below the count');
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_IDLE_MS', '0');
+    assert.equal(getConfig().dshRecycleIdleMs, 0, '0 keeps the idle sweep off');
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_IDLE_MS', '1500');
+    assert.equal(getConfig().dshRecycleIdleMs, 1_500);
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_IDLE_MS', '-1');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_DSH_RECYCLE_IDLE_MS/);
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_IDLE_MS', undefined);
     setEnv('OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS', undefined);
     setEnv('OV_SUPERAGENT_DSH_WORKER_CONCURRENCY', '17');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_DSH_WORKER_CONCURRENCY/);

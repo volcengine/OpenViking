@@ -280,6 +280,7 @@ export class PersonalAgentDaemon {
       logger: this.logger.child({ component: 'dsh' }),
       timeouts: { startTimeoutMs: this.config.dshStartTimeoutMs ?? 30_000 },
       recycleSealedSessions: this.config.dshRecycleSealedSessions,
+      recycleIdleMs: this.config.dshRecycleIdleMs,
     });
   }
 
