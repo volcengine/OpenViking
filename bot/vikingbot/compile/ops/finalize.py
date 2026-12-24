@@ -1,6 +1,11 @@
 """Prepare safe Markdown writes from the selected completed stage."""
 
 import asyncio
+import posixpath
+import re
+from functools import partial
+
+from loguru import logger
 
 from openviking.core.namespace import classify_uri, relative_uri_path
 from openviking.session.memory.utils.content_visibility import visible_content
@@ -9,7 +14,7 @@ from openviking_cli.exceptions import OpenVikingError
 from vikingbot.compile import file_ops
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.models import COMPILE_STAGING_ROOT
-from vikingbot.compile.pipeline_io import bounded_jobs
+from vikingbot.compile.pipeline_io import bounded_jobs, read_existing, target_markdown
 from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
     RenderedBundle,
@@ -22,6 +27,9 @@ from vikingbot.compile.renderer import (
     validate_resource_markdown,
 )
 from vikingbot.compile.results import Document, MergeDecision
+
+_PAGE_LINK = re.compile(r"\]\(<?([a-z0-9_\-./ ]+\.md)(#[^)>]*)?>?\)", re.IGNORECASE)
+_CONFLICT_BLOCK = re.compile(r"(<!--\s*CONFLICTS_CONTENT\b.*?-->)", re.DOTALL)
 
 
 def _rejection(uri, draft):
@@ -53,95 +61,109 @@ def _page_entry(target, path, draft):
     return field("type"), field("title"), field("description")
 
 
-def _index_entry(runtime, path, draft):
-    """Return the (group, title, description) of one page in the root index.
-
-    Pages are grouped by type, or by directory when the Skill declares a directory rule.
-    """
-    entry = _page_entry(runtime.target, path, draft)
-    if entry is not None and getattr(runtime, "directory_rule", None) is not None:
-        return (path.rpartition("/")[0] or "page", *entry[1:])
-    return entry
-
-
-async def _target_pages(runtime):
-    """Return the URIs of the Markdown files under the target."""
-    entries, offset = [], 0
-    while True:
-        batch = await runtime.client.list_resources(
-            runtime.target, recursive=True, node_limit=500, offset=offset
-        )
-        if not batch:
-            break
-        entries.extend(batch)
-        offset += len(batch)
-        if len(batch) < 500:
-            break
-    return [
-        str(entry["uri"])
-        for entry in entries
-        if not entry.get("isDir")
-        and str(entry.get("uri", "")).lower().endswith(".md")
-        and not str(entry.get("uri", "")).rsplit("/", 1)[-1].startswith(".")
-    ]
-
-
 async def _untouched_pages(runtime, replaced):
     """Return path -> entry for pages already in the target that this compile does not replace."""
     touched = set(replaced) | {ROOT_INDEX_PATH}
 
-    async def kept(uri):
-        path = relative_uri_path(runtime.target, uri)
-        if not path or path in touched:
+    async def kept(path, uri):
+        draft = await read_existing(runtime.client, uri)
+        if draft is None:
             return None
-        try:
-            draft = await runtime.client.download_bytes(uri)
-        except OpenVikingError as exc:
-            if exc.code != "NOT_FOUND":
-                raise
-            return None
-        entry = _index_entry(runtime, path, draft)
+        entry = _page_entry(runtime.target, path, draft)
         return (path, entry) if entry is not None else None
 
     gate = asyncio.Semaphore(runtime.limits.io_concurrency)
 
-    async def limited(uri):
+    async def limited(path, uri):
         async with gate:
-            return await kept(uri)
+            return await kept(path, uri)
 
-    found = await asyncio.gather(*map(limited, await _target_pages(runtime)))
+    reads = [
+        (path, uri)
+        async for path, uri in target_markdown(runtime.client, runtime.target)
+        if path not in touched
+    ]
+    found = await asyncio.gather(*(limited(path, uri) for path, uri in reads))
     return dict(entry for entry in found if entry is not None)
+
+
+def _named_page(path: str, target: str, known_paths: set[str]) -> str | None:
+    """Return the page a relative link names, even when parent directory depth was miscounted."""
+    file = target.split("#", 1)[0]
+    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(path), file))
+    if resolved in known_paths:
+        return resolved
+    while file.startswith(("./", "../")):
+        file = file.split("/", 1)[1]
+    return file if file in known_paths else None
+
+
+def _relative_link(match, path: str, known_paths: set[str]) -> str:
+    page = _named_page(path, match.group(1), known_paths)
+    if page is None:
+        return match.group(0)
+    target = posixpath.relpath(page, posixpath.dirname(path)) + (match.group(2) or "")
+    if target == match.group(1) + (match.group(2) or ""):
+        return match.group(0)
+    return f"](<{target}>)" if match.group(0).startswith("](<") else f"]({target})"
+
+
+async def relink_documents(runtime, documents) -> None:
+    """Point miscounted relative links at their actual page paths across the final Wiki."""
+    if not documents or getattr(runtime, "skill_target", False):
+        return
+    known_paths = {doc.path for doc in documents}
+    for uri in (getattr(runtime, "existing_target_uris", None) or {}).values():
+        if rel := relative_uri_path(runtime.target, uri):
+            known_paths.add(rel)
+    relinked = []
+    sandbox = runtime.files.sandbox
+    for document in documents:
+        text = (await sandbox.read_file_bytes(document.workspace_path)).decode("utf-8")
+        parts = _CONFLICT_BLOCK.split(text)
+        # Only even parts lie outside conflict blocks, which quote sources verbatim.
+        for index in range(0, len(parts), 2):
+            parts[index] = _PAGE_LINK.sub(
+                partial(_relative_link, path=document.path, known_paths=known_paths),
+                parts[index],
+            )
+        updated = "".join(parts)
+        if updated != text:
+            await sandbox.write_file(document.workspace_path, updated)
+            relinked.append(document.path)
+    if relinked:
+        logger.info("Links pointed at their pages in: {}", ", ".join(sorted(relinked)))
 
 
 async def add_root_index(runtime, documents):
     """Return the documents followed by the root index, written once from every page.
 
-    The index lists each page once with its title and description, under its type or,
-    when the Skill declares a directory rule, under its directory. A page that
-    validation rejects is left out, as it is not published.
+    Pages are grouped by directory when the output uses subdirectories, otherwise by their
+    declared frontmatter type. A page that validation rejects is left out.
     """
     pages = {}
     for document in documents:
         draft = await runtime.files.sandbox.read_file_bytes(document.workspace_path)
-        entry = _index_entry(runtime, document.path, draft)
+        entry = _page_entry(runtime.target, document.path, draft)
         if entry is not None:
             pages[document.path] = entry
     pages.update(await _untouched_pages(runtime, pages))
     if not pages:
         return documents
-    try:
-        current = await runtime.client.download_bytes(
-            safe_join_viking_uri(runtime.target, ROOT_INDEX_PATH)
-        )
-    except OpenVikingError as exc:
-        if exc.code != "NOT_FOUND":
-            raise
-        current = None
-    workspace_path = f"{COMPILE_STAGING_ROOT}/{ROOT_INDEX_PATH}"
-    by_directory = getattr(runtime, "directory_rule", None) is not None
-    await runtime.files.sandbox.write_file(
-        workspace_path, render_root_index(pages, by_directory=by_directory)
+    current = await read_existing(
+        runtime.client, safe_join_viking_uri(runtime.target, ROOT_INDEX_PATH)
     )
+    workspace_path = f"{COMPILE_STAGING_ROOT}/{ROOT_INDEX_PATH}"
+    by_directory = any("/" in path for path in pages)
+    if by_directory:
+        grouped = {
+            path: (path.rpartition("/")[0] or "page", title, description)
+            for path, (_, title, description) in pages.items()
+        }
+        index_markdown = render_root_index(grouped, by_directory=True)
+    else:
+        index_markdown = render_root_index(pages, by_directory=False)
+    await runtime.files.sandbox.write_file(workspace_path, index_markdown)
     return [
         *documents,
         Document(
@@ -195,12 +217,7 @@ async def run(runtime, documents):
             else:
                 bundle.deleted_on_resume.add(uri)
             continue
-        try:
-            current = await runtime.client.download_bytes(uri)
-        except OpenVikingError as exc:
-            if exc.code != "NOT_FOUND":
-                raise
-            current = None
+        current = await read_existing(runtime.client, uri)
         if current == draft:
             bundle.unchanged.append(uri)
             continue

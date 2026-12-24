@@ -6,11 +6,11 @@ You received the whole task: the sources under `from`, the target directory `to`
 
 1. Read the existing target when it has content: `index.md` and the pages about the subjects of this run. They are the baseline to update.
 2. Describe every source document. Run `python3 <skill_dir>/scripts/plan_pages.py <from...> > sources.json` passing every entry of `from`. The script reads each document's L0 or L1, or the head of its first file, and prints its ID, title, summary and the marker that cites each of its files.
-3. Assign every document to one subject. A subject is what a reader looks up: a product, a feature area of a product, or a concept. Documents about the same subject share one entry; a product with many documents gets one entry per feature area. A subject's path is its file name `<name>.md`, or `<directory>/<name>.md` when the `compile` block of `SKILL.md` declares an OKF config with `okf_config`: read that file and place the subject under the directory it describes whose description covers the subject. Reuse the path and title of an existing page the documents extend. Write the plan to `page_plan.json`: `[{"path", "title", "type", "documents": ["<document id>"]}]`.
+3. Group every document into a topic cluster. A topic is what a reader looks up: a product, a feature area of a product, or a concept. Documents about the same topic share one cluster; a product with many documents gets one cluster per feature area. Write the clusters to `topics.json`: `[{"topic", "documents": ["<document id>"]}]`.
 
 ## Write the pages
 
-Give each subject, or each group of related subjects, to one sub-agent with this Skill's URI, the subject's entry from `page_plan.json`, and the entries of its documents in `sources.json`. Run a few sub-agents at a time and wait for each one to return. The sub-agent follows `references/write-pages.md`, treats its entry as the assignment's `pages`, cites a file with the marker `sources.json` gives it, and returns the page files it wrote without saving them: you save every page as described below. When the sources fit one context, write the pages yourself the same way.
+Give each topic, or each group of related topics, to one sub-agent with this Skill's URI, its entry from `topics.json`, and the entries of its documents in `sources.json`. Run a few sub-agents at a time and wait for each one to return. The sub-agent follows `references/write-pages.md`, treats its entry as the assignment's `topics`, decides the output pages and paths, cites a file with the marker `sources.json` gives it, and returns the page files it wrote without saving them: you save every page as described below. When the sources fit one context, write the pages yourself the same way.
 
 Then:
 

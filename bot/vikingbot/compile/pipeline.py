@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import time
 import uuid
 from collections import Counter
@@ -33,23 +32,34 @@ from vikingbot.compile.models import (
 from vikingbot.compile.ops import finalize as finalize_op
 from vikingbot.compile.ops import map as map_op
 from vikingbot.compile.ops import reduce as reduce_op
+from vikingbot.compile.ops import summary as summary_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.page_plan import (
-    PagePlan,
-    assign_volumes,
+    SourcePlan,
+    clusters_for,
     covers,
     describe_documents,
     document_id,
-    pages_for,
+    plan_clusters,
     plan_digest,
     plan_from_json,
-    plan_pages,
-    shard_pages,
-    split_oversize_pages,
-    subject_path,
+    shard_clusters,
+    split_oversize_clusters,
 )
-from vikingbot.compile.pipeline_agent import InvalidDraft, skipped_sources, write_drafts
-from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, PipelineResume, TaskFiles, bounded_jobs
+from vikingbot.compile.pipeline_agent import (
+    LONG_WRITE_GUIDANCE,
+    InvalidDraft,
+    WorkerTurnBudget,
+    skipped_sources,
+    write_drafts,
+)
+from vikingbot.compile.pipeline_io import (
+    MAX_JOB_ATTEMPTS,
+    PipelineResume,
+    TaskFiles,
+    bounded_jobs,
+    target_markdown,
+)
 from vikingbot.compile.plan import (
     DECLARED_ROUTING,
     PLANNING_RULES,
@@ -130,11 +140,12 @@ class Pipeline:
         self.skill_runtime: SkillRuntimeContext | None = None
         self.skill_dir: str | None = None
         self.profile: CompileProfile | None = None
-        self.directory_rule: str | None = None
+        self.contract: Contract | None = None
         self.timestamp, self.time_unix = None, None
-        self.page_plan: PagePlan | None = None
+        self.source_plan: SourcePlan | None = None
         self.titles: dict[str, str] = {}
-        self.shard_pages: list[list[dict[str, Any]]] = []
+        self.shard_topics: list[list[dict[str, Any]]] = []
+        self.split_cluster_ids: set[str] = set()
         self.existing_target_uris: dict[str, str] = {}
 
     async def prepare_skill(self) -> None:
@@ -187,7 +198,11 @@ class Pipeline:
                 texts.append(await self.files.sandbox.read_file(f"{self.skill_dir}/{name}"))
             return "\n\n".join(texts)
 
-        merge = shard_count > 1 and bool(profile.reduce) and not self.skill_target
+        merge = (
+            (shard_count > 1 or self.target_has_content)
+            and bool(profile.reduce)
+            and not self.skill_target
+        )
         contract = Contract(
             extract=Transform(instructions=await procedure(profile.map)),
             reduce=Transform(instructions=await procedure(profile.reduce)) if merge else None,
@@ -197,8 +212,9 @@ class Pipeline:
         )
         plan = "drafts = p.map(sources, task=contract.extract)\n"
         if merge:
+            against = ", against=target" if self.target_has_content else ""
             plan += (
-                "groups = p.shuffle(drafts, by=contract.routing)\n"
+                f"groups = p.shuffle(drafts, by=contract.routing{against})\n"
                 "files = p.reduce(groups, task=contract.reduce)\n"
                 "p.finalize(files, into=target)"
             )
@@ -286,8 +302,8 @@ class Pipeline:
                     # A cut reply is not kept, so the worker resumes after its last tool result
                     # and repeats the step that was cut with a smaller reply.
                     notice = (
-                        "Your previous response was cut off by the output limit. Continue with "
-                        "one write_file or edit_file call per response."
+                        "Your previous response was cut off by the output limit. "
+                        + LONG_WRITE_GUIDANCE
                         if registry.get("write_file") is not None
                         else "Your previous response was cut off by the output limit. Return a "
                         "shorter valid JSON object."
@@ -353,7 +369,7 @@ class Pipeline:
             return _PlainTextFinal()
 
         if self.request.conversation_id and stage != "plan":
-            # Routing and conflict resolution can use a plan written for an earlier instruction.
+            # A resumed stage can use a plan written for an earlier instruction.
             data = {**data, "instruction": self.request.instruction}
         await self.run_agent(
             stage,
@@ -391,6 +407,14 @@ class Pipeline:
                 return await self._generate(
                     worker, instructions, data, source_refs, stage, correction
                 )
+            except WorkerTurnBudget:
+                if attempt:
+                    raise
+                correction = (
+                    "\nThe previous attempt reached its turn limit. Work directly from the "
+                    "assigned inputs. Do each needed read once, write the requested files, "
+                    "and finish as soon as they are written."
+                )
             except InvalidDraft as exc:
                 if attempt + 1 == MAX_JOB_ATTEMPTS:
                     raise
@@ -414,12 +438,12 @@ class Pipeline:
                 fields["dependencies"] = "unverified"
             else:
                 fields["dependencies"] = digest(history)
-        if "reserved_paths" in data:
-            fields["dependencies"] = digest([data["path"], data["reserved_paths"]])
+        elif "summary_inventory" in data:
+            fields["dependencies"] = digest([data["summary_inventory"], data["summary_paths"]])
         if self.resume and fields.get("dependencies") != "unverified":
             restored = await self.resume.drafts(self, stage, instructions, fields)
             if restored is not None:
-                return self.without_root_index(restored)
+                return self.without_reserved_reports(self.without_root_index(restored), stage=stage)
         guidance = (
             f"Skill files are on disk under {self.skill_dir}: read a Skill-relative "
             "path such as references/checklist.md as "
@@ -431,7 +455,12 @@ class Pipeline:
                 else "\n"
             )
         )
-        if self.target_has_content:
+        draft_only = data.get("draft_only") and not self.skill_target
+        if "summary_inventory" in data:
+            guidance += "Work only from the wiki inventory in the assignment.\n"
+        elif draft_only:
+            guidance += "Work only on the assigned draft Markdown.\n"
+        elif self.target_has_content:
             guidance += (
                 f"Read existing target files under {self.target} with openviking_multi_read "
                 "using absolute URIs.\n"
@@ -445,7 +474,11 @@ class Pipeline:
             f"Skill:\n{self.skill_body}\nUser instruction:\n{self.request.instruction}\n"
             f"Stage task:\n{instructions}\n{self.output_instructions}"
         )
-        if self.changes:
+        if self.contract and self.contract.summary and stage != "summary":
+            reserved = ", ".join(self.contract.summary.paths)
+            label = f" ({reserved})" if reserved else ""
+            system += f"\nWiki-wide reports{label} are written in the summary stage; do not write them here.\n"
+        if self.changes and not draft_only:
             system += (
                 "\nSelected inputs may omit unchanged sources. Absence is not deletion. "
                 "Preserve unrelated target content and existing facts from unchanged sources. "
@@ -511,7 +544,7 @@ class Pipeline:
             target_revisions={d.path: d.target_sha256 for d in documents if d.target_sha256},
             **labels,
         )
-        return self.without_root_index(documents)
+        return self.without_reserved_reports(self.without_root_index(documents), stage=stage)
 
     async def output_digest(self, documents):
         """Return the digest of the current content of the given documents."""
@@ -532,6 +565,17 @@ class Pipeline:
             return documents
         return [document for document in documents if not is_root_index(document.path)]
 
+    def without_reserved_reports(self, documents, *, stage):
+        """Drop non-summary drafts that collide with paths reserved for the summary stage."""
+        if stage == "summary" or not (self.contract and self.contract.summary):
+            return documents
+        reserved = {output_path_key(path) for path in self.contract.summary.paths}
+        if not reserved:
+            return documents
+        return [
+            document for document in documents if output_path_key(document.path) not in reserved
+        ]
+
     async def collect_drafts(self, root, source_refs, summary):
         """Validate one completed worker directory and attach its handoff to each Markdown draft."""
         root = sanitize_relative_viking_path(root)
@@ -545,12 +589,17 @@ class Pipeline:
             if not entry.path.startswith(prefix):
                 raise ValueError("Worker output is outside its private output directory")
             path = validate_relative_file_path(entry.path[len(prefix) :])
-            content = (await self.files.sandbox.read_file_bytes(entry.path)).decode("utf-8")
+            raw = await self.files.sandbox.read_file_bytes(entry.path)
             if path == RESULT_JSON:
-                manifest = json.loads(content)
+                manifest = json.loads(raw.decode("utf-8"))
                 continue
-            if not path.lower().endswith(".md") or not content.strip():
-                raise ValueError(f"Output must be nonempty Markdown: {path}")
+            if not path.lower().endswith(".md"):
+                logger.debug("Compile ignored non-Markdown worker artifact: {}", path)
+                continue
+            content = raw.decode("utf-8")
+            if not content.strip():
+                logger.debug("Compile ignored empty Markdown worker artifact: {}", path)
+                continue
             hashes[path] = content_hash(content)
             documents.append(Document(path, entry.path, list(source_refs), summary, manifest=None))
         if not documents and not (has_directory_plan(self.changes) and self.changes.get("head")):
@@ -559,24 +608,20 @@ class Pipeline:
             document.manifest = manifest
         return documents, digest(hashes)
 
-    async def plan_pages(self, uris, *, deleted=(), heads=None, sizes=None) -> PagePlan | None:
-        """Return the page plan of this compile: one page per topic, each source document on it.
+    async def plan_sources(self, uris, *, deleted=(), heads=None, sizes=None) -> SourcePlan | None:
+        """Group source documents by topic so related documents share a Map shard.
 
-        Deleted source URIs are described as deletion notices so the page holding their subject
-        is planned and revised. A resumed task reuses the plan it recorded when its sources
-        still match. The plan is made from each document's L0 or L1, or from the head of its
-        first file when it has neither, and from the pages the target already holds. With the
-        directory description the Skill declares, every page is planned under one of its
-        directories.
+        Deleted source URIs are described as deletion notices so they are grouped with related
+        sources. A resumed task reuses its recorded plan when the source descriptions still
+        match. Planning knows nothing about output paths, directories, or page types.
         """
-        self.page_plan = None
+        self.source_plan = None
         if (not uris and not deleted) or classify_uri(self.target).context_type != "resource":
             return None
         profile = CompileProfile.from_skill(self.skill)
         if profile is None or not profile.map:
             return None
         self.profile = profile
-        self.directory_rule = await self.load_directory_rule(profile.okf_config)
         described = await describe_documents(
             self.client,
             uris,
@@ -590,108 +635,55 @@ class Pipeline:
         fingerprint = plan_digest(
             [document_id(uri, self.request.from_) for uri in dict.fromkeys([*uris, *deleted])],
             described,
-            self.directory_rule,
         )
         if self.resume:
-            recorded = self.resume.decision("page_plan")
+            recorded = self.resume.decision("source_plan")
             if recorded and recorded.get("inputs_hash") == fingerprint:
                 restored = plan_from_json(recorded["content"])
                 if restored is not None and covers(restored, described):
-                    self.page_plan = restored
+                    self.source_plan = restored
                     return restored
-        existing = await self.existing_pages()
-        plan = await plan_pages(
-            self.ask, described, existing=existing, directory_rule=self.directory_rule
-        )
+        plan = await plan_clusters(self.ask, described)
         try:
-            plan = await split_oversize_pages(
+            plan = await split_oversize_clusters(
                 self.ask,
                 plan,
                 described,
                 concurrency=self.limits.source_concurrency,
-                directory_rule=self.directory_rule,
             )
-        except Exception as exc:  # noqa: BLE001 - a page the split leaves is written as planned
+        except Exception as exc:  # noqa: BLE001 - a cluster the split leaves stays as planned
             logger.error(
-                "Oversized pages stay unsplit, the split request failed: task={} error={}",
+                "Oversized clusters stay unsplit, the split request failed: task={} error={}",
                 self.session_key.chat_id,
                 exc,
             )
-        self.page_plan = plan
+        self.source_plan = plan
         await self.loop.record(
             self.session_key,
             plan.model_dump_json(),
             inputs_hash=fingerprint,
             kind="decision",
-            stage="page_plan",
+            stage="source_plan",
         )
         return plan
 
-    async def load_directory_rule(self, path: str | None) -> str | None:
-        """Return the text of the Skill's directory description, or None when it declares none.
-
-        The text is handed to the planner as the Skill wrote it; its format is the Skill's.
-        """
-        if not path:
-            return None
-        await self.prepare_skill()
-        try:
-            return await self.files.sandbox.read_file(f"{self.skill_dir}/{path}")
-        except OSError as exc:
-            raise CompileFailure(
-                "SKILL_INVALID",
-                f"Cannot read the directory description {path}: {exc}",
-                stage="pipeline",
-            ) from exc
-
-    async def existing_pages(self) -> list[dict[str, str]]:
-        """Return path, title and description of the pages the target holds.
-
-        A path is given without its type directory, the way the planner names a subject.
-        """
-        pages = []
-        self.existing_target_uris = {}
-        pattern = re.compile(r"^(title|description):\s*(.*)$", re.M)
-        for start in range(0, 10_000, 500):
-            entries = await self.client.list_resources(
-                self.target, recursive=True, node_limit=500, offset=start
-            )
-            for entry in entries:
-                uri = str(entry.get("uri") or "")
-                if entry.get("isDir", entry.get("is_dir", False)) or not uri.lower().endswith(
-                    ".md"
-                ):
-                    continue
-                if uri.rsplit("/", 1)[-1].startswith("."):
-                    continue
-                rel_path = uri[len(self.target) :].strip("/")
-                if is_root_index(rel_path):
-                    continue
-                self.existing_target_uris[output_path_key(rel_path)] = uri
-                try:
-                    head = await self.client.read_raw(uri, limit=12)
-                except Exception:  # noqa: BLE001 - an unreadable page is planned as if absent
-                    continue
-                fields = dict(pattern.findall(head))
-                pages.append(
-                    {
-                        "path": subject_path(rel_path),
-                        "title": fields.get("title", "").strip('"'),
-                        "description": fields.get("description", "").strip('"'),
-                    }
-                )
-            if len(entries) < 500:
-                break
-        return pages
+    async def existing_target_paths(self) -> dict[str, str]:
+        """Map normalized relative Markdown paths to the target's existing page URIs."""
+        self.existing_target_uris = {
+            output_path_key(path): uri
+            async for path, uri in target_markdown(self.client, self.target)
+            if not is_root_index(path)
+        }
+        return self.existing_target_uris
 
     def plan_shards(self, seeded: list[list[Source]]) -> list[list[Source]]:
-        """Pack pages by document, preserving seed boundaries for oversized or image inputs.
+        """Pack topic clusters into shards, preserving seed boundaries for oversized/image inputs.
 
-        Only the seed packer accounts for image bytes and counts. A document spanning
-        multiple shards contributes to the same planned page in each of them.
+        Only the seed packer accounts for image bytes and counts. Clusters that span multiple
+        shards are recorded in ``split_cluster_ids`` so Shuffle can bring their drafts together.
         """
-        assert self.page_plan is not None
-        assignment = self.page_plan.assignment
+        assert self.source_plan is not None
+        assignment = self.source_plan.assignment
         by_document: dict[str, list[tuple[int, Source]]] = {}
         sizes = Counter()
         media = set()
@@ -709,10 +701,11 @@ class Pipeline:
                     media.add(doc)
 
         shards = []
-        self.shard_pages = []
+        self.shard_topics = []
+        cluster_shard_counts: Counter[str] = Counter()
         limit = self.limits.shard_chars
-        for group in shard_pages(self.page_plan.pages, sizes, limit):
-            docs = [doc for page in group for doc in page["documents"]]
+        for group in shard_clusters(self.source_plan.clusters, sizes, limit):
+            docs = [doc for cluster in group for doc in cluster["documents"]]
             keep_seeds = any(doc in media or sizes[doc] > limit for doc in docs)
             parts: dict[int, list[Source]] = {}
             for doc in docs:
@@ -720,18 +713,21 @@ class Pipeline:
                     parts.setdefault(index if keep_seeds else 0, []).append(source)
             for batch in parts.values():
                 shards.append(batch)
-                self.shard_pages.append(
-                    pages_for(
-                        self.page_plan,
+                topics = (
+                    clusters_for(
+                        self.source_plan,
                         [item.metadata["uri"] for item in batch],
                         self.request.from_,
                     )
                     if len(parts) > 1
                     else group
                 )
-        assign_volumes(self.shard_pages, self.limits.merge_batch_size)
+                self.shard_topics.append(topics)
+                for topic in topics:
+                    cluster_shard_counts[topic["cluster_id"]] += 1
+        self.split_cluster_ids = {cid for cid, count in cluster_shard_counts.items() if count > 1}
         if unplanned:
-            self.failures.append(f"Sources without a planned page: {unplanned}")
+            self.failures.append(f"Sources without a planned cluster: {unplanned}")
         return shards
 
     async def run(self, batches, *, notices=None) -> RenderedBundle:
@@ -761,17 +757,12 @@ class Pipeline:
             # Live source bodies can change without appearing in a snapshot diff.
             shards = await self.seed(batches, notices=notices)
             sources = [source for shard in shards for source in shard]
-            if self.page_plan is not None:
+            if self.source_plan is not None:
                 shards = self.plan_shards(shards)
 
             self.profile = CompileProfile.from_skill(self.skill)
-            if (
-                self.target_has_content
-                and self.profile
-                and self.profile.map
-                and not self.existing_target_uris
-            ):
-                await self.existing_pages()
+            if self.target_has_content and not self.existing_target_uris:
+                await self.existing_target_paths()
             if proposal is None:
                 declared = await self.declared_plan(len(shards))
             else:
@@ -837,8 +828,10 @@ class Pipeline:
                     outputs = await reduce_op.run(self, node, inputs)
                 else:
                     inputs = await reduce_op.resolve_files(self, inputs)
+                    inputs = await reduce_op.apply_history(self, inputs)
+                    inputs = await summary_op.run(self, inputs)
                     if self.failures and not inputs:
-                        raise ValueError("No completed Markdown outputs remain")
+                        raise ValueError(self.failures[0] or "No completed Markdown outputs remain")
                     if self.failures:
                         self.warnings.append(
                             "Partial output; unfinished jobs: " + self.failures[0][:500]
@@ -848,6 +841,7 @@ class Pipeline:
                         # whether the plan reserved it or a second worker's copy proved it.
                         inputs = self.without_root_index(inputs)
                         inputs = await finalize_op.add_root_index(self, inputs)
+                    await finalize_op.relink_documents(self, inputs)
                     self.artifacts = inputs
                     result = await finalize_op.run(self, inputs)
                     self.noop = (
@@ -882,8 +876,8 @@ class Pipeline:
                 "not run on them"
             )
         known = {metadata["uri"] for metadata in self.evidence.values() if metadata.get("uri")}
-        relative = not (self.profile and self.profile.cite_markers)
-        cited = citations.resolve_source_links(text, known, self.request.from_, relative=relative)
+        strict = bool(self.profile and self.profile.cite_markers)
+        cited = citations.resolve_source_links(text, known, self.request.from_, relative=not strict)
         skipped = {}
         for document in self.artifacts:
             skipped.update(skipped_sources(document.manifest))
@@ -896,7 +890,7 @@ class Pipeline:
                 self.warnings.append(
                     f"Source range skipped by a worker: {uri}: {self.skipped_ranges[ref]}"[:400]
                 )
-            elif uri not in skipped and uri not in cited:
+            elif strict and uri not in skipped and uri not in cited:
                 self.status[ref] = "unreferenced"
                 uncited.append(uri)
         for uri, reason in sorted(skipped.items()):

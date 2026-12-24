@@ -74,7 +74,7 @@ wire_api = "responses"
 env_key = "OPENVIKING_GATEWAY_KEY"
 ```
 
-Codex 探测 WebSocket 遇 HTTP 426 后自动回退 HTTP。用 ChatGPT 订阅可将 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 配为*通用* **Responses** 上游。
+Codex 探测 WebSocket 遇 HTTP 426 后自动回退 HTTP。用 ChatGPT 订阅可将 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 配为*自定义* **Responses** 上游。
 
 ### 聊天客户端与 SDK {#chat-clients-and-sdks}
 
@@ -135,7 +135,7 @@ client = Ark(base_url="https://ov.example.com/context/api/v3", api_key="<gateway
 
 工具自动同步自 OpenViking MCP（加 `openviking_` 前缀）：`find`、`search`、`grep`、`glob`、`session_history`、`list`、`tree`、`read`、`remember`、`write`、`edit`、`add_resource`、`add_skill`、`rm`、`mv`、`download`。
 
-> **风控警告**：勾选的工具**不经客户端确认**直接执行（全选约占 3,500 Token）。聊天应用建议取消 `rm`/`mv`（旧配置禁 `forget` 时自动同禁 `rm`/`mv`）；需逐次审批请改用插件或 MCP。开启**显示工具调用**时会在回复中展示单行进度（如 `> OpenViking find: "..." — done`）。
+> **风控警告**：勾选的工具**不经客户端确认**直接执行（全选约占 3,500 Token）。聊天应用建议取消 `rm`/`mv`（旧配置禁 `forget` 时自动同禁 `rm`/`mv`），或在配置上设 `tools_read_only: true`（仅 API）只提供标为只读的工具；需逐次审批请改用插件或 MCP。开启**显示工具调用**时会在回复中展示单行进度（如 `> OpenViking find: "..." — done`）。
 
 ### 客户端要求与不提供工具的原因 {#client-requirements}
 

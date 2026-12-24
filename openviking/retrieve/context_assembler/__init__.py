@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Server-side context assembly kernel shared by /search and /recall."""
+"""Server-side context assembly kernel for /search."""
 
 from openviking.retrieve.context_assembler.models import AssembledEntry, AssembleResult
 from openviking.retrieve.context_assembler.params import (
@@ -8,7 +8,6 @@ from openviking.retrieve.context_assembler.params import (
     DEFAULT_LIMIT,
     DEFAULT_MAX_TOKENS,
     DEFAULT_OTHER_PEER_PENALTIES,
-    DEFAULT_QUOTAS,
     DEFAULT_TIER_BY_CATEGORY,
     MAX_EXCLUDE_URIS,
     MEMORY_CATEGORIES,
@@ -40,7 +39,6 @@ __all__ = [
     "DEFAULT_LIMIT",
     "DEFAULT_MAX_TOKENS",
     "DEFAULT_OTHER_PEER_PENALTIES",
-    "DEFAULT_QUOTAS",
     "DEFAULT_TIER_BY_CATEGORY",
     "DetailRequest",
     "MAX_EXCLUDE_URIS",

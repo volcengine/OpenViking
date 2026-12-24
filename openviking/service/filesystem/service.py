@@ -53,6 +53,7 @@ from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import RequestContext, Role
 from openviking.server.user_config import ResolvedPrivacyConfig
 from openviking.service.filesystem.directory_expire.calendar import CalendarCleanup
+from openviking.service.filesystem.directory_expire.memory import MemoryBucketCleanup
 from openviking.service.filesystem.directory_expire.message import DirectoryTaskMessage
 from openviking.service.filesystem.directory_expire.scopes import (
     DIRECTORY_EXPIRE_TASK_TYPE,
@@ -2590,6 +2591,7 @@ class FSService:
         calendar = CalendarCleanup(self)
         session_cleanup = SessionCleanup(self, viking_fs, self._sessions)
         temp_cleanup = TempBucketCleanup(viking_fs)
+        memory_cleanup = MemoryBucketCleanup(viking_fs)
 
         result: dict[str, Any] = {
             "scope": requested_scope.value,
@@ -2605,6 +2607,8 @@ class FSService:
                 await session_cleanup.clean(ctx, message.cutoff_ms, stats)
             elif scope is DirectoryTaskScope.TEMP:
                 await temp_cleanup.clean(ctx, message.cutoff_ms, stats)
+            elif scope is DirectoryTaskScope.MEMORY_BUCKET:
+                await memory_cleanup.clean(ctx, message.cutoff_ms, stats)
             else:  # pragma: no cover - resolve_scopes rejects additions first
                 raise NotInitializedError(f"DirectoryTaskScope:{scope.value}")
             result["scopes"][scope.value] = stats.to_dict()

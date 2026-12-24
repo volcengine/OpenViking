@@ -4,7 +4,7 @@ You own the sources of one shard. Read all of them, then write the pages a reade
 
 ## Plan the pages
 
-The assignment's `pages` lists the subjects this shard contributes to, with the path, title and documents of each. Read the documents of a subject and write one page for each kind of knowledge in them that a reader would look up on its own. A page's path is the subject's path in the assignment: pages sit directly in the Wiki's directories (its business directories when the Skill describes them), and the page's type is given only by the `type` key of its frontmatter, never by a directory. When a subject has one page, write it at that path; when it has several pages, write them beside it in the same directory with the subject's name as the file name's prefix, such as `engineering/release/fermat-build.md` and `engineering/release/fermat-build-runbook.md`. A subject whose documents span several shards is written as a part here; the pipeline joins the parts.
+The assignment's `topics` groups related source documents in this shard when present. Read all assigned sources and decide which pages to write: one page per distinct subject and kind of knowledge a reader would look up on its own. Name each page `<type>/<name>.md` with a short lowercase hyphenated file name (for example `concept/data-retention.md`), unless the Skill specifies a different directory layout. A topic whose documents span several shards is written from this shard's sources here; the pipeline merges drafts about the same subject.
 
 A mention that only supports another page stays within that page. When the assignment says `target_has_content` is true, `index.md` of the target lists the existing pages; a listed page is updated on that page, at its existing path.
 

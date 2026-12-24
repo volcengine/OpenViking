@@ -72,12 +72,13 @@ compile:
 
 - `map` and `reduce` list the Skill files that hold the procedure of a worker in that stage. Their text becomes the stage task of the worker.
 - With `map` set, no planner call is made. A compile with one shard goes from Map straight to publication.
-- `root_index: true` makes the pipeline write the root `index.md` from the pages, so no worker writes it.
+- `root_index: true` makes the pipeline write the root `index.md` from the finished pages (grouped by directory when pages live in subdirectories, or by frontmatter `type` when flat at the root), so no worker writes it.
 - `cite_markers: true` lets workers cite sources as short `[[sN]]` markers that the pipeline resolves into links and a `## Sources` section in-process.
-- Planning only groups the source documents into subjects and gives each subject a file name; it does not judge a page's type. After reading the sources, a worker writes one page for each kind of knowledge it finds, in the directory of that type: `<type>/<file name>.md`.
-- `okf_config` names the Skill file that describes business directories (such as `OKF_CONFIG.yaml`). When pages are planned, the pipeline hands the file's content to the planning model as written, and the model decides which directory each subject belongs to. A worker puts the type directory in front of it, for example `method/engineering/release/<file name>.md`. The pipeline neither parses the file nor checks the result; the format is the Skill's choice. With it the root index groups pages by directory.
+- Planning only clusters source documents by topic so related sources land in the same Map shard; it does not decide output directories, file names, or page types. Output structure, granularity, and page types belong exclusively to the Skill.
+- To define custom output directories, place the taxonomy file (such as `references/OKF_CONFIG.yaml` or `OKF_CONFIG.yaml`) inside the Skill package and list it under `compile.map` and `compile.reduce` in `SKILL.md`'s frontmatter. The pipeline passes its text to workers as part of their stage task, and workers decide which pages to produce and which directories to write them under after reading the full sources.
 
 ```yaml
+# Example taxonomy file inside a Skill (for example references/OKF_CONFIG.yaml)
 domain_scopes:
   engineering:
     description: Access, architecture, release management
@@ -95,7 +96,7 @@ business_domains:
       exclude: Faults of the serving path belong to model/serving
 ```
 
-The example is one way to write it: top-level directories under `domain_scopes`, the directories below them under `business_domains`, each with a sentence on what it holds.
+The pipeline neither parses this file nor restricts output paths or frontmatter `type` values; both format and placement rules belong to the Skill.
 
 A worker may leave a `result.json` next to its pages; the pipeline records its `skipped` entries in task warnings and never publishes it.
 

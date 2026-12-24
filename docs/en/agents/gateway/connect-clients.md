@@ -74,7 +74,7 @@ wire_api = "responses"
 env_key = "OPENVIKING_GATEWAY_KEY"
 ```
 
-Codex tries WebSocket (HTTP 426) and falls back to HTTP automatically. For ChatGPT subscriptions, add [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) as a *Generic* **Responses** upstream.
+Codex tries WebSocket (HTTP 426) and falls back to HTTP automatically. For ChatGPT subscriptions, add [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) as a *Custom* **Responses** upstream.
 
 ### Chat clients and SDKs {#chat-clients-and-sdks}
 
@@ -135,7 +135,7 @@ With **OpenViking tools** enabled on both profile and upstream (default), the ga
 
 Tools mirror your OpenViking server's MCP surface (prefixed `openviking_`): `find`, `search`, `grep`, `glob`, `session_history`, `list`, `tree`, `read`, `remember`, `write`, `edit`, `add_resource`, `add_skill`, `rm`, `mv`, `download`.
 
-> **Warning**: selected tools run **without client approval prompts** (full set ≈ 3,500 input tokens). Uncheck `rm`/`mv` for chat apps (legacy `forget` disables both); use a plugin or MCP if per-call approval is required. **Show tool calls** emits one-line notices (e.g. `> OpenViking find: "..." — done`).
+> **Warning**: selected tools run **without client approval prompts** (full set ≈ 3,500 input tokens). Uncheck `rm`/`mv` for chat apps (legacy `forget` disables both), or set `tools_read_only: true` on the profile (API only) to offer only tools marked read-only; use a plugin or MCP if per-call approval is required. **Show tool calls** emits one-line notices (e.g. `> OpenViking find: "..." — done`).
 
 ### Client requirements and skip reasons {#client-requirements}
 

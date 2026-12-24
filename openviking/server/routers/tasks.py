@@ -66,7 +66,7 @@ class DirectoryExpireTaskArgs(BaseModel):
 
     scope: DirectoryTaskScope = Field(
         DirectoryTaskScope.ALL,
-        description="Data area to clean: events, sessions, temp, or all",
+        description="Data area to clean: events, sessions, temp, memory_bucket, or all",
     )
     older_than: str = Field(
         ...,

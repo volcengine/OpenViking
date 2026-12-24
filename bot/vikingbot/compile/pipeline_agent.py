@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import json
-import posixpath
 import re
 from collections.abc import Iterable
 from copy import copy
-from functools import partial
 
 from loguru import logger
 
 from openviking.core.namespace import classify_uri
+from openviking.utils.token_estimation import estimate_text_tokens
 from vikingbot.agent.tools.base import Tool
 from vikingbot.agent.tools.compile import CompileChildTool, CompileImageReadTool
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
@@ -19,19 +18,28 @@ from vikingbot.agent.tools.registry import ToolRegistry
 from vikingbot.compile import citations
 from vikingbot.compile.loop import CompileReadTool
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT, RESULT_JSON
-from vikingbot.compile.page_plan import PAGE_TYPES, document_id
+from vikingbot.compile.page_plan import document_id
 from vikingbot.compile.renderer import (
-    ROOT_INDEX_PATH,
-    declared_frontmatter,
     normalize_conflict_blocks,
     repair_conflict_anchors,
     validate_resource_markdown,
 )
 from vikingbot.compile.skill_resources import EvidenceReader
 
+LONG_WRITE_GUIDANCE = (
+    "Write only the next one or two Markdown sections per tool call. For a new long page, "
+    "write its first sections with a unique temporary end marker. Then use edit_file to replace "
+    "the marker with the next sections and the marker. Remove it in the last edit. "
+    "Do not regenerate the whole page or omit facts just to fit a single tool call. "
+)
+
 
 class InvalidDraft(ValueError):
     """An invalid or unfinished worker draft that can be regenerated in isolation."""
+
+
+class WorkerTurnBudget(InvalidDraft):
+    """A worker stopped before handing off its files."""
 
 
 class RecoveryReadTool(Tool):
@@ -204,7 +212,7 @@ class StoredPageTool(Tool):
 
 
 async def worker_tools(
-    runtime, output_root, readonly_paths, data, sources=None, *, bundle=None, bundle_refs=()
+    runtime, output_root, readonly_paths, data, sources=None, *, stage, bundle=None, bundle_refs=()
 ):
     """Return the tools of one worker and its target reader.
 
@@ -248,6 +256,9 @@ async def worker_tools(
         registry.register(reader)
     multi_read = VikingMultiReadTool(config=runtime.loop.config, client=runtime.client)
     target_reader = CompileImageReadTool(multi_read, {}, target=runtime.target)
+    if data.get("draft_only") and not runtime.skill_target:
+        return registry, target_reader
+    # Skill workers can read existing attachments to record their revisions before replacing them.
     registry.register(
         CompileReadTool(
             target_reader,
@@ -256,7 +267,8 @@ async def worker_tools(
         )
     )
     search = runtime.loop.tools.get("openviking_search")
-    if search is not None:
+    # Wiki Map can read known pages. Shuffle owns the search for matching topics.
+    if search is not None and (stage != "map" or runtime.skill_target):
 
         async def search_target(tool_context=None, **arguments):
             arguments["target_uri"] = runtime.target
@@ -272,8 +284,6 @@ async def worker_tools(
     return registry, target_reader
 
 
-_PAGE_LINK = re.compile(r"\]\(<?([a-z0-9_\-./ ]+\.md)(#[^)>]*)?>?\)", re.IGNORECASE)
-_CONFLICT_BLOCK = re.compile(r"(<!--\s*CONFLICTS_CONTENT\b.*?-->)", re.DOTALL)
 _SOURCE_LINK = re.compile(r"(?<=\]\()viking://[^)\r\n]+|viking://[^\s)>\]\"']+")
 
 
@@ -366,110 +376,14 @@ def skipped_sources(manifest) -> dict:
     return skipped
 
 
-def planned_pages(runtime) -> list[str]:
-    """Return the paths of the subjects planned for this compile."""
-    page_plan = getattr(runtime, "page_plan", None)
-    planned = [page.path for page in page_plan.pages] if page_plan is not None else []
-    for shard in getattr(runtime, "shard_pages", None) or ():
-        planned += [page["path"] for page in shard if isinstance(page, dict) and page.get("path")]
-    return planned
-
-
-def linkable_pages(runtime, texts, planned) -> set[str]:
-    """Return the pages a worker's links may name.
-
-    A worker writes each page at its subject's planned path, or beside it in the same
-    directory, so every planned path names a page. The directory of a type in front of a
-    planned path counts too, so a link written before the page moved keeps naming it.
-    """
-    known_paths = set(texts) | set(planned)
-    for path in planned:
-        known_paths.update(f"{kind}/{path}" for kind in PAGE_TYPES)
-    if getattr(runtime, "writes_root_index", False) or (
-        getattr(runtime, "profile", None) and runtime.profile.root_index
-    ):
-        known_paths.add(ROOT_INDEX_PATH)
-    return known_paths
-
-
-def named_page(path, target, known_paths) -> str | None:
-    """Return the page a link names, or None when it names no page of this Wiki.
-
-    The page is the one the link resolves to. A worker that counts the parent directories
-    of its page wrong names the same page by its path from the Wiki root, which counts too.
-    """
-    file = target.split("#", 1)[0]
-    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(path), file))
-    if resolved in known_paths:
-        return resolved
-    while file.startswith(("./", "../")):
-        file = file.split("/", 1)[1]
-    return file if file in known_paths else None
-
-
-async def relink_pages(runtime, output_root: str) -> None:
-    """Point each link at its page's path relative to the page that carries the link."""
-    sandbox = runtime.files.sandbox
-    pages = {}
-    for entry in await sandbox.list_files(output_root, max_entries=None):
-        if entry.path.lower().endswith(".md"):
-            # Keyed by the page's path from the Wiki root, as a link names it.
-            pages[entry.path[len(output_root) + 1 :]] = (
-                entry.path,
-                (await sandbox.read_file_bytes(entry.path)).decode("utf-8"),
-            )
-    known_paths = linkable_pages(runtime, pages, planned_pages(runtime))
-    relinked = []
-    for path, (stored, text) in pages.items():
-        parts = _CONFLICT_BLOCK.split(text)
-        # Only even parts lie outside conflict blocks, which quote sources verbatim.
-        for index in range(0, len(parts), 2):
-            parts[index] = _PAGE_LINK.sub(
-                partial(_relative_link, path=path, known_paths=known_paths), parts[index]
-            )
-        if "".join(parts) != text:
-            await sandbox.write_file(stored, "".join(parts))
-            relinked.append(path)
-    if relinked:
-        logger.info("Links pointed at their pages in: {}", ", ".join(sorted(relinked)))
-
-
-def _relative_link(match, path, known_paths) -> str:
-    page = named_page(path, match.group(1), known_paths)
-    if page is None:
-        return match.group(0)
-    target = posixpath.relpath(page, posixpath.dirname(path)) + (match.group(2) or "")
-    if target == match.group(1) + (match.group(2) or ""):
-        return match.group(0)
-    return f"](<{target}>)" if match.group(0).startswith("](<") else f"]({target})"
-
-
-def sibling_planned_page(path: str, planned: list[str]) -> str | None:
-    """Return the planned page this page sits beside, or None when it sits elsewhere.
-
-    A subject with several kinds of knowledge has its pages beside the subject's planned path
-    in the same directory, each file name starting with the subject's name, such as
-    ``release/a.md`` and ``release/a-runbook.md``.
-    """
-    directory, _, name = path.rpartition("/")
-    key = (name[:-3] if name.casefold().endswith(".md") else name).casefold()
-    for subject in planned:
-        other_directory, _, other_name = subject.rpartition("/")
-        if other_directory.casefold() != directory.casefold():
-            continue
-        other_key = other_name[:-3] if other_name.casefold().endswith(".md") else other_name
-        if key.startswith(other_key.casefold()) and key != other_key.casefold():
-            return subject
-    return None
-
-
 async def output_problems(runtime, output_root, sources, *, merging: bool) -> list[str]:
-    """Check the worker's pages against its source catalog and local link targets.
+    """Check the worker's pages against its assigned source catalog.
 
     Map workers can explain skipped sources. A merge must retain every cited source.
+    Output paths, directories, and frontmatter types are governed by the Skill, not here.
     """
     sandbox = runtime.files.sandbox
-    pages, manifest, texts = "", None, {}
+    pages, manifest = "", None
     for entry in await sandbox.list_files(output_root, max_entries=None):
         content = (await sandbox.read_file_bytes(entry.path)).decode("utf-8", "replace")
         if entry.path == f"{output_root}/{RESULT_JSON}":
@@ -479,10 +393,9 @@ async def output_problems(runtime, output_root, sources, *, merging: bool) -> li
                 manifest = None
         elif entry.path.lower().endswith(".md"):
             pages += content
-            texts[entry.path[len(output_root) + 1 :]] = content
     problems = []
     skipped = {} if merging else skipped_sources(manifest)
-    # Before the citation script runs a page cites by marker; after it, by link.
+    # Before citation resolution runs a page cites by marker; after it, by link.
     cited = citations.cited_uris(pages)
     uncited = [
         citations.marker(source.number)
@@ -501,63 +414,6 @@ async def output_problems(runtime, output_root, sources, *, merging: bool) -> li
                 else ". Cite each or list it under skipped in result.json."
             )
         )
-    planned = planned_pages(runtime)
-    if planned and not merging:
-        # A worker writes each page at its subject's planned path, or beside it in the same
-        # planned directory with the subject's name as a prefix when the subject holds several
-        # kinds of knowledge. The page's type is declared only in its frontmatter.
-        subjects = {subject.casefold(): subject for subject in planned}
-        misplaced, untyped = {}, []
-        for path, text in texts.items():
-            declared = str((declared_frontmatter(path, text.encode("utf-8")) or {}).get("type", ""))
-            declared = declared.strip("\"'").casefold()
-            if declared not in PAGE_TYPES:
-                untyped.append(path)
-                continue
-            if path.casefold() in subjects or sibling_planned_page(path, planned):
-                continue
-            # Written under a directory of its own, typically the directory of a type in front
-            # of the subject's path: name the planned path of the subject.
-            target = subjects.get(path.partition("/")[2].casefold())
-            if target is None:
-                named = [
-                    candidate
-                    for key, candidate in subjects.items()
-                    if key.rpartition("/")[2] == path.casefold().rpartition("/")[2]
-                ]
-                target = named[0] if len(named) == 1 else None
-            misplaced[path] = target
-        if misplaced:
-            targets = ", ".join(sorted({target for target in misplaced.values() if target}))
-            problems.append(
-                "These pages are not at the planned path of their subject: "
-                + ", ".join(sorted(misplaced))
-                + (". Write them at " + targets if targets else "")
-                + ". Write each page at its subject's planned path, or beside it in the same "
-                "directory with the subject's name as a prefix, with its type only in the "
-                "frontmatter."
-            )
-        if untyped:
-            problems.append(
-                "These pages declare a type other than entity, concept, method, comparison and "
-                "analysis: "
-                + ", ".join(sorted(untyped))
-                + ". Give each page one of these types in its frontmatter."
-            )
-    if not runtime.target_has_content:
-        known_paths = linkable_pages(runtime, texts, planned)
-        missing = set()
-        for path, text in texts.items():
-            for link in _PAGE_LINK.finditer(_CONFLICT_BLOCK.sub("", text)):
-                target = link.group(1)
-                if named_page(path, target, known_paths) is None and not target.startswith("#"):
-                    missing.add(f"{path} -> {target}")
-        if missing:
-            problems.append(
-                "These links point to pages that do not exist: "
-                + ", ".join(sorted(missing))
-                + ". Remove them or link to a page you wrote."
-            )
     return problems
 
 
@@ -595,14 +451,28 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     assignment = dict(data)
     assignment["documents"] = []
     readonly_paths = {"assignment.json": f"{root}/assignment.json"}
+    if "summary_inventory" in assignment:
+        path = "inputs/summary_inventory.jsonl"
+        await sandbox.write_file(
+            f"{root}/{path}",
+            "\n".join(
+                json.dumps(item, ensure_ascii=False) for item in assignment.pop("summary_inventory")
+            ),
+        )
+        assignment["summary_inventory_file"] = path
+        readonly_paths[path] = f"{root}/{path}"
     inputs = data.get("inputs", [])
     documents = data.get("documents", [])
     drafts = [await sandbox.read_file(doc["workspace_path"]) for doc in documents]
+    if stage == "reduce" and sum(map(estimate_text_tokens, drafts)) >= 25_000:
+        system += "\nFor each long output page, write it in sections from the start. "
+        system += LONG_WRITE_GUIDANCE
     markers = uses_markers(runtime)
     numbered = assigned_sources(runtime, inputs, drafts) if markers or inputs else {}
     sources = (
         {source.number: source for source in numbered.values()} if markers and numbered else None
     )
+    bundled_drafts = []
     for index, (document, draft) in enumerate(zip(documents, drafts, strict=True)):
         path = f"inputs/{index}.md"
         if sources is not None:
@@ -613,9 +483,16 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             {
                 "path": document["path"],
                 "content_file": path,
-                "worker_summary": document["worker_summary"],
+                **({"worker_summary": document["worker_summary"]} if "path" not in data else {}),
             }
         )
+        readonly_paths[path] = f"{root}/{path}"
+        if len(documents) > 4:
+            bundled_drafts.append(f"--- Draft {index + 1}: {document['path']} ---\n{draft}")
+    if bundled_drafts:
+        path = "inputs/drafts.md"
+        await sandbox.write_file(f"{root}/{path}", "\n\n".join(bundled_drafts))
+        assignment["draft_bundle"] = path
         readonly_paths[path] = f"{root}/{path}"
     bundle = (
         await _write_bundle(runtime, root, inputs, numbered if markers else None)
@@ -643,6 +520,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         readonly_paths,
         data,
         sources,
+        stage=stage,
         bundle=bundle,
         bundle_refs=bundle_refs,
     )
@@ -650,9 +528,13 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         "Read assignment.json with read_file, then read the whole shard bundle it names with "
         "one read_file call. View image sources with read_evidence. "
         if bundle
+        else "Read assignment.json and its draft_bundle once with read_file. "
+        "The bundle contains all assigned Markdown drafts. "
+        if bundled_drafts
         else "Read assignment.json with read_file. "
-        "Read all assigned materials. For large files, read in pages with read_file "
-        "or openviking_multi_read using offset and limit; continue from the next offset. "
+        "Read input paths as listed, for example content_file may be inputs/0.md. "
+        "The document path is for output. If a read fails, check assignment.json. "
+        "Use offset and limit to continue reading a large file. "
     )
     messages = [
         {
@@ -681,7 +563,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     merging = len(documents) > 1
     for _ in range(2):
         if final is None:
-            raise InvalidDraft(f"{stage}: worker exhausted its turn budget before completion")
+            raise WorkerTurnBudget(f"{stage}: worker exhausted its turn budget before completion")
         if not sources:
             break
         problems = await output_problems(runtime, output_root, numbered.values(), merging=merging)
@@ -698,8 +580,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             stage, registry, worker=worker, attempt_id=attempt_id, messages=messages
         )
     if final is None:
-        raise InvalidDraft(f"{stage}: worker exhausted its turn budget before completion")
-    await relink_pages(runtime, output_root)
+        raise WorkerTurnBudget(f"{stage}: worker exhausted its turn budget before completion")
     if sources is not None:
         # The pages are complete: resolve markers into links and rebuild Sources in-process.
         await resolve_output_citations(runtime, output_root, sources)

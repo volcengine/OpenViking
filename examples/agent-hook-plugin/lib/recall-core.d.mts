@@ -81,7 +81,6 @@ export function buildRecallBlock(
   options?: RecallOptions,
 ): Promise<string | null>;
 
-export function buildRecallEndpointBody(cfg?: Record<string, any>): Record<string, any>;
 export function estimateTokens(text: string): number;
 export function isRecallEnabled(cfg?: Record<string, any>): boolean;
 

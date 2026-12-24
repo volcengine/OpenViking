@@ -362,7 +362,9 @@ export default {
   async validate(ctx, sel) {
     const problems = [];
     if (!ctx.hasCli(sel.bin)) return { level: "ok", agentFatal: false, problems };
-    const list = (await ctx.runCli(sel.bin, ["plugin", "list"], { readOnly: true })).stdout || "";
+    // Without --marketplace, Codex also downloads OpenAI's remote plugin catalog. TraeCode CLI has no such option.
+    const only = isNativeCodexBin(ctx.platform, sel.bin) ? ["--marketplace", marketplaceName(ctx.platform)] : [];
+    const list = (await ctx.runCli(sel.bin, ["plugin", "list", ...only], { readOnly: true })).stdout || "";
     if (list.includes(PLUGIN_NAME)) {
       ctx.info(`${sel.bin}: ${PLUGIN_NAME} ${ctx.t("visible in plugin list", "已出现在插件列表")}`);
     } else {

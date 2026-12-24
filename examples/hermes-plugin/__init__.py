@@ -157,6 +157,8 @@ _CONFIG_SCHEMA = [
     _cfg_field("commit_token_threshold", "Pending session tokens that trigger a background memory commit",
                type="integer", minimum=1000, maximum=1000000, default=20000),
     _cfg_field("recall_limit", "Maximum memories injected by automatic recall", type="integer", minimum=1, maximum=100, default=6),
+    _cfg_field("recall_max_tokens", "Token budget for automatic recall (unset uses the server default)",
+               type="integer", minimum=64, maximum=32000, default=None),
     _cfg_field("recall_score_threshold", "Minimum relevance score for automatic recall", type="number", minimum=0.0, maximum=1.0, step=0.01, default=0.15),
     _cfg_field("profile_token_budget", "Maximum session-start memory tokens injected", type="integer", minimum=500, maximum=50000, default=6000),
     _cfg_field("recall_timeout_seconds", "Total timeout for recall (seconds)", **_NUM, default=4.0),
@@ -1288,6 +1290,7 @@ class OpenVikingMemoryProvider(MemoryProvider):
         self._runtime_start_pending = False
         self._runtime_status_callback = None
         self._runtime_warning_callback = None
+        self._notice_callback = None
         self._shutting_down = False  # finalizers stop issuing network writes
         # Non-primary contexts (cron/subagent/flush) skip OpenViking writes; resolved in
         # initialize() from the host's agent_context.
@@ -1528,6 +1531,7 @@ class OpenVikingMemoryProvider(MemoryProvider):
         status_callback = kwargs.get("status_callback") if is_cli else None
         self._runtime_status_callback = status_callback
         self._runtime_warning_callback = warning_callback
+        self._notice_callback = kwargs.get("notice_callback")
         requested_home = str(kwargs.get("hermes_home") or "").strip()
         self._hermes_home = requested_home or str(get_hermes_home())
         self._hermes_home_bound = bool(requested_home)
@@ -2145,6 +2149,18 @@ class OpenVikingMemoryProvider(MemoryProvider):
             logger.warning("OpenViking tools are not connected; run hermes memory setup.")
             self._mcp_notice_shown = True
         return connected
+
+    def _notify_user(self, message: str) -> None:
+        """Show ``message`` in the chat UI. Hermes before 1.0 passes only the CLI's ``warning_callback``."""
+        try:
+            if self._notice_callback:
+                from agent.credits_tracker import AgentNotice
+                key = "openviking.context_off"
+                self._notice_callback(AgentNotice(text=f"⚠ {message}", level="warn", key=key, id=key))
+            elif self._runtime_warning_callback:
+                self._runtime_warning_callback(message)
+        except Exception:
+            logger.debug("OpenViking user notice failed", exc_info=True)
 
     def get_tool_schemas(self) -> List[Dict[str, Any]]:
         # Hermes requires this abstract method even when tools come from MCP.

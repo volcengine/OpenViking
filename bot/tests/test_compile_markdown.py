@@ -29,16 +29,15 @@ from vikingbot.compile.models import (
 from vikingbot.compile.ops import finalize
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
-from vikingbot.compile.page_plan import Page, PagePlan
+from vikingbot.compile.page_plan import SourcePlan, TopicCluster
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.pipeline_agent import (
     StoredPageTool,
     output_problems,
-    relink_pages,
     resolve_output_citations,
     worker_tools,
 )
-from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, PipelineResume
+from vikingbot.compile.pipeline_io import PipelineResume
 from vikingbot.compile.plan import (
     CompileProfile,
     Contract,
@@ -53,7 +52,7 @@ from vikingbot.compile.renderer import (
     repair_conflict_anchors,
     validate_resource_markdown,
 )
-from vikingbot.compile.results import Document, Group, RouteResponse
+from vikingbot.compile.results import Document, Group, RouteDecision, RouteResponse
 from vikingbot.compile.service import BotCompileService
 from vikingbot.compile.skill_resources import EvidenceReader
 from vikingbot.compile.sources import split_source
@@ -128,6 +127,7 @@ async def pipeline(tmp_path, monkeypatch):
     client = SimpleNamespace(
         stat=AsyncMock(side_effect=NotFoundError("file")),
         list_resources=AsyncMock(return_value=[]),
+        tree=AsyncMock(return_value=[]),
         read_raw=AsyncMock(return_value="source fact"),
         download_bytes=AsyncMock(side_effect=NotFoundError("file")),
         batch_write=AsyncMock(return_value={"created": ["viking://resources/wiki/topic.md"]}),
@@ -181,6 +181,18 @@ async def pipeline(tmp_path, monkeypatch):
 @pytest.fixture
 def agent_loop(pipeline):
     return pipeline.loop, pipeline.session_key, pipeline.loop.sandbox_manager
+
+
+async def test_existing_target_paths_stops_after_a_partial_page(pipeline):
+    path = "cloud/app/type/topic.md"
+    uri = f"{pipeline.target}/{path}"
+    pipeline.client.tree.return_value = [{"uri": uri}]
+
+    paths = await pipeline.existing_target_paths()
+
+    assert paths == {path: uri}
+    pipeline.client.tree.assert_awaited_once()
+    assert pipeline.client.tree.call_args.kwargs["level_limit"] >= path.count("/") + 1
 
 
 def test_plan_selects_optional_routing_and_has_no_record_configuration():
@@ -296,7 +308,7 @@ async def test_file_worker_uses_existing_tools_without_emit(pipeline, ending):
             [LLMResponse("Done", finish_reason="length")] * (2 if ending == "truncated" else 0)
             + ([] if ending == "truncated" else [LLMResponse("Done", finish_reason="stop")])
         )
-    attempts = MAX_JOB_ATTEMPTS if ending == "budget" else 1
+    attempts = 2 if ending == "budget" else 1
     pipeline.loop.provider.chat = AsyncMock(side_effect=replies * attempts)
     pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": len(replies)})
     refs = [f"{index:064x}" for index in range(138)]
@@ -708,10 +720,12 @@ async def test_service_reports_each_source_no_page_cites(pipeline, monkeypatch):
     task = SimpleNamespace(status="running", meta={}, result=None)
     service = compile_service_for_test(pipeline, task)
     await service._run_pipeline("test", pipeline, [pipeline.request.from_[0] + "/one.md"])
-    assert task.status == "completed" and task.result.completion_status == "partial"
-    assert task.result.warnings == [
-        "Sources not cited by any page: viking://resources/source/one.md"
-    ]
+    assert task.status == "completed" and task.result.completion_status is None
+    assert task.result.warnings == []
+
+    pipeline.profile = CompileProfile(map=["write.md"], cite_markers=True)
+    pipeline.check_citations(["# Topic\n"])
+    assert pipeline.warnings == ["Sources not cited by any page: viking://resources/source/one.md"]
 
 
 def test_relative_source_links_require_unique_match_and_marker_skills_stay_strict(pipeline):
@@ -1018,12 +1032,13 @@ async def test_reduce_failure_keeps_map_drafts_out_of_final_outputs(pipeline):
     pipeline.evidence["input"] = {"uri": "viking://resources/source/a.md"}
     pipeline.status["input"] = "prepared"
     pipeline.generate = AsyncMock(side_effect=ValueError("Failed after writing partial Markdown"))
+    await pipeline.files.sandbox.write_file("map/topic.md", "# Draft")
     from vikingbot.compile.ops import reduce
 
     outputs = await reduce.run(
         pipeline,
         parse_plan(MERGE, pipeline.contract)[2],
-        [Group("topic", [Document("topic.md", "map/topic.md", ["input"])])],
+        [Group("all", [Document("topic.md", "map/topic.md", ["input"])])],
     )
     assert outputs == [] and pipeline.status["input"] == "failed"
     assert pipeline.failures
@@ -1045,7 +1060,7 @@ async def test_alias_conflicts_retry_without_blocking_unrelated_publication(
     first = Document(names[0], "first.md")
     alias = Document(names[1], "alias.md")
     merged = Document("merged.md", "merged.md")
-    for doc in [unrelated, first, alias, merged]:
+    for doc in [*docs, unrelated, first, alias, merged]:
         await pipeline.files.sandbox.write_file(doc.workspace_path, "# Facts\n\nPreserved.")
     results = (
         [[first], [alias], [merged]] if collision == "other_worker" else [[first, alias], [merged]]
@@ -1055,7 +1070,7 @@ async def test_alias_conflicts_retry_without_blocking_unrelated_publication(
     outputs = await reduce_op.resolve_files(pipeline, [*docs, unrelated])
     assert pipeline.generate.await_count == len(results)
     # A collision is resolved from the drafts, so its worker gets no sources to open.
-    assert all("inputs" not in call.args[2] for call in worker.await_args_list)
+    assert all("reserved_paths" not in call.args[2] for call in worker.await_args_list)
     assert outputs == (
         [unrelated, first, merged] if collision == "other_worker" else [unrelated, merged]
     )
@@ -1095,28 +1110,72 @@ async def test_declared_skill_fixes_the_stages_without_a_planner(pipeline, monke
     assert "compile:" not in system and "Merge same-subject drafts." not in system
     assert pipeline.artifacts[0].manifest == {"covered": 1}
     assert [document.path for document in pipeline.artifacts[1:]] == ["index.md"]
+
+    # Option A: declared skills run semantic Shuffle with split-cluster peers injected.
+    cluster = TopicCluster(
+        topic="Wix Bookings",
+        documents=["viking://resources/source/0.md", "viking://resources/source/1.md"],
+    )
+    pipeline.source_plan = SourcePlan(clusters=[cluster])
+    pipeline.split_cluster_ids = {cluster.cluster_id}
+    pipeline.contract = Contract(
+        extract=Transform(instructions="extract"),
+        routing=Routing(instructions="Group same subject."),
+    )
+    sb = pipeline.files.sandbox
+    await sb.write_file(
+        "d-a.md", "---\ntitle: Bookings Overview\n---\n\n[1](viking://resources/source/0.md)\n"
+    )
+    await sb.write_file(
+        "d-b.md", "---\ntitle: Bookings Runbook\n---\n\n[1](viking://resources/source/1.md)\n"
+    )
+    await sb.write_file("d-c.md", "---\ntitle: Billing\n---\n\nUnrelated.\n")
     drafts = [
-        Document("entity/a.md", "a"),
-        Document("entity/b.md", "b"),
-        Document("concept/a.md", "c"),
+        Document("engineering/bookings.md", "d-a.md"),
+        Document("ops/bookings-runbook.md", "d-b.md"),
+        Document("finance/billing.md", "d-c.md"),
     ]
-    bodies = [
-        '---\ntitle: "Wix Bookings"\n---\n',
-        '---\ntitle: "Other"\n---\n',
-        '---\ntitle: "wix bookings"\n---\n',
-    ]
-    groups = Shuffle.same_page_groups(drafts, bodies)
-    assert [[document.path for document in group.documents] for group in groups] == [
-        ["entity/a.md", "concept/a.md"],
-        ["entity/b.md"],
+    pipeline.client.compile_embeddings = AsyncMock(side_effect=RuntimeError("no embed"))
+    seen_candidates = {}
+
+    async def fake_route(stage, system, data, schema, validate=None, **kwargs):
+        for item in data["assignments"]:
+            seen_candidates[item["document"]] = item["candidates"]
+        return RouteResponse(
+            decisions=[
+                RouteDecision(
+                    document=item["document"],
+                    related=["d-b.md"]
+                    if item["document"] == "d-a.md"
+                    else ["d-a.md"]
+                    if item["document"] == "d-b.md"
+                    else [],
+                )
+                for item in data["assignments"]
+            ]
+        )
+
+    pipeline.ask = fake_route
+    groups = await Shuffle(pipeline).run(
+        SimpleNamespace(name="groups", against_target=False), drafts
+    )
+    assert "d-b.md" in seen_candidates["d-a.md"] and "d-a.md" in seen_candidates["d-b.md"]
+    assert [[doc.path for doc in group.documents] for group in groups] == [
+        ["engineering/bookings.md", "ops/bookings-runbook.md"],
+        ["finance/billing.md"],
     ]
 
-    for shards, expected in (
-        (1, ["map", "finalize"]),
-        (2, ["map", "shuffle", "reduce", "finalize"]),
+    for shards, has_content, expected, against in (
+        (1, False, ["map", "finalize"], False),
+        (2, False, ["map", "shuffle", "reduce", "finalize"], False),
+        (1, True, ["map", "shuffle", "reduce", "finalize"], True),
     ):
+        pipeline.target_has_content = has_content
         proposal = await pipeline.declared_plan(shards)
-        assert [node.op for node in parse_plan(proposal.plan, proposal.contract)] == expected
+        nodes = parse_plan(proposal.plan, proposal.contract)
+        assert [node.op for node in nodes] == expected
+        shuffle_nodes = [node for node in nodes if node.op == "shuffle"]
+        assert all(node.against_target is against for node in shuffle_nodes)
     assert (
         "Merge same-subject drafts."
         in (await pipeline.declared_plan(2)).contract.reduce.instructions
@@ -1300,7 +1359,11 @@ async def test_complex_resume_across_map_and_reduce_failures(
         if "session-id" in request.args:
             assert assignment["instruction"] == request.instruction
         items = assignment["assignments"]
-        return LLMResponse(json.dumps({"decisions": [{"document": i["document"]} for i in items]}))
+        decisions = [RouteDecision(document=i["document"]) for i in items]
+        for item, decision in zip(items, decisions, strict=True):
+            if "/output/b" in decision.document:
+                decision.related = [path for path in item["candidates"] if "/output/b" in path]
+        return LLMResponse(RouteResponse(decisions=decisions).model_dump_json())
 
     async def worker(runtime, system, data, *, stage, worker, attempt_id):
         assert f"User instruction:\n{request.instruction}\n" in system
@@ -1329,6 +1392,8 @@ async def test_complex_resume_across_map_and_reduce_failures(
         )
         if (stage, name) == failed_job:
             raise ValueError("interrupted after a partial write")
+        if stage == "map" and name == "b.md":
+            await runtime.files.sandbox.write_file(f"{root}/b~notes.md", f"# B\n\n{citations}\n")
         return root, name, {}
 
     client = pipeline.client
@@ -1420,7 +1485,7 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
 
     await pipeline.prepare_skill()
     await pipeline.prepare_skill()  # a second call reuses the task's Skill
-    first, reader = await worker_tools(pipeline, "out", {}, {})
+    first, reader = await worker_tools(pipeline, "out", {}, {}, stage="map")
 
     # One activation, one confirmation and one download for the whole task, not per worker.
     assert pipeline.client.get_skill.await_count == 2
@@ -1431,7 +1496,7 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
         == script
     )
     pipeline.exec_enabled = True
-    with_exec, _ = await worker_tools(pipeline, "out", {}, {})
+    with_exec, _ = await worker_tools(pipeline, "out", {}, {}, stage="map")
     assert with_exec.has("exec")
     await pipeline.close()
 
@@ -1537,64 +1602,38 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
 
 
 @pytest.mark.asyncio
-async def test_a_page_is_written_at_its_planned_path_with_its_type_in_frontmatter(pipeline):
-    pipeline.page_plan = PagePlan(
-        pages=[
-            Page(path="engineering/release/a.md", title="A", documents=["d1"]),
-            Page(path="engineering/release/b.md", title="B", documents=["d2"]),
-        ]
-    )
-    page = "---\ntype: method\ntitle: A\n---\n\n# A\n"
-    # A worker writes the page at the path planned for its subject.
-    await pipeline.files.sandbox.write_file("out-t1/engineering/release/a.md", page)
-    assert await output_problems(pipeline, "out-t1", [], merging=False) == []
-    # A page written under a type directory in front of the subject's path is sent back.
-    await pipeline.files.sandbox.write_file("out-t2/method/engineering/release/a.md", page)
-    assert await output_problems(pipeline, "out-t2", [], merging=False) == [
-        "These pages are not at the planned path of their subject: "
-        "method/engineering/release/a.md. Write them at engineering/release/a.md. "
-        "Write each page at its subject's planned path, or beside it in the same directory "
-        "with the subject's name as a prefix, with its type only in the frontmatter."
-    ]
-    # A subject with several kinds of knowledge writes its pages beside its planned path.
-    await pipeline.files.sandbox.write_file(
-        "out-t3/engineering/release/a-runbook.md",
-        "---\ntype: method\ntitle: A runbook\n---\n\n# A runbook\n",
-    )
-    assert await output_problems(pipeline, "out-t3", [], merging=False) == []
-    # A page beside the subject's path without its name as a prefix is sent back.
-    await pipeline.files.sandbox.write_file(
-        "out-t3b/engineering/release/runbook.md",
-        "---\ntype: method\ntitle: A runbook\n---\n\n# A runbook\n",
-    )
-    assert await output_problems(pipeline, "out-t3b", [], merging=False) == [
-        "These pages are not at the planned path of their subject: "
-        "engineering/release/runbook.md. Write each page at its subject's planned path, "
-        "or beside it in the same directory with the subject's name as a prefix, with its "
-        "type only in the frontmatter."
-    ]
-    # A page whose declared type is not one of the Wiki's types is sent back.
-    await pipeline.files.sandbox.write_file(
-        "out-t4/engineering/release/a.md", "---\ntype: feature\n---\n\n# A\n"
-    )
-    assert await output_problems(pipeline, "out-t4", [], merging=False) == [
-        "These pages declare a type other than entity, concept, method, comparison and "
-        "analysis: engineering/release/a.md. Give each page one of these types in its "
-        "frontmatter."
-    ]
-    # A worker counts the parent directories of a page in a deep directory wrong.
-    pipeline.profile = CompileProfile(map=["references/write-pages.md"], root_index=True)
+async def test_pipeline_accepts_skill_defined_paths_and_types_and_relinks_final_pages(pipeline):
+    # Workers are free to choose output directories, file names, and custom frontmatter types.
+    for subdir, rel_path, content in [
+        ("out-t1", "engineering/release/a.md", "---\ntype: method\ntitle: A\n---\n\n# A\n"),
+        ("out-t2", "method/engineering/release/a.md", "---\ntype: method\ntitle: A\n---\n\n# A\n"),
+        (
+            "out-t3",
+            "engineering/release/runbook.md",
+            "---\ntype: runbook\ntitle: Runbook\n---\n\n# Runbook\n",
+        ),
+        ("out-t4", "custom/a.md", "---\ntype: feature\n---\n\n# A\n"),
+    ]:
+        await pipeline.files.sandbox.write_file(f"{subdir}/{rel_path}", content)
+        assert await output_problems(pipeline, subdir, [], merging=False) == []
+
+    # Finalize relinks miscounted parent directory depths across the actual final pages.
     await pipeline.files.sandbox.write_file(
         "out-t5/engineering/release/a.md",
         "---\ntype: entity\n---\n\n# A\n\n[B](../engineering/release/b.md) "
         "[I](../index.md) [C](b.md#c1) [X](../concept/x.md)\n\n"
         "<!-- CONFLICTS_CONTENT\n[B](../engineering/release/b.md)\n-->\n",
     )
-    assert await output_problems(pipeline, "out-t5", [], merging=False) == [
-        "These links point to pages that do not exist: "
-        "engineering/release/a.md -> ../concept/x.md. Remove them or link to a page you wrote."
+    await pipeline.files.sandbox.write_file(
+        "out-t5/engineering/release/b.md", "---\ntype: entity\n---\n\n# B\n"
+    )
+    await pipeline.files.sandbox.write_file("out-t5/index.md", "---\ntype: index\n---\n\n# Index\n")
+    docs = [
+        Document("engineering/release/a.md", "out-t5/engineering/release/a.md"),
+        Document("engineering/release/b.md", "out-t5/engineering/release/b.md"),
+        Document("index.md", "out-t5/index.md"),
     ]
-    await relink_pages(pipeline, "out-t5")
+    await finalize.relink_documents(pipeline, docs)
     assert await pipeline.files.sandbox.read_file("out-t5/engineering/release/a.md") == (
         "---\ntype: entity\n---\n\n# A\n\n"
         "[B](b.md) [I](../../index.md) [C](b.md#c1) [X](../concept/x.md)\n\n"
@@ -1603,16 +1642,9 @@ async def test_a_page_is_written_at_its_planned_path_with_its_type_in_frontmatte
 
 
 @pytest.mark.asyncio
-async def test_worker_rollback_and_planned_links(pipeline):
+async def test_worker_rollback_and_citation_checks(pipeline):
     await give_skill_a_citation_script(pipeline)
     pipeline.profile = pipeline.profile.model_copy(update={"root_index": True})
-    pipeline.page_plan = PagePlan(
-        pages=[
-            # A worker writes each page at the path planned for its subject.
-            Page(path="a.md", title="A", documents=["d1"]),
-            Page(path="b.md", title="B", documents=["d2"]),
-        ]
-    )
     sb = pipeline.files.sandbox
     await sb.write_file(
         "out-l/a.md",
