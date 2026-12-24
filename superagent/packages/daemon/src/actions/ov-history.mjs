@@ -31,6 +31,37 @@ async function readSession(client, input, session) {
   return withoutWorkingMemory(await client.context(session.session_id));
 }
 
+// Reserve hits first so an earlier context window cannot hide a later hit.
+// Keep content verbatim, including malformed JSONL and unknown message types.
+function mergeMatches(matches) {
+  function key(uri, row) {
+    if (uri && typeof row?.content === 'string' && Number.isSafeInteger(row.line) && row.line > 0) {
+      return `${uri}:${row.line}`;
+    }
+  }
+
+  const hits = new Map();
+  for (const match of matches) {
+    const id = key(match.uri, match);
+    if (!id) hits.set(match, match);
+    else if (!hits.has(id)) hits.set(id, { uri: match.uri, line: match.line, content: match.content, hit: true });
+  }
+  const seen = new Set(hits.keys());
+  for (const match of matches) {
+    const hit = hits.get(key(match.uri, match));
+    if (!hit) continue;
+    for (const side of ['before_context', 'after_context']) {
+      for (const row of match[side] ?? []) {
+        const id = key(match.uri, row);
+        if (seen.has(id)) continue;
+        if (id) seen.add(id);
+        (hit[side] ??= []).push(row);
+      }
+    }
+  }
+  return [...hits.values()];
+}
+
 // A cursor pins the original session list and the current batch's serialized
 // result. Reading the next characters never repeats a grep or mixes versions.
 export class OVHistoryReader {
@@ -79,6 +110,7 @@ export class OVHistoryReader {
       }
       if (result.matches.length || i + BATCH >= sessions.length) {
         if (!result.searched_sessions) throw responses[0].reason;
+        result.matches = mergeMatches(result.matches);
         return { text: JSON.stringify(result), sessions: sessions.slice(i) };
       }
     }

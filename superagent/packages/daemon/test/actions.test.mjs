@@ -1138,6 +1138,50 @@ describe('agent tools', () => {
     await assert.rejects(() => call(tool, { cursor: first.next_cursor, include_past_sessions: false }), /include_past_sessions conflicts/);
   });
 
+  it('merges OV windows before paging and exposes the pinned body and cursor directly to MCP', async (t) => {
+    const uri = 'viking://session/s';
+    const live = uri + '/messages.jsonl';
+    const archive = uri + '/history/archive_001/messages.jsonl';
+    const row = (line, content) => ({ line, content });
+    const first = row(2, JSON.stringify({ role: 'user', parts: [{ type: 'text', text: 'say "hello"' }] }));
+    const second = row(4, 'hello {broken');
+    const shared = row(3, '{"unknown":true}');
+    const matches = [
+      { uri: live, ...first, after_context: [shared, second] },
+      { uri: live, ...second, before_context: [first, shared], after_context: ['no line'] },
+      { uri: live, ...first, before_context: [row(1, 'start')] },
+      { uri: archive, ...second, before_context: [shared] },
+    ];
+    let reads = 0;
+    const state = setup(t, { ovClient: { async grep() { reads++; return { matches }; } } });
+    state.store.ovSessionFor = () => ({ session_id: 's', uri });
+    const socketPath = localSocketPath(state.directory);
+    const server = await startActionApi({ socketPath, service: state.service, logger });
+    t.after(() => stopActionApi(server));
+    const handle = createMcpHandler({ socketPath, authority: TOKEN, client: 'mcp' });
+    let input = { query: 'hello', max_chars: 89 };
+    let body = '';
+    do {
+      const { result } = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+        params: { name: 'read_openviking_session_context', arguments: input } });
+      const [header, fragment] = result.content[0].text.split('\n');
+      const page = JSON.parse(header);
+      assert.equal(page.offset, body.length);
+      assert.equal(page.remaining_sessions, 0);
+      body += fragment;
+      if (!page.next_cursor) assert.equal(page.total_chars, body.length);
+      else await assert.rejects(state.service.ovHistory.read(null, { cursor: page.next_cursor }, 'other-task'), /expired/);
+      matches.length = 0;
+      input = { cursor: page.next_cursor };
+    } while (input.cursor);
+    assert.equal(reads, 1);
+    assert.deepEqual(JSON.parse(body).matches, [
+      { uri: live, ...first, hit: true, before_context: [row(1, 'start')], after_context: [shared] },
+      { uri: live, ...second, hit: true, after_context: ['no line'] },
+      { uri: archive, ...second, hit: true, before_context: [shared] },
+    ]);
+  });
+
   it('skips empty OV batches in one tool call with bounded concurrency and keeps partial failures', async (t) => {
     const sessions = Array.from({ length: 29 }, (_, i) => ({
       epoch: 29 - i, session_id: String(i), uri: 'viking://session/' + i,
@@ -1185,6 +1229,7 @@ describe('agent tools', () => {
     await assert.rejects(() => call(tool, { query: 'release' }), /No OpenViking session/);
     const request = { query: 'release', include_past_sessions: true };
     const result = await call(tool, request);
+    assert.ok(result.text.endsWith('\n' + result.data.text));
     assert.deepEqual(JSON.parse(result.data.text), { matches: [], searched_sessions: 1, failed_sessions: 1, truncated: true });
     sessions.shift();
     await assert.rejects(() => call(tool, request), /OV unavailable/);
