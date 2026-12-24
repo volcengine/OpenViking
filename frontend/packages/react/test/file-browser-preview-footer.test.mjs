@@ -125,13 +125,15 @@ test('preview footer keeps metadata while the host supplies a per-resource notic
 
     await view.render(page(directory));
     assert.equal(time().dateTime, folderTime);
+    assert.doesNotMatch(footer().textContent, /AI 生成|字符数/);
+    const [abstract, overview] = view.container.querySelectorAll(
+      '.ov-file-preview__levels [role="tab"]',
+    );
+    await act(async () => abstract.click());
     assert.match(footer().textContent, /17 字符数/);
     assert.equal(model(), undefined);
     assert.match(footer().textContent, /AI 生成/);
 
-    const [, overview] = view.container.querySelectorAll(
-      '.ov-file-preview__levels [role="tab"]',
-    );
     await act(async () => overview.click());
     assert.doesNotMatch(footer().textContent, /AI 生成/);
 

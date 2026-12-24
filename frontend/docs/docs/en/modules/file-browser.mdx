@@ -304,7 +304,7 @@ FileBrowser follows the application dictionary set by `initI18n`. Use `slots.foo
 
 - Directories expand on demand and load 200 entries per page; Load more at the end of a directory loads the next page. Opening a folder automatically expands a chain of sole child folders until it reaches a file, multiple siblings, an incomplete page, or an error.
 - Under the `viking://` root, directories appear in the order user, session, agent, resources, followed by the rest. With any other `rootUri`, the order the server returns is kept.
-- Click a file to preview its content; click a directory to expand and select it, and the preview shows its L0 summary and L1 overview.
+- Folders open in Contents with list and icon views. Click a folder to enter it. Click a file for a quick preview, then double-click or choose Open for the full view. Load more per folder. Counts cover direct children only. L0 Summary and L1 Overview remain available.
 - The left directory tree displays the original final segment of each resource URI. Preview tabs, search labels and breadcrumbs decode URI-derived names once and preserve malformed escapes. Requests, selection and expansion snapshots use the original URI.
 - Directories under `viking://system` show no summaries.
 - Use `defaultExpansion` on its own to expand the tree to a single location at mount. After the first render, changes to the controlled `uri` [open and reveal the resource](#open-and-reveal-a-resource).
@@ -500,7 +500,7 @@ Hosts that read or write Wiki Markdown containing reserved `CONFLICTS_CONTENT` t
 - When a directory listing fails, the tree shows a failure row with Retry; the root is no exception and is never shown as "no files". Retry on the row reloads only that directory.
 - Preview failures include a reason and an action to refresh the tree and preview.
 - Only an empty selection shows the empty state.
-- L0 and L1 load independently. If both fail, retry from the preview.
+- Summary errors appear on the affected tabs. Folder browsing remains available.
 - An empty or not-yet-ready response displays the empty state for that level.
 - When a search fails, the dialog keeps the endpoint's reason, and you can submit the same query again to retry.
 

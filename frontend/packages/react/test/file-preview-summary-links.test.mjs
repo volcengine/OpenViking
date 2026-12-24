@@ -14,6 +14,15 @@ test('summary links navigate through FileBrowser and standalone directory operat
       }
       assert.fail('Summary preview did not become ready');
     }
+    async function selectSummary(section) {
+      const summary = () =>
+        document.querySelectorAll(
+          `#${section} .ov-file-preview__levels [role="tab"]`,
+        )[0];
+      await waitFor(summary);
+      summary().click();
+    }
+    await selectSummary('browser');
     const link = (section, label) =>
       [...document.querySelectorAll(`#${section} a`)].find(
         (node) => node.textContent === label,
@@ -138,6 +147,7 @@ test('summary links navigate through FileBrowser and standalone directory operat
     assert.equal(evidence().opened.length, 0);
     for (const [index, name] of ['Finance#Q4', '100%', '100%20'].entries()) {
       const section = `literal-${index}`;
+      await selectSummary(section);
       await waitFor(() => link(section, 'Literal base child'));
       const readsBeforeClick = evidence().reads.length;
       link(section, 'Literal base child').click();

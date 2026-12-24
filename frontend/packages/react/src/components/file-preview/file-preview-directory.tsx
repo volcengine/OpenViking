@@ -94,9 +94,7 @@ export function FilePreviewDirectoryBody({
   const tabsId = useId();
   const changeLevel = (key: string) => {
     if (key === activeKey) return;
-    if (tab.activeLevelKey === undefined) {
-      setInternalKey(key);
-    }
+    if (tab.activeLevelKey === undefined) setInternalKey(key);
     tab.onActiveLevelChange?.(key);
   };
 
@@ -105,9 +103,9 @@ export function FilePreviewDirectoryBody({
   //
   // A mismatched level key leaves `levelToFileTab` undefined; skip the header and
   // body rather than rendering from a tab that does not exist.
-  if (!fileTab) {
-    return null;
-  }
+  if (!fileTab) return null;
+  const body = tab.levels.find((level) => level.key === activeKey)?.body;
+  const pendingLevel = body == null;
   // 摘要还在读取：只渲染外壳与加载态，层级切换与正文都等数据到了再说。
   const header = (
     <FilePreviewHeader
@@ -115,14 +113,15 @@ export function FilePreviewDirectoryBody({
       fileName={fileTab.source.fileName}
       canOpenParent={Boolean(tab.operations?.openParent)}
       breadcrumbPending={Boolean(
-        tab.loading ||
         tab.breadcrumbPending ||
-        (viewModesPending &&
-          !actions.canSwitchView &&
-          !toolbar?.excludedActions?.includes('viewSwitch') &&
-          tab.slots?.actions === undefined &&
-          hasPreviewSource(fileTab.source) &&
-          !mediaKind(fileTab.source)),
+        (pendingLevel &&
+          (tab.loading ||
+            (viewModesPending &&
+              !actions.canSwitchView &&
+              !toolbar?.excludedActions?.includes('viewSwitch') &&
+              tab.slots?.actions === undefined &&
+              hasPreviewSource(fileTab.source) &&
+              !mediaKind(fileTab.source)))),
       )}
       hiddenPathMenu={tab.slots?.hiddenPathMenu}
       titleExtra={tab.slots?.titleExtra}
@@ -135,9 +134,8 @@ export function FilePreviewDirectoryBody({
       onOpenParent={(uri) => void tab.operations?.openParent?.(uri)}
     />
   );
-  // Still reading the summary: render the shell and the loading state only; the
-  // level switch and the body wait for the data.
-  if (tab.loading) {
+  // Custom levels can render independently of the summary requests.
+  if (tab.loading && pendingLevel) {
     return (
       <>
         {header}
@@ -181,47 +179,51 @@ export function FilePreviewDirectoryBody({
           tab.levels.length > 1 ? tabDomId(tabsId, activeKey) : undefined
         }
       >
-        <FilePreviewTransition
-          identity={fileTab.key}
-          tab={fileTab}
-          targetKey={tab.key}
-          needsLoad={needsAsyncLoad(fileTab.source)}
-          text={text}
-        >
-          {(layer) => (
-            <FilePreviewBody
-              fileTab={layer.tab}
-              monitoringTargetKey={layer.targetKey}
-              onLoadingChange={layer.onLoadingChange}
-              text={text}
-              locale={locale}
-              viewMode={viewMode}
-              editing={editing}
-              onViewModeChange={onViewModeChange}
-              onHandleChange={onHandleChange}
-              onViewModesChange={(modes) => {
-                if (layer.tab === fileTab) {
-                  onViewModesChange(modes);
+        {body ?? (
+          <FilePreviewTransition
+            identity={fileTab.key}
+            tab={fileTab}
+            targetKey={tab.key}
+            needsLoad={needsAsyncLoad(fileTab.source)}
+            text={text}
+          >
+            {(layer) => (
+              <FilePreviewBody
+                fileTab={layer.tab}
+                monitoringTargetKey={layer.targetKey}
+                onLoadingChange={layer.onLoadingChange}
+                text={text}
+                locale={locale}
+                viewMode={viewMode}
+                editing={editing}
+                onViewModeChange={onViewModeChange}
+                onHandleChange={onHandleChange}
+                onViewModesChange={(modes) => {
+                  if (layer.tab === fileTab) {
+                    onViewModesChange(modes);
+                  }
+                }}
+                onLinkClick={onLinkClick}
+                directoryLinks={
+                  tab.operations?.openUri ? 'resources' : 'anchors'
                 }
-              }}
-              onLinkClick={onLinkClick}
-              directoryLinks={tab.operations?.openUri ? 'resources' : 'anchors'}
-              onCancelEditing={onCancelEditing}
-              onStateChange={(state) => {
-                const status = probeStatusOf(state);
-                layer.onProbeStatus(status);
-                if (
-                  (status === 'failed' || status === 'confirm') &&
-                  layer.tab === fileTab &&
-                  viewModesPending
-                ) {
-                  onViewModesChange([]);
-                }
-              }}
-              reports={layer.reports}
-            />
-          )}
-        </FilePreviewTransition>
+                onCancelEditing={onCancelEditing}
+                onStateChange={(state) => {
+                  const status = probeStatusOf(state);
+                  layer.onProbeStatus(status);
+                  if (
+                    (status === 'failed' || status === 'confirm') &&
+                    layer.tab === fileTab &&
+                    viewModesPending
+                  ) {
+                    onViewModesChange([]);
+                  }
+                }}
+                reports={layer.reports}
+              />
+            )}
+          </FilePreviewTransition>
+        )}
       </div>
       {tab.slots?.footer ? (
         <div className="ov-file-preview__footer">{tab.slots.footer}</div>
