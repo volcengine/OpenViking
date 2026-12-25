@@ -189,6 +189,7 @@ class Pipeline:
             for path in self.skill_files
             if (path.startswith("references/") or "/" not in path)
             and path.lower().endswith(_INLINEABLE_EXTENSIONS)
+            and path.lower() != "references/coordinator.md"
         ]
         if not candidates:
             return
