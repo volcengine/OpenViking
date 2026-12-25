@@ -748,9 +748,11 @@ export function AppConnectionProvider({
           previous.connection.baseUrl === normalized.connection.baseUrl &&
           previous.connection.authMode === normalized.connection.authMode
         ) {
-          const next = renameProfile(current, normalized, storage)
-          profilesRef.current = next
-          setProfileState(next)
+          void renameProfile(current, normalized, storage).then((next) => {
+            if (profilesRef.current !== current) return
+            profilesRef.current = next
+            setProfileState(next)
+          })
           return
         }
         storeProfiles({

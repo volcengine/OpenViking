@@ -228,29 +228,43 @@ function parseProfilesRecord(raw: string | null): ConnectionProfiles | null {
 
 // A name edit carries no credential changes. Patch only that field on the
 // latest record so a stale editor cannot undo a key rotation or a deletion.
-export function renameProfile(
+export async function renameProfile(
   current: ConnectionProfiles,
   { id, name }: ConnectionProfile,
-  storage: { writeCredentialStorage: typeof writeCredentialStorage },
+  storage: {
+    writeCredentialStorage: typeof writeCredentialStorage
+    flushCredentialStorage: () => Promise<void>
+  },
 ) {
   const next = {
     ...current,
     profiles: current.profiles.map((p) => (p.id === id ? { ...p, name } : p)),
   }
   try {
-    const write = storage.writeCredentialStorage
-    write(PROFILES_STORAGE_KEY, JSON.stringify(next), (stored) => {
-      if (!stored) return JSON.stringify({ activeId: '', profiles: [] })
-      const latest: ConnectionProfiles = JSON.parse(stored)
-      const saved = latest.profiles.find((p) => p.id === id)
-      if (!saved) return stored
-      saved.name = name
-      return JSON.stringify(latest)
-    })
+    let result = next
+    storage.writeCredentialStorage(
+      PROFILES_STORAGE_KEY,
+      JSON.stringify(next),
+      (stored, incoming) => {
+        // Encrypted writes may rerun the merger against a newer record.
+        result = next
+        if (!stored) return incoming
+        const latest: ConnectionProfiles = JSON.parse(stored)
+        const saved = latest.profiles.find((p) => p.id === id)
+        if (!saved) {
+          result = removeConnectionProfile(current, id)
+          return stored
+        }
+        saved.name = name
+        return JSON.stringify(latest)
+      },
+    )
+    await storage.flushCredentialStorage()
+    return result
   } catch {
-    // The editor checks flushCredentialStorage and reports write failures.
+    // The editor also awaits flush and reports write failures.
+    return current
   }
-  return next
 }
 
 export function readConnectionProfiles(
