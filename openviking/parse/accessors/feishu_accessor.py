@@ -17,9 +17,7 @@ import mimetypes
 import re
 import shutil
 import tempfile
-import threading
 import zipfile
-from collections import OrderedDict
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
@@ -32,6 +30,7 @@ from openviking.parse.feishu_import import FeishuImportPlan, recursive_wiki
 from openviking.parse.image_validation import IMAGE_MAX_FILE_BYTES, is_valid_image
 from openviking.parse.temp import get_parser_download_temp_dir
 from openviking.utils.exceptions import error_code_from_http_status
+from openviking.utils.lru_cache import LRUCache
 from openviking_cli.exceptions import InvalidArgumentError, OpenVikingError
 from openviking_cli.utils.logger import get_logger
 
@@ -72,33 +71,7 @@ _FEISHU_EMPLOYEE_BATCH_SIZE = 100
 _MENTION_LABEL_CACHE_MAXSIZE = 2048
 _DEFAULT_MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024
 
-
-class _MentionLabelLRU:
-    def __init__(self, maxsize: int):
-        self._maxsize = maxsize
-        self._items: "OrderedDict[Tuple[str, str, str], str]" = OrderedDict()
-        self._lock = threading.Lock()
-
-    def get(self, key: Tuple[str, str, str]) -> Optional[str]:
-        with self._lock:
-            value = self._items.get(key)
-            if value is not None:
-                self._items.move_to_end(key)
-            return value
-
-    def set(self, key: Tuple[str, str, str], value: str) -> None:
-        with self._lock:
-            self._items[key] = value
-            self._items.move_to_end(key)
-            if len(self._items) > self._maxsize:
-                self._items.popitem(last=False)
-
-    def clear(self) -> None:
-        with self._lock:
-            self._items.clear()
-
-
-_MENTION_LABEL_CACHE = _MentionLabelLRU(_MENTION_LABEL_CACHE_MAXSIZE)
+_MENTION_LABEL_CACHE = LRUCache[Tuple[str, str, str], str](_MENTION_LABEL_CACHE_MAXSIZE)
 
 
 _FEISHU_DOC_PATH_TYPES = {
@@ -3041,7 +3014,7 @@ class FeishuAccessor(DataAccessor):
                     label = self._format_docx_mention(user_id, name, email)
                     labels[user_id] = label
                     if cache_prefix is not None and (name or email):
-                        _MENTION_LABEL_CACHE.set(cache_prefix + (user_id,), label)
+                        _MENTION_LABEL_CACHE.put(cache_prefix + (user_id,), label)
             except Exception as exc:
                 logger.info(
                     "Feishu employee lookup failed; preserving unresolved mention IDs",
