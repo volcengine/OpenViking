@@ -34,6 +34,7 @@ import { toast } from 'sonner'
 import { UserPagination } from '#/features/admin/users/components/user-pagination'
 import { useUserGroupMemberships } from '#/features/admin/users/lib/use-user-group-memberships'
 import { useUserList } from '#/features/admin/users/lib/use-user-list'
+import { readServerIdentity } from '#/features/connection/lib/health'
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { resolveStudioManagementCapabilities } from '#/features/connection/lib/studio-permissions'
 import type {
@@ -138,6 +139,7 @@ export function UserManagementPanel({
   const {
     connection,
     connectionRole,
+    serverHealth,
     isConnectionRoleLoading,
     setGeneratedCredential,
     serverMode,
@@ -274,8 +276,21 @@ export function UserManagementPanel({
     },
   })
 
+  // Management health resolves the control key, independently of the data user.
+  // Deleting that Admin revokes the key before the task can be polled.
+  const control = readServerIdentity(serverHealth ?? {})
+  function protectsControlKey(user: AdminUser) {
+    if (serverMode !== 'api_key' || connectionRole !== 'admin') return false
+    if (!control.userId || !control.accountId) return user.role === 'admin'
+    return (
+      user.accountId === control.accountId && user.userId === control.userId
+    )
+  }
+
   const removeUser = useMutation({
     mutationFn: async (user: AdminUser) => {
+      if (protectsControlKey(user))
+        throw new Error(t('management.cannotRemoveCurrentIdentity'))
       const deleted = await removeAdminUser(
         adminConnection,
         user.accountId,
@@ -456,9 +471,11 @@ export function UserManagementPanel({
                     const isLastManager =
                       (user.role === 'admin' || user.role === 'root') &&
                       managerCount <= 1
+                    const protectedIdentity =
+                      isCurrentIdentity || protectsControlKey(user)
                     const removeDisabled =
-                      isCurrentIdentity || isLastManager || removeUser.isPending
-                    const removeDisabledReason = isCurrentIdentity
+                      protectedIdentity || isLastManager || removeUser.isPending
+                    const removeDisabledReason = protectedIdentity
                       ? t('management.cannotRemoveCurrentIdentity')
                       : isLastManager
                         ? t('management.cannotRemoveLastManager')

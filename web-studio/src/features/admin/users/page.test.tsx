@@ -32,6 +32,11 @@ vi.mock('#/features/connection/hooks/use-app-connection', () => ({
     connection: mocks.connection,
     connectionRole: mocks.connectionRole,
     serverMode: mocks.serverMode,
+    serverHealth: {
+      role: mocks.connectionRole,
+      account_id: 'team',
+      user_id: 'owner',
+    },
     isConnectionRoleLoading: false,
     setGeneratedCredential: mocks.result,
     switchIdentity: mocks.switchIdentity,
@@ -85,6 +90,37 @@ beforeEach(() => {
   mocks.serverMode = 'api_key'
   mocks.users = []
 })
+
+it.each([
+  ['owner', true],
+  ['other-admin', false],
+])(
+  'protects the control key owner independently of the data identity: %s',
+  async (userId, protectedUser) => {
+    mocks.users = [{ accountId: 'team', userId, role: 'admin' }]
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <UserManagementPanel />
+      </QueryClientProvider>,
+    )
+    await screen.findByText(userId)
+    expect(screen.queryByText('actions.currentIdentity')).toBeNull()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'appShell:userManagement.userActions',
+      }),
+    )
+    expect(
+      screen
+        .getByRole('menuitem', { name: 'actions.removeUser' })
+        .getAttribute('aria-disabled') === 'true',
+    ).toBe(protectedUser)
+    client.clear()
+  },
+)
 
 it.each([
   ['Root-only', 'root', 'api_key', '', false],

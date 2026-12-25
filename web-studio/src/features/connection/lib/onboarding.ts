@@ -403,6 +403,7 @@ export async function completeStudioSetup(
     ? saved.find((profile) => profile.id === selectedProfileId)
     : undefined
   const id = existing?.id ?? createRandomUuid()
+  const before = new Map(saved.map((profile) => [profile.id, profile]))
   writeCredentialStorage(
     PROFILES_STORAGE_KEY,
     JSON.stringify({
@@ -415,9 +416,21 @@ export async function completeStudioSetup(
     }),
     // Only the selected profile changes here; the rest of `saved` is what this
     // page just read, so another window's newer records must win for them.
-    (stored, incoming) => mergeConnectionProfiles(stored, incoming, [id]),
+    (stored, incoming) =>
+      mergeConnectionProfiles(stored, incoming, [id], before),
   )
-  writeCredentialStorage('ov_console_connection', JSON.stringify(connection))
+  // Slot writes run in order. Mirror the merged profile, since another window
+  // may have removed this credential while setup was open.
+  writeCredentialStorage(
+    'ov_console_connection',
+    JSON.stringify(connection),
+    (stored) => {
+      const selected = savedSetupConnections().find(
+        (profile) => profile.id === id,
+      )
+      return selected ? JSON.stringify(selected.connection) : (stored ?? '{}')
+    },
+  )
   await flushCredentialStorage()
   localStorage.setItem(SETUP_STORAGE_KEY, 'complete')
   sessionStorage.setItem(WORKSPACE_SESSION_KEY, 'selected')

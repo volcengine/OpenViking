@@ -1,3 +1,4 @@
+import { forgetConnectionUser } from '#/features/connection/lib/forget-user'
 import {
   rememberSurface,
   restoreSurface,
@@ -47,13 +48,13 @@ import {
 import type { ConnectionProfiles } from '#legacy/features/connection/lib/profiles'
 import {
   activateIdentityProfile,
-  connectionProfileFingerprint,
   forgetSavedUser,
   isValidConnectionUrl,
   normalizeProfileConnection,
   persistConnectionProfiles,
   readConnectionProfiles,
   removeConnectionProfile,
+  sameDataConnection,
   updateActiveProfile,
 } from '#legacy/features/connection/lib/profiles'
 import type {
@@ -132,15 +133,18 @@ export function AppConnectionProvider({
 
   const [profileState, setProfileState] = React.useState(profilesRef.current!)
   const persistedProfiles = React.useRef(profilesRef.current!)
-  const storeProfiles = React.useCallback((next: ConnectionProfiles) => {
-    // Persist only this window's own edits, so an unrelated save cannot roll
-    // back a profile another window changed since this page loaded.
-    profilesRef.current = next
-    persistConnectionProfiles(next, persistedProfiles)
-    setProfileState(next)
-  }, [])
+  const storeProfiles = React.useCallback(
+    (next: ConnectionProfiles, resetWorkbenchId?: string) => {
+      // Persist only this window's own edits, so an unrelated save cannot roll
+      // back a profile another window changed since this page loaded.
+      profilesRef.current = next
+      persistConnectionProfiles(next, persistedProfiles, resetWorkbenchId)
+      setProfileState(next)
+    },
+    [],
+  )
 
-  const [rawConnection, setConnection] = React.useState<ConnectionDraft>(
+  const [rawConnection, setRawConnection] = React.useState<ConnectionDraft>(
     initialConnectionRef.current,
   )
   const [connectionRole, setConnectionRole] =
@@ -203,6 +207,25 @@ export function AppConnectionProvider({
         : { ...profile, connection: rawConnection }
     return restoreSurface(remembered, studioMode)
   }, [changingSurface, rawConnection, profileState, surface, studioMode])
+  // Deletion can finish through an old callback, even between a client
+  // identity switch and the React render that commits it.
+  const live = React.useRef<{
+    connection: ConnectionDraft
+    serverMode: ServerMode
+    studioMode: typeof studioMode
+  } | null>(null)
+  const cleanedConnection = React.useRef<ConnectionDraft | null>(null)
+  React.useLayoutEffect(() => {
+    live.current = { connection, serverMode, studioMode }
+    return () => {
+      live.current = null
+    }
+  }, [connection, serverMode, studioMode])
+  const setConnection = React.useCallback((next: ConnectionDraft) => {
+    if (live.current) live.current.connection = next
+    setRawConnection(next)
+  }, [])
+
   React.useLayoutEffect(() => {
     if (!changingSurface) return
     connectionGenerationRef.current += 1
@@ -309,10 +332,9 @@ export function AppConnectionProvider({
   })
 
   React.useEffect(() => {
+    // Deletion already merged both slots with their latest stored values.
+    if (connection === cleanedConnection.current) return
     persistConnection(connection)
-  }, [connection])
-
-  React.useEffect(() => {
     storeProfiles(updateActiveProfile(profilesRef.current!, connection))
   }, [connection, storeProfiles])
 
@@ -695,15 +717,17 @@ export function AppConnectionProvider({
         const previous = profilesRef.current!.profiles.find(
           (entry) => entry.id === profile.id,
         )
-        const keepSurfaces =
+        const resetSurfaces =
           previous &&
-          connectionProfileFingerprint(previous.connection) ===
-            connectionProfileFingerprint(profile.connection)
+          !sameDataConnection(previous.connection, profile.connection)
         const normalized = {
           ...profile,
-          ...(!keepSurfaces
-            ? { workbenchIdentity: undefined, managementAccountId: undefined }
-            : {}),
+          workbenchIdentity: resetSurfaces
+            ? undefined
+            : previous?.workbenchIdentity,
+          managementAccountId: resetSurfaces
+            ? undefined
+            : previous?.managementAccountId,
           name: profile.name.trim(),
           connection: normalizeConnectionDraft(
             normalizeProfileConnection(profile.connection),
@@ -711,14 +735,17 @@ export function AppConnectionProvider({
         }
         const current = profilesRef.current!
         const exists = current.profiles.some((p) => p.id === profile.id)
-        storeProfiles({
-          ...current,
-          profiles: exists
-            ? current.profiles.map((p) =>
-                p.id === profile.id ? normalized : p,
-              )
-            : [...current.profiles, normalized],
-        })
+        storeProfiles(
+          {
+            ...current,
+            profiles: exists
+              ? current.profiles.map((p) =>
+                  p.id === profile.id ? normalized : p,
+                )
+              : [...current.profiles, normalized],
+          },
+          resetSurfaces ? profile.id : undefined,
+        )
         if (profile.id === current.activeId)
           activateConnection(normalized.connection)
       },
@@ -740,6 +767,22 @@ export function AppConnectionProvider({
         )
         profilesRef.current = next
         setProfileState(next)
+        const active = live.current
+        if (!active) return
+        const cleaned = forgetConnectionUser(
+          active.connection,
+          service,
+          accountId,
+          userId,
+        )
+        if (cleaned === active.connection) return
+        connectionGenerationRef.current += 1
+        connectionRevisionRef.current += 1
+        cleanedConnection.current = cleaned
+        applyConnection(cleaned, active.serverMode, active.studioMode)
+        queryClient.clear()
+        setGeneratedCredential(null)
+        setConnection(cleaned)
       },
       deleteProfile: (id) => {
         const current = profilesRef.current!

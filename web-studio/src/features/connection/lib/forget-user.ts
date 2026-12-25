@@ -20,6 +20,36 @@ function clearIdentity(connection: ConnectionDraft) {
   return { ...connection, apiKey: '', userId: '' }
 }
 
+export function forgetConnectionUser(
+  connection: ConnectionDraft,
+  service: Service,
+  accountId: string,
+  userId: string,
+) {
+  return connection.accountId === accountId &&
+    connection.userId === userId &&
+    sameService(connection, service)
+    ? clearIdentity(connection)
+    : connection
+}
+
+export function cleanConnectionSlot(
+  raw: string | null,
+  service: Service,
+  accountId: string,
+  userId: string,
+): string {
+  if (!raw) return '{}'
+  try {
+    const connection = JSON.parse(raw)
+    if (typeof connection?.baseUrl !== 'string') return raw
+    const next = forgetConnectionUser(connection, service, accountId, userId)
+    return next === connection ? raw : JSON.stringify(next)
+  } catch {
+    return raw
+  }
+}
+
 export function forgetUser(
   value: ConnectionProfiles,
   service: Service,

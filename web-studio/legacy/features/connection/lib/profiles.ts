@@ -1,4 +1,5 @@
 import {
+  cleanConnectionSlot,
   forgetUser,
   sameService,
   staleCredentialFilter,
@@ -286,12 +287,22 @@ export function forgetSavedUser(
       if (baseline) baseline.current = clean(baseline.current)
     },
   )
+  // The fallback slot can belong to a different profile or window.
+  const cleanSlot = (raw: string | null) =>
+    cleanConnectionSlot(raw, service, accountId, userId)
+  const slot = 'ov_console_connection'
+  writeCredentialStorage(
+    slot,
+    cleanSlot(readCredentialStorage(slot)),
+    cleanSlot,
+  )
   return next
 }
 
 export function persistConnectionProfiles(
   value: ConnectionProfiles,
   baseline?: { current: ConnectionProfiles },
+  resetWorkbenchId?: string,
 ): void {
   try {
     writeCredentialStorage(
@@ -303,7 +314,13 @@ export function persistConnectionProfiles(
         const edited = previous && changedProfileIds(previous, value)
         const before =
           previous && new Map(previous.profiles.map((p) => [p.id, p]))
-        return mergeConnectionProfiles(stored, incoming, edited, before)
+        return mergeConnectionProfiles(
+          stored,
+          incoming,
+          edited,
+          before,
+          resetWorkbenchId,
+        )
       },
       () => {
         if (baseline) baseline.current = value
@@ -371,6 +388,10 @@ function mergeEdits(
   }
 }
 
+export function sameDataConnection(a: ConnectionDraft, b: ConnectionDraft) {
+  return sameService(a, b) && sameSelection(a, b)
+}
+
 function sameSelection(a?: WorkbenchIdentity, b?: WorkbenchIdentity) {
   return (
     a?.accountId === b?.accountId &&
@@ -390,6 +411,7 @@ export function mergeConnectionProfiles(
   incoming: string,
   changedIds?: Iterable<string>,
   before?: ReadonlyMap<string, ConnectionProfile>,
+  resetWorkbenchId?: string,
 ): string {
   const next = parseProfilesRecord(incoming)
   const current = next ? parseProfilesRecord(stored) : null
@@ -433,9 +455,12 @@ export function mergeConnectionProfiles(
         : profile
     // A surface switch can change the selection independently of profile edits.
     // Keep the latest stored selection unless this window changed it explicitly.
-    const selected = previous
-      ? !sameSelection(previous.workbenchIdentity, profile.workbenchIdentity)
-      : local
+    // An explicit reset may be undefined both before and after the edit.
+    const selected =
+      profile.id === resetWorkbenchId ||
+      (previous
+        ? !sameSelection(previous.workbenchIdentity, profile.workbenchIdentity)
+        : local)
     const selection = selected ? profile : storedProfile
     add({
       ...content,

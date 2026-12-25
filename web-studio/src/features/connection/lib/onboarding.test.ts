@@ -8,6 +8,7 @@ import {
   verifyStudioSetup,
   WORKSPACE_SESSION_KEY,
 } from '#/features/connection/lib/onboarding'
+import * as credentials from '#/features/connection/lib/credential-storage'
 import { PROFILES_STORAGE_KEY } from '#/features/connection/lib/profiles'
 import type * as ClientModule from '#/gen/ov-client/client'
 import { createClient } from '#/gen/ov-client/client'
@@ -121,6 +122,59 @@ describe('first-use detection', () => {
     expect(saved.profiles).toHaveLength(2)
     expect(saved.profiles[0].name).toBe('Original')
     expect(saved.profiles[1].connection.serviceSelection).toBe('volcengine')
+  })
+  it('does not restore identity history deleted in another window during setup', async () => {
+    const profile = { id: 'p', name: 'P', connection: draft }
+    const bob = { ...draft, userId: 'bob', apiKey: 'bob-key' }
+    localStorage.setItem(
+      PROFILES_STORAGE_KEY,
+      JSON.stringify({ activeId: 'p', profiles: [profile] }),
+    )
+    const read = vi
+      .spyOn(credentials, 'readCredentialStorage')
+      .mockReturnValueOnce(
+        JSON.stringify({
+          activeId: 'p',
+          profiles: [{ ...profile, identities: [bob] }],
+        }),
+      )
+    try {
+      await completeStudioSetup({ ...draft, apiKey: 'new-key' }, 'P', 'p')
+    } finally {
+      read.mockRestore()
+    }
+    const saved = localStorage.getItem(PROFILES_STORAGE_KEY)!
+    expect(saved).not.toContain('bob-key')
+    expect(JSON.parse(saved).profiles[0].connection.apiKey).toBe('new-key')
+  })
+  it('uses the merged setup identity for the fallback connection', async () => {
+    const profile = { id: 'p', name: 'P', connection: draft }
+    const cleared = {
+      ...draft,
+      userId: '',
+      apiKey: '',
+      adminApiKey: 'new-admin',
+    }
+    localStorage.setItem(
+      PROFILES_STORAGE_KEY,
+      JSON.stringify({
+        activeId: 'p',
+        profiles: [{ ...profile, connection: cleared }],
+      }),
+    )
+    const read = vi
+      .spyOn(credentials, 'readCredentialStorage')
+      .mockReturnValueOnce(
+        JSON.stringify({ activeId: 'p', profiles: [profile] }),
+      )
+    try {
+      await completeStudioSetup(draft, 'P', 'p')
+    } finally {
+      read.mockRestore()
+    }
+    expect(JSON.parse(localStorage.getItem('ov_console_connection')!)).toEqual(
+      cleared,
+    )
   })
   it('keeps the selected profile when saved profiles share an address', async () => {
     localStorage.setItem(
@@ -462,8 +516,15 @@ it('classifies a Root key entered in the ordinary key field before verifying acc
 // Persistence is tested separately with real Web Crypto in credential-storage.test.ts.
 vi.mock('#/features/connection/lib/credential-storage', () => ({
   readCredentialStorage: (key: string) => localStorage.getItem(key),
-  writeCredentialStorage: (key: string, value: string) =>
-    localStorage.setItem(key, value),
+  writeCredentialStorage: (
+    key: string,
+    value: string,
+    merge?: (stored: string | null, incoming: string) => string,
+  ) =>
+    localStorage.setItem(
+      key,
+      merge ? merge(localStorage.getItem(key), value) : value,
+    ),
   flushCredentialStorage: async () => {},
 }))
 

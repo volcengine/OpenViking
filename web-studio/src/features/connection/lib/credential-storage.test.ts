@@ -260,16 +260,22 @@ it.each([false, true])(
         { id: 'b', name: 'B', connection: other },
       ],
     }
+    const fallback = visible ? { ...bob, adminApiKey: 'new-admin' } : updated
+    windowB.write(connectionSlot, JSON.stringify(fallback))
     windowB.write(profilesSlot, JSON.stringify(latest))
     await windowB.flush()
     const write = vi
       .spyOn(credentials, 'writeCredentialStorage')
       .mockImplementation(windowA.write.bind(windowA))
+    const read = vi
+      .spyOn(credentials, 'readCredentialStorage')
+      .mockImplementation(windowA.read.bind(windowA))
     try {
       const local = forgetSavedUser(original, connection, 'default', 'bob')
       expect(local.profiles[0].identities).toEqual([])
       await windowA.flush()
     } finally {
+      read.mockRestore()
       write.mockRestore()
     }
     const reloaded = f.open()
@@ -281,6 +287,9 @@ it.each([false, true])(
     expect(saved.profiles[0].connection).toEqual(updated)
     expect(saved.profiles[1]).toEqual(latest.profiles[1])
     expect(saved.activeId).toBe('b')
+    expect(JSON.parse(reloaded.read(connectionSlot)!)).toEqual(
+      visible ? { ...fallback, userId: '', apiKey: '' } : fallback,
+    )
   },
 )
 
@@ -315,6 +324,9 @@ it('does not restore a deleted workbench identity when a stale window switches p
   const write = vi
     .spyOn(credentials, 'writeCredentialStorage')
     .mockImplementation(a.write.bind(a))
+  const read = vi
+    .spyOn(credentials, 'readCredentialStorage')
+    .mockImplementation(a.read.bind(a))
   try {
     forgetSavedUser(original, connection, 'default', 'bob')
     await a.flush()
@@ -324,6 +336,7 @@ it('does not restore a deleted workbench identity when a stale window switches p
     persistConnectionProfiles(switched, { current: stale })
     await b.flush()
   } finally {
+    read.mockRestore()
     write.mockRestore()
   }
   const reloaded = f.open()
