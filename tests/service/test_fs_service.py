@@ -176,8 +176,10 @@ async def test_stat_optionally_skips_count_and_reports_lock(
     with_count = await service.stat(uri, request_context, extra_fields=("count",))
     with_lock = await service.stat(uri, request_context, extra_fields=("locked",))
     public_stat.assert_awaited_with(
-        uri, ctx=request_context, extra_fields=("locked",), refresh=True
+        uri, ctx=request_context, extra_fields=("locked",), refresh=False
     )
+    await service.stat(uri, request_context, refresh=refresh)
+    public_stat.assert_awaited_with(uri, ctx=request_context, extra_fields=None, refresh=refresh)
 
     assert "count" not in default
     assert "isLocked" not in default

@@ -1177,10 +1177,11 @@ class FSService:
         ctx: RequestContext,
         *,
         extra_fields: Optional[Sequence[str]] = None,
+        refresh: bool = False,
     ) -> Dict[str, Any]:
         """Get resource status."""
         viking_fs = self._ensure_initialized()
-        return await viking_fs.stat(uri, ctx=ctx, extra_fields=extra_fields, refresh=True)
+        return await viking_fs.stat(uri, ctx=ctx, extra_fields=extra_fields, refresh=refresh)
 
     async def ensure_write_access(self, uri: str, ctx: RequestContext) -> None:
         """Validate write access without mutating the target."""
