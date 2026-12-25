@@ -1429,9 +1429,9 @@ class CompileLifecycle:
                 run = existing
         last_time = locked_record["last_run_time"]
         last_task_id = locked_record["last_task_id"] or ""
-        if last_time is None or (task.created_at, task.task_id) > (last_time, last_task_id):
-            locked_record["last_run_time"] = task.created_at
-            locked_record["last_task_id"] = task.task_id
+        if last_time is None or (run["created_at"], run["task_id"]) > (last_time, last_task_id):
+            locked_record["last_run_time"] = run["created_at"]
+            locked_record["last_task_id"] = run["task_id"]
             locked_record["last_task_status"] = run["status"]
         return run
 
