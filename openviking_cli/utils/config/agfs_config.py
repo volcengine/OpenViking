@@ -498,6 +498,15 @@ class AGFSConfig(BaseModel):
 
     timeout: int = Field(default=10, description="RAGFS request timeout (seconds)")
 
+    grep_respect_ignore_files: Optional[bool] = Field(
+        default=True,
+        description=(
+            "Read .ignore and Git ignore rules during ordinary LocalFS grep. "
+            "Both local and local_to_nas treat null as true. "
+            "Hidden-file filtering is independent."
+        ),
+    )
+
     queue_db_path: Optional[str] = Field(
         default=None,
         description="Override path of the queuefs sqlite database file. "
