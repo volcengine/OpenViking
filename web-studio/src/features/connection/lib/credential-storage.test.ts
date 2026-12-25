@@ -268,7 +268,8 @@ it.each([null, profilesSlot, connectionSlot])(
       writeCredentialStorage: store.write.bind(store),
       flushCredentialStorage: () => store.flush(),
     }
-    await forgetUser(original, bob, bob, bob).persist(storage, retry)
+    const deletion = forgetUser(original, bob, bob, bob)
+    await deletion.persist(storage, retry)
     if (failed) {
       expect(retry).toHaveBeenCalledOnce()
       await retry.mock.calls[0][0]()
@@ -277,6 +278,20 @@ it.each([null, profilesSlot, connectionSlot])(
       if (failed === profilesSlot) {
         other.write(connectionSlot, JSON.stringify({ ...fresh, adminApiKey }))
         await other.flush()
+        // An ordinary edit before retry must not bring back untouched credentials.
+        deletion.catalog.profiles[0].name = 'Edited'
+        store.write(
+          profilesSlot,
+          JSON.stringify(deletion.catalog),
+          (stored, incoming) =>
+            mergeConnectionProfiles(stored, incoming, ['old']),
+        )
+        await store.flush()
+        const pending = JSON.parse(store.read(profilesSlot)!).profiles
+        expect(pending[0].name).toBe('Edited')
+        expect(pending[1].connection.apiKey).toBe('')
+        expect(pending[2].identities).toEqual([fresh])
+        profiles[0].name = 'Edited'
       }
       await retry.mock.calls[1][0]()
     } else expect(retry).not.toHaveBeenCalled()

@@ -2,6 +2,7 @@ import { toast } from 'sonner'
 import type { i18n } from 'i18next'
 import { CREDENTIAL_SLOTS } from './credential-storage'
 import type * as Credentials from './credential-storage'
+import { pendingProfileCleanups } from './pending-profile-cleanup'
 import { parseProfilesRecord } from './profiles'
 import type { ConnectionProfiles } from './profiles'
 import type { ConnectionDraft } from './types'
@@ -110,13 +111,15 @@ export function forgetUser(
           // Storage reports failures. Still attempt the other slot.
         }
       }
+      const cleanup: Credentials.SlotMerger = (stored, incoming) => {
+        const latest = parseProfilesRecord(stored)
+        if (!latest) return stored ?? incoming
+        const next = cleanCatalog(latest)
+        return next === latest ? stored! : JSON.stringify(next)
+      }
       async function attempt(): Promise<void> {
-        save(profilesSlot, catalog, (stored, incoming) => {
-          const latest = parseProfilesRecord(stored)
-          if (!latest) return stored ?? incoming
-          const next = cleanCatalog(latest)
-          return next === latest ? stored! : JSON.stringify(next)
-        })
+        pendingProfileCleanups.add(cleanup)
+        save(profilesSlot, catalog, cleanup)
         save(connectionSlot, backup, (stored, incoming) => {
           if (!stored) return incoming
           try {
@@ -130,6 +133,7 @@ export function forgetUser(
         })
         try {
           await store.flushCredentialStorage()
+          pendingProfileCleanups.delete(cleanup)
         } catch {
           onFailure(attempt)
         }

@@ -313,19 +313,29 @@ it.each(['failed', 'superseded'])('ignores a %s rename', async (reason) => {
   })
   expect(api.profiles.slice(1)).toEqual(failed ? [keyless] : [])
 })
-it('persists the default name before the first catalogue write', async () => {
-  localStorage.setItem(fallbackKey, JSON.stringify(base))
-  render(tree())
-  await settled('user')
-  localStorage.removeItem(profilesKey)
-  await act(async () => {
-    api.saveProfile({ ...api.profiles[0], name: 'Renamed' })
-  })
-  expect(readProfiles().profiles[0]).toMatchObject({
-    id: 'default',
-    name: 'Renamed',
-  })
+it.each([null, '{', '{}', '{"profiles":[]}'])(
+  'renames the fallback profile with catalogue %s',
+  async (raw) => {
+    localStorage.setItem(fallbackKey, JSON.stringify(base))
+    render(tree())
+    await settled('user')
+    if (raw === null) localStorage.removeItem(profilesKey)
+    else localStorage.setItem(profilesKey, raw)
+    await act(async () => {
+      api.saveProfile({ ...api.profiles[0], name: 'Renamed' })
+    })
+    expect(api.profiles[0].name).toBe('Renamed')
+    expect(readProfiles().profiles[0]).toMatchObject({
+      id: 'default',
+      name: 'Renamed',
+    })
+  },
+)
+it('keeps an explicit deletion even with an empty catalogue', async () => {
+  await openProfiles([keyless])
+  await rename(1, { activeId: '', profiles: [], deletedIds: [keyless.id] })
 })
+
 it('allows deliberately clearing a configured key', async () => {
   await openProfiles([{ ...keyless, connection: { ...base, apiKey: 'old' } }])
   act(() =>

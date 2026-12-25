@@ -4,6 +4,8 @@
  * The non-exportable key lives in IndexedDB; plaintext only lives in memory.
  * Same-origin code can still ask Web Crypto to decrypt with that key.
  */
+import { withPendingCleanups } from '#/features/connection/lib/pending-profile-cleanup'
+
 export const CREDENTIAL_SLOTS = [
   'ov_console_connection',
   'ov_console_connection_profiles',
@@ -163,6 +165,7 @@ export class CredentialStorage {
 
   write(slot: Slot, value: string, merge?: SlotMerger): void {
     if (!this.key) throw new Error('Credential storage not initialized')
+    if (slot === CREDENTIAL_SLOTS[1]) merge = withPendingCleanups(merge)
     this.values.set(slot, value)
     // Serialize writes, including rapid User switches, so old ciphertext cannot win.
     this.pending = this.pending
@@ -264,6 +267,7 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
 
   override write(slot: Slot, value: string, merge?: SlotMerger) {
     try {
+      if (slot === CREDENTIAL_SLOTS[1]) merge = withPendingCleanups(merge)
       const stored = this.disk.getItem(slot)
       // Never downgrade a slot another window already stored encrypted.
       if (stored && isEncrypted(stored))

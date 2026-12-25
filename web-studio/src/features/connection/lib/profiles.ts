@@ -191,19 +191,28 @@ export function connectionProfileFingerprint(
   ])
 }
 
+// A name edit must preserve fields that the in-memory view normalizes away.
+function profileDocument(raw: string | null) {
+  try {
+    const value = raw && JSON.parse(raw)
+    if (Array.isArray(value?.profiles))
+      return value as {
+        activeId?: unknown
+        profiles: unknown[]
+        deletedIds?: unknown
+      }
+  } catch {
+    // A damaged catalogue falls back to the initial connection.
+  }
+}
+
 export function parseProfilesRecord(
   raw: string | null,
 ): ConnectionProfiles | null {
-  if (!raw) return null
+  const doc = profileDocument(raw)
+  if (!doc) return null
   try {
-    const value: unknown = JSON.parse(raw)
-    if (!value || typeof value !== 'object') return null
-    const { activeId, profiles, deletedIds } = value as {
-      activeId?: unknown
-      profiles?: unknown
-      deletedIds?: unknown
-    }
-    if (!Array.isArray(profiles)) return null
+    const { activeId, profiles, deletedIds } = doc
     const valid = profiles.filter(isConnectionProfile)
     const unique = valid
       .filter(
@@ -272,10 +281,13 @@ export async function renameProfile(
       slot,
       JSON.stringify(next),
       (stored, incoming) => {
-        if (!stored) return incoming
-        const latest: ConnectionProfiles = JSON.parse(stored)
-        const saved = latest.profiles.find((p) => p.id === id)
-        if (!saved) return stored
+        const latest = profileDocument(stored)
+        if (!latest) return incoming
+        const valid = latest.profiles.filter(isConnectionProfile)
+        if (!valid.length && !cleanDeletedIds(latest.deletedIds).length)
+          return incoming
+        const saved = valid.find((p) => p.id === id)
+        if (!saved) return stored!
         saved.name = name
         return JSON.stringify(latest)
       },
