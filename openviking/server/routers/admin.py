@@ -3,7 +3,6 @@
 """Admin endpoints for OpenViking multi-tenant HTTP Server."""
 
 import asyncio
-import json
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from typing import Annotated, Any, Literal, Optional
@@ -43,7 +42,6 @@ from openviking.server.user_config import (
     resolve_add_targets,
     resolve_user_add_targets,
     resolve_user_privacy,
-    user_config_uri,
     write_user_config,
 )
 from openviking.session.memory.account_templates import (
@@ -1131,58 +1129,6 @@ async def get_user(
     if user is None:
         raise NotFoundError(user_id, "user")
     return Response(status="ok", result={"user_id": user_id, "role": user["role"]})
-
-
-class UserDescriptionsRequest(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    user_ids: list[Annotated[str, Field(min_length=1, max_length=256)]] = Field(
-        min_length=1, max_length=100
-    )
-
-
-@router.post("/accounts/{account_id}/user-descriptions")
-@require_auth_root
-async def get_user_descriptions(
-    body: UserDescriptionsRequest,
-    request: Request,
-    account_id: str = Path(...),
-    ctx: RequestContext = Depends(get_request_context),
-):
-    """Return current descriptions only, without keys or the rest of the user settings."""
-    _check_account_access(ctx, account_id)
-    manager = await _check_account_exists(request, account_id)
-    if manager is None:
-        raise FailedPreconditionError("Account management is unavailable.")
-    fs = get_service().viking_fs
-    if fs is None:
-        raise FailedPreconditionError("OpenViking service is not initialized.")
-    # A historical row can outlive its user. Check current membership once per batch.
-    user_ids = list(dict.fromkeys(body.user_ids))
-    members = await manager.get_user_memberships(account_id, user_ids)
-    slots = asyncio.Semaphore(8)
-    descriptions: dict[str, str] = {}
-
-    async def read_one(user_id: str) -> None:
-        member = members.get(user_id)
-        if member is None or member["role"] == Role.GLOBAL:
-            return
-        async with slots:
-            user_ctx = RequestContext(user=UserIdentifier(account_id, user_id), role=Role.USER)
-            try:
-                raw = await fs.read_file(user_config_uri(user_ctx), ctx=user_ctx)
-            except (NotFoundError, FileNotFoundError):
-                return
-            description = json.loads(raw).get("description")
-            if isinstance(description, str) and 0 < len(description) <= 256:
-                descriptions[user_id] = description
-
-    results = await asyncio.gather(*(read_one(uid) for uid in user_ids), return_exceptions=True)
-    # A malformed settings file should not hide the other members' descriptions.
-    failures = sum(isinstance(result, Exception) for result in results)
-    if failures:
-        logger.warning("Member description lookups failed count=%d", failures)
-    return Response(status="ok", result={"account_id": account_id, "descriptions": descriptions})
 
 
 @router.get("/accounts/{account_id}/users/{user_id}/settings")

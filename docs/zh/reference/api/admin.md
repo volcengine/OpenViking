@@ -444,12 +444,6 @@ curl -X POST http://localhost:1933/api/v1/admin/accounts/acme/users/bob/key \
 **返回字段**：新签发的 `user_key`。`USER` 自助轮换必须通过个人 API Key 认证（OAuth/OIDC/LDAP/trusted 返回 `403 PERMISSION_DENIED`）。`trusted` 模式下，`ROOT`/`ADMIN` 返回 `412 FAILED_PRECONDITION`，`USER` 返回 `403 PERMISSION_DENIED`。
 **SDK**：Python `admin_regenerate_key` · TypeScript `adminRegenerateKey` · Go `AdminRegenerateKey`、`AdminRegenerateKeyWithOptions`
 
-### 批量读取成员描述
-
-`POST /api/v1/admin/accounts/{account_id}/user-descriptions` · 仅限 `ROOT`
-
-请求体 `{"user_ids":["alice","bob"]}` 接受 1 至 100 个用户 ID。响应中的 `result` 形如 `{"account_id":"team","descriptions":{"alice":"研发"}}`。仅返回该空间当前成员可读取的非空描述，跳过 GLOBAL 和已删除成员。不返回密钥或其他设置。
-
 ### 查询用户配置
 
 `GET /api/v1/admin/accounts/{account_id}/users/{user_id}/settings` · 权限：`ROOT`、`ADMIN`、`USER`（自身）

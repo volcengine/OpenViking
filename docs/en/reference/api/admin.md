@@ -444,12 +444,6 @@ curl -X POST http://localhost:1933/api/v1/admin/accounts/acme/users/bob/key \
 **Response fields**: `user_key` newly issued API key. `USER` self-rotation requires personal API key auth (OAuth/OIDC/LDAP/trusted are rejected with `403 PERMISSION_DENIED`). In `trusted` mode, returns `412 FAILED_PRECONDITION` for `ROOT`/`ADMIN` and `403 PERMISSION_DENIED` for `USER`.
 **SDK**: Python `admin_regenerate_key` · TypeScript `adminRegenerateKey` · Go `AdminRegenerateKey`, `AdminRegenerateKeyWithOptions`
 
-### Read member descriptions in bulk
-
-`POST /api/v1/admin/accounts/{account_id}/user-descriptions` · `ROOT` only
-
-Send 1 to 100 user IDs in a body such as `{"user_ids":["alice","bob"]}`. A sample `result` is `{"account_id":"team","descriptions":{"alice":"Engineering"}}`. Only readable, nonempty descriptions of current members in this account are returned. GLOBAL and deleted members are excluded. The response contains no credentials or other settings.
-
 ### Get User Settings
 
 `GET /api/v1/admin/accounts/{account_id}/users/{user_id}/settings` · Auth: `ROOT`, `ADMIN`, `USER` (self)
