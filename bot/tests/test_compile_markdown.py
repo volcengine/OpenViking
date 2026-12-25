@@ -184,11 +184,7 @@ async def test_existing_target_paths_stops_after_a_partial_page(pipeline):
 def test_plan_selects_optional_routing_and_validates_strategy():
     assert [n.op for n in build_nodes(PlanProposal(contract=contract()))] == ["map", "finalize"]
     assert [n.op for n in build_nodes(PlanProposal(contract=contract(True), consolidate=True))] == ["map", "shuffle", "reduce", "finalize"]
-    for mode, has_content, ops, against in (
-        ("independent", False, ["map", "finalize"], False),
-        ("semantic", False, ["map", "shuffle", "reduce", "finalize"], False),
-        ("all", True, ["map", "shuffle", "reduce", "finalize"], True),
-    ):
+    for mode, has_content, ops, against in (("independent", False, ["map", "finalize"], False), ("semantic", False, ["map", "shuffle", "reduce", "finalize"], False), ("all", True, ["map", "shuffle", "reduce", "finalize"], True)):
         nodes = build_nodes(proposal_from_strategy(CompileStrategy(routing_mode=mode), shard_count=2, target_has_content=has_content, skill_target=False))
         assert [n.op for n in nodes] == ops and all(n.against_target is against for n in nodes if n.op == "shuffle")
     for fn in (lambda: Transform(instructions="x", output="records"), lambda: PlanProposal(contract=contract(), consolidate=True), lambda: CompileStrategy(summary_paths=["index.md"])):
@@ -1398,8 +1394,7 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
         == script
     )
     pipeline.exec_enabled = True
-    with_exec, _ = await worker_tools(pipeline, "out", {}, {}, stage="map")
-    assert with_exec.has("exec")
+    assert (await worker_tools(pipeline, "out", {}, {}, stage="map"))[0].has("exec")
     await pipeline.files.sandbox.write_file(f"{pipeline.skill_dir}/references/a.md", "# Ref\nRule.\n")
     pipeline.skill_files.append("references/a.md")
     await pipeline._load_inlined_references()
@@ -1510,14 +1505,11 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
 @pytest.mark.asyncio
 async def test_custom_paths_relink_and_worker_rollback(pipeline):
     sb = pipeline.files.sandbox
-    body = "---\ntype: custom\n---\n\n# A\n\n[B](../d1/d2/b.md) [中](../架构/认证.md) [X](../z.md)\n`[B](../d1/d2/b.md)`\n"
-    for rel, text in (("d1/d2/a.md", body), ("d1/d2/b.md", "# B\n"), ("架构/认证.md", "# 认证\n")):
+    for rel, text in (("d1/d2/a.md", "---\ntype: custom\n---\n\n# A\n\n[B](../d1/d2/b.md) [中](../架构/认证.md) [X](../z.md)\n`[B](../d1/d2/b.md)`\n"), ("d1/d2/b.md", "# B\n"), ("架构/认证.md", "# 认证\n")):
         await sb.write_file(f"out-r/{rel}", text)
     await finalize.relink_documents(pipeline, [Document(p, f"out-r/{p}") for p in ("d1/d2/a.md", "d1/d2/b.md", "架构/认证.md")])
     out = await sb.read_file("out-r/d1/d2/a.md")
-    assert "[B](b.md) [中](../../架构/认证.md) [X](../z.md)" in out and "`[B](../d1/d2/b.md)`" in out
-    assert any("d1/d2/a.md -> ../z.md" in w for w in pipeline.warnings)
-
+    assert "[B](b.md) [中](../../架构/认证.md) [X](../z.md)" in out and "`[B](../d1/d2/b.md)`" in out and any("d1/d2/a.md -> ../z.md" in w for w in pipeline.warnings)
     ctx = ToolContext(session_key=pipeline.session_key, sandbox_manager=pipeline.loop.sandbox_manager)
     w = StoredPageTool(WriteFileTool(), sb, pipeline.target, sources={1: citations.Source(1, "viking://resources/a.md", "A")}, warnings=pipeline.warnings)
     with pytest.raises(ValueError):
