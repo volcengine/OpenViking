@@ -4,8 +4,6 @@
  * The non-exportable key lives in IndexedDB; plaintext only lives in memory.
  * Same-origin code can still ask Web Crypto to decrypt with that key.
  */
-import { cleanSlot, recoverSlots } from '#/features/connection/lib/forget-user'
-
 export const CREDENTIAL_SLOTS = [
   'ov_console_connection',
   'ov_console_connection_profiles',
@@ -156,24 +154,22 @@ export class CredentialStorage {
         )
         this.values.set(slot, migrated)
       }
-    recoverSlots(this, this.values)
   }
 
   read(slot: Slot): string | null {
     if (!this.key) throw new Error('Credential storage not initialized')
-    const value = this.values.get(slot)
-    return value ? cleanSlot(value) : (value ?? null)
+    return this.values.get(slot) ?? null
   }
 
-  write(slot: Slot, value: string, merge?: SlotMerger) {
+  write(slot: Slot, value: string, merge?: SlotMerger): void {
     if (!this.key) throw new Error('Credential storage not initialized')
-    // Only expose committed values to setup retries after a failed save.
+    this.values.set(slot, value)
     // Serialize writes, including rapid User switches, so old ciphertext cannot win.
     this.pending = this.pending
       .catch(() => {})
       .then(async () => {
         const saved = await this.encryptAndStore(slot, value, merge)
-        this.values.set(slot, saved)
+        if (this.values.get(slot) === value) this.values.set(slot, saved)
         const recovered = this.failures.delete(slot)
         if (recovered && this.failures.size === 0) this.onRecovery()
       })
@@ -181,7 +177,6 @@ export class CredentialStorage {
       this.failures.set(slot, error)
       this.onError(error)
     })
-    return this.pending
   }
 
   async flush(): Promise<void> {
@@ -216,10 +211,10 @@ export class CredentialStorage {
     const encoder = new TextEncoder()
     const additionalData = encoder.encode(slot)
     for (;;) {
-      const raw = this.storage.getItem(slot)
-      const stored = await this.decrypt(slot, raw)
-      const next = cleanSlot(merge ? merge(stored, value) : value, stored)
-      if (merge && raw && isEncrypted(raw) && stored === next) {
+      const raw = merge ? this.storage.getItem(slot) : null
+      const stored = merge ? await this.decrypt(slot, raw) : null
+      const next = merge ? merge(stored, value) : value
+      if (raw && isEncrypted(raw) && stored === next) {
         if (this.storage.getItem(slot) === raw) return next
         continue
       }
@@ -230,8 +225,7 @@ export class CredentialStorage {
         encoder.encode(next),
       )
       // Another window may have saved while Web Crypto was running.
-      if (this.storage.getItem(slot) !== raw || cleanSlot(next) !== next)
-        continue
+      if (merge && this.storage.getItem(slot) !== raw) continue
       this.storage.setItem(
         slot,
         JSON.stringify({
@@ -249,11 +243,10 @@ class SessionCredentialStorage {
   constructor(protected readonly values = new Map<Slot, string>()) {}
   async initialize() {}
   read(slot: Slot): string | null {
-    const value = this.values.get(slot)
-    return value ? cleanSlot(value) : (value ?? null)
+    return this.values.get(slot) ?? null
   }
   write(slot: Slot, value: string, _merge?: SlotMerger) {
-    this.values.set(slot, cleanSlot(value))
+    this.values.set(slot, value)
   }
   async flush() {}
 }
@@ -277,7 +270,7 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
         throw new CredentialStorageConflict(
           'Encrypted credentials already stored for this slot',
         )
-      const next = cleanSlot(merge ? merge(stored, value) : value, stored)
+      const next = merge ? merge(stored, value) : value
       this.disk.setItem(slot, next)
       super.write(slot, next)
       const recovered = this.failures.delete(slot)
@@ -307,9 +300,7 @@ function unencryptedStorage(): SessionCredentialStorage {
     // legacy records can still restore the current workspace in page memory.
     if (entries.some(([, raw]) => raw && isEncrypted(raw)))
       return new SessionCredentialStorage(values)
-    const plain = new PlaintextCredentialStorage(disk, values)
-    recoverSlots(plain, values)
-    return plain
+    return new PlaintextCredentialStorage(disk, values)
   } catch {
     return new SessionCredentialStorage()
   }
@@ -352,8 +343,8 @@ export function writeCredentialStorage(
   slot: Slot,
   value: string,
   merge?: SlotMerger,
-) {
-  return storage!.write(slot, value, merge)
+): void {
+  storage!.write(slot, value, merge)
 }
 export function flushCredentialStorage(): Promise<void> {
   return storage!.flush()

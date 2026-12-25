@@ -1,12 +1,6 @@
 // @vitest-environment jsdom
+import { forgetUser } from '#/features/connection/lib/forget-user'
 import {
-  cleanProfile,
-  revokeUser,
-  userRevision,
-} from '#/features/connection/lib/forget-user'
-import type { ConnectionProfile } from '#/features/connection/lib/profiles'
-import {
-  forgetSavedUser as forgetUser,
   activateIdentityProfile,
   changedProfileIds,
   groupProfilesByService,
@@ -174,7 +168,7 @@ it('restores the enabled profile and merges multi-window profile changes without
     profiles: [{ ...first, workbenchIdentity }],
   })
   const mergedUntouched = JSON.parse(
-    mergeConnectionProfiles(stored, incoming, [], new Map([[first.id, first]])),
+    mergeConnectionProfiles(stored, incoming, []),
   )
   expect(mergedUntouched.activeId).toBe('first')
   expect(mergedUntouched.profiles.map((p: { id: string }) => p.id)).toEqual([
@@ -354,258 +348,83 @@ vi.mock('#/features/connection/lib/credential-storage', () => ({
   flushCredentialStorage: async () => {},
 }))
 
-const connection = normalizeProfileConnection(fallback)
-const profile = { id: 'p', name: 'P', connection }
-const bob = { ...connection, userId: 'bob', apiKey: 'old-bob' }
-const record = (p: ConnectionProfile) => ({ activeId: p.id, profiles: [p] })
-const removeBob = (...profiles: ConnectionProfile[]) =>
-  forgetUser({ activeId: profiles[0].id, profiles }, fallback, 'default', 'bob')
-it('forgets all keys for the deleted user only within the affected account and service', () => {
-  const rotated = { ...bob, baseUrl: bob.baseUrl + '/', apiKey: 'new-key' }
-  const server = { ...bob, baseUrl: bob.baseUrl + '/another' }
+const alice = normalizeProfileConnection({
+  ...fallback,
+  baseUrl: 'https://studio.test/OV',
+})
+const bob = { ...alice, userId: 'bob', apiKey: 'old' }
+const profile = { id: 'a', name: 'A', connection: alice }
+it('removes only the matching service and account, including rotated and trusted identities', () => {
   const keep = [
-    fallback,
-    { ...bob, accountId: 'another' },
-    server,
+    alice,
+    { ...bob, accountId: 'other' },
+    { ...bob, baseUrl: alice.baseUrl + '/other' },
     { ...bob, serviceSelection: 'volcengine' as const },
   ]
-  const active = {
-    ...profile,
-    id: 'a',
-    connection: fallback,
-    identities: [bob, ...keep, rotated],
+  const rotated = {
+    ...bob,
+    apiKey: 'rotated',
+    baseUrl: 'https://STUDIO.test:443/OV/',
   }
-  const inactive = {
-    ...profile,
-    id: 'b',
-    connection: bob,
-    workbenchIdentity: bob,
+  const trusted = { ...bob, apiKey: '' }
+  const current = {
+    activeId: 'a',
+    profiles: [
+      { ...profile, identities: [bob, rotated, ...keep] },
+      { ...profile, id: 'b', connection: trusted, workbenchIdentity: bob },
+      { ...profile, id: 'c', connection: keep[2], workbenchIdentity: bob },
+    ],
   }
-  const other = { ...inactive, id: 'c', connection: server, identities: [bob] }
-  const next = removeBob(active, inactive, other)
-  expect(next.profiles[0]).toEqual({ ...active, identities: keep })
-  expect(next.profiles[1]).toEqual({
-    ...inactive,
-    connection: { ...bob, apiKey: '', userId: '' },
-    workbenchIdentity: undefined,
-  })
-  expect(next.profiles[2]).toEqual({ ...other, identities: [] })
+  const next = forgetUser(current, alice, rotated, bob)
+  expect(next.changed).toEqual(['a', 'b'])
+  expect(next.active).toBe(alice)
+  expect(next.fallback).toEqual({ ...rotated, userId: '', apiKey: '' })
+  const saved = next.catalog.profiles
+  expect(saved[0].identities).toEqual(keep)
+  expect(saved[1].connection).toEqual({ ...trusted, userId: '' })
+  expect(saved[1].workbenchIdentity).toBeUndefined()
+  expect(saved[2]).toBe(current.profiles[2])
   expect(
-    savedDataIdentities(next.profiles, fallback)
-      .filter((i) => i.accountId === 'default')
+    savedDataIdentities(saved, alice)
+      .filter((i) => i.accountId === alice.accountId)
       .map((i) => i.userId),
   ).toEqual(['alice'])
-  expect(forgetUser(next, fallback, 'default', 'bob')).toBe(next)
-  expect(active.identities).toContain(bob)
-})
-it('persists removal of a workbench-only identity', () => {
-  const active = { ...profile, workbenchIdentity: bob }
-  const [clean] = removeBob(active).profiles
-  expect(saveAgainst(active, clean, active).workbenchIdentity).toBeUndefined()
-})
-it('keeps both profile IDs after removing rotated keys and reloading twice', () => {
-  const profiles = ['first', 'second'].map((id) => ({
-    ...profile,
-    id,
-    connection: { ...bob, apiKey: id },
-  }))
-  const original = { activeId: 'second', profiles }
-  const next = forgetUser(original, fallback, 'default', 'bob')
-  const stored = mergeConnectionProfiles(
-    JSON.stringify(original),
-    JSON.stringify(next),
-    changedProfileIds(original, next),
+  expect(forgetUser(next.catalog, alice, next.fallback, bob).changed).toEqual(
+    [],
   )
-  for (const raw of [stored, mergeConnectionProfiles(stored, stored, [])]) {
-    localStorage.setItem('ov_console_connection_profiles', raw)
-    const reloaded = readConnectionProfiles(fallback)
-    expect(reloaded).toEqual(next)
-    expect(
-      savedDataIdentities(reloaded.profiles, fallback).map((i) => i.userId),
-    ).toEqual(['alice'])
-  }
 })
-
-function saveAgainst(
-  latest: ConnectionProfile,
-  edit: ConnectionProfile,
-  original: ConnectionProfile = profile,
-) {
-  const merged = mergeConnectionProfiles(
-    JSON.stringify(record(latest)),
-    JSON.stringify(record(edit)),
-    changedProfileIds(record(original), record(edit)),
-    new Map([[original.id, original]]),
-  )
-  return JSON.parse(merged).profiles[0] as ConnectionProfile
-}
-
-it.each(['rotation', 'deletion'])(
-  'preserves independent edits and the other tab’s data after %s',
-  (change) => {
-    if (change === 'deletion') revokeUser(connection)
-    const latest = {
+it.each(['current', 'workbench', 'history', 'fallback'])(
+  'clears a shared Admin key identified by %s',
+  (source) => {
+    const active = { ...alice, adminApiKey: bob.apiKey }
+    const other = { ...active, baseUrl: active.baseUrl + '/other' }
+    const owner = {
       ...profile,
-      connection:
-        change === 'rotation' ? { ...connection, apiKey: 'rotated' } : bob,
-      workbenchIdentity: { ...bob, apiKey: 'new' },
-      identities: [{ ...bob, adminApiKey: undefined }],
+      id: 'b',
+      connection: source === 'current' ? bob : alice,
+      workbenchIdentity: source === 'workbench' ? bob : undefined,
+      identities: source === 'history' ? [bob] : [],
     }
-    const original = { ...profile, workbenchIdentity: bob }
+    const current = {
+      activeId: 'a',
+      profiles: [
+        { ...profile, connection: active },
+        owner,
+        { ...profile, id: 'c', connection: other },
+      ],
+    }
+    const result = forgetUser(
+      current,
+      active,
+      source === 'fallback' ? bob : active,
+      bob,
+    )
+    expect(result.active).toEqual({ ...alice, adminApiKey: '' })
     expect(
-      saveAgainst(latest, { ...original, name: 'renamed' }, original),
-    ).toEqual({ ...latest, name: 'renamed' })
-    const adminApiKey = 'new-admin'
-    const managementAccountId = 'other'
-    const edit = {
-      ...profile,
-      managementAccountId,
-      connection: { ...connection, adminApiKey },
-    }
-    expect(saveAgainst(latest, edit)).toEqual({
-      ...latest,
-      managementAccountId,
-      connection: { ...latest.connection, adminApiKey },
-    })
-  },
-)
-
-it.each([
-  ['/', true],
-  ['/other', false],
-])(
-  'isolates workbench selections across service suffix %s',
-  (suffix, equivalent) => {
-    const latest = {
-      ...profile,
-      connection: { ...connection, baseUrl: connection.baseUrl + suffix },
-      workbenchIdentity: { ...bob, apiKey: 'other-key' },
-    }
-    const saved = saveAgainst(latest, { ...profile, workbenchIdentity: bob })
-    expect(saved.workbenchIdentity).toEqual(
-      equivalent ? bob : latest.workbenchIdentity,
+      result.catalog.profiles.map((p) => p.connection.adminApiKey),
+    ).toEqual(['', alice.adminApiKey, bob.apiKey])
+    expect(result.fallback.adminApiKey).toBe(
+      source === 'fallback' ? bob.adminApiKey : '',
     )
   },
 )
-
-it('rejects a removed key in all slots while retaining new and reissued keys', () => {
-  const carol = { ...connection, userId: 'carol', apiKey: 'new-carol' }
-  revokeUser(bob)
-  const reissued = {
-    ...bob,
-    apiKey: 'reissued',
-    userRevision: userRevision(bob),
-  }
-  const saved = saveAgainst(
-    { ...profile, identities: [] },
-    {
-      ...profile,
-      connection: bob,
-      workbenchIdentity: bob,
-      identities: [bob, carol, reissued],
-    },
-    { ...profile, identities: [bob] },
-  )
-  expect(saved.connection.apiKey).toBe('')
-  expect(saved.workbenchIdentity).toBeUndefined()
-  expect(saved.identities?.map((i) => i.apiKey)).toEqual([
-    'new-carol',
-    'reissued',
-  ])
-})
-
-it('clears a keyless trusted user on activation and reload', () => {
-  const trusted = { ...bob, apiKey: '' }
-  const active = { ...profile, connection: trusted, workbenchIdentity: trusted }
-  const next = removeBob(active)
-  localStorage.setItem('ov_console_connection_profiles', JSON.stringify(next))
-  expect(readConnectionProfiles(fallback)).toEqual(next)
-  expect(next.profiles[0].connection).toEqual({ ...trusted, userId: '' })
-  expect(next.profiles[0].workbenchIdentity).toBeUndefined()
-})
-
-it('recognizes equivalent deletion scopes without crossing deployment paths', () => {
-  const user = { ...bob, baseUrl: 'https://studio.test/OV' }
-  revokeUser(user)
-  const revision = (baseUrl: string) => userRevision({ ...user, baseUrl })
-  expect(userRevision(user)).toBeTruthy()
-  expect(revision('https://STUDIO.test:443/OV/')).toBe(userRevision(user))
-  expect(revision('https://studio.test/ov')).toBeUndefined()
-  expect(revision('unfinished')).toBeUndefined()
-})
-
-it.each(['current', 'workbench', 'history'])(
-  'removes the Admin key shared with a deleted %s identity',
-  (source) => {
-    revokeUser(bob)
-    const current = source === 'current'
-    const saved = cleanProfile({
-      ...profile,
-      connection: { ...(current ? bob : connection), adminApiKey: bob.apiKey },
-      workbenchIdentity: source === 'workbench' ? bob : undefined,
-      identities: source === 'history' ? [bob] : [],
-    })
-    expect(saved.connection.adminApiKey).toBe('')
-    expect(saved.connection.apiKey).toBe(current ? '' : connection.apiKey)
-  },
-)
-
-it('removes a shared Admin key across profiles only on the same service', () => {
-  const active = { ...connection, adminApiKey: bob.apiKey }
-  const records = [
-    active,
-    { ...active, baseUrl: active.baseUrl + '/elsewhere' },
-  ].map((c, i) => ({ ...profile, id: String(i), connection: c }))
-  const owner = { ...profile, workbenchIdentity: bob }
-  const saved = removeBob(...records, owner)
-  expect(saved.profiles.map((p) => p.connection.adminApiKey)).toEqual([
-    '',
-    bob.apiKey,
-    connection.adminApiKey,
-  ])
-})
-it('keeps a peer’s reissued key when an older tab switches to Carol', () => {
-  const old = { ...profile, identities: [bob] }
-  revokeUser(bob)
-  const fresh = { ...bob, apiKey: 'reissued', userRevision: userRevision(bob) }
-  const carol = { ...connection, userId: 'carol', apiKey: 'carol' }
-  const edit = updateActiveProfile(
-    { activeId: profile.id, profiles: [old] },
-    carol,
-    true,
-  ).profiles[0]
-  const saved = saveAgainst({ ...profile, identities: [fresh] }, edit, old)
-  expect(saved.identities?.map((i) => i.apiKey).sort()).toEqual([
-    connection.apiKey,
-    'reissued',
-  ])
-})
-it('filters a stale menu without waiting for the tab to reload', () => {
-  const cached = [{ ...profile, identities: [bob] }]
-  revokeUser(bob)
-  expect(savedDataIdentities(cached, connection).map((i) => i.userId)).toEqual([
-    'alice',
-  ])
-})
-it('ignores repeated and out-of-order acknowledgements after re-verification', () => {
-  const event = { taskId: 'one', previous: undefined }
-  revokeUser(bob, event)
-  const first = userRevision(bob)
-  revokeUser(bob, { ...event, previous: first })
-  expect(userRevision(bob)).toBe(first)
-  revokeUser(bob, { taskId: 'two', previous: first })
-  const fresh = { ...bob, userRevision: userRevision(bob), apiKey: 'fresh' }
-  expect(fresh.userRevision).not.toBe(first)
-  revokeUser(bob, event)
-  expect(cleanProfile({ ...profile, connection: fresh }).connection).toEqual(
-    fresh,
-  )
-})
-
-it('removes only the history entry explicitly dropped here', () => {
-  const before = { ...profile, identities: [bob] }
-  const newer = { ...bob, apiKey: 'rotated' }
-  const latest = { ...profile, identities: [bob, newer] }
-  const saved = saveAgainst(latest, { ...profile, identities: [] }, before)
-  expect(saved.identities?.map((i) => i.apiKey)).toEqual(['rotated'])
-})

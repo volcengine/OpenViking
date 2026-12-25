@@ -1,4 +1,3 @@
-import { userRevision } from '#/features/connection/lib/forget-user'
 import {
   createConnectionHealthHeaders,
   resolveConnectionHealthApiKey,
@@ -179,8 +178,6 @@ export async function verifyStudioSetup(
   if (!isValidConnectionUrl(connection.baseUrl))
     throw new Error(i18n.t('studio:errors.invalidServerUrl'))
   if (connection.serviceSelection === 'volcengine') connection.adminApiKey = ''
-  const initialRevision = userRevision(connection)
-  const { accountId, userId } = connection
   const initialCredential: 'control' | 'data' = connection.apiKey
     ? 'data'
     : 'control'
@@ -328,13 +325,6 @@ export async function verifyStudioSetup(
   } else if (health.role === 'admin' && identity.accountId) {
     connection.accountId = identity.accountId
   }
-  const revision = userRevision(connection)
-  if (
-    accountId === connection.accountId &&
-    userId === connection.userId &&
-    initialRevision !== revision
-  )
-    throw new Error(i18n.t('studio:profiles.connectionChanged'))
   const dataClient = createClient({
     baseURL: connection.baseUrl,
     headers: createConnectionHealthHeaders(
@@ -386,9 +376,6 @@ export async function verifyStudioSetup(
       )
     })
   signal.throwIfAborted()
-  if (userRevision(connection) !== revision)
-    throw new Error(i18n.t('studio:profiles.connectionChanged'))
-  if (revision && !managementOnly) connection.userRevision = revision
   return connection
 }
 
@@ -411,16 +398,11 @@ export async function completeStudioSetup(
   selectedProfileId?: string,
 ) {
   // Do not enter the workspace if the browser cannot retain this connection.
-  const saved = savedSetupConnections().map((p) => ({
-    id: p.id,
-    name: p.name,
-    connection: p.connection,
-  }))
+  const saved = savedSetupConnections()
   const existing = selectedProfileId
     ? saved.find((profile) => profile.id === selectedProfileId)
     : undefined
   const id = existing?.id ?? createRandomUuid()
-  const before = new Map(saved.map((p) => [p.id, p]))
   writeCredentialStorage(
     PROFILES_STORAGE_KEY,
     JSON.stringify({
@@ -433,21 +415,9 @@ export async function completeStudioSetup(
     }),
     // Only the selected profile changes here; the rest of `saved` is what this
     // page just read, so another window's newer records must win for them.
-    (stored, incoming) =>
-      mergeConnectionProfiles(stored, incoming, [id], before),
+    (stored, incoming) => mergeConnectionProfiles(stored, incoming, [id]),
   )
-  // Slot writes run in order. Mirror the merged profile, since another window
-  // may have removed this credential while setup was open.
-  writeCredentialStorage(
-    'ov_console_connection',
-    JSON.stringify(connection),
-    (stored) => {
-      const selected = savedSetupConnections().find(
-        (profile) => profile.id === id,
-      )
-      return selected ? JSON.stringify(selected.connection) : (stored ?? '{}')
-    },
-  )
+  writeCredentialStorage('ov_console_connection', JSON.stringify(connection))
   await flushCredentialStorage()
   localStorage.setItem(SETUP_STORAGE_KEY, 'complete')
   sessionStorage.setItem(WORKSPACE_SESSION_KEY, 'selected')

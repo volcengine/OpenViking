@@ -1,4 +1,3 @@
-import { revokeUser } from '#/features/connection/lib/forget-user'
 // @vitest-environment jsdom
 import {
   AppConnectionProvider,
@@ -21,7 +20,6 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => mocks.path,
 }))
 vi.mock('#/features/connection/lib/credential-storage', () => ({
-  flushCredentialStorage: async () => {},
   readCredentialStorage: (key: string) => localStorage.getItem(key),
   writeCredentialStorage: (
     key: string,
@@ -120,28 +118,6 @@ async function openAdmin() {
   await settled('root')
   return view
 }
-it.each(['delete', 'rename'])(
-  'preserves another window’s fallback on %s',
-  async (action) => {
-    await openAdmin()
-    const newer = JSON.stringify({
-      ...base,
-      userId: 'carol',
-      apiKey: 'carol-key',
-    })
-    localStorage.setItem('ov_console_connection', newer)
-    act(() => {
-      if (action === 'delete') api.forgetDeletedUser(base, 'a', 'alice')
-      else {
-        revokeUser(base)
-        api.saveProfile({ ...api.profiles[0], name: 'renamed' })
-      }
-    })
-    await settled('root')
-    expect(api.connection.userId).toBe('')
-    expect(localStorage.getItem('ov_console_connection')).toBe(newer)
-  },
-)
 it.each([true, false])(
   'cleans the live identity even if the switch has rendered: %s',
   async (rendered) => {
@@ -155,7 +131,7 @@ it.each([true, false])(
     }
     await act(async () => {
       if (!rendered) await select()
-      finish(base, 'b', 'bob')
+      finish({ ...base, ...bob })
     })
     expect(api.connection).toMatchObject(cleared)
     expect(ovClient.getConnection()).toMatchObject(cleared)
@@ -169,33 +145,6 @@ it.each([true, false])(
     expect(catalog()).not.toContain('bob-key')
   },
 )
-it.each([true, false])(
-  'merges a concurrent workbench selection when editing a profile (data change: %s)',
-  async (dataChange) => {
-    const other = {
-      id: 'other',
-      name: 'Other',
-      connection: { ...base, adminApiKey: 'admin-a' },
-    }
-    seed([other])
-    render(tree())
-    await settled('user')
-    const key = 'ov_console_connection_profiles'
-    const stored = JSON.parse(localStorage.getItem(key)!)
-    const selection = { accountId: 'b', userId: 'bob', apiKey: 'bob-key' }
-    stored.profiles[1].workbenchIdentity = selection
-    localStorage.setItem(key, JSON.stringify(stored))
-    const connection = dataChange
-      ? { ...other.connection, userId: 'carol', apiKey: 'carol-key' }
-      : { ...other.connection, adminApiKey: 'new-admin' }
-    act(() => api.saveProfile({ ...other, connection }))
-    const saved = JSON.parse(localStorage.getItem(key)!).profiles[1]
-    expect(saved.workbenchIdentity ?? saved.connection).toMatchObject(
-      dataChange ? connection : selection,
-    )
-  },
-)
-
 it('keeps a user workspace while Root manages another Account and restores both surfaces after reload', async () => {
   seed()
   const view = render(tree())
@@ -347,7 +296,7 @@ it('rejects a late health response for a deleted identity', async () => {
   await waitFor(() =>
     expect(mocks.requests.some((r) => r.key === 'bob-key')).toBe(true),
   )
-  act(() => api.forgetDeletedUser(base, 'b', 'bob'))
+  act(() => api.forgetDeletedUser({ ...base, ...bob }))
   release()
   await expect(pending).rejects.toThrow()
   expect(api.connection.userId).toBe('alice')
@@ -356,23 +305,24 @@ it('rejects a late health response for a deleted identity', async () => {
 
 it('saves a newly verified identity after deletion without restoring the former key', async () => {
   await openAdmin()
-  act(() => api.forgetDeletedUser(base, 'b', 'bob'))
+  act(() => api.forgetDeletedUser({ ...base, ...bob }))
   await act(() => api.switchIdentity(bob))
   expect(api.connection.userId).toBe('bob')
   expect(catalog()).toContain('bob-key')
 })
 
-it('drops an active data user when another tab posts a deletion marker', async () => {
-  await openAdmin()
-  revokeUser(base)
-  const key = Object.keys(localStorage).find((k) =>
-    k.startsWith('ov_deleted_user_'),
-  )!
-  act(() => {
-    window.dispatchEvent(
-      new StorageEvent('storage', { key, newValue: localStorage.getItem(key) }),
-    )
-  })
-  expect(api.connection).toMatchObject(cleared)
-  expect(ovClient.getConnection().apiKey).toBe('')
+it('persists removal of a workbench-only user without switching the active profile', async () => {
+  seed([
+    {
+      id: 'second',
+      name: 'Other',
+      connection: { ...base, adminApiKey: 'other' },
+      workbenchIdentity: bob,
+    },
+  ])
+  render(tree())
+  await settled('user')
+  act(() => api.forgetDeletedUser({ ...base, ...bob }))
+  expect(api.connection).toMatchObject(base)
+  expect(JSON.parse(catalog()!).profiles[1].workbenchIdentity).toBeUndefined()
 })

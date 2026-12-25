@@ -1,4 +1,3 @@
-import type { Deletion } from '#/features/connection/lib/forget-user'
 import { createConnectionHealthHeaders } from '#legacy/features/connection/lib/auth'
 import {
   readCredentialStorage,
@@ -48,12 +47,7 @@ export type AppConnectionContextValue = {
   activeProfileId: string
   saveProfile: (profile: ConnectionProfile) => void
   activateProfile: (id: string) => void
-  forgetDeletedUser: (
-    service: ConnectionDraft,
-    accountId: string,
-    userId: string,
-    event?: Deletion,
-  ) => void
+  forgetDeletedUser: (target: ConnectionDraft) => void
   deleteProfile: (id: string) => void
   clearGeneratedCredential: () => void
   connection: ConnectionDraft
@@ -173,7 +167,7 @@ export function readStoredConnection(): Partial<ConnectionDraft> {
   }
 }
 
-export function persistConnection(connection: ConnectionDraft): void {
+export function persistConnection(connection: Partial<ConnectionDraft>): void {
   if (!isBrowser()) {
     return
   }
@@ -189,7 +183,6 @@ export function normalizeConnectionDraft(
   connection: ConnectionDraft,
 ): ConnectionDraft {
   return {
-    userRevision: connection.userRevision,
     authMode: connection.authMode,
     serviceSelection:
       connection.serviceSelection === 'opensource' ||
@@ -390,8 +383,7 @@ export async function canListAccounts(
 export async function detectConnectionIdentity(
   connection: ConnectionDraft,
   credential: 'control' | 'data' = 'control',
-  // Explicit identity checks must bypass the startup health cache.
-  signal: AbortSignal = new AbortController().signal,
+  signal?: AbortSignal,
   serverMode?: ServerMode,
 ): Promise<ConnectionIdentity> {
   const data = await fetchServerHealth(

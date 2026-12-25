@@ -104,17 +104,10 @@ it('requests selectable users without credentials', async () => {
 })
 
 describe('removeAdminUser', () => {
-  const ok = (result: unknown) => ({
-    status: 200,
-    headers: {},
-    data: { status: 'ok', result },
-  })
+  const remove = () => removeAdminUser(connection, 'default', 'bob')
   it.each([
-    [
-      { status: 'deleting', task_id: 'task' },
-      { status: 'deleting', taskId: 'task' },
-    ],
-    [{ deleted: true }, { status: 'deleted' }],
+    [{ status: 'deleting', task_id: 'task' }, 'deleting'],
+    [{ deleted: true }, 'deleted'],
     [{ status: 'deleting' }, undefined],
     [{ status: 'deleting', task_id: 'task', user_id: 'other' }, undefined],
     [{ deleted: false }, undefined],
@@ -123,19 +116,16 @@ describe('removeAdminUser', () => {
     async (result, expected) => {
       getMock.mockReset()
       deleteMock.mockResolvedValueOnce({
-        ...ok(result),
-        status: expected?.status === 'deleted' ? 200 : 202,
+        headers: {},
+        data: { status: 'ok', result },
+        status: expected === 'deleted' ? 200 : 202,
       })
-      await expect(
-        removeAdminUser(connection, 'default', 'bob'),
-      ).resolves.toEqual(expected)
+      await expect(remove()).resolves.toBe(expected)
       expect(getMock).not.toHaveBeenCalled()
     },
   )
   it('propagates a rejected deletion', async () => {
     deleteMock.mockRejectedValueOnce(new Error('denied'))
-    await expect(
-      removeAdminUser(connection, 'default', 'bob'),
-    ).rejects.toThrow()
+    await expect(remove()).rejects.toThrow('denied')
   })
 })

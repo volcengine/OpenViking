@@ -6,8 +6,6 @@ const studio = {
       'Cannot read encrypted local credentials. Use HTTPS or localhost, allow browser storage for this site, and reload. Existing credentials have not been cleared.',
     conflictError:
       'Another tab has updated the connection settings. Changes on this page have not been saved. Confirm the latest settings before reopening this page.',
-    cleanupError:
-      'User disabled. Local cleanup failed. Check browser storage and retry.',
     saveError:
       'Credentials have not been saved locally. Keep this page open, check browser storage permissions, and retry saving.',
   },

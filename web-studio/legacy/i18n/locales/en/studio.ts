@@ -4,8 +4,6 @@ const studio = {
       'Connection changes cannot be saved in this environment and will be lost after refreshing or closing this page. Existing local records are preserved.',
     startError:
       'Cannot read encrypted local credentials. Use HTTPS or localhost, allow browser storage for this site, and reload. Existing credentials have not been cleared.',
-    cleanupError:
-      'User disabled. Local cleanup failed. Check browser storage and retry.',
     saveError:
       'Credentials have not been saved locally. Keep this page open, check browser storage permissions, and retry saving.',
   },
