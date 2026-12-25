@@ -123,6 +123,8 @@ Auto-recall and OpenViking `search`, `find` and `read` results can supply refere
 
 The model decides independently whether to inspect an image and whether to show it. It uses the existing OpenViking `read` tool for visual questions or to distinguish plausible matches when the descriptions are ambiguous. A vision-capable model and MCP are required for inspection. When the user only needs a known original, the model can select its ID without sending pixels to the model.
 
+The plugin marks images it has already shown in the active session. On follow-ups, the model can inspect them again and is asked to avoid reposting them unless the user asks or the answer needs another visual reference.
+
 On supported DSH Web and Desktop hosts the model ends its reply with an `ov-images` fenced JSON array of selected IDs. The client hides the marker and shows those images below the answer. The plugin reuses attachments from this turn's reads or downloads the selected originals with the session's OpenViking credentials. DSH attachment limits and a three-second download deadline apply. The gallery uses DSH session projections and optional plugin records. Only attachment references go into the gallery record. The marker and retrieved image parts are excluded from automatic capture.
 
 ### How the tool surface is mounted

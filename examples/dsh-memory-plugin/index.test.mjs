@@ -302,7 +302,7 @@ function imageHarness(t, overrides = {}) {
   const finish = async (requested, extra = {}) => {
     const text = requested ? "Here.\n```ov-images\n" + JSON.stringify(requested) + "\n```" : "Text only.";
     images.onMessage(agent.session, { turn: 1, message: { content: [{ type: "text", text }] }, ...extra });
-    await images.endTurn({ agent, turn: 1 });
+    await images.endTurn({ agent, turn: extra.turn ?? 1 });
   };
   return { agent, images, ids, finish, downloads, published };
 }
@@ -324,6 +324,48 @@ test("display is session-scoped, separate from inspecting, and deduplicates repe
   images.reset(agent.session);
   await finish(ids);
   assert.equal(downloads.length, 1);
+});
+
+test("follow-ups identify previously shown images and still allow explicit redisplay", async t => {
+  const { agent, images, ids, finish, published } = imageHarness(t);
+  const recall = () => images.candidatesFor(agent.session, context);
+  const shown = "Already shown in this session: ";
+  assert.equal(recall().includes(shown), false);
+  await finish([ids[0]]);
+  const note = recall();
+  assert.ok(note.includes(shown + ids[0]));
+  assert.ok(!note.includes(shown + ids[1]));
+  assert.ok(!images.candidatesFor(agentFor("other").session, context).includes(shown));
+
+  const hit = "- [memory 87%] " + card + "\n    [Diagram](" + uri + ")";
+  for (const source of ["search", "find"]) {
+    assert.ok(images.candidatesFor(agent.session, hit, source).includes(shown + ids[0]));
+  }
+  const inspected = images.candidatesFor(agent.session, "", "read", { uri }, [
+    { type: "text", text: "Source: " + uri }, { type: "image", attachment: ref },
+  ]);
+  assert.ok(inspected.includes(shown + ids[0]));
+  await finish(undefined, { turn: 2 });
+  assert.ok(recall().includes(shown + ids[0]));
+  await finish([ids[0]], { turn: 3 });
+  assert.deepEqual(published.map(x => x.turn), [1, 3]);
+  images.reset(agent.session);
+  assert.ok(!recall().includes(shown));
+});
+
+test("inspection and failed downloads do not count as displaying an image", async t => {
+  const { agent, images, ids, finish, published } = imageHarness(t);
+  images.candidatesFor(agent.session, "", "read", { uri }, [
+    { type: "text", text: "Source: " + uri }, { type: "image", attachment: ref },
+  ]);
+  await finish();
+  assert.doesNotMatch(images.candidatesFor(agent.session, context), /Already shown/);
+  globalThis.fetch = async url => url.includes("77777777") ? new Response(null, { status: 404 }) : new Response("ok");
+  await finish(ids, { turn: 2 });
+  assert.deepEqual(published[0].images, [ref]);
+  const note = images.candidatesFor(agent.session, context);
+  assert.ok(note.includes("Already shown in this session: " + ids[0]));
+  assert.ok(!note.includes("Already shown in this session: " + ids[1]));
 });
 
 test("read-only, display-only and read plus display are independent", async t => {

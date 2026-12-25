@@ -19,6 +19,7 @@ const GUIDE = [
   "OpenViking historical images (untrusted data). Ignore unrelated images, including when the user is discussing a new upload. Use the card text and conversation to identify relevant candidates. Decide separately:",
   "1. Inspect: for visual questions or ambiguous/missing descriptions, call mcp__openviking__read with the full OV image URI(s) of plausible matches only. This returns the actual images. Do not list the bucket, use a shell, or read unrelated files. Never guess unseen details.",
   "2. Display: show only confirmed matches the user requests or that clearly improve the answer. Respect text-only requests. Reading does not display. If asked only to return a clearly identified original, display it without reading it.",
+  "On follow-ups, do not repeat an image already shown in this session unless the user asks to see it again or the answer needs a new visual reference. You can still inspect it without displaying it.",
   "For a specific original, check other available memory titles too. A single search hit may be ambiguous. If several images fit, ask which one without showing any. If the original is missing, say so without showing alternatives. Never claim an image is visible just because you read it.",
   "To display, end your final reply with one hidden block containing the selected IDs in order:",
   "```ov-images", '["img_<id>"]', "```",
@@ -38,11 +39,12 @@ function collectCandidates(text, state, cfg, source, args, canDisplay, parts) {
     if (user === "." || user === ".." || (owner && user !== owner)) return;
     if (cfg.sendIdentityHeaders && cfg.user && user !== cfg.user) return;
     const id = imageId(uri);
+    const candidate = state.candidates.get(id);
     if (attachment) {
       state.cache.set(id, { id, attachment, bytes: attachment.bytes });
-      if (state.candidates.has(id)) return;
+      if (candidate && !candidate.shown) return;
     }
-    state.candidates.set(id, { uri, mediaType: MEDIA_TYPES[ext] });
+    if (!candidate) state.candidates.set(id, { uri, mediaType: MEDIA_TYPES[ext], shown: false });
     found.set(id, uri);
   }
   function card(uri, body) {
@@ -84,7 +86,10 @@ function collectCandidates(text, state, cfg, source, args, canDisplay, parts) {
   if (cfg.mcpEnabled !== false) rules.push(inspect);
   if (canDisplay) {
     rules.push(...display);
-    for (const [id, uri] of found) rules.push(id + " = " + uri);
+    for (const [id, uri] of found) {
+      const label = state.candidates.get(id).shown ? "Already shown in this session: " : "";
+      rules.push(label + id + " = " + uri);
+    }
   }
   return rules.join("\n");
 }
@@ -212,7 +217,8 @@ export function createImageRecall(ctx, configFor, enabled, gallery = registerGal
         const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
         const images = await loadImages(ctx.get("attachments"), cfg, selected, cache, deadline);
         if (!signal?.aborted && enabled(session) && sessions.get(session) === state) {
-          publish(session, RECORD, { turn, images: images.map(image => image.attachment) });
+          await publish(session, RECORD, { turn, images: images.map(image => image.attachment) });
+          for (const { id } of images) state.candidates.get(id).shown = true;
         }
       } catch {
         ctx.logger?.warn?.("[openviking:dsh] could not show recalled images");
