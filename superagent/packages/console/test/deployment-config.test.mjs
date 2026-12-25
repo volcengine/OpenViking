@@ -25,6 +25,7 @@ const {
   applyDeploymentDaemonEnv,
   loadDeploymentManifest,
   resolveDeploymentManifestPath,
+  proxyEnv,
   resolveSecretsFilePath,
   resolvedDeploymentDaemonEnv,
   selectDeploymentAgent,
@@ -174,6 +175,65 @@ test('DF_BASH_SANDBOX reaches the daemon from the manifest and the shell that ru
     const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
     assert.deepEqual(deployment.ignoredFields, []);
     assert.equal(resolvedDeploymentDaemonEnv(deployment, {}).DF_BASH_SANDBOX, '1');
+  });
+});
+
+test('forwards the host proxy to the apps and lets Node\'s fetch use it', () => {
+  withManifest(validManifest(), (manifestPath) => {
+    const source = { OV_SUPERAGENT_CONFIG: manifestPath };
+    const deployment = loadDeploymentManifest(source);
+    // Nothing exported: everything stays direct.
+    const direct = resolvedDeploymentDaemonEnv(deployment, source);
+    assert.equal(direct.HTTPS_PROXY, undefined);
+    assert.equal(direct.NODE_USE_ENV_PROXY, undefined);
+
+    // Exported where ovsa runs: the daemon gets it, the switch that makes
+    // fetch read it, and the loopback names the proxy must not carry.
+    const proxied = resolvedDeploymentDaemonEnv(deployment, { ...source, HTTPS_PROXY: 'http://127.0.0.1:10809' });
+    assert.equal(proxied.HTTPS_PROXY, 'http://127.0.0.1:10809');
+    assert.equal(proxied.NODE_USE_ENV_PROXY, '1');
+    assert.deepEqual(proxied.NO_PROXY.split(','), ['localhost', '127.0.0.1', '::1']);
+
+    // The console is started the same way; what an operator set itself wins.
+    const consoleEnv = deploymentDaemonEnvOverrides({ ...source, https_proxy: 'http://10.0.0.1:3128' });
+    assert.equal(consoleEnv.https_proxy, 'http://10.0.0.1:3128');
+    assert.equal(consoleEnv.NODE_USE_ENV_PROXY, '1');
+    const kept = resolvedDeploymentDaemonEnv(deployment, {
+      ...source,
+      HTTPS_PROXY: 'http://10.0.0.1:3128',
+      NO_PROXY: 'corp.example,127.0.0.1',
+      NODE_USE_ENV_PROXY: '0',
+    });
+    assert.equal(kept.NODE_USE_ENV_PROXY, '0');
+    assert.equal(kept.NO_PROXY, 'corp.example,127.0.0.1,localhost,::1');
+
+    // ALL_PROXY alone stands for both, when Node can use it; a socks one it
+    // cannot use changes nothing.
+    const catchAll = proxyEnv({ ALL_PROXY: 'http://10.0.0.2:8080' });
+    assert.equal(catchAll.HTTP_PROXY, 'http://10.0.0.2:8080');
+    assert.equal(catchAll.HTTPS_PROXY, 'http://10.0.0.2:8080');
+    assert.equal(catchAll.NODE_USE_ENV_PROXY, '1');
+    const socks = proxyEnv({ ALL_PROXY: 'socks5://10.0.0.2:1080' });
+    assert.equal(socks.HTTP_PROXY, undefined);
+    assert.equal(socks.HTTPS_PROXY, undefined);
+    assert.equal(socks.NODE_USE_ENV_PROXY, undefined);
+
+    // The pm2 control environment carries it, or the ecosystem built from it
+    // starts every app without a proxy.
+    const shell = cleanPm2ControlEnv({ HOME: os.homedir(), HTTPS_PROXY: 'http://127.0.0.1:10809', NO_PROXY: 'corp.example' });
+    assert.equal(shell.HTTPS_PROXY, 'http://127.0.0.1:10809');
+    assert.equal(shell.NO_PROXY, 'corp.example');
+  });
+});
+
+test('reports a proxy in the manifest as ignored: it belongs to the host, not the deployment', () => {
+  const manifest = validManifest();
+  manifest.env.HTTPS_PROXY = 'http://10.0.0.9:3128';
+  withManifest(manifest, (manifestPath) => {
+    const source = { OV_SUPERAGENT_CONFIG: manifestPath };
+    const deployment = loadDeploymentManifest(source);
+    assert.deepEqual(deployment.ignoredFields, ['env.HTTPS_PROXY']);
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, source).HTTPS_PROXY, undefined);
   });
 });
 

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import os from 'node:os';
 import { spawn as nodeSpawn, execFile as nodeExecFile, execFileSync } from 'node:child_process';
+import { registrySystemProxy } from './system-proxy.mjs';
 
 // Object spreads can retain Windows' inherited `Path` beside an explicit
 // `PATH` override. Node otherwise chooses one duplicate lexicographically.
@@ -235,6 +236,9 @@ export const pathDelimiter = ';';
 // Startup folder instead, which needs no elevation.
 export const loginService = 'startupFolder';
 export const systemEnvironmentKeys = Object.freeze(['USERPROFILE', 'SYSTEMROOT', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME']);
+// What "use the system proxy" writes, as the variables an operator would
+// export; none when the switch is off (system-proxy.mjs).
+export function systemProxyEnv(options) { return registrySystemProxy(options); }
 export const hostPlatformId = `win32-${process.arch}`;
 export const environmentCaseSensitive = false;
 // A junction is what the PowerShell installer writes and needs no privilege

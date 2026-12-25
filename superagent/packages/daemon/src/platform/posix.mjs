@@ -71,6 +71,8 @@ export const supportsShellScripts = true;
 export const pathDelimiter = ':';
 export const loginService = process.platform === 'darwin' ? 'launchd' : 'systemd';
 export const systemEnvironmentKeys = Object.freeze([]);
+// Nothing OS-wide to read: the proxy variables the operator exports are it.
+export function systemProxyEnv() { return {}; }
 export const hostPlatformId = `${process.platform}-${process.arch}`;
 export const environmentCaseSensitive = true;
 // The `type` fs.symlink takes for a link to a directory. POSIX ignores it.

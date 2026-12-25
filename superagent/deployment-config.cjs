@@ -6,7 +6,7 @@
 const fs = require('node:fs');
 const { versions: dshVersions, managedDshBin } = require('./managed-dsh.cjs');
 const { validateWorkerProfiles } = require('./packages/daemon/src/worker-profiles.mjs');
-const { homeDir } = require('./packages/daemon/src/platform/index.mjs');
+const { homeDir, systemProxyEnv } = require('./packages/daemon/src/platform/index.mjs');
 const path = require('node:path');
 
 const INSTANCE_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -115,10 +115,32 @@ const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
   'ANTHROPIC_BASE_URL',
   'ANTHROPIC_AUTH_TOKEN',
 ]);
+// Where a host reaches the internet through a proxy. These describe the machine
+// an instance runs on, not one deployment, so they come from the operator's
+// environment (or the Windows system proxy, system-proxy.mjs) and are never
+// read from the manifest, which can be copied between machines.
+const PROXY_URL_FIELDS = Object.freeze([
+  'HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy',
+]);
+const DAEMON_PROXY_ENV_FIELDS = Object.freeze([
+  ...PROXY_URL_FIELDS,
+  // The catch-all some tools use; Node does not read it, so it stands for
+  // both protocols below when it names a proxy Node can use.
+  'ALL_PROXY', 'all_proxy',
+  'NO_PROXY', 'no_proxy',
+  // Node's own switch for reading them; set for the daemon below unless the
+  // operator chose a value.
+  'NODE_USE_ENV_PROXY',
+]);
+// The daemon, the console and every runtime it starts also reach each other
+// and OpenViking on loopback, which a proxy must not carry. These join NO_PROXY
+// whenever a proxy is configured.
+const LOOPBACK_NO_PROXY = Object.freeze(['localhost', '127.0.0.1', '::1']);
 const DAEMON_PROCESS_ENV_FIELDS = Object.freeze([
   ...DAEMON_ENV_FIELDS,
   ...DAEMON_SHELL_ENV_FIELDS,
   ...DAEMON_SECRET_ENV_FIELDS,
+  ...DAEMON_PROXY_ENV_FIELDS,
 ]);
 const AGENT_FIELDS = Object.freeze([
   'id',
@@ -822,21 +844,63 @@ function loadDeploymentManifest(env) {
 
 function resolvedDeploymentDaemonEnv(deployment, sourceEnv = process.env) {
   const secrets = loadSecretsFile(sourceEnv);
-  return Object.freeze(Object.fromEntries(DAEMON_PROCESS_ENV_FIELDS.flatMap((key) => {
+  const env = Object.fromEntries(DAEMON_PROCESS_ENV_FIELDS.flatMap((key) => {
     if (typeof sourceEnv[key] === 'string') return [[key, sourceEnv[key]]];
     if (Object.hasOwn(deployment.env, key)) return [[key, deployment.env[key]]];
     if (Object.hasOwn(secrets, key)) return [[key, secrets[key]]];
     return [];
-  })));
+  }));
+  return Object.freeze({ ...env, ...proxyEnv(sourceEnv) });
 }
 
 function deploymentDaemonEnvOverrides(sourceEnv = process.env) {
   const secrets = loadSecretsFile(sourceEnv);
-  return Object.freeze(Object.fromEntries(DAEMON_PROCESS_ENV_FIELDS.flatMap((key) => {
+  const env = Object.fromEntries(DAEMON_PROCESS_ENV_FIELDS.flatMap((key) => {
     if (typeof sourceEnv[key] === 'string') return [[key, sourceEnv[key]]];
     if (Object.hasOwn(secrets, key)) return [[key, secrets[key]]];
     return [];
-  })));
+  }));
+  return Object.freeze({ ...env, ...proxyEnv(sourceEnv) });
+}
+
+// The proxy variables an instance's processes get, and the two settings that
+// make them work with Node's own fetch:
+//
+// - `NODE_USE_ENV_PROXY=1` is what makes fetch read HTTP_PROXY/HTTPS_PROXY at
+//   all (Node 22.21+, 24+; the release runs on Node 24). Without it the daemon
+//   dialled out directly even with the variables set. An operator who set the
+//   variable itself keeps their value, so `0` stays direct.
+// - NO_PROXY gains the loopback names: once fetch honours a proxy it sends
+//   every host through it, and the daemon's OpenViking, console and readiness
+//   calls are on 127.0.0.1.
+//
+// A Windows host whose only proxy setting is the system proxy has no such
+// variables to inherit, so they are read from the registry (system-proxy.mjs)
+// instead. The operator's own variables win over it.
+function proxyEnv(sourceEnv = process.env) {
+  const env = {};
+  for (const key of DAEMON_PROXY_ENV_FIELDS) {
+    if (typeof sourceEnv[key] === 'string' && sourceEnv[key] !== '') env[key] = sourceEnv[key];
+  }
+  const configured = () => PROXY_URL_FIELDS.find((key) => env[key]);
+  // ALL_PROXY is what tools that take socks name; Node has no socks proxy, so
+  // it only counts when it is an http(s) URL, and then for both protocols.
+  if (!configured()) {
+    const all = String(env.ALL_PROXY ?? env.all_proxy ?? '').trim();
+    if (/^https?:\/\//i.test(all)) env.HTTP_PROXY = env.HTTPS_PROXY = all;
+  }
+  if (!configured()) {
+    for (const [key, value] of Object.entries(systemProxyEnv())) {
+      if (env[key] === undefined) env[key] = value;
+    }
+  }
+  if (!configured()) return env;
+  if (env.NODE_USE_ENV_PROXY === undefined) env.NODE_USE_ENV_PROXY = '1';
+  const listed = (value) => String(value ?? '').split(',').map((entry) => entry.trim()).filter(Boolean);
+  const bypass = [...new Set([...listed(env.NO_PROXY), ...listed(env.no_proxy)])];
+  const missing = LOOPBACK_NO_PROXY.filter((host) => !bypass.includes(host));
+  if (missing.length) env.NO_PROXY = [...bypass, ...missing].join(',');
+  return env;
 }
 
 function applyDeploymentDaemonEnv(env, deployment, sourceEnv = env) {
@@ -988,6 +1052,7 @@ module.exports = {
   SCHEDULERS,
   CONTROL_ENV_MAX_BYTES,
   DAEMON_ENV_FIELDS,
+  DAEMON_PROXY_ENV_FIELDS,
   DAEMON_SECRET_ENV_FIELDS,
   DAEMON_SHELL_ENV_FIELDS,
   DEPLOYMENT_MANIFEST_MAX_BYTES,
@@ -1001,6 +1066,7 @@ module.exports = {
   listenJudgeUrlProblem,
   loadSecretsFile,
   openVikingAgentEnv,
+  proxyEnv,
   resolveDeploymentManifestPath,
   resolveSecretsFilePath,
   resolvedDeploymentDaemonEnv,
