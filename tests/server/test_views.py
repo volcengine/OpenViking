@@ -821,6 +821,29 @@ async def test_glob_deduplicates_before_limit_and_skips_unavailable_tail(mixed):
     await api("POST", "/search/glob", json=dict(query, node_limit=3), status=403)
 
 
+async def test_limited_search_stops_once_the_page_is_full(mixed, service, monkeypatch):
+    api, create = mixed
+    names = ("a", "b", "c", "d")
+    for name in names:
+        for file in ("/one.md", "/two.md"):
+            await write(api, HOME + "/" + name + file, "ViewToken")
+    await create([{"From": HOME + "/" + n, "To": SHARED + "/" + n} for n in names])
+    for op, pattern in (("glob", "**/*.md"), ("grep", "ViewToken")):
+        native, searched = getattr(service.viking_fs, op), []
+
+        async def record(*args, native=native, searched=searched, **kwargs):
+            searched.append(args)
+            return await native(*args, **kwargs)
+
+        monkeypatch.setattr(service.viking_fs, op, record)
+        # Each directory has two matches: one, then two directories are searched at a time.
+        for limit, directories in ((2, 1), (4, 3), (None, 4)):
+            searched.clear()
+            body = {"uri": SHARED, "pattern": pattern, "node_limit": limit}
+            assert (await api("POST", "/search/" + op, json=body))["count"] == (limit or 8)
+            assert len(searched) == directories
+
+
 @pytest_asyncio.fixture
 async def nested(mixed, service):
     """The default view: every root of the owner, with two subscriptions placed inside."""

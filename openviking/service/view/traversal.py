@@ -36,8 +36,12 @@ async def window(jobs, run):
 WINDOW_SIZE = 8
 
 
-async def batches(view, jobs, run, remaining, *, width=WINDOW_SIZE, stop=None):
-    """Drain each ordered window before opening another authorization range."""
+async def batches(view, jobs, run, remaining, *, stop=None):
+    """Drain each ordered window before opening another authorization range.
+
+    A limited search starts with one job and doubles: the first may already fill the page.
+    """
+    width = 1 if stop or remaining() is not None else WINDOW_SIZE
     pending = iter(jobs)
     job = next(pending, None)
     while job is not None and not (stop and stop(job)):
@@ -53,6 +57,7 @@ async def batches(view, jobs, run, remaining, *, width=WINDOW_SIZE, stop=None):
             batch.append(job)
             job = next(pending, None)
         yield await window(batch, run)
+        width = min(width * 2, WINDOW_SIZE)
 
 
 def relative(root, path):
