@@ -3844,7 +3844,7 @@ dependencies = [
     { name = "urllib3" },
     { name = "uvicorn" },
     { name = "volcengine" },
-    { name = "volcengine-python-sdk", extra = ["ark"] },
+    { name = "volcengine-ark-runtime" },
     { name = "xxhash" },
 ]
 
@@ -3897,6 +3897,7 @@ bot = [
     { name = "slack-sdk" },
     { name = "socksio" },
     { name = "tavily-python" },
+    { name = "volcengine-python-sdk" },
     { name = "websocket-client" },
     { name = "websockets" },
 ]
@@ -4136,7 +4137,8 @@ requires-dist = [
     { name = "uvicorn", specifier = ">=0.39.0" },
     { name = "uvloop", marker = "sys_platform != 'win32' and extra == 'gateway-fast'", specifier = ">=0.21" },
     { name = "volcengine", specifier = ">=1.0.216" },
-    { name = "volcengine-python-sdk", extras = ["ark"], specifier = ">=5.0.3" },
+    { name = "volcengine-ark-runtime", specifier = ">=5.0.65" },
+    { name = "volcengine-python-sdk", marker = "extra == 'bot'", specifier = ">=5.0.65" },
     { name = "websocket-client", marker = "extra == 'bot'", specifier = ">=1.6.0" },
     { name = "websockets", marker = "extra == 'bot'", specifier = ">=12.0" },
     { name = "wheel", marker = "extra == 'build'" },
@@ -7443,8 +7445,622 @@ wheels = [
 ]
 
 [[package]]
+name = "volcengine-ark-runtime"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "anyio" },
+    { name = "cryptography" },
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "typing-extensions" },
+    { name = "volcenginesdk-ark" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f6/b1/9955f5509f9ca8b047f66a20028d63c0415684fb7654caccd7e653aded90/volcengine_ark_runtime-5.0.65-py3-none-any.whl", hash = "sha256:e9828bd635a72ca725c8b8c07f5403b3ed32b0178294dcddd04df264656cf570", size = 339722, upload-time = "2026-12-24T11:12:05.985Z" },
+]
+
+[[package]]
 name = "volcengine-python-sdk"
-version = "5.0.14"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "volcengine-ark-runtime" },
+    { name = "volcenginesdk-acep" },
+    { name = "volcenginesdk-advdefence" },
+    { name = "volcenginesdk-advdefence20230308" },
+    { name = "volcenginesdk-aidap" },
+    { name = "volcenginesdk-aiotvideo" },
+    { name = "volcenginesdk-aiotvideo20231001" },
+    { name = "volcenginesdk-alb" },
+    { name = "volcenginesdk-apig" },
+    { name = "volcenginesdk-apig20221112" },
+    { name = "volcenginesdk-apmplusserver" },
+    { name = "volcenginesdk-ark" },
+    { name = "volcenginesdk-arkclaw" },
+    { name = "volcenginesdk-audiodrama" },
+    { name = "volcenginesdk-autoscaling" },
+    { name = "volcenginesdk-billing" },
+    { name = "volcenginesdk-bio" },
+    { name = "volcenginesdk-bmq" },
+    { name = "volcenginesdk-bmq20240901" },
+    { name = "volcenginesdk-bytehouse20250730" },
+    { name = "volcenginesdk-bytehousece20240831" },
+    { name = "volcenginesdk-cbr" },
+    { name = "volcenginesdk-cdn" },
+    { name = "volcenginesdk-cen" },
+    { name = "volcenginesdk-certificateservice" },
+    { name = "volcenginesdk-cfs" },
+    { name = "volcenginesdk-clawsentry" },
+    { name = "volcenginesdk-clb" },
+    { name = "volcenginesdk-cloudcontrol" },
+    { name = "volcenginesdk-clouddetect" },
+    { name = "volcenginesdk-clouddetect20251031" },
+    { name = "volcenginesdk-cloudidentity" },
+    { name = "volcenginesdk-cloudmonitor" },
+    { name = "volcenginesdk-cloudmonitor20251201" },
+    { name = "volcenginesdk-cloudtrail" },
+    { name = "volcenginesdk-cloudtrail20180101" },
+    { name = "volcenginesdk-config" },
+    { name = "volcenginesdk-core" },
+    { name = "volcenginesdk-coze20250601" },
+    { name = "volcenginesdk-cp" },
+    { name = "volcenginesdk-cpaas" },
+    { name = "volcenginesdk-cr" },
+    { name = "volcenginesdk-cv20240606" },
+    { name = "volcenginesdk-dataleap" },
+    { name = "volcenginesdk-dataleap20260301" },
+    { name = "volcenginesdk-dbw" },
+    { name = "volcenginesdk-directconnect" },
+    { name = "volcenginesdk-dms" },
+    { name = "volcenginesdk-dms20250101" },
+    { name = "volcenginesdk-dns" },
+    { name = "volcenginesdk-dramart" },
+    { name = "volcenginesdk-dts" },
+    { name = "volcenginesdk-dts20180101" },
+    { name = "volcenginesdk-ecs" },
+    { name = "volcenginesdk-edx" },
+    { name = "volcenginesdk-efs" },
+    { name = "volcenginesdk-emr" },
+    { name = "volcenginesdk-escloud" },
+    { name = "volcenginesdk-fasttrack" },
+    { name = "volcenginesdk-filenas" },
+    { name = "volcenginesdk-flink20250101" },
+    { name = "volcenginesdk-fwcenter" },
+    { name = "volcenginesdk-ga" },
+    { name = "volcenginesdk-graph" },
+    { name = "volcenginesdk-graph20250815" },
+    { name = "volcenginesdk-gtm" },
+    { name = "volcenginesdk-hbase" },
+    { name = "volcenginesdk-httpdns" },
+    { name = "volcenginesdk-i18nopenapi" },
+    { name = "volcenginesdk-iam" },
+    { name = "volcenginesdk-iam20210801" },
+    { name = "volcenginesdk-id" },
+    { name = "volcenginesdk-inframanager" },
+    { name = "volcenginesdk-insight" },
+    { name = "volcenginesdk-kafka" },
+    { name = "volcenginesdk-kms" },
+    { name = "volcenginesdk-live20261106" },
+    { name = "volcenginesdk-livesaas" },
+    { name = "volcenginesdk-livesaas20230801" },
+    { name = "volcenginesdk-llmscan" },
+    { name = "volcenginesdk-llmshield" },
+    { name = "volcenginesdk-mcdn" },
+    { name = "volcenginesdk-mcs" },
+    { name = "volcenginesdk-mem0" },
+    { name = "volcenginesdk-metakms" },
+    { name = "volcenginesdk-milvus" },
+    { name = "volcenginesdk-mlplatform20240701" },
+    { name = "volcenginesdk-mongodb" },
+    { name = "volcenginesdk-mse" },
+    { name = "volcenginesdk-na" },
+    { name = "volcenginesdk-natgateway" },
+    { name = "volcenginesdk-nta" },
+    { name = "volcenginesdk-organization" },
+    { name = "volcenginesdk-origindefence" },
+    { name = "volcenginesdk-partner" },
+    { name = "volcenginesdk-pca" },
+    { name = "volcenginesdk-pca20251001" },
+    { name = "volcenginesdk-privatelink" },
+    { name = "volcenginesdk-privatezone" },
+    { name = "volcenginesdk-quota" },
+    { name = "volcenginesdk-rabbitmq" },
+    { name = "volcenginesdk-rcs5g" },
+    { name = "volcenginesdk-rdsmssql" },
+    { name = "volcenginesdk-rdsmysql" },
+    { name = "volcenginesdk-rdsmysqlv2" },
+    { name = "volcenginesdk-rdspostgresql" },
+    { name = "volcenginesdk-redis" },
+    { name = "volcenginesdk-resourcecenter" },
+    { name = "volcenginesdk-resourceshare" },
+    { name = "volcenginesdk-rocketmq" },
+    { name = "volcenginesdk-sandbox" },
+    { name = "volcenginesdk-secagent" },
+    { name = "volcenginesdk-seccenter" },
+    { name = "volcenginesdk-seccenter20240508" },
+    { name = "volcenginesdk-smc" },
+    { name = "volcenginesdk-spark" },
+    { name = "volcenginesdk-speechsaasprod" },
+    { name = "volcenginesdk-speechsaasprod20250521" },
+    { name = "volcenginesdk-sqs" },
+    { name = "volcenginesdk-storageebs" },
+    { name = "volcenginesdk-sts" },
+    { name = "volcenginesdk-tag" },
+    { name = "volcenginesdk-tidb" },
+    { name = "volcenginesdk-tis" },
+    { name = "volcenginesdk-transitrouter" },
+    { name = "volcenginesdk-transitrouter20260601" },
+    { name = "volcenginesdk-translate20250301" },
+    { name = "volcenginesdk-vedbm" },
+    { name = "volcenginesdk-veenedge" },
+    { name = "volcenginesdk-vefaas" },
+    { name = "volcenginesdk-vefaasdev" },
+    { name = "volcenginesdk-veiapi" },
+    { name = "volcenginesdk-vepfs" },
+    { name = "volcenginesdk-vikingdb" },
+    { name = "volcenginesdk-vke" },
+    { name = "volcenginesdk-vmp" },
+    { name = "volcenginesdk-vms" },
+    { name = "volcenginesdk-vod" },
+    { name = "volcenginesdk-vod20180101" },
+    { name = "volcenginesdk-vod20200801" },
+    { name = "volcenginesdk-vod20210101" },
+    { name = "volcenginesdk-vod20211201" },
+    { name = "volcenginesdk-vod20221201" },
+    { name = "volcenginesdk-vod20230101" },
+    { name = "volcenginesdk-vod20230201" },
+    { name = "volcenginesdk-vod20230701" },
+    { name = "volcenginesdk-vod20250101" },
+    { name = "volcenginesdk-vod20250303" },
+    { name = "volcenginesdk-vod20260101" },
+    { name = "volcenginesdk-volcobserve" },
+    { name = "volcenginesdk-volcsms" },
+    { name = "volcenginesdk-vpc" },
+    { name = "volcenginesdk-vpn" },
+    { name = "volcenginesdk-waf" },
+    { name = "volcenginesdk-wafruntime" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f3/91/7d9575732871175b431dcfdd12dc6ee8bd59dc77d2a307099247b1a01bbd/volcengine_python_sdk-5.0.65-py2.py3-none-any.whl", hash = "sha256:b3f6c510898391b1723bb1530e4e323040921d234be77af326435f95752b8a4d", size = 9245, upload-time = "2026-12-24T11:12:29.422Z" },
+]
+
+[[package]]
+name = "volcenginesdk-acep"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e3/14/0e017527a910be42a05c59263762ca72684611a52bdb229dd7738d41d7c2/volcenginesdk_acep-5.0.65-py2.py3-none-any.whl", hash = "sha256:a5513747ea34796e4cbdd318d70eae5e8c95eac35e758fb26e47c52a719479ea", size = 621294, upload-time = "2026-12-24T10:51:06.855Z" },
+]
+
+[[package]]
+name = "volcenginesdk-advdefence"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/19/d7/d5c087f0706e5041fa609f8418a96f6c5d982c05ea39f9b994c74a923648/volcenginesdk_advdefence-5.0.65-py2.py3-none-any.whl", hash = "sha256:b34e31efe8db0826d9bdbb7297fa8822bb87eb472b78ba2de634a1049b0d7f0f", size = 119496, upload-time = "2026-12-24T10:51:15.312Z" },
+]
+
+[[package]]
+name = "volcenginesdk-advdefence20230308"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5d/0c/e62b5a94b53e36d8b5d731184e71871556feae4263a78d10b34957719899/volcenginesdk_advdefence20230308-5.0.65-py2.py3-none-any.whl", hash = "sha256:40e52183337bf2d82b0c6ac168afee33871e9e80c63d0c1e9c38389c0f8395a9", size = 67861, upload-time = "2026-12-24T10:51:23.451Z" },
+]
+
+[[package]]
+name = "volcenginesdk-aidap"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ff/ae/ec1a8083ae5cf8bb71a41dfd6bad029651342d3c8b1c520385b313db7dc6/volcenginesdk_aidap-5.0.65-py2.py3-none-any.whl", hash = "sha256:b6a0b435aa085ffc7bffcb11ac66eef5c16c1f1329525e260efe5a29f21ec01e", size = 628440, upload-time = "2026-12-24T10:51:32.051Z" },
+]
+
+[[package]]
+name = "volcenginesdk-aiotvideo"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/24/d0/493f79adf955c77e336aa10152160c5bdbfc729e7f29e5788ef0988d29a8/volcenginesdk_aiotvideo-5.0.65-py2.py3-none-any.whl", hash = "sha256:4658bfe2808d3cb107d05dd50cbda7e30a58f968c1bf7bfadb72952b900d6969", size = 239004, upload-time = "2026-12-24T10:51:40.578Z" },
+]
+
+[[package]]
+name = "volcenginesdk-aiotvideo20231001"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c2/95/be895089e0e84f5fa3be56d4d26e2b0134e9c1fd5e22a8a42ff1ac783100/volcenginesdk_aiotvideo20231001-5.0.65-py2.py3-none-any.whl", hash = "sha256:c32b0021d04a344adfd1772083de5cc0490744d22f32d55a77e38122736fc64f", size = 56300, upload-time = "2026-12-24T10:51:48.181Z" },
+]
+
+[[package]]
+name = "volcenginesdk-alb"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/43/9b/1a6b193de9068fd837eeaeb6b93b77e8ff1b485e5af92c0cd4c7313d8a65/volcenginesdk_alb-5.0.65-py2.py3-none-any.whl", hash = "sha256:8ade0968c59099f4e67bfaa72fae481a8339493b9fa4b0da7394484eceab4462", size = 518843, upload-time = "2026-12-24T10:51:56.701Z" },
+]
+
+[[package]]
+name = "volcenginesdk-apig"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c0/65/7677132da0d3549483f2a6bb467098f80b7a4faf3644b1aac9637067b83b/volcenginesdk_apig-5.0.65-py2.py3-none-any.whl", hash = "sha256:d3197ec3ebfd284bc504ef7044d63f2ee279754ee15e900b279e30e11ef04e48", size = 507725, upload-time = "2026-12-24T10:52:05.072Z" },
+]
+
+[[package]]
+name = "volcenginesdk-apig20221112"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fa/52/4f342168b5e5fe8642fab569fab85dfeeebd611eba2331b1b9f4ae7e6eaa/volcenginesdk_apig20221112-5.0.65-py2.py3-none-any.whl", hash = "sha256:14f30cdc0881a2ef0241619f4e1c0eabd8ff275d9d49e375ca2db2cb45a8a3ce", size = 181500, upload-time = "2026-12-24T10:52:13.257Z" },
+]
+
+[[package]]
+name = "volcenginesdk-apmplusserver"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ca/a9/43ff4a9bbd9b12c7e79a271da8509a028c25be37e63e763b39b3bb8b0e9a/volcenginesdk_apmplusserver-5.0.65-py2.py3-none-any.whl", hash = "sha256:4b724af27409f620518dc95a9958fab1961f57b33675207a021f82bda3f06ab5", size = 58556, upload-time = "2026-12-24T10:52:21.087Z" },
+]
+
+[[package]]
+name = "volcenginesdk-ark"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e3/4a/d66d462c0f932e266c6a0ab72ac28554f41e10fdd97d4aea47945d31bf1d/volcenginesdk_ark-5.0.65-py2.py3-none-any.whl", hash = "sha256:052746fe74c6b4e10e6b84cc50921d86ab2df7b34462301b942fb4fd2a74b74c", size = 181438, upload-time = "2026-12-24T10:52:29.75Z" },
+]
+
+[[package]]
+name = "volcenginesdk-arkclaw"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ff/5a/afe7b6294ec938b1f33d392b4557e6b1d6e2e9186d8c4696a395cd5cad11/volcenginesdk_arkclaw-5.0.65-py2.py3-none-any.whl", hash = "sha256:4ae04a1067cf8513bbbd3c803869cd6f99a71046b79da8b6b4632ac478140024", size = 561448, upload-time = "2026-12-24T10:52:38.148Z" },
+]
+
+[[package]]
+name = "volcenginesdk-audiodrama"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/33/7b/0a6aebb9525aa393b28fff8132e56bf863f0418df71ad579ced3f6c3b584/volcenginesdk_audiodrama-5.0.65-py2.py3-none-any.whl", hash = "sha256:09e49a6139dd1e48b306d954ce451acbcfee295a5f355d1bc9e366266c2b02c2", size = 399164, upload-time = "2026-12-24T10:52:47.173Z" },
+]
+
+[[package]]
+name = "volcenginesdk-autoscaling"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/39/51/d86fbe771d7c8301585e7211c79a1dff49573d7c3e6fdbc33ca7974258bc/volcenginesdk_autoscaling-5.0.65-py2.py3-none-any.whl", hash = "sha256:d705f4ba2f62a78d6df27f02a6288d97687d192c6e0a394d78b25c48c3b705d0", size = 242125, upload-time = "2026-12-24T10:52:55.374Z" },
+]
+
+[[package]]
+name = "volcenginesdk-billing"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3e/25/b525a2c0d648d970692ca82054317ad9431680f3dc66b6cc60b2b5e5c9a8/volcenginesdk_billing-5.0.65-py2.py3-none-any.whl", hash = "sha256:258920e7c3fc2170e2fe922231099fbd8e63b4ade8c4de6a3530e2ad7d79a962", size = 476265, upload-time = "2026-12-24T10:53:03.766Z" },
+]
+
+[[package]]
+name = "volcenginesdk-bio"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/93/96/00793ad2d6da71f5bde42382b24be16cc3549a360412125f381239043c00/volcenginesdk_bio-5.0.65-py2.py3-none-any.whl", hash = "sha256:88e44cb7fa717db94bcf9452aa2071dfdec0bf7ade0c36b8de9cbb26f29ae8e2", size = 239803, upload-time = "2026-12-24T10:53:12.795Z" },
+]
+
+[[package]]
+name = "volcenginesdk-bmq"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ae/1d/e11e81af1f34d6efdbc932e20d50b0dfba76b0c77174151e1caac38098a7/volcenginesdk_bmq-5.0.65-py2.py3-none-any.whl", hash = "sha256:c8e8dbafaff4e19dbf793d23940a495c4eccef876ee3cc992b0e83549caf4ab4", size = 177456, upload-time = "2026-12-24T10:53:21.004Z" },
+]
+
+[[package]]
+name = "volcenginesdk-bmq20240901"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/85/36/24c1ee4c52737ebbfbc3ac562ef6627cc4d62dbe8d9ab48dad9befb4748e/volcenginesdk_bmq20240901-5.0.65-py2.py3-none-any.whl", hash = "sha256:08fb6f19ea45899c1c16e1299669a506fb46e574c34a62e1f4702913e7247912", size = 34377, upload-time = "2026-12-24T10:53:28.689Z" },
+]
+
+[[package]]
+name = "volcenginesdk-bytehouse20250730"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/40/37/595a0a3fe64d3372b02beb7a7f5c397e3cafc658ad2c6791024a30a8bb42/volcenginesdk_bytehouse20250730-5.0.65-py2.py3-none-any.whl", hash = "sha256:985d39ed902034f9c415e340e88ef70a606439fcd782f4cb4af4643d9d54b3de", size = 66547, upload-time = "2026-12-24T10:53:36.41Z" },
+]
+
+[[package]]
+name = "volcenginesdk-bytehousece20240831"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d0/31/0c0a4ad280349cab56818b6f972480d3fc527e3b5e3c4b4a1c6ea2fac49a/volcenginesdk_bytehousece20240831-5.0.65-py2.py3-none-any.whl", hash = "sha256:92feee1f88cbf1803cca6aa61c5257d2b6c53826512ff1a52ecc20ea1992f907", size = 177560, upload-time = "2026-12-24T10:53:44.692Z" },
+]
+
+[[package]]
+name = "volcenginesdk-cbr"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/19/4f/79d4cfc63b0d3d6d4728461263fbb3bdb05edfe62427baaa8be997e2ab4e/volcenginesdk_cbr-5.0.65-py2.py3-none-any.whl", hash = "sha256:d144dab44ed839d2e7adad0a5c5627286024cbb01dec16214731f3ca1b824978", size = 142897, upload-time = "2026-12-24T10:53:53.417Z" },
+]
+
+[[package]]
+name = "volcenginesdk-cdn"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b3/db/4a12bc094cf10e317f888de3e1e5f6ed6426b1bd54be9bc72a368764d4ff/volcenginesdk_cdn-5.0.65-py2.py3-none-any.whl", hash = "sha256:53db82577a0cc77c44a8f12053003ebaf4ea4bdc3ea33ec84f9147c4930c6341", size = 1794470, upload-time = "2026-12-24T10:54:02.631Z" },
+]
+
+[[package]]
+name = "volcenginesdk-cen"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2b/f8/d0faf117d42968f371da77454cb398c9713c11e647da75a654f63edc3999/volcenginesdk_cen-5.0.65-py2.py3-none-any.whl", hash = "sha256:102eee905c0d414fdbd6b2b1140b16fd143214f7727d45a75bd0826e99742753", size = 190441, upload-time = "2026-12-24T10:54:11.117Z" },
+]
+
+[[package]]
+name = "volcenginesdk-certificateservice"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/84/d0/56eebb75493cc7486a0f99bb1e61a4c3f638925996246e4a7d68b6da94a2/volcenginesdk_certificateservice-5.0.65-py2.py3-none-any.whl", hash = "sha256:64a519164d500e61c60769c6f7f19ea5ffca92c9d88027bb67e378393d4af8a3", size = 159790, upload-time = "2026-12-24T10:54:19.268Z" },
+]
+
+[[package]]
+name = "volcenginesdk-cfs"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/04/a3/8d38d63cd5e38f1269265b8f2801555dfa30fa970e2af6d6c59574167f29/volcenginesdk_cfs-5.0.65-py2.py3-none-any.whl", hash = "sha256:78240a30b635b0674919611a95d367c41bef74f5b78104fea096db1bcefeb735", size = 28284, upload-time = "2026-12-24T10:54:27.015Z" },
+]
+
+[[package]]
+name = "volcenginesdk-clawsentry"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/84/e1/e31752ce8432973fa4283d364cecb6fb1b59333ea903ca85b527cf94bec4/volcenginesdk_clawsentry-5.0.65-py2.py3-none-any.whl", hash = "sha256:c6a03fefa30ecee13b83cba95a5054a24db7332c58c49889fb0e8df69e5bc2b0", size = 16140, upload-time = "2026-12-24T10:54:34.308Z" },
+]
+
+[[package]]
+name = "volcenginesdk-clb"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/11/83/822db01f9746b7935e86b43f0486e267da667bce65cf07e6a740535ebdca/volcenginesdk_clb-5.0.65-py2.py3-none-any.whl", hash = "sha256:56aff174e1dbfe6b6af23f2f50de1853d934a09c0dda486f5fc40e6825018040", size = 491582, upload-time = "2026-12-24T10:54:42.399Z" },
+]
+
+[[package]]
+name = "volcenginesdk-cloudcontrol"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1f/87/17c850e7fe14b8163ce89e3523311a3f5db6f380e7e1554aff5a70b5e98a/volcenginesdk_cloudcontrol-5.0.65-py2.py3-none-any.whl", hash = "sha256:d508f686c1b613d5900516fb1f814a15fbf5669889477c43d306b41f5c376076", size = 47586, upload-time = "2026-12-24T10:54:50.265Z" },
+]
+
+[[package]]
+name = "volcenginesdk-clouddetect"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f1/97/c5bfaab5fab226063feea6482478634960741227c0001eceda4b12fd28cf/volcenginesdk_clouddetect-5.0.65-py2.py3-none-any.whl", hash = "sha256:b234f59ab0661def2a6c018719b89751086a034359e76f44d58c278f999f77ad", size = 315504, upload-time = "2026-12-24T10:54:58.762Z" },
+]
+
+[[package]]
+name = "volcenginesdk-clouddetect20251031"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/87/52/88f3a91c22f8eb681ee3ab639f996f56d46a14d45bc59fc8b3d7b8bb7ca3/volcenginesdk_clouddetect20251031-5.0.65-py2.py3-none-any.whl", hash = "sha256:0668324fc267c490307e8ea2bf128bc3917c20e789a8370a31fefa3db7264286", size = 295982, upload-time = "2026-12-24T10:55:07.015Z" },
+]
+
+[[package]]
+name = "volcenginesdk-cloudidentity"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/36/0a/c33ab4e1a7e506f59f513d6b311e1329e0c67027253b6bcee03be843595e/volcenginesdk_cloudidentity-5.0.65-py2.py3-none-any.whl", hash = "sha256:804db76b081f6ead49f21bdbf19591c6223f68142f22cf7df7fce1c5b1719006", size = 207698, upload-time = "2026-12-24T10:55:15.553Z" },
+]
+
+[[package]]
+name = "volcenginesdk-cloudmonitor"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1f/4e/64e69ab8091421a843cb74a74c5ec91211284751c2b22bc2fa600f2e52ef/volcenginesdk_cloudmonitor-5.0.65-py2.py3-none-any.whl", hash = "sha256:5e8a3f837e717fcca75e0f3e8db89947f9c1e85e28270232b35389337d833820", size = 574582, upload-time = "2026-12-24T10:55:24.373Z" },
+]
+
+[[package]]
+name = "volcenginesdk-cloudmonitor20251201"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ce/e0/b3b359e654902d60feeb6c68392b859b21b3caa632ee7aca1ca9564c4799/volcenginesdk_cloudmonitor20251201-5.0.65-py2.py3-none-any.whl", hash = "sha256:c42a189b35a0a2859045a228a18ed86a2bbe9cf166bac65fb4fca76c63019346", size = 366294, upload-time = "2026-12-24T10:55:33.12Z" },
+]
+
+[[package]]
+name = "volcenginesdk-cloudtrail"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9a/1b/2062c6e2db895d5938db2ee6a1cec0f41ee49436c6af9bf4b0513ab10d65/volcenginesdk_cloudtrail-5.0.65-py2.py3-none-any.whl", hash = "sha256:4231c10a6093267800900a9b0d4bbe63829c8f1347cf3e701bad42bbc0cd6ce2", size = 99516, upload-time = "2026-12-24T10:55:41.048Z" },
+]
+
+[[package]]
+name = "volcenginesdk-cloudtrail20180101"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/67/0f/d7c137e3059969f333b7298545edeae92f281ce11746404c51cc3605637c/volcenginesdk_cloudtrail20180101-5.0.65-py2.py3-none-any.whl", hash = "sha256:a1d6ef8f4dad9fa893f7766f43f1655ed695643cd7a5c71d747beae0d6e7f4d2", size = 31954, upload-time = "2026-12-24T10:55:49.101Z" },
+]
+
+[[package]]
+name = "volcenginesdk-config"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fd/cd/17a16d431a5afda22976576b964fb9d2ce9e025ce7448275fbe7ad541c4e/volcenginesdk_config-5.0.65-py2.py3-none-any.whl", hash = "sha256:bb9eca7d2b4215bbd3e5bf72fcbc8fb2e8fe7457ad4de1f8e243af9fb4174b57", size = 640562, upload-time = "2026-12-24T10:55:57.506Z" },
+]
+
+[[package]]
+name = "volcenginesdk-core"
+version = "5.0.65"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -7452,17 +8068,1414 @@ dependencies = [
     { name = "six" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7a/c7/3bcba4b4b97a148b54626e76882892fcad7303d4b7bdb386ca4104a0327d/volcengine_python_sdk-5.0.14.tar.gz", hash = "sha256:17e5ee29e85a131632309ec15aa98a8004c8b4b2cac7a5dfb3fa564e5f101678", size = 7853458, upload-time = "2026-03-09T08:23:24.312Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7f/38/208479c5f8b7799f2d9440c38e98ceb14690311220b4b2cd0807023c39c3/volcengine_python_sdk-5.0.14-py2.py3-none-any.whl", hash = "sha256:5492e80245bed1a7e8381c9c8e03e93cabae1a3c09c6ecb10e81c5e5bf901beb", size = 30663602, upload-time = "2026-03-09T08:23:20.165Z" },
+    { url = "https://files.pythonhosted.org/packages/10/94/47cb653452dd22bd21049977d3656179405fd378ec2ae69983ab63b8543b/volcenginesdk_core-5.0.65-py2.py3-none-any.whl", hash = "sha256:03147c0d6d3ff1177505325d6ce5ffff5afb5f22e5dd33f71c96b91982a3831f", size = 104955, upload-time = "2026-12-24T10:50:58.244Z" },
 ]
 
-[package.optional-dependencies]
-ark = [
-    { name = "anyio" },
-    { name = "cryptography" },
-    { name = "httpx" },
+[[package]]
+name = "volcenginesdk-coze20250601"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5e/48/4f240d7dbc04d638c42a427c998256bb975259cb53ac05dbb281375c3830/volcenginesdk_coze20250601-5.0.65-py2.py3-none-any.whl", hash = "sha256:9383a9aa48085e213904fff6e24e3aa36e8c5fabbac8c68786eff708a528602b", size = 22577, upload-time = "2026-12-24T10:56:04.986Z" },
+]
+
+[[package]]
+name = "volcenginesdk-cp"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/84/b7/bde4ab3ede440247145f8ada5c861f7ea5e233af8a02ef6e443ca7ad1044/volcenginesdk_cp-5.0.65-py2.py3-none-any.whl", hash = "sha256:e1723802200ed36780770ec9d7134f4845ebbb9b8df159e8ff5f2d58be8ffb1c", size = 431330, upload-time = "2026-12-24T10:56:13.742Z" },
+]
+
+[[package]]
+name = "volcenginesdk-cpaas"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/38/b0/889dfc0e5b91e21e118f4da64143e3240d3fb5ecf4fe50fb45e9237a1056/volcenginesdk_cpaas-5.0.65-py2.py3-none-any.whl", hash = "sha256:44c2636368fb2d35d8db969bc2bce8cadf0e8caf0305de465c39c5bb9ec0812f", size = 80537, upload-time = "2026-12-24T10:56:22.258Z" },
+]
+
+[[package]]
+name = "volcenginesdk-cr"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/71/97/73d05a925c6b8ae190702d16779622659a4f90a90327e8a42c902f8e5b7b/volcenginesdk_cr-5.0.65-py2.py3-none-any.whl", hash = "sha256:2afa89b88a4c9e8a18f5e8d5024b5ff6cda6d7cc98b96781f0e79a6c6556363f", size = 147627, upload-time = "2026-12-24T10:56:30.436Z" },
+]
+
+[[package]]
+name = "volcenginesdk-cv20240606"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2f/39/7060318379ca98607ba894617f3557a8ec4386f2b6521c93649a4cafb184/volcenginesdk_cv20240606-5.0.65-py2.py3-none-any.whl", hash = "sha256:fea6f0132cf7a91ed3cf4a894b3971678f5aa11eab2e9e97abae58197f2df433", size = 263536, upload-time = "2026-12-24T10:56:38.655Z" },
+]
+
+[[package]]
+name = "volcenginesdk-dataleap"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/90/e1/b09900ae1fbdf0831ffb71df4107380c539343ca08792dacaccde2a14881/volcenginesdk_dataleap-5.0.65-py2.py3-none-any.whl", hash = "sha256:a7bc13612cb46fc41f40d3ee1be379151967bd1fb3abe5deb4f14c4d921fbfb0", size = 32740, upload-time = "2026-12-24T10:56:46.311Z" },
+]
+
+[[package]]
+name = "volcenginesdk-dataleap20260301"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c1/55/ee6c4a2b9bf64d92ac9e9a24fbbbcac5a530333192b3a84dd1a8e0ab795b/volcenginesdk_dataleap20260301-5.0.65-py2.py3-none-any.whl", hash = "sha256:00a9b736bf5148aa6e92fce4e1c823c793340a2b5f588671582849e33676a39d", size = 2812509, upload-time = "2026-12-24T10:56:55.339Z" },
+]
+
+[[package]]
+name = "volcenginesdk-dbw"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/66/a8/f87451621cd410ddb76ef3d9c2e3e57ead9971a0680c34aaaad0f01dd33e/volcenginesdk_dbw-5.0.65-py2.py3-none-any.whl", hash = "sha256:d0e645f2a6b8312508e026f2de2791562d010e9e0271f24375f4a3e9ab503cca", size = 173306, upload-time = "2026-12-24T10:57:03.596Z" },
+]
+
+[[package]]
+name = "volcenginesdk-directconnect"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ff/81/2e1b77e18a568c5a805166aab5d8990dcc143d1ecab15c31b1d7df5eff66/volcenginesdk_directconnect-5.0.65-py2.py3-none-any.whl", hash = "sha256:0eae4b48fb5361abfd379f94c02ad9e1540ce1abc35b390a93ef013a00937ff1", size = 231939, upload-time = "2026-12-24T10:57:11.598Z" },
+]
+
+[[package]]
+name = "volcenginesdk-dms"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7e/6c/142c14bfae8d06dba8534a8d323d80d6b2c30775483e29b38a0bf15d478f/volcenginesdk_dms-5.0.65-py2.py3-none-any.whl", hash = "sha256:cba27f58ff9ae4af541094bdb45bb8b3fed72aaef4cc3b691d46cf75644dfbc4", size = 90714, upload-time = "2026-12-24T10:57:19.608Z" },
+]
+
+[[package]]
+name = "volcenginesdk-dms20250101"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6c/d8/1e91861b37208c71a4c2ebdcdcc3a6338d8cbb57780259ca438cee43d00d/volcenginesdk_dms20250101-5.0.65-py2.py3-none-any.whl", hash = "sha256:7344b65b5e861bbd2b09a1213be6707c872bb9b7653b85aee125525348a7f4aa", size = 111556, upload-time = "2026-12-24T10:57:27.581Z" },
+]
+
+[[package]]
+name = "volcenginesdk-dns"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f3/98/31a435119121ca3e2eab14e17972a1952b8a29f777934e909c5534a8714b/volcenginesdk_dns-5.0.65-py2.py3-none-any.whl", hash = "sha256:f71c47b6cba6ffa4b9c9cc21e4151c3f713afa7a485d048d47be7b7e8ed31040", size = 130344, upload-time = "2026-12-24T10:57:35.479Z" },
+]
+
+[[package]]
+name = "volcenginesdk-dramart"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/78/7d/f000f3ff56e6ffdb31ec647be94f4d9c3e23e1d1a97c201bf7d4728b3617/volcenginesdk_dramart-5.0.65-py2.py3-none-any.whl", hash = "sha256:7f14d36d35c3e1237334772a597aff5d5f76764546057a66a43a26ccd4b64581", size = 111005, upload-time = "2026-12-24T10:57:43.439Z" },
+]
+
+[[package]]
+name = "volcenginesdk-dts"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ae/69/b249af7acd96187364409d01609b907a0ac48b68bae95e65e87b3e98e808/volcenginesdk_dts-5.0.65-py2.py3-none-any.whl", hash = "sha256:6ab20ea713ee095e9c1d566388c699c897af63ec71340c2ae4fc0a908ec7c62a", size = 1389479, upload-time = "2026-12-24T10:57:52.234Z" },
+]
+
+[[package]]
+name = "volcenginesdk-dts20180101"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d1/13/fe19acd892d11642c3696f2c4fcfc362e799d48ba2fdbf2999958d4a83e8/volcenginesdk_dts20180101-5.0.65-py2.py3-none-any.whl", hash = "sha256:28f528806f770f01cf7922f79597b2c3f51b00648cb160f7111212c2d4275ff4", size = 25210, upload-time = "2026-12-24T10:57:59.875Z" },
+]
+
+[[package]]
+name = "volcenginesdk-ecs"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e0/93/1c4cfef487620ce83e535ec2f50c306b7bed9ef7e916706dc6c805456874/volcenginesdk_ecs-5.0.65-py2.py3-none-any.whl", hash = "sha256:fedb0fa101c10c43121a306135eaf7f16fed65726488e2996ad829dbe217fac6", size = 794139, upload-time = "2026-12-24T10:58:08.358Z" },
+]
+
+[[package]]
+name = "volcenginesdk-edx"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bd/8f/207c938ef64e7888fe2174c334125f56a553dc3fe10686d245aa8c35a388/volcenginesdk_edx-5.0.65-py2.py3-none-any.whl", hash = "sha256:96b4d50556418b1967c201323e8a5c4219db565565001fe2d03066402aa71b53", size = 262849, upload-time = "2026-12-24T10:58:16.993Z" },
+]
+
+[[package]]
+name = "volcenginesdk-efs"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bd/5e/0ad383546f3fecfac2bf4ad19a03f15f7fbaf04e6271b5e78ea7ca294b37/volcenginesdk_efs-5.0.65-py2.py3-none-any.whl", hash = "sha256:b67474cc0f5c071b4beddcc4f2d69a1811a2bbe80760a636d0b7792a554c416b", size = 272203, upload-time = "2026-12-24T10:58:25.123Z" },
+]
+
+[[package]]
+name = "volcenginesdk-emr"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c3/0d/5f88a0af3f31c6de98ac227b60bee41b42cad43e772cd9a25b3187ea3a10/volcenginesdk_emr-5.0.65-py2.py3-none-any.whl", hash = "sha256:ec3ce4302d2ef33016f253c78c8bd54e5444541ecdf2563fdd89a9ebdd921fe6", size = 233592, upload-time = "2026-12-24T10:58:33.249Z" },
+]
+
+[[package]]
+name = "volcenginesdk-escloud"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ef/c3/1d9d64a59698b100506366205ade43fcb16512f3eeea1d3f9d6e7b31884a/volcenginesdk_escloud-5.0.65-py2.py3-none-any.whl", hash = "sha256:e962dc4d410a49db1a3c1bca9300e6aa374dd0c8e2e35988509a319dc74fa7c2", size = 244097, upload-time = "2026-12-24T10:58:41.722Z" },
+]
+
+[[package]]
+name = "volcenginesdk-fasttrack"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/30/79/a3964fc760c17d6489002a9de5cedb0325df7763665f329c01f5a2ab1574/volcenginesdk_fasttrack-5.0.65-py2.py3-none-any.whl", hash = "sha256:988de8228c75d98470240473ef80db560cbbdaa4e00bd2d4fd3e40b0c872f2fa", size = 19467, upload-time = "2026-12-24T10:58:49.293Z" },
+]
+
+[[package]]
+name = "volcenginesdk-filenas"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bf/a5/c834a265c0dd9c30a2b1b66fe72df6ee04e3adc42982f673b11383a1b968/volcenginesdk_filenas-5.0.65-py2.py3-none-any.whl", hash = "sha256:f7040ccfe57cd4fefdef4b459e2b48cb4804c38908eb9ed00f7fbbd0869fb03f", size = 268050, upload-time = "2026-12-24T10:58:57.5Z" },
+]
+
+[[package]]
+name = "volcenginesdk-flink20250101"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c2/5f/5ef406281d52ff2d6c19ee71b026c920cf659525cb6a3b9afe878061070d/volcenginesdk_flink20250101-5.0.65-py2.py3-none-any.whl", hash = "sha256:d17e5c2f5828a821c4b053ac30fdd1e3fb60eb6474bf10b13b902b27a4100123", size = 117653, upload-time = "2026-12-24T10:59:05.523Z" },
+]
+
+[[package]]
+name = "volcenginesdk-fwcenter"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/66/29/11aa49ced5bfd64114deadfa1c6444068e1ca3260307ffbe7285680b348e/volcenginesdk_fwcenter-5.0.65-py2.py3-none-any.whl", hash = "sha256:3e9d2c7b04d1193615ef73013668499650bb681420fbbafd65ea6a8d30c33c63", size = 357401, upload-time = "2026-12-24T10:59:14.829Z" },
+]
+
+[[package]]
+name = "volcenginesdk-ga"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/77/60/b6fc32e3cdea9d201ff2968f2c8fb14082b681d758986a47fa2bd348b8be/volcenginesdk_ga-5.0.65-py2.py3-none-any.whl", hash = "sha256:6e5a1105813c6a61ee5dc50cd7cb2a691a5a1f6804198812dcf6423c949ea313", size = 373351, upload-time = "2026-12-24T10:59:23.271Z" },
+]
+
+[[package]]
+name = "volcenginesdk-graph"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5f/ab/4b3a1b2fbdd5c756ff4bd3d4be783f5898cb4a251c9a19f181f9229566b3/volcenginesdk_graph-5.0.65-py2.py3-none-any.whl", hash = "sha256:59ea425fed6e7d0096f502e0862b81cebcb1f44e7bef9d9468e81471f6af7163", size = 345777, upload-time = "2026-12-24T10:59:31.48Z" },
+]
+
+[[package]]
+name = "volcenginesdk-graph20250815"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b4/cf/3529ac7cab14162c3ea8a4aec3ad21d6884a283f3e36060a177391813c0d/volcenginesdk_graph20250815-5.0.65-py2.py3-none-any.whl", hash = "sha256:a510b356cc6a8fb66f9d077864601bd2a2abf9d8ca151cbd15709eeca3420683", size = 52875, upload-time = "2026-12-24T10:59:39.322Z" },
+]
+
+[[package]]
+name = "volcenginesdk-gtm"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7c/e8/55ec41362389803009779208d4aed8adde479f91f823d847e0299e3768e6/volcenginesdk_gtm-5.0.65-py2.py3-none-any.whl", hash = "sha256:447300e250418636f87da1db7452bda94514311839568ad8f4f4e819294d99f0", size = 156147, upload-time = "2026-12-24T10:59:47.003Z" },
+]
+
+[[package]]
+name = "volcenginesdk-hbase"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/85/2b/555c8b54a9d135c469892324e9fc4e61571c77b46ac687d7ad7fd07b1399/volcenginesdk_hbase-5.0.65-py2.py3-none-any.whl", hash = "sha256:ac006ac342c80c932b8c2270216bc2f246c1d8b944eaf263982e730d99996451", size = 92600, upload-time = "2026-12-24T10:59:54.857Z" },
+]
+
+[[package]]
+name = "volcenginesdk-httpdns"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1f/61/5c1f102deb81fb3825772c3e538b21ee1355459cd5dc6c1ba18c613de56a/volcenginesdk_httpdns-5.0.65-py2.py3-none-any.whl", hash = "sha256:d52cb92b64d9ff61fcdc96f5a314a4dc19375d6ce28a5b61218065418939969e", size = 52804, upload-time = "2026-12-24T11:00:02.86Z" },
+]
+
+[[package]]
+name = "volcenginesdk-i18nopenapi"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d6/6a/8e4f5c832ab16b98a8b4a0aa4a85499900caaf8be4376fe88060fa9b1f86/volcenginesdk_i18nopenapi-5.0.65-py2.py3-none-any.whl", hash = "sha256:0f74b6526c27e3406ce4afdaf30c6aa70a315b872576263eadf3c205d14c43b6", size = 1067695, upload-time = "2026-12-24T11:00:11.87Z" },
+]
+
+[[package]]
+name = "volcenginesdk-iam"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b1/9b/51713262e0091a9d671137ee58dd1d18340b85415fc5f29c28a394ba257b/volcenginesdk_iam-5.0.65-py2.py3-none-any.whl", hash = "sha256:08e21b07eb10c11076acdc2cb8680e1542085cfa42ca4de6996cc61e7bb87bc1", size = 351217, upload-time = "2026-12-24T11:00:20.451Z" },
+]
+
+[[package]]
+name = "volcenginesdk-iam20210801"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2e/c0/a45eec5a6d45732a85409939fe826a051a3306f055a80d3047e4015e7b7b/volcenginesdk_iam20210801-5.0.65-py2.py3-none-any.whl", hash = "sha256:a13e4df1c45581f2b6141ba6b1a6f30b2874e57ea9cdfeaf3a9ed9f6741af835", size = 52826, upload-time = "2026-12-24T11:00:28.562Z" },
+]
+
+[[package]]
+name = "volcenginesdk-id"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/92/ca/adc7269257be9f8f865df453363443b2704fb65afb1cba82fc3854351cd2/volcenginesdk_id-5.0.65-py2.py3-none-any.whl", hash = "sha256:ddac2b31dc759d42b01269ae1490c0fc14e27a7e5d7624bc7105847a193b9e2a", size = 2013775, upload-time = "2026-12-24T11:00:37.418Z" },
+]
+
+[[package]]
+name = "volcenginesdk-inframanager"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/65/60/866676627ad75cc3965da0ba596b7a324c9a13914262788617790e32bcd2/volcenginesdk_inframanager-5.0.65-py2.py3-none-any.whl", hash = "sha256:d147da54a74c355a3c68b6e694ea64f5dd1df89f5f9101e73fda1b03b9171102", size = 243386, upload-time = "2026-12-24T11:00:45.854Z" },
+]
+
+[[package]]
+name = "volcenginesdk-insight"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/59/73/405b151e885c4b08581be0169d1ccf5edda61d99f857b22cbb854bf5d54b/volcenginesdk_insight-5.0.65-py2.py3-none-any.whl", hash = "sha256:2c0118684d2b5e219fcc0193f7a495beb078360c925f52725d58680bafa2ee90", size = 204636, upload-time = "2026-12-24T11:00:54.135Z" },
+]
+
+[[package]]
+name = "volcenginesdk-kafka"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/93/f2/2e2dd0e1ad84bbe40256f7db709b28d074cb7686a44d38b066b75247682b/volcenginesdk_kafka-5.0.65-py2.py3-none-any.whl", hash = "sha256:c55fa7b46f40ffa58e639321c9110e1918247cd5536bbafc6feab248706b18c4", size = 253532, upload-time = "2026-12-24T11:01:02.256Z" },
+]
+
+[[package]]
+name = "volcenginesdk-kms"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/30/70/db2e48395e076d6b3280c817a83a851d84a5afdc4df14e8d1e3612b6197a/volcenginesdk_kms-5.0.65-py2.py3-none-any.whl", hash = "sha256:87e0bfe3f4c1566d4d2b09bb3f14cc243c4f003f0b8b714a32b7e144c369ab08", size = 300805, upload-time = "2026-12-24T11:01:10.605Z" },
+]
+
+[[package]]
+name = "volcenginesdk-live20261106"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5a/95/6abc0e83c5dfd24ff9b7d0348176a8651d2685e99c4d69a41eb0bfca6f19/volcenginesdk_live20261106-5.0.65-py2.py3-none-any.whl", hash = "sha256:6e3cb6d9c676a8a0639d1a60c020c2ebd1451e670a62580b7c18e8987c11d406", size = 75757, upload-time = "2026-12-24T11:01:19.769Z" },
+]
+
+[[package]]
+name = "volcenginesdk-livesaas"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ec/30/7db836903cd03418df3712727378acc99a7561292ce9cb8a44d0fedf4136/volcenginesdk_livesaas-5.0.65-py2.py3-none-any.whl", hash = "sha256:e3f56862a644dd504e65ceda928792573a19cc3b32e34aa90b34c7e6402b850c", size = 562537, upload-time = "2026-12-24T11:01:28.555Z" },
+]
+
+[[package]]
+name = "volcenginesdk-livesaas20230801"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/50/9e/7db6fc83bd86053d8d9094cba206de544e2836815e8d6bcc22bfb6e88805/volcenginesdk_livesaas20230801-5.0.65-py2.py3-none-any.whl", hash = "sha256:0d581f4ffe74122961242b1b441c45f03ea065c98d7ada6b8d38349aca33a2b5", size = 1271799, upload-time = "2026-12-24T11:01:37.653Z" },
+]
+
+[[package]]
+name = "volcenginesdk-llmscan"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2e/48/91c3164d9dc745bfd046c033eb3100b8d40d443e1cbf033027a7c6586e46/volcenginesdk_llmscan-5.0.65-py2.py3-none-any.whl", hash = "sha256:aee92991f6bc52087aa3f4b0c375ffcfac8d163c6edaf329fcdbbe787dc374a4", size = 175565, upload-time = "2026-12-24T11:01:46.144Z" },
+]
+
+[[package]]
+name = "volcenginesdk-llmshield"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
     { name = "pydantic" },
+    { name = "requests" },
+    { name = "volcenginesdk-core" },
+    { name = "volcenginesdk-sts" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/33/0a/474100683605976749ccd1b67fbd4a582746fcb31a58a49ae934b562fdaa/volcenginesdk_llmshield-5.0.65-py3-none-any.whl", hash = "sha256:a7910b2b5948d6bf0f64f720c7b0cb908eebb1b1068efcc1a6932d710493e4ab", size = 64109, upload-time = "2026-12-24T11:12:13.971Z" },
+]
+
+[[package]]
+name = "volcenginesdk-mcdn"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bf/62/18470842815d0c4768e6eb1760dc0cc9b923f67709aedd4381981bdc2776/volcenginesdk_mcdn-5.0.65-py2.py3-none-any.whl", hash = "sha256:c28761077278eed9433ef145d2570db95a9e9e3763344fa39bb9fff8673964af", size = 270836, upload-time = "2026-12-24T11:01:54.617Z" },
+]
+
+[[package]]
+name = "volcenginesdk-mcs"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c1/1d/a8cd3319f5074f84adb9f439f9938c42cd415b3f4ad8901ca510e3a50d07/volcenginesdk_mcs-5.0.65-py2.py3-none-any.whl", hash = "sha256:d1d659b8b74f8b1ca72f8883404a551d4221d14c4866a82a480059ecf331a46e", size = 164912, upload-time = "2026-12-24T11:02:02.525Z" },
+]
+
+[[package]]
+name = "volcenginesdk-mem0"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/00/31/52a82f22ff702ec42eba0b37f9efd60a5e4c9cc8acf4c1049d957ed27f7a/volcenginesdk_mem0-5.0.65-py2.py3-none-any.whl", hash = "sha256:3bebb9ea066f9034940bfe589c0f3cda0fd7b7dd9864ddca01d066e47a5f0ba0", size = 68531, upload-time = "2026-12-24T11:02:10.309Z" },
+]
+
+[[package]]
+name = "volcenginesdk-metakms"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/32/4d/8f02bc271ba7735e0e3d053a557a346a4ffd712c7f1edf34e53d2f189bf3/volcenginesdk_metakms-5.0.65-py2.py3-none-any.whl", hash = "sha256:38fc51efb480f0391a06f0e813d6d82e03ddf706a778b8634c35113562d7a944", size = 36265, upload-time = "2026-12-24T11:02:18.038Z" },
+]
+
+[[package]]
+name = "volcenginesdk-milvus"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f3/7c/500d72f64f60ad0767559ff742cf50716d13f8d17559eed6237264c1f5a7/volcenginesdk_milvus-5.0.65-py2.py3-none-any.whl", hash = "sha256:daa5ff49f0a8bde3d77aa3b9c3e8bb616a19416ef0dbe94c47c3fefd6c424e1c", size = 236071, upload-time = "2026-12-24T11:02:26.163Z" },
+]
+
+[[package]]
+name = "volcenginesdk-mlplatform20240701"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/78/33/d91b0ac03a1363ba9fe999cd82e31dd10a9511fc9e1b8efd0660ddd263c6/volcenginesdk_mlplatform20240701-5.0.65-py2.py3-none-any.whl", hash = "sha256:632dd4e57be514d6fa1e814693ed05f28e9b6c9eeafba1367195ed9628238b35", size = 1327545, upload-time = "2026-12-24T11:02:35.28Z" },
+]
+
+[[package]]
+name = "volcenginesdk-mongodb"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/01/56/69fddd9dec3659cf5d64f977749134f3d2ad28247a2534f81b1c95eafab4/volcenginesdk_mongodb-5.0.65-py2.py3-none-any.whl", hash = "sha256:02435b08c4e8f46909f16f7de587fcad14016f995f82798601d7db54e1494402", size = 224387, upload-time = "2026-12-24T11:02:43.896Z" },
+]
+
+[[package]]
+name = "volcenginesdk-mse"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/df/5a/7f64442fbb69fa32496921e91e834590f540102221ee71a0986e13ada465/volcenginesdk_mse-5.0.65-py2.py3-none-any.whl", hash = "sha256:5af894ae1e12717ff7ba103b84a74f8f01b33cd75549e82ac907afbd7e6333bd", size = 77080, upload-time = "2026-12-24T11:02:52.335Z" },
+]
+
+[[package]]
+name = "volcenginesdk-na"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/71/c2/2902b5530c90b5f264043b7d63f2d1ccf3740ef0cfb332dfdbad66932891/volcenginesdk_na-5.0.65-py2.py3-none-any.whl", hash = "sha256:c448a25c009b9dbcee97249686e60c7d2291abf8f45085841dd45f00266ef750", size = 65393, upload-time = "2026-12-24T11:02:59.992Z" },
+]
+
+[[package]]
+name = "volcenginesdk-natgateway"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7b/29/08244028d07d77d9db540057979075546328280860a66a52367774ee3729/volcenginesdk_natgateway-5.0.65-py2.py3-none-any.whl", hash = "sha256:2b51157367a7a8923283f7179103300ad6707f9704f20809df9a4afe808c0069", size = 177361, upload-time = "2026-12-24T11:03:08.044Z" },
+]
+
+[[package]]
+name = "volcenginesdk-nta"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3e/2d/620c3e9e2935d19fbe2836a7c8484a0209a7cd091e39a7b73d6117cccb33/volcenginesdk_nta-5.0.65-py2.py3-none-any.whl", hash = "sha256:cf967a01310eefde50f86d53006950ba7493e50e4d2a0d988c939d1085d77393", size = 14900, upload-time = "2026-12-24T11:03:15.583Z" },
+]
+
+[[package]]
+name = "volcenginesdk-organization"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b3/e1/580ea2f3f4398292ddbb635a18a07e8c9a0a38c5c77c5b0fec2b2096e507/volcenginesdk_organization-5.0.65-py2.py3-none-any.whl", hash = "sha256:7dd1f3a6b5ff6197379df6a349785be0cf1a9c3c354440e1bd540356492d8313", size = 208119, upload-time = "2026-12-24T11:03:23.885Z" },
+]
+
+[[package]]
+name = "volcenginesdk-origindefence"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/15/84/e292bbc8f0e7214cec493d5b288decafb81b0af047514047f6e03a34d4d5/volcenginesdk_origindefence-5.0.65-py2.py3-none-any.whl", hash = "sha256:f8518e4c3aeaaaa6be784f766373ea5a4e2722b791b9b10d263650a5c7f58057", size = 20544, upload-time = "2026-12-24T11:03:31.733Z" },
+]
+
+[[package]]
+name = "volcenginesdk-partner"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/70/2b/d5397875126e277ea90a83a8f2f317e6c12682c2649548e0f26f58a2f1ca/volcenginesdk_partner-5.0.65-py2.py3-none-any.whl", hash = "sha256:5afbfb2a7b2bee46465587f799d73b91310b9041c79332e070d341267611386c", size = 44790, upload-time = "2026-12-24T11:03:39.419Z" },
+]
+
+[[package]]
+name = "volcenginesdk-pca"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/96/35/a7adaba3969ffb026d5f7db47fc314c478adbc86e60831801dfac4871ce9/volcenginesdk_pca-5.0.65-py2.py3-none-any.whl", hash = "sha256:0ef99a179308e83ee50e4f6fd958c70c499d2662eacf730caea246416afcc794", size = 28776, upload-time = "2026-12-24T11:03:47.994Z" },
+]
+
+[[package]]
+name = "volcenginesdk-pca20251001"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3b/a4/de65b3680dd600ad7d6f48f7f888cd3bae0d495ee644a505e90d9858be22/volcenginesdk_pca20251001-5.0.65-py2.py3-none-any.whl", hash = "sha256:d82c6929dd90c4d07c7254a8b6642d19196c741ba74a20ceb0f8c4d21102e339", size = 232511, upload-time = "2026-12-24T11:03:55.918Z" },
+]
+
+[[package]]
+name = "volcenginesdk-privatelink"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7c/e5/0789c9afaf2dfcf17c6d0d4357cf0be6d2a766502286ca4d60608a80b5f7/volcenginesdk_privatelink-5.0.65-py2.py3-none-any.whl", hash = "sha256:79ca8f03fc5e6c0ced1a56776c4115ac269ee341d5c3a630a5f1a32937d16b2d", size = 278767, upload-time = "2026-12-24T11:04:04.429Z" },
+]
+
+[[package]]
+name = "volcenginesdk-privatezone"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/10/a3/5e100e5bd5e68665b62a3b876b89eb76bf5688e110c58e103e212aa03520/volcenginesdk_privatezone-5.0.65-py2.py3-none-any.whl", hash = "sha256:e9e7fe0a37ad660936c5b3a77b87cddda812afe60c9b575ec9a2e36b5558ee06", size = 263009, upload-time = "2026-12-24T11:04:12.949Z" },
+]
+
+[[package]]
+name = "volcenginesdk-quota"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/51/08/98db3c33c36e30be8c7e211a36be332d4da4f60ecd4d2c8e45121cdfa76e/volcenginesdk_quota-5.0.65-py2.py3-none-any.whl", hash = "sha256:760792203ff789db147b8107b3266ee1c02f956a8e5d90b2725b650ab3325d50", size = 126601, upload-time = "2026-12-24T11:04:20.815Z" },
+]
+
+[[package]]
+name = "volcenginesdk-rabbitmq"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/34/12/edf5e51b90f5c301e2f35d0b4730c25ff4d01c75afa8de458ba49a79e752/volcenginesdk_rabbitmq-5.0.65-py2.py3-none-any.whl", hash = "sha256:4298a31bf522aa65b7bca2e4d4f4a64f4beca5838828065f856d2509cd727161", size = 122822, upload-time = "2026-12-24T11:04:29.044Z" },
+]
+
+[[package]]
+name = "volcenginesdk-rcs5g"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/47/50/76a2888e5377d0805899ec77af870284035a8563f63916be6f69667f742f/volcenginesdk_rcs5g-5.0.65-py2.py3-none-any.whl", hash = "sha256:5acf1fb7f42602712a166d8432aaf2b630b35ef51041470b1d5c1b6bdc210400", size = 20409, upload-time = "2026-12-24T11:04:36.623Z" },
+]
+
+[[package]]
+name = "volcenginesdk-rdsmssql"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/cc/ed/c600387821406394595af6e4b755d0e54d33afa1dfc0f15ac03e87e57766/volcenginesdk_rdsmssql-5.0.65-py2.py3-none-any.whl", hash = "sha256:d01c04a1b7fd980b66cb65b5232a9c774b74ca42970b2484140e100009c22da0", size = 219785, upload-time = "2026-12-24T11:04:44.493Z" },
+]
+
+[[package]]
+name = "volcenginesdk-rdsmysql"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/65/ab/06f5f77e81205f05f434c2818fd1221b5b3f10f806854b61d85a57702a9b/volcenginesdk_rdsmysql-5.0.65-py2.py3-none-any.whl", hash = "sha256:089b0828d719ad12c5c395b47869a9cdddf003a70ada213eb3126df86e396f59", size = 197262, upload-time = "2026-12-24T11:04:52.628Z" },
+]
+
+[[package]]
+name = "volcenginesdk-rdsmysqlv2"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9e/62/f9814f7c6acbf478115d851b9a01ed51bbc80b012c90bdbf8f7aabf706f3/volcenginesdk_rdsmysqlv2-5.0.65-py2.py3-none-any.whl", hash = "sha256:a1f74fd5b8d63022ccf8e638d9cc6075b2d7a3be8e2b649332593a80e637dba6", size = 924375, upload-time = "2026-12-24T11:05:01.422Z" },
+]
+
+[[package]]
+name = "volcenginesdk-rdspostgresql"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c0/29/121cd43265cea52f9bd19f3c1ea48d1b8b502d1f1c3d8bf54cf7f40fcdff/volcenginesdk_rdspostgresql-5.0.65-py2.py3-none-any.whl", hash = "sha256:f835eb64d40f0b9f993a1a1caee9d3aab21404f6582a1dbdc43d1e7ab0272654", size = 443002, upload-time = "2026-12-24T11:05:10.316Z" },
+]
+
+[[package]]
+name = "volcenginesdk-redis"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/44/3a/aedf8d569f39b0c016483e9dc6ff2f6bae089c5f0b1ae78feb89c847e5e3/volcenginesdk_redis-5.0.65-py2.py3-none-any.whl", hash = "sha256:65c2eab4c1393beb2468506766e40378a91c9c78ec55cb0596394ffb995e62a7", size = 503596, upload-time = "2026-12-24T11:05:19.281Z" },
+]
+
+[[package]]
+name = "volcenginesdk-resourcecenter"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0f/3a/5a58a75b922095553fc7b0a2f8a40777bba9a707fe2862b59e5e25a8157f/volcenginesdk_resourcecenter-5.0.65-py2.py3-none-any.whl", hash = "sha256:8a7f2e8b33759d5d24f2d803867d8ba1709658b2a186b7abb3e4753cbb43452e", size = 122443, upload-time = "2026-12-24T11:05:27.563Z" },
+]
+
+[[package]]
+name = "volcenginesdk-resourceshare"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/43/28/f9174bafe2fd8906cc38387980c56da8617a9b548afc247b8a4b677fc3d0/volcenginesdk_resourceshare-5.0.65-py2.py3-none-any.whl", hash = "sha256:54a147412caddced3ef5774211d3c9370792e96ad448c8dc6e7e95d9fbb70de3", size = 98898, upload-time = "2026-12-24T11:05:35.479Z" },
+]
+
+[[package]]
+name = "volcenginesdk-rocketmq"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/65/c4/b09bc6cb179971a7fe27041b28bf40873447d719a6dda61f09a8058d6ed1/volcenginesdk_rocketmq-5.0.65-py2.py3-none-any.whl", hash = "sha256:0c2c261fa68b88f74a5dbbd244524935d3c7cdae0f56a40afecd58136437150a", size = 344481, upload-time = "2026-12-24T11:05:43.887Z" },
+]
+
+[[package]]
+name = "volcenginesdk-sandbox"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/eb/54/b025ad3d1e2fabdf5a0bf2d4829f6cb63a82df7b5baf3f00cf8025e4e081/volcenginesdk_sandbox-5.0.65-py2.py3-none-any.whl", hash = "sha256:c7f02a0a11fb264decc7f45e2dbcc59102d3a5097fac830be0881fbb2c1d453e", size = 545631, upload-time = "2026-12-24T11:05:52.588Z" },
+]
+
+[[package]]
+name = "volcenginesdk-secagent"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4a/c5/027bc0d1dfbbb607087f2a6474d28ada1e6e56bc56b8488557da4b45a6b9/volcenginesdk_secagent-5.0.65-py2.py3-none-any.whl", hash = "sha256:3e85ccc29a8ce711cd2e35084e11a61a9eb81d069a08e9bb5ac77bf973b8d4da", size = 81291, upload-time = "2026-12-24T11:06:00.735Z" },
+]
+
+[[package]]
+name = "volcenginesdk-seccenter"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/db/ee/07c803156f7d86ca3a2aec28802f20334c4fce9e4edd13a86132a3f784e5/volcenginesdk_seccenter-5.0.65-py2.py3-none-any.whl", hash = "sha256:f6dfb75fa599147565a6c14cf49d6c1f23cc6834915796d8d31b02c611466a3a", size = 23439, upload-time = "2026-12-24T11:06:08.532Z" },
+]
+
+[[package]]
+name = "volcenginesdk-seccenter20240508"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c1/7d/a6612a5b2ae605844df101a23c0c00097699fb6866406138cbc78d110739/volcenginesdk_seccenter20240508-5.0.65-py2.py3-none-any.whl", hash = "sha256:d7012859c54251c1eadada3b01c90c9fa3ada6ab17753ff4f1897edaa124e4d1", size = 2669780, upload-time = "2026-12-24T11:06:17.507Z" },
+]
+
+[[package]]
+name = "volcenginesdk-smc"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8e/81/437fc7df21d1b71a9b33134f90257a67aa1a4840b9e767a79eb987e2d26e/volcenginesdk_smc-5.0.65-py2.py3-none-any.whl", hash = "sha256:df6de7fd302fd4da095aadef748924c5c956488a9349e46129cd11d0f622bbe3", size = 122638, upload-time = "2026-12-24T11:06:25.733Z" },
+]
+
+[[package]]
+name = "volcenginesdk-spark"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/36/9e/3873bd4d6e8d5ece359c0bca65261fbf84424ef242bbe39c40055878c35f/volcenginesdk_spark-5.0.65-py2.py3-none-any.whl", hash = "sha256:c2a2dc67b486845918ecf9257718fb12f15316dced20abd4f60e9e8ef99a5be2", size = 109851, upload-time = "2026-12-24T11:06:33.704Z" },
+]
+
+[[package]]
+name = "volcenginesdk-speechsaasprod"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/37/cd/c39dfe47f88d612e4621f0e9a5e6105e1f4c7580b31f4b036bc363b8720a/volcenginesdk_speechsaasprod-5.0.65-py2.py3-none-any.whl", hash = "sha256:5d4b7ccadc682feb1a31b0966de5b9cb904c68dbc3063fb710dd7e22f8098461", size = 105689, upload-time = "2026-12-24T11:06:41.655Z" },
+]
+
+[[package]]
+name = "volcenginesdk-speechsaasprod20250521"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e9/a6/b4e30fcc07a34af35a7fc224b17db470798d3611cce633b3838e31565256/volcenginesdk_speechsaasprod20250521-5.0.65-py2.py3-none-any.whl", hash = "sha256:5892f5c6ffe5e25eb4dccee93dcf027310a2d725a1920a186309fa8fb2075737", size = 54131, upload-time = "2026-12-24T11:06:49.59Z" },
+]
+
+[[package]]
+name = "volcenginesdk-sqs"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/27/22/d0efedfd4636243c01facdf377526f954375777d71c557780dc34bc5f029/volcenginesdk_sqs-5.0.65-py2.py3-none-any.whl", hash = "sha256:c8e227a2cb5aca6a88866d5a0e318b210b30c8e0bc53c96c0bcc9c0525d570eb", size = 35520, upload-time = "2026-12-24T11:06:57.255Z" },
+]
+
+[[package]]
+name = "volcenginesdk-storageebs"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/aa/f8/5f4bf3f9302844dc9b96500fd493c994acf1e9babf4eb237db71723d15df/volcenginesdk_storageebs-5.0.65-py2.py3-none-any.whl", hash = "sha256:df8ff4046d8834ae74c4f4d407bf63618a1b77a92f8cd2143ff335eaf7b2b878", size = 208853, upload-time = "2026-12-24T11:07:05.483Z" },
+]
+
+[[package]]
+name = "volcenginesdk-sts"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ed/73/3f2d657ee7aa977dc165c99df934bc05f4d8db3d127bccca8d36761409c3/volcenginesdk_sts-5.0.65-py2.py3-none-any.whl", hash = "sha256:773c853342caa5e5da3cf18860289f9c824d68334b661760d7a35500fb2262a9", size = 19503, upload-time = "2026-12-24T11:07:13.51Z" },
+]
+
+[[package]]
+name = "volcenginesdk-tag"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7b/e7/b6f59f6427517b1229f3a98e312b7dcfcbaafa26656e20dd04a23c137546/volcenginesdk_tag-5.0.65-py2.py3-none-any.whl", hash = "sha256:0985905f0cd06e2ac7113fadd6769bbdbf12b502b98ad73a0552ddd8346cd1fc", size = 53068, upload-time = "2026-12-24T11:07:21.245Z" },
+]
+
+[[package]]
+name = "volcenginesdk-tidb"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/94/c8/d5d6d9c6459e1b254fa28d21264c30451f48cecafa35d6a2771468c28ff6/volcenginesdk_tidb-5.0.65-py2.py3-none-any.whl", hash = "sha256:c4d520f39052f01fed0ec1dc2f04d548f86a805c62035db11ca03309050459e5", size = 1152306, upload-time = "2026-12-24T11:07:30.619Z" },
+]
+
+[[package]]
+name = "volcenginesdk-tis"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/95/a0/d38b5bba8f9634612cd111cefc3a18a77d1d65ed3d9a918eeeaff655f1a2/volcenginesdk_tis-5.0.65-py2.py3-none-any.whl", hash = "sha256:18475f0bf27da883412fb766b95dd7a31427d55e74d2deb63e5c817a7ee6b638", size = 83869, upload-time = "2026-12-24T11:07:38.712Z" },
+]
+
+[[package]]
+name = "volcenginesdk-transitrouter"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1e/f7/22b38864d5643ea50428a961fd54705cf23d8f269c5796dc97db4594919c/volcenginesdk_transitrouter-5.0.65-py2.py3-none-any.whl", hash = "sha256:fbaa2243b9abe6b75ba9b1a8d8c32dac69c5941533b051f47f27c6b5a55955e3", size = 488854, upload-time = "2026-12-24T11:07:47.392Z" },
+]
+
+[[package]]
+name = "volcenginesdk-transitrouter20260601"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e5/ac/5d38937b01f922af88c87c9fa750e32bee35e8c67dabab98bc15df573d7f/volcenginesdk_transitrouter20260601-5.0.65-py2.py3-none-any.whl", hash = "sha256:d54c642ac729f8482d741a88843dbe500348cbff0a8e818dcb5fb3aa8731296b", size = 273856, upload-time = "2026-12-24T11:07:55.814Z" },
+]
+
+[[package]]
+name = "volcenginesdk-translate20250301"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ab/00/dec43bc1ba145cecf59de1321fc0a6a1963f9916a0b7f0034087805a65b5/volcenginesdk_translate20250301-5.0.65-py2.py3-none-any.whl", hash = "sha256:55a75fbeb53dfe8d0f4c138cd4a1cd892f355d3ea3e74e0e8a81ddd62889fc52", size = 36446, upload-time = "2026-12-24T11:08:03.464Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vedbm"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a2/16/2162e396081344bb568469ad00e0bebf2ba92770e8fe9ad081f84421c142/volcenginesdk_vedbm-5.0.65-py2.py3-none-any.whl", hash = "sha256:e47df95fad2ce35809693b7e9d92b54755d0959edaa3819f9af55dd0b75ec544", size = 347519, upload-time = "2026-12-24T11:08:12.348Z" },
+]
+
+[[package]]
+name = "volcenginesdk-veenedge"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/43/5b/61e7612f18c9ef42d328db69a9a50bb03b58077a9c9f7d6dccfe47827998/volcenginesdk_veenedge-5.0.65-py2.py3-none-any.whl", hash = "sha256:52d1b28f5a1b3773eb4be2e6223ba5a5351bbc394f743802a81fd11fd65cc5e1", size = 1183134, upload-time = "2026-12-24T11:08:21.52Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vefaas"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/60/c2/4f4e0a9807f728c076cd93316b9ee08ecae248d7e4063eec9bb575f6fff0/volcenginesdk_vefaas-5.0.65-py2.py3-none-any.whl", hash = "sha256:09c0c57bacbe64659670808a330786af94a52575918d8ad8f85bc4c88742b0fb", size = 615132, upload-time = "2026-12-24T11:08:30.399Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vefaasdev"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/58/8d/bfe29703cb285035b595f6e060fcf4d949de34a5611dcfbdae09dac5e422/volcenginesdk_vefaasdev-5.0.65-py2.py3-none-any.whl", hash = "sha256:9e401d12f74e9452e88875d0bd23b861155041b0892a11180e6e92ace0b963ab", size = 286456, upload-time = "2026-12-24T11:08:46.464Z" },
+]
+
+[[package]]
+name = "volcenginesdk-veiapi"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8c/3c/b57f1acd6479aad60438b6ba67c6c7de6ce3751cd4b96c80321de1f875fa/volcenginesdk_veiapi-5.0.65-py2.py3-none-any.whl", hash = "sha256:a7b31e921047d20ac2dbb977efde2979b4b3a65ef306e9df3690e9648028ce0b", size = 505402, upload-time = "2026-12-24T11:08:54.954Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vepfs"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bc/d9/a7b8cbb649f059dda4d92fa04d91c867e7044678ce0f61b7da49432fe118/volcenginesdk_vepfs-5.0.65-py2.py3-none-any.whl", hash = "sha256:f19658ef1fd7c5a8783c7b9ce985fc73e85da4404b6cb3782abb30d24a740847", size = 334730, upload-time = "2026-12-24T11:09:03.245Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vikingdb"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b2/ea/ead325fea770f15db76e884e465f51ee3f2691a58a08265221745e221cb4/volcenginesdk_vikingdb-5.0.65-py2.py3-none-any.whl", hash = "sha256:7930fa4a39d19acd005ca77e1cee538f8d37f1c2946be40591ecc31a6bb4c01f", size = 202594, upload-time = "2026-12-24T11:09:11.913Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vke"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/69/09/87830dbaa7a8b937fd59b83a6f914ef3d9b1d70aa3914f7f45d5234db379/volcenginesdk_vke-5.0.65-py2.py3-none-any.whl", hash = "sha256:8ca243340b1aebb32e7db36b5f40eefa21e314480e6f52dea50dde55f7cc4ac8", size = 707184, upload-time = "2026-12-24T11:09:20.185Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vmp"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/29/f0/b64a75488ca3d6971982a95cb1552a40414047b5a4fa22410a65a8d1b1be/volcenginesdk_vmp-5.0.65-py2.py3-none-any.whl", hash = "sha256:628639d870d6d21175aed6a1c392ee079a10b08817fcc00825fffae367dc3099", size = 632815, upload-time = "2026-12-24T11:09:28.756Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vms"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/94/fa/781843e00ee2f23373f9e257d78a477ea4c2626ab38079b69639498e93ff/volcenginesdk_vms-5.0.65-py2.py3-none-any.whl", hash = "sha256:8f3c5624e934529f4c9a855aff44444df31fd14043db8979670afb89573cc7ed", size = 212190, upload-time = "2026-12-24T11:09:37.225Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vod"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/99/ac/235594e07a39aa4651b8a1a5eae38b9876b091592d14fcf75a228f4af318/volcenginesdk_vod-5.0.65-py2.py3-none-any.whl", hash = "sha256:9117fd5f2b1bf14f1a5f4d48cd2306675970b42817cd72d7746f98e610a6babe", size = 70414, upload-time = "2026-12-24T11:09:44.921Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vod20180101"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f6/c1/902b0c6a221fe3f07a242658657765983e34d482b7043b903097b87b256c/volcenginesdk_vod20180101-5.0.65-py2.py3-none-any.whl", hash = "sha256:5dada23e616e0489db18b5dbcdb0aa141d62f04c41d7a79b52f5e1643654b61f", size = 203478, upload-time = "2026-12-24T11:09:52.976Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vod20200801"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/78/43/cbe11e5581128a3d1b8bb1ab2886b4b589e11b1ac95f10a6ae62c4308b88/volcenginesdk_vod20200801-5.0.65-py2.py3-none-any.whl", hash = "sha256:2b177ee703ac7e0556587189ada1e2281ca2211b4b91a3f9110e6e21d3a68695", size = 180470, upload-time = "2026-12-24T11:10:01.302Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vod20210101"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/05/66/ea38d4d3c4a49fe7ea76ea89ba18cc549320dc5b24ffa89d4ebcead963e1/volcenginesdk_vod20210101-5.0.65-py2.py3-none-any.whl", hash = "sha256:ba13e5a17bdee153b2820f40f1c13a381852918be84a43976b3f97f9d59ef8a6", size = 58950, upload-time = "2026-12-24T11:10:08.98Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vod20211201"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/29/2f/9e77059faf657ef4afe906b18008d6aa28f35cc19e8f75a1dfdc85200d31/volcenginesdk_vod20211201-5.0.65-py2.py3-none-any.whl", hash = "sha256:40fc7098fb35ec40e846d3a64daf871f04ae611b65202a106f267fb44d285834", size = 12019, upload-time = "2026-12-24T11:10:16.843Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vod20221201"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e4/81/9c48d0d1281b91d0a0d7d495469e482118f2de338b30f1655201c9ebc16a/volcenginesdk_vod20221201-5.0.65-py2.py3-none-any.whl", hash = "sha256:45a7153aca36c4e806d8584fb5817cd4af1d822313ac5c8145b021027035210a", size = 105313, upload-time = "2026-12-24T11:10:24.82Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vod20230101"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8a/2d/c603de6625f581a77838ebce659d8eed7a5158cd0bbb16c0d4f23450191d/volcenginesdk_vod20230101-5.0.65-py2.py3-none-any.whl", hash = "sha256:9feb943203760670f181bd4e674e046015ccd28a057aadea85f1679e4fceb39d", size = 25259, upload-time = "2026-12-24T11:10:32.233Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vod20230201"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/84/86/c8788a19dfebac0c6990562c6d16c03d2c8356b6434d0154f1b0b2a01496/volcenginesdk_vod20230201-5.0.65-py2.py3-none-any.whl", hash = "sha256:7f12c8991af01e114389ccf1a67de5995fa054c4750eb2de5f21e6fb39a789d3", size = 15246, upload-time = "2026-12-24T11:10:39.602Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vod20230701"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8c/b5/442759075ee5e7816f65e6e669d3be7f19379105bc9839f3d5d50dd1a2de/volcenginesdk_vod20230701-5.0.65-py2.py3-none-any.whl", hash = "sha256:e5cdf50472f6924a49ab9ccf7ba48f9d54bddd273bf28b336794195b63bd1a3c", size = 123100, upload-time = "2026-12-24T11:10:47.312Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vod20250101"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/89/e8/ee6797755685233751113161cac3b626cf96d7925153f5f2a77e86ccaf0a/volcenginesdk_vod20250101-5.0.65-py2.py3-none-any.whl", hash = "sha256:47d875964ded08ea83439ecad99fbe22f6b969d6d670cd5f66c33d3f4e405969", size = 640502, upload-time = "2026-12-24T11:10:55.682Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vod20250303"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5f/15/fb068ad3f9564f05c12419b24cfb0c49219ae75ad09765f84c58eb1f9896/volcenginesdk_vod20250303-5.0.65-py2.py3-none-any.whl", hash = "sha256:eb2b44e3f0f71c98454fc266d7bd341e6c6664a92ae6a31a8b12d72365da8b54", size = 90468, upload-time = "2026-12-24T11:11:03.7Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vod20260101"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/88/ac/358a14cab1f029e17cd431ddbe04be0fbe796f1431fb9e2da030264db77d/volcenginesdk_vod20260101-5.0.65-py2.py3-none-any.whl", hash = "sha256:b5492701215b94c8f34cdc02ef24e7423b360e712044df38149aa926c3e00e15", size = 942510, upload-time = "2026-12-24T11:11:12.576Z" },
+]
+
+[[package]]
+name = "volcenginesdk-volcobserve"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/91/61/f3a25d9bf2bf655b687cd10efde43387d5b3bf38ce4962c6b4f0c470faae/volcenginesdk_volcobserve-5.0.65-py2.py3-none-any.whl", hash = "sha256:430712f66fcb48843f7f59dec654cb41518085ba2d183b687db26a979880960e", size = 484511, upload-time = "2026-12-24T11:11:21.962Z" },
+]
+
+[[package]]
+name = "volcenginesdk-volcsms"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e7/c6/ed86d6f55a9a50764ffb6cc7465cc1dac4d77008441431096d211b936df5/volcenginesdk_volcsms-5.0.65-py2.py3-none-any.whl", hash = "sha256:49863af1d609e628684061c1d0311b6c01ecd8c779419b5c6bd7a42069cb74c4", size = 96353, upload-time = "2026-12-24T11:11:31.052Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vpc"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/de/c7/0ae61a005e0be7745bea7c293b8669596086918ea28f38c598a12e1cee61/volcenginesdk_vpc-5.0.65-py2.py3-none-any.whl", hash = "sha256:9f1125a7aea9e811ff34fad3d26ed5f7b4e0d59c33a3f9f5960416b795a0994c", size = 964010, upload-time = "2026-12-24T11:11:39.881Z" },
+]
+
+[[package]]
+name = "volcenginesdk-vpn"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c9/79/6639c74ff583540489ece3bb5d5d7960ffcb371580801b7196a651fb48fa/volcenginesdk_vpn-5.0.65-py2.py3-none-any.whl", hash = "sha256:636641fb9db33ad80076beec96ecb486fd435cd6484027162cd34666ead93d5e", size = 243247, upload-time = "2026-12-24T11:11:48.171Z" },
+]
+
+[[package]]
+name = "volcenginesdk-waf"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-core" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e0/e5/374efa3d96a0e8d0e4cc5f5384681d480a8b42f867a465375d72ad5798c3/volcenginesdk_waf-5.0.65-py2.py3-none-any.whl", hash = "sha256:392b90cb26544e839d0dc9266b1699531ae263f03555d06e2fa4a929aba532a5", size = 652960, upload-time = "2026-12-24T11:11:56.728Z" },
+]
+
+[[package]]
+name = "volcenginesdk-wafruntime"
+version = "5.0.65"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+    { name = "volcenginesdk-waf" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/75/b7/e69e976883558ce9a3e097364848fc6e06ef7a0af78e6bb806f06f02374d/volcenginesdk_wafruntime-5.0.65-py2.py3-none-any.whl", hash = "sha256:5b950c03afa3bce9173f5d7e98519560c2d8843a2a7384ac41f2a4f1b37cb1d7", size = 9774, upload-time = "2026-12-24T11:12:21.327Z" },
 ]
 
 [[package]]
