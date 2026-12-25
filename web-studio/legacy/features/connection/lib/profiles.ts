@@ -1,4 +1,3 @@
-import { withoutRejectedKey } from '#/features/connection/lib/rejected-key'
 import type { WorkbenchIdentity } from '#legacy/features/connection/lib/surface-context'
 import {
   readCredentialStorage,
@@ -270,30 +269,6 @@ export function persistConnectionProfiles(
   } catch {
     // Match the existing connection persistence in restricted browsers.
   }
-}
-
-export function forgetRejectedKey(
-  current: ConnectionProfiles,
-  rejected: SavedDataIdentity,
-) {
-  const next = withoutRejectedKey(current, rejected)
-  if (next === current) return current
-  try {
-    // Recheck the exact key against the latest slot so a replacement survives.
-    writeCredentialStorage(
-      PROFILES_STORAGE_KEY,
-      JSON.stringify(next),
-      (stored, incoming) => {
-        const latest = parseProfilesRecord(stored)
-        if (!latest) return stored ?? incoming
-        const clean = withoutRejectedKey(latest, rejected)
-        return clean === latest ? stored! : JSON.stringify(clean)
-      },
-    )
-  } catch {
-    // Storage reports the write failure. Preserve the original switch error.
-  }
-  return next
 }
 
 function profileContentKey(profile: ConnectionProfile): string {

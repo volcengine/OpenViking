@@ -1,3 +1,5 @@
+import type * as Credentials from './credential-storage'
+import { parseProfilesRecord, PROFILES_STORAGE_KEY } from './profiles'
 import type { ConnectionProfiles, SavedDataIdentity } from './profiles'
 import type { WorkbenchIdentity } from './surface-context'
 import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
@@ -8,7 +10,7 @@ function service({ baseUrl, serviceSelection }: SavedDataIdentity) {
 }
 
 // A 401 rejects one data key, not every credential for this User ID.
-export function withoutRejectedKey(
+function withoutRejectedKey(
   current: ConnectionProfiles,
   rejected: SavedDataIdentity,
 ) {
@@ -38,4 +40,29 @@ export function withoutRejectedKey(
   return profiles.some((p, i) => p !== current.profiles[i])
     ? { ...current, profiles }
     : current
+}
+
+export function forgetRejectedKey(
+  current: ConnectionProfiles,
+  rejected: SavedDataIdentity,
+  storage: Pick<typeof Credentials, 'writeCredentialStorage'>,
+) {
+  const next = withoutRejectedKey(current, rejected)
+  if (next === current) return current
+  try {
+    // Recheck the exact key against the latest slot so a replacement survives.
+    storage.writeCredentialStorage(
+      PROFILES_STORAGE_KEY,
+      JSON.stringify(next),
+      (stored, incoming) => {
+        const latest = parseProfilesRecord(stored)
+        if (!latest) return stored ?? incoming
+        const clean = withoutRejectedKey(latest, rejected)
+        return clean === latest ? stored! : JSON.stringify(clean)
+      },
+    )
+  } catch {
+    // Storage reports the write failure. Preserve the original switch error.
+  }
+  return next
 }

@@ -37,6 +37,7 @@ import {
   synchronizeConnectionRuntime,
   synchronizeResolvedDataIdentity,
 } from '#legacy/features/connection/lib/connection-runtime'
+import { forgetRejectedKey } from '#/features/connection/lib/rejected-key'
 import type { ServerMode } from '#legacy/features/connection/lib/health'
 import {
   fetchServerHealth,
@@ -45,13 +46,11 @@ import {
   resetServerHealthCache,
   resolveServerAuthMode,
 } from '#legacy/features/connection/lib/health'
-import { renameProfile } from '#/features/connection/lib/profiles'
+import { editProfile, renameProfile } from '#/features/connection/lib/profiles'
 import type { ConnectionProfiles } from '#legacy/features/connection/lib/profiles'
 import {
   activateIdentityProfile,
   changedProfileIds,
-  connectionProfileFingerprint,
-  forgetRejectedKey,
   isValidConnectionUrl,
   normalizeProfileConnection,
   persistConnectionProfiles,
@@ -693,44 +692,20 @@ export function AppConnectionProvider({
         if (!isValidConnectionUrl(profile.connection.baseUrl))
           throw new Error(i18n.t('studio:profiles.invalidUrl'))
         const current = profilesRef.current!
-        const previous = current.profiles.find((p) => p.id === profile.id)
-        const keepSurfaces =
-          previous &&
-          connectionProfileFingerprint(previous.connection) ===
-            connectionProfileFingerprint(profile.connection)
-        const normalized = {
-          ...profile,
-          ...(!keepSurfaces
-            ? { workbenchIdentity: undefined, managementAccountId: undefined }
-            : {}),
-          name: profile.name.trim(),
-          connection: normalizeConnectionDraft(
-            normalizeProfileConnection(profile.connection),
-          ),
-        }
-        // A rename must not activate the cached connection or rewrite its fallback.
-        if (
-          keepSurfaces &&
-          previous.connection.baseUrl === normalized.connection.baseUrl &&
-          previous.connection.authMode === normalized.connection.authMode
-        ) {
-          void renameProfile(current, normalized, storage).then((next) => {
-            if (profilesRef.current !== current) return
-            profilesRef.current = next
-            setProfileState(next)
+        const normalized = normalizeConnectionDraft(
+          normalizeProfileConnection(profile.connection),
+        )
+        const { next, index, renameOnly } = editProfile(current, profile, normalized)
+        if (renameOnly) {
+          void renameProfile(next, index, storage).then((saved) => {
+            if (!saved || profilesRef.current !== current) return
+            profilesRef.current = saved
+            setProfileState(saved)
           })
           return
         }
-        storeProfiles({
-          ...current,
-          profiles: previous
-            ? current.profiles.map((p) =>
-                p.id === profile.id ? normalized : p,
-              )
-            : [...current.profiles, normalized],
-        })
-        if (profile.id === current.activeId)
-          activateConnection(normalized.connection)
+        storeProfiles(next)
+        if (profile.id === current.activeId) activateConnection(normalized)
       },
       activateProfile: (id) => {
         const current = profilesRef.current!
@@ -822,7 +797,7 @@ export function AppConnectionProvider({
               requested.apiKey !== connection.apiKey &&
               normalizeOvClientError(error).statusCode === 401
             ) {
-              const next = forgetRejectedKey(profilesRef.current!, requested)
+              const next = forgetRejectedKey(profilesRef.current!, requested, storage)
               profilesRef.current = next
               setProfileState(next)
             }
