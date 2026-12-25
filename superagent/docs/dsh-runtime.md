@@ -8,8 +8,7 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 - 如果新版 DSH 加载不了 OVSA 的宿主插件，启动会立刻失败，报错以 `DSH did not load the OVSA host plugin:` 开头，后面是 DSH 给出的原因和实测过的版本，不会再等满启动超时。遇到这种情况先换回其中一个，例如 `npm i -g @deepseek-ai/dsh@0.3.0-rc.4`。
 - setup 在 PATH 里找 `dsh`，也可以用 `DSH_BIN` 指定（manifest 的 `env` 或 shell 导出，shell 优先）。找不到或握手不通过时不能选 DSH。选好后用 `/runtime dsh` 也能切换。
 - 控制台保留一个独立的 DSH 配置 API（`/api/instances/<id>/dsh`），它会把固定版本下载到 `~/.ov-superagent/runtimes/dsh`，并在实例上写 `agents[].dshVersion`。之后再用 `ovsa setup` 保存这个实例会去掉 `dshVersion`，改用本机 dsh。
-- 每个实例使用独立的 DSH home（`<dataDir>/dsh/home`）。启动或切换到 DSH 时，如果这个实例还没有任何 route 和密钥，会从 `~/.dsh` 抄一次：model route、默认 model 和 effort，以及这些 route 引用的密钥；登录凭据、插件和其他密钥不抄。之后两边互不影响，已有配置的实例不会被覆盖。daemon 日志记 `dsh_host_config_adopted`，抄失败记 `dsh_host_config_adopt_failed` 并照常启动。
-- 以下情况不抄：进程环境里已有 `DEEPSEEK_API_KEY`；route 里用了 `!!js` 表达式。默认 model 只在 manifest 没有写明 model 时采用。
+- 每个实例使用独立的 DSH home（`<dataDir>/dsh/home`）。切换到 DSH 时如果这里还没有配置，会从 `~/.dsh` 抄一次 model route、默认 model 和密钥，之后互不影响。
 
 ## 配置模型
 
@@ -26,7 +25,7 @@ ovsa dsh model --instance <实例>
 
 模型设置写在 `<dataDir>/dsh/home/profiles/sdk/cordis.patch.yml`，密钥在同目录的 `.credentials.yaml`，都不写进 manifest。manifest 里的 model 写成 `dsh:<route>/<model>`。
 
-没有从 `~/.dsh` 抄到默认 model 时，默认模型是内置的 `deepseek-official/deepseek-flash`，需要 `DEEPSEEK_API_KEY`（进程环境、`~/.ov-superagent/secrets.env` 或 `ovsa dsh model key set`）。`OV_SUPERAGENT_DSH_EFFORT` 设置新实例的初始 effort，默认 `high`；`OV_SUPERAGENT_DSH_START_TIMEOUT_MS` 放宽启动超时（默认 30 秒）。两者都只从进程环境读取。
+默认模型是内置的 `deepseek-official/deepseek-flash`，需要 `DEEPSEEK_API_KEY`（进程环境、`~/.ov-superagent/secrets.env` 或 `ovsa dsh model key set`）。`OV_SUPERAGENT_DSH_EFFORT` 设置新实例的初始 effort，默认 `high`；`OV_SUPERAGENT_DSH_START_TIMEOUT_MS` 放宽启动超时（默认 30 秒）。两者都只从进程环境读取。
 
 ## 什么时候生效
 

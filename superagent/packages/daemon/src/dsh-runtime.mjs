@@ -7,6 +7,7 @@ import { dshRolePatch } from './dsh-presets.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { parse, stringify } from 'yaml';
 import { fileURLToPath } from 'node:url';
 import { sanitizeAgentChildEnv } from './process-utils.mjs';
 import { preparePrivateDirectory } from './private-temp.mjs';
@@ -242,6 +243,25 @@ export function prepareDshEnvironment(dataDir, { dshHomeMode = 'isolated', homeD
     agents: dshHomeMode === DSH_HOME_SHARED ? agents : preparePrivateDirectory(agents),
     run: preparePrivateDirectory(path.join(root, 'run')),
   };
+}
+
+// An instance with no DSH setup of its own takes the owner's model routes,
+// default model and keys from `~/.dsh`, once. Returns the default model's row.
+export function copyHostDshConfig({ dataDir, dshHomeMode }) {
+  const host = path.join(dshHostHome(), '.dsh');
+  const settings = dshProfilePatchPath({ dataDir, dshHomeMode });
+  const credentials = path.join(dshHomePath({ dataDir, mode: dshHomeMode }), '.credentials.yaml');
+  const read = file => (fs.existsSync(file) ? parse(fs.readFileSync(file, 'utf8'), { logLevel: 'error' }) : null);
+  if (dshHomeMode === DSH_HOME_SHARED || process.env.DEEPSEEK_API_KEY
+    || fs.existsSync(credentials) || read(settings)?.length) return null;
+  const rows = (read(path.join(host, 'cordis.patch.yml')) ?? [])
+    .filter(row => ['llm-pi-ai', 'agent-default-model'].includes(row.id));
+  if (!rows.length) return null;
+  const refs = read(path.join(host, '.credentials.yaml'))?.refs ?? {};
+  fs.mkdirSync(path.dirname(settings), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(credentials, stringify({ version: 1, refs }), { mode: 0o600 });
+  fs.writeFileSync(settings, stringify(rows), { mode: 0o600 });
+  return rows.find(row => row.id === 'agent-default-model')?.config ?? null;
 }
 
 export function sanitizeDshEnv(environment, {

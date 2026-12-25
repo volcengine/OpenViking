@@ -3,7 +3,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { cognitionHistoryPrefix } from './cognition.mjs';
-import { adoptHostDshConfig } from './dsh-host-config.mjs';
+import { copyHostDshConfig } from './dsh-runtime.mjs';
 import { createRuntimeFactories } from './runtime-factory.mjs';
 import { metadataTag, receiptIds, withReceiptIds } from './runtime-input.mjs';
 import { docCommentNotice } from './conversation-policy.mjs';
@@ -189,22 +189,6 @@ export class AgentRuntime {
     return source.backend;
   }
 
-  // An empty instance DSH home takes the owner's `~/.dsh` model setup before DSH
-  // starts there. Its default model becomes the instance's, unless the caller or
-  // the manifest names one. A failed copy never blocks the start.
-  _adoptHostDshConfig(runtime, keepModel) {
-    if (runtime !== 'dsh') return;
-    try {
-      const adopted = adoptHostDshConfig(this.config);
-      if (!adopted) return;
-      const { model, effort, providers } = adopted;
-      if (model && !keepModel) this.store.setRuntimeSettings(runtime, { model, effort: effort || undefined });
-      this.logger.info('dsh_host_config_adopted', { providers: providers.join(', '), model });
-    } catch (error) {
-      this.logger.warn('dsh_host_config_adopt_failed', { error: error.message });
-    }
-  }
-
   _authorityChanged(cognition) {
     this.revision += 1;
     try {
@@ -287,7 +271,6 @@ export class AgentRuntime {
       commitConfiguredModel();
       return;
     }
-    this._adoptHostDshConfig(this.runtime, explicitConfiguredModel);
     this.backend = this._instantiate(this.runtime, {
       // A manifest that names only the runtime (`"model": "dsh"`) leaves the
       // route to that runtime's own default, so startup may adopt a servable one
@@ -881,9 +864,16 @@ export class AgentRuntime {
       if (persistPreference) await this.persistRuntimePreference?.(definition.id);
       return { runtimeChanged: false, runtime: this.runtime, model: this.model, unchanged: true };
     }
+    if (definition.id === 'dsh') {
+      try {
+        const copied = copyHostDshConfig(this.config);
+        if (copied?.model) this.store.setRuntimeSettings('dsh', { model: `${copied.provider}/${copied.model}`, effort: copied.reasoningEffort });
+      } catch (error) {
+        // A YAML error quotes the file, which may hold a key.
+        this.logger.warn('dsh_host_config_copy_failed', { code: error.code });
+      }
+    }
     const initial = resolveRuntimeModelTarget(this.config.initialModel || '');
-    this._adoptHostDshConfig(definition.id, requestedModel !== undefined
-      || (initial.runtime === definition.id && selectorNamesModel(this.config.initialModel)));
     const model = canonicalRuntimeModel(definition.id, requestedModel
       ?? this.store.getSetting?.(`${definition.id}_model`)
       ?? (initial.runtime === definition.id ? initial.model : definition.defaultModel));
