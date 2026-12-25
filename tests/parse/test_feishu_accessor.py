@@ -71,8 +71,10 @@ def _docx_mention_response(employees, abnormals=()):
 def test_docx_mentions_parse_with_import_identity(monkeypatch):
     from lark_oapi import AccessTokenType, HttpMethod
 
+    from openviking.parse.accessors import feishu_accessor
     from openviking.parse.accessors.feishu_retry import feishu_execution_scope
 
+    feishu_accessor._MENTION_LABEL_CACHE.clear()
     accessor = FeishuAccessor()._new_operation(
         "https://example.feishu.cn/docx/doc",
         config=FeishuConfig(app_id="test-app", app_secret="test-secret"),
@@ -115,11 +117,14 @@ def test_docx_mentions_parse_with_import_identity(monkeypatch):
 
     with feishu_execution_scope():
         markdown, title = accessor._parse_docx("doc", None)
+        accessor._parse_docx("doc", None)
 
     assert title == "@张三（ou0@corp.example）"
     assert markdown.startswith(f"# {title}\n\n{title}")
     assert "@张三（ou1@example.com）" in markdown
     assert "@ou2" in markdown
+    assert request.call_count == 2
+    assert request.call_args_list[1].args[0].body["employee_ids"] == ["ou2"]
 
 
 @pytest.mark.parametrize("failure", ["http", "oauth"])

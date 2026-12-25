@@ -17,7 +17,9 @@ import mimetypes
 import re
 import shutil
 import tempfile
+import threading
 import zipfile
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
@@ -67,7 +69,36 @@ _FEISHU_PERMISSION_DENIED_CODES = {
 _FEISHU_NOT_FOUND_CODES = {91402, 95006, 95007, 3410003}
 _MAX_MEDIA_DOWNLOAD_CONTEXTS = 8
 _FEISHU_EMPLOYEE_BATCH_SIZE = 100
+_MENTION_LABEL_CACHE_MAXSIZE = 2048
 _DEFAULT_MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024
+
+
+class _MentionLabelLRU:
+    def __init__(self, maxsize: int):
+        self._maxsize = maxsize
+        self._items: "OrderedDict[Tuple[str, str, str], str]" = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, key: Tuple[str, str, str]) -> Optional[str]:
+        with self._lock:
+            value = self._items.get(key)
+            if value is not None:
+                self._items.move_to_end(key)
+            return value
+
+    def set(self, key: Tuple[str, str, str], value: str) -> None:
+        with self._lock:
+            self._items[key] = value
+            self._items.move_to_end(key)
+            if len(self._items) > self._maxsize:
+                self._items.popitem(last=False)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+
+
+_MENTION_LABEL_CACHE = _MentionLabelLRU(_MENTION_LABEL_CACHE_MAXSIZE)
 
 
 _FEISHU_DOC_PATH_TYPES = {
@@ -2898,6 +2929,20 @@ class FeishuAccessor(DataAccessor):
 
         labels: Dict[str, str] = {}
         pending = list(user_ids)
+        cache_prefix = None
+        if not feishu_access_token:
+            try:
+                credentials = self._require_session().application_credentials()
+                cache_prefix = (self._get_config().domain, credentials.app_id)
+            except Exception:
+                cache_prefix = None
+        if cache_prefix is not None:
+            for user_id in list(pending):
+                label = _MENTION_LABEL_CACHE.get(cache_prefix + (user_id,))
+                if label is not None:
+                    labels[user_id] = label
+            if labels:
+                pending = [user_id for user_id in pending if user_id not in labels]
         for offset in range(0, len(pending), _FEISHU_EMPLOYEE_BATCH_SIZE):
             batch = pending[offset : offset + _FEISHU_EMPLOYEE_BATCH_SIZE]
             http_status = error_code = None
@@ -2993,7 +3038,10 @@ class FeishuAccessor(DataAccessor):
                         ),
                         "",
                     )
-                    labels[user_id] = self._format_docx_mention(user_id, name, email)
+                    label = self._format_docx_mention(user_id, name, email)
+                    labels[user_id] = label
+                    if cache_prefix is not None and (name or email):
+                        _MENTION_LABEL_CACHE.set(cache_prefix + (user_id,), label)
             except Exception as exc:
                 logger.info(
                     "Feishu employee lookup failed; preserving unresolved mention IDs",
@@ -3002,7 +3050,7 @@ class FeishuAccessor(DataAccessor):
                         "http_status_code": http_status,
                         "error_code": error_code,
                         "resolved_count": len(labels),
-                        "unresolved_count": len(pending) - len(labels),
+                        "unresolved_count": len(user_ids) - len(labels),
                         "degraded": True,
                     },
                 )
