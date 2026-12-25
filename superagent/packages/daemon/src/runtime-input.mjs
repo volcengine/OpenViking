@@ -380,7 +380,12 @@ export class ContextPadding {
   }
 
   next(scope, reliableCompactionEvents, now = Date.now()) {
-    const active = now - this.recent.get(scope) < CONTEXT_IDLE_MS;
+    // Refresh insertion order so expiry only scans the oldest entries.
+    for (const [key, at] of this.recent) {
+      if (now - at < CONTEXT_IDLE_MS) break;
+      this.recent.delete(key);
+    }
+    const active = this.recent.delete(scope);
     const continuous = this.previous === scope;
     this.recent.set(scope, now);
     this.previous = scope;

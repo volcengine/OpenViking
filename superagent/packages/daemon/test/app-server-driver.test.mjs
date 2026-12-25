@@ -301,6 +301,20 @@ describe('app-server driver: a turn', () => {
     assert.equal(compactions(), 2);
   });
 
+  it('accepts both compaction protocols across turns on one connection', async () => {
+    for (const createDriver of [createCodexDriver, createTraexDriver]) {
+      const { driver, cli, seen, turn } = await liveTurn({ createDriver });
+      const item = { type: 'contextCompaction', id: 'c1' };
+      await cli.notify('item/completed', { threadId: 'th-1', turnId: 'turn-1', item });
+      await cli.notify(...completed('turn-1'));
+      driver.prompt('next', turn);
+      await cli.answer(cli.calls('turn/start')[1], { turn: { id: 'turn-2' } });
+      await cli.notify(...completed('turn-2'));
+      await cli.notify('thread/compacted', { threadId: 'th-1', turnId: 'turn-2' });
+      assert.equal(names(seen).filter(name => name === 'contextCompacted').length, 2);
+    }
+  });
+
   it('reports reasoning, each message, tools with their label and server, and the last call\'s usage', async () => {
     const { cli, seen } = await liveTurn();
     seen.length = 0;

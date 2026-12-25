@@ -301,11 +301,12 @@ export class Harness {
     this.store.setListen(candidates.map((row) => row.seq), 'held');
     const batch = waiting.filter((row) => row.listen === 'pending').map((row) => ({ event: row, inbound: row, facts: this.facts(row) }));
     if (trigger) batch.push(trigger);
+    const inputs = batch.map((item) => item.inbound);
     let released = 0;
     for (const [index, { event, inbound, facts }] of batch.entries()) {
       if (this.isStopping()) break;
       released += this.store.setListen([inbound.seq], null);
-      await this.deliver(event, inbound, facts, { context: index === 0, batch: batch.map((item) => item.inbound) });
+      await this.deliver(event, inbound, facts, index === 0 ? { batch: inputs } : { context: false });
     }
     if (released) this.logger.info('event_listen', { scopeRef: opaqueRef(scope), released });
   }

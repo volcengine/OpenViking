@@ -195,7 +195,7 @@ describe('listen gate in the harness', () => {
   it('pads only on return or after 30 minutes, keeping held lines as increments', async (t) => {
     let clock = Date.now();
     t.mock.method(Date, 'now', () => clock);
-    const { delivered, receive } = setup(t, { listen: { '*': 'mention' } });
+    const { delivered, receive, harness } = setup(t, { listen: { '*': 'mention' } });
     const wake = async (messageId, chatId = 'oc_a') => {
       await receive(group({ chatId, messageId, content: 'Vika 看看' }));
       assert.equal(msgs(delivered).at(-1), messageId);
@@ -209,20 +209,25 @@ describe('listen gate in the harness', () => {
     assert.deepEqual(await wake('a8'), ['a_held', 'a7']);
     clock += 30 * 60_000 - 1;
     assert.deepEqual(await wake('a9'), []);
+    clock += 1;
+    assert.deepEqual(await wake('a9b'), []);
+    assert.equal(harness.contextPadding.recent.size, 1, 'only the refreshed scope survives expiry');
     clock += 29 * 60_000;
     await receive(group({ chatId: 'oc_a', messageId: 'a_quiet', content: '午饭吃啥' }));
     clock += 60_000;
-    assert.deepEqual(await wake('a10'), ['a_held', 'a7', 'a8', 'a9', 'a_quiet']);
+    assert.deepEqual(await wake('a10'), ['a7', 'a8', 'a9', 'a9b', 'a_quiet']);
   });
 
   it('includes held discussion between pending and wake lines once in the first context block', async (t) => {
-    const { delivered, receive } = setup(t, { listen: { '*': 'mention', keywords: ['发版'] } });
+    const { delivered, receive, harness } = setup(t, { listen: { '*': 'mention', keywords: ['发版'] } });
+    const deliver = t.mock.method(harness, 'deliver');
     const say = (messageId, content) => receive(group({ messageId, content }));
     await say('start', 'Vika 开始');
     await say('before', '确认时间');
     await say('pending', '发版进度');
     await say('between', '周五上线');
     await say('wake', 'Vika 哪天？');
+    assert.deepEqual(deliver.mock.calls.slice(-2).map(call => call.arguments[3].batch?.length), [2, undefined]);
     await say('later', 'Vika 确认？');
     assert.deepEqual(msgs(delivered), ['start', 'pending', 'wake', 'later']);
     assert.equal(contextBlocks(delivered), 1);
