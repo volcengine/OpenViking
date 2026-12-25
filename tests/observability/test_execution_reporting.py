@@ -2,17 +2,24 @@
 # SPDX-License-Identifier: AGPL-3.0
 from types import SimpleNamespace
 
+import pytest
+
 from openviking.models.embedder import volcengine_embedders as ark
 from openviking.models.vlm.backends.volcengine_vlm import VolcEngineVLM
 from openviking.observability import events
 from openviking.observability.reporting import runtime
 
 
-def test_one_record_per_call_and_no_invented_legacy_calls(monkeypatch):
+@pytest.fixture
+def rows(monkeypatch):
     rows = []
     bus = events.ObservabilityEventBus()
     monkeypatch.setattr(events, "_GLOBAL_EVENT_BUS", bus)
     bus.register("dashboard", runtime.make_subscriber(SimpleNamespace(report=rows.append), {}))
+    return rows
+
+
+def test_one_record_per_call_and_no_invented_legacy_calls(monkeypatch, rows):
     vlm = VolcEngineVLM({"api_key": "unused", "model": "ep-test", "cost_bearer": "customer"})
     for cached in (0, None):
         usage = SimpleNamespace(
@@ -60,3 +67,20 @@ def test_broken_enrichment_preserves_legacy_event(monkeypatch):
     publish = runtime.make_subscriber(SimpleNamespace(report=rows.append), {})
     publish(events.ObservabilityEvent(event_name="vlm.call", payload={"prompt_tokens": 7}))
     assert len(rows) == 1 and rows[0]["prompt_tokens"] == 7 and rows[0]["call_count"] == 1
+
+
+def test_ark_channels_preserve_missing_usage_on_failure(monkeypatch, rows):
+    monkeypatch.setattr(ark, "_create_sync_ark", lambda _: None)
+    for cls in (ark.VolcengineSparseEmbedder, ark.VolcengineHybridEmbedder):
+        embedder = cls("ep-test", api_key="unused")
+        ark._update_embedding_token_usage(
+            embedder, SimpleNamespace(usage={"prompt_tokens": 0}), duration_seconds=0.1
+        )
+        ark._record_failed_embedding_call(embedder, duration_seconds=0.1, error=TimeoutError())
+        success, failure = rows[-2:]
+        assert success["channel"] == failure["channel"] == "endpoint"
+        assert success["input_status"] == "complete" and failure["input_status"] == "missing"
+        assert failure["prompt_tokens"] == 0 and failure["call_count"] == 1
+    vlm = VolcEngineVLM({"api_key": "unused", "api_base": "https://example.org/api/plan/v3"})
+    vlm.record_failed_call(duration_seconds=0.1, error=TimeoutError())
+    assert rows[-1]["channel"] == "agent_plan" and rows[-1]["input_status"] == "missing"

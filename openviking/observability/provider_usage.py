@@ -3,11 +3,36 @@
 """Extract scalar provider facts at the existing token accounting boundary."""
 
 
-def _field(obj, key):
+def _field(obj, key, default=None):
     try:
-        return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+        return obj.get(key, default) if isinstance(obj, dict) else getattr(obj, key, default)
     except Exception:
+        return default
+
+
+def _ark_channel(client):
+    if _field(client, "provider") != "volcengine":
         return None
+    # An explicit None or "" selects the Ark SDK default. An unreadable field does not.
+    base = _field(client, "api_base", default=...)
+    if base is None or (type(base) is str and not base):
+        return "endpoint"
+    if type(base) is str:
+        path = base.split("?", 1)[0].rstrip("/")
+        for suffix, channel in (
+            ("/api/plan/v3", "agent_plan"),
+            ("/api/coding/v3", "coding_plan"),
+            ("/api/v3", "endpoint"),
+        ):
+            if path.endswith(suffix):
+                return channel
+    return None
+
+
+def failure_facts(client):
+    # An explicit missing input prevents the legacy embedding zero from becoming usage.
+    channel = _ark_channel(client)
+    return {"channel": channel, "input": None} if channel else None
 
 
 def _measure(client, response):
@@ -20,18 +45,8 @@ def _measure(client, response):
         "input": _field(usage, "input_tokens" if media else "prompt_tokens"),
         "cached": _field(details, "cached_tokens"),
     }
-    if _field(client, "provider") == "volcengine":
-        base = _field(client, "api_base")
-        if type(base) is str:
-            path = base.split("?", 1)[0].rstrip("/")
-            for suffix, channel in (
-                ("/api/plan/v3", "agent_plan"),
-                ("/api/coding/v3", "coding_plan"),
-                ("/api/v3", "endpoint"),
-            ):
-                if path.endswith(suffix):
-                    facts["channel"] = channel
-                    break
+    if channel := _ark_channel(client):
+        facts["channel"] = channel
     # A missing echo may use the literal, versioned model sent to Ark.
     # Never replace a returned alias or infer it from today's dashboard config.
     if facts["model"] is None and _field(client, "provider") == "volcengine":

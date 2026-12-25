@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, List, Literal, Optional, Union
 
 from openviking.models.model_error import chat_finish_error, model_error_kind
-from openviking.observability.provider_usage import missing_usage, provider_facts
+from openviking.observability.provider_usage import failure_facts, missing_usage, provider_facts
 from openviking.telemetry import tracer
 from openviking.utils.exceptions import AllCredentialsFailedError
 from openviking.utils.model_retry import (
@@ -359,6 +359,7 @@ class VLMBase(ABC):
             root_context = get_root_observability_context()
             VLMEventDataSource.record_call(
                 provider=str(self.provider),
+                provider_usage=failure_facts(self),
                 model_name=str(self.model or "unknown"),
                 duration_seconds=max(float(duration_seconds), 0.0),
                 prompt_tokens=None,

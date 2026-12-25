@@ -2,8 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0
 import base64
 import json
+from types import SimpleNamespace
 
-from openviking_gateway.host_metrics import HEADER
+from openviking_gateway.host_metrics import HEADER, Observation, facts
+
+
+def test_budget_skip_is_distinct_from_an_empty_recall():
+    for reason, expected in (("budget", "skipped"), ("empty", "empty")):
+        record = SimpleNamespace(metrics={"recall_reason": reason, "recall_count": 0})
+        assert facts(record, Observation(None, None))["recall_outcome"] == expected
 
 
 async def test_request_observation_preserves_gateway_outcome(tmp_path, gateway_backend, capsys):

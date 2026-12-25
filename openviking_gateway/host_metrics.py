@@ -105,7 +105,7 @@ def facts(record, state):
             outcome = "timeout"
         elif "recall_failed" in m.get("degradations", ()):
             outcome = "error"
-        elif reason in (None, "disabled"):
+        elif reason in (None, "disabled", "budget"):
             outcome = "skipped"
         out.update(recall_count=count, recall_outcome=outcome)
     if m.get("session") and m.get("session_source") in ("header", "reply_match", "new"):
