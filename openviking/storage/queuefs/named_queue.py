@@ -272,9 +272,14 @@ class NamedQueue:
         if result.outcome is ProcessOutcome.RETRY:
             if not msg_id:
                 return
-            # Keep the delivery in processing during backoff so no worker can reclaim it yet.
-            await asyncio.sleep(1.0)
-            await self.retry(msg_id)
+
+            async def retry_after_backoff() -> None:
+                # Keep the delivery in processing until its backoff and retry write finish.
+                await asyncio.sleep(1.0)
+                await self.retry(msg_id)
+
+            # Shutdown cancellation must not strand a delivery owned by a live backend.
+            await run_to_completion(retry_after_backoff)
         else:
             await self.ack(msg_id, message)
 
