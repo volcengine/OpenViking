@@ -291,8 +291,12 @@ function fakeCodexSource(dir, { behavior, failBlob, workerProfile }) {
       if (msg.method === 'turn/start') {
         const text = msg.params.input.map((part) => part.text).join('');
         fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'turn/start', text, pid: process.pid }) + '\\n');
-        send({ id: msg.id, result: {} });
         const turnId = 'turn-' + (++turnSeq);
+        if (BEHAVIOR === 'reject-second' && turnSeq === 2) {
+          send({ id: msg.id, error: { code: -32600, message: 'temporary start failure' } });
+          return;
+        }
+        send({ id: msg.id, result: {} });
         turnTexts.set(turnId, text);
         send({ method: 'turn/started', params: { turn: { id: turnId } } });
         if (BEHAVIOR === 'compact' && turnSeq === 2) {
@@ -300,7 +304,7 @@ function fakeCodexSource(dir, { behavior, failBlob, workerProfile }) {
         }
         if (BEHAVIOR === 'complete') {
           send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } });
-        } else if (BEHAVIOR === 'silent' || BEHAVIOR === 'compact' || BEHAVIOR === 'reply') {
+        } else if (BEHAVIOR === 'silent' || BEHAVIOR === 'reject-second' || BEHAVIOR === 'compact' || BEHAVIOR === 'reply') {
           const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
           const target = [...text.matchAll(/ message_id=(\\S+)/g)].at(-1)?.[1];
           const done = () => send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } });

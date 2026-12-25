@@ -381,6 +381,8 @@ export class PersonalAgentDaemon {
         // A turn that ended leaves no OnIt behind, whatever it delivered, and
         // no repeated calls counted toward the loop breaker.
         onTurnFailed: (info) => {
+          // Routing advanced the history cursor even if the CLI refused the prompt.
+          this.harness?.contextPadding.reset();
           this.actions.resetLoopGuard();
           void this.actions.clearTemporaryReactions('turn_end', this.keepReactions());
           this.tasks?.routerTurnEnded({ receiptIds: info?.receiptIds, ok: false });

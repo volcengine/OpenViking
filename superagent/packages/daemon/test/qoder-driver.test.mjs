@@ -253,12 +253,14 @@ describe('qoder driver', () => {
 
   it('reports the current session compact boundary without forwarding the summary', async () => {
     const { driver, feed, seen } = await opened();
-    driver.prompt('hello', { acknowledged() {}, ended() {} });
     const boundary = { type: 'system', subtype: 'compact_boundary', session_id: 'sid-1' };
     await feed({ ...boundary, session_id: 'other' });
     await feed({ ...boundary, agent_id: 'child' });
     await feed({ ...boundary, subtype: 'status', status: 'compacting' });
     assert.ok(!seen.some(([name]) => name === 'contextCompacted'));
+    await feed(boundary);
+    assert.deepEqual(seen.pop(), ['contextCompacted', undefined]);
+    driver.prompt('hello', { acknowledged() {}, ended() {} });
     await feed(boundary);
     assert.deepEqual(seen.at(-1), ['contextCompacted', undefined]);
   });

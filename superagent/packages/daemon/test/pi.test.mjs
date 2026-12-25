@@ -499,6 +499,12 @@ describe('Pi runtime: turns', () => {
     assert.equal(rows.length, 1);
     assert.equal(rows[0].inboundSeq, 7);
     assert.deepEqual(rows[0].metadata, { runtime: 'pi' });
+    child.feed({ type: 'compaction_end', result: { summary: 'private text' } });
+    assert.equal(compactions, 2);
+    const idle = store.activities.at(-1);
+    assert.equal(idle.kind, 'agent.context_compacted');
+    assert.equal(idle.inboundSeq, undefined);
+    assert.deepEqual(idle.metadata, { runtime: 'pi' });
     await agent.stop();
   });
 

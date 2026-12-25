@@ -175,6 +175,12 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
       if (update.sessionUpdate === 'user_message_chunk' || update.sessionUpdate === 'agent_message_chunk') {
         link.replay.messages += 1;
       }
+    } else if (update.sessionUpdate === 'compaction_update') {
+      // Completion patches can outlive a prompt. Ignore replay and repeated IDs.
+      const { compactionId, status } = update;
+      if (!link.compactions || status !== 'completed' || !compactionId || link.compactions.has(compactionId)) return;
+      link.compactions.add(compactionId);
+      host.contextCompacted();
     } else if (link.turn) {
       onTurnUpdate(link.turn, update);
     }
@@ -203,12 +209,7 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
   function onTurnUpdate(turn, update) {
     const kind = update.sessionUpdate;
     if (TURN_UPDATE_KINDS.has(kind)) turn.handle.acknowledged();
-    if (kind === 'compaction_update') {
-      // ACP updates are upserts. Ignore repeated completion patches and summary chunks.
-      if (update.status !== 'completed' || !update.compactionId || turn.compactions.has(update.compactionId)) return;
-      turn.compactions.add(update.compactionId);
-      host.contextCompacted();
-    } else if (kind === 'agent_thought_chunk') {
+    if (kind === 'agent_thought_chunk') {
       host.modelWorking(true);
     } else if (kind === 'agent_message_chunk') {
       host.modelWorking(true);
@@ -328,7 +329,8 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
     listModels: async () => null,
 
     prompt(body, handle) {
-      link.turn = { handle, prompts: [], tools: new Map(), compactions: new Set(), closingText: '', output: {} };
+      link.compactions = new Set();
+      link.turn = { handle, prompts: [], tools: new Map(), closingText: '', output: {} };
       writePrompt(body, null);
     },
 

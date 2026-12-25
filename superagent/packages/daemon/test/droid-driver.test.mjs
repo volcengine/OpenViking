@@ -192,6 +192,10 @@ describe('Droid driver: the messages of a turn', () => {
     assert.ok(!names(seen).includes('contextCompacted'));
     await cli.notify(event);
     assert.deepEqual(seen.at(-1), ['contextCompacted', undefined]);
+    await cli.notify(completed(messages(cli)[0].messageId));
+    assert.equal(names(seen).at(-1), 'ended');
+    await cli.notify({ ...event, summaryId: 'after-idle' });
+    assert.deepEqual(seen.at(-1), ['contextCompacted', undefined]);
   });
 
   it('a prompt is acknowledged once queued, and its turn ends at the completion naming its message, not at a stale one', async () => {

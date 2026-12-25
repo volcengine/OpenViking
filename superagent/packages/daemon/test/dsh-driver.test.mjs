@@ -86,6 +86,10 @@ test('DSH closes failed compactions too, but only success resets history', async
   assert.ok(!f.seen.some(([name]) => name === 'contextCompacted'));
   f.event('compaction/end', { compactionId: 'done' });
   assert.deepEqual(f.seen.at(-1), ['contextCompacted', undefined]);
+  await f.idle();
+  assert.equal(f.seen.at(-1)[0], 'end');
+  f.event('compaction/end', { compactionId: 'after-idle' });
+  assert.deepEqual(f.seen.at(-1), ['contextCompacted', undefined]);
 });
 
 test('consumption before ACK is recognized; turn/end alone does not finish', async t => {

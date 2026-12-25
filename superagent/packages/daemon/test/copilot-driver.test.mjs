@@ -343,6 +343,12 @@ describe('Copilot driver: the sends of a turn', () => {
     assert.ok(!names(seen).includes('contextCompacted'));
     await cli.send(cli.event('session.compaction_complete', { success: true, summaryContent: 'private' }));
     assert.deepEqual(seen.at(-1), ['contextCompacted', undefined]);
+    await cli.send(cli.event('session.idle'));
+    assert.equal(names(seen).at(-1), 'ended');
+    await cli.send(other, cli.event('session.compaction_complete', { success: false }));
+    assert.equal(names(seen).at(-1), 'ended');
+    await cli.send(cli.event('session.compaction_complete', { success: true }));
+    assert.deepEqual(seen.at(-1), ['contextCompacted', undefined]);
   });
 
   it('usage: each model call\'s input is the context so far; its output adds up over the turn', async () => {

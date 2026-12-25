@@ -887,10 +887,12 @@ export class SessionRuntime {
       // (text): a whole message of the model's, from a CLI that does not
       // stream it; a note row of its own.
       note: inTurn((text) => this.telemetry.note(text)),
-      contextCompacted: inTurn(() => {
+      // Background compaction can finish after the turn is idle.
+      contextCompacted: () => {
+        if (!this._connected()) return;
         if (this.callbacks.onContextCompacted) this._notify('onContextCompacted');
         this.telemetry.contextCompacted();
-      }),
+      },
       // (text): one finished block of the model's reasoning; '' when the CLI
       // only says that there was one.
       thinking: inTurn((text) => this.telemetry.thinking(text)),

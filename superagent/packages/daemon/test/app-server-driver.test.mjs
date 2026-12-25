@@ -294,6 +294,19 @@ describe('app-server driver: a turn', () => {
     assert.deepEqual(seen, [['contextCompacted', undefined]]);
   });
 
+  it('accepts a late compaction only for the last completed turn and only once', async () => {
+    const { cli, seen } = await liveTurn();
+    await cli.notify(...completed('turn-1'));
+    seen.length = 0;
+    const params = { threadId: 'th-1', turnId: 'turn-1' };
+    await cli.notify('thread/compacted', { ...params, turnId: 'old' });
+    await cli.notify('thread/compacted', { ...params, threadId: 'old' });
+    assert.deepEqual(seen, []);
+    await cli.notify('item/completed', { ...params, item: { type: 'contextCompaction', id: 'c' } });
+    await cli.notify('thread/compacted', params);
+    assert.deepEqual(seen, [['contextCompacted', undefined]]);
+  });
+
   it('reports a completed compaction once, ignoring stale turns and failed items', async () => {
     const { cli, seen } = await liveTurn();
     seen.length = 0;

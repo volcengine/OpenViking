@@ -293,7 +293,7 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
     } else if (type === 'command_lifecycle') {
       messageLifecycle(attached, message);
     } else if (type === 'system' && message.subtype === 'compact_boundary') {
-      if (attached.turn && !message.agent_id && !message.parent_tool_use_id
+      if (!message.agent_id && !message.parent_tool_use_id
         && (message.session_id === attached.sessionId || message.session_id === attached.launched.sessionId)) {
         host.contextCompacted();
       }

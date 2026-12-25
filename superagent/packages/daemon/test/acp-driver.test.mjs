@@ -356,6 +356,12 @@ describe('ACP driver: the prompts of a turn', () => {
       await cli.update(update);
       await cli.update({ ...update, summary: [{ type: 'text', text: 'private' }] });
       assert.deepEqual(seen.filter(([name]) => name === 'contextCompacted'), [['contextCompacted', undefined]]);
+      await cli.answer(cli.calls('session/prompt')[0], endTurn);
+      assert.equal(names(seen).at(-1), 'ended');
+      await cli.update(update);
+      assert.equal(names(seen).at(-1), 'ended');
+      await cli.update({ ...update, compactionId: 'background' });
+      assert.deepEqual(seen.at(-1), ['contextCompacted', undefined]);
     });
   }
 
