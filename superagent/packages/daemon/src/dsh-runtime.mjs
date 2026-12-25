@@ -256,8 +256,9 @@ export function copyHostDshConfig({ dataDir, dshHomeMode }) {
     || fs.existsSync(credentials) || read(settings)?.length) return null;
   const rows = (read(path.join(host, 'cordis.patch.yml')) ?? [])
     .filter(row => ['llm-pi-ai', 'agent-default-model'].includes(row.id));
-  if (!rows.length) return null;
   const refs = read(path.join(host, '.credentials.yaml'))?.refs ?? {};
+  // The built-in route needs no row, only its key.
+  if (!rows.length && !refs.DEEPSEEK_API_KEY) return null;
   fs.mkdirSync(path.dirname(settings), { recursive: true, mode: 0o700 });
   fs.writeFileSync(credentials, stringify({ version: 1, refs }), { mode: 0o600 });
   fs.writeFileSync(settings, stringify(rows), { mode: 0o600 });
