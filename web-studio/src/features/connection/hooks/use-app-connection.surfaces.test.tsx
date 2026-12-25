@@ -4,6 +4,7 @@ import {
   useAppConnection,
 } from '#/features/connection/hooks/use-app-connection'
 import type { ConnectionProfiles } from '#/features/connection/lib/profiles'
+import * as storage from '#/features/connection/lib/credential-storage'
 import { ovClient } from '#/shared/api/ov-client/index'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
@@ -20,6 +21,7 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => mocks.path,
 }))
 vi.mock('#/features/connection/lib/credential-storage', () => ({
+  CREDENTIAL_SLOTS: ['ov_console_connection', 'ov_console_connection_profiles'],
   readCredentialStorage: (key: string) => localStorage.getItem(key),
   writeCredentialStorage: (
     key: string,
@@ -326,3 +328,42 @@ it('persists removal of a workbench-only user without switching the active profi
   expect(api.connection).toMatchObject(base)
   expect(JSON.parse(catalog()!).profiles[1].workbenchIdentity).toBeUndefined()
 })
+
+it.each([false, true])(
+  'preserves identities saved in another window during deletion (active target: %s)',
+  async (active) => {
+    const target = { ...base, ...bob }
+    const carol = { ...base, userId: 'carol', apiKey: 'carol-key' }
+    const local = active ? target : base
+    const other = active ? carol : target
+    const slot = 'ov_console_connection'
+    function save(connection: typeof base, identities: (typeof base)[]) {
+      localStorage.setItem(
+        'ov_console_connection_profiles',
+        JSON.stringify({
+          activeId: 'main',
+          profiles: [{ id: 'main', name: 'OV', connection, identities }],
+        }),
+      )
+      localStorage.setItem(slot, JSON.stringify(connection))
+    }
+    save(local, [target])
+    mocks.path = '/admin/users'
+    render(tree())
+    await settled('root')
+    save(other, [carol, target])
+    vi.spyOn(storage, 'readCredentialStorage').mockReturnValueOnce(
+      JSON.stringify(local),
+    )
+    act(() => api.forgetDeletedUser(target))
+    vi.restoreAllMocks()
+    expect
+      .soft(JSON.parse(localStorage.getItem(slot)!))
+      .toMatchObject(active ? carol : cleared)
+    expect.soft(JSON.parse(catalog()!).profiles[0]).toMatchObject({
+      connection: active ? carol : cleared,
+      identities: [{ apiKey: carol.apiKey }],
+    })
+    expect(catalog()).not.toContain(bob.apiKey)
+  },
+)

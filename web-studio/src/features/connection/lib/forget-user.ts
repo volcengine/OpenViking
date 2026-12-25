@@ -1,3 +1,6 @@
+import { CREDENTIAL_SLOTS } from './credential-storage'
+import type { SlotMerger, writeCredentialStorage } from './credential-storage'
+import { parseProfilesRecord } from './profiles'
 import type { ConnectionProfiles } from './profiles'
 import type { ConnectionDraft } from './types'
 import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
@@ -19,7 +22,7 @@ function service({ baseUrl, serviceSelection }: Stored) {
 // Only keys known to belong to the deleted user may also be removed
 // from an Admin field. The key and its owner can live in different profiles.
 export function forgetUser(
-  current: ConnectionProfiles,
+  snapshot: ConnectionProfiles,
   active: ConnectionDraft,
   fallback: Stored,
   target: ConnectionDraft,
@@ -39,11 +42,6 @@ export function forgetUser(
   }
   collect(active)
   collect(fallback)
-  for (const p of current.profiles) {
-    collect(p.connection)
-    if (p.workbenchIdentity) collect(p.connection, p.workbenchIdentity)
-    for (const id of p.identities ?? []) collect(id)
-  }
   function clean<T extends Stored>(c: T): T {
     const data = matches(c)
     const admin =
@@ -55,31 +53,72 @@ export function forgetUser(
       ...(admin ? { adminApiKey: '' } : {}),
     }
   }
-  const changed: string[] = []
-  const profiles = current.profiles.map((p) => {
-    const connection = clean(p.connection)
-    const reset =
-      p.workbenchIdentity && matches(p.connection, p.workbenchIdentity)
-    const identities = p.identities?.filter((i) => !matches(i))
-    if (
-      connection === p.connection &&
-      !reset &&
-      identities?.length === p.identities?.length
-    )
-      return p
-    // A workbench-only removal also needs to replace the saved profile.
-    changed.push(p.id)
-    return {
-      ...p,
-      connection,
-      identities,
-      workbenchIdentity: reset ? undefined : p.workbenchIdentity,
+  function cleanCatalog(current: ConnectionProfiles) {
+    for (const p of current.profiles) {
+      collect(p.connection)
+      if (p.workbenchIdentity) collect(p.connection, p.workbenchIdentity)
+      for (const id of p.identities ?? []) collect(id)
     }
-  })
+    const profiles = current.profiles.map((p) => {
+      const connection = clean(p.connection)
+      const reset =
+        p.workbenchIdentity && matches(p.connection, p.workbenchIdentity)
+      const identities = p.identities?.filter((i) => !matches(i))
+      if (
+        connection === p.connection &&
+        !reset &&
+        identities?.length === p.identities?.length
+      )
+        return p
+      return {
+        ...p,
+        connection,
+        identities,
+        workbenchIdentity: reset ? undefined : p.workbenchIdentity,
+      }
+    })
+    return profiles.some((p, i) => p !== current.profiles[i])
+      ? { ...current, profiles }
+      : current
+  }
+  const catalog = cleanCatalog(snapshot)
+  const backup = clean(fallback)
   return {
-    catalog: { ...current, profiles },
-    changed,
+    catalog,
     active: clean(active),
-    fallback: clean(fallback),
+    fallback: backup,
+    persist(write: typeof writeCredentialStorage) {
+      const [connectionSlot, profilesSlot] = CREDENTIAL_SLOTS
+      function save(
+        slot: (typeof CREDENTIAL_SLOTS)[number],
+        value: object,
+        merge: SlotMerger,
+      ) {
+        try {
+          write(slot, JSON.stringify(value), merge)
+        } catch {
+          // Storage reports failures. Still attempt the other slot.
+        }
+      }
+      // Clean the latest catalog first so its keys also identify reused Admin keys.
+      save(profilesSlot, catalog, (stored, incoming) => {
+        const latest = parseProfilesRecord(stored)
+        if (!latest) return stored ?? incoming
+        const next = cleanCatalog(latest)
+        return next === latest ? stored! : JSON.stringify(next)
+      })
+      save(connectionSlot, backup, (stored, incoming) => {
+        if (!stored) return incoming
+        try {
+          const latest: unknown = JSON.parse(stored)
+          if (!latest || typeof latest !== 'object') return stored
+          collect(latest)
+          const next = clean(latest)
+          return next === latest ? stored : JSON.stringify(next)
+        } catch {
+          return stored
+        }
+      })
+    },
   }
 }

@@ -190,7 +190,9 @@ export function connectionProfileFingerprint(
   ])
 }
 
-function parseProfilesRecord(raw: string | null): ConnectionProfiles | null {
+export function parseProfilesRecord(
+  raw: string | null,
+): ConnectionProfiles | null {
   if (!raw) return null
   try {
     const value: unknown = JSON.parse(raw)

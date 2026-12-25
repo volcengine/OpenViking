@@ -376,7 +376,6 @@ it('removes only the matching service and account, including rotated and trusted
     ],
   }
   const next = forgetUser(current, alice, rotated, bob)
-  expect(next.changed).toEqual(['a', 'b'])
   expect(next.active).toBe(alice)
   expect(next.fallback).toEqual({ ...rotated, userId: '', apiKey: '' })
   const saved = next.catalog.profiles
@@ -389,8 +388,8 @@ it('removes only the matching service and account, including rotated and trusted
       .filter((i) => i.accountId === alice.accountId)
       .map((i) => i.userId),
   ).toEqual(['alice'])
-  expect(forgetUser(next.catalog, alice, next.fallback, bob).changed).toEqual(
-    [],
+  expect(forgetUser(next.catalog, alice, next.fallback, bob).catalog).toBe(
+    next.catalog,
   )
 })
 it.each(['current', 'workbench', 'history', 'fallback'])(

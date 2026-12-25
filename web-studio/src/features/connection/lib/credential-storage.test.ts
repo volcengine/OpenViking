@@ -216,39 +216,62 @@ describe('automatic credential encryption', () => {
   })
 })
 
-it('keeps both profile IDs and clears both encrypted slots after reload', async () => {
-  const { open } = await fixture()
-  const bob = {
-    baseUrl: 'https://studio.test',
-    serviceSelection: 'opensource' as const,
-    accountId: 'team',
-    userId: 'bob',
-    apiKey: 'old',
-    adminApiKey: 'root',
-  }
-  const profiles = ['old', 'rotated'].map((id) => ({
-    id,
-    name: id,
-    connection: { ...bob, apiKey: id },
-  }))
-  const original = { activeId: 'rotated', profiles }
-  const store = open()
-  await store.initialize()
-  store.write(profilesSlot, JSON.stringify(original))
-  store.write(connectionSlot, JSON.stringify(bob))
-  const next = forgetUser(original, bob, bob, bob)
-  store.write(profilesSlot, JSON.stringify(next.catalog), (raw, value) =>
-    mergeConnectionProfiles(raw, value, next.changed),
-  )
-  store.write(connectionSlot, JSON.stringify(next.fallback))
-  await store.flush()
-  const restored = open()
-  await restored.initialize()
-  const saved = restored.read(profilesSlot)!
-  const clean = { ...bob, userId: '', apiKey: '' }
-  expect(JSON.parse(restored.read(connectionSlot)!)).toEqual(clean)
-  expect(JSON.parse(mergeConnectionProfiles(saved, saved, []))).toEqual({
-    ...original,
-    profiles: profiles.map((p) => ({ ...p, connection: clean })),
-  })
-})
+it.each([false, true])(
+  'cleans encrypted slots after another window saves (replaced fallback: %s)',
+  async (replaced) => {
+    const { open } = await fixture()
+    const bob = {
+      baseUrl: 'https://studio.test',
+      serviceSelection: 'opensource' as const,
+      accountId: 'team',
+      userId: 'bob',
+      apiKey: 'old',
+      adminApiKey: 'root',
+    }
+    const profiles = ['old', 'rotated'].map((id) => ({
+      id,
+      name: id,
+      connection: { ...bob, apiKey: id },
+    }))
+    const original = { activeId: 'rotated', profiles }
+    const store = open()
+    await store.initialize()
+    store.write(profilesSlot, JSON.stringify(original))
+    store.write(connectionSlot, JSON.stringify(bob))
+    await store.flush()
+    const other = open()
+    await other.initialize()
+    const carol = { ...bob, userId: 'carol', apiKey: 'new' }
+    const latest = {
+      id: 'third',
+      name: 'Third',
+      connection: carol,
+      identities: [bob],
+    }
+    other.write(
+      profilesSlot,
+      JSON.stringify({ ...original, profiles: [...profiles, latest] }),
+    )
+    other.write(
+      connectionSlot,
+      JSON.stringify(replaced ? { ...carol, adminApiKey: 'rotated' } : bob),
+    )
+    await other.flush()
+    forgetUser(original, bob, bob, bob).persist(store.write.bind(store))
+    await store.flush()
+    const restored = open()
+    await restored.initialize()
+    const saved = restored.read(profilesSlot)!
+    const clean = { ...bob, userId: '', apiKey: '' }
+    expect(JSON.parse(restored.read(connectionSlot)!)).toEqual(
+      replaced ? { ...carol, adminApiKey: '' } : clean,
+    )
+    expect(JSON.parse(mergeConnectionProfiles(saved, saved, []))).toEqual({
+      ...original,
+      profiles: [
+        ...profiles.map((p) => ({ ...p, connection: clean })),
+        { ...latest, identities: [] },
+      ],
+    })
+  },
+)

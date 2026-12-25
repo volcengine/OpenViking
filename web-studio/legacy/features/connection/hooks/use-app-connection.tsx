@@ -1,3 +1,4 @@
+import { writeCredentialStorage } from '#legacy/features/connection/lib/credential-storage'
 import { forgetUser } from '#/features/connection/lib/forget-user'
 import {
   rememberSurface,
@@ -313,11 +314,14 @@ export function AppConnectionProvider({
     openConnectionSettings()
   })
 
+  // Deletion already persisted both slots against their latest contents.
+  const cleanedConnection = React.useRef<ConnectionDraft | null>(null)
   React.useEffect(() => {
+    if (connection === cleanedConnection.current) {
+      cleanedConnection.current = null
+      return
+    }
     persistConnection(connection)
-  }, [connection])
-
-  React.useEffect(() => {
     storeProfiles(updateActiveProfile(profilesRef.current!, connection))
   }, [connection, storeProfiles])
 
@@ -741,16 +745,16 @@ export function AppConnectionProvider({
         const current = profilesRef.current!
         const fallback = readStoredConnection()
         const next = forgetUser(current, live.current, fallback, target)
-        if (next.fallback !== fallback) persistConnection(next.fallback)
-        if (next.changed.length) {
+        next.persist(writeCredentialStorage)
+        if (next.catalog !== current) {
           profilesRef.current = next.catalog
           setProfileState(next.catalog)
-          persistConnectionProfiles(next.catalog, next.changed)
         }
         if (next.active !== live.current) {
           connectionGenerationRef.current++
           queryClient.clear()
           setGeneratedCredential(null)
+          cleanedConnection.current = next.active
           setConnection(next.active)
         }
       },
