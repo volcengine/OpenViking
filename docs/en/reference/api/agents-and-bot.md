@@ -178,7 +178,7 @@ curl "http://localhost:1933/api/v1/compile/config?compile_name=research-summary"
 }
 ```
 
-**Response fields**: `task_first_create_time` is fixed on creation; `last_run_time` tracks the newest accepted run; `last_task_id` and `last_task_status` are the ID and status of that run (each is `null` before the first run or if missing from a legacy configuration); `last_triggered_slot` / `next_triggered_slot` apply to scheduled runs only (`next_triggered_slot` is `null` when disabled). Returns `404 NOT_FOUND` if absent.
+**Response fields**: `task_first_create_time` is fixed on creation; `last_run_time` tracks the newest accepted run; `last_task_id` and `last_task_status` are the ID and status of that run (status values are `queued` / `running` / `committing` / `completed` / `failed` / `cancelled`; each is `null` before the first run or if missing from a legacy configuration); `last_triggered_slot` / `next_triggered_slot` apply to scheduled runs only (`next_triggered_slot` is `null` when disabled). Returns `404 NOT_FOUND` if absent.
 **SDK**: HTTP only.
 
 ### Update Compile Configuration

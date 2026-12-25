@@ -178,7 +178,7 @@ curl "http://localhost:1933/api/v1/compile/config?compile_name=research-summary"
 }
 ```
 
-**返回字段**：`task_first_create_time` 创建后不变；`last_run_time` 记录最近一次受理运行时间；`last_task_id` 和 `last_task_status` 分别记录最近一次受理的任务 ID 和运行状态（尚未运行或存量配置未记录时，对应字段返回 `null`）；`last_triggered_slot` / `next_triggered_slot` 仅用于定时调度（停用时 `next_triggered_slot` 为 `null`）。配置不存在返回 `404 NOT_FOUND`。
+**返回字段**：`task_first_create_time` 创建后不变；`last_run_time` 记录最近一次受理运行时间；`last_task_id` 和 `last_task_status` 分别记录最近一次受理的任务 ID 和运行状态（取值为 `queued` / `running` / `committing` / `completed` / `failed` / `cancelled`，尚未运行或存量配置未记录时，对应字段返回 `null`）；`last_triggered_slot` / `next_triggered_slot` 仅用于定时调度（停用时 `next_triggered_slot` 为 `null`）。配置不存在返回 `404 NOT_FOUND`。
 **SDK**：仅 HTTP。
 
 ### 更新 Compile 配置
