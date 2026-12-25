@@ -437,7 +437,7 @@ function runtimeCompletionSection(runtime) {
 }
 
 // The owner's and the requester's preferences from OpenViking (ov-recall.mjs),
-// read again for every worker turn. The router sees them after each line. For
+// read again for every worker turn. The router binds them per input line. For
 // the worker they come at the end of each turn input, outside the cached
 // fixed policy. Policy priority says how to apply them independently of position.
 export function workerPreferencesContext(preferences) {
