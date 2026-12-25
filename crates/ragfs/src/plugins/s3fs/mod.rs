@@ -449,7 +449,7 @@ impl S3FileSystem {
                         remaining
                     };
                     let matches = if options.content_callbacks.is_empty() {
-                        self.grep_one_file(
+                        let read = self.grep_one_file(
                             base_path,
                             &path,
                             file_size,
@@ -458,7 +458,8 @@ impl S3FileSystem {
                             options.before_context,
                             options.after_context,
                         )
-                        .await?
+                        .await;
+                        options.read_or_skip(read)?.unwrap_or_default()
                     } else {
                         grep_file_content(self, base_path, &path, re, options, remaining).await?
                     };
@@ -973,6 +974,9 @@ impl FileSystem for S3FileSystem {
         pattern: &str,
         options: GrepOptions<'_>,
     ) -> Result<GrepResult> {
+        if let Some(matcher) = options.candidate_pattern {
+            return crate::core::filesystem::grep_candidate_file(self, path, matcher, options).await;
+        }
         let normalized = Self::normalize_path(path);
         let normalized_exclude = options.exclude_path.map(Self::normalize_path);
         let normalized_options = GrepOptions {
@@ -989,7 +993,9 @@ impl FileSystem for S3FileSystem {
             return Ok(GrepResult::new());
         }
 
-        let info = self.stat(&normalized).await?;
+        let Some(info) = options.read_or_skip(self.stat(&normalized).await)? else {
+            return Ok(GrepResult::new());
+        };
 
         let re = if options.case_insensitive {
             RegexMatcher::new_line_matcher(&format!("(?i){}", pattern))
@@ -1583,6 +1589,8 @@ mod tests {
                     }
                 } else if key.starts_with("wide/") && key.ends_with("/file.txt") {
                     ("200 OK", "miss\n".to_string())
+                } else if key == "prefix/denied" && method == "HEAD" {
+                    ("200 OK", "metadata available".into())
                 } else if key == "prefix/denied" {
                     (
                         "403 Forbidden",
@@ -1649,6 +1657,26 @@ mod tests {
             assert_eq!(result.matches[0].file, file);
             assert_eq!(requests.load(Ordering::SeqCst), expected_requests, "{pattern}");
         }
+    }
+
+    #[tokio::test]
+    async fn test_s3_grep_files_skips_failed_reads_but_not_callbacks() {
+        let (fs, _) = read_fixture("prefix").await;
+        let fs = Arc::new(fs);
+        let paths = ["/denied".to_owned(), "/file".to_owned()];
+        assert!(fs.grep("/denied", "abc", GrepOptions::default()).await.is_err());
+        let out = fs.clone().grep_files(&paths, "abc", GrepOptions::default()).await.unwrap();
+        assert_eq!(out.files_scanned, 2);
+        assert_eq!(out.result.matches.len(), 1);
+        assert_eq!(out.result.matches[0].file, "/file");
+
+        let fail: crate::core::types::GrepContentCallback =
+            Arc::new(|_, _| Err(Error::PermissionDenied("callback failed".into())));
+        let result = fs.grep_files(&paths, "abc", GrepOptions {
+            content_callbacks: &[fail],
+            ..GrepOptions::default()
+        }).await;
+        assert!(matches!(result, Err(Error::PermissionDenied(message)) if message == "callback failed"));
     }
 
     /// Verify the HTTP default depth needs one flat LIST for 100 shallow directories.
