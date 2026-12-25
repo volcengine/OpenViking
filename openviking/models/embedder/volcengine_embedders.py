@@ -23,6 +23,7 @@ from openviking.models.network import (
     create_optional_sync_httpx_client,
 )
 from openviking.observability.context import get_root_observability_context
+from openviking.observability.provider_usage import missing_usage
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
 from openviking.utils.model_retry import extract_metric_error_code
@@ -39,7 +40,7 @@ def _update_embedding_token_usage(embedder, response, *, duration_seconds: float
     """Report Ark usage consistently for dense, sparse and hybrid embedders."""
     usage = getattr(response, "usage", None)
     if not usage:
-        embedder.record_missing_usage(response)
+        missing_usage(embedder, response, duration_seconds=duration_seconds, embedding=True)
         return
 
     def _usage_value(key: str, default: int = 0) -> int:

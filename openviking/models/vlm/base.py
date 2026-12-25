@@ -419,7 +419,7 @@ class VLMBase(ABC):
         elif error:
             self.record_failed_call(duration_seconds=duration_seconds, error=error)
         else:
-            missing_usage(self, response)
+            missing_usage(self, response, duration_seconds=duration_seconds)
         if error:
             raise error
 

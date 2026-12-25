@@ -13,7 +13,7 @@ def test_one_record_per_call_and_no_invented_legacy_calls(monkeypatch):
     bus = events.ObservabilityEventBus()
     monkeypatch.setattr(events, "_GLOBAL_EVENT_BUS", bus)
     bus.register("dashboard", runtime.make_subscriber(SimpleNamespace(report=rows.append), {}))
-    vlm = VolcEngineVLM({"api_key": "unused", "model": "ep-test"})
+    vlm = VolcEngineVLM({"api_key": "unused", "model": "ep-test", "cost_bearer": "customer"})
     for cached in (0, None):
         usage = SimpleNamespace(
             prompt_tokens=7,
@@ -24,20 +24,29 @@ def test_one_record_per_call_and_no_invented_legacy_calls(monkeypatch):
     vlm._handle_chat_completion(SimpleNamespace(usage=None), 0.1)
     monkeypatch.setattr(ark, "_create_sync_ark", lambda _: None)
     embedder = ark.VolcengineDenseEmbedder("ep-test", api_key="unused", dimension=2)
+    embedder.cost_bearer = "ov"
     embedder._update_telemetry_token_usage(
         SimpleNamespace(usage={"prompt_tokens": 5}, model="embed-261201"), duration_seconds=0.1
+    )
+    embedder._update_telemetry_token_usage(
+        SimpleNamespace(usage=None, model="embed-261201"), duration_seconds=0.1
     )
     assert [r["event_name"] for r in rows] == [
         "vlm_call",
         "vlm_call",
         "model_execution_usage",
         "embedding_call",
+        "model_execution_usage",
     ]
     assert rows[0]["model_id"] == "model-261201" and rows[0]["cached_input_tokens"] == 0
     assert rows[1]["cache_status"] == "missing" and "cached_input_tokens" not in rows[1]
-    assert "call_count" not in rows[2] and rows[2]["input_status"] == "missing"
+    for row, payer in ((rows[2], "customer"), (rows[4], "ov")):
+        assert "call_count" not in row and row["input_status"] == "missing"
+        assert row["cost_bearer"] == payer and row["model_name"] == "ep-test"
+        assert row["duration_ms"] == 100
+    assert "model_id" not in rows[2] and rows[4]["model_id"] == "embed-261201"
     assert rows[3]["model_id"] == "embed-261201" and rows[3]["channel"] == "endpoint"
-    assert len({r["execution_id"] for r in rows}) == 4
+    assert len({r["execution_id"] for r in rows}) == len(rows)
     assert sum(r.get("call_count", 0) for r in rows) == 3
 
 

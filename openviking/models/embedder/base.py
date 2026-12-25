@@ -339,12 +339,6 @@ class EmbedderBase(ABC):
             return 0.0
         return max(time.monotonic() - self._active_call_started_at, 0.0)
 
-    def record_missing_usage(self, response: Any) -> None:
-        """An unmeasured response from a provider with no legacy call counter."""
-        from openviking.observability.provider_usage import missing_usage
-
-        missing_usage(self, response, embedding=True)
-
     def record_call_without_usage(self) -> None:
         """Record a successful provider call whose response omitted token usage."""
         self.update_token_usage(

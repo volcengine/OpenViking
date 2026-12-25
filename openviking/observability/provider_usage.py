@@ -55,16 +55,22 @@ def provider_facts(client, response):
         return None
 
 
-def missing_usage(client, response, *, embedding=False):
+def missing_usage(client, response, *, duration_seconds, embedding=False):
     """Report an unmeasured response without incrementing any legacy counter."""
     try:
         from openviking.observability.events import try_publish_event
 
+        model = _field(client, "model_name" if embedding else "model")
+        if not model and not embedding:
+            model = _field(client, "_default_usage_model")
         try_publish_event(
             "embedding.usage_missing" if embedding else "vlm.usage_missing",
             {
                 "provider": _field(client, "provider"),
                 "account_id": _field(client, "_account_id"),
+                "cost_bearer": _field(client, "cost_bearer"),
+                "model_name": model if isinstance(model, str) else None,
+                "duration_seconds": duration_seconds,
                 "provider_usage": provider_facts(client, response),
             },
         )
