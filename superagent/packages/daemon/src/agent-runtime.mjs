@@ -3,7 +3,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { cognitionHistoryPrefix } from './cognition.mjs';
-import { copyHostDshConfig } from './dsh-runtime.mjs';
+import { dshDefaultModel } from './dsh-config.mjs';
 import { createRuntimeFactories } from './runtime-factory.mjs';
 import { metadataTag, receiptIds, withReceiptIds } from './runtime-input.mjs';
 import { docCommentNotice } from './conversation-policy.mjs';
@@ -864,30 +864,15 @@ export class AgentRuntime {
       if (persistPreference) await this.persistRuntimePreference?.(definition.id);
       return { runtimeChanged: false, runtime: this.runtime, model: this.model, unchanged: true };
     }
-    let copied = null;
-    if (definition.id === 'dsh') {
-      try { copied = copyHostDshConfig(this.config); } catch (error) {
-        // A YAML error quotes the file, which may hold a key.
-        this.logger.warn('dsh_host_config_copy_failed', { code: error.code });
-      }
-    }
     const initial = resolveRuntimeModelTarget(this.config.initialModel || '');
-    // The copied default model yields to one the caller or the manifest names.
-    // It reaches the store only when the switch commits.
-    const adopted = requestedModel === undefined && copied?.model
-      && !(initial.runtime === 'dsh' && selectorNamesModel(this.config.initialModel)) ? copied : null;
-    const model = canonicalRuntimeModel(definition.id, requestedModel ?? adopted?.model
-      ?? this.store.getSetting?.(`${definition.id}_model`)
+    const stored = this.store.getSetting?.(`${definition.id}_model`);
+    // An instance that never chose a DSH model starts on the owner's own default.
+    const own = definition.id === 'dsh' && (requestedModel ?? stored) == null
+      && !(initial.runtime === 'dsh' && selectorNamesModel(this.config.initialModel)) ? dshDefaultModel(this.config) : null;
+    const model = canonicalRuntimeModel(definition.id, requestedModel ?? stored ?? own?.model
       ?? (initial.runtime === definition.id ? initial.model : definition.defaultModel));
-    try {
-      return await this._hardSwitch({ runtime: definition.id, model, canonical: model || definition.canonicalDefault,
-        effort: adopted?.effort,
-        allowModelFallback: allowModelFallback || requestedModel === undefined, persistPreference, resumeInterrupted });
-    } catch (error) {
-      // Left in place, the copy would keep the next switch from adopting the model.
-      if (this.runtime !== definition.id) copied?.discard();
-      throw error;
-    }
+    return this._hardSwitch({ runtime: definition.id, model, canonical: model || definition.canonicalDefault,
+      effort: own?.effort, allowModelFallback: allowModelFallback || requestedModel === undefined, persistPreference, resumeInterrupted });
   }
 
   async _hardSwitch(target) {

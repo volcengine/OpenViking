@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parse } from 'yaml';
 
 export const DSH_HOME_ISOLATED = 'isolated';
 export const DSH_HOME_SHARED = 'shared';
@@ -31,6 +32,26 @@ export function dshAgentsHomePath({ dataDir, mode = DSH_HOME_ISOLATED, homeDir =
   if (dshHomeMode(mode) === DSH_HOME_SHARED) return path.join(homeDir, '.agents');
   if (typeof dataDir !== 'string' || !dataDir) throw new Error('dsh dataDir is required');
   return path.join(dataDir, 'dsh', 'agents');
+}
+
+// The rows of one DSH patch document; none when it is missing or unreadable,
+// which DSH itself reports. A `!!js` value, which only DSH can evaluate, is
+// kept as an object so it never passes for a plain string.
+export function dshPatchRows(file) {
+  try {
+    const rows = parse(fs.readFileSync(file, 'utf8'), {
+      logLevel: 'silent', customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: js => ({ js }) }],
+    });
+    return Array.isArray(rows) ? rows : [];
+  } catch { return []; }
+}
+
+// The default model the owner set in DSH itself, for an instance with none.
+export function dshDefaultModel({ dataDir, dshHomeMode: mode, homeDir = dshHostHome() }) {
+  const { provider, model, reasoningEffort: effort } = dshPatchRows(path.join(dshHomePath({ dataDir, mode, homeDir }), 'cordis.patch.yml'))
+    .find(row => row?.id === 'agent-default-model' && !row.disabled)?.config ?? {};
+  if (typeof provider !== 'string' || typeof model !== 'string') return null;
+  return { model: `${provider}/${model}`, effort: typeof effort === 'string' ? effort : undefined };
 }
 
 export const DSH_SKILL_ROOTS = Object.freeze([

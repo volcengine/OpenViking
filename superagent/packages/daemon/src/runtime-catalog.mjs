@@ -224,11 +224,9 @@ export const RUNTIME_CATALOG = Object.freeze({
   }),
   dsh: runtimeDefinition({
     id: 'dsh',
-    // OpenViking SuperAgent gives DSH a private DSH_HOME (`<dataDir>/dsh/home`) and its own
-    // `--patch` overlay, so the runtime never reads the owner's `~/.dsh`
-    // plugins, skills or credentials. That is config-home isolation: the flags
-    // only select the profile and the patch file.
-    ovIsolation: 'config-home',
+    // DSH reads the owner's `~/.dsh` unless the instance chose its own home;
+    // the `--patch` overlay switches OpenViking's rows off (dshIsolationRows).
+    ovIsolation: 'launch-args',
     aliases: ['dsh', 'deepseek-harness'],
     directAliases: ['dsh', 'deepseek-harness'],
     // A bare `dsh` selector must resolve to a model the runtime can apply: an

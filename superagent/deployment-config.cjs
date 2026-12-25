@@ -568,7 +568,7 @@ function parseAgent(value, index, ignored) {
   if (dshVersion !== null && !dshVersions.some(row => row.version === dshVersion)) {
     throw new Error(`${label}.dshVersion is not a tested DSH version in this release`);
   }
-  const dshHomeMode = value.dshHomeMode ?? 'isolated';
+  const dshHomeMode = value.dshHomeMode ?? (dshVersion ? 'isolated' : 'shared');
   if (!['isolated', 'shared'].includes(dshHomeMode)) {
     throw new Error(`${label}.dshHomeMode must be isolated or shared`);
   }

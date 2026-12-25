@@ -107,6 +107,7 @@ export function createCliFixture(tests, { instances = ['qa'] } = {}) {
       workspace,
       ovConfig,
       model: 'dsh',
+      dshHomeMode: 'isolated',
     };
   });
   const manifestPath = path.join(root, 'config.json');

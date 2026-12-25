@@ -7,7 +7,6 @@ import { dshRolePatch } from './dsh-presets.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isMap, isSeq, parse, parseDocument, stringify } from 'yaml';
 import { fileURLToPath } from 'node:url';
 import { sanitizeAgentChildEnv } from './process-utils.mjs';
 import { preparePrivateDirectory } from './private-temp.mjs';
@@ -59,7 +58,11 @@ export function dshProfilePatchPath({ dataDir, dshHomeMode = 'isolated', homeDir
  */
 export function dshProfilePatchHash({ dataDir, dshHomeMode = 'isolated', homeDir } = {}) {
   try {
-    return createHash('sha256').update(fs.readFileSync(dshProfilePatchPath({ dataDir, dshHomeMode, homeDir }))).digest('hex');
+    const hash = createHash('sha256').update(fs.readFileSync(dshProfilePatchPath({ dataDir, dshHomeMode, homeDir })));
+    // DSH's own settings live in the home patch, which it layers on top.
+    const homePatch = path.join(dshHomePath({ dataDir, mode: dshHomeMode, homeDir }), 'cordis.patch.yml');
+    if (fs.existsSync(homePatch)) hash.update(fs.readFileSync(homePatch));
+    return hash.digest('hex');
   } catch {
     return null;
   }
@@ -242,46 +245,6 @@ export function prepareDshEnvironment(dataDir, { dshHomeMode = 'isolated', homeD
     home: dshHomeMode === DSH_HOME_SHARED ? home : preparePrivateDirectory(home),
     agents: dshHomeMode === DSH_HOME_SHARED ? agents : preparePrivateDirectory(agents),
     run: preparePrivateDirectory(path.join(root, 'run')),
-  };
-}
-
-// An instance with no DSH setup of its own takes the owner's model routes,
-// default model and keys from `~/.dsh`, once. `discard` undoes the copy.
-export function copyHostDshConfig({ dataDir, dshHomeMode }) {
-  const host = path.join(dshHostHome(), '.dsh');
-  const settings = dshProfilePatchPath({ dataDir, dshHomeMode });
-  const credentials = path.join(dshHomePath({ dataDir, mode: dshHomeMode }), '.credentials.yaml');
-  const read = file => (fs.existsSync(file) ? parse(fs.readFileSync(file, 'utf8'), { logLevel: 'error' }) : null);
-  if (dshHomeMode === DSH_HOME_SHARED || process.env.DEEPSEEK_API_KEY
-    || fs.existsSync(credentials) || read(settings)?.length) return null;
-  const patch = path.join(host, 'cordis.patch.yml');
-  // Edited as a document: `parse` would turn DSH's `!!js` values into strings.
-  const document = parseDocument(fs.existsSync(patch) ? fs.readFileSync(patch, 'utf8') : '', { logLevel: 'error' });
-  if (document.errors.length || (document.contents && !isSeq(document.contents))) {
-    throw Object.assign(new Error('the host DSH patch is not a list'), { code: 'DSH_HOST_CONFIG_INVALID' });
-  }
-  const rows = (document.contents?.items ?? [])
-    .filter(row => isMap(row) && ['llm-pi-ai', 'agent-default-model'].includes(row.get('id')));
-  document.contents = document.createNode(rows);
-  // Only the keys those routes name, and the built-in route's, which needs no row.
-  const routes = document.toJS().flatMap(row => Object.values(row.config?.providers ?? {}));
-  const names = ['DEEPSEEK_API_KEY', ...routes.map(route => route?.apiKeyEnv)];
-  const refs = Object.fromEntries(Object.entries(read(path.join(host, '.credentials.yaml'))?.refs ?? {})
-    .filter(([name]) => names.includes(name)));
-  if (!rows.length && !refs.DEEPSEEK_API_KEY) return null;
-  const copy = String(document);
-  fs.mkdirSync(path.dirname(settings), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(credentials, stringify({ version: 1, refs }), { mode: 0o600 });
-  fs.writeFileSync(settings, copy, { mode: 0o600 });
-  const row = rows.find(item => item.get('id') === 'agent-default-model' && !item.get('disabled'));
-  // A tagged value is an expression only DSH can evaluate.
-  const [provider, model, effort] = ['provider', 'model', 'reasoningEffort'].map((key) => {
-    const node = row?.getIn(['config', key], true);
-    return node?.tag ? undefined : node?.value;
-  });
-  return {
-    ...(provider && model ? { model: `${provider}/${model}`, effort } : {}),
-    discard: () => [credentials, settings].forEach(file => fs.rmSync(file, { force: true })),
   };
 }
 

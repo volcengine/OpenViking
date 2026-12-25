@@ -328,8 +328,8 @@ function initialState({ id, env, homeDir, current, runtimes, kept }) {
     dshModel: null,
     dshHomeRoute: null,
     dshProbedHome: null,
-    dshHomeMode: current?.dshHomeMode === DSH_HOME_SHARED ? DSH_HOME_SHARED : 'isolated',
-    dshSkillRoots: [...(current?.dshSkillRoots ?? defaultDshSkillRoots(current?.dshHomeMode))],
+    dshHomeMode: current?.dshHomeMode ?? DSH_HOME_SHARED,
+    dshSkillRoots: [...(current?.dshSkillRoots ?? defaultDshSkillRoots(current?.dshHomeMode ?? DSH_HOME_SHARED))],
     switches: Object.fromEntries(Object.keys(SWITCH_DEFAULTS).map((key) => [key, current?.[key] ?? SWITCH_DEFAULTS[key]])),
     // The default listen level, listen.json's "*". A new instance's follows
     // its role (newListenLevel); `listenWas` is what an existing one had.
@@ -463,7 +463,6 @@ async function seedSoul({ prompter, soul }, { role, configPath, uri, agentName }
 
 async function askRuntime(ctx, state) {
   const { prompter, runtimes, kept } = ctx;
-  const previousRuntime = state.runtime;
   const choices = [...(kept ? [kept] : []), ...runtimes];
   state.runtime = await prompter.select(t('Agent 运行时', 'Agent runtime'), choices.map((runtime) => ({
     label: runtime.label, value: runtime,
@@ -475,7 +474,7 @@ async function askRuntime(ctx, state) {
       `${state.runtime.label} cannot run now: ${state.runtime.note || 'not installed, not logged in, or no model is available'}. Nothing was saved; fix this and run setup again.`,
     ));
   }
-  if (await askDshConfig(ctx, state) === false) { state.runtime = previousRuntime; return; }
+  await askDshConfig(ctx, state);
   // DSH cannot serve a turn without a route: guide the operator into adding one
   // instead of saving an instance whose runtime has nothing to run.
   await ensureDshModel(ctx, state);
@@ -484,20 +483,16 @@ async function askRuntime(ctx, state) {
 async function askDshConfig({ prompter, homeDir }, state) {
   if (state.runtime?.id !== 'dsh') return;
   const before = state.dshHomeMode;
-  // New setup always owns an independent SDK profile. Existing shared
-  // manifests remain readable until the operator edits this setting.
-  const mode = 'isolated';
-  if (before === DSH_HOME_SHARED && !await prompter.confirm(t(
-    '迁移到实例独立 DSH 配置？不会复制共享凭据，需要验证独立目录的模型。取消则保持现有配置。',
-    'Migrate to independent DSH configuration? Shared credentials are not copied; the independent model must be validated. Cancel keeps current settings.'), false)) return false;
+  const mode = await prompter.select(t('DSH 配置', 'DSH configuration'), [
+    { label: t('共享：直接用本机的 ~/.dsh', 'Shared: use this machine’s ~/.dsh'), value: DSH_HOME_SHARED },
+    { label: t('独立：这个实例自己的配置', 'Independent: this instance’s own configuration'), value: 'isolated' },
+  ], { initial: before === DSH_HOME_SHARED ? 0 : 1 });
   if (mode !== before) {
     state.dshHomeMode = mode;
     state.dshSkillRoots = defaultDshSkillRoots(mode);
     state.dshHomeRoute = null;
     state.dshProbedHome = null;
     state.runtime = { ...state.runtime, model: 'dsh', route: '', probedHome: null, kept: false };
-    prompter.info(t('DSH 配置改为实例独立目录；请配置该目录的 model route，原共享配置保留。',
-      'DSH now uses this instance’s independent directory; configure its model route. The old shared configuration is kept.'));
   }
   const choices = dshSkillRootChoices(mode).map((id) => {
     const [directory] = dshSkillDirectories({
@@ -506,8 +501,8 @@ async function askDshConfig({ prompter, homeDir }, state) {
     return { label: shortenHome(directory, homeDir), value: id };
   });
   state.dshSkillRoots = await prompter.multiselect(
-    t('启用哪些技能目录（独立 6 个；未勾选的不生效）',
-      'Which skill directories are enabled (6 isolated; unchecked roots stay off)'),
+    t('启用哪些技能目录（未勾选的不生效）',
+      'Which skill directories are enabled (unchecked roots stay off)'),
     choices,
     { initial: choices.map((choice, index) => state.dshSkillRoots.includes(choice.value) ? index : -1).filter(index => index >= 0), min: 0,
       label: t('DSH 技能目录', 'DSH skill directories') },
@@ -989,7 +984,7 @@ const SETTINGS = [
   { key: 'runtime', label: () => t('Agent 运行时', 'Agent runtime'), ask: askRuntime,
     shown: (state) => `${state.runtime.kept ? state.runtime.model : state.runtime.label}${state.dshModel ? t('（保存时加 model route）', ' (adds a model route on save)') : ''}` },
   { key: 'dshConfig', label: () => t('DSH 配置与技能', 'DSH configuration & skills'),
-    ask: async (ctx, state) => { if (await askDshConfig(ctx, state) !== false) await ensureDshModel(ctx, state); },
+    ask: async (ctx, state) => { await askDshConfig(ctx, state); await ensureDshModel(ctx, state); },
     shown: (state) => state.runtime?.id === 'dsh'
       ? `${state.dshHomeMode === DSH_HOME_SHARED ? t('共享', 'shared') : t('独立', 'isolated')} · ${state.dshSkillRoots.length}/${dshSkillRootChoices(state.dshHomeMode).length}`
       : t('仅使用 DSH 时可改', 'available when DSH is selected') },
@@ -2787,8 +2782,8 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
       : `${t('运行时：', 'Runtime: ')}${before.model} → ${after.model}`);
   }
   if (before.dshVersion && !after.dshVersion) changes.push(t(`DSH：托管 ${before.dshVersion} → 本机 dsh`, `DSH: managed ${before.dshVersion} → local dsh`));
-  const beforeDshMode = before.dshHomeMode ?? 'isolated';
-  const afterDshMode = after.dshHomeMode ?? 'isolated';
+  const beforeDshMode = before.dshHomeMode ?? DSH_HOME_SHARED;
+  const afterDshMode = after.dshHomeMode ?? DSH_HOME_SHARED;
   if (beforeDshMode !== afterDshMode) {
     changes.push(`${t('DSH 配置目录：', 'DSH configuration: ')}${beforeDshMode} → ${afterDshMode}`);
   }

@@ -6,6 +6,7 @@ import { linkConfig } from './platform/index.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { dshPatchRows } from './dsh-config.mjs';
 
 // OpenViking SuperAgent owns OpenViking for the agents it runs (ov-session-context.mjs,
 // ov-recall.mjs, the Core's openviking_* tools). A runtime's own OpenViking
@@ -77,6 +78,19 @@ export const codexConfigFile = (env = process.env) =>
   path.join(env.CODEX_HOME || path.join(home(env), '.codex'), 'config.toml');
 export const traexConfigFile = (env = process.env) =>
   path.join(env.TRAE_HOME || path.join(home(env), '.trae'), 'traecli.toml');
+
+// DSH: rows for the `--patch` overlay, which DSH applies last. They disable the
+// official plugin and every row of the home's own patches that is OpenViking's
+// or an MCP server running it. A model route that mentions OpenViking stays.
+export function dshIsolationRows(dshHome) {
+  const files = ['cordis.patch.yml', path.join('profiles', 'sdk', 'cordis.patch.yml')];
+  const rows = files.flatMap((file) => dshPatchRows(path.join(dshHome, file)));
+  const ids = rows.flatMap((row) => [row, ...(Array.isArray(row?.insert) ? row.insert : [])])
+    .filter((row) => typeof row?.id === 'string' && (isOpenViking(row.id) || isOpenViking(row.name)
+      || (/dsh-mcp-client$/.test(row.name) && isOpenViking(JSON.stringify(row.config)))))
+    .map((row) => row.id);
+  return uniq(['openviking-memory-runtime', ...ids]).map((id) => ({ id, disabled: true }));
+}
 
 // Claude Code: one --settings layer that disables every OpenViking plugin the
 // user enabled (their hooks and MCP servers with them) and denies every user

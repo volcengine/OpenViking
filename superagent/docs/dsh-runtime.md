@@ -1,6 +1,6 @@
 # DeepSeek Harness runtime
 
-DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工具和投递回执驱动本机的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。它支持轮次中插话、原地打断、`/new`、`/model` 和 `/effort`。模型路由和密钥都在实例自己的 DSH home 里，由 `ovsa dsh model` 维护。
+DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工具和投递回执驱动本机的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。它支持轮次中插话、原地打断、`/new`、`/model` 和 `/effort`。模型路由和密钥都在 DSH home 里（默认 `~/.dsh`），由 `ovsa dsh model` 维护。
 
 ## 安装与选择
 
@@ -8,7 +8,7 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 - 如果新版 DSH 加载不了 OVSA 的宿主插件，启动会立刻失败，报错以 `DSH did not load the OVSA host plugin:` 开头，后面是 DSH 给出的原因和实测过的版本，不会再等满启动超时。遇到这种情况先换回其中一个，例如 `npm i -g @deepseek-ai/dsh@0.3.0-rc.4`。
 - setup 在 PATH 里找 `dsh`，也可以用 `DSH_BIN` 指定（manifest 的 `env` 或 shell 导出，shell 优先）。找不到或握手不通过时不能选 DSH。选好后用 `/runtime dsh` 也能切换。
 - 控制台保留一个独立的 DSH 配置 API（`/api/instances/<id>/dsh`），它会把固定版本下载到 `~/.ov-superagent/runtimes/dsh`，并在实例上写 `agents[].dshVersion`。之后再用 `ovsa setup` 保存这个实例会去掉 `dshVersion`，改用本机 dsh。
-- 每个实例使用独立的 DSH home（`<dataDir>/dsh/home`）。切换到 DSH 时如果这里还没有配置，会从 `~/.dsh` 抄一次 model route、默认 model 和密钥，之后互不影响。
+- 实例默认直接用本机的 `~/.dsh`（`agents[].dshHomeMode: "shared"`）：model route、默认 model、密钥、技能和其他 MCP 都和你自己用的 `dsh` 一致，改了 `~/.dsh` 下一轮生效。需要隔离时在 setup 里选“独立”（`isolated`），实例改用 `<dataDir>/dsh/home`，配置要另配。两种模式下，启动参数都会关掉 DSH 自己的 OpenViking 插件和 MCP。用 `dshVersion` 固定版本的实例总是独立的。
 
 ## 配置模型
 
@@ -23,7 +23,7 @@ ovsa dsh model --instance <实例>
 - `repair`：设置文档被改坏时恢复成最小文档，原文件先备份。
 - `import <models.json>`：一次性迁移旧版 `models.json`。
 
-模型设置写在 `<dataDir>/dsh/home/profiles/sdk/cordis.patch.yml`，密钥在同目录的 `.credentials.yaml`，都不写进 manifest。manifest 里的 model 写成 `dsh:<route>/<model>`。
+模型设置写在 `<DSH home>/profiles/sdk/cordis.patch.yml`，密钥在 `<DSH home>/.credentials.yaml`，都不写进 manifest。manifest 里的 model 写成 `dsh:<route>/<model>`。
 
 默认模型是内置的 `deepseek-official/deepseek-flash`，需要 `DEEPSEEK_API_KEY`（进程环境、`~/.ov-superagent/secrets.env` 或 `ovsa dsh model key set`）。`OV_SUPERAGENT_DSH_EFFORT` 设置新实例的初始 effort，默认 `high`；`OV_SUPERAGENT_DSH_START_TIMEOUT_MS` 放宽启动超时（默认 30 秒）。两者都只从进程环境读取。
 
@@ -39,7 +39,7 @@ ovsa dsh model --instance <实例>
 
 ## 技能目录
 
-setup 里可勾选 6 个技能根：`<workspace>/.dsh/skills`、`<projectRoot>/.agents/skills`、`<dataDir>/dsh/home/skills`、`<dataDir>/dsh/agents/skills` 默认启用，`~/.agents/skills` 和 `~/.dsh/skills` 默认不启用。技能是 `<name>/SKILL.md` 或 `<name>.md`，新技能在新会话生效。
+setup 里可勾选技能根。共享模式有 4 个，默认全部启用：`<workspace>/.dsh/skills`、`<projectRoot>/.agents/skills`、`~/.agents/skills`、`~/.dsh/skills`。独立模式再加 `<dataDir>/dsh/home/skills` 和 `<dataDir>/dsh/agents/skills`，其中 `~` 下的两个默认不启用。技能是 `<name>/SKILL.md` 或 `<name>.md`，新技能在新会话生效。
 
 ## 已知限制
 
