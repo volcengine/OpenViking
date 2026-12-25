@@ -105,6 +105,7 @@ def make_compile_tables(
         Column("task_first_create_time", timestamp, nullable=False),
         Column("last_run_time", timestamp),
         Column("last_task_id", ascii_text(68)),
+        Column("last_task_status", unicode_text(16)),
         Column("last_triggered_slot", unicode_text(40)),
         Column("next_triggered_slot", unicode_text(40)),
         Column("progress", json_type, nullable=False),

@@ -996,6 +996,7 @@ async def test_acceptance_times_are_idempotent_and_never_move_backwards(setup, r
     assert older == [runs[-1]]
     await setup.lifecycle.on_finish(first, ExternalTaskSnapshot(status="completed"))
     assert (await setup.store.get("acme", "alice", compile_name))["last_task_id"] == later.task_id
+    assert (await setup.store.get("acme", "alice", compile_name))["last_task_status"] == "queued"
 
 
 @pytest.mark.parametrize(
@@ -1052,6 +1053,7 @@ async def test_sqlite_store_upgrades_older_table_and_records_noop_reason(setup, 
             text("ALTER TABLE ov_compile_configs DROP COLUMN schedule_interval_hours")
         )
         await connection.execute(text("ALTER TABLE ov_compile_configs DROP COLUMN last_task_id"))
+        await connection.execute(text("ALTER TABLE ov_compile_configs DROP COLUMN last_task_status"))
         await connection.execute(text("ALTER TABLE ov_compile_runs DROP COLUMN noop_reason"))
     await engine.dispose()
     store = SQLiteCompileStore({"path": str(path)}, "test")
@@ -1072,6 +1074,7 @@ async def test_sqlite_store_upgrades_older_table_and_records_noop_reason(setup, 
 
     assert snapshot.status == "completed"
     assert (await lifecycle.get_config("acme", "alice", "wiki"))["last_task_id"] == task.task_id
+    assert (await lifecycle.get_config("acme", "alice", "wiki"))["last_task_status"] == "completed"
     runs = await store.list_runs("acme", "alice", "wiki", task_id=task.task_id)
     assert runs[0]["meta"]["noop_reason"] == "empty_sources"
 
@@ -1121,7 +1124,7 @@ async def test_scheduled_run_without_output_changes_preserves_manual_baseline(
     setup.fs.output_changes = [{"uri": TARGET + "/page.md", "change_type": "added"}]
     await setup.lifecycle.on_finish(first, ExternalTaskSnapshot(status="completed"))
     paths = [call.args[0] for call in setup.files.write.await_args_list]
-    assert sum(path.endswith("/state.json") for path in paths) == 2
+    assert sum(path.endswith("/state.json") for path in paths) == 5  # Four states and one baseline.
     state = await setup.store.get("acme", "alice", compile_name)
     assert state["progress"]["source_commit"] == first_plan["head"]
     setup.fs.output_changes = []
@@ -2040,6 +2043,8 @@ async def test_baseline_compensation_preserves_later_configuration(
             else:
                 record["execution_context"]["new_context"] = "preserved"
     expected = await setup.store.get("acme", "alice", name)
+    if change not in {"replacement", "deleted"}:
+        expected["last_task_status"] = "cancelled"
     if change == "unrelated":
         expected["progress"] = {}
     setup.tracker.cancelled.add(task.task_id)

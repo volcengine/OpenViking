@@ -171,20 +171,21 @@ curl "http://localhost:1933/api/v1/compile/config?compile_name=research-summary"
     "task_first_create_time": 1770000000.0,
     "last_run_time": 1770003600.0,
     "last_task_id": "cmp_0123456789abcdef",
+    "last_task_status": "completed",
     "last_triggered_slot": null,
     "next_triggered_slot": "2026-08-02T10:00+08:00"
   }
 }
 ```
 
-**返回字段**：`task_first_create_time` 创建后不变；`last_run_time` 记录最近一次受理运行时间；`last_task_id` 记录最近一次受理的任务 ID（尚未运行的配置或未记录任务 ID 的存量配置返回 `null`）；`last_triggered_slot` / `next_triggered_slot` 仅用于定时调度（停用时 `next_triggered_slot` 为 `null`）。配置不存在返回 `404 NOT_FOUND`。
+**返回字段**：`task_first_create_time` 创建后不变；`last_run_time` 记录最近一次受理运行时间；`last_task_id` 和 `last_task_status` 分别记录最近一次受理的任务 ID 和运行状态（尚未运行或存量配置未记录时，对应字段返回 `null`）；`last_triggered_slot` / `next_triggered_slot` 仅用于定时调度（停用时 `next_triggered_slot` 为 `null`）。配置不存在返回 `404 NOT_FOUND`。
 **SDK**：仅 HTTP。
 
 ### 更新 Compile 配置
 
 `POST /api/v1/compile/config/update` · 权限：`配置所属用户或已保存执行者`
 
-替换已有配置的可变字段，不触发运行，也不重置 `task_first_create_time`、`last_run_time` 和 `last_task_id`。`from`、`to`、`skill` 均未变时不重检目录权限。
+替换已有配置的可变字段，不触发运行，也不重置 `task_first_create_time`、`last_run_time`、`last_task_id` 和 `last_task_status`。`from`、`to`、`skill` 均未变时不重检目录权限。
 
 **增量基线**
 
@@ -242,6 +243,7 @@ curl -X POST http://localhost:1933/api/v1/compile/config/update \
     "task_first_create_time": 1770000000.0,
     "last_run_time": 1770003600.0,
     "last_task_id": "cmp_0123456789abcdef",
+    "last_task_status": "completed",
     "last_triggered_slot": null,
     "next_triggered_slot": null
   }
@@ -296,6 +298,7 @@ curl "http://localhost:1933/api/v1/compile/configs?scope=user&limit=20" \
         "task_first_create_time": 1770000000.0,
         "last_run_time": 1770003600.0,
         "last_task_id": "cmp_0123456789abcdef",
+        "last_task_status": "completed",
         "last_triggered_slot": null,
         "next_triggered_slot": "2026-08-02T10:00+08:00",
         "owner_user_id": "alice",

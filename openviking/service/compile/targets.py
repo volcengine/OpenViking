@@ -164,6 +164,7 @@ STATE_FIELDS = frozenset(
         "task_first_create_time",
         "last_run_time",
         "last_task_id",
+        "last_task_status",
         "last_triggered_slot",
         "next_triggered_slot",
         "progress",
@@ -207,6 +208,7 @@ def new_record(payload: Mapping[str, Any], execution_context: Optional[dict] = N
         "task_first_create_time": None,
         "last_run_time": None,
         "last_task_id": None,
+        "last_task_status": None,
         "last_triggered_slot": None,
         "next_triggered_slot": None,
         "progress": {},
@@ -536,6 +538,17 @@ class CompileStateStore:
             if changes.get("task_id", task_id) != task_id:
                 raise InvalidArgumentError("Compile run task ID cannot change")
             await self.write_json(path, run, lease)
+        # A newer submission can already be queued when this Run finishes.
+        try:
+            await self.update_config(
+                account_id,
+                owner_user_id,
+                compile_name,
+                {"last_task_status": changes["status"]},
+                expected={"last_task_id": task_id},
+            )
+        except NotFoundError:
+            pass
         return True
 
     async def delete_run(
@@ -680,6 +693,7 @@ class CompileStateStore:
         record = await self.read_json(self._record_path(account_id, owner_user_id, compile_name))
         if record is not None:
             record.setdefault("last_task_id", None)
+            record.setdefault("last_task_status", None)
         return record
 
     @asynccontextmanager
@@ -1382,6 +1396,7 @@ class CompileLifecycle:
             if initial is not None:
                 locked_record["last_run_time"] = initial["created_at"]
                 locked_record["last_task_id"] = initial["task_id"]
+                locked_record["last_task_status"] = initial["status"]
         if run is None:
             run = new_run(task, executor_user_id)
             if locked_record["last_run_time"] is None:
@@ -1400,6 +1415,7 @@ class CompileLifecycle:
         if last_time is None or (task.created_at, task.task_id) > (last_time, last_task_id):
             locked_record["last_run_time"] = task.created_at
             locked_record["last_task_id"] = task.task_id
+            locked_record["last_task_status"] = run["status"]
         return run
 
     @asynccontextmanager

@@ -23,6 +23,7 @@ CREATE TABLE `ov_compile_configs` (
     task_first_create_time DOUBLE NOT NULL,
     last_run_time DOUBLE NULL,
     last_task_id VARCHAR(68) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    last_task_status VARCHAR(16) NULL,
     last_triggered_slot VARCHAR(40) NULL,
     next_triggered_slot VARCHAR(40) NULL,
     progress JSON NOT NULL,

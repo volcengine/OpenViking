@@ -82,6 +82,13 @@ class SQLiteCompileStore(SQLCompileStore):
                             f"ALTER TABLE {self._configs.name} ADD COLUMN last_task_id VARCHAR(68)"
                         )
                     )
+                if "last_task_status" not in config_columns:
+                    await connection.execute(
+                        text(
+                            f"ALTER TABLE {self._configs.name} "
+                            "ADD COLUMN last_task_status VARCHAR(16)"
+                        )
+                    )
                 columns = await connection.execute(text(f"PRAGMA table_info({self._runs.name})"))
                 if "noop_reason" not in {row[1] for row in columns}:
                     await connection.execute(

@@ -508,6 +508,7 @@ async def test_same_name_configuration_and_runs_are_user_scoped(service, app, cl
         ]
         assert configs[0]["executor_user_id"] == actor.user.user_id
         assert configs[0]["last_task_id"] is None
+        assert configs[0]["last_task_status"] is None
         accepted = await client.post(
             "/api/v1/compile",
             json={"compile_name": name},
@@ -530,6 +531,7 @@ async def test_same_name_configuration_and_runs_are_user_scoped(service, app, cl
         assert task["status"] == run["status"] == "cancelled"
         configs = (await client.get("/api/v1/compile/configs")).json()["result"]["configs"]
         assert configs[0]["last_task_id"] == task_ids[-1]
+        assert configs[0]["last_task_status"] == "cancelled"
         assert run["finished_at"] == task["updated_at"]
         assert (await client.post(cancel_path)).status_code == 200
         assert await service.compile.get_run(name, task_ids[-1], actor) == run
@@ -1056,6 +1058,7 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert after_failure["progress"] == state_before_full["progress"]
     assert after_failure["last_run_time"] == failed.created_at
     assert after_failure["last_task_id"] == failed.task_id
+    assert after_failure["last_task_status"] == "failed"
     assert await service.fs.read(f"{TARGET}/page.md", ctx) == preserved
     assert not await service.viking_fs.exists(f"{TARGET}/partial.md", ctx=ctx)
     failed_run = await store.get_run(ctx.account_id, ctx.user.user_id, compile_name, failed.task_id)

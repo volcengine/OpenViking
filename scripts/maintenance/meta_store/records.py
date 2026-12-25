@@ -63,6 +63,7 @@ async def migrate_compile(
             raise MigrationError("Unrecognized Compile directory")
         record = await reader.read_json(folder / "state.json", account)
         record.setdefault("last_task_id", None)
+        record.setdefault("last_task_status", None)
         if record.keys() != STATE_FIELDS or (
             record["auto_update"] and record["update_schedule"] is None
         ):

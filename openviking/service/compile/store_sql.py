@@ -604,6 +604,17 @@ class SQLCompileStore:
                 _validate_id(changes["actor"], "user_id", validate_user_id)
             if values:
                 await session.execute(update(table).where(*where).values(**values))
+        # A newer submission can already be queued when this Run finishes.
+        try:
+            await self.update_config(
+                account_id,
+                owner_user_id,
+                compile_name,
+                {"last_task_status": changes["status"]},
+                expected={"last_task_id": task_id},
+            )
+        except NotFoundError:
+            pass
         return True
 
     async def delete_run(
