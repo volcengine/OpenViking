@@ -389,8 +389,9 @@ class CompileStore(Protocol):
         changes: dict,
         expected: Optional[Mapping[str, Any]] = None,
         replace: bool = False,
+        sync_status: bool = True,
     ) -> bool:
-        """Update or replace an existing run if expected fields match."""
+        """Update a matching run. Disable status sync only for metadata-only writes."""
 
     async def delete_run(
         self,
@@ -514,6 +515,7 @@ class CompileStateStore:
         changes: dict,
         expected: Optional[Mapping[str, Any]] = None,
         replace: bool = False,
+        sync_status: bool = True,
     ) -> bool:
         if replace and RUN_FIELDS - changes.keys():
             raise InvalidArgumentError("Compile run replacement requires a complete record")
@@ -538,6 +540,8 @@ class CompileStateStore:
             if changes.get("task_id", task_id) != task_id:
                 raise InvalidArgumentError("Compile run task ID cannot change")
             await self.write_json(path, run, lease)
+        if not sync_status:
+            return True
         # A newer submission can already be queued when this Run finishes.
         try:
             await self.update_config(
@@ -1036,14 +1040,19 @@ class CompileLifecycle:
                 for key, value in record.items()
                 if not same_json_value(original[key], value)
             }
+            expected_fields = changes.keys() | {"task_first_create_time"}
+            if "last_task_id" in changes:
+                # Publish the new run as a unit. The previous run can change status during enqueue.
+                changes["last_run_time"] = record["last_run_time"]
+                changes["last_task_status"] = record["last_task_status"]
+                expected_fields.add("last_run_time")
+                expected_fields.discard("last_task_status")
             if changes and not await self._store.update_config(
                 account_id,
                 owner_user_id,
                 compile_name,
                 changes,
-                expected={
-                    key: original[key] for key in changes.keys() | {"task_first_create_time"}
-                },
+                expected={key: original[key] for key in expected_fields},
             ):
                 raise ConflictError("Compile configuration changed during update")
 
@@ -1072,14 +1081,21 @@ class CompileLifecycle:
         name, owner = meta.get("compile_name"), meta.get("owner_user_id")
         if not name or not owner or task.account_id is None:
             return
-        await self._store.update_run(
-            task.account_id,
-            owner,
-            name,
-            task.task_id,
-            {"status": "cancelled", "finished_at": task.updated_at},
-            expected={"status": "queued", "started_at": None},
+        # File status sync already waits for submission via the state.json lock.
+        lock = (
+            nullcontext()
+            if isinstance(self._store, CompileStateStore)
+            else self._lock_config(task.account_id, owner, name)
         )
+        async with lock:
+            await self._store.update_run(
+                task.account_id,
+                owner,
+                name,
+                task.task_id,
+                {"status": "cancelled", "finished_at": task.updated_at},
+                expected={"status": "queued", "started_at": None},
+            )
 
     async def _history_candidates(
         self, cutoff: float, page_size: int
@@ -1332,7 +1348,7 @@ class CompileLifecycle:
         run["meta"]["mode"] = "full"
         return run
 
-    async def _save_run(self, task: Any, run: dict) -> None:
+    async def _save_run(self, task: Any, run: dict, *, sync_status: bool = True) -> None:
         if run.get("error"):
             run["error"] = sanitize_error(run["error"])
         compile_name = self._compile_name(task)
@@ -1344,6 +1360,7 @@ class CompileLifecycle:
                 task.task_id,
                 run,
                 replace=True,
+                sync_status=sync_status,
             ):
                 raise NotFoundError(task.task_id, "compile run")
         else:
@@ -1627,7 +1644,7 @@ class CompileLifecycle:
                 )
             if not meta["start_snapshot"]:
                 raise FailedPreconditionError("Compile start snapshot is unavailable")
-            await self._save_run(task, run)
+            await self._save_run(task, run, sync_status=False)
         # is_full_mode forces only this run to be full. Success advances the baseline as usual.
         incremental = bool(
             compile_name
@@ -1654,7 +1671,7 @@ class CompileLifecycle:
         if self._checkpoint(task).get("recovering") and incremental and not full_dirs and changes:
             if all(change["change_type"] in {"added", "modified"} for change in changes):
                 plan["recovery_sources"] = source_set_digest(change["uri"] for change in changes)
-        await self._save_run(task, run)
+        await self._save_run(task, run, sync_status=False)
         await self._save_checkpoint(
             task,
             {
@@ -1907,7 +1924,7 @@ class CompileLifecycle:
                                 raise FailedPreconditionError(
                                     "Compile output snapshot is unavailable"
                                 )
-                            await self._save_run(task, run)
+                            await self._save_run(task, run, sync_status=False)
                 if snapshot.status == "completed":
                     changes = await self._fs.diff_paths(
                         dirs=[target],
@@ -1953,7 +1970,7 @@ class CompileLifecycle:
                         and meta["finish_snapshot"]
                     ):
                         meta["finish_snapshot"] = None
-                        await self._save_run(task, run)
+                        await self._save_run(task, run, sync_status=False)
                     await self._save_checkpoint(
                         task,
                         {
@@ -2184,7 +2201,7 @@ class CompileLifecycle:
                 if not oid or oid == _NULL_OID:
                     raise FailedPreconditionError("Compile rollback snapshot is unavailable")
                 run_meta["finish_snapshot"] = oid
-                await self._save_run(task, run)
+                await self._save_run(task, run, sync_status=False)
         finally:
             if restored or deleted:
                 try:

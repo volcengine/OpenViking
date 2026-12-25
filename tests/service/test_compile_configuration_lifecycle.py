@@ -819,11 +819,11 @@ async def test_output_metrics_preserve_identity_and_commit_time_on_recovery(
     setup.fs.output_changes = [{"uri": uri, "change_type": "added"}]
     save_run = setup.lifecycle._save_run
 
-    async def fail_terminal_save(task, run):
+    async def fail_terminal_save(task, run, **kwargs):
         """Keep the publication checkpoint durable while simulating a failed terminal write."""
         if run["finished_at"] is not None:
             raise OSError("run unavailable")
-        await save_run(task, run)
+        await save_run(task, run, **kwargs)
 
     monkeypatch.setattr(setup.lifecycle, "_save_run", fail_terminal_save)
     monkeypatch.setattr("openviking.service.compile.targets.time.time", lambda: 1000)
@@ -999,6 +999,37 @@ async def test_acceptance_times_are_idempotent_and_never_move_backwards(setup, r
     assert (await setup.store.get("acme", "alice", compile_name))["last_task_status"] == "queued"
 
 
+@pytest.mark.parametrize("initial,outcome", [("queued", "cancelled"), ("running", "completed")])
+async def test_previous_run_changes_during_submission(setup, registered, initial, outcome):
+    """Wrap the store to exercise conditional updates without the file store's shared lock."""
+    record, name, first = registered
+    scope = ("acme", "alice", name)
+    lifecycle = CompileLifecycle(Mock(wraps=setup.store), setup.fs)
+    await setup.store.create_run(*scope, {**new_run(first), "status": initial})
+    await lifecycle.record_queued(first)
+    second = make_task(setup, compile_name=name, record=record, created_at=200)
+    async with lifecycle.edit_config(*scope) as config:
+        await lifecycle.record_queued(second, locked_record=config)
+        assert await setup.store.update_run(*scope, first.task_id, {"status": outcome})
+    current = await lifecycle.get_config(*scope)
+    assert current["last_task_id"] == second.task_id
+    assert current["last_run_time"] == second.created_at
+    assert current["last_task_status"] == "queued"
+
+
+async def test_cancel_new_run_during_submission(setup, registered):
+    _, name, task = registered
+    scope = ("acme", "alice", name)
+    lifecycle = CompileLifecycle(Mock(wraps=setup.store), setup.fs)
+    async with lifecycle.edit_config(*scope) as config:
+        await lifecycle.record_queued(task, locked_record=config)
+        cancel = asyncio.create_task(lifecycle.cancel_queued_run(task))
+        await asyncio.sleep(0)
+    await cancel
+    assert (await lifecycle.get_config(*scope))["last_task_status"] == "cancelled"
+    assert (await lifecycle.get_run(*scope, task.task_id))["status"] == "cancelled"
+
+
 @pytest.mark.parametrize(
     "source,skill",
     [(SOURCE, SKILL), ("viking://agent/skills", "viking://agent/skills/compiler")],
@@ -1115,6 +1146,7 @@ async def test_scheduled_run_without_output_changes_preserves_manual_baseline(
 ):
     record, compile_name, first = registered
     setup.files.write = AsyncMock(wraps=setup.files.write)
+    setup.store.update_config = AsyncMock(wraps=setup.store.update_config)
     await setup.lifecycle.record_queued(first)
     assert await setup.lifecycle.on_start(first) == "proceed"
     first_plan = await setup.lifecycle.runtime_changes(
@@ -1125,6 +1157,7 @@ async def test_scheduled_run_without_output_changes_preserves_manual_baseline(
     await setup.lifecycle.on_finish(first, ExternalTaskSnapshot(status="completed"))
     paths = [call.args[0] for call in setup.files.write.await_args_list]
     assert sum(path.endswith("/state.json") for path in paths) == 5  # Four states and one baseline.
+    assert setup.store.update_config.await_count == 3  # running, committing, completed
     state = await setup.store.get("acme", "alice", compile_name)
     assert state["progress"]["source_commit"] == first_plan["head"]
     setup.fs.output_changes = []

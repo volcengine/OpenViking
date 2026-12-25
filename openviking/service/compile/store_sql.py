@@ -587,6 +587,7 @@ class SQLCompileStore:
         changes: dict,
         expected: Mapping[str, Any] | None = None,
         replace: bool = False,
+        sync_status: bool = True,
     ) -> bool:
         if replace and RUN_FIELDS - changes.keys():
             raise InvalidArgumentError("Compile run replacement requires a complete record")
@@ -604,6 +605,8 @@ class SQLCompileStore:
                 _validate_id(changes["actor"], "user_id", validate_user_id)
             if values:
                 await session.execute(update(table).where(*where).values(**values))
+        if not sync_status:
+            return True
         # A newer submission can already be queued when this Run finishes.
         try:
             await self.update_config(
