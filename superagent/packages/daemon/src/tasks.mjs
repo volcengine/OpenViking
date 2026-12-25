@@ -1342,7 +1342,7 @@ export class TaskManager {
   progressLive(taskId) {
     const slot = this.running.get(taskId);
     const task = this.get(taskId);
-    if (this.stopped || !slot || task?.status !== 'running') return { reason: 'not_running' };
+    if (this.stopped || !slot || slot.cancelled || task?.status !== 'running') return { reason: 'not_running' };
     if (slot.finalReported) return { reason: 'final_report' };
     if (this.unseen(taskId).length > 0) return { reason: 'unread_input' };
     const origin = this.progressOrigin(task);
@@ -1735,8 +1735,9 @@ export class TaskManager {
         } else {
           this.staleWorkerSeen.delete(task.id);
         }
-        if (slot) {
+        if (slot && !slot.cancelled) {
           slot.cancelled = true;
+          this.progress?.end(task.id, 'worker_lost');
           this.staleWorkerSeen.delete(task.id);
           if (slot.handle?.starting?.()) slot.handle.stop?.();
         }

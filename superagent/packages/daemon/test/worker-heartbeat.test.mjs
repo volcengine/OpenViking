@@ -317,7 +317,14 @@ test.describe('worker heartbeat lease', () => {
   });
 
   test('an in-process worker whose process is gone converges and late exit output is ignored', async (t) => {
-    const { db, tasks, executor, activities, relayed, now } = setup(t);
+    const endedProgress = [];
+    const progress = {
+      attach() {},
+      originFor: () => null,
+      end: (...args) => endedProgress.push(args),
+      shutdown() {},
+    };
+    const { db, tasks, executor, activities, relayed, now } = setup(t, { progress });
     const { task } = await createTask(tasks, {}, { slots: 10 });
     const turn = executor.turns[0];
     turn.onSession('original-session');
@@ -338,6 +345,7 @@ test.describe('worker heartbeat lease', () => {
     assert.equal(tasks.get(task.id).last_session, 'original-session');
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM task_reports WHERE task_id = ?').get(task.id).count, reportCount);
     assert.equal(relayed.length, 1);
+    assert.deepEqual(endedProgress, [[task.id, 'worker_lost']]);
     assert.equal(activities.filter((entry) => entry.kind === 'task.worker_lost').length, 1);
   });
 
