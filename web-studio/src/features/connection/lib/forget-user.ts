@@ -29,8 +29,11 @@ export function forgetUser(
 ) {
   const scope = service(target)
   const keys = new Set<string>()
+  // A later retry must not revoke a replacement key for a recreated user.
+  let retrying = false
   function matches(c: Stored, id: Stored = c) {
     return (
+      (!retrying || !id.apiKey || keys.has(id.apiKey)) &&
       !!scope &&
       service(c) === scope &&
       String(id.accountId ?? '').trim() === target.accountId &&
@@ -87,7 +90,11 @@ export function forgetUser(
     catalog,
     active: clean(active),
     fallback: backup,
-    persist(write: typeof writeCredentialStorage) {
+    persist(
+      write: typeof writeCredentialStorage,
+      flush: () => Promise<void>,
+      onFailure: (retry: () => Promise<void>) => void,
+    ) {
       const [connectionSlot, profilesSlot] = CREDENTIAL_SLOTS
       function save(
         slot: (typeof CREDENTIAL_SLOTS)[number],
@@ -100,25 +107,34 @@ export function forgetUser(
           // Storage reports failures. Still attempt the other slot.
         }
       }
-      // Clean the latest catalog first so its keys also identify reused Admin keys.
-      save(profilesSlot, catalog, (stored, incoming) => {
-        const latest = parseProfilesRecord(stored)
-        if (!latest) return stored ?? incoming
-        const next = cleanCatalog(latest)
-        return next === latest ? stored! : JSON.stringify(next)
-      })
-      save(connectionSlot, backup, (stored, incoming) => {
-        if (!stored) return incoming
+      async function attempt(): Promise<void> {
+        // Clean the latest catalog first so its keys also identify reused Admin keys.
+        save(profilesSlot, catalog, (stored, incoming) => {
+          const latest = parseProfilesRecord(stored)
+          if (!latest) return stored ?? incoming
+          const next = cleanCatalog(latest)
+          return next === latest ? stored! : JSON.stringify(next)
+        })
+        save(connectionSlot, backup, (stored, incoming) => {
+          if (!stored) return incoming
+          try {
+            const latest: unknown = JSON.parse(stored)
+            if (!latest || typeof latest !== 'object') return stored
+            collect(latest)
+            const next = clean(latest)
+            return next === latest ? stored : JSON.stringify(next)
+          } catch {
+            return stored
+          }
+        })
         try {
-          const latest: unknown = JSON.parse(stored)
-          if (!latest || typeof latest !== 'object') return stored
-          collect(latest)
-          const next = clean(latest)
-          return next === latest ? stored : JSON.stringify(next)
+          await flush()
         } catch {
-          return stored
+          retrying = true
+          onFailure(attempt)
         }
-      })
+      }
+      return attempt()
     },
   }
 }

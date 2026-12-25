@@ -21,6 +21,7 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => mocks.path,
 }))
 vi.mock('#/features/connection/lib/credential-storage', () => ({
+  flushCredentialStorage: async () => {},
   CREDENTIAL_SLOTS: ['ov_console_connection', 'ov_console_connection_profiles'],
   readCredentialStorage: (key: string) => localStorage.getItem(key),
   writeCredentialStorage: (

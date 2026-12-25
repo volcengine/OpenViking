@@ -1,4 +1,8 @@
-import { writeCredentialStorage } from '#legacy/features/connection/lib/credential-storage'
+import { toast } from 'sonner'
+import {
+  flushCredentialStorage,
+  writeCredentialStorage,
+} from '#legacy/features/connection/lib/credential-storage'
 import { forgetUser } from '#/features/connection/lib/forget-user'
 import {
   rememberSurface,
@@ -745,7 +749,18 @@ export function AppConnectionProvider({
         const current = profilesRef.current!
         const fallback = readStoredConnection()
         const next = forgetUser(current, live.current, fallback, target)
-        next.persist(writeCredentialStorage)
+        void next.persist(
+          writeCredentialStorage,
+          flushCredentialStorage,
+          (retry) => {
+            // Each failed deletion needs its own action, even after another write succeeds.
+            toast.dismiss('credential-storage')
+            toast.error(i18n.t('studio:credentialStorage.saveError'), {
+              duration: Infinity,
+              action: { label: i18n.t('studio:retry'), onClick: retry },
+            })
+          },
+        )
         if (next.catalog !== current) {
           profilesRef.current = next.catalog
           setProfileState(next.catalog)

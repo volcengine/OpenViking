@@ -216,10 +216,11 @@ describe('automatic credential encryption', () => {
   })
 })
 
-it.each([false, true])(
-  'cleans encrypted slots after another window saves (replaced fallback: %s)',
-  async (replaced) => {
-    const { open } = await fixture()
+it.each([null, profilesSlot, connectionSlot])(
+  'cleans both encrypted slots after another window saves (failed slot: %s)',
+  async (failed) => {
+    const { open, disk } = await fixture()
+    const replaced = failed !== connectionSlot
     const bob = {
       baseUrl: 'https://studio.test',
       serviceSelection: 'opensource' as const,
@@ -257,14 +258,40 @@ it.each([false, true])(
       JSON.stringify(replaced ? { ...carol, adminApiKey: 'rotated' } : bob),
     )
     await other.flush()
-    forgetUser(original, bob, bob, bob).persist(store.write.bind(store))
+    const retry = vi.fn()
+    const save = disk.setItem
+    disk.setItem = (slot, value) => {
+      if (slot === failed) throw new Error('quota')
+      save(slot, value)
+    }
+    await forgetUser(original, bob, bob, bob).persist(
+      store.write.bind(store),
+      () => store.flush(),
+      retry,
+    )
+    if (failed) {
+      expect(retry).toHaveBeenCalledOnce()
+      await retry.mock.calls[0][0]()
+      expect(retry).toHaveBeenCalledTimes(2)
+      disk.setItem = save
+      if (failed === profilesSlot) {
+        const fresh = { ...bob, apiKey: 'replacement' }
+        other.write(connectionSlot, JSON.stringify(fresh))
+        await other.flush()
+      }
+      await retry.mock.calls[1][0]()
+    } else expect(retry).not.toHaveBeenCalled()
     await store.flush()
     const restored = open()
     await restored.initialize()
     const saved = restored.read(profilesSlot)!
     const clean = { ...bob, userId: '', apiKey: '' }
     expect(JSON.parse(restored.read(connectionSlot)!)).toEqual(
-      replaced ? { ...carol, adminApiKey: '' } : clean,
+      failed === profilesSlot
+        ? { ...bob, apiKey: 'replacement' }
+        : replaced
+          ? { ...carol, adminApiKey: '' }
+          : clean,
     )
     expect(JSON.parse(mergeConnectionProfiles(saved, saved, []))).toEqual({
       ...original,
