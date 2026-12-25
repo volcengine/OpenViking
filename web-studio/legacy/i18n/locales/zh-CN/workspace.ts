@@ -1515,6 +1515,8 @@ const workspace = {
       keyRegenerated: 'API 密钥已重新生成',
       roleUpdated: '{{user}} 的角色已修改为 {{role}}',
       userCreated: '用户已创建',
+      userDeletionUnconfirmed:
+        '无法确认 {{user}} 是否已删除，请刷新用户列表查看结果。',
       userRemoved: '{{user}} 已删除',
     },
   },

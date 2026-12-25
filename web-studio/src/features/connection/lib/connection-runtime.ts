@@ -47,6 +47,11 @@ export type AppConnectionContextValue = {
   activeProfileId: string
   saveProfile: (profile: ConnectionProfile) => void
   activateProfile: (id: string) => void
+  forgetDeletedUser: (
+    service: ConnectionDraft,
+    accountId: string,
+    userId: string,
+  ) => void
   deleteProfile: (id: string) => void
   clearGeneratedCredential: () => void
   connection: ConnectionDraft

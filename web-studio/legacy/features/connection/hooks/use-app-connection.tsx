@@ -1,3 +1,4 @@
+import { forgetUser } from '#/features/connection/lib/forget-user'
 import {
   rememberSurface,
   restoreSurface,
@@ -725,6 +726,11 @@ export function AppConnectionProvider({
         if (!profile || id === current.activeId) return
         storeProfiles({ ...current, activeId: id })
         activateConnection(profile.connection)
+      },
+      forgetDeletedUser: (service, accountId, userId) => {
+        const current = profilesRef.current!
+        const next = forgetUser(current, service, accountId, userId)
+        if (next !== current) storeProfiles(next)
       },
       deleteProfile: (id) => {
         const current = profilesRef.current!

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { forgetUser } from '#/features/connection/lib/forget-user'
 import {
   activateIdentityProfile,
   changedProfileIds,
@@ -346,3 +347,63 @@ vi.mock('#/features/connection/lib/credential-storage', () => ({
     localStorage.setItem(key, value),
   flushCredentialStorage: async () => {},
 }))
+
+it('forgets all keys for the deleted user only within the affected account and service', () => {
+  const bob = { ...fallback, userId: 'bob', apiKey: 'old-key' }
+  const rotated = { ...bob, baseUrl: bob.baseUrl + '/', apiKey: 'new-key' }
+  const otherAccount = { ...bob, accountId: 'another' }
+  const otherServer = { ...bob, baseUrl: bob.baseUrl + '/another' }
+  const otherProvider = { ...bob, serviceSelection: 'volcengine' as const }
+  const keep = [fallback, otherAccount, otherServer, otherProvider]
+  const active = {
+    id: 'a',
+    name: 'Active',
+    connection: fallback,
+    identities: [bob, ...keep, rotated],
+  }
+  const inactive = {
+    id: 'b',
+    name: 'Second',
+    connection: bob,
+    workbenchIdentity: bob,
+  }
+  const other = {
+    id: 'c',
+    name: 'Other',
+    connection: otherServer,
+    workbenchIdentity: bob,
+    identities: [bob],
+  }
+  const original = { activeId: 'a', profiles: [active, inactive, other] }
+  const next = forgetUser(original, fallback, 'default', 'bob')
+  expect(next.profiles[0]).toEqual({ ...active, identities: keep })
+  expect(next.profiles[1]).toEqual({
+    ...inactive,
+    connection: { ...bob, apiKey: '' },
+    workbenchIdentity: undefined,
+  })
+  expect(next.profiles[2]).toEqual({ ...other, identities: [] })
+  expect(
+    savedDataIdentities(next.profiles, fallback)
+      .filter((i) => i.accountId === 'default')
+      .map((i) => i.userId),
+  ).toEqual(['alice'])
+  expect(forgetUser(next, fallback, 'default', 'bob')).toBe(next)
+  expect(active.identities).toContain(bob)
+})
+it('persists removal even when only the remembered workbench identity matched', () => {
+  const active = {
+    id: 'a',
+    name: 'Active',
+    connection: normalizeProfileConnection(fallback),
+    workbenchIdentity: { ...fallback, userId: 'bob' },
+  }
+  const original = { activeId: 'a', profiles: [active] }
+  const next = forgetUser(original, fallback, 'default', 'bob')
+  const merged = mergeConnectionProfiles(
+    JSON.stringify(original),
+    JSON.stringify(next),
+    changedProfileIds(original, next),
+  )
+  expect(JSON.parse(merged).profiles[0].workbenchIdentity).toBeUndefined()
+})

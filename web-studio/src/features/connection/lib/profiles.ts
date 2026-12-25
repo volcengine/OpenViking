@@ -287,7 +287,9 @@ export function changedProfileIds(
   const before = new Map(previous.profiles.map((p) => [p.id, p]))
   return next.profiles.flatMap((profile) => {
     const saved = before.get(profile.id)
-    return !saved || profileContentKey(saved) !== profileContentKey(profile)
+    return !saved ||
+      (saved.workbenchIdentity && !profile.workbenchIdentity) ||
+      profileContentKey(saved) !== profileContentKey(profile)
       ? [profile.id]
       : []
   })

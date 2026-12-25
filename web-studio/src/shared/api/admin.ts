@@ -1,3 +1,4 @@
+import { confirmUserDeletion } from '#/shared/api/user-deletion'
 import {
   routeManagementCredential,
   hasRootManagementCredential,
@@ -14,6 +15,7 @@ import {
   deleteAdminAccountIdUserByUserId,
   getAdminAccountIdUsers,
   getAdminAccounts,
+  getTaskByTaskId,
   getOvResult,
   postAdminAccountIdUserIdKey,
   postAdminAccounts,
@@ -591,15 +593,21 @@ export async function removeAdminUser(
   connection: AdminConnection,
   accountId: string,
   userId: string,
-): Promise<void> {
-  await getOvResult<unknown>(
+): Promise<boolean> {
+  const client = createAdminClient(connection)
+  const result = await getOvResult<{ task_id?: string; deleted?: boolean }>(
     deleteAdminAccountIdUserByUserId({
-      client: createAdminClient(connection),
+      client,
       path: {
         account_id: accountId,
         user_id: userId,
       },
     }),
+  )
+  return confirmUserDeletion(result, (taskId) =>
+    getOvResult<{ status: string; result?: { deleted?: boolean } }>(
+      getTaskByTaskId({ client, path: { task_id: taskId } }),
+    ),
   )
 }
 

@@ -1587,6 +1587,8 @@ const workspace = {
       keyRegenerated: 'API key regenerated',
       roleUpdated: "{{user}}'s role changed to {{role}}",
       userCreated: 'User created',
+      userDeletionUnconfirmed:
+        'Could not confirm deletion of {{user}}. Refresh the user list to check the result.',
       userRemoved: '{{user}} deleted',
     },
   },

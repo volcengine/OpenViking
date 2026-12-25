@@ -142,6 +142,7 @@ export function UserManagementPanel({
     setGeneratedCredential,
     serverMode,
     switchIdentity,
+    forgetDeletedUser,
     profiles = [],
     activeProfileId,
   } = useAppConnection()
@@ -274,8 +275,18 @@ export function UserManagementPanel({
   })
 
   const removeUser = useMutation({
-    mutationFn: (user: AdminUser) =>
-      removeAdminUser(adminConnection, user.accountId, user.userId),
+    mutationFn: async (user: AdminUser) => {
+      const deleted = await removeAdminUser(
+        adminConnection,
+        user.accountId,
+        user.userId,
+      )
+      if (!deleted)
+        throw new Error(
+          t('toast.userDeletionUnconfirmed', { user: user.userId }),
+        )
+      forgetDeletedUser(connection, user.accountId, user.userId)
+    },
     onError: (error) => showErrorToast(error),
     onSuccess: async (_, user) => {
       setPendingRemoveUser(null)
