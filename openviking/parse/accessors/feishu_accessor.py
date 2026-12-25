@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse, urlunparse
 
 from openviking.observability.log_safety import safe_log_fields, safe_path_for_log, safe_uri_for_log
 from openviking.parse.base import format_table_to_markdown
-from openviking.parse.feishu_import import FeishuImportPlan, recursive_wiki
+from openviking.parse.feishu_import import FeishuImportPlan, recursive_wiki, resolve_mentions
 from openviking.parse.image_validation import IMAGE_MAX_FILE_BYTES, is_valid_image
 from openviking.parse.temp import get_parser_download_temp_dir
 from openviking.utils.exceptions import error_code_from_http_status
@@ -549,6 +549,7 @@ class FeishuAccessor(DataAccessor):
         """
         source_str = str(source)
         feishu_access_token = kwargs.get("feishu_access_token")
+        resolve_mentions_enabled = resolve_mentions(kwargs)
         try:
             doc_type, token = self._parse_feishu_url(source_str)
             resolved_wiki = None
@@ -707,6 +708,7 @@ class FeishuAccessor(DataAccessor):
             doc = await self._fetch_document(
                 source_str,
                 feishu_access_token=feishu_access_token,
+                resolve_mentions=resolve_mentions_enabled,
                 **({"resolved_wiki": resolved_wiki} if resolved_wiki else {}),
             )
 
@@ -957,6 +959,7 @@ class FeishuAccessor(DataAccessor):
         *,
         feishu_access_token: Optional[str] = None,
         resolved_wiki: Optional[Tuple[str, str, str]] = None,
+        resolve_mentions: bool = False,
     ) -> FeishuDocument:
         """
         Fetch a Feishu document and convert to Markdown.
@@ -1000,6 +1003,8 @@ class FeishuAccessor(DataAccessor):
             }
         elif doc_type == "sheets":
             handler_kwargs = {"media_download_extras": media_download_extras}
+        elif doc_type == "docx":
+            handler_kwargs = {"resolve_mentions": resolve_mentions}
 
         # Feishu's SDK is synchronous; keep it off the event loop.
         markdown, doc_title = await asyncio.to_thread(
@@ -1074,6 +1079,7 @@ class FeishuAccessor(DataAccessor):
         return FeishuImportPlan(
             root=root,
             use_understanding=bool(options.get("_feishu_use_understanding", False)),
+            resolve_mentions=resolve_mentions(options),
             max_nodes=self._positive_int_option(options.get("feishu_max_nodes"), default=5000),
             max_depth=self._positive_int_option(options.get("feishu_max_depth"), default=20),
             max_bytes=self._positive_int_option(
@@ -1220,7 +1226,11 @@ class FeishuAccessor(DataAccessor):
             else url
         )
         content_url = urlparse(content_url)._replace(query=urlparse(url).query).geturl()
-        doc = await self._fetch_document(content_url, feishu_access_token=feishu_access_token)
+        doc = await self._fetch_document(
+            content_url,
+            feishu_access_token=feishu_access_token,
+            resolve_mentions=plan.resolve_mentions,
+        )
         markdown, images = await asyncio.to_thread(
             self._resolve_image_refs,
             doc.markdown_content,
@@ -2728,6 +2738,7 @@ class FeishuAccessor(DataAccessor):
         self,
         document_id: str,
         feishu_access_token: Optional[str] = None,
+        resolve_mentions: bool = False,
     ) -> Tuple[str, str]:
         """
         Fetch all blocks and convert to Markdown.
@@ -2742,7 +2753,11 @@ class FeishuAccessor(DataAccessor):
         if not blocks:
             return "", "Untitled"
 
-        mention_labels = self._resolve_docx_mention_labels(blocks, feishu_access_token)
+        mention_labels = (
+            self._resolve_docx_mention_labels(blocks, feishu_access_token)
+            if resolve_mentions
+            else {}
+        )
 
         # Build block lookup by block_id
         block_map = {b.block_id: b for b in blocks}

@@ -536,6 +536,10 @@ class ResourceService:
         normalized = dict(args)
         if "feishu_preflight" in normalized and type(normalized["feishu_preflight"]) is not bool:
             raise InvalidArgumentError("args.feishu_preflight must be a boolean")
+        if "feishu_resolve_mentions" in normalized and type(
+            normalized["feishu_resolve_mentions"]
+        ) is not bool:
+            raise InvalidArgumentError("args.feishu_resolve_mentions must be a boolean")
         validate_feishu_auth_args(normalized)
         from openviking.parse.accessors.feishu_session import normalize_lark_file
 

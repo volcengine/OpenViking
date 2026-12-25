@@ -17,6 +17,13 @@ def recursive_wiki(options: dict[str, Any]) -> bool:
     return value
 
 
+def resolve_mentions(options: dict[str, Any]) -> bool:
+    value = options.get("feishu_resolve_mentions", False)
+    if not isinstance(value, bool):
+        raise InvalidArgumentError("feishu_resolve_mentions must be a boolean")
+    return value
+
+
 @dataclass(frozen=True)
 class FeishuContent:
     path: Path
@@ -35,6 +42,7 @@ class FeishuContent:
 class FeishuImportPlan:
     root: Path
     use_understanding: bool = False
+    resolve_mentions: bool = False
     source_url: str = ""
     entries: list[FeishuContent] = field(default_factory=list)
     reserved: set[Path] = field(default_factory=set)
