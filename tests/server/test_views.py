@@ -1451,6 +1451,22 @@ async def test_accounts_share_one_query_embedding(users, service, embedded):
         assert embedded == ["ViewToken"], (path, options)
 
 
+async def test_accounts_searched_together_match_one_by_one(users, service, embedded):
+    api, create = users
+    names, mounts = await make_accounts(api, 10)
+    await service.resources.wait_processed()
+    await create(mounts, names)
+
+    async def find(target):
+        body = {"query": "ViewToken", "target_uri": target, "limit": 15, "score_threshold": -1}
+        found = await api("POST", "/search/find", json=body)
+        return [(hit["score"], hit["uri"], hit["abstract"]) for hit in found["resources"]]
+
+    single = [hit for mount in mounts for hit in await find(mount["To"])]
+    assert len({score for score, _, _ in single}) == len(single) > 15
+    assert await find("viking://") == sorted(single, reverse=True)[:15]
+
+
 @pytest.mark.parametrize("method", ["find", "search"])
 async def test_image_search_reads_any_mounted_image(users, service, monkeypatch, method):
     api, create = users

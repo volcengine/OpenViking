@@ -16,7 +16,7 @@ from openviking.core.retrieval_targets import (
 from openviking.models.embedder.base import embedder_supports_multimodal
 from openviking.service.view.model import ROOT, contains, path_key
 from openviking.service.view.operations import check_options, summary, summary_text
-from openviking.service.view.traversal import window
+from openviking.service.view.traversal import WINDOW_SIZE, window
 from openviking.utils.image_search import is_viking_uri
 from openviking.utils.search_filters import merge_context_type_filter
 from openviking_cli.exceptions import (
@@ -209,6 +209,7 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
     best = [{} for _ in queries]
     details = [None for _ in queries]
     searched = []
+    calls, results = [], []
     for branches in accounts.values():
         source_ctx, target, _, _, inside = branches[0]
         scope = tuple(
@@ -216,13 +217,16 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
             (c, resolved.target_directories, inside)
             for c, _, resolved, _, inside in branches
         )
-        calls = []
         for query in queries:
             scoped = len(branches) > 1 or rerank or query or inside
             scoped = ScopedTargets(scope, query) if scoped else None
             calls.append(dict(opts, ctx=source_ctx, target_uri=target, scoped_targets=scoped))
-        results = await window(calls, lambda call: native(**call))
-        traced = any(result.query_results for result in results)
+    for start in range(0, len(calls), WINDOW_SIZE):
+        # Accounts search side by side. The first account that fails decides the error.
+        results += await window(calls[start : start + WINDOW_SIZE], lambda call: native(**call))
+    for branches in accounts.values():
+        answers, results = results[: len(queries)], results[len(queries) :]
+        traced = any(result.query_results for result in answers)
         projections = {}
         for _, _, resolved, sources, _ in branches:
             matched = {}
@@ -240,7 +244,7 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
                         resolved.target_directories if source == ROOT else matched.get(source, ())
                     )
                     searched.extend(m.project(d) for d in dirs for m in mounts)
-        for index, result in enumerate(results):
+        for index, result in enumerate(answers):
             for detail in result.query_results or ():
                 details[index] = details[index] or detail
             for category in ("memories", "resources", "skills"):
