@@ -231,7 +231,8 @@ test('unified workspace shell covers all remaining pages with dual-theme tokens,
   assert.match(css, /@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="tasks"\]\s*\.board\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\);/);
   // Activity highlights the open drawer. Settings retains borders and scrolling.
   assert.match(css, /\.drawer-trigger\.active\s*\{[^}]*color:\s*var\(--conv-accent-text\)/);
-  assert.match(css, /\.page-workspace\[data-view-page="settings"\]\s*\.worker-cell\s*\{[^}]*border:\s*1px solid var\(--conv-border-hairline\)/);
+  assert.match(css, /\.settings-flow\s*>\s*section\s*\{[^}]*border:\s*1px solid var\(--conv-border-canvas\)/);
+  assert.match(css, /\.settings-row,\s*\.settings-columns\s*\{[^}]*border-top:\s*1px solid var\(--conv-border-hairline\)/);
   assert.match(css, /#system-dialog\s*\{[^}]*overflow-y:\s*auto;/);
   // Timers empty and filtered-empty states pin footer to bottom
   assert.match(css, /\.page-workspace\[data-view-page="timers"\]\s*\.timers-panel\s*>\s*\.panel-body/);
@@ -273,8 +274,13 @@ test('narrow and short embedded viewports protect flex bands, auto-stack dense g
   // Channels, Settings, Memory, Timers, and Conversations narrow-desktop breakpoints prevent cramping and overlap
   assert.match(css, /@media\s*\(max-width:\s*1240px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="channels"\]\s*\.channel-grid\s*\{[\s\S]*?repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(css, /@media\s*\(max-width:\s*820px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="channels"\]\s*\.channel-grid\s*\{[\s\S]*?minmax\(0,\s*1fr\)/);
-  assert.match(css, /@media\s*\(max-width:\s*1120px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="settings"\]\s*\.settings-bento\s*\{[\s\S]*?grid-template-columns:\s*1fr;/);
-  assert.match(css, /\.page-workspace\[data-view-page="settings"\]\s*\.worker-settings\s*\{[^}]*repeat\(auto-fit,\s*minmax\(min\(185px,\s*100%\),\s*1fr\)\)/);
+  // Settings stack values and reveal their labels based on the available panel width.
+  assert.match(css, /\.settings-flow\s*\{[^}]*container:\s*settings\s*\/\s*inline-size;/);
+  const narrowSettings = css.match(/@container settings \(max-width:\s*840px\)\s*\{([\s\S]*?)^\}/m)?.[1] ?? '';
+  assert.match(narrowSettings, /\.settings-columns\s*\{[^}]*display:\s*none;/);
+  assert.match(narrowSettings, /\.settings-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto;/);
+  assert.match(narrowSettings, /\.settings-value\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;/);
+  assert.match(narrowSettings, /\.settings-key\s*\{[^}]*position:\s*static;[^}]*clip-path:\s*none;/);
   assert.match(css, /\.page-workspace\[data-view-page="openviking"\]\s*\.memory-card-box\s*\.version-pill\s*\{[^}]*text-overflow:\s*ellipsis;/);
   assert.match(css, /\.conv-main-head-left\s*\{[^}]*flex:\s*1;[^}]*overflow:\s*hidden;/);
   assert.match(css, /\.conv-channel-pill\s*\{[^}]*flex:\s*0 1 auto;[^}]*text-overflow:\s*ellipsis;/);
