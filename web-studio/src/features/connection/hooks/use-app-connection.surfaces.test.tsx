@@ -207,6 +207,23 @@ it('evicts only the rejected saved User key, including the workbench selection, 
   await act(() => api.switchIdentity(spare))
   expect(api.connection.apiKey).toBe(spare.apiKey)
 })
+it('keeps a replacement after a 401 makes two saved profiles identical on reload', async () => {
+  seed([
+    { id: 'blank', name: 'Blank', connection: { ...selected, apiKey: '' } },
+    { ...profile, identities: [spare] },
+  ])
+  const view = render(tree())
+  await settled('user')
+  await switchWith(unauthorized)
+  view.unmount()
+  render(tree())
+  await settled('user')
+  expect(JSON.parse(localStorage.getItem(slot)!).profiles).toMatchObject([
+    { id: 'main' },
+    { id: 'blank' },
+    { id: profile.id, identities: [{ apiKey: spare.apiKey }] },
+  ])
+})
 it.each([
   new Error('offline'),
   new OvClientError({
