@@ -162,7 +162,7 @@ The open-source OpenViking server provides **18 built-in MCP tools**; check the 
 
 ### Migrating MCP Calls After an Upgrade
 
-After upgrading the open-source server, refresh your client's tool list (OpenViking Gateway caches the server catalog for 5 minutes and keeps per-session tool lists; start a new session after refresh):
+After upgrading the open-source server, refresh your client's tool list (OpenViking Context API caches the server catalog for 5 minutes and keeps per-session tool lists; start a new session after refresh):
 
 - **`forget` → `rm` / `mv`**: Open-source `/mcp` replaces `forget` with `rm` (same `uri`/`recursive` params) and adds `mv` (older or commercial deployments may still offer `forget`). In gateway profiles, legacy `disabled_tools: ["forget"]` automatically disables both `rm` and `mv` after upgrade; disabling `rm` also blocks `forget` on older servers.
 - **11 tools dropped from open-source `/mcp`**:

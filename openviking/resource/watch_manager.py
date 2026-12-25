@@ -723,6 +723,8 @@ class WatchManager:
                     auth = apply_feishu_refreshed_token(auth, refreshed)
                     await self.update_auth_state(task.task_id, auth, run_id=run.run_id)
                 kwargs["feishu_access_token"] = auth["access_token"]
+                if auth.get("lark_file") is not None:
+                    kwargs["lark_file"] = {"user_access_token": auth["access_token"]}
             except FeishuTokenRefreshError as exc:
                 if not exc.permanent:
                     raise

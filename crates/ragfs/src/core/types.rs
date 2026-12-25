@@ -60,6 +60,27 @@ pub struct GrepOptions<'a> {
     pub max_threads: Option<usize>,
     /// Callbacks applied in order to each fully read file before regex matching.
     pub content_callbacks: &'a [GrepContentCallback],
+    /// Skip unreadable files in an explicit candidate scan.
+    pub skip_read_errors: bool,
+    /// Match an explicit candidate with the indexed grep's text rules.
+    #[doc(hidden)]
+    pub candidate_pattern: Option<&'a regex::Regex>,
+    /// Storage decryption steps are part of reading a candidate, before caller callbacks.
+    #[doc(hidden)]
+    pub candidate_decrypt: &'a [GrepContentCallback],
+}
+
+impl GrepOptions<'_> {
+    pub(crate) fn read_or_skip<T>(&self, result: Result<T>) -> Result<Option<T>> {
+        match result {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if self.skip_read_errors => {
+                tracing::debug!(%error, "candidate grep read failed");
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
 }
 
 impl Default for GrepOptions<'_> {
@@ -75,6 +96,9 @@ impl Default for GrepOptions<'_> {
             level_limit: None,
             max_threads: None,
             content_callbacks: &[],
+            skip_read_errors: false,
+            candidate_pattern: None,
+            candidate_decrypt: &[],
         }
     }
 }
@@ -183,6 +207,16 @@ pub struct GrepResult {
 
     /// Total number of matches
     pub count: usize,
+}
+
+/// Candidate-file grep results, including attempted scans in the concurrency window.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GrepFilesResult {
+    /// Matches in submission order; file paths are the full supplied paths.
+    #[serde(flatten)]
+    pub result: GrepResult,
+    /// Attempted candidate scans, including work already in flight when the limit was reached.
+    pub files_scanned: usize,
 }
 
 /// Tree traversal entry.

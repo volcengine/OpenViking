@@ -7,7 +7,7 @@ import {
   BusyDirectoryError,
   bundleDir,
   quitAndRerun,
-  removeHint,
+  removeDir,
   rerunText,
   sharedSteps,
   validationResult,
@@ -15,6 +15,7 @@ import {
   nodeCheck,
 } from "./opencode.mjs";
 import { nodeCommand } from "../self-copy.mjs";
+import { planRemoval } from "../steps/uninstall.mjs";
 
 const SHARED_FILES = ["credentials.mjs", "ov-http.mjs", "mcp-proxy-config.mjs"];
 const NPM_CI = ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"];
@@ -28,6 +29,11 @@ export function listsExtensionPackage(listOutput) {
 /** `~` on POSIX; a quoted full path on Windows, where PowerShell and cmd do not expand `~` for pi. */
 export function piRemoveHint(platform, dest) {
   return platform.isWindows ? `pi remove "${dest}"` : `pi remove ${platform.shortPath(dest)}`;
+}
+
+/** Whether an older installer's "packages" entry is still in pi's settings. */
+async function isListed(ctx) {
+  return ctx.hasCli("pi") && listsExtensionPackage((await ctx.runCli("pi", ["list"], { readOnly: true })).stdout);
 }
 
 export function createPiHost({ syncSharedRuntime = sharedSteps.syncSharedRuntime, nodeVersion = process.versions.node } = {}) {
@@ -108,9 +114,30 @@ export function createPiHost({ syncSharedRuntime = sharedSteps.syncSharedRuntime
       return { status: "done" };
     },
 
-    // --uninstall leaves pi alone; next steps print the command.
-    async uninstall() {
-      return { status: "skipped" };
+    async installed(ctx, sel) {
+      return ctx.exists(sel.paths.extension) || await isListed(ctx);
+    },
+
+    async planUninstall(ctx, sel) {
+      const dest = sel.paths.extension;
+      planRemoval(ctx, sel, { deleted: [dest], commands: await isListed(ctx) ? [piRemoveHint(ctx.platform, dest)] : [] });
+    },
+
+    async uninstall(ctx, sel) {
+      const p = ctx.platform.path;
+      const dest = sel.paths.extension;
+      try {
+        removeDir(ctx, dest, { aside: p.join(p.dirname(p.dirname(dest)), `.openviking-extension.${process.pid}.removed`) });
+      } catch (error) {
+        if (!(error instanceof BusyDirectoryError)) throw error;
+        return { status: "failed", manual: quitAndRerun(ctx, "pi", dest, { uninstall: true }) };
+      }
+      if (await isListed(ctx)) {
+        const result = await ctx.runCli("pi", ["remove", dest], { echo: true });
+        if (result.status !== 0) return { status: "failed", manual: piRemoveHint(ctx.platform, dest) };
+      }
+      ctx.info(ctx.t("Removed the pi OpenViking extension.", "已移除 pi OpenViking 扩展。"));
+      return { status: "done" };
     },
 
     async validate(ctx, sel) {
@@ -123,15 +150,12 @@ export function createPiHost({ syncSharedRuntime = sharedSteps.syncSharedRuntime
       } else {
         fail(`pi: openviking-memory ${ctx.t("extension files not found", "未找到扩展文件")}`);
       }
-      if (ctx.hasCli("pi")) {
-        const list = await ctx.runCli("pi", ["list"], { readOnly: true });
-        if (listsExtensionPackage(list.stdout)) {
-          const remove = piRemoveHint(ctx.platform, dest);
-          fail(`pi: openviking-memory ${ctx.t(
-            `still registered as a package (duplicate load); run ${remove}`,
-            `仍作为 package 注册（会重复加载）；请运行 ${remove}`,
-          )}`);
-        }
+      if (await isListed(ctx)) {
+        const remove = piRemoveHint(ctx.platform, dest);
+        fail(`pi: openviking-memory ${ctx.t(
+          `still registered as a package (duplicate load); run ${remove}`,
+          `仍作为 package 注册（会重复加载）；请运行 ${remove}`,
+        )}`);
       }
       for (const file of [p.join(dest, "shared", "recall-core.mjs"), p.join(dest, "shared", "mcp-proxy-config.mjs")]) {
         if (ctx.exists(file) && !await nodeCheck(ctx, file)) problems.push(`pi: node --check ${file}`);
@@ -151,7 +175,6 @@ export function createPiHost({ syncSharedRuntime = sharedSteps.syncSharedRuntime
         next: ctx.t("restart pi", "重启 pi"),
         updates: rerunText(ctx),
         verify: nodeCommand(ctx.platform, ctx.platform.path.join(sel.paths.extension, "scripts", "ov-memory-doctor.mjs")),
-        uninstall: removeHint(ctx, [sel.paths.extension]),
       };
     },
   };

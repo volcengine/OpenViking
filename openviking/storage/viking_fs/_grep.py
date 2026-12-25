@@ -699,6 +699,37 @@ class _GrepMixin:
         compiled_pattern = await _compile_grep_pattern(pattern, case_insensitive)
         real_ctx = self._ctx_or_default(ctx)
 
+        paths = [self._uri_to_path(uri, ctx=real_ctx) for uri in file_uris]
+        try:
+            native = await self._async_agfs.grep_files(
+                paths,
+                pattern=pattern,
+                case_insensitive=case_insensitive,
+                node_limit=None if node_limit == 0 and not files_with_matches else node_limit,
+                files_with_matches=files_with_matches,
+                before_context=before_context,
+                after_context=after_context,
+            )
+        except (AttributeError, AGFSNotSupportedError, NotImplementedError):
+            # Older bindings retain the existing per-file implementation.
+            pass
+        else:
+            uris_by_path = dict(zip(paths, file_uris, strict=True))
+            matches = [
+                {
+                    "uri": uris_by_path[match["file"]],
+                    **{k: v for k, v in match.items() if k != "file"},
+                }
+                for match in native.get("matches", [])
+                if match.get("file") in uris_by_path
+            ]
+            return {
+                "matches": matches,
+                "count": len(matches),
+                "match_count": len(matches),
+                "files_scanned": native.get("files_scanned", 0),
+            }
+
         results = []
         files_scanned = 0
 

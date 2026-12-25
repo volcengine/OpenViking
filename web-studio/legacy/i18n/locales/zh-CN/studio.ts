@@ -200,9 +200,9 @@ const studio = {
         '此服务使用 trusted 认证。请在连接设置中配置服务的 Root API Key，之后可通过 Account 和 User ID 切换访问身份，无需 User API Key。',
     },
     gatewayAuthMode: {
-      title: 'Gateway 需要 API Key 认证模式',
+      title: '上下文 API 需要 API Key 认证模式',
       description:
-        '请使用已验证的管理凭证连接采用 API Key 模式的开源服务。Gateway 用户绑定暂不支持 trusted 模式。',
+        '请使用已验证的管理凭证连接采用 API Key 模式的开源服务。上下文 API 用户绑定暂不支持 trusted 模式。',
     },
     checking: {
       title: '正在验证可用性',

@@ -981,7 +981,7 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["compile"],
-        purpose: "Compile materials with a VikingBot Skill, manage configurations and schedules, inspect runs, or use `ov compile memory` to consolidate existing memories in place.",
+        purpose: "Compile materials with a VikingBot Skill, manage configurations and schedules, inspect runs, consolidate memories in place, or compile rules.",
         examples: &[
             HelpItem {
                 label: "ov compile create --compile-name weekly-wiki --from viking://resources/weekly --to viking://resources/wiki --skill viking://agent/skills/monthly_wiki",
@@ -1002,6 +1002,10 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
             HelpItem {
                 label: "ov compile memory",
                 description: "Consolidate memories in place under viking://~/memories; takes no --from.",
+            },
+            HelpItem {
+                label: "ov compile rules --from viking://resources/standards",
+                description: "Compile rules into viking://~/memories/rules using --from, --instruction, or both.",
             },
         ],
         next_steps: &[
@@ -1069,11 +1073,15 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
         examples: &[
             HelpItem {
                 label: "ov task emit --task-type directory_expire --args '{\"older_than\":\"1d\"}'",
-                description: "Delete expired caller-owned event and session data.",
+                description: "Delete expired caller-owned data across all targets.",
             },
             HelpItem {
-                label: "ov task emit --task-type directory_expire --args 'scope:sessions,older_than:7d'",
+                label: "ov task emit --task-type directory_expire --args 'target:sessions,older_than:7d'",
                 description: "Clean only caller-owned sessions older than seven days.",
+            },
+            HelpItem {
+                label: "ov task emit --task-type directory_expire --args 'scope:account,older_than:30d'",
+                description: "ADMIN only: clean expired data for active non-GLOBAL users in the account.",
             },
         ],
         next_steps: &[
@@ -2061,7 +2069,7 @@ fn localized_command_purpose(spec: &CommandHelpSpec, language: Language) -> &str
     }
     match spec.path {
         ["compile"] => {
-            "用 VikingBot 技能编译资料，管理编译配置与调度，查看运行历史，或原地整理记忆。"
+            "用 VikingBot 技能编译资料，管理编译配置与调度，查看运行历史，原地整理记忆或编译规则。"
         }
         ["config"] => "添加、编辑、删除、显示、验证或切换 OpenViking CLI 配置。",
         ["config", "show"] => "显示当前 CLI 配置，并隐藏敏感信息。",
@@ -2100,6 +2108,7 @@ fn localized_help_item_description<'a>(
     match label {
         "ov compile update weekly-wiki --auto-update false" => "暂停自动更新并保留调度计划。",
         "ov compile runs list weekly-wiki --limit 5" => "查看最近五次运行。",
+        "ov compile rules --from viking://resources/standards" => "编译当前用户的规则。",
         "ov compile --compile-name weekly-wiki --idempotency-key weekly-wiki:2026-12-15" => {
             "仅在重试同一次编译时复用相同的幂等键。"
         }
@@ -3299,6 +3308,7 @@ mod tests {
         );
         assert!(emit.contains("--task-type"));
         assert!(emit.contains("--args"));
+        assert!(emit.contains("scope:account"));
         assert!(!emit.contains("Subcommands"));
         assert!(
             !emit

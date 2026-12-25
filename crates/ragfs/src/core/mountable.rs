@@ -16,7 +16,7 @@ use crate::lock::{AutoPathLockAction, PathLockKind, PathLockManager, PathLockReq
 use crate::metrics::{lock_metrics, merge_metrics, operation_metrics, RagfsMetric};
 use crate::multibackend::factory::build_inactive_multi_write_fs;
 use crate::multibackend::types::MultiBackendBuildContext;
-use crate::plugins::QueueFileSystem;
+use crate::plugins::{LocalFileSystem, QueueFileSystem};
 use crate::shape::validate::ensure_backend_shape;
 
 use super::internal_names::is_hidden_internal_name;
@@ -27,12 +27,14 @@ use super::filesystem::{
     apply_read_dir_options, paginate_entries, sort_directory_entries, validate_virtual_path,
     FileSystem,
 };
+use super::grep::LocalGrepCandidate;
 use super::multibackend_wrapper::MultiWriteWrappedFS;
 use super::plugin::ServicePlugin;
 use super::stats::{FilesystemStats, StatsCollector};
 use super::stats_wrapper::StatsWrappedFS;
 use super::types::{
-    BackendsConfig, FileInfo, GlobPage, GrepOptions, GrepResult, PluginConfig, TreeEntry, WriteFlag,
+    BackendsConfig, FileInfo, GlobPage, GrepContentCallback, GrepFilesResult, GrepOptions, GrepResult,
+    PluginConfig, TreeEntry, WriteFlag,
 };
 #[cfg(feature = "cache")]
 use crate::cache::CachedFileSystem;
@@ -57,6 +59,7 @@ struct MountInfo {
 
     /// The plugin that created this filesystem
     plugin_name: String,
+
 }
 
 const DEFAULT_RAW_COPY_CHUNK_SIZE: usize = 8 * 1024 * 1024;
@@ -584,6 +587,58 @@ impl MountableFS {
             .collect()
     }
 
+    /// Resolve only paths and callbacks; workers open the files on demand.
+    pub(super) async fn prepare_parallel_grep(
+        &self,
+        paths: &[&str],
+    ) -> Option<Vec<LocalGrepCandidate>> {
+        let mut candidates = Vec::with_capacity(paths.len());
+        for path in paths {
+            let (mount, relative) = self.find_mount(path).await.ok()?;
+            let mut decrypt_callbacks = Vec::new();
+            let local = Self::local_grep_backend(mount.fs.as_ref(), &relative, &mut decrypt_callbacks)?;
+            if !local.parallel_grep_enabled() {
+                return None;
+            }
+            candidates.push(LocalGrepCandidate {
+                actual: local.resolve_path(&relative).ok()?,
+                relative,
+                input: (*path).to_owned(),
+                decrypt_callbacks,
+            });
+        }
+        Some(candidates)
+    }
+
+    /// Follow the same wrappers and primary backend as a mounted directory grep.
+    fn local_grep_backend<'a>(
+        fs: &'a dyn FileSystem,
+        path: &str,
+        callbacks: &mut Vec<GrepContentCallback>,
+    ) -> Option<&'a LocalFileSystem> {
+        let any = fs as &dyn std::any::Any;
+        if let Some(stats) = any.downcast_ref::<StatsWrappedFS>() {
+            return Self::local_grep_backend(stats.inner_fs().as_ref(), path, callbacks);
+        }
+        if let Some(encryption) = any.downcast_ref::<EncryptionWrappedFS>() {
+            let local = Self::local_grep_backend(encryption.inner_fs().as_ref(), path, callbacks)?;
+            callbacks.extend(encryption.grep_decrypt_callback(path));
+            return Some(local);
+        }
+        if let Some(multi) = any.downcast_ref::<MultiWriteWrappedFS>() {
+            return Self::local_grep_backend(multi.primary_grep_backend(), path, callbacks);
+        }
+        #[cfg(feature = "cache")]
+        if let Some(cache) = any.downcast_ref::<CachedFileSystem>() {
+            return Self::local_grep_backend(cache.inner_fs(), path, callbacks);
+        }
+        #[cfg(feature = "cache")]
+        if let Some(arc) = any.downcast_ref::<ArcFileSystem>() {
+            return Self::local_grep_backend(arc.0.as_ref(), path, callbacks);
+        }
+        any.downcast_ref::<LocalFileSystem>()
+    }
+
     /// Get statistics for a specific mount point
     ///
     /// # Arguments
@@ -933,6 +988,15 @@ fn normalize_path(path: &str) -> String {
 // Implement FileSystem trait for MountableFS by delegating to mounted filesystems
 #[async_trait]
 impl FileSystem for MountableFS {
+    async fn grep_files(
+        self: Arc<Self>,
+        paths: &[String],
+        pattern: &str,
+        options: GrepOptions<'_>,
+    ) -> Result<GrepFilesResult> {
+        super::grep::grep_files(self.as_ref(), Some(&self), paths, pattern, options).await
+    }
+
     async fn create(&self, path: &str) -> Result<()> {
         let (mount_info, rel_path) = self.find_mount(path).await?;
         mount_info.fs.create(&rel_path).await
@@ -1112,7 +1176,9 @@ impl FileSystem for MountableFS {
     ) -> Result<GrepResult> {
         // Route grep to the mounted plugin so plugin-specific implementations can take effect.
         // Plugins without an override use the trait's default implementation.
-        let (mount_info, rel_path) = self.find_mount(path).await?;
+        let Some((mount_info, rel_path)) = options.read_or_skip(self.find_mount(path).await)? else {
+            return Ok(GrepResult::new());
+        };
 
         // Exclude path only applies when it resolves to the same mount point; otherwise it
         // should not affect searching under `path`.
@@ -2432,6 +2498,122 @@ mod tests {
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].path, "/local/test_account/a/b/c.txt");
         assert_eq!(result[0].rel_path, "a/b/c.txt");
+    }
+
+    async fn mount_local_for_candidate_grep(
+        fs: &MountableFS,
+        path: &str,
+        dir: &std::path::Path,
+        parallel: bool,
+    ) {
+        use crate::core::ConfigValue;
+        fs.mount(PluginConfig::single_backend(
+            "localfs",
+            path,
+            HashMap::from([
+                ("local_dir".to_owned(), ConfigValue::String(dir.to_string_lossy().into_owned())),
+                ("parallel_grep".to_owned(), ConfigValue::Bool(parallel)),
+            ]),
+        ))
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn grep_files_mixed_mounts_share_one_serial_limit() {
+        use crate::plugins::{LocalFSPlugin, MemFSPlugin};
+
+        let fs = Arc::new(MountableFS::new());
+        fs.register_plugin(LocalFSPlugin::new()).await;
+        fs.register_plugin(MemFSPlugin).await;
+        let root = tempfile::tempdir().unwrap();
+        mount_local_for_candidate_grep(&fs, "/local", root.path(), true).await;
+        fs.mount(test_config("memfs", "/local/remote")).await.unwrap();
+        std::fs::create_dir(root.path().join("sub")).unwrap();
+        std::fs::write(root.path().join("sub/hidden.md"), "hit outside candidates").unwrap();
+        std::fs::write(root.path().join("first.md"), "hit local").unwrap();
+        std::fs::write(root.path().join("last.md"), "hit skipped").unwrap();
+        fs.write("/local/remote/next.md", "before\rhit remote\u{2028}hit extra".as_bytes(), 0, WriteFlag::Create)
+            .await.unwrap();
+
+        let candidates = ["/local/sub", "/local/first.md", "/local/remote/next.md", "/local/last.md"]
+            .map(str::to_owned);
+        let out = fs.grep_files(&candidates, r"^hit.*$|\n", GrepOptions {
+            node_limit: Some(2), ..GrepOptions::default()
+        }).await.unwrap();
+        assert_eq!(out.files_scanned, 3);
+        assert_eq!(out.result.count, 2);
+        assert_eq!(out.result.matches[0].file, "/local/first.md");
+        assert_eq!(out.result.matches[1].file, "/local/remote/next.md");
+        assert_eq!(out.result.matches[1].content, "hit remote");
+        assert_eq!(out.result.matches[1].line, 2);
+    }
+
+    #[tokio::test]
+    async fn grep_files_parallel_local_mounts_decrypt_and_share_limit() {
+        use crate::core::{FsContextInner, FS_CTX};
+        use crate::lock::{MemoryPathLockProvider, PathLockConfig};
+        use crate::plugins::LocalFSPlugin;
+        use std::sync::{Condvar, Mutex};
+
+        let fs = Arc::new(MountableFS::new());
+        fs.register_plugin(LocalFSPlugin::new()).await;
+        fs.set_encryption_config(Some([9; 32]), Some(1)).await;
+        let manager = Arc::new(PathLockManager::new(
+            fs.clone(), Arc::new(MemoryPathLockProvider::new()), PathLockConfig::default(),
+        ));
+        fs.set_pathlock_manager(manager).await;
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        mount_local_for_candidate_grep(&fs, "/local", root.path(), true).await;
+        mount_local_for_candidate_grep(&fs, "/local/other", other.path(), true).await;
+        FS_CTX.scope(Arc::new(FsContextInner::new("tenant")), async {
+            let candidates = ["/local/a.md".to_owned(), "/local/other/b.md".to_owned()];
+            let text = "before\r\nhit\u{2029}after";
+            for path in &candidates {
+                fs.write(path, text.as_bytes(), 0, WriteFlag::Create).await.unwrap();
+            }
+            let gate = Arc::new((Mutex::new(0), Condvar::new()));
+            let callback: GrepContentCallback = Arc::new(move |_, content| {
+                assert_eq!(content, text.as_bytes());
+                let (lock, ready) = &*gate;
+                let mut started = lock.lock().unwrap();
+                *started += 1;
+                ready.notify_all();
+                let (started, _) = ready.wait_timeout_while(
+                    started, Duration::from_secs(5), |n| *n < 2,
+                ).unwrap();
+                assert_eq!(*started, 2, "both scans should run concurrently");
+                Ok(content)
+            });
+            let out = fs.clone().grep_files(&candidates, r"^hit$|\n", GrepOptions {
+                node_limit: Some(1), max_threads: Some(2),
+                before_context: 1, after_context: 1,
+                content_callbacks: &[callback], ..GrepOptions::default()
+            }).await.unwrap();
+            assert_eq!(out.files_scanned, 2);
+            assert_eq!(out.result.count, 1);
+            let hit = &out.result.matches[0];
+            assert!(candidates.contains(&hit.file));
+            assert_eq!(hit.line, 2);
+            assert_eq!(hit.before_context.as_ref().unwrap()[0].content, "before");
+            assert_eq!(hit.after_context.as_ref().unwrap()[0].content, "after");
+
+            // Keep the storage envelope recognizable but make authentication fail.
+            let bad_path = other.path().join("b.md");
+            let mut encrypted = std::fs::read(&bad_path).unwrap();
+            *encrypted.last_mut().unwrap() ^= 1;
+            std::fs::write(bad_path, encrypted).unwrap();
+            for max_threads in [1, 2] {
+                let out = fs.clone().grep_files(&candidates, "hit", GrepOptions {
+                    max_threads: Some(max_threads), ..GrepOptions::default()
+                }).await.unwrap();
+                assert_eq!(out.files_scanned, 2);
+                assert_eq!(out.result.count, 1);
+                assert_eq!(out.result.matches[0].file, candidates[0]);
+            }
+            assert!(fs.grep(&candidates[1], "hit", GrepOptions::default()).await.is_err());
+        }).await;
     }
 
     #[tokio::test]

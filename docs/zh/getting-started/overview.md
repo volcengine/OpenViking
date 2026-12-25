@@ -42,7 +42,7 @@ OpenViking 是面向 AI Agent 的开源上下文数据库，将资料、记忆�
 | **CLI 与 Web Studio** | 通过终端命令操作上下文见 [CLI 入门](cli.md)（`ov`），可视化浏览文件、检索与监控任务见 [Web Studio](studio.md)。 |
 | **已有 Agent** | 为日常编程工具或 Agent 框架接入共享上下文与记忆。不同插件的捕获、提交和召回能力各有差异，见 [Agent 接入引导](../agents/onboarding.md)与 [Agent 集成概览](../agents/overview.md)。 |
 | **VikingBot** | OpenViking 内置 Agent，用于开箱即用的问答与工具任务，[快速开始](quickstart.md)默认走这条路线。 |
-| **网关（Gateway）** | 为支持 API Key 接入的客户端代理模型请求，无需开发插件即可获得记忆与 OpenViking 工具能力。见[网关概览](../agents/gateway/overview.md)。 |
+| **上下文 API** | 为支持 API Key 接入的客户端代理模型请求，无需开发插件即可获得记忆与 OpenViking 工具能力。见[OpenViking 上下文 API](../agents/gateway/overview.md)。 |
 | **SDK / HTTP** | 在自有应用中精细控制导入、检索、会话与管理流程。见 [API 概览](../reference/api/overview.md)。 |
 
 ## 部署模式

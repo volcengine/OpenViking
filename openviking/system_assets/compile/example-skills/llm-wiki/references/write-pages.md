@@ -4,9 +4,11 @@ You own the sources of one shard. Read all of them, then write the pages a reade
 
 ## Plan the pages
 
-The assignment's `pages` lists the pages this shard contributes to, with the path, title, type and documents of each. Write each of these pages from the documents it names. A page that spans several shards is written as a part here; the pipeline joins the parts.
+The assignment's `topics` groups related source documents in this shard when present. Read all assigned sources and aggregate them into cohesive pages: a page gathers the source documents about one subject, organized into sections rather than split into one page per source article. Name each page after its subject using `<type>/<name>.md` with a short lowercase hyphenated file name (for example `entity/billing-service.md` or `concept/data-retention.md`), unless the Skill specifies a different directory layout. A topic whose documents span several shards is written from this shard's sources here; the pipeline merges drafts about the same subject.
 
-A page covers one topic, the product, feature, concept, procedure or question its documents discuss. A short note or update belongs on the page of the topic it concerns. When the assignment says `target_has_content` is true, `index.md` of the target lists the existing pages; a listed page is updated on that page, at its existing path.
+- **One page per subject**: Documents about different settings, tasks, or limits of the same named product or system share its `entity` page organized into sections, rather than separate per-task `method` pages.
+- **Choose the type that fits the subject**: Use `entity` for a named product, app, service, or organization. Use `concept` for a shared mechanism, policy, or capability domain (such as authentication, domains, payments, or indexing) even when it applies within one platform. Use `method`, `comparison`, or `analysis` when the sources' main subject is a standalone procedure, a side-by-side comparison, or a cross-source question.
+- A mention that only supports another page stays within that page. When the assignment says `target_has_content` is true, `index.md` of the target lists the existing pages; a listed page is updated on that page, at its existing path.
 
 | Type | A reader finds |
 | --- | --- |
@@ -16,7 +18,7 @@ A page covers one topic, the product, feature, concept, procedure or question it
 | `comparison` | scope, tradeoffs, decision guidance for subjects compared on the same dimensions |
 | `analysis` | evidence, assumptions, counterevidence, conclusion for a question answered across sources |
 
-The path is `<type>/<title>.md`. The first H1 and the link text use the page title. Keep identifiers that belong to the topic, such as `API` or `v2`.
+Keep each page to one type, and give the pages of one subject different titles. The first H1 and the link text use the page title. Keep identifiers that belong to the topic, such as `API` or `v2`.
 
 ## Write each page
 

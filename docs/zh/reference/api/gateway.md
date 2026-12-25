@@ -2,19 +2,20 @@
 description: 管理网关上游、上下文配置、网关密钥、用量概览与请求日志的 HTTP API 参考。
 ---
 
-# OpenViking 网关管理 API
+# OpenViking 上下文 API 管理接口
 
-本页提供网关上游、上下文配置（`policies`）、网关密钥、权限、用量概览与请求日志的管理 HTTP 契约。所有路径以 `/gateway/admin/` 开头，嵌入 OpenViking 服务端时复用端口 `1933`，独立部署时使用网关端口 `1935`，直接返回 JSON 对象或数组（不使用 `{status, result}` 标准响应格式）。模型客户端调用 `/gateway/v1/*`、`/gateway/api/v3/*` 或 `/gateway/api/compatible/v1/*`（见[接入客户端](../../agents/gateway/connect-clients.md)）。
+本页提供网关上游、上下文配置（`policies`）、网关密钥、权限、用量概览与请求日志的管理 HTTP 契约。所有路径以 `/context/admin/` 开头，嵌入 OpenViking 服务端时复用端口 `1933`，独立部署时使用网关端口 `1935`，直接返回 JSON 对象或数组（不使用 `{status, result}` 标准响应格式）。模型客户端调用 `/context/v1/*`、`/context/api/v3/*` 或 `/context/api/compatible/v1/*`（见[接入客户端](../../agents/gateway/connect-clients.md)）。
 
 ## 端点总览
 
 | 模块 | 路径前缀 | 端点 |
 |---|---|---|
-| [权限、概览与发现](#权限、概览与发现) | `/gateway/admin/access`、`/overview`、`/logs`、`/guides`、`/tools` | [`GET` 调用方权限](#查询调用方权限) · [`GET` 用量概览](#查询用量概览) · [`GET` 请求日志](#查询请求日志) · [`GET` 客户端接入地址](#查询客户端接入地址) · [`GET` 可用工具](#列出可用-openviking-工具) |
-| [上游管理](#上游管理) | `/gateway/admin/upstreams` | [`GET` 列出](#列出上游) · [`GET` 查询](#查询单个上游) · [`PUT` 创建/替换](#创建或替换上游) · [`DELETE` 删除](#删除上游) · [`POST` 测试连接](#测试上游连接或模型) · [`POST` 拉取模型](#拉取上游模型列表) · [`POST` 导入 VLM 配置](#导入服务端-vlm-配置) |
-| [上下文配置](#上下文配置) | `/gateway/admin/policies` | [`GET` 列出](#列出上下文配置) · [`GET` 查询](#查询单个上下文配置) · [`PUT` 创建/替换](#创建或替换上下文配置) · [`DELETE` 删除](#删除上下文配置) |
-| [网关密钥与对话保存](#网关密钥与对话保存) | `/gateway/admin/keys` | [`GET` 列出](#列出网关密钥) · [`GET` 查询](#查询单个网关密钥) · [`POST` 签发](#签发网关密钥) · [`DELETE` 吊销](#吊销网关密钥) · [`POST` 重置保存状态](#重置对话保存状态) |
-| [数据清理](#数据清理) | `/gateway/admin/users/{user_id}/data`、`/gateway/admin/account/data` | [`DELETE` 用户数据](#删除用户网关数据) · [`DELETE` 账号数据](#删除账号网关数据) |
+| [权限、概览与发现](#权限、概览与发现) | `/context/admin/access`、`/overview`、`/logs`、`/guides`、`/tools` | [`GET` 调用方权限](#查询调用方权限) · [`GET` 用量概览](#查询用量概览) · [`GET` 请求日志](#查询请求日志) · [`GET` 客户端接入地址](#查询客户端接入地址) · [`GET` 可用工具](#列出可用-openviking-工具) |
+| [上游管理](#上游管理) | `/context/admin/upstreams` | [`GET` 列出](#列出上游) · [`GET` 查询](#查询单个上游) · [`PUT` 创建/替换](#创建或替换上游) · [`DELETE` 删除](#删除上游) · [`POST` 测试连接](#测试上游连接或模型) · [`POST` 拉取模型](#拉取上游模型列表) · [`POST` 导入 VLM 配置](#导入服务端-vlm-配置) |
+| [上下文配置](#上下文配置) | `/context/admin/policies` | [`GET` 列出](#列出上下文配置) · [`GET` 查询](#查询单个上下文配置) · [`PUT` 创建/替换](#创建或替换上下文配置) · [`DELETE` 删除](#删除上下文配置) |
+| [网关密钥与对话保存](#网关密钥与对话保存) | `/context/admin/keys` | [`GET` 列出](#列出网关密钥) · [`GET` 查询](#查询单个网关密钥) · [`POST` 签发](#签发网关密钥) · [`DELETE` 吊销](#吊销网关密钥) · [`POST` 重置保存状态](#重置对话保存状态) |
+| [前置服务上游检查](#host-upstream-checks) | `/context/host/upstreams` | `POST` 测试 · `POST` 拉取模型（仅开启 `host_routing` 时） |
+| [数据清理](#数据清理) | `/context/admin/users/{user_id}/data`、`/context/admin/account/data` | [`DELETE` 用户数据](#删除用户网关数据) · [`DELETE` 账号数据](#删除账号网关数据) |
 
 ## 认证与账号范围
 
@@ -35,7 +36,7 @@ description: 管理网关上游、上下文配置、网关密钥、用量概览�
 
 ### 查询调用方权限
 
-`GET /gateway/admin/access` · 权限：`OpenViking API Key 或管理密钥`
+`GET /context/admin/access` · 权限：`OpenViking API Key 或管理密钥`
 
 返回调用方解析后的角色、账号范围、能力标志与部署告警。管理界面和自动化脚本应依据这些标志控制可执行操作。
 
@@ -48,7 +49,7 @@ description: 管理网关上游、上下文配置、网关密钥、用量概览�
 **请求示例**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/access" \
+curl "http://127.0.0.1:1933/context/admin/access" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -72,7 +73,7 @@ curl "http://127.0.0.1:1933/gateway/admin/access" \
 
 ### 查询用量概览
 
-`GET /gateway/admin/overview` · 权限：`OpenViking API Key`
+`GET /context/admin/overview` · 权限：`OpenViking API Key`
 
 汇总最多 `request_log_limit`（默认 `10,000`）条可见请求日志，返回用量、提示词缓存命中率与告警、召回统计、保存异常、OpenViking 状态及按当前定价实时估算的费用。
 
@@ -86,7 +87,7 @@ curl "http://127.0.0.1:1933/gateway/admin/access" \
 **请求示例**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/overview?today_start=1796000400" \
+curl "http://127.0.0.1:1933/context/admin/overview?today_start=1796000400" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -152,7 +153,7 @@ curl "http://127.0.0.1:1933/gateway/admin/overview?today_start=1796000400" \
 
 ### 查询请求日志
 
-`GET /gateway/admin/logs` · 权限：`OpenViking API Key`
+`GET /context/admin/logs` · 权限：`OpenViking API Key`
 
 按时间倒序返回当前调用方可见的最新模型路由元数据日志。日志不包含消息正文、凭据和原始错误文本。
 
@@ -166,7 +167,7 @@ curl "http://127.0.0.1:1933/gateway/admin/overview?today_start=1796000400" \
 **请求示例**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/logs?limit=50" \
+curl "http://127.0.0.1:1933/context/admin/logs?limit=50" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -217,7 +218,7 @@ curl "http://127.0.0.1:1933/gateway/admin/logs?limit=50" \
 
 ### 查询客户端接入地址
 
-`GET /gateway/admin/guides` · 权限：`OpenViking API Key`
+`GET /context/admin/guides` · 权限：`OpenViking API Key`
 
 返回模型客户端应连接的网关 `base_url` 以及是否显式配置了 `public_url`。
 
@@ -230,7 +231,7 @@ curl "http://127.0.0.1:1933/gateway/admin/logs?limit=50" \
 **请求示例**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/guides" \
+curl "http://127.0.0.1:1933/context/admin/guides" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -238,17 +239,17 @@ curl "http://127.0.0.1:1933/gateway/admin/guides" \
 
 ```json
 {
-  "base_url": "http://127.0.0.1:1933/gateway",
+  "base_url": "http://127.0.0.1:1933/context",
   "public_url_configured": false
 }
 ```
 
-**返回字段**：`base_url`（`public_url` 拼 `/gateway`，未配置时取当前请求源拼 `/gateway`）与 `public_url_configured`（`boolean`）。
+**返回字段**：`base_url`（`public_url` 拼 `/context`，未配置时取当前请求源拼 `/context`）与 `public_url_configured`（`boolean`）。
 **SDK**：仅 HTTP。
 
 ### 列出可用 OpenViking 工具
 
-`GET /gateway/admin/tools` · 权限：`OpenViking API Key`
+`GET /context/admin/tools` · 权限：`OpenViking API Key`
 
 列出当前调用方账号可用的 OpenViking MCP 工具。非 dev 模式的 `root` 会复用账号内已签发网关密钥对应的凭据或回退至缓存目录（OpenViking 拒绝 `root` 访问 `/mcp`）。
 
@@ -261,7 +262,7 @@ curl "http://127.0.0.1:1933/gateway/admin/guides" \
 **请求示例**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/tools" \
+curl "http://127.0.0.1:1933/context/admin/tools" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -286,7 +287,7 @@ curl "http://127.0.0.1:1933/gateway/admin/tools" \
 
 ### 列出上游
 
-`GET /gateway/admin/upstreams` · 权限：`OpenViking API Key 或管理密钥`
+`GET /context/admin/upstreams` · 权限：`OpenViking API Key 或管理密钥`
 
 列出目标账号下的全部模型上游。只读视图省略 `api_key`、请求头值与 `header_names`（保留 `has_api_key` 与 `auth_mode`）；可编辑视图包含 `header_names`。
 
@@ -299,7 +300,7 @@ curl "http://127.0.0.1:1933/gateway/admin/tools" \
 **请求示例**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/upstreams?account_id=team" \
+curl "http://127.0.0.1:1933/context/admin/upstreams?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -314,6 +315,7 @@ curl "http://127.0.0.1:1933/gateway/admin/upstreams?account_id=team" \
     "protocol": "chat",
     "base_url": "https://api.openai.com/v1",
     "append_endpoint_path": true,
+    "models_url": null,
     "key_header": "authorization",
     "auth_mode": "managed",
     "models": ["gpt-4o-mini"],
@@ -340,7 +342,7 @@ curl "http://127.0.0.1:1933/gateway/admin/upstreams?account_id=team" \
 
 ### 查询单个上游
 
-`GET /gateway/admin/upstreams/{identifier}` · 权限：`OpenViking API Key 或管理密钥`
+`GET /context/admin/upstreams/{identifier}` · 权限：`OpenViking API Key 或管理密钥`
 
 按调用方指定的标识符查询单个上游配置。
 
@@ -354,7 +356,7 @@ curl "http://127.0.0.1:1933/gateway/admin/upstreams?account_id=team" \
 **请求示例**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=team" \
+curl "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=team" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY"
 ```
 
@@ -368,6 +370,7 @@ curl "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=team" \
   "protocol": "chat",
   "base_url": "https://api.openai.com/v1",
   "append_endpoint_path": true,
+  "models_url": null,
   "key_header": "authorization",
   "auth_mode": "managed",
   "models": ["gpt-4o-mini"],
@@ -386,7 +389,7 @@ curl "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=team" \
 
 ### 创建或替换上游
 
-`PUT /gateway/admin/upstreams/{identifier}` · 权限：`写权限（已配管理密钥时须携带）`
+`PUT /context/admin/upstreams/{identifier}` · 权限：`写权限（已配管理密钥时须携带）`
 
 在 `{identifier}` 下创建或整包替换上游配置（未知字段报 `422 invalid_configuration`）。省略 `priority` 时保留已存值（新建为 `0`）。`api_key` 与 `headers` 只写不读：`base_url` 不变时留空或省略均保留已存凭据（提交 `headers` 对象替换整组，空字符串项沿用同名旧值）；**修改 `base_url` 会清空已存 `api_key` 及全部请求头值**。
 
@@ -399,16 +402,18 @@ curl "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=team" \
 | `name` | Body | string | 是 | `—` | 显示名称 |
 | `protocol` | Body | string | 是 | `—` | `"chat"`、`"anthropic"` 或 `"responses"` |
 | `base_url` | Body | string | 是 | `—` | HTTP(S) 服务商地址（Anthropic 开启 `append_endpoint_path` 时不可以 `/v1` 结尾） |
+| `models_url` | Body | string | 否 | `null` | 模型列表的完整地址，用于列表不在 `base_url` 下的服务商；未设置时由 `base_url` 推导。设置新值与修改 `base_url` 一样，会清除已存的 `api_key` 与 `headers`，须重新提交 |
 | `api_key` | Body | string | 否 | `""` | 服务商 API Key（只写） |
 | `headers` | Body | object | 否 | `{}` | 附加请求头（只写） |
 | `models` / `aliases` | Body | array / object | 否 | `[]` / `{}` | 模型列表与别名映射 |
 | `priority` / `enabled` / `failover` | Body | integer / boolean / boolean | 否 | 已存值或 `0` / `true` / `false` | 路由优先级、启用开关与故障切出标志（传 `failover` 前须升级全部网关副本） |
+| `accept_unlisted` | Body | boolean | 否 | `false` | 没有上游列出所请求的模型时，也承接未列出的模型 |
 | `prices` / `currency` | Body | object / string | 否 | `{}` / `""` | 按模型定价（`input`、`output`、`cache_read`、`cache_write`）与币种；完整字段见[网关配置参考](../config/gateway.md) |
 
 **请求示例**
 
 ```bash
-curl -X PUT "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=team" \
+curl -X PUT "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=team" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY" \
   -H "Content-Type: application/json" \
   -d '{"name": "OpenAI", "protocol": "chat", "base_url": "https://api.openai.com/v1", "api_key": "<provider-key>"}'
@@ -424,6 +429,7 @@ curl -X PUT "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=tea
   "protocol": "chat",
   "base_url": "https://api.openai.com/v1",
   "append_endpoint_path": true,
+  "models_url": null,
   "key_header": "authorization",
   "auth_mode": "managed",
   "models": [],
@@ -437,12 +443,12 @@ curl -X PUT "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=tea
 }
 ```
 
-**返回字段**：保存后的可编辑上游视图（含 `has_api_key`、`header_names`、`revision`）。常见错误：`403 management_key_required`、`422 invalid_configuration`（绝不回显提交的凭据）。
+**返回字段**：保存后的可编辑上游视图（含 `has_api_key`、`header_names`、`revision`）。常见错误：`403 management_key_required`、`422 invalid_configuration`（绝不回显提交的凭据）、`422 upstream_address_blocked`（[上游地址限制](../../agents/gateway/operations.md#upstream-egress)）。
 **SDK**：仅 HTTP。
 
 ### 删除上游
 
-`DELETE /gateway/admin/upstreams/{identifier}` · 权限：`写权限（已配管理密钥时须携带）`
+`DELETE /context/admin/upstreams/{identifier}` · 权限：`写权限（已配管理密钥时须携带）`
 
 删除未被网关密钥引用的上游。若仍有密钥引用，返回 `409 in_use`（含 `key_count`）；请先吊销相关密钥或设置 `enabled: false`。
 
@@ -456,7 +462,7 @@ curl -X PUT "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=tea
 **请求示例**
 
 ```bash
-curl -X DELETE "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=team" \
+curl -X DELETE "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=team" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY"
 ```
 
@@ -473,9 +479,9 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=
 
 ### 测试上游连接或模型
 
-`POST /gateway/admin/upstreams/{identifier}/test` · 权限：`写权限（已配管理密钥时须携带）`
+`POST /context/admin/upstreams/{identifier}/test` · 权限：`写权限（已配管理密钥时须携带）`
 
-执行连通性测试（`{}`，请求 `GET /v1/models`）或轻量非流式生成测试（`{"model": "<名称>"}`，解析别名并附加允许的 OpenViking 工具）。超时取 `min(upstream_timeout_seconds, 60s)`。
+执行连通性测试（`{}`，请求 `GET /v1/models`，设置了 `models_url` 时请求该地址）或轻量非流式生成测试（`{"model": "<名称>"}`，解析别名并附加允许的 OpenViking 工具）。超时取 `min(upstream_timeout_seconds, 60s)`。
 
 **请求参数**
 
@@ -488,7 +494,7 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/upstreams/openai?account_id=
 **请求示例**
 
 ```bash
-curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/openai/test" \
+curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/test" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model": "gpt-4o-mini"}'
@@ -506,14 +512,14 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/openai/test" \
 }
 ```
 
-**返回字段**：`ok`、`kind`（`"connection"` / `"model"`）、可选 `status`、`reason`、`url`，失败时附 `response`（`http_version`、`status`、`reason`、`headers`、上限 16 KiB 的 `body` 及可选 `truncated`）。连接测试 `reason`：`passed` / `models_unavailable` / `rate_limited`（`ok: true`），或 `exact_endpoint_untestable`、`upstream_key_missing`、`upstream_key_rejected`、`invalid_response`、`model_request_rejected`、`upstream_unavailable`（`ok: false`）。模型测试额外校验 `coding_plan_blocked`，且 `rate_limited` 与 `404`/`405` 返回 `ok: false`。
+**返回字段**：`ok`、`kind`（`"connection"` / `"model"`）、可选 `status`、`reason`、`url`，失败时附 `response`（`http_version`、`status`、`reason`、`headers`、上限 16 KiB 的 `body` 及可选 `truncated`）。连接测试 `reason`：`passed` / `models_unavailable` / `rate_limited`（`ok: true`），或 `exact_endpoint_untestable`、`upstream_key_missing`、`upstream_key_rejected`、`invalid_response`、`model_request_rejected`、`upstream_address_blocked`、`upstream_unavailable`（`ok: false`）。模型测试收到 1 MiB 以内、符合协议的回复即通过，包括只有推理、工具调用或在 Token 上限处截断的回复。模型测试额外校验 `coding_plan_blocked`，且 `rate_limited` 与 `404`/`405` 返回 `ok: false`。
 **SDK**：仅 HTTP。
 
 ### 拉取上游模型列表
 
-`POST /gateway/admin/upstreams/{identifier}/models` · 权限：`写权限（已配管理密钥时须携带）`
+`POST /context/admin/upstreams/{identifier}/models` · 权限：`写权限（已配管理密钥时须携带）`
 
-向已保存上游发起单次不翻页的模型列表 `GET`（Chat/Responses 追加 `/models`；Anthropic 追加 `/v1/models?limit=1000` 并默认附 `anthropic-version: 2023-06-01`；响应体上限 1 MiB，超时取 `min(upstream_timeout_seconds, 60s)`），不修改已存配置。
+向已保存上游发起单次不翻页的模型列表 `GET`（Chat/Responses 追加 `/models`；Anthropic 追加 `/v1/models?limit=1000` 并默认附 `anthropic-version: 2023-06-01`；设置了 `models_url` 时原样使用该地址；响应体上限 1 MiB，超时取 `min(upstream_timeout_seconds, 60s)`），不修改已存配置。
 
 **请求参数**
 
@@ -525,7 +531,7 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/openai/test" \
 **请求示例**
 
 ```bash
-curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/openai/models" \
+curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/models" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY"
 ```
 
@@ -545,14 +551,14 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/openai/models" \
 }
 ```
 
-**返回字段**：`ok`、`reason`、`url`、`kind`（`"models"`）、去重后的 `models`（`string[]`）、可选 `status` 与 `truncated`（`has_more` 或超过 1 MiB 时为 `true`）。与连接测试不同，`models_unavailable` 和 `rate_limited` 均返回 `ok: false`。上游不存在返回 `404 not_found`。
+**返回字段**：`ok`、`reason`、`url`、`kind`（`"models"`）、去重后的 `models`（`string[]`）、可选 `status` 与 `truncated`（`has_more` 或超过 1 MiB 时为 `true`）。与连接测试不同，`models_unavailable` 和 `rate_limited` 均返回 `ok: false`；地址被 `upstream_egress: public` 拒绝时返回 `upstream_address_blocked`。上游不存在返回 `404 not_found`。
 **SDK**：仅 HTTP。
 
 ### 导入服务端 VLM 配置
 
-`POST /gateway/admin/upstreams/import-vlm` · 权限：`管理密钥（未设时限嵌入部署 Root）`
+`POST /context/admin/upstreams/import-vlm` · 权限：`管理密钥（未设时限嵌入部署 Root）`
 
-将嵌入部署的 OpenViking 服务端 VLM 凭据导入目标账号，固定生成 ID `vlm-<credential id>`。重复导入会刷新服务端来源字段（`base_url`、`api_key`、`headers`、`protocol`、`vendor`、`coding_plan`、`append_endpoint_path`、`key_header`），保留网关侧编辑的字段（`name`、`enabled`、`priority`、`models`、`aliases`、`context_windows`、`allow_coding_plan`、`failover`、`prices`、`currency`）。
+将嵌入部署的 OpenViking 服务端 VLM 凭据导入目标账号，固定生成 ID `vlm-<credential id>`。重复导入会刷新服务端来源字段（`base_url`、`api_key`、`headers`、`protocol`、`vendor`、`coding_plan`、`append_endpoint_path`、`key_header`），保留网关侧编辑的字段（`name`、`enabled`、`priority`、`models`、`aliases`、`context_windows`、`allow_coding_plan`、`failover`、`prices`、`currency`）。`models_url` 会重置为 `null`。
 
 **请求参数**
 
@@ -563,7 +569,7 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/openai/models" \
 **请求示例**
 
 ```bash
-curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/import-vlm" \
+curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/import-vlm" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY"
 ```
 
@@ -592,14 +598,14 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/import-vlm" \
 }
 ```
 
-**返回字段**：`imported`、`needs_confirmation`（需显式开启 `allow_coding_plan: true` 的 Coding Plan 上游）与 `skipped`（`reason`：`"openai_codex"`、`"litellm_no_api_base"`、`"litellm_unsupported_route"` 或 `"invalid_configuration"`）。独立网关返回 `404 vlm_import_unavailable`，无权限返回 `403 vlm_import_forbidden`。
+**返回字段**：`imported`、`needs_confirmation`（需显式开启 `allow_coding_plan: true` 的 Coding Plan 上游）与 `skipped`（`reason`：`"openai_codex"`、`"litellm_no_api_base"`、`"litellm_unsupported_route"`、`"upstream_address_blocked"` 或 `"invalid_configuration"`）。独立网关返回 `404 vlm_import_unavailable`，无权限返回 `403 vlm_import_forbidden`。
 **SDK**：仅 HTTP。
 
 ## 上下文配置
 
 ### 列出上下文配置
 
-`GET /gateway/admin/policies` · 权限：`OpenViking API Key 或管理密钥`
+`GET /context/admin/policies` · 权限：`OpenViking API Key 或管理密钥`
 
 列出目标账号下的全部上下文配置（`policies`）。
 
@@ -612,7 +618,7 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/upstreams/import-vlm" \
 **请求示例**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/policies?account_id=team" \
+curl "http://127.0.0.1:1933/context/admin/policies?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -644,7 +650,7 @@ curl "http://127.0.0.1:1933/gateway/admin/policies?account_id=team" \
 
 ### 查询单个上下文配置
 
-`GET /gateway/admin/policies/{identifier}` · 权限：`OpenViking API Key 或管理密钥`
+`GET /context/admin/policies/{identifier}` · 权限：`OpenViking API Key 或管理密钥`
 
 按标识符查询单个上下文配置。
 
@@ -658,7 +664,7 @@ curl "http://127.0.0.1:1933/gateway/admin/policies?account_id=team" \
 **请求示例**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/policies/default" \
+curl "http://127.0.0.1:1933/context/admin/policies/default" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -688,7 +694,7 @@ curl "http://127.0.0.1:1933/gateway/admin/policies/default" \
 
 ### 创建或替换上下文配置
 
-`PUT /gateway/admin/policies/{identifier}` · 权限：`写权限（已配管理密钥时须携带）`
+`PUT /context/admin/policies/{identifier}` · 权限：`写权限（已配管理密钥时须携带）`
 
 在 `{identifier}` 下创建或整包替换上下文配置（拒绝未知字段并返回 `422 invalid_configuration`；回传的存储字段 `id` 与 `revision` 会被自动忽略）。
 
@@ -706,7 +712,7 @@ curl "http://127.0.0.1:1933/gateway/admin/policies/default" \
 **请求示例**
 
 ```bash
-curl -X PUT "http://127.0.0.1:1933/gateway/admin/policies/strict?account_id=team" \
+curl -X PUT "http://127.0.0.1:1933/context/admin/policies/strict?account_id=team" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY" \
   -H "Content-Type: application/json" \
   -d '{"name": "Strict", "recall": true, "capture": true, "seal_secrets": true, "client_overrides": false}'
@@ -738,7 +744,7 @@ curl -X PUT "http://127.0.0.1:1933/gateway/admin/policies/strict?account_id=team
 
 ### 删除上下文配置
 
-`DELETE /gateway/admin/policies/{identifier}` · 权限：`写权限（已配管理密钥时须携带）`
+`DELETE /context/admin/policies/{identifier}` · 权限：`写权限（已配管理密钥时须携带）`
 
 删除未被网关密钥引用的上下文配置。若仍被引用，返回 `409 in_use`（含 `key_count`）。
 
@@ -752,7 +758,7 @@ curl -X PUT "http://127.0.0.1:1933/gateway/admin/policies/strict?account_id=team
 **请求示例**
 
 ```bash
-curl -X DELETE "http://127.0.0.1:1933/gateway/admin/policies/strict?account_id=team" \
+curl -X DELETE "http://127.0.0.1:1933/context/admin/policies/strict?account_id=team" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY"
 ```
 
@@ -771,7 +777,7 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/policies/strict?account_id=t
 
 ### 列出网关密钥
 
-`GET /gateway/admin/keys` · 权限：`OpenViking API Key`
+`GET /context/admin/keys` · 权限：`OpenViking API Key`
 
 列出当前调用方可见的网关密钥（user 仅见本人密钥；admin 与 root 可见目标账号全部密钥）。绝不返回密钥明文与底层 OpenViking API Key。
 
@@ -784,7 +790,7 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/policies/strict?account_id=t
 **请求示例**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/keys?account_id=team" \
+curl "http://127.0.0.1:1933/context/admin/keys?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -812,7 +818,7 @@ curl "http://127.0.0.1:1933/gateway/admin/keys?account_id=team" \
 
 ### 查询单个网关密钥
 
-`GET /gateway/admin/keys/{identifier}` · 权限：`OpenViking API Key`
+`GET /context/admin/keys/{identifier}` · 权限：`OpenViking API Key`
 
 按 ID 查询单个可见网关密钥的元数据（不含密钥明文）。
 
@@ -826,7 +832,7 @@ curl "http://127.0.0.1:1933/gateway/admin/keys?account_id=team" \
 **请求示例**
 
 ```bash
-curl "http://127.0.0.1:1933/gateway/admin/keys/3f9c01?account_id=team" \
+curl "http://127.0.0.1:1933/context/admin/keys/3f9c01?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -852,7 +858,7 @@ curl "http://127.0.0.1:1933/gateway/admin/keys/3f9c01?account_id=team" \
 
 ### 签发网关密钥
 
-`POST /gateway/admin/keys` · 权限：`OpenViking API Key`
+`POST /context/admin/keys` · 权限：`OpenViking API Key`
 
 签发不可变的网关密钥，绑定目标用户的 OpenViking API Key、上下文配置与允许的上游（无 `PUT` 接口，变更需重签并吊销旧密钥）。给自己签发时复用调用方 OpenViking API Key；admin/root 为他人签发时从 OpenViking 读取该用户密钥（仅存哈希时返回 `409 user_key_unreadable`，需传 `openviking_key`）。除本地 dev 的 `default/default` 外，root API Key 不可绑定网关密钥。绑定的用户删除或轮换 OpenViking API Key 后，网关密钥自动失效删除。
 
@@ -872,7 +878,7 @@ curl "http://127.0.0.1:1933/gateway/admin/keys/3f9c01?account_id=team" \
 **请求示例**
 
 ```bash
-curl -X POST "http://127.0.0.1:1933/gateway/admin/keys?account_id=team" \
+curl -X POST "http://127.0.0.1:1933/context/admin/keys?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"name": "Alice laptop", "user_id": "alice", "policy_id": "default", "upstream_ids": ["openai"]}'
@@ -901,7 +907,7 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/keys?account_id=team" \
 
 ### 吊销网关密钥
 
-`DELETE /gateway/admin/keys/{identifier}` · 权限：`OpenViking API Key`
+`DELETE /context/admin/keys/{identifier}` · 权限：`OpenViking API Key`
 
 立即吊销可见网关密钥，同时保留用户的对话状态与日志。
 
@@ -915,7 +921,7 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/keys?account_id=team" \
 **请求示例**
 
 ```bash
-curl -X DELETE "http://127.0.0.1:1933/gateway/admin/keys/3f9c01?account_id=team" \
+curl -X DELETE "http://127.0.0.1:1933/context/admin/keys/3f9c01?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -932,7 +938,7 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/keys/3f9c01?account_id=team"
 
 ### 重置对话保存状态
 
-`POST /gateway/admin/keys/{identifier}/capture/reset` · 权限：`OpenViking API Key`
+`POST /context/admin/keys/{identifier}/capture/reset` · 权限：`OpenViking API Key`
 
 重置指定对话在网关侧的保存状态，使下一轮结束时将完整历史写入一个新的 OpenViking 会话。
 
@@ -948,7 +954,7 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/keys/3f9c01?account_id=team"
 **请求示例**
 
 ```bash
-curl -X POST "http://127.0.0.1:1933/gateway/admin/keys/3f9c01/capture/reset" \
+curl -X POST "http://127.0.0.1:1933/context/admin/keys/3f9c01/capture/reset" \
   -H "X-API-Key: $OPENVIKING_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"session": "sess_01", "protocol": "chat"}'
@@ -970,7 +976,7 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/keys/3f9c01/capture/reset" \
 
 ### 删除用户网关数据
 
-`DELETE /gateway/admin/users/{user_id}/data` · 权限：`Admin / Root`
+`DELETE /context/admin/users/{user_id}/data` · 权限：`Admin / Root`
 
 吊销 `{user_id}` 的全部网关密钥，并删除其网关侧对话状态与请求日志。已写入 OpenViking 的会话和记忆不受影响。
 
@@ -984,7 +990,7 @@ curl -X POST "http://127.0.0.1:1933/gateway/admin/keys/3f9c01/capture/reset" \
 **请求示例**
 
 ```bash
-curl -X DELETE "http://127.0.0.1:1933/gateway/admin/users/alice/data?account_id=team" \
+curl -X DELETE "http://127.0.0.1:1933/context/admin/users/alice/data?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -1001,7 +1007,7 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/users/alice/data?account_id=
 
 ### 删除账号网关数据
 
-`DELETE /gateway/admin/account/data` · 权限：`Root`
+`DELETE /context/admin/account/data` · 权限：`Root`
 
 删除目标账号下的全部网关上游、上下文配置、网关密钥、对话状态与请求日志。已写入 OpenViking 的会话和记忆不受影响。
 
@@ -1014,7 +1020,7 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/users/alice/data?account_id=
 **请求示例**
 
 ```bash
-curl -X DELETE "http://127.0.0.1:1933/gateway/admin/account/data?account_id=team" \
+curl -X DELETE "http://127.0.0.1:1933/context/admin/account/data?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -1027,6 +1033,46 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/account/data?account_id=team
 ```
 
 **返回字段**：`deleted`（`true`）。非 root 调用返回 `403 forbidden`。
+**SDK**：仅 HTTP。
+
+## 前置服务上游检查 {#host-upstream-checks}
+
+`POST /context/host/upstreams/test` · `POST /context/host/upstreams/models` · 权限：`无需凭证（须用网络策略只放行前置服务）`
+
+开启 [`host_routing: true`](../../agents/gateway/operations.md#host-routing) 后，前置服务可检查网关尚未保存的上游。结果与[测试上游](#测试上游连接或模型)和[拉取模型](#拉取上游模型列表)相同，但不附加 OpenViking 工具，且 Claude 订阅令牌以 `reason: "oauth_credential_unsupported"` 报告。检查不写入任何内容：不保存上游、不写请求记录、不在日志中记录密钥。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `upstream` | Body | object | 是 | `—` | 与 `X-OpenViking-Upstreams` 条目字段相同（`id` 可选） |
+| `model` | Body | string | 否 | `null` | 传入时执行模型测试而非连接测试；`/models` 忽略此字段 |
+
+**请求示例**
+
+```bash
+curl -X POST "http://127.0.0.1:1935/context/host/upstreams/test" \
+  -H "Content-Type: application/json" \
+  -d '{"upstream": {"protocol": "chat", "base_url": "https://models.example.com/v1", "api_key": "<provider-key>"}, "model": "example-model"}'
+
+curl -X POST "http://127.0.0.1:1935/context/host/upstreams/models" \
+  -H "Content-Type: application/json" \
+  -d '{"upstream": {"protocol": "chat", "base_url": "https://models.example.com/v1", "api_key": "<provider-key>"}}'
+```
+
+**返回示例**
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "url": "https://models.example.com/v1/chat/completions",
+  "kind": "model",
+  "reason": "passed"
+}
+```
+
+**返回字段**：同上。请求体无效时返回 `422 invalid_configuration`，最多指出字段名。
 **SDK**：仅 HTTP。
 
 ## 错误码（`reason`）
@@ -1043,16 +1089,17 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/account/data?account_id=team
 | 404 | `not_found`、`vlm_import_unavailable` | 对象不存在/不可见，或独立网关调用 VLM 导入 |
 | 409 | `in_use`（含 `key_count`）、`user_key_unreadable` | 对象仍被密钥引用，或目标用户密钥仅存哈希需传 `openviking_key` |
 | 422 | `invalid_configuration` | 请求体或 `base_url` 非法（绝不回显凭据） |
+| 422 | `upstream_address_blocked` | `upstream_egress: public` 下 `base_url` 或 `models_url` 不是 HTTPS 或为非公网 IP |
 | 503 | `openviking_unavailable`、`openviking_unreachable`、`openviking_timeout`、`openviking_version_mismatch`（含 `required_version`） | OpenViking 不可达、超时，或版本低于独立网关要求 |
 
 ### 模型路由错误
 
-网关在 `/gateway/v1/*`、`/gateway/api/v3/*`、`/gateway/api/compatible/v1/*` 产生的错误体为 `{"reason": "...", "detail": "...", "request_id": "..."}`（服务商错误原样透传；Responses 路由上的 WebSocket 请求返回空 `426`，日志记为 `websocket_unsupported`）。
+网关在 `/context/v1/*`、`/context/api/v3/*`、`/context/api/compatible/v1/*` 产生的错误体为 `{"reason": "...", "detail": "...", "request_id": "..."}`（服务商错误原样透传；Responses 路由上的 WebSocket 请求返回空 `426`，日志记为 `websocket_unsupported`）。
 
 | 来源 | HTTP 与 `reason` |
 |---|---|
 | `openviking` | `401` `openviking_key_invalid`、`openviking_identity_missing`；`402` `openviking_not_ordered`；`403` `openviking_forbidden`、`root_key_not_allowed`、`trusted_mode_unsupported`；`429` `openviking_rate_limited`；`503` `openviking_unavailable`、`openviking_timeout`、`openviking_version_mismatch`、`secret_seal_failed`；`502` `secret_unseal_failed`；不定 `openviking_error` |
-| `gateway` | `400` `model_missing`、`context_override_invalid`、`peer_invalid`、`session_prefix_invalid`、`secret_seal_invalid_request`；`401` `gateway_key_invalid`、`credential_conflict`、`upstream_key_missing`；`403` `oauth_credential_unsupported`、`model_not_allowed`、`context_override_not_allowed`、`policy_unavailable`、`upstream_url_not_allowed`、`response_upstream_disallowed`、`coding_plan_disabled`；`404` `no_matching_upstream`、`upstream_endpoint_mismatch`、`response_unknown`；`413` `body_too_large`；`415` `compressed_body_unsupported`；`500` `internal_error`；`502` `tool_loop_limit`；`503` `store_unavailable`、`gateway_overloaded`（附 `Retry-After: 1`）；`504` `tool_loop_timeout` |
+| `gateway` | `400` `model_missing`、`context_override_invalid`、`host_upstreams_invalid`、`host_profile_invalid`、`peer_invalid`、`session_prefix_invalid`、`secret_seal_invalid_request`；`401` `gateway_key_invalid`、`credential_conflict`、`upstream_key_missing`；`403` `oauth_credential_unsupported`、`model_not_allowed`、`context_override_not_allowed`、`policy_unavailable`、`upstream_url_not_allowed`、`upstream_address_blocked`、`response_upstream_disallowed`、`coding_plan_disabled`；`404` `no_matching_upstream`、`upstream_endpoint_mismatch`、`response_unknown`；`413` `body_too_large`；`415` `compressed_body_unsupported`；`500` `internal_error`；`502` `tool_loop_limit`；`503` `store_unavailable`、`gateway_overloaded`（附 `Retry-After: 1`）；`504` `tool_loop_timeout` |
 | `upstream` | `502` `upstream_unreachable`、`upstream_disconnected`、`tool_upstream_invalid`、`tool_upstream_incomplete`、`tool_upstream_stream_error`、`tool_call_invalid`；`504` `upstream_timeout` |
 
 ## 相关文档

@@ -59,6 +59,31 @@ impl EncryptionWrappedFS {
         &self.inner
     }
 
+    /// Capture the request context before grep moves to a blocking worker.
+    pub(crate) fn grep_decrypt_callback(&self, path: &str) -> Option<GrepContentCallback> {
+        if Self::should_passthrough_content(path) {
+            return None;
+        }
+        let ctx = FS_CTX.try_with(Arc::clone).ok();
+        let account: Arc<OnceLock<(String, [u8; 32])>> = Arc::new(OnceLock::new());
+        let root_key = self.root_key;
+        let account_keys = Arc::clone(&self.account_keys);
+        Some(Arc::new(move |path, data| {
+            if Self::should_passthrough_content(path) {
+                return Ok(data);
+            }
+            let id = ctx
+                .as_ref()
+                .map(|ctx| ctx.account_id())
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| Error::internal("account_id missing in FsContext"))?;
+            let cached = account.get_or_init(|| {
+                (id.to_string(), Self::get_account_key(id, &root_key, &account_keys))
+            });
+            Self::decrypt_content(path, &cached.0, &cached.1, data)
+        }))
+    }
+
     /// Construct an encryption layer with a pathlock manager for dual-path exact lock.
     pub fn new(
         inner: Arc<dyn FileSystem>,
@@ -452,30 +477,20 @@ impl FileSystem for EncryptionWrappedFS {
         pattern: &str,
         options: GrepOptions<'_>,
     ) -> Result<GrepResult> {
-        if Self::should_passthrough_content(path) {
+        let Some(decrypt) = self.grep_decrypt_callback(path) else {
             return self.inner.grep(path, pattern, options).await;
-        }
+        };
         if options.node_limit == Some(0) {
             return Ok(GrepResult::new());
         }
-        let ctx = FS_CTX.try_with(Arc::clone).ok();
-        let account: Arc<OnceLock<(String, [u8; 32])>> = Arc::new(OnceLock::new());
-        let root_key = self.root_key;
-        let account_keys = Arc::clone(&self.account_keys);
-        let decrypt: GrepContentCallback = Arc::new(move |path, data| {
-            if Self::should_passthrough_content(path) {
-                return Ok(data);
-            }
-            let id = ctx
-                .as_ref()
-                .map(|ctx| ctx.account_id())
-                .filter(|id| !id.is_empty())
-                .ok_or_else(|| Error::internal("account_id missing in FsContext"))?;
-            let cached = account.get_or_init(|| {
-                (id.to_string(), Self::get_account_key(id, &root_key, &account_keys))
-            });
-            Self::decrypt_content(path, &cached.0, &cached.1, data)
-        });
+        if options.candidate_pattern.is_some() {
+            let mut decrypt_callbacks = vec![decrypt];
+            decrypt_callbacks.extend_from_slice(options.candidate_decrypt);
+            return self.inner.grep(path, pattern, GrepOptions {
+                candidate_decrypt: &decrypt_callbacks,
+                ..options
+            }).await;
+        }
         let mut callbacks: Vec<GrepContentCallback> = Vec::with_capacity(options.content_callbacks.len() + 1);
         callbacks.push(decrypt);
         callbacks.extend(options.content_callbacks.iter().cloned());
