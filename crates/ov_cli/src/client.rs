@@ -926,11 +926,8 @@ impl HttpClient {
         self.post("/api/v1/fs/cp", &body).await
     }
 
-    pub async fn stat(&self, uri: &str, refresh: bool) -> Result<serde_json::Value> {
-        let mut params = vec![("uri".to_string(), uri.to_string())];
-        if refresh {
-            params.push(("refresh".to_string(), "true".to_string()));
-        }
+    pub async fn stat(&self, uri: &str) -> Result<serde_json::Value> {
+        let params = vec![("uri".to_string(), uri.to_string())];
         self.get("/api/v1/fs/stat", &params).await
     }
 

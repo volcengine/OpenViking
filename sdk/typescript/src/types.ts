@@ -329,11 +329,6 @@ export interface GlobOptions {
   tags?: string[];
   includeTags?: boolean;
 }
-/** 元信息查询选项。 */
-export interface StatOptions {
-  /** 绕过元信息缓存，默认关闭。 */
-  refresh?: boolean;
-}
 /** Directory listing options. */
 export interface ListOptions {
   simple?: boolean;

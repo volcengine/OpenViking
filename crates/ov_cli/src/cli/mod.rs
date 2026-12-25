@@ -697,9 +697,6 @@ pub(crate) enum Commands {
         /// Viking URI to get metadata for
         #[arg(value_name = "uri")]
         uri: String,
-        /// 绕过元信息缓存，读取最新文件元信息
-        #[arg(long, help_heading = "Common options")]
-        refresh: bool,
     },
     /// [Data] Get logical extended attributes
     Attrs {

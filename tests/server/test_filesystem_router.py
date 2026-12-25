@@ -343,8 +343,7 @@ async def test_dev_root_http_mkdir_expands_home_alias_from_request_identity(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("refresh", [None, False, True])
-async def test_http_stat_returns_canonical_request_uri(client, service, monkeypatch, refresh):
+async def test_http_stat_returns_canonical_request_uri(client, service):
     ctx = RequestContext(user=UserIdentifier("acct", "alice"), role=Role.ROOT)
     uri = "viking://user/alice/resources/notes.md"
     text = "original notes"
@@ -353,15 +352,10 @@ async def test_http_stat_returns_canonical_request_uri(client, service, monkeypa
     agfs = service.viking_fs._async_agfs
     headers = {"X-OpenViking-Account": "acct", "X-OpenViking-User": "alice"}
     lease = await agfs.pathlock_acquire_exact(path)
-    backend_stat = AsyncMock(wraps=agfs.stat)
-    monkeypatch.setattr(agfs, "stat", backend_stat)
-    params = {"uri": "viking://~/resources/notes.md"}
-    if refresh is not None:
-        params["refresh"] = str(refresh).lower()
     try:
         response = await client.get(
             "/api/v1/fs/stat",
-            params=params,
+            params={"uri": "viking://~/resources/notes.md"},
             headers=headers,
         )
     finally:
@@ -372,19 +366,15 @@ async def test_http_stat_returns_canonical_request_uri(client, service, monkeypa
     assert result["uri"] == uri
     assert result["size"] == len(text.encode())
     assert result["isLocked"] is True
-    backend_stat.assert_awaited_once_with(path, refresh=refresh is True)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("refresh", [False, True])
-async def test_http_stat_by_record_id_returns_resolved_uri(client_with_resource, refresh):
+async def test_http_stat_by_record_id_returns_resolved_uri(client_with_resource):
     client, root = client_with_resource
     uri = f"{root}/sample.md"
     record_id = vector_record_id("default", uri, level=2)
 
-    response = await client.get(
-        "/api/v1/fs/stat", params={"uri": record_id, "refresh": str(refresh).lower()}
-    )
+    response = await client.get("/api/v1/fs/stat", params={"uri": record_id})
 
     assert response.status_code == 200, response.text
     result = response.json()["result"]
