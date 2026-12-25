@@ -239,7 +239,7 @@ Manage the current user's view definitions; no view selection is needed. See [Vi
 
 | Command | Signature & Key Options | Purpose |
 |---|---|---|
-| `ov view create` | `ov view create -f <file> [--source-key env:<NAME> \| -]...` | Create or replace a view from a JSON definition; pass `--source-key` once per source user, `-` reads one stdin line |
+| `ov view create` | `ov view create -f <file> [--source-key-env <NAME>]...` | Create or replace a view from a JSON definition; `--source-key-env` names the environment variable that holds a source user's API key, pass it once per source user |
 | `ov view list` | `ov view list` | List view names |
 | `ov view get` | `ov view get <name>` | Show a view definition |
 | `ov view delete` | `ov view delete <name>` | Delete a view definition and keep source data |

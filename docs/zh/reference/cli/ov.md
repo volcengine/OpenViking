@@ -239,7 +239,7 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 
 | 命令 | 语法与主要选项 | 用途 |
 |---|---|---|
-| `ov view create` | `ov view create -f <file> [--source-key env:<NAME> \| -]...` | 从 JSON 定义创建或替换视图；每个来源用户传一次 `--source-key`，`-` 从标准输入读取一行 |
+| `ov view create` | `ov view create -f <file> [--source-key-env <NAME>]...` | 从 JSON 定义创建或替换视图；`--source-key-env` 指定存放来源用户 API Key 的环境变量，每个来源用户传一次 |
 | `ov view list` | `ov view list` | 列出视图名称 |
 | `ov view get` | `ov view get <name>` | 查看视图定义 |
 | `ov view delete` | `ov view delete <name>` | 删除视图定义，保留来源数据 |
