@@ -107,11 +107,11 @@ export function readChats(agent, { now = Date.now() } = {}) {
       entry.week += chat.week;
       if (chat.lastAt != null && (entry.lastAt == null || chat.lastAt > entry.lastAt)) entry.lastAt = chat.lastAt;
     }
-    // Email events have thread subjects even without a chat_id.
+    // Email events have thread subjects without a chat_id. Use that to narrow the index lookup.
     const email = reader.get(`
       SELECT source, COUNT(DISTINCT CASE WHEN subject_type = 'thread' THEN subject_id END) AS direct,
              SUM(CASE WHEN ${EVENT_AT} >= ? THEN 1 ELSE 0 END) AS week, MAX(${EVENT_AT}) AS lastAt
-      FROM connector_events WHERE source = 'email' AND kind IN ('email.received', 'email.list')
+      FROM connector_events WHERE chat_id IS NULL AND source = 'email' AND kind IN ('email.received', 'email.list')
       GROUP BY source`, now - WEEK_MS);
     if (email) {
       sources[email.source] = { groups: 0, direct: email.direct, documents: 0, week: email.week, lastAt: email.lastAt };

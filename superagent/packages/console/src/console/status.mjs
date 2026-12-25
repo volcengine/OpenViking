@@ -131,8 +131,9 @@ function connectorStates(agent, health) {
     if (id === 'email') {
       // Health is keyed by mailbox instance. Keep the first failing mailbox's
       // error visible even when another mailbox is connected.
+      const configured = new Set(agent.emailAccounts.map(({ id }) => id));
       const mailboxes = Object.entries(live)
-        .filter(([instance, snapshot]) => instance.startsWith('email-') && snapshot)
+        .filter(([instance, snapshot]) => configured.has(instance) && snapshot)
         .map(([, snapshot]) => snapshot);
       if (mailboxes.length) {
         state = mailboxes.find((snapshot) => snapshot.running) ?? mailboxes[0];

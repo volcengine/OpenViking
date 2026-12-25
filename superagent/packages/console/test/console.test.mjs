@@ -399,13 +399,14 @@ test('report handling, outbox receipts, and input rounds use their own records',
 
 test('console lists channel activity and shows one chat\'s messages', async () => {
   const mailHealth = {
+    'email-unconfigured': { state: 'running', running: true },
     'email-secondary': { state: 'stopped', running: false, account: 'secondary@example.test' },
     'email-primary': { state: 'running', running: true, account: 'primary@example.test' },
   };
   await withConsole(async ({ get, dataDir, manifest, root }) => {
     const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
     config.agents[0].connectors.push('email');
-    config.agents[0].emailAccounts = Object.keys(mailHealth).map((id) => ({ id, config: path.join(root, id + '.json') }));
+    config.agents[0].emailAccounts = ['email-secondary', 'email-primary'].map((id) => ({ id, config: path.join(root, id + '.json') }));
     fs.writeFileSync(manifest, JSON.stringify(config));
 
     const file = path.join(dataDir, 'superagent.sqlite3');
