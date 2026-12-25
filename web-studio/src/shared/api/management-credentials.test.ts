@@ -2,7 +2,11 @@ import axios, { AxiosHeaders } from 'axios'
 import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import { createAdminClient, fetchAdminUsersPage } from './admin'
+import {
+  createAdminClient,
+  fetchAdminUsersPage,
+  removeAdminUser,
+} from './admin'
 import { configureManagementCredentials } from './management-credentials'
 import { createOvClient } from './ov-client/client'
 
@@ -257,3 +261,32 @@ it('uses Root when issuing a gateway key requires reading another user credentia
   })
   expect(key()).toBe('root-key')
 })
+
+it.each([
+  ['bob', 'team-admin'],
+  ['admin', 'root-key'],
+  ['global-reader', 'root-key'],
+])(
+  'polls the deletion of %s with the task owner on a cold worker',
+  async (user, owner) => {
+    axios.defaults.adapter = async (config) => {
+      const response = await adapter(config)
+      const deleting = config.method === 'delete'
+      if (!deleting && key(1) !== owner)
+        throw new Error('Task not found or expired')
+      return {
+        ...response,
+        status: deleting ? 202 : 200,
+        data: {
+          status: 'ok',
+          result: deleting
+            ? { task_id: 'delete-1' }
+            : { status: 'completed', result: { deleted: true } },
+        },
+      }
+    }
+    await expect(removeAdminUser(connection, 'team', user)).resolves.toBe(true)
+    expect(requests.map((_, index) => key(index))).toEqual([owner, owner])
+    expect(requests[1].url).toContain('/api/v1/tasks/delete-1')
+  },
+)

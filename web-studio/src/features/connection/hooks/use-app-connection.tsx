@@ -1,4 +1,3 @@
-import { forgetUser } from '#/features/connection/lib/forget-user'
 import { configureManagementCredentials } from '#/shared/api/management-credentials'
 import { adminSpaceCredentialQuery } from '#/features/connection/lib/admin-space-credential'
 import {
@@ -52,6 +51,7 @@ import {
   activateIdentityProfile,
   changedProfileIds,
   connectionProfileFingerprint,
+  forgetSavedUser,
   isValidConnectionUrl,
   normalizeProfileConnection,
   persistConnectionProfiles,
@@ -763,8 +763,9 @@ export function AppConnectionProvider({
       },
       forgetDeletedUser: (service, accountId, userId) => {
         const current = profilesRef.current!
-        const next = forgetUser(current, service, accountId, userId)
-        if (next !== current) storeProfiles(next)
+        const next = forgetSavedUser(current, service, accountId, userId)
+        profilesRef.current = next
+        setProfileState(next)
       },
       deleteProfile: (id) => {
         const current = profilesRef.current!

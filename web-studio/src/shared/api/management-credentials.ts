@@ -126,7 +126,11 @@ export async function routeManagementCredential(
   if (
     resource === 'users' &&
     targetUser &&
-    credential.rootOnlyUserIds.includes(targetUser)
+    (credential.rootOnlyUserIds.includes(targetUser) ||
+      // A delegated admin cannot poll its own deletion after its key is revoked.
+      (method === 'DELETE' &&
+        !target.includes('/') &&
+        targetUser === credential.userId))
   )
     return config
   headers.set('X-API-Key', credential.apiKey)

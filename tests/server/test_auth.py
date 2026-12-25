@@ -417,6 +417,25 @@ async def test_trusted_root_deletion_task_lookup(monkeypatch, cold_cache):
         assert result["result"] == {"deleted": True}
 
 
+async def test_task_endpoints_cold_deletion_uses_delegated_admin(monkeypatch):
+    from openviking.server.routers import tasks
+
+    agfs = _FakeAgfs()
+    writer = TaskTracker(FileTaskWorkStore(agfs))
+    owner = {"account_id": "team", "user_id": "admin"}
+    task = await writer.create("user_delete", resource_id="team/bob", **owner)
+    await writer.complete(task.task_id, {"deleted": True}, **owner)
+    reader = TaskTracker(FileTaskWorkStore(agfs))
+    monkeypatch.setattr(tasks, "get_task_tracker", lambda: reader)
+    app = _build_task_http_test_app(ResolvedIdentity(role=Role.ADMIN, **owner))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        response = await client.get(f"/api/v1/tasks/{task.task_id}")
+        assert response.status_code == 200, response.text
+        assert response.json()["result"]["result"] == {"deleted": True}
+
+
 async def test_task_endpoints_are_user_scoped():
     """Authenticated callers must not see another user's background tasks."""
     set_task_tracker(None)

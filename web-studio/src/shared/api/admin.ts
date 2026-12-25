@@ -595,18 +595,20 @@ export async function removeAdminUser(
   userId: string,
 ): Promise<boolean> {
   const client = createAdminClient(connection)
+  const deletion = deleteAdminAccountIdUserByUserId({
+    client,
+    path: { account_id: accountId, user_id: userId },
+  })
   const result = await getOvResult<{ task_id?: string; deleted?: boolean }>(
-    deleteAdminAccountIdUserByUserId({
-      client,
-      path: {
-        account_id: accountId,
-        user_id: userId,
-      },
-    }),
+    deletion,
   )
+  // The account interceptor may have delegated DELETE to a tenant admin.
+  // Task reads need that exact owner even after the credential cache is invalidated.
+  const key = (await deletion).config?.headers.get('X-API-Key')
+  const headers = typeof key === 'string' ? { 'X-API-Key': key } : undefined
   return confirmUserDeletion(result, (taskId) =>
     getOvResult<{ status: string; result?: { deleted?: boolean } }>(
-      getTaskByTaskId({ client, path: { task_id: taskId } }),
+      getTaskByTaskId({ client, headers, path: { task_id: taskId } }),
     ),
   )
 }

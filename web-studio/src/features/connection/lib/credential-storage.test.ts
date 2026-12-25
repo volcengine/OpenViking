@@ -2,7 +2,11 @@ import {
   CREDENTIAL_SLOTS,
   CredentialStorage,
 } from '#/features/connection/lib/credential-storage'
-import { mergeConnectionProfiles } from '#/features/connection/lib/profiles'
+import * as credentials from '#/features/connection/lib/credential-storage'
+import {
+  forgetSavedUser,
+  mergeConnectionProfiles,
+} from '#/features/connection/lib/profiles'
 import { describe, expect, it, vi } from 'vitest'
 
 const [connectionSlot, profilesSlot] = CREDENTIAL_SLOTS
@@ -214,3 +218,66 @@ describe('automatic credential encryption', () => {
     expect(recovered).toHaveBeenCalledOnce()
   })
 })
+
+it.each([false, true])(
+  'deletes only the target from the latest encrypted profiles (visible in stale window: %s)',
+  async (visible) => {
+    const f = await fixture()
+    const connection = {
+      serviceSelection: 'opensource' as const,
+      baseUrl: 'http://studio.test',
+      userId: 'alice',
+      accountId: 'default',
+      apiKey: 'old-key',
+      adminApiKey: 'old-admin',
+    }
+    const bob = { ...connection, userId: 'bob', apiKey: 'bob-key' }
+    const profile = {
+      id: 'a',
+      name: 'A',
+      connection,
+      identities: visible ? [bob] : [],
+    }
+    const original = { activeId: 'a', profiles: [profile] }
+    const windowA = f.open()
+    const windowB = f.open()
+    await windowA.initialize()
+    windowA.write(profilesSlot, JSON.stringify(original))
+    await windowA.flush()
+    await windowB.initialize()
+    const updated = {
+      ...connection,
+      apiKey: 'rotated',
+      adminApiKey: 'rotated-admin',
+    }
+    const other = { ...connection, userId: 'carol', apiKey: 'carol-key' }
+    const latest = {
+      activeId: 'b',
+      profiles: [
+        { ...profile, connection: updated, identities: [other, bob] },
+        { id: 'b', name: 'B', connection: other },
+      ],
+    }
+    windowB.write(profilesSlot, JSON.stringify(latest))
+    await windowB.flush()
+    const write = vi
+      .spyOn(credentials, 'writeCredentialStorage')
+      .mockImplementation(windowA.write.bind(windowA))
+    try {
+      const local = forgetSavedUser(original, connection, 'default', 'bob')
+      expect(local.profiles[0].identities).toEqual([])
+      await windowA.flush()
+    } finally {
+      write.mockRestore()
+    }
+    const reloaded = f.open()
+    await reloaded.initialize()
+    const saved = JSON.parse(reloaded.read(profilesSlot)!)
+    expect(
+      saved.profiles[0].identities.map((i: { userId: string }) => i.userId),
+    ).toEqual(['carol'])
+    expect(saved.profiles[0].connection).toEqual(updated)
+    expect(saved.profiles[1]).toEqual(latest.profiles[1])
+    expect(saved.activeId).toBe('b')
+  },
+)

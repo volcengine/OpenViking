@@ -1,3 +1,4 @@
+import { forgetUser } from '#/features/connection/lib/forget-user'
 import type { WorkbenchIdentity } from '#legacy/features/connection/lib/surface-context'
 import {
   readCredentialStorage,
@@ -253,6 +254,31 @@ export function readConnectionProfiles(
       },
     ],
   }
+}
+
+export function forgetSavedUser(
+  current: ConnectionProfiles,
+  service: ConnectionDraft,
+  accountId: string,
+  userId: string,
+): ConnectionProfiles {
+  const clean = (profiles: ConnectionProfiles) =>
+    forgetUser(profiles, service, accountId, userId)
+  const next = clean(current)
+  // Another window may have saved this identity or rotated unrelated keys.
+  // Apply only the deletion to the latest record on every storage retry.
+  writeCredentialStorage(
+    PROFILES_STORAGE_KEY,
+    JSON.stringify(next),
+    (stored, incoming) => {
+      if (stored === null) return incoming
+      const latest = parseProfilesRecord(stored)
+      if (!latest) return stored
+      const cleaned = clean(latest)
+      return cleaned === latest ? stored : JSON.stringify(cleaned)
+    },
+  )
+  return next
 }
 
 export function persistConnectionProfiles(
