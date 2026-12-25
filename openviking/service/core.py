@@ -83,6 +83,7 @@ from openviking_cli.utils.config.open_viking_config import (
     OpenVikingConfigSingleton,
     initialize_openviking_config,
 )
+from openviking_cli.utils.config.queue_worker_config import DEFAULT_QUEUE_IDLE_POLL_INTERVAL_SECONDS
 from openviking_cli.utils.config.storage_config import StorageConfig
 
 logger = get_logger(__name__)
@@ -213,6 +214,7 @@ class OpenVikingService:
             max_concurrent_reindex=config.queue_workers.reindex.max_concurrent,
             max_concurrent_session_commit=config.queue_workers.session_commit.max_concurrent,
             max_concurrent_external_task=config.queue_workers.external_task.max_concurrent,
+            idle_poll_interval_seconds=config.queue_workers.idle_poll_interval_seconds,
             binding_config=binding_config,
             git_config=config.git,
             service_name=config.service_name,
@@ -230,6 +232,7 @@ class OpenVikingService:
         max_concurrent_external_task: int = 10,
         binding_config: Any = None,
         *,
+        idle_poll_interval_seconds: float = DEFAULT_QUEUE_IDLE_POLL_INTERVAL_SECONDS,
         git_config: Optional[GitConfig] = None,
         service_name: str = DEFAULT_SERVICE_NAME,
     ) -> None:
@@ -254,6 +257,7 @@ class OpenVikingService:
                 max_concurrent_reindex=max_concurrent_reindex,
                 max_concurrent_session_commit=max_concurrent_session_commit,
                 max_concurrent_external_task=max_concurrent_external_task,
+                idle_poll_interval_seconds=idle_poll_interval_seconds,
             )
         else:
             logger.info("RAGFS client not initialized; skipping queue manager")
@@ -293,11 +297,18 @@ class OpenVikingService:
             if isinstance(account_store, dict)
             else getattr(account_store, "params", None)
         )
-        if provider == "redis_mysql":
-            from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
+        from openviking.server.store_assembly import (
+            REDIS_ACCOUNT_PROVIDERS,
+            redis_account_store_class,
+        )
 
-            required_cache_instances["Redis MySQL Account Store"] = (
-                RedisMySQLAccountStore.cache_instance_from_params(params)
+        if (
+            isinstance(provider, str)
+            and (provider := provider.strip().lower()) in REDIS_ACCOUNT_PROVIDERS
+        ):
+            store_class = redis_account_store_class(provider)
+            required_cache_instances[f"Redis {store_class._database_label} Account Store"] = (
+                store_class.cache_instance_from_params(params)
             )
         binding_config, self._encryptor = build_runtime_ragfs_binding_config(
             self._config,

@@ -32,7 +32,7 @@ test('an explicit output suggestion is selected only when present and a differen
       await click(radio(output));
       await submit(view);
       const expected = `viking://resources/notes_${output}`;
-      assert.equal(view.props.interaction.request.initialValue, expected);
+      assert.equal(view.props.interaction.request.defaultValue, expected);
     } finally {
       await view.unmount();
     }
@@ -72,7 +72,7 @@ test('the English Wiki task name can be submitted without editing', async () => 
     await view.start();
     await submit(view);
     assert.equal(
-      view.props.interaction.request.initialValue,
+      view.props.interaction.request.defaultValue,
       'Wiki-organization',
     );
     await submit(view);

@@ -7,6 +7,7 @@ import {
   marketplacePluginRegistrations, powershellArg, renderMarketplaceHooks as renderHooksForOs, renderMarketplaceManifest,
 } from "../../lib/install/registrations.mjs";
 import { copyAgentIntegration } from "./agent-integration.mjs";
+import { planRemoval } from "./uninstall.mjs";
 
 const MARKETPLACE_NAME = "openviking";
 export const PLUGIN_ID = `${PLUGIN_NAME}@${MARKETPLACE_NAME}`;
@@ -103,6 +104,11 @@ async function stageMarketplace(ctx, { host, label, bundleRoot, finalPluginRoot,
   return bundle;
 }
 
+/** The host CLI unregisters a plugin but keeps its cached copy here. */
+export function pluginCache(ctx, cliHome, cli) {
+  return ctx.platform.path.join(cliHome(cli), "plugins", "cache", MARKETPLACE_NAME);
+}
+
 /** A missing or failing CLI is a warning with the manual commands; staging errors are fatal. */
 export async function installMarketplaceHost(ctx, { host, clis, qoderExec = true, cliHome }) {
   const { label, sub } = MARKETPLACE_HOSTS[host];
@@ -129,7 +135,7 @@ export async function installMarketplaceHost(ctx, { host, clis, qoderExec = true
       // Qoder's `marketplace add` copies the directory, so a re-install drops
       // the old copy first, which also uninstalls the plugin served from it.
       await ctx.runCli(cli, [sub, "marketplace", "remove", MARKETPLACE_NAME]);
-      if (cliHome) ctx.remove(path.join(cliHome(cli), "plugins", "cache", MARKETPLACE_NAME));
+      if (cliHome) ctx.remove(pluginCache(ctx, cliHome, cli));
       note = ctx.t(" Any previous install was removed.", "之前的安装已被移除。");
     }
     if (!ok(await ctx.runCli(cli, [sub, "marketplace", "add", marketplace]))) {
@@ -144,34 +150,47 @@ export async function installMarketplaceHost(ctx, { host, clis, qoderExec = true
   return { status: "done" };
 }
 
-export async function uninstallMarketplaceHost(ctx, { host, cli, configDir }) {
+const uninstallCommands = (cli, sub) => [`${cli} ${sub} uninstall ${PLUGIN_ID}`, `${cli} ${sub} marketplace remove ${MARKETPLACE_NAME}`];
+
+export function marketplaceInstalled(ctx, { host, clis, cliHome }) {
+  return [ctx.paths.integration(host), ...clis.map((cli) => pluginCache(ctx, cliHome, cli))].some((dir) => ctx.platform.probe.exists(dir));
+}
+
+export function planMarketplaceUninstall(ctx, sel, { host, clis, cliHome }) {
+  planRemoval(ctx, sel, {
+    deleted: [...clis.map((cli) => pluginCache(ctx, cliHome, cli)), ctx.paths.integration(host)],
+    commands: clis.flatMap((cli) => uninstallCommands(cli, MARKETPLACE_HOSTS[host].sub)),
+  });
+}
+
+/** A CLI that is missing or fails leaves its files in place, with the commands that remove them. */
+export async function uninstallMarketplaceHost(ctx, { host, clis, cliHome }) {
+  if (!marketplaceInstalled(ctx, { host, clis, cliHome })) return { status: "skipped" };
   const { label, sub, listed } = MARKETPLACE_HOSTS[host];
-  const { path, probe } = ctx.platform;
-  const cache = path.join(configDir, "plugins", "cache", MARKETPLACE_NAME);
   const integration = ctx.paths.integration(host);
-  const present = ctx.hasCli(cli);
-  let removed = false;
-  if (present) {
-    if (ok(await ctx.runCli(cli, [sub, "uninstall", PLUGIN_ID]))) {
-      removed = true;
+  const manual = [];
+  for (const cli of clis) {
+    const cache = pluginCache(ctx, cliHome, cli);
+    let removed = false;
+    if (ctx.hasCli(cli)) {
+      removed = ok(await ctx.runCli(cli, [sub, "uninstall", PLUGIN_ID]));
+      if (!removed) {
+        const list = await ctx.runCli(cli, [sub, "list"]);
+        removed = ok(list) && !list.stdout.includes(listed);
+      }
+    }
+    if (removed) {
+      await ctx.runCli(cli, [sub, "marketplace", "remove", MARKETPLACE_NAME]);
+      ctx.remove(cache);
     } else {
-      const list = await ctx.runCli(cli, [sub, "list"]);
-      if (ok(list) && !list.stdout.includes(listed)) removed = true;
+      manual.push(...uninstallCommands(cli, sub), ctx.platform.isWindows
+        ? `Remove-Item -Recurse -Force "${cache}", "${integration}"`
+        : `rm -rf "${cache}" "${integration}"`);
     }
   }
-  if (removed) {
-    await ctx.runCli(cli, [sub, "marketplace", "remove", MARKETPLACE_NAME]);
-    // The host CLI unregisters a plugin but keeps its cached copy.
-    ctx.remove(cache);
-    ctx.remove(integration);
-    ctx.info(ctx.t(`Removed the ${label} plugin and its local marketplace.`, `已移除 ${label} 插件及其本地 marketplace。`));
-  } else if (!present && !probe.exists(cache) && !probe.exists(integration)) {
-  } else {
-    const remove = ctx.platform.isWindows
-      ? `Remove-Item -Recurse -Force "${cache}", "${integration}"`
-      : `rm -rf "${cache}" "${integration}"`;
-    ctx.warn(`${ctx.t(`Could not uninstall the ${label} plugin through ${cli}; its files were left in place. Remove it with:`, `未能通过 ${cli} 卸载 ${label} 插件，其文件已保留。用这些命令移除：`)} ${cli} ${sub} uninstall ${PLUGIN_ID}; ${cli} ${sub} marketplace remove ${MARKETPLACE_NAME}; ${remove}`);
-  }
+  if (manual.length) return { status: "failed", manual: manual.join("; ") };
+  ctx.remove(integration);
+  ctx.info(ctx.t(`Removed the ${label} plugin and its local marketplace.`, `已移除 ${label} 插件及其本地 marketplace。`));
   return { status: "done" };
 }
 

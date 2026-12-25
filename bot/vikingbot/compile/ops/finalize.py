@@ -2,33 +2,30 @@
 
 import asyncio
 
-from openviking.core.namespace import classify_uri, relative_uri_path
+from openviking.core.namespace import classify_uri
 from openviking.session.memory.utils.content_visibility import visible_content
 from openviking.utils.path_safety import safe_join_viking_uri
 from openviking_cli.exceptions import OpenVikingError
 from vikingbot.compile import file_ops
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.models import COMPILE_STAGING_ROOT
-from vikingbot.compile.pipeline_io import bounded_jobs
+from vikingbot.compile.pipeline_io import bounded_jobs, read_existing, target_markdown
 from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
     RenderedBundle,
     declared_frontmatter,
+    normalize_conflict_blocks,
     output_path_key,
     render_root_index,
-    validate_declared_okf_markdown,
     validate_relative_file_path,
+    validate_resource_markdown,
 )
 from vikingbot.compile.results import Document, MergeDecision
 
 
 def _rejection(uri, draft):
-    """Return why OKF validation refuses a page, or None when it accepts it."""
-    try:
-        validate_declared_okf_markdown(uri, draft)
-    except ValueError as exc:
-        return str(exc)
-    return None
+    """Return why validation refuses a page, or None when it accepts it."""
+    return validate_resource_markdown(uri, draft)
 
 
 def _page_entry(target, path, draft):
@@ -55,52 +52,29 @@ def _page_entry(target, path, draft):
     return field("type"), field("title"), field("description")
 
 
-async def _target_pages(runtime):
-    """Return the URIs of the Markdown files under the target."""
-    entries, offset = [], 0
-    while True:
-        batch = await runtime.client.list_resources(
-            runtime.target, recursive=True, node_limit=500, offset=offset
-        )
-        if not batch:
-            break
-        entries.extend(batch)
-        offset += len(batch)
-        if len(batch) < 500:
-            break
-    return [
-        str(entry["uri"])
-        for entry in entries
-        if not entry.get("isDir")
-        and str(entry.get("uri", "")).lower().endswith(".md")
-        and not str(entry.get("uri", "")).rsplit("/", 1)[-1].startswith(".")
-    ]
-
-
 async def _untouched_pages(runtime, replaced):
     """Return path -> entry for pages already in the target that this compile does not replace."""
     touched = set(replaced) | {ROOT_INDEX_PATH}
 
-    async def kept(uri):
-        path = relative_uri_path(runtime.target, uri)
-        if not path or path in touched:
-            return None
-        try:
-            draft = await runtime.client.download_bytes(uri)
-        except OpenVikingError as exc:
-            if exc.code != "NOT_FOUND":
-                raise
+    async def kept(path, uri):
+        draft = await read_existing(runtime.client, uri)
+        if draft is None:
             return None
         entry = _page_entry(runtime.target, path, draft)
         return (path, entry) if entry is not None else None
 
     gate = asyncio.Semaphore(runtime.limits.io_concurrency)
 
-    async def limited(uri):
+    async def limited(path, uri):
         async with gate:
-            return await kept(uri)
+            return await kept(path, uri)
 
-    found = await asyncio.gather(*map(limited, await _target_pages(runtime)))
+    reads = [
+        (path, uri)
+        async for path, uri in target_markdown(runtime.client, runtime.target)
+        if path not in touched
+    ]
+    found = await asyncio.gather(*(limited(path, uri) for path, uri in reads))
     return dict(entry for entry in found if entry is not None)
 
 
@@ -119,14 +93,9 @@ async def add_root_index(runtime, documents):
     pages.update(await _untouched_pages(runtime, pages))
     if not pages:
         return documents
-    try:
-        current = await runtime.client.download_bytes(
-            safe_join_viking_uri(runtime.target, ROOT_INDEX_PATH)
-        )
-    except OpenVikingError as exc:
-        if exc.code != "NOT_FOUND":
-            raise
-        current = None
+    current = await read_existing(
+        runtime.client, safe_join_viking_uri(runtime.target, ROOT_INDEX_PATH)
+    )
     workspace_path = f"{COMPILE_STAGING_ROOT}/{ROOT_INDEX_PATH}"
     await runtime.files.sandbox.write_file(workspace_path, render_root_index(pages))
     return [
@@ -151,8 +120,10 @@ async def run(runtime, documents):
         if key in seen_paths:
             raise ValueError(f"Multiple output writers claim {path}")
         seen_paths.add(key)
-        draft = await runtime.files.sandbox.read_file_bytes(document.workspace_path)
-        content = draft.decode("utf-8")
+        content = normalize_conflict_blocks(
+            (await runtime.files.sandbox.read_file_bytes(document.workspace_path)).decode("utf-8")
+        )
+        draft = content.encode("utf-8")
         if not path.lower().endswith(".md") or not content.strip():
             raise ValueError(f"Output must be nonempty UTF-8 Markdown: {path}")
         uri = safe_join_viking_uri(runtime.target, path)
@@ -176,12 +147,7 @@ async def run(runtime, documents):
             else:
                 bundle.deleted_on_resume.add(uri)
             continue
-        try:
-            current = await runtime.client.download_bytes(uri)
-        except OpenVikingError as exc:
-            if exc.code != "NOT_FOUND":
-                raise
-            current = None
+        current = await read_existing(runtime.client, uri)
         if current == draft:
             bundle.unchanged.append(uri)
             continue
@@ -200,6 +166,8 @@ async def run(runtime, documents):
             bundle.wiki_uris.append(uri)
     if runtime.skill_target and contents:
         file_ops.validate_skill_output(contents)
+    elif not runtime.skill_target:
+        runtime.check_citations(contents.values())
     return bundle
 
 
@@ -248,8 +216,9 @@ async def publish(runtime, bundle):
                 content = decision.content
                 if not content or not content.strip():
                     raise ValueError("No merged Markdown was produced")
-                if classify_uri(uri).context_type == "resource":
-                    validate_declared_okf_markdown(uri, content.encode("utf-8"))
+                rejection = validate_resource_markdown(uri, content.encode("utf-8"))
+                if rejection:
+                    raise ValueError(rejection)
             receipt = await write(
                 [
                     {

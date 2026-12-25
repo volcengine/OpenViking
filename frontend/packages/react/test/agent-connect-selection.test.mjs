@@ -36,7 +36,7 @@ test('selection survives a cold locale switch and stays cleared after a catalog 
   const view = (props) =>
     createElement(AgentConnect, {
       apiKey: 'test-key',
-      onSelect: ({ id }) => selections.push(id),
+      onSelectionChange: (_, { id }) => selections.push(id),
       ...props,
     });
   await initI18n('en');
@@ -99,9 +99,9 @@ test('selection survives a cold locale switch and stays cleared after a catalog 
     assert.equal(selected('ov-agent-connect__item'), 'Codex');
     assert.deepEqual(selections, ['hermes', 'cli']);
 
-    await host.render(view({ activeTabId: 'custom', selectedId: 'hermes' }));
+    await host.render(view({ activeKey: 'custom', selectedKey: 'hermes' }));
     assert.equal(selected('ov-agent-connect__item'), 'MCP');
-    await host.render(view({ activeTabId: 'custom', selectedId: 'cli' }));
+    await host.render(view({ activeKey: 'custom', selectedKey: 'cli' }));
     assert.equal(selected('ov-agent-connect__item'), 'CLI');
     assert.equal(selected('ov-agent-connect__guide'), 'Manual');
   } finally {

@@ -311,7 +311,7 @@ curl -X POST http://localhost:1933/api/v1/fs/mkdir \
 
 **返回字段**：`uri`（创建的目录规范 URI）。`as_item=true` 时响应额外返回服务端生成的 `item_uuid` 与 `item_attrs`。常见错误：`400 INVALID_ARGUMENT`（托管工具/Skill 路径或客户端传入 `item_uuid`）、`403 PERMISSION_DENIED`、`501 NOT_IMPLEMENTED`（本地索引开启 `as_item=true`）。
 
-**SDK**：Python `client.mkdir(uri, description=..., acl=..., as_item=..., item_attrs=...)`（返回 `None`） · TypeScript `client.mkdir(uri, description, acl)` · Go `client.Mkdir(ctx, uri, description, acl...)`
+**SDK**：Python `client.mkdir(uri, description=..., acl=..., as_item=..., item_attrs=...)` · TypeScript `client.mkdir(uri, description, acl)` · Go `client.Mkdir(ctx, uri, description, acl...)`
 
 ### 删除文件或目录
 

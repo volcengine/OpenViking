@@ -389,12 +389,7 @@ class TempUploadConfig(BaseModel):
 
     default_mode: Literal["local", "shared"] = "local"
     shared_max_size_bytes: int = 512 * 1024 * 1024
-    ttl_seconds: int = Field(12 * 60 * 60, ge=0)
-    # When True, shared-upload cleanup also removes directories whose names are
-    # not valid upload ids (missing/garbled `<ms-ts>-<uuid>` format). Off by
-    # default so a malformed entry never triggers an unexpected delete; enable
-    # to reclaim junk directories that would otherwise be skipped forever.
-    cleanup_invalid_dirs: bool = False
+    ttl_seconds: int = Field(2 * 24 * 60 * 60, ge=0)
 
 
 class ToolOutputExternalizationConfig(BaseModel):
@@ -426,7 +421,7 @@ class AccountStoreConfig(BaseModel):
     @classmethod
     def _validate_provider(cls, value: str) -> str:
         normalized = value.strip().lower()
-        supported = {"file", "mysql", "redis_mysql", "postgres", "sqlite", "http"}
+        supported = {"file", "mysql", "redis_mysql", "postgres", "redis_postgres", "sqlite", "http"}
         if normalized not in supported:
             raise ValueError(
                 "account_store.provider must be one of: " + ", ".join(sorted(supported))

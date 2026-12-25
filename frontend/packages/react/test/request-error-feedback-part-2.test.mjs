@@ -103,7 +103,7 @@ test('external onRequestError receives default SDK failures without rendering bu
     h(
       OpenVikingProvider,
       {
-        baseURL: 'https://ov.example',
+        baseUrl: 'https://ov.example',
         fetch: failFetch,
         locale: 'en-US',
         onRequestError: (failure) => received.push(failure),

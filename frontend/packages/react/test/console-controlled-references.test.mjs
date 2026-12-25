@@ -58,7 +58,7 @@ test('host-controlled directory selection shares the built-in picker and submitt
       {
         chatOptions: {
           service,
-          referenceSelection: { selected, onChange },
+          referenceSelection: { value: selected, onChange },
         },
       },
       setDraft,
@@ -69,13 +69,13 @@ test('host-controlled directory selection shares the built-in picker and submitt
   const host = await mount(
     h(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test' },
+      { fetch, baseUrl: 'https://ov.test' },
       h(ConsoleProbe),
     ),
   );
   try {
     await act(() => selectReferences([directory]));
-    assert.deepEqual(view.references.selected, [directory]);
+    assert.deepEqual(view.references.value, [directory]);
     assert.equal(fetch.calls.length, 0);
 
     await act(() => view.references.onOpenChange(true));
@@ -90,10 +90,10 @@ test('host-controlled directory selection shares the built-in picker and submitt
       view.onSend({
         text: 'Summarize',
         attachments: [],
-        references: view.references.selected,
+        references: view.references.value,
       }),
     );
-    assert.deepEqual(view.references.selected, []);
+    assert.deepEqual(view.references.value, []);
     await act(() => selectReferences([directory]));
     let input;
     await act(async () => {
@@ -101,9 +101,9 @@ test('host-controlled directory selection shares the built-in picker and submitt
       input = await sent.promise;
     });
     assert.deepEqual(input.references, [directory, file]);
-    assert.deepEqual(view.references.selected, [directory]);
+    assert.deepEqual(view.references.value, [directory]);
     await act(() => selectReferences([]));
-    assert.deepEqual(view.references.selected, []);
+    assert.deepEqual(view.references.value, []);
     assert.ok(view.references.rows.some((row) => row.uri === file.uri));
   } finally {
     await host.unmount();

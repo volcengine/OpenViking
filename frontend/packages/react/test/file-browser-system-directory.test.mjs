@@ -33,7 +33,7 @@ test('system directories show no content without summary tabs or requests', asyn
     tree(fetch, uri, {
       rootUri: 'viking://',
       locale: 'zh-CN',
-      dashboardKinds: [],
+      slots: { dashboard: null },
     });
   const view = await mount(render(REGULAR));
   const levels = () =>

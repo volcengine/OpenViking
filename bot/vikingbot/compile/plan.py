@@ -6,12 +6,19 @@ import ast
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+from vikingbot.compile.models import CompileFailure
+from vikingbot.compile.renderer import (
+    declared_frontmatter,
+    is_root_index,
+    output_path_key,
+    validate_relative_file_path,
+)
 
 PLANNING_RULES = """## Available stages and plan syntax
 The runtime binds p, sources, and target (request.to).
-Map reads assigned source ranges and writes Markdown drafts following the Skill.
-Use input_unit=file when a document's ranges must stay together; otherwise use range.
+Map gives each source shard to one worker, which writes Markdown drafts following the Skill.
 Shuffle groups Markdown drafts by their contents for joint processing by Reduce.
 Reduce merges each group into one or more Markdown files, preserving unique facts,
 source citations, conditions, conflicting claims and applicability differences.
@@ -34,6 +41,11 @@ p.finalize(files, into=target)
 
 Shuffle may add against=target when the target has content and relevant existing
 files must be integrated. Similarity requests joint processing, not mandatory merging.
+Use semantic routing for drafts about the same topic or entity, including when the
+Skill also requests a wiki-wide report. Use routing mode all only when all drafts
+must form one deliverable. For a separate whole-wiki report or inventory, define
+contract.summary with its instructions and reserved Markdown paths; keep report
+instructions out of extract and reduce.
 Map and Reduce always use file tools and produce Markdown.
 Define reduce and routing only when used. Stage instructions supplement the Skill.
 Set contract.root_index true only when the Skill requires one root index page, such as
@@ -48,11 +60,72 @@ class PlanModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# Grouping rule of a Skill that declares a merge procedure but no grouping rule.
+DECLARED_ROUTING = (
+    "Group drafts that explain the same subject and belong on one page. Keep drafts about "
+    "different subjects apart."
+)
+
+
+class CompileProfile(PlanModel):
+    """The pipeline stages a Skill declares under ``compile`` in its SKILL.md frontmatter.
+
+    ``map`` and ``reduce`` name Skill files whose text is the procedure of a worker in that
+    stage. A Skill that declares ``map`` fixes the stage sequence: one Map worker per source
+    shard, then merging when the compile has several shards and a ``reduce`` procedure.
+    ``cite_markers`` enables short ``[[sN]]`` source citations resolved in-process by the
+    pipeline after each worker finishes.
+    """
+
+    map: list[str] = Field(min_length=1)
+    reduce: list[str] = Field(default_factory=list)
+    root_index: bool = False
+    cite_markers: bool = False
+
+    @field_validator("map", "reduce", mode="before")
+    @classmethod
+    def _list(cls, value):
+        return [value] if isinstance(value, str) else value
+
+    @classmethod
+    def from_skill(cls, skill_text: str) -> CompileProfile | None:
+        """Return the profile declared in a Skill's frontmatter, or None when it declares none."""
+        declared = declared_frontmatter("SKILL.md", skill_text.encode("utf-8")) or {}
+        if not isinstance(declared.get("compile"), dict):
+            return None
+        try:
+            return cls.model_validate(declared["compile"])
+        except ValidationError as exc:
+            raise CompileFailure(
+                "SKILL_INVALID",
+                "Invalid compile profile in the Skill frontmatter: "
+                + "; ".join(
+                    f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
+                ),
+                stage="pipeline",
+            ) from exc
+
+
 class Transform(PlanModel):
-    """Markdown work instructions; input_unit controls source assignment granularity."""
+    """Markdown work instructions for one stage."""
 
     instructions: str = Field(min_length=1)
-    input_unit: Literal["range", "file"] = "range"
+
+
+class Summary(Transform):
+    """A regenerated whole-wiki report can replace only its explicitly reserved outputs."""
+
+    paths: list[str] = Field(default_factory=list)
+
+    @field_validator("paths")
+    @classmethod
+    def validate_paths(cls, paths):
+        output = [validate_relative_file_path(path) for path in paths]
+        if any(not path.lower().endswith(".md") or is_root_index(path) for path in output):
+            raise ValueError("Summary paths must name Markdown reports other than the root index")
+        if len({output_path_key(path) for path in output}) != len(output):
+            raise ValueError("Summary paths must be distinct")
+        return output
 
 
 class Routing(PlanModel):
@@ -75,6 +148,7 @@ class Contract(PlanModel):
     extract: Transform
     reduce: Transform | None = None
     routing: Routing | None = None
+    summary: Summary | None = None
     output_format: Literal["wiki", "files"] = "files"
     root_index: bool = Field(
         default=False,

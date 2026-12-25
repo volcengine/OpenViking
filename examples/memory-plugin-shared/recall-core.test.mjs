@@ -6,15 +6,11 @@ import { join } from "node:path";
 import { resolveKnobs } from "../agent-hook-plugin/lib/config-schema.mjs";
 import {
   buildContextSearchBody,
-  buildRecallEndpointBody,
   buildRecallBlock,
   buildRecallBlockDetailed,
   buildServerAssembledBlock,
   contextRequestTimeoutMs,
-  downgradeToRecallBody,
   estimateTokens,
-  postRecall,
-  readPeerScopeDowngrade,
 } from "../agent-hook-plugin/lib/recall-core.mjs";
 
 async function tempPath(name) {
@@ -107,12 +103,6 @@ test("context requests omit defaults owned by the server", () => {
   assert.equal(body.score_threshold, 0.35);
   assert.equal(body.session_id, "cx-defaults");
   assert.equal(body.dedup_turns, 5);
-});
-
-test("coding-agent fallback recall explicitly uses the 0.35 threshold", () => {
-  const body = buildRecallEndpointBody({});
-
-  assert.equal(body.min_score, 0.35);
 });
 
 test("buildRecallBlock injects context assembled by the server", async () => {
@@ -278,12 +268,11 @@ test("context search reports a 422 without retrying", async () => {
   assert.equal(result.stage, "request_rejected");
 });
 
-test("buildRecallBlock falls back to find when neither context endpoint works", async () => {
+test("buildRecallBlock falls back to find when context search is unavailable", async () => {
   const calls = [];
   const fetchJSON = async (path) => {
     calls.push(path);
     if (path === "/api/v1/search/search") return { ok: false, status: 503 };
-    if (path === "/api/v1/search/recall") return { ok: false, status: 404 };
     if (path === "/api/v1/system/status") return { ok: true, result: { user: "default" } };
     if (path.startsWith("/api/v1/fs/ls")) return { ok: true, result: [] };
     if (path === "/api/v1/search/find") {
@@ -315,74 +304,6 @@ test("buildRecallBlock falls back to find when neither context endpoint works", 
   assert.ok(calls.includes("/api/v1/search/find"));
   assert.match(block, /^<openviking-context>/);
   assert.match(block, /\[memory 90%\]/);
-});
-
-function recordingFetch(responses) {
-  const sent = [];
-  const queue = [...responses];
-  return {
-    sent,
-    fetchJSON: async (_path, init) => {
-      sent.push(JSON.parse(init.body));
-      return queue.shift() ?? { ok: true, status: 200, result: {} };
-    },
-  };
-}
-
-test("postRecall drops peer_scope only when the server rejects the field itself", async () => {
-  const memoPath = await tempPath("peer-scope.json");
-  const { sent, fetchJSON } = recordingFetch([
-    { ok: false, status: 422, error: "unexpected keyword argument 'peer_scope'" },
-    { ok: true, status: 200, result: {} },
-  ]);
-
-  const res = await postRecall(fetchJSON, { query: "q", peer_scope: "actor" }, { peerScopeMemoPath: memoPath });
-
-  assert.equal(res.ok, true);
-  assert.equal(sent.length, 2);
-  assert.equal(sent[0].peer_scope, "actor");
-  assert.equal(sent[1].peer_scope, undefined);
-
-  const memo = await readPeerScopeDowngrade(memoPath);
-  assert.equal(memo.scope, "actor");
-  assert.equal(memo.status, 422);
-});
-
-test("postRecall keeps peer_scope when a 400 is about something else", async () => {
-  const memoPath = await tempPath("peer-scope.json");
-  const { sent, fetchJSON } = recordingFetch([
-    { ok: false, status: 400, error: "query must not be empty" },
-  ]);
-
-  const res = await postRecall(fetchJSON, { query: "", peer_scope: "actor" }, { peerScopeMemoPath: memoPath });
-
-  assert.equal(res.ok, false);
-  assert.equal(sent.length, 1, "an unrelated 400 must not be retried at a wider scope");
-  assert.equal(await readPeerScopeDowngrade(memoPath), null);
-});
-
-test("a remembered downgrade skips the rejected request on later turns", async () => {
-  const memoPath = await tempPath("peer-scope.json");
-  const first = recordingFetch([
-    { ok: false, status: 400, error: "extra fields not permitted" },
-    { ok: true, status: 200, result: {} },
-  ]);
-  await postRecall(first.fetchJSON, { query: "q", peer_scope: "actor" }, { peerScopeMemoPath: memoPath });
-
-  const second = recordingFetch([{ ok: true, status: 200, result: {} }]);
-  await postRecall(second.fetchJSON, { query: "q", peer_scope: "actor" }, { peerScopeMemoPath: memoPath });
-
-  assert.equal(second.sent.length, 1);
-  assert.equal(second.sent[0].peer_scope, undefined);
-});
-
-test("a request without peer_scope is never retried", async () => {
-  const memoPath = await tempPath("peer-scope.json");
-  const { sent, fetchJSON } = recordingFetch([{ ok: false, status: 422, error: "extra fields not permitted" }]);
-
-  await postRecall(fetchJSON, { query: "q" }, { peerScopeMemoPath: memoPath });
-
-  assert.equal(sent.length, 1);
 });
 
 function legacyFlowFetch({ stat = { ok: true, result: { isDir: true } }, primaryResult, legacyResult, record }) {
@@ -654,42 +575,6 @@ test("reused clients cache definitive legacy peer stat probes per fetchJSON", as
   assert.equal(record.filter(({ path }) => path === "/api/v1/search/search").length, 2);
 });
 
-test("the deprecated recall endpoint and downgrade body omit exclude_uris while client filtering still drops shared hits", async () => {
-  assert.equal("exclude_uris" in buildRecallEndpointBody({}), false);
-  const downgraded = downgradeToRecallBody({ query: "q", max_tokens: 800, exclude_uris: ["viking://a"] }, {});
-  assert.equal("exclude_uris" in downgraded, false);
-
-  const recallBodies = [];
-  const shared = { uri: "viking://user/u/memories/shared.md", type: "events", mode: "summary", summary: "SHARED_ON_RECALL" };
-  const oldPeer = { uri: `viking://user/u/peers/${LEGACY}/memories/old.md`, type: "events", mode: "summary", summary: "OLD_ON_RECALL" };
-  const fetchJSON = async (path, init, options) => {
-    const actor = options?.actorPeerId || "";
-    if (path === "/api/v1/search/search") return { ok: false, status: 404 };
-    if (path.startsWith("/api/v1/fs/stat")) return { ok: true, result: { isDir: true } };
-    if (path === "/api/v1/search/recall") {
-      recallBodies.push(JSON.parse(init.body));
-      return {
-        ok: true,
-        result: actor === LEGACY
-          ? { rendered: renderedOf([shared, oldPeer]), entries: [shared, oldPeer] }
-          : { rendered: renderedOf([primaryEntry]), entries: [primaryEntry] },
-      };
-    }
-    return { ok: false, status: 404 };
-  };
-
-  const block = await buildRecallBlock(fetchJSON, { recallPeerScope: "actor" }, "hello", {
-    actorPeerId: ACTOR,
-    legacyPeerId: LEGACY,
-    excludeUris: ["viking://user/u/memories/caller.md"],
-  });
-
-  assert.equal(recallBodies.length, 2);
-  assert.ok(recallBodies.every((body) => !("exclude_uris" in body)));
-  assert.match(block, /OLD_ON_RECALL/);
-  assert.doesNotMatch(block, /SHARED_ON_RECALL/);
-});
-
 test("raw find applies the legacy whitelist and exclusions before the limit slice", async () => {
   const validLegacy = { uri: `viking://user/u/peers/${LEGACY}/memories/old.md`, score: 0.7, level: 1, abstract: "old peer memory" };
   const legacyFindItems = [
@@ -702,7 +587,6 @@ test("raw find applies the legacy whitelist and exclusions before the limit slic
     const actor = options?.actorPeerId || "";
     const body = init?.body ? JSON.parse(init.body) : {};
     if (body.mode === "context") return { ok: false, status: 503 };
-    if (path === "/api/v1/search/recall") return { ok: false, status: 404 };
     if (path.startsWith("/api/v1/fs/stat")) return { ok: true, result: { isDir: true } };
     if (path === "/api/v1/system/status") return { ok: true, result: { user: "u" } };
     if (path.startsWith("/api/v1/fs/ls")) return { ok: true, result: [] };
@@ -818,7 +702,6 @@ test("a legacy id equal to the effective one is not asked twice", async () => {
 function fallbackFetch(memories) {
   return async (path) => {
     if (path === "/api/v1/search/search") return { ok: false, status: 503 };
-    if (path === "/api/v1/search/recall") return { ok: false, status: 404 };
     if (path === "/api/v1/search/find") return { ok: true, result: { memories, skills: [] } };
     return { ok: false, status: 404 };
   };
@@ -867,81 +750,52 @@ test("an empty recall says whether the server had nothing or the threshold took 
   assert.equal(await buildRecallBlock(fallbackFetch([]), {}, "hello"), null);
 });
 
-for (const source of ["context", "legacy"]) {
-  test(`${source} recall keeps a server digest in client mode without recompressing`, async () => {
-    const paths = [];
-    let compressorCalls = 0;
-    const recalled = await buildRecallBlockDetailed(async (path) => {
-      paths.push(path);
-      if (source === "legacy" && path === "/api/v1/search/search") return { ok: false, status: 404 };
-      return { ok: true, result: {
-        rendered: "RAW_CONTENT_SHOULD_NOT_APPEAR",
-        digest: "- server fact viking://user/default/memories/a.md",
-        entries: [{ uri: "viking://user/default/memories/a.md", text: "raw fact" }],
-        stats: { rewrite: "ok" },
-      } };
-    }, { recallRewrite: "client", recallCompressMinInputChars: 0 }, "remember fact", {
-      digestCachePath: await tempPath("digest.json"),
-      localCompressorAvailable: true,
-      runCompressor: async () => { compressorCalls++; return "- unwanted local rewrite"; },
-    });
-    assert.equal(compressorCalls, 0);
-    assert.match(recalled.block, /server fact/);
-    assert.doesNotMatch(recalled.block, /RAW_CONTENT_SHOULD_NOT_APPEAR/);
-    assert.equal(paths.length, source === "context" ? 1 : 2);
-  });
-
-  test(`${source} no_relevant neither compresses nor falls back to raw entries`, async () => {
-    const paths = [];
-    let compressorCalls = 0;
-    const recalled = await buildRecallBlockDetailed(async (path) => {
-      paths.push(path);
-      if (source === "legacy" && path === "/api/v1/search/search") return { ok: false, status: 404 };
-      return { ok: true, result: {
-        rendered: "RAW_IRRELEVANT_CONTENT",
-        entries: [{ uri: "viking://user/default/memories/a.md", text: "raw fact" }],
-        stats: { rewrite: "no_relevant" },
-      } };
-    }, { recallRewrite: "client", recallCompressMinInputChars: 0 }, "unrelated question", {
-      localCompressorAvailable: true,
-      runCompressor: async () => { compressorCalls++; return "- unwanted local rewrite"; },
-    });
-    assert.equal(compressorCalls, 0);
-    assert.equal(recalled.block, "");
-    assert.equal(paths.length, source === "context" ? 1 : 2);
-  });
-}
-
-test("legacy recall feeds normalized entries to the shared local compressor", async () => {
-  const uri = "viking://user/default/memories/editor.md";
-  const prompts = [];
-  const recallBodies = [];
-  const recalled = await buildRecallBlockDetailed(async (path, init) => {
-    if (path === "/api/v1/search/search") return { ok: false, status: 404 };
-    assert.equal(path, "/api/v1/search/recall");
-    recallBodies.push(JSON.parse(init.body));
+test("context recall keeps a server digest in client mode without recompressing", async () => {
+  const paths = [];
+  let compressorCalls = 0;
+  const recalled = await buildRecallBlockDetailed(async (path) => {
+    paths.push(path);
     return { ok: true, result: {
-      rendered: `LEGACY_FULL_CONTENT ${uri}`,
-      entries: [{ uri, type: "preferences", mode: "summary", summary: "Vim" }],
+      rendered: "RAW_CONTENT_SHOULD_NOT_APPEAR",
+      digest: "- server fact viking://user/default/memories/a.md",
+      entries: [{ uri: "viking://user/default/memories/a.md", text: "raw fact" }],
+      stats: { rewrite: "ok" },
     } };
-  }, { recallRewrite: "client", recallCompressMinInputChars: 0 }, "preferred editor", {
+  }, { recallRewrite: "client", recallCompressMinInputChars: 0 }, "remember fact", {
     digestCachePath: await tempPath("digest.json"),
     localCompressorAvailable: true,
-    excludeUris: ["viking://user/default/memories/other.md"],
-    runCompressor: async (prompt) => { prompts.push(prompt); return `- Choose Vim ${uri}`; },
+    runCompressor: async () => { compressorCalls++; return "- unwanted local rewrite"; },
   });
-  assert.equal(prompts.length, 1);
-  assert.match(prompts[0], /LEGACY_FULL_CONTENT/);
-  assert.equal("exclude_uris" in recallBodies[0], false);
-  assert.match(recalled.block, /Choose Vim/);
-  assert.match(recalled.block, /viking:\/\/user\/default\/memories\/editor\.md/);
+  assert.equal(compressorCalls, 0);
+  assert.match(recalled.block, /server fact/);
+  assert.doesNotMatch(recalled.block, /RAW_CONTENT_SHOULD_NOT_APPEAR/);
+  assert.equal(paths.length, 1);
+});
+
+test("context no_relevant neither compresses nor falls back to raw entries", async () => {
+  const paths = [];
+  let compressorCalls = 0;
+  const recalled = await buildRecallBlockDetailed(async (path) => {
+    paths.push(path);
+    return { ok: true, result: {
+      rendered: "RAW_IRRELEVANT_CONTENT",
+      entries: [{ uri: "viking://user/default/memories/a.md", text: "raw fact" }],
+      stats: { rewrite: "no_relevant" },
+    } };
+  }, { recallRewrite: "client", recallCompressMinInputChars: 0 }, "unrelated question", {
+    localCompressorAvailable: true,
+    runCompressor: async () => { compressorCalls++; return "- unwanted local rewrite"; },
+  });
+  assert.equal(compressorCalls, 0);
+  assert.equal(recalled.block, "");
+  assert.equal(paths.length, 1);
 });
 
 test("raw fallback compresses bounded full content before injection truncation", async () => {
   const uri = "viking://user/default/memories/detail.md";
   const prompts = [];
   const recalled = await buildRecallBlockDetailed(async (path, init) => {
-    if (path === "/api/v1/search/search" || path === "/api/v1/search/recall") return { ok: false, status: 404 };
+    if (path === "/api/v1/search/search") return { ok: false, status: 404 };
     if (path === "/api/v1/search/find") {
       const body = JSON.parse(init.body);
       return { ok: true, result: { memories: body.target_uri.endsWith("/memories")
@@ -970,7 +824,7 @@ for (const user of ["zeus", "default"]) {
     const uri = `viking://user/${user}/memories/fact.md`;
     const recalled = await buildRecallBlockDetailed(async (path, init) => {
       const body = init?.body ? JSON.parse(init.body) : {};
-      if (path === "/api/v1/search/recall" || body.mode === "context") return { ok: false, status: 404 };
+      if (body.mode === "context") return { ok: false, status: 404 };
       assert.equal(path, "/api/v1/search/search");
       requests.push(body);
       const hit = !body.session_id && body.target_uri === "viking://~/memories";
@@ -994,7 +848,7 @@ test("raw session recall uses find when the search endpoint is unsupported", asy
   const requests = [];
   const recalled = await buildRecallBlockDetailed(async (path, init) => {
     const body = init?.body ? JSON.parse(init.body) : {};
-    if (body.mode === "context" || path === "/api/v1/search/recall") return { ok: false, status: 404 };
+    if (body.mode === "context") return { ok: false, status: 404 };
     requests.push({ path, body });
     if (path === "/api/v1/search/search") return { ok: false, status: 405 };
     assert.equal(path, "/api/v1/search/find");

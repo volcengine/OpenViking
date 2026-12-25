@@ -12,7 +12,9 @@ from collections.abc import Awaitable, Callable, Iterable
 from pathlib import Path
 from typing import Any, TypeVar
 
+from openviking.core.namespace import relative_uri_path
 from openviking.utils.path_safety import sanitize_relative_viking_path
+from openviking_cli.exceptions import OpenVikingError
 from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT, COMPILE_STAGING_ROOT
 from vikingbot.compile.results import Document
@@ -22,6 +24,34 @@ T = TypeVar("T")
 ROOT = f"{COMPILE_STAGING_ROOT}/pipeline"
 # Total attempts per operator job or routing record, including the initial execution.
 MAX_JOB_ATTEMPTS = 4
+
+
+async def read_existing(client, uri):
+    """Fetch a target snapshot; only a missing file returns None."""
+    try:
+        return await client.download_bytes(uri)
+    except OpenVikingError as exc:
+        if exc.code != "NOT_FOUND":
+            raise
+        return None
+
+
+async def target_markdown(client, target):
+    """List existing Markdown at any depth, including pages nested by cloud and application."""
+    offset = 0
+    while True:
+        # The tree API requires a depth. AGFS accepts a signed 32-bit integer.
+        entries = await client.tree(target, node_limit=500, offset=offset, level_limit=2**31 - 1)
+        for entry in entries:
+            uri = str(entry.get("uri") or "")
+            if entry.get("isDir", entry.get("is_dir", False)) or not uri.lower().endswith(".md"):
+                continue
+            path = relative_uri_path(target, uri)
+            if path and not any(part.startswith(".") for part in path.split("/")):
+                yield path, uri
+        if len(entries) < 500:
+            return
+        offset += len(entries)
 
 
 def _read_bytes(path: Path) -> bytes:
@@ -75,10 +105,13 @@ class PipelineResume:
         self.plan = plan
         self.groups = {}
         self.jobs = {}
+        self.decisions: dict[str, dict] = {}
         # Each pair ties a target file to the workspace path of its confirmed draft.
         self.published_drafts: set[tuple[str, str]] = set()
         assignments = {}
         for row in messages:
+            if row.get("kind") == "decision" and row.get("stage"):
+                self.decisions[row["stage"]] = row
             kind, stage = row.get("kind"), row.get("stage")
             task = row["task_id"]
             attempt = (task, row.get("attempt_id"))
@@ -142,6 +175,10 @@ class PipelineResume:
                 )
         return None
 
+    def decision(self, stage):
+        """Return the latest decision a resumed task recorded for a stage, or None."""
+        return self.decisions.get(stage)
+
     def path(self, task, relative):
         """Locate a retained artifact without following symlinks or leaving its task workspace."""
         if not task.startswith("cmp_") or Path(task).name != task:
@@ -195,6 +232,12 @@ class PipelineResume:
             return None
         if row.get("read_all_evidence"):
             runtime.recovery_evidence.update(fields["source_refs"])
+        skipped = row.get("skipped_ranges")
+        if isinstance(skipped, dict):
+            allowed = set(fields["source_refs"])
+            runtime.skipped_ranges.update(
+                {ref: str(reason) for ref, reason in skipped.items() if ref in allowed}
+            )
         return documents
 
 

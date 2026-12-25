@@ -20,6 +20,8 @@ from loguru import logger
 
 from openviking.core.namespace import classify_uri, relative_uri_path, uri_parts
 from openviking.core.skill_loader import validate_skill_format
+from openviking.models.model_error import ModelError, ModelErrorKind
+from openviking.utils.model_aimd import OfflineModelQueue
 from openviking.utils.path_safety import (
     safe_join_viking_uri,
     sanitize_relative_viking_path,
@@ -27,12 +29,13 @@ from openviking.utils.path_safety import (
 from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.utils.config.vlm_config import VLMConfig
 from vikingbot.agent.loop import AgentLoop
-from vikingbot.compile import file_ops, simple
+from vikingbot.compile import file_ops
 from vikingbot.compile.hashing import content_hash
+from vikingbot.compile.loop import CompileLoop, record_system_prompts
 from vikingbot.compile.models import (
     COMPILE_STAGING_ROOT,
     DEFAULT_COMPILE_INSTRUCTION,
-    DEFAULT_SIMPLE_AGENT_ITERATIONS,
+    LOOP_TURN_FLOOR,
     TERMINAL_STATUSES,
     CompileAccepted,
     CompileErrorInfo,
@@ -50,7 +53,8 @@ from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.sandbox import CompileSandboxManager
 from vikingbot.compile.sources import (
-    pack_source_batches,
+    SourceShards,
+    UnsupportedSource,
     read_source,
     verify_recovery_sources,
 )
@@ -61,14 +65,6 @@ from vikingbot.providers.base import LLMProvider, LLMResponse, LLMStreamEvent
 from vikingbot.sandbox import SandboxManager
 from vikingbot.sandbox.base import SandboxBackend as WorkspaceSandbox
 
-_COMPILE_ISOLATED_EXEC_BACKENDS = frozenset(
-    {
-        SandboxBackend.SRT,
-        SandboxBackend.DOCKER,
-        SandboxBackend.OPENSANDBOX,
-        SandboxBackend.AIOSANDBOX,
-    }
-)
 _SKILL_EXCLUDED_FILES = frozenset(
     {".abstract.md", ".overview.md", ".relations.json", ".source.json"}
 )
@@ -151,27 +147,53 @@ class CompileCapabilities:
     exec_enabled: bool
 
 
+class _FailedResponse(ModelError):
+    """Keep a provider error response intact without granting AIMD success credit."""
+
+    def __init__(self, response: LLMResponse):
+        super().__init__(response.error_kind or ModelErrorKind.UNKNOWN, response.content or "")
+        self.response = response
+
+
 class _CompileProvider(LLMProvider):
     """Record outgoing compile prompts and share model-call capacity across tasks."""
 
-    def __init__(self, provider: LLMProvider, slots: asyncio.Semaphore):
+    def __init__(self, provider: LLMProvider, queue: OfflineModelQueue):
         super().__init__()
         self._provider = provider
-        self._slots = slots
+        self._queue = queue
+
+    async def _call(self, invoke, *args, **kwargs) -> LLMResponse:
+        """Record the prompt once and let the queue retry only rate-limited requests."""
+        await record_system_prompts(args[0] if args else kwargs["messages"])
+
+        async def attempt():
+            response = await invoke(*args, **kwargs)
+            if response.error_kind or response.finish_reason == "error":
+                raise _FailedResponse(response)
+            return response
+
+        try:
+            return await self._queue.call(attempt)
+        except _FailedResponse as exc:
+            return exc.response
 
     async def chat(self, *args: Any, **kwargs: Any) -> LLMResponse:
-        """Forward a request under the shared capacity limit."""
-        async with self._slots:
-            await simple.record_system_prompts(args[0] if args else kwargs["messages"])
-            return await self._provider.chat(*args, **kwargs)
+        return await self._call(self._provider.chat, *args, **kwargs)
 
     async def chat_stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[LLMStreamEvent]:
-        """Hold capacity until the stream closes."""
-        async with self._slots:
-            await simple.record_system_prompts(args[0] if args else kwargs["messages"])
-            async with aclosing(self._provider.chat_stream(*args, **kwargs)) as stream:
-                async for event in stream:
-                    yield event
+        """Compile publishes no deltas. Only expose the final response of a completed attempt."""
+        response = await self._call(self._read_stream, *args, **kwargs)
+        yield LLMStreamEvent(type="response", response=response)
+
+    async def _read_stream(self, *args, **kwargs) -> LLMResponse:
+        """Hold the queue slot through stream closure and the agent's missing-response fallback."""
+        response = None
+        async with aclosing(self._provider.chat_stream(*args, **kwargs)) as stream:
+            async for event in stream:
+                if event.type == "response":
+                    response = event.response
+        return response if response is not None else await self._provider.chat(*args, **kwargs)
 
     def should_inline_tool_result_media(self, model: str | None = None) -> bool:
         """Send original evidence; model capability is decided by the endpoint."""
@@ -199,15 +221,22 @@ class BotCompileService:
         # of every task together, so one task no longer starts as many as the model allows.
         compile_concurrency = self.config.compile.worker_concurrency
         self.limits = limits or CompileLimits(
+            shard_chars=self.config.compile.shard_chars,
             source_concurrency=self.config.compile.map_concurrency or compile_concurrency,
             shuffle_concurrency=self.config.compile.shuffle_concurrency or compile_concurrency,
             shuffle_batch_size=self.config.compile.shuffle_batch_size,
             merge_concurrency=self.config.compile.reduce_concurrency or compile_concurrency,
+            merge_batch_tokens=self.config.compile.merge_batch_tokens,
             # Writing sources and reading the target use no model capacity, so they keep
             # the service-wide limit instead of the per-task worker limit.
             io_concurrency=model_concurrency,
         )
-        self._model_slots = asyncio.Semaphore(model_concurrency)
+        self._model_queue = OfflineModelQueue(
+            model_concurrency,
+            resource_id="bot-compile",
+            model_type="vlm",
+            model_name=agent_loop.model,
+        )
         # Includes submissions writing their first message and active runners.
         self._conversation_users: Counter[SessionKey] = Counter()
         self._tasks: set[asyncio.Task[Any]] = set()
@@ -228,6 +257,7 @@ class BotCompileService:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        self._model_queue.close()
 
     async def create_task(
         self,
@@ -286,7 +316,7 @@ class BotCompileService:
                 task_id=task_id,
                 principal_scope=principal_scope,
                 sanitized_request=normalized_request,
-                meta={"mode": self.config.compile.mode},
+                meta={},
                 status="accepted",
                 stage="queued",
                 created_at=now,
@@ -399,9 +429,6 @@ class BotCompileService:
             outcome["result"] = task.public_dict()["result"]
         if task.error:
             outcome["error"] = task.error.model_dump()
-        for field in ("outputs", "unconfirmed"):
-            if task.meta.get(field):
-                outcome[field] = task.meta[field]
         if published_drafts:
             outcome["published_drafts"] = published_drafts
         if task.meta.get("drafts_preserved") is not None:
@@ -473,14 +500,15 @@ class BotCompileService:
 
     def _compile_capabilities(self) -> CompileCapabilities:
         sandbox = getattr(self.config, "sandbox", None)
+        if not getattr(sandbox, "allow_compile_exec", False):
+            return CompileCapabilities(exec_enabled=False)
         try:
             backend = SandboxBackend(getattr(sandbox, "backend", None))
         except (TypeError, ValueError):
             return CompileCapabilities(exec_enabled=False)
         if backend == SandboxBackend.DIRECT:
-            direct = sandbox.backends.direct
-            return CompileCapabilities(exec_enabled=direct.allow_exec and direct.allow_compile_exec)
-        return CompileCapabilities(exec_enabled=backend in _COMPILE_ISOLATED_EXEC_BACKENDS)
+            return CompileCapabilities(exec_enabled=bool(sandbox.backends.direct.allow_exec))
+        return CompileCapabilities(exec_enabled=True)
 
     async def _prune_terminal_tasks(self) -> None:
         await self.store.prune_terminal(
@@ -538,12 +566,8 @@ class BotCompileService:
                 )
         loop_turn = None
         requested_turns = args.get("loop_turn")
-        if (
-            self.config.compile.mode == "simple"
-            and type(requested_turns) is int
-            and requested_turns > 0
-        ):
-            loop_turn = max(DEFAULT_SIMPLE_AGENT_ITERATIONS, requested_turns)
+        if type(requested_turns) is int and requested_turns > 0:
+            loop_turn = max(LOOP_TURN_FLOOR, requested_turns)
         changes = args.get("changes")
         if changes is not None:
             valid = (
@@ -752,10 +776,6 @@ class BotCompileService:
             }
         )
         task_config.sandbox.mode = SandboxMode.PER_SESSION
-        if target_type in {"resource", "skill"}:
-            task_config.agents = task_config.agents.model_copy(
-                update={"subagent_max_concurrency": self.limits.source_concurrency}
-            )
         workspace_parent = self.config.bot_data_path / "compile_workspaces" / task_id
         if task_config.uses_managed_opensandbox:
             workspace_parent = task_config.opensandbox_workspaces_path / "compile" / task_id
@@ -774,7 +794,6 @@ class BotCompileService:
             await self._set_state(task_id, status="running", stage="collecting_context")
             client = await VikingClient.create(connection=connection, config=self.config)
             task = await self.store.get(task_id)
-            simple_mode = task.meta["mode"] == "simple"
             skill_text = await client.read_raw(f"{request.skill}/SKILL.md")
             if not skill_text.strip():
                 raise ValueError("Compile Skill is empty")
@@ -795,60 +814,24 @@ class BotCompileService:
                 "conversation_key": task.conversation_key,
                 "session_manager": self.agent_loop.sessions,
                 "bus": self.agent_loop.bus,
-                "provider": _CompileProvider(self.agent_loop.provider, self._model_slots),
+                "provider": _CompileProvider(self.agent_loop.provider, self._model_queue),
                 "workspace": workspace,
                 "model": self.agent_loop.model,
                 "temperature": self.agent_loop.temperature,
                 "sandbox_manager": sandbox_manager,
                 "config": task_config,
             }
-            if simple_mode:
-                await self._set_state(task_id, status="running", stage="agent")
-                loop = simple.CompileLoop(
-                    max_iterations=request.loop_turn or self.limits.simple_agent_iterations,
-                    memory_window=self.agent_loop.memory_window,
-                    **loop_args,
-                )
-
-                async def save_progress(writer):
-                    """Persist acknowledged and in-flight target URIs across cancellation or restart."""
-
-                    def record(task):
-                        task.meta["outputs"] = dict(writer.outcomes)
-                        task.meta["unconfirmed"] = sorted(writer.unconfirmed)
-
-                    await self.store.update(task_id, record)
-
-                result = await simple.run(
-                    loop,
-                    client,
-                    request,
-                    request.from_,
-                    skill_text,
-                    session_key,
-                    connection,
-                    save_progress,
-                    agent_usage,
-                    exec_enabled=self._compile_capabilities().exec_enabled,
-                )
-
-                def finish(task):
-                    if task.status == "running":
-                        task.status = task.stage = "completed"
-                        task.result = result
-
-                await self._finish_task(task_id, finish)
-                return
             pipeline = Pipeline(
                 client=client,
                 sandbox=sandbox,
-                loop=simple.CompileLoop(**loop_args),
+                loop=CompileLoop(**loop_args),
                 session_key=session_key,
                 connection=connection,
                 limits=self.limits,
                 request=request,
                 skill=skill_text,
                 usage=agent_usage,
+                exec_enabled=self._compile_capabilities().exec_enabled,
             )
             preserve_workspace = True
             preserve_workspace, drafts_preserved = await self._run_pipeline(task_id, pipeline)
@@ -881,7 +864,9 @@ class BotCompileService:
                 drafts_preserved=drafts_preserved,
             )
 
-    async def _run_pipeline(self, task_id, pipeline, source_files=None) -> tuple[bool, bool]:
+    async def _run_pipeline(
+        self, task_id, pipeline, source_files=None, source_notices=None
+    ) -> tuple[bool, bool]:
         """Publish the result and return (retain workspace, recovery drafts preserved)."""
         client, request, usage = pipeline.client, pipeline.request, pipeline.usage
 
@@ -900,44 +885,72 @@ class BotCompileService:
 
         await self._set_state(task_id, status="running", stage="pipeline")
 
-        async def source_inventory():
-            """Select inputs once for preparation and the publication coverage check."""
-            nonlocal source_files
-            if source_files is None:
-                source_files = await self._list_pipeline_source_files(client, request)
-            return source_files
+        notices = list(source_notices or [])
 
-        source_limits = self.limits.model_copy(
-            update={"source_batch_chars": min(self.limits.source_batch_chars, 10_000)}
-        )
+        async def source_inventory():
+            """Select inputs and deletion notices once for preparation and coverage checks."""
+            nonlocal source_files, notices
+            if source_files is None:
+                source_files, notices = await self._list_pipeline_source_files(client, request)
+            return source_files, notices
+
+        source_limits = self.limits
         recovery = (request.changes or {}).get("recovery_sources")
         source_hashes: dict[str, str] = {}
+        packer = SourceShards(source_limits)
+        unsupported: set[str] = set()
 
-        async def source_batches():
-            """Retain at most one read batch of source bodies while seeding task shards."""
-            ordered = await source_inventory()
+        async def source_shards():
+            """Seed bounded shards, then plan pages from the successfully read inputs."""
+            ordered, deleted = await source_inventory()
+            readable = []
+            heads: dict[str, str] = {}
+            sizes: dict[str, int] = {}
             for start in range(0, len(ordered), 8):
                 uris = ordered[start : start + 8]
                 contents = await asyncio.gather(
                     *(read_source(client, uri) for uri in uris),
                     return_exceptions=True,
                 )
-                readable = []
                 for uri, content in zip(uris, contents, strict=True):
-                    if isinstance(content, Exception):
+                    if isinstance(content, UnsupportedSource):
+                        unsupported.add(uri)
+                    elif isinstance(content, Exception):
                         pipeline.failures.append(f"Source read failed: {uri}: {str(content)[:400]}")
                     elif isinstance(content, BaseException):
                         raise content
                     else:
+                        readable.append(uri)
+                        if isinstance(content, str):
+                            heads[uri] = content[:2000]
+                            sizes[uri] = len(content)
                         if recovery and isinstance(content, str):
                             source_hashes[uri] = content_hash(content)
-                        readable.append((uri, content))
-                for batch in pack_source_batches(readable, source_limits):
-                    yield batch
+                        for shard in packer.add(uri, content):
+                            yield shard
+            if unsupported:
+                warning = (
+                    f"Skipped {len(unsupported)} unsupported binary or media sources: "
+                    + ", ".join(sorted(unsupported)[:3])
+                )
+                if len(unsupported) == len(ordered) and not deleted:
+                    raise CompileFailure("SOURCE_READ_FAILED", warning, stage="pipeline")
+                pipeline.warnings.append(warning)
+            for shard in packer.flush():
+                yield shard
+            await pipeline.plan_pages(
+                readable,
+                deleted=[notice["uri"] for notice in deleted],
+                heads=heads,
+                sizes=sizes,
+            )
 
         try:
-            rendered = await pipeline.run(source_batches())
-            expected = await source_inventory()
+            source_files, deleted_notices = await source_inventory()
+            rendered = await pipeline.run(source_shards(), notices=deleted_notices)
+            expected = (
+                set(source_files) | {notice["uri"] for notice in deleted_notices}
+            ) - unsupported
             # Cancellation must stop recovery before any write, including a queued cancel.
             current = await self.store.get(task_id)
             if current.status in TERMINAL_STATUSES or current.status == "cancelling":
@@ -1288,16 +1301,18 @@ class BotCompileService:
 
     async def _list_pipeline_source_files(
         self, client: VikingClient, request: SanitizedCompileRequest
-    ) -> list[str]:
-        """Select unique full-scan and added/modified inputs; listing errors propagate."""
+    ) -> tuple[list[str], list[dict[str, str]]]:
+        """Select unique full-scan and added/modified inputs and deleted-source notices."""
         changes = request.changes
         if not (has_directory_plan(changes) and changes.get("head")):
             execution = (changes or {}).get("execution") or {}
             allow_empty = execution.get("mode", "full") == "full" and not (changes or {}).get(
                 "head"
             )
-            return await self._list_source_files(client, request.from_, allow_empty=allow_empty)
+            files = await self._list_source_files(client, request.from_, allow_empty=allow_empty)
+            return files, []
         files = set(await self._list_source_files(client, changes["full_dirs"], allow_empty=True))
+        notices: dict[str, dict[str, str]] = {}
         roots = changes["diff_dirs"]
         if roots:
             offset = 0
@@ -1313,13 +1328,15 @@ class BotCompileService:
                         raise ValueError(f"Source inventory returned an out-of-scope URI: {uri}")
                     if change["change_type"] in {"added", "modified"}:
                         files.add(uri)
+                    elif change["change_type"] == "deleted":
+                        notices[uri] = {"uri": uri, "change_type": "deleted"}
                 if not page["has_more"]:
                     break
                 next_offset = page["next_offset"]
                 if not isinstance(next_offset, int) or next_offset <= offset:
                     raise ValueError("Source inventory pagination did not advance")
                 offset = next_offset
-        return sorted(files)
+        return sorted(files), [notices[uri] for uri in sorted(notices)]
 
     async def _list_source_files(
         self,

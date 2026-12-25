@@ -30,7 +30,7 @@ export interface OvRequestOptions {
    * `/api/v1`. Omitted inherits the layer above; an empty string means a
    * same-origin request.
    */
-  baseURL?: string;
+  baseUrl?: string;
   /**
    * 凭证。开源版为 `X-API-Key` 的取值；商业版由浏览器 Cookie 承载，无需传入。
    * 函数形式每次请求重新求值，可读取轮换后的凭证。
@@ -94,7 +94,7 @@ export interface OvClientOptions extends OvRequestOptions {
  * decided.
  */
 export interface OvResolvedOptions {
-  baseURL: string;
+  baseUrl: string;
   credentials: RequestCredentials;
   headers: Readonly<Record<string, string>>;
   signal?: AbortSignal;
@@ -281,5 +281,5 @@ export interface OvClient {
    * 当前生效的服务地址，用于缓存键与订阅隔离。
    * The effective service address, used to isolate caches and subscriptions.
    */
-  readonly baseURL: string;
+  readonly baseUrl: string;
 }

@@ -14,9 +14,14 @@ DEFAULT_COMPILE_INSTRUCTION = (
     "Follow the loaded Skill's instructions to transform the provided source materials "
     "into the outputs required by the Skill."
 )
-DEFAULT_SIMPLE_AGENT_ITERATIONS = 150
+# A requested worker turn budget never falls below this floor.
+LOOP_TURN_FLOOR = 150
 COMPILE_STAGING_ROOT = "__compile_staging__"
 COMPILE_DRAFT_ROOT = f"{COMPILE_STAGING_ROOT}/drafts"
+# A worker's optional JSON result, carried with its drafts and never published.
+RESULT_JSON = "result.json"
+# The agent loop raises this when one model response reaches the output limit.
+TURN_CUT_BY_OUTPUT_LIMIT = "Model did not complete its turn (length)"
 OKF_VERSION = "0.1"
 TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 
@@ -26,15 +31,9 @@ class CompileLimits(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    # Soft request budget for prompt, input JSON, control schema and estimated output space.
-    # Larger indivisible inputs may exceed it; this is not the model's token limit.
-    merge_input_chars: int = Field(default=60_000, ge=1)
-    # Source text plus repeated context per range/read batch, independent of request packing.
-    source_batch_chars: int = Field(default=40_000, ge=1)
-    simple_agent_iterations: int = Field(
-        default=DEFAULT_SIMPLE_AGENT_ITERATIONS, ge=1, description="Simple compile rounds."
-    )
-    # Maximum model turns, including tool calls and corrections, per complex assignment.
+    # Source text plus repeated context in one shard. A shard is one Map worker's assignment.
+    shard_chars: int = Field(default=40_000, ge=1)
+    # Maximum model turns, including tool calls and corrections, per worker.
     subagent_iterations: int = Field(default=70, ge=1)
     # Per-task Map workers, also used for Resource source subagents.
     source_concurrency: int = Field(default=6, ge=1)
@@ -46,6 +45,14 @@ class CompileLimits(BaseModel):
     shuffle_batch_size: int = Field(default=4, ge=1, strict=True)
     # Per-task Reduce workers, also used for consolidating same-path candidate files.
     merge_concurrency: int = Field(default=10, ge=1)
+    # Maximum source shards placed in one planned Map volume.
+    merge_batch_size: int = Field(default=4, ge=1, strict=True)
+    # Estimated tokens of draft and historical Markdown assigned to one Reduce worker.
+    merge_batch_tokens: int = Field(default=40_000, ge=1, strict=True)
+    # Seconds one run of a Skill script may take.
+    script_timeout: int = Field(default=120, ge=1)
+    # Retries of a model request that fails with a transient error, such as a timeout.
+    model_retries: int = Field(default=3, ge=0)
     salvage_grace_seconds: float = 120
     # Draft preservation happens before a resumable terminal state is exposed
     preserve_grace_seconds: float = 180
@@ -77,8 +84,8 @@ class SanitizedCompileRequest(BaseModel):
     skill: str
     # The OV service freezes the directory plan before submitting this execution.
     changes: dict[str, Any] | None = None
-    # Effective per-task Simple round limit; None uses the service's configured limit.
-    loop_turn: int | None = Field(default=None, ge=DEFAULT_SIMPLE_AGENT_ITERATIONS)
+    # Requested minimum turn budget of each worker; None uses the service's default.
+    loop_turn: int | None = Field(default=None, ge=LOOP_TURN_FLOOR)
     # First task ID of an existing compile conversation, or None to start one.
     conversation_id: str | None = None
 
@@ -198,7 +205,10 @@ __all__ = [
     "CompileSessionRequest",
     "CompileTask",
     "DEFAULT_COMPILE_INSTRUCTION",
+    "LOOP_TURN_FLOOR",
     "OKF_VERSION",
+    "RESULT_JSON",
+    "TURN_CUT_BY_OUTPUT_LIMIT",
     "SanitizedCompileRequest",
     "TERMINAL_STATUSES",
     "utc_now",

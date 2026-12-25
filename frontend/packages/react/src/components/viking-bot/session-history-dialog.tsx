@@ -4,7 +4,6 @@ import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
 
 import { InteractionFormItem } from './interaction/interaction-form-item.js';
-import type { Locale } from '../../shared/locale.js';
 import type { VikingBotSession, VikingBotSessions } from './capabilities.js';
 import type { VikingBotLabels } from './model.js';
 
@@ -13,7 +12,6 @@ export function SessionHistoryDialog({
   session,
   sessions,
   labels,
-  locale,
   triggerRef,
   onClose,
 }: {
@@ -21,7 +19,6 @@ export function SessionHistoryDialog({
   session: VikingBotSession;
   sessions: VikingBotSessions;
   labels: Required<VikingBotLabels>;
-  locale: Locale;
   triggerRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }) {
@@ -98,7 +95,7 @@ export function SessionHistoryDialog({
       title={heading}
       showTitle
       triggerRef={triggerRef}
-      locale={locale}
+
       onClose={pending ? undefined : close}
       className="ov-viking-bot__session-dialog"
     >

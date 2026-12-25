@@ -28,7 +28,7 @@ for (const [outcome, ownsFocus] of [
     const unexpected = async () => assert.fail('Unexpected network or start');
     const host = await mount(unexpected, {
       defaultMode: 'conversation',
-      conversation: { messages: [], composer: false },
+      conversation: { messages: [], slots: { composer: false } },
       chatOptions: {
         activation: {
           async isEligible() {

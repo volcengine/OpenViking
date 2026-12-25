@@ -6,6 +6,7 @@ Embedding utilities for OpenViking.
 Common logic for creating Context objects and enqueuing them to EmbeddingQueue.
 """
 
+import asyncio
 import os
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
@@ -353,7 +354,9 @@ async def _build_image_data_uri(
         if content is None:
             content = await viking_fs.read_file_bytes(file_path, ctx=ctx)
         image_config = getattr(get_openviking_config(), "image", None)
-        return image_bytes_to_model_data_uri(content, file_name, config=image_config)
+        return await asyncio.to_thread(
+            image_bytes_to_model_data_uri, content, file_name, config=image_config
+        )
     except Exception as e:
         logger.debug(
             "image encoding unavailable for vectorization uri=%s error_type=%s",

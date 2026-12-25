@@ -25,6 +25,8 @@ from openviking.core.item_search import (
 )
 from openviking.core.namespace import context_type_for_uri
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
+from openviking.observability.reporting.fact_context import bind_understanding_context
+from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.parse.image_rewrite import rewrite_image_uris
 from openviking.parse.mode import ParseMode, normalize_parse_mode
 from openviking.parse.tree_builder import TreeBuilder
@@ -37,6 +39,7 @@ from openviking.resource.processing_mode import (
 )
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext
+from openviking.storage.abstract_overview import ensure_resource_parent_directories
 from openviking.storage.acl import AclAction, AclSpec, AclUpdate
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.expr import And, Eq, PathScope
@@ -646,6 +649,8 @@ class ResourceProcessor:
                         ctx=replace(ctx, bypass_acl=True),
                         lease_ref=lease_ref,
                     )
+                if not target_preexisting and vectorize:
+                    await ensure_resource_parent_directories(fs, root_uri, ctx=ctx)
                 await execute_content_tree_actions(
                     context_plan.content_tree_actions,
                     store=commit_store,
@@ -855,7 +860,11 @@ class ResourceProcessor:
         self, source: Union[str, "LocalResource"], *, ctx: RequestContext, **kwargs
     ) -> str:
         kwargs = await self._parser_api_config_kwargs(ctx, kwargs)
-        return await self._get_media_processor().submit_understanding(source, **kwargs)
+        with (
+            bind_dashboard_token_source_type("add_resource"),
+            bind_understanding_context(ctx, task_bound=False),
+        ):
+            return await self._get_media_processor().submit_understanding(source, **kwargs)
 
     @resource_account_scope
     async def upload_understanding_file(
@@ -967,7 +976,10 @@ class ResourceProcessor:
                     await _set_stage("parsing")
                 kwargs = await self._source_config_kwargs(path, ctx, kwargs)
                 kwargs = await self._parser_api_config_kwargs(ctx, kwargs)
-                with viking_fs.bind_request_context(ctx):
+                with (
+                    viking_fs.bind_request_context(ctx),
+                    bind_understanding_context(ctx),
+                ):
                     parse_result = await media_processor.process(
                         source=path,
                         instruction=effective_instruction,

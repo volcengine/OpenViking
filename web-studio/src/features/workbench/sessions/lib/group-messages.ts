@@ -59,11 +59,25 @@ function mergeParts(
   incoming: MessagePart[],
 ): MessagePart[] {
   const parts = [...existing]
+  let start = 0
+  let iteration: number | undefined
+  for (const [index, part] of parts.entries()) {
+    if (part.type === 'iteration' && iteration !== part.iteration) {
+      start = index + 1
+      iteration = part.iteration
+    }
+  }
   for (const part of incoming) {
+    if (part.type === 'iteration' && iteration !== part.iteration) {
+      start = parts.length + 1
+      iteration = part.iteration
+    }
     if (part.type === 'tool' && part.tool_id) {
       const index = parts.findIndex(
-        (candidate) =>
-          candidate.type === 'tool' && candidate.tool_id === part.tool_id,
+        (candidate, candidateIndex) =>
+          candidateIndex >= start &&
+          candidate.type === 'tool' &&
+          candidate.tool_id === part.tool_id,
       )
       if (index >= 0) {
         const previous = parts[index]
@@ -71,6 +85,12 @@ function mergeParts(
           parts[index] = {
             ...previous,
             ...part,
+            tool_status:
+              (previous.tool_status === 'completed' ||
+                previous.tool_status === 'error') &&
+              (part.tool_status === 'pending' || part.tool_status === 'running')
+                ? previous.tool_status
+                : part.tool_status,
             tool_input: part.tool_input ?? previous.tool_input,
             tool_output: part.tool_output || previous.tool_output,
           }
@@ -79,8 +99,10 @@ function mergeParts(
     }
     if (part.type === 'tool_result' && part.tool_id) {
       const index = parts.findIndex(
-        (candidate) =>
-          candidate.type === 'tool' && candidate.tool_id === part.tool_id,
+        (candidate, candidateIndex) =>
+          candidateIndex >= start &&
+          candidate.type === 'tool' &&
+          candidate.tool_id === part.tool_id,
       )
       if (index >= 0) {
         const previous = parts[index]

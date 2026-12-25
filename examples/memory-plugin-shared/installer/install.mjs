@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Exit codes: 0 success, help, cancel, uninstall done; 2 bad arguments or nothing installable selected;
- * 1 everything that stops a run after that.
+ * 1 everything that stops a run after that, and an uninstall that left a selected harness in place.
  */
 
 import { spawnSync } from "node:child_process";
@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { checkConnectionArgs, collectArgv, parseArgs, usage } from "./args.mjs";
 import {
-  HARNESSES, UNINSTALL_IDS, UNSET, VERSION_FLOORS, harness,
+  HARNESSES, UNSET, VERSION_FLOORS, harness,
 } from "./catalog.mjs";
 import { createBundle, downloadBases, installSite, resolveRelease, resolveSourceMode, resolverNames, selectDownloadBase } from "./bundle.mjs";
 import { createContext } from "./context.mjs";
@@ -21,16 +21,16 @@ import { hostModule } from "./hosts/index.mjs";
 import { httpGet } from "./http.mjs";
 import { detectLangDefault } from "./i18n.mjs";
 import { ENGINE_MARKER, ENTRY, locateEngine } from "./layout.mjs";
-import { collectPlan, confirmPlan, printPlan, printSelection, warnDefaultConnection, warnOtherCli } from "./plan.mjs";
+import { collectPlan, confirmPlan, printPlan, warnDefaultConnection, warnOtherCli } from "./plan.mjs";
 import { createPlatform } from "./platform.mjs";
 import {
-  addDetectedTraecodeAlias, binLabel, buildSelections, initialState, refreshAvailable,
+  addDetectedTraecodeAlias, binLabel, buildSelections, dshProfileFor, everySelection, initialState, recordCustomBin, refreshAvailable,
   selectCompatibleBins, selectDshProfile, selectHarnesses, validateSelectedBins, validateSelectedHarnesses,
 } from "./selection.mjs";
-import { installCommand } from "./self-copy.mjs";
-import { removeSharedRuntimeIfUnused } from "./steps/agent-integration.mjs";
+import { installCommand, uninstallCommand } from "./self-copy.mjs";
 import { checkServer, gatherCredentials, writeOvcli } from "./steps/ovcli.mjs";
-import { NEXT_STEPS_ORDER, printManualUninstalls, printSummary } from "./summary.mjs";
+import { runUninstall } from "./steps/uninstall.mjs";
+import { NEXT_STEPS_ORDER, printSummary } from "./summary.mjs";
 import { createUi } from "./tui.mjs";
 import { validateInstall } from "./validate.mjs";
 import { INSTALLER_VERSION } from "./version.mjs";
@@ -149,30 +149,19 @@ export async function main({ argv = process.argv.slice(2), platform: given, io: 
     t: (en, zh) => (lang === "zh" ? zh : en),
     warn: (message) => io.stdout.write(`${io.color ? "\u001b[1;33m" : ""}!!${io.color ? "\u001b[0m" : ""}  ${message}\n`),
     error: (message) => io.stderr.write(`${io.color ? "\u001b[0;31m" : ""}xx${io.color ? "\u001b[0m" : ""}  ${message}\n`),
+    usage: () => io.stdout.write(usage({ isWindows: platform.isWindows })),
   };
   let ui = null;
   try {
     const launcherArgv = given ? platform.getEnv("OPENVIKING_INSTALL_ARGV") : launcherArgvFromEnv;
     const argList = collectArgv(argv, launcherArgv);
-    let options;
-    try {
-      ({ options } = parseArgs(argList, platform));
-      if (!options.help) {
-        lang = options.lang || detectLangDefault(platform);
-        checkConnectionArgs(options, argList, run.t);
-      }
-    } catch (error) {
-      if (error instanceof InstallerExit && error.usage) {
-        run.error(error.userMessage);
-        io.stdout.write(usage({ isWindows: platform.isWindows }));
-        return error.exitCode;
-      }
-      throw error;
-    }
+    const { options } = parseArgs(argList, platform);
     if (options.help) {
-      io.stdout.write(usage({ isWindows: platform.isWindows }));
+      run.usage();
       return 0;
     }
+    lang = options.lang || detectLangDefault(platform);
+    checkConnectionArgs(options, argList, run.t);
 
     const reexec = await reexecRelease(platform, run, argList, { engine });
     if (reexec !== null) return reexec;
@@ -213,6 +202,7 @@ export async function main({ argv = process.argv.slice(2), platform: given, io: 
     };
     const moduleOf = (spec) => (hosts ? hosts[spec.module] : hostModule(spec));
     const moduleFor = (sel) => moduleOf(sel.spec);
+    const resolvePaths = (spec) => resolveHarnessPaths(platform, spec);
 
     if (interactive && !options.uninstall) {
       ctx.heading(t("OpenViking context plugin installer", "OpenViking 上下文插件安装"));
@@ -244,31 +234,32 @@ export async function main({ argv = process.argv.slice(2), platform: given, io: 
     refreshAvailable(ctx, selection, detectFor);
     addDetectedTraecodeAlias(ctx, selection, options);
     refreshAvailable(ctx, selection, detectFor);
-    await selectHarnesses(ctx, selection, options);
+    state.dshProfile = dshProfileFor(ctx, options);
+    // Asked before the picker and again after it, which may have added a command: each harness is looked at once.
+    const checked = new Map();
+    const listInstalled = async () => {
+      const all = everySelection(ctx, selection, resolvePaths);
+      const answers = await Promise.all(all.map((sel) => {
+        const key = `${sel.id} ${sel.bin}`;
+        // One that cannot be read may have it: the uninstall reports it when selected, and keeps the shared files.
+        if (!checked.has(key)) checked.set(key, moduleFor(sel).installed(ctx, sel).catch(() => true));
+        return checked.get(key);
+      }));
+      return all.filter((_, i) => answers[i]);
+    };
+    await selectHarnesses(ctx, selection, options, listInstalled);
     selectDshProfile(ctx, selection, options);
-    state.dshProfile = selection.dshProfile;
-    validateSelectedHarnesses(ctx, selection, options);
+    validateSelectedHarnesses(ctx, selection);
     await selectCompatibleBins(ctx, selection);
     refreshAvailable(ctx, selection, detectFor);
-    validateSelectedBins(ctx, selection);
-    const selections = buildSelections(ctx, selection, (spec) => resolveHarnessPaths(platform, spec));
+    if (!options.uninstall) validateSelectedBins(ctx, selection);
+    const selections = buildSelections(ctx, selection, resolvePaths);
     state.selections = selections;
 
+    // An uninstall fetches nothing and needs no credentials.
     if (options.uninstall) {
-      run.stage = "uninstall";
-      printSelection(ctx, run);
-      // An uninstall asks nothing more and fetches nothing.
-      ctx.confirm();
-      for (const id of UNINSTALL_IDS) {
-        for (const sel of selections.filter((s) => s.publicId === id && (s.spec.uninstall === "installer" || id === "trae-cli"))) {
-          run.stage = `uninstall ${id}`;
-          const result = await moduleFor(sel).uninstall(ctx, sel);
-          if (result?.fatal) throw new StepFailure(`uninstall ${id}`);
-        }
-      }
-      removeSharedRuntimeIfUnused(ctx);
-      await printManualUninstalls(ctx, selections, moduleFor);
-      return 0;
+      const elsewhere = everySelection(ctx, selection, resolvePaths).some((sel) => moduleFor(sel).installedElsewhere?.(ctx, sel));
+      return await runUninstall(ctx, run, { selections, installed: await listInstalled(), elsewhere, moduleFor });
     }
 
     run.stage = "source";
@@ -326,6 +317,7 @@ export async function main({ argv = process.argv.slice(2), platform: given, io: 
       run.stepHeading(run.stage);
       const result = await moduleFor(sel).install(ctx, sel);
       if (result?.fatal) throw new StepFailure(run.stage);
+      if (sel.spec.perBin && result?.status === "done") recordCustomBin(ctx, sel);
     }
 
     run.stage = "validation";
@@ -336,7 +328,7 @@ export async function main({ argv = process.argv.slice(2), platform: given, io: 
     const ordered = [...selections].sort((a, b) => NEXT_STEPS_ORDER.indexOf(a.id) - NEXT_STEPS_ORDER.indexOf(b.id));
     for (const sel of ordered) {
       const step = await moduleFor(sel).nextSteps(ctx, sel);
-      if (step) ctx.nextStep(step);
+      if (step) ctx.nextStep({ ...step, uninstall: uninstallCommand(ctx, sel) });
     }
     printSummary(ctx, run);
     // Earlier installers cloned the repository here; nothing uses it any more
@@ -359,6 +351,7 @@ export function report(error, run) {
   const { t } = run;
   if (error instanceof InstallerExit) {
     if (error.userMessage && !error.quiet) run.error(error.userMessage);
+    if (error.usage) run.usage();
     return error.exitCode;
   }
   const status = error instanceof StepFailure ? error.exitCode : 1;

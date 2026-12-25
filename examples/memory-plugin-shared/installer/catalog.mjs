@@ -59,7 +59,6 @@ export const FLAGS = Object.freeze([
 /**
  * One entry per harness id, in install order.
  *  - module: file under installer/hosts/; perBin: installed once per Claude-/Codex-format command
- *  - uninstall: "installer" when --uninstall removes it, else "printed"
  *  - bundle: needs the plugin bundle ("fallback": only when its remote source fails)
  *  - detect: `commands` on PATH (perBin harnesses use the selected bins), `dirs` per-OS path specs; any hit counts
  *  - cli.known: install locations searched after PATH (templates, one `*` segment allowed)
@@ -67,7 +66,7 @@ export const FLAGS = Object.freeze([
 export const HARNESSES = Object.freeze([
   {
     id: "claude", label: "Claude Code", module: "claude", os: ["darwin", "linux", "win32"], menuOrder: 0,
-    perBin: true, uninstall: "printed", bundle: "fallback", sharedRuntime: false, integrationDir: null,
+    perBin: true, bundle: "fallback", sharedRuntime: false, integrationDir: null,
     detect: { commands: ["claude"] },
     // The native installer's claude.exe (https://code.claude.com/docs/en/setup).
     cli: { names: ["claude"], known: { win32: ["{home}/.local/bin/claude.exe"] } },
@@ -80,7 +79,7 @@ export const HARNESSES = Object.freeze([
   },
   {
     id: "codex", label: "Codex", module: "codex", os: ["darwin", "linux", "win32"], menuOrder: 1,
-    perBin: true, uninstall: "printed", bundle: "fallback", sharedRuntime: false, integrationDir: null,
+    perBin: true, bundle: "fallback", sharedRuntime: false, integrationDir: null,
     detect: { commands: ["codex"] },
     // The Codex app bundles its own codex.exe per build.
     cli: { names: ["codex"], known: { win32: ["{localAppData}/OpenAI/Codex/bin/*/codex.exe"] } },
@@ -94,7 +93,7 @@ export const HARNESSES = Object.freeze([
   },
   {
     id: "cursor", label: "Cursor", module: "cursor", os: ["darwin", "linux", "win32"], menuOrder: 6,
-    perBin: false, uninstall: "installer", bundle: true, sharedRuntime: true, integrationDir: "cursor",
+    perBin: false, bundle: true, sharedRuntime: true, integrationDir: "cursor",
     detect: {
       commands: ["cursor", "cursor-agent"],
       dirs: { darwin: ["/Applications/Cursor.app", "{home}/.cursor"], linux: ["{home}/.cursor"],
@@ -111,7 +110,7 @@ export const HARNESSES = Object.freeze([
   },
   {
     id: "trae", label: "TRAE", module: "trae", os: ["darwin", "linux", "win32"], menuOrder: 7,
-    perBin: false, uninstall: "installer", bundle: true, sharedRuntime: true, integrationDir: "trae",
+    perBin: false, bundle: true, sharedRuntime: true, integrationDir: "trae",
     detect: {
       dirs: { darwin: ["/Applications/Trae.app", "/Applications/TRAE.app", "{home}/.trae"], linux: ["{home}/.trae"],
         win32: ["{localAppData}/Programs/Trae", "{localAppData}/Programs/TRAE", "{appData}/Trae", "{home}/.trae"] },
@@ -126,7 +125,7 @@ export const HARNESSES = Object.freeze([
   },
   {
     id: "trae-cn", label: "TRAE CN", module: "trae", os: ["darwin", "linux", "win32"], menuOrder: 8,
-    perBin: false, uninstall: "installer", bundle: true, sharedRuntime: true, integrationDir: "trae-cn",
+    perBin: false, bundle: true, sharedRuntime: true, integrationDir: "trae-cn",
     detect: {
       dirs: { darwin: ["/Applications/Trae CN.app", "/Applications/TRAE SOLO CN.app", "{home}/.trae-cn"], linux: ["{home}/.trae-cn"],
         win32: ["{localAppData}/Programs/Trae CN", "{appData}/Trae CN", "{home}/.trae-cn"] },
@@ -140,7 +139,7 @@ export const HARNESSES = Object.freeze([
   },
   {
     id: "zcode", label: "ZCode", module: "zcode", os: ["darwin", "linux", "win32"], menuOrder: 9,
-    perBin: false, uninstall: "installer", bundle: true, sharedRuntime: true, integrationDir: "zcode",
+    perBin: false, bundle: true, sharedRuntime: true, integrationDir: "zcode",
     detect: { commands: ["zcode"], dirs: { all: ["{home}/.zcode"] } },
     cli: { names: ["zcode"], known: {} },
     paths: {
@@ -152,7 +151,7 @@ export const HARNESSES = Object.freeze([
   },
   {
     id: "copilot", label: "GitHub Copilot", module: "copilot", os: ["darwin", "linux", "win32"], menuOrder: 14,
-    perBin: false, uninstall: "installer", bundle: true, sharedRuntime: true, integrationDir: "copilot",
+    perBin: false, bundle: true, sharedRuntime: true, integrationDir: "copilot",
     // Not `copilot` on PATH: the AWS Copilot CLI has the same name.
     detect: { dirs: { all: [["$COPILOT_HOME", "{home}/.copilot"]] } },
     cli: { names: [], known: {} },
@@ -165,7 +164,7 @@ export const HARNESSES = Object.freeze([
   },
   {
     id: "mcode", label: "MiniMax Code", module: "mcode", os: ["darwin", "linux", "win32"], menuOrder: 15,
-    perBin: false, uninstall: "installer", bundle: true, sharedRuntime: true, integrationDir: "mcode",
+    perBin: false, bundle: true, sharedRuntime: true, integrationDir: "mcode",
     detect: { commands: ["mcode"], dirs: { all: [["$MINIMAX_DATA_DIR", "{home}/.minimax"]] } },
     cli: { names: ["mcode"], known: {} },
     paths: {
@@ -177,7 +176,7 @@ export const HARNESSES = Object.freeze([
   },
   {
     id: "kimicode", label: "Kimi Code", module: "kimicode", os: ["darwin", "linux", "win32"], menuOrder: 10,
-    perBin: false, uninstall: "installer", bundle: true, sharedRuntime: false, integrationDir: "kimicode",
+    perBin: false, bundle: true, sharedRuntime: false, integrationDir: "kimicode",
     // Detection looks at ~/.kimi-code, not KIMI_CODE_HOME.
     detect: { commands: ["kimi"], dirs: { all: ["{home}/.kimi-code"] } },
     cli: { names: ["kimi"], known: {} },
@@ -188,14 +187,14 @@ export const HARNESSES = Object.freeze([
   },
   {
     id: "codebuddy", label: "CodeBuddy Code", module: "codebuddy", os: ["darwin", "linux", "win32"], menuOrder: 11,
-    perBin: false, uninstall: "installer", bundle: true, sharedRuntime: false, integrationDir: "codebuddy",
+    perBin: false, bundle: true, sharedRuntime: false, integrationDir: "codebuddy",
     detect: { commands: ["codebuddy"], dirs: { all: ["{home}/.codebuddy"] } },
     cli: { names: ["codebuddy"], known: {}, subcommand: "plugin" },
     paths: { home: "{home}/.codebuddy", plugins: "{home}/.codebuddy/plugins" },
   },
   {
     id: "qoder", label: "Qoder CLI", module: "qoder", os: ["darwin", "linux", "win32"], menuOrder: 12,
-    perBin: false, uninstall: "installer", bundle: true, sharedRuntime: false, integrationDir: "qoder",
+    perBin: false, bundle: true, sharedRuntime: false, integrationDir: "qoder",
     // Not ~/.qoder: the Qoder IDE creates it too.
     detect: { commands: ["qodercli", "qoderclicn"] },
     // Every build on PATH gets the plugin; the native exe is where
@@ -207,7 +206,7 @@ export const HARNESSES = Object.freeze([
   },
   {
     id: "antigravity", label: "Antigravity", module: "antigravity", os: ["darwin", "linux", "win32"], menuOrder: 13,
-    perBin: false, uninstall: "installer", bundle: true, sharedRuntime: true, integrationDir: "antigravity",
+    perBin: false, bundle: true, sharedRuntime: true, integrationDir: "antigravity",
     detect: { commands: ["agy"], dirs: { all: ["{home}/.gemini/config"] } },
     // agy's own installer location (https://antigravity.google/cli/install.ps1).
     cli: { names: ["agy"], known: { win32: ["{localAppData}/agy/bin/agy.exe"] } },
@@ -219,7 +218,7 @@ export const HARNESSES = Object.freeze([
   },
   {
     id: "opencode", label: "OpenCode", module: "opencode", os: ["darwin", "linux", "win32"], menuOrder: 2,
-    perBin: false, uninstall: "printed", bundle: true, sharedRuntime: false, integrationDir: null,
+    perBin: false, bundle: true, sharedRuntime: false, integrationDir: null,
     detect: { commands: ["opencode"] },
     cli: { names: ["opencode"], known: {} },
     // The installer and the doctor use ~/.config/opencode on every OS.
@@ -233,14 +232,14 @@ export const HARNESSES = Object.freeze([
   },
   {
     id: "pi", label: "pi", module: "pi", os: ["darwin", "linux", "win32"], menuOrder: 3,
-    perBin: false, uninstall: "printed", bundle: true, sharedRuntime: false, integrationDir: null,
+    perBin: false, bundle: true, sharedRuntime: false, integrationDir: null,
     detect: { commands: ["pi"] },
     cli: { names: ["pi"], known: {} },
     paths: { extension: "{home}/.pi/agent/extensions/openviking" },
   },
   {
     id: "dsh", label: "DeepSeek Harness", module: "dsh", os: ["darwin", "linux", "win32"], menuOrder: 4,
-    perBin: false, uninstall: "printed", bundle: false, sharedRuntime: false, integrationDir: null,
+    perBin: false, bundle: false, sharedRuntime: false, integrationDir: null,
     // A dsh that is Desktop's own launcher is not the npm CLI.
     detect: { commands: ["dsh"], excludeSuffixes: {
       darwin: [".app/Contents/Resources/runtime/cli/bin/dsh"],
@@ -253,7 +252,7 @@ export const HARNESSES = Object.freeze([
   },
   {
     id: "dsh-desktop", label: "DeepSeek Harness Desktop", module: "dsh", os: ["darwin", "win32"], menuOrder: 5,
-    perBin: false, uninstall: "printed", bundle: false, sharedRuntime: false, integrationDir: null,
+    perBin: false, bundle: false, sharedRuntime: false, integrationDir: null,
     // Detected by its launcher (cli.known / cli.env) or an initialized Desktop profile.
     detect: { dirs: { all: [["$DSH_HOME/profiles/desktop", "{home}/.dsh/profiles/desktop"]] } },
     cli: {
@@ -272,7 +271,7 @@ export const HARNESSES = Object.freeze([
   },
   {
     id: "cli", label: "CLI (ov)", module: "cli", os: ["darwin", "linux", "win32"], menuOrder: 16,
-    perBin: false, uninstall: "printed", bundle: false, sharedRuntime: false, integrationDir: null,
+    perBin: false, bundle: false, sharedRuntime: false, integrationDir: null,
     detect: {},
     cli: { names: ["npm"], known: {} },
     // @openviking/cli publishes no win32-arm64 build.
@@ -291,11 +290,6 @@ export const HARNESSES = Object.freeze([
 export const ALIASES = Object.freeze({
   "trae-cli": { harness: "codex", bins: ["trae-cli", "traecli", "traex"], defaultBin: "trae-cli", label: "TraeCode CLI 2.0" },
 });
-
-/** Harness ids --uninstall removes, including the legacy TraeCode hooks. */
-export const UNINSTALL_IDS = Object.freeze([
-  "cursor", "trae", "trae-cn", "trae-cli", "zcode", "kimicode", "codebuddy", "qoder", "antigravity", "copilot", "mcode",
-]);
 
 export const MENU_ORDER = Object.freeze([...HARNESSES].sort((a, b) => a.menuOrder - b.menuOrder).map((h) => h.id));
 

@@ -82,15 +82,10 @@ export function useComposerHandle(
   senderRef: React.RefObject<SenderInstance | null>,
   value: string,
   setText: (text: string) => void,
-  reportFiles: (files: readonly File[]) => void,
-  remaining: number,
 ) {
   useImperativeHandle(ref, () => ({
     setText,
     appendText: (text: string) => setText(`${value}${text}`),
-    addFiles: (files: readonly File[]) => reportFiles(files),
-    isAttachmentLimitReached: () => remaining === 0,
-    clear: () => setText(''),
     focus: () => senderRef.current?.getEditor()?.commands.focus('end'),
   }));
 }

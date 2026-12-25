@@ -5,9 +5,9 @@
 from __future__ import annotations
 
 import asyncio
-import calendar
 import json
 import logging
+import math
 import os
 import tempfile
 import time
@@ -15,18 +15,23 @@ import uuid
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from queue import Full, Queue
-from threading import Lock, Thread
 from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence
 
+from openviking.core.namespace import BUCKET_TEMP_ROOT
 from openviking.resource.shared_source import copy_shared_upload_to_file
 from openviking.server.config import ServerConfig, TempUploadConfig
+from openviking.server.dependencies import get_service_or_none
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
 from openviking.server.local_input_guard import _read_upload_meta
+from openviking.service.filesystem.directory_expire.scopes import DirectoryTaskScope
 from openviking.storage.pathlock_transfer import PathLockGuard
-from openviking.storage.viking_fs import LS_ALL_NODES, get_viking_fs
-from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
+from openviking.storage.viking_fs import get_viking_fs
+from openviking_cli.exceptions import (
+    ConflictError,
+    InvalidArgumentError,
+    PermissionDeniedError,
+)
 from openviking_cli.utils.config.open_viking_config import get_openviking_config
 
 if TYPE_CHECKING:
@@ -34,30 +39,10 @@ if TYPE_CHECKING:
 
 _CHUNK_SIZE = 1024 * 1024
 _SHARED_STORAGE_CHUNK_SIZE = 8 * 1024 * 1024
-_SHARED_UPLOAD_ROOT = "viking://upload"
+_ADMIN_FULL_RESTORE_ROOT = "viking://upload/.full-restore"
+_TEMP_TTL_MARKER = ".scan.ovttl"
 _OVPACK_TASK_REFS = ".ovpack-tasks"
-_SHARED_CLEANUP_QUEUE_MAX_SIZE = 100
-# Seconds in one hour; shared uploads are grouped into `YYYYMMDDHH` (UTC) buckets
-# so the upload root never holds a single huge flat directory.
-_SHARED_BUCKET_SECONDS = 3600
-_SHARED_CLEANUP_QUEUE: Queue[tuple["TempUploadStore", RequestContext, str]] = Queue(
-    maxsize=_SHARED_CLEANUP_QUEUE_MAX_SIZE
-)
-_SHARED_CLEANUP_WORKER_STARTED = False
-_SHARED_CLEANUP_WORKER_LOCK = Lock()
-
-# Module-level throttle state. TempUploadStore is not a singleton (HTTP router
-# and MCP endpoint call TempUploadStore.build(...) per request), so throttle
-# state must live at module scope rather than on the instance.
-#
-# _SHARED_CLEANUP_DUE_AT maps account_id -> Unix epoch seconds: the expiry time
-# of the earliest still-valid upload observed by the last cleanup. Before that
-# instant there is nothing new to expire, so submitting cleanup is pointless.
-# _SHARED_CLEANUP_PENDING holds account_ids already queued or executing, so we
-# never pile duplicate jobs for one account onto the single-worker queue.
-_SHARED_CLEANUP_DUE_AT: dict[str, float] = {}
-_SHARED_CLEANUP_PENDING: set[str] = set()
-_SHARED_CLEANUP_STATE_LOCK = Lock()
+_FULL_RESTORE_PREFIX = "full_restore_"
 
 logger = logging.getLogger(__name__)
 
@@ -142,28 +127,13 @@ def get_temp_upload_config(server_config: ServerConfig) -> TempUploadConfig:
     return server_config.temp_upload
 
 
-def _shared_bucket_start(bucket: str) -> Optional[float]:
-    """Return the epoch-seconds start of a `YYYYMMDDHH` (UTC) bucket, else None."""
-    if len(bucket) != 10 or not bucket.isdigit():
-        return None
-    try:
-        parsed = time.strptime(bucket, "%Y%m%d%H")
-    except ValueError:
-        return None
-    return calendar.timegm(parsed)
+def _utc_day() -> str:
+    return time.strftime("%Y%m%d", time.gmtime())
 
 
-def _shared_content_uri(bucket: str, leaf: str) -> str:
-    return f"{_SHARED_UPLOAD_ROOT}/{bucket}/{leaf}/content"
-
-
-def _shared_meta_uri(bucket: str, leaf: str) -> str:
-    return f"{_SHARED_UPLOAD_ROOT}/{bucket}/{leaf}/meta"
-
-
-def _legacy_shared_meta_uri(upload_id: str) -> str:
-    """Flat pre-bucket meta URI, kept for read compatibility during TTL."""
-    return f"{_SHARED_UPLOAD_ROOT}/{upload_id}/meta"
+def _new_shared_upload_id() -> str:
+    """Return a new day-bucketed upload id: ``<YYYYMMDD>-<uuid hex>``."""
+    return f"{_utc_day()}-{uuid.uuid4().hex}"
 
 
 def _parse_shared_temp_file_id(temp_file_id: str) -> Optional[str]:
@@ -175,60 +145,47 @@ def _parse_shared_temp_file_id(temp_file_id: str) -> Optional[str]:
     return upload_id
 
 
-def _new_shared_upload_id() -> str:
-    """Return a new bucketed upload id: ``<YYYYMMDDHH-UTC>-<uuid hex>``.
-
-    The 10-digit hour prefix is both the storage bucket and a marker of the new
-    bucketed format. Legacy ids start with a 13-digit millisecond timestamp
-    instead, so the two are distinguishable by the first segment's length.
-    """
-    return f"{time.strftime('%Y%m%d%H', time.gmtime())}-{uuid.uuid4().hex}"
-
-
-def _shared_bucket_from_upload_id(upload_id: str) -> Optional[str]:
-    """Return the bucket for a NEW-format upload id, else None.
-
-    New ids are ``<YYYYMMDDHH>-<32-hex>``; the bucket is the literal 10-digit
-    hour prefix. Legacy ids (``<13-digit-ms>-<uuid>``) and anything malformed
-    return None.
-    """
-    split = _split_shared_upload_id(upload_id)
-    return split[0] if split is not None else None
-
-
 def _split_shared_upload_id(upload_id: str) -> Optional[tuple[str, str]]:
-    """Split a NEW-format upload id into ``(bucket, leaf)``, else None.
-
-    ``bucket`` is the 10-digit hour prefix (the storage bucket); ``leaf`` is the
-    uuid hex used as the in-bucket directory name, so the bucket prefix is not
-    repeated on the child directory. Legacy/malformed ids return None.
-    """
+    """Split a user upload id into ``(YYYYMMDD, uuid hex)``, else None."""
     prefix, sep, rest = upload_id.partition("-")
-    if not sep or len(prefix) != 10 or not prefix.isdigit():
+    if not sep or len(prefix) != 8 or not prefix.isdigit():
         return None
     if len(rest) != 32 or any(char not in "0123456789abcdef" for char in rest):
         return None
-    if _shared_bucket_start(prefix) is None:
+    try:
+        time.strptime(prefix, "%Y%m%d")
+    except ValueError:
         return None
     return prefix, rest
 
 
-def _shared_upload_created_at(upload_id: str) -> Optional[float]:
-    """Return the creation epoch for a LEGACY flat upload id, else None.
+def _shared_day_dir_uri(user_id: str, upload_id: str) -> str:
+    split = _split_shared_upload_id(upload_id)
+    if split is None:
+        raise PermissionDeniedError("Invalid temporary upload ID.")
+    day, _ = split
+    return f"{BUCKET_TEMP_ROOT}/{user_id}/{day[:4]}/{day[4:6]}/{day[6:8]}"
 
-    Legacy ids are ``<13-digit-ms-timestamp>-<32-hex>``; new bucketed ids use a
-    10-digit hour prefix and return None here (their expiry is bucket-level).
-    """
-    timestamp_ms, separator, nonce = upload_id.partition("-")
-    if (
-        not separator
-        or len(timestamp_ms) != 13
-        or not timestamp_ms.isdigit()
-        or len(nonce) != 32
-        or any(char not in "0123456789abcdef" for char in nonce)
-    ):
+
+def _shared_upload_dir_uri(user_id: str, upload_id: str) -> str:
+    split = _split_shared_upload_id(upload_id)
+    if split is None:
+        raise PermissionDeniedError("Invalid temporary upload ID.")
+    day, nonce = split
+    return f"{BUCKET_TEMP_ROOT}/{user_id}/{day[:4]}/{day[4:6]}/{day[6:8]}/up-{nonce}"
+
+
+def _parse_full_restore_temp_file_id(temp_file_id: str) -> Optional[str]:
+    if not temp_file_id.startswith(_FULL_RESTORE_PREFIX):
         return None
-    return int(timestamp_ms) / 1_000
+    upload_id = temp_file_id[len(_FULL_RESTORE_PREFIX) :].strip()
+    if not upload_id or "/" in upload_id or "\\" in upload_id:
+        return None
+    return upload_id
+
+
+def _admin_full_restore_dir_uri(upload_id: str) -> str:
+    return f"{_ADMIN_FULL_RESTORE_ROOT}/{upload_id}"
 
 
 async def _stream_upload_to_local_temp(upload_file: Any, max_size_bytes: int) -> tuple[str, int]:
@@ -268,13 +225,6 @@ class TempUploadStore:
     def build(server_config: ServerConfig) -> "TempUploadStore":
         return TempUploadStore(server_config)
 
-    @staticmethod
-    def _internal_ctx(ctx: RequestContext) -> RequestContext:
-        return RequestContext(
-            user=ctx.user,
-            role=Role.ROOT,
-        )
-
     async def save_upload(
         self,
         upload_file: Any,
@@ -282,7 +232,7 @@ class TempUploadStore:
         ctx: RequestContext,
     ) -> str:
         if upload_mode == "local":
-            return await self._save_local(upload_file)
+            return await self._save_local(upload_file, ctx)
         if upload_mode == "shared":
             return await self._save_shared(upload_file, ctx)
         raise InvalidArgumentError("upload_mode must be 'local' or 'shared'.")
@@ -290,7 +240,7 @@ class TempUploadStore:
     async def save_full_restore_upload(self, upload_file: Any, ctx: RequestContext) -> str:
         if ctx.role != Role.ROOT:
             raise PermissionDeniedError("Full restore uploads require ROOT.")
-        return await self._save_shared(upload_file, ctx, full_restore=True)
+        return await self._save_admin_full_restore(upload_file, ctx)
 
     async def resolve_for_consume(
         self,
@@ -299,9 +249,12 @@ class TempUploadStore:
         *,
         _shared_meta: dict[str, Any] | None = None,
     ) -> ResolvedTempUpload:
+        admin_id = _parse_full_restore_temp_file_id(temp_file_id)
+        if admin_id is not None:
+            return await self._resolve_admin_full_restore(temp_file_id, admin_id, ctx)
         shared_id = _parse_shared_temp_file_id(temp_file_id)
         if shared_id is None:
-            return await asyncio.to_thread(self._resolve_local, temp_file_id)
+            return await asyncio.to_thread(self._resolve_local, temp_file_id, ctx)
         return await self._resolve_shared(temp_file_id, shared_id, ctx, _shared_meta=_shared_meta)
 
     async def resolve_shared_reference(
@@ -309,11 +262,12 @@ class TempUploadStore:
         temp_file_id: str,
         ctx: RequestContext,
     ) -> Optional["SharedSource"]:
-        """Validate a shared upload and return a download-free SOURCE reference.
+        """Validate a user shared upload and return a download-free SOURCE reference.
 
         The API only checks ownership and existence; the worker downloads the
         content once (see :func:`materialize_shared_source`). Returns ``None`` for
-        non-shared ids so callers can fall back to the local-copy path.
+        local and admin full-restore ids so callers can fall back to the local-copy
+        path.
         """
         from openviking.resource.shared_source import SharedSource
 
@@ -326,7 +280,7 @@ class TempUploadStore:
         chunk_count = self._shared_chunk_count(meta)
         vfs = get_viking_fs()
         probe_uri = f"{content_uri}/0" if chunk_count > 0 else content_uri
-        if not await vfs.exists(probe_uri, ctx=self._internal_ctx(ctx)):
+        if not await vfs.exists(probe_uri, ctx=ctx):
             raise PermissionDeniedError("Temporary upload is invalid: content missing.")
         original_filename = meta.get("original_filename") or ""
         return SharedSource.from_dict(
@@ -334,6 +288,7 @@ class TempUploadStore:
                 "temp_file_id": temp_file_id,
                 "content_uri": content_uri,
                 "account_id": ctx.account_id,
+                "user_id": ctx.user.user_id,
                 "original_filename": original_filename,
                 "file_ext": meta.get("file_ext") or Path(original_filename).suffix,
                 "meta": {"chunk_count": chunk_count} if chunk_count > 0 else {},
@@ -351,25 +306,21 @@ class TempUploadStore:
         """Hold uploads through admission; check_sizes requires dedicated full restore uploads."""
         if not temp_file_ids:
             raise InvalidArgumentError("At least one temp_file_id is required.")
-        bucket_uris: set[str] = set()
+        lease_uris: set[str] = set()
         for temp_file_id in temp_file_ids:
+            admin_id = _parse_full_restore_temp_file_id(temp_file_id)
+            if admin_id is not None:
+                lease_uris.add(_admin_full_restore_dir_uri(admin_id))
+                continue
             upload_id = _parse_shared_temp_file_id(temp_file_id)
             if upload_id is None:
                 raise InvalidArgumentError("Asynchronous OVPack requires upload_mode=shared.")
-            bucket = _shared_bucket_from_upload_id(upload_id)
-            if bucket is None:
-                if _shared_upload_created_at(upload_id) is None:
-                    raise PermissionDeniedError("Invalid temporary upload ID.")
-                bucket = upload_id
-            bucket_uris.add(f"{_SHARED_UPLOAD_ROOT}/{bucket}")
+            lease_uris.add(_shared_day_dir_uri(ctx.user.user_id, upload_id))
 
-        internal_ctx = self._internal_ctx(ctx)
         leases: list[tuple[str, dict | None]] = []
         async with AsyncExitStack() as stack:
-            for uri in sorted(bucket_uris):
-                lease = await stack.enter_async_context(
-                    self._lock_shared_upload_dir(uri, internal_ctx)
-                )
+            for uri in sorted(lease_uris):
+                lease = await stack.enter_async_context(self._lock_shared_upload_dir(uri, ctx))
                 leases.append((uri, lease))
             sizes = {}
             for temp_file_id in temp_file_ids:
@@ -378,6 +329,8 @@ class TempUploadStore:
                         temp_file_id, ctx, check_expiry=True
                     )
                     sizes[temp_file_id] = meta["size"]
+                elif _parse_full_restore_temp_file_id(temp_file_id) is not None:
+                    await self.full_restore_upload_metadata(temp_file_id, ctx)
                 else:
                     await self.resolve_shared_reference(temp_file_id, ctx)
             if check_sizes is not None:
@@ -387,12 +340,12 @@ class TempUploadStore:
     async def full_restore_upload_metadata(
         self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
     ) -> dict[str, Any]:
-        """读取并校验元信息，仅供本次消费复用，不跨任务缓存。"""
-        upload_id = _parse_shared_temp_file_id(temp_file_id)
+        """Read and validate admin full-restore upload metadata."""
+        upload_id = _parse_full_restore_temp_file_id(temp_file_id)
         if upload_id is None:
             raise PermissionDeniedError("A dedicated shared upload is required.")
-        meta = await self._read_shared_meta(upload_id, ctx)
-        self._validate_shared_meta(meta, temp_file_id, ctx)
+        meta = await self._read_admin_meta(upload_id, ctx)
+        self._validate_admin_meta(meta, temp_file_id, ctx)
         created_at = meta.get("created_at")
         ttl = self.temp_cfg.ttl_seconds
         if check_expiry and (
@@ -406,6 +359,25 @@ class TempUploadStore:
             raise PermissionDeniedError("Full restore requires dedicated admin uploads.")
         return meta
 
+    async def cleanup_full_restore_uploads(
+        self, temp_file_ids: Sequence[str], ctx: RequestContext
+    ) -> None:
+        """Delete admin full-restore upload directories after a successful restore."""
+        if ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Full restore uploads require ROOT.")
+        vfs = get_viking_fs()
+        for temp_file_id in temp_file_ids:
+            upload_id = _parse_full_restore_temp_file_id(temp_file_id)
+            if upload_id is None:
+                continue
+            with suppress(Exception):
+                await vfs.remove_files(
+                    _admin_full_restore_dir_uri(upload_id),
+                    recursive=True,
+                    ctx=ctx,
+                    auto_pathlock=False,
+                )
+
     async def record_pack_task(
         self, uri: str, task_id: str, ctx: RequestContext, *, lease_ref: dict
     ) -> None:
@@ -413,7 +385,7 @@ class TempUploadStore:
         await get_viking_fs().write_file_bytes(
             f"{uri}/{_OVPACK_TASK_REFS}/{task_id}",
             ctx.user.user_id.encode(),
-            ctx=self._internal_ctx(ctx),
+            ctx=ctx,
             lease_ref=lease_ref,
         )
 
@@ -421,15 +393,14 @@ class TempUploadStore:
     @asynccontextmanager
     async def _lock_shared_upload_dir(uri: str, ctx: RequestContext):
         vfs = get_viking_fs()
-        agfs = vfs._async_agfs
-        guard = PathLockGuard(agfs)
+        guard = PathLockGuard(vfs.async_agfs)
         try:
-            await guard.acquire(lambda: agfs.pathlock_acquire_tree(vfs._uri_to_path(uri, ctx=ctx)))
+            await guard.acquire(lambda: vfs.pathlock_tree(uri, ctx=ctx))
             yield guard.lease
         finally:
             await guard.close()
 
-    async def _save_local(self, upload_file: Any) -> str:
+    async def _save_local(self, upload_file: Any, ctx: RequestContext) -> str:
         config = get_openviking_config()
         temp_dir = config.storage.get_upload_temp_dir()
         await asyncio.to_thread(self._cleanup_local_temp_files, temp_dir)
@@ -456,31 +427,28 @@ class TempUploadStore:
         finally:
             await asyncio.to_thread(_close_file, f)
 
-        if upload_file.filename:
-            meta_path = temp_dir / f"{temp_filename}.ov_upload.meta"
-            meta = {
-                "original_filename": upload_file.filename,
-                "upload_time": time.time(),
-            }
-            await asyncio.to_thread(_write_json, meta_path, meta)
+        meta_path = temp_dir / f"{temp_filename}.ov_upload.meta"
+        meta = {
+            "original_filename": upload_file.filename,
+            "upload_time": time.time(),
+            "account": ctx.account_id,
+            "user": ctx.user.user_id,
+        }
+        await asyncio.to_thread(_write_json, meta_path, meta)
 
         return temp_filename
 
-    async def _save_shared(
-        self, upload_file: Any, ctx: RequestContext, *, full_restore: bool = False
-    ) -> str:
+    async def _save_shared(self, upload_file: Any, ctx: RequestContext) -> str:
         temp_path, total_size = await _stream_upload_to_local_temp(
             upload_file, self.temp_cfg.shared_max_size_bytes
         )
         upload_id = _new_shared_upload_id()
         temp_file_id = f"shared_{upload_id}"
-        bucket, leaf = _split_shared_upload_id(upload_id)
-        vfs = get_viking_fs()
-        internal_ctx = self._internal_ctx(ctx)
-        content_uri = _shared_content_uri(bucket, leaf)
-        meta_uri = _shared_meta_uri(bucket, leaf)
+        upload_dir = _shared_upload_dir_uri(ctx.user.user_id, upload_id)
+        content_uri = f"{upload_dir}/content"
+        meta_uri = f"{upload_dir}/meta"
         meta = {
-            "version": 2,
+            "version": 3,
             "temp_file_id": temp_file_id,
             "account": ctx.account_id,
             "user": ctx.user.user_id,
@@ -489,18 +457,17 @@ class TempUploadStore:
             "file_ext": Path(upload_file.filename or "").suffix,
             "size": total_size,
             "storage_uri": content_uri,
+            "created_at": time.time(),
         }
-        if full_restore:
-            meta["full_restore"] = True
-        meta["created_at"] = time.time()
 
+        vfs = get_viking_fs()
         try:
             chunk_count = await write_shared_upload_from_file(
                 vfs,
                 content_uri,
                 temp_path,
                 total_size,
-                internal_ctx,
+                ctx,
             )
             if chunk_count > 0:
                 meta["chunk_count"] = chunk_count
@@ -508,17 +475,17 @@ class TempUploadStore:
             await vfs.write_file(
                 meta_uri,
                 json.dumps(meta, ensure_ascii=False),
-                ctx=internal_ctx,
+                ctx=ctx,
                 auto_pathlock=False,
             )
-            self._schedule_shared_cleanup(ctx)
+            await self._maybe_trigger_temp_cleanup(ctx)
             return temp_file_id
         except Exception:
             with suppress(Exception):
                 await vfs.remove_files(
-                    f"{_SHARED_UPLOAD_ROOT}/{bucket}/{leaf}",
+                    upload_dir,
                     recursive=True,
-                    ctx=internal_ctx,
+                    ctx=ctx,
                     auto_pathlock=False,
                 )
             raise
@@ -526,96 +493,109 @@ class TempUploadStore:
             with suppress(FileNotFoundError):
                 await asyncio.to_thread(os.unlink, temp_path)
 
-    def _schedule_shared_cleanup(self, ctx: RequestContext) -> None:
-        """Enqueue a best-effort shared-upload cleanup off the request path.
+    async def _save_admin_full_restore(self, upload_file: Any, ctx: RequestContext) -> str:
+        temp_path, total_size = await _stream_upload_to_local_temp(
+            upload_file, self.temp_cfg.shared_max_size_bytes
+        )
+        upload_id = uuid.uuid4().hex
+        temp_file_id = f"{_FULL_RESTORE_PREFIX}{upload_id}"
+        upload_dir = _admin_full_restore_dir_uri(upload_id)
+        content_uri = f"{upload_dir}/content"
+        meta_uri = f"{upload_dir}/meta"
+        meta = {
+            "version": 3,
+            "temp_file_id": temp_file_id,
+            "account": ctx.account_id,
+            "user": ctx.user.user_id,
+            "original_filename": upload_file.filename or "",
+            "content_type": getattr(upload_file, "content_type", None),
+            "file_ext": Path(upload_file.filename or "").suffix,
+            "size": total_size,
+            "storage_uri": content_uri,
+            "full_restore": True,
+            "created_at": time.time(),
+        }
 
-        Decisions are made under the state lock before touching the executor:
-        skip when TTL is disabled, when a job for this account is already
-        pending/running, or when the earliest known expiry (``due_at``) is still
-        in the future (nothing new can have expired yet). Otherwise mark the
-        account pending and enqueue exactly one job.
-        """
-        ttl_seconds = self.temp_cfg.ttl_seconds
-        if ttl_seconds == 0:
+        vfs = get_viking_fs()
+        try:
+            chunk_count = await write_shared_upload_from_file(
+                vfs,
+                content_uri,
+                temp_path,
+                total_size,
+                ctx,
+            )
+            if chunk_count > 0:
+                meta["chunk_count"] = chunk_count
+                meta["chunk_size"] = _SHARED_STORAGE_CHUNK_SIZE
+            await vfs.write_file(
+                meta_uri,
+                json.dumps(meta, ensure_ascii=False),
+                ctx=ctx,
+                auto_pathlock=False,
+            )
+            return temp_file_id
+        except Exception:
+            with suppress(Exception):
+                await vfs.remove_files(
+                    upload_dir,
+                    recursive=True,
+                    ctx=ctx,
+                    auto_pathlock=False,
+                )
+            raise
+        finally:
+            with suppress(FileNotFoundError):
+                await asyncio.to_thread(os.unlink, temp_path)
+
+    async def _maybe_trigger_temp_cleanup(self, ctx: RequestContext) -> None:
+        """Trigger the day-bucket TTL task at most once per user per UTC day."""
+        if self.temp_cfg.ttl_seconds == 0:
             return
-
-        account_id = ctx.account_id
-        now = time.time()
-        with _SHARED_CLEANUP_STATE_LOCK:
-            if account_id in _SHARED_CLEANUP_PENDING:
-                logger.debug("[TempUpload] Shared cleanup already pending account=%s", account_id)
-                return
-            due_at = _SHARED_CLEANUP_DUE_AT.get(account_id)
-            if due_at is not None and now < due_at:
-                logger.debug(
-                    "[TempUpload] Shared cleanup not due account=%s due_at=%s now=%s",
-                    account_id,
-                    due_at,
-                    now,
-                )
-                return
-            _SHARED_CLEANUP_PENDING.add(account_id)
+        try:
+            vfs = get_viking_fs()
+            marker_uri = f"{BUCKET_TEMP_ROOT}/{ctx.user.user_id}/{_TEMP_TTL_MARKER}"
+            today = _utc_day()
             try:
-                _SHARED_CLEANUP_QUEUE.put_nowait((self, ctx, account_id))
-            except Full:
-                _SHARED_CLEANUP_PENDING.discard(account_id)
-                logger.warning(
-                    "[TempUpload] Shared cleanup queue full account=%s queue_max_size=%s",
-                    account_id,
-                    _SHARED_CLEANUP_QUEUE_MAX_SIZE,
-                )
+                current = await vfs.read_file(marker_uri, ctx=ctx)
+            except Exception as exc:
+                if not is_not_found_error(exc):
+                    logger.warning(
+                        "[TempUpload] temp cleanup marker read failed user=%s",
+                        ctx.user.user_id,
+                        exc_info=True,
+                    )
+                    return
+                current = b""
+            if isinstance(current, bytes):
+                current = current.decode("utf-8", errors="ignore")
+            if str(current).strip() == today:
                 return
-
-        self._ensure_shared_cleanup_worker()
-
-    @staticmethod
-    def _ensure_shared_cleanup_worker() -> None:
-        global _SHARED_CLEANUP_WORKER_STARTED
-        with _SHARED_CLEANUP_WORKER_LOCK:
-            if _SHARED_CLEANUP_WORKER_STARTED:
-                return
-            Thread(
-                target=TempUploadStore._run_shared_cleanup_worker,
-                name="ov-shared-upload-cleanup",
-                daemon=True,
-            ).start()
-            _SHARED_CLEANUP_WORKER_STARTED = True
-
-    @staticmethod
-    def _run_shared_cleanup_worker() -> None:
-        while True:
-            store, ctx, account_id = _SHARED_CLEANUP_QUEUE.get()
-            started_at = time.monotonic()
+            await vfs.write_file(marker_uri, today, ctx=ctx, auto_pathlock=False)
             try:
-                listed_count, scanned_count, removed_count, next_due_at = asyncio.run(
-                    store._cleanup_shared_uploads(ctx)
+                service = get_service_or_none()
+                if service is None or getattr(service, "fs", None) is None:
+                    raise RuntimeError("OpenViking service is unavailable")
+                days = max(1, math.ceil(self.temp_cfg.ttl_seconds / 86400))
+                await service.fs.emit_directory_expire(
+                    ctx,
+                    scope=DirectoryTaskScope.TEMP,
+                    older_than=f"{days}d",
                 )
-                logger.info(
-                    "[TempUpload] Shared cleanup completed account=%s elapsed_ms=%.1f "
-                    "listed=%s scanned=%s removed=%s next_cleanup_at=%s",
-                    account_id,
-                    (time.monotonic() - started_at) * 1000.0,
-                    listed_count,
-                    scanned_count,
-                    removed_count,
-                    next_due_at,
-                )
+            except ConflictError:
+                return
             except Exception:
-                logger.warning(
-                    "[TempUpload] Shared cleanup failed account=%s",
-                    account_id,
-                    exc_info=True,
-                )
-            finally:
-                # Always release the pending slot so the next request for this
-                # account can retry, regardless of list/parse/remove outcome.
-                # due_at is owned by _cleanup_shared_uploads (updated on success,
-                # cleared on failure), so the worker only manages pending here.
-                with _SHARED_CLEANUP_STATE_LOCK:
-                    _SHARED_CLEANUP_PENDING.discard(account_id)
-                _SHARED_CLEANUP_QUEUE.task_done()
+                with suppress(Exception):
+                    await vfs.remove_files(marker_uri, ctx=ctx, auto_pathlock=False)
+                raise
+        except Exception:
+            logger.warning(
+                "[TempUpload] temp cleanup trigger failed user=%s",
+                ctx.user.user_id,
+                exc_info=True,
+            )
 
-    def _resolve_local(self, temp_file_id: str) -> ResolvedTempUpload:
+    def _resolve_local(self, temp_file_id: str, ctx: RequestContext) -> ResolvedTempUpload:
         upload_temp_dir = get_openviking_config().storage.get_upload_temp_dir()
         if not temp_file_id or temp_file_id in {".", ".."}:
             raise PermissionDeniedError(
@@ -655,6 +635,20 @@ class TempUploadStore:
 
         meta_path = upload_temp_dir / f"{temp_file_id}.ov_upload.meta"
         meta = _read_upload_meta(meta_path)
+        if meta is None:
+            # Dev/root callers may still use pre-owner local temp files; real
+            # user uploads always have owner metadata written by _save_local.
+            if ctx.role != Role.ROOT:
+                raise PermissionDeniedError(
+                    "Temporary upload does not belong to current account."
+                )
+        elif (
+            meta.get("account") != ctx.account_id
+            or meta.get("user") != ctx.user.user_id
+        ):
+            raise PermissionDeniedError(
+                "Temporary upload does not belong to current account."
+            )
         original_filename = meta.get("original_filename") if meta else None
         return ResolvedTempUpload(
             mode="local",
@@ -681,10 +675,8 @@ class TempUploadStore:
         content_uri = meta["storage_uri"]
         chunk_count = self._shared_chunk_count(meta)
         vfs = get_viking_fs()
-        internal_ctx = self._internal_ctx(ctx)
         probe_uri = f"{content_uri}/0" if chunk_count > 0 else content_uri
-        # 已校验的快照直接读取内容，缺失由下方实际读取处理。
-        if _shared_meta is None and not await vfs.exists(probe_uri, ctx=internal_ctx):
+        if _shared_meta is None and not await vfs.exists(probe_uri, ctx=ctx):
             raise PermissionDeniedError("Temporary upload is invalid: content missing.")
 
         file_ext = meta.get("file_ext") or ".tmp"
@@ -696,7 +688,50 @@ class TempUploadStore:
                 vfs,
                 content_uri,
                 temp_path,
-                internal_ctx,
+                ctx,
+                chunk_count=chunk_count,
+            )
+        except BaseException as exc:
+            with suppress(FileNotFoundError):
+                await asyncio.to_thread(os.unlink, temp_path)
+            if is_not_found_error(exc):
+                raise PermissionDeniedError(
+                    "Temporary upload is invalid: content missing."
+                ) from exc
+            raise
+        return ResolvedTempUpload(
+            mode="shared",
+            temp_file_id=temp_file_id,
+            original_filename=meta.get("original_filename") or None,
+            local_path=temp_path,
+        )
+
+    async def _resolve_admin_full_restore(
+        self,
+        temp_file_id: str,
+        upload_id: str,
+        ctx: RequestContext,
+    ) -> ResolvedTempUpload:
+        meta = await self._read_admin_meta(upload_id, ctx)
+        self._validate_admin_meta(meta, temp_file_id, ctx)
+
+        content_uri = meta["storage_uri"]
+        chunk_count = self._shared_chunk_count(meta)
+        vfs = get_viking_fs()
+        probe_uri = f"{content_uri}/0" if chunk_count > 0 else content_uri
+        if not await vfs.exists(probe_uri, ctx=ctx):
+            raise PermissionDeniedError("Temporary upload is invalid: content missing.")
+
+        file_ext = meta.get("file_ext") or ".tmp"
+        temp_path = await asyncio.to_thread(
+            _create_temp_file, prefix="ov_shared_upload_", suffix=file_ext
+        )
+        try:
+            await copy_shared_upload_to_file(
+                vfs,
+                content_uri,
+                temp_path,
+                ctx,
                 chunk_count=chunk_count,
             )
         except BaseException as exc:
@@ -725,19 +760,20 @@ class TempUploadStore:
 
     async def _read_shared_meta(self, upload_id: str, ctx: RequestContext) -> dict[str, Any]:
         vfs = get_viking_fs()
-        internal_ctx = self._internal_ctx(ctx)
-        # The upload id itself tells us the layout: a new id carries a 10-digit
-        # hour bucket prefix (stored under bucket/<uuid>/), while a legacy id
-        # starts with a 13-digit ms timestamp and lives in the old flat path.
-        # So we read exactly one path, no fallback.
-        split = _split_shared_upload_id(upload_id)
-        if split is not None:
-            bucket, leaf = split
-            meta_uri = _shared_meta_uri(bucket, leaf)
-        else:
-            meta_uri = _legacy_shared_meta_uri(upload_id)
+        meta_uri = f"{_shared_upload_dir_uri(ctx.user.user_id, upload_id)}/meta"
         try:
-            data = json.loads(await vfs.read_file(meta_uri, ctx=internal_ctx))
+            data = json.loads(await vfs.read_file(meta_uri, ctx=ctx))
+        except Exception as exc:
+            raise PermissionDeniedError("Temporary upload metadata is invalid or missing.") from exc
+        if not isinstance(data, dict):
+            raise PermissionDeniedError("Temporary upload metadata is invalid or missing.")
+        return data
+
+    async def _read_admin_meta(self, upload_id: str, ctx: RequestContext) -> dict[str, Any]:
+        vfs = get_viking_fs()
+        meta_uri = f"{_admin_full_restore_dir_uri(upload_id)}/meta"
+        try:
+            data = json.loads(await vfs.read_file(meta_uri, ctx=ctx))
         except Exception as exc:
             raise PermissionDeniedError("Temporary upload metadata is invalid or missing.") from exc
         if not isinstance(data, dict):
@@ -754,260 +790,23 @@ class TempUploadStore:
             raise PermissionDeniedError("Invalid temp_file_id.")
         if meta.get("account") != ctx.account_id:
             raise PermissionDeniedError("Temporary upload does not belong to current account.")
-        if meta.get("full_restore") is True and (
-            ctx.role != Role.ROOT or meta.get("user") != ctx.user.user_id
-        ):
-            raise PermissionDeniedError("Temporary upload has the wrong owner or role.")
+        if meta.get("user") != ctx.user.user_id:
+            raise PermissionDeniedError("Temporary upload does not belong to current user.")
 
-    async def _cleanup_shared_uploads(
-        self, ctx: RequestContext
-    ) -> tuple[int, int, int, Optional[float]]:
-        """Best-effort cleanup of the shared upload root.
-
-        The upload root holds three kinds of top-level directories, and each kind
-        is processed as its own independent oldest-first group so that a backlog
-        of one kind never blocks another (e.g. a large legacy backlog must not
-        starve bucket cleanup):
-
-        - ``YYYYMMDDHH`` hour buckets (the current layout). A bucket expires at
-          ``bucket_start + 3600 + ttl`` (once its newest possible upload has
-          expired) and is removed whole with a single recursive ``rm``.
-        - ``<13-digit-ms>-<uuid>`` legacy flat uploads (pre-bucket). Each expires
-          at ``created_at + ttl`` and is removed individually.
-        - anything else: malformed/foreign directories. These are left alone
-          unless ``temp_upload.cleanup_invalid_dirs`` is enabled, in which case
-          they are removed best-effort. Legacy flat uploads are never treated as
-          invalid.
-
-        Within each group, entries are visited oldest-first (name-ascending),
-        expired ones are removed, and the walk stops at the first still-valid
-        entry recording its expiry. The account ``due_at`` throttle is the
-        earliest expiry across the bucket and legacy groups; a removal failure in
-        either group clears ``due_at`` so the next request retries promptly.
-        Every deletion logs its target and elapsed time.
-
-        Returns ``(listed, scanned, removed, next_due_at)``.
-        """
-        account_id = ctx.account_id
-        if self.temp_cfg.ttl_seconds == 0:
-            self._clear_due_at(account_id)
-            return 0, 0, 0, None
-        vfs = get_viking_fs()
-        internal_ctx = self._internal_ctx(ctx)
-        try:
-            entries = await vfs.ls(
-                _SHARED_UPLOAD_ROOT,
-                show_all_hidden=True,
-                node_limit=LS_ALL_NODES,
-                sort_by="name",
-                sort_order="asc",
-                ctx=internal_ctx,
-            )
-        except Exception:
-            # Listing failed: drop due_at so the next request retries instead of
-            # being throttled behind a stale expiry, then re-raise for logging.
-            self._clear_due_at(account_id)
-            logger.warning(
-                "Shared temp upload cleanup list failed account=%s",
-                account_id,
-                exc_info=True,
-            )
-            raise
-
-        listed_count = len(entries)
-        now = time.time()
-        ttl_seconds = self.temp_cfg.ttl_seconds
-        cleanup_invalid = getattr(self.temp_cfg, "cleanup_invalid_dirs", False)
-        logger.debug(
-            "Shared temp upload cleanup account=%s ttl_seconds=%s listed_count=%s now=%s",
-            account_id,
-            ttl_seconds,
-            listed_count,
-            now,
-        )
-
-        # Classify the single listing into independent groups (order preserved,
-        # so each group stays name-ascending / oldest-first).
-        buckets: list[tuple[str, float]] = []  # (uri, bucket_expiry)
-        legacy: list[tuple[str, float]] = []  # (uri, upload_expiry)
-        invalid: list[str] = []  # uri
-        for entry in entries:
-            if not entry.get("isDir"):
-                continue
-            uri = str(entry.get("uri") or "").rstrip("/")
-            name = uri.removeprefix(f"{_SHARED_UPLOAD_ROOT}/")
-            if (
-                not uri.startswith(f"{_SHARED_UPLOAD_ROOT}/")
-                or "/" in name
-                or name == ".full-dump-artifacts"
-            ):
-                continue
-            bucket_start = _shared_bucket_start(name)
-            if bucket_start is not None:
-                buckets.append((uri, bucket_start + _SHARED_BUCKET_SECONDS + ttl_seconds))
-                continue
-            created_at = _shared_upload_created_at(name)
-            if created_at is not None:
-                legacy.append((uri, created_at + ttl_seconds))
-                continue
-            invalid.append(uri)
-
-        # Process the bucket and legacy groups independently, oldest-first.
-        (
-            bucket_scanned,
-            bucket_removed,
-            bucket_due,
-            bucket_failed,
-        ) = await self._cleanup_expiry_group(vfs, internal_ctx, buckets, now, kind="bucket")
-        (
-            legacy_scanned,
-            legacy_removed,
-            legacy_due,
-            legacy_failed,
-        ) = await self._cleanup_expiry_group(vfs, internal_ctx, legacy, now, kind="flat")
-
-        # Invalid/foreign dirs: only when explicitly enabled; never blocks the
-        # expiry groups and failures are logged inside the helper.
-        invalid_removed = 0
-        if cleanup_invalid:
-            for uri in invalid:
-                if await self._remove_shared_dir(vfs, uri, internal_ctx, kind="invalid"):
-                    invalid_removed += 1
-        elif invalid:
-            logger.debug(
-                "Shared temp upload cleanup skipped %s malformed dirs account=%s",
-                len(invalid),
-                account_id,
-            )
-
-        scanned_count = bucket_scanned + legacy_scanned
-        removed_count = bucket_removed + legacy_removed + invalid_removed
-
-        # due_at is the earliest live expiry across both groups. A removal
-        # failure in either group means there is still expired data we could not
-        # delete, so clear due_at to let the next request retry promptly.
-        dues = [d for d in (bucket_due, legacy_due) if d is not None]
-        if bucket_failed or legacy_failed:
-            self._clear_due_at(account_id)
-            next_due_at: Optional[float] = None
-        elif dues:
-            next_due_at = min(dues)
-            self._set_due_at(account_id, next_due_at)
-        else:
-            self._clear_due_at(account_id)
-            next_due_at = None
-
-        return listed_count, scanned_count, removed_count, next_due_at
-
-    async def _cleanup_expiry_group(
+    def _validate_admin_meta(
         self,
-        vfs: Any,
-        internal_ctx: RequestContext,
-        items: list[tuple[str, float]],
-        now: float,
-        *,
-        kind: str,
-    ) -> tuple[int, int, Optional[float], bool]:
-        """Delete expired entries of one oldest-first group.
-
-        ``items`` is ``(uri, expiry)`` in name-ascending (oldest-first) order.
-        Deletes leading expired entries and stops at the first still-valid one,
-        returning ``(scanned, removed, live_expiry, failed)`` where
-        ``live_expiry`` is the expiry of the first still-valid entry (the group's
-        contribution to ``due_at``) or None, and ``failed`` is True if a deletion
-        failed (caller should not throttle so the next run retries).
-        """
-        scanned = 0
-        removed = 0
-        for uri, expiry in items:
-            scanned += 1
-            if expiry > now:
-                logger.debug(
-                    "Shared temp upload cleanup reached live %s uri=%s expires_at=%s",
-                    kind,
-                    uri,
-                    expiry,
-                )
-                return scanned, removed, expiry, False
-            async with self._lock_shared_upload_dir(uri, internal_ctx) as lease:
-                if await self._task_uses_shared_dir(vfs, uri, internal_ctx):
-                    return scanned, removed, now + 300, False
-                if not await self._remove_shared_dir(
-                    vfs, uri, internal_ctx, kind=kind, lease_ref=lease
-                ):
-                    return scanned, removed, None, True
-            removed += 1
-        return scanned, removed, None, False
-
-    @staticmethod
-    async def _task_uses_shared_dir(vfs: Any, uri: str, ctx: RequestContext) -> bool:
-        from openviking.service.task.tracker import get_task_tracker
-
-        try:
-            references = await vfs.ls(
-                f"{uri}/{_OVPACK_TASK_REFS}", node_limit=LS_ALL_NODES, ctx=ctx
-            )
-        except Exception as exc:
-            if is_not_found_error(exc):
-                return False
-            raise
-
-        for reference in references:
-            if reference["isDir"]:
-                continue
-            user_id = (await vfs.read(reference["uri"], ctx=ctx)).decode()
-            task = await get_task_tracker()._store.get_durable_task(
-                reference["name"], account_id=ctx.account_id, user_id=user_id
-            )
-            if task is not None and task.is_active() and uri in (task.resource_id or "").split(","):
-                return True
-        return False
-
-    @staticmethod
-    async def _remove_shared_dir(
-        vfs: Any,
-        uri: str,
-        internal_ctx: RequestContext,
-        *,
-        kind: str,
-        lease_ref: Optional[dict] = None,
-    ) -> bool:
-        """Recursively delete one shared-upload directory, logging elapsed time.
-
-        A lease protects valid upload directories from concurrent task admission.
-        Raw temporary uploads have no vector-index records.
-        """
-        started_at = time.monotonic()
-        try:
-            await vfs.remove_files(
-                uri, recursive=True, ctx=internal_ctx, lease_ref=lease_ref, auto_pathlock=False
-            )
-        except Exception:
-            logger.warning(
-                "[TempUpload] cleanup remove failed kind=%s uri=%s elapsed_ms=%.1f",
-                kind,
-                uri,
-                (time.monotonic() - started_at) * 1000.0,
-                exc_info=True,
-            )
-            return False
-        logger.info(
-            "[TempUpload] cleanup removed kind=%s uri=%s elapsed_ms=%.1f",
-            kind,
-            uri,
-            (time.monotonic() - started_at) * 1000.0,
-        )
-        return True
-
-    @staticmethod
-    def _set_due_at(account_id: str, due_at: float) -> None:
-        with _SHARED_CLEANUP_STATE_LOCK:
-            _SHARED_CLEANUP_DUE_AT[account_id] = due_at
-
-    @staticmethod
-    def _clear_due_at(account_id: str) -> None:
-        with _SHARED_CLEANUP_STATE_LOCK:
-            _SHARED_CLEANUP_DUE_AT.pop(account_id, None)
+        meta: dict[str, Any],
+        temp_file_id: str,
+        ctx: RequestContext,
+    ) -> None:
+        if meta.get("temp_file_id") != temp_file_id:
+            raise PermissionDeniedError("Invalid temp_file_id.")
+        if ctx.role != Role.ROOT or meta.get("account") != ctx.account_id:
+            raise PermissionDeniedError("Temporary upload does not belong to current account.")
+        if meta.get("user") != ctx.user.user_id:
+            raise PermissionDeniedError("Temporary upload has the wrong owner or role.")
+        if meta.get("full_restore") is not True:
+            raise PermissionDeniedError("Full restore requires dedicated admin uploads.")
 
     def _cleanup_local_temp_files(self, temp_dir: Path) -> None:
         if self.temp_cfg.ttl_seconds == 0:

@@ -5,7 +5,7 @@ import { runtime, setup, ok } from './helpers/monitoring.mjs';
 const make = (frame, fetch, options) =>
   runtime.bindClient(
     runtime.createOvClient({
-      baseURL: 'https://private.invalid/gateway',
+      baseUrl: 'https://private.invalid/gateway',
       fetch,
       ...options,
     }),

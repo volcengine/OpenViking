@@ -1,12 +1,9 @@
-import {
-  Dropdown,
-  DropdownItem,
-} from '../../shared/primitives/dropdown/index.js';
+import { Dropdown, Menu } from '@arco-design/web-react';
 import MoreIcon from '../../../../icons/svg/file-preview/more.svg?react';
 
-export interface FilePreviewBreadcrumbMenuProps {
-  label: string;
+export interface FilePreviewHiddenPathMenuSlotProps {
   items: readonly { uri: string; label: string }[];
+  label: string;
   disabled?: boolean;
   onOpen?: (uri: string) => void;
 }
@@ -19,32 +16,43 @@ export function FilePreviewBreadcrumbMenu({
   items,
   disabled,
   onOpen,
-}: FilePreviewBreadcrumbMenuProps) {
-  return (
-    <Dropdown
-      className="ov-file-preview__breadcrumb-menu-surface"
-      menuClassName="ov-file-preview__breadcrumb-menu"
-      alignment="center"
-      triggerMode="hover"
-      trigger={
-        <button
-          type="button"
-          className="ov-file-preview__breadcrumb-more"
-          aria-label={label}
-        >
-          <MoreIcon width={14} height={14} aria-hidden="true" />
-        </button>
-      }
+}: FilePreviewHiddenPathMenuSlotProps) {
+  const droplist = (
+    <Menu
+      role="menu"
+      className="ov-file-preview__breadcrumb-menu"
+      onClickMenuItem={(key) => onOpen?.(key)}
     >
       {items.map((segment) => (
-        <DropdownItem
+        <Menu.Item
           key={segment.uri}
+          role="menuitem"
           disabled={!onOpen || disabled}
-          onClick={() => onOpen?.(segment.uri)}
         >
           <span title={segment.label}>{segment.label}/</span>
-        </DropdownItem>
+        </Menu.Item>
       ))}
+    </Menu>
+  );
+  return (
+    <Dropdown
+      droplist={droplist}
+      trigger="hover"
+      position="bottom"
+      unmountOnExit
+      triggerProps={{
+        escToClose: true,
+        className: 'ov-file-preview__breadcrumb-menu-surface',
+      }}
+    >
+      <button
+        type="button"
+        className="ov-file-preview__breadcrumb-more"
+        aria-label={label}
+        aria-haspopup="menu"
+      >
+        <MoreIcon width={14} height={14} aria-hidden="true" />
+      </button>
     </Dropdown>
   );
 }

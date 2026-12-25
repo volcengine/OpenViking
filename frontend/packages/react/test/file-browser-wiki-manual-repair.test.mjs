@@ -1,4 +1,6 @@
-import { markWikiBodyEnd } from '@openviking/react/modules/file-browser/wiki-metadata';
+const { markWikiBodyEnd } = await import(
+  process.env.OV_UI_TEST_HOOKS + '/wiki-codec.js'
+);
 import {
   act,
   assert,

@@ -48,3 +48,23 @@ for (const origins of [
     }
   });
 }
+
+for (const listFirst of [true, false]) {
+  test(`a declared owner cannot cancel the same command task (list first: ${listFirst})`, () => {
+    const tracker = createTaskTracker();
+    const source = tracker.source([], {
+      getTask: async (id) => ({ id, status: 'completed' }),
+    });
+    const release = tracker.retain(source);
+    const owner = {};
+    const task = { id: 'both' };
+    const declare = () => tracker.track(task, source, undefined, 'tool', owner);
+    const command = () => tracker.track(task, source, undefined, 'command');
+    const first = listFirst ? declare() : command();
+    assert.equal(listFirst ? command() : declare(), first);
+    tracker.untrack(first, owner);
+    assert.equal(tracker.getSnapshot().length, 1);
+    release();
+    assert.equal(tracker.getSnapshot().length, 0);
+  });
+}

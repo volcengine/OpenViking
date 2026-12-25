@@ -12,7 +12,6 @@ type NoticeListRender = (_input: NoticeListRenderInput) => ReactNode;
 import type { NotificationItem, NotificationOptions } from './types.js';
 
 export function Notification({
-  locale: localeProp,
   labels,
   renderList,
   ...props
@@ -24,7 +23,7 @@ export function Notification({
   /** 接管列表排布，例如堆叠。 Takes over the list layout, for example stacking. */
   renderList?: NoticeListRender;
 }) {
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
   const text = mergeLabels(getBuiltInLabels(), labels);
   return (
     <NoticeStack

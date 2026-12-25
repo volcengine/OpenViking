@@ -47,7 +47,6 @@ const upstreams = {
   columns: {
     name: 'Name',
     protocol: 'Protocol',
-    provider: 'Provider',
     models: 'Models',
     credentials: 'Credentials',
     usedBy: 'Used by',
@@ -237,29 +236,48 @@ const upstreams = {
       label: 'Protocol',
       description:
         'Clients must call the gateway with this same API; the gateway does not convert between protocols.',
-      unsupported: 'Not offered by {{vendor}}',
       options: {
         anthropic: 'Claude Code and Anthropic SDKs',
         chat: 'Most chat clients and SDKs',
         responses: 'Codex CLI; full history only',
       },
     },
-    vendor: {
+    provider: {
       label: 'Provider',
+      placeholder: 'Choose a provider',
       description:
-        'Limits the protocols below to the ones this provider offers. For a provider not listed here, or a compatible proxy such as LiteLLM, choose Generic.',
+        'Fills in the address for you. Choose Custom for a self-hosted model or a proxy such as LiteLLM.',
+      docs: 'API docs',
+      custom: 'Custom',
+      customHint: 'Proxy, self-hosted, or not listed',
+      regions: { cn: 'Mainland China', intl: 'International' },
+    },
+    plan: {
+      label: 'Plan',
+      description: 'Choose the plan your API key belongs to.',
+      codingPlan:
+        'Subscription plan: the gateway rejects its requests until you allow the plan under Credentials.',
+    },
+    vendor: {
+      label: 'Provider family',
+      description:
+        'Decides how the gateway handles reasoning and prompt caching. Choose Generic unless this endpoint serves one of the listed providers.',
       hints: {
         deepseek:
           'With tools present, DeepSeek needs the reasoning of every earlier reply. The gateway restores what clients drop, so OpenViking tools work; if you turn that off below, they are only offered when a request turns thinking off.',
-        ark: 'For Chat and Responses use https://ark.cn-beijing.volces.com/api/v3; for Anthropic use https://ark.cn-beijing.volces.com/api/compatible. Coding Plan paths are /api/coding/v3 and /api/coding respectively. The gateway keeps each conversation’s prompt_cache_key stable for cache hits.',
+        ark: 'The gateway keeps each conversation’s prompt_cache_key stable for cache hits.',
         byteplus:
-          'For Chat and Responses use https://ark.ap-southeast.bytepluses.com/api/v3; for Anthropic use https://ark.ap-southeast.bytepluses.com/api/compatible. Coding Plan paths are /api/coding/v3 and /api/coding respectively. The gateway keeps each conversation’s prompt_cache_key stable for cache hits.',
+          'The gateway keeps each conversation’s prompt_cache_key stable for cache hits.',
       },
     },
     baseUrl: {
       label: 'Base URL',
       description:
         "Use base_url from the provider's SDK documentation. The gateway appends /chat/completions, /responses or /v1/messages. Add separate upstreams when a provider uses different base URLs for different protocols. The URL may include a query; write the key as {api_key}.",
+      presetDescription:
+        'Filled in for this provider, plan and protocol. Change it only to go through a proxy.',
+      otherDescription:
+        "Not this provider's default address. Keep it only to go through a proxy.",
       preview: 'Requests go to',
       missingPath:
         'This provider needs a path in base_url. A domain alone sends requests to the wrong address.',
@@ -268,6 +286,12 @@ const upstreams = {
       removeVersion: 'Remove /v1',
       correctPath: 'Use {{url}}',
       useDefault: 'Use default',
+    },
+    modelsUrl: {
+      label: 'Model list URL',
+      description:
+        'Used by Fetch models and the connection test, with the same API key. Leave empty to use the list under the Base URL. Changing the provider or Base URL resets it.',
+      useDefault: 'Use provider list',
     },
     appendEndpointPath: {
       label: 'Append protocol endpoint path',
@@ -296,10 +320,11 @@ const upstreams = {
     apiKey: {
       label: 'API key',
       placeholder: 'Paste the provider API key',
+      get: 'Get an API key',
       stored: 'Key stored',
       description: 'Stored encrypted and never shown again.',
       addressChanged:
-        'The address has changed. Enter the API key again. The stored API key will not be sent to the new address.',
+        'The Base URL or model list URL has changed. Enter the API key again. The stored API key will not be sent to the new address.',
       storedDescription:
         'Stored encrypted. Leave blank to keep it, or paste a new key to replace it.',
     },
@@ -311,7 +336,7 @@ const upstreams = {
       value: 'Value',
       add: 'Add header',
       addressChanged:
-        "The address changed, so enter the header values again. Values stored for the old address aren't sent to the new one.",
+        "The Base URL or model list URL changed, so enter the header values again. Values stored for the old address aren't sent to the new one.",
     },
     codingPlan: {
       label: 'This key is a Coding Plan or subscription key',
@@ -319,6 +344,8 @@ const upstreams = {
         "Subscription keys are usually licensed for the provider's own tools only.",
       warning:
         'By default the gateway rejects every request to this upstream. Use a model API key instead, or, if your plan permits use outside the provider’s tools, turn on the option below.',
+      planWarning:
+        'The gateway rejects requests to subscription plans by default.',
       allow: 'Allow this plan through the gateway',
       allowDescription:
         'Some Coding Plans only authorize use in the provider’s own tools. Check that your plan permits this before enabling it, or the provider may restrict your account.',

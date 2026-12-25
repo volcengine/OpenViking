@@ -434,16 +434,12 @@ class ChannelsConfig(BaseModel):
 
 
 class CompileConfig(BaseModel):
-    """Compile executor selection and complex-mode worker limits.
+    """Compile worker limits.
 
-    Map, Shuffle and Reduce have per-task concurrency limits. Model requests in
-    both modes share the service-wide capacity from vlm.max_concurrent.
+    Map, Shuffle and Reduce have per-task concurrency limits. Model requests of all
+    tasks share the service-wide capacity from vlm.max_concurrent.
     """
 
-    mode: Literal["simple", "complex"] = Field(
-        default="simple",
-        description="Simple runs one AgentLoop per task. Complex runs one per pipeline assignment.",
-    )
     worker_concurrency: int = Field(
         default=3,
         ge=1,
@@ -460,11 +456,26 @@ class CompileConfig(BaseModel):
         strict=True,
         description="Maximum concurrent Map jobs per task; None inherits worker_concurrency.",
     )
+    shard_chars: int = Field(
+        default=40_000,
+        ge=1,
+        strict=True,
+        description=(
+            "Maximum source text plus repeated context in one Map assignment. Small files "
+            "share one shard; a longer file is split at headings."
+        ),
+    )
     shuffle_batch_size: int = Field(
         default=4,
         ge=1,
         strict=True,
         description="Maximum primary records per Shuffle routing request, independent of concurrency.",
+    )
+    merge_batch_tokens: int = Field(
+        default=40_000,
+        ge=1,
+        strict=True,
+        description="Maximum estimated draft and historical Markdown tokens per Reduce batch.",
     )
     shuffle_concurrency: int | None = Field(
         default=None,
@@ -879,7 +890,6 @@ class DirectBackendConfig(BaseModel):
 
     restrict_to_workspace: bool = False  # If true, restrict file access to workspace directory
     allow_exec: bool = Field(default=True, description="Allow agents to execute host commands")
-    allow_compile_exec: bool = False
 
 
 class SrtBackendConfig(BaseModel):
@@ -959,6 +969,7 @@ class SandboxConfig(BaseModel):
 
     backend: SandboxBackend = SandboxBackend.DIRECT
     mode: SandboxMode = SandboxMode.SHARED
+    allow_compile_exec: bool = False
     backends: SandboxBackendsConfig = Field(default_factory=SandboxBackendsConfig)
     restrict_workspaces: dict[str, str] = Field(default_factory=dict)
 

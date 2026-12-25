@@ -87,11 +87,6 @@
   line-height: 20px;
 }
 
-.ov-file-tree__toolbar {
-  flex: none;
-  padding: 4px 0 8px;
-}
-
 .ov-file-tree__body {
   flex: 1 1 auto;
   min-height: 0;
@@ -325,11 +320,6 @@ html.dark .ov-file-tree__body {
   opacity: 1;
 }
 
-.ov-file-tree__file-icon {
-  width: 16px;
-  height: 16px;
-}
-
 .ov-file-tree__label-group {
   display: flex;
   flex: none;
@@ -382,16 +372,6 @@ html.dark .ov-file-tree__body {
   flex: none;
   color: var(--ov-ui-file-tree-warning);
   font-size: 12px;
-}
-
-.ov-file-tree__expiry-action {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
 }
 
 /* Row-end markers follow metadata; viewport-end markers stay inside the scrollport. */
@@ -478,7 +458,7 @@ html.dark .ov-file-tree__body {
 }
 
 .ov-file-tree__row[data-trailing-position='viewport-end-scroll']
-  > .ov-file-tree__trailing[data-overlapping-label]::before {
+  > .ov-file-tree__trailing:not(:empty)::before {
   position: absolute;
   inset-block: 0;
   inset-inline-start: -10px;
@@ -487,6 +467,12 @@ html.dark .ov-file-tree__body {
   pointer-events: none;
   background: inherit;
   mask-image: linear-gradient(to right, transparent, black);
+  opacity: 0;
+}
+
+.ov-file-tree__row[data-trailing-position='viewport-end-scroll']
+  > .ov-file-tree__trailing[data-overlapping-label]::before {
+  opacity: 1;
 }
 
 .ov-file-tree__info-popover {
