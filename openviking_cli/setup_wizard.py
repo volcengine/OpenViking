@@ -6,6 +6,7 @@ local deployment via Ollama for macOS / Apple Silicon beginners.
 
 from __future__ import annotations
 
+import base64
 import importlib
 import json
 import os
@@ -2490,6 +2491,7 @@ def run_init() -> int:
     """Run the interactive setup wizard."""
     config_path = _config_path()
     workspace = _workspace_path()
+    data: dict[str, Any] | None = None
 
     _print_banner()
     print(f"  {_dim(f'Data will be stored under {workspace} unless you edit ov.conf later.')}\n")
@@ -2524,6 +2526,34 @@ def run_init() -> int:
         if action in (2, 3, 4, 5):
             section = {2: "vlm", 3: "embedding", 4: "server", 5: "gateway"}[action]
             return _update_existing_config(config_path, section)
+        if data is None:
+            print(f"  {_red('Cannot read existing config; restore it before running setup.')}")
+            return 1
+        meta_store = _config_section(data, "storage").get("meta_store")
+        if meta_store is not None:
+            from openviking_cli.utils.config.config_loader import expand_config_environment
+            from openviking_cli.utils.config.meta_store_config import MetaStoreConfig
+
+            try:
+                # 校验时复用环境变量展开，保存时仍保留原始配置和密钥引用。
+                MetaStoreConfig.model_validate(
+                    json.loads(expand_config_environment(json.dumps(meta_store)))
+                )
+            except ValueError:
+                print(
+                    f"  {_red('Invalid storage.meta_store; restore its original settings and encryption key before running setup.')}"
+                )
+                return 1
+    else:
+        # 配置丢失时不能为已有数据生成新密钥或切换存储后端。
+        try:
+            has_data = Path(workspace).exists() and any(Path(workspace).iterdir())
+        except OSError:
+            print(f"  {_red('Cannot inspect workspace; check it before running setup.')}")
+            return 1
+        if has_data:
+            print(f"  {_red('Existing workspace found; restore ov.conf before running setup.')}")
+            return 1
 
     config_dict: dict[str, Any] | None = None
     # Tracks whether Ollama was already set up by the chosen mode, so the query
@@ -2573,14 +2603,29 @@ def run_init() -> int:
         print("\n  Setup cancelled.\n")
         return 0
 
+    if data is None:
+        # 仅全新部署启用 SQLite，密钥随机生成并只做一次 Base64 编码。
+        config_dict.setdefault("storage", {"workspace": workspace})["meta_store"] = {
+            "provider": "sqlite",
+            "params": {"encryption_key": base64.b64encode(secrets.token_bytes(32)).decode("ascii")},
+        }
+    else:
+        # 重新初始化保留原存储配置和其它配置，缺省存储仍沿用内核默认值。
+        config_dict = {**data, **config_dict, "storage": data.get("storage", {})}
+
     _wizard_query_planner(config_dict, ollama_running)
 
-    server_dict = _wizard_server()
+    current_server = _config_section(data or {}, "server")
+    server_dict = _wizard_server(current=current_server)
     if server_dict is None:
         print("\n  Setup cancelled.\n")
         return 0
+    server_dict = {**current_server, **server_dict}
+    if server_dict.get("host") == "127.0.0.1":
+        server_dict.pop("auth_mode", None)
+        server_dict.pop("root_api_key", None)
     config_dict["server"] = server_dict
-    config_dict["gateway"] = _wizard_gateway(server_dict)
+    config_dict["gateway"] = _wizard_gateway(server_dict, _config_section(data or {}, "gateway"))
 
     # Summary — providers/models/dimensions are shown, secrets never are.
     emb = config_dict.get("embedding", {}).get("dense", {})
