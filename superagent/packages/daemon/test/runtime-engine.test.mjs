@@ -1445,3 +1445,247 @@ describe('SessionRuntime: frame trace', () => {
     fs.rmSync(directory, { recursive: true });
   });
 });
+
+describe('Router preference delivery', () => {
+  const item = (seq, owner = 'global', sender = 'personal') => ({
+    seq, text: `line ${seq}`, preferences: { line: `message_id=m${seq}`, owner, sender, senderKey: 'a' },
+    recall: 'search hit', skills: '<openviking_skills>\n- skill\n</openviking_skills>',
+  });
+  async function setup(t, id = 'pi') {
+    const env = newRuntime({ id, store: makeStore({ runtime: id }) });
+    await start(env);
+    t.after(() => env.runtime.stop());
+    return env;
+  }
+  async function send(env, ...items) {
+    env.runtime.submit(items);
+    return env.script.next('prompt');
+  }
+  const counts = (body) => ['owner', 'sender'].map((who) => body.split(`who="${who}"`).length - 1);
+  const withoutSender = (seq) => {
+    const input = item(seq, 'global', null);
+    input.preferences.senderKey = 'b';
+    return input;
+  };
+
+  it('marks a steer without sender preferences even if the CLI consumes it after compaction', async (t) => {
+    const env = await setup(t);
+    const first = await send(env, item(1));
+    first.turn.acknowledged();
+    env.runtime.submit([withoutSender(2), withoutSender(3)]);
+    const queued = await env.script.next('steer');
+    queued.steer.taken();
+    env.script.host.contextCompacted();
+    assert.match(queued.body, /message_id=m2: no sender preferences for this line/);
+    assert.doesNotMatch(queued.body, /daemon preferences message_id=m3|same sender as/);
+    assert.deepEqual(counts(queued.body), [1, 0]);
+    first.turn.ended();
+  });
+
+  it('marks an unbound sender after a failed turn leaves input in the transcript', async (t) => {
+    const env = await setup(t);
+    const first = await send(env, item(1));
+    first.turn.acknowledged();
+    first.turn.ended({ error: new Error('failed') });
+    const next = await send(env, withoutSender(2));
+    assert.match(next.body, /message_id=m2: no sender preferences for this line/);
+    assert.deepEqual(counts(next.body), [1, 0]);
+    next.turn.ended();
+  });
+
+  it('keeps the sender boundary across notices without allowing references through them', async (t) => {
+    const env = await setup(t);
+    const notice = { text: '[daemon notice] update', seq: null };
+    const { body, turn } = await send(env, item(1), notice, item(2), notice, withoutSender(3));
+    assert.match(body, /message_id=m3: no sender preferences for this line/);
+    assert.doesNotMatch(body, /same sender as/);
+    assert.deepEqual(counts(body), [1, 2]);
+    turn.ended();
+  });
+
+  it('marks an unbound sender across turns without reliable compaction events', async (t) => {
+    const env = await setup(t, 'agy');
+    (await send(env, item(1))).turn.ended();
+    const next = await send(env, withoutSender(2));
+    assert.match(next.body, /message_id=m2: no sender preferences for this line/);
+    assert.deepEqual(counts(next.body), [1, 0]);
+    next.turn.ended();
+  });
+
+  it('restores omitted owner preferences on the next input after mid-turn compaction', async (t) => {
+    const env = await setup(t);
+    (await send(env, withoutSender(1))).turn.ended();
+    const current = await send(env, withoutSender(2));
+    assert.doesNotMatch(current.body, /daemon preferences/);
+    current.turn.acknowledged();
+    env.script.host.contextCompacted();
+    current.turn.ended();
+    assert.equal(env.script.count('steer'), 0);
+    const next = await send(env, withoutSender(3));
+    assert.match(next.body, /message_id=m3: no sender preferences for this line\]\n<memory who="owner"/);
+    next.turn.ended();
+  });
+
+  it('refreshes changed, restored and compacted preferences; never suppresses search or next-turn Skills', async (t) => {
+    const env = await setup(t);
+    const run = async (items, expected, compact = false) => {
+      const { body, turn } = await send(env, ...items);
+      assert.deepEqual(counts(body), expected);
+      assert.equal(body.match(/search hit/g).length, items.length);
+      assert.equal(body.match(/- skill/g).length, 1);
+      turn.acknowledged();
+      if (compact) env.script.host.contextCompacted();
+      turn.ended();
+      return body;
+    };
+    await run([item(1), item(2)], [1, 1]);
+    assert.match(await run([item(3)], [0, 0]), /same sender as message_id=m1/);
+    await run([item(4, 'updated')], [1, 0]);
+    await run([item(5, 'updated', 'changed')], [0, 1]);
+    assert.match(await run([item(6, null, null)], [0, 0]), /message_id=m6: no sender preferences for this line/);
+    await run([item(7, 'updated', 'changed')], [1, 1], true);
+    await run([item(8, 'updated', 'changed')], [1, 1]);
+    env.script.host.contextCompacted();
+    await run([item(9, 'updated', 'changed')], [1, 1]);
+  });
+
+  it('marks the first line without sender preferences and restores a full binding after the gap', async (t) => {
+    const env = await setup(t);
+    const first = await send(env, item(1), item(2));
+    first.turn.acknowledged();
+    first.turn.ended();
+    const { body, turn } = await send(env, item(3, 'new owner rule', null), item(4, 'new owner rule', null), item(5, 'new owner rule'));
+    assert.match(body, /message_id=m3: no sender preferences for this line\]\n<memory who="owner"/);
+    assert.doesNotMatch(body, /daemon preferences message_id=m4|same sender as/);
+    assert.match(body, /message_id=m5: standing preferences for this line\]\n<memory who="sender"/);
+    turn.acknowledged();
+    turn.ended();
+  });
+
+  it('only deduplicates inside one prompt without reliable compaction events', async (t) => {
+    const env = await setup(t, 'agy');
+    for (const seq of [1, 3]) {
+      const { body, turn } = await send(env, item(seq), item(seq + 1));
+      assert.deepEqual(counts(body), [1, 1]);
+      turn.acknowledged();
+      turn.ended();
+    }
+  });
+
+  it('recomposes untaken steers, reports once, and never commits refused or failed prompts', async (t) => {
+    const env = await setup(t);
+    const reports = [];
+    const tracked = (seq) => ({ ...item(seq), onAttached: (...flags) => reports.push([seq, ...flags]) });
+    const first = await send(env, tracked(1));
+    assert.deepEqual(reports, []);
+    first.turn.ended({ refused: true, error: new Error('refused') });
+    const retry = await send(env, tracked(2));
+    assert.deepEqual(counts(retry.body), [1, 1]);
+    retry.turn.acknowledged();
+    retry.turn.acknowledged();
+    env.runtime.submit([tracked(3)]);
+    const pending = await env.script.next('steer');
+    assert.deepEqual(counts(pending.body), [1, 1]);
+    retry.turn.ended({ error: new Error('failed') });
+    const next = await env.script.next('prompt');
+    assert.deepEqual(counts(next.body), [1, 1]);
+    assert.deepEqual(reports, [[2, true, true]]);
+    next.turn.acknowledged();
+    env.runtime.submit([tracked(4)]);
+    (await env.script.next('steer')).steer.taken();
+    next.turn.ended();
+    assert.deepEqual(reports, [[2, true, true], [3, true, true], [4, true, true]]);
+  });
+
+  it('resends after process restart even on resume, and after a fresh session replaces it', async (t) => {
+    const env = await setup(t);
+    (await send(env, item(1))).turn.ended();
+    for (const seq of [2, 3]) {
+      env.children.at(-1).exit(0, null);
+      await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+      if (seq === 2) await answer(env.script, 'resume', session('ses-1'));
+      else {
+        await refuse(env.script, 'resume', new Error('lost'));
+        await answer(env.script, 'open', session('ses-2'));
+      }
+      const { body, turn } = await send(env, item(seq));
+      assert.deepEqual(counts(body), [1, 1]);
+      turn.ended();
+    }
+  });
+
+  it('recomposes queued items after compaction and clears abandoned turns', async (t) => {
+    const env = await setup(t);
+    const first = await send(env, item(1));
+    env.runtime.submit([item(2)]);
+    const pending = await env.script.next('steer');
+    assert.deepEqual(counts(pending.body), [1, 1]);
+    first.turn.acknowledged();
+    pending.steer.taken();
+    env.runtime.submit([item(3)]);
+    const steer = await env.script.next('steer');
+    assert.deepEqual(counts(steer.body), [1, 1]);
+    steer.steer.dropped(new Error('busy'));
+    env.script.host.contextCompacted();
+    first.turn.ended();
+    const retry = await env.script.next('prompt');
+    assert.deepEqual(counts(retry.body), [1, 1]);
+    retry.turn.ended();
+    const changed = await send(env, item(4, 'different'));
+    changed.turn.acknowledged();
+    await env.runtime.interruptTurn();
+    await answer(env.script, 'cancel');
+    assert.deepEqual(counts((await send(env, item(5))).body), [1, 1]);
+  });
+
+  it('keeps a steer self-contained if the CLI consumes it only after compaction', async (t) => {
+    const env = await setup(t);
+    const first = await send(env, item(1));
+    first.turn.acknowledged();
+    env.runtime.submit([item(2), item(3)]);
+    const queued = await env.script.next('steer');
+    queued.steer.taken();
+    env.script.host.contextCompacted();
+    // The CLI already owns this exact text. Only reference the same batch.
+    assert.deepEqual(counts(queued.body), [1, 1]);
+    assert.match(queued.body, /same sender as message_id=m2/);
+    assert.doesNotMatch(queued.body, /message_id=m1/);
+    first.turn.ended();
+    assert.deepEqual(counts((await send(env, item(4))).body), [1, 1]);
+  });
+
+  it('does not rely on or count a steer taken then dropped by the driver', async (t) => {
+    const env = await setup(t);
+    const first = await send(env, item(1));
+    first.turn.acknowledged();
+    const reports = [];
+    env.runtime.submit([{ ...item(2, 'change', 'new'), onAttached: (...flags) => reports.push(flags) }]);
+    const provisional = await env.script.next('steer');
+    provisional.steer.taken();
+    env.runtime.submit([item(3, 'change', 'new')]);
+    const later = await env.script.next('steer');
+    assert.deepEqual(counts(later.body), [1, 1]);
+    later.steer.taken();
+    provisional.steer.dropped(new Error('removed from queue'));
+    first.turn.ended();
+    assert.deepEqual(reports, []);
+    const retry = await env.script.next('prompt');
+    assert.deepEqual(counts(retry.body), [0, 0]);
+    assert.match(retry.body, /same sender as message_id=m3/);
+    retry.turn.ended();
+    assert.deepEqual(reports, [[false, false]]);
+  });
+
+  it('does not advance preference state on stale session acceptance or an unacknowledged failure', async (t) => {
+    const env = await setup(t);
+    const reports = [];
+    const failed = await send(env, { ...item(1), onAttached: () => reports.push(1) });
+    failed.turn.ended({ error: new Error('no acknowledgement') });
+    assert.deepEqual(reports, []);
+    const stale = await send(env, item(2));
+    assert.deepEqual(counts(stale.body), [1, 1]);
+    env.store.published.sessionId = 'another';
+    stale.turn.ended();
+    assert.deepEqual(counts((await send(env, item(3))).body), [1, 1]);
+  });
+});
