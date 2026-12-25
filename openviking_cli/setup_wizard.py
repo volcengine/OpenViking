@@ -2529,21 +2529,6 @@ def run_init() -> int:
         if data is None:
             print(f"  {_red('Cannot read existing config; restore it before running setup.')}")
             return 1
-        meta_store = _config_section(data, "storage").get("meta_store")
-        if meta_store is not None:
-            from openviking_cli.utils.config.config_loader import expand_config_environment
-            from openviking_cli.utils.config.meta_store_config import MetaStoreConfig
-
-            try:
-                # 校验时复用环境变量展开，保存时仍保留原始配置和密钥引用。
-                MetaStoreConfig.model_validate(
-                    json.loads(expand_config_environment(json.dumps(meta_store)))
-                )
-            except ValueError:
-                print(
-                    f"  {_red('Invalid storage.meta_store; restore its original settings and encryption key before running setup.')}"
-                )
-                return 1
     else:
         # 配置丢失时不能为已有数据生成新密钥或切换存储后端。
         try:
@@ -2610,7 +2595,7 @@ def run_init() -> int:
             "params": {"encryption_key": base64.b64encode(secrets.token_bytes(32)).decode("ascii")},
         }
     else:
-        # 重新初始化保留原存储配置和其它配置，缺省存储仍沿用内核默认值。
+        # 重新初始化保留原存储配置，存储校验继续由已有加载器负责。
         config_dict = {**data, **config_dict, "storage": data.get("storage", {})}
 
     _wizard_query_planner(config_dict, ollama_running)

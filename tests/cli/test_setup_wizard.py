@@ -487,6 +487,15 @@ class TestConfigWriting:
             for section in ("service_name", "encryption", "cache"):
                 assert updated[section] == original[section]
             assert json.loads(config_path.with_suffix(".conf.bak").read_text()) == original
+
+            updated["storage"]["meta_store"]["params"]["encryption_key"] = "invalid-existing-key"
+            config_path.write_text(json.dumps(updated))
+            config["vlm"] = {"provider": "openai", "model": "new-llm"}
+            mock_choice.side_effect = [1, 2]
+            assert run_init() == 0
+            reconfigured = json.loads(config_path.read_text())
+            assert reconfigured["vlm"] == config["vlm"]
+            assert reconfigured["storage"] == updated["storage"]
             mock_key.assert_called_once_with(32)
 
 
