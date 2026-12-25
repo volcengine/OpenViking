@@ -858,7 +858,13 @@ class ExternalTaskService:
                 "failed",
                 "cancelled",
             }:
+                # Keep the last measured usage when a failure overrides cancellation.
+                usage = (snapshot.meta or {}).get("token_usage")
                 snapshot = cancellation.terminal_snapshot
+                if task.task_type == "compile" and usage:
+                    snapshot = replace(
+                        snapshot, meta={**(snapshot.meta or {}), "token_usage": usage}
+                    )
             if await self._apply_snapshot(
                 snapshot,
                 task_id=task_id,

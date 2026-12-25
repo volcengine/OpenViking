@@ -90,7 +90,12 @@ class SQLiteCompileStore(SQLCompileStore):
                         )
                     )
                 columns = await connection.execute(text(f"PRAGMA table_info({self._runs.name})"))
-                if "noop_reason" not in {row[1] for row in columns}:
+                run_columns = {row[1] for row in columns}
+                if "noop_reason" not in run_columns:
                     await connection.execute(
                         text(f"ALTER TABLE {self._runs.name} ADD COLUMN noop_reason VARCHAR(32)")
+                    )
+                if "token_usage" not in run_columns:
+                    await connection.execute(
+                        text(f"ALTER TABLE {self._runs.name} ADD COLUMN token_usage JSON")
                     )

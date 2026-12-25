@@ -3,3 +3,7 @@ ALTER TABLE ov_compile_configs
     ADD COLUMN schedule_interval_hours SMALLINT NULL,
     ADD COLUMN last_task_id VARCHAR(68) COLLATE "C" NULL,
     ADD COLUMN last_task_status VARCHAR(16) COLLATE "C" NULL;
+
+-- If the configuration columns already exist, apply only this statement.
+ALTER TABLE ov_compile_runs
+    ADD COLUMN token_usage JSONB NULL;

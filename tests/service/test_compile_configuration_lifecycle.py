@@ -539,6 +539,7 @@ async def test_legacy_execution_recovery(setup, legacy_execution, configured, ph
     ("task_store", "configured", "phase"),
     [
         pytest.param("file", True, "running", id="named_existing_session"),
+        pytest.param("file", True, "failed", id="named_failed_cleanup"),
         pytest.param("sqlite", False, "cancel", id="one_off_cancellation"),
         pytest.param("sqlite", True, "finished", id="named_finished_settlement"),
     ],
@@ -572,7 +573,9 @@ async def test_legacy_task_work_settlement(
     provider.configure_lifecycle(CompileLifecycle(setup.store, setup.fs))
     provider.submit = AsyncMock(return_value="new-session")
     provider.get = AsyncMock(return_value=ExternalTaskSnapshot(status="completed"))
-    provider.cancel = AsyncMock(return_value=ExternalTaskSnapshot(status="cancelled"))
+    usage = {"input_tokens": 31, "output_tokens": 0}
+    cancelled = ExternalTaskSnapshot(status="cancelled", meta={"token_usage": usage})
+    provider.cancel = AsyncMock(return_value=cancelled)
     archive = AsyncMock()
     monkeypatch.setattr(provider, "_client", lambda: SimpleNamespace(archive=archive))
     external.register(provider)
@@ -585,6 +588,15 @@ async def test_legacy_task_work_settlement(
             auth=template.auth,
             **owner,
         )
+        if phase == "failed":
+            await tracker.start(task.task_id, **owner)
+            await external.cancel_recovered(task.task_id, failure=RuntimeError("failed"), **owner)
+            failed = await tracker.get(task.task_id, **owner)
+            run = await setup.store.get_run("acme", "alice", "wiki", task.task_id)
+            assert failed.status is TaskStatus.FAILED and run["status"] == "failed"
+            assert run["meta"]["token_usage"] == failed.meta["token_usage"] == usage
+            return
+
         await tracker.register_work(task.task_id, "work", "ExternalTask", **owner)
         await tracker.start_work(task.task_id, "work", queue_name="ExternalTask", **owner)
         if phase == "cancel":
@@ -1074,18 +1086,16 @@ async def test_empty_source_counts_publish_completed_noop(setup, registered):
     assert run["meta"]["noop_reason"] == "empty_sources"
 
 
-async def test_sqlite_store_upgrades_older_table_and_records_noop_reason(setup, tmp_path):
+async def test_sqlite_store_upgrades_older_table_and_preserves_run_metadata(setup, tmp_path):
     path = tmp_path / "compile.db"
     engine = create_async_engine(f"sqlite+aiosqlite:///{path}")
     async with engine.begin() as connection:
         tables = make_compile_tables("ov_compile", "sqlite")
         await connection.run_sync(tables[2].metadata.create_all)
-        await connection.execute(
-            text("ALTER TABLE ov_compile_configs DROP COLUMN schedule_interval_hours")
-        )
-        await connection.execute(text("ALTER TABLE ov_compile_configs DROP COLUMN last_task_id"))
-        await connection.execute(text("ALTER TABLE ov_compile_configs DROP COLUMN last_task_status"))
-        await connection.execute(text("ALTER TABLE ov_compile_runs DROP COLUMN noop_reason"))
+        for column in ("schedule_interval_hours", "last_task_id", "last_task_status"):
+            await connection.execute(text(f"ALTER TABLE ov_compile_configs DROP COLUMN {column}"))
+        for column in ("noop_reason", "token_usage"):
+            await connection.execute(text(f"ALTER TABLE ov_compile_runs DROP COLUMN {column}"))
     await engine.dispose()
     store = SQLiteCompileStore({"path": str(path)}, "test")
     await store.load()
@@ -1108,6 +1118,13 @@ async def test_sqlite_store_upgrades_older_table_and_records_noop_reason(setup, 
     assert (await lifecycle.get_config("acme", "alice", "wiki"))["last_task_status"] == "completed"
     runs = await store.list_runs("acme", "alice", "wiki", task_id=task.task_id)
     assert runs[0]["meta"]["noop_reason"] == "empty_sources"
+    assert "token_usage" not in runs[0]["meta"]
+    usage = {"input_tokens": 19, "output_tokens": 0}
+    runs[0]["meta"]["token_usage"] = usage
+    await store.update_run("acme", "alice", "wiki", task.task_id, runs[0], replace=True)
+    saved = await lifecycle.get_run("acme", "alice", "wiki", task.task_id)
+    assert saved["meta"]["token_usage"] == usage
+    await store.close()
 
 
 async def test_empty_sources_with_baseline_proceed(setup, registered):
@@ -2145,12 +2162,19 @@ async def test_prepared_finalization_replays_with_empty_auth(setup, registered, 
     await setup.lifecycle.on_start(task)
     setup.fs.output_changes = [{"uri": TARGET + "/page.md", "change_type": "added"}]
     task.auth = {}
+    cache = {"cache_read_input_tokens": 4, "cache_creation_input_tokens": 0}
+    previous = {"input_tokens": 8, "output_tokens": 1, **cache}
+    task.meta["token_usage"] = previous
+    latest = {**previous, "output_tokens": 3}
+    meta = None if status == "cancelled" else {"token_usage": latest}
+    terminal = ExternalTaskSnapshot(status=status, meta=meta)
 
-    result = await setup.lifecycle.on_finish(task, ExternalTaskSnapshot(status=status))
+    result = await setup.lifecycle.on_finish(task, terminal)
 
     assert result.status == status
     run = await setup.store.get_run("acme", "alice", compile_name, task.task_id)
     assert run["status"] == status and run["finished_at"] is not None
+    assert run["meta"]["token_usage"] == (previous if status == "cancelled" else latest)
 
     restarted = CompileLifecycle(setup.store, setup.fs)
     result = await restarted.on_finish(task, ExternalTaskSnapshot(status=status))
@@ -2303,6 +2327,7 @@ async def test_rollback_lock_exhaustion_fails_task(setup, registered, monkeypatc
     terminal = ExternalTaskSnapshot(
         status="cancelled" if cancelled else "failed",
         error_code=None if cancelled else "RUNTIME_FAILED",
+        meta={"token_usage": {"input_tokens": 22}},
     )
     publish = partial(external._apply_snapshot, terminal, task_id=task.task_id, auth={}, **owner)
     for _ in range(60):
@@ -2336,3 +2361,4 @@ async def test_rollback_lock_exhaustion_fails_task(setup, registered, monkeypatc
         run = await setup.store.get_run("acme", "alice", registered[1], task.task_id)
         assert run["status"] == "failed"
         assert run["finished_at"] is not None and run["result"] == failed.result
+        assert run["meta"]["token_usage"] == failed.meta["token_usage"] == {"input_tokens": 22}

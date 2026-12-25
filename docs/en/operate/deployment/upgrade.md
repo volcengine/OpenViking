@@ -35,7 +35,7 @@ Follow this order before upgrading any self-hosted deployment:
 
 When `storage.meta_store.provider="http"`, upgrade in this order. Older Task Service instances may reject requests containing `sync_status` with HTTP 422 or leave the latest task status at `queued`.
 
-1. **Check remote storage.** Task Service must store and return `last_task_id` and `last_task_status`. For SQL backends, follow the service's upgrade instructions to add missing columns. Unrecorded values in existing configurations can remain `NULL`. No historical backfill is required.
+1. **Check remote storage.** Task Service must store and return `last_task_id` and `last_task_status` in configurations and `meta.token_usage` in run records. For SQL backends, follow the service's upgrade instructions to add missing columns. Unrecorded values in existing configurations can remain `NULL`. No historical backfill is required.
 2. **Upgrade all Task Service instances.** `POST /api/v1/inner/tasks/compile/runs/update` must accept the boolean `sync_status` (default `true`). When a successful update includes `status`, sync it only if the run's `task_id` matches the configuration's `last_task_id`. With `false`, update only the run.
 3. **Upgrade OpenViking and verify.** Run a saved Compile configuration. Check that its `last_task_id` identifies that run and that `last_task_status` matches the run's final status.
 

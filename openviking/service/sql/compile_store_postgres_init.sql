@@ -46,6 +46,7 @@ CREATE TABLE ov_compile_runs (
     finish_snapshot VARCHAR(255) COLLATE "C" NULL,
     skill_snapshot_id VARCHAR(255) COLLATE "C" NULL,
     noop_reason VARCHAR(32) COLLATE "C" NULL,
+    token_usage JSONB NULL,
     params JSONB NOT NULL,
     result JSONB NULL,
     error TEXT NULL,

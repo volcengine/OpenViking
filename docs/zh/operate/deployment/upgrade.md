@@ -35,7 +35,7 @@ description: OpenViking 服务端、网关、SDK 与 Agent 插件的安全升级
 
 当 `storage.meta_store.provider="http"` 时，请按以下顺序升级。旧版 Task Service 可能拒绝带有 `sync_status` 的请求并返回 HTTP 422，或让配置中的最近任务状态停留在 `queued`。
 
-1. **检查远端存储。** 确认 Task Service 能保存和返回 `last_task_id` 和 `last_task_status`。使用 SQL 时，按服务端的升级说明补齐缺失列。存量配置未记录的值可为 `NULL`，无需回填历史任务。
+1. **检查远端存储。** 确认 Task Service 能保存和返回配置中的 `last_task_id`、`last_task_status` 及运行记录中的 `meta.token_usage`。使用 SQL 时，按服务端的升级说明补齐缺失列。存量配置未记录的值可为 `NULL`，无需回填历史任务。
 2. **升级所有 Task Service 实例。** `POST /api/v1/inner/tasks/compile/runs/update` 需要支持布尔字段 `sync_status`，默认值为 `true`。更新成功且包含 `status` 时，只有 `task_id` 与配置的 `last_task_id` 一致才同步状态。传 `false` 时只更新运行记录。
 3. **升级 OpenViking 并验证。** 运行一次已保存的 Compile 配置，确认配置的 `last_task_id` 指向本次运行，且 `last_task_status` 与该运行的最终状态一致。
 

@@ -647,6 +647,9 @@ async def test_service_publishes_final_markdown_with_batch_write_and_honors_canc
     await configure_pipeline(
         pipeline, monkeypatch, fail_second=case == "worker", invalid_sibling=case == "sibling"
     )
+    cache = {"cache_read_input_tokens": 7, "cache_creation_input_tokens": 2}
+    usage = {"prompt_tokens": 19, "completion_tokens": 3, **cache}
+    pipeline.loop.provider.chat.return_value.usage = usage
     if case == "source":
         pipeline.client.read_raw.side_effect = [
             "source fact",
@@ -685,6 +688,8 @@ async def test_service_publishes_final_markdown_with_batch_write_and_honors_canc
         assert task.result.completion_status == (None if case == "normal" else "partial")
         if case == "sibling":
             assert any("line 4, column 13" in warning for warning in task.result.warnings)
+    assert task.meta["token_usage"] == {"input_tokens": 19, "output_tokens": 3, **cache}
+    assert "tokens" not in task.meta["pipeline"]
 
 
 @pytest.mark.parametrize("copy_error", ["raise", "timeout"])
