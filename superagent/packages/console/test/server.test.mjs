@@ -690,39 +690,48 @@ test('the Windows replacement is a hidden Node worker that outlives the console'
   assert.ok(!worker.includes("'/k'"));
 });
 
-test('Windows runs the PM2 restart sequence with spaces and ampersands in the release path', {
+test('Windows runs the PM2 restart sequence with Unicode, spaces and ampersands in the release path', {
   skip: process.platform !== 'win32',
 }, async (t) => {
-  const release = await mkdtemp(path.join(os.tmpdir(), 'console restart & spaces-'));
+  const release = await mkdtemp(path.join(os.tmpdir(), '控制台 restart & spaces-'));
   t.after(() => rm(release, { recursive: true, force: true, maxRetries: 5 }));
   const bin = path.join(release, 'bin');
   const log = path.join(bin, 'calls.log');
   await mkdir(bin);
-  // The legacy updater may already be absent. Its exit code must not stop the restart.
+  // cmd's echo uses the active code page. Keep the batch file ASCII-only and
+  // record the arguments in UTF-8, including paths outside that code page.
+  await writeFile(path.join(bin, 'record.cjs'), `
+    const args = process.argv.slice(2);
+    require('node:fs').appendFileSync(require('node:path').join(__dirname, 'calls.log'),
+      JSON.stringify(args) + '\\n', 'utf8');
+    // A missing legacy updater must not stop the restart.
+    if (args[1] === 'superagent-updater') process.exitCode = 1;
+  `);
   await writeFile(path.join(bin, 'pm2.cmd'), [
     '@echo off',
-    '>>"%~dp0calls.log" echo %*',
-    'if "%~2"=="superagent-updater" exit /b 1',
-    'exit /b 0',
+    '"%TEST_NODE%" "%~dp0record.cjs" %*',
+    'exit /b %errorlevel%',
   ].join('\r\n'));
   scheduleConsoleRestart({
     release,
     pm2Bin: 'missing-pm2.cmd',
-    pm2Env: { ...process.env, PM2_HOME: release, TEMP: release, TMP: release },
+    pm2Env: { ...process.env, TEST_NODE: process.execPath, PM2_HOME: release, TEMP: release, TMP: release },
   });
   const deadline = Date.now() + 15_000;
   let calls = [];
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 100));
     if (!fs.existsSync(log)) continue;
-    calls = (await readFile(log, 'utf8')).trim().split(/\r?\n/);
+    const lines = (await readFile(log, 'utf8')).split('\n');
+    lines.pop(); // Ignore a partially written final record.
+    calls = lines.map((line) => JSON.parse(line));
     if (calls.length >= 4) break;
   }
   assert.deepEqual(calls, [
-    'delete superagent-updater',
-    'delete superagent-console',
-    `start "${path.join(release, 'ecosystem.config.cjs')}" --only superagent-console --update-env`,
-    'save',
+    ['delete', 'superagent-updater'],
+    ['delete', 'superagent-console'],
+    ['start', path.join(release, 'ecosystem.config.cjs'), '--only', 'superagent-console', '--update-env'],
+    ['save'],
   ]);
 });
 
