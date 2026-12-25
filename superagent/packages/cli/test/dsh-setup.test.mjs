@@ -71,7 +71,7 @@ test('DSH pins its binary like every other runtime and probes with the manifest 
   // operator still exporting it.
   const DSH = { id: 'dsh', label: 'DeepSeek Harness', model: 'dsh', bin: '/opt/dsh/bin/dsh', binEnv: 'DSH_BIN', installed: true, available: true, route: 'deepseek/deepseek-chat', note: 'SDK bridge 兼容（0.2.2-rc.1）' };
   //         name  role  workspace  runtime  DSH mode skills IMs  channel reads-as-you privacy agree   confirm
-  const h = harness(t, ['小V', '',   '',        '1',      '',     '',    '1',  '',     '',          '',     '同意', 'y'], { runtimes: [DSH] });
+  const h = harness(t, ['小V', '',   '',        '1',      '',     '1',  '',     '',          '',     '同意', 'y'], { runtimes: [DSH] });
   let probeEnv = null;
   h.options.detect.runtimes = async ({ env }) => { probeEnv = env; return [DSH]; };
   assert.equal(await setupCommand(h.options), 0);

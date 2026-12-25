@@ -19,7 +19,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DshBridgeFramer } from './dsh-bridge/framer.mjs';
 import { spawn, spawnDetached } from './platform/index.mjs';
-import { dshIsolationRows } from './ov-isolation.mjs';
 import { terminateProcessTree } from './process-utils.mjs';
 import {
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_PATH,
@@ -78,8 +77,8 @@ export function controlPatchPath(dataDir) {
  */
 export function writeControlPatch({ dataDir, policy = '', bridgePath = DSH_BRIDGE_PATH, dshHomeMode = 'isolated', homeDir }) {
   if (typeof dataDir !== 'string' || !dataDir) throw new Error('dataDir is required to write the DSH control patch');
-  const { run, home } = prepareDshEnvironment(dataDir, { dshHomeMode, homeDir });
-  const patch = [...buildDshPatch({ policy, bridgePath, mcp: null }), ...dshIsolationRows(home)];
+  const { run } = prepareDshEnvironment(dataDir, { dshHomeMode, homeDir });
+  const patch = buildDshPatch({ policy, bridgePath, mcp: null });
   const patchPath = path.join(run, CONTROL_PATCH_FILE);
   const temporary = `${patchPath}.${process.pid}.tmp`;
   fs.writeFileSync(temporary, `${JSON.stringify(patch, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });

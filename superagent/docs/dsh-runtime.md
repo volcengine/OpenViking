@@ -8,7 +8,7 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 - 如果新版 DSH 加载不了 OVSA 的宿主插件，启动会立刻失败，报错以 `DSH did not load the OVSA host plugin:` 开头，后面是 DSH 给出的原因和实测过的版本，不会再等满启动超时。遇到这种情况先换回其中一个，例如 `npm i -g @deepseek-ai/dsh@0.3.0-rc.4`。
 - setup 在 PATH 里找 `dsh`，也可以用 `DSH_BIN` 指定（manifest 的 `env` 或 shell 导出，shell 优先）。找不到或握手不通过时不能选 DSH。选好后用 `/runtime dsh` 也能切换。
 - 控制台保留一个独立的 DSH 配置 API（`/api/instances/<id>/dsh`），它会把固定版本下载到 `~/.ov-superagent/runtimes/dsh`，并在实例上写 `agents[].dshVersion`。之后再用 `ovsa setup` 保存这个实例会去掉 `dshVersion`，改用本机 dsh。
-- 实例默认直接用本机的 `~/.dsh`（`agents[].dshHomeMode: "shared"`）：model route、默认 model、密钥、技能和其他 MCP 都和你自己用的 `dsh` 一致，改了 `~/.dsh` 下一轮生效。需要隔离时在 setup 里选“独立”（`isolated`），实例改用 `<dataDir>/dsh/home`，配置要另配。两种模式下，启动参数都会关掉 DSH 自己的 OpenViking 插件和 MCP。用 `dshVersion` 固定版本的实例总是独立的。
+- 实例默认直接用本机的 `~/.dsh`：model route、密钥和技能都和你自己用的 `dsh` 一致，没选过 model 时用它的默认 model。需要隔离时在 `config.json` 的实例里写 `"dshHomeMode": "isolated"`，改用 `<dataDir>/dsh/home`，配置要另配。用 `dshVersion` 固定版本的实例总是独立的。
 
 ## 配置模型
 

@@ -224,9 +224,11 @@ export const RUNTIME_CATALOG = Object.freeze({
   }),
   dsh: runtimeDefinition({
     id: 'dsh',
-    // DSH reads the owner's `~/.dsh` unless the instance chose its own home;
-    // the `--patch` overlay switches OpenViking's rows off (dshIsolationRows).
-    ovIsolation: 'launch-args',
+    // DSH shares the owner's `~/.dsh` unless `dshHomeMode` is `isolated`. The
+    // official OpenViking plugin installs into other profiles than the `sdk`
+    // one launched here, and the role presets' tool allowlist hides the tools
+    // of any MCP server in `~/.dsh/cordis.patch.yml`.
+    ovIsolation: 'config-home',
     aliases: ['dsh', 'deepseek-harness'],
     directAliases: ['dsh', 'deepseek-harness'],
     // A bare `dsh` selector must resolve to a model the runtime can apply: an

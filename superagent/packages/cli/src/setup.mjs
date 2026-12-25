@@ -482,18 +482,7 @@ async function askRuntime(ctx, state) {
 
 async function askDshConfig({ prompter, homeDir }, state) {
   if (state.runtime?.id !== 'dsh') return;
-  const before = state.dshHomeMode;
-  const mode = await prompter.select(t('DSH 配置', 'DSH configuration'), [
-    { label: t('共享：直接用本机的 ~/.dsh', 'Shared: use this machine’s ~/.dsh'), value: DSH_HOME_SHARED },
-    { label: t('独立：这个实例自己的配置', 'Independent: this instance’s own configuration'), value: 'isolated' },
-  ], { initial: before === DSH_HOME_SHARED ? 0 : 1 });
-  if (mode !== before) {
-    state.dshHomeMode = mode;
-    state.dshSkillRoots = defaultDshSkillRoots(mode);
-    state.dshHomeRoute = null;
-    state.dshProbedHome = null;
-    state.runtime = { ...state.runtime, model: 'dsh', route: '', probedHome: null, kept: false };
-  }
+  const mode = state.dshHomeMode;
   const choices = dshSkillRootChoices(mode).map((id) => {
     const [directory] = dshSkillDirectories({
       workspace: state.workspace, dataDir: state.dataDir, homeDir, mode, selected: [id],

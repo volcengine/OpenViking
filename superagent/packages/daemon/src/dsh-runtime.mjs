@@ -58,11 +58,7 @@ export function dshProfilePatchPath({ dataDir, dshHomeMode = 'isolated', homeDir
  */
 export function dshProfilePatchHash({ dataDir, dshHomeMode = 'isolated', homeDir } = {}) {
   try {
-    const hash = createHash('sha256').update(fs.readFileSync(dshProfilePatchPath({ dataDir, dshHomeMode, homeDir })));
-    // DSH's own settings live in the home patch, which it layers on top.
-    const homePatch = path.join(dshHomePath({ dataDir, mode: dshHomeMode, homeDir }), 'cordis.patch.yml');
-    if (fs.existsSync(homePatch)) hash.update(fs.readFileSync(homePatch));
-    return hash.digest('hex');
+    return createHash('sha256').update(fs.readFileSync(dshProfilePatchPath({ dataDir, dshHomeMode, homeDir }))).digest('hex');
   } catch {
     return null;
   }

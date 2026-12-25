@@ -11,7 +11,6 @@ import { sanitizeDshEnv, dshProfilePatchHash, dshCommand, DSH_TESTED } from '../
 import { agentCliCommands } from '../agent-clis.mjs';
 import { agentToolEnv } from '../actions/api.mjs';
 import { dshSkillDirectories, dshHostHome } from '../dsh-config.mjs';
-import { dshIsolationRows } from '../ov-isolation.mjs';
 import { DshBridgeFramer } from '../dsh-bridge/framer.mjs';
 
 const hosts = new Map();
@@ -69,9 +68,7 @@ export class DshHost {
     const dir = path.join(this.config.dataDir, 'dsh', 'host');
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const patch = path.join(dir, 'patch.json');
-    const env = this.environment();
     fs.writeFileSync(patch, JSON.stringify([
-      ...dshIsolationRows(env.DSH_HOME),
       { id: 'sdk-jsonrpc-server', disabled: true },
       { id: 'agent-preset-registry', disabled: true },
       { id: 'tool-plugin-manager', disabled: true },
@@ -88,7 +85,7 @@ export class DshHost {
     this.profileHash = dshProfilePatchHash(this.config);
     const launch = dshCommand({ bin: this.config.dshBin || 'dsh', patchPath: patch });
     const child = this.spawnHost(launch.command, launch.args, {
-      cwd: this.config.workspace, env,
+      cwd: this.config.workspace, env: this.environment(),
       shell: false, detached: spawnDetached, stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.child = child;
