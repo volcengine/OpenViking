@@ -14,6 +14,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import CollectionSchemas
 from openviking.storage.expr import And, Contains, Eq, In, Or, PathScope, Range, RawDSL
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb import engine as vectordb_engine
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
@@ -1201,6 +1202,62 @@ async def test_uri_mapping_preserves_target_records_for_unaffected_entries(trans
 
 
 @pytest.mark.asyncio
+async def test_copy_uri_mapping_overwrites_same_ids_without_delete():
+    source = "viking://resources/src.md"
+    target = "viking://resources/dst.md"
+    target_id = vector_record_id("acct", target, 2)
+    backend = _MemoryTransferBackend(
+        [
+            _record("source", source, content="new"),
+            _record(target_id, target, content="old"),
+        ]
+    )
+
+    result = await backend.copy_uri_mapping(_ctx(), source, target)
+
+    assert result.written == 1
+    assert backend.delete_calls == 0
+    assert backend.records[target_id]["content"] == "new"
+    assert backend.records[target_id]["uri"] == target
+
+
+@pytest.mark.asyncio
+async def test_copy_uri_mapping_deletes_only_stale_target_ids():
+    source = "viking://resources/src.md"
+    target = "viking://resources/dst.md"
+    canonical_id = vector_record_id("acct", target, 2)
+    stale_id = "legacy-target-id"
+    backend = _MemoryTransferBackend(
+        [
+            _record("source", source, content="new"),
+            _record(canonical_id, target, content="old"),
+            _record(stale_id, target, content="stale"),
+        ]
+    )
+
+    result = await backend.copy_uri_mapping(_ctx(), source, target)
+
+    assert result.written == 1
+    assert result.deleted == 1
+    assert stale_id not in backend.records
+    assert backend.records[canonical_id]["content"] == "new"
+
+
+@pytest.mark.asyncio
+async def test_delete_vector_transfer_ids_does_not_verify_residual_after_delete():
+    target = "viking://resources/dst.md"
+    stale_id = "stale-target-id"
+    backend = _MemoryTransferBackend([_record(stale_id, target)])
+    backend.drop_delete_requests = True
+
+    result = await backend._delete_vector_transfer_ids(_ctx(), [stale_id])
+
+    assert result == 0
+    assert backend.delete_calls == 1
+    assert stale_id in backend.records
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("transfer_method", ["copy_uri_mapping", "update_uri_mapping"])
 @pytest.mark.parametrize("backend_mode", ["local", "volcengine", "vikingdb"])
 async def test_merge_target_scan_excludes_unrelated_subtrees(
@@ -1340,7 +1397,11 @@ async def test_uri_mapping_write_failure_keeps_source_without_restoring_old_targ
         await getattr(backend, transfer_method)(_ctx(), source, target, recursive=False)
 
     assert len(_records_under(backend, source, recursive=False)) == 2
-    assert _records_under(backend, target, recursive=False) == []
+    target_records = _records_under(backend, target, recursive=False)
+    if transfer_method == "copy_uri_mapping":
+        assert len(target_records) == 1
+    else:
+        assert target_records == []
 
 
 @pytest.mark.asyncio
@@ -1605,7 +1666,7 @@ async def test_uri_mapping_rejects_equal_or_containing_scopes(transfer_method, s
 
 
 @pytest.mark.asyncio
-async def test_copy_uri_mapping_removes_partial_target_when_write_fails():
+async def test_copy_uri_mapping_keeps_partial_target_when_write_fails():
     source = "viking://resources/src"
     backend = _MemoryTransferBackend(
         [
@@ -1620,33 +1681,11 @@ async def test_copy_uri_mapping_removes_partial_target_when_write_fails():
         await backend.copy_uri_mapping(_ctx(), source, "viking://resources/dst", recursive=True)
 
     assert len(_records_under(backend, source)) == 3
-    assert _records_under(backend, "viking://resources/dst") == []
+    assert len(_records_under(backend, "viking://resources/dst")) == 2
 
 
 @pytest.mark.asyncio
-async def test_copy_uri_mapping_reports_actual_residual_after_cleanup_failure():
-    source = "viking://resources/src"
-    backend = _MemoryTransferBackend(
-        [
-            _record("source-root", source),
-            _record("source-a", f"{source}/a.md"),
-            _record("source-b", f"{source}/b.md"),
-        ]
-    )
-    backend.fail_upsert_at = 3
-    backend.fail_delete_at = 1
-    backend.partial_delete_count = 1
-
-    with pytest.raises(VectorTransferRollbackError) as exc_info:
-        await backend.copy_uri_mapping(_ctx(), source, "viking://resources/dst", recursive=True)
-
-    assert exc_info.value.phase == "copy_target_cleanup"
-    assert exc_info.value.residual_count == 1
-    assert len(_records_under(backend, "viking://resources/dst")) == 1
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("transfer_method", ["copy_uri_mapping", "update_uri_mapping"])
+@pytest.mark.parametrize("transfer_method", ["update_uri_mapping"])
 async def test_uri_mapping_cleanup_residual_excludes_unaffected_target_records(
     transfer_method,
 ):
@@ -1670,26 +1709,6 @@ async def test_uri_mapping_cleanup_residual_excludes_unaffected_target_records(
 
     assert exc_info.value.residual_count == 1
     assert any(record["uri"] == unique_target for record in backend.records.values())
-
-
-@pytest.mark.asyncio
-async def test_copy_uri_mapping_reports_rollback_when_delete_returns_zero():
-    source = "viking://resources/src"
-    backend = _MemoryTransferBackend(
-        [
-            _record("source-root", source),
-            _record("source-a", f"{source}/a.md"),
-            _record("source-b", f"{source}/b.md"),
-        ]
-    )
-    backend.fail_upsert_at = 3
-    backend.drop_delete_requests = True
-
-    with pytest.raises(VectorTransferRollbackError) as exc_info:
-        await backend.copy_uri_mapping(_ctx(), source, "viking://resources/dst", recursive=True)
-
-    assert exc_info.value.phase == "copy_target_cleanup"
-    assert exc_info.value.residual_count == 2
 
 
 @pytest.mark.asyncio

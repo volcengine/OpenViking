@@ -624,17 +624,12 @@ class _OpsMixin:
                         prepared_vectors,
                         ctx=copy_ctx,
                     )
-                except Exception:
-                    try:
-                        await self._cleanup_transfer_target(
-                            new_path, is_dir=is_dir, ctx=copy_ctx, lease_ref=lease
-                        )
-                    except Exception as _log_error:
-                        logger.info(
-                            "Failed to clean copy target %s error_type=%s",
-                            safe_uri_for_log(str(new_uri)),
-                            type(_log_error).__name__,
-                        )
+                except Exception as exc:
+                    logger.info(
+                        "Copy vector update failed; leaving target as-is %s error_type=%s",
+                        safe_uri_for_log(str(new_uri)),
+                        type(exc).__name__,
+                    )
                     raise
             result: Dict[str, Any] = {
                 "operation_id": operation_id,
