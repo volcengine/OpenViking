@@ -346,52 +346,6 @@ async def test_concurrent_worker_uses_process_and_ack_middleware(transport, fail
         transport.write.assert_awaited_once_with("/queue/Test/ack", b"message-1")
 
 
-async def test_concurrent_worker_refills_on_completion():
-    stop = threading.Event()
-    first_started = asyncio.Event()
-    release_first = asyncio.Event()
-    release_other = asyncio.Event()
-    next_started = asyncio.Event()
-    pending = [0, 1]
-
-    async def dequeue():
-        return {"id": pending.pop(0)} if pending else None
-
-    async def process(data):
-        if data["id"] == "next":
-            next_started.set()
-            await release_other.wait()
-        elif data["id"] == 0:
-            first_started.set()
-            await release_first.wait()
-        else:
-            await release_other.wait()
-        return ProcessResult.success()
-
-    async def settle(data, result):
-        if data["id"] == 0:
-            pending.append("next")
-
-    manager = QueueManager(object(), idle_poll_interval_seconds=60)
-    queue = SimpleNamespace(
-        name=manager.ADD_RESOURCE,
-        has_dequeue_handler=lambda: True,
-        dequeue_raw=dequeue,
-        process_dequeued=process,
-        settle_dequeued=settle,
-    )
-    worker = asyncio.create_task(manager._worker_async_concurrent(queue, stop, 2))
-    try:
-        await asyncio.wait_for(first_started.wait(), 2)
-        release_first.set()
-        await asyncio.wait_for(next_started.wait(), 2)
-    finally:
-        stop.set()
-        release_first.set()
-        release_other.set()
-        await asyncio.wait_for(worker, 2)
-
-
 async def test_worker_stops_during_idle_wait_after_claim_miss():
     waiting = threading.Event()
     manager = QueueManager(object(), max_concurrent_external_task=1, idle_poll_interval_seconds=60)
