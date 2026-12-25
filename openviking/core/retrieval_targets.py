@@ -26,7 +26,7 @@ class ResolvedRetrievalTargets:
 
 
 @dataclass(frozen=True)
-class ScopedTargets:
+class ReaderDirectories:
     """Alternative path sets, each bound to its own authorized reader.
 
     The last item of a branch lists directories inside its paths that it must not match.

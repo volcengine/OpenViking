@@ -36,7 +36,7 @@ from openviking.core.namespace import (
     uri_parts,
     visible_roots,
 )
-from openviking.core.retrieval_targets import ScopedTargets
+from openviking.core.retrieval_targets import ReaderDirectories
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log, short_hash
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task.tracker_concurrency import KeyedAsyncLockPool, run_to_completion
@@ -2413,7 +2413,7 @@ class VikingVectorIndexBackend:
         query_vector: Optional[List[float]],
         sparse_query_vector: Optional[Dict[str, float]] = None,
         context_type: Optional[str] = None,
-        target_directories: Optional[List[str] | ScopedTargets] = None,
+        target_directories: Optional[List[str] | ReaderDirectories] = None,
         extra_filter: Optional[FilterExpr | Dict[str, Any]] = None,
         level: Optional[List[int]] = None,
         limit: int = 10,
@@ -2454,7 +2454,7 @@ class VikingVectorIndexBackend:
         query_vector: Optional[List[float]],
         sparse_query_vector: Optional[Dict[str, float]] = None,
         context_type: Optional[str] = None,
-        target_directories: Optional[List[str] | ScopedTargets] = None,
+        target_directories: Optional[List[str] | ReaderDirectories] = None,
         extra_filter: Optional[FilterExpr | Dict[str, Any]] = None,
         level: Optional[List[int]] = None,
         limit: int = 10,
@@ -2502,7 +2502,7 @@ class VikingVectorIndexBackend:
         ctx: RequestContext,
         query: str,
         context_type: Optional[str] = None,
-        target_directories: Optional[List[str] | ScopedTargets] = None,
+        target_directories: Optional[List[str] | ReaderDirectories] = None,
         extra_filter: Optional[FilterExpr | Dict[str, Any]] = None,
         level: Optional[List[int]] = None,
         limit: int = 10,
@@ -4162,13 +4162,13 @@ class VikingVectorIndexBackend:
         self,
         ctx: RequestContext,
         context_type: Optional[str],
-        target_directories: Optional[List[str] | ScopedTargets],
+        target_directories: Optional[List[str] | ReaderDirectories],
         extra_filter: Optional[FilterExpr | Dict[str, Any]],
         level: Optional[List[int]] = None,
         *,
         acl_enabled: bool,
     ) -> Optional[FilterExpr]:
-        if isinstance(target_directories, ScopedTargets):
+        if isinstance(target_directories, ReaderDirectories):
             branches = []
             for source_ctx, paths, hidden in target_directories.branches:
                 if source_ctx.account_id != ctx.account_id or not paths or not all(paths):

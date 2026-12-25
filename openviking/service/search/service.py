@@ -16,7 +16,7 @@ from openviking.core.context import ContextLevel
 from openviking.core.item_search import validate_item_search_options
 from openviking.core.namespace import context_type_for_uri
 from openviking.core.namespace_policy import is_file_only_namespace
-from openviking.core.retrieval_targets import ScopedTargets, resolve_retrieval_targets
+from openviking.core.retrieval_targets import ReaderDirectories, resolve_retrieval_targets
 from openviking.core.retrieval_types import SearchType
 from openviking.core.search_args import validate_search_args
 from openviking.models.embedder.base import EmbedResult, embed_compat
@@ -303,7 +303,7 @@ class SearchService:
         level: Optional[List[int]],
         search_type: SearchType,
         args: Optional[Dict[str, Any]],
-        scoped_targets: ScopedTargets | None = None,
+        reader_directories: ReaderDirectories | None = None,
         embed: Any = None,
     ) -> FindResult:
         """Ask the storage engine for ordered Item groups, then assemble FindResult."""
@@ -333,7 +333,7 @@ class SearchService:
             ctx,
             query_vector=query_vector,
             sparse_query_vector=sparse_query_vector,
-            target_directories=scoped_targets or target_directories,
+            target_directories=reader_directories or target_directories,
             extra_filter=filter,
             level=level,
             limit=limit,
@@ -383,7 +383,7 @@ class SearchService:
         target_directories: Any,
         limit: int,
         level: Optional[List[int]] = None,
-        scoped_targets: ScopedTargets | None = None,
+        reader_directories: ReaderDirectories | None = None,
     ) -> FindResult:
         """Resolve a query-less find purely from the metadata filter."""
         from openviking.storage.vikingdb_manager import VikingDBManagerProxy
@@ -398,7 +398,7 @@ class SearchService:
 
         proxy = VikingDBManagerProxy(store, ctx)
         records = await proxy.filter_in_tenant(
-            target_directories=scoped_targets or list(target_directories or []),
+            target_directories=reader_directories or list(target_directories or []),
             extra_filter=filter,
             level=level,
             limit=limit,
@@ -425,7 +425,7 @@ class SearchService:
         search_type: SearchType = "semantic",
         query_vector: Optional[List[float]] = None,
         sparse_query_vector: Optional[Dict[str, float]] = None,
-        scoped_targets: ScopedTargets | None = None,
+        reader_directories: ReaderDirectories | None = None,
     ) -> FindResult:
         """Execute a quick retrieval using precomputed vectors (or keywords) without embedding."""
         from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever, RetrieverMode
@@ -434,7 +434,7 @@ class SearchService:
             datetime.now(timezone.utc) if events_time_decay_protection is not None else None
         )
         retriever = HierarchicalRetriever(
-            storage=storage, rerank_config=None if scoped_targets else fs.rerank_config
+            storage=storage, rerank_config=None if reader_directories else fs.rerank_config
         )
         typed_query = TypedQuery(
             query=query,
@@ -457,7 +457,7 @@ class SearchService:
             search_type=search_type,
             query_vector=query_vector,
             sparse_query_vector=sparse_query_vector,
-            scoped_targets=scoped_targets,
+            reader_directories=reader_directories,
         )
         find_result = self._contexts_to_find_result(fs, result.matched_contexts, real_ctx)
         get_current_telemetry().set("vector.returned", find_result.total)
@@ -569,7 +569,7 @@ class SearchService:
         context_types: Optional[List[ContextType]] = None,
         args: Optional[Dict[str, Any]] = None,
         search_as_item: bool = False,
-        scoped_targets: ScopedTargets | None = None,
+        reader_directories: ReaderDirectories | None = None,
         embed: Any = None,
     ) -> Any:
         """Search with session context."""
@@ -621,13 +621,13 @@ class SearchService:
                 level=level,
                 search_type=search_type,
                 args=args,
-                scoped_targets=scoped_targets,
+                reader_directories=reader_directories,
                 embed=embed,
             )
 
         await fs._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
-        if scoped_targets and scoped_targets.planned_query:
-            typed_queries, query_plan = [scoped_targets.planned_query], None
+        if reader_directories and reader_directories.planned_query:
+            typed_queries, query_plan = [reader_directories.planned_query], None
         else:
             typed_queries, query_plan = await self._plan_search(
                 query, real_ctx, retrieval_targets, session_info, resolved_image_url, context_types
@@ -637,7 +637,7 @@ class SearchService:
         storage = fs._get_vector_store()
         embedder = fs._get_embedder(real_ctx)
         retriever = HierarchicalRetriever(
-            storage=storage, rerank_config=None if scoped_targets else fs.rerank_config
+            storage=storage, rerank_config=None if reader_directories else fs.rerank_config
         )
 
         def _embed_key(tq: TypedQuery):
@@ -680,7 +680,7 @@ class SearchService:
                 keywords_args=args,
                 query_vector=emb.dense_vector if emb else None,
                 sparse_query_vector=emb.sparse_vector if emb else None,
-                scoped_targets=scoped_targets,
+                reader_directories=reader_directories,
             )
 
         query_results = await asyncio.gather(*[_execute(tq) for tq in typed_queries])
@@ -710,7 +710,7 @@ class SearchService:
         search_type: SearchType = "semantic",
         search_as_item: bool = False,
         args: Optional[Dict[str, Any]] = None,
-        scoped_targets: ScopedTargets | None = None,
+        reader_directories: ReaderDirectories | None = None,
         embed: Any = None,
     ) -> Any:
         """Search without session context."""
@@ -751,7 +751,7 @@ class SearchService:
                 level=level,
                 search_type=search_type,
                 args=args,
-                scoped_targets=scoped_targets,
+                reader_directories=reader_directories,
                 embed=embed,
             )
         if filter_only:
@@ -761,7 +761,7 @@ class SearchService:
                 target_directories=retrieval_targets.target_directories,
                 limit=limit,
                 level=level,
-                scoped_targets=scoped_targets,
+                reader_directories=reader_directories,
             )
 
         await fs._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
@@ -797,7 +797,7 @@ class SearchService:
             search_type=search_type,
             query_vector=query_vector,
             sparse_query_vector=sparse_query_vector,
-            scoped_targets=scoped_targets,
+            reader_directories=reader_directories,
         )
 
     @_search_retry_scope

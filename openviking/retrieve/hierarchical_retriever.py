@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 
 from openviking.core.context import ContextLevel
 from openviking.core.index_metadata import file_size_from_metadata
-from openviking.core.retrieval_targets import ScopedTargets, default_target_directories
+from openviking.core.retrieval_targets import ReaderDirectories, default_target_directories
 from openviking.core.retrieval_types import SearchType
 from openviking.models.rerank import RerankClient
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
@@ -99,7 +99,7 @@ class HierarchicalRetriever:
         search_type: SearchType = "semantic",
         has_explicit_target: Optional[bool] = None,
         keywords_args: Optional[Dict[str, Any]] = None,
-        scoped_targets: ScopedTargets | None = None,
+        reader_directories: ReaderDirectories | None = None,
         query_vector: Optional[List[float]] = None,
         sparse_query_vector: Optional[Dict[str, float]] = None,
     ) -> QueryResult:
@@ -178,7 +178,7 @@ class HierarchicalRetriever:
                 vector_results = await vector_proxy.search_by_keywords_in_tenant(
                     query=query.query,
                     context_type=context_type,
-                    target_directories=scoped_targets or target_dirs,
+                    target_directories=reader_directories or target_dirs,
                     extra_filter=scope_dsl,
                     level=level,
                     limit=search_limit,
@@ -189,7 +189,7 @@ class HierarchicalRetriever:
                     query_vector=query_vector,
                     sparse_query_vector=sparse_query_vector,
                     context_type=context_type,
-                    target_directories=scoped_targets or target_dirs,
+                    target_directories=reader_directories or target_dirs,
                     extra_filter=scope_dsl,
                     level=level,
                     limit=search_limit,

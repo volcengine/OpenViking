@@ -9,7 +9,7 @@ from dataclasses import replace
 from openviking.core.namespace import canonical_user_root
 from openviking.core.namespace_policy import is_file_only_namespace
 from openviking.core.retrieval_targets import (
-    ScopedTargets,
+    ReaderDirectories,
     default_target_directories,
     resolve_retrieval_targets,
 )
@@ -212,15 +212,15 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
     calls, results = [], []
     for branches in accounts.values():
         source_ctx, target, _, _, inside = branches[0]
-        scope = tuple(
+        directories = tuple(
             # Without an explicit target the reader's own defaults still apply.
             (c, resolved.target_directories, inside)
             for c, _, resolved, _, inside in branches
         )
         for query in queries:
-            scoped = len(branches) > 1 or rerank or query or inside
-            scoped = ScopedTargets(scope, query) if scoped else None
-            calls.append(dict(opts, ctx=source_ctx, target_uri=target, scoped_targets=scoped))
+            combined = len(branches) > 1 or rerank or query or inside
+            combined = ReaderDirectories(directories, query) if combined else None
+            calls.append(dict(opts, ctx=source_ctx, target_uri=target, reader_directories=combined))
     for start in range(0, len(calls), WINDOW_SIZE):
         # Accounts search side by side. The first account that fails decides the error.
         results += await window(calls[start : start + WINDOW_SIZE], lambda call: native(**call))

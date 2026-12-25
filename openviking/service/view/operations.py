@@ -281,20 +281,20 @@ def check_task_record(ctx, task):
         ctx.view.require_visible(*roots)
         return
     # An import without a resolved target records its parent directory.
-    target = task.resource_id or task.meta.get("parent")
-    if task.task_type == "session_commit" and target:
-        target = canonical_session_uri(ctx, target)
+    uri = task.resource_id or task.meta.get("parent")
+    if task.task_type == "session_commit" and uri:
+        uri = canonical_session_uri(ctx, uri)
     elif task.task_type == "compile":
         # resource_id names the sources.
-        target = (task.meta.get("request") or {}).get("to")
+        uri = (task.meta.get("request") or {}).get("to")
     elif task.task_type == "add_skill":
-        target = task.meta.get("target_uri")
+        uri = task.meta.get("target_uri")
     elif task.task_type in ("pack_import", "pack_restore", "pack_restore_full"):
         # resource_id names the temporary upload. A restore writes the whole account.
-        target = task.meta.get("parent")
+        uri = task.meta.get("parent")
     # Older records may name no target. Only the whole workspace covers those.
-    known = isinstance(target, str) and target.startswith(ROOT)
-    ctx.view.require_visible(target if known else ROOT)
+    known = isinstance(uri, str) and uri.startswith(ROOT)
+    ctx.view.require_visible(uri if known else ROOT)
 
 
 async def visible_page(fetch, visible, limit, cursor):
