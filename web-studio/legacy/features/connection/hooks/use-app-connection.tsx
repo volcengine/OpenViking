@@ -1,9 +1,4 @@
-import { toast } from 'sonner'
-import {
-  flushCredentialStorage,
-  writeCredentialStorage,
-} from '#legacy/features/connection/lib/credential-storage'
-import { forgetUser } from '#/features/connection/lib/forget-user'
+import { cleanupRetry, forgetUser } from '#/features/connection/lib/forget-user'
 import {
   rememberSurface,
   restoreSurface,
@@ -17,6 +12,7 @@ import {
   rememberStudioMode,
   resolveStudioMode,
 } from '#legacy/features/connection/lib/studio-mode'
+import * as storage from '#legacy/features/connection/lib/credential-storage'
 import { createConnectionHealthHeaders } from '#legacy/features/connection/lib/auth'
 import type {
   AppConnectionContextValue,
@@ -51,6 +47,7 @@ import {
   resetServerHealthCache,
   resolveServerAuthMode,
 } from '#legacy/features/connection/lib/health'
+import { renameProfile } from '#/features/connection/lib/profiles'
 import type { ConnectionProfiles } from '#legacy/features/connection/lib/profiles'
 import {
   activateIdentityProfile,
@@ -705,9 +702,8 @@ export function AppConnectionProvider({
       saveProfile: (profile) => {
         if (!isValidConnectionUrl(profile.connection.baseUrl))
           throw new Error(i18n.t('studio:profiles.invalidUrl'))
-        const previous = profilesRef.current!.profiles.find(
-          (entry) => entry.id === profile.id,
-        )
+        const current = profilesRef.current!
+        const previous = current.profiles.find((p) => p.id === profile.id)
         const keepSurfaces =
           previous &&
           connectionProfileFingerprint(previous.connection) ===
@@ -722,11 +718,20 @@ export function AppConnectionProvider({
             normalizeProfileConnection(profile.connection),
           ),
         }
-        const current = profilesRef.current!
-        const exists = current.profiles.some((p) => p.id === profile.id)
+        // A rename must not activate the cached connection or rewrite its fallback.
+        if (
+          keepSurfaces &&
+          previous.connection.baseUrl === normalized.connection.baseUrl &&
+          previous.connection.authMode === normalized.connection.authMode
+        ) {
+          const next = renameProfile(current, normalized, storage)
+          profilesRef.current = next
+          setProfileState(next)
+          return
+        }
         storeProfiles({
           ...current,
-          profiles: exists
+          profiles: previous
             ? current.profiles.map((p) =>
                 p.id === profile.id ? normalized : p,
               )
@@ -749,18 +754,7 @@ export function AppConnectionProvider({
         const current = profilesRef.current!
         const fallback = readStoredConnection()
         const next = forgetUser(current, live.current, fallback, target)
-        void next.persist(
-          writeCredentialStorage,
-          flushCredentialStorage,
-          (retry) => {
-            // Each failed deletion needs its own action, even after another write succeeds.
-            toast.dismiss('credential-storage')
-            toast.error(i18n.t('studio:credentialStorage.saveError'), {
-              duration: Infinity,
-              action: { label: i18n.t('studio:retry'), onClick: retry },
-            })
-          },
-        )
+        void next.persist(storage, cleanupRetry(i18n))
         if (next.catalog !== current) {
           profilesRef.current = next.catalog
           setProfileState(next.catalog)

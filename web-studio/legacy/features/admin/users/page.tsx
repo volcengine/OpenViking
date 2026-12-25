@@ -21,6 +21,7 @@ import { toast } from 'sonner'
 import { UserPagination } from '#legacy/features/admin/users/components/user-pagination'
 import { useUserGroupMemberships } from '#legacy/features/admin/users/lib/use-user-group-memberships'
 import { useUserList } from '#legacy/features/admin/users/lib/use-user-list'
+import { controlKeyGuard } from '#/shared/api/user-deletion'
 import { readServerIdentity } from '#legacy/features/connection/lib/health'
 import { useAppConnection } from '#legacy/features/connection/hooks/use-app-connection'
 import { resolveStudioManagementCapabilities } from '#legacy/features/connection/lib/studio-permissions'
@@ -251,17 +252,10 @@ export function UserManagementPanel() {
     },
   })
 
-  // Management health resolves the control key, independently of the data user.
-  // Deleting that Admin would revoke the active management credential.
-  const control = readServerIdentity(serverHealth ?? {})
-  function protectsControlKey(user: AdminUser) {
-    if (serverMode !== 'api_key' || connectionRole !== 'admin') return false
-    if (!control.userId || !control.accountId) return user.role === 'admin'
-    return (
-      user.accountId === control.accountId && user.userId === control.userId
-    )
-  }
-
+  const protectsControlKey = controlKeyGuard(
+    serverMode === 'api_key' && connectionRole === 'admin',
+    readServerIdentity(serverHealth ?? {}),
+  )
   const removeUser = useMutation({
     mutationFn: async (user: AdminUser) => {
       if (protectsControlKey(user))

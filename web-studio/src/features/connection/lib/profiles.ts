@@ -227,6 +227,33 @@ export function parseProfilesRecord(
   }
 }
 
+// A name edit carries no credential changes. Patch only that field on the
+// latest record so a stale editor cannot undo a key rotation or a deletion.
+export function renameProfile(
+  current: ConnectionProfiles,
+  { id, name }: ConnectionProfile,
+  storage: { writeCredentialStorage: typeof writeCredentialStorage },
+) {
+  const next = {
+    ...current,
+    profiles: current.profiles.map((p) => (p.id === id ? { ...p, name } : p)),
+  }
+  try {
+    const write = storage.writeCredentialStorage
+    write(PROFILES_STORAGE_KEY, JSON.stringify(next), (stored) => {
+      if (!stored) return JSON.stringify({ activeId: '', profiles: [] })
+      const latest: ConnectionProfiles = JSON.parse(stored)
+      const saved = latest.profiles.find((p) => p.id === id)
+      if (!saved) return stored
+      saved.name = name
+      return JSON.stringify(latest)
+    })
+  } catch {
+    // The editor checks flushCredentialStorage and reports write failures.
+  }
+  return next
+}
+
 export function readConnectionProfiles(
   fallback: ConnectionDraft,
 ): ConnectionProfiles {

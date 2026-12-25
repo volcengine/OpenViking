@@ -1,11 +1,17 @@
+import { toast } from 'sonner'
+import type { i18n } from 'i18next'
 import { CREDENTIAL_SLOTS } from './credential-storage'
-import type { SlotMerger, writeCredentialStorage } from './credential-storage'
+import type * as Credentials from './credential-storage'
 import { parseProfilesRecord } from './profiles'
 import type { ConnectionProfiles } from './profiles'
 import type { ConnectionDraft } from './types'
 import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
 
 type Stored = Partial<ConnectionDraft>
+type Storage = Pick<
+  typeof Credentials,
+  'writeCredentialStorage' | 'flushCredentialStorage'
+>
 
 function service({ baseUrl, serviceSelection }: Stored) {
   if (typeof baseUrl !== 'string') return
@@ -90,19 +96,15 @@ export function forgetUser(
     catalog,
     active: clean(active),
     fallback: backup,
-    persist(
-      write: typeof writeCredentialStorage,
-      flush: () => Promise<void>,
-      onFailure: (retry: () => Promise<void>) => void,
-    ) {
+    persist(store: Storage, onFailure: (retry: () => Promise<void>) => void) {
       const [connectionSlot, profilesSlot] = CREDENTIAL_SLOTS
       function save(
         slot: (typeof CREDENTIAL_SLOTS)[number],
         value: object,
-        merge: SlotMerger,
+        merge: Credentials.SlotMerger,
       ) {
         try {
-          write(slot, JSON.stringify(value), merge)
+          store.writeCredentialStorage(slot, JSON.stringify(value), merge)
         } catch {
           // Storage reports failures. Still attempt the other slot.
         }
@@ -128,7 +130,7 @@ export function forgetUser(
           }
         })
         try {
-          await flush()
+          await store.flushCredentialStorage()
         } catch {
           retrying = true
           onFailure(attempt)
@@ -136,5 +138,16 @@ export function forgetUser(
       }
       return attempt()
     },
+  }
+}
+
+// Separate actions keep one failed deletion from dismissing another's retry.
+export function cleanupRetry(i18n: i18n) {
+  return (retry: () => Promise<void>) => {
+    toast.dismiss('credential-storage')
+    toast.error(i18n.t('studio:credentialStorage.saveError'), {
+      duration: Infinity,
+      action: { label: i18n.t('studio:retry'), onClick: retry },
+    })
   }
 }

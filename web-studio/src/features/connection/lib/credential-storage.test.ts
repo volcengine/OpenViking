@@ -220,7 +220,6 @@ it.each([null, profilesSlot, connectionSlot])(
   'cleans both encrypted slots after another window saves (failed slot: %s)',
   async (failed) => {
     const { open, disk } = await fixture()
-    const replaced = failed !== connectionSlot
     const bob = {
       baseUrl: 'https://studio.test',
       serviceSelection: 'opensource' as const,
@@ -235,17 +234,16 @@ it.each([null, profilesSlot, connectionSlot])(
       connection: { ...bob, apiKey: id },
     }))
     const original = { activeId: 'rotated', profiles }
+    disk.setItem(profilesSlot, JSON.stringify(original))
+    disk.setItem(connectionSlot, JSON.stringify(bob))
     const store = open()
     await store.initialize()
-    store.write(profilesSlot, JSON.stringify(original))
-    store.write(connectionSlot, JSON.stringify(bob))
-    await store.flush()
     const other = open()
     await other.initialize()
     const carol = { ...bob, userId: 'carol', apiKey: 'new' }
     const latest = {
-      id: 'third',
-      name: 'Third',
+      ...profiles[0],
+      id: 'other',
       connection: carol,
       identities: [bob],
     }
@@ -253,9 +251,10 @@ it.each([null, profilesSlot, connectionSlot])(
       profilesSlot,
       JSON.stringify({ ...original, profiles: [...profiles, latest] }),
     )
+    const reused = { ...carol, adminApiKey: 'rotated' }
     other.write(
       connectionSlot,
-      JSON.stringify(replaced ? { ...carol, adminApiKey: 'rotated' } : bob),
+      JSON.stringify(failed === connectionSlot ? bob : reused),
     )
     await other.flush()
     const retry = vi.fn()
@@ -264,11 +263,11 @@ it.each([null, profilesSlot, connectionSlot])(
       if (slot === failed) throw new Error('quota')
       save(slot, value)
     }
-    await forgetUser(original, bob, bob, bob).persist(
-      store.write.bind(store),
-      () => store.flush(),
-      retry,
-    )
+    const storage = {
+      writeCredentialStorage: store.write.bind(store),
+      flushCredentialStorage: () => store.flush(),
+    }
+    await forgetUser(original, bob, bob, bob).persist(storage, retry)
     if (failed) {
       expect(retry).toHaveBeenCalledOnce()
       await retry.mock.calls[0][0]()
@@ -289,9 +288,9 @@ it.each([null, profilesSlot, connectionSlot])(
     expect(JSON.parse(restored.read(connectionSlot)!)).toEqual(
       failed === profilesSlot
         ? { ...bob, apiKey: 'replacement' }
-        : replaced
-          ? { ...carol, adminApiKey: '' }
-          : clean,
+        : failed === connectionSlot
+          ? clean
+          : { ...carol, adminApiKey: '' },
     )
     expect(JSON.parse(mergeConnectionProfiles(saved, saved, []))).toEqual({
       ...original,

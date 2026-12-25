@@ -102,18 +102,27 @@ afterEach(() => {
   client.clear()
   localStorage.clear()
 })
-function seed(extra: ConnectionProfiles['profiles'] = [], connection = base) {
+const profilesKey = 'ov_console_connection_profiles'
+const fallbackKey = 'ov_console_connection'
+const readProfiles = (): ConnectionProfiles =>
+  JSON.parse(localStorage.getItem(profilesKey)!)
+const readFallback = () => JSON.parse(localStorage.getItem(fallbackKey)!)
+function seed(
+  extra: ConnectionProfiles['profiles'] = [],
+  connection = base,
+  identities?: (typeof base)[],
+) {
   localStorage.setItem(
-    'ov_console_connection_profiles',
+    profilesKey,
     JSON.stringify({
       activeId: 'main',
-      profiles: [{ id: 'main', name: 'OV', connection }, ...extra],
+      profiles: [{ id: 'main', name: 'OV', connection, identities }, ...extra],
     }),
   )
 }
 const bob = { accountId: 'b', userId: 'bob', apiKey: 'bob-key' }
 const cleared = { apiKey: '', userId: '', adminApiKey: 'root' }
-const catalog = () => localStorage.getItem('ov_console_connection_profiles')
+const catalog = () => localStorage.getItem(profilesKey)
 async function openAdmin() {
   seed()
   mocks.path = '/admin/users'
@@ -138,9 +147,7 @@ it.each([true, false])(
     })
     expect(api.connection).toMatchObject(cleared)
     expect(ovClient.getConnection()).toMatchObject(cleared)
-    expect(
-      JSON.parse(localStorage.getItem('ov_console_connection')!),
-    ).toMatchObject(cleared)
+    expect(readFallback()).toMatchObject(cleared)
     mocks.path = '/home'
     view.rerender(tree())
     await waitFor(() => expect(api.serverMode).toBe('api_key'))
@@ -215,6 +222,44 @@ it('pins an Account Admin to its own management Account without replacing a diff
   await settled('user')
   expect(api.connection).toMatchObject(paired)
 })
+const blank = { ...base, userId: '', apiKey: '' }
+const keyless = { id: 'second', name: 'Second', connection: blank }
+
+it.each(['duplicate', 'history', 'active', 'removed'])(
+  'renames only the latest saved profile (%s)',
+  async (scenario) => {
+    seed([{ ...keyless, id: 'first' }, keyless], base, [base])
+    render(tree())
+    await settled('user')
+    const index = scenario === 'active' ? 0 : 2
+    const latest = readProfiles()
+    const replacement = { ...base, apiKey: 'new' }
+    const target = latest.profiles[index]
+    if (scenario === 'removed') {
+      latest.profiles.pop()
+      latest.deletedIds = [target.id]
+    } else if (scenario === 'history') {
+      target.identities = [replacement]
+      target.workbenchIdentity = replacement
+    } else target.connection = replacement
+    localStorage.setItem(profilesKey, JSON.stringify(latest))
+    localStorage.setItem(fallbackKey, JSON.stringify(replacement))
+    act(() => api.saveProfile({ ...api.profiles[index], name: 'Renamed' }))
+    target.name = 'Renamed'
+    expect(readProfiles()).toEqual(latest)
+    expect(readFallback()).toEqual(replacement)
+  },
+)
+it('allows deliberately clearing a configured key', async () => {
+  seed([{ ...keyless, connection: { ...base, apiKey: 'old' } }])
+  render(tree())
+  await settled('user')
+  act(() =>
+    api.saveProfile({ ...keyless, connection: { ...base, apiKey: '' } }),
+  )
+  expect(readProfiles().profiles[1].connection.apiKey).toBe('')
+})
+
 it('leaves administration when a new connection only grants ordinary data access', async () => {
   seed([
     {
@@ -315,19 +360,13 @@ it('saves a newly verified identity after deletion without restoring the former 
 })
 
 it('persists removal of a workbench-only user without switching the active profile', async () => {
-  seed([
-    {
-      id: 'second',
-      name: 'Other',
-      connection: { ...base, adminApiKey: 'other' },
-      workbenchIdentity: bob,
-    },
-  ])
+  const connection = { ...base, adminApiKey: 'other' }
+  seed([{ ...keyless, connection, workbenchIdentity: bob }])
   render(tree())
   await settled('user')
   act(() => api.forgetDeletedUser({ ...base, ...bob }))
   expect(api.connection).toMatchObject(base)
-  expect(JSON.parse(catalog()!).profiles[1].workbenchIdentity).toBeUndefined()
+  expect(readProfiles().profiles[1].workbenchIdentity).toBeUndefined()
 })
 
 it.each([false, true])(
@@ -337,31 +376,19 @@ it.each([false, true])(
     const carol = { ...base, userId: 'carol', apiKey: 'carol-key' }
     const local = active ? target : base
     const other = active ? carol : target
-    const slot = 'ov_console_connection'
-    function save(connection: typeof base, identities: (typeof base)[]) {
-      localStorage.setItem(
-        'ov_console_connection_profiles',
-        JSON.stringify({
-          activeId: 'main',
-          profiles: [{ id: 'main', name: 'OV', connection, identities }],
-        }),
-      )
-      localStorage.setItem(slot, JSON.stringify(connection))
-    }
-    save(local, [target])
+    seed([], local, [target])
     mocks.path = '/admin/users'
     render(tree())
     await settled('root')
-    save(other, [carol, target])
+    seed([], other, [carol, target])
+    localStorage.setItem(fallbackKey, JSON.stringify(other))
     vi.spyOn(storage, 'readCredentialStorage').mockReturnValueOnce(
       JSON.stringify(local),
     )
     act(() => api.forgetDeletedUser(target))
     vi.restoreAllMocks()
-    expect
-      .soft(JSON.parse(localStorage.getItem(slot)!))
-      .toMatchObject(active ? carol : cleared)
-    expect.soft(JSON.parse(catalog()!).profiles[0]).toMatchObject({
+    expect.soft(readFallback()).toMatchObject(active ? carol : cleared)
+    expect.soft(readProfiles().profiles[0]).toMatchObject({
       connection: active ? carol : cleared,
       identities: [{ apiKey: carol.apiKey }],
     })
