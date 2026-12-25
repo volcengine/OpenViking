@@ -1,18 +1,55 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { OVUnavailableError } from './ov-connection.mjs';
 import { MAX_OCCURRENCE_CHECK_ATTEMPTS, OCCURRENCE_CHECK_RETENTION_MS, TimerSchedule } from './timers.mjs';
 
+const SNAPSHOT_KEY = 'ov_timers_snapshot';
+const WRITE_BACKOFF_MS = [500, 2_000];
+const MAX_CONFLICTS = 3;
+const UNSUPPORTED = 'Timers need OpenViking 0.5.4 or later: this server cannot write a file conditionally, so nothing was saved.';
+const unsupportedError = () => Object.assign(new OVUnavailableError(UNSUPPORTED), { unsupported: true });
+
+const digest = (content) => createHash('sha256').update(content, 'utf8').digest('hex');
+function parseState(content) {
+  const state = JSON.parse(content);
+  if (!Array.isArray(state?.timers) || !Array.isArray(state.timer_occurrence_checks)
+    || !state.timers.every((timer) => typeof timer?.timerId === 'string' && Number.isSafeInteger(timer.nextRunAtMs))
+    || !state.timer_occurrence_checks.every((check) => typeof check?.occurrenceId === 'string'
+      && Number.isSafeInteger(check.nextCheckAtMs))) throw new Error('Invalid timer state');
+  return state;
+}
+
+function uncertainWrite(error) {
+  const status = error.httpStatus;
+  return !error.unsupported && (status === undefined || status === 408 || status >= 500 || (status >= 200 && status < 300));
+}
+
 export class OVTimerRepository {
-  constructor(client, instanceId) {
+  constructor(client, instanceId, { store = null, logger = null,
+    sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }) } = {}) {
     if (!/^[a-z][a-z0-9-]{0,31}$/.test(instanceId)) throw new Error('OV timers require a valid instance id');
     this.client = client;
+    this.store = store;
+    this.logger = logger;
+    this.sleep = sleep;
     // OV resolves ~ using the authenticated identity, including API keys.
     // Keep the instance directory even when two instances choose to share a user.
-    this.uri = `viking://~/resources/superagent/${instanceId}/timers-state.json`;
+    this.root = `viking://~/resources/superagent/${instanceId}`;
+    this.uri = `${this.root}/timers-state.json`;
     this.state = { timers: [], timer_occurrence_checks: [] };
+    // SHA-256 of the stored content this state came from. Null only while this
+    // instance has never seen the file: that alone makes "not found" mean "empty".
+    this.base = null;
+    this.snapshotPersisted = false;
+    this.missing = false;
+    this.conditionsUnsupported = false;
     this.needsRefresh = false;
     this.barrier = Promise.resolve();
   }
+
+  // No state file was ever read or written here: "no timers" is what OV said,
+  // not what this instance knows.
+  get unconfirmed() { return this.base === null; }
 
   run(operation) {
     const work = this.barrier.then(operation);
@@ -24,51 +61,173 @@ export class OVTimerRepository {
     return this.run(() => this.readState());
   }
 
+  accept(state, content, hash = digest(content)) {
+    if (this.base !== hash) this.snapshotPersisted = false;
+    this.state = state;
+    this.base = hash;
+    this.missing = false;
+    this.needsRefresh = false;
+    const namespace = this.client.namespace;
+    if (!this.store || !namespace || this.snapshotPersisted) return;
+    try {
+      this.store.setMetaJson(SNAPSHOT_KEY, { uri: this.uri, namespace, content });
+      this.snapshotPersisted = true;
+    } catch {
+      // Do not turn an acknowledged OV write into a failed mutation.
+      this.logger?.warn?.('timer_snapshot_save_failed');
+    }
+  }
+
+  // The local copy belongs to this backend and authenticated identity. It is
+  // only evidence of prior state and is never used to write anything to OV.
+  recall() {
+    if (this.base !== null) return true;
+    const namespace = this.client.namespace;
+    if (!namespace) return false;
+    const saved = this.store?.getMetaJson(SNAPSHOT_KEY);
+    if (!saved || saved.uri !== this.uri || saved.namespace !== namespace) return false;
+    try {
+      this.state = parseState(saved.content);
+      this.base = digest(saved.content);
+      this.snapshotPersisted = true;
+    } catch {
+      this.logger?.warn?.('timer_snapshot_invalid');
+    }
+    // Even a damaged copy is evidence that there used to be a file here.
+    return true;
+  }
+
   async readState() {
+    // Until this read settles, nothing may be written or fired from the state.
+    this.needsRefresh = true;
+    // The daemon may have started while OV was down: learn whose state this is first.
+    if (this.client.namespace === null) await this.client.check();
     let content;
     try {
       content = (await this.client.json(`/api/v1/content/read?uri=${encodeURIComponent(this.uri)}&offset=0&limit=-1&raw=true`)).result;
     } catch (error) {
-      if (error.httpStatus === 404) {
-        this.state = { timers: [], timer_occurrence_checks: [] };
+      if (error.httpStatus !== 404) throw error;
+      if (!this.recall()) {
+        await this.recheckConditions();
         this.needsRefresh = false;
         return this;
       }
-      this.needsRefresh = true;
-      throw error;
+      if (!this.missing) this.logger?.warn?.('timer_state_missing', { timers: this.state.timers.length, errorCode: error.ovCode ?? null });
+      this.missing = true;
+      // No httpStatus: to its callers this is an outage, not a refused request.
+      throw Object.assign(new OVUnavailableError('OpenViking does not return the timer state this instance stored; timers are kept and paused'), {
+        storageStatus: error.httpStatus,
+      });
     }
-    try {
-      const state = JSON.parse(content);
-      if (!Array.isArray(state.timers) || !Array.isArray(state.timer_occurrence_checks)) throw new Error();
-      this.state = state;
-      this.needsRefresh = false;
-    } catch {
-      throw new Error('OV timer state is malformed');
+    let state;
+    try { state = parseState(content); } catch {
+      this.recall();
+      throw new OVUnavailableError('OV timer state is malformed; timers are paused');
     }
+    await this.recheckConditions();
+    this.accept(state, content);
     return this;
+  }
+
+  async recheckConditions() {
+    if (!this.conditionsUnsupported) return;
+    const supported = await this.supportsConditions();
+    if (supported === false) throw unsupportedError();
+    if (supported !== true) throw new OVUnavailableError('Could not verify OpenViking timer write support; timers are paused');
+  }
+
+  // The mutually exclusive conditions must fail request validation. Give the
+  // probe no valid storage target even if a server ignores unknown fields.
+  async supportsConditions() {
+    try {
+      await this.sendBatch('', { uri: '', content: '', mode: 'replace', if_absent: true, expected_sha256: '0'.repeat(64) });
+    } catch (error) {
+      if (error.unsupported) {
+        this.conditionsUnsupported = true;
+        this.needsRefresh = true;
+        return false;
+      }
+      if ([400, 422].includes(error.httpStatus) && /if_absent cannot be combined with expected_sha256/i.test(error.message)) {
+        this.conditionsUnsupported = false;
+        return true;
+      }
+    }
+    return null;
+  }
+
+  // The scheduler never searches this file. Do not hold the write lock for indexing.
+  async sendBatch(root, operation) {
+    try {
+      return await this.client.json('/api/v1/content/batch-write', {
+        root_uri: root, operations: [operation], defer_processing: true, wait: false,
+      });
+    } catch (error) {
+      if (![400, 422].includes(error.httpStatus) || !/Extra inputs are not permitted/i.test(error.message)) throw error;
+      throw unsupportedError();
+    }
+  }
+
+  async write(operation) {
+    try {
+      return await this.sendBatch(this.root, operation);
+    } catch (error) {
+      // batch-write needs the directory, which only the first write has to make.
+      if (!operation.if_absent || error.httpStatus !== 404) throw error;
+      await this.client.json('/api/v1/fs/mkdir', { uri: this.root }).catch((failure) => {
+        if (failure.httpStatus !== 409) throw failure;
+      });
+      return this.sendBatch(this.root, operation);
+    }
   }
 
   mutate(change) {
     return this.run(async () => {
       if (this.needsRefresh) await this.readState();
-      const state = structuredClone(this.state);
-      const result = change(state);
-      if (isDeepStrictEqual(state, this.state)) return result;
-      let failure;
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        try {
-          await this.client.json('/api/v1/content/write', {
-            uri: this.uri, content: JSON.stringify(state), mode: 'replace',
-            wait: true, processing_mode: 'vectors_only',
-          });
-          this.state = state;
-          return result;
-        } catch (error) {
-          failure = error;
+      // A lost response may have committed; do not run that change twice.
+      const sent = new Map();
+      let waits = 0;
+      let conflicts = 0;
+      let uncertain = false;
+      rebase: while (true) {
+        const state = structuredClone(this.state);
+        const result = change(state);
+        if (isDeepStrictEqual(state, this.state)) return result;
+        const content = JSON.stringify(state);
+        const hash = digest(content);
+        const operation = { uri: this.uri, content, mode: 'replace',
+          ...(this.base === null ? { if_absent: true } : { expected_sha256: this.base }) };
+        sent.set(hash, result);
+        while (true) {
+          try {
+            await this.write(operation);
+            break;
+          } catch (error) {
+            const status = error.httpStatus;
+            const conflict = status === 409 && error.conflictType !== 'path_busy';
+            uncertain ||= uncertainWrite(error);
+            if (conflict && conflicts < MAX_CONFLICTS) {
+              conflicts += 1;
+              await this.readState();
+              if (sent.has(this.base)) return sent.get(this.base);
+              continue rebase;
+            }
+            // Busy/retryable writes keep both the content and its condition.
+            if (!conflict && (status === 409 || status === 429 || uncertainWrite(error)) && waits < WRITE_BACKOFF_MS.length) {
+              await this.sleep(WRITE_BACKOFF_MS[waits++]);
+              continue;
+            }
+            if (uncertain && !error.unsupported) {
+              try { await this.readState(); } catch { /* keep the write failure */ }
+              if (!this.needsRefresh && sent.has(this.base)) return sent.get(this.base);
+            }
+            if (error.unsupported) this.conditionsUnsupported = true;
+            this.needsRefresh = true;
+            throw error;
+          }
         }
+        this.accept(state, content, hash);
+        return result;
       }
-      this.needsRefresh = true;
-      throw failure;
     });
   }
 
@@ -159,6 +318,8 @@ export class OVTimerRepository {
     return this.mutate((state) => {
       const current = state.timers.find((entry) => entry.timerId === timer.timerId);
       if (!current) return null;
+      // Already moved on, by an earlier attempt or another writer: never back.
+      if (current.nextRunAtMs !== timer.nextRunAtMs) return current;
       const nextRunAtMs = timer.maxRuns !== null && runCount >= timer.maxRuns
         ? null : TimerSchedule.nextAfter(timer.schedule, completedAtMs);
       if (nextRunAtMs === null) {
@@ -202,7 +363,7 @@ export class OVTimerRepository {
   rescheduleOccurrenceCheck(occurrenceId, { attempt, nextCheckAtMs }) {
     return this.mutate((state) => {
       const check = state.timer_occurrence_checks.find((entry) => entry.occurrenceId === occurrenceId);
-      if (check && check.status !== 'completed') Object.assign(check, {
+      if (check && check.status !== 'completed' && attempt >= check.attempt) Object.assign(check, {
         status: attempt >= MAX_OCCURRENCE_CHECK_ATTEMPTS ? 'exhausted' : 'pending', attempt, nextCheckAtMs,
       });
       return check ?? null;

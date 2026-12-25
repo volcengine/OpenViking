@@ -155,7 +155,9 @@ export class OVConnection {
       const message = `OpenViking request failed (HTTP ${response.status})${reason ? ': ' + reason : ''}`;
       const keywordsUnavailable = response.status === 400 && route === '/api/v1/search/search'
         && data?.error?.code === 'INVALID_ARGUMENT' && data.error.message === KEYWORDS_UNAVAILABLE;
-      throw Object.assign(new OVUnavailableError(message, response.status), { keywordsUnavailable });
+      throw Object.assign(new OVUnavailableError(message, response.status), {
+        keywordsUnavailable, ovCode: data?.error?.code ?? null, conflictType: data?.error?.details?.conflict_type ?? null,
+      });
     }
     Object.defineProperty(data, OV_HTTP_STATUS, { value: response.status });
     return data;

@@ -14,6 +14,7 @@
 // a lookup found, without reading the Core's private state.
 
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import http from 'node:http';
 
 // The Core's own OpenViking tools (`src/ov-tools.mjs`, `src/actions/tools.mjs`):
@@ -120,6 +121,24 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
       if (held) state.dropped.push({ uri: target, text: held });
       else state.files.set(target, content);
       return reply(200, { uri: target, semantic_status: 'skipped', vector_status: 'queued' });
+    }
+    if (route === 'POST /api/v1/fs/mkdir') return reply(200, { uri: canonical(body?.uri) });
+    // Timers: conditional on the content last read.
+    if (route === 'POST /api/v1/content/batch-write') {
+      if (body.operations.some((operation) => operation.if_absent && operation.expected_sha256)) {
+        return reply(400, 'if_absent cannot be combined with expected_sha256', { errorCode: 'INVALID_ARGUMENT' });
+      }
+      const operations = body.operations.map((operation) => ({ ...operation, uri: canonical(operation.uri) }));
+      for (const operation of operations) {
+        const stored = state.files.get(operation.uri);
+        if (operation.if_absent && stored !== undefined) return reply(409, 'Target already exists', { errorCode: 'CONFLICT' });
+        if (operation.expected_sha256 && (stored === undefined
+          || createHash('sha256').update(stored).digest('hex') !== operation.expected_sha256)) {
+          return reply(409, 'Content revision changed', { errorCode: 'CONFLICT' });
+        }
+      }
+      for (const operation of operations) state.files.set(operation.uri, operation.content);
+      return reply(200, { root_uri: canonical(body.root_uri), semantic_status: 'deferred', vector_status: 'deferred' });
     }
     if (route === 'DELETE /api/v1/fs') {
       if (!state.files.delete(uri)) return reply(404, 'not found');
