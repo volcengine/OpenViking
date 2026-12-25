@@ -638,7 +638,7 @@ curl "http://localhost:1933/api/v1/mcps/mounts?mcp=weather&target_uri=viking://r
 ```
 
 **Response fields**: `mounts[]` (with locally computed `status`/`reason` and vector-backed `tags`), `total` (returned count), `matched_total` (readable matches on this page before the `status` filter), `counts` (per-status counts on this page), `next_offset` (offset to request next, or null at end; a filtered page can be empty), and `root_uris` (the queried tools roots). Unmatched filters return an empty list, including when the named MCP is no longer registered. Errors: `400 INVALID_ARGUMENT` (unknown status or invalid server/tool name or URI).
-**SDK**: Python `client.list_mcp_mounts(mcp=..., tool=..., target_uri=..., status=...)` · TypeScript `client.listMCPMounts(mcp, tool, options)` · Go `client.ListMCPMounts(ctx, mcp, tool, targetURI...)`
+**SDK pagination**: Python `client.list_mcp_mounts(mcp, tool, target_uri, offset=offset, limit=limit)` · TypeScript `client.listMCPMounts(mcp, tool, targetUri, { offset, limit })` · Go `client.ListMCPMountsWithOptions(ctx, mcp, tool, &openviking.ListMCPMountsOptions{TargetURI: targetURI, Offset: offset, Limit: limit})`. Pass the returned `next_offset` as the next request’s offset until it is null, even if a page contains no mounts.
 
 ### Unmount Live Context Node
 

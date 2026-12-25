@@ -75,6 +75,24 @@ func readJSONBody(t *testing.T, r *http.Request) map[string]any {
 	return body
 }
 
+func TestListMCPMountsPage(t *testing.T) {
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("mcp") != "weather" || q.Get("tool") != "current" || q.Get("target_uri") != "viking://resources/live" ||
+			q.Get("status") != "VALID" || q.Get("offset") != "100" || q.Get("limit") != "25" {
+			t.Errorf("unexpected query: %s", r.URL.RawQuery)
+		}
+		writeOK(t, w, map[string]any{"mounts": []any{}, "next_offset": 125})
+	}))
+	defer closeServer()
+	result, err := client.ListMCPMountsWithOptions(context.Background(), "weather", "current", &ListMCPMountsOptions{
+		TargetURI: "resources/live", Status: "VALID", Offset: 100, Limit: 25,
+	})
+	if err != nil || result["next_offset"] != float64(125) {
+		t.Fatalf("result = %#v, err = %v", result, err)
+	}
+}
+
 func TestRemoveMCPUnmountOption(t *testing.T) {
 	for _, unmount := range []bool{false, true} {
 		t.Run(fmt.Sprint(unmount), func(t *testing.T) {

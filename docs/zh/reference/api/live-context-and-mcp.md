@@ -638,7 +638,7 @@ curl "http://localhost:1933/api/v1/mcps/mounts?mcp=weather&target_uri=viking://r
 ```
 
 **返回字段说明**：`mounts[]`（含本地计算的 `status`/`reason` 及向量索引中的 `tags`）、`total`（返回数）、`matched_total`（本页按 `status` 过滤前的可读数）、`counts`（本页各状态统计）、`next_offset`（下一页偏移量，结束时为 null；过滤后本页可能为空），以及 `root_uris`（查询的工具根目录）。过滤条件无匹配时返回空列表；指定 MCP 已注销时仍可查询其残留挂载。常见错误：`400 INVALID_ARGUMENT`（非法状态值、服务名、工具名或 URI）。
-**SDK**：Python `client.list_mcp_mounts(mcp=..., tool=..., target_uri=..., status=...)` · TypeScript `client.listMCPMounts(mcp, tool, options)` · Go `client.ListMCPMounts(ctx, mcp, tool, targetURI...)`
+**SDK 分页**：Python `client.list_mcp_mounts(mcp, tool, target_uri, offset=offset, limit=limit)` · TypeScript `client.listMCPMounts(mcp, tool, targetUri, { offset, limit })` · Go `client.ListMCPMountsWithOptions(ctx, mcp, tool, &openviking.ListMCPMountsOptions{TargetURI: targetURI, Offset: offset, Limit: limit})`。将返回的 `next_offset` 作为下一次请求的 offset，即使当前页没有挂载也继续翻页，直到 `next_offset` 为 null。
 
 ### 卸载实时上下文节点
 

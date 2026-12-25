@@ -1331,9 +1331,15 @@ class AsyncHTTPClient:
         mcp: Optional[str] = None,
         tool: Optional[str] = None,
         target_uri: Optional[str] = None,
+        *,
+        status: Optional[str] = None,
+        offset: int = 0,
+        limit: int = 100,
     ) -> Dict[str, Any]:
-        """List mounts in both spaces, optionally filtered by node URI or directory."""
-        params: Dict[str, Any] = {}
+        """List one page of mounts; use next_offset to request the following page."""
+        params: Dict[str, Any] = {"offset": offset, "limit": limit}
+        if status is not None:
+            params["status"] = status
         if mcp is not None:
             params["mcp"] = mcp
         if tool is not None:
@@ -3464,13 +3470,20 @@ class SyncHTTPClient:
         mcp: Optional[str] = None,
         tool: Optional[str] = None,
         target_uri: Optional[str] = None,
+        *,
+        status: Optional[str] = None,
+        offset: int = 0,
+        limit: int = 100,
     ) -> Dict[str, Any]:
-        """List mounts in both spaces, optionally filtered by node URI or directory."""
+        """List one page of mounts; use next_offset to request the following page."""
         return run_async(
             self._async_client.list_mcp_mounts(
                 mcp,
                 tool=tool,
                 target_uri=target_uri,
+                status=status,
+                offset=offset,
+                limit=limit,
             )
         )
 

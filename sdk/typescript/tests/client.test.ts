@@ -66,6 +66,31 @@ describe("OpenVikingClient", () => {
     const result: JsonObject = await call(client);
     expect(result).toEqual(expected);
   });
+  it("requests a mount page with the same node and status filters", async () => {
+    const page = { mounts: [], next_offset: 125 };
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok(page));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    const uri = "viking://resources/live";
+    const result = await client.listMCPMounts("weather", "current", uri, {
+      status: "VALID",
+      offset: 100,
+      limit: 25,
+    });
+    const url = new URL(String(fetcher.mock.calls[0]![0]));
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      mcp: "weather",
+      tool: "current",
+      target_uri: uri,
+      status: "VALID",
+      offset: "100",
+      limit: "25",
+    });
+    expect(result).toEqual(page);
+  });
+
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()

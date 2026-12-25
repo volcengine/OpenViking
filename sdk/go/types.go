@@ -181,6 +181,14 @@ type DeleteSkillOptions struct {
 	TargetURI any
 }
 
+// ListMCPMountsOptions filters and paginates mounts. A zero Limit uses the server default.
+type ListMCPMountsOptions struct {
+	TargetURI string
+	Status    string
+	Offset    int
+	Limit     int
+}
+
 // RemoveMCPOptions controls server removal and associated live context cleanup.
 type RemoveMCPOptions struct {
 	TargetURI string

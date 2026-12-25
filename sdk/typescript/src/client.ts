@@ -492,9 +492,10 @@ export class OpenVikingClient {
     mcp?: string,
     tool?: string,
     targetUri?: string,
+    options: { status?: string; offset?: number; limit?: number } = {},
   ): Promise<JsonObject> {
     return this.request("GET", "/api/v1/mcps/mounts", {
-      query: { mcp, tool, target_uri: targetUri },
+      query: { mcp, tool, target_uri: targetUri, ...options },
     });
   }
   /** List resource watches. */
