@@ -1528,7 +1528,7 @@ const workspace = {
       apiKey: 'API key',
       baseUrl: 'Server URL',
       dataApiKey: 'User API key',
-      rootApiKey: 'Root or Admin API Key',
+      rootApiKey: 'Management API key (optional)',
       userApiKey: 'User API Key',
       role: 'Role',
       user: 'User',
