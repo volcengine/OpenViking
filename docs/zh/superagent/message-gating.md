@@ -26,6 +26,7 @@ description: 解析 OpenViking SuperAgent 的群聊消息门控：全量先入�
 | **3. 按群档位分流** | 无以上信号：`all` → `pending`；`smart` → `judge`；`mention` → **`held`** | 仅 `pending`/`judge` 进下一层 |
 
 - `held` 行不唤醒模型、不需写 `decisions`、不触发 Freshness Fence；下次该群唤醒时自动把最多 20 条未处理行（含 `held`）拼入 `[daemon context]`。
+- 同一群或话题连续交流时只补增量。运行时无法可靠上报压缩，或切换会话后在 30 分钟内返回时，历史不足 2 条会用旧消息补齐。首次参与、间隔达到 30 分钟、压缩成功、轮次失败或会话重置后，补齐下限为 5 条。每批只在首条输入附带历史，排除本批直接投递的消息。话题历史不足 5 条时可额外附上根消息。
 
 ### 第二层：等群聊安静后再批量放行（`ReleaseGate`） {#layer-2-release-gate}
 

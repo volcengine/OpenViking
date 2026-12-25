@@ -995,7 +995,7 @@ export function createActivityInspector({
         }
         return h('details', { class: 'act-trace-step' },
           h('summary', {},
-            h('span', { class: 'chip' }, step.row?.title || step.row?.kind || t("事件")),
+            h('span', { class: 'chip' }, step.text || step.row?.title || step.row?.kind || t("事件")),
             h('span', { class: 'act-trace-preview' }, step.row?.summary || ''),
             h('span', { class: 'act-trace-step-right num' }, atStr)),
           h('div', { class: 'act-trace-step-body' }, renderHighlightedJson(h, step.row)));
