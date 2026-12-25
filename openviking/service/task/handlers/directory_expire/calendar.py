@@ -7,12 +7,11 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, AsyncIterator
 
+from openviking.core.namespace import canonical_user_root
 from openviking.server.error_mapping import is_not_found_error
 from openviking.service.task.handlers.directory_expire.targets import (
-    DirectoryTaskTarget,
     TargetStats,
     async_iter_expired_calendar_days,
-    directory_task_roots,
     record_cleanup_failure,
 )
 from openviking.storage.viking_fs import LS_ALL_NODES
@@ -38,14 +37,14 @@ class CalendarCleanup:
     async def collect_roots(self, ctx: "RequestContext") -> list[str]:
         """Return the caller's own events root plus one root per own peer."""
 
-        events, peers = directory_task_roots(ctx, DirectoryTaskTarget.EVENTS)
-        roots = [events]
+        user_root = canonical_user_root(ctx)
+        roots = [f"{user_root}/memories/events"]
 
         async def _peer_child_dirs(uri: str, ctx: "RequestContext") -> AsyncIterator[tuple[str, str]]:
             async for item in self._iter_child_dirs(uri, ctx, single_page=True):
                 yield item
 
-        async for _, peers_uri in _peer_child_dirs(peers, ctx):
+        async for _, peers_uri in _peer_child_dirs(f"{user_root}/peers", ctx):
             roots.append(f"{peers_uri}/memories/events")
         return roots
 

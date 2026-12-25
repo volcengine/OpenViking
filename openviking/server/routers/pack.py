@@ -287,7 +287,7 @@ async def import_ovpack(
     parent = validate_request_viking_uri(
         resolve_path_variables(body.parent), ctx, field_name="parent"
     )
-    ctx.native_for(parent)
+    ctx = ctx.native_for(parent)
     if not body.wait:
         args = body.model_dump(exclude={"wait"}, exclude_none=True)
         args["parent"] = parent
@@ -303,7 +303,7 @@ async def import_ovpack(
             result = await service.pack.import_ovpack_bundle(
                 manifest_resolved.local_path,
                 parent,
-                ctx=ctx.native_for(parent),
+                ctx=ctx,
                 resolve_part=part_resolver,
                 expected_part_count=len(body.part_temp_file_ids),
                 on_conflict=body.on_conflict,
@@ -319,7 +319,7 @@ async def import_ovpack(
         result = await service.pack.import_ovpack(
             resolved.local_path,
             parent,
-            ctx=ctx.native_for(parent),
+            ctx=ctx,
             on_conflict=body.on_conflict,
             vector_mode=body.vector_mode,
         )

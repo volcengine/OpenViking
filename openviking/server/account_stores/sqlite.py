@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -43,49 +44,31 @@ class SQLiteAccountStore(SQLAccountStore):
 
     async def view_sources(self, source_users):
         """Read each source user's live role, groups and lasting identity. Missing ones map to None."""
-        requested = list(dict.fromkeys(source_users))
-        if not requested:
-            return {}
-        found: dict[tuple[str, str], tuple[str, int, set[str]]] = {}
+        sources = list(dict.fromkeys(source_users))
+        statement = text(
+            """
+            SELECT a.account_id, u.user_id, u.role, json_group_array(g.group_id), u.user_pk
+            FROM json_each(:sources) source
+            JOIN ov_accounts a ON a.service_name=:service AND a.deletion_task_id IS NULL
+              AND a.account_id=json_extract(source.value, '$[0]')
+            JOIN ov_accounts_users u ON u.service_name=a.service_name
+              AND u.account_pk=a.account_pk AND u.user_id=json_extract(source.value, '$[1]')
+              AND u.deletion_task_id IS NULL
+            LEFT JOIN ov_accounts_group_members m ON m.service_name=u.service_name
+              AND m.account_pk=u.account_pk AND m.user_pk=u.user_pk
+            LEFT JOIN ov_accounts_groups g ON g.service_name=m.service_name
+              AND g.account_pk=m.account_pk AND g.group_pk=m.group_pk
+            GROUP BY u.user_pk
+            """
+        )
+        params = {"service": self._service_name, "sources": json.dumps(sources)}
         async with self._session_factory() as session:
-            for start in range(0, len(requested), 400):
-                chunk = requested[start : start + 400]
-                params: dict[str, Any] = {"service": self._service_name}
-                values = []
-                for idx, (account, user) in enumerate(chunk):
-                    values.append(f"(:a{idx},:u{idx})")
-                    params[f"a{idx}"], params[f"u{idx}"] = account, user
-                statement = text(
-                    f"""
-                    WITH req(account_id, user_id) AS (VALUES {",".join(values)})
-                    SELECT a.account_id, u.user_id, u.role, u.user_pk, g.group_id
-                    FROM req
-                    JOIN ov_accounts a ON a.service_name=:service AND a.account_id=req.account_id
-                      AND a.deletion_task_id IS NULL
-                    JOIN ov_accounts_users u ON u.service_name=a.service_name
-                      AND u.account_pk=a.account_pk AND u.user_id=req.user_id
-                      AND u.deletion_task_id IS NULL
-                    LEFT JOIN ov_accounts_group_members m ON m.service_name=u.service_name
-                      AND m.account_pk=u.account_pk AND m.user_pk=u.user_pk
-                    LEFT JOIN ov_accounts_groups g ON g.service_name=m.service_name
-                      AND g.account_pk=m.account_pk AND g.group_pk=m.group_pk
-                    """
-                )
-                rows = (await session.execute(statement, params)).all()
-                for account, user, role, user_pk, group in rows:
-                    pair = (account, user)
-                    entry = found.get(pair)
-                    if entry is None:
-                        entry = (role, user_pk, set())
-                        found[pair] = entry
-                    if group is not None:
-                        entry[2].add(group)
-        return {
-            pair: (entry[0], tuple(sorted(entry[2])), entry[1])
-            if (entry := found.get(pair)) is not None
-            else None
-            for pair in requested
+            rows = (await session.execute(statement, params)).all()
+        found = {
+            (account, user): (role, tuple(sorted(filter(None, json.loads(groups)))), user_pk)
+            for account, user, role, groups, user_pk in rows
         }
+        return {source: found.get(source) for source in sources}
 
     def _credential_lookup_candidates(
         self, api_key: str, account_id_hint: str | None, user_id_hint: str | None

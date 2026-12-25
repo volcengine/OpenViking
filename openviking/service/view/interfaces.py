@@ -24,30 +24,17 @@ class Use:
     fixed: bool = False
 
 
-# No directory is read or written.
-NOTHING = Use()
 # The operation checks the directories named by the request or by the stored record.
 REQUESTED = Use()
-MEMORIES = Use(("viking://~/memories",), fixed=True)
-READ_PRIVACY = Use(("viking://~/privacy",), fixed=True)
-WRITE_PRIVACY = Use(("viking://~/privacy",), write=True, fixed=True)
-# A scan also reads the directory in the request, and writes it with fix.
-SCAN_PRIVACY = Use(("viking://~/privacy",))
-READ_SETTINGS = Use(("viking://~/settings",), fixed=True)
-WRITE_SETTINGS = Use(("viking://~/settings",), write=True, fixed=True)
-# Compile only needs every top-level directory in place. It then runs without the view.
-READ_WORKSPACE = Use(("viking://",), fixed=True)
-WRITE_WORKSPACE = Use(("viking://",), write=True, fixed=True)
 # Sessions use sessions, memories, peers and skills together, then run without the view.
 PERSONAL = Use(("viking://~",), write=True, fixed=True)
-# A message can also name an image, which is checked on its own.
-MESSAGES = Use(("viking://~",), write=True)
 # Whole-account or whole-instance operations never run in a view.
 NO_VIEW = None
 
 _HTTP: tuple[tuple[Use | None, dict[str, str]], ...] = (
     (
-        NOTHING,
+        # No directory is read or written.
+        Use(),
         {
             "views": "create list_views get delete",
             "system": "system_status wait_processed",
@@ -87,14 +74,14 @@ _HTTP: tuple[tuple[Use | None, dict[str, str]], ...] = (
         },
     ),
     (
-        MEMORIES,
+        Use(("viking://~/memories",), fixed=True),
         {
             "rules": "search_rules",
             "agent_evolution": "list_experience_trajectories get_experience_outcome_distribution",
         },
     ),
     (
-        READ_PRIVACY,
+        Use(("viking://~/privacy",), fixed=True),
         {
             "privacy_configs": "list_privacy_categories resolve_privacy_reference"
             " list_privacy_tree list_privacy_targets get_privacy_current list_privacy_fields"
@@ -102,25 +89,30 @@ _HTTP: tuple[tuple[Use | None, dict[str, str]], ...] = (
         },
     ),
     (
-        WRITE_PRIVACY,
+        Use(("viking://~/privacy",), write=True, fixed=True),
         {
             "privacy_configs": "seal_privacy_texts delete_privacy_selector delete_privacy_field"
             " upsert_privacy_config patch_privacy_config delete_privacy_config"
             " activate_privacy_version",
         },
     ),
-    (SCAN_PRIVACY, {"privacy_configs": "scan_privacy_configs"}),
-    (READ_SETTINGS, {"user_settings": "get_add_locations"}),
-    (WRITE_SETTINGS, {"user_settings": "patch_add_locations delete_add_locations"}),
+    # A scan also reads the directory in the request, and writes it with fix.
+    (Use(("viking://~/privacy",)), {"privacy_configs": "scan_privacy_configs"}),
+    (Use(("viking://~/settings",), fixed=True), {"user_settings": "get_add_locations"}),
     (
-        READ_WORKSPACE,
+        Use(("viking://~/settings",), write=True, fixed=True),
+        {"user_settings": "patch_add_locations delete_add_locations"},
+    ),
+    (
+        # Compile only needs every top-level directory in place. It then runs without the view.
+        Use(("viking://",), fixed=True),
         {
             "compile": "get_compile_config list_compile_configs list_compile_runs"
             " get_compile_run run_outputs get_submission",
         },
     ),
     (
-        WRITE_WORKSPACE,
+        Use(("viking://",), write=True, fixed=True),
         {
             "compile": "create_compile_task create_compile update_compile_config"
             " compile_embeddings",
@@ -136,7 +128,8 @@ _HTTP: tuple[tuple[Use | None, dict[str, str]], ...] = (
             "stats": "get_session_stats",
         },
     ),
-    (MESSAGES, {"sessions": "add_message batch_add_messages"}),
+    # A message can also name an image, which is checked on its own.
+    (Use(("viking://~",), write=True), {"sessions": "add_message batch_add_messages"}),
     (
         NO_VIEW,
         {
@@ -183,7 +176,6 @@ def check_interface(ctx: RequestContext, name: str) -> None:
         raise PermissionDeniedError(
             "This operation does not support views. Use a client without a selected view"
         )
-    check = ctx.view.require_native if use.write else ctx.view.require_visible
-    check(*(resolve_request_uri(root, ctx) for root in use.roots))
+    ctx.view.require(*(resolve_request_uri(root, ctx) for root in use.roots), write=use.write)
     if use.fixed:
         ctx.view = None

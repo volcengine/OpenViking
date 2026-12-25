@@ -433,9 +433,7 @@ class SearchService:
         request_now = (
             datetime.now(timezone.utc) if events_time_decay_protection is not None else None
         )
-        retriever = HierarchicalRetriever(
-            storage=storage, rerank_config=None if reader_directories else fs.rerank_config
-        )
+        retriever = HierarchicalRetriever(storage=storage, rerank_config=fs.rerank_config)
         typed_query = TypedQuery(
             query=query,
             context_type=None,
@@ -463,28 +461,101 @@ class SearchService:
         get_current_telemetry().set("vector.returned", find_result.total)
         return find_result
 
-    async def _plan_search(
+    @_search_retry_scope
+    @operation(retrieve)
+    async def search(
         self,
-        query,
-        real_ctx,
-        retrieval_targets,
-        session_info,
-        image_url,
-        context_types,
-        *,
-        read_abstract=None,
-    ):
-        """Rewrite the query from the session. A view plans once for all its readers."""
+        query: str,
+        ctx: RequestContext,
+        target_uri: Union[str, List[str]] = "",
+        session: Optional["Session"] = None,
+        limit: int = 10,
+        score_threshold: Optional[float] = None,
+        filter: Optional[Dict] = None,
+        level: Optional[List[int]] = None,
+        image_url: str | list[str] | None = None,
+        events_time_decay_protection: Optional[str] = None,
+        search_type: SearchType = "semantic",
+        context_types: Optional[List[ContextType]] = None,
+        args: Optional[Dict[str, Any]] = None,
+        search_as_item: bool = False,
+        reader_directories: ReaderDirectories | None = None,
+        embed: Any = None,
+        execute: Any = None,
+        read_abstract: Any = None,
+    ) -> Any:
+        """Search with session context.
+
+        Only a view plan passes ``execute``, after authorizing every source. It receives the
+        rewritten queries and runs them on those sources, so the checks of the visible target
+        are skipped here. ``read_abstract`` then describes that target to the query planner.
+        """
+        args = self._validate_options(
+            query=query,
+            search_type=search_type,
+            image_url=image_url,
+            limit=limit,
+            args=args,
+            search_as_item=search_as_item,
+            events_time_decay_protection=events_time_decay_protection,
+        )
+        resolved_image_url = await self._resolve_image_url(image_url, ctx)
+        _validate_query(query, resolved_image_url)
+        if execute is None:
+            _reject_system_targets(target_uri)
+        if events_time_decay_protection is not None:
+            parse_duration_ms(
+                events_time_decay_protection, parameter_name="events_time_decay_protection"
+            )
+        request_now = (
+            datetime.now(timezone.utc) if events_time_decay_protection is not None else None
+        )
+        if execute is None and search_type == "keywords" and not search_as_item:
+            await self.ensure_keywords_search_supported(ctx)
+        fs = self._ensure_initialized()
+        from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever
         from openviking.retrieve.intent_analyzer import IntentAnalyzer
 
-        fs = self._ensure_initialized()
+        session_info = None
+        if (
+            not search_as_item
+            and session is not None
+            and self.is_intent_enabled()
+            and not resolved_image_url
+        ):
+            session_info = await session.get_context_for_search(query)
+
         telemetry = get_current_telemetry()
+        if execute is None:
+            real_ctx, retrieval_targets = self._prepare_targets(fs, ctx, target_uri)
+        else:
+            real_ctx, retrieval_targets = ctx, resolve_retrieval_targets(target_uri, ctx)
+        if search_as_item:
+            return await self._retrieve_items(
+                fs=fs,
+                query=query,
+                ctx=real_ctx,
+                image_url=resolved_image_url,
+                target_directories=retrieval_targets.target_directories,
+                limit=limit,
+                score_threshold=score_threshold,
+                filter=filter,
+                level=level,
+                search_type=search_type,
+                args=args,
+                reader_directories=reader_directories,
+                embed=embed,
+            )
+
         primary_target_uri = retrieval_targets.first_explicit_directory
         session_summary = (
             str(session_info.get("latest_archive_overview") or "") if session_info else ""
         )
         current_messages = session_info.get("current_messages") if session_info else None
         query_plan: Optional[QueryPlan] = None
+        if execute is None:
+            await fs._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
+
         retrieval_config = fs.retrieval_config or RetrievalConfig()
         typed_queries = [
             TypedQuery(
@@ -494,14 +565,16 @@ class SearchService:
                 priority=1,
                 target_directories=retrieval_targets.target_directories,
                 embedding_input=(
-                    build_multimodal_embedding_input(query, image_url) if image_url else None
+                    build_multimodal_embedding_input(query, resolved_image_url)
+                    if resolved_image_url
+                    else None
                 ),
-                image_query=bool(image_url),
+                image_query=bool(resolved_image_url),
             )
         ]
 
         if (
-            not image_url
+            not resolved_image_url
             and retrieval_config.enable_intent
             and (session_summary or current_messages)
         ):
@@ -549,89 +622,10 @@ class SearchService:
                         tq.context_type = context_types[0]
                     elif context_types and tq.context_type not in context_types:
                         tq.context_type = None
-        return typed_queries, query_plan
-
-    @_search_retry_scope
-    @operation(retrieve)
-    async def search(
-        self,
-        query: str,
-        ctx: RequestContext,
-        target_uri: Union[str, List[str]] = "",
-        session: Optional["Session"] = None,
-        limit: int = 10,
-        score_threshold: Optional[float] = None,
-        filter: Optional[Dict] = None,
-        level: Optional[List[int]] = None,
-        image_url: str | list[str] | None = None,
-        events_time_decay_protection: Optional[str] = None,
-        search_type: SearchType = "semantic",
-        context_types: Optional[List[ContextType]] = None,
-        args: Optional[Dict[str, Any]] = None,
-        search_as_item: bool = False,
-        reader_directories: ReaderDirectories | None = None,
-        embed: Any = None,
-    ) -> Any:
-        """Search with session context."""
-        args = self._validate_options(
-            query=query,
-            search_type=search_type,
-            image_url=image_url,
-            limit=limit,
-            args=args,
-            search_as_item=search_as_item,
-            events_time_decay_protection=events_time_decay_protection,
-        )
-        resolved_image_url = await self._resolve_image_url(image_url, ctx)
-        _validate_query(query, resolved_image_url)
-        _reject_system_targets(target_uri)
-        if events_time_decay_protection is not None:
-            parse_duration_ms(
-                events_time_decay_protection, parameter_name="events_time_decay_protection"
-            )
-        request_now = (
-            datetime.now(timezone.utc) if events_time_decay_protection is not None else None
-        )
-        if search_type == "keywords" and not search_as_item:
-            await self.ensure_keywords_search_supported(ctx)
-        fs = self._ensure_initialized()
-        from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever
-
-        session_info = None
-        if (
-            not search_as_item
-            and session is not None
-            and self.is_intent_enabled()
-            and not resolved_image_url
-        ):
-            session_info = await session.get_context_for_search(query)
-
-        telemetry = get_current_telemetry()
-        real_ctx, retrieval_targets = self._prepare_targets(fs, ctx, target_uri)
-        if search_as_item:
-            return await self._retrieve_items(
-                fs=fs,
-                query=query,
-                ctx=real_ctx,
-                image_url=resolved_image_url,
-                target_directories=retrieval_targets.target_directories,
-                limit=limit,
-                score_threshold=score_threshold,
-                filter=filter,
-                level=level,
-                search_type=search_type,
-                args=args,
-                reader_directories=reader_directories,
-                embed=embed,
-            )
-
-        await fs._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
+        if execute is not None:
+            return await execute(typed_queries, query_plan)
         if reader_directories and reader_directories.planned_query:
-            typed_queries, query_plan = [reader_directories.planned_query], None
-        else:
-            typed_queries, query_plan = await self._plan_search(
-                query, real_ctx, retrieval_targets, session_info, resolved_image_url, context_types
-            )
+            typed_queries = [reader_directories.planned_query]
         telemetry.set("search.typed_queries_count", len(typed_queries))
 
         storage = fs._get_vector_store()

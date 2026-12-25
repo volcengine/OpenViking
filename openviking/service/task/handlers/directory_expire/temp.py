@@ -6,12 +6,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from openviking.core.namespace import BUCKET_TEMP_ROOT
 from openviking.server.error_mapping import is_not_found_error
 from openviking.service.task.handlers.directory_expire.bucket import BucketCalendarCleanup
-from openviking.service.task.handlers.directory_expire.targets import (
-    DirectoryTaskTarget,
-    directory_task_roots,
-)
 from openviking.service.task.tracker import get_task_tracker
 from openviking.storage.viking_fs import LS_ALL_NODES
 
@@ -25,8 +22,7 @@ class TempBucketCleanup(BucketCalendarCleanup):
     _scope_label = "Temp bucket"
 
     def _root_uri(self, ctx: "RequestContext") -> str:
-        (root,) = directory_task_roots(ctx, DirectoryTaskTarget.TEMP)
-        return root
+        return f"{BUCKET_TEMP_ROOT}/{ctx.user.user_id}"
 
     async def _should_skip_day(self, day_uri: str, ctx: "RequestContext") -> bool:
         return await self._day_has_active_pack_task(day_uri, ctx)

@@ -10,7 +10,7 @@ from dataclasses import replace
 from fnmatch import fnmatchcase
 
 from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_policy_for_uri
-from openviking.service.view.model import ROOT, contains, path_key
+from openviking.service.view.model import ROOT, contains, parent, path_key
 from openviking.service.view.operations import (
     check_options,
     clip,
@@ -166,8 +166,7 @@ class _MergedListing:
             return True
         if self.by_time:
             return not self.descending
-        name = row["name"]
-        ours, theirs = self._key(path), (name.lower(), name)
+        ours, theirs = self._key(path), self._key(row["name"])
         return ours > theirs if self.descending else ours < theirs
 
     async def _exists(self, path):
@@ -276,15 +275,15 @@ class _MergedListing:
                     # Listing a file returns the file itself. Here it hides behind a view directory.
                     if visible == path or (hidden and contains(hidden, visible)):
                         continue
-                    parent = _parent(visible)
-                    while opened[-1] != parent and not contains(opened[-1], parent):
+                    above = parent(visible)
+                    while opened[-1] != above and not contains(opened[-1], above):
                         for child in added.pop(opened.pop()):
                             async for item in self._add(child):
                                 yield item
                     if self._replaces(visible, row):
                         hidden = visible
                         continue
-                    siblings = added.get(parent, [])
+                    siblings = added.get(above, [])
                     while siblings and siblings[0] != visible and self._precedes(siblings[0], row):
                         async for item in self._add(siblings.pop(0)):
                             yield item
@@ -298,11 +297,6 @@ class _MergedListing:
             for child in added.pop(opened.pop()):
                 async for item in self._add(child):
                     yield item
-
-
-def _parent(path):
-    parent = path.rpartition("/")[0]
-    return ROOT if parent == "viking:/" else parent
 
 
 async def listing(service, native, ctx, *, uri, **opts):
@@ -423,7 +417,13 @@ def _patterns(pattern, prefix):
             yield "/".join(parts[i:])
 
 
+def entry_uri(entry):
+    return entry if isinstance(entry, str) else entry["uri"]
+
+
 async def pattern_search(service, native, ctx, *, uri, **opts):
+    from openviking.storage.viking_fs._ops import _rel_path_sort_key
+
     check_options(
         ctx,
         tags=opts["tags"],
@@ -522,7 +522,7 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
 
             # Drop what inner mounts replace, then refill a page that lost matches.
             def shown(entry):
-                uri = entry if isinstance(entry, str) else entry["uri"]
+                uri = entry_uri(entry)
                 return not (
                     inner
                     and table.hides(mount, uri)
@@ -544,19 +544,13 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
         try:
             result = await fetch()
             if suffixes:
-                from openviking.storage.viking_fs._ops import _rel_path_sort_key
-
                 # Each suffix needs the same top k: overlapping hits only consume
                 # a slot once, after merging this mount in native traversal order.
                 matches = list(result[key])
                 for pattern in suffixes:
                     options["pattern"] = pattern
                     matches.extend((await fetch())[key])
-                matches.sort(
-                    key=lambda m: _rel_path_sort_key(
-                        m if isinstance(m, str) else m["uri"], bound.uri
-                    )
-                )
+                matches.sort(key=lambda m: _rel_path_sort_key(entry_uri(m), bound.uri))
                 result = {key: matches}
         except InvalidArgumentError as exc:
             if not one and exc.details.get("resource") == bound.uri:
@@ -579,10 +573,9 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
         _, parts = cluster
         if len(parts) == 1:
             return await search(parts[0])
-        from openviking.storage.viking_fs._ops import _rel_path_sort_key
 
         def order(entry):
-            return _rel_path_sort_key(entry if isinstance(entry, str) else entry["uri"], start)
+            return _rel_path_sort_key(entry_uri(entry), start)
 
         matches = {}
 
@@ -600,8 +593,7 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
         ):
             for result in group:
                 for entry in result[key]:
-                    uri = entry if isinstance(entry, str) else entry["uri"]
-                    matches.setdefault(path_key(uri), entry)
+                    matches.setdefault(path_key(entry_uri(entry)), entry)
         return {key: sorted(matches.values(), key=order)}
 
     async def each():
@@ -621,12 +613,8 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
                     if flag in result:
                         stats[flag] = stats.get(flag) or result[flag]
             for entry in result[key]:
-                identity = (
-                    path_key(entry)
-                    if isinstance(entry, str)
-                    else (path_key(entry["uri"]), entry.get("line"))
-                )
-                hits.setdefault(identity, entry)
+                line = None if isinstance(entry, str) else entry.get("line")
+                hits.setdefault((path_key(entry_uri(entry)), line), entry)
     page = list(hits.values())[: limit if limit and limit > 0 else None]
     if grep:
         if not stats and (limit is None or limit > 0):

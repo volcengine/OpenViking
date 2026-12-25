@@ -37,7 +37,7 @@ import httpx
 
 from ._utils import run_async
 from .actor_peer import _request_actor_peer_headers
-from .config import INHERIT_VIEW, _InheritView, resolve_client_config, validate_view
+from .config import INHERIT_VIEW, resolve_client_config, validate_view
 from .errors import (
     AbortedError,
     AlreadyExistsError,
@@ -371,7 +371,7 @@ class AsyncHTTPClient:
         ldap_password: Optional[str] = None,
         # OIDC parameters
         oidc_token: Optional[str] = None,
-        view: str | None | _InheritView = INHERIT_VIEW,
+        view: Optional[str] = INHERIT_VIEW,
     ):
         if actor_peer_id and agent_id:
             raise ValueError("actor_peer_id cannot be used with agent_id")
@@ -623,7 +623,7 @@ class AsyncHTTPClient:
         return await self._send_http_request(method, url, retry_headers, request_kwargs)
 
     def with_options(
-        self, *, request_id: Optional[str] = None, view: str | None | _InheritView = INHERIT_VIEW
+        self, *, request_id: Optional[str] = None, view: Optional[str] = INHERIT_VIEW
     ) -> "AsyncHTTPClient":
         """Return a request-scoped view that shares this client's HTTP connection pool.
 
@@ -3232,7 +3232,7 @@ class SyncHTTPClient:
         self._initialized = False
 
     def with_options(
-        self, *, request_id: Optional[str] = None, view: str | None | _InheritView = INHERIT_VIEW
+        self, *, request_id: Optional[str] = None, view: Optional[str] = INHERIT_VIEW
     ) -> "SyncHTTPClient":
         """Return a request-scoped view that shares this client's HTTP connection pool."""
         scoped = object.__new__(type(self))

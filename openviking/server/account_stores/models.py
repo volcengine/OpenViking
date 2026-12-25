@@ -209,21 +209,19 @@ class GroupSummary(TypedDict):
 class AuthSnapshot(TypedDict):
     """Verified account identity and authorization state from one storage read."""
 
-    user_pk: NotRequired[int]
-
     account_id: str
     user_id: str
     role: str
     group_ids: tuple[str, ...]
+    user_pk: NotRequired[int]
 
 
 class TrustedAuthSnapshot(TypedDict):
     """Current local authorization state for a gateway-asserted identity."""
-
-    user_pk: NotRequired[int | None]
 
     account_id: str
     user_id: str
     user: UserSummary | None
     group_ids: tuple[str, ...]
     deletion: DeletionRecord | None
+    user_pk: NotRequired[int | None]

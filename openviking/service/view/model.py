@@ -57,17 +57,24 @@ class ViewDefinition(BaseModel):
     mounts: list[MountSpec] = Field(alias="Mounts")
 
 
-@contextmanager
-def mount_errors(index: int, field: str = ""):
+def at_mount(index: int, field: str, exc: OpenVikingError) -> OpenVikingError:
     """Point an error at the mount and field that caused it."""
-    place = f"Mounts[{index}]" + (f".{field}" if field else "")
+    exc.message = f"Mounts[{index}].{field}: {exc.message}"
+    exc.args = (exc.message,)
+    exc.details = {**exc.details, "mount": index, "field": field}
+    return exc
+
+
+def mount_error(index: int, field: str, message: str) -> OpenVikingError:
+    return at_mount(index, field, InvalidArgumentError(message))
+
+
+@contextmanager
+def mount_errors(index: int, field: str):
     try:
         yield
     except OpenVikingError as exc:
-        exc.message = f"{place}: {exc.message}"
-        exc.args = (exc.message,)
-        exc.details = {**exc.details, "mount": index, **({"field": field} if field else {})}
-        raise
+        raise at_mount(index, field, exc)
 
 
 def _mount_uri(uri: str, ctx: RequestContext) -> str:
@@ -118,39 +125,39 @@ def normalize_mount(spec: MountSpec, ctx: RequestContext, index: int) -> MountSp
     spec = MountSpec(From=source, To=target, Account=account, Access=spec.access)
     if ROOT in (source, target):
         if source != target:
-            with mount_errors(index, "To"):
-                raise InvalidArgumentError(f"Mount {ROOT} only at {ROOT}")
+            raise mount_error(index, "To", f"Mount {ROOT} only at {ROOT}")
         if account != ctx.account_id:
-            with mount_errors(index, "Account"):
-                raise InvalidArgumentError(f"Only your own {ROOT} can be mounted")
+            raise mount_error(index, "Account", f"Only your own {ROOT} can be mounted")
         return spec
     subscribed = source_user(spec, ctx.account_id, ctx.user.user_id)
     personal = f"{canonical_user_root(ctx)}/resources/"
     in_resources = target.startswith((f"{ROOT}resources/", personal))
     if subscribed:
         if explicit and spec.access != "ro":
-            with mount_errors(index, "Access"):
-                raise InvalidArgumentError("Another user's directory is read-only. Use ro")
+            message = "Another user's directory is read-only. Use ro"
+            raise mount_error(index, "Access", message)
         spec = spec.model_copy(update={"access": "ro"})
         if subscribed[1] is None and uri_parts(source)[0] != "resources":
-            with mount_errors(index, "From"):
-                raise PermissionDeniedError(
-                    "Only viking://resources of another account can be mounted"
-                )
+            error = PermissionDeniedError(
+                "Only viking://resources of another account can be mounted"
+            )
+            raise at_mount(index, "From", error)
         if not in_resources:
-            with mount_errors(index, "To"):
-                raise InvalidArgumentError(
-                    f"Mount another user's directory under viking://resources/ or {personal}, "
-                    f"not at {target}"
-                )
+            raise mount_error(
+                index,
+                "To",
+                f"Mount another user's directory under viking://resources/ or {personal}, "
+                f"not at {target}",
+            )
     elif source != target and not (
         in_resources and (contains(f"{ROOT}resources", source) or contains(personal, source))
     ):
-        with mount_errors(index, "To"):
-            raise InvalidArgumentError(
-                f"Set To to {source} to keep the directory at its original path. Only resource "
-                f"directories can move, and only to viking://resources/ or {personal}"
-            )
+        raise mount_error(
+            index,
+            "To",
+            f"Set To to {source} to keep the directory at its original path. Only resource "
+            f"directories can move, and only to viking://resources/ or {personal}",
+        )
     return spec
 
 
@@ -183,6 +190,11 @@ def path_key(uri: str) -> str:
     if not uri.startswith(ROOT) or uri == ROOT:
         return uri
     return ROOT + "/".join(part for part in uri[len(ROOT) :].split("/") if part)
+
+
+def parent(path: str) -> str:
+    above = path.rpartition("/")[0]
+    return ROOT if above == "viking:/" else above
 
 
 def contains(root: str, uri: str) -> bool:
@@ -236,53 +248,48 @@ class MountTable:
     children: Mapping[str, tuple[str, ...]]
 
     @classmethod
-    def compile(cls, name: str, mounts: list[tuple[int, Mount]]):
-        """Build the table. Each mount carries its place in the definition for errors."""
-        table: dict[str, Mount] = {}
-        indexes = {}
-        children: dict[str, dict[str, None]] = {ROOT: {}}
-        for index, mount in mounts:
-            if mount.target in table:
-                with mount_errors(index, "To"):
-                    raise InvalidArgumentError(
-                        f"{mount.target} is already used by Mounts[{indexes[mount.target]}]"
-                    )
-            table[mount.target], indexes[mount.target] = mount, index
-        for index, mount in mounts:
-            path = mount.target
-            while path != ROOT:
-                child, path = path, path.rpartition("/")[0]
-                path = ROOT if path == "viking:/" else path
-                children.setdefault(path, {})[child] = None
-                outer = table.get(path)
-                if outer and (mount.in_place or not outer.in_place):
-                    with mount_errors(index, "To"):
-                        raise InvalidArgumentError(
-                            f"{mount.target} is inside {path} of Mounts[{indexes[path]}]. Only a "
-                            "moved directory or another user's directory can be placed inside a "
-                            "directory mounted at its original path"
-                        )
-        return cls(
-            name,
-            MappingProxyType(table),
-            MappingProxyType({p: tuple(sorted(v)) for p, v in children.items()}),
-        )
-
-    @classmethod
     def load(cls, definition: dict, grantors: list[dict], account: str, user: str):
-        """Build the table from a stored definition without validating it again."""
+        """Build the table from a definition whose mounts were already normalized."""
         grants = {}
         for item in grantors:
             admin = item["account"] != account
             grants[item["account"], None if admin else item["user"]] = Grant(**item, admin=admin)
-        mounts = []
+        table: dict[str, Mount] = {}
+        # Each mount carries its place in the definition for errors.
+        indexes: dict[str, int] = {}
         for index, mount in enumerate(definition["Mounts"]):
             spec = MountSpec.model_construct(source=mount["From"], account=mount["Account"])
             owner = source_user(spec, account, user)
             grant = grants[owner] if owner else None
             for source, target in zip(expand(mount["From"]), expand(mount["To"]), strict=True):
-                mounts.append((index, Mount(source, target, mount["Access"], grant)))
-        return cls.compile(definition["Name"], mounts)
+                if target in table:
+                    raise mount_error(
+                        index,
+                        "To",
+                        f"{target} is already used by Mounts[{indexes[target]}]",
+                    )
+                table[target] = Mount(source, target, mount["Access"], grant)
+                indexes[target] = index
+        children: dict[str, dict[str, None]] = {ROOT: {}}
+        for target, mount in table.items():
+            path = target
+            while path != ROOT:
+                child, path = path, parent(path)
+                children.setdefault(path, {})[child] = None
+                outer = table.get(path)
+                if outer and (mount.in_place or not outer.in_place):
+                    raise mount_error(
+                        indexes[target],
+                        "To",
+                        f"{target} is inside {path} of Mounts[{indexes[path]}]. Only a moved "
+                        "directory or another user's directory can be placed inside a directory "
+                        "mounted at its original path",
+                    )
+        return cls(
+            definition["Name"],
+            MappingProxyType(table),
+            MappingProxyType({p: tuple(sorted(v)) for p, v in children.items()}),
+        )
 
     def lookup(self, uri: str) -> Mount | None:
         """Return the innermost mount, or None for a directory that only holds mounts."""
@@ -291,7 +298,7 @@ class MountTable:
             mount = self.mounts.get(path)
             if mount is not None:
                 return mount
-            path = path.rpartition("/")[0]
+            path = parent(path)
         if key in self.children:
             return None
         raise PermissionDeniedError("Path is outside the selected view", resource=uri)
@@ -411,13 +418,14 @@ class RequestView:
             return f"{mount.target} is mounted with Access: ro"
         return ""
 
-    def require(self, uris, *, write: bool):
+    def _gaps(self, uris, *, write: bool) -> dict[str, str]:
+        # The whole workspace needs every top-level directory.
+        paths = [path for uri in uris for path in expand(ROOT if path_key(uri) == ROOT else uri)]
+        return {path: gap for path in paths if (gap := self._gap(path, write=write))}
+
+    def require(self, *uris: str, write: bool = False):
         """Require the owner's directories at their original paths. Name every missing one."""
-        paths = []
-        for uri in uris:
-            # The whole workspace needs every top-level directory.
-            paths += expand(ROOT if path_key(uri) == ROOT else uri)
-        missing = {path: gap for path in paths if (gap := self._gap(path, write=write))}
+        missing = self._gaps(uris, write=write)
         if not missing:
             return
         first, reason = next(iter(missing.items()))
@@ -428,44 +436,24 @@ class RequestView:
         error.details["missing"] = list(missing)
         raise error
 
+    def covers(self, *uris: str, write: bool = False) -> bool:
+        return not self._gaps(uris, write=write)
+
     def plain(self, uri: str) -> bool:
         """Whether a directory is the owner's at its original path, with no mount inside."""
         return self.covers(uri) and path_key(uri) not in self.table.children
 
-    def require_native(self, *uris: str):
-        """Require the owner's directories at their original paths, writable."""
-        self.require(uris, write=True)
-
-    def require_visible(self, *uris: str):
-        """Require the owner's directories at their original paths, writable or not."""
-        self.require(uris, write=False)
-
-    def covers(self, *uris: str, write: bool = False) -> bool:
-        try:
-            self.require(uris, write=write)
-        except PermissionDeniedError:
-            return False
-        return True
-
     async def preload_source_users(self, grants) -> None:
-        missing = list(
-            dict.fromkeys(
-                grant.source_user
-                for grant in grants
-                if grant is not None and grant.source_user not in self._source_users
-            )
-        )
+        users = dict.fromkeys(grant.source_user for grant in grants if grant)
+        missing = [user for user in users if user not in self._source_users]
         if len(missing) <= 1:
             return
-        batch = getattr(self.manager, "view_sources", None)
-        if batch is None:
-            return
         try:
-            snapshots = await batch(missing)
+            snapshots = await self.manager.view_sources(missing)
         except Exception:
             # Each grant is then read on its own when it is first used.
             return
-        self._source_users.update((key, snapshots.get(key)) for key in missing)
+        self._source_users.update(snapshots)
 
     async def _source_user(self, grant: Grant, ctx: RequestContext) -> RequestContext:
         key = grant.source_user

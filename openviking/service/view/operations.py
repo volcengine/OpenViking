@@ -12,7 +12,10 @@ from urllib.parse import unquote
 
 from openviking.core.namespace import canonical_user_root
 from openviking.service.view.model import ROOT, Mount, contains, path_key
-from openviking.storage.abstract_overview import rewrite_viking_uri_references
+from openviking.storage.abstract_overview import (
+    is_abstract_overview_uri,
+    rewrite_viking_uri_references,
+)
 from openviking.storage.vector_ids import is_vector_record_id
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
 
@@ -122,7 +125,11 @@ def project(entry, mount: Mount, *, display_root=None):
         result["uri"] = mount.project(entry["uri"], display_root=display_root)
         if path_key(entry["uri"]) == mount.source and "name" in entry:
             result["name"] = mount.target.rsplit("/", 1)[-1]
-    if not mount.in_place and is_summary(entry.get("uri") or "") and "content" in entry:
+    if (
+        not mount.in_place
+        and is_abstract_overview_uri(entry.get("uri") or "")
+        and "content" in entry
+    ):
         # A grep match. Each line is projected alone, so line numbers stay as they are.
         for line in (result, *result.get("before_context", ()), *result.get("after_context", ())):
             line["content"] = rewrite_viking_uri_references(
@@ -156,10 +163,12 @@ async def read(service, native, ctx, *, uri, **options):
         # The read still reports a missing file or a rejected source.
         result = await native(uri=bound.uri, ctx=bound.ctx, **options)
         return replace(result, content="") if options.get("with_meta") else result[:0]
-    if not is_summary(bound.uri) or (
+    if not is_abstract_overview_uri(bound.uri) or (
         bound.mount.in_place and bound.mount.target not in table.children
     ):
         return await native(uri=bound.uri, ctx=bound.ctx, **options)
+
+    from openviking.storage.viking_fs._ops import _slice_read_text
 
     # A page may start below the navigation heading. Project before slicing.
     offset, limit = options.get("offset", 0), options.get("limit", -1)
@@ -169,9 +178,7 @@ async def read(service, native, ctx, *, uri, **options):
         text = result.decode(errors="surrogateescape")
         return summary_text(text, bound.mount, table).encode(errors="surrogateescape")
     text = summary_text(result.content if options["with_meta"] else result, bound.mount, table)
-    if offset or limit != -1:
-        lines = text.splitlines(keepends=True)
-        text = "".join(lines[offset:] if limit == -1 else lines[offset : offset + limit])
+    text = _slice_read_text(text, offset, limit)
     return replace(result, content=text) if options["with_meta"] else text
 
 
@@ -201,30 +208,14 @@ async def write(service, native, ctx, *, uri, **options):
     bound = await ctx.view.bind(uri, ctx, write=True)
     if options["acl"] is not None:
         ctx.native_for(uri)
-    commit = options.get("commit_content")
-    if commit is None and options["use_snapshot"]:
-        commit = partial(service._snapshot_write, ctx=bound.ctx)
-
-    async def guarded(uris, *, lease_ref, write):
-        await service.ensure_write_access(bound.uri, bound.ctx)
-        if commit:
-            return await commit(uris, lease_ref=lease_ref, write=write)
-        return await write()
-
-    result = await native(uri=bound.uri, ctx=bound.ctx, **{**options, "commit_content": guarded})
-    if bound.mount.native:
-        return result
-    return project(result, bound.mount)
+    result = await native(uri=bound.uri, ctx=bound.ctx, **options)
+    return result if bound.mount.native else project(result, bound.mount)
 
 
 def clip(text, limit):
     if text is None or limit is None or len(text) <= limit:
         return text
     return "." * limit if limit <= 3 else text[: limit - 3] + "..."
-
-
-def is_summary(uri):
-    return uri.endswith(("/.overview.md", "/.abstract.md"))
 
 
 def summary_text(value, mount, table, limit=None):
@@ -278,7 +269,7 @@ def check_task_record(ctx, task):
             roots = directory_task_roots(ctx, task.meta.get("target"), scope)
         except InvalidArgumentError as exc:
             raise PermissionDeniedError("Unknown directory task target") from exc
-        ctx.view.require_visible(*roots)
+        ctx.view.require(*roots)
         return
     # An import without a resolved target records its parent directory.
     uri = task.resource_id or task.meta.get("parent")
@@ -294,19 +285,31 @@ def check_task_record(ctx, task):
         uri = task.meta.get("parent")
     # Older records may name no target. Only the whole workspace covers those.
     known = isinstance(uri, str) and uri.startswith(ROOT)
-    ctx.view.require_visible(uri if known else ROOT)
+    ctx.view.require(uri if known else ROOT)
 
 
-async def visible_page(fetch, visible, limit, cursor):
-    """Fill a page with visible rows. Return a cursor only when another one follows."""
-    items, resume = [], None
-    while True:
-        rows, cursor = await fetch(cursor, limit - len(items) or 100)
-        shown = [row for row in rows if visible(row)]
-        if len(items) == limit and shown:
-            return items, resume
-        items += shown
-        if cursor is None:
-            return items, None
-        if len(items) == limit and resume is None:
-            resume = cursor
+async def check_ingest(ctx, *, to="", parent="", skill=False, list_only=False):
+    """Resolve an implicit destination before opening uploads, signing or scheduling."""
+    if ctx.view is None or list_only:
+        return
+    from openviking.server.dependencies import get_server_config, get_service
+    from openviking.server.user_config import (
+        effective_resource_add_target,
+        effective_skill_add_target,
+    )
+
+    # Load the caller's add-target preference under their original identity.
+    target = to or parent
+    if not target:
+        resolve = effective_skill_add_target if skill else effective_resource_add_target
+        target = await resolve(
+            viking_fs=get_service().viking_fs,
+            ctx=replace(ctx, view=None),
+            server_config=get_server_config(),
+        )
+    if skill:
+        from openviking.utils.skill_processor import SkillProcessor
+
+        target = SkillProcessor._resolve_skill_root_uri(ctx, target)
+    ctx.native_for(target or "viking://resources", *([parent] if to and parent else []))
+    return target

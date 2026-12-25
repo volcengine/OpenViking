@@ -29,12 +29,10 @@ from openviking_cli.retrieve import ContextType, FindResult
 
 def distinct_paths(routes):
     """Keep the first request spelling of each visible directory."""
-    seen = set()
+    seen = {}
     for mount, path in routes:
-        key = path_key(path)
-        if key not in seen:
-            seen.add(key)
-            yield mount, path
+        seen.setdefault(path_key(path), (mount, path))
+    return seen.values()
 
 
 def scopes(ctx, targets):
@@ -89,7 +87,7 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
     opts["embed"] = ctx.view.embed
     targets, full_default = search_targets(ctx, target_uri)
     table = ctx.view.table
-    paths = list(distinct_paths(scopes(ctx, targets)))
+    paths = distinct_paths(scopes(ctx, targets))
     paths = [(m, p) for m, p in paths if m.grant is None or m.grant not in ctx.view.skipped]
     fs = service._ensure_initialized()
     if opts["image_url"]:
@@ -135,39 +133,26 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
     for mount, path in paths:
         # A moved directory may show what an inner mount hides at the original path.
         readers.setdefault((mount.grant, mount.in_place), []).append((mount, path))
-    session = opts.get("session")
-    session_info = None
-    if (
-        session is not None
-        and service.is_intent_enabled()
-        and not opts["image_url"]
-        and not opts["search_as_item"]
-    ):
-        session_info = await session.get_context_for_search(opts["query"])
-        opts["session"] = None
 
     async def prepare(routes):
-        grant = routes[0][0].grant
-        try:
-            return await prepare_source(routes)
-        except (PermissionDeniedError, NotFoundError):
-            if grant:
-                ctx.view.skipped.add(grant)
-            raise
-
-    async def prepare_source(routes):
-        source_ctx = (await ctx.view.bind(routes[0][1], ctx)).ctx
+        mount, path = routes[0]
         sources = {}
-        for mount, path in routes:
-            source = mount.source_uri(path)
-            if source == ROOT + "user":
-                source = canonical_user_root(source_ctx)
-            sources.setdefault(path_key(source), []).append(mount)
-        target = list(sources)
-        if full_default and all(m.in_place for m, _ in routes):
-            target = ""
-        resolved = resolve_retrieval_targets(target, source_ctx)
-        await fs._ensure_retrieval_scope(resolved.target_directories, source_ctx)
+        try:
+            source_ctx = (await ctx.view.bind(path, ctx)).ctx
+            for mount, path in routes:
+                source = mount.source_uri(path)
+                if source == ROOT + "user":
+                    source = canonical_user_root(source_ctx)
+                sources.setdefault(path_key(source), []).append(mount)
+            target = list(sources)
+            if full_default and all(m.in_place for m, _ in routes):
+                target = ""
+            resolved = resolve_retrieval_targets(target, source_ctx)
+            await fs._ensure_retrieval_scope(resolved.target_directories, source_ctx)
+        except (PermissionDeniedError, NotFoundError):
+            if mount.grant:
+                ctx.view.skipped.add(mount.grant)
+            raise
         inside = [uri for _, path in routes for uri in hidden.get(path, ())]
         return source_ctx, target, resolved, sources, inside
 
@@ -176,18 +161,6 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
     prepared = []
     for start in range(0, len(jobs), 8):
         prepared += await window(jobs[start : start + 8], prepare)
-    queries, query_plan = [None], None
-    if session_info:
-        # As without a view, the owner's planner rewrites the owner's query once.
-        queries, query_plan = await service._plan_search(
-            opts["query"],
-            replace(ctx, view=None),
-            named,
-            session_info,
-            opts["image_url"],
-            opts["context_types"],
-            read_abstract=lambda uri, **_: summary(service, fs.abstract, ctx, uri=uri),
-        )
     accounts = {}
     for branch in prepared:
         source_ctx, target = branch[:2]
@@ -205,109 +178,133 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
         threshold = opts["score_threshold"]
         opts["score_threshold"] = float("-inf")
 
-    # Each rewritten query keeps its own candidates, rerank and limit, as without a view.
-    best = [{} for _ in queries]
-    details = [None for _ in queries]
-    searched = []
-    calls, results = [], []
-    for branches in accounts.values():
-        source_ctx, target, _, _, inside = branches[0]
-        directories = tuple(
-            # Without an explicit target the reader's own defaults still apply.
-            (c, resolved.target_directories, inside)
-            for c, _, resolved, _, inside in branches
-        )
-        for query in queries:
-            combined = len(branches) > 1 or rerank or query or inside
-            combined = ReaderDirectories(directories, query) if combined else None
-            calls.append(dict(opts, ctx=source_ctx, target_uri=target, reader_directories=combined))
-    for start in range(0, len(calls), WINDOW_SIZE):
-        # Accounts search side by side. The first account that fails decides the error.
-        results += await window(calls[start : start + WINDOW_SIZE], lambda call: native(**call))
-    for branches in accounts.values():
-        answers, results = results[: len(queries)], results[len(queries) :]
-        traced = any(result.query_results for result in answers)
-        projections = {}
-        for _, _, resolved, sources, _ in branches:
-            matched = {}
-            if traced:
-                for d in resolved.target_directories:
-                    ancestor = path_key(d)
-                    while ancestor.startswith(ROOT) and ancestor != ROOT:
-                        if ancestor in sources:
-                            matched.setdefault(ancestor, []).append(d)
-                        ancestor = ancestor.rpartition("/")[0]
-            for source, mounts in sources.items():
-                projections.setdefault(source, []).extend(mounts)
-                if traced:
-                    dirs = (
-                        resolved.target_directories if source == ROOT else matched.get(source, ())
-                    )
-                    searched.extend(m.project(d) for d in dirs for m in mounts)
-        for index, result in enumerate(answers):
-            for detail in result.query_results or ():
-                details[index] = details[index] or detail
-            for category in ("memories", "resources", "skills"):
-                for hit in getattr(result, category):
-                    source = path_key(hit.uri)
-                    while source.startswith(ROOT) and source != ROOT:
-                        for mount in projections.get(source, ()):
-                            if mount.in_place and table.hides(mount, hit.uri):
-                                continue
-                            visible = mount.project(hit.uri)
-                            key = path_key(visible)
-                            known = best[index].get(key)
-                            if known is None or known[1].score < hit.score:
-                                best[index][key] = (
-                                    category,
-                                    replace(
-                                        hit,
-                                        uri=visible,
-                                        abstract=summary_text(hit.abstract, mount, table),
-                                        overview=summary_text(hit.overview, mount, table),
-                                    ),
-                                )
-                        source = source.rpartition("/")[0]
-
-    async def rank(index):
-        ranked = sorted(best[index].values(), key=lambda pair: -pair[1].score)
-        if not rerank or not ranked:
-            return ranked[:limit]
-        candidates = ranked[: opts["limit"]]
-        scores = await rerank.score(
-            queries[index].query if queries[index] else opts["query"],
-            [h.abstract or "" for _, h in candidates],
-            [h.score for _, h in candidates],
-        )
-        ranked = []
-        for (category, hit), score, used in zip(
-            candidates, scores.scores, scores.reranked, strict=True
-        ):
-            cutoff = threshold if threshold is not None else (rerank.threshold if used else 0)
-            if score > cutoff:
-                ranked.append((category, replace(hit, score=score)))
-        return sorted(ranked, key=lambda pair: -pair[1].score)[:limit]
-
-    buckets = {"memories": [], "resources": [], "skills": []}
-    order = {path_key(path): place for place, (_, path) in enumerate(paths)}
-    searched = sorted(dict.fromkeys(searched), key=lambda uri: order.get(path_key(uri), len(order)))
-    for index, ranked in enumerate(await window(range(len(queries)), rank)):
-        if not ctx.view.recalling:
-            ranked = [
-                (kind, replace(h, abstract="", overview="") if table.unnamed(h.uri) else h)
-                for kind, h in ranked
-            ]
-        for category, hit in ranked:
-            buckets[category].append(hit)
-        if details[index]:
-            details[index] = replace(
-                details[index],
-                searched_directories=searched,
-                matched_contexts=[hit for _, hit in ranked],
+    async def execute(queries, query_plan):
+        # Each rewritten query keeps its own candidates, rerank and limit, as without a view.
+        best = [{} for _ in queries]
+        details = [None for _ in queries]
+        searched = []
+        calls, results = [], []
+        for branches in accounts.values():
+            source_ctx, target, _, _, inside = branches[0]
+            directories = tuple(
+                # Without an explicit target the reader's own defaults still apply.
+                (c, resolved.target_directories, inside)
+                for c, _, resolved, _, inside in branches
             )
-    return FindResult(
-        **buckets, query_plan=query_plan, query_results=list(filter(None, details)) or None
-    )
+            for query in queries:
+                combined = len(branches) > 1 or rerank or query or inside
+                combined = ReaderDirectories(directories, query) if combined else None
+                calls.append(
+                    dict(opts, ctx=source_ctx, target_uri=target, reader_directories=combined)
+                )
+        for start in range(0, len(calls), WINDOW_SIZE):
+            # Accounts search side by side. The first account that fails decides the error.
+            results += await window(calls[start : start + WINDOW_SIZE], lambda call: native(**call))
+        for branches in accounts.values():
+            answers, results = results[: len(queries)], results[len(queries) :]
+            traced = any(result.query_results for result in answers)
+            projections = {}
+            for _, _, resolved, sources, _ in branches:
+                matched = {}
+                if traced:
+                    for d in resolved.target_directories:
+                        ancestor = path_key(d)
+                        while ancestor.startswith(ROOT) and ancestor != ROOT:
+                            if ancestor in sources:
+                                matched.setdefault(ancestor, []).append(d)
+                            ancestor = ancestor.rpartition("/")[0]
+                for source, mounts in sources.items():
+                    projections.setdefault(source, []).extend(mounts)
+                    if traced:
+                        dirs = (
+                            resolved.target_directories
+                            if source == ROOT
+                            else matched.get(source, ())
+                        )
+                        searched.extend(m.project(d) for d in dirs for m in mounts)
+            for index, result in enumerate(answers):
+                for detail in result.query_results or ():
+                    details[index] = details[index] or detail
+                for category in ("memories", "resources", "skills"):
+                    for hit in getattr(result, category):
+                        source = path_key(hit.uri)
+                        while source.startswith(ROOT) and source != ROOT:
+                            for mount in projections.get(source, ()):
+                                if mount.in_place and table.hides(mount, hit.uri):
+                                    continue
+                                visible = mount.project(hit.uri)
+                                key = path_key(visible)
+                                known = best[index].get(key)
+                                if known is None or known[1].score < hit.score:
+                                    best[index][key] = (
+                                        category,
+                                        replace(
+                                            hit,
+                                            uri=visible,
+                                            abstract=summary_text(hit.abstract, mount, table),
+                                            overview=summary_text(hit.overview, mount, table),
+                                        ),
+                                    )
+                            source = source.rpartition("/")[0]
+
+        async def rank(index):
+            ranked = sorted(best[index].values(), key=lambda pair: -pair[1].score)
+            if not rerank or not ranked:
+                return ranked[:limit]
+            candidates = ranked[: opts["limit"]]
+            scores = await rerank.score(
+                queries[index].query if queries[index] else opts["query"],
+                [h.abstract or "" for _, h in candidates],
+                [h.score for _, h in candidates],
+            )
+            ranked = []
+            for (category, hit), score, used in zip(
+                candidates, scores.scores, scores.reranked, strict=True
+            ):
+                cutoff = threshold if threshold is not None else (rerank.threshold if used else 0)
+                if score > cutoff:
+                    ranked.append((category, replace(hit, score=score)))
+            return sorted(ranked, key=lambda pair: -pair[1].score)[:limit]
+
+        buckets = {"memories": [], "resources": [], "skills": []}
+        order = {path_key(path): place for place, (_, path) in enumerate(paths)}
+        searched = sorted(
+            dict.fromkeys(searched), key=lambda uri: order.get(path_key(uri), len(order))
+        )
+        for index, ranked in enumerate(await window(range(len(queries)), rank)):
+            if not ctx.view.recalling:
+                ranked = [
+                    (kind, replace(h, abstract="", overview="") if table.unnamed(h.uri) else h)
+                    for kind, h in ranked
+                ]
+            for category, hit in ranked:
+                buckets[category].append(hit)
+            if details[index]:
+                details[index] = replace(
+                    details[index],
+                    searched_directories=searched,
+                    matched_contexts=[hit for _, hit in ranked],
+                )
+        return FindResult(
+            **buckets, query_plan=query_plan, query_results=list(filter(None, details)) or None
+        )
+
+    if (
+        opts.get("session") is None
+        or not service.is_intent_enabled()
+        or opts["image_url"]
+        or opts["search_as_item"]
+    ):
+        return await execute([None], None)
+
+    async def describe(uri, **_):
+        return await summary(service, fs.abstract, ctx, uri=uri)
+
+    # As without a view, the owner's planner rewrites the owner's query once.
+    planning = dict(opts, execute=execute, read_abstract=describe)
+    opts["session"] = None
+    owner = replace(ctx, view=None)
+    return await native(ctx=owner, target_uri=target_uri, **planning)
 
 
 def recall_targets(ctx, target_uri):

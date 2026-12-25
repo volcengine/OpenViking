@@ -47,20 +47,6 @@ class ViewStore:
                  USING (service_name, account_pk) WHERE u.service_name=?
                  AND a.deletion_task_id IS NULL AND u.deletion_task_id IS NULL"""
 
-    def owner(self, account, user):
-        with self._lock:
-            row = (
-                self._connection()
-                .execute(
-                    self._active + " AND a.account_id=? AND u.user_id=?",
-                    (self.service, account, user),
-                )
-                .fetchone()
-            )
-            if not row:
-                raise PermissionDeniedError("View owner unavailable")
-            return row[0]
-
     @contextmanager
     def _transaction(self, owner, *, write=False):
         # The identity fence and the definition must use the same SQLite snapshot.

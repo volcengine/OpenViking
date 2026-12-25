@@ -21,7 +21,6 @@ from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
 from openviking.server.models import Response
-from openviking.service.view.operations import visible_page
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
@@ -203,15 +202,27 @@ async def list_or_get_watch(
         if limit is None and cursor is None:
             return Response(status="ok", result={"tasks": shown, "total": len(shown)})
 
-        async def fetch(cursor, limit):
+        # Fill the page. Return a cursor only when another visible task follows.
+        size, tasks, next_cursor = limit or DEFAULT_WATCH_PAGE_SIZE, [], None
+        while True:
             page = await wm.get_tasks_page(
-                account_id, user_id, role, active_only=active_only, limit=limit, cursor=cursor
+                account_id,
+                user_id,
+                role,
+                active_only=active_only,
+                limit=size - len(tasks) or 100,
+                cursor=cursor,
             )
-            return page.tasks, page.next_cursor
-
-        tasks, next_cursor = await visible_page(
-            fetch, visible, limit or DEFAULT_WATCH_PAGE_SIZE, cursor
-        )
+            rows = [task for task in page.tasks if visible(task)]
+            if len(tasks) == size and rows:
+                break
+            tasks += rows
+            cursor = page.next_cursor
+            if cursor is None:
+                next_cursor = None
+                break
+            if len(tasks) == size and next_cursor is None:
+                next_cursor = cursor
         result = {"tasks": tasks, "total": len(shown), "has_more": next_cursor is not None}
         return Response(status="ok", result={**result, "next_cursor": next_cursor})
     if limit is not None or cursor is not None:

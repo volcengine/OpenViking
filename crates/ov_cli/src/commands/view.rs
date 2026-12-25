@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+use crate::cli::ViewCommands;
 use crate::client::HttpClient;
 use crate::error::{Error, Result};
 use crate::output::{OutputFormat, output_success};
@@ -9,7 +10,27 @@ use std::path::PathBuf;
 
 const VIEWS_PATH: &str = "/api/v1/views";
 
-fn show(value: Value, output_format: OutputFormat, compact: bool) -> Result<()> {
+pub async fn dispatch(
+    client: &HttpClient,
+    action: ViewCommands,
+    output_format: OutputFormat,
+    compact: bool,
+) -> Result<()> {
+    let value = match action {
+        ViewCommands::Create {
+            file,
+            source_key_env,
+        } => create(client, file, source_key_env).await?,
+        ViewCommands::List => client.get(VIEWS_PATH, &[]).await?,
+        ViewCommands::Get { name } => {
+            validate_name(&name)?;
+            client.get(&format!("{VIEWS_PATH}/{name}"), &[]).await?
+        }
+        ViewCommands::Delete { name } => {
+            validate_name(&name)?;
+            client.delete(&format!("{VIEWS_PATH}/{name}"), &[]).await?
+        }
+    };
     output_success(value, output_format, compact);
     Ok(())
 }
@@ -39,13 +60,7 @@ fn read_key(name: &str) -> Result<String> {
         })
 }
 
-pub async fn create(
-    client: &HttpClient,
-    file: PathBuf,
-    source_key_env: Vec<String>,
-    output_format: OutputFormat,
-    compact: bool,
-) -> Result<()> {
+async fn create(client: &HttpClient, file: PathBuf, source_key_env: Vec<String>) -> Result<Value> {
     let data = std::fs::read(file)?;
     // Never forward the parser's message: it can quote values from the file.
     let view: Value = serde_json::from_slice(&data)
@@ -58,7 +73,7 @@ pub async fn create(
     let body = json!({"view": view, "source_keys": keys});
     let response = client.post::<_, Value>(VIEWS_PATH, &body).await;
     if keys.is_empty() {
-        return show(response?, output_format, compact);
+        return response;
     }
     // Only forward messages that name a mount. Other errors can echo source keys.
     let result = response.map_err(|error| match error {
@@ -84,37 +99,5 @@ pub async fn create(
     if keys.iter().any(|key| text.contains(key)) {
         return Err(Error::Client("Unsafe view creation response".into()));
     }
-    show(result, output_format, compact)
-}
-
-pub async fn list(client: &HttpClient, output_format: OutputFormat, compact: bool) -> Result<()> {
-    show(client.get(VIEWS_PATH, &[]).await?, output_format, compact)
-}
-
-pub async fn get(
-    client: &HttpClient,
-    name: &str,
-    output_format: OutputFormat,
-    compact: bool,
-) -> Result<()> {
-    validate_name(name)?;
-    show(
-        client.get(&format!("{VIEWS_PATH}/{name}"), &[]).await?,
-        output_format,
-        compact,
-    )
-}
-
-pub async fn delete(
-    client: &HttpClient,
-    name: &str,
-    output_format: OutputFormat,
-    compact: bool,
-) -> Result<()> {
-    validate_name(name)?;
-    show(
-        client.delete(&format!("{VIEWS_PATH}/{name}"), &[]).await?,
-        output_format,
-        compact,
-    )
+    Ok(result)
 }

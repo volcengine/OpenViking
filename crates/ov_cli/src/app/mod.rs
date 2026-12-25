@@ -295,19 +295,12 @@ pub(crate) async fn run() {
         error_ui::print_runtime_error(&command_display, &e, output_format, compact, cli.verbose);
         std::process::exit(2);
     }
-    if let Some(view) = &cli.view {
-        if let Err(e) = crate::commands::view::validate_name(view) {
-            error_ui::print_runtime_error(
-                &command_display,
-                &e,
-                output_format,
-                compact,
-                cli.verbose,
-            );
-            std::process::exit(2);
-        }
-        config.view = Some(view.clone());
+    let view = cli.view.as_deref();
+    if let Some(Err(e)) = view.map(crate::commands::view::validate_name) {
+        error_ui::print_runtime_error(&command_display, &e, output_format, compact, cli.verbose);
+        std::process::exit(2);
     }
+    config.view = cli.view.clone().or(config.view);
     let ctx = CliContext::from_config(
         config,
         output_format,

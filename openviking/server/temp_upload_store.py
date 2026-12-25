@@ -385,8 +385,6 @@ class TempUploadStore:
         self, uri: str, task_id: str, ctx: RequestContext, *, lease_ref: dict
     ) -> None:
         """Record the owning user for an OVPack task while holding the upload directory lease."""
-        if uri.startswith(f"{BUCKET_TEMP_ROOT}/"):
-            ctx = without_view(ctx)
         await get_viking_fs().write_file_bytes(
             f"{uri}/{_OVPACK_TASK_REFS}/{task_id}",
             ctx.user.user_id.encode(),
@@ -397,8 +395,6 @@ class TempUploadStore:
     @staticmethod
     @asynccontextmanager
     async def _lock_shared_upload_dir(uri: str, ctx: RequestContext):
-        if uri.startswith(f"{BUCKET_TEMP_ROOT}/"):
-            ctx = without_view(ctx)
         vfs = get_viking_fs()
         guard = PathLockGuard(vfs.async_agfs)
         try:

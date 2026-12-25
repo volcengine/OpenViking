@@ -2256,35 +2256,6 @@ pub async fn handle_acl(action: crate::cli::AclCommands, ctx: CliContext) -> Res
     }
 }
 
-pub async fn handle_view(action: crate::cli::ViewCommands, mut ctx: CliContext) -> Result<()> {
-    ctx.config.view = None;
-    let client = ctx.get_client();
-    match action {
-        crate::cli::ViewCommands::Create {
-            file,
-            source_key_env,
-        } => {
-            commands::view::create(
-                &client,
-                file,
-                source_key_env,
-                ctx.output_format,
-                ctx.compact,
-            )
-            .await
-        }
-        crate::cli::ViewCommands::List => {
-            commands::view::list(&client, ctx.output_format, ctx.compact).await
-        }
-        crate::cli::ViewCommands::Get { name } => {
-            commands::view::get(&client, &name, ctx.output_format, ctx.compact).await
-        }
-        crate::cli::ViewCommands::Delete { name } => {
-            commands::view::delete(&client, &name, ctx.output_format, ctx.compact).await
-        }
-    }
-}
-
 pub async fn handle_grep(
     uri: Vec<String>,
     exclude_uri: Option<String>,

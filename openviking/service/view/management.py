@@ -15,8 +15,10 @@ from openviking.service.view.model import (
     MountTable,
     RequestView,
     ViewDefinition,
+    at_mount,
     expand,
     may_be_missing,
+    mount_error,
     mount_errors,
     normalize_mount,
     source_user,
@@ -43,10 +45,18 @@ def view_request(request):
 
 async def capture_owner(request, identity):
     if identity.view_owner is None and view_request(request):
-        store = repository(request)
-        identity.view_owner = await asyncio.to_thread(
-            store.owner, identity.account_id or "default", identity.user_id or "default"
+        repository(request)
+        identity.view_owner = await _owner(
+            request, identity.account_id or "default", identity.user_id or "default"
         )
+
+
+async def _owner(request, account, user) -> int:
+    source = account, user
+    snapshot = (await request.app.state.api_key_manager.view_sources([source]))[source]
+    if not snapshot:
+        raise PermissionDeniedError("View owner unavailable")
+    return snapshot[2]
 
 
 def repository(request) -> ViewStore:
@@ -59,31 +69,26 @@ def repository(request) -> ViewStore:
     if not hasattr(state, "view_store"):
         from openviking_cli.utils.config import get_openviking_config
 
-        database = config.params.get("path")
-        path = (
-            Path(database).expanduser()
-            if database
-            else Path(get_openviking_config().storage.workspace).expanduser()
-            / "_system"
-            / "accounts.db"
+        path = config.params.get("path") or (
+            Path(get_openviking_config().storage.workspace) / "_system" / "accounts.db"
         )
-        state.view_store = ViewStore(path, state.service_name)
+        state.view_store = ViewStore(Path(path).expanduser(), state.service_name)
     return state.view_store
 
 
 async def select_view(
     request, ctx: RequestContext, bound_name: str | None = None
 ) -> RequestContext:
-    if not bound_name and "x-openviking-view" not in request.headers:
-        return ctx
-    names = request.headers.getlist("x-openviking-view")
     # Like other identity headers, a repeated header uses its first value.
-    if names and bound_name and names[0] != bound_name:
+    header = request.headers.get("x-openviking-view")
+    if header is None and not bound_name:
+        return ctx
+    if header is not None and bound_name and header != bound_name:
         raise InvalidArgumentError("Specify one view")
-    name = view_name(names[0] if names else bound_name)
+    name = view_name(bound_name if header is None else header)
     store = repository(request)
     if ctx.view_owner is None:
-        ctx.view_owner = await asyncio.to_thread(store.owner, ctx.account_id, ctx.user.user_id)
+        ctx.view_owner = await _owner(request, ctx.account_id, ctx.user.user_id)
     table = await asyncio.to_thread(
         store.select, (ctx.view_owner, name), ctx.account_id, ctx.user.user_id
     )
@@ -96,20 +101,14 @@ async def _credentials(keys, manager):
     source_users = {}
     for key in keys:
         try:
-            account, user, _ = parse_api_key(key)
-            source = account, user
-            before = await manager.view_sources([source])
+            # Only keys that name their user, so not the root key or a legacy one.
+            source = parse_api_key(key)[:2]
             identity = await manager.resolve_identity(key)
-            after = await manager.view_sources([source])
         except (ValueError, UnicodeError, UnauthenticatedError):
             raise PermissionDeniedError("Invalid source authorization") from None
-        if (
-            not before[source]
-            or before != after
-            or (identity.account_id, identity.user_id) != source
-        ):
+        if identity.view_owner is None or (identity.account_id, identity.user_id) != source:
             raise PermissionDeniedError("Invalid source authorization")
-        source_users[source] = (identity, after[source][2])
+        source_users[source] = identity
     return source_users
 
 
@@ -150,16 +149,20 @@ async def create_view(request, service, ctx, definition: ViewDefinition, keys) -
         if subscribed is None or subscribed in grantors:
             continue
         account, user = subscribed
-        for pair, (identity, user_pk) in source_users.items():
+        for pair, identity in source_users.items():
             if pair == subscribed or (
                 user is None and pair[0] == account and identity.role == Role.ADMIN
             ):
-                grantors[subscribed] = {"account": pair[0], "user": pair[1], "user_pk": user_pk}
+                grantors[subscribed] = {
+                    "account": pair[0],
+                    "user": pair[1],
+                    "user_pk": identity.view_owner,
+                }
                 break
         else:
             needed = f"user {user}" if user else f"an administrator of account {account}"
-            with mount_errors(index, "From"):
-                raise PermissionDeniedError(f"Source authorization required: add a key of {needed}")
+            error = PermissionDeniedError(f"Source authorization required: add a key of {needed}")
+            raise at_mount(index, "From", error)
     result = definition.model_copy(update={"mounts": mounts}).model_dump(by_alias=True)
     table = MountTable.load(result, list(grantors.values()), *owner)
     model = None
@@ -173,15 +176,14 @@ async def create_view(request, service, ctx, definition: ViewDefinition, keys) -
             checked.add(spec.account)
             model = model or await _model(service, ctx.account_id)
             if await _model(service, spec.account) != model:
-                with mount_errors(index, "Account"):
-                    raise InvalidArgumentError("Incompatible embedding models")
+                raise mount_error(index, "Account", "Incompatible embedding models")
         check = (mount.source, mount.grant, mount.access == "rw")
         if check in checked:
             continue
         checked.add(check)
         source_ctx = native
         if mount.grant:
-            identity, _ = source_users[mount.grant.source_user]
+            identity = source_users[mount.grant.source_user]
             source_ctx = RequestContext(
                 UserIdentifier(*mount.grant.source_user),
                 identity.role,

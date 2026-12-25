@@ -4185,8 +4185,6 @@ class VikingVectorIndexBackend:
                 if outside:
                     branch = And([branch, *outside])
                 branches.append(branch)
-            if not branches:
-                raise InvalidArgumentError("Empty retrieval scope")
             # The engine requires unconditional tenant equality outside the OR.
             return build_scope_filter(
                 context_type=context_type,

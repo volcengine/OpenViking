@@ -290,26 +290,16 @@ def _skill_root_from_hit_uri(hit_uri: str) -> str:
 async def _require_skill(
     service, ctx: RequestContext, skill_name: str, target_uri: Optional[str] = None
 ) -> str:
-    if target_uri:
-        root_uri = _skill_root_uri(ctx, skill_name, target_uri)
-        ctx.native_for(root_uri, write=False)
-        try:
-            stat = await service.fs.stat(root_uri, ctx=ctx)
-            if stat and stat.get("isDir", False):
-                return root_uri
-        except NotFoundError:
-            pass
-        except Exception as exc:
-            raise NotFoundError(root_uri, "skill") from exc
-
-    roots = [
+    defaults = [
         _skill_root_uri(ctx, skill_name),
         _skill_root_uri(ctx, skill_name, "viking://agent/skills"),
     ]
-    visible = [uri for uri in roots if ctx.view is None or ctx.view.covers(uri)]
-    if not visible:
+    visible = [uri for uri in defaults if ctx.view is None or ctx.view.covers(uri)]
+    roots = visible
+    if target_uri:
+        roots = [_skill_root_uri(ctx, skill_name, target_uri), *visible]
         ctx.native_for(roots[0], write=False)
-    for root_uri in visible:
+    for root_uri in roots:
         try:
             stat = await service.fs.stat(root_uri, ctx=ctx)
             if stat and stat.get("isDir", False):
@@ -319,7 +309,9 @@ async def _require_skill(
         except Exception as exc:
             raise NotFoundError(root_uri, "skill") from exc
 
-    raise NotFoundError(_skill_root_uri(ctx, skill_name), "skill")
+    if not visible:
+        ctx.native_for(defaults[0], write=False)
+    raise NotFoundError(defaults[0], "skill")
 
 
 async def _list_skill_files(

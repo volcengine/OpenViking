@@ -534,6 +534,12 @@ pub(super) async fn dispatch(
             let client = ctx.get_client();
             commands::snapshot::dispatch(&client, cmd, ctx.output_format, ctx.compact).await
         }
+        Commands::View { action } => {
+            let mut ctx = ctx;
+            ctx.config.view = None;
+            let client = ctx.get_client();
+            commands::view::dispatch(&client, action, ctx.output_format, ctx.compact).await
+        }
         Commands::Status { verbose } => {
             let client = ctx.get_client();
             commands::system::diagnostic_status(
@@ -658,7 +664,6 @@ pub(super) async fn dispatch(
             } => handlers::handle_batch_set_tags(uris, tags, mode, recursive, ctx).await,
         },
         Commands::Acl { action } => handlers::handle_acl(action, ctx).await,
-        Commands::View { action } => handlers::handle_view(action, ctx).await,
         Commands::AddMemory { content } => handlers::handle_add_memory(content, ctx).await,
         Commands::Tui { uri } => handlers::handle_tui(uri, ctx).await,
         Commands::Chat {

@@ -10,17 +10,13 @@ import re
 from dataclasses import dataclass
 from difflib import get_close_matches
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 OPENVIKING_CLI_CONFIG_ENV = "OPENVIKING_CLI_CONFIG_FILE"
 DEFAULT_OVCLI_CONF = Path.home() / ".openviking" / "ovcli.conf"
 
 
-class _InheritView:
-    pass
-
-
-INHERIT_VIEW = _InheritView()
+INHERIT_VIEW: Any = object()
 
 
 def validate_view(name: object, *, optional: bool = True) -> Optional[str]:
@@ -261,7 +257,7 @@ def resolve_client_config(
     account: Optional[str] = None,
     user: Optional[str] = None,
     actor_peer_id: Optional[str] = None,
-    view: str | None | _InheritView = INHERIT_VIEW,
+    view: Optional[str] = INHERIT_VIEW,
     timeout: Optional[float] = None,
     extra_headers: Optional[dict[str, str]] = None,
     profile_enabled: Optional[bool] = None,

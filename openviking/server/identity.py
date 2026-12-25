@@ -347,7 +347,7 @@ class RequestContext:
         """
         if self.view is None:
             return self
-        (self.view.require_native if write else self.view.require_visible)(*uris)
+        self.view.require(*uris, write=write)
         return replace(self, view=None)
 
     def visible_entries(self, uri: str) -> list[str]:

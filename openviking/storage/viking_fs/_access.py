@@ -198,7 +198,7 @@ class _AccessMixin:
     ) -> RequestContext:
         """Derive one owner scope, preserving actor identity and public ACLs."""
         if ctx.view:
-            ctx.view.require_native(*targets)
+            ctx.view.require(*targets, write=True)
         if ctx.role != Role.GLOBAL:
             return ctx
         canonical = tuple(
@@ -450,7 +450,7 @@ class _AccessMixin:
     ) -> None:
         real_ctx = self._ctx_or_default(ctx)
         if real_ctx.view:
-            real_ctx.view.require_native(*uris)
+            real_ctx.view.require(*uris, write=True)
         if real_ctx.data_access is not None and action is not AclAction.READ:
             raise PermissionDeniedError("Delegated GLOBAL access is read-only")
         access = await self._can_access_many(uris, real_ctx, action=action)
@@ -974,7 +974,7 @@ class _AccessMixin:
         """
         real_ctx = self._ctx_or_default(ctx)
         if real_ctx.view:
-            real_ctx.view.require_native(uri)
+            real_ctx.view.require(uri, write=True)
         account_id = real_ctx.account_id
         parts = self._safe_uri_parts(uri)
         if parts[:1] == ["session"]:
