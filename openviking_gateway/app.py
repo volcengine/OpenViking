@@ -24,6 +24,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .capture import SWEEP_SECONDS
 from .client import CALL, CallContext, VikingClient, VikingError
 from .config import PUBLIC_OPENVIKING_URLS, GatewayConfig, normalize_url
+from .host_metrics import forwarding_trace
 from .kernel import MemoryKernel
 from .management import (
     import_vlm_objects,
@@ -162,6 +163,7 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
             async with (
                 aiohttp.ClientSession(
                     auto_decompress=False,
+                    trace_configs=[forwarding_trace()] if config.trusted_host_headers else [],
                     trust_env=False,
                     connector=aiohttp.TCPConnector(limit=1024, limit_per_host=512),
                 ) as http,

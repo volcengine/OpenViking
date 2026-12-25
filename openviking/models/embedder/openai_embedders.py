@@ -255,6 +255,7 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
 
         # Update token tracker
         self.update_token_usage(
+            response=response,
             model_name=self.model_name,
             provider=self.provider,
             prompt_tokens=prompt_tokens,
