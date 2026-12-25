@@ -613,7 +613,7 @@ The database remains the source of truth. All account writers should use the sam
     <tr>
       <td class="ov-key"><code>idle_poll_interval_seconds</code></td>
       <td class="ov-def"><code>0.2</code></td>
-      <td>Idle polling interval in seconds for all queues when no message can be claimed; jittered by ±10% across processes (requires restart). Concurrent workers resume fetching when a delivery completes. Native retries wait one second before returning to the queue; Semantic replacements after ordinary lock conflicts wait one second before publication. Circuit-breaker and handoff-recovery delays retain their existing rules.</td>
+      <td>Idle polling interval in seconds for all queues when no message can be claimed; jittered by ±10% across processes (requires restart). Saturated concurrent workers resume fetching when a delivery completes; otherwise they retain the polling wait. Native retries wait one second before returning to the queue; Semantic replacements after ordinary lock conflicts wait one second before publication. Circuit-breaker and handoff-recovery delays retain their existing rules.</td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="5"><code>parsers</code><br>Extensions</td>

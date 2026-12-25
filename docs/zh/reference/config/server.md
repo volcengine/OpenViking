@@ -613,7 +613,7 @@ openviking-server --config /path/to/ov.conf
     <tr>
       <td class="ov-key"><code>idle_poll_interval_seconds</code></td>
       <td class="ov-def"><code>0.2</code></td>
-      <td>所有队列没有可领取消息时的空闲轮询间隔，单位为秒，实际等待上下浮动 10% 以错开不同进程的轮询（修改须重启）。并发任务完成后立即继续尝试领取。原生重试在退回队列前等待 1 秒；Semantic 因普通锁冲突生成替代消息时，在投递前等待 1 秒。熔断器和 handoff 恢复退避仍按原有规则执行。</td>
+      <td>所有队列没有可领取消息时的空闲轮询间隔，单位为秒，实际等待上下浮动 10% 以错开不同进程的轮询（修改须重启）。并发满载时，任务完成后立即继续尝试领取；其他情况沿用轮询等待。原生重试在退回队列前等待 1 秒；Semantic 因普通锁冲突生成替代消息时，在投递前等待 1 秒。熔断器和 handoff 恢复退避仍按原有规则执行。</td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="5"><code>parsers</code><br>外部扩展</td>

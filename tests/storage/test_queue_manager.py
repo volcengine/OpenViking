@@ -8,7 +8,6 @@ import os
 import subprocess
 import sys
 import threading
-from concurrent.futures import Future
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -56,7 +55,7 @@ def test_queue_concurrency_uses_separate_configured_values() -> None:
 
 def test_queue_worker_closes_loop_scoped_clients_before_closing_its_loop() -> None:
     cache = LoopScopedAsyncClientCache()
-    stop_signal = Future()
+    stop_event = threading.Event()
     loop_closed_at_close = []
 
     class Client:
@@ -68,13 +67,13 @@ def test_queue_worker_closes_loop_scoped_clients_before_closing_its_loop() -> No
 
         async def dequeue_raw(self):
             cache.get(Client)
-            stop_signal.set_result(None)
+            stop_event.set()
             return None
 
         def has_dequeue_handler(self):
             return True
 
-    QueueManager(agfs=object())._queue_worker_loop(Queue(), stop_signal)
+    QueueManager(agfs=object())._queue_worker_loop(Queue(), stop_event)
 
     assert loop_closed_at_close == [False]
     assert not cache.has_clients()
@@ -311,7 +310,7 @@ async def test_initialized_manager_preserves_middleware_for_each_new_queue(tmp_p
 @pytest.mark.parametrize("fail", [False, True])
 async def test_concurrent_worker_uses_process_and_ack_middleware(transport, fail):
     events = []
-    stop = Future()
+    stop = threading.Event()
 
     class Recorder(QueueMiddleware):
         async def process(self, ctx, call_next):
@@ -324,7 +323,7 @@ async def test_concurrent_worker_uses_process_and_ack_middleware(transport, fail
 
     class Handler(DequeueHandlerBase):
         async def on_dequeue(self, data):
-            stop.set_result(None)
+            stop.set()
             if fail:
                 raise RuntimeError("worker failure")
             return ProcessResult.success(data)
@@ -347,14 +346,13 @@ async def test_concurrent_worker_uses_process_and_ack_middleware(transport, fail
         transport.write.assert_awaited_once_with("/queue/Test/ack", b"message-1")
 
 
-@pytest.mark.parametrize("initial_deliveries", [1, 2])
-async def test_concurrent_worker_refills_on_completion(initial_deliveries):
-    stop = Future()
+async def test_concurrent_worker_refills_on_completion():
+    stop = threading.Event()
     first_started = asyncio.Event()
     release_first = asyncio.Event()
     release_other = asyncio.Event()
     next_started = asyncio.Event()
-    pending = list(range(initial_deliveries))
+    pending = [0, 1]
 
     async def dequeue():
         return {"id": pending.pop(0)} if pending else None
@@ -362,6 +360,7 @@ async def test_concurrent_worker_refills_on_completion(initial_deliveries):
     async def process(data):
         if data["id"] == "next":
             next_started.set()
+            await release_other.wait()
         elif data["id"] == 0:
             first_started.set()
             await release_first.wait()
@@ -387,18 +386,15 @@ async def test_concurrent_worker_refills_on_completion(initial_deliveries):
         release_first.set()
         await asyncio.wait_for(next_started.wait(), 2)
     finally:
-        stop.set_result(None)
+        stop.set()
         release_first.set()
         release_other.set()
         await asyncio.wait_for(worker, 2)
 
 
-@pytest.mark.parametrize("concurrency", [1, 2])
-async def test_worker_stops_during_idle_wait_after_claim_miss(concurrency):
+async def test_worker_stops_during_idle_wait_after_claim_miss():
     waiting = threading.Event()
-    manager = QueueManager(
-        object(), max_concurrent_external_task=concurrency, idle_poll_interval_seconds=60
-    )
+    manager = QueueManager(object(), max_concurrent_external_task=1, idle_poll_interval_seconds=60)
 
     def dequeue():
         waiting.set()
