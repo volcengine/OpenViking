@@ -191,6 +191,55 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   }
 }
 
+test('mailbox health and recent mail use connector instance IDs without creating chats', async () => {
+  await withConsole(async ({ get, manifest, dataDir }) => {
+    const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    const [agent] = config.agents;
+    agent.connectors = ['lark', 'email'];
+    agent.emailAccounts = ['email-work', 'email-news', 'email-idle'].map((id) => ({
+      id, config: path.join(dataDir, id + '.json'),
+    }));
+    fs.writeFileSync(manifest, JSON.stringify(config));
+
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    try {
+      db.exec('ALTER TABLE connector_events ADD COLUMN connector_instance TEXT');
+      const mail = db.prepare(`INSERT INTO connector_events
+        (source, connector_instance, kind, content, create_time_ms, received_at_ms)
+        VALUES ('email', ?, ?, '', ?, ?)`);
+      const old = NOW - 8 * 86_400_000;
+      mail.run('email-work', 'email.received', NOW - 5000, NOW);
+      mail.run('email-work', 'email.list', null, NOW - 1000);
+      mail.run('email-work', 'email.received', old, NOW);
+      mail.run('email-news', 'email.received', old, old);
+      mail.run('email-idle', 'message.reaction', NOW, NOW);
+    } finally {
+      db.close();
+    }
+
+    for (const page of ['channels', 'status']) {
+      const { body } = await get('/api/instances/alpha/' + page);
+      assert.deepEqual(body.connectors.map(({ id, state, primary }) => [id, state, primary]), [
+        ['lark', 'connected', true],
+        ['email-work', 'connected', false],
+        ['email-news', 'restarting', false],
+        ['email-idle', 'unknown', false],
+      ]);
+    }
+    const { body: { sources, chats } } = await get('/api/instances/alpha/chats');
+    assert.equal(chats.some((chat) => chat.source?.startsWith('email')), false);
+    assert.equal(sources.lark.week, 5);
+    assert.deepEqual(sources['email-work'], { groups: 0, direct: 0, documents: 0, week: 2, lastAt: NOW - 1000 });
+    assert.equal(sources['email-news'].week, 0);
+    assert.equal(sources['email-news'].lastAt, NOW - 8 * 86_400_000);
+    assert.equal(sources['email-idle'], undefined);
+  }, { onHealth: (_, response) => response.end(JSON.stringify({
+    status: 'degraded', connectors: {
+      lark: { running: true }, 'email-work': { running: true }, 'email-news': { state: 'restarting' },
+    },
+  })) });
+});
+
 test('idle compaction invalidates the overview and conversation estimates until the next sample', async () => {
   await withConsole(async ({ get, dataDir }) => {
     const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));

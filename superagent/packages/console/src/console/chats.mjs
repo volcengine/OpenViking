@@ -107,6 +107,20 @@ export function readChats(agent, { now = Date.now() } = {}) {
       entry.week += chat.week;
       if (chat.lastAt != null && (entry.lastAt == null || chat.lastAt > entry.lastAt)) entry.lastAt = chat.lastAt;
     }
+    // Mail has a thread subject, not a chat_id. Count it on the channel card only.
+    const mailboxes = agent.emailAccounts?.map(({ id }) => id);
+    if (mailboxes?.length) {
+      const mail = reader.all(`
+        SELECT connector_instance, MAX(${EVENT_AT}) AS last_at,
+               SUM(CASE WHEN ${EVENT_AT} >= ? THEN 1 ELSE 0 END) AS week
+        FROM connector_events
+        WHERE source = 'email' AND kind IN ('email.received', 'email.list')
+          AND connector_instance IN (${marks(mailboxes)})
+        GROUP BY connector_instance`, now - WEEK_MS, ...mailboxes);
+      for (const row of mail) {
+        sources[row.connector_instance] = { groups: 0, direct: 0, documents: 0, week: row.week, lastAt: row.last_at };
+      }
+    }
     return { chats: list, sources };
   });
 }

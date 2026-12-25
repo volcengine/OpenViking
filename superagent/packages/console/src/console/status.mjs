@@ -125,7 +125,10 @@ function routerState(health) {
 
 function connectorStates(agent, health) {
   const live = health.body?.connectors ?? {};
-  return agent.connectors.map((id) => {
+  // The manifest lists email once, but /health reports one connector per mailbox.
+  const ids = agent.connectors.flatMap((type) =>
+    type === 'email' && agent.emailAccounts?.length ? agent.emailAccounts.map(({ id }) => id) : [type]);
+  return ids.map((id) => {
     const state = live[id];
     return {
       id,
