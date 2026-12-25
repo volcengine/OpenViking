@@ -51,7 +51,10 @@ export function DirectoryView(props: Props) {
     selected &&
     entries.some(
       (item) =>
-        item.uri === selected && item.access !== 'denied' && !item.isDir,
+        item.uri === selected &&
+        item.access !== 'denied' &&
+        item.access !== 'container' &&
+        !item.isDir,
     ),
   );
 

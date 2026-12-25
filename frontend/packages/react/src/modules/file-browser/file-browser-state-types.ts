@@ -109,7 +109,7 @@ export interface FileBrowserActions {
   openUri: (uri: string) => Promise<void>;
   openDashboard: (uri: string) => void;
   /** 选中条目。Selects an entry. */
-  select: (row: FileTreeEntryRow) => Promise<void>;
+  select: (row: FileTreeEntryRow, listingUri?: string) => Promise<void>;
   /** 展开或折叠目录。Expands or collapses a directory. */
   toggleExpand: (row: FileTreeEntryRow) => Promise<void>;
   /** 加载下一页子节点。Loads the next page of children. */

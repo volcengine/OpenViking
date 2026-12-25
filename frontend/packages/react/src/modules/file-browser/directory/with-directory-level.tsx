@@ -4,6 +4,7 @@ import type {
   FilePreviewLabels,
   FilePreviewTab,
 } from '../../../components/file-preview/index.js';
+import { listingRow } from '../../../shared/directory-tree/rows.js';
 import { observedDirectory } from '../../../shared/directory-tree/observed-directory.js';
 import { normalizeResourceUri } from '../../../shared/resource-uri.js';
 import type { Locale } from '../../../shared/locale.js';
@@ -92,7 +93,10 @@ export function withDirectoryLevel(
               key={dirUri}
               uri={dirUri}
               listing={browser.listing}
-              open={browser.actions.openUri}
+              open={async (uri) => {
+                const row = listingRow(browser.listing.dirs[dirUri], uri);
+                if (row) await browser.actions.select(row, dirUri);
+              }}
               requestOptions={requestOptions}
               locale={locale}
               text={text}

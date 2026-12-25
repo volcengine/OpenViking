@@ -106,7 +106,6 @@ export function FilePreviewDirectoryBody({
   if (!fileTab) return null;
   const body = tab.levels.find((level) => level.key === activeKey)?.body;
   const pendingLevel = body == null;
-  // 摘要还在读取：只渲染外壳与加载态，层级切换与正文都等数据到了再说。
   const header = (
     <FilePreviewHeader
       path={fileTab.source.path}
@@ -135,7 +134,7 @@ export function FilePreviewDirectoryBody({
     />
   );
   // Custom levels can render independently of the summary requests.
-  if (tab.loading && pendingLevel) {
+  if (tab.loading && !tab.levels.some((level) => level.body != null)) {
     return (
       <>
         {header}
@@ -146,6 +145,7 @@ export function FilePreviewDirectoryBody({
     );
   }
 
+  const content = body ?? (tab.loading ? <LoadingState text={text} /> : null);
   return (
     <>
       {header}
@@ -179,7 +179,7 @@ export function FilePreviewDirectoryBody({
           tab.levels.length > 1 ? tabDomId(tabsId, activeKey) : undefined
         }
       >
-        {body ?? (
+        {content ?? (
           <FilePreviewTransition
             identity={fileTab.key}
             tab={fileTab}

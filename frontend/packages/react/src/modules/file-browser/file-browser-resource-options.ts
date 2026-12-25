@@ -17,7 +17,7 @@ export interface Options extends Pick<UseFileBrowserOptions, 'onSelect'> {
   >;
   tree: Pick<
     ReturnType<typeof useFsTree>,
-    'rows' | 'open' | 'toggleExpand' | 'cancelReveal' | 'reveal'
+    'dirs' | 'rows' | 'open' | 'toggleExpand' | 'cancelReveal' | 'reveal'
   >;
   treeActions: ReturnType<typeof useFileBrowserTreeActions>['actions'];
   requestUri: (resource: string) => string;

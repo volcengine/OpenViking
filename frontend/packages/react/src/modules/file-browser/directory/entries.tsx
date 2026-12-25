@@ -70,7 +70,8 @@ export function DirectoryEntries(props: DirectoryEntriesProps) {
           const path = entry.uri;
           const name = decodePathLabel(nameFromUri(path));
           const folder = entry.isDir;
-          const disabled = entry.access === 'denied';
+          const disabled =
+            entry.access === 'denied' || entry.access === 'container';
           const video =
             grid && !folder && mimeTypeOf(path).startsWith('video/');
           const source = video && poster ? poster : entry;
@@ -87,11 +88,21 @@ export function DirectoryEntries(props: DirectoryEntriesProps) {
                 className="ov-directory__row"
                 data-selected={selected === path}
               >
-                <div className="ov-directory__name">
+                <div
+                  className="ov-directory__name"
+                  title={
+                    entry.access === 'container' ? text.traverseOnly : undefined
+                  }
+                >
                   <button
                     type="button"
                     className="ov-directory__entry"
                     title={name}
+                    aria-description={
+                      entry.access === 'container'
+                        ? text.traverseOnly
+                        : undefined
+                    }
                     disabled={disabled || (folder && !child)}
                     onClick={() => (folder ? void open(path) : select(path))}
                     onDoubleClick={() => {
@@ -101,11 +112,7 @@ export function DirectoryEntries(props: DirectoryEntriesProps) {
                     {grid ? (
                       <MediaThumbnail
                         uri={
-                          !disabled &&
-                          entry.access !== 'container' &&
-                          eligible(source)
-                            ? source.uri
-                            : undefined
+                          !disabled && eligible(source) ? source.uri : undefined
                         }
                         load={load}
                         video={video}
