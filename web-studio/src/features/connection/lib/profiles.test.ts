@@ -486,3 +486,30 @@ it('does not transfer an explicit selection to a service changed in another wind
   )
   expect(JSON.parse(merged).profiles).toEqual([latest])
 })
+
+it('drops removed credentials when a stale window edits the profile and remembers another identity', () => {
+  const connection = normalizeProfileConnection(fallback)
+  const bob = { ...connection, userId: 'bob', apiKey: 'old-bob' }
+  const carol = { ...connection, userId: 'carol', apiKey: 'new-carol' }
+  const original = { id: 'p', name: 'P', connection, identities: [bob] }
+  const latest = { ...original, identities: [] }
+  const edited = {
+    ...original,
+    connection: bob,
+    workbenchIdentity: bob,
+    identities: [bob, carol, { ...bob, apiKey: 'reissued' }],
+  }
+  const merged = mergeConnectionProfiles(
+    JSON.stringify({ activeId: 'p', profiles: [latest] }),
+    JSON.stringify({ activeId: 'p', profiles: [edited] }),
+    ['p'],
+    new Map([['p', original]]),
+  )
+  const [saved] = JSON.parse(merged).profiles
+  expect(saved.connection.apiKey).toBe('')
+  expect(saved.workbenchIdentity).toBeUndefined()
+  expect(saved.identities.map((i: { apiKey: string }) => i.apiKey)).toEqual([
+    'new-carol',
+    'reissued',
+  ])
+})

@@ -1,4 +1,7 @@
-import { forgetUser } from '#/features/connection/lib/forget-user'
+import {
+  forgetUser,
+  staleCredentialFilter,
+} from '#/features/connection/lib/forget-user'
 import type { WorkbenchIdentity } from '#legacy/features/connection/lib/surface-context'
 import {
   readCredentialStorage,
@@ -357,7 +360,10 @@ export function mergeConnectionProfiles(
   const profiles: ConnectionProfile[] = []
   const ids = new Set<string>()
   const fingerprints = new Set<string>()
-  const add = (profile: ConnectionProfile) => {
+  const clean =
+    before && staleCredentialFilter(before.values(), current.profiles)
+  const add = (candidate: ConnectionProfile) => {
+    const profile = clean ? clean(candidate) : candidate
     const fingerprint = connectionProfileFingerprint(profile.connection)
     // Rotated keys can leave distinct saved profiles with the same empty key.
     // Keep both IDs so the stored pass cannot reintroduce a pre-deletion key.
