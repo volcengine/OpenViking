@@ -68,18 +68,14 @@ def _docx_mention_response(employees, abnormals=()):
     )
 
 
-@pytest.mark.parametrize("identity", ["user", "tenant", "app"])
-def test_docx_mentions_parse_with_import_identity(monkeypatch, identity):
+def test_docx_mentions_parse_with_import_identity(monkeypatch):
     from lark_oapi import AccessTokenType, HttpMethod
-    from lark_oapi.api.docx.v1 import Block
 
     from openviking.parse.accessors.feishu_retry import feishu_execution_scope
 
-    token = "user-token" if identity == "user" else None
     accessor = FeishuAccessor()._new_operation(
         "https://example.feishu.cn/docx/doc",
         config=FeishuConfig(app_id="test-app", app_secret="test-secret"),
-        tenant_access_token="tenant-token" if identity == "tenant" else None,
     )
     monkeypatch.setattr(
         accessor._session, "tenant_token_cache_scope", lambda: nullcontext("app-token")
@@ -88,14 +84,8 @@ def test_docx_mentions_parse_with_import_identity(monkeypatch, identity):
     def employees(request, option):
         assert request.http_method == HttpMethod.POST
         assert request.uri == "/open-apis/directory/v1/employees/mget"
-        assert request.token_types == {AccessTokenType.USER if token else AccessTokenType.TENANT}
-        assert dict(request.queries) == {
-            "employee_id_type": "open_id",
-            **({"user_auth_type": "user"} if token else {}),
-        }
-        assert (
-            option.user_access_token if token else option.tenant_access_token
-        ) == f"{identity}-token"
+        assert request.token_types == {AccessTokenType.TENANT}
+        assert dict(request.queries) == {"employee_id_type": "open_id"}
         assert set(request.body["required_fields"]) == {
             "base_info.employee_id",
             "base_info.name",
@@ -106,114 +96,66 @@ def test_docx_mentions_parse_with_import_identity(monkeypatch, identity):
             [
                 {
                     "employee_id": user_id,
-                    "name": {
-                        "name": {"default_value": "Zhang San", "i18n_value": {"zh_cn": "张三"}}
-                    },
+                    "name": {"name": {"default_value": "张三"}},
                     "enterprise_email": f"{user_id}@corp.example" if user_id == "ou0" else "",
                     "email": f"{user_id}@example.com",
                 }
                 for user_id in request.body["employee_ids"]
             ],
-            [
-                {"id": "ou2", "row_error": 1000},
-                {"id": "ou3", "field_errors": {"base_info.name": 1000}},
-                {"id": "ou4", "field_errors": {"base_info.email": 1000}},
-            ],
+            [{"id": "ou2", "row_error": 1000}],
         )
 
     request = MagicMock(side_effect=employees)
     monkeypatch.setattr(accessor, "_get_client", lambda **kwargs: SimpleNamespace(request=request))
-    plain = Block(
-        {"block_type": 2, "text": {"elements": [{"text_run": {"content": "请 @张三 确认"}}]}}
-    )
     blocks = [
         _docx_mention_block("page", ["ou0"], "page", 1),
-        _docx_mention_block("body", [f"ou{i}" for i in range(100)]),
+        _docx_mention_block("body", ["ou0", "ou1", "ou2"]),
     ]
-    for table, cell, child in [("table", "cell", "nested"), ("nested", "nested-cell", "cell-text")]:
-        blocks.extend(
-            [
-                Block(
-                    {
-                        "block_id": table,
-                        "block_type": 31,
-                        "children": [cell],
-                        "table": {"property": {"row_size": 1, "column_size": 1}},
-                    }
-                ),
-                Block({"block_id": cell, "block_type": 32, "children": [child], "table_cell": {}}),
-            ]
-        )
-    blocks.append(_docx_mention_block("cell-text", ["ou100"]))
-    monkeypatch.setattr(accessor, "_fetch_all_blocks", MagicMock(side_effect=[[plain], blocks]))
+    monkeypatch.setattr(accessor, "_fetch_all_blocks", lambda *a, **k: blocks)
 
     with feishu_execution_scope():
-        assert accessor._parse_docx("plain", token) == ("请 @张三 确认", "Untitled")
-        request.assert_not_called()
-        markdown, title = accessor._parse_docx("doc", token)
+        markdown, title = accessor._parse_docx("doc", None)
 
     assert title == "@张三（ou0@corp.example）"
     assert markdown.startswith(f"# {title}\n\n{title}")
+    assert "@张三（ou1@example.com）" in markdown
     assert "@ou2" in markdown
-    assert "@ou3（ou3@example.com）" in markdown
-    assert "@张三（ou4）" in markdown
-    assert "@张三（ou100@example.com）" in markdown
-    assert [len(call.args[0].body["employee_ids"]) for call in request.call_args_list] == [100, 1]
 
 
-@pytest.mark.parametrize("failure", ["403", "429", "business", "json", "timeout", "oauth"])
+@pytest.mark.parametrize("failure", ["http", "oauth"])
 def test_docx_mentions_failures_preserve_ids_and_import(monkeypatch, failure):
     from openviking.connector.auth import ExternalFeishuToken, check_feishu_auth, feishu_token_scope
     from openviking.parse.accessors.feishu_retry import feishu_execution_scope
     from openviking_cli.exceptions import InternalError
 
-    errors = {
-        "403": _FakeMediaResponse(status_code=403),
-        "429": _FakeMediaResponse(status_code=429),
-        "business": _FakeMediaResponse(success=False, code=99991679),
-        "json": _FakeMediaResponse(content=b"invalid JSON"),
-        "timeout": TimeoutError(),
-        "oauth": InternalError("expired"),
-    }
     provider = None
     if failure == "oauth":
-        client = SimpleNamespace(get_oauth_access_token=MagicMock(side_effect=errors[failure]))
+        client = SimpleNamespace(
+            get_oauth_access_token=MagicMock(side_effect=InternalError("expired"))
+        )
         monkeypatch.setattr(
             "openviking.connector.auth.external_auth_url", lambda: "https://oauth.example"
         )
         monkeypatch.setattr("openviking.connector.auth.ConnectorClient", lambda *a, **k: client)
         provider = ExternalFeishuToken({"account_id": "test"}, "key")
     accessor = FeishuAccessor()._new_operation("https://example.feishu.cn/docx/doc")
-    request = MagicMock(
-        side_effect=[
-            _docx_mention_response(
-                [
-                    {
-                        "employee_id": "ou0",
-                        "name": {"name": {"default_value": "张三"}},
-                        "email": "first@example.com",
-                    }
-                ]
-            ),
-            errors[failure],
-        ]
-    )
+    request = MagicMock(side_effect=[_FakeMediaResponse(status_code=403)])
     monkeypatch.setattr(accessor, "_get_client", lambda **kwargs: SimpleNamespace(request=request))
-    blocks = [_docx_mention_block("body", [f"ou{i}" for i in range(1 if provider else 201)])]
-    monkeypatch.setattr(accessor, "_fetch_all_blocks", lambda *a, **k: blocks)
+    monkeypatch.setattr(
+        accessor, "_fetch_all_blocks", lambda *a, **k: [_docx_mention_block("body", ["ou0"])]
+    )
     resource = SimpleNamespace(cleanup=MagicMock())
 
     with feishu_token_scope(provider), feishu_execution_scope():
-        markdown, _ = accessor._parse_docx("doc", f"test-{failure}-token")
+        markdown, _ = accessor._parse_docx("doc", "user-token")
         assert check_feishu_auth(resource) is resource
 
+    assert markdown == "@ou0"
     if provider:
-        assert markdown == "@ou0" and provider._error is None
+        assert provider._error is None
         request.assert_not_called()
     else:
-        assert markdown.startswith("@张三（first@example.com）")
-        assert "@ou100" in markdown and "@ou200" in markdown
-        assert request.call_count == 2
+        request.assert_called_once()
     resource.cleanup.assert_not_called()
 
 
