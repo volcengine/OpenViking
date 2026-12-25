@@ -3,6 +3,7 @@
 """View behavior at the HTTP and MCP boundaries."""
 
 import asyncio
+import base64
 import io
 import json
 import re
@@ -12,6 +13,7 @@ import zipfile
 from contextlib import asynccontextmanager
 from contextvars import copy_context
 from functools import partial
+from itertools import product
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -23,10 +25,14 @@ from fastapi.routing import APIRoute
 
 from openviking.core.namespace_constants import SYSTEM_CONTEXT_QUOTAS_URI
 from openviking.models.rerank import RerankClient
+from openviking.observability.usage_audit.runtime import (
+    init_usage_audit_from_server_config,
+    shutdown_usage_audit,
+)
 from openviking.retrieve.context_assembler.quota_config import invalidate_retrieval_quota_config
 from openviking.server.app import create_app
 from openviking.server.auth import get_request_context
-from openviking.server.auth.plugins import ApiKeyAuthPlugin, DevAuthPlugin
+from openviking.server.auth.plugins import ApiKeyAuthPlugin, DevAuthPlugin, TrustedAuthPlugin
 from openviking.server.config import ServerConfig
 from openviking.server.dependencies import set_service
 from openviking.server.identity import RequestContext, Role
@@ -42,6 +48,7 @@ from openviking.service.view.model import RequestView
 from openviking.storage.queuefs import QueueManager, get_queue_manager
 from openviking.storage.vectordb_adapters.base import CollectionAdapter
 from openviking.storage.vectordb_adapters.opengauss.sql import _build_where_clause
+from openviking_cli.retrieve import FindResult
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.retrieval_config import RetrievalConfig
 from openviking_cli.utils.config.vlm_config import VLMConfig
@@ -286,13 +293,52 @@ async def test_non_sqlite(client):
     assert response.status_code == 400
 
 
+async def test_views_require_authentication(service, tmp_path):
+    set_service(service)
+    body = {"view": {"Name": "desk", "Mounts": [at("viking://resources")]}}
+    identity = {"X-OpenViking-Account": "default", "X-OpenViking-User": "default"}
+    for mode, plugin, status in (
+        ("dev", DevAuthPlugin(), 400),
+        ("trusted", TrustedAuthPlugin(), 200),
+    ):
+        store = {"provider": "sqlite", "params": {"path": str(tmp_path / f"{mode}.db")}}
+        key = secrets.token_hex(20) if mode == "trusted" else None
+        config = ServerConfig(auth_mode=mode, root_api_key=key, account_store=store)
+        caller = {**identity, **({"X-API-Key": key} if key else {})}
+        app = create_app(config=config, service=service)
+        await plugin.initialize(app, service, config)
+        app.state.auth_plugin = plugin
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            if mode == "trusted":
+                await app.state.api_key_manager.register_user("default", "default")
+            created = await client.post(BASE + "/views", json=body, headers=caller)
+            read = {"params": {"uri": "viking://"}, "headers": {**caller, **SELECT}}
+            listed = await client.get(BASE + "/fs/ls", **read)
+        assert (created.status_code, listed.status_code) == (status, status), created.text
+        if status == 400:
+            assert "authentication" in created.json()["error"]["message"]
+        if hasattr(app.state, "view_store"):
+            app.state.view_store.close()
+        await plugin.shutdown()
+
+
 async def test_read_and_write_use_only_visible_paths(mixed):
     api, create = mixed
     work = SHARED + "/work"
     assert await api("GET", "/content/read", params={"uri": work + FILE}) == "ViewToken work"
     assert (await api("GET", "/fs/stat", params={"uri": work + FILE}))["uri"] == work + FILE
-    assert work + FILE in await api("GET", "/content/overview", params={"uri": work})
+    assert await api("GET", "/content/overview", params={"uri": work}) == ""
+    records = {}
+    for user, uri in (("assistant", HOME + FILE), ("work", EXTERNAL[0]["From"] + FILE)):
+        stat = await api("GET", "/fs/stat", user, view=False, params={"uri": uri})
+        records[uri] = stat["id"]
     await create([{"From": HOME, "To": DOCS, "Access": "rw"}])
+    # An error for a record ID does not tell which file it stands for.
+    for uri, record in records.items():
+        for path in ("/fs/stat", "/content/read"):
+            error = await api("GET", path, status=403, params={"uri": record})
+            assert error["details"]["resource"] == record and uri not in json.dumps(error)
     await api("GET", "/content/read", status=403, params={"uri": HOME + FILE})
     result = await api(
         "POST",
@@ -351,6 +397,150 @@ async def test_root_mount_equals_every_top_level_directory(users, service, monke
     assert RequestView(await table(), None).whole
 
 
+async def test_a_mount_elsewhere_has_no_summary_of_its_own(users, service, monkeypatch):
+    """The model writes the directory's name into its summary, so a renamed one stays empty."""
+    api, create = users
+    secret = "The secretname directory"
+    monkeypatch.setattr(VLMConfig, "get_completion_async", AsyncMock(return_value=secret))
+    monkeypatch.setattr(service.viking_fs, "retrieval_config", RetrievalConfig(enable_intent=True))
+    api.keys["remote"] = await api.manager.create_account("external", "owner")
+    mine, work, far = (
+        "viking://resources/secretname",
+        EXTERNAL[0]["From"],
+        "viking://resources/faraway",
+    )
+    for source, user in ((mine, "assistant"), (work, "work"), (far, "remote")):
+        await write(api, source + "/sub/deep.md", "ViewToken secretname", user)
+        await write(api, source + FILE, "ViewToken secretname", user)
+    await write(api, HOME + "/sub/deep.md", "ViewToken secretname")
+    await service.resources.wait_processed()
+    places = {DOCS: mine, SHARED + "/work": work, SHARED + "/far": far}
+    mounts = [{"From": mine, "To": DOCS}, EXTERNAL[0]]
+    mounts.append({"From": far, "To": SHARED + "/far", "Account": "external"})
+    await create([at(HOME), *mounts], ["work", "remote"])
+    files = ("/.abstract.md", "/.overview.md")
+
+    async def raw(path, **params):
+        headers = {"X-API-Key": api.keys["assistant"], **SELECT}
+        return (await api.client.get(BASE + path, params=params, headers=headers)).content
+
+    async with mcp_tools(api) as tool:
+        for place, blank in [(p, True) for p in places] + [(HOME, False)]:
+            parent = place.rpartition("/")[0]
+            for where, empty in ((place, blank), (place + "/sub", False)):
+                for name in ("abstract", "overview"):
+                    text = await api("GET", "/content/" + name, params={"uri": where})
+                    assert (text == "") if empty else (secret in text), (where, name)
+                for file in files:
+                    uri = where + file
+                    text = await api("GET", "/content/read", params={"uri": uri})
+                    paged = await api("GET", "/content/read", params={"uri": uri, "limit": 3})
+                    data = await raw("/content/download", uri=uri)
+                    if empty:
+                        assert (text, paged, data) == ("", "", b"")
+                    else:
+                        assert secret in text and paged and secret.encode() in data
+                    assert (secret in await tool("read", uris=uri)) != empty
+                    query = {"uri": uri, "pattern": "secretname"}
+                    found = await api("POST", "/search/grep", json=query)
+                    assert bool(found["matches"]) != empty
+                    assert found["count"] == found["match_count"] == len(found["matches"])
+                listed = where.rpartition("/")[0]
+                for path in ("/fs/ls", "/fs/tree"):
+                    params = {"uri": listed, "output": "agent", "include_overview": True}
+                    params.update({"include_abstract": True, "abs_limit": 999})
+                    rows = {row["uri"]: row for row in await api("GET", path, params=params)}
+                    row = rows[where]
+                    assert (secret in str(row.get("abstract"))) != empty, (path, row)
+                    assert (secret in str(row.get("overview"))) != empty, (path, row)
+            for file in files:
+                query = {"uri": place, "pattern": "secretname", "node_limit": 50}
+                found = await api("POST", "/search/grep", json=query)
+                assert any(m["uri"] == place + "/sub/deep.md" for m in found["matches"])
+                assert not blank or place + file not in {m["uri"] for m in found["matches"]}
+            text = await tool("list", uri=parent)
+            assert text.count(secret) == (0 if blank else 1), text
+
+        # The summary files of a subdirectory name its path in the view, never its source.
+        for (place, source), file in product(places.items(), files):
+            uri, sub = place + "/sub" + file, place + "/sub"
+            options = [{}, {"with_meta": True}, {"offset": 1, "limit": 2}]
+            texts = [await api("GET", "/content/read", params={"uri": uri, **o}) for o in options]
+            lines = texts[0].splitlines()
+            assert lines[1] == f"directory: {sub}/" and secret in texts[0]
+            assert texts[1] == texts[0] and texts[2].splitlines() == lines[1:3]
+            data = (await raw("/content/download", uri=uri)).decode()
+            assert data == texts[0]
+            texts += [data, await tool("read", uris=uri)]
+            assert file == files[0] or f"]({sub}/deep.md)" in data
+            for pattern in ("^directory:", "secretname", "deep.md"):
+                query = {"uri": uri, "pattern": pattern, "before_context": 1, "after_context": 1}
+                found = (await api("POST", "/search/grep", json=query))["matches"]
+                assert found or (file, pattern) == (files[0], "deep.md")
+                for match in found:
+                    around = [match, *match["before_context"], *match["after_context"]]
+                    assert all(part["content"] == lines[part["line"] - 1] for part in around)
+                texts += [json.dumps(found), await tool("grep", uri=uri, pattern=pattern)]
+            texts.append(await api("GET", "/content/" + file[2:-3], params={"uri": sub}))
+            body = {"query": "ViewToken", "target_uri": sub, "read_content": True, "level": [0, 1]}
+            found = await api("POST", "/search/find", json={**body, "score_threshold": -1})
+            assert found["resources"]
+            for text in (*texts, json.dumps(found)):
+                assert source not in text, text
+
+        # Rerank still reads every summary. Only the returned text is empty.
+        documents, prompts = [], []
+
+        class Rerank:
+            def rerank_batch(self, query, texts):
+                documents.extend(texts)
+                return [0.9] * len(texts)
+
+        async def complete(prompt):
+            prompts.append(prompt)
+            return json.dumps({"reasoning": "", "queries": []})
+
+        planner = SimpleNamespace(get_completion_async=complete)
+        resolver = service.viking_fs._vlm_resolver
+        monkeypatch.setattr(resolver, "get_query_planner", AsyncMock(return_value=planner))
+        config = SimpleNamespace(is_available=lambda: True, threshold=0.0, max_input_tokens=0)
+        monkeypatch.setattr(service.viking_fs, "rerank_config", config)
+        monkeypatch.setattr(RerankClient, "from_config", staticmethod(lambda _: Rerank()))
+        session = (await api("POST", "/sessions", view=False, json={}))["session_id"]
+        message = {"role": "user", "content": "hello"}
+        await api("POST", f"/sessions/{session}/messages", view=False, json=message)
+        for method, level in product(("find", "search"), (0, 1, 2)):
+            body = {"query": "ViewToken", "target_uri": [*places, HOME], "level": [level]}
+            body.update(read_content=True, score_threshold=-1, limit=100)
+            documents.clear()
+            hits = (await api("POST", "/search/" + method, json=body))["resources"]
+            own = {place + files[level] for place in places} if level < 2 else set()
+            assert own <= {hit["uri"] for hit in hits} and len(hits) > len(own)
+            for hit in hits:
+                assert (not hit["abstract"]) == (hit["uri"] in own), hit
+                assert hit["uri"] not in own or not hit.get("content"), hit
+            assert method == "find" or (len(documents) == len(hits) and all(documents))
+        for name in ("find", "search"):
+            text = await tool(name, query="ViewToken", target_uri=DOCS, level=[0, 1], min_score=0)
+            assert text.count("(no abstract)") == 1 and secret in text and mine not in text
+        await create([OWN, *mounts], ["work", "remote"])
+        body = {"query": "ViewToken", "session_id": session, "context_type": "resource"}
+        for target, named in ((DOCS, False), (DOCS + "/sub", True)):
+            await api("POST", "/search/search", json={**body, "target_uri": target})
+            assert (secret in prompts[-1]) == named
+
+        # Recall may rerank too. It drops the empty overview and keeps the address.
+        recall = RetrievalConfig(apply_rerank_to_context=True)
+        monkeypatch.setattr(service.viking_fs, "retrieval_config", recall)
+        documents.clear()
+        body = {"query": "ViewToken", "mode": "context", "max_tokens": 20000, "limit": 100}
+        data = await api("POST", "/search/search", json={**body, "score_threshold": 0})
+        assert documents and all(documents)
+        for entry in data["entries"]:
+            if entry["uri"].removesuffix(files[0]).removesuffix(files[1]) in places:
+                assert secret not in json.dumps(entry)
+
+
 async def test_native_operations_distinguish_aliases_from_invalid_paths(mixed):
     api, create = mixed
     await create([OWN, {"From": HOME, "To": DOCS, "Access": "rw"}, EXTERNAL[0]], ["work"])
@@ -390,6 +580,38 @@ async def test_scoped_mutations(mixed):
     batch = {"root_uri": HOME, "operations": operations}
     await api("POST", "/content/batch-write", json=batch, status=403)
     assert await api("GET", "/content/read", params={"uri": dest + FILE}) == "ViewToken assistant"
+
+
+async def test_acl_needs_the_original_path(users, service, monkeypatch):
+    api, create = users
+    source = "viking://resources/source"
+    await write(api, source + FILE, "one")
+    monkeypatch.setattr(service.viking_fs.acl_manager, "is_enabled", AsyncMock(return_value=True))
+    before = await api("GET", "/acl", view=False, params={"uri": source + FILE})
+    acl = {
+        "acl_mode": "restricted",
+        "entries": [{"principal": "user:assistant", "level": "manage"}],
+    }
+    await create([{"From": source, "To": DOCS}])
+    body = {"uri": DOCS + FILE, "content": "two", "mode": "replace", "wait": True}
+    error = await api("POST", "/content/write", json={**body, "acl": acl}, status=403)
+    assert error == await api("PUT", "/acl", json={"uri": DOCS + FILE, **acl}, status=403)
+    assert error["message"] == f"{DOCS} was moved. Mount it at its original path"
+    async with mcp_tools(api) as tool:
+        options = {"content": "two", "mode": "replace", "acl": acl}
+        await tool("write", uri=DOCS + FILE, error_code="PERMISSION_DENIED", **options)
+    assert await api("GET", "/content/read", params={"uri": DOCS + FILE}) == "one"
+    assert await api("GET", "/acl", view=False, params={"uri": source + FILE}) == before
+    # Only the ACL is limited. Content and tags can still be written there.
+    await api("POST", "/content/write", json={**body, "tags": ["k=v"]})
+    # Reading an ACL works on a read-only mount. Changing it does not.
+    await create([at(source, Access="ro")])
+    assert await api("GET", "/acl", params={"uri": source + FILE}) == before
+    await api("PUT", "/acl", json={"uri": source + FILE, **acl}, status=403)
+    await create([at(source)])
+    await api("POST", "/content/write", json={**body, "uri": source + FILE, "acl": acl})
+    changed = await api("GET", "/acl", params={"uri": source + FILE})
+    assert changed["acl_mode"] == "restricted"
 
 
 async def test_nested_summary_and_batch_writes_respect_mounts(nested, service):
@@ -502,6 +724,34 @@ async def test_interfaces_need_only_the_directories_they_use(users):
     await create(ROOTS)
     for path in ("/admin/bot/capabilities", "/debug/vector/count", "/snapshot/ignore"):
         await api("GET", path, status=403)
+    # A tools directory that the request names must be mounted, like in the MCP list.
+    await create([])
+    for path in ("/mcps", "/mcps/mounts"):
+        await api("GET", path)
+        await api("GET", path, params={"target_uri": "viking://agent/tools"}, status=403)
+
+
+async def test_console_statistics_ignore_views(users, service, tmp_path):
+    api, create = users
+    await write(api, DOCS + FILE, "one")
+    audit = {"enabled": True, "backend": "sqlite", "sqlite_path": str(tmp_path / "audit.db")}
+    config = ServerConfig(observability={"usage_audit": audit})
+    runtime = await init_usage_audit_from_server_config(config, app=api.app, service=service)
+    assert runtime
+    try:
+        await create([])
+        days = {"params": {"start_date": "2026-01-01", "end_date": "2026-01-02"}}
+        for path, options in (
+            ("dashboard/summary", {}),
+            ("tokens", days),
+            ("context-commits", days),
+            ("audit", {}),
+        ):
+            await api("GET", "/console/" + path, status=403, **options)
+        summary = await api("GET", "/console/dashboard/summary", view=False)
+        assert summary["context_counts"]["files"] > 0
+    finally:
+        await shutdown_usage_audit(app=api.app)
 
 
 async def test_traversal(mixed):
@@ -945,7 +1195,12 @@ async def test_searches_without_a_target_skip_what_is_not_mounted(mixed, service
         ("search", {"query": "", "filter": SKILLS}),
         ("search", {"query": "ViewToken", "search_type": "keywords"}),
         ("search", {"query": "ViewToken", "search_type": "keywords", **context}),
+        ("find", {"query": "", "image_url": "https://example.com/a.png"}),
+        ("search", {"query": "", "image_url": "https://example.com/a.png"}),
+        ("find", {"query": "ViewToken", "image_url": "ftp://example.com/a.png"}),
     ]
+    item = {"query": "ViewToken", "search_as_item": True}
+    item_error = await api("POST", "/search/find", view=False, status=501, json=item)
 
     async def errors(view=True):
         return [
@@ -982,6 +1237,10 @@ async def test_searches_without_a_target_skip_what_is_not_mounted(mixed, service
                 assert any((uri + "/").startswith(root + "/") for uri in uris), (mounts, name, root)
         # Requests that the native search rejects fail alike, even with nothing to search.
         assert await errors() == native_errors
+        for path in ("find", "search"):
+            assert await api("POST", "/search/" + path, status=501, json=item) == item_error
+            body = {"query": "ViewToken", "image_url": hidden + "/a.png"}
+            await api("POST", "/search/" + path, status=403, json=body)
         # A directory the request names is still required.
         for path in ("find", "search"):
             body = {"query": "ViewToken", "target_uri": hidden}
@@ -1030,15 +1289,10 @@ async def test_searches_without_a_target_skip_what_is_not_mounted(mixed, service
             ):
                 text = await tool(name, error_code="INVALID_ARGUMENT", **options)
                 assert text.endswith(error["message"])
-        # A filter or an image is enough to search with, so these stay empty.
+        # A filter is enough to search with, so this stays empty.
         await create([])
-        image = {"query": "", "image_url": "https://example.com/a.png"}
-        for path, body in (
-            ("find", {"query": "", "filter": SKILLS}),
-            ("find", image),
-            ("search", image),
-        ):
-            assert (await api("POST", "/search/" + path, json=body))["total"] == 0
+        body = {"query": "", "filter": SKILLS}
+        assert (await api("POST", "/search/find", json=body))["total"] == 0
         await create([at(docs)])
         await tool(
             "find",
@@ -1067,6 +1321,80 @@ async def test_retrieval_projects_aliases_before_limiting(mixed, method):
     await create([OWN, {"From": HOME, "To": DOCS, "Access": "ro"}])
     result = await api("POST", "/search/" + method, json=dict(query, limit=2))
     assert {hit["uri"] for hit in result["resources"]} == {HOME + FILE, DOCS + FILE}
+
+
+@pytest.mark.parametrize("method", ["find", "search"])
+async def test_image_search_reads_any_mounted_image(users, service, monkeypatch, method):
+    api, create = users
+    moved, work = "viking://resources/moved", EXTERNAL[0]["From"]
+    places = {
+        HOME: (HOME, "assistant"),
+        DOCS: (moved, "assistant"),
+        SHARED + "/work": (work, "work"),
+    }
+    for source, user in places.values():
+        reader = RequestContext(user=UserIdentifier("team", user), role=Role.USER)
+        await service.viking_fs.mkdir(source, ctx=reader, exist_ok=True)
+        data = b"\x89PNG\r\n\x1a\n" + source.encode()
+        await service.viking_fs.write_file_bytes(source + "/a.png", data, ctx=reader)
+    await create([at(HOME, Access="ro"), {"From": moved, "To": DOCS}, EXTERNAL[0]], ["work"])
+    seen = []
+
+    async def record(**options):
+        seen.append(options["image_url"])
+        return FindResult(memories=[], resources=[], skills=[])
+
+    monkeypatch.setattr(service.viking_fs, method, record)
+    for target in ("viking://", HOME, SHARED + "/work"):
+        for place, (source, _) in places.items():
+            seen.clear()
+            body = {"query": "", "target_uri": target, "image_url": place + "/a.png"}
+            await api("POST", "/search/" + method, json=body)
+            assert seen and all(source.encode() in base64.b64decode(u.split(",")[1]) for u in seen)
+        # The error for a missing image names the path of the request, not its source.
+        for place in (DOCS, SHARED + "/work"):
+            body["image_url"] = place + "/missing.png"
+            error = await api("POST", "/search/" + method, json=body, status=404)
+            assert place + "/missing.png" in json.dumps(error)
+            assert moved not in json.dumps(error) and work not in json.dumps(error)
+        for hidden in (moved, work, "viking://resources/other"):
+            body["image_url"] = hidden + "/a.png"
+            await api("POST", "/search/" + method, json=body, status=403)
+
+
+@pytest.mark.parametrize("method", ["find", "search"])
+async def test_image_search_without_a_directory_finds_only_resources(mixed, monkeypatch, method):
+    api, create = mixed
+    supported = "openviking.retrieve.hierarchical_retriever.embedder_supports_multimodal"
+    monkeypatch.setattr(supported, AsyncMock(return_value=True))
+    me = at("viking://user/assistant")
+    memories = {}
+    for user in ("assistant", "work"):
+        memories[user] = f"viking://user/{user}/memories/preferences"
+        await write(api, memories[user] + "/tea.md", "ViewToken tea", user)
+    notes = {"From": memories["work"], "To": SHARED + "/notes"}
+
+    async def kinds(view=True, **options):
+        body = {"query": "", "image_url": "https://example.com/a.png", "limit": 50, **options}
+        found = await api("POST", "/search/" + method, view=view, json=body)
+        return {name for name in ("memories", "resources", "skills") if found[name]}
+
+    unnamed = ({}, {"target_uri": ""}, {"target_uri": "viking://"})
+    named = {"target_uri": [me["From"]]}
+    assert await kinds(view=False, **named) == {"memories", "resources"}
+    # The whole workspace, one own directory, several readers, and only another user's.
+    for mounts in (None, ROOTS, [me], [me, EXTERNAL[0], notes], [EXTERNAL[0], notes]):
+        if mounts:
+            await create(mounts, ["work"] if EXTERNAL[0] in mounts else ())
+        for options in unnamed:
+            assert await kinds(mounts is not None, **options) == {"resources"}, (mounts, options)
+            # A type in the request still decides.
+            typed = await kinds(mounts is not None, context_type="memory", **options)
+            assert typed <= {"memories"}, (mounts, options)
+        if mounts and me in mounts:
+            assert await kinds(**named) == {"memories", "resources"}
+        if mounts and notes in mounts:
+            assert await kinds(target_uri=[notes["To"]]) == {"memories"}
 
 
 async def test_view_search_matches_native_rewrite_rerank_and_provenance(
@@ -1122,10 +1450,11 @@ async def test_view_search_matches_native_rewrite_rerank_and_provenance(
     monkeypatch.setattr(service.viking_fs, "rerank_config", config)
     monkeypatch.setattr(RerankClient, "from_config", staticmethod(lambda _: Rerank()))
 
-    async def run(targets, view=True):
+    async def run(targets, view=True, **options):
         prompts.clear()
         reranked.clear()
         body = {"query": "ViewToken", "session_id": session, "target_uri": targets, "level": [2]}
+        body.update(options)
         result = await api(
             "POST", "/search/search", view=view, json={**body, "include_provenance": True}
         )
@@ -1151,6 +1480,31 @@ async def test_view_search_matches_native_rewrite_rerank_and_provenance(
         hits = detail["matched_contexts"]
         assert hits and {hit["score"] for hit in hits} <= {0.9, 0.8, 0.7, 0.6}
         assert [hit["score"] for hit in hits] == sorted((h["score"] for h in hits), reverse=True)
+
+    # Only a directory that the request names describes itself to the planner.
+    typed = {"context_type": "resource"}
+    moved = {"From": "viking://resources/moved", "To": DOCS}
+    plain = {t: (await run(t, view=False, **typed))[1] for t in ("", "viking://")}
+    named = (await run([copy, HOME], view=False, **typed))[1]
+    assert named not in plain.values()
+    mine = at("viking://user/assistant")
+    for mounts in ([mine], [mine, moved], [OWN, moved, EXTERNAL[0]], ROOTS):
+        await create(mounts, ["work"] if EXTERNAL[0] in mounts else ())
+        for target, prompt in plain.items():
+            assert (await run(target, **typed))[1] == prompt, (mounts, target)
+    await create([OWN, EXTERNAL[0]], ["work"])
+    # Another user's directory has no summary of its own to describe it.
+    assert (await run([SHARED + "/work", HOME], **typed))[1] == plain[""]
+    named = (await run([HOME, copy], view=False, **typed))[1]
+    assert (await run([HOME, SHARED + "/work"], **typed))[1] == named
+
+    # Without a usable rerank client the vector scores stay, as without a view.
+    monkeypatch.setattr(RerankClient, "from_config", staticmethod(lambda _: None))
+    native, _, _ = await run([HOME, copy], view=False)
+    view, _, _ = await run([HOME, SHARED + "/work"])
+    scores = [[hit["score"] for hit in result["resources"]] for result in (native, view)]
+    assert scores[0] and scores[0] == scores[1]
+    monkeypatch.setattr(RerankClient, "from_config", staticmethod(lambda _: Rerank()))
 
     # An inner mount stays excluded from ranking and provenance, and rerank still runs.
     inner = {"From": "viking://resources/moved", "To": HOME + "/inner"}
@@ -1697,7 +2051,7 @@ async def test_cleanup_requires_every_scanned_root(users, service, monkeypatch):
 
 
 @pytest.mark.parametrize("user", ["assistant", "root"])
-async def test_task_pages_skip_hidden_tasks(users, user):
+async def test_task_pages_skip_hidden_tasks(users, service, user):
     api, _ = users
     account, name = ("default", "default") if user == "root" else ("team", "assistant")
     if user == "root":
@@ -1732,6 +2086,15 @@ async def test_task_pages_skip_hidden_tasks(users, user):
             break
     assert (found, cursor) == (shown, None)
     if user == "root":
+        # ROOT manages every watch, but its view only shows its own.
+        project = "viking://resources/project"
+        for watcher in (owner, {"account_id": "team", "user_id": "work"}):
+            await service.watch_manager.create_task(
+                "https://example.com/a.md", to_uri=f"{project}/{watcher['user_id']}", **watcher
+            )
+        for page in ({}, {"limit": 5}):
+            result = await api("GET", "/watches", user, params=page)
+            assert result["total"] == 1 and result["tasks"][0]["user_id"] == name
         # The full workspace lists the same own maintenance task that its detail route allows.
         body["view"]["Mounts"] = ROOTS
         await api("POST", "/views", user, view=False, json=body)

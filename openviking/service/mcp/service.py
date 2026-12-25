@@ -1787,11 +1787,7 @@ class MCPService:
             tools_root, _ = await self._resolve_server_registry(mcp_name, ctx, target_uri)
             roots = (tools_root,)
         else:
-            roots = (
-                (self._resolve_tools_root(ctx, target_uri),)
-                if target_uri is not None
-                else self._tools_roots(ctx)
-            )
+            roots = self._discovery_roots(ctx, target_uri)
         if tool_name is not None and not self._valid_tool_name(tool_name):
             raise InvalidArgumentError("Invalid MCP tool name")
 

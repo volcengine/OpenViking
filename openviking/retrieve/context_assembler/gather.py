@@ -225,6 +225,9 @@ async def _safe_find(
     the same 400 ``mode="list"`` returns.
     """
     view = getattr(kwargs["ctx"], "view", None)
+    if view is not None:
+        # Reranking still reads these summaries. gather_candidates clears them afterwards.
+        view.recalling = True
     if view is not None and kwargs["target_uri"]:
         from openviking.service.view.retrieval import recall_targets
 
@@ -814,6 +817,10 @@ async def gather_candidates(
 
     if reranker is None:
         candidates = await _fill_skill_abstracts(service, candidates)
+    if view := getattr(ctx, "view", None):
+        candidates = [
+            replace(c, abstract="") if view.table.unnamed(c.uri) else c for c in candidates
+        ]
 
     origins = dict.fromkeys(ORIGIN_ORDER, 0)
     for candidate in candidates:

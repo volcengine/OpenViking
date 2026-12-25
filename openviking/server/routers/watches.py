@@ -191,7 +191,11 @@ async def list_or_get_watch(
         return Response(status="ok", result=task.to_dict())
 
     def visible(task: dict) -> bool:
-        return bool(task["to_uri"]) and _ctx.view.covers(task["to_uri"])
+        return (
+            (task["account_id"], task["user_id"]) == (account_id, user_id)
+            and bool(task["to_uri"])
+            and _ctx.view.covers(task["to_uri"])
+        )
 
     if _ctx.view:
         everything = await wm.get_all_tasks(account_id, user_id, role, active_only=active_only)

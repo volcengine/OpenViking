@@ -54,6 +54,8 @@ def repository(request) -> ViewStore:
     config = state.config.account_store
     if config.provider != "sqlite":
         raise InvalidArgumentError("Views require the SQLite account store")
+    if getattr(state, "api_key_manager", None) is None:
+        raise InvalidArgumentError("Views require authentication. Use api_key or trusted mode")
     if not hasattr(state, "view_store"):
         from openviking_cli.utils.config import get_openviking_config
 
@@ -85,7 +87,7 @@ async def select_view(
     table = await asyncio.to_thread(
         store.select, (ctx.view_owner, name), ctx.account_id, ctx.user.user_id
     )
-    ctx.view = RequestView(table, getattr(request.app.state, "api_key_manager", None))
+    ctx.view = RequestView(table, request.app.state.api_key_manager)
     check_interface(ctx, endpoint_name(request.scope.get("endpoint")))
     return ctx
 
@@ -137,9 +139,7 @@ async def _check_name(viking_fs, target, ctx):
 async def create_view(request, service, ctx, definition: ViewDefinition, keys) -> dict:
     store = repository(request)
     name = view_name(definition.name)
-    manager = getattr(request.app.state, "api_key_manager", None)
-    if keys and manager is None:
-        raise PermissionDeniedError("Source authorization requires an account registry")
+    manager = request.app.state.api_key_manager
     source_users = await _credentials(keys, manager)
     owner = ctx.account_id, ctx.user.user_id
     native = replace(ctx, view=None)

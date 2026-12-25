@@ -322,6 +322,14 @@ class MountTable:
             if child in self.mounts:
                 yield self.mounts[child]
 
+    def unnamed(self, uri: str) -> bool:
+        """Whether this directory, or its summary file, is a mount away from its original path.
+
+        Its own summary can tell the source directory's name, so a view leaves it empty.
+        """
+        mount = self.mounts.get(re.sub(r"/\.(abstract|overview)\.md$", "", path_key(uri)))
+        return mount is not None and not mount.in_place
+
     def hides(self, mount: Mount, uri: str) -> bool:
         """Whether an inner mount replaces this path of an outer one."""
         return contains(mount.target, uri) and self.lookup(uri) is not mount
@@ -342,6 +350,8 @@ class RequestView:
         self._approved: set[Grant] = set()
         # Subscriptions that recall leaves out after their source rejected this request.
         self.skipped: set[Grant | None] = set()
+        # Recall clears the summaries of unnamed directories itself, after reranking.
+        self.recalling = False
 
     def approved(self, grant: Grant | None) -> bool:
         """Only a successful grant check may open a traversal window."""
@@ -368,7 +378,7 @@ class RequestView:
         if mount.grant:
             return f"{uri} is another user's directory and is read-only"
         if not mount.in_place:
-            return f"{mount.target} was moved. Mount {mount.source} at its original path"
+            return f"{mount.target} was moved. Mount it at its original path"
         if write and not mount.native:
             return f"{mount.target} is mounted with Access: ro"
         return ""

@@ -69,8 +69,10 @@ def project_row(entry, mount, table, opts, *, display_root=None):
             continue
         if mount.in_place and not row.get("isDir"):
             row[key] = clip(row[key], opts[limit])
-            continue
-        row[key] = summary_text(row[key], mount, table, opts[limit])
+        elif table.unnamed(row["uri"]):
+            row[key] = ""
+        else:
+            row[key] = summary_text(row[key], mount, table, opts[limit])
     return row
 
 
@@ -505,15 +507,23 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
             else:
                 options["node_limit"] = remaining()
         inner = path_key(path) in table.children
+        # The summary files of a mount away from its original path read as empty.
+        unnamed = grep and not mount.in_place
 
         async def fetch():
             result = await native(uri=bound.uri, ctx=bound.ctx, **options)
-            if not inner:
+            if not (inner or unnamed):
                 return result
 
             # Drop what inner mounts replace, then refill a page that lost matches.
             def shown(entry):
-                return not table.hides(mount, entry if isinstance(entry, str) else entry["uri"])
+                uri = entry if isinstance(entry, str) else entry["uri"]
+                return not (
+                    inner
+                    and table.hides(mount, uri)
+                    or unnamed
+                    and table.unnamed(mount.project(uri))
+                )
 
             matches = [entry for entry in result[key] if shown(entry)]
             if options["node_limit"] and len(matches) < min(
@@ -523,7 +533,8 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
                     uri=bound.uri, ctx=bound.ctx, **dict(options, node_limit=None)
                 )
                 matches = [entry for entry in result[key] if shown(entry)]
-            return {**result, key: matches}
+            counts = dict.fromkeys(result.keys() & {"count", "match_count"}, len(matches))
+            return {**result, key: matches, **counts}
 
         try:
             result = await fetch()

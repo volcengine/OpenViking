@@ -2231,7 +2231,7 @@ class FSService:
         return not missing and expected <= tagged
 
     async def get_acl(self, uri: str, ctx: RequestContext) -> Dict[str, Any]:
-        return await self._ensure_initialized().get_acl(uri, ctx=ctx.native_for(uri))
+        return await self._ensure_initialized().get_acl(uri, ctx=ctx.native_for(uri, write=False))
 
     async def set_acl(
         self,

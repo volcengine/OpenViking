@@ -432,7 +432,7 @@ def project_error_paths(exc: Exception, paths: dict[str, str]) -> None:
     if not paths:
         return
     if not isinstance(exc, OpenVikingError):
-        vars(exc)["_ov_error_paths"] = paths
+        vars(exc).setdefault("_ov_error_paths", {}).update(paths)
         return
 
     alternatives = "|".join(map(re.escape, sorted(paths, key=len, reverse=True)))

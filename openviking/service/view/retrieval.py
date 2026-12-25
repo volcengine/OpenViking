@@ -13,12 +13,18 @@ from openviking.core.retrieval_targets import (
     default_target_directories,
     resolve_retrieval_targets,
 )
-from openviking.models.embedder.base import query_embed_cache_scope
+from openviking.models.embedder.base import embedder_supports_multimodal, query_embed_cache_scope
 from openviking.service.view.model import ROOT, contains, path_key
-from openviking.service.view.operations import check_options, summary_text
+from openviking.service.view.operations import check_options, summary, summary_text
 from openviking.service.view.traversal import window
-from openviking_cli.exceptions import NotFoundError, PermissionDeniedError
-from openviking_cli.retrieve import FindResult
+from openviking.utils.image_search import is_viking_uri
+from openviking.utils.search_filters import merge_context_type_filter
+from openviking_cli.exceptions import (
+    InvalidArgumentError,
+    NotFoundError,
+    PermissionDeniedError,
+)
+from openviking_cli.retrieve import ContextType, FindResult
 
 
 def distinct_paths(routes):
@@ -66,32 +72,58 @@ def search_targets(ctx, target_uri):
     return ctx.view.table.mounted(defaults), ctx.view.covers(*defaults)
 
 
+async def source_images(service, native, ctx, *, image_url):
+    """Read every viking:// image at its source and as its source user."""
+    images = []
+    for uri in image_url if isinstance(image_url, list) else [image_url]:
+        reader = replace(ctx, view=None)
+        if uri and is_viking_uri(uri):
+            bound = await ctx.view.bind(uri, ctx)
+            uri, reader = bound.uri, bound.ctx
+        images.append(await native(uri, reader))
+    return images if isinstance(image_url, list) else images[0]
+
+
 async def retrieve(service, native, ctx, *, target_uri, **opts):
     check_options(ctx, filter=opts["filter"])
     targets, full_default = search_targets(ctx, target_uri)
     table = ctx.view.table
     paths = list(distinct_paths(scopes(ctx, targets)))
     paths = [(m, p) for m, p in paths if m.grant is None or m.grant not in ctx.view.skipped]
+    fs = service._ensure_initialized()
+    if opts["image_url"]:
+        opts["image_url"] = await service._resolve_image_url(opts["image_url"], ctx)
     if not paths:
         from openviking.service.search.service import _validate_query
 
         # An empty result must not hide a request that the native search rejects.
         search = "session" in opts
         _validate_query(opts["query"], opts["image_url"], None if search else opts["filter"])
-        if search and opts["search_type"] == "keywords" and not opts["search_as_item"]:
+        if opts["search_as_item"]:
+            await fs._get_vector_store().require_item_support(ctx)
+        elif search and opts["search_type"] == "keywords":
             await service.ensure_keywords_search_supported(ctx)
+        if opts["image_url"] and not await embedder_supports_multimodal(fs._get_embedder(ctx)):
+            raise InvalidArgumentError("Image search requires a multimodal embedding model.")
         return FindResult(memories=[], resources=[], skills=[])
     hidden = {
         path: [m.target for m in table.descendants(path) if not m.in_place]
         for mount, path in paths
         if mount.in_place
     }
-    if opts["image_url"]:
-        opts["image_url"] = await service._resolve_image_url(opts["image_url"], ctx)
+    # The directory the request names first describes it to the planner. A default does not.
+    named = resolve_retrieval_targets(target_uri, replace(ctx, view=None))
+    if opts["image_url"] and not (named.first_explicit_directory or opts["search_as_item"]):
+        from openviking.retrieve.hierarchical_retriever import _has_context_type_filter
+
+        # An image searches resources unless the request names a directory or a type.
+        if not _has_context_type_filter(opts["filter"]):
+            opts["filter"] = merge_context_type_filter(opts["filter"], ContextType.RESOURCE)
     if (
         all(m.in_place for m, _ in paths)
         and not any(hidden.values())
         and all(path != ROOT and table.lookup(path) for path in targets)
+        and (full_default or named.first_explicit_directory or not opts.get("session"))
     ):
         # An empty target means every default, so name the mounted ones unless all of them are.
         target_uri = "" if full_default else targets
@@ -102,7 +134,6 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
     for mount, path in paths:
         # A moved directory may show what an inner mount hides at the original path.
         readers.setdefault((mount.grant, mount.in_place), []).append((mount, path))
-    fs = service._ensure_initialized()
     session = opts.get("session")
     session_info = None
     if (
@@ -146,19 +177,15 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
         prepared += await window(jobs[start : start + 8], prepare)
     queries, query_plan = [None], None
     if session_info:
-
-        async def read_abstract(uri, ctx):
-            return summary_text(await fs.abstract(uri, ctx=prepared[0][0]), jobs[0][0][0], table)
-
         # As without a view, the owner's planner rewrites the owner's query once.
         queries, query_plan = await fs._plan_search(
             opts["query"],
             replace(ctx, view=None),
-            prepared[0][2],
+            named,
             session_info,
             opts["image_url"],
             opts["context_types"],
-            read_abstract=read_abstract,
+            read_abstract=lambda uri, **_: summary(service, fs.abstract, ctx, uri=uri),
         )
     accounts = {}
     for branch in prepared:
@@ -168,21 +195,11 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
 
     rerank = None
     limit = opts["limit"]
-    if (
-        "session" in opts
-        and not opts["image_url"]
-        and not opts["search_as_item"]
-        and fs.rerank_config
-        and fs.rerank_config.is_available()
-    ):
-        from openviking.models.rerank import RerankClient
+    if "session" in opts and not opts["image_url"] and not opts["search_as_item"]:
+        rerank = service.reranker()
+    if rerank:
         from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever
-        from openviking.retrieve.rerank_scoring import Reranker
 
-        config = fs.rerank_config
-        rerank = Reranker(
-            RerankClient.from_config(config), config.threshold, config.max_input_tokens
-        )
         opts["limit"] = limit * HierarchicalRetriever.RERANK_CANDIDATE_MULTIPLIER
         threshold = opts["score_threshold"]
         opts["score_threshold"] = float("-inf")
@@ -273,6 +290,11 @@ async def retrieve(service, native, ctx, *, target_uri, **opts):
     order = {path_key(path): place for place, (_, path) in enumerate(paths)}
     searched = sorted(dict.fromkeys(searched), key=lambda uri: order.get(path_key(uri), len(order)))
     for index, ranked in enumerate(await window(range(len(queries)), rank)):
+        if not ctx.view.recalling:
+            ranked = [
+                (kind, replace(h, abstract="", overview="") if table.unnamed(h.uri) else h)
+                for kind, h in ranked
+            ]
         for category, hit in ranked:
             buckets[category].append(hit)
         if details[index]:

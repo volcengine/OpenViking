@@ -51,7 +51,6 @@ _HTTP: tuple[tuple[Use | None, dict[str, str]], ...] = (
             "system": "system_status wait_processed",
             "observer": "observer_queue observer_vikingdb observer_models observer_lock"
             " observer_retrieval observer_filesystem observer_system",
-            "console": "dashboard_summary token_series context_commits audit_logs",
             "openviking_assets": "resolve_assets preflight_asset",
             "openviking.server.oauth.router": "oauth_verify",
             "compile": "compile_capabilities",
@@ -141,6 +140,7 @@ _HTTP: tuple[tuple[Use | None, dict[str, str]], ...] = (
             # A star is only allowed here, where a new endpoint stays rejected.
             "admin": "*",
             "bot_studio": "*",
+            "console": "*",
             "debug": "*",
             "bot": "*",
             "pack": "backup_ovpack restore_ovpack backup_full_dump upload_full_restore"

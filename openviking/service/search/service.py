@@ -18,7 +18,7 @@ from openviking.models.rerank import RerankClient
 from openviking.retrieve.rerank_scoring import Reranker
 from openviking.server.identity import RequestContext, without_view
 from openviking.service.view.operations import operation
-from openviking.service.view.retrieval import retrieve
+from openviking.service.view.retrieval import retrieve, source_images
 from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs import VikingFS
 from openviking.utils.image_search import (
@@ -107,6 +107,10 @@ class SearchService:
             return None
         if not self._viking_fs.retrieval_config.apply_rerank_to_context:
             return None
+        return self.reranker()
+
+    def reranker(self) -> Optional[Reranker]:
+        """The configured reranker, or None without a usable provider config."""
         rerank_config = self._viking_fs.rerank_config
         if not rerank_config or not rerank_config.is_available():
             return None
@@ -134,6 +138,7 @@ class SearchService:
                 "indexing is not enabled for the content field."
             )
 
+    @operation(source_images)
     async def _resolve_image_url(
         self,
         image_url: str | list[str] | None,

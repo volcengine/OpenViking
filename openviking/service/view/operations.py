@@ -8,9 +8,11 @@ import re
 from dataclasses import replace
 from functools import partial, wraps
 from inspect import signature
+from urllib.parse import unquote
 
 from openviking.core.namespace import canonical_user_root
 from openviking.service.view.model import ROOT, Mount, contains, path_key
+from openviking.storage.abstract_overview import rewrite_viking_uri_references
 from openviking.storage.vector_ids import is_vector_record_id
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
 
@@ -120,6 +122,12 @@ def project(entry, mount: Mount, *, display_root=None):
         result["uri"] = mount.project(entry["uri"], display_root=display_root)
         if path_key(entry["uri"]) == mount.source and "name" in entry:
             result["name"] = mount.target.rsplit("/", 1)[-1]
+    if not mount.in_place and is_summary(entry.get("uri") or "") and "content" in entry:
+        # A grep match. Each line is projected alone, so line numbers stay as they are.
+        for line in (result, *result.get("before_context", ()), *result.get("after_context", ())):
+            line["content"] = rewrite_viking_uri_references(
+                line["content"], mount.source, mount.target
+            )
     if entry.get("root_uri"):
         result["root_uri"] = (
             mount.project(entry["root_uri"])
@@ -131,26 +139,35 @@ def project(entry, mount: Mount, *, display_root=None):
 
 async def _resolve(service, ctx, uri):
     if is_vector_record_id(uri):
-        uri = await service._resolve_uri(uri, ctx)
-        ctx.view.require_visible(uri)
+        record, uri = uri, await service._resolve_uri(uri, ctx)
+        if not ctx.view.covers(uri):
+            # The caller named only the record, so do not reveal its path.
+            raise PermissionDeniedError("Path is outside the selected view", resource=record)
     return uri
 
 
 async def read(service, native, ctx, *, uri, **options):
-    bound = await ctx.view.bind(await _resolve(service, ctx, uri), ctx)
+    uri = await _resolve(service, ctx, uri)
+    bound = await ctx.view.bind(uri, ctx)
     table = ctx.view.table
     if bound.mount.grant and "bypass_acl" in options:
         options.update(user_settings=None, bypass_acl=False)
-    if (
-        (bound.mount.in_place and bound.mount.target not in table.children)
-        or "offset" not in options
-        or not bound.uri.endswith(("/.overview.md", "/.abstract.md"))
+    if table.unnamed(uri):
+        # The read still reports a missing file or a rejected source.
+        result = await native(uri=bound.uri, ctx=bound.ctx, **options)
+        return replace(result, content="") if options.get("with_meta") else result[:0]
+    if not is_summary(bound.uri) or (
+        bound.mount.in_place and bound.mount.target not in table.children
     ):
         return await native(uri=bound.uri, ctx=bound.ctx, **options)
 
     # A page may start below the navigation heading. Project before slicing.
-    offset, limit = options["offset"], options["limit"]
-    result = await native(uri=bound.uri, ctx=bound.ctx, **dict(options, offset=0, limit=-1))
+    offset, limit = options.get("offset", 0), options.get("limit", -1)
+    options.update({"offset": 0, "limit": -1} if "offset" in options else {})
+    result = await native(uri=bound.uri, ctx=bound.ctx, **options)
+    if isinstance(result, bytes):
+        text = result.decode(errors="surrogateescape")
+        return summary_text(text, bound.mount, table).encode(errors="surrogateescape")
     text = summary_text(result.content if options["with_meta"] else result, bound.mount, table)
     if offset or limit != -1:
         lines = text.splitlines(keepends=True)
@@ -182,6 +199,8 @@ async def attrs(service, native, ctx, *, uri):
 
 async def write(service, native, ctx, *, uri, **options):
     bound = await ctx.view.bind(uri, ctx, write=True)
+    if options["acl"] is not None:
+        ctx.native_for(uri)
     commit = options.get("commit_content")
     if commit is None and options["use_snapshot"]:
         commit = partial(service._snapshot_write, ctx=bound.ctx)
@@ -204,50 +223,30 @@ def clip(text, limit):
     return "." * limit if limit <= 3 else text[: limit - 3] + "..."
 
 
+def is_summary(uri):
+    return uri.endswith(("/.overview.md", "/.abstract.md"))
+
+
 def summary_text(value, mount, table, limit=None):
-    """Make a generated summary name visible paths only. Free text stays as written."""
-    from openviking.storage.abstract_overview import rewrite_viking_uri_references
-
-    if not value or (mount.in_place and mount.target not in table.children):
-        return clip(value, limit)
-    if mount.in_place:
+    """Make a generated summary name visible paths only."""
+    if value and not mount.in_place:
+        value = rewrite_viking_uri_references(value, mount.source, mount.target)
+    elif value and mount.target in table.children:
         # Summaries of an outer directory can still link to entries an inner mount hides.
-        from urllib.parse import unquote
-
         def visible_link(match):
             return "" if table.hides(mount, unquote(match["uri"])) else match[0]
 
         link = r"\[[^\]\n]*\]\((?P<uri>viking://[^)\s]+)\)"
         for pattern in (rf"(?m)^[ \t]*[-*] {link}.*\n?", link):
             value = re.sub(pattern, visible_link, value)
-        return clip(value, limit)
-    if re.fullmatch(
-        r"# viking://[^\n]+(?: |\n\n)\[Directory (?:abstract|overview) is not ready\]", value
-    ):
-        value = rewrite_viking_uri_references(value, mount.source, mount.target)
-    elif "## Directory navigation" in value or "## 目录导航" in value:
-        from urllib.parse import unquote
-
-        def project_link(match):
-            if not contains(mount.source, unquote(match["uri"])):
-                return ""
-            return rewrite_viking_uri_references(match[0], mount.source, mount.target)
-
-        def project_section(match):
-            return re.sub(r"(?m)^- \[.*?\]\((?P<uri>viking://[^)]+)\)", project_link, match[0])
-
-        value = re.sub(
-            r"(?ms)^## (?:Directory navigation|目录导航)\s*?$.*?(?=^## |\Z)",
-            project_section,
-            value,
-        )
     return clip(value, limit)
 
 
 async def summary(service, native, ctx, *, uri):
     bound = await ctx.view.bind(uri, ctx)
     value = await native(uri=bound.uri, ctx=bound.ctx)
-    return summary_text(value, bound.mount, ctx.view.table)
+    table = ctx.view.table
+    return "" if table.unnamed(uri) else summary_text(value, bound.mount, table)
 
 
 def task_visible(ctx, task):
