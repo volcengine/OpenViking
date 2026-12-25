@@ -1551,6 +1551,21 @@ test('worker editor shares card settings and updates live profiles across the au
   });
 });
 
+test('a stale daemon cannot save profiles to a replacement instance with the same ID and revision', async () => {
+  await withWorkerConsole(async ({ config, read }) => {
+    const { revision: expected } = await read('/worker-profiles');
+    const replacement = JSON.parse(fs.readFileSync(config.manifestPath, 'utf8'));
+    replacement.agents[0].dataDir = config.dataDir + '-replacement';
+    fs.writeFileSync(config.manifestPath, JSON.stringify(replacement));
+    const profiles = [{ id: 'review', description: 'Review', runtime: 'codex' }];
+    const result = saveWorkerProfiles(config, {}, { expected, profiles }, 'codex');
+    assert.equal(result.status, 409);
+    assert.equal(result.body.error, 'router_settings_changed');
+    assert.equal(fs.readFileSync(config.manifestPath, 'utf8'), JSON.stringify(replacement));
+    assert.deepEqual(config.workerProfiles, []);
+  });
+});
+
 test('console profiles are revision checked and published to the running worker without restarts', async () => {
   const apiKey = 'test-profile-key';
   const headers = { authorization: 'Bearer ' + apiKey };
@@ -1567,6 +1582,7 @@ test('console profiles are revision checked and published to the running worker 
   await withConsole(async ({ get, post, manifest, root, dataDir }) => {
     fs.writeFileSync(path.join(dataDir, 'console-router.token'), 'a'.repeat(64));
     config.manifestPath = manifest;
+    config.dataDir = dataDir;
     const read = () => JSON.parse(fs.readFileSync(manifest, 'utf8'));
     const initial = read();
     const settings = async () => (await get(route, headers)).body;

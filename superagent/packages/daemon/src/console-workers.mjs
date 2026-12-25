@@ -60,7 +60,8 @@ export function saveWorkerProfiles(config, tasks, { profiles, expected }, prefer
     updateManifest(config.manifestPath, (value, deployment) => {
       const index = deployment.agents.findIndex((agent) => agent.id === config.instanceId);
       const current = deployment.agents[index];
-      if (current?.scheduler !== 'workers' || profileRevision(current.workerProfiles) !== expected) refuse('router_settings_changed');
+      if (current?.scheduler !== 'workers' || current.dataDir !== config.dataDir
+        || profileRevision(current.workerProfiles) !== expected) refuse('router_settings_changed');
       if (!Array.isArray(profiles)) refuse('invalid_worker_profiles', 400);
       try {
         validateWorkerProfiles(profiles);
