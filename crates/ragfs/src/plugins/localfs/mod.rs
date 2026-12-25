@@ -561,7 +561,6 @@ impl LocalFileSystem {
         options: GrepOptions<'_>,
         parallel: bool,
         respect_ignore_files: bool,
-        matcher: Option<RegexMatcher>,
     ) -> Result<GrepResult> {
         let options = if options.files_with_matches {
             GrepOptions {
@@ -574,9 +573,6 @@ impl LocalFileSystem {
         };
         let local_root = Self::resolve_virtual_path(base_path, virtual_path);
         if !local_root.exists() {
-            if is_candidate_scan() {
-                return Ok(GrepResult::new());
-            }
             return Err(Error::NotFound(virtual_path.to_string()));
         }
 
@@ -584,10 +580,7 @@ impl LocalFileSystem {
             return Ok(GrepResult::new());
         }
 
-        let matcher = match matcher {
-            Some(matcher) => matcher,
-            None => Self::grep_line_matcher(pattern, options.case_insensitive)?,
-        };
+        let matcher = Self::grep_line_matcher(pattern, options.case_insensitive)?;
 
         let callback_mode = !options.content_callbacks.is_empty();
         let mut searcher = None;
@@ -849,6 +842,29 @@ impl LocalFileSystem {
         limit: usize,
         result: &mut GrepResult,
     ) -> Result<()> {
+        let candidate_file = if is_candidate_scan() {
+            let mut open = fs::OpenOptions::new();
+            open.read(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                // Opening a FIFO must not block a candidate worker before fstat.
+                open.custom_flags(libc::O_NONBLOCK);
+            }
+            let Some(file) = read_or_skip(open.open(file_path).map_err(Error::from))? else {
+                return Ok(());
+            };
+            let Some(metadata) = read_or_skip(file.metadata().map_err(Error::from))? else {
+                return Ok(());
+            };
+            if !metadata.is_file() {
+                return Ok(());
+            }
+            Some((file, metadata))
+        } else {
+            None
+        };
+
         if !options.content_callbacks.is_empty() {
             let name = file_path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
             if is_internal_grep_name(name) {
@@ -858,7 +874,19 @@ impl LocalFileSystem {
             if remaining == 0 {
                 return Ok(());
             }
-            let Some(content) = read_or_skip(fs::read(file_path).map_err(Error::from))? else {
+            let read = match candidate_file {
+                Some((mut file, metadata)) => {
+                    let mut content = Vec::new();
+                    let size = usize::try_from(metadata.len()).unwrap_or(usize::MAX);
+                    content
+                        .try_reserve_exact(size)
+                        .map_err(io::Error::other)
+                        .and_then(|()| file.read_to_end(&mut content))
+                        .map(|_| content)
+                }
+                None => fs::read(file_path),
+            };
+            let Some(content) = read_or_skip(read.map_err(Error::from))? else {
                 return Ok(());
             };
             let callback_path = Self::grep_callback_path(virtual_root, &file_virtual);
@@ -875,8 +903,14 @@ impl LocalFileSystem {
             result.matches.extend(matches);
             return Ok(());
         }
-        let Ok(file) = fs::File::open(file_path) else {
-            return Ok(());
+        let (file, metadata) = match candidate_file {
+            Some((file, metadata)) => (file, Some(metadata)),
+            None => {
+                let Ok(file) = fs::File::open(file_path) else {
+                    return Ok(());
+                };
+                (file, None)
+            }
         };
         let matches_start = result.matches.len();
         let count_start = result.count;
@@ -903,7 +937,7 @@ impl LocalFileSystem {
         if result.matches.len() == matches_start {
             return Ok(());
         }
-        let Ok(metadata) = file.metadata() else {
+        let Ok(metadata) = metadata.map_or_else(|| file.metadata(), Ok) else {
             // Preserve the per-file skip behavior without disturbing earlier matches.
             result.matches.truncate(matches_start);
             result.count = count_start;
@@ -933,9 +967,6 @@ impl LocalFileSystem {
         options: GrepOptions<'_>,
         limit: usize,
     ) -> Result<Vec<GrepMatch>> {
-        if !actual.is_file() {
-            return Ok(Vec::new());
-        }
         let mut result = GrepResult::new();
         Self::grep_file_via_searcher(
             searcher,
@@ -1588,13 +1619,19 @@ impl FileSystem for LocalFileSystem {
             return Ok(GrepResult::new());
         }
 
-        if !self.resolve_path(path)?.exists() {
-            if is_candidate_scan() {
-                return Ok(GrepResult::new());
-            }
+        let local_path = self.resolve_path(path)?;
+        let candidate_scan = is_candidate_scan();
+        if !candidate_scan && !local_path.exists() {
             return Err(Error::NotFound(path.to_string()));
         }
-        let matcher = candidate_matcher(pattern, options.case_insensitive);
+        let matcher = if candidate_scan {
+            Some(match candidate_matcher(pattern, options.case_insensitive) {
+                Some(matcher) => matcher,
+                None => Self::grep_line_matcher(pattern, options.case_insensitive)?,
+            })
+        } else {
+            None
+        };
         let pattern_owned = pattern.to_string();
         let path_owned = path.to_string();
         let base_path = self.base_path.clone();
@@ -1608,7 +1645,6 @@ impl FileSystem for LocalFileSystem {
         let max_threads = options.max_threads;
         let callbacks = options.content_callbacks.to_vec();
         let files_with_matches = options.files_with_matches;
-        let candidate_scan = is_candidate_scan();
 
         // Directory walking and file reads are blocking I/O.
         let parallel_grep = self.parallel_grep_enabled();
@@ -1627,6 +1663,20 @@ impl FileSystem for LocalFileSystem {
                 content_callbacks: &callbacks,
             };
             CANDIDATE_SCAN.sync_scope(candidate_scan, || {
+                if let Some(matcher) = matcher {
+                    let matches = Self::grep_candidate_path(
+                        &mut None,
+                        &matcher,
+                        &local_path,
+                        &path_owned,
+                        options,
+                        node_limit.unwrap_or(usize::MAX),
+                    )?;
+                    return Ok(GrepResult {
+                        count: matches.len(),
+                        matches,
+                    });
+                }
                 LocalFileSystem::grep_via_libs(
                     base_path.as_path(),
                     &path_owned,
@@ -1634,7 +1684,6 @@ impl FileSystem for LocalFileSystem {
                     options,
                     parallel_grep,
                     respect_ignore_files,
-                    matcher,
                 )
             })
         })
@@ -2575,8 +2624,7 @@ mod tests {
             ..Default::default()
         };
         let result =
-            LocalFileSystem::grep_via_libs(dir.path(), "/", "hit", options, false, true, None)
-                .unwrap();
+            LocalFileSystem::grep_via_libs(dir.path(), "/", "hit", options, false, true).unwrap();
         assert_eq!(result.count, 1);
     }
 

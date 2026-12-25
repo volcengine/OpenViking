@@ -31,11 +31,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::core::context::FsContextView;
 use crate::core::filesystem::{
-    grep_file_content, relative_depth, relative_match_file, sort_directory_entries,
+    grep_file_content, grep_file_content_with_read, relative_depth, relative_match_file,
+    sort_directory_entries,
 };
 use crate::core::glob::PreparedGlob;
 use crate::core::grep::{
-    candidate_matcher, default_grep_concurrency, read_or_skip, GrepLineCollector, GrepThreadReservation,
+    candidate_matcher, default_grep_concurrency, is_candidate_scan, read_or_skip, GrepLineCollector,
+    GrepThreadReservation,
 };
 use crate::core::types::GrepContextLine;
 use crate::core::{
@@ -992,21 +994,42 @@ impl FileSystem for S3FileSystem {
             return Ok(GrepResult::new());
         }
 
-        let Some(info) = read_or_skip(self.stat(&normalized).await)? else {
-            return Ok(GrepResult::new());
-        };
-
-        let re = match candidate_matcher(pattern, options.case_insensitive) {
-            Some(matcher) => matcher,
+        let get_matcher = || match candidate_matcher(pattern, options.case_insensitive) {
+            Some(matcher) => Ok(matcher),
             None => {
                 let matcher = if options.case_insensitive {
                     RegexMatcher::new_line_matcher(&format!("(?i){}", pattern))
                 } else {
                     RegexMatcher::new_line_matcher(pattern)
                 };
-                matcher.map_err(|e| Error::invalid_operation(format!("Invalid regex: {}", e)))?
+                matcher.map_err(|e| Error::invalid_operation(format!("Invalid regex: {}", e)))
             }
         };
+
+        if is_candidate_scan() {
+            let key = self.client.build_key(&normalized);
+            if normalized == "/" || key.ends_with('/') || is_excluded(&normalized) {
+                return Ok(GrepResult::new());
+            }
+            // Candidates are exact keys. Read the current object in one request without
+            // consulting cached sizes or probing for a directory when the key is missing.
+            let matches = grep_file_content_with_read(
+                &normalized,
+                &normalized,
+                &get_matcher()?,
+                normalized_options,
+                limit,
+                self.client.get_object(&key),
+            )
+            .await?;
+            return Ok(GrepResult {
+                count: matches.len(),
+                matches,
+            });
+        }
+
+        let info = self.stat(&normalized).await?;
+        let re = get_matcher()?;
 
         if is_excluded(&normalized) {
             return Ok(GrepResult::new());
@@ -1593,6 +1616,14 @@ mod tests {
                     }
                 } else if key.starts_with("wide/") && key.ends_with("/file.txt") {
                     ("200 OK", "miss\n".to_string())
+                } else if key == "prefix/large" {
+                    // Model an empty object observed by stat, then replaced by another writer.
+                    let body = if method == "HEAD" {
+                        String::new()
+                    } else {
+                        format!("{}hit\n", "miss\n".repeat(40_000))
+                    };
+                    ("200 OK", body)
                 } else if key == "prefix/denied" && method == "HEAD" {
                     ("200 OK", "metadata available".into())
                 } else if key == "prefix/denied" {
@@ -1665,14 +1696,19 @@ mod tests {
 
     #[tokio::test]
     async fn test_s3_grep_files_skips_failed_reads_and_callbacks() {
-        let (fs, _) = read_fixture("prefix").await;
+        let (fs, requests) = read_fixture("prefix").await;
         let fs = Arc::new(fs);
-        let paths = ["/denied".to_owned(), "/file".to_owned()];
         assert!(fs.grep("/denied", "abc", GrepOptions::default()).await.is_err());
-        let out = fs.clone().grep_files(&paths, "abc", GrepOptions::default()).await.unwrap();
-        assert_eq!(out.files_scanned, 2);
-        assert_eq!(out.result.matches.len(), 1);
+        assert_eq!(fs.stat("/large").await.unwrap().size, 0);
+        requests.store(0, Ordering::SeqCst);
+        let paths = ["/denied", "/implicit", "/missing", "/file", "/large"].map(str::to_owned);
+        let out = fs.clone().grep_files(&paths, "abc|hit", GrepOptions::default()).await.unwrap();
+        assert_eq!(out.files_scanned, paths.len());
+        assert_eq!(out.result.matches.len(), 2);
         assert_eq!(out.result.matches[0].file, "/file");
+        assert_eq!(out.result.matches[1].file, "/large");
+        assert_eq!(out.result.matches[1].line, 40_001);
+        assert_eq!(requests.load(Ordering::SeqCst), paths.len(), "one GET per key");
 
         let fail: crate::core::types::GrepContentCallback = Arc::new(|path, content| {
             if path == "/file" {

@@ -239,6 +239,19 @@ pub(crate) async fn grep_file_content(
     options: GrepOptions<'_>,
     limit: usize,
 ) -> Result<Vec<GrepMatch>> {
+    grep_file_content_with_read(base_path, path, matcher, options, limit, fs.read(path, 0, 0))
+        .await
+}
+
+/// Match a single file using a backend-specific read when one is available.
+pub(crate) async fn grep_file_content_with_read(
+    base_path: &str,
+    path: &str,
+    matcher: &RegexMatcher,
+    options: GrepOptions<'_>,
+    limit: usize,
+    read: impl std::future::Future<Output = Result<Vec<u8>>>,
+) -> Result<Vec<GrepMatch>> {
     let limit = if options.files_with_matches { limit.min(1) } else { limit };
     if limit == 0 {
         return Ok(Vec::new());
@@ -249,7 +262,7 @@ pub(crate) async fn grep_file_content(
         return Ok(Vec::new());
     }
 
-    let Some(content) = read_or_skip(fs.read(path, 0, 0).await)? else {
+    let Some(content) = read_or_skip(read.await)? else {
         return Ok(Vec::new());
     };
     let rel_file = relative_match_file(base_path, path);
