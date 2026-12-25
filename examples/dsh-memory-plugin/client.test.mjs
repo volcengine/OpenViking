@@ -9,7 +9,7 @@ test("DSH shows only recalled attachments missing from this turn's answer", asyn
   let render, hidden, selection = {};
   const slot = runInNewContext(client, { window: { __ModuleLoader__: { load: entry => entry } } });
   assert.equal(slot.id, manifest.name);
-  slot.factory(() => ({ createElement: (...args) => args.at(-1) })).apply({
+  slot.factory(() => ({ createElement: (tag, props, ...children) => ({ tag, children }) })).apply({
     effect() {},
     slots: {
       inject: (_, mount) => mount(),
@@ -40,9 +40,10 @@ test("DSH shows only recalled attachments missing from this turn's answer", asyn
   const show = () => render({
     sessionId: "session", turn: { turn: 2 }, useChat: select => select(chat), t: key => key,
     useProjection: name => name === "openvikingImages" ? selection : undefined,
-    renderFactorySlot: (_, props) => props,
+    renderFactorySlot: (name, props) => ({ name, ...props }),
   });
   const gallery = show();
+  assert.equal(gallery.name, "conversation.images.content");
   assert.deepEqual([...gallery.images], [a, b]);
   assert.deepEqual(gallery.loadImage(a.attachment), ["session", a.attachment]);
   answer.text = `![first](</attachments/aa/${"a".repeat(64)}>)`;
@@ -57,7 +58,7 @@ test("DSH shows only recalled attachments missing from this turn's answer", asyn
   } });
   assert.equal(show(), null);
   selection = { 2: [] };
-  assert.equal(show(), "unavailable");
+  assert.deepEqual(show(), { tag: "small", children: ["unavailable"] });
   selection = { 1: [a.attachment], 2: [b.attachment, b.attachment] };
   const displayed = show().images;
   assert.equal(displayed.length, 1);

@@ -30,8 +30,8 @@ window.__ModuleLoader__.load({
 
     function apply(ctx) {
       ctx.effect(() => ctx.locale.register("openviking", {
-        en: { images: "Images from OpenViking", unavailable: "The selected images could not be loaded." },
-        zh: { images: "OpenViking 找回的图片", unavailable: "选中的图片暂时无法加载。" },
+        en: { unavailable: "The selected images could not be loaded." },
+        zh: { unavailable: "选中的图片暂时无法加载。" },
       }));
       ctx.slots.inject("conversation.chat.markdown.fence", () => ctx.slots.register({
         name: "conversation.chat.markdown.fence", key: "ov-images", id: "openviking-image-marker",
@@ -45,11 +45,10 @@ window.__ModuleLoader__.load({
         if (selected?.length === 0) return createElement("small", null, t("unavailable"));
         const images = missingImages(nodes, keys, selected ?? []);
         if (!images.length) return null;
-        const gallery = renderFactorySlot("conversation.images.content", {
+        return renderFactorySlot("conversation.images.content", {
           images, align: "start",
           loadImage: ref => ctx.uiConversation.imageUrl(sessionId, ref),
         });
-        return createElement("section", null, createElement("small", null, t("images")), gallery);
       }));
     }
     return { inject: ["slots", "uiConversation", "locale"], apply };
