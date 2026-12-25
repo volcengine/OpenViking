@@ -535,4 +535,12 @@ describe('OV timer storage', () => {
     await connector.fireDueOnce();
     assert.equal(submitted.length, 1);
   });
+
+  it('persists createdBy attribution across reloads', async (context) => {
+    const { client, repository } = await setup(context);
+    const creator = { role: 'member', personId: '3dace6ed510e', source: 'lark', senderId: 'ou_alice' };
+    await repository.create({ ...input, createdBy: creator });
+    const restored = await new OVTimerRepository(client, 'primary').load();
+    assert.deepEqual(restored.get(input.timerId).createdBy, creator);
+  });
 });

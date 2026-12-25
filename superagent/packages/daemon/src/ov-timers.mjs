@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { MAX_OCCURRENCE_CHECK_ATTEMPTS, OCCURRENCE_CHECK_RETENTION_MS, TimerSchedule } from './timers.mjs';
+import { MAX_OCCURRENCE_CHECK_ATTEMPTS, OCCURRENCE_CHECK_RETENTION_MS, TimerSchedule, normalizeCreatedBy } from './timers.mjs';
 
 export class OVTimerRepository {
   constructor(client, instanceId) {
@@ -124,12 +124,12 @@ export class OVTimerRepository {
     return this.mutate((state) => this.insertTimer(state, input));
   }
 
-  insertTimer(state, { timerId = `tm_${randomUUID().replaceAll('-', '').slice(0, 24)}`, createdAtMs = Date.now(), ...input }) {
+  insertTimer(state, { timerId = `tm_${randomUUID().replaceAll('-', '').slice(0, 24)}`, createdAtMs = Date.now(), createdBy = null, ...input }) {
     const existing = state.timers.find((timer) =>
       timer.createdFromSource === input.createdFromSource && timer.createdFromEventId === input.createdFromEventId);
     if (existing) return existing;
     if (state.timers.some((timer) => timer.timerId === timerId)) throw new Error('Timer id already exists');
-    const timer = { ...input, timerId, createdAtMs, lastRunAtMs: null, runCount: 0 };
+    const timer = { ...input, createdBy: normalizeCreatedBy(createdBy), timerId, createdAtMs, lastRunAtMs: null, runCount: 0 };
     state.timers.push(timer);
     return timer;
   }

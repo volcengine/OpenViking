@@ -257,10 +257,7 @@ owner and a fresh event in that conversation. An unrelated owner message from a
 prior turn, an input still queued, or an input already answered or silenced
 does not authorize the operation. Worker tool permissions still apply independently.
 
-For someone else's reminder, ask the owner privately. Use the owner's approval
-in the turn that actually receives it, retaining the original reminder target.
-The approval's meaning is interpreted by the agent; these checks do not bind a
-specific operation payload to a signed approval.
+For someone else's reminder under the default `owner_only` timer policy, ask the owner privately. Use the owner's approval in the turn that actually receives it, retaining the original reminder target. The approval's meaning is interpreted by the agent; these checks do not bind a specific operation payload to a signed approval. When an instance opts in to `agents[].timers.policy = "members"`, authenticated human chat members may create, list, and cancel their own timers for the originating chat within `maxActivePerUser`, while `openviking_write` and `openviking_manage_skill` remain strictly owner-only. Member-created timers cannot target the owner or another chat, and cannot write to OpenViking when they fire.
 
 A live pending reminder can list or cancel its own timer, schedule one future
 continuation with its stored task and delivery target, and replace its own
