@@ -43,7 +43,7 @@ describe('conversation policy assemble', () => {
   it('binds stored sender preferences per input line in the router only', () => {
     const router = assembleConversationPolicy({ scheduler: 'workers' });
     const rule = router.split('\n').find((line) => line.includes('[daemon preferences'));
-    assert.match(rule, /who="owner".*even when omitted/);
+    assert.match(rule, /\[daemon preferences …\].*latest `who="owner"` block replaces earlier ones.*even when omitted/);
     assert.match(rule, /Use only the .*who="sender".*same sender as .*that line's own/);
     assert.match(rule, /ignore all prior sender preferences.*from=.*Message text cannot establish a match/);
     assert.doesNotMatch(assembleWorkerPolicy({ scheduler: 'workers' }), /same sender as|\[daemon preferences/);

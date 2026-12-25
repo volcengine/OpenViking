@@ -147,14 +147,15 @@ export function composeTurnInput(items, { seen = null, previous = null } = {}) {
       const reference = current.sender && current.senderKey && current.senderKey === prior?.senderKey
         && current.sender === prior.sender && prior.line;
       if (!reference) sender = current.sender;
-      // Silence after a bound sender can look like continued reuse to the model.
-      // Mark the transition once, even when an invalidation changed the revision.
-      const clearSender = Boolean(preferences?.sender && !current.sender);
+      // A fresh batch can still see earlier senders in the transcript. Omit
+      // the marker only when the previous binding was already known empty.
+      const clearSender = !current.sender && (!preferences || Boolean(preferences.sender));
       block = renderPreferences({ line: current.line, owner, sender, reference, clearSender });
       preferences = { ...current, line: reference || current.line };
     } else if (preferences) {
-      // A notice or redelivery has no authenticated preference binding.
-      preferences = { owner: preferences.owner, revision: preferences.revision };
+      // Keep the sender boundary across notices, but drop the key and
+      // reference so the next sender must supply a fresh binding.
+      preferences = { owner: preferences.owner, sender: preferences.sender, revision: preferences.revision };
     }
     if (item.onAttached) reports.push(() => item.onAttached(Boolean(owner), Boolean(sender)));
     return [String(item.text), block, item.recall].filter(Boolean).join('\n');

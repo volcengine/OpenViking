@@ -1462,6 +1462,69 @@ describe('Router preference delivery', () => {
     return env.script.next('prompt');
   }
   const counts = (body) => ['owner', 'sender'].map((who) => body.split(`who="${who}"`).length - 1);
+  const withoutSender = (seq) => {
+    const input = item(seq, 'global', null);
+    input.preferences.senderKey = 'b';
+    return input;
+  };
+
+  it('marks a steer without sender preferences even if the CLI consumes it after compaction', async (t) => {
+    const env = await setup(t);
+    const first = await send(env, item(1));
+    first.turn.acknowledged();
+    env.runtime.submit([withoutSender(2), withoutSender(3)]);
+    const queued = await env.script.next('steer');
+    queued.steer.taken();
+    env.script.host.contextCompacted();
+    assert.match(queued.body, /message_id=m2: no sender preferences for this line/);
+    assert.doesNotMatch(queued.body, /daemon preferences message_id=m3|same sender as/);
+    assert.deepEqual(counts(queued.body), [1, 0]);
+    first.turn.ended();
+  });
+
+  it('marks an unbound sender after a failed turn leaves input in the transcript', async (t) => {
+    const env = await setup(t);
+    const first = await send(env, item(1));
+    first.turn.acknowledged();
+    first.turn.ended({ error: new Error('failed') });
+    const next = await send(env, withoutSender(2));
+    assert.match(next.body, /message_id=m2: no sender preferences for this line/);
+    assert.deepEqual(counts(next.body), [1, 0]);
+    next.turn.ended();
+  });
+
+  it('keeps the sender boundary across notices without allowing references through them', async (t) => {
+    const env = await setup(t);
+    const notice = { text: '[daemon notice] update', seq: null };
+    const { body, turn } = await send(env, item(1), notice, item(2), notice, withoutSender(3));
+    assert.match(body, /message_id=m3: no sender preferences for this line/);
+    assert.doesNotMatch(body, /same sender as/);
+    assert.deepEqual(counts(body), [1, 2]);
+    turn.ended();
+  });
+
+  it('marks an unbound sender across turns without reliable compaction events', async (t) => {
+    const env = await setup(t, 'agy');
+    (await send(env, item(1))).turn.ended();
+    const next = await send(env, withoutSender(2));
+    assert.match(next.body, /message_id=m2: no sender preferences for this line/);
+    assert.deepEqual(counts(next.body), [1, 0]);
+    next.turn.ended();
+  });
+
+  it('restores omitted owner preferences on the next input after mid-turn compaction', async (t) => {
+    const env = await setup(t);
+    (await send(env, withoutSender(1))).turn.ended();
+    const current = await send(env, withoutSender(2));
+    assert.doesNotMatch(current.body, /daemon preferences/);
+    current.turn.acknowledged();
+    env.script.host.contextCompacted();
+    current.turn.ended();
+    assert.equal(env.script.count('steer'), 0);
+    const next = await send(env, withoutSender(3));
+    assert.match(next.body, /message_id=m3: no sender preferences for this line\]\n<memory who="owner"/);
+    next.turn.ended();
+  });
 
   it('refreshes changed, restored and compacted preferences; never suppresses search or next-turn Skills', async (t) => {
     const env = await setup(t);
