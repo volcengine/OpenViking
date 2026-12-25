@@ -32,11 +32,23 @@ def test_qasper_seed_reproduces_mixed_annotations_across_processes(tmp_path, cap
         out = tmp_path / str(hash_seed)
         subprocess.run(
             [
-                sys.executable, str(script), "--dataset", "Qasper", "-i", str(raw.parent),
-                "-o", str(out), "--sample-size", "12", "--seed", "42", *cap,
+                sys.executable,
+                str(script),
+                "--dataset",
+                "Qasper",
+                "-i",
+                str(raw.parent),
+                "-o",
+                str(out),
+                "--sample-size",
+                "12",
+                "--seed",
+                "42",
+                *cap,
             ],
             env={**os.environ, "PYTHONHASHSEED": str(hash_seed)},
-            capture_output=True, check=True,
+            capture_output=True,
+            check=True,
         )
         output = json.loads((out / "Qasper" / filename).read_text())
         ids = {qa["question_id"] for paper in output.values() for qa in paper["qas"]}
