@@ -195,6 +195,23 @@ class _MemoryTransferBackend(VikingVectorIndexBackend):
         return await self.delete(ids, ctx=ctx)
 
 
+class _ItemSearchMemoryTransferBackend(_MemoryTransferBackend):
+    """Memory backend whose single-account adapter exposes item search."""
+
+    async def _get_backend_for_context(self, ctx):
+        del ctx
+        backend = object.__new__(_SingleAccountBackend)
+        backend._adapter = SimpleNamespace(supports_item_search=True)
+        backend.strict_query = self._query
+
+        async def get_strict(ids, *, output_fields=None):
+            del output_fields
+            return [dict(self.records[rid]) for rid in ids if rid in self.records]
+
+        backend.get_strict = get_strict
+        return backend
+
+
 def _matches_filter(expr, record: dict[str, Any]) -> bool:
     if expr is None:
         return True
@@ -1241,6 +1258,35 @@ async def test_copy_uri_mapping_deletes_only_stale_target_ids():
     assert result.deleted == 1
     assert stale_id not in backend.records
     assert backend.records[canonical_id]["content"] == "new"
+
+
+@pytest.mark.asyncio
+async def test_copy_uri_mapping_preserves_item_fields_for_same_target_id():
+    source = "viking://resources/src"
+    target = "viking://resources/dst"
+    target_id = vector_record_id("acct", target, 0)
+    backend = _ItemSearchMemoryTransferBackend(
+        [
+            _record("source-l0", source, level=0, content="new"),
+            _record(
+                target_id,
+                target,
+                level=0,
+                content="old",
+                item_uuids=["item-1"],
+                item_attrs={"asset_id": "V1"},
+            ),
+        ]
+    )
+
+    result = await backend.copy_uri_mapping(_ctx(), source, target)
+
+    assert result.written == 1
+    assert backend.delete_calls == 0
+    record = backend.records[target_id]
+    assert record["content"] == "new"
+    assert record["item_uuids"] == ["item-1"]
+    assert record["item_attrs"] == {"asset_id": "V1"}
 
 
 @pytest.mark.asyncio
