@@ -5,6 +5,9 @@ import type { FsEntry } from '../../../shared/directory-tree/types.js';
 import type { FileBrowserApi } from '../file-browser-state-types.js';
 import type { FileBrowserPreviewPaneProps } from '../file-browser-detail-types.js';
 import { directoryIcon, fileTypeIcon } from '../fs-icon.js';
+import { MediaThumbnail, useThumbnailQueue } from './thumbnail.js';
+import { eligible, segmentFrame } from './media.js';
+import { mimeTypeOf } from '../fs-file-kind.js';
 import { directoryLabels } from './labels.js';
 
 export function visibleEntries(entries: FsEntry[], filter?: boolean) {
@@ -25,8 +28,9 @@ function sizeOf(bytes: number | undefined, locale: string) {
 
 export type DirectoryEntriesProps = Pick<
   FileBrowserPreviewPaneProps,
-  'locale' | 'text'
+  'locale' | 'text' | 'requestOptions'
 > & {
+  revision: number;
   uri: string;
   listing: FileBrowserApi['listing'];
   open: (uri: string) => Promise<void>;
@@ -41,6 +45,15 @@ export function DirectoryEntries(props: DirectoryEntriesProps) {
   const labels = directoryLabels();
   const page = dirs[uri];
   const entries = visibleEntries(page?.entries ?? [], listing.filterDenied);
+  const load = useThumbnailQueue(
+    grid,
+    uri,
+    props.revision,
+    props.requestOptions,
+  );
+  const poster = grid
+    ? segmentFrame(entries, !!page?.ready && !page.hasMore)
+    : undefined;
   const missing = !page;
 
   // useEffect 必要性：当目标目录尚未出现在树缓存 dirs 中时，按当前 uri 向服务端拉取首页目录项；
@@ -58,6 +71,10 @@ export function DirectoryEntries(props: DirectoryEntriesProps) {
           const name = decodePathLabel(nameFromUri(path));
           const folder = entry.isDir;
           const disabled = entry.access === 'denied';
+          const video =
+            grid && !folder && mimeTypeOf(path).startsWith('video/');
+          const source = video && poster ? poster : entry;
+          const icon = folder ? directoryIcon() : fileTypeIcon(name);
           const child =
             path.startsWith(uri.replace(/\/+$/, '') + '/') && path !== uri;
           const modified = entry.modTime ? new Date(entry.modTime) : undefined;
@@ -81,7 +98,23 @@ export function DirectoryEntries(props: DirectoryEntriesProps) {
                       if (!folder) void open(path);
                     }}
                   >
-                    {folder ? directoryIcon() : fileTypeIcon(name)}
+                    {grid ? (
+                      <MediaThumbnail
+                        uri={
+                          !disabled &&
+                          entry.access !== 'container' &&
+                          eligible(source)
+                            ? source.uri
+                            : undefined
+                        }
+                        load={load}
+                        video={video}
+                      >
+                        {icon}
+                      </MediaThumbnail>
+                    ) : (
+                      icon
+                    )}
                     <span>{name}</span>
                   </button>
                 </div>
