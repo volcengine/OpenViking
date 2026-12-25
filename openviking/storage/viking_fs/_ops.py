@@ -1383,14 +1383,16 @@ class _OpsMixin:
         ctx: Optional[RequestContext] = None,
         *,
         extra_fields: Optional[Sequence[str]] = None,
+        refresh: bool = False,
     ) -> Dict[str, Any]:
-        """File/directory status with authorization and optional extra fields.
+        """获取文件或目录状态，保留权限校验和可选扩展字段。
 
         Args:
-            uri: Viking URI, or a 32-char hex vector record id (resolves to URI via vector store).
-            ctx: Request context.
-            extra_fields: Optional extra fields to include: ``"id"``, ``"count"``, ``"locked"``.
-                Vector-backed fields (``"id"``, ``"count"``) are omitted for FILE_ONLY namespaces.
+            uri: Viking URI 或通过向量库解析为 URI 的 32 位十六进制记录 ID。
+            ctx: 请求上下文。
+            extra_fields: 可选扩展字段：``"id"``、``"count"``、``"locked"``。
+                FILE_ONLY 命名空间不返回依赖向量库的 ``"id"`` 和 ``"count"``。
+            refresh: 是否绕过元信息缓存，默认关闭。
         """
         real_ctx = self._ctx_or_default(ctx)
         uri = await self.resolve_uri(uri, real_ctx)
@@ -1399,7 +1401,7 @@ class _OpsMixin:
         permission = await self._ensure_traversable(uri, ctx)
         path = self._uri_to_path(uri, ctx=ctx)
         try:
-            result = await self._async_agfs.stat(path)
+            result = await self._async_agfs.stat(path, refresh=refresh)
         except Exception as exc:
             if is_not_found_error(exc):
                 raise NotFoundError(uri, "file") from exc

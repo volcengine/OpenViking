@@ -641,7 +641,7 @@ pub(super) async fn dispatch(
             recursive,
         } => handlers::handle_cp(from_uri, to_uri, recursive, ctx).await,
         Commands::Mv { from_uri, to_uri } => handlers::handle_mv(from_uri, to_uri, ctx).await,
-        Commands::Stat { uri } => handlers::handle_stat(uri, ctx).await,
+        Commands::Stat { uri, refresh } => handlers::handle_stat(uri, refresh, ctx).await,
         Commands::Attrs { action } => match action {
             AttrsCommands::Get { uri, key } => handlers::handle_attrs(uri, key, ctx).await,
             AttrsCommands::SetTags {

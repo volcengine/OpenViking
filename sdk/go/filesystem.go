@@ -158,9 +158,12 @@ func (c *Client) TreePage(ctx context.Context, uri string, opts *TreeOptions) (*
 	return &TreePage{Result: result, HasMore: env.HasMore}, nil
 }
 
-// Stat returns metadata for a URI.
-func (c *Client) Stat(ctx context.Context, uri string) (map[string]any, error) {
+// Stat 返回 URI 元信息；可选 refresh 参数用于绕过元信息缓存。
+func (c *Client) Stat(ctx context.Context, uri string, refresh ...bool) (map[string]any, error) {
 	query := url.Values{"uri": []string{NormalizeURI(uri)}}
+	if len(refresh) > 0 && refresh[0] {
+		query.Set("refresh", "true")
+	}
 	var result map[string]any
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/fs/stat", query, nil, &result)
 	return result, err

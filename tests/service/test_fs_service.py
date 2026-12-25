@@ -170,9 +170,9 @@ async def test_stat_optionally_skips_count_and_reports_lock(
     count = AsyncMock(return_value=2)
     viking_fs.vector_store = SimpleNamespace(count=count)
 
-    default = await service.stat(uri, request_context)
-    with_count = await service.stat(uri, request_context, extra_fields=("count",))
-    with_lock = await service.stat(uri, request_context, extra_fields=("locked",))
+    default = await service.stat(uri, request_context, refresh=refresh)
+    with_count = await service.stat(uri, request_context, extra_fields=("count",), refresh=refresh)
+    with_lock = await service.stat(uri, request_context, extra_fields=("locked",), refresh=refresh)
 
     assert "count" not in default
     assert "isLocked" not in default
@@ -248,7 +248,10 @@ async def test_stat_missing_record_id_preserves_not_found(request_context, local
 
 
 @pytest.mark.asyncio
-async def test_stat_by_record_id_preserves_access_denial(request_context, local_fs_service):
+@pytest.mark.parametrize("refresh", [False, True])
+async def test_stat_by_record_id_preserves_access_denial(
+    request_context, local_fs_service, refresh
+):
     service, viking_fs = local_fs_service
     record_id = "0123456789abcdef0123456789abcdef"
     resolved_uri = "viking://user/other/memories/private.md"
@@ -257,9 +260,9 @@ async def test_stat_by_record_id_preserves_access_denial(request_context, local_
     lookup = AsyncMock(return_value=[{"uri": resolved_uri}])
     viking_fs.vector_store = SimpleNamespace(get=lookup)
 
-    assert (await service.stat(record_id, owner))["uri"] == resolved_uri
+    assert (await service.stat(record_id, owner, refresh=refresh))["uri"] == resolved_uri
     with pytest.raises(PermissionDeniedError, match="Access denied"):
-        await service.stat(record_id, request_context)
+        await service.stat(record_id, request_context, refresh=refresh)
 
 
 class _MkdirPathlockAGFS:
