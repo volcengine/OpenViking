@@ -5,8 +5,8 @@ import {
 } from '#/features/connection/hooks/use-app-connection'
 import type { ConnectionProfiles } from '#/features/connection/lib/profiles'
 import * as storage from '#/features/connection/lib/credential-storage'
-import { ovClient } from '#/shared/api/ov-client/index'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { ovClient } from '#/shared/api/ov-client/index'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -23,7 +23,7 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('#/features/connection/lib/credential-storage', () => ({
   CREDENTIAL_SLOTS: ['ov_console_connection', 'ov_console_connection_profiles'],
   readCredentialStorage: (key: string) => localStorage.getItem(key),
-  flushCredentialStorage: async () => {},
+  flushCredentialStorage: vi.fn(async () => {}),
   writeCredentialStorage: (
     key: string,
     value: string,
@@ -224,41 +224,95 @@ it('pins an Account Admin to its own management Account without replacing a diff
 })
 const blank = { ...base, userId: '', apiKey: '' }
 const keyless = { id: 'second', name: 'Second', connection: blank }
+const replacement = { ...base, apiKey: 'new' }
+const old = { ...base, userId: 'bob', apiKey: 'old' }
+const stale = {
+  ...keyless,
+  connection: old,
+  workbenchIdentity: old,
+  identities: [old],
+}
+
+async function openProfiles(
+  extra: ConnectionProfiles['profiles'],
+  history?: (typeof base)[],
+) {
+  seed(extra, base, history)
+  render(tree())
+  await settled('user')
+  return readProfiles()
+}
+
+async function rename(index: number, latest: ConnectionProfiles) {
+  localStorage.setItem(profilesKey, JSON.stringify(latest))
+  localStorage.setItem(fallbackKey, JSON.stringify(replacement))
+  await act(async () => {
+    api.saveProfile({ ...api.profiles[index], name: 'Renamed' })
+  })
+  const target = latest.profiles.at(index)
+  if (target) target.name = 'Renamed'
+  expect(readProfiles()).toEqual(latest)
+  expect(readFallback()).toEqual(replacement)
+  expect(api.activeProfileId).toBe('main')
+  expect(api.connection).toMatchObject(base)
+  expect(api.profiles[index]).toEqual(target)
+}
 
 it.each(['duplicate', 'history', 'active', 'removed'])(
   'renames only the latest saved profile (%s)',
   async (scenario) => {
-    seed([{ ...keyless, id: 'first' }, keyless], base, [base])
-    render(tree())
-    await settled('user')
+    const latest = await openProfiles(
+      [{ ...keyless, id: 'first' }, keyless],
+      [base],
+    )
     const index = scenario === 'active' ? 0 : 2
-    const latest = readProfiles()
-    const replacement = { ...base, apiKey: 'new' }
     const target = latest.profiles[index]
     if (scenario === 'removed') {
       latest.profiles.pop()
       latest.deletedIds = [target.id]
     } else if (scenario === 'history') {
-      target.identities = [replacement]
+      const { adminApiKey: _, ...identity } = replacement
+      target.identities = [identity]
       target.workbenchIdentity = replacement
     } else target.connection = replacement
-    localStorage.setItem(profilesKey, JSON.stringify(latest))
-    localStorage.setItem(fallbackKey, JSON.stringify(replacement))
-    await act(async () => {
-      api.saveProfile({ ...api.profiles[index], name: 'Renamed' })
-    })
-    target.name = 'Renamed'
-    expect(readProfiles()).toEqual(latest)
-    expect(readFallback()).toEqual(replacement)
+    await rename(index, latest)
     if (scenario === 'removed') {
-      expect(api.profiles.map((p) => p.id)).not.toContain(target.id)
       act(() =>
         api.saveProfile({ ...keyless, id: 'third', connection: replacement }),
       )
       expect(readProfiles().profiles.map((p) => p.id)).not.toContain(target.id)
-    } else expect(api.profiles[index].name).toBe('Renamed')
+    }
   },
 )
+
+it.each([{ ...old, apiKey: 'new' }, blank])(
+  'activates renamed profile with key "$apiKey"',
+  async (connection) => {
+    const latest = await openProfiles([stale])
+    latest.activeId = keyless.id
+    latest.profiles[1] = { ...keyless, connection }
+    await rename(1, latest)
+    act(() => api.activateProfile(keyless.id))
+    expect(api.connection).toMatchObject(connection)
+    expect(readFallback()).toMatchObject(connection)
+    expect(readProfiles().profiles[1]).toEqual(api.profiles[1])
+    expect(api.profiles[1].workbenchIdentity?.apiKey).not.toBe(old.apiKey)
+  },
+)
+
+it.each(['failed', 'superseded'])('ignores a %s rename', async (reason) => {
+  await openProfiles([keyless])
+  const failed = reason === 'failed'
+  if (failed)
+    vi.mocked(storage.flushCredentialStorage).mockRejectedValueOnce(
+      Error('quota'),
+    )
+  await act(async () => {
+    api.saveProfile({ ...keyless, name: 'Renamed' })
+    if (!failed) api.deleteProfile(keyless.id)
+  })
+  expect(api.profiles.slice(1)).toEqual(failed ? [keyless] : [])
+})
 it('persists the default name before the first catalogue write', async () => {
   localStorage.setItem(fallbackKey, JSON.stringify(base))
   render(tree())
@@ -273,9 +327,7 @@ it('persists the default name before the first catalogue write', async () => {
   })
 })
 it('allows deliberately clearing a configured key', async () => {
-  seed([{ ...keyless, connection: { ...base, apiKey: 'old' } }])
-  render(tree())
-  await settled('user')
+  await openProfiles([{ ...keyless, connection: { ...base, apiKey: 'old' } }])
   act(() =>
     api.saveProfile({ ...keyless, connection: { ...base, apiKey: '' } }),
   )
@@ -383,9 +435,7 @@ it('saves a newly verified identity after deletion without restoring the former 
 
 it('persists removal of a workbench-only user without switching the active profile', async () => {
   const connection = { ...base, adminApiKey: 'other' }
-  seed([{ ...keyless, connection, workbenchIdentity: bob }])
-  render(tree())
-  await settled('user')
+  await openProfiles([{ ...keyless, connection, workbenchIdentity: bob }])
   act(() => api.forgetDeletedUser({ ...base, ...bob }))
   expect(api.connection).toMatchObject(base)
   expect(readProfiles().profiles[1].workbenchIdentity).toBeUndefined()

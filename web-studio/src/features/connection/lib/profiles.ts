@@ -1,3 +1,4 @@
+import type * as Credentials from './credential-storage'
 import type { WorkbenchIdentity } from '#/features/connection/lib/surface-context'
 import {
   readCredentialStorage,
@@ -227,44 +228,70 @@ export function parseProfilesRecord(
   }
 }
 
-// A name edit carries no credential changes. Patch only that field on the
-// latest record so a stale editor cannot undo a key rotation or a deletion.
-export async function renameProfile(
+export function editProfile(
   current: ConnectionProfiles,
-  { id, name }: ConnectionProfile,
-  storage: {
-    writeCredentialStorage: typeof writeCredentialStorage
-    flushCredentialStorage: () => Promise<void>
-  },
+  draft: ConnectionProfile,
+  connection: ConnectionDraft,
 ) {
-  const next = {
-    ...current,
-    profiles: current.profiles.map((p) => (p.id === id ? { ...p, name } : p)),
+  const profiles = current.profiles.slice()
+  const index = profiles.findIndex((p) => p.id === draft.id)
+  const previous = index < 0 ? undefined : profiles[index].connection
+  const keep =
+    previous &&
+    connectionProfileFingerprint(previous) ===
+      connectionProfileFingerprint(draft.connection)
+  const entry = { ...draft, name: draft.name.trim(), connection }
+  if (!keep) {
+    delete entry.workbenchIdentity
+    delete entry.managementAccountId
   }
+  if (index < 0) profiles.push(entry)
+  else profiles[index] = entry
+  const renameOnly =
+    keep &&
+    previous.baseUrl === connection.baseUrl &&
+    previous.authMode === connection.authMode
+  return { next: { ...current, profiles }, index, renameOnly }
+}
+
+// Persist only the name, then adopt just the committed record in this window.
+export async function renameProfile(
+  next: ConnectionProfiles,
+  index: number,
+  storage: Pick<
+    typeof Credentials,
+    | 'readCredentialStorage'
+    | 'writeCredentialStorage'
+    | 'flushCredentialStorage'
+  >,
+) {
+  const { id, name } = next.profiles[index]
+  const slot = PROFILES_STORAGE_KEY
   try {
-    let result = next
     storage.writeCredentialStorage(
-      PROFILES_STORAGE_KEY,
+      slot,
       JSON.stringify(next),
       (stored, incoming) => {
-        // Encrypted writes may rerun the merger against a newer record.
-        result = next
         if (!stored) return incoming
         const latest: ConnectionProfiles = JSON.parse(stored)
         const saved = latest.profiles.find((p) => p.id === id)
-        if (!saved) {
-          result = removeConnectionProfile(current, id)
-          return stored
-        }
+        if (!saved) return stored
         saved.name = name
         return JSON.stringify(latest)
       },
     )
     await storage.flushCredentialStorage()
-    return result
+    const latest = parseProfilesRecord(storage.readCredentialStorage(slot))
+    if (!latest) return
+    const saved = latest.profiles.find((p) => p.id === id)
+    if (!saved)
+      return id === next.activeId
+        ? undefined
+        : removeConnectionProfile(next, id)
+    next.profiles[index] = saved
+    return next
   } catch {
-    // The editor also awaits flush and reports write failures.
-    return current
+    // The editor awaits flush and reports write failures.
   }
 }
 
