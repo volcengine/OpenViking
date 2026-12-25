@@ -415,9 +415,12 @@ test('the harness reports rendered preference files and searches only where the 
   // Actual delivery order can differ from ingress. Compose the group together.
   const group = delivered.filter((item) => item.chatType === 'group');
   const dm = delivered.find((item) => item.text.includes('message_id=om-dm'));
-  const prompt = composeTurnInput([dm, ...group].map(deliveryItem));
+  const bot = delivered.find((item) => item.text.includes('message_id=om-bot'));
+  const prompt = composeTurnInput([dm, ...group, bot].map(deliveryItem));
   assert.match(prompt.text, /message_id=om-dm[^\n]*\] hello\n\[daemon preferences message_id=om-dm:/);
   assert.match(prompt.text, /午饭吃啥.*\[daemon preferences message_id=om-chatter:.*same sender as message_id=om-mention/s);
+  // The bot has no sender binding. Its boundary marker alone attaches no files.
+  assert.match(prompt.text, /\[daemon preferences message_id=om-bot: no sender preferences for this line\]$/);
   for (const report of prompt.reports) report();
   const attached = recorded.filter(([kind]) => kind === 'memory.attached');
   assert.deepEqual(attached.map(([, hasSeq, summary]) => [hasSeq, summary]), [

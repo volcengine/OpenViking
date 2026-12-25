@@ -1479,11 +1479,24 @@ describe('Router preference delivery', () => {
     assert.match(await run([item(3)], [0, 0]), /same sender as message_id=m1/);
     await run([item(4, 'updated')], [1, 0]);
     await run([item(5, 'updated', 'changed')], [0, 1]);
-    await run([item(6, null, null)], [0, 0]);
+    assert.match(await run([item(6, null, null)], [0, 0]), /message_id=m6: no sender preferences for this line/);
     await run([item(7, 'updated', 'changed')], [1, 1], true);
     await run([item(8, 'updated', 'changed')], [1, 1]);
     env.script.host.contextCompacted();
     await run([item(9, 'updated', 'changed')], [1, 1]);
+  });
+
+  it('marks the first line without sender preferences and restores a full binding after the gap', async (t) => {
+    const env = await setup(t);
+    const first = await send(env, item(1), item(2));
+    first.turn.acknowledged();
+    first.turn.ended();
+    const { body, turn } = await send(env, item(3, 'new owner rule', null), item(4, 'new owner rule', null), item(5, 'new owner rule'));
+    assert.match(body, /message_id=m3: no sender preferences for this line\]\n<memory who="owner"/);
+    assert.doesNotMatch(body, /daemon preferences message_id=m4|same sender as/);
+    assert.match(body, /message_id=m5: standing preferences for this line\]\n<memory who="sender"/);
+    turn.acknowledged();
+    turn.ended();
   });
 
   it('only deduplicates inside one prompt without reliable compaction events', async (t) => {

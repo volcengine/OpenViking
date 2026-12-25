@@ -119,12 +119,14 @@ function parseSkillBlock(block) {
     .map((line) => ({ key: skillLineKey(line), line }));
 }
 
-export function renderPreferences({ line, owner, sender }, reference = null) {
+export function renderPreferences({ line, owner, sender, reference, clearSender }) {
   const blocks = [];
   if (owner) blocks.push(`<memory who="owner" type="preferences">\n${owner}\n</memory>`);
   if (sender) blocks.push(`<memory who="sender" type="preferences">\n${sender}\n</memory>`);
-  if (!blocks.length && !reference) return '';
-  const scope = reference ? `same sender as ${reference}, reuse their sender preferences` : 'standing preferences for this line';
+  if (!blocks.length && !reference && !clearSender) return '';
+  let scope = 'standing preferences for this line';
+  if (reference) scope = `same sender as ${reference}, reuse their sender preferences`;
+  else if (clearSender) scope = 'no sender preferences for this line';
   return [`[daemon preferences ${line}: ${scope}]`, ...blocks].join('\n');
 }
 
@@ -145,7 +147,10 @@ export function composeTurnInput(items, { seen = null, previous = null } = {}) {
       const reference = current.sender && current.senderKey && current.senderKey === prior?.senderKey
         && current.sender === prior.sender && prior.line;
       if (!reference) sender = current.sender;
-      block = renderPreferences({ line: current.line, owner, sender }, reference);
+      // Silence after a bound sender can look like continued reuse to the model.
+      // Mark the transition once, even when an invalidation changed the revision.
+      const clearSender = Boolean(preferences?.sender && !current.sender);
+      block = renderPreferences({ line: current.line, owner, sender, reference, clearSender });
       preferences = { ...current, line: reference || current.line };
     } else if (preferences) {
       // A notice or redelivery has no authenticated preference binding.
