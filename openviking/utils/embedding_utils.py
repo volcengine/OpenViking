@@ -24,6 +24,7 @@ from openviking.core.context import (
     Vectorize,
 )
 from openviking.core.index_metadata import FileInfo, IndexMetadata, merge_index_metadata
+from openviking.core.item_search import bucket_uri_description
 from openviking.core.namespace import (
     context_type_for_uri,
     is_session_uri,
@@ -160,11 +161,19 @@ def _apply_file_info(embedding_msg, size: Any) -> None:
     if file_info.size is None:
         embedding_msg.context_data["_preserve_file_size"] = True
         return
-    description = IndexMetadata(file_info=file_info).model_dump_json()
+    _apply_index_description(embedding_msg, IndexMetadata(file_info=file_info).model_dump_json())
+
+
+def _apply_index_description(embedding_msg, description: str) -> None:
     if getattr(embedding_msg, "action", None) is IndexAction.MERGE:
         patch = embedding_msg.field_patch
         embedding_msg.payload.field_patch = FieldPatch(
-            {**(patch.values if patch else {}), "description": description},
+            {
+                **(patch.values if patch else {}),
+                "description": merge_index_metadata(
+                    patch.values.get("description") if patch else None, description
+                ),
+            },
             patch.modes if patch else {},
             patch.seed_fields if patch else {},
         )
@@ -583,6 +592,11 @@ async def vectorize_directory_meta(
                     msg.context_data.update(
                         item_uuids=item_root["item_uuids"], item_attrs=item_root["item_attrs"]
                     )
+                    if item_root.get("bucket_uri"):
+                        _apply_index_description(
+                            msg,
+                            bucket_uri_description(item_root["bucket_uri"]),
+                        )
             try:
                 if await submit(msg):
                     enqueued_levels.add(level_int)

@@ -184,6 +184,7 @@ async def materialize_shared_source(
         raise
 
     meta = dict(shared.meta)
+    meta["original_filename"] = shared.original_filename
     meta["_cleanup_path"] = str(local_root)
     return LocalResource(
         path=local_path,

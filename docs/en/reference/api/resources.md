@@ -67,6 +67,8 @@ Supported sources: Documents (`.pdf`, `.md`, `.html`, `.doc`/`.docx`/`.odt`/`.rt
 | `args` | Body | object | No | `{}` | Source-specific parser/accessor options (see table below); core request fields are forbidden inside `args` |
 | `telemetry` | Body | boolean/object | No | `false` | Return operation telemetry |
 
+With `as_item=true`, importing a single uploaded or HTTP-downloaded file into an Item directory also retains its unredacted original bytes. `source_name` does not rename the original. Callers with read access can obtain its URI from `item_extra_info.bucket_uri` in [Item search](retrieval.md). Ordinary imports do not create this copy.
+
 **Source-specific `args`**
 
 | Source | Supported Keys |

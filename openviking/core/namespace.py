@@ -105,7 +105,7 @@ def _resolve_buckets_subpath_temp(parts: list[str]) -> ResolvedNamespace:
 def _resolve_buckets_subpath_resources(parts: list[str]) -> ResolvedNamespace:
     """viking://buckets/resources/{resource_id}/... — ACL-aligned with viking://resources.
 
-    Placeholder for future impl: treat as resource-owned namespace.
+    Shared originals have no individual namespace owner.
     """
     return ResolvedNamespace(
         uri=f"viking://{'/'.join(parts)}",
@@ -162,7 +162,7 @@ def _access_buckets_subpath_temp(parts: list[str], ctx: RequestContext) -> bool:
 
 
 def _access_buckets_subpath_resources(parts: list[str], ctx: RequestContext) -> bool:
-    """ACL-aligned with viking://resources — placeholder (not yet implemented)."""
+    """Namespace-only checks cannot authorize a shared original; VikingFS checks its Item and ACL."""
     return False
 
 

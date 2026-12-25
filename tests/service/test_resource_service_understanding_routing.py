@@ -15,12 +15,13 @@ from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("instruction", ["", "保留文档中的所有表格"])
+@pytest.mark.parametrize("instruction, as_item", [("", False), ("保留文档中的所有表格", True)])
 async def test_extensionless_remote_url_queues_frozen_understanding_route(
     monkeypatch,
     tmp_path,
     watch_vfs,
     instruction,
+    as_item,
 ):
     """Queue understanding ingestion for extensionless remote URLs after prepare."""
     ctx = RequestContext(
@@ -97,7 +98,9 @@ async def test_extensionless_remote_url_queues_frozen_understanding_route(
             args={"parser_api_config": {"api_key": "caller-key"}},
         )
 
+    monkeypatch.setattr(service, "require_item_support", AsyncMock())
     result = await service.add_resource(
+        as_item=as_item,
         path="https://example.com/download?id=1",
         ctx=ctx,
         instruction=instruction,
@@ -120,11 +123,19 @@ async def test_extensionless_remote_url_queues_frozen_understanding_route(
     assert "parser_backend" not in queued.args
     assert queued.args["resolved_extension"] == ".pdf"
     assert queued.understanding_response_id == "response-1"
+    if as_item:
+        assert queued.staged_source["meta"]["original_filename"] == "manual.pdf"
+        assert (
+            await watch_vfs.read_file_bytes(queued.staged_source["source_uri"], ctx=ctx)
+            == b"%PDF-1.7"
+        )
+    else:
+        assert queued.staged_source is None
     assert queued.instruction == instruction
     assert queued.source_name == "manual.pdf"
     assert not downloaded.exists()
     processor.submit_understanding.assert_awaited_once_with(
-        prepared, ctx=ctx, instruction=instruction, as_item=False
+        prepared, ctx=ctx, instruction=instruction, as_item=as_item
     )
     processor.process_resource.assert_not_awaited()
     agfs.pathlock_to_handoff.assert_awaited_once_with(lock)

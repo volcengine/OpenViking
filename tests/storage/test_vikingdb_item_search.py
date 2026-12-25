@@ -1,10 +1,12 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import json
 from unittest.mock import Mock
 
 import pytest
 
+from openviking.core.item_search import item_bucket_uri
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
 from openviking.storage.vectordb_adapters.vikingdb_adapter import VikingDBCollectionAdapter
@@ -84,6 +86,26 @@ def test_item_queries_use_platform_grouping(api_key, keywords):
             "item_attrs": {"asset_id": "V1"},
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("key", "valid"),
+    [
+        ("user/alice/resources/algebra/原书.pdf", True),
+        ("user/bob/resources/algebra/原书.pdf", False),
+        ("user/alice/resources/algebra/", False),
+        ("user/alice/resources/algebra/%2e%2e", False),
+        ("temp/alice/2026/12/25/原书.pdf", False),
+    ],
+)
+def test_private_item_bucket_reference_is_a_file_under_its_own_root(key, valid):
+    uri = f"viking://buckets/{key}"
+    root = {
+        "uri": "viking://user/alice/resources/algebra",
+        "item_uuids": ["book"],
+        "description": json.dumps({"item_extra_info": {"bucket_uri": uri}}),
+    }
+    assert item_bucket_uri(root, "book") == (uri if valid else None)
 
 
 def test_validate_item_support_checks_schema_without_network_io():

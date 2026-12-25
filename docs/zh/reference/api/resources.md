@@ -67,6 +67,8 @@ description: 导入资源、临时文件上传、共享资源操作、索引重�
 | `args` | Body | object | 否 | `{}` | 来源专用解析/访问参数（见下表）；核心请求字段不得放入 `args` |
 | `telemetry` | Body | boolean/object | 否 | `false` | 是否返回操作遥测数据 |
 
+`as_item=true` 时，若单个上传或 HTTP 下载的文件被解析为 Item 目录，系统还会保留未经脱敏的原始字节。`source_name` 不改变原件文件名。有读取权限的调用者可从 [Item 检索](retrieval.md)的 `item_extra_info.bucket_uri` 取得原件地址。普通导入不创建这份副本。
+
 **来源专用 `args`**
 
 | 来源 | 支持的字段 |

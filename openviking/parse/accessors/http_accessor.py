@@ -742,6 +742,12 @@ class HTTPAccessor(DataAccessor):
         if original_filename == "download" and ext and ext != ".html":
             original_filename = f"download{ext}"
 
+        # Keep the received name separate from the parser's synthetic download name.
+        meta["download_filename"] = (
+            get_meta.get("filename_from_disposition")
+            or meta.get("filename_from_disposition")
+            or unquote(urlparse(url).path.rsplit("/", 1)[-1])
+        )
         meta.update({"extension": ext, "original_filename": original_filename})
         return meta
 

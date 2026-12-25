@@ -99,7 +99,16 @@ class AddResourceMsg:
                 self.understanding_file_id,
             )
         )
-        if source_payload_count > 1:
+        # An Item's task-owned snapshot can accompany (but never replace) its
+        # already submitted Understanding parser input.
+        has_original_snapshot = (
+            self.as_item is True
+            and self.staged_source is not None
+            and (
+                self.understanding_response_id is not None or self.understanding_file_id is not None
+            )
+        )
+        if source_payload_count > (2 if has_original_snapshot else 1):
             raise ValueError("source jobs cannot contain multiple source payloads")
         self.job_phase = phase
 

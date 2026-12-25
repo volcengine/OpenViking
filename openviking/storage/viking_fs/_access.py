@@ -10,6 +10,7 @@ from dataclasses import replace
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
 from openviking.core.context import ContextLevel
+from openviking.core.item_search import item_bucket_uri
 from openviking.core.namespace import (
     BUCKET_ROOT_URIS,
     is_hidden_by_actor_peer_view,
@@ -51,6 +52,7 @@ from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotFoundError,
     PermissionDeniedError,
+    UnimplementedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.uri import VikingURI
@@ -362,8 +364,14 @@ class _AccessMixin:
                 valid.append(uri)
 
         remaining: List[str] = []
+        shared_originals: dict[str, str] = {}
         for uri in valid:
-            if is_system_uri(uri):
+            if real_ctx.role != Role.ROOT and uri.startswith("viking://buckets/resources/"):
+                resource = "viking://" + uri.removeprefix("viking://buckets/")
+                result[uri] = None
+                if len(self._safe_uri_parts(resource)) >= 3:
+                    shared_originals[uri] = resource.rsplit("/", 1)[0]
+            elif is_system_uri(uri):
                 result[uri] = next(
                     (
                         level
@@ -392,6 +400,28 @@ class _AccessMixin:
         effective = await acl_manager.resolve_many(pending, real_ctx) if pending else {}
         for uri in pending:
             result[uri] = acl_permission(effective[uri], real_ctx)
+        if shared_originals and (storage := self._get_vector_store()) is not None:
+            # An unregistered file (including an old or not-yet-indexed import)
+            # is not published just because a readable parent exists.
+            try:
+                roots = await storage.get_item_roots(real_ctx, list(set(shared_originals.values())))
+            except UnimplementedError:
+                roots = {}
+            published = {}
+            for uri, parent in shared_originals.items():
+                row = roots.get(parent) or {}
+                ids = row.get("item_uuids")
+                if ids and item_bucket_uri(row, ids[0]) == uri:
+                    published[uri] = parent
+            if published:
+                targets = {"viking://" + uri.removeprefix("viking://buckets/") for uri in published}
+                permissions = await self._permissions_many(
+                    list(targets.union(published.values())), real_ctx
+                )
+                for uri, parent in published.items():
+                    child = "viking://" + uri.removeprefix("viking://buckets/")
+                    if permissions[parent] is not None and permissions[child] is not None:
+                        result[uri] = AclLevel.READ
         if real_ctx.data_access is not None:
             return {
                 uri: AclLevel.READ if permission is not None else None

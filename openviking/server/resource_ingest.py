@@ -194,6 +194,8 @@ async def ingest_resource_request(
         kwargs["create_parent"] = request.create_parent
     if request.temp_file_id and request.watch_interval <= 0:
         kwargs["temp_file_id"] = request.temp_file_id
+        if request.as_item:
+            kwargs["upload_filename"] = original_filename or ""
     if request.preserve_structure is not None:
         kwargs["preserve_structure"] = request.preserve_structure
     kwargs["as_item"] = request.as_item
@@ -284,6 +286,7 @@ async def ingest_temp_upload(
                 allow_local_path_resolution=True,
                 enforce_public_remote_targets=True,
                 temp_file_id=temp_file_id,
+                **({"upload_filename": source_name or ""} if as_item else {}),
                 shared_source=shared_source_ref,
                 args=ingest_args,
                 tags=tags,

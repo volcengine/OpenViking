@@ -230,6 +230,8 @@ Available on commercial VikingDB collections configured with Item fields (`accou
 
 - Declare an Item directory with `as_item=true` (and optional string map `item_attrs`) in [Filesystem API (`mkdir`)](filesystem.md), [Resources API (`add_resource`)](resources.md), or [Skills API (`add_skill`)](skills.md) (off by default). Reimporting or moving between indexed directories preserves `item_uuid`; moving to `viking://system` clears source subtree declarations.
 - Query with `search_as_item=true` on `POST /api/v1/search/find` or `POST /api/v1/search/search` (`mode="list"`). Pass `level: [2]` to match files and return their `level=0` Item roots aggregated by `args.aggregation` (`"max"` default or `"sum"`; `score_threshold` applies post-aggregation).
+- A hit's `uri` always identifies the Item directory. If its root record references a retained original that the caller can read, `item_extra_info.bucket_uri` contains the full file URI, for example `viking://buckets/resources/books/mathbook/mathbook.pdf`. The field is omitted without a reference. It is neither a temporary download link nor an `item_attrs` filter.
+- When `add-resource --as-item` imports an uploaded or HTTP-downloaded file into a directory, it retains the original bytes under the received filename, without text redaction. Shared originals follow the resource read ACL; personal originals live under `viking://buckets/user/{uid}/...` and retain user isolation. Ordinary imports, directory imports, and unexpanded files do not create an extra copy.
 - Requires `query` or `image_url` (no filter-only queries), uses engine scores directly, skips session context, and requires default values for `read_content`, `include_provenance`, and `events_time_decay_protection`.
 
 ```json
