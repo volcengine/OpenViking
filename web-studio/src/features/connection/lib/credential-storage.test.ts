@@ -241,11 +241,12 @@ it.each([null, profilesSlot, connectionSlot])(
     const other = open()
     await other.initialize()
     const carol = { ...bob, userId: 'carol', apiKey: 'new' }
+    const { adminApiKey, ...fresh } = { ...bob, apiKey: 'replacement' }
     const latest = {
       ...profiles[0],
       id: 'other',
       connection: carol,
-      identities: [bob],
+      identities: [bob, fresh],
     }
     other.write(
       profilesSlot,
@@ -274,8 +275,7 @@ it.each([null, profilesSlot, connectionSlot])(
       expect(retry).toHaveBeenCalledTimes(2)
       disk.setItem = save
       if (failed === profilesSlot) {
-        const fresh = { ...bob, apiKey: 'replacement' }
-        other.write(connectionSlot, JSON.stringify(fresh))
+        other.write(connectionSlot, JSON.stringify({ ...fresh, adminApiKey }))
         await other.flush()
       }
       await retry.mock.calls[1][0]()
@@ -296,7 +296,7 @@ it.each([null, profilesSlot, connectionSlot])(
       ...original,
       profiles: [
         ...profiles.map((p) => ({ ...p, connection: clean })),
-        { ...latest, identities: [] },
+        { ...latest, identities: [fresh] },
       ],
     })
   },

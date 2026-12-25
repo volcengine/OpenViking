@@ -35,11 +35,8 @@ export function forgetUser(
 ) {
   const scope = service(target)
   const keys = new Set<string>()
-  // A later retry must not revoke a replacement key for a recreated user.
-  let retrying = false
-  function matches(c: Stored, id: Stored = c) {
+  function belongs(c: Stored, id: Stored) {
     return (
-      (!retrying || !id.apiKey || keys.has(id.apiKey)) &&
       !!scope &&
       service(c) === scope &&
       String(id.accountId ?? '').trim() === target.accountId &&
@@ -47,10 +44,19 @@ export function forgetUser(
     )
   }
   function collect(c: Stored, id: Stored = c) {
-    if (id.apiKey && matches(c, id)) keys.add(id.apiKey)
+    if (id.apiKey && belongs(c, id)) keys.add(id.apiKey)
   }
   collect(active)
   collect(fallback)
+  // A key first seen during a write or retry may belong to a recreated user.
+  for (const p of snapshot.profiles) {
+    collect(p.connection)
+    if (p.workbenchIdentity) collect(p.connection, p.workbenchIdentity)
+    for (const id of p.identities ?? []) collect(id)
+  }
+  function matches(c: Stored, id: Stored = c) {
+    return belongs(c, id) && (!id.apiKey || keys.has(id.apiKey))
+  }
   function clean<T extends Stored>(c: T): T {
     const data = matches(c)
     const admin =
@@ -63,11 +69,6 @@ export function forgetUser(
     }
   }
   function cleanCatalog(current: ConnectionProfiles) {
-    for (const p of current.profiles) {
-      collect(p.connection)
-      if (p.workbenchIdentity) collect(p.connection, p.workbenchIdentity)
-      for (const id of p.identities ?? []) collect(id)
-    }
     const profiles = current.profiles.map((p) => {
       const connection = clean(p.connection)
       const reset =
@@ -110,7 +111,6 @@ export function forgetUser(
         }
       }
       async function attempt(): Promise<void> {
-        // Clean the latest catalog first so its keys also identify reused Admin keys.
         save(profilesSlot, catalog, (stored, incoming) => {
           const latest = parseProfilesRecord(stored)
           if (!latest) return stored ?? incoming
@@ -122,7 +122,6 @@ export function forgetUser(
           try {
             const latest: unknown = JSON.parse(stored)
             if (!latest || typeof latest !== 'object') return stored
-            collect(latest)
             const next = clean(latest)
             return next === latest ? stored : JSON.stringify(next)
           } catch {
@@ -132,7 +131,6 @@ export function forgetUser(
         try {
           await store.flushCredentialStorage()
         } catch {
-          retrying = true
           onFailure(attempt)
         }
       }
