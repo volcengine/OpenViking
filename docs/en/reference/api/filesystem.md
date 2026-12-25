@@ -355,7 +355,7 @@ curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-proje
 
 `POST /api/v1/fs/cp` · Auth: `USER / ADMIN / ROOT` (`read` on `from_uri`, `write` on destination)
 
-Copies a file or directory to exact destination `to_uri` (parent must exist; source name is not appended) and rewrites existing source vectors without re-parsing or re-embedding. Existing files are overwritten (preserving destination ACL); existing directories merge recursively preserving destination-only entries (new entries inherit destination parent ACL). Uses dual Exact locks for files and dual Tree locks for directories; not atomic—on failure copied files are retained and should be retried or reindexed; when a non-`ROOT` caller copies the `viking://resources/` root into their own `viking://user/{user_id}/resources/`, the existing destination directory summary is preserved and refreshed asynchronously.
+Copies a file or directory to exact destination `to_uri` (parent must exist; source name is not appended) and rewrites existing source vectors without re-parsing or re-embedding. Existing files are overwritten (preserving destination ACL); existing directories merge recursively preserving destination-only entries and existing destination summaries (new entries inherit destination parent ACL). Uses dual Exact locks for files and dual Tree locks for directories; not atomic—on failure copied files are retained and should be retried or reindexed.
 
 **Parameters**
 
@@ -400,7 +400,7 @@ curl -X POST http://localhost:1933/api/v1/fs/cp \
 }
 ```
 
-**Response fields**: `vectors` reports rewritten vector counts; `semantic_status` is `"queued"` (destination parent L0/L1 refresh runs asynchronously; a shared resources root merge into an existing destination refreshes the destination directory itself) or `"failed"` (with `semantic_error`, without rolling back the copy). Errors: `400 INVALID_ARGUMENT` (missing `recursive=true` for dir, type conflict, overlapping paths, or managed tools/skill URI), `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT` (busy path lock).
+**Response fields**: `vectors` reports rewritten vector counts; `semantic_status` is `"queued"` (destination parent L0/L1 refresh runs asynchronously, or the destination directory itself when merging into an existing directory) or `"failed"` (with `semantic_error`, without rolling back the copy). Errors: `400 INVALID_ARGUMENT` (missing `recursive=true` for dir, type conflict, overlapping paths, or managed tools/skill URI), `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT` (busy path lock).
 
 **SDK**: Python `—` · TypeScript `—` · Go `—`
 

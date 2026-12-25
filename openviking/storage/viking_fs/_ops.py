@@ -618,7 +618,7 @@ class _OpsMixin:
                     **self._dir_vector_transfer_kwargs(
                         manifest,
                         is_dir,
-                        preserve_merged_summaries=allow_shared_resources_root,
+                        preserve_merged_summaries=True,
                     ),
                 )
             files_created = await self._copy_agfs_entry(
@@ -630,7 +630,7 @@ class _OpsMixin:
                 ctx=copy_ctx,
                 lease_ref=lease,
                 copy_semantic_sidecars=copy_semantic_sidecars,
-                preserve_merged_summaries=allow_shared_resources_root,
+                preserve_merged_summaries=True,
                 manifest=manifest,
             )
             vector_result = None
@@ -648,12 +648,7 @@ class _OpsMixin:
                 "phase": "completed",
                 "files_created": files_created,
             }
-            if (
-                allow_shared_resources_root
-                and manifest
-                and manifest[0].is_dir
-                and manifest[0].target_exists
-            ):
+            if manifest and manifest[0].is_dir and manifest[0].target_exists:
                 result["_merged_target_uri"] = manifest[0].target_uri.rstrip("/")
             if vector_result is not None:
                 result["vectors"] = {

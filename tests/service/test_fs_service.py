@@ -1570,24 +1570,52 @@ async def test_resource_transfer_moves_or_preserves_its_watch(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("as_root", "source", "target_suffix", "target_exists"),
+    [
+        pytest.param(False, "viking://resources", None, True, id="shared-root-merge"),
+        pytest.param(
+            True,
+            "viking://resources/source",
+            "viking://resources/target",
+            True,
+            id="regular-dir-merge",
+        ),
+        pytest.param(
+            True,
+            "viking://resources/source",
+            "viking://resources/fresh",
+            False,
+            id="new-target-dir",
+        ),
+    ],
+)
 async def test_resource_cp_merge_refreshes_existing_target_directory(
-    request_context, local_fs_service, monkeypatch
+    request_context, local_fs_service, monkeypatch, as_root, source, target_suffix, target_exists
 ):
     service, viking_fs = local_fs_service
     root_ctx = replace(request_context, role=Role.ROOT)
-    source = "viking://resources"
-    target = f"viking://user/{request_context.user.user_id}/resources"
-    for uri in (source, target, f"{source}/nested", f"{target}/nested"):
-        await viking_fs.mkdir(uri, exist_ok=True, ctx=root_ctx)
+    ctx = root_ctx if as_root else request_context
+    target = target_suffix or f"viking://user/{request_context.user.user_id}/resources"
+    await viking_fs.mkdir(source, exist_ok=True, ctx=root_ctx)
+    await viking_fs.mkdir(f"{source}/nested", exist_ok=True, ctx=root_ctx)
     await viking_fs.write_file(f"{source}/shared.md", "shared", ctx=root_ctx)
-    await viking_fs.write_file(f"{target}/private.md", "private", ctx=root_ctx)
+    if target_exists:
+        await viking_fs.mkdir(target, exist_ok=True, ctx=root_ctx)
+        await viking_fs.mkdir(f"{target}/nested", exist_ok=True, ctx=root_ctx)
+        await viking_fs.write_file(f"{target}/private.md", "private", ctx=root_ctx)
     enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
     monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
 
-    result = await service.cp(f"{source}/", f"{target}/", recursive=True, ctx=request_context)
+    result = await service.cp(f"{source}/", f"{target}/", recursive=True, ctx=ctx)
 
-    assert result["semantic_root_uri"] == target
-    enqueue_refresh.assert_awaited_once_with(target, 1, ctx=request_context, force_refresh=True)
+    assert "_merged_target_uri" not in result
+    if target_exists:
+        assert result["semantic_root_uri"] == target
+        enqueue_refresh.assert_awaited_once_with(target, 1, ctx=ctx, force_refresh=True)
+    else:
+        assert result["semantic_root_uri"] == "viking://resources"
+        enqueue_refresh.assert_awaited_once_with("viking://resources", 1, ctx=ctx)
 
 
 @pytest.mark.asyncio

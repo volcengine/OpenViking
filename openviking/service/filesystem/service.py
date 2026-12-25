@@ -712,29 +712,41 @@ class FSService:
         return result
 
     @staticmethod
-    def _semantic_refresh_parent_uri(uri: str, context_type: str) -> Optional[str]:
-        if namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
+    def _semantic_refresh_dir_uri(dir_uri: str, context_type: str) -> Optional[str]:
+        if namespace_policy_for_uri(dir_uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
             return None
         if context_type not in {"resource", "skill", "memory"}:
             return None
-        parent = VikingURI(uri).parent
+        if not VikingURI(dir_uri).scope:
+            return None
+        normalized = dir_uri.rstrip("/")
+        if normalized in {"viking://user", "viking://agent"}:
+            return None
+        classification = classify_uri(normalized)
         if context_type == "memory" and (
-            parent is None
-            or classify_uri(parent.uri).is_memory_root
-            or uri.rsplit("/", 1)[-1] in {".abstract.md", ".overview.md", ".relations.json"}
+            not classification.is_memory or classification.is_memory_root
         ):
             return None
-        if context_type == "skill":
-            if parent is None:
-                return None
-            classification = classify_uri(parent.uri)
-            if (
-                not classification.is_skill
-                or classification.is_skill_root
-                or classification.is_skill_namespace
-            ):
-                return None
-        return parent.uri if parent and parent.scope else None
+        if context_type == "skill" and (
+            not classification.is_skill
+            or classification.is_skill_root
+            or classification.is_skill_namespace
+        ):
+            return None
+        return normalized
+
+    @classmethod
+    def _semantic_refresh_parent_uri(cls, uri: str, context_type: str) -> Optional[str]:
+        if context_type == "memory" and uri.rsplit("/", 1)[-1] in {
+            ".abstract.md",
+            ".overview.md",
+            ".relations.json",
+        }:
+            return None
+        parent = VikingURI(uri).parent
+        if parent is None:
+            return None
+        return cls._semantic_refresh_dir_uri(parent.uri, context_type)
 
     async def _enqueue_transfer_rebuild(
         self,
@@ -866,36 +878,25 @@ class FSService:
                 result["semantic_error"] = str(exc)
             return result
 
-        refresh_parent_uri = self._semantic_refresh_parent_uri(to_uri, context_type)
-        if (
-            target_indexed
-            and context_type in {"resource", "skill", "memory"}
-            and merged_target_uri == to_uri.rstrip("/")
-        ):
-            result["semantic_root_uri"] = merged_target_uri
-            action, error = await enqueue_directory_refresh(
-                merged_target_uri,
-                1,
-                ctx=ctx,
-                force_refresh=True,
-            )
-            if error:
-                result["semantic_status"] = "failed"
-                result["semantic_error"] = error
-            else:
-                result["semantic_status"] = (
-                    "queued" if action is FreshnessAction.REFRESH_NOW else "skipped"
-                )
-            return result
-
-        if not refresh_parent_uri:
+        merged_existing_dir = merged_target_uri == to_uri.rstrip("/")
+        refresh_uri = (
+            self._semantic_refresh_dir_uri(to_uri, context_type)
+            if merged_existing_dir
+            else self._semantic_refresh_parent_uri(to_uri, context_type)
+        )
+        if not refresh_uri:
             if target_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY:
                 result["semantic_status"] = "skipped"
                 result["vector_status"] = "skipped"
             return result
 
-        result["semantic_root_uri"] = refresh_parent_uri
-        action, error = await enqueue_directory_refresh(refresh_parent_uri, 1, ctx=ctx)
+        result["semantic_root_uri"] = refresh_uri
+        action, error = await enqueue_directory_refresh(
+            refresh_uri,
+            1,
+            ctx=ctx,
+            **({"force_refresh": True} if merged_existing_dir else {}),
+        )
         if error:
             result["semantic_status"] = "failed"
             result["semantic_error"] = error

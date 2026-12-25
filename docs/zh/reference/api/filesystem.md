@@ -355,7 +355,7 @@ curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-proje
 
 `POST /api/v1/fs/cp` · 权限：`USER / ADMIN / ROOT`（需 `from_uri` 的 `read` 与目标路径的 `write` 权限）
 
-将文件或目录复制到精确目标路径 `to_uri`（父目录须已存在，不追加源名称），并直接改写复用源向量而无需重新解析或嵌入。已有文件将被覆盖（保留目标 ACL）；已有目录递归合并并保留目标独有条目（新条目继承目标父目录 ACL）。文件加双 Exact 锁、目录加双 Tree 锁，操作非原子——失败时已复制的文件会保留，需重试或重建索引；非 `ROOT` 调用方将 `viking://resources/` 根复制到本人 `viking://user/{user_id}/resources/` 时保留目标已有目录摘要并异步刷新。
+将文件或目录复制到精确目标路径 `to_uri`（父目录须已存在，不追加源名称），并直接改写复用源向量而无需重新解析或嵌入。已有文件将被覆盖（保留目标 ACL）；已有目录递归合并，保留目标独有条目与已有目录摘要（新条目继承目标父目录 ACL）。文件加双 Exact 锁、目录加双 Tree 锁，操作非原子——失败时已复制的文件会保留，需重试或重建索引。
 
 **请求参数**
 
@@ -400,7 +400,7 @@ curl -X POST http://localhost:1933/api/v1/fs/cp \
 }
 ```
 
-**返回字段**：`vectors` 汇报向量改写统计；`semantic_status` 为 `"queued"`（异步刷新目标父目录 L0/L1；共享资源根合并到已有目标目录时刷新目标目录本身）或 `"failed"`（附 `semantic_error`，不回滚已完成的复制）。常见错误：`400 INVALID_ARGUMENT`（复制目录未传 `recursive=true`、类型冲突、源/目标重叠或托管工具/Skill 路径）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`（路径锁繁忙）。
+**返回字段**：`vectors` 汇报向量改写统计；`semantic_status` 为 `"queued"`（异步刷新目标父目录 L0/L1；合并到已有目录时刷新目标目录本身）或 `"failed"`（附 `semantic_error`，不回滚已完成的复制）。常见错误：`400 INVALID_ARGUMENT`（复制目录未传 `recursive=true`、类型冲突、源/目标重叠或托管工具/Skill 路径）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`（路径锁繁忙）。
 
 **SDK**：Python `—` · TypeScript `—` · Go `—`
 

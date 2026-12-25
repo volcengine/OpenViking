@@ -373,24 +373,76 @@ async def test_cp_shared_resources_root_respects_acl_descendants(grant):
 
 
 @pytest.mark.asyncio
-async def test_cp_shared_resources_root_preserves_existing_target_summary():
+@pytest.mark.parametrize(
+    ("role", "source", "target", "target_exists"),
+    [
+        pytest.param(
+            Role.USER,
+            "viking://resources/",
+            "viking://user/alice/resources/",
+            True,
+            id="shared-root-merge",
+        ),
+        pytest.param(
+            Role.ROOT,
+            "viking://resources/docs",
+            "viking://resources/target",
+            True,
+            id="regular-dir-merge",
+        ),
+        pytest.param(
+            Role.ROOT,
+            "viking://resources/docs",
+            "viking://resources/fresh",
+            False,
+            id="new-target-dir",
+        ),
+    ],
+)
+async def test_cp_directory_merge_preserves_existing_target_summary(
+    role, source, target, target_exists
+):
     agfs = _SharedRootCopyAGFS()
-    agfs.files["/local/acct/resources/.abstract.md"] = b"shared"
-    agfs.files["/local/acct/user/alice/resources/.abstract.md"] = b"private"
-    backend = _RealAclMemoryTransferBackend(
-        [
-            _record("s0", "viking://resources", level=0, abstract="shared"),
-            _record("t0", "viking://user/alice/resources", level=0, abstract="private"),
-        ]
-    )
+    src_uri = source.rstrip("/")
+    dst_uri = target.rstrip("/")
+    src_path = f"/local/acct/{src_uri.removeprefix('viking://')}"
+    dst_path = f"/local/acct/{dst_uri.removeprefix('viking://')}"
+    agfs.files[f"{src_path}/.abstract.md"] = b"source summary"
+    agfs.files[f"{src_path}/.overview.md"] = b"source overview"
+    records = [
+        _record("s0", src_uri, level=0, abstract="source summary"),
+        _record("s1", src_uri, level=1, abstract="source overview"),
+    ]
+    if target_exists:
+        agfs.directories.add(dst_path)
+        agfs.files[f"{dst_path}/.abstract.md"] = b"target summary"
+        agfs.files[f"{dst_path}/.overview.md"] = b"target overview"
+        records.extend(
+            [
+                _record("t0", dst_uri, level=0, abstract="target summary"),
+                _record("t1", dst_uri, level=1, abstract="target overview"),
+            ]
+        )
+    backend = _RealAclMemoryTransferBackend(records)
     fs = _real_viking_fs(agfs, backend=backend)
+    ctx = RequestContext(user=UserIdentifier("acct", "alice"), role=role)
 
-    await fs.cp(
-        "viking://resources/", "viking://user/alice/resources/", recursive=True, ctx=_user_ctx()
-    )
+    result = await fs.cp(source, target, recursive=True, ctx=ctx)
 
-    assert agfs.files["/local/acct/user/alice/resources/.abstract.md"] == b"private"
-    assert backend.records["t0"]["abstract"] == "private"
+    if target_exists:
+        assert result["_merged_target_uri"] == dst_uri
+        assert agfs.files[f"{dst_path}/.abstract.md"] == b"target summary"
+        assert agfs.files[f"{dst_path}/.overview.md"] == b"target overview"
+        assert backend.records["t0"]["abstract"] == "target summary"
+        assert backend.records["t1"]["abstract"] == "target overview"
+    else:
+        assert "_merged_target_uri" not in result
+        assert agfs.files[f"{dst_path}/.abstract.md"] == b"source summary"
+        assert agfs.files[f"{dst_path}/.overview.md"] == b"source overview"
+        dst_records = {
+            r["level"]: r["abstract"] for r in backend.records.values() if r["uri"] == dst_uri
+        }
+        assert dst_records == {0: "source summary", 1: "source overview"}
 
 
 @pytest.mark.asyncio
