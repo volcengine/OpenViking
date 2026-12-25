@@ -277,7 +277,7 @@ export function UserManagementPanel({
   })
 
   // Management health resolves the control key, independently of the data user.
-  // Deleting that Admin revokes the key before the task can be polled.
+  // Deleting that Admin would revoke the active management credential.
   const control = readServerIdentity(serverHealth ?? {})
   function protectsControlKey(user: AdminUser) {
     if (serverMode !== 'api_key' || connectionRole !== 'admin') return false
@@ -291,21 +291,26 @@ export function UserManagementPanel({
     mutationFn: async (user: AdminUser) => {
       if (protectsControlKey(user))
         throw new Error(t('management.cannotRemoveCurrentIdentity'))
-      const deleted = await removeAdminUser(
+      const status = await removeAdminUser(
         adminConnection,
         user.accountId,
         user.userId,
       )
-      if (!deleted)
+      if (!status)
         throw new Error(
           t('toast.userDeletionUnconfirmed', { user: user.userId }),
         )
       forgetDeletedUser(connection, user.accountId, user.userId)
+      return status
     },
     onError: (error) => showErrorToast(error),
-    onSuccess: async (_, user) => {
+    onSuccess: async (status, user) => {
       setPendingRemoveUser(null)
-      toast.success(t('toast.userRemoved', { user: user.userId }))
+      toast.success(
+        t(status === 'deleting' ? 'toast.userDeleting' : 'toast.userRemoved', {
+          user: user.userId,
+        }),
+      )
       await queryClient.invalidateQueries({ queryKey: ['managed-users'] })
     },
   })

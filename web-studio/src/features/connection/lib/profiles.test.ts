@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { forgetUser } from '#/features/connection/lib/forget-user'
+import type { ConnectionProfile } from '#/features/connection/lib/profiles'
 import {
   activateIdentityProfile,
   changedProfileIds,
@@ -391,24 +392,12 @@ it('forgets all keys for the deleted user only within the affected account and s
   expect(forgetUser(next, fallback, 'default', 'bob')).toBe(next)
   expect(active.identities).toContain(bob)
 })
-it('persists removal even when only the remembered workbench identity matched', () => {
-  const active = {
-    id: 'a',
-    name: 'Active',
-    connection: normalizeProfileConnection(fallback),
-    workbenchIdentity: { ...fallback, userId: 'bob' },
-  }
-  const original = { activeId: 'a', profiles: [active] }
-  const next = forgetUser(original, fallback, 'default', 'bob')
-  const merged = mergeConnectionProfiles(
-    JSON.stringify(original),
-    JSON.stringify(next),
-    changedProfileIds(original, next),
-    new Map([[active.id, active]]),
-  )
-  expect(JSON.parse(merged).profiles[0].workbenchIdentity).toBeUndefined()
+it('persists removal of a workbench-only identity', () => {
+  const active = { ...profile, workbenchIdentity: bob }
+  const original = { activeId: 'p', profiles: [active] }
+  const [clean] = forgetUser(original, fallback, 'default', 'bob').profiles
+  expect(saveAgainst(active, clean, active).workbenchIdentity).toBeUndefined()
 })
-
 it('keeps both profile IDs after removing rotated keys and reloading twice', () => {
   const profiles = ['first', 'second'].map((id) => ({
     id,
@@ -436,148 +425,94 @@ it('keeps both profile IDs after removing rotated keys and reloading twice', () 
   }
 })
 
-it('preserves a newer workbench selection during a local rename', () => {
-  const connection = normalizeProfileConnection(fallback)
-  const identity = { accountId: 'default', userId: 'bob', apiKey: 'old' }
-  const profile = {
-    id: 'p',
-    name: 'P',
-    connection,
-    workbenchIdentity: identity,
-  }
-  const original = { activeId: 'p', profiles: [profile] }
-  const renamed = {
-    activeId: 'p',
-    profiles: [
-      { ...profile, name: 'renamed', workbenchIdentity: { ...identity } },
-    ],
-  }
+const connection = normalizeProfileConnection(fallback)
+const profile = { id: 'p', name: 'P', connection }
+const bob = { ...connection, userId: 'bob', apiKey: 'old-bob' }
+function saveAgainst(
+  latest: ConnectionProfile,
+  edit: ConnectionProfile,
+  original: ConnectionProfile = profile,
+) {
+  const record = (p: ConnectionProfile) => ({ activeId: p.id, profiles: [p] })
+  const merged = mergeConnectionProfiles(
+    JSON.stringify(record(latest)),
+    JSON.stringify(record(edit)),
+    changedProfileIds(record(original), record(edit)),
+    new Map([[original.id, original]]),
+  )
+  return JSON.parse(merged).profiles[0] as ConnectionProfile
+}
+
+it('keeps a concurrent data rotation and selection during rename or Admin key edit', () => {
   const latest = {
     ...profile,
-    connection: { ...connection, apiKey: 'new-key' },
-    workbenchIdentity: { ...identity, apiKey: 'rotated' },
+    connection: { ...connection, apiKey: 'rotated' },
+    workbenchIdentity: { ...bob, apiKey: 'new' },
+    identities: [{ ...bob, adminApiKey: undefined }],
   }
-  const merged = mergeConnectionProfiles(
-    JSON.stringify({ ...original, profiles: [latest] }),
-    JSON.stringify(renamed),
-    changedProfileIds(original, renamed),
-    new Map([[profile.id, profile]]),
-  )
-  expect(JSON.parse(merged).profiles).toEqual([{ ...latest, name: 'renamed' }])
+  const original = { ...profile, workbenchIdentity: bob }
+  expect(
+    saveAgainst(latest, { ...original, name: 'renamed' }, original),
+  ).toEqual({ ...latest, name: 'renamed' })
+  const adminApiKey = 'new-admin'
+  expect(
+    saveAgainst(latest, {
+      ...profile,
+      connection: { ...connection, adminApiKey },
+    }).connection,
+  ).toEqual({ ...latest.connection, adminApiKey })
 })
 
-it('does not transfer an explicit selection to a service changed in another window', () => {
-  const connection = normalizeProfileConnection(fallback)
-  const profile = { id: 'p', name: 'P', connection }
-  const selection = { accountId: 'default', userId: 'bob', apiKey: 'bob-key' }
-  const latest = {
-    ...profile,
-    connection: { ...connection, baseUrl: 'https://other.test' },
-    workbenchIdentity: { ...selection, apiKey: 'other-key' },
-  }
-  const merged = mergeConnectionProfiles(
-    JSON.stringify({ activeId: 'p', profiles: [latest] }),
-    JSON.stringify({
-      activeId: 'p',
-      profiles: [{ ...profile, workbenchIdentity: selection }],
-    }),
-    [],
-    new Map([[profile.id, profile]]),
-  )
-  expect(JSON.parse(merged).profiles).toEqual([latest])
-})
+it.each([
+  ['/', true],
+  ['/other', false],
+])(
+  'isolates workbench selections across service suffix %s',
+  (suffix, equivalent) => {
+    const latest = {
+      ...profile,
+      connection: { ...connection, baseUrl: connection.baseUrl + suffix },
+      workbenchIdentity: { ...bob, apiKey: 'other-key' },
+    }
+    const saved = saveAgainst(latest, { ...profile, workbenchIdentity: bob })
+    expect(saved.workbenchIdentity).toEqual(
+      equivalent ? bob : latest.workbenchIdentity,
+    )
+  },
+)
 
-it('drops removed credentials when a stale window edits the profile and remembers another identity', () => {
-  const connection = normalizeProfileConnection(fallback)
-  const bob = { ...connection, userId: 'bob', apiKey: 'old-bob' }
+it('rejects a removed key in all slots while retaining new and reissued keys', () => {
   const carol = { ...connection, userId: 'carol', apiKey: 'new-carol' }
-  const original = { id: 'p', name: 'P', connection, identities: [bob] }
-  const latest = { ...original, identities: [] }
-  const edited = {
-    ...original,
-    connection: bob,
-    workbenchIdentity: bob,
-    identities: [bob, carol, { ...bob, apiKey: 'reissued' }],
-  }
-  const merged = mergeConnectionProfiles(
-    JSON.stringify({ activeId: 'p', profiles: [latest] }),
-    JSON.stringify({ activeId: 'p', profiles: [edited] }),
-    ['p'],
-    new Map([['p', original]]),
+  const reissued = { ...bob, apiKey: 'reissued' }
+  const saved = saveAgainst(
+    { ...profile, identities: [] },
+    {
+      ...profile,
+      connection: bob,
+      workbenchIdentity: bob,
+      identities: [bob, carol, reissued],
+    },
+    { ...profile, identities: [bob] },
   )
-  const [saved] = JSON.parse(merged).profiles
   expect(saved.connection.apiKey).toBe('')
   expect(saved.workbenchIdentity).toBeUndefined()
-  expect(saved.identities.map((i: { apiKey: string }) => i.apiKey)).toEqual([
+  expect(saved.identities?.map((i) => i.apiKey)).toEqual([
     'new-carol',
     'reissued',
   ])
 })
 
-it('clears a keyless trusted user on profile activation and reload', () => {
-  const connection = normalizeProfileConnection({
-    ...fallback,
-    userId: 'bob',
-    apiKey: '',
-  })
-  const profile = {
-    id: 'p',
-    name: 'P',
-    connection,
-    workbenchIdentity: connection,
-  }
+it('clears a keyless trusted user on activation and reload', () => {
+  const trusted = { ...bob, apiKey: '' }
+  const active = { ...profile, connection: trusted, workbenchIdentity: trusted }
   const next = forgetUser(
-    { activeId: 'p', profiles: [profile] },
+    { activeId: 'p', profiles: [active] },
     fallback,
     'default',
     'bob',
   )
   localStorage.setItem('ov_console_connection_profiles', JSON.stringify(next))
-  for (const state of [next, readConnectionProfiles(fallback)]) {
-    expect(state.profiles[0].connection).toEqual({ ...connection, userId: '' })
-    expect(state.profiles[0].workbenchIdentity).toBeUndefined()
-  }
-})
-
-it('preserves a concurrent data key rotation during an admin key edit', () => {
-  const connection = normalizeProfileConnection(fallback)
-  const profile = { id: 'p', name: 'P', connection }
-  const latest = {
-    ...profile,
-    connection: { ...connection, apiKey: 'rotated' },
-  }
-  const edit = {
-    ...profile,
-    connection: { ...connection, adminApiKey: 'new-admin' },
-  }
-  const merged = mergeConnectionProfiles(
-    JSON.stringify({ activeId: 'p', profiles: [latest] }),
-    JSON.stringify({ activeId: 'p', profiles: [edit] }),
-    ['p'],
-    new Map([['p', profile]]),
-  )
-  expect(JSON.parse(merged).profiles[0].connection).toEqual({
-    ...latest.connection,
-    adminApiKey: 'new-admin',
-  })
-})
-
-it('keeps a workbench switch across equivalent service URLs', () => {
-  const connection = normalizeProfileConnection(fallback)
-  const profile = { id: 'p', name: 'P', connection }
-  const latest = {
-    ...profile,
-    connection: { ...connection, baseUrl: connection.baseUrl + '/' },
-  }
-  const selection = { accountId: 'default', userId: 'bob', apiKey: 'bob-key' }
-  const merged = mergeConnectionProfiles(
-    JSON.stringify({ activeId: 'p', profiles: [latest] }),
-    JSON.stringify({
-      activeId: 'p',
-      profiles: [{ ...profile, workbenchIdentity: selection }],
-    }),
-    [],
-    new Map([['p', profile]]),
-  )
-  expect(JSON.parse(merged).profiles[0].workbenchIdentity).toEqual(selection)
+  expect(readConnectionProfiles(fallback)).toEqual(next)
+  expect(next.profiles[0].connection).toEqual({ ...trusted, userId: '' })
+  expect(next.profiles[0].workbenchIdentity).toBeUndefined()
 })

@@ -1,4 +1,4 @@
-import { confirmUserDeletion } from '#/shared/api/user-deletion'
+import { deletionStatus } from '#/shared/api/user-deletion'
 import type { ApiKeyAuth } from '#legacy/shared/api/auth'
 import { createApiKeyHeaders, resolveApiKeyAuth } from '#legacy/shared/api/auth'
 import type { ServerMode } from '#legacy/shared/types/auth'
@@ -10,7 +10,6 @@ import {
   deleteAdminAccountIdUserByUserId,
   getAdminAccountIdUsers,
   getAdminAccounts,
-  getTaskByTaskId,
   getOvResult,
   postAdminAccountIdUserIdKey,
   postAdminAccounts,
@@ -541,22 +540,17 @@ export async function removeAdminUser(
   connection: AdminConnection,
   accountId: string,
   userId: string,
-): Promise<boolean> {
-  const client = createAdminClient(connection)
-  const result = await getOvResult<{ task_id?: string; deleted?: boolean }>(
+) {
+  const result = await getOvResult<Record<string, unknown>>(
     deleteAdminAccountIdUserByUserId({
-      client,
+      client: createAdminClient(connection),
       path: {
         account_id: accountId,
         user_id: userId,
       },
     }),
   )
-  return confirmUserDeletion(result, (taskId) =>
-    getOvResult<{ status: string; result?: { deleted?: boolean } }>(
-      getTaskByTaskId({ client, path: { task_id: taskId } }),
-    ),
-  )
+  return deletionStatus(result, accountId, userId)
 }
 
 export async function updateAdminUserRole(

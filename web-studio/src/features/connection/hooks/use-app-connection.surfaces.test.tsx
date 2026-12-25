@@ -107,66 +107,40 @@ function seed(extra: ConnectionProfiles['profiles'] = [], connection = base) {
     }),
   )
 }
-it('clears a user activated while deletion was pending from the client and both surfaces', async () => {
-  seed()
-  mocks.path = '/admin/users'
-  const view = render(tree())
-  await settled('root')
-  const finish = api.forgetDeletedUser
-  await act(() =>
-    api.switchIdentity({
-      accountId: 'b',
-      userId: 'bob',
-      apiKey: 'bob-key',
-      preserveProfile: true,
-    }),
-  )
-  await settled('root')
-  expect(api.connection.userId).toBe('bob')
-  act(() => finish(base, 'b', 'bob'))
-  expect(api.connection).toMatchObject({
-    apiKey: '',
-    userId: '',
-    adminApiKey: 'root',
-  })
-  expect(ovClient.getConnection()).toMatchObject({
-    apiKey: '',
-    userId: '',
-    adminApiKey: 'root',
-  })
-  expect(
-    JSON.parse(localStorage.getItem('ov_console_connection')!),
-  ).toMatchObject({ apiKey: '', userId: '', adminApiKey: 'root' })
-  mocks.path = '/home'
-  view.rerender(tree())
-  await waitFor(() => expect(api.serverMode).toBe('api_key'))
-  expect(api.connection.userId).not.toBe('bob')
-  expect(localStorage.getItem('ov_console_connection_profiles')).not.toContain(
-    'bob-key',
-  )
-})
-
-it('cleans a switch committed before React has rendered it', async () => {
-  seed()
-  mocks.path = '/admin/users'
-  render(tree())
-  await settled('root')
-  await act(async () => {
-    await api.switchIdentity({
-      accountId: 'b',
-      userId: 'bob',
-      apiKey: 'bob-key',
+it.each([true, false])(
+  'cleans the live identity even if the switch has rendered: %s',
+  async (rendered) => {
+    seed()
+    mocks.path = '/admin/users'
+    const view = render(tree())
+    await settled('root')
+    const finish = api.forgetDeletedUser
+    const select = () =>
+      api.switchIdentity({ accountId: 'b', userId: 'bob', apiKey: 'bob-key' })
+    if (rendered) {
+      await act(select)
+      await settled('root')
+      expect(api.connection.userId).toBe('bob')
+    }
+    await act(async () => {
+      if (!rendered) await select()
+      finish(base, 'b', 'bob')
     })
-    api.forgetDeletedUser(base, 'b', 'bob')
-  })
-  await settled('root')
-  expect(api.connection.userId).toBe('')
-  expect(ovClient.getConnection().apiKey).toBe('')
-  expect(localStorage.getItem('ov_console_connection_profiles')).not.toContain(
-    'bob-key',
-  )
-})
-
+    const cleared = { apiKey: '', userId: '', adminApiKey: 'root' }
+    expect(api.connection).toMatchObject(cleared)
+    expect(ovClient.getConnection()).toMatchObject(cleared)
+    expect(
+      JSON.parse(localStorage.getItem('ov_console_connection')!),
+    ).toMatchObject(cleared)
+    mocks.path = '/home'
+    view.rerender(tree())
+    await waitFor(() => expect(api.serverMode).toBe('api_key'))
+    expect(api.connection.userId).not.toBe('bob')
+    expect(
+      localStorage.getItem('ov_console_connection_profiles'),
+    ).not.toContain('bob-key')
+  },
+)
 it('does not overwrite a newer fallback when the deleted user is active locally', async () => {
   seed()
   mocks.path = '/admin/users'

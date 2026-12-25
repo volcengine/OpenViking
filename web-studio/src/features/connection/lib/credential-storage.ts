@@ -168,14 +168,14 @@ export class CredentialStorage {
     onSaved?: () => void,
   ): void {
     if (!this.key) throw new Error('Credential storage not initialized')
-    this.values.set(slot, value)
+    // Only expose committed values to setup retries after a failed save.
     // Serialize writes, including rapid User switches, so old ciphertext cannot win.
     this.pending = this.pending
       .catch(() => {})
       .then(async () => {
         const saved = await this.encryptAndStore(slot, value, merge)
         onSaved?.()
-        if (this.values.get(slot) === value) this.values.set(slot, saved)
+        this.values.set(slot, saved)
         const recovered = this.failures.delete(slot)
         if (recovered && this.failures.size === 0) this.onRecovery()
       })

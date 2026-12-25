@@ -8,11 +8,16 @@ import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
 
 type Service = Pick<ConnectionDraft, 'baseUrl' | 'serviceSelection'>
 
-export function sameService(a: Service, b: Service) {
-  const url = (s: Service) => s.baseUrl.trim().replace(/\/+$/, '')
-  const provider = (s: Service) =>
-    resolveConfiguredServiceProvider(s.baseUrl, s.serviceSelection)
-  return url(a) === url(b) && provider(a) === provider(b)
+function serviceKey({ baseUrl, serviceSelection }: Service) {
+  return [
+    resolveConfiguredServiceProvider(baseUrl, serviceSelection),
+    baseUrl.trim().replace(/\/+$/, ''),
+  ]
+}
+function sameService(a: Service, b: Service) {
+  const [provider, url] = serviceKey(a)
+  const [other, address] = serviceKey(b)
+  return provider === other && url === address
 }
 
 // Trusted connections assert the user ID even without a data key.
@@ -50,59 +55,58 @@ export function cleanConnectionSlot(
   }
 }
 
+type Identity = Pick<SavedDataIdentity, 'accountId' | 'userId' | 'apiKey'>
+
+function filterProfile(
+  profile: ConnectionProfile,
+  remove: (service: Service, identity: Identity) => boolean,
+) {
+  const { connection, workbenchIdentity, identities } = profile
+  const clear = remove(connection, connection)
+  const reset = workbenchIdentity && remove(connection, workbenchIdentity)
+  const remaining = identities?.filter((entry) => !remove(entry, entry))
+  if (!clear && !reset && remaining?.length === identities?.length)
+    return profile
+  return {
+    ...profile,
+    connection: clear ? clearIdentity(connection) : connection,
+    workbenchIdentity: reset ? undefined : workbenchIdentity,
+    identities: remaining,
+  }
+}
+
 export function forgetUser(
   value: ConnectionProfiles,
   service: Service,
   accountId: string,
   userId: string,
-): ConnectionProfiles {
-  const matches = (identity: Pick<SavedDataIdentity, 'accountId' | 'userId'>) =>
-    identity.accountId === accountId && identity.userId === userId
-  // Identity history can span services. A workbench selection inherits its profile's service.
-  const profiles = value.profiles.map((profile) => {
-    const { connection, workbenchIdentity, identities } = profile
-    const local = sameService(connection, service)
-    const clearUser = local && matches(connection)
-    const clearSelection =
-      local && workbenchIdentity && matches(workbenchIdentity)
-    const remaining = identities?.filter(
-      (entry) => !matches(entry) || !sameService(entry, service),
-    )
-    if (
-      !clearUser &&
-      !clearSelection &&
-      remaining?.length === identities?.length
-    )
-      return profile
-    return {
-      ...profile,
-      ...(clearUser ? { connection: clearIdentity(connection) } : {}),
-      ...(clearSelection ? { workbenchIdentity: undefined } : {}),
-      ...(remaining ? { identities: remaining } : {}),
-    }
-  })
+) {
+  const profiles = value.profiles.map((profile) =>
+    filterProfile(
+      profile,
+      (source, id) =>
+        id.accountId === accountId &&
+        id.userId === userId &&
+        sameService(source, service),
+    ),
+  )
   return profiles.some((p, i) => p !== value.profiles[i])
     ? { ...value, profiles }
     : value
 }
 
-// An edit may move a key from history into the active connection or vice versa.
-// Compare all three locations by credential, so a newly issued key still works.
-export function staleCredentialFilter(
+// Compare scoped credentials, not user IDs. Keep this set in memory for
+// one save so neither keys nor deletion metadata have to be persisted.
+export function removedCredentials(
   before: Iterable<ConnectionProfile>,
   stored: ConnectionProfile[],
 ) {
-  type Identity = Pick<SavedDataIdentity, 'accountId' | 'userId' | 'apiKey'>
-  function key(service: Service, identity: Identity) {
+  function key(service: Service, id: Identity) {
     return JSON.stringify([
-      resolveConfiguredServiceProvider(
-        service.baseUrl,
-        service.serviceSelection,
-      ),
-      service.baseUrl.trim().replace(/\/+$/, ''),
-      identity.accountId,
-      identity.userId,
-      identity.apiKey,
+      ...serviceKey(service),
+      id.accountId,
+      id.userId,
+      id.apiKey,
     ])
   }
   function keys(profiles: Iterable<ConnectionProfile>) {
@@ -117,24 +121,60 @@ export function staleCredentialFilter(
   }
   const removed = keys(before)
   for (const id of keys(stored)) removed.delete(id)
-  return (profile: ConnectionProfile): ConnectionProfile => {
-    if (!removed.size) return profile
-    const { connection, workbenchIdentity, identities } = profile
-    return {
-      ...profile,
-      ...(removed.has(key(connection, connection))
-        ? { connection: clearIdentity(connection) }
-        : {}),
-      ...(workbenchIdentity && removed.has(key(connection, workbenchIdentity))
-        ? { workbenchIdentity: undefined }
-        : {}),
-      ...(identities
-        ? {
-            identities: identities.filter(
-              (entry) => !removed.has(key(entry, entry)),
-            ),
-          }
-        : {}),
-    }
+  return (profile: ConnectionProfile) =>
+    removed.size
+      ? filterProfile(profile, (source, id) => removed.has(key(source, id)))
+      : profile
+}
+
+function sameUser(a?: Identity, b?: Identity) {
+  return (
+    a?.accountId === b?.accountId &&
+    a?.userId === b?.userId &&
+    a?.apiKey === b?.apiKey
+  )
+}
+
+export function sameDataConnection(a: ConnectionDraft, b: ConnectionDraft) {
+  return sameService(a, b) && sameUser(a, b)
+}
+
+// Keep the stored credentials when only the name, Admin key or surface changed.
+export function mergeProfile(
+  local: ConnectionProfile,
+  stored: ConnectionProfile,
+  previous: ConnectionProfile | undefined,
+  edited: boolean,
+) {
+  const old = previous?.connection
+  const next = local.connection
+  if (!sameService(next, stored.connection))
+    return edited && (!old || !sameService(old, next)) ? local : stored
+  const dataChanged = edited && (!old || !sameDataConnection(old, next))
+  const selectionChanged = !sameUser(
+    previous?.workbenchIdentity,
+    local.workbenchIdentity,
+  )
+  const data = dataChanged ? next : stored.connection
+  const adminApiKey =
+    edited && next.adminApiKey !== old?.adminApiKey
+      ? next.adminApiKey
+      : stored.connection.adminApiKey
+  const historyChanged =
+    edited &&
+    JSON.stringify(previous?.identities ?? []) !==
+      JSON.stringify(local.identities ?? [])
+  return {
+    ...stored,
+    name: edited && previous?.name !== local.name ? local.name : stored.name,
+    identities: historyChanged ? local.identities : stored.identities,
+    connection: { ...data, adminApiKey },
+    workbenchIdentity:
+      dataChanged || selectionChanged
+        ? local.workbenchIdentity
+        : stored.workbenchIdentity,
+    managementAccountId: dataChanged
+      ? local.managementAccountId
+      : (local.managementAccountId ?? stored.managementAccountId),
   }
 }

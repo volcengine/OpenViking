@@ -1,4 +1,4 @@
-import { confirmUserDeletion } from '#/shared/api/user-deletion'
+import { deletionStatus } from '#/shared/api/user-deletion'
 import {
   routeManagementCredential,
   hasRootManagementCredential,
@@ -15,7 +15,6 @@ import {
   deleteAdminAccountIdUserByUserId,
   getAdminAccountIdUsers,
   getAdminAccounts,
-  getTaskByTaskId,
   getOvResult,
   postAdminAccountIdUserIdKey,
   postAdminAccounts,
@@ -593,24 +592,17 @@ export async function removeAdminUser(
   connection: AdminConnection,
   accountId: string,
   userId: string,
-): Promise<boolean> {
-  const client = createAdminClient(connection)
-  const deletion = deleteAdminAccountIdUserByUserId({
-    client,
-    path: { account_id: accountId, user_id: userId },
-  })
-  const result = await getOvResult<{ task_id?: string; deleted?: boolean }>(
-    deletion,
+) {
+  const result = await getOvResult<Record<string, unknown>>(
+    deleteAdminAccountIdUserByUserId({
+      client: createAdminClient(connection),
+      path: {
+        account_id: accountId,
+        user_id: userId,
+      },
+    }),
   )
-  // The account interceptor may have delegated DELETE to a tenant admin.
-  // Task reads need that exact owner even after the credential cache is invalidated.
-  const key = (await deletion).config?.headers.get('X-API-Key')
-  const headers = typeof key === 'string' ? { 'X-API-Key': key } : undefined
-  return confirmUserDeletion(result, (taskId) =>
-    getOvResult<{ status: string; result?: { deleted?: boolean } }>(
-      getTaskByTaskId({ client, headers, path: { task_id: taskId } }),
-    ),
-  )
+  return deletionStatus(result, accountId, userId)
 }
 
 export async function updateAdminUserRole(

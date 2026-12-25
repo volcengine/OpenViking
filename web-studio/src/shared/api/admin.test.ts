@@ -109,43 +109,30 @@ describe('removeAdminUser', () => {
     headers: {},
     data: { status: 'ok', result },
   })
-  beforeEach(() => {
-    deleteMock.mockReset().mockResolvedValue({
-      ...ok({ task_id: 'delete-1', status: 'deleting' }),
-      status: 202,
-    })
-    getMock.mockReset()
-  })
-  it('waits for the deletion task before confirming removal', async () => {
-    vi.useFakeTimers()
-    try {
-      getMock
-        .mockResolvedValueOnce(ok({ status: 'running' }))
-        .mockResolvedValueOnce(
-          ok({ status: 'completed', result: { deleted: true } }),
-        )
-      const pending = removeAdminUser(connection, 'default', 'bob')
-      await vi.advanceTimersByTimeAsync(1000)
-      await expect(pending).resolves.toBe(true)
-      expect(deleteMock).toHaveBeenCalledTimes(1)
-      expect(getMock).toHaveBeenCalledTimes(2)
-      expect(getMock).toHaveBeenCalledWith(
-        expect.objectContaining({ path: { task_id: 'delete-1' } }),
-      )
-    } finally {
-      vi.useRealTimers()
-    }
-  })
   it.each([
-    { status: 'failed' },
-    { status: 'completed', result: { deleted: false, stale: true } },
+    [{ status: 'deleting', task_id: 'task' }, 'deleting'],
+    [{ deleted: true }, 'deleted'],
+    [{ status: 'deleting' }, undefined],
+    [{ status: 'deleting', task_id: 'task', user_id: 'other' }, undefined],
+    [{ deleted: false }, undefined],
   ])(
-    'keeps local credentials on $status without a confirmed deletion',
-    async (task) => {
-      getMock.mockResolvedValue(ok(task))
+    'checks deletion acceptance without polling: %j',
+    async (result, expected) => {
+      getMock.mockReset()
+      deleteMock.mockResolvedValueOnce({
+        ...ok(result),
+        status: expected === 'deleted' ? 200 : 202,
+      })
       await expect(removeAdminUser(connection, 'default', 'bob')).resolves.toBe(
-        false,
+        expected,
       )
+      expect(getMock).not.toHaveBeenCalled()
     },
   )
+  it('propagates a rejected deletion', async () => {
+    deleteMock.mockRejectedValueOnce(new Error('denied'))
+    await expect(
+      removeAdminUser(connection, 'default', 'bob'),
+    ).rejects.toThrow()
+  })
 })

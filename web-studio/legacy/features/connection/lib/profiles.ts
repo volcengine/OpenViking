@@ -1,8 +1,8 @@
 import {
   cleanConnectionSlot,
   forgetUser,
-  sameService,
-  staleCredentialFilter,
+  mergeProfile,
+  removedCredentials,
 } from '#/features/connection/lib/forget-user'
 import type { WorkbenchIdentity } from '#legacy/features/connection/lib/surface-context'
 import {
@@ -302,7 +302,6 @@ export function forgetSavedUser(
 export function persistConnectionProfiles(
   value: ConnectionProfiles,
   baseline?: { current: ConnectionProfiles },
-  resetWorkbenchId?: string,
 ): void {
   try {
     writeCredentialStorage(
@@ -314,13 +313,7 @@ export function persistConnectionProfiles(
         const edited = previous && changedProfileIds(previous, value)
         const before =
           previous && new Map(previous.profiles.map((p) => [p.id, p]))
-        return mergeConnectionProfiles(
-          stored,
-          incoming,
-          edited,
-          before,
-          resetWorkbenchId,
-        )
+        return mergeConnectionProfiles(stored, incoming, edited, before)
       },
       () => {
         if (baseline) baseline.current = value
@@ -353,53 +346,6 @@ export function changedProfileIds(
   })
 }
 
-// A data credential belongs to its service and identity. Never move a key
-// between identities when another window changes the configured user.
-function mergeEdits(
-  previous: ConnectionProfile,
-  local: ConnectionProfile,
-  stored: ConnectionProfile,
-) {
-  const old = previous.connection
-  const next = local.connection
-  const latest = stored.connection
-  if (!sameService(old, next)) return local
-  const name = local.name === previous.name ? stored.name : local.name
-  if (!sameService(old, latest)) return { ...stored, name }
-  const data = sameSelection(old, next) ? latest : next
-  return {
-    ...local,
-    name,
-    connection: {
-      ...latest,
-      accountId: data.accountId,
-      userId: data.userId,
-      apiKey: data.apiKey,
-      adminApiKey:
-        next.adminApiKey === old.adminApiKey
-          ? latest.adminApiKey
-          : next.adminApiKey,
-    },
-    identities:
-      JSON.stringify(local.identities ?? []) ===
-      JSON.stringify(previous.identities ?? [])
-        ? stored.identities
-        : local.identities,
-  }
-}
-
-export function sameDataConnection(a: ConnectionDraft, b: ConnectionDraft) {
-  return sameService(a, b) && sameSelection(a, b)
-}
-
-function sameSelection(a?: WorkbenchIdentity, b?: WorkbenchIdentity) {
-  return (
-    a?.accountId === b?.accountId &&
-    a?.userId === b?.userId &&
-    a?.apiKey === b?.apiKey
-  )
-}
-
 /**
  * Merges a whole-slot profile save with what another window stored meanwhile:
  * edited profiles and activeId from this window win, untouched profiles keep
@@ -411,7 +357,6 @@ export function mergeConnectionProfiles(
   incoming: string,
   changedIds?: Iterable<string>,
   before?: ReadonlyMap<string, ConnectionProfile>,
-  resetWorkbenchId?: string,
 ): string {
   const next = parseProfilesRecord(incoming)
   const current = next ? parseProfilesRecord(stored) : null
@@ -425,8 +370,7 @@ export function mergeConnectionProfiles(
   const profiles: ConnectionProfile[] = []
   const ids = new Set<string>()
   const fingerprints = new Set<string>()
-  const clean =
-    before && staleCredentialFilter(before.values(), current.profiles)
+  const clean = before && removedCredentials(before.values(), current.profiles)
   const add = (candidate: ConnectionProfile) => {
     const profile = clean ? clean(candidate) : candidate
     const fingerprint = connectionProfileFingerprint(profile.connection)
@@ -442,35 +386,16 @@ export function mergeConnectionProfiles(
   for (const profile of next.profiles) {
     if (deleted.has(profile.id)) continue
     const storedProfile = storedById.get(profile.id)
-    if (!storedProfile || !edited) {
-      add(profile)
-      continue
-    }
-    const previous = before?.get(profile.id)
-    const local = edited.has(profile.id)
-    const content = !local
-      ? storedProfile
-      : previous
-        ? mergeEdits(previous, profile, storedProfile)
-        : profile
-    // A surface switch can change the selection independently of profile edits.
-    // Keep the latest stored selection unless this window changed it explicitly.
-    // An explicit reset may be undefined both before and after the edit.
-    const selected =
-      profile.id === resetWorkbenchId ||
-      (previous
-        ? !sameSelection(previous.workbenchIdentity, profile.workbenchIdentity)
-        : local)
-    const selection = selected ? profile : storedProfile
-    add({
-      ...content,
-      workbenchIdentity: sameService(selection.connection, content.connection)
-        ? selection.workbenchIdentity
-        : content.workbenchIdentity,
-      ...(profile.managementAccountId
-        ? { managementAccountId: profile.managementAccountId }
-        : {}),
-    })
+    add(
+      storedProfile && edited
+        ? mergeProfile(
+            profile,
+            storedProfile,
+            before?.get(profile.id),
+            edited.has(profile.id),
+          )
+        : profile,
+    )
   }
   for (const profile of current.profiles)
     if (!deleted.has(profile.id)) add(profile)

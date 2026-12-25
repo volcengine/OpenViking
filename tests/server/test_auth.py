@@ -23,7 +23,6 @@ from openviking.server.dependencies import set_service
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking.server.models import ERROR_CODE_TO_HTTP_STATUS, ErrorInfo, Response
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
 from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import (
     TaskTracker,
@@ -376,64 +375,6 @@ async def test_task_endpoints_require_auth():
             resp = await client.get(url)
             assert resp.status_code == 401
     set_task_tracker(None)
-
-
-@pytest.mark.parametrize("cold_cache", [False, True])
-async def test_trusted_root_deletion_task_lookup(monkeypatch, cold_cache):
-    from openviking.server.routers import tasks
-
-    agfs = _FakeAgfs()
-    tracker = TaskTracker(FileTaskWorkStore(agfs))
-    owner = {"account_id": SYSTEM_TASK_ACCOUNT_ID, "user_id": SYSTEM_TASK_USER_ID}
-    deletion = await tracker.create("user_delete", resource_id="acme/bob", **owner)
-    await tracker.complete(deletion.task_id, {"deleted": True}, **owner)
-    unrelated = await tracker.create("add_resource", **owner)
-    foreign = await tracker.create("user_delete", account_id="other", user_id="admin")
-    if cold_cache:
-        tracker = TaskTracker(FileTaskWorkStore(agfs))
-    monkeypatch.setattr(tasks, "get_task_tracker", lambda: tracker)
-    app = _build_auth_http_test_app(identity=None, auth_mode="trusted")
-    app.include_router(tasks.router)
-    path = f"/api/v1/tasks/{deletion.task_id}"
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app),
-        base_url="http://testserver",
-        headers={"X-API-Key": ROOT_KEY},
-    ) as client:
-        for role in ("user", "admin"):
-            headers = {
-                "X-OpenViking-Account": "acme",
-                "X-OpenViking-User": "alice",
-                "X-OpenViking-Role": role,
-            }
-            assert (await client.get(path, headers=headers)).status_code == 404
-        for task in (unrelated, foreign):
-            assert (await client.get(f"/api/v1/tasks/{task.task_id}")).status_code == 404
-
-        response = await client.get(path)
-        assert response.status_code == 200, response.text
-        result = response.json()["result"]
-        assert result["status"] == "completed"
-        assert result["result"] == {"deleted": True}
-
-
-async def test_task_endpoints_cold_deletion_uses_delegated_admin(monkeypatch):
-    from openviking.server.routers import tasks
-
-    agfs = _FakeAgfs()
-    writer = TaskTracker(FileTaskWorkStore(agfs))
-    owner = {"account_id": "team", "user_id": "admin"}
-    task = await writer.create("user_delete", resource_id="team/bob", **owner)
-    await writer.complete(task.task_id, {"deleted": True}, **owner)
-    reader = TaskTracker(FileTaskWorkStore(agfs))
-    monkeypatch.setattr(tasks, "get_task_tracker", lambda: reader)
-    app = _build_task_http_test_app(ResolvedIdentity(role=Role.ADMIN, **owner))
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-    ) as client:
-        response = await client.get(f"/api/v1/tasks/{task.task_id}")
-        assert response.status_code == 200, response.text
-        assert response.json()["result"]["result"] == {"deleted": True}
 
 
 async def test_task_endpoints_are_user_scoped():

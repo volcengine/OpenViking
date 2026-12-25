@@ -1,16 +1,20 @@
-type DeletionTask = { status: string; result?: { deleted?: boolean } }
-
-// A 202 only schedules deletion. Never discard credentials on an ambiguous outcome.
-export async function confirmUserDeletion(
-  response: { task_id?: string; deleted?: boolean } | undefined,
-  readTask: (id: string) => Promise<DeletionTask>,
-): Promise<boolean> {
-  if (!response?.task_id) return response?.deleted === true
-  for (let attempt = 0; attempt < 30; attempt++) {
-    if (attempt) await new Promise((resolve) => setTimeout(resolve, 1000))
-    const task = await readTask(response.task_id)
-    if (task.status === 'completed') return task.result?.deleted === true
-    if (task.status !== 'pending' && task.status !== 'running') return false
-  }
-  return false
+// The deletion fence revokes access before cleanup finishes. Never
+// describe an accepted background task as a completed data deletion.
+export function deletionStatus(
+  result: Record<string, unknown> | undefined,
+  accountId: string,
+  userId: string,
+) {
+  if (
+    (result?.account_id !== undefined && result.account_id !== accountId) ||
+    (result?.user_id !== undefined && result.user_id !== userId)
+  )
+    return
+  if (result?.deleted === true) return 'deleted'
+  if (
+    result?.status === 'deleting' &&
+    typeof result.task_id === 'string' &&
+    result.task_id.trim()
+  )
+    return 'deleting'
 }

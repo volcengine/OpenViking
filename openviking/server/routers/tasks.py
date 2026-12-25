@@ -170,16 +170,6 @@ async def get_task(
             candidate = await get_task_record(task_id)
             if candidate is not None and candidate.task_type in FULL_DUMP_TASK_TYPES:
                 task = candidate
-            else:
-                # ROOT user deletions outlive the target identity. Use the explicit
-                # system owner so polling also works after the task cache is lost.
-                system_task = await get_task_record(
-                    task_id,
-                    account_id=SYSTEM_TASK_ACCOUNT_ID,
-                    user_id=SYSTEM_TASK_USER_ID,
-                )
-                if system_task is not None and system_task.task_type == "user_delete":
-                    task = system_task
     if not task or (_ctx.role != Role.ROOT and task.task_type in FULL_DUMP_TASK_TYPES):
         raise OpenVikingError(
             "Task not found or expired",

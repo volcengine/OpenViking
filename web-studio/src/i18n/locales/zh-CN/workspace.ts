@@ -1579,6 +1579,7 @@ const workspace = {
       userCreated: '用户已创建',
       userDeletionUnconfirmed:
         '无法确认 {{user}} 是否已删除，请刷新用户列表查看结果。',
+      userDeleting: '{{user}} 已停用，后台正在清理相关数据',
       userRemoved: '{{user}} 已删除',
     },
   },

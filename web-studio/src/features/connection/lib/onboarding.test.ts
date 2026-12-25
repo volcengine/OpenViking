@@ -123,59 +123,42 @@ describe('first-use detection', () => {
     expect(saved.profiles[0].name).toBe('Original')
     expect(saved.profiles[1].connection.serviceSelection).toBe('volcengine')
   })
-  it('does not restore identity history deleted in another window during setup', async () => {
-    const profile = { id: 'p', name: 'P', connection: draft }
-    const bob = { ...draft, userId: 'bob', apiKey: 'bob-key' }
-    localStorage.setItem(
-      PROFILES_STORAGE_KEY,
-      JSON.stringify({ activeId: 'p', profiles: [profile] }),
-    )
-    const read = vi
-      .spyOn(credentials, 'readCredentialStorage')
-      .mockReturnValueOnce(
-        JSON.stringify({
-          activeId: 'p',
-          profiles: [{ ...profile, identities: [bob] }],
-        }),
+  it.each([true, false])(
+    'mirrors the latest credentials during setup (new key: %s)',
+    async (changed) => {
+      const profile = { id: 'p', name: 'P', connection: draft }
+      const bob = { ...draft, userId: 'bob', apiKey: 'bob-key' }
+      const cleared = {
+        ...draft,
+        userId: '',
+        apiKey: '',
+        adminApiKey: 'new-admin',
+      }
+      const record = (p: typeof profile) =>
+        JSON.stringify({ activeId: 'p', profiles: [p] })
+      localStorage.setItem(
+        PROFILES_STORAGE_KEY,
+        record({ ...profile, connection: changed ? draft : cleared }),
       )
-    try {
-      await completeStudioSetup({ ...draft, apiKey: 'new-key' }, 'P', 'p')
-    } finally {
-      read.mockRestore()
-    }
-    const saved = localStorage.getItem(PROFILES_STORAGE_KEY)!
-    expect(saved).not.toContain('bob-key')
-    expect(JSON.parse(saved).profiles[0].connection.apiKey).toBe('new-key')
-  })
-  it('uses the merged setup identity for the fallback connection', async () => {
-    const profile = { id: 'p', name: 'P', connection: draft }
-    const cleared = {
-      ...draft,
-      userId: '',
-      apiKey: '',
-      adminApiKey: 'new-admin',
-    }
-    localStorage.setItem(
-      PROFILES_STORAGE_KEY,
-      JSON.stringify({
-        activeId: 'p',
-        profiles: [{ ...profile, connection: cleared }],
-      }),
-    )
-    const read = vi
-      .spyOn(credentials, 'readCredentialStorage')
-      .mockReturnValueOnce(
-        JSON.stringify({ activeId: 'p', profiles: [profile] }),
-      )
-    try {
-      await completeStudioSetup(draft, 'P', 'p')
-    } finally {
-      read.mockRestore()
-    }
-    expect(JSON.parse(localStorage.getItem('ov_console_connection')!)).toEqual(
-      cleared,
-    )
-  })
+      const stale = { ...profile, identities: [bob] }
+      const read = vi
+        .spyOn(credentials, 'readCredentialStorage')
+        .mockReturnValueOnce(record(stale))
+      const next = changed ? { ...draft, apiKey: 'new-key' } : draft
+      try {
+        await completeStudioSetup(next, 'P', 'p')
+      } finally {
+        read.mockRestore()
+      }
+      const saved = localStorage.getItem(PROFILES_STORAGE_KEY)!
+      expect(saved).not.toContain('bob-key')
+      const expected = changed ? next : cleared
+      expect(JSON.parse(saved).profiles[0].connection).toEqual(expected)
+      expect(
+        JSON.parse(localStorage.getItem('ov_console_connection')!),
+      ).toEqual(expected)
+    },
+  )
   it('keeps the selected profile when saved profiles share an address', async () => {
     localStorage.setItem(
       PROFILES_STORAGE_KEY,

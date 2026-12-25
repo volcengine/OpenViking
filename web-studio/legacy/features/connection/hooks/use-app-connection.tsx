@@ -1,4 +1,7 @@
-import { forgetConnectionUser } from '#/features/connection/lib/forget-user'
+import {
+  forgetConnectionUser,
+  sameDataConnection,
+} from '#/features/connection/lib/forget-user'
 import {
   rememberSurface,
   restoreSurface,
@@ -54,7 +57,6 @@ import {
   persistConnectionProfiles,
   readConnectionProfiles,
   removeConnectionProfile,
-  sameDataConnection,
   updateActiveProfile,
 } from '#legacy/features/connection/lib/profiles'
 import type {
@@ -62,10 +64,7 @@ import type {
   ConnectionRole,
 } from '#legacy/features/connection/lib/types'
 import i18n from '#legacy/i18n'
-import {
-  normalizeOvClientError,
-  ovClient,
-} from '#legacy/shared/api/ov-client/index'
+import { normalizeOvClientError, ovClient } from '#legacy/shared/api/ov-client/index'
 import { identifyServiceProvider } from '#legacy/shared/lib/studio-service'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
@@ -133,16 +132,11 @@ export function AppConnectionProvider({
 
   const [profileState, setProfileState] = React.useState(profilesRef.current!)
   const persistedProfiles = React.useRef(profilesRef.current!)
-  const storeProfiles = React.useCallback(
-    (next: ConnectionProfiles, resetWorkbenchId?: string) => {
-      // Persist only this window's own edits, so an unrelated save cannot roll
-      // back a profile another window changed since this page loaded.
-      profilesRef.current = next
-      persistConnectionProfiles(next, persistedProfiles, resetWorkbenchId)
-      setProfileState(next)
-    },
-    [],
-  )
+  const storeProfiles = React.useCallback((next: ConnectionProfiles) => {
+    profilesRef.current = next
+    persistConnectionProfiles(next, persistedProfiles)
+    setProfileState(next)
+  }, [])
 
   const [rawConnection, setRawConnection] = React.useState<ConnectionDraft>(
     initialConnectionRef.current,
@@ -717,17 +711,14 @@ export function AppConnectionProvider({
         const previous = profilesRef.current!.profiles.find(
           (entry) => entry.id === profile.id,
         )
-        const resetSurfaces =
+        const keepSurfaces =
           previous &&
-          !sameDataConnection(previous.connection, profile.connection)
+          sameDataConnection(previous.connection, profile.connection)
         const normalized = {
           ...profile,
-          workbenchIdentity: resetSurfaces
-            ? undefined
-            : previous?.workbenchIdentity,
-          managementAccountId: resetSurfaces
-            ? undefined
-            : previous?.managementAccountId,
+          ...(!keepSurfaces
+            ? { workbenchIdentity: undefined, managementAccountId: undefined }
+            : {}),
           name: profile.name.trim(),
           connection: normalizeConnectionDraft(
             normalizeProfileConnection(profile.connection),
@@ -735,17 +726,14 @@ export function AppConnectionProvider({
         }
         const current = profilesRef.current!
         const exists = current.profiles.some((p) => p.id === profile.id)
-        storeProfiles(
-          {
-            ...current,
-            profiles: exists
-              ? current.profiles.map((p) =>
-                  p.id === profile.id ? normalized : p,
-                )
-              : [...current.profiles, normalized],
-          },
-          resetSurfaces ? profile.id : undefined,
-        )
+        storeProfiles({
+          ...current,
+          profiles: exists
+            ? current.profiles.map((p) =>
+                p.id === profile.id ? normalized : p,
+              )
+            : [...current.profiles, normalized],
+        })
         if (profile.id === current.activeId)
           activateConnection(normalized.connection)
       },

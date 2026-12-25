@@ -1654,6 +1654,7 @@ const workspace = {
       userCreated: 'User created',
       userDeletionUnconfirmed:
         'Could not confirm deletion of {{user}}. Refresh the user list to check the result.',
+      userDeleting: '{{user}} disabled. Data cleanup is in progress.',
       userRemoved: '{{user}} deleted',
     },
   },

@@ -9,7 +9,7 @@ import {
   mergeConnectionProfiles,
 } from '#/features/connection/lib/profiles'
 import { restoreSurface } from '#/features/connection/lib/surface-context'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const [connectionSlot, profilesSlot] = CREDENTIAL_SLOTS
 function memoryStorage() {
@@ -221,181 +221,141 @@ describe('automatic credential encryption', () => {
   })
 })
 
-it.each([false, true])(
-  'deletes only the target from the latest encrypted profiles (visible in stale window: %s)',
-  async (visible) => {
-    const f = await fixture()
-    const connection = {
-      serviceSelection: 'opensource' as const,
-      baseUrl: 'http://studio.test',
-      userId: 'alice',
-      accountId: 'default',
-      apiKey: 'old-key',
-      adminApiKey: 'old-admin',
-    }
-    const bob = { ...connection, userId: 'bob', apiKey: 'bob-key' }
-    const profile = {
-      id: 'a',
-      name: 'A',
-      connection,
-      identities: visible ? [bob] : [],
-    }
-    const original = { activeId: 'a', profiles: [profile] }
-    const windowA = f.open()
-    const windowB = f.open()
-    await windowA.initialize()
-    windowA.write(profilesSlot, JSON.stringify(original))
-    await windowA.flush()
-    await windowB.initialize()
-    const updated = {
-      ...connection,
-      apiKey: 'rotated',
-      adminApiKey: 'rotated-admin',
-    }
-    const other = { ...connection, userId: 'carol', apiKey: 'carol-key' }
-    const latest = {
-      activeId: 'b',
-      profiles: [
-        { ...profile, connection: updated, identities: [other, bob] },
-        { id: 'b', name: 'B', connection: other },
-      ],
-    }
-    const fallback = visible ? { ...bob, adminApiKey: 'new-admin' } : updated
-    windowB.write(connectionSlot, JSON.stringify(fallback))
-    windowB.write(profilesSlot, JSON.stringify(latest))
-    await windowB.flush()
-    const write = vi
-      .spyOn(credentials, 'writeCredentialStorage')
-      .mockImplementation(windowA.write.bind(windowA))
-    const read = vi
-      .spyOn(credentials, 'readCredentialStorage')
-      .mockImplementation(windowA.read.bind(windowA))
-    try {
-      const local = forgetSavedUser(original, connection, 'default', 'bob')
-      expect(local.profiles[0].identities).toEqual([])
-      await windowA.flush()
-    } finally {
-      read.mockRestore()
-      write.mockRestore()
-    }
-    const reloaded = f.open()
-    await reloaded.initialize()
-    const saved = JSON.parse(reloaded.read(profilesSlot)!)
-    expect(
-      saved.profiles[0].identities.map((i: { userId: string }) => i.userId),
-    ).toEqual(['carol'])
-    expect(saved.profiles[0].connection).toEqual(updated)
-    expect(saved.profiles[1]).toEqual(latest.profiles[1])
-    expect(saved.activeId).toBe('b')
-    expect(JSON.parse(reloaded.read(connectionSlot)!)).toEqual(
-      visible ? { ...fallback, userId: '', apiKey: '' } : fallback,
+describe('saved identities across encrypted writes', () => {
+  const connection = {
+    serviceSelection: 'opensource' as const,
+    baseUrl: 'https://studio.test',
+    accountId: 'team',
+    userId: 'alice',
+    apiKey: 'alice-key',
+    adminApiKey: 'admin',
+  }
+  const bob = { ...connection, userId: 'bob', apiKey: 'bob-key' }
+  const alice = { id: 'a', name: 'A', connection }
+  const other = { id: 'b', name: 'B', connection: bob }
+  const original = { activeId: 'a', profiles: [alice] }
+  const write = (store: CredentialStorage, value: unknown) => {
+    store.write(profilesSlot, JSON.stringify(value))
+    return store.flush()
+  }
+  function use(store: CredentialStorage) {
+    vi.spyOn(credentials, 'writeCredentialStorage').mockImplementation(
+      store.write.bind(store),
     )
-  },
-)
-
-it('does not restore a deleted workbench identity when a stale window switches profiles', async () => {
-  const f = await fixture()
-  const connection = {
-    serviceSelection: 'opensource' as const,
-    baseUrl: 'http://studio.test',
-    accountId: 'default',
-    userId: 'alice',
-    apiKey: 'alice-key',
-    adminApiKey: 'admin-key',
+    vi.spyOn(credentials, 'readCredentialStorage').mockImplementation(
+      store.read.bind(store),
+    )
+    vi.spyOn(credentials, 'flushCredentialStorage').mockImplementation(
+      store.flush.bind(store),
+    )
   }
-  const bob = { accountId: 'default', userId: 'bob', apiKey: 'bob-key' }
-  const original = {
-    activeId: 'p',
-    profiles: [
-      { id: 'p', name: 'P', connection, workbenchIdentity: bob },
-      {
-        id: 'q',
-        name: 'Q',
-        connection: { ...connection, userId: 'carol', apiKey: 'carol-key' },
-      },
-    ],
-  }
-  const a = f.open()
-  const b = f.open()
-  await a.initialize()
-  a.write(profilesSlot, JSON.stringify(original))
-  await a.flush()
-  await b.initialize()
-  const write = vi
-    .spyOn(credentials, 'writeCredentialStorage')
-    .mockImplementation(a.write.bind(a))
-  const read = vi
-    .spyOn(credentials, 'readCredentialStorage')
-    .mockImplementation(a.read.bind(a))
-  try {
-    forgetSavedUser(original, connection, 'default', 'bob')
-    await a.flush()
-    const stale = JSON.parse(b.read(profilesSlot)!)
-    const switched = { ...stale, activeId: 'q' }
-    write.mockImplementation(b.write.bind(b))
-    persistConnectionProfiles(switched, { current: stale })
-    await b.flush()
-  } finally {
-    read.mockRestore()
-    write.mockRestore()
-  }
-  const reloaded = f.open()
-  await reloaded.initialize()
-  const saved = JSON.parse(reloaded.read(profilesSlot)!)
-  expect(saved.activeId).toBe('q')
-  expect(restoreSurface(saved.profiles[0], 'workbench')).toEqual(connection)
-  expect(saved.profiles[0].workbenchIdentity).toBeUndefined()
-  expect(saved.profiles[1]).toEqual(original.profiles[1])
-})
-
-it('keeps a new profile key when retrying a failed encrypted save', async () => {
-  const f = await fixture()
-  const store = f.open()
-  await store.initialize()
-  const connection = {
-    serviceSelection: 'opensource' as const,
-    baseUrl: 'http://studio.test',
-    accountId: 'default',
-    userId: 'alice',
-    apiKey: 'alice-key',
-    adminApiKey: '',
-  }
-  const profile = { id: 'p', name: 'P', connection }
-  const original = { activeId: 'p', profiles: [profile] }
-  const next = {
-    ...original,
-    profiles: [
-      profile,
-      {
-        id: 'q',
-        name: 'Q',
-        connection: { ...connection, userId: 'bob', apiKey: 'bob-key' },
-      },
-    ],
-  }
-  store.write(profilesSlot, JSON.stringify(original))
-  await store.flush()
-  const write = vi
-    .spyOn(credentials, 'writeCredentialStorage')
-    .mockImplementation(store.write.bind(store))
-  const disk = vi.spyOn(f.disk, 'setItem').mockImplementationOnce(() => {
-    throw new Error('quota')
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
-  try {
+  async function windows(initial: unknown) {
+    const { open, disk } = await fixture()
+    async function load() {
+      const store = open()
+      await store.initialize()
+      return store
+    }
+    const a = await load()
+    await write(a, initial)
+    const b = await load()
+    use(a)
+    const reload = async () => {
+      const store = await load()
+      return {
+        saved: JSON.parse(store.read(profilesSlot)!),
+        fallback: JSON.parse(store.read(connectionSlot) ?? 'null'),
+      }
+    }
+    function fail() {
+      vi.spyOn(disk, 'setItem').mockImplementationOnce(() => {
+        throw new Error('quota')
+      })
+    }
+    return { a, b, reload, fail }
+  }
+  it.each([true, false])(
+    'cleans both latest slots, locally visible: %s',
+    async (visible) => {
+      const local = {
+        ...original,
+        profiles: [{ ...alice, identities: visible ? [bob] : [] }],
+      }
+      const { a, b, reload } = await windows(local)
+      const rotated = { ...connection, apiKey: 'new', adminApiKey: 'new-admin' }
+      const carol = { ...bob, userId: 'carol', apiKey: 'carol-key' }
+      const peer = { ...other, connection: carol }
+      const latest = { ...alice, connection: rotated, identities: [carol, bob] }
+      b.write(connectionSlot, JSON.stringify(visible ? bob : rotated))
+      await write(b, { activeId: 'b', profiles: [latest, peer] })
+      const next = forgetSavedUser(local, connection, 'team', 'bob')
+      expect(next.profiles[0].identities).toEqual([])
+      await a.flush()
+      const { saved, fallback } = await reload()
+      expect(saved).toEqual({
+        activeId: 'b',
+        profiles: [
+          { ...latest, identities: [{ ...carol, adminApiKey: undefined }] },
+          peer,
+        ],
+      })
+      expect(fallback).toEqual(
+        visible ? { ...bob, userId: '', apiKey: '' } : rotated,
+      )
+    },
+  )
+  it('does not restore a deleted workbench user on a stale profile switch', async () => {
+    const peer = {
+      ...other,
+      connection: { ...bob, userId: 'carol', apiKey: 'carol-key' },
+    }
+    const stale = {
+      ...original,
+      profiles: [{ ...alice, workbenchIdentity: bob }, peer],
+    }
+    const { a, b, reload } = await windows(stale)
+    forgetSavedUser(stale, connection, 'team', 'bob')
+    await a.flush()
+    use(b)
+    persistConnectionProfiles({ ...stale, activeId: 'b' }, { current: stale })
+    await b.flush()
+    const { saved } = await reload()
+    expect(saved).toEqual({ activeId: 'b', profiles: [alice, peer] })
+    expect(restoreSurface(saved.profiles[0], 'workbench')).toEqual(connection)
+  })
+  it('retries an unsaved profile without dropping its key', async () => {
+    const { a, fail, reload } = await windows(original)
     const baseline = { current: original }
+    const next = { ...original, profiles: [alice, other] }
+    fail()
     persistConnectionProfiles(next, baseline)
-    await expect(store.flush()).rejects.toThrow('quota')
+    await expect(a.flush()).rejects.toThrow('quota')
     expect(baseline.current).toBe(original)
     persistConnectionProfiles(next, baseline)
-    await store.flush()
-    expect(baseline.current).toBe(next)
-    const reloaded = f.open()
-    await reloaded.initialize()
-    expect(
-      JSON.parse(reloaded.read(profilesSlot)!).profiles[1].connection.apiKey,
-    ).toBe('bob-key')
-  } finally {
-    disk.mockRestore()
-    write.mockRestore()
-  }
+    await a.flush()
+    expect((await reload()).saved).toEqual(next)
+  })
+  it.each([true, false])(
+    'retries encrypted setup after quota failure (existing: %s)',
+    async (existing) => {
+      const { completeStudioSetup } = await import('./onboarding')
+      vi.stubGlobal('localStorage', memoryStorage())
+      vi.stubGlobal('sessionStorage', memoryStorage())
+      const { fail, reload } = await windows(original)
+      const next = existing ? { ...connection, apiKey: 'replacement' } : bob
+      const save = () =>
+        completeStudioSetup(next, 'B', existing ? 'a' : undefined)
+      fail()
+      await expect(save()).rejects.toThrow('quota')
+      await save()
+      const { saved, fallback } = await reload()
+      expect(saved.profiles.at(-1).connection).toEqual(next)
+      expect(saved.profiles).toHaveLength(existing ? 1 : 2)
+      expect(fallback).toEqual(next)
+    },
+  )
 })
