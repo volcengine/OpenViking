@@ -28,27 +28,28 @@ from vikingbot.compile.models import (
 )
 from vikingbot.compile.ops import finalize
 from vikingbot.compile.ops import reduce as reduce_op
-from vikingbot.compile.ops.shuffle import Shuffle
-from vikingbot.compile.page_plan import Page, PagePlan
+from vikingbot.compile.ops.shuffle import Shuffle, top_candidates_with_scores
+from vikingbot.compile.page_plan import SourcePlan, TopicCluster
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.pipeline_agent import (
     StoredPageTool,
-    output_problems,
     resolve_output_citations,
     worker_tools,
 )
 from vikingbot.compile.pipeline_io import PipelineResume
 from vikingbot.compile.plan import (
-    CompileProfile,
+    CompileStrategy,
     Contract,
     PlanProposal,
     Routing,
     Transform,
-    parse_plan,
+    build_nodes,
+    proposal_from_strategy,
 )
 from vikingbot.compile.renderer import (
     RenderedBundle,
     normalize_conflict_blocks,
+    repair_conflict_anchors,
     validate_resource_markdown,
 )
 from vikingbot.compile.results import Document, Group, RouteDecision, RouteResponse
@@ -64,13 +65,7 @@ from vikingbot.session.manager import SessionManager
 from openviking.utils.compile_recovery import source_set_digest
 from openviking_cli.exceptions import NotFoundError
 
-MAP_ONLY = "drafts = p.map(sources, task=contract.extract)\np.finalize(drafts, into=target)"
 INVALID_FRONTMATTER = "---\ntype: concept\ntitle: Rules\n description: invalid\n---\n"
-MERGE = (
-    "drafts = p.map(sources, task=contract.extract)\n"
-    "groups = p.shuffle(drafts, by=contract.routing)\n"
-    "files = p.reduce(groups, task=contract.reduce)\np.finalize(files, into=target)"
-)
 
 
 def contract(merge=False):
@@ -101,14 +96,6 @@ SKILL_MD = (
 LLM_WIKI_SCRIPTS = (
     Path(__file__).parents[2] / "openviking/system_assets/compile/example-skills/llm-wiki/scripts"
 )
-
-
-async def give_skill_a_citation_script(pipeline):
-    """Enable in-process marker citation resolution on the fixture, as llm-wiki declares."""
-    pipeline.profile = CompileProfile.from_skill(
-        "---\nname: wiki\ndescription: Fixture\ncompile:\n  map: write.md\n"
-        "  cite_markers: true\n---\nWrite Markdown.\n"
-    )
 
 
 def skill_file(path, content):
@@ -194,38 +181,35 @@ async def test_existing_target_paths_stops_after_a_partial_page(pipeline):
     assert pipeline.client.tree.call_args.kwargs["level_limit"] >= path.count("/") + 1
 
 
-def test_plan_selects_optional_routing_and_has_no_record_configuration():
-    assert [n.op for n in parse_plan(MAP_ONLY, contract())] == ["map", "finalize"]
-    assert [n.op for n in parse_plan(MERGE, contract(True))] == [
-        "map",
-        "shuffle",
-        "reduce",
-        "finalize",
-    ]
-    with pytest.raises(ValidationError):
-        Transform(instructions="x", output="records")
-
-
-@pytest.mark.parametrize(
-    "program",
-    [
-        "import os\n" + MAP_ONLY,
-        "drafts = p.map(sources, task=contract.extract)\ngroups = p.shuffle(drafts, by=contract.routing)\np.finalize(groups, into=target)",
-        "drafts = p.map(sources, task=contract.extract)\nother = p.map(sources, task=contract.extract)\np.finalize(other, into=target)",
-        "drafts = p.map(sources, task=contract.extract)\np.finalize(drafts, into=sources)",
-    ],
-)
-def test_plan_rejects_unsafe_or_invalid_flows(program):
-    with pytest.raises(ValueError):
-        parse_plan(program, contract(True))
+def test_plan_selects_optional_routing_and_validates_strategy():
+    assert [n.op for n in build_nodes(PlanProposal(contract=contract()))] == ["map", "finalize"]
+    assert [n.op for n in build_nodes(PlanProposal(contract=contract(True), consolidate=True))] == ["map", "shuffle", "reduce", "finalize"]
+    for mode, has_content, ops, against in (("independent", False, ["map", "finalize"], False), ("semantic", False, ["map", "shuffle", "reduce", "finalize"], False), ("all", True, ["map", "shuffle", "reduce", "finalize"], True)):
+        nodes = build_nodes(proposal_from_strategy(CompileStrategy(routing_mode=mode), shard_count=2, target_has_content=has_content, skill_target=False))
+        assert [n.op for n in nodes] == ops and all(n.against_target is against for n in nodes if n.op == "shuffle")
+    for shards, has_content, ops, against in ((1, False, ["map", "finalize"], False), (2, False, ["map", "shuffle", "reduce", "finalize"], False), (1, True, ["map", "shuffle", "reduce", "finalize"], True)):
+        prop = proposal_from_strategy(CompileStrategy(routing_mode="all"), shard_count=shards, target_has_content=has_content, skill_target=True)
+        nodes = build_nodes(prop)
+        assert [n.op for n in nodes] == ops and (prop.contract.routing is None or prop.contract.routing.mode == "all")
+        assert all(n.against_target is against for n in nodes if n.op == "shuffle")
+    for fn in (lambda: Transform(instructions="x", output="records"), lambda: PlanProposal(contract=contract(), consolidate=True), lambda: CompileStrategy(summary_paths=["index.md"])):
+        with pytest.raises(ValidationError):
+            fn()
 
 
 async def configure_pipeline(
     pipeline, monkeypatch, fail_second=False, invalid_sibling=False, cited=True
 ):
     """Write real worker drafts while keeping planner and worker responses deterministic."""
-    proposal = PlanProposal(contract=contract(), plan=MAP_ONLY)
-    pipeline.loop.provider.chat = AsyncMock(return_value=LLMResponse(proposal.model_dump_json()))
+    strategy = CompileStrategy(routing_mode="independent")
+
+    async def chat(messages, **kwargs):
+        if messages[0]["content"].startswith("You group source documents"):
+            docs = json.loads(messages[1]["content"])["documents"]
+            return LLMResponse(json.dumps({"clusters": [{"topic": "T", "documents": list(docs)}]}))
+        return LLMResponse(strategy.model_dump_json())
+
+    pipeline.loop.provider.chat = AsyncMock(side_effect=chat)
 
     async def worker(runtime, system, data, *, worker, **labels):
         root = f"__compile_staging__/drafts/{worker}/output"
@@ -256,19 +240,14 @@ ONE_SOURCE_SHARD = len("Updated source fact")
 
 async def test_plan_retries_after_an_invalid_reply(pipeline):
     pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 2})
-    invalid = PlanProposal(
-        contract=contract(), plan=MAP_ONLY.replace("finalize(drafts", "finalize(missing")
-    )
-    valid = PlanProposal(contract=contract(), plan=MAP_ONLY)
+    valid = CompileStrategy(routing_mode="semantic")
     pipeline.loop.provider.chat = AsyncMock(
-        side_effect=[LLMResponse(plan.model_dump_json()) for plan in (invalid, valid)]
+        side_effect=[LLMResponse('{"routing_mode": "bogus"}'), LLMResponse(valid.model_dump_json())]
     )
-    decision = await pipeline.ask(
-        "plan", "Choose a plan", {}, PlanProposal, lambda p: parse_plan(p.plan, p.contract)
-    )
+    decision = await pipeline.ask("plan_strategy", "Classify", {}, CompileStrategy)
     assert decision == valid
     retry = pipeline.loop.provider.chat.await_args.kwargs["messages"]
-    assert any("Unbound or multiply consumed dataset: missing" in m["content"] for m in retry)
+    assert any("Correct the JSON result" in m["content"] for m in retry)
 
 
 async def test_complex_followup_replans_after_target_changes(pipeline, monkeypatch):
@@ -277,13 +256,13 @@ async def test_complex_followup_replans_after_target_changes(pipeline, monkeypat
     content = pipeline.request.model_dump(by_alias=True, exclude_none=True)
     prior = content | {"to": "viking://resources/other"}
     await pipeline.loop.record(previous, json.dumps(prior), role="user")
-    proposal = PlanProposal(contract=contract(), plan=MAP_ONLY)
+    proposal = PlanProposal(contract=contract())
     await pipeline.loop.record(previous, proposal.model_dump_json(), stage="plan", kind="decision")
     await pipeline.loop.record(pipeline.session_key, json.dumps(content), role="user")
     pipeline.request.conversation_id = previous.chat_id
     await pipeline.run(sources(1))
     first = pipeline.loop.provider.chat.await_args_list[0].kwargs["messages"]
-    assert first[0]["content"].startswith("Choose")
+    assert first[0]["content"].startswith("Classify")
     assert "previous_task_handoff" not in json.loads(first[1]["content"])
 
 
@@ -440,10 +419,8 @@ async def test_file_tool_rejects_paths_outside_private_worker(agent_loop, path):
 async def test_markdown_routing_uses_content_and_checks_foreign_decisions(pipeline, monkeypatch):
     pipeline.contract = contract(True)
     docs = [Document("unrelated-name.md", "drafts/a.md"), Document("other-name.md", "drafts/b.md")]
-    for doc in docs:
-        await pipeline.files.sandbox.write_file(
-            doc.workspace_path, "# Retry policy\n\nRetry limit: 7."
-        )
+    for title, doc in zip(("Retry policy", "Backoff policy"), docs, strict=True):
+        await pipeline.files.sandbox.write_file(doc.workspace_path, f"# {title}\n\nRetry limit: 7.")
     await pipeline.files.sandbox.write_file("drafts/foreign.md", "another batch")
     monkeypatch.setattr(Shuffle, "vectors", AsyncMock(return_value=[[1.0, 0.0], [1.0, 0.0]]))
 
@@ -471,7 +448,7 @@ async def test_markdown_routing_uses_content_and_checks_foreign_decisions(pipeli
         return LLMResponse(RouteResponse(decisions=decisions).model_dump_json())
 
     pipeline.loop.provider.chat = AsyncMock(side_effect=chat)
-    node = parse_plan(MERGE, pipeline.contract)[1]
+    node = build_nodes(PlanProposal(contract=pipeline.contract, consolidate=True))[1]
     groups = await Shuffle(pipeline).run(node, docs)
     assert len(groups) == 1 and groups[0].documents == docs
 
@@ -514,8 +491,9 @@ async def test_failed_routes_keep_completed_drafts_through_finalization(
     monkeypatch.setattr(Shuffle, "vectors", AsyncMock(return_value=[[1.0, 0.0]] * 3))
 
     async def ask(stage, system, data, schema, validate, **kwargs):
+        by_short = {d["document"]: d["workspace_path"] for d in data["documents"]}
         item = data["assignments"][0]
-        if fail_all or item["document"] == docs[0].workspace_path:
+        if fail_all or by_short[item["document"]] == docs[0].workspace_path:
             raise ValueError("route: Return exactly one decision per assigned document")
         response = RouteResponse(
             decisions=[{"document": item["document"], "related": item["candidates"]}]
@@ -524,7 +502,7 @@ async def test_failed_routes_keep_completed_drafts_through_finalization(
         return response
 
     pipeline.ask = ask
-    nodes = parse_plan(MERGE, pipeline.contract)
+    nodes = build_nodes(PlanProposal(contract=pipeline.contract, consolidate=True))
     groups = await Shuffle(pipeline).run(nodes[1], docs)
     expected = [[doc] for doc in docs] if fail_all else [[docs[0]], docs[1:]]
     assert [group.documents for group in groups] == expected
@@ -714,7 +692,7 @@ async def test_service_copy_failure_keeps_result_and_marks_partial(
     assert any("regenerate missing drafts" in warning for warning in task.result.warnings)
 
 
-async def test_service_reports_each_source_no_page_cites(pipeline, monkeypatch):
+async def test_service_reports_unresolved_markers_without_forcing_citations(pipeline, monkeypatch):
     await configure_pipeline(pipeline, monkeypatch, cited=False)
     task = SimpleNamespace(status="running", meta={}, result=None)
     service = compile_service_for_test(pipeline, task)
@@ -722,23 +700,19 @@ async def test_service_reports_each_source_no_page_cites(pipeline, monkeypatch):
     assert task.status == "completed" and task.result.completion_status is None
     assert task.result.warnings == []
 
-    pipeline.profile = CompileProfile(map=["write.md"], cite_markers=True)
-    pipeline.check_citations(["# Topic\n"])
-    assert pipeline.warnings == ["Sources not cited by any page: viking://resources/source/one.md"]
+    pipeline.check_citations(["# Topic\n\nStill [[s1]].\n"])
+    assert any("[[sN]]" in failure for failure in pipeline.failures)
 
 
-def test_relative_source_links_require_unique_match_and_marker_skills_stay_strict(pipeline):
+def test_citation_resolution_expands_markers_and_preserves_markerless_pages():
     uri = "viking://resources/repo/docs/notes.md"
-    pipeline.request.from_ = ["viking://resources/repo"]
-    pipeline.evidence = {"s": {"uri": uri}}
-    pipeline.status = {"s": "prepared"}
-    pipeline.artifacts = []
-    pipeline.check_citations(["[notes](docs/notes.md)"])
-    assert pipeline.status == {"s": "prepared"} and not pipeline.warnings
-    pipeline.status = {"s": "prepared"}
-    pipeline.profile = CompileProfile(map=["write.md"], cite_markers=True)
-    pipeline.check_citations(["[notes](docs/notes.md)"])
-    assert pipeline.status == {"s": "unreferenced"}
+    src = {1: citations.Source(1, uri, "Notes")}
+    plain = "# Custom\n\nSee [notes](docs/notes.md).\n\n## My References\n\n- custom\n"
+    assert citations.resolve(plain, src) == plain
+    with_marker = "# Wiki\n\nFact [[s1]].\n"
+    assert citations.resolve(with_marker, src) == (
+        f"# Wiki\n\nFact [1]({uri}).\n\n## Sources\n\n1. [Notes]({uri})\n"
+    )
 
 
 async def test_cached_map_draft_restores_skipped_sources(pipeline, tmp_path):
@@ -787,7 +761,6 @@ async def test_cached_map_draft_restores_skipped_sources(pipeline, tmp_path):
 
 
 async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline):
-    await give_skill_a_citation_script(pipeline)
     uri = "viking://resources/source/a b.md"
     pipeline.evidence["source"] = {"uri": uri}
     pipeline.titles = {uri: "One"}
@@ -943,12 +916,15 @@ async def test_complex_recovery_requires_read_evidence_for_unchanged_drafts(
         side_effect=lambda uri: pages[uri.rsplit("/", 1)[1]].encode()
     )
     pipeline.client.git_show_bytes = AsyncMock(return_value=b"source fact")
-    proposal = PlanProposal(contract=contract(), plan=MAP_ONLY)
+    strategy = CompileStrategy(routing_mode="independent")
 
     async def chat(**kwargs):
         messages = kwargs["messages"]
-        if messages[0]["content"].startswith("Choose"):
-            return LLMResponse(proposal.model_dump_json())
+        if messages[0]["content"].startswith("You group source documents"):
+            docs = json.loads(messages[1]["content"])["documents"]
+            return LLMResponse(json.dumps({"clusters": [{"topic": "T", "documents": list(docs)}]}))
+        if messages[0]["content"].startswith("Classify"):
+            return LLMResponse(strategy.model_dump_json())
         results = [message for message in messages if message.get("role") == "tool"]
         if not results:
             read = ToolCallRequest("a", "read_file", {"path": "assignment.json"}, 0)
@@ -1036,7 +1012,7 @@ async def test_reduce_failure_keeps_map_drafts_out_of_final_outputs(pipeline):
 
     outputs = await reduce.run(
         pipeline,
-        parse_plan(MERGE, pipeline.contract)[2],
+        build_nodes(PlanProposal(contract=pipeline.contract, consolidate=True))[2],
         [Group("all", [Document("topic.md", "map/topic.md", ["input"])])],
     )
     assert outputs == [] and pipeline.status["input"] == "failed"
@@ -1080,70 +1056,49 @@ async def test_alias_conflicts_retry_without_blocking_unrelated_publication(
     assert any(item["uri"].endswith("/unrelated.md") for item in bundle.operations)
 
 
-async def test_declared_skill_fixes_the_stages_without_a_planner(pipeline, monkeypatch):
-    pipeline.skill = (
-        "---\nname: wiki\ndescription: Fixture\ncompile:\n  map: write.md\n  reduce: merge.md\n"
-        "  root_index: true\n---\nWrite a Wiki.\n"
+async def test_shuffle_premerges_same_path_or_title_and_injects_cross_shard_cluster_peers(
+    pipeline, monkeypatch
+):
+    c1 = TopicCluster(topic="T1", documents=["viking://resources/source/0.md", "viking://resources/source/1.md"])
+    pipeline.source_plan, pipeline.split_cluster_ids, pipeline.contract = SourcePlan(clusters=[c1]), {c1.cluster_id}, contract(True)
+    files = (
+        ("drafts-0", "d1/a.md", "---\ntitle: P1\n---\n[1](viking://resources/source/0.md)\n"),
+        ("drafts-1", "d2/b.md", "---\ntitle: P2\n---\n[1](viking://resources/source/0.md)\n"),
+        ("drafts-1", "d3/c.md", "---\ntitle: P3\n---\nOther.\n"),
+        ("drafts-2", "d3/c.md", "---\ntitle: P3 copy\n---\nSame path.\n"),
+        ("drafts-3", "other/c.md", "---\ntitle: P3\n---\nThird same-title.\n"),
     )
-    pipeline.prepare_skill = AsyncMock()
-    for name, text in (
-        ("write.md", "Write cited pages."),
-        ("merge.md", "Merge same-subject drafts."),
-    ):
-        await pipeline.files.sandbox.write_file(f"{pipeline.skill_dir}/{name}", text)
-    seen = []
+    drafts = [Document(p, f"__compile_staging__/drafts/{s}/output/{p}") for s, p, _ in files]
+    for doc, (_, _, body) in zip(drafts, files, strict=True):
+        await pipeline.files.sandbox.write_file(doc.workspace_path, body)
+    pipeline.client.compile_embeddings = AsyncMock(side_effect=RuntimeError("no embed"))
+    seen_candidates = {}
 
-    async def worker(runtime, system, data, *, worker, **labels):
-        seen.append((system, [item["id"] for item in data["inputs"]]))
-        root = f"__compile_staging__/drafts/{worker}/output"
-        await runtime.files.sandbox.write_file(root + "/topic.md", "# Topic\n")
-        await runtime.files.sandbox.write_file(root + "/result.json", '{"covered": 1}')
-        return root, "Done.", {}
+    async def fake_route(stage, system, data, schema, validate=None, **kwargs):
+        by_short = {d["document"]: d["workspace_path"] for d in data["documents"]}
+        short_of = {path: short for short, path in by_short.items()}
+        seen_candidates.update({by_short[i["document"]]: [by_short[c] for c in i["candidates"]] for i in data["assignments"]})
+        pairs = {drafts[0].workspace_path: [drafts[1].workspace_path], drafts[1].workspace_path: [drafts[0].workspace_path]}
+        return RouteResponse(decisions=[RouteDecision(document=i["document"], related=[short_of[p] for p in pairs.get(by_short[i["document"]], []) if p in short_of]) for i in data["assignments"]])
 
-    monkeypatch.setattr(compile_pipeline, "write_drafts", worker)
-    pipeline.loop.provider.chat = AsyncMock()
-    await pipeline.run(sources(1))
-    pipeline.loop.provider.chat.assert_not_awaited()
-    [system] = [item[0] for item in seen]
-    assert "Write a Wiki.\n" in system and "Write cited pages." in system
-    assert "compile:" not in system and "Merge same-subject drafts." not in system
-    assert pipeline.artifacts[0].manifest == {"covered": 1}
-    assert [document.path for document in pipeline.artifacts[1:]] == ["index.md"]
-    drafts = [
-        Document("entity/a.md", "a"),
-        Document("entity/b.md", "b"),
-        Document("concept/a.md", "c"),
-    ]
-    bodies = [
-        '---\ntitle: "Wix Bookings"\n---\n',
-        '---\ntitle: "Other"\n---\n',
-        '---\ntitle: "wix bookings"\n---\n',
-    ]
-    groups = Shuffle.same_page_groups(drafts, bodies)
-    assert [[document.path for document in group.documents] for group in groups] == [
-        ["entity/a.md", "concept/a.md"],
-        ["entity/b.md"],
-    ]
+    pipeline.ask = fake_route
+    groups = await Shuffle(pipeline).run(SimpleNamespace(name="g", against_target=False), drafts)
+    assert drafts[1].workspace_path in seen_candidates[drafts[0].workspace_path]
+    assert drafts[2].workspace_path not in seen_candidates[drafts[1].workspace_path]
+    assert [[d.path for d in g.documents] for g in groups] == [["d1/a.md", "d2/b.md"], ["d3/c.md", "d3/c.md", "other/c.md"]]
 
-    for shards, expected in (
-        (1, ["map", "finalize"]),
-        (2, ["map", "shuffle", "reduce", "finalize"]),
-    ):
-        proposal = await pipeline.declared_plan(shards)
-        assert [node.op for node in parse_plan(proposal.plan, proposal.contract)] == expected
-    assert (
-        "Merge same-subject drafts."
-        in (await pipeline.declared_plan(2)).contract.reduce.instructions
-    )
+    pipeline.ask = AsyncMock(side_effect=AssertionError("should not call route"))
+    assert len(await Shuffle(pipeline).run(SimpleNamespace(name="g2", against_target=False), drafts[2:])) == 1
+    pipeline.split_cluster_ids = set()
+    monkeypatch.setattr(Shuffle, "vectors", AsyncMock(return_value=[[1.0, 0.0], [0.0, 1.0]]))
+    assert len(await Shuffle(pipeline).run(SimpleNamespace(name="g3", against_target=False), drafts[:2])) == 2
 
-
-@pytest.mark.parametrize("skipped", [False, True])
-async def test_file_worker_cites_or_declares_every_assigned_source(pipeline, skipped):
-    await give_skill_a_citation_script(pipeline)
+@pytest.mark.parametrize("use_marker", [True, False])
+async def test_file_worker_resolves_markers_and_allows_markerless_output(pipeline, use_marker):
     [source] = [source for shard in await pipeline.seed(sources(1)) for source in shard]
     uri = "viking://resources/source/0.md"
-    cite = ToolCallRequest("cite", "write_file", {"path": "topic.md", "content": "# T\n"}, 0)
-    done = LLMResponse("Done", finish_reason="stop")
+    content = "# T\n\nRule.[[s1]]\n" if use_marker else "# T\n\nPlain summary.\n"
+    write = ToolCallRequest("cite", "write_file", {"path": "topic.md", "content": content}, 0)
     skip = ToolCallRequest(
         "skip",
         "write_file",
@@ -1153,34 +1108,33 @@ async def test_file_worker_cites_or_declares_every_assigned_source(pipeline, ski
         },
         0,
     )
-    replies = [LLMResponse("", tool_calls=[cite, skip] if skipped else [cite]), done]
-    if not skipped:
-        # Told that the source is uncited, the worker cites it and then runs the script.
-        fixed = ToolCallRequest(
-            "fixed", "write_file", {"path": "topic.md", "content": "# T\n\nRule.[[s1]]\n"}, 0
-        )
-        replies += [LLMResponse("", tool_calls=[fixed]), done]
+    done = LLMResponse("Done", finish_reason="stop")
+    replies = [LLMResponse("", tool_calls=[write] if use_marker else [write, skip]), done]
     pipeline.loop.provider.chat = AsyncMock(side_effect=replies)
     pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 6})
     inputs = [{"id": source.source_id, "payload": source.metadata}]
     [document] = await pipeline.generate(
         "map-0", "Write", {"inputs": inputs}, [source.source_id], stage="map"
     )
-    # The Skill's script turned the marker into a numbered link and wrote the Sources list.
     assert await pipeline.files.sandbox.read_file(document.workspace_path) == (
-        f"# T\n\nRule.[1]({uri})\n\n## Sources\n\n1. [0]({uri})\n" if not skipped else "# T\n"
+        f"# T\n\nRule.[1]({uri})\n\n## Sources\n\n1. [0]({uri})\n" if use_marker else content
     )
-    # A source skipped by its number is stored by its URI.
     assert document.manifest == (
-        {"skipped": [{"source": uri, "reason": "empty"}]} if skipped else None
+        None if use_marker else {"skipped": [{"source": uri, "reason": "empty"}]}
     )
+    assignment_path = document.workspace_path.rsplit("/output/", 1)[0] + "/assignment.json"
+    assignment_json = json.loads(await pipeline.files.sandbox.read_file(assignment_path))
+    assert assignment_json["source_markers"] == {"[[s1]]": uri}
     assert pipeline.loop.provider.chat.await_count == len(replies)
 
 
 def test_empty_conflict_list_is_stored_as_an_empty_comment():
+    uri = "viking://resources/wiki/topic.md"
     stored = normalize_conflict_blocks("# Topic\n\n<!-- CONFLICTS_CONTENT\n[]\n-->\n")
     assert "<!-- CONFLICTS_CONTENT\n-->" in stored and "[]" not in stored
-    assert validate_resource_markdown("viking://resources/wiki/topic.md", stored.encode()) is None
+    assert validate_resource_markdown(uri, stored.encode()) is None
+    bad = '# T\n\n- **规则**：保留 7 天 [[s1]]。\n\n<!-- CONFLICTS_CONTENT\n{"state":"unfixed","match_text":"规则：保留 7 天。"}\n-->\n'
+    assert validate_resource_markdown(uri, repair_conflict_anchors(bad).encode()) is None
 
 
 @pytest.fixture
@@ -1280,7 +1234,7 @@ async def test_complex_resume_across_map_and_reduce_failures(
     """Retry failed stages from disk and preserve target edits while rechecking live sources."""
     service, request = conversation_service
     service.limits = service.limits.model_copy(update={"shard_chars": ONE_SOURCE_SHARD})
-    proposal = PlanProposal(contract=contract(True), plan=MERGE)
+    strategy = CompileStrategy(routing_mode="semantic")
     calls = []
     failed_job = None
     targets = {}
@@ -1289,9 +1243,12 @@ async def test_complex_resume_across_map_and_reduce_failures(
 
     async def chat(messages, **kwargs):
         system = messages[0]["content"]
-        if system.startswith("Choose"):
+        if system.startswith("You group source documents"):
+            docs = json.loads(messages[1]["content"])["documents"]
+            return LLMResponse(json.dumps({"clusters": [{"topic": "T", "documents": list(docs)}]}))
+        if system.startswith("Classify"):
             calls.append("plan")
-            return LLMResponse(proposal.model_dump_json())
+            return LLMResponse(strategy.model_dump_json())
         if not system.startswith("Group Markdown"):
             pytest.fail(f"Unexpected model call: {system[:80]}")
         calls.append("route")
@@ -1299,10 +1256,13 @@ async def test_complex_resume_across_map_and_reduce_failures(
         if "session-id" in request.args:
             assert assignment["instruction"] == request.instruction
         items = assignment["assignments"]
+        by_short = {d["document"]: d["workspace_path"] for d in assignment["documents"]}
         decisions = [RouteDecision(document=i["document"]) for i in items]
         for item, decision in zip(items, decisions, strict=True):
-            if "/output/b" in decision.document:
-                decision.related = [path for path in item["candidates"] if "/output/b" in path]
+            if "/output/b" in by_short[decision.document]:
+                decision.related = [
+                    cid for cid in item["candidates"] if "/output/b" in by_short[cid]
+                ]
         return LLMResponse(RouteResponse(decisions=decisions).model_dump_json())
 
     async def worker(runtime, system, data, *, stage, worker, attempt_id):
@@ -1333,7 +1293,9 @@ async def test_complex_resume_across_map_and_reduce_failures(
         if (stage, name) == failed_job:
             raise ValueError("interrupted after a partial write")
         if stage == "map" and name == "b.md":
-            await runtime.files.sandbox.write_file(f"{root}/b~notes.md", f"# B\n\n{citations}\n")
+            await runtime.files.sandbox.write_file(
+                f"{root}/b~notes.md", f"# {name}\n\n{citations}\n"
+            )
         return root, name, {}
 
     client = pipeline.client
@@ -1359,6 +1321,7 @@ async def test_complex_resume_across_map_and_reduce_failures(
     client.stat.side_effect = stat
     client.download_bytes.side_effect = download
     client.batch_write.side_effect = publish
+    client.find = AsyncMock(return_value={"resources": []})
     monkeypatch.setattr(compile_pipeline, "write_drafts", worker)
     monkeypatch.setattr(
         Shuffle, "vectors", AsyncMock(side_effect=lambda texts: [[1.0]] * len(texts))
@@ -1436,8 +1399,11 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
         == script
     )
     pipeline.exec_enabled = True
-    with_exec, _ = await worker_tools(pipeline, "out", {}, {}, stage="map")
-    assert with_exec.has("exec")
+    assert (await worker_tools(pipeline, "out", {}, {}, stage="map"))[0].has("exec")
+    await pipeline.files.sandbox.write_file(f"{pipeline.skill_dir}/references/a.md", "# Ref\nRule.\n")
+    pipeline.skill_files.append("references/a.md")
+    await pipeline._load_inlined_references()
+    assert pipeline.inlined_reference_paths == ["references/a.md"] and "Rule." in pipeline.inlined_references
     await pipeline.close()
 
 
@@ -1451,10 +1417,12 @@ def _load_script(name: str):
 def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monkeypatch):
     a, b = "viking://resources/a.md", "viking://resources/b.md"
     draft = f'# T\n\nX [1]({a}).\n\n## Sources\n\n1. [A]({a})\n\n<!-- CONFLICTS_CONTENT\n{{"state":"unfixed"}}\n-->\n'
-    stripped = citations.strip_sources_section(
-        citations.to_markers(draft, {1: citations.Source(1, a, "A")})
-    )
-    assert "[[s1]]" in stripped and "CONFLICTS_CONTENT" in stripped
+    stripped = citations.compress_draft(draft, {1: citations.Source(1, a, "A")})
+    assert "[[s1]]" in stripped and "## Sources" not in stripped and "CONFLICTS_CONTENT" in stripped
+    readable = f"# T\n\nSee [Readable Title]({a}).\n\n## Sources\n\n- [Readable Title]({a})\n"
+    assert citations.compress_draft(readable, {1: citations.Source(1, a, "A")}) == readable
+    sources_only = f"# T\n\nPlain summary.\n\n## Sources\n\n1. [A]({a})\n"
+    assert citations.compress_draft(sources_only, {1: citations.Source(1, a, "A")}) == sources_only
 
     inc = f'# T\n\nOld [1]({a}). New [[s1]].\n\n## Sources\n\n1. [A]({a})\n\n<!-- CONFLICTS_CONTENT\n{{"reason":"[[s1]]"}}\n-->\n'
     out = citations.resolve(inc, {1: citations.Source(1, b, "B")})
@@ -1542,41 +1510,36 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
 
 
 @pytest.mark.asyncio
-async def test_worker_rollback_and_planned_links(pipeline):
-    await give_skill_a_citation_script(pipeline)
-    pipeline.profile = pipeline.profile.model_copy(update={"root_index": True})
-    pipeline.page_plan = PagePlan(
-        pages=[
-            Page(path="entity/a.md", title="A", type="entity", documents=["d1"]),
-            Page(path="entity/b.md", title="B", type="entity", documents=["d2"]),
-        ]
-    )
+async def test_custom_paths_relink_and_worker_rollback(pipeline):
     sb = pipeline.files.sandbox
-    await sb.write_file(
-        "out-l/entity/a.md", "# A\n\n[B](b.md) [I](../index.md) [1](viking://resources/a.md).\n"
+    a_text = (
+        "---\ntype: custom\n---\n\n# A\n\n[B](../d1/d2/b.md) [中](../架构/认证.md) [Idx](../index.md) [X](../z.md)\n"
+        "`[B](../d1/d2/b.md)`\n\n<!-- CONFLICTS_CONTENT\n"
+        '{"state":"unfixed","match_text":"[B](../d1/d2/b.md) [中](../架构/认证.md) [Idx](../index.md) [X](../z.md)"}\n-->\n'
     )
-    src = {1: citations.Source(1, "viking://resources/a.md", "A")}
-    assert await output_problems(pipeline, "out-l", [src[1]], merging=False) == []
-    both = [
-        citations.Source(1, "viking://resources/a.md", "A"),
-        citations.Source(2, "viking://resources/a.md.txt", "B"),
-    ]
-    await sb.write_file("out-l/entity/a.md", "# A\n\n[2](viking://resources/a.md.txt)\n")
-    assert any(
-        "[[s1]]" in problem
-        for problem in await output_problems(pipeline, "out-l", both, merging=False)
-    )
-    pipeline.evidence = {"x": {"uri": both[0].uri}, "y": {"uri": both[1].uri}}
-    pipeline.status = {"x": "prepared", "y": "prepared"}
-    pipeline.artifacts = []
-    pipeline.check_citations(["[2](viking://resources/a.md.txt)"])
-    assert pipeline.status == {"x": "unreferenced", "y": "prepared"}
-
-    ctx = ToolContext(
-        session_key=pipeline.session_key, sandbox_manager=pipeline.loop.sandbox_manager
-    )
-    w = StoredPageTool(WriteFileTool(), sb, pipeline.target, sources=src)
+    for rel, text in (("d1/d2/a.md", a_text), ("d1/d2/b.md", "# B\n"), ("架构/认证.md", "# 认证\n")):
+        await sb.write_file(f"out-r/{rel}", text)
+    docs = [Document(p, f"out-r/{p}") for p in ("d1/d2/a.md", "d1/d2/b.md", "架构/认证.md")]
+    docs = await finalize.add_root_index(pipeline, docs)
+    overrides = await finalize.relink_documents(pipeline, docs)
+    out = overrides["out-r/d1/d2/a.md"]
+    assert "[B](b.md) [中](../../架构/认证.md) [Idx](../../index.md) [X](../z.md)" in out and "`[B](../d1/d2/b.md)`" in out
+    assert '"match_text": "[B](b.md) [中](../../架构/认证.md) [Idx](../../index.md) [X](../z.md)"' in out
+    assert await sb.read_file("out-r/d1/d2/a.md") == a_text
+    assert any("d1/d2/a.md -> ../z.md" in w for w in pipeline.warnings) and not any("index.md" in w for w in pipeline.warnings)
+    bundle = await finalize.run(pipeline, docs, overrides=overrides)
+    assert any(uri.endswith("/d1/d2/a.md") for uri in bundle.created)
+    idxs, scores = top_candidates_with_scores([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]], k=2)
+    assert idxs[0] == [1, 2] and scores[0][0] > 0.99 and abs(scores[0][1]) < 1e-5
+    ctx = ToolContext(session_key=pipeline.session_key, sandbox_manager=pipeline.loop.sandbox_manager)
+    w = StoredPageTool(WriteFileTool(), sb, pipeline.target, sources={1: citations.Source(1, "viking://resources/a.md", "A")}, warnings=pipeline.warnings)
     with pytest.raises(ValueError):
         await w.execute(ctx, path="bad.md", content="# B\n[[s99]]\n")
     with pytest.raises(FileNotFoundError):
         await sb.read_file("bad.md")
+    unanchored = '# B\n\nReal body.\n\n<!-- CONFLICTS_CONTENT\n{"state":"unfixed","match_text":"Missing"}\n-->\n'
+    for _ in range(2):
+        with pytest.raises(ValueError):
+            await w.execute(ctx, path="drop.md", content=unanchored)
+    await w.execute(ctx, path="drop.md", content=unanchored)
+    assert any("Dropped unanchored conflict records" in msg for msg in pipeline.warnings)

@@ -466,7 +466,7 @@ class CompileConfig(BaseModel):
         ),
     )
     shuffle_batch_size: int = Field(
-        default=4,
+        default=8,
         ge=1,
         strict=True,
         description="Maximum primary records per Shuffle routing request, independent of concurrency.",

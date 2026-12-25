@@ -1,8 +1,14 @@
 """Prepare safe Markdown writes from the selected completed stage."""
 
 import asyncio
+import json
+import posixpath
+import re
+from urllib.parse import unquote
 
-from openviking.core.namespace import classify_uri
+from loguru import logger
+
+from openviking.core.namespace import classify_uri, relative_uri_path
 from openviking.session.memory.utils.content_visibility import visible_content
 from openviking.utils.path_safety import safe_join_viking_uri
 from openviking_cli.exceptions import OpenVikingError
@@ -14,13 +20,24 @@ from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
     RenderedBundle,
     declared_frontmatter,
-    normalize_conflict_blocks,
+    normalize_resource_markdown,
     output_path_key,
     render_root_index,
     validate_relative_file_path,
     validate_resource_markdown,
 )
 from vikingbot.compile.results import Document, MergeDecision
+
+_PAGE_LINK = re.compile(
+    r"\]\(<?((?!https?://|viking://|mailto:)[^)\r\n<>?#]+\.md)(#[^)>]*)?>?\)",
+    re.IGNORECASE,
+)
+_PROTECTED_BLOCK = re.compile(
+    r"(<!--\s*CONFLICTS_CONTENT\b.*?-->|```.*?```|`[^`\r\n]+`)",
+    re.DOTALL,
+)
+_CONFLICT_BLOCK = re.compile(r"^(<!--\s*CONFLICTS_CONTENT\b)(.*?)(-->)$", re.DOTALL)
+_JSON_WS = re.compile(r"[ \t\r\n]*")
 
 
 def _rejection(uri, draft):
@@ -37,8 +54,13 @@ def _page_entry(target, path, draft):
     if not path.lower().endswith(".md") or not draft.strip():
         return None
     uri = safe_join_viking_uri(target, path)
-    if classify_uri(uri).context_type == "resource" and _rejection(uri, draft):
-        return None
+    if classify_uri(uri).context_type == "resource":
+        try:
+            normalized = normalize_resource_markdown(draft.decode("utf-8")).encode("utf-8")
+        except UnicodeDecodeError:
+            normalized = draft
+        if _rejection(uri, normalized):
+            return None
     frontmatter = declared_frontmatter(path, draft) or {}
     text = {name: value for name, value in frontmatter.items() if isinstance(value, str)}
 
@@ -78,11 +100,133 @@ async def _untouched_pages(runtime, replaced):
     return dict(entry for entry in found if entry is not None)
 
 
+def _named_page(path: str, target: str, known_by_key: dict[str, str]) -> str | None:
+    """Return the page a relative link names, even when parent directory depth was miscounted."""
+    file = unquote(target.split("#", 1)[0])
+    candidates = []
+    if not file.startswith("/"):
+        candidates.append(posixpath.normpath(posixpath.join(posixpath.dirname(path), file)))
+    stripped = file.lstrip("/")
+    while stripped.startswith(("./", "../")):
+        stripped = stripped.split("/", 1)[1]
+    candidates.append(stripped)
+    for candidate in candidates:
+        try:
+            key = output_path_key(candidate)
+        except ValueError:
+            continue
+        if key in known_by_key:
+            return known_by_key[key]
+    return None
+
+
+def _rewrite_conflict_links(block: str, replace) -> str:
+    """Apply relative link rewriting to string fields inside a CONFLICTS_CONTENT block."""
+    match = _CONFLICT_BLOCK.match(block)
+    if match is None:
+        return block
+    prefix, payload, suffix = match.groups()
+    start = _JSON_WS.match(payload).end()
+    if start == len(payload):
+        return block
+    decoder = json.JSONDecoder()
+    records = []
+    changed = False
+    position = start
+    last_end = start
+    while position < len(payload):
+        try:
+            record, end = decoder.raw_decode(payload, position)
+        except ValueError:
+            return block
+        raw = payload[position:end]
+        if isinstance(record, dict):
+            updated = {}
+            record_changed = False
+            for key, value in record.items():
+                if isinstance(value, str):
+                    text = _PAGE_LINK.sub(replace, value)
+                    if text != value:
+                        record_changed = True
+                    updated[key] = text
+                else:
+                    updated[key] = value
+            if record_changed:
+                raw = json.dumps(updated, ensure_ascii=False)
+                changed = True
+        records.append(raw)
+        last_end = end
+        position = _JSON_WS.match(payload, end).end()
+        if position == len(payload):
+            break
+        if payload[position] != ",":
+            return block
+        position = _JSON_WS.match(payload, position + 1).end()
+        if position == len(payload):
+            return block
+    if not changed:
+        return block
+    return prefix + payload[:start] + ",\n".join(records) + payload[last_end:] + suffix
+
+
+async def relink_documents(runtime, documents) -> dict[str, str]:
+    """Point miscounted relative links at their actual page paths without mutating drafts on disk."""
+    if not documents or getattr(runtime, "skill_target", False):
+        return {}
+    known_by_key: dict[str, str] = {}
+    for uri in (getattr(runtime, "existing_target_uris", None) or {}).values():
+        if rel := relative_uri_path(runtime.target, uri):
+            known_by_key[output_path_key(rel)] = rel
+    for doc in documents:
+        known_by_key[output_path_key(doc.path)] = doc.path
+    overrides: dict[str, str] = {}
+    relinked = []
+    broken = []
+    sandbox = runtime.files.sandbox
+    for document in documents:
+        text = (await sandbox.read_file_bytes(document.workspace_path)).decode("utf-8")
+        parts = _PROTECTED_BLOCK.split(text)
+
+        def rewrite(match, path=document.path, *, record_broken=True) -> str:
+            page = _named_page(path, match.group(1), known_by_key)
+            if page is None:
+                if record_broken:
+                    broken.append(f"{path} -> {match.group(1)}")
+                return match.group(0)
+            target = posixpath.relpath(page, posixpath.dirname(path)) + (match.group(2) or "")
+            if target == match.group(1) + (match.group(2) or ""):
+                return match.group(0)
+            if match.group(0).startswith("](<") or " " in target:
+                return f"](<{target}>)"
+            return f"]({target})"
+
+        def rewrite_conflict(match, path=document.path) -> str:
+            return rewrite(match, path=path, record_broken=False)
+
+        for index in range(0, len(parts), 2):
+            parts[index] = _PAGE_LINK.sub(rewrite, parts[index])
+        for index in range(1, len(parts), 2):
+            if parts[index].startswith("<!--"):
+                parts[index] = _rewrite_conflict_links(parts[index], rewrite_conflict)
+        updated = "".join(parts)
+        if updated != text:
+            overrides[document.workspace_path] = updated
+            relinked.append(document.path)
+    if relinked:
+        logger.info("Links pointed at their pages in: {}", ", ".join(sorted(relinked)))
+    if broken:
+        unique_broken = sorted(dict.fromkeys(broken))
+        warnings = getattr(runtime, "warnings", None)
+        if warnings is not None:
+            warnings.append("Unresolved relative Markdown links: " + ", ".join(unique_broken[:10]))
+    return overrides
+
+
 async def add_root_index(runtime, documents):
     """Return the documents followed by the root index, written once from every page.
 
-    The index lists each page once with its declared type, title and description. A page
-    that validation rejects is left out, as it is not published.
+    Pages are grouped by directory when the output uses subdirectories, otherwise by their
+    declared frontmatter type. A page that validation rejects is left out.
     """
     pages = {}
     for document in documents:
@@ -97,7 +241,8 @@ async def add_root_index(runtime, documents):
         runtime.client, safe_join_viking_uri(runtime.target, ROOT_INDEX_PATH)
     )
     workspace_path = f"{COMPILE_STAGING_ROOT}/{ROOT_INDEX_PATH}"
-    await runtime.files.sandbox.write_file(workspace_path, render_root_index(pages))
+    index_markdown = render_root_index(pages, by_directory=any("/" in path for path in pages))
+    await runtime.files.sandbox.write_file(workspace_path, index_markdown)
     return [
         *documents,
         Document(
@@ -109,7 +254,7 @@ async def add_root_index(runtime, documents):
     ]
 
 
-async def run(runtime, documents):
+async def run(runtime, documents, overrides: dict[str, str] | None = None):
     """Prepare writes while preserving edits and deletions of acknowledged, reused drafts."""
     bundle = RenderedBundle()
     contents = {}
@@ -120,9 +265,14 @@ async def run(runtime, documents):
         if key in seen_paths:
             raise ValueError(f"Multiple output writers claim {path}")
         seen_paths.add(key)
-        content = normalize_conflict_blocks(
-            (await runtime.files.sandbox.read_file_bytes(document.workspace_path)).decode("utf-8")
+        raw_text = (
+            overrides[document.workspace_path]
+            if overrides and document.workspace_path in overrides
+            else (await runtime.files.sandbox.read_file_bytes(document.workspace_path)).decode(
+                "utf-8"
+            )
         )
+        content = normalize_resource_markdown(raw_text)
         draft = content.encode("utf-8")
         if not path.lower().endswith(".md") or not content.strip():
             raise ValueError(f"Output must be nonempty UTF-8 Markdown: {path}")

@@ -8,6 +8,8 @@ from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, bounded_jobs
 from vikingbot.compile.renderer import output_path_key
 
 MAX_REDUCE_ROUNDS = 3
+# Maximum drafts merged by a single Reduce worker so large groups do not exhaust the turn budget.
+MAX_DOCS_PER_MERGE = 8
 
 
 async def _draft_tokens(runtime, doc, sizes):
@@ -18,12 +20,12 @@ async def _draft_tokens(runtime, doc, sizes):
     return sizes[doc.workspace_path]
 
 
-async def _pack_by_tokens(runtime, documents, limit, sizes):
-    """Group drafts into sequential batches under the token budget without splitting files."""
+async def _pack_by_tokens(runtime, documents, limit, sizes, max_docs=MAX_DOCS_PER_MERGE):
+    """Group drafts into sequential batches under the token and count budgets without splitting files."""
     batches, current, used = [], [], 0
     for doc in documents:
         size = await _draft_tokens(runtime, doc, sizes)
-        if current and used + size > limit:
+        if current and (used + size > limit or len(current) >= max_docs):
             batches.append(current)
             current, used = [], 0
         current.append(doc)
@@ -93,7 +95,7 @@ async def run(runtime, node, groups):
             if not documents:
                 return []
             total = sum([await _draft_tokens(runtime, doc, sizes) for doc in documents])
-            if total <= limit or len(documents) == 1:
+            if (total <= limit and len(documents) <= MAX_DOCS_PER_MERGE) or len(documents) == 1:
                 return await merge_batch(
                     documents, f"{node.name}-{group.group_id}", group.target_uris
                 )
