@@ -1383,6 +1383,7 @@ class _OpsMixin:
         ctx: Optional[RequestContext] = None,
         *,
         extra_fields: Optional[Sequence[str]] = None,
+        refresh: bool = False,
     ) -> Dict[str, Any]:
         """File/directory status with authorization and optional extra fields.
 
@@ -1399,7 +1400,7 @@ class _OpsMixin:
         permission = await self._ensure_traversable(uri, ctx)
         path = self._uri_to_path(uri, ctx=ctx)
         try:
-            result = await self._async_agfs.stat(path)
+            result = await self._async_agfs.stat(path, refresh=refresh)
         except Exception as exc:
             if is_not_found_error(exc):
                 raise NotFoundError(uri, "file") from exc
