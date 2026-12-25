@@ -4025,6 +4025,13 @@
         "external_task": {
           "$ref": "#/$defs/QueueWorkerConfig"
         },
+        "idle_poll_interval_seconds": {
+          "default": 0.2,
+          "description": "Seconds to wait after finding no claimable QueueFS message, before jitter",
+          "exclusiveMinimum": 0,
+          "title": "Idle Poll Interval Seconds",
+          "type": "number"
+        },
         "reindex": {
           "$ref": "#/$defs/QueueWorkerConfig"
         },
