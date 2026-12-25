@@ -1724,6 +1724,8 @@ export default {
   "默认留空": "Blank by default",
   "User（可选）": "User (optional)",
   "Agent（可选）": "Agent (optional)",
+  "Account 和 User 用于 Trusted Mode。如果填的是用户或管理员的 API Key，身份由 Key 决定，这两项不生效。": "Account and User are for Trusted Mode. With a user’s or administrator’s API key, the key decides the identity and these two fields have no effect.",
+  "指定的 User（{0}）没有生效：身份由 API Key 决定，当前 Key 对应的用户是 {1}。要使用 {0}，请换成该用户的 API Key。": "The specified user ({0}) was not used: the API key decides the identity, and this key belongs to {1}. To use {0}, enter that user’s API key instead.",
   "配置文件路径": "Config file path",
   "这个实例在 OpenViking 中的身份": "OpenViking identity for this instance",
   "为这个实例新建独立用户（{0}）": "Create a dedicated user for this instance ({0})",

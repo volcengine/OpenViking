@@ -330,6 +330,9 @@ export function createInstanceCreator({
       : structuredClone(config);
 
     const namesUser = requestNamesUser(result.authMode, normalizedConfig);
+    // Under an API key the key decides the user. A different one in the
+    // connection has no effect, so the page says it was not used.
+    const ignoredUser = !namesUser && config.user && result.user && config.user !== result.user ? config.user : null;
     const holder = holderOf(taken, { url: result.url || normalizedConfig.url, apiKey: normalizedConfig.api_key, user: result.user });
     const canRegister = !namesUser && canRegisterUser(result, normalizedConfig);
     // The hosted service makes users only in its console; there an
@@ -392,6 +395,7 @@ export function createInstanceCreator({
       identityChoices,
       defaultIdentityMode: identityChoices[0]?.mode ?? 'key',
       hostedUserHint,
+      ignoredUser,
       soulExists,
       soulExcerpt,
     };

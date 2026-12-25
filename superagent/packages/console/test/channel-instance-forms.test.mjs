@@ -818,6 +818,40 @@ test('new-instance OV check: the hosted service offers no user creation and says
   assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);
 });
 
+test('new-instance OV check names a specified user the API key overrides, and only then', async (t) => {
+  const ctx = makeTempEnv(t);
+  writeTestManifest(ctx);
+  const jobs = createFakeJobs();
+  const creator = createInstanceCreator({
+    env: ctx.env,
+    jobs,
+    channelFlows: createChannelFlows({ env: ctx.env, jobs }),
+    detect: {
+      runtimes: async () => [],
+      discoverOV: async () => [],
+      openViking: async ({ config }) => (config.url === 'https://trusted.example'
+        ? { usable: true, url: config.url, authMode: 'trusted', user: config.user, version: '0.5.8' }
+        : { usable: true, url: config.url, authMode: 'api_key', user: 'alice', role: 'user', account: 'acct', version: '0.5.8' }),
+    },
+    soulTools: { read: async () => '', write: async () => {} },
+  });
+  const check = (url, user) => creator.checkOv({ mode: 'manual', url, apiKey: 'key', account: 'acct', user, instanceId: 'work' });
+
+  const overridden = await check('https://ov.example', 'bob');
+  assert.equal(overridden.ignoredUser, 'bob');
+  assert.equal(overridden.user, 'alice');
+  assert.equal((await check('https://ov.example', 'alice')).ignoredUser, null);
+  assert.equal((await check('https://ov.example', '')).ignoredUser, null);
+  const trusted = await check('https://trusted.example', 'bob');
+  assert.equal(trusted.ignoredUser, null);
+  assert.deepEqual(trusted.identityChoices, [{ mode: 'instance', derivedUser: 'bob.work' }]);
+
+  // The same goes for a user written in a chosen configuration file.
+  const configPath = path.join(ctx.root, 'ovcli.conf');
+  fs.writeFileSync(configPath, JSON.stringify({ url: 'https://ov.example', api_key: 'key', user: 'bob' }));
+  assert.equal((await creator.checkOv({ mode: 'file', configPath, instanceId: 'work' })).ignoredUser, 'bob');
+});
+
 test('concurrent manual Lark bindings cannot bypass busy check or orphan the active flow', async (t) => {
   const ctx = makeTempEnv(t);
   writeTestManifest(ctx);

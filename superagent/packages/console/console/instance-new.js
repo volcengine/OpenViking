@@ -263,7 +263,7 @@ export function createInstanceNewPage({
       }
       draft.ovVerified = res;
       draft.identityMode = res.defaultIdentityMode || 'key';
-      if (advance && (res.identityChoices?.length ?? 0) <= 1 && !res.hostedUserHint) {
+      if (advance && (res.identityChoices?.length ?? 0) <= 1 && !res.hostedUserHint && !res.ignoredUser) {
         step = 2;
       }
       draw();
@@ -357,7 +357,8 @@ export function createInstanceNewPage({
           field(draft.ovFieldErrors, 'agent', t("Agent（可选）"), textInput({
             value: draft.ovManualAgent, placeholder: t("默认留空"), mono: true,
             onInput: (val) => { draft.ovManualAgent = val; draft.ovVerified = null; },
-          }))));
+          }))),
+        h('div', { class: 'form-hint' }, t("Account 和 User 用于 Trusted Mode。如果填的是用户或管理员的 API Key，身份由 Key 决定，这两项不生效。")));
     } else if (draft.ovMode === 'file') {
       modeInputs = h('div', { class: 'form-subcard' },
         field(draft.ovFieldErrors, 'configPath', t("配置文件路径"), textInput({
@@ -437,6 +438,9 @@ export function createInstanceNewPage({
       modeInputs),
     verified ? h('div', { class: 'banner ok form-ov-ok' }, t("已验证连接：{0}", verified.url)) : null,
     verified?.legacySoulWarning ? h('div', { class: 'banner warn' }, t("当前 OpenViking 版本为 {0}（低于 0.5.5），记忆抽取链路可能覆盖角色 soul，建议升级。", verified.version)) : null,
+    verified?.ignoredUser
+      ? h('div', { class: 'banner warn' }, t("指定的 User（{0}）没有生效：身份由 API Key 决定，当前 Key 对应的用户是 {1}。要使用 {0}，请换成该用户的 API Key。", verified.ignoredUser, verified.user))
+      : null,
     identityBlock,
     isInsecureRemote() && (draft.ovMode === 'hosted' || draft.ovMode === 'manual')
       ? h('div', { class: 'setup-foot warn' }, t("这个页面不是 HTTPS，填写的密钥会明文经过网络。不放心的话改用 ssh 隧道或终端里的 ovsa setup。"))
