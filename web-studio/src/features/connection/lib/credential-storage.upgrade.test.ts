@@ -253,3 +253,68 @@ it('restores readable legacy data without overwriting an encrypted slot', async 
   )
   expect(localStorage.getItem('ov_console_connection_profiles')).toBe(encrypted)
 })
+
+it.each(['ov_console_connection_profiles', 'ov_console_connection'])(
+  'continues local cleanup when %s fails',
+  async (failed) => {
+    vi.stubGlobal('crypto', {})
+    const slots = ['ov_console_connection_profiles', 'ov_console_connection']
+    localStorage.setItem(slots[0], JSON.stringify(profiles))
+    localStorage.setItem(slots[1], JSON.stringify(connection))
+    const api = await start()
+    const { forgetSavedUser } = await import('./profiles')
+    const set = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      if (key === failed) throw new Error('quota')
+      set.call(this, key, value)
+    })
+    const next = forgetSavedUser(profiles, connection, 'team', 'alice')
+    expect(next.profiles[0].connection.apiKey).toBe('')
+    await expect(api.flushCredentialStorage()).rejects.toThrow('quota')
+    expect(
+      localStorage.getItem(slots.find((k) => k !== failed)!),
+    ).not.toContain(connection.apiKey)
+  },
+)
+it('prevents stale fallback writes after deletion without losing the Admin key', async () => {
+  vi.stubGlobal('crypto', {})
+  localStorage.setItem('ov_console_connection', JSON.stringify(connection))
+  const api = await start()
+  const { persistConnection } = await import('./connection-runtime')
+  vi.resetModules()
+  await start()
+  const { forgetSavedUser } = await import('./profiles')
+  forgetSavedUser(profiles, connection, 'team', 'alice')
+  persistConnection(connection)
+  await api.flushCredentialStorage()
+  expect(
+    JSON.parse(localStorage.getItem('ov_console_connection')!),
+  ).toMatchObject({
+    userId: '',
+    apiKey: '',
+    adminApiKey: connection.adminApiKey,
+  })
+})
+
+it('retries the failed marker independently of server deletion', async () => {
+  vi.stubGlobal('crypto', {})
+  await start()
+  const { forgetSavedUser } = await import('./profiles')
+  const retry = vi.fn()
+  const set = vi
+    .spyOn(Storage.prototype, 'setItem')
+    .mockImplementationOnce(() => {
+      throw new Error('quota')
+    })
+  forgetSavedUser(profiles, connection, 'team', 'alice', undefined, retry)
+  await vi.waitFor(() => expect(retry).toHaveBeenCalledOnce())
+  const key = set.mock.calls[0][0]
+  expect(localStorage.getItem(key)).toBeNull()
+  await retry.mock.calls[0][0]()
+  expect(localStorage.getItem(key)).toBeTruthy()
+  expect(key).not.toContain('alice')
+})

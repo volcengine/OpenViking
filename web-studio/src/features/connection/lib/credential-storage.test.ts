@@ -238,6 +238,51 @@ describe('saved identities across encrypted writes', () => {
     store.write(profilesSlot, JSON.stringify(value))
     return store.flush()
   }
+  it('keeps a valid key reused after deleting only a local profile', () => {
+    const old = { ...original, profiles: [alice, other] }
+    const latest = { ...original, deletedIds: ['b'] }
+    const added = { ...other, id: 'c', name: 'C' }
+    const local = { ...old, profiles: [alice, other, added] }
+    const merged = JSON.parse(
+      mergeConnectionProfiles(
+        JSON.stringify(latest),
+        JSON.stringify(local),
+        ['c'],
+        new Map(old.profiles.map((p) => [p.id, p])),
+      ),
+    )
+    expect(merged.profiles).toEqual([alice, added])
+  })
+  it('recovers an interrupted encrypted cleanup on reload', async () => {
+    const { a, fail, reload } = await windows(original)
+    fail()
+    const next = forgetSavedUser(original, connection, 'team', 'alice')
+    await expect(a.flush()).rejects.toThrow('quota')
+    expect(next.profiles[0].connection.apiKey).toBe('')
+    await reload()
+    vi.stubGlobal('localStorage', memoryStorage())
+    expect((await reload()).saved.profiles[0].connection.apiKey).toBe('')
+  })
+  it('rechecks a deletion that happens while encrypting a fallback', async () => {
+    const { a } = await windows(original)
+    const { revokeUser } = await import('#/features/connection/lib/forget-user')
+    const encrypt = crypto.subtle.encrypt.bind(crypto.subtle)
+    const spy = vi
+      .spyOn(crypto.subtle, 'encrypt')
+      .mockImplementationOnce(async (...args) => {
+        const data = await encrypt(...args)
+        await revokeUser(connection)()
+        return data
+      })
+    a.write(connectionSlot, JSON.stringify(connection))
+    await a.flush()
+    expect(spy).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(a.read(connectionSlot)!)).toMatchObject({
+      userId: '',
+      apiKey: '',
+      adminApiKey: 'admin',
+    })
+  })
   function use(store: CredentialStorage) {
     vi.spyOn(credentials, 'writeCredentialStorage').mockImplementation(
       store.write.bind(store),
@@ -254,6 +299,7 @@ describe('saved identities across encrypted writes', () => {
     vi.unstubAllGlobals()
   })
   async function windows(initial: unknown) {
+    vi.stubGlobal('localStorage', memoryStorage())
     const { open, disk } = await fixture()
     async function load() {
       const store = open()
@@ -266,6 +312,7 @@ describe('saved identities across encrypted writes', () => {
     use(a)
     const reload = async () => {
       const store = await load()
+      await store.flush()
       return {
         saved: JSON.parse(store.read(profilesSlot)!),
         fallback: JSON.parse(store.read(connectionSlot) ?? 'null'),
@@ -289,7 +336,11 @@ describe('saved identities across encrypted writes', () => {
       const rotated = { ...connection, apiKey: 'new', adminApiKey: 'new-admin' }
       const carol = { ...bob, userId: 'carol', apiKey: 'carol-key' }
       const peer = { ...other, connection: carol }
-      const latest = { ...alice, connection: rotated, identities: [carol, bob] }
+      const latest = {
+        ...alice,
+        connection: rotated,
+        identities: [{ ...carol, adminApiKey: undefined }, bob],
+      }
       b.write(connectionSlot, JSON.stringify(visible ? bob : rotated))
       await write(b, { activeId: 'b', profiles: [latest, peer] })
       const next = forgetSavedUser(local, connection, 'team', 'bob')

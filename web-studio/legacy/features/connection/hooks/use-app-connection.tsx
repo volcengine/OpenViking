@@ -1,5 +1,7 @@
+import { toast } from 'sonner'
 import {
-  forgetConnectionUser,
+  cleanConnection,
+  userRevision,
   sameDataConnection,
 } from '#/features/connection/lib/forget-user'
 import {
@@ -190,7 +192,7 @@ export function AppConnectionProvider({
   })
   const changingSurface =
     surface.profileId !== profileState.activeId || surface.mode !== studioMode
-  const connection = React.useMemo(() => {
+  const restored = React.useMemo(() => {
     if (!changingSurface) return rawConnection
     const profile = profileState.profiles.find(
       (p) => p.id === profileState.activeId,
@@ -201,6 +203,7 @@ export function AppConnectionProvider({
         : { ...profile, connection: rawConnection }
     return restoreSurface(remembered, studioMode)
   }, [changingSurface, rawConnection, profileState, surface, studioMode])
+  const connection = React.useMemo(() => cleanConnection(restored), [restored])
   // Deletion can finish through an old callback, even between a client
   // identity switch and the React render that commits it.
   const live = React.useRef<{
@@ -236,13 +239,16 @@ export function AppConnectionProvider({
         return { ...remembered, connection }
       }),
     }
-    persistConnection(connection)
+    if (connection === restored && connection !== cleanedConnection.current)
+      persistConnection(connection)
+    else cleanedConnection.current = connection
     storeProfiles(next)
     setConnection(connection)
     setSurface({ profileId: profileState.activeId, mode: studioMode })
   }, [
     changingSurface,
     connection,
+    restored,
     rawConnection,
     surface,
     studioMode,
@@ -327,10 +333,11 @@ export function AppConnectionProvider({
 
   React.useEffect(() => {
     // Deletion already merged both slots with their latest stored values.
-    if (connection === cleanedConnection.current) return
+    if (connection !== restored || connection === cleanedConnection.current)
+      return
     persistConnection(connection)
     storeProfiles(updateActiveProfile(profilesRef.current!, connection))
-  }, [connection, storeProfiles])
+  }, [connection, restored, storeProfiles])
 
   React.useEffect(() => {
     let cancelled = false
@@ -692,11 +699,15 @@ export function AppConnectionProvider({
       profileEntryPending.current = true
       connectionGenerationRef.current += 1
       // Apply the new credentials before any new route effects can issue requests.
-      const normalized = synchronizeConnectionRuntime(
-        next,
-        'checking',
-        studioMode,
-      )
+      const cleaned = cleanConnection(next)
+      if (cleaned !== next) {
+        cleanedConnection.current = cleaned
+        applyConnection(cleaned, 'checking', studioMode)
+      }
+      const normalized =
+        cleaned !== next
+          ? cleaned
+          : synchronizeConnectionRuntime(next, 'checking', studioMode)
       reconnect()
       setGeneratedCredential(null)
       setConnection(normalized)
@@ -752,17 +763,17 @@ export function AppConnectionProvider({
           accountId,
           userId,
           persistedProfiles,
+          (retry) =>
+            toast.error(i18n.t('studio:credentialStorage.cleanupError'), {
+              duration: Infinity,
+              action: { label: i18n.t('studio:retry'), onClick: retry },
+            }),
         )
         profilesRef.current = next
         setProfileState(next)
         const active = live.current
         if (!active) return
-        const cleaned = forgetConnectionUser(
-          active.connection,
-          service,
-          accountId,
-          userId,
-        )
+        const cleaned = cleanConnection(active.connection)
         if (cleaned === active.connection) return
         connectionGenerationRef.current += 1
         connectionRevisionRef.current += 1
@@ -832,6 +843,7 @@ export function AppConnectionProvider({
             serverMode === 'trusted' || serverMode === 'dev' ? '' : apiKey,
           userId,
         })
+        const started = userRevision(requested)
         let resolvedIdentity: Pick<ConnectionDraft, 'accountId' | 'userId'>
         if (serverMode === 'dev') {
           if (!requested.accountId || !requested.userId) {
@@ -871,11 +883,14 @@ export function AppConnectionProvider({
           })
         }
         assertCurrentConnection()
+        const verified = {
+          ...requested,
+          ...resolvedIdentity,
+          userRevision: started,
+        }
+        if (userRevision(verified) !== started) throw connectionChangedError()
         commitConnection(
-          {
-            ...requested,
-            ...resolvedIdentity,
-          },
+          verified,
           !preserveProfile,
           preserveProfile,
           rememberWorkbench,

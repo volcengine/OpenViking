@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { forgetUser } from '#/features/connection/lib/forget-user'
+import { revokeUser, userRevision } from '#/features/connection/lib/forget-user'
 import type { ConnectionProfile } from '#/features/connection/lib/profiles'
 import {
+  forgetSavedUser as forgetUser,
   activateIdentityProfile,
   changedProfileIds,
   groupProfilesByService,
@@ -483,7 +484,12 @@ it.each([
 
 it('rejects a removed key in all slots while retaining new and reissued keys', () => {
   const carol = { ...connection, userId: 'carol', apiKey: 'new-carol' }
-  const reissued = { ...bob, apiKey: 'reissued' }
+  void revokeUser(bob)()
+  const reissued = {
+    ...bob,
+    apiKey: 'reissued',
+    userRevision: userRevision(bob),
+  }
   const saved = saveAgainst(
     { ...profile, identities: [] },
     {

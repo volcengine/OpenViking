@@ -1,14 +1,10 @@
+import * as storage from '#legacy/features/connection/lib/credential-storage'
 import {
-  cleanConnectionSlot,
-  forgetUser,
+  userCleanup,
+  cleanProfile,
   mergeProfile,
-  removedCredentials,
 } from '#/features/connection/lib/forget-user'
 import type { WorkbenchIdentity } from '#legacy/features/connection/lib/surface-context'
-import {
-  readCredentialStorage,
-  writeCredentialStorage,
-} from '#legacy/features/connection/lib/credential-storage'
 import type { ConnectionDraft } from '#legacy/features/connection/lib/types'
 import { createRandomUuid } from '#legacy/shared/lib/browser-crypto'
 import { resolveConfiguredServiceProvider } from '#legacy/shared/lib/studio-service'
@@ -17,8 +13,9 @@ export const PROFILES_STORAGE_KEY = 'ov_console_connection_profiles'
 
 export type SavedDataIdentity = Pick<
   ConnectionDraft,
-  'baseUrl' | 'serviceSelection' | 'accountId' | 'userId' | 'apiKey'
->
+  'baseUrl' | 'serviceSelection'
+> &
+  WorkbenchIdentity
 
 /** Serialized deletions are kept bounded; profile ids are uuid-sized. */
 export const MAX_DELETED_PROFILE_IDS = 100
@@ -85,6 +82,7 @@ function uniqueDataIdentities(values: readonly unknown[]): SavedDataIdentity[] {
       accountId: entry.accountId.trim(),
       userId: entry.userId.trim(),
       apiKey: entry.apiKey.trim(),
+      userRevision: entry.userRevision,
     }
     const key = JSON.stringify([
       normalized.serviceSelection,
@@ -193,6 +191,7 @@ export function connectionProfileFingerprint(
     normalized.userId,
     normalized.apiKey,
     normalized.adminApiKey,
+    normalized.userRevision,
   ])
 }
 
@@ -236,7 +235,7 @@ export function readConnectionProfiles(
 ): ConnectionProfiles {
   try {
     const parsed = parseProfilesRecord(
-      readCredentialStorage(PROFILES_STORAGE_KEY),
+      storage.readCredentialStorage(PROFILES_STORAGE_KEY),
     )
     if (parsed?.profiles.length) {
       return {
@@ -261,50 +260,14 @@ export function readConnectionProfiles(
   }
 }
 
-export function forgetSavedUser(
-  current: ConnectionProfiles,
-  service: ConnectionDraft,
-  accountId: string,
-  userId: string,
-  baseline?: { current: ConnectionProfiles },
-): ConnectionProfiles {
-  const clean = (profiles: ConnectionProfiles) =>
-    forgetUser(profiles, service, accountId, userId)
-  const next = clean(current)
-  // Another window may have saved this identity or rotated unrelated keys.
-  // Apply only the deletion to the latest record on every storage retry.
-  writeCredentialStorage(
-    PROFILES_STORAGE_KEY,
-    JSON.stringify(next),
-    (stored, incoming) => {
-      if (stored === null) return incoming
-      const latest = parseProfilesRecord(stored)
-      if (!latest) return stored
-      const cleaned = clean(latest)
-      return cleaned === latest ? stored : JSON.stringify(cleaned)
-    },
-    () => {
-      if (baseline) baseline.current = clean(baseline.current)
-    },
-  )
-  // The fallback slot can belong to a different profile or window.
-  const cleanSlot = (raw: string | null) =>
-    cleanConnectionSlot(raw, service, accountId, userId)
-  const slot = 'ov_console_connection'
-  writeCredentialStorage(
-    slot,
-    cleanSlot(readCredentialStorage(slot)),
-    cleanSlot,
-  )
-  return next
-}
+export const forgetSavedUser = userCleanup(storage)
 
 export function persistConnectionProfiles(
   value: ConnectionProfiles,
   baseline?: { current: ConnectionProfiles },
 ): void {
   try {
-    writeCredentialStorage(
+    const saved = storage.writeCredentialStorage(
       PROFILES_STORAGE_KEY,
       JSON.stringify(value),
       (stored, incoming) => {
@@ -315,10 +278,12 @@ export function persistConnectionProfiles(
           previous && new Map(previous.profiles.map((p) => [p.id, p]))
         return mergeConnectionProfiles(stored, incoming, edited, before)
       },
-      () => {
-        if (baseline) baseline.current = value
-      },
     )
+    const commit = () => {
+      if (baseline) baseline.current = value
+    }
+    if (saved) void saved.then(commit, () => {})
+    else commit()
   } catch {
     // Match the existing connection persistence in restricted browsers.
   }
@@ -370,9 +335,8 @@ export function mergeConnectionProfiles(
   const profiles: ConnectionProfile[] = []
   const ids = new Set<string>()
   const fingerprints = new Set<string>()
-  const clean = before && removedCredentials(before.values(), current.profiles)
   const add = (candidate: ConnectionProfile) => {
-    const profile = clean ? clean(candidate) : candidate
+    const profile = cleanProfile(candidate)
     const fingerprint = connectionProfileFingerprint(profile.connection)
     // Rotated keys can leave distinct saved profiles with the same empty key.
     // Keep both IDs so the stored pass cannot reintroduce a pre-deletion key.

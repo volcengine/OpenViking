@@ -4,7 +4,7 @@ import type { ConnectionDraft } from '#legacy/features/connection/lib/types'
 
 export type WorkbenchIdentity = Pick<
   ConnectionDraft,
-  'accountId' | 'userId' | 'apiKey'
+  'accountId' | 'userId' | 'apiKey' | 'userRevision'
 >
 
 function identity(connection: ConnectionDraft): WorkbenchIdentity {
@@ -12,6 +12,7 @@ function identity(connection: ConnectionDraft): WorkbenchIdentity {
     accountId: connection.accountId,
     userId: connection.userId,
     apiKey: connection.apiKey,
+    userRevision: connection.userRevision,
   }
 }
 
@@ -53,6 +54,7 @@ export function restoreSurface(
       accountId: saved.accountId,
       userId: saved.userId,
       apiKey: saved.apiKey,
+      userRevision: saved.userRevision,
     }
   }
   const account = profile.managementAccountId
@@ -76,6 +78,7 @@ export function restoreSurface(
       accountId: account,
       userId: user?.userId ?? '',
       apiKey: user?.apiKey ?? '',
+      userRevision: user?.userRevision,
     }
   }
   return connection

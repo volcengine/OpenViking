@@ -187,6 +187,7 @@ export function normalizeConnectionDraft(
   connection: ConnectionDraft,
 ): ConnectionDraft {
   return {
+    userRevision: connection.userRevision,
     authMode: connection.authMode,
     serviceSelection:
       connection.serviceSelection === 'opensource' ||
