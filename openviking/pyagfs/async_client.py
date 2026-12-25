@@ -368,10 +368,10 @@ class AsyncAGFSClient:
     ) -> Dict[str, Any]:
         """Stat a path; refresh also bypasses application metadata caches.
 
-        For regular LocalFS files, refresh uses read-only open + fstat and requires
-        read permission. It adds open/close overhead and depends on NFS/EFS mount
-        semantics; it does not guarantee an atomic metadata/content snapshot.
-        Other path types follow platform open semantics. S3 uses uncached metadata.
+        On non-Windows LocalFS, refresh uses read-only open + fstat, requiring read
+        permission and adding open/close overhead. Windows keeps path metadata.
+        Refresh depends on mount semantics and does not guarantee an atomic
+        metadata/content snapshot. S3 uses uncached metadata.
         """
         ctx = dict(_fs_ctx_or_default(path, fs_ctx))
         if bypass_cache or refresh:
