@@ -1231,4 +1231,20 @@ describe('five-layer policy and one editable Soul', () => {
       assert.ok(policy.includes('`level="l1"`'));
     }
   });
+
+  it('renders member timer rules only when timerPolicy is members and keeps owner_only default', () => {
+    const defaultPolicy = assembleConversationPolicy({ connectors: ['lark'] });
+    assert.match(defaultPolicy, /Timers run on the owner's behalf/);
+    assert.doesNotMatch(defaultPolicy, /Authenticated human chat members may also ask you to create/);
+
+    const memberPolicy = assembleConversationPolicy({
+      connectors: ['lark'],
+      timerPolicy: 'members',
+      timerMaxActivePerUser: 3,
+    });
+    assert.match(memberPolicy, /Authenticated human chat members may also ask you to create, list, or cancel their own timers for the current chat \(up to 3 active per member\)/);
+    assert.match(memberPolicy, /`openviking_write` carries out an undecided authenticated owner input in this turn/);
+    assert.match(memberPolicy, /When instance configuration enables member timers, SOUL may narrow/);
+    assert.doesNotMatch(memberPolicy, /\{\{TIMER_/);
+  });
 });

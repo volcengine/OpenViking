@@ -21,7 +21,7 @@ When a timer fires, SuperAgent wakes with the saved task description and decides
 | Rule | Details |
 | --- | --- |
 | **Schedules** | One-shot, fixed interval, daily, or specific weekdays. Conditions such as "workdays only" or "skip holidays" live in the task description and are evaluated on wake |
-| **Who can create** | Owner directly; requests from others trigger a private confirmation with the owner before creation |
+| **Who can create** | Owner directly by default (`timers.policy: "owner_only"`); requests from others trigger a private confirmation with the owner. Shared instances can opt in to `timers.policy: "members"` (with optional `maxActivePerUser`) so authenticated chat members can create, list, and cancel their own timers for the originating chat |
 | **View and cancel** | Ask in owner DM ("what timers are active?", "cancel the Thursday one") or manage them on the local console's Timers page |
 | **Persistence** | Stored in the instance's OpenViking (`timers-state.json`) by default, surviving reinstalls and machine moves |
 
