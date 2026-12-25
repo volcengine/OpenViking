@@ -600,6 +600,7 @@ export class PersonalAgentDaemon {
           if (card) return editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs });
         },
         isOwner: (event) => this.connectors.isOwner(event),
+        ownerId: (instance) => this.connectors.owner(instance)?.id,
         mentionTarget: (event) => this.connectors.mentionTarget(event),
         isStopping: () => this.shuttingDown,
       });
@@ -949,7 +950,9 @@ export class PersonalAgentDaemon {
     const level = file.defaultLevel();
     return {
       level,
+      ownerFollowupReview: file.ownerFollowupReview(),
       chats: [...config.chats].map(([chatId, entry]) => ({
+        ownerFollowupReview: entry.ownerFollowupReview,
         name: this.store.chatName(chatId) ?? chatId,
         level: entry.level ?? level, own: Boolean(entry.level),
       })),

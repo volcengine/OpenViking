@@ -193,3 +193,26 @@ test('keywordMatch finds keywords the way names are found', () => {
   assert.equal(keywordMatch('nothing relevant', ['OpenViking', '发版']), false);
   assert.equal(keywordMatch('anything', []), false);
 });
+
+test('owner follow-up review reloads independently of the wake level and falls back on invalid edits', (t) => {
+  const file = path.join(tempDir(t), 'listen.json');
+  const listen = new ListenFile({ file });
+  assert.equal(listen.ownerFollowupReview(), false);
+  assert.equal(listen.ownerFollowupReview('room'), false);
+  updateListenFile(file, (value) => Object.assign(value, {
+    '*': 'mention', ownerFollowupReview: false,
+    chats: { room: { ownerFollowupReview: true }, other: 'all' },
+  }));
+  assert.equal(listen.ownerFollowupReview('room'), true);
+  assert.equal(listen.ownerFollowupReview('other'), false);
+  assert.equal(listen.ownerFollowupReview('new'), false);
+  assert.equal(listen.level('room'), 'mention');
+  assert.equal(listen.level('other'), 'all');
+  assert.throws(() => parseListenConfig('{"chats":{"room":{"ownerFollowupReview":null}}}'), /ownerFollowupReview.*boolean/);
+  fs.writeFileSync(file, '{"ownerFollowupReview":"off"}');
+  assert.equal(listen.ownerFollowupReview('new'), false);
+  assert.match(listen.current().error, /ownerFollowupReview.*boolean/);
+  fs.writeFileSync(file, '{}');
+  assert.equal(listen.ownerFollowupReview('new'), false);
+  assert.equal(listen.current().error, null);
+});

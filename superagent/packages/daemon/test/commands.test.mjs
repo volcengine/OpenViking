@@ -644,6 +644,16 @@ describe('/status and listen', () => {
     return { run, file, since };
   }
 
+  it('shows the owner the follow-up review default and overrides in private only', async (t) => {
+    const { run } = daemonWith(t, { ownerFollowupReview: false, chats: { oc_release: { ownerFollowupReview: true } } });
+    const own = await run({ chatType: 'p2p', chatId: 'oc_dm', senderId: 'ou_owner' });
+    assert.match(own.text, /被 @ 后的跟进检查：关闭（默认）/);
+    assert.match(own.text, /发版群.*跟进检查开启/);
+    assert.match(JSON.stringify(own.card), /跟进检查开启/);
+    const group = await run({ chatType: 'group', chatId: 'oc_release', senderId: 'ou_owner' });
+    assert.doesNotMatch(group.text, /跟进检查/);
+  });
+
   it('shows the owner every configured chat, what was held, a broken file and the instances blind to @mentions', async (t) => {
     const { run, file, since } = daemonWith(t, { '*': 'mention', chats: { oc_release: 'all', oc_quiet: { keywords: ['x'] } } });
     const before = Date.now();

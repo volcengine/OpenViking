@@ -830,6 +830,140 @@ describe('agent tools', () => {
     assert.equal((await send('@Alex Ye，查询失败')).body, tag + ' @Alex Ye，查询失败');
   });
 
+  it('lets only the owner override or reset follow-up review without changing wake settings', async (t) => {
+    const { call, inbound, listenFile } = setup(t, { listen: true });
+    const chatId = 'oc_review12345678';
+    const other = inbound({ messageId: 'om_other', chatId });
+    const owner = inbound({ messageId: 'om_owner', chatId, senderId: OWNER.id });
+    const change = (value, options = {}) => call('listen_set', {
+      decision_id: owner.eventId, owner_followup_review: value, ...options,
+    });
+    await assert.rejects(change('off', { decision_id: other.eventId }), { code: 'not_owner' });
+    assert.equal((await change('off', { chat_id: '*', level: 'mention' })).data.owner_followup_review, false);
+    assert.equal((await change('on', { keywords: ['Release'] })).data.owner_followup_review, true);
+    assert.equal(listenFile.ownerFollowupReview('elsewhere'), false);
+    assert.equal((await change('default')).data.owner_followup_review, false);
+    assert.equal((await change('on', { chat_id: '*' })).data.owner_followup_review, true);
+    assert.equal((await change('default', { chat_id: '*' })).data.owner_followup_review, false);
+    assert.deepEqual(JSON.parse(fs.readFileSync(listenFile.path, 'utf8')),
+      { '*': 'mention', chats: { [chatId]: { keywords: ['Release'] } } });
+  });
+
+  it('uses the current review switch at delivery, independently of when the @ arrived', async (t) => {
+    const { call, inbound, store, connectors, listenFile } = setup(t, { listen: true });
+    const ask = inbound({ messageId: 'om_ask', mentions: [{ id: OWNER.id, key: '@_user_1', name: 'Boss' }] });
+    store.ingest(chatEvent({ chatType: 'group', messageId: 'om_reply', senderId: OWNER.id, content: 'Done' }),
+      null, Date.now(), { listen: 'held' });
+    const notify = () => call('notify_owner', { decision_id: ask.eventId, markdown: 'Update' });
+    fs.writeFileSync(listenFile.path, JSON.stringify({ ownerFollowupReview: false, chats: { 'oc-chat': { ownerFollowupReview: true } } }));
+    await assert.rejects(notify(), { code: 'owner_followup' });
+    fs.writeFileSync(listenFile.path, '{"ownerFollowupReview":false}');
+    await notify();
+    assert.equal(connectors.calls.length, 1);
+  });
+
+  for (const listen of [true, false]) it(`keeps private notices unchanged without an opt-in (listen file support: ${listen})`, async (t) => {
+    const { call, inbound, store, connectors } = setup(t, { listen });
+    const ask = inbound({ messageId: 'om_default', mentions: [{ id: OWNER.id, key: '@_user_1', name: 'Boss' }] });
+    store.ingest(chatEvent({ chatType: 'group', messageId: 'om_reply', senderId: OWNER.id, content: 'Done' }),
+      null, Date.now(), { listen: 'held' });
+    await call('notify_owner', { decision_id: ask.eventId, markdown: 'Update' });
+    assert.equal(connectors.calls.length, 1);
+  });
+
+  function withReview(t, options = {}) {
+    const fixture = setup(t, { ...options, listen: true });
+    fs.writeFileSync(fixture.listenFile.path, '{"ownerFollowupReview":true}');
+    return fixture;
+  }
+
+  it('checks the latest owner follow-up just before reserving a private notification', async (t) => {
+    let next = 'I already replied';
+    const { store, call, connectors, inbound } = withReview(t, { beforeFinalFreshnessCheck: () => {
+      if (!next) return;
+      store.ingest(chatEvent({ chatType: 'group', messageId: next === 'I already replied' ? 'om_first' : 'om_second', senderId: OWNER.id,
+        content: next }), null, Date.now(), { listen: 'held' });
+      next = null;
+    } });
+    const ask = inbound({ messageId: 'om_asked', mentions: [{ id: OWNER.id, key: '@_user_1', name: 'Boss' }] });
+    const notify = (owner_update) => call('notify_owner', { decision_id: ask.eventId, markdown: 'Verified new finding',
+      ...(owner_update ? { owner_update } : {}) });
+    const review = async (token, match) => {
+      let update;
+      await assert.rejects(notify(token), (err) => {
+        assert.equal(err.code, 'owner_followup');
+        assert.match(err.detail, match);
+        update = err.detail.match(/owner_update=([a-f0-9]{12})/)[1];
+        return true;
+      });
+      assert.equal(connectors.calls.length, 0);
+      assert.deepEqual(store.stats().outbox, {});
+      assert.equal(store.decisionOutcome(ask.seq), null);
+      return update;
+    };
+    const first = await review(null, /I already replied/);
+    next = 'Something else';
+    const latest = await review(first, /Something else/);
+    assert.notEqual(first, latest);
+    // The latest line is unchanged, but the context being acknowledged is not.
+    store.ingest(chatEvent({ chatType: 'group', messageId: 'rc_first', parentId: 'om_first',
+      kind: 'message.recalled', messageType: 'recall' }), null, Date.now(), { listen: 'held' });
+    const afterRecall = await review(latest, /Something else/);
+    assert.notEqual(afterRecall, latest);
+    await notify(afterRecall);
+    assert.equal(connectors.calls.length, 1);
+    assert.equal(store.decisionOutcome(ask.seq), 'delivered');
+  });
+
+  it('leaves the original @ decidable as silent after owner review', async (t) => {
+    const { store, call, connectors, inbound } = withReview(t);
+    const ask = inbound({ messageId: 'om_asked', mentions: [{ id: OWNER.id, key: '@_user_1', name: 'Boss' }] });
+    store.ingest(chatEvent({ chatType: 'group', messageId: 'om_answer', senderId: OWNER.id, content: 'Done' }),
+      null, Date.now(), { listen: 'held' });
+    await assert.rejects(call('notify_owner', { decision_id: ask.eventId, markdown: 'Recap' }), { code: 'owner_followup' });
+    await call('stay_silent', { decision_id: ask.eventId });
+    assert.equal(store.decisionOutcome(ask.seq), 'silent');
+    assert.equal(connectors.calls.length, 0);
+  });
+
+  it('does not block unhandled @s, other scopes, a direct bot @ or a mixed @', async (t) => {
+    const { call, store, inbound, connectors } = withReview(t);
+    const owner = { id: OWNER.id, key: '@_user_1', name: 'Boss' };
+    const bot = { id: 'ou_bot12345678', key: '@_user_2', name: 'Vika' };
+    connectors.mentionTarget = (event) => event.mentions.some((m) => m.id === bot.id)
+      ? (event.mentions.length > 1 ? 'mixed' : 'me') : 'other';
+    for (const [i, mentions] of [[owner], [bot], [owner, bot]].entries()) {
+      const ask = inbound({ messageId: 'om_ask' + i, mentions });
+      const held = (fields) => store.ingest(chatEvent({ chatType: 'group', senderId: OWNER.id, ...fields }),
+        null, Date.now(), { listen: 'held' });
+      held({ messageId: 'om_thread' + i, threadId: 'omt_other' });
+      held({ messageId: 'om_else' + i, chatId: 'oc_other' });
+      held({ messageId: 'om_other' + i, senderId: 'ou_other', senderName: 'Boss' });
+      if (i > 0) held({ messageId: 'om_reply' + i });
+      await call('notify_owner', { decision_id: ask.eventId, markdown: 'New status ' + i });
+    }
+    assert.equal(connectors.calls.length, 3);
+  });
+
+  it('checks the original @ when a later line is the fence, omitting withdrawn text', async (t) => {
+    const { call, store, inbound } = withReview(t);
+    const ask = inbound({ messageId: 'om_origin', mentions: [{ id: OWNER.id, key: '@_user_1', name: 'Boss' }] });
+    const held = (fields) => store.ingest(chatEvent({ chatType: 'group', senderId: OWNER.id, ...fields }),
+      null, Date.now(), { listen: 'held' });
+    held({ messageId: 'om_a', content: 'withdrawn' });
+    held({ messageId: 'rc_a', parentId: 'om_a', kind: 'message.recalled', eventId: 'recall:a', messageType: 'recall' });
+    held({ messageId: 'om_b', content: 'original text' });
+    held({ messageId: 'om_b', kind: 'message.edited', eventId: 'edit:b', content: 'updated text' });
+    const latest = inbound({ messageId: 'om_later' });
+    await assert.rejects(call('notify_owner', { decision_id: latest.eventId, response_to_id: ask.eventId, markdown: 'Recap' }),
+      (err) => {
+        assert.equal(err.code, 'owner_followup');
+        assert.match(err.detail, /updated text/);
+        assert.doesNotMatch(err.detail, /withdrawn|original text/);
+        return true;
+      });
+  });
+
   it('re-checks freshness and authority after an awaited mention lookup', async (t) => {
     let finishLookup = null;
     const roster = { resolveNames: (_chatId, names) => new Promise((resolve) => {

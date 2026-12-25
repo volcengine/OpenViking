@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { lookupMemberName, sanitizeMemberName } from './roster.mjs';
+import { opaqueRef } from './logger.mjs';
 import { normalizeEvent } from './event.mjs';
 import { isCompactTools } from './actions/tools.mjs';
 
@@ -308,6 +309,7 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   const undecidedTag = authenticated?.undecided ? ' undecided=1' : '';
   // The sender is the owner this connector reported at check.
   const ownerTag = authenticated?.owner ? ' owner=1' : '';
+  const ownerMentionTag = authenticated?.ownerMention ? ' owner_mentioned=1' : '';
   const replyTo = authenticated?.replyTo;
   // A quoted message Core has stored shows how it begins, whoever wrote it. One
   // Core never saw shows its full id, escaped like message_id=, so the model can match
@@ -330,7 +332,7 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
     + (['recall', 'reaction'].includes(message.messageType) ? ` target=${metadataTag(message.parentId)}` : '')
     + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}`
     + `${userIdTag(message.source, message.senderType, message.senderId)}${ownerTag}`
-    + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${mentionedUserIdsTag(message)}`
+    + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${ownerMentionTag}${mentionedUserIdsTag(message)}`
     + `${idleTag}${undecidedTag}] ${renderInboundContent(message)}`;
   const edit = larkEditNotice(message);
   return edit ? `${edit} ${line}` : line;
@@ -388,6 +390,24 @@ function contextBlock(store, event, inboundSeq, { isOwner = () => false, canList
 function clipped(text) {
   const chars = [...oneLine(text).trim()];
   return chars.length > CONTEXT_CHARS ? `${chars.slice(0, CONTEXT_CHARS).join('')}…` : chars.join('');
+}
+
+// null means review is inapplicable. An eligible @ still gets a marker in
+// the input when there is no follow-up yet. Bind the acknowledgment to the
+// @ and the full visible set, since an earlier line may be recalled.
+export function ownerFollowup(store, event, ownerId, mention) {
+  if (!ownerId || event.chatType !== 'group' || event.kind !== 'message.created'
+    || mention === 'me' || mention === 'mixed' || event.senderId === ownerId
+    || !event.mentions.some((m) => m.id === ownerId)) return null;
+  const rows = store.ownerFollowups(event.scopeKey, event.seq, ownerId);
+  if (!rows.length) return { text: '', update: null };
+  const update = opaqueRef(JSON.stringify([event.scopeKey, event.seq, rows.map((row) => row.seq)]));
+  const lines = rows.map((row) => {
+    const reply = row.parentId ? ` reply_to=${metadataTag(row.parentId)}` : '';
+    return `- ${isoMinute(row.createTimeMs)} owner=1${reply}: ${clipped(quotedContent(row))}`;
+  });
+  const text = [`[daemon context after message_id=${metadataTag(event.messageId)} owner_update=${update}: recent owner messages, context only]`, ...lines].join('\n');
+  return { text, update };
 }
 
 function contextLine(store, item, isOwner) {

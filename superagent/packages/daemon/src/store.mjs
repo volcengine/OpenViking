@@ -1541,6 +1541,19 @@ export class Store {
         AND kind NOT IN ('message.edited', 'message.task_edited')`).all(instance, messageId);
   }
 
+  // Same connector, tenant, chat and thread. A held line can inform a private
+  // notification without becoming a decision or invalidating ordinary replies.
+  ownerFollowups(scopeKey, seq, ownerId) {
+    return this.db.prepare(`SELECT e.* FROM connector_events e
+      WHERE e.scope_key = ? AND e.seq > ? AND e.status = 'DONE' AND e.listen IS NOT NULL
+        AND e.sender_type = 'user' AND e.sender_id = ? AND e.kind IN ('message.created', 'message.edited')
+        AND NOT EXISTS (SELECT 1 FROM connector_events later
+          WHERE later.scope_key = e.scope_key AND later.seq > e.seq AND later.status = 'DONE'
+            AND ((later.kind = 'message.recalled' AND COALESCE(later.parent_id, later.message_id) = e.message_id)
+              OR (later.kind = 'message.edited' AND later.message_id = e.message_id)))
+      ORDER BY e.seq DESC LIMIT 5`).all(scopeKey, seq, ownerId).reverse().map(rowToInbound);
+  }
+
   // The newest accepted inbound received after seq in that scope, if any. Core
   // receive order, never provider timestamps.
   // Reactions and revisions routed inside a task do not supersede chat
