@@ -263,19 +263,39 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
 
 
 def to_markers(text: str, sources: dict[int, Source]) -> str:
-    """Return the page with its source links written as markers.
+    """Return the page with numbered source citations written as short markers.
 
-    A link to a known source becomes the marker of that source, so a worker that merges
-    pages copies short markers instead of long URIs. Links to other targets stay as written.
+    Only numbered links such as ``[1](viking://...)`` become markers so Skills that write
+    human-readable links like ``[Title](viking://...)`` keep their link text untouched.
     """
     by_uri = {source.uri: source for source in sources.values()}
-    link = re.compile(r"\[([^\]\n]*)\]\((viking://[^)\r\n]+)\)")
 
     def replace(match: re.Match) -> str:
         source = by_uri.get(match.group(2).rstrip(".,;:"))
         return marker(source.number) if source else match.group(0)
 
-    return link.sub(replace, text)
+    return _NUMBERED_LINK.sub(replace, text)
+
+
+def compress_draft(text: str, sources: dict[int, Source]) -> str:
+    """Compress numbered citations in a draft body and drop its Sources list only when used.
+
+    Drafts that do not use numbered citations or ``[[sN]]`` markers in their body—including
+    drafts whose only ``viking://`` links live inside a Sources section—are returned intact.
+    """
+    body, tail = _split_conflict_tail(text)
+    cleaned_body, _, _ = _extract_sources_section(body)
+    compressed_body = to_markers(cleaned_body, sources)
+    compressed_tail = to_markers(tail, sources) if tail else ""
+    if (
+        compressed_body == cleaned_body
+        and not MARKER.search(cleaned_body)
+        and not MARKER.search(tail)
+    ):
+        return text
+    if compressed_tail:
+        return (compressed_body + "\n\n" if compressed_body else "") + compressed_tail
+    return compressed_body + "\n" if compressed_body else ""
 
 
 __all__ = [
@@ -286,6 +306,7 @@ __all__ = [
     "Source",
     "cited_numbers",
     "cited_uris",
+    "compress_draft",
     "link_targets",
     "marker",
     "resolve",

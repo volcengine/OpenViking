@@ -1,6 +1,7 @@
 """Prepare safe Markdown writes from the selected completed stage."""
 
 import asyncio
+import json
 import posixpath
 import re
 from urllib.parse import unquote
@@ -35,6 +36,8 @@ _PROTECTED_BLOCK = re.compile(
     r"(<!--\s*CONFLICTS_CONTENT\b.*?-->|```.*?```|`[^`\r\n]+`)",
     re.DOTALL,
 )
+_CONFLICT_BLOCK = re.compile(r"^(<!--\s*CONFLICTS_CONTENT\b)(.*?)(-->)$", re.DOTALL)
+_JSON_WS = re.compile(r"[ \t\r\n]*")
 
 
 def _rejection(uri, draft):
@@ -117,16 +120,66 @@ def _named_page(path: str, target: str, known_by_key: dict[str, str]) -> str | N
     return None
 
 
-async def relink_documents(runtime, documents) -> None:
-    """Point miscounted relative links at their actual page paths across the final Wiki."""
+def _rewrite_conflict_links(block: str, replace) -> str:
+    """Apply relative link rewriting to string fields inside a CONFLICTS_CONTENT block."""
+    match = _CONFLICT_BLOCK.match(block)
+    if match is None:
+        return block
+    prefix, payload, suffix = match.groups()
+    start = _JSON_WS.match(payload).end()
+    if start == len(payload):
+        return block
+    decoder = json.JSONDecoder()
+    records = []
+    changed = False
+    position = start
+    last_end = start
+    while position < len(payload):
+        try:
+            record, end = decoder.raw_decode(payload, position)
+        except ValueError:
+            return block
+        raw = payload[position:end]
+        if isinstance(record, dict):
+            updated = {}
+            record_changed = False
+            for key, value in record.items():
+                if isinstance(value, str):
+                    text = _PAGE_LINK.sub(replace, value)
+                    if text != value:
+                        record_changed = True
+                    updated[key] = text
+                else:
+                    updated[key] = value
+            if record_changed:
+                raw = json.dumps(updated, ensure_ascii=False)
+                changed = True
+        records.append(raw)
+        last_end = end
+        position = _JSON_WS.match(payload, end).end()
+        if position == len(payload):
+            break
+        if payload[position] != ",":
+            return block
+        position = _JSON_WS.match(payload, position + 1).end()
+        if position == len(payload):
+            return block
+    if not changed:
+        return block
+    return prefix + payload[:start] + ",\n".join(records) + payload[last_end:] + suffix
+
+
+async def relink_documents(runtime, documents) -> dict[str, str]:
+    """Point miscounted relative links at their actual page paths without mutating drafts on disk."""
     if not documents or getattr(runtime, "skill_target", False):
-        return
+        return {}
     known_by_key: dict[str, str] = {}
     for uri in (getattr(runtime, "existing_target_uris", None) or {}).values():
         if rel := relative_uri_path(runtime.target, uri):
             known_by_key[output_path_key(rel)] = rel
     for doc in documents:
         known_by_key[output_path_key(doc.path)] = doc.path
+    overrides: dict[str, str] = {}
     relinked = []
     broken = []
     sandbox = runtime.files.sandbox
@@ -134,10 +187,11 @@ async def relink_documents(runtime, documents) -> None:
         text = (await sandbox.read_file_bytes(document.workspace_path)).decode("utf-8")
         parts = _PROTECTED_BLOCK.split(text)
 
-        def rewrite(match, path=document.path) -> str:
+        def rewrite(match, path=document.path, *, record_broken=True) -> str:
             page = _named_page(path, match.group(1), known_by_key)
             if page is None:
-                broken.append(f"{path} -> {match.group(1)}")
+                if record_broken:
+                    broken.append(f"{path} -> {match.group(1)}")
                 return match.group(0)
             target = posixpath.relpath(page, posixpath.dirname(path)) + (match.group(2) or "")
             if target == match.group(1) + (match.group(2) or ""):
@@ -146,11 +200,17 @@ async def relink_documents(runtime, documents) -> None:
                 return f"](<{target}>)"
             return f"]({target})"
 
+        def rewrite_conflict(match, path=document.path) -> str:
+            return rewrite(match, path=path, record_broken=False)
+
         for index in range(0, len(parts), 2):
             parts[index] = _PAGE_LINK.sub(rewrite, parts[index])
+        for index in range(1, len(parts), 2):
+            if parts[index].startswith("<!--"):
+                parts[index] = _rewrite_conflict_links(parts[index], rewrite_conflict)
         updated = "".join(parts)
         if updated != text:
-            await sandbox.write_file(document.workspace_path, updated)
+            overrides[document.workspace_path] = updated
             relinked.append(document.path)
     if relinked:
         logger.info("Links pointed at their pages in: {}", ", ".join(sorted(relinked)))
@@ -159,9 +219,10 @@ async def relink_documents(runtime, documents) -> None:
         warnings = getattr(runtime, "warnings", None)
         if warnings is not None:
             warnings.append("Unresolved relative Markdown links: " + ", ".join(unique_broken[:10]))
+    return overrides
 
 
-async def add_root_index(runtime, documents):
+async def add_root_index(runtime, documents, overrides: dict[str, str] | None = None):
     """Return the documents followed by the root index, written once from every page.
 
     Pages are grouped by directory when the output uses subdirectories, otherwise by their
@@ -169,7 +230,10 @@ async def add_root_index(runtime, documents):
     """
     pages = {}
     for document in documents:
-        draft = await runtime.files.sandbox.read_file_bytes(document.workspace_path)
+        if overrides and document.workspace_path in overrides:
+            draft = overrides[document.workspace_path].encode("utf-8")
+        else:
+            draft = await runtime.files.sandbox.read_file_bytes(document.workspace_path)
         entry = _page_entry(runtime.target, document.path, draft)
         if entry is not None:
             pages[document.path] = entry
@@ -193,7 +257,7 @@ async def add_root_index(runtime, documents):
     ]
 
 
-async def run(runtime, documents):
+async def run(runtime, documents, overrides: dict[str, str] | None = None):
     """Prepare writes while preserving edits and deletions of acknowledged, reused drafts."""
     bundle = RenderedBundle()
     contents = {}
@@ -204,9 +268,14 @@ async def run(runtime, documents):
         if key in seen_paths:
             raise ValueError(f"Multiple output writers claim {path}")
         seen_paths.add(key)
-        content = normalize_resource_markdown(
-            (await runtime.files.sandbox.read_file_bytes(document.workspace_path)).decode("utf-8")
+        raw_text = (
+            overrides[document.workspace_path]
+            if overrides and document.workspace_path in overrides
+            else (await runtime.files.sandbox.read_file_bytes(document.workspace_path)).decode(
+                "utf-8"
+            )
         )
+        content = normalize_resource_markdown(raw_text)
         draft = content.encode("utf-8")
         if not path.lower().endswith(".md") or not content.strip():
             raise ValueError(f"Output must be nonempty UTF-8 Markdown: {path}")

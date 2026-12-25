@@ -780,7 +780,7 @@ class Pipeline:
                 await self.existing_target_paths()
             if proposal is None:
                 if self.skill_target:
-                    strategy = CompileStrategy(routing_mode="independent")
+                    strategy = CompileStrategy(routing_mode="all")
                 else:
                     context = {
                         "skill": self.skill,
@@ -847,14 +847,14 @@ class Pipeline:
                         self.warnings.append(
                             "Partial output; unfinished jobs: " + self.failures[0][:500]
                         )
+                    overrides = await finalize_op.relink_documents(self, inputs)
                     if self.writes_root_index:
                         # A worker that wrote the index anyway keeps it out of publication,
                         # whether the plan reserved it or a second worker's copy proved it.
                         inputs = self.without_root_index(inputs)
-                        inputs = await finalize_op.add_root_index(self, inputs)
-                    await finalize_op.relink_documents(self, inputs)
+                        inputs = await finalize_op.add_root_index(self, inputs, overrides=overrides)
                     self.artifacts = inputs
-                    result = await finalize_op.run(self, inputs)
+                    result = await finalize_op.run(self, inputs, overrides=overrides)
                     self.noop = (
                         not inputs
                         and not self.failures

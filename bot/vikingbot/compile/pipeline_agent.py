@@ -439,11 +439,9 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     for index, (document, draft) in enumerate(zip(documents, drafts, strict=True)):
         path = f"inputs/{index}.md"
         if sources is not None:
-            # Compress known source links to short markers; only strip Sources when compressed
-            # so Skills that maintain their own non-viking Sources section keep it intact.
-            compressed = citations.to_markers(draft, sources)
-            if compressed != draft:
-                draft = citations.strip_sources_section(compressed)
+            # Compress numbered citations to short markers; non-marker Skills and drafts whose
+            # only links live inside a Sources section are passed through untouched.
+            draft = citations.compress_draft(draft, sources)
         await sandbox.write_file(f"{root}/{path}", draft)
         assignment["documents"].append(
             {

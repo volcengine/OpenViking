@@ -28,7 +28,7 @@ from vikingbot.compile.models import (
 )
 from vikingbot.compile.ops import finalize
 from vikingbot.compile.ops import reduce as reduce_op
-from vikingbot.compile.ops.shuffle import Shuffle
+from vikingbot.compile.ops.shuffle import Shuffle, top_candidates_with_scores
 from vikingbot.compile.page_plan import SourcePlan, TopicCluster
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.pipeline_agent import (
@@ -187,6 +187,11 @@ def test_plan_selects_optional_routing_and_validates_strategy():
     for mode, has_content, ops, against in (("independent", False, ["map", "finalize"], False), ("semantic", False, ["map", "shuffle", "reduce", "finalize"], False), ("all", True, ["map", "shuffle", "reduce", "finalize"], True)):
         nodes = build_nodes(proposal_from_strategy(CompileStrategy(routing_mode=mode), shard_count=2, target_has_content=has_content, skill_target=False))
         assert [n.op for n in nodes] == ops and all(n.against_target is against for n in nodes if n.op == "shuffle")
+    for shards, has_content, ops, against in ((1, False, ["map", "finalize"], False), (2, False, ["map", "shuffle", "reduce", "finalize"], False), (1, True, ["map", "shuffle", "reduce", "finalize"], True)):
+        prop = proposal_from_strategy(CompileStrategy(routing_mode="all"), shard_count=shards, target_has_content=has_content, skill_target=True)
+        nodes = build_nodes(prop)
+        assert [n.op for n in nodes] == ops and (prop.contract.routing is None or prop.contract.routing.mode == "all")
+        assert all(n.against_target is against for n in nodes if n.op == "shuffle")
     for fn in (lambda: Transform(instructions="x", output="records"), lambda: PlanProposal(contract=contract(), consolidate=True), lambda: CompileStrategy(summary_paths=["index.md"])):
         with pytest.raises(ValidationError):
             fn()
@@ -1412,10 +1417,12 @@ def _load_script(name: str):
 def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monkeypatch):
     a, b = "viking://resources/a.md", "viking://resources/b.md"
     draft = f'# T\n\nX [1]({a}).\n\n## Sources\n\n1. [A]({a})\n\n<!-- CONFLICTS_CONTENT\n{{"state":"unfixed"}}\n-->\n'
-    stripped = citations.strip_sources_section(
-        citations.to_markers(draft, {1: citations.Source(1, a, "A")})
-    )
-    assert "[[s1]]" in stripped and "CONFLICTS_CONTENT" in stripped
+    stripped = citations.compress_draft(draft, {1: citations.Source(1, a, "A")})
+    assert "[[s1]]" in stripped and "## Sources" not in stripped and "CONFLICTS_CONTENT" in stripped
+    readable = f"# T\n\nSee [Readable Title]({a}).\n\n## Sources\n\n- [Readable Title]({a})\n"
+    assert citations.compress_draft(readable, {1: citations.Source(1, a, "A")}) == readable
+    sources_only = f"# T\n\nPlain summary.\n\n## Sources\n\n1. [A]({a})\n"
+    assert citations.compress_draft(sources_only, {1: citations.Source(1, a, "A")}) == sources_only
 
     inc = f'# T\n\nOld [1]({a}). New [[s1]].\n\n## Sources\n\n1. [A]({a})\n\n<!-- CONFLICTS_CONTENT\n{{"reason":"[[s1]]"}}\n-->\n'
     out = citations.resolve(inc, {1: citations.Source(1, b, "B")})
@@ -1505,11 +1512,24 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
 @pytest.mark.asyncio
 async def test_custom_paths_relink_and_worker_rollback(pipeline):
     sb = pipeline.files.sandbox
-    for rel, text in (("d1/d2/a.md", "---\ntype: custom\n---\n\n# A\n\n[B](../d1/d2/b.md) [中](../架构/认证.md) [X](../z.md)\n`[B](../d1/d2/b.md)`\n"), ("d1/d2/b.md", "# B\n"), ("架构/认证.md", "# 认证\n")):
+    a_text = (
+        "---\ntype: custom\n---\n\n# A\n\n[B](../d1/d2/b.md) [中](../架构/认证.md) [X](../z.md)\n"
+        "`[B](../d1/d2/b.md)`\n\n<!-- CONFLICTS_CONTENT\n"
+        '{"state":"unfixed","match_text":"[B](../d1/d2/b.md) [中](../架构/认证.md) [X](../z.md)"}\n-->\n'
+    )
+    for rel, text in (("d1/d2/a.md", a_text), ("d1/d2/b.md", "# B\n"), ("架构/认证.md", "# 认证\n")):
         await sb.write_file(f"out-r/{rel}", text)
-    await finalize.relink_documents(pipeline, [Document(p, f"out-r/{p}") for p in ("d1/d2/a.md", "d1/d2/b.md", "架构/认证.md")])
-    out = await sb.read_file("out-r/d1/d2/a.md")
-    assert "[B](b.md) [中](../../架构/认证.md) [X](../z.md)" in out and "`[B](../d1/d2/b.md)`" in out and any("d1/d2/a.md -> ../z.md" in w for w in pipeline.warnings)
+    docs = [Document(p, f"out-r/{p}") for p in ("d1/d2/a.md", "d1/d2/b.md", "架构/认证.md")]
+    overrides = await finalize.relink_documents(pipeline, docs)
+    out = overrides["out-r/d1/d2/a.md"]
+    assert "[B](b.md) [中](../../架构/认证.md) [X](../z.md)" in out and "`[B](../d1/d2/b.md)`" in out
+    assert '"match_text": "[B](b.md) [中](../../架构/认证.md) [X](../z.md)"' in out
+    assert await sb.read_file("out-r/d1/d2/a.md") == a_text
+    assert any("d1/d2/a.md -> ../z.md" in w for w in pipeline.warnings)
+    bundle = await finalize.run(pipeline, docs, overrides=overrides)
+    assert any(uri.endswith("/d1/d2/a.md") for uri in bundle.created)
+    idxs, scores = top_candidates_with_scores([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]], k=2)
+    assert idxs[0] == [1, 2] and scores[0][0] > 0.99 and abs(scores[0][1]) < 1e-5
     ctx = ToolContext(session_key=pipeline.session_key, sandbox_manager=pipeline.loop.sandbox_manager)
     w = StoredPageTool(WriteFileTool(), sb, pipeline.target, sources={1: citations.Source(1, "viking://resources/a.md", "A")}, warnings=pipeline.warnings)
     with pytest.raises(ValueError):

@@ -34,16 +34,6 @@ def _draft_shard(workspace_path: str) -> str | None:
     return workspace_path.rsplit("/output/", 1)[0] if "/output/" in workspace_path else None
 
 
-def _cosine_similarity(left: Sequence[float], right: Sequence[float]) -> float:
-    """Return cosine similarity between two dense vectors, or 0.0 if degenerate."""
-    dot = sum(a * b for a, b in zip(left, right, strict=True))
-    norm_l = math.sqrt(sum(a * a for a in left))
-    norm_r = math.sqrt(sum(b * b for b in right))
-    if not norm_l or not norm_r:
-        return 0.0
-    return dot / (norm_l * norm_r)
-
-
 def _forced_cliques(count: int, groups: list[list[int]]) -> list[tuple[int, int]]:
     """Return all pairwise edges for connected components of forced-identical drafts.
 
@@ -125,28 +115,29 @@ def text_candidates(texts, stop, k: int = 5):
     return result
 
 
-def top_candidates(
+def top_candidates_with_scores(
     vectors: Sequence[Sequence[float]], k: int = 5, stop: Event | None = None
-) -> list[list[int]]:
-    """Compute top-k cosine candidates in 64x256 blocks, never an N by N matrix.
+) -> tuple[list[list[int]], list[list[float]]]:
+    """Compute top-k cosine candidates and scores in 64x256 blocks, never an N by N matrix.
 
     Similarity ranks candidates only; links for joint processing are selected separately.
     Vector validation applies independently of
     collection size; cancellation is checked between processing blocks.
     """
     if not vectors:
-        return []
+        return [], []
     try:
         import numpy as np
     except ImportError:
-        # The stdlib path keeps only each row's top-k candidates.
+        # The stdlib path keeps only each row's top-k candidates and their cosine scores.
         rows = []
         for vector in vectors:
             norm = math.sqrt(sum(x * x for x in vector))
             if not norm or not math.isfinite(norm) or len(vector) != len(vectors[0]):
                 raise ValueError("Invalid dense embedding vectors")
             rows.append([x / norm for x in vector])
-        result = []
+        indices_out: list[list[int]] = []
+        scores_out: list[list[float]] = []
         for i, row in enumerate(rows):
             if stop and stop.is_set():
                 raise ValueError("Similarity calculation cancelled")
@@ -155,8 +146,10 @@ def top_candidates(
                 for j, other in enumerate(rows)
                 if i != j
             )
-            result.append([-j for _, j in heapq.nlargest(k, pairs)])
-        return result
+            top = heapq.nlargest(k, pairs)
+            indices_out.append([-j for _, j in top])
+            scores_out.append([float(score) for score, _ in top])
+        return indices_out, scores_out
     try:
         matrix = np.asarray(vectors, dtype=np.float32)
     except ValueError as exc:
@@ -169,7 +162,8 @@ def top_candidates(
     matrix /= norms
     size = len(matrix)
     k = min(k, max(0, size - 1))
-    result = []
+    indices_out = []
+    scores_out = []
     for start in range(0, size, 64):
         if stop and stop.is_set():
             raise ValueError("Similarity calculation cancelled")
@@ -185,8 +179,16 @@ def top_candidates(
             selected = np.argsort(-values, axis=1, kind="stable")[:, :k]
             best = np.take_along_axis(values, selected, axis=1)
             indices = np.take_along_axis(candidates, selected, axis=1)
-        result.extend(indices.tolist())
-    return result
+        indices_out.extend(indices.tolist())
+        scores_out.extend(best.tolist())
+    return indices_out, scores_out
+
+
+def top_candidates(
+    vectors: Sequence[Sequence[float]], k: int = 5, stop: Event | None = None
+) -> list[list[int]]:
+    """Compute top-k cosine candidate indices in 64x256 blocks, never an N by N matrix."""
+    return top_candidates_with_scores(vectors, k, stop)[0]
 
 
 def group_related_documents(keys, links):
@@ -432,13 +434,13 @@ class Shuffle:
             return [Group(digest(sorted(by_id))[:24], documents)]
 
         stop = Event()
-        vectors: list[array] | None = None
+        raw_scores: list[list[float]] | None = None
         used_text_fallback = False
         try:
             try:
                 vectors = await self.vectors(texts)
-                raw_neighbours = await asyncio.to_thread(
-                    top_candidates, vectors, RAW_CANDIDATE_K, stop
+                raw_neighbours, raw_scores = await asyncio.to_thread(
+                    top_candidates_with_scores, vectors, RAW_CANDIDATE_K, stop
                 )
             except Exception:
                 if asyncio.current_task().cancelling():
@@ -456,14 +458,19 @@ class Shuffle:
         # Exclude same-shard siblings and already-forced same-path/same-title pairs from
         # semantic candidates: a single Map worker already decided how to split its own shard,
         # and forced_links unconditionally merges same-path/same-title drafts.
-        neighbours = [
-            [
-                j
-                for j in row
-                if (shards[i] is None or shards[j] != shards[i]) and (i, j) not in forced_edge_set
-            ][:5]
-            for i, row in enumerate(raw_neighbours)
-        ]
+        neighbours: list[list[int]] = []
+        pair_scores: dict[tuple[int, int], float] = {}
+        for i, row in enumerate(raw_neighbours):
+            kept: list[int] = []
+            scores_row = raw_scores[i] if raw_scores is not None else ()
+            for pos, j in enumerate(row):
+                if (shards[i] is None or shards[j] != shards[i]) and (i, j) not in forced_edge_set:
+                    kept.append(j)
+                    if raw_scores is not None:
+                        pair_scores[(i, j)] = scores_row[pos]
+                    if len(kept) >= 5:
+                        break
+            neighbours.append(kept)
 
         # For split clusters, inject cross-shard peers first so same-shard siblings do not
         # crowd out drafts from other shards.
@@ -487,15 +494,10 @@ class Shuffle:
         # route only split-cluster drafts and cross-shard pairs with high semantic similarity.
         if source_plan is not None and not node.against_target and not used_text_fallback:
             high_sim_indices: set[int] = set()
-            if vectors is not None:
-                for i, row in enumerate(neighbours):
-                    for j in row:
-                        if (
-                            _cosine_similarity(vectors[i], vectors[j])
-                            >= CROSS_SHARD_ROUTE_SIMILARITY
-                        ):
-                            high_sim_indices.add(i)
-                            high_sim_indices.add(j)
+            for (i, j), score in pair_scores.items():
+                if score >= CROSS_SHARD_ROUTE_SIMILARITY:
+                    high_sim_indices.add(i)
+                    high_sim_indices.add(j)
             routable_set = split_member_indices | high_sim_indices
             for i in routable_set:
                 neighbours[i] = [j for j in neighbours[i] if j in routable_set]

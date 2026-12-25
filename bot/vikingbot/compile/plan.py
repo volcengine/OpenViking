@@ -173,14 +173,17 @@ def proposal_from_strategy(
 ) -> PlanProposal:
     """Build a PlanProposal from a structured CompileStrategy and runtime facts."""
     if skill_target:
+        consolidate = shard_count > 1 or target_has_content
         return PlanProposal(
             contract=Contract(
                 extract=Transform(instructions=DEFAULT_MAP_INSTRUCTIONS),
+                reduce=Transform(instructions=DEFAULT_REDUCE_INSTRUCTIONS) if consolidate else None,
+                routing=Routing(mode="all") if consolidate else None,
                 output_format="files",
                 root_index=False,
             ),
-            consolidate=False,
-            against_target=False,
+            consolidate=consolidate,
+            against_target=target_has_content and consolidate,
         )
     consolidate = (shard_count > 1 or target_has_content) and strategy.routing_mode != "independent"
     routing = (
