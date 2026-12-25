@@ -494,17 +494,19 @@ def wm_recover_ops_from_raw(raw_str: str) -> Dict[str, Any]:
     # Tolerate truncated array (no closing ']').
     append_re = re.compile(
         rf'"({names_alt})"\s*:\s*\{{\s*"op"\s*:\s*"APPEND"\s*,\s*"items"\s*:\s*\['
-        rf"([\s\S]*?)(?:\]|$)",
     )
-    item_re = re.compile(r'"((?:[^"\\]|\\.)*)"', re.DOTALL)
+    # Consume complete strings before looking for the array end. A ']' inside
+    # a Markdown link or a status tag belongs to the item.
+    item_re = re.compile(r'\]|"((?:[^"\\]|\\.)*)"', re.DOTALL)
     for m in append_re.finditer(raw_str):
         header = m.group(1)
         if header in ops:
             continue
-        items_raw = m.group(2)
         items: List[str] = []
-        for im in item_re.finditer(items_raw):
+        for im in item_re.finditer(raw_str, m.end()):
             captured = im.group(1)
+            if captured is None:
+                break
             try:
                 items.append(json.loads('"' + captured + '"'))
             except Exception:
