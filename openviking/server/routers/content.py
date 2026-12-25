@@ -227,7 +227,7 @@ async def abstract(
     uri: str = Query(..., description="File or directory Viking URI"),
     _ctx: RequestContext = Depends(get_request_context),
 ):
-    """Read a directory's L0 summary or a file's stored index abstract."""
+    """Read a directory's L0 abstract or the abstract stored in a file's L2 index record."""
     service = get_service()
     uri = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
@@ -244,10 +244,10 @@ async def abstract(
 
 @router.get("/overview")
 async def overview(
-    uri: str = Query(..., description="Viking URI"),
+    uri: str = Query(..., description="File or directory Viking URI"),
     _ctx: RequestContext = Depends(get_request_context),
 ):
-    """Read L1 overview."""
+    """Read the L1 overview of a directory or a file's parent directory."""
     service = get_service()
     uri = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
