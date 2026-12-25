@@ -114,7 +114,7 @@ export function readChats(agent, { now = Date.now() } = {}) {
         SELECT connector_instance, MAX(${EVENT_AT}) AS last_at,
                SUM(CASE WHEN ${EVENT_AT} >= ? THEN 1 ELSE 0 END) AS week
         FROM connector_events
-        WHERE source = 'email' AND kind IN ('email.received', 'email.list')
+        WHERE chat_id IS NULL AND source = 'email' AND kind IN ('email.received', 'email.list')
           AND connector_instance IN (${marks(mailboxes)})
         GROUP BY connector_instance`, now - WEEK_MS, ...mailboxes);
       for (const row of mail) {

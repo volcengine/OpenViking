@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
+import { settingsChannels } from '../console/settings-channels.js';
 import { DEFAULT_CONSOLE_PORT, consoleAccess, createConsoleServer } from '../src/console/server.mjs';
 import { createLarkReader } from '../src/console/lark.mjs';
 import { createService } from '../src/console/service.mjs';
@@ -212,6 +213,10 @@ test('mailbox health and recent mail use connector instance IDs without creating
       mail.run('email-work', 'email.list', null, NOW - 1000);
       mail.run('email-work', 'email.received', old, NOW);
       mail.run('email-news', 'email.received', old, old);
+      // A chat-backed event must not inflate the mailbox count or last activity.
+      db.prepare(`INSERT INTO connector_events
+        (source, connector_instance, kind, content, chat_id, create_time_ms, received_at_ms)
+        VALUES ('email', 'email-work', 'email.received', '', 'chat-1', ?, ?)`).run(NOW, NOW);
       mail.run('email-idle', 'message.reaction', NOW, NOW);
     } finally {
       db.close();
@@ -227,6 +232,17 @@ test('mailbox health and recent mail use connector instance IDs without creating
       ]);
       assert.equal(body.connectors.find((item) => item.id === 'email-news').error, 'IMAP unavailable');
     }
+    const { body: runtime } = await get('/api/instances/alpha/runtime');
+    const { body: status } = await get('/api/instances/alpha/status');
+    const { primary, others } = settingsChannels(runtime, status);
+    assert.equal(primary.id, 'lark');
+    assert.deepEqual(others.map(({ id, state }) => [id, state]), [
+      ['email-work', 'connected'], ['email-news', 'restarting'], ['email-idle', 'unknown'],
+    ]);
+    const offline = { id: 'email-work', state: 'offline' };
+    assert.deepEqual(settingsChannels(runtime, { connectors: [primary, offline] }).others, [offline]);
+    assert.deepEqual(settingsChannels(runtime, null).others, [{ id: 'email' }]);
+    assert.equal((await get('/settings-channels.js')).status, 200);
     const { body: { sources, chats } } = await get('/api/instances/alpha/chats');
     assert.equal(chats.some((chat) => chat.source?.startsWith('email')), false);
     assert.equal(sources.lark.week, 5);

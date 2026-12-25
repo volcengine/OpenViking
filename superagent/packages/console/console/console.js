@@ -28,6 +28,7 @@ import { AVATAR_DECODE_WAIT_MS, AVATAR_WAIT_MS, createAvatarCache, waitBriefly }
 // Everything is built with DOM calls; no server text is ever parsed as HTML.
 
 import { ConsoleError, createConsoleClient } from './client.js';
+import { settingsChannels } from './settings-channels.js';
 import { workerProfilePanel } from './worker-profiles.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
@@ -2500,8 +2501,7 @@ async function renderSettings(seq) {
   const workerBase = statusData?.worker ?? data.worker;
   const basics = data.basics;
   const unread = h('span', { class: 'muted' }, t("暂无数据"));
-  const connectorById = new Map((statusData?.connectors ?? []).map((item) => [item.id, item]));
-  const primary = connectorById.get(data.channel) ?? null;
+  const { primary, others } = settingsChannels(data, statusData);
   const conn = ov.status === 'fulfilled' ? OV_CONNECTION[ov.value.state] ?? [t("未知"), '', ''] : null;
   const soul = { openviking: t("Soul 存于 OpenViking"), file: t("Soul 存于本地文件"), default: t("默认 Soul") }[basics.soul.kind];
   const card = (title, link, ...rows) => h('section', { class: 'panel settings-card' },
@@ -2572,7 +2572,6 @@ async function renderSettings(seq) {
       h('div', { class: 'worker-cell' }, h('span', {}, t("推理档位")), effortInline(worker, t("CLI 默认"))));
   }
 
-  const otherChannels = data.connectors.filter((id) => id !== data.channel);
   const ovSourceLabel = basics.ov === 'local' ? t("本机") : basics.ov === 'remote' ? t("远程") : null;
   const memoryAndChannels = card(t("记忆与消息渠道"),
     h('div', { class: 'panel-head-links' },
@@ -2583,13 +2582,11 @@ async function renderSettings(seq) {
       conn ? h('span', { class: `chip ${conn[1]}`, title: conn[2] }, conn[0]) : unread)),
     kvRow(t("主渠道"), h('span', { class: 'inline-value' },
       channelInline(data.channel, CHANNEL_LABELS[data.channel] ?? data.channel),
-      primary ? connectorChip(primary) : unread)),
-    ...otherChannels.map((id, index) => {
-      const item = connectorById.get(id);
-      return kvRow(index === 0 ? t("其他渠道") : '', h('span', { class: 'inline-value' },
-        channelInline(id, CHANNEL_LABELS[id] ?? id),
-        item ? connectorChip(item) : null));
-    }));
+      primary?.state ? connectorChip(primary) : unread)),
+    ...others.map((item, index) =>
+      kvRow(index === 0 ? t("其他渠道") : '', h('span', { class: 'inline-value' },
+        channelInline(channelType(item.id), channelLabel(item.id)),
+        item.state ? connectorChip(item) : null))));
 
   show(
     pageHead(t("实例设置"), [], h('a', { class: 'btn', href: '#/setup' }, t("修改实例")), { badge: `${basics.displayName} · ${basics.id}` }),
