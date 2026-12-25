@@ -5,6 +5,7 @@
 
 import { downloadBases } from "../bundle.mjs";
 import { DEFAULT_MARKETPLACE_NAME, LEGACY_MARKETPLACE_NAME, PLUGIN_NAME, VERSION_FLOORS } from "../catalog.mjs";
+import { planRemoval } from "../steps/uninstall.mjs";
 import {
   STATUSLINE_LAUNCHER, UnsafePathError, powershellArg, renderClaudeStatusline, statuslineLauncherPath,
 } from "../../lib/install/registrations.mjs";
@@ -110,6 +111,11 @@ export function isOwnStatusline(command, { windows = false } = {}) {
   return windows && target.replaceAll("\\", "/").endsWith(`/agent-integrations/claude-code/${STATUSLINE_LAUNCHER}`);
 }
 
+/** On Windows the POSIX `node -e` form (settings carried over from another machine) is ours too. */
+function isOurStatusline(ctx, command) {
+  return command === posixStatuslineCommand(pluginId(ctx.platform)) || isOwnStatusline(command, { windows: ctx.platform.isWindows });
+}
+
 export function withoutLegacyHooks(settings) {
   for (const [event, groups] of Object.entries(settings.hooks || {})) {
     if (!Array.isArray(groups)) continue;
@@ -130,6 +136,7 @@ function claudeFiles(ctx, sel) {
     configDir,
     settings: sel.paths.settings || path.join(configDir, "settings.json"),
     known: sel.paths.knownMarketplaces || path.join(configDir, "plugins", "known_marketplaces.json"),
+    plugins: sel.paths.installedPlugins || path.join(configDir, "plugins", "installed_plugins.json"),
     // `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`.
     userConfig: path.join(ctx.platform.getEnv("CLAUDE_CONFIG_DIR") || ctx.platform.home, ".claude.json"),
     launcher: statuslineLauncherPath({ os: "win32", ovHome: ctx.paths.ovHome }),
@@ -174,6 +181,14 @@ async function legacyLeftovers(ctx, sel) {
   const server = (readJsonLoose(ctx, files.userConfig).mcpServers || {}).openviking;
   if (JSON.stringify(server || {}).includes("claude-code-memory-plugin/servers/mcp-proxy.mjs")) out.add("mcp");
   return out;
+}
+
+function legacyLines(ctx, sel, leftovers) {
+  const lines = [];
+  if (leftovers.has("plugin")) lines.push(`${ctx.t("Removes the old marketplace", "移除旧 marketplace")} ${LEGACY_MARKETPLACE_NAME} (${sel.bin} plugin marketplace remove)`);
+  if (leftovers.has("mcp")) lines.push(`${ctx.t("Removes the old MCP server", "移除旧 MCP 服务")} openviking (${sel.bin} mcp remove -s user)`);
+  if (leftovers.has("hooks")) lines.push(`${ctx.platform.shortPath(claudeFiles(ctx, sel).settings)} (${ctx.t("removes the old OpenViking hooks", "移除旧的 OpenViking hook")})`);
+  return lines;
 }
 
 async function removeLegacy(ctx, sel) {
@@ -289,9 +304,7 @@ async function chooseStatusline(ctx, sel) {
     state.refreshLauncher = ctx.platform.isWindows;
     return;
   }
-  // On Windows the POSIX `node -e` form (settings carried over from another machine) is ours too.
-  const posixForm = ctx.platform.isWindows && existing === posixStatuslineCommand(pluginId(ctx.platform));
-  if (ctx.options.statusline === "yes" || posixForm || isOwnStatusline(existing, { windows: ctx.platform.isWindows })) {
+  if (ctx.options.statusline === "yes" || isOurStatusline(ctx, existing)) {
     writeUnlessUnsafe(ctx, sel, wanted);
     return;
   }
@@ -360,6 +373,60 @@ function registerStatusline(ctx, sel) {
   }
 }
 
+/** Native: from Claude Code's own files, so a claude that is missing or broken does not read as "not installed". */
+async function isRegistered(ctx, sel) {
+  const id = pluginId(ctx.platform);
+  if (isNativeClaudeBin(ctx.platform, sel.bin)) {
+    const { known, plugins } = claudeFiles(ctx, sel);
+    return (ctx.readText(plugins) ?? "").includes(`"${id}"`)
+      || Boolean(marketplaceSourceFromKnown(ctx.readText(known) ?? "", marketplaceName(ctx.platform)));
+  }
+  const list = await ctx.runCli(sel.bin, ["plugin", "list"], { readOnly: true });
+  // A command that cannot answer may still have it: the uninstall reports it instead of passing it over.
+  return !ok(list) || list.stdout.includes(id) || Boolean(await currentSource(ctx, sel));
+}
+
+/** Drops the status line and the marketplace auto-update entry from a settings.json value; whether there was one. */
+function dropOwnSettings(ctx, settings) {
+  const name = marketplaceName(ctx.platform);
+  const statusline = isOurStatusline(ctx, settings.statusLine?.command);
+  const marketplace = Boolean(settings.extraKnownMarketplaces?.[name]);
+  if (statusline) delete settings.statusLine;
+  if (marketplace) delete settings.extraKnownMarketplaces[name];
+  return statusline || marketplace;
+}
+
+function hasOwnSettings(ctx, sel) {
+  return isNativeClaudeBin(ctx.platform, sel.bin) && dropOwnSettings(ctx, readJsonLoose(ctx, claudeFiles(ctx, sel).settings));
+}
+
+async function isInstalled(ctx, sel) {
+  return await isRegistered(ctx, sel) || hasOwnSettings(ctx, sel) || (await legacyLeftovers(ctx, sel)).size > 0;
+}
+
+function uninstallArgs(ctx) {
+  return [["plugin", "uninstall", pluginId(ctx.platform)], ["plugin", "marketplace", "remove", marketplaceName(ctx.platform)]];
+}
+
+/** `steps` (argv lists of sel.bin) as one line to paste; PowerShell 5.1 has no `&&`. */
+function cliLine(ctx, sel, steps) {
+  const command = commandForUser(ctx, sel.bin);
+  return steps.map((args) => `${command} ${args.join(" ")}`).join(ctx.platform.isWindows ? "; " : " && ");
+}
+
+/** The uninstall() result once the CLI has run, or could not: `left` when the plugin is still there, `steps` null when they would not remove all of it. */
+export function uninstallResult(ctx, sel, left, steps) {
+  const { t } = ctx;
+  if (!left) {
+    ctx.info(t(`Removed the OpenViking context plugin from ${sel.label}; restart it to finish.`, `已从 ${sel.label} 移除 OpenViking 上下文插件，重启后生效。`));
+    return { status: "done" };
+  }
+  ctx.error(ctx.hasCli(sel.bin)
+    ? t(`${sel.bin} did not remove the OpenViking context plugin.`, `${sel.bin} 未能移除 OpenViking 上下文插件。`)
+    : t(`${sel.bin} was not found, so its OpenViking context plugin could not be removed.`, `未找到 ${sel.bin}，无法移除其中的 OpenViking 上下文插件。`));
+  return steps ? { status: "failed", manual: cliLine(ctx, sel, steps) } : { status: "failed" };
+}
+
 export function bundleDisplay(ctx) {
   const root = ctx.bundle?.plannedRoot || ctx.bundle?.root || ctx.paths.bundleDir;
   return ctx.platform.shortPath(root);
@@ -383,11 +450,8 @@ export default {
       lines.push(`${sel.bin} plugin marketplace add/update ${bundle}`);
     }
     lines.push(`${sel.bin} plugin install/update ${id}`);
-    const leftovers = await legacyLeftovers(ctx, sel);
+    lines.push(...legacyLines(ctx, sel, await legacyLeftovers(ctx, sel)));
     const { settings, launcher } = claudeFiles(ctx, sel);
-    if (leftovers.has("plugin")) lines.push(`${ctx.t("Removes the old marketplace", "移除旧 marketplace")} ${LEGACY_MARKETPLACE_NAME} (${sel.bin} plugin marketplace remove)`);
-    if (leftovers.has("mcp")) lines.push(`${ctx.t("Removes the old MCP server", "移除旧 MCP 服务")} openviking (${sel.bin} mcp remove -s user)`);
-    if (leftovers.has("hooks")) lines.push(`${ctx.platform.shortPath(settings)} (${ctx.t("removes the old OpenViking hooks", "移除旧的 OpenViking hook")})`);
     const status = statuslineState(ctx);
     if (isNativeClaudeBin(ctx.platform, sel.bin)) {
       lines.push(status.write
@@ -438,9 +502,32 @@ export default {
     return { status: "done" };
   },
 
-  /** Claude Code is uninstalled through its own CLI; next steps print how. */
-  async uninstall() {
-    return { status: "skipped" };
+  installed: isInstalled,
+
+  async planUninstall(ctx, sel) {
+    planRemoval(ctx, sel, {
+      edited: hasOwnSettings(ctx, sel) ? [claudeFiles(ctx, sel).settings] : [],
+      deleted: isNativeClaudeBin(ctx.platform, sel.bin) ? [ctx.paths.integration("claude-code")] : [],
+      commands: [
+        ...(await isRegistered(ctx, sel) ? uninstallArgs(ctx).map((args) => `${sel.bin} ${args.join(" ")}`) : []),
+        ...legacyLines(ctx, sel, await legacyLeftovers(ctx, sel)),
+      ],
+    });
+  },
+
+  async uninstall(ctx, sel) {
+    if (!(await isInstalled(ctx, sel))) return { status: "skipped" };
+    await removeLegacy(ctx, sel);
+    if (await isRegistered(ctx, sel)) {
+      for (const args of uninstallArgs(ctx)) await ctx.runCli(sel.bin, args, ECHO);
+    }
+    // Read after the CLI, which drops its own entries from settings.json.
+    if (hasOwnSettings(ctx, sel)) {
+      ctx.editJson(claudeFiles(ctx, sel).settings, (settings) => { dropOwnSettings(ctx, settings); }, { backup: "stamp" });
+    }
+    // The Windows status line launcher.
+    if (isNativeClaudeBin(ctx.platform, sel.bin)) ctx.remove(ctx.paths.integration("claude-code"));
+    return uninstallResult(ctx, sel, await isInstalled(ctx, sel), (await legacyLeftovers(ctx, sel)).size ? null : uninstallArgs(ctx));
   },
 
   async validate(ctx, sel) {
@@ -458,11 +545,8 @@ export default {
   },
 
   async nextSteps(ctx, sel) {
-    // --uninstall only needs the command, so it does not probe the CLI.
-    if (!ctx.hasCli(sel.bin) || (!ctx.options.uninstall && !(await hasPluginSubcommand(ctx, sel.bin)))) return null;
-    const id = pluginId(ctx.platform);
+    if (!ctx.hasCli(sel.bin) || !(await hasPluginSubcommand(ctx, sel.bin))) return null;
     const automatic = (ctx.state.claudeUrlBins || []).includes(sel.bin);
-    const command = commandForUser(ctx, sel.bin);
     return {
       harness: "claude",
       title: sel.label,
@@ -471,8 +555,6 @@ export default {
         ? ctx.t("automatic; Claude Code checks in the background and loads a new version after a restart", "自动；Claude Code 在后台检查，重启后加载新版本")
         : ctx.t("re-run this installer", "重新运行本安装脚本"),
       verify: ctx.t("run /openviking-memory:ov in a session", "在会话中运行 /openviking-memory:ov"),
-      uninstall: [`${command} plugin uninstall ${id}`, `${command} plugin marketplace remove ${marketplaceName(ctx.platform)}`]
-        .join(ctx.platform.isWindows ? "; " : " && "),
     };
   },
 

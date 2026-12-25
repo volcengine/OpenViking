@@ -80,4 +80,6 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
+To uninstall, run the same installer with `--uninstall` (`curl -fsSL https://openviking.ai/install | bash -s -- --uninstall`): it preselects the agents that have OpenViking installed, lists what it will remove, and asks before removing it. Each agent's page has the command that runs without prompts.
+
 On Windows (Beta), it runs in the PowerShell that ships with Windows—without WSL or Git for Windows—and offers to install Node.js 22+ if missing. Prefer a desktop UI for managing workspaces, agents, and live recall traces? See [OpenViking Desktop](openviking-desktop.md).
