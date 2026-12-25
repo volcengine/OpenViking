@@ -5,8 +5,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional
+
+from openviking.models.model_error import ModelError, ModelErrorKind
 
 
 def _convert_content_for_responses(content: Any) -> Any:
@@ -149,7 +152,34 @@ def _item_get(obj: Any, key: str, default: Any = None) -> Any:
     return default if value is None else value
 
 
-def _build_chat_completion_like_response(final_response: Any, model: str) -> Any:
+def _chat_usage(response: Any) -> SimpleNamespace | None:
+    usage = _item_get(response, "usage")
+    prompt = _item_get(usage, "input_tokens")
+    completion = _item_get(usage, "output_tokens")
+    total = _item_get(usage, "total_tokens")
+    if prompt is None and completion is None and total is None:
+        return None
+    return SimpleNamespace(prompt_tokens=prompt, completion_tokens=completion, total_tokens=total)
+
+
+class CodexStreamError(ModelError):
+    """A stream failure can still carry measured token usage."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        kind: ModelErrorKind = ModelErrorKind.UNKNOWN,
+        code: str | None = None,
+        usage: SimpleNamespace | None = None,
+    ):
+        super().__init__(kind, message, provider="openai-codex", code=code)
+        self.usage = usage
+
+
+def _build_chat_completion_like_response(
+    final_response: Any, model: str, *, truncated: bool = False
+) -> Any:
     text_parts: List[str] = []
     tool_calls: List[Any] = []
     for item in getattr(final_response, "output", []) or []:
@@ -159,7 +189,7 @@ def _build_chat_completion_like_response(final_response: Any, model: str) -> Any
                 if _item_get(part, "type") in {"output_text", "text"}:
                     text_parts.append(str(_item_get(part, "text", "")))
             continue
-        if item_type == "function_call":
+        if item_type == "function_call" and not truncated:
             tool_calls.append(
                 SimpleNamespace(
                     id=_item_get(item, "call_id", ""),
@@ -170,14 +200,6 @@ def _build_chat_completion_like_response(final_response: Any, model: str) -> Any
                     ),
                 )
             )
-    usage_raw = getattr(final_response, "usage", None)
-    usage = None
-    if usage_raw is not None:
-        usage = SimpleNamespace(
-            prompt_tokens=getattr(usage_raw, "input_tokens", 0),
-            completion_tokens=getattr(usage_raw, "output_tokens", 0),
-            total_tokens=getattr(usage_raw, "total_tokens", 0),
-        )
     message = SimpleNamespace(
         role="assistant",
         content="".join(text_parts).strip() or None,
@@ -186,12 +208,12 @@ def _build_chat_completion_like_response(final_response: Any, model: str) -> Any
     choice = SimpleNamespace(
         index=0,
         message=message,
-        finish_reason="tool_calls" if tool_calls else "stop",
+        finish_reason="tool_calls" if tool_calls else ("length" if truncated else "stop"),
     )
     return SimpleNamespace(
         choices=[choice],
         model=model,
-        usage=usage,
+        usage=_chat_usage(final_response),
     )
 
 
@@ -232,10 +254,12 @@ class CodexCompletionsAdapter:
         client_factory: Callable[[], Any],
         model: str,
         auth_retry_client_factory: Optional[Callable[[], Any]] = None,
+        on_stream_error: Callable[[CodexStreamError, float], None] | None = None,
     ):
         self._client_factory = client_factory
         self._model = model
         self._auth_retry_client_factory = auth_retry_client_factory
+        self._on_stream_error = on_stream_error
 
     def _create_response(self, **kwargs) -> Any:
         client = self._client_factory()
@@ -268,7 +292,8 @@ class CodexCompletionsAdapter:
         collected_output_items: List[Any] = []
         collected_text_deltas: List[str] = []
         has_function_calls = False
-        completed_response = None
+        truncated = False
+        started = time.perf_counter()
         try:
             stream = client.responses.create(**response_kwargs, stream=True)
         except Exception as exc:
@@ -295,19 +320,48 @@ class CodexCompletionsAdapter:
                 if "function_call" in event_type:
                     has_function_calls = True
                     continue
+                terminal_response = getattr(event, "response", None)
                 if event_type == "response.completed":
-                    completed_response = getattr(event, "response", None)
+                    break
+                if event_type not in {"response.failed", "response.incomplete", "error"}:
+                    continue
+
+                details = _item_get(terminal_response, "incomplete_details")
+                reason = _item_get(details, "reason")
+                if event_type == "response.incomplete" and reason == "max_output_tokens":
+                    truncated = True
+                    break
+
+                error = _item_get(terminal_response, "error", event)
+                kind = ModelErrorKind.UNKNOWN
+                if reason == "content_filter":
+                    kind = ModelErrorKind.CONTENT_SAFETY
+                raise CodexStreamError(
+                    f"Codex stream ended with {event_type}",
+                    kind=kind,
+                    code=reason or _item_get(error, "code"),
+                    usage=_chat_usage(terminal_response) or _chat_usage(event),
+                )
+            else:
+                raise CodexStreamError(
+                    "Codex stream ended before response.completed",
+                    kind=ModelErrorKind.TRANSIENT_NETWORK_ERROR,
+                )
+        except CodexStreamError as exc:
+            if self._on_stream_error is not None:
+                self._on_stream_error(exc, time.perf_counter() - started)
+            raise
         finally:
             close = getattr(stream, "close", None)
             if callable(close):
                 close()
         final_response = _build_final_response_from_stream_events(
-            completed_response,
+            terminal_response,
             collected_output_items,
             collected_text_deltas,
             has_function_calls,
         )
-        return _build_chat_completion_like_response(final_response, model)
+        return _build_chat_completion_like_response(final_response, model, truncated=truncated)
 
     def create(self, **kwargs) -> Any:
         if kwargs.get("stream"):
