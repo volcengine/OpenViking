@@ -14,8 +14,8 @@ import { parseUniqueJson } from './unique-json.mjs';
 
 export const LISTEN_LEVELS = Object.freeze(['mention', 'smart', 'all']);
 
-const KEYS = new Set(['*', 'names', 'keywords', 'chats']);
-const CHAT_KEYS = new Set(['level', 'keywords', 'focus']);
+const KEYS = new Set(['*', 'names', 'keywords', 'chats', 'ownerFollowupReview']);
+const CHAT_KEYS = new Set(['level', 'keywords', 'focus', 'ownerFollowupReview']);
 const FILE_BYTES = 256 * 1024;
 const label = (key) => JSON.stringify(String(key).slice(0, 60));
 
@@ -39,8 +39,14 @@ function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function reviewSetting(value, where = '') {
+  if (value === undefined) return {};
+  if (typeof value !== 'boolean') throw new Error(`listen.json ${where}ownerFollowupReview must be a boolean`);
+  return { ownerFollowupReview: value };
+}
+
 // Normalized form: `default` is the `"*"` level or null when unset, `chats` maps a Core chat id to
-// `{ level, keywords, focus }` with `level` and `focus` null when unset.
+// `{ level, keywords, focus, ownerFollowupReview? }` with `level` and `focus` null when unset.
 export function parseListenConfig(text, { judge = false } = {}) {
   let value;
   try { value = parseUniqueJson(text); } catch (error) {
@@ -58,17 +64,19 @@ export function parseListenConfig(text, { judge = false } = {}) {
       chats.set(id, Object.freeze({ level: level(entry, where, judge), keywords: Object.freeze([]), focus: null }));
       continue;
     }
-    if (!isObject(entry)) throw new Error(`listen.json ${where} must be a level or an object with level, keywords and focus`);
+    if (!isObject(entry)) throw new Error(`listen.json ${where} must be a level or an object with level, keywords, focus or ownerFollowupReview`);
     for (const key of Object.keys(entry)) if (!CHAT_KEYS.has(key)) throw new Error(`listen.json ${where} key ${label(key)} is unknown`);
     if (entry.focus !== undefined && typeof entry.focus !== 'string') throw new Error(`listen.json ${where}.focus must be text`);
     chats.set(id, Object.freeze({
       level: entry.level === undefined ? null : level(entry.level, `${where}.level`, judge),
       keywords: words(entry.keywords, `${where}.keywords`),
       focus: entry.focus?.trim() || null,
+      ...reviewSetting(entry.ownerFollowupReview, `${where}.`),
     }));
   }
   return Object.freeze({
     default: value['*'] === undefined ? null : level(value['*'], '"*"', judge),
+    ...reviewSetting(value.ownerFollowupReview),
     names: words(value.names, 'names'),
     keywords: words(value.keywords, 'keywords'),
     chats,
@@ -119,6 +127,11 @@ export class ListenFile {
 
   level(chatId) {
     return this.current().config.chats.get(chatId)?.level ?? this.defaultLevel();
+  }
+
+  ownerFollowupReview(chatId) {
+    const { config } = this.current();
+    return config.chats.get(chatId)?.ownerFollowupReview ?? config.ownerFollowupReview ?? false;
   }
 
   // Global keywords plus the chat's own.

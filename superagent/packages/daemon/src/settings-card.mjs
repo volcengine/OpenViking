@@ -357,9 +357,13 @@ export function listenStatusRows(listen) {
   if (!listen) return [];
   if (!listen.chats) return [['本群叫醒它', listenLabel(listen.level)]];
   return [
+    ...(listen.ownerFollowupReview === undefined ? [] : [
+      ['被 @ 后的跟进检查', listen.ownerFollowupReview ? '开启（默认）' : '关闭（默认）'],
+    ]),
     ['群里叫醒它', `${listenLabel(listen.level)}（默认）`],
     ...(listen.chats.length ? [['单独设置的群', listen.chats
-      .map((chat) => `${chat.name} ${listenLabel(chat.level)}${chat.own ? '' : '（默认）'}`).join(' · ')]] : []),
+      .map((chat) => `${chat.name} ${listenLabel(chat.level)}${chat.own ? '' : '（默认）'}`
+        + (chat.ownerFollowupReview === undefined ? '' : ` 跟进检查${chat.ownerFollowupReview ? '开启' : '关闭'}`)).join(' · ')]] : []),
     ['近 24 小时压下', `${listen.held} 条（只作上下文）`],
     ...(listen.error ? [['listen.json', `有错误，仍用上一份：${listen.error}`]] : []),
     ...(listen.judge ? [['判定后端', `${listen.judge.api} · ${listen.judge.model}`]] : []),
