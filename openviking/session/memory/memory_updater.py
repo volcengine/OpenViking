@@ -2400,6 +2400,17 @@ class MemoryUpdater:
                         source_stat.get("size"),
                         actor_user_id=ctx.user.user_id if ctx and ctx.user else None,
                     )
+                    if getattr(ingest_options, "metadata", None) is not None:
+                        from openviking.core.index_metadata import serialize_index_metadata
+                        from openviking.utils.embedding_utils import _apply_description_update
+
+                        _apply_description_update(
+                            embedding_msg,
+                            serialize_index_metadata(ingest_options.metadata),
+                            external_mode=IngestOptions.vector_search_tag_mode(
+                                ingest_options.metadata_mode
+                            ),
+                        )
                     if getattr(ingest_options, "search_tags", None) is not None:
                         embedding_msg.context_data["search_tags"] = list(ingest_options.search_tags)
                         embedding_msg.context_data["_upsert_options"] = {

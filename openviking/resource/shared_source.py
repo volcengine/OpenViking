@@ -151,6 +151,9 @@ async def materialize_shared_source(
 
     meta = dict(shared.meta)
     meta["_cleanup_path"] = str(local_root)
+    meta["source_kind"] = "upload"
+    if shared.original_filename:
+        meta.setdefault("original_filename", shared.original_filename)
     return LocalResource(
         path=local_path,
         source_type=SourceType.LOCAL,

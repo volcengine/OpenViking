@@ -1532,7 +1532,13 @@ class ContentWriteCoordinator:
         recursive: bool,
         is_noop: bool,
         apply_store: Callable[
-            [Any, Optional[str], Optional[list[int]], Optional[list[tuple[str, Any]]]],
+            [
+                Any,
+                Optional[str],
+                Optional[list[int]],
+                Optional[list[tuple[str, Any]]],
+                Optional[Dict[str, Exception]],
+            ],
             Awaitable[list[Dict[str, Any]]],
         ],
         build_ok: Callable[[str, list[str], int, str], Dict[str, Any]],
@@ -1645,17 +1651,19 @@ class ContentWriteCoordinator:
                     flat_items.append((item_uri, is_dir, root_uri, vec_uri, levels))
 
             if flat_items:
+                batch_errors: dict[str, Exception] = {}
                 try:
                     store = self._require_tag_store()
                     if len(flat_items) == 1:
                         _, _, _, vec_uri, levels = flat_items[0]
-                        updated_records = await apply_store(store, vec_uri, levels, None)
+                        updated_records = await apply_store(store, vec_uri, levels, None, None)
                     else:
                         updated_records = await apply_store(
                             store,
                             None,
                             None,
                             [(vec_uri, levels) for _, _, _, vec_uri, levels in flat_items],
+                            batch_errors,
                         )
                 except Exception as exc:
                     for item_uri, _, _, _, _ in flat_items:
@@ -1666,6 +1674,9 @@ class ContentWriteCoordinator:
                         if record.get("uri"):
                             records_by_uri[str(record["uri"])].append(record)
                     for item_uri, is_dir, root_uri, vec_uri, levels in flat_items:
+                        if vec_uri in batch_errors:
+                            _fail(item_uri, batch_errors[vec_uri])
+                            continue
                         matched = [
                             str(r["uri"])
                             for r in records_by_uri.get(vec_uri, [])
@@ -1692,6 +1703,7 @@ class ContentWriteCoordinator:
                         dir_uri.rstrip("/"),
                         None,
                         [(str(t["uri"]), t.get("levels")) for t in dir_targets],
+                        None,
                     )
                     applied = [str(r["uri"]) for r in updated_records if r.get("uri")]
                     matched_set = set(applied)
@@ -1748,7 +1760,7 @@ class ContentWriteCoordinator:
             attr_name="tags",
             recursive=recursive,
             is_noop=(mode == "replace" and not normalized_tags),
-            apply_store=lambda store, uri, levels, batch: store.update_search_tags(
+            apply_store=lambda store, uri, levels, batch, _errors: store.update_search_tags(
                 uri,
                 normalized_tags,
                 mode=storage_mode,
@@ -1811,13 +1823,14 @@ class ContentWriteCoordinator:
             attr_name="metadata",
             recursive=recursive,
             is_noop=is_noop,
-            apply_store=lambda store, uri, levels, batch: store.update_index_metadata(
+            apply_store=lambda store, uri, levels, batch, errors: store.update_index_metadata(
                 uri,
                 normalized_metadata,
                 mode=storage_mode,
                 ctx=ctx,
                 **({"levels": levels} if levels is not None else {}),
                 **({"targets": batch} if batch is not None else {}),
+                **({"errors_by_uri": errors} if errors is not None else {}),
             ),
             build_ok=lambda uri, updated, skipped, root: {
                 "uri": uri,

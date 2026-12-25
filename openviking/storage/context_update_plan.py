@@ -245,7 +245,7 @@ class SemanticPlan:
     vectorize: bool = True
     file_vector_source: FileVectorSource = FileVectorSource.CONTENT
     ingest_options: IngestOptions = field(default_factory=IngestOptions)
-    source_metadata: Mapping[str, str] | None = None
+    source_metadata: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "root_uri", VikingURI(self.root_uri).uri.rstrip("/"))
@@ -815,7 +815,7 @@ def build_context_update_plan(
     is_code_repo: bool,
     account_id: str,
     ingest_options: IngestOptions | Mapping[str, Any] | None = None,
-    source_metadata: Mapping[str, str] | None = None,
+    source_metadata: Mapping[str, Any] | None = None,
     closure: tuple[set[str], set[str], set[str]] | None = None,
     input_only_paths: frozenset[str] = frozenset(),
 ) -> ContextUpdatePlan:
@@ -1117,7 +1117,7 @@ def build_rfv_context_update_plan(
     snapshot: Any,
     context_type: str,
     account_id: str,
-    source_metadata: Mapping[str, str] | None = None,
+    source_metadata: Mapping[str, Any] | None = None,
 ) -> tuple[Any, ContextUpdatePlan]:
     """Compile an R/F/V maintenance snapshot without inventing content writes."""
     from openviking.storage.resource_rfv import resolve_rfv_state
@@ -1251,7 +1251,7 @@ async def build_context_update_plan_from_snapshot(
     root_preexisting: bool,
     artifact_paths: Mapping[str, str] | None = None,
     ingest_options: Any = None,
-    source_metadata: Mapping[str, str] | None = None,
+    source_metadata: Mapping[str, Any] | None = None,
     root_is_file: bool = False,
 ) -> tuple[Any, ContextUpdatePlan]:
     """Resolve RNFV facts, hydrate the minimal closure, and build one plan."""

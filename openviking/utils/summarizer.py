@@ -69,6 +69,7 @@ class Summarizer:
         file_abstract: str = "",
         file_vector_action: str = "",
         generation_trigger: str = "semantic_refresh",
+        source: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Queue file semantics and any subsequent directory maintenance."""
         parent = VikingURI(file_uri).parent
@@ -90,6 +91,7 @@ class Summarizer:
             skip_vectorization=skip_vectorization,
             ingest_options=ingest_options,
             generation_trigger=generation_trigger,
+            **({"source": source} if source is not None else {}),
         )
         return result
 
@@ -102,6 +104,7 @@ class Summarizer:
         skip_vectorization: bool = False,
         ingest_options: IngestOptions | None = None,
         generation_trigger: str = "semantic_refresh",
+        source: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Queue file semantics in one message per direct parent."""
         grouped: dict[str, list[FileRefreshRequest]] = defaultdict(list)
@@ -146,6 +149,7 @@ class Summarizer:
                 },
                 generation_trigger=generation_trigger,
                 ingest_options=ingest_options,
+                **({"source": source} if source is not None else {}),
                 file_md5s={change.file_uri: change.md5 for change in parent_changes if change.md5}
                 or None,
                 file_abstracts={

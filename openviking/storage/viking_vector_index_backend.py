@@ -2036,6 +2036,7 @@ class VikingVectorIndexBackend:
         ctx: RequestContext,
         transform: Callable[[Dict[str, Any]], Optional[Dict[str, Any]]],
         error_message: str,
+        errors_by_uri: Optional[Dict[str, Exception]] = None,
     ) -> List[Dict[str, Any]]:
         record_ids = await self._resolve_scalar_update_record_ids(
             uri, levels=levels, targets=targets, ctx=ctx
@@ -2047,13 +2048,28 @@ class VikingVectorIndexBackend:
             str(record["id"]): record for record in full_records if record.get("id") is not None
         }
         updated_records: List[Dict[str, Any]] = []
+        failed_uris: set[str] = set()
         for record_id_str in record_ids:
             full_record = full_records_by_id.get(record_id_str)
             if not full_record:
                 continue
-            updated = transform(full_record)
+            record_uri = str(full_record.get("uri") or "")
+            if errors_by_uri is not None and record_uri in failed_uris:
+                continue
+            try:
+                updated = transform(full_record)
+            except InvalidArgumentError as exc:
+                if errors_by_uri is None:
+                    raise
+                failed_uris.add(record_uri)
+                errors_by_uri.setdefault(record_uri, exc)
+                continue
             if updated is not None:
                 updated_records.append(updated)
+        if failed_uris:
+            updated_records = [
+                r for r in updated_records if str(r.get("uri") or "") not in failed_uris
+            ]
         if not updated_records:
             return []
         written_ids = await self.upsert_many(updated_records, ctx=ctx)
@@ -2114,6 +2130,7 @@ class VikingVectorIndexBackend:
         levels: Optional[List[int]] = None,
         targets: Optional[Sequence[tuple[str, Optional[Sequence[int]]]]] = None,
         ctx: RequestContext,
+        errors_by_uri: Optional[Dict[str, Exception]] = None,
     ) -> List[Dict[str, Any]]:
         """Update external index metadata (description JSON) without touching internal keys."""
         if mode not in {"merge", "replace"}:
@@ -2134,6 +2151,7 @@ class VikingVectorIndexBackend:
                 ),
             },
             error_message="Failed to update index metadata",
+            errors_by_uri=errors_by_uri,
         )
 
     async def query(

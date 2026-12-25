@@ -1396,6 +1396,8 @@ class ResourceService:
                                 )
                             )
                     else:
+                        if processor_kwargs.get("temp_file_id"):
+                            prepared.meta["source_kind"] = "upload"
                         staged_source = await stage_source(
                             prepared,
                             viking_fs=self._viking_fs,
@@ -2209,6 +2211,8 @@ class ResourceService:
             parse_mode=mode,
             watch_interval=watch_interval,
             connector_args=normalized_args.processor_kwargs,
+            metadata=metadata,
+            metadata_mode=metadata_mode,
             kwargs=kwargs,
         )
         if skip_parsing and delegate_to_connector:
@@ -2267,8 +2271,6 @@ class ResourceService:
                 },
                 tags,
                 tag_mode,
-                metadata,
-                metadata_mode,
             )
             resource_config = _normalized_resource_config(
                 normalized_args.processor_kwargs.get(CONNECTOR_DISPLAY_RESOURCE_CONFIG_ARG)

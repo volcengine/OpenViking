@@ -344,7 +344,7 @@ class UnifiedResourceProcessor:
                     kwargs.get("resource_name") or original_name,
                     original_name=original_name,
                 )
-                return await run_stage(
+                result = await run_stage(
                     "parse_artifact",
                     UnderstandingAPI.import_artifact(
                         local_resource.path,
@@ -353,6 +353,7 @@ class UnifiedResourceProcessor:
                         parse_output_store=kwargs.get("parse_output_store"),
                     ),
                 )
+                return self._attach_source_meta(result, local_resource)
             finally:
                 local_resource.cleanup()
 
@@ -537,7 +538,7 @@ class UnifiedResourceProcessor:
                     result.temp_dir_path = str(local_resource.path)
                     # Mark as non-temporary so context manager doesn't clean it up
                     local_resource.is_temporary = False
-                return result
+                return self._attach_source_meta(result, local_resource)
 
             # For files, use ParserRouter to decide which parser to use
             parser_router = self._get_parser_router()
@@ -560,12 +561,33 @@ class UnifiedResourceProcessor:
                     await save("file", response_id)
 
                 parse_kwargs["_response_checkpoint"] = record
-            return await run_stage(
+            result = await run_stage(
                 "parse_artifact", parser_router.parse(local_resource, **parse_kwargs)
             )
+            return self._attach_source_meta(result, local_resource)
         finally:
             # Clean up temporary resources unless they need to be preserved
             local_resource.cleanup()
+
+    @staticmethod
+    def _attach_source_meta(result: ParseResult, local_resource: LocalResource) -> ParseResult:
+        source_meta = {
+            "source_type": str(local_resource.source_type),
+            "original_source": str(local_resource.original_source),
+        }
+        for key in (
+            "source_kind",
+            "original_filename",
+            "resolved_name",
+            "repo_name",
+            "repo_ref",
+            "repo_commit",
+            "resolved_head_sha",
+        ):
+            if local_resource.meta.get(key):
+                source_meta[key] = local_resource.meta[key]
+        result.source_meta = source_meta
+        return result
 
     def _is_url(self, source: str) -> bool:
         """Check if source is a URL."""

@@ -120,7 +120,12 @@ def test_description_patch_preserves_unknown_metadata_and_tags():
             size=256,
             created_by="u2",
             updated_by="u2",
-            source={"kind": "feishu", "uri": "https://user:pass@feishu.cn/docx/1?p=2"},
+            source={
+                "kind": "git",
+                "uri": "https://user:pass@github.com/org/repo?token=secret#frag",
+                "original_name": "repo",
+                "git": {"branch": "main", "commit": "abc123"},
+            },
         )
     )
     after_internal = FieldPatch({"description": internal}).apply(updated)
@@ -131,9 +136,14 @@ def test_description_patch_preserves_unknown_metadata_and_tags():
         "updated_by": "u2",
     }
     assert deserialize_index_metadata(after_internal["description"])["__source"] == {
-        "kind": "feishu",
-        "uri": "https://feishu.cn/docx/1?p=2",
+        "kind": "git",
+        "uri": "https://github.com/org/repo",
+        "original_name": "repo",
+        "git": {"branch": "main", "commit": "abc123"},
     }
+    assert build_internal_metadata(
+        source={"kind": "upload", "uri": "/tmp/ov_upload/a.pdf", "original_name": "a.pdf"}
+    )["__source"] == {"kind": "upload", "original_name": "a.pdf"}
     after_clear = FieldPatch({"description": "{}"}, {"description": "replace"}).apply(
         after_internal
     )

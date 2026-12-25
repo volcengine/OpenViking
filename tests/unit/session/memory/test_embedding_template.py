@@ -224,6 +224,24 @@ class TestEmbeddingTextConstruction:
         message = vikingdb.enqueue_embedding_msg.await_args.args[0]
         assert "search_tags" not in message.context_data
         assert "_upsert_options" not in message.context_data
+        with patch(
+            "openviking.session.memory.memory_type_registry.get_default_registry",
+            return_value=MemoryTypeRegistry(load_schemas=False),
+        ):
+            assert await MemoryUpdater.refresh_file_embedding(
+                viking_fs=viking_fs,
+                vikingdb=vikingdb,
+                uri=uri,
+                memory_type="memories",
+                ctx=SimpleNamespace(user=None, account_id="default"),
+                ingest_options=IngestOptions.from_search_tags(
+                    None, metadata={"topic": "pref"}, metadata_mode="replace"
+                ),
+            )
+        meta_msg = vikingdb.enqueue_embedding_msg.await_args.args[0]
+        assert meta_msg.field_patch is not None
+        assert meta_msg.field_patch.values["description"] == '{"topic":"pref"}'
+        assert meta_msg.field_patch.modes["description"] == "replace"
 
     @pytest.mark.asyncio
     async def test_embedding_template_overrides_plain_content(self):

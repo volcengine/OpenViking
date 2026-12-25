@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Mapping
 from urllib.parse import urlsplit, urlunsplit
 
@@ -41,16 +42,25 @@ def _normalize_optional_str(value: Any) -> str | None:
     return stripped or None
 
 
+_SCP_GIT_URI_RE = re.compile(r"^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:[^\\].*")
+
+
 def _sanitize_source_uri(value: Any) -> str | None:
     uri = _normalize_optional_str(value)
-    if uri is None or "://" not in uri:
-        return uri
-    try:
-        parts = urlsplit(uri)
-    except ValueError:
-        return uri
-    netloc = parts.netloc.rsplit("@", 1)[-1] if "@" in parts.netloc else parts.netloc
-    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
+    if uri is None:
+        return None
+    if "://" in uri:
+        try:
+            parts = urlsplit(uri)
+        except ValueError:
+            return None
+        if not parts.scheme or parts.scheme.lower() == "file":
+            return None
+        netloc = parts.netloc.rsplit("@", 1)[-1] if "@" in parts.netloc else parts.netloc
+        return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+    if _SCP_GIT_URI_RE.match(uri):
+        return uri.split("#", 1)[0].split("?", 1)[0]
+    return None
 
 
 class FileInfo(BaseModel):
@@ -69,11 +79,22 @@ class FileInfo(BaseModel):
         return _normalize_optional_str(value)
 
 
+class GitSourceInfo(BaseModel):
+    branch: str | None = None
+    commit: str | None = None
+
+    @field_validator("branch", "commit", mode="before")
+    @classmethod
+    def normalize_text(cls, value: Any) -> str | None:
+        return _normalize_optional_str(value)
+
+
 class SourceInfo(BaseModel):
     kind: str | None = None
     uri: str | None = None
     original_name: str | None = None
     format: str | None = None
+    git: GitSourceInfo | None = None
 
     @field_validator("kind", "original_name", "format", mode="before")
     @classmethod
@@ -84,6 +105,20 @@ class SourceInfo(BaseModel):
     @classmethod
     def normalize_uri(cls, value: Any) -> str | None:
         return _sanitize_source_uri(value)
+
+    @field_validator("git", mode="before")
+    @classmethod
+    def normalize_git(cls, value: Any) -> GitSourceInfo | None:
+        if value is None:
+            return None
+        parsed = (
+            value
+            if isinstance(value, GitSourceInfo)
+            else GitSourceInfo(branch=value.get("branch"), commit=value.get("commit"))
+            if isinstance(value, Mapping)
+            else None
+        )
+        return parsed if parsed is not None and parsed.model_dump(exclude_none=True) else None
 
     @classmethod
     def from_raw(cls, source: "SourceInfo | Mapping[str, Any] | None") -> "SourceInfo | None":
@@ -98,6 +133,7 @@ class SourceInfo(BaseModel):
             uri=source.get("uri") or source.get("source") or source.get("path"),
             original_name=source.get("original_name") or source.get("original_filename"),
             format=source.get("format") or source.get("source_format"),
+            git=source.get("git"),
         )
         return info if info.model_dump(exclude_none=True) else None
 

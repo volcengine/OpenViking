@@ -11,8 +11,9 @@ import asyncio
 import inspect
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY
@@ -431,7 +432,7 @@ class ResourceProcessor:
         processing_mode: ProcessingMode,
         is_code_repo: bool,
         ingest_options: IngestOptions,
-        source_metadata: Optional[Dict[str, str]],
+        source_metadata: Optional[Dict[str, Any]],
         source_complete: bool = True,
         target_was_reserved: bool = False,
         as_item: bool = False,
@@ -1181,11 +1182,15 @@ class ResourceProcessor:
                 path=path,
                 prepared_resource=prepared_resource,
                 source_format=parse_result.source_format,
+                source_meta=getattr(parse_result, "source_meta", None),
+                parse_meta=parse_meta,
+                source_name=kwargs.get("source_name"),
+                is_upload=bool(kwargs.get("temp_file_id")),
             )
             # A nested Feishu import can contain documents with different origins.
             if (
-                semantic_source["kind"] in {"http", "feishu"}
-                and semantic_source["uri"].startswith(("http://", "https://"))
+                semantic_source.get("kind") in {"http", "feishu"}
+                and str(semantic_source.get("uri") or "").startswith(("http://", "https://"))
                 and not kwargs.get("enable_nested_import", False)
                 and parse_result.source_format
                 not in {
@@ -1587,6 +1592,7 @@ class ResourceProcessor:
                         file_md5=file_refresh.md5,
                         file_abstract="",
                         generation_trigger="resource_ingest",
+                        **({"source": semantic_source} if semantic_source else {}),
                     )
                 elif build_index and context_update_plan is None:
                     if root_is_file:
@@ -1622,6 +1628,7 @@ class ResourceProcessor:
                     file_md5=file_refresh.md5,
                     file_abstract="",
                     generation_trigger="resource_ingest",
+                    **({"source": semantic_source} if semantic_source else {}),
                 )
             except BaseException:
                 await cleanup_artifact_if_owned()
@@ -1669,29 +1676,69 @@ class ResourceProcessor:
         path: str,
         prepared_resource: Optional["LocalResource"],
         source_format: Optional[str],
-    ) -> Dict[str, str]:
-        """Return the original source kind and URI for the import."""
+        source_meta: Optional[Mapping[str, Any]] = None,
+        parse_meta: Optional[Mapping[str, Any]] = None,
+        source_name: Optional[str] = None,
+        is_upload: bool = False,
+    ) -> Dict[str, Any]:
+        """Return sanitized source provenance (including nested git fields) for the import."""
+        from openviking.core.index_metadata import SourceInfo
+        from openviking.parse.accessors.feishu_accessor import FeishuAccessor
+
+        raw_meta: Dict[str, Any] = {}
+        for mapping in (
+            parse_meta,
+            source_meta,
+            prepared_resource.meta if prepared_resource is not None else None,
+        ):
+            if isinstance(mapping, Mapping):
+                raw_meta.update(mapping)
 
         if prepared_resource is not None:
-            meta: Dict[str, str] = {
-                "kind": str(prepared_resource.source_type),
-                "uri": str(prepared_resource.original_source),
-            }
-            if source_format:
-                meta["format"] = str(source_format)
-            return meta
-        if source_format == "repository":
+            kind = str(prepared_resource.source_type)
+            raw_uri = str(prepared_resource.original_source)
+        elif isinstance(source_meta, Mapping) and source_meta.get("source_type"):
+            kind = str(source_meta["source_type"])
+            raw_uri = str(source_meta.get("original_source") or path)
+        elif source_format == "repository" or path.startswith(("git@", "ssh://", "git://")):
             kind = "git"
+            raw_uri = str(path)
         elif path.startswith(("http://", "https://")):
-            kind = "http"
-        elif path.startswith(("git@", "ssh://", "git://")):
-            kind = "git"
+            kind = "feishu" if FeishuAccessor._is_feishu_url(path) else "http"
+            raw_uri = str(path)
         else:
             kind = "local"
-        meta = {"kind": kind, "uri": str(path)}
-        if source_format:
-            meta["format"] = str(source_format)
-        return meta
+            raw_uri = str(path)
+
+        if (is_upload or raw_meta.get("source_kind") == "upload") and kind == "local":
+            kind = "upload"
+
+        if kind == "git":
+            repo_name = raw_meta.get("repo_name")
+            original_name = source_name or (
+                str(repo_name).rsplit("/", 1)[-1]
+                if isinstance(repo_name, str) and repo_name
+                else None
+            )
+        else:
+            original_name = source_name or raw_meta.get("original_filename")
+            if not original_name and kind == "local" and path:
+                original_name = Path(path).name
+
+        return SourceInfo(
+            kind=kind,
+            uri=None if kind == "upload" else raw_uri,
+            original_name=original_name,
+            format=source_format,
+            git=(
+                {
+                    "branch": raw_meta.get("repo_ref"),
+                    "commit": raw_meta.get("resolved_head_sha") or raw_meta.get("repo_commit"),
+                }
+                if kind == "git"
+                else None
+            ),
+        ).model_dump(exclude_none=True)
 
     async def _enqueue_index_actions(
         self,

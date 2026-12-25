@@ -698,6 +698,22 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
     assert (
         await client.patch(
             "/api/v1/fs/attrs/metadata",
+            json={"uri": file_uri, "metadata": {"big": "x" * 20_000}, "mode": "replace"},
+        )
+    ).status_code == 200
+    iso_res = (
+        await client.patch(
+            "/api/v1/fs/attrs/metadata",
+            json={"uri": [file_uri, root], "metadata": {"more": "y" * 20_000}, "mode": "merge"},
+        )
+    ).json()["result"]
+    assert [item["uri"] for item in iso_res["items"]] == [root]
+    assert [(item["uri"], item["error"]["code"]) for item in iso_res["failed"]] == [
+        (file_uri, "INVALID_ARGUMENT")
+    ]
+    assert (
+        await client.patch(
+            "/api/v1/fs/attrs/metadata",
             json={"uri": root, "mode": "clear", "recursive": True},
         )
     ).status_code == 200
