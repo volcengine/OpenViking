@@ -8,6 +8,7 @@ import {
   verifyStudioSetup,
   WORKSPACE_SESSION_KEY,
 } from '#/features/connection/lib/onboarding'
+import { revokeUser } from '#/features/connection/lib/forget-user'
 import * as credentials from '#/features/connection/lib/credential-storage'
 import { PROFILES_STORAGE_KEY } from '#/features/connection/lib/profiles'
 import type * as ClientModule from '#/gen/ov-client/client'
@@ -247,6 +248,20 @@ describe('verification', () => {
       Authorization: 'Bearer synthetic-key',
     })
     expect(get.mock.calls[1][0].query.uri).toBe('viking://~/')
+  })
+  it('accepts the same User ID resolved in a different account after deletion', async () => {
+    await revokeUser(draft)()
+    const identity = { account_id: 'another', user_id: draft.userId }
+    get
+      .mockResolvedValueOnce({ data: { auth_mode: 'api_key', ...identity } })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: {},
+        data: { status: 'ok', result: [] },
+      })
+    const user = { ...draft, apiKey: 'new' }
+    const result = await verifyStudioSetup(user, new AbortController().signal)
+    expect(result).toMatchObject({ ...user, accountId: 'another' })
   })
   it('does not invent a hosted identity when health omits it', async () => {
     get

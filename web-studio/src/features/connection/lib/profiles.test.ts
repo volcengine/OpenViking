@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
-import { revokeUser, userRevision } from '#/features/connection/lib/forget-user'
+import {
+  cleanProfile,
+  revokeUser,
+  userRevision,
+} from '#/features/connection/lib/forget-user'
 import type { ConnectionProfile } from '#/features/connection/lib/profiles'
 import {
   forgetSavedUser as forgetUser,
@@ -444,25 +448,35 @@ function saveAgainst(
   return JSON.parse(merged).profiles[0] as ConnectionProfile
 }
 
-it('keeps a concurrent data rotation and selection during rename or Admin key edit', () => {
-  const latest = {
-    ...profile,
-    connection: { ...connection, apiKey: 'rotated' },
-    workbenchIdentity: { ...bob, apiKey: 'new' },
-    identities: [{ ...bob, adminApiKey: undefined }],
-  }
-  const original = { ...profile, workbenchIdentity: bob }
-  expect(
-    saveAgainst(latest, { ...original, name: 'renamed' }, original),
-  ).toEqual({ ...latest, name: 'renamed' })
-  const adminApiKey = 'new-admin'
-  expect(
-    saveAgainst(latest, {
+it.each(['rotation', 'deletion'])(
+  'preserves independent edits and the other tab’s data after %s',
+  async (change) => {
+    if (change === 'deletion') await revokeUser(connection)()
+    const latest = {
       ...profile,
+      connection:
+        change === 'rotation' ? { ...connection, apiKey: 'rotated' } : bob,
+      workbenchIdentity: { ...bob, apiKey: 'new' },
+      identities: [{ ...bob, adminApiKey: undefined }],
+    }
+    const original = { ...profile, workbenchIdentity: bob }
+    expect(
+      saveAgainst(latest, { ...original, name: 'renamed' }, original),
+    ).toEqual({ ...latest, name: 'renamed' })
+    const adminApiKey = 'new-admin'
+    const managementAccountId = 'other'
+    const edit = {
+      ...profile,
+      managementAccountId,
       connection: { ...connection, adminApiKey },
-    }).connection,
-  ).toEqual({ ...latest.connection, adminApiKey })
-})
+    }
+    expect(saveAgainst(latest, edit)).toEqual({
+      ...latest,
+      managementAccountId,
+      connection: { ...latest.connection, adminApiKey },
+    })
+  },
+)
 
 it.each([
   ['/', true],
@@ -522,3 +536,29 @@ it('clears a keyless trusted user on activation and reload', () => {
   expect(next.profiles[0].connection).toEqual({ ...trusted, userId: '' })
   expect(next.profiles[0].workbenchIdentity).toBeUndefined()
 })
+
+it('recognizes equivalent deletion scopes without crossing deployment paths', async () => {
+  const user = { ...bob, baseUrl: 'https://studio.test/OV' }
+  await revokeUser(user)()
+  const revision = (baseUrl: string) => userRevision({ ...user, baseUrl })
+  expect(userRevision(user)).toBeTruthy()
+  expect(revision('https://STUDIO.test:443/OV/')).toBe(userRevision(user))
+  expect(revision('https://studio.test/ov')).toBeUndefined()
+  expect(revision('unfinished')).toBeUndefined()
+})
+
+it.each(['current', 'workbench', 'history'])(
+  'removes the Admin key shared with a deleted %s identity',
+  async (source) => {
+    await revokeUser(bob)()
+    const current = source === 'current'
+    const saved = cleanProfile({
+      ...profile,
+      connection: { ...(current ? bob : connection), adminApiKey: bob.apiKey },
+      workbenchIdentity: source === 'workbench' ? bob : undefined,
+      identities: source === 'history' ? [bob] : [],
+    })
+    expect(saved.connection.adminApiKey).toBe('')
+    expect(saved.connection.apiKey).toBe(current ? '' : connection.apiKey)
+  },
+)

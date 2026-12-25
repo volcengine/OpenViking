@@ -13,9 +13,15 @@ import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
 type Service = Pick<ConnectionDraft, 'baseUrl' | 'serviceSelection'>
 
 function serviceKey({ baseUrl, serviceSelection }: Service) {
+  let url = baseUrl.trim()
+  try {
+    url = new URL(url).href
+  } catch {
+    // Older drafts may contain incomplete addresses.
+  }
   return [
     resolveConfiguredServiceProvider(baseUrl, serviceSelection),
-    baseUrl.trim().replace(/\/+$/, ''),
+    url.replace(/\/+$/, ''),
   ]
 }
 function sameService(a: Service, b: Service) {
@@ -74,10 +80,41 @@ function stale(service: Service, id: Identity) {
   const revision = revisionOf(service, id)
   return !!revision && revision !== id.userRevision
 }
-export function cleanConnection(connection: ConnectionDraft) {
-  return stale(connection, connection)
-    ? { ...connection, userId: '', apiKey: '', userRevision: undefined }
-    : connection
+// Account Admin setup can copy a User key into both credential fields.
+// Require a matching key and service before clearing a separate Admin field.
+function revokedAdmin(
+  connection: ConnectionDraft,
+  profiles: readonly ConnectionProfile[],
+) {
+  const key = connection.adminApiKey
+  if (!key) return false
+  const owns = (service: Service, id?: Identity) =>
+    id?.apiKey === key && stale(service, id) && sameService(service, connection)
+  return profiles.some((p) => {
+    if (!validProfile(p)) return false
+    const { connection: data, workbenchIdentity, identities } = p
+    return (
+      owns(data, data) ||
+      owns(data, workbenchIdentity) ||
+      (Array.isArray(identities) && identities.some((i) => owns(i, i)))
+    )
+  })
+}
+
+export function cleanConnection(
+  connection: ConnectionDraft,
+  profiles: readonly ConnectionProfile[] = [],
+) {
+  const clear = stale(connection, connection)
+  const key = connection.adminApiKey
+  const clearAdmin =
+    (clear && key === connection.apiKey) || revokedAdmin(connection, profiles)
+  if (!clear && !clearAdmin) return connection
+  return {
+    ...connection,
+    ...(clear ? { userId: '', apiKey: '', userRevision: undefined } : {}),
+    adminApiKey: clearAdmin ? '' : key,
+  }
 }
 // Slot reads also see malformed or pre-upgrade JSON.
 function validProfile(profile: Partial<ConnectionProfile> | null) {
@@ -86,7 +123,7 @@ function validProfile(profile: Partial<ConnectionProfile> | null) {
 export function cleanProfile(profile: ConnectionProfile) {
   if (!validProfile(profile)) return profile
   const { connection, workbenchIdentity, identities } = profile
-  const cleaned = cleanConnection(connection)
+  const cleaned = cleanConnection(connection, [profile])
   const reset = workbenchIdentity && stale(connection, workbenchIdentity)
   const remaining = Array.isArray(identities)
     ? identities.filter((i) => !stale(i, i))
@@ -104,16 +141,27 @@ export function cleanProfile(profile: ConnectionProfile) {
     identities: remaining,
   }
 }
-function cleanProfiles(value: ConnectionProfiles) {
-  const profiles = value.profiles.map(cleanProfile)
-  return profiles.some((p, i) => p !== value.profiles[i])
-    ? { ...value, profiles }
-    : value
+function cleanProfiles(
+  value: ConnectionProfiles,
+  removed: ConnectionProfile[] = [],
+) {
+  const count = removed.length
+  const profiles = value.profiles.map((profile) => {
+    const next = cleanProfile(profile)
+    // The ordered fallback write may need a peer's original Admin identity.
+    if (next !== profile) removed.push(profile)
+    return next
+  })
+  return removed.length === count ? value : { ...value, profiles }
 }
 
 // Apply to both serialized slots. Keep an unrelated newer fallback instead
 // of replacing it with an empty connection from an older tab.
-export function cleanSlot(raw: string, stored?: string | null): string {
+export function cleanSlot(
+  raw: string,
+  stored?: string | null,
+  context?: ConnectionProfile[],
+): string {
   let value
   try {
     value = JSON.parse(raw)
@@ -121,10 +169,13 @@ export function cleanSlot(raw: string, stored?: string | null): string {
     return raw
   }
   if (!value || typeof value !== 'object') return raw
-  const profiles = Array.isArray(value.profiles)
-  const next = profiles ? cleanProfiles(value) : cleanConnection(value)
+  if (Array.isArray(value.profiles)) {
+    const next = cleanProfiles(value, context)
+    return next === value ? raw : JSON.stringify(next)
+  }
+  const next = cleanConnection(value, context)
   if (next === value) return raw
-  if (!profiles && stored && stored !== raw) return cleanSlot(stored)
+  if (stored && stored !== raw) return cleanSlot(stored)
   return JSON.stringify(next)
 }
 
@@ -140,13 +191,10 @@ export function recoverSlot(
   const clean = cleanSlot(raw)
   if (clean !== raw)
     try {
-      store.write(slot, clean, latestSlot)
+      store.write(slot, clean, (latest) => cleanSlot(latest ?? clean))
     } catch {
       /* reported by storage */
     }
-}
-function latestSlot(latest: string | null, incoming: string) {
-  return cleanSlot(latest ?? incoming)
 }
 
 type StorageApi = Pick<
@@ -163,13 +211,16 @@ export function userCleanup(store: StorageApi) {
     onFailure?: (retry: () => void) => void,
   ) {
     const commit = revokeUser({ ...service, accountId, userId })
-    const next = cleanProfiles(current)
+    const known: ConnectionProfile[] = []
+    const next = cleanProfiles(current, known)
     if (baseline) baseline.current = cleanProfiles(baseline.current)
     async function retry() {
       // Start both writes even when plaintext storage throws synchronously.
       const save = async (slot: Slot, fallback: string) => {
         const raw = store.readCredentialStorage(slot) ?? fallback
-        await store.writeCredentialStorage(slot, cleanSlot(raw), latestSlot)
+        const clean = (latest: string | null) =>
+          cleanSlot(latest ?? raw, undefined, known)
+        await store.writeCredentialStorage(slot, clean(raw), clean)
       }
       const results = await Promise.allSettled([
         commit(),
@@ -206,21 +257,26 @@ export function mergeProfile(
 ) {
   const old = previous?.connection
   const next = local.connection
-  if (stale(next, next) && old && !sameDataConnection(old, stored.connection))
-    return stored
   if (!sameService(next, stored.connection))
     return edited && (!old || !sameService(old, next)) ? local : stored
-  const dataChanged = edited && (!old || !sameDataConnection(old, next))
+  // Preserve the other tab's replacement user without discarding local metadata edits.
+  const replaced =
+    old && !sameDataConnection(old, stored.connection) && stale(next, next)
+  const editData = edited && !replaced
+  const dataChanged = editData && (!old || !sameDataConnection(old, next))
   const selectionChanged =
+    !replaced &&
     (!local.workbenchIdentity || !stale(next, local.workbenchIdentity)) &&
     !sameUser(previous?.workbenchIdentity, local.workbenchIdentity)
   const data = dataChanged ? next : stored.connection
   const adminApiKey =
-    edited && next.adminApiKey !== old?.adminApiKey
+    edited &&
+    next.adminApiKey !== old?.adminApiKey &&
+    !revokedAdmin(next, [local])
       ? next.adminApiKey
       : stored.connection.adminApiKey
   const historyChanged =
-    edited &&
+    editData &&
     JSON.stringify(previous?.identities ?? []) !==
       JSON.stringify(local.identities ?? [])
   return {
@@ -232,8 +288,9 @@ export function mergeProfile(
       dataChanged || selectionChanged
         ? local.workbenchIdentity
         : stored.workbenchIdentity,
-    managementAccountId: dataChanged
-      ? local.managementAccountId
-      : (local.managementAccountId ?? stored.managementAccountId),
+    managementAccountId:
+      dataChanged || local.managementAccountId !== previous?.managementAccountId
+        ? local.managementAccountId
+        : stored.managementAccountId,
   }
 }

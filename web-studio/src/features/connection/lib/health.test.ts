@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import {
+  DEFAULT_CONNECTION,
+  detectConnectionIdentity,
+} from '#/features/connection/lib/connection-runtime'
 import { fetchServerHealth } from '#/features/connection/lib/health'
 
 const { getHealthMock } = vi.hoisted(() => ({
@@ -8,6 +12,7 @@ const { getHealthMock } = vi.hoisted(() => ({
 
 vi.mock('#/shared/api/ov-client/index', () => ({
   getHealth: getHealthMock,
+  ovClient: { getOptions: () => ({}) },
 }))
 
 describe('fetchServerHealth', () => {
@@ -36,6 +41,23 @@ describe('fetchServerHealth', () => {
       expect.objectContaining({ timeout: 10000 }),
     )
     expect(getHealthMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a revoked key even if an identical probe just succeeded', async () => {
+    const user = {
+      ...DEFAULT_CONNECTION,
+      baseUrl: 'https://studio.test',
+      userId: 'bob',
+      apiKey: 'old',
+    }
+    const verify = (signal?: AbortSignal) =>
+      detectConnectionIdentity(user, 'data', signal)
+    await verify()
+    getHealthMock.mockRejectedValueOnce(new Error('401'))
+    await expect(verify()).rejects.toThrow('401')
+    const { signal } = new AbortController()
+    await verify(signal)
+    expect(getHealthMock.mock.lastCall?.[0].signal).toBe(signal)
   })
 
   it('does not share health probes across credentials', async () => {

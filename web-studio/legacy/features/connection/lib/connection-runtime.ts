@@ -388,7 +388,8 @@ export async function canListAccounts(
 export async function detectConnectionIdentity(
   connection: ConnectionDraft,
   credential: 'control' | 'data' = 'control',
-  signal?: AbortSignal,
+  // Explicit identity checks must bypass the startup health cache.
+  signal: AbortSignal = new AbortController().signal,
   serverMode?: ServerMode,
 ): Promise<ConnectionIdentity> {
   const data = await fetchServerHealth(

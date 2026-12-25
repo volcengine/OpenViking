@@ -359,6 +359,23 @@ describe('saved identities across encrypted writes', () => {
       )
     },
   )
+  it.each([true, false])(
+    'clears a shared Admin key from the fallback (history visible here: %s)',
+    async (visible) => {
+      const active = { ...connection, adminApiKey: bob.apiKey }
+      const local = {
+        ...original,
+        profiles: [{ ...alice, connection: active, identities: [bob] }],
+      }
+      const initial = visible ? local : original
+      const { a, b, reload } = await windows(initial)
+      b.write(connectionSlot, JSON.stringify(active))
+      await write(b, local)
+      forgetSavedUser(initial, connection, 'team', 'bob')
+      await a.flush()
+      expect((await reload()).fallback).toEqual({ ...active, adminApiKey: '' })
+    },
+  )
   it('does not restore a deleted workbench user on a stale profile switch', async () => {
     const peer = {
       ...other,

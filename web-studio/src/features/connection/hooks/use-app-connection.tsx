@@ -733,7 +733,7 @@ export function AppConnectionProvider({
       profileEntryPending.current = true
       connectionGenerationRef.current += 1
       // Apply the new credentials before any new route effects can issue requests.
-      const cleaned = cleanConnection(next)
+      const cleaned = cleanConnection(next, profilesRef.current!.profiles)
       if (cleaned !== next) {
         cleanedConnection.current = cleaned
         applyConnection(cleaned, 'checking', studioMode)
@@ -807,7 +807,7 @@ export function AppConnectionProvider({
         setProfileState(next)
         const active = live.current
         if (!active) return
-        const cleaned = cleanConnection(active.connection)
+        const cleaned = cleanConnection(active.connection, current.profiles)
         if (cleaned === active.connection) return
         connectionGenerationRef.current += 1
         connectionRevisionRef.current += 1

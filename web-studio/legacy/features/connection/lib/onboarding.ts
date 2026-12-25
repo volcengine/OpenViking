@@ -180,7 +180,7 @@ export async function verifyStudioSetup(
     throw new Error(i18n.t('studio:errors.invalidServerUrl'))
   if (connection.serviceSelection === 'volcengine') connection.adminApiKey = ''
   const initialRevision = userRevision(connection)
-  const initialUser = connection.userId
+  const { accountId, userId } = connection
   const initialCredential: 'control' | 'data' = connection.apiKey
     ? 'data'
     : 'control'
@@ -329,7 +329,11 @@ export async function verifyStudioSetup(
     connection.accountId = identity.accountId
   }
   const revision = userRevision(connection)
-  if (initialUser === connection.userId && initialRevision !== revision)
+  if (
+    accountId === connection.accountId &&
+    userId === connection.userId &&
+    initialRevision !== revision
+  )
     throw new Error(i18n.t('studio:profiles.connectionChanged'))
   const dataClient = createClient({
     baseURL: connection.baseUrl,
