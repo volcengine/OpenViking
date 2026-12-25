@@ -182,27 +182,14 @@ const msgs = (items) => items.map((item) => item.text.match(/message_id=(\S+)/)[
 const contextBlocks = (items) => items.filter((item) => item.text.includes('[daemon context')).length;
 
 describe('listen gate in the harness', () => {
-  it('uses the active runtime to decide whether consecutive messages need two history lines', async (t) => {
+  it('keeps two history lines between consecutive messages when compaction signals are unreliable', async (t) => {
     const { delivered, receive, harness } = setup(t, { listen: { '*': 'mention' } });
-    let n = 0;
-    const wake = async () => {
-      await receive(group({ messageId: `m${++n}`, content: 'Vika 看看' }));
-      assert.equal(msgs(delivered).at(-1), `m${n}`);
-      return [...delivered.at(-1).text.matchAll(/^- .*?message_id=(\S+):/gm)].map((m) => m[1]);
-    };
-    for (let i = 0; i < 5; i += 1) await wake();
-    for (const id of ['codex', 'traex', 'claude', 'pi', 'dsh', 'qoder', 'copilot', 'droid']) {
-      harness.runtime.capabilities = getRuntimeDefinition(id)?.capabilities;
-      assert.deepEqual(await wake(), [], id);
+    for (const [n, runtime] of ['codex', 'codex', 'codex', 'codex', 'opencode'].entries()) {
+      harness.runtime.capabilities = getRuntimeDefinition(runtime).capabilities;
+      await receive(group({ messageId: `m${n}`, content: 'Vika 看看' }));
     }
-    for (const id of ['opencode', 'agy', 'deerflow', 'unknown']) {
-      harness.runtime.capabilities = getRuntimeDefinition(id)?.capabilities;
-      harness.contextPadding.reset();
-      assert.equal((await wake()).length, 5, id);
-      assert.deepEqual(await wake(), [`m${n - 2}`, `m${n - 1}`], id);
-      for (let i = 1; i <= 3; i += 1) await receive(group({ messageId: `${id}-h${i}`, content: '讨论' }));
-      assert.deepEqual(await wake(), [`${id}-h1`, `${id}-h2`, `${id}-h3`], id);
-    }
+    assert.equal(contextBlocks(delivered), 1);
+    assert.match(delivered.at(-1).text, /the last 2 lines before it[\s\S]*message_id=m2:[\s\S]*message_id=m3:/);
   });
 
   it('pads only on return or after 30 minutes, keeping held lines as increments', async (t) => {

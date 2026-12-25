@@ -344,26 +344,21 @@ describe('ACP driver: sessions', () => {
 });
 
 describe('ACP driver: the prompts of a turn', () => {
-  for (const dialect of [opencodeDialect, agyDialect]) {
-    it(`${dialect.id} reports only completed live ACP compactions once per ID`, async () => {
-      const { driver, cli, seen, turn } = await openSession(dialect);
-      const update = { sessionUpdate: 'compaction_update', compactionId: 'c', status: 'completed' };
-      await cli.update(update);
-      driver.prompt('hello', turn);
-      await cli.update(update, 'other');
-      for (const status of ['in_progress', 'failed', 'cancelled']) await cli.update({ ...update, status });
-      assert.ok(!names(seen).includes('contextCompacted'));
-      await cli.update(update);
-      await cli.update({ ...update, summary: [{ type: 'text', text: 'private' }] });
-      assert.deepEqual(seen.filter(([name]) => name === 'contextCompacted'), [['contextCompacted', undefined]]);
-      await cli.answer(cli.calls('session/prompt')[0], endTurn);
-      assert.equal(names(seen).at(-1), 'ended');
-      await cli.update(update);
-      assert.equal(names(seen).at(-1), 'ended');
-      await cli.update({ ...update, compactionId: 'background' });
-      assert.deepEqual(seen.at(-1), ['contextCompacted', undefined]);
-    });
-  }
+  it('reports a completed compaction once per ID, also after the turn', async () => {
+    const { driver, cli, seen, turn } = await openSession(opencodeDialect);
+    const update = { sessionUpdate: 'compaction_update', compactionId: 'c', status: 'completed' };
+    const compactions = () => seen.filter(([name]) => name === 'contextCompacted').length;
+    driver.prompt('hello', turn);
+    await cli.update(update, 'other');
+    await cli.update({ ...update, status: 'in_progress' });
+    assert.equal(compactions(), 0);
+    await cli.update(update);
+    await cli.answer(cli.calls('session/prompt')[0], endTurn);
+    await cli.update(update);
+    assert.equal(compactions(), 1);
+    await cli.update({ ...update, compactionId: 'background' });
+    assert.equal(compactions(), 2);
+  });
 
   it('queue: never steers; one prompt, and its answer is the turn\'s ending', async () => {
     const { driver, cli, seen, turn } = await openSession(queueDialect);

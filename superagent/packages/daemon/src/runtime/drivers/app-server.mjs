@@ -175,7 +175,6 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
   // requested model and effort; where none was requested, it says its own.
   function adopt(attached, threadId, result, { model, effort }) {
     attached.threadId = threadId;
-    attached.lastTurnId = null;
     attached.settings = { model, effort };
     return {
       sessionId: threadId,
@@ -239,17 +238,9 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
     const { turn } = link;
     if (method === 'thread/compacted' || (method === 'item/completed' && params.item?.type === 'contextCompaction')) {
       if (params.item?.error || (params.item?.status && params.item.status !== 'completed')) return;
-      if (!turn) {
-        // Only a late completion for the just-finished turn, never an older one.
-        if (!link.lastTurnId || params.turnId !== link.lastTurnId) return;
-        link.lastTurnId = null;
-      } else {
-        if (turn.id && params.turnId && turn.id !== params.turnId) return;
-        // Older servers send thread/compacted. Some emit both for one compaction.
-        if (turn.compactionSignal && turn.compactionSignal !== method) return;
-        turn.compactionSignal = method;
-      }
-      host.contextCompacted();
+      // Older servers send thread/compacted, some send both: the first kind seen counts.
+      link.compactionSignal ??= method;
+      if (link.compactionSignal === method) host.contextCompacted();
       return;
     }
     if (!turn) return;
@@ -287,7 +278,6 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
   function turnCompleted(turn, { id, status, error }) {
     // The end of another turn: one an interrupt abandoned before this one.
     if (turn.id && id && id !== turn.id) return;
-    link.lastTurnId = turn.compactionSignal ? null : id ?? turn.id;
     // A very fast turn may complete without a turn/started. `interrupted` is
     // an end like `completed`: the engine names a turn it cancelled.
     if (status !== 'failed') {
@@ -459,7 +449,6 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
         // cancel() calls waiting for the turn to be over.
         cancels: [],
       };
-      attached.lastTurnId = null;
       attached.turn = turn;
       const { model, effort } = attached.settings;
       // Never timed out: an answer that is late is still the turn's.

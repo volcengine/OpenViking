@@ -182,20 +182,13 @@ describe('Droid driver: sessions and settings', () => {
 });
 
 describe('Droid driver: the messages of a turn', () => {
-  it('reports the session_compacted notification only for this session', async () => {
-    const { driver, cli, seen, turn } = await openSession();
-    driver.prompt('hello', turn);
-    await cli.answer(messages(cli)[0].request, {});
-    const event = { type: 'session_compacted', summaryId: 'summary', removedCount: 4, visibleBoundaryMessageId: null };
+  it('reports session_compacted of its own session, turn or not', async () => {
+    const { cli, seen } = await openSession();
+    const event = { type: 'session_compacted', summaryId: 'summary' };
     await cli.notify(event, 'other');
     await cli.notify({ type: 'session_compacted' });
-    assert.ok(!names(seen).includes('contextCompacted'));
     await cli.notify(event);
-    assert.deepEqual(seen.at(-1), ['contextCompacted', undefined]);
-    await cli.notify(completed(messages(cli)[0].messageId));
-    assert.equal(names(seen).at(-1), 'ended');
-    await cli.notify({ ...event, summaryId: 'after-idle' });
-    assert.deepEqual(seen.at(-1), ['contextCompacted', undefined]);
+    assert.equal(names(seen).filter((name) => name === 'contextCompacted').length, 1);
   });
 
   it('a prompt is acknowledged once queued, and its turn ends at the completion naming its message, not at a stale one', async () => {

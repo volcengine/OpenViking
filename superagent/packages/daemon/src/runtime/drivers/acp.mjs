@@ -176,10 +176,10 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
         link.replay.messages += 1;
       }
     } else if (update.sessionUpdate === 'compaction_update') {
-      // Completion patches can outlive a prompt. Ignore replay and repeated IDs.
+      // Updates are upserts: a completed one may come again.
       const { compactionId, status } = update;
-      if (!link.compactions || status !== 'completed' || !compactionId || link.compactions.has(compactionId)) return;
-      link.compactions.add(compactionId);
+      if (status !== 'completed' || !compactionId || compactionId === link.compactionId) return;
+      link.compactionId = compactionId;
       host.contextCompacted();
     } else if (link.turn) {
       onTurnUpdate(link.turn, update);
@@ -329,7 +329,6 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
     listModels: async () => null,
 
     prompt(body, handle) {
-      link.compactions = new Set();
       link.turn = { handle, prompts: [], tools: new Map(), closingText: '', output: {} };
       writePrompt(body, null);
     },

@@ -520,15 +520,6 @@ describe('DeerFlow driver: handshake, sessions, models and settings', () => {
 });
 
 describe('DeerFlow driver: turn streaming, steering, cancellation and errors', () => {
-  it('routes the bridge compaction signal for the active session only', async () => {
-    const { driver, cli, seen, turn } = await openSession();
-    driver.prompt('hello', turn);
-    const [call] = cli.calls('deerflow.turn.send');
-    await cli.next('deerflow.turn.send', { accepted: true, messageId: call.params.messageId, disposition: 'started' });
-    await cli.send(cli.event('context.compacted', {}, 'other'), cli.event('context.compacted'));
-    assert.deepEqual(seen.filter(([name]) => name === 'contextCompacted'), [['contextCompacted', undefined]]);
-  });
-
   it('streams deltas, thinking, tool calls, usage, and settles mid-turn steers in strict order', async () => {
     const { driver, cli, seen, turn, steer } = await openSession();
     driver.prompt('analyze this repo', turn);

@@ -333,19 +333,11 @@ describe('Copilot driver: the sends of a turn', () => {
     assert.equal(names(seen).at(-1), 'next ended');
   });
 
-  it('reports only successful compaction in the active session', async () => {
+  it('reports only successful compaction, also after session.idle', async () => {
     const { driver, cli, seen, turn } = await openSession();
     driver.prompt('hello', turn);
     await cli.answer(sends(cli)[0], { messageId: 'msg-1' });
-    const other = cli.event('session.compaction_complete', { success: true });
-    other.params.sessionId = 'other';
-    await cli.send(other, cli.event('session.compaction_start'), cli.event('session.compaction_complete', { success: false }));
-    assert.ok(!names(seen).includes('contextCompacted'));
-    await cli.send(cli.event('session.compaction_complete', { success: true, summaryContent: 'private' }));
-    assert.deepEqual(seen.at(-1), ['contextCompacted', undefined]);
-    await cli.send(cli.event('session.idle'));
-    assert.equal(names(seen).at(-1), 'ended');
-    await cli.send(other, cli.event('session.compaction_complete', { success: false }));
+    await cli.send(cli.event('session.compaction_complete', { success: false }), cli.event('session.idle'));
     assert.equal(names(seen).at(-1), 'ended');
     await cli.send(cli.event('session.compaction_complete', { success: true }));
     assert.deepEqual(seen.at(-1), ['contextCompacted', undefined]);

@@ -286,41 +286,19 @@ describe('app-server driver: a turn', () => {
     assert.deepEqual(names(seen), ['acknowledged', 'ended']);
   });
 
-  it('accepts the TraeX app-server compacted notification on the current turn', async () => {
-    const { cli, seen } = await liveTurn({ createDriver: createTraexDriver });
-    seen.length = 0;
-    await cli.notify('thread/compacted', { threadId: 'old', turnId: 'turn-1' });
-    await cli.notify('thread/compacted', { threadId: 'th-1', turnId: 'turn-1' });
-    assert.deepEqual(seen, [['contextCompacted', undefined]]);
-  });
-
-  it('accepts a late compaction only for the last completed turn and only once', async () => {
+  it('reports a completed compaction once, in a turn or after it, ignoring other threads and failed items', async () => {
     const { cli, seen } = await liveTurn();
-    await cli.notify(...completed('turn-1'));
-    seen.length = 0;
-    const params = { threadId: 'th-1', turnId: 'turn-1' };
-    await cli.notify('thread/compacted', { ...params, turnId: 'old' });
-    await cli.notify('thread/compacted', { ...params, threadId: 'old' });
-    assert.deepEqual(seen, []);
-    await cli.notify('item/completed', { ...params, item: { type: 'contextCompaction', id: 'c' } });
-    await cli.notify('thread/compacted', params);
-    assert.deepEqual(seen, [['contextCompacted', undefined]]);
-  });
-
-  it('reports a completed compaction once, ignoring stale turns and failed items', async () => {
-    const { cli, seen } = await liveTurn();
-    seen.length = 0;
     const params = { threadId: 'th-1', turnId: 'turn-1', item: { type: 'contextCompaction', id: 'c' } };
-    await cli.notify('item/started', params);
-    assert.deepEqual(seen.splice(0), [['modelWorking', false]]);
-    await cli.notify('item/completed', { ...params, turnId: 'old' });
-    for (const status of ['failed', 'cancelled']) {
-      await cli.notify('item/completed', { ...params, item: { ...params.item, status } });
-    }
-    assert.deepEqual(seen, []);
+    const compactions = () => seen.filter(([name]) => name === 'contextCompacted').length;
+    await cli.notify('item/completed', { ...params, threadId: 'old' });
+    await cli.notify('item/completed', { ...params, item: { ...params.item, status: 'failed' } });
+    assert.equal(compactions(), 0);
     await cli.notify('item/completed', params);
     await cli.notify('thread/compacted', { threadId: 'th-1', turnId: 'turn-1' });
-    assert.deepEqual(seen, [['contextCompacted', undefined]]);
+    assert.equal(compactions(), 1);
+    await cli.notify(...completed('turn-1'));
+    await cli.notify('item/completed', params);
+    assert.equal(compactions(), 2);
   });
 
   it('reports reasoning, each message, tools with their label and server, and the last call\'s usage', async () => {

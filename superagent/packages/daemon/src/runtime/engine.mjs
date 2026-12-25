@@ -889,7 +889,6 @@ export class SessionRuntime {
       note: inTurn((text) => this.telemetry.note(text)),
       // Background compaction can finish after the turn is idle.
       contextCompacted: () => {
-        if (!this._connected()) return;
         if (this.callbacks.onContextCompacted) this._notify('onContextCompacted');
         this.telemetry.contextCompacted();
       },

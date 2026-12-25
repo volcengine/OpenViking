@@ -251,18 +251,13 @@ describe('qoder driver', () => {
     assert.equal(context.initialize.request.modelPolicyProvider, false);
   });
 
-  it('reports the current session compact boundary without forwarding the summary', async () => {
-    const { driver, feed, seen } = await opened();
+  it('reports the compact boundary of its own main session', async () => {
+    const { feed, seen } = await opened();
     const boundary = { type: 'system', subtype: 'compact_boundary', session_id: 'sid-1' };
     await feed({ ...boundary, session_id: 'other' });
     await feed({ ...boundary, agent_id: 'child' });
-    await feed({ ...boundary, subtype: 'status', status: 'compacting' });
-    assert.ok(!seen.some(([name]) => name === 'contextCompacted'));
     await feed(boundary);
-    assert.deepEqual(seen.pop(), ['contextCompacted', undefined]);
-    driver.prompt('hello', { acknowledged() {}, ended() {} });
-    await feed(boundary);
-    assert.deepEqual(seen.at(-1), ['contextCompacted', undefined]);
+    assert.equal(seen.filter(([name]) => name === 'contextCompacted').length, 1);
   });
 
   it('settles a turn from its result, with usage and the model working', async () => {

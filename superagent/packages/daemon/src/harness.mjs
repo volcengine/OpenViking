@@ -4,7 +4,7 @@
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
-import { BOT_SENDERS, ContextPadding, batchHistory, formatInboundLine, groupExternal, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
+import { BOT_SENDERS, ContextPadding, formatInboundLine, groupExternal, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
 import { opaqueRef, safeError } from './logger.mjs';
 import { parseProtocolLine } from './connectors/protocol.mjs';
 import { isGated } from './listen.mjs';
@@ -301,12 +301,11 @@ export class Harness {
     this.store.setListen(candidates.map((row) => row.seq), 'held');
     const batch = waiting.filter((row) => row.listen === 'pending').map((row) => ({ event: row, inbound: row, facts: this.facts(row) }));
     if (trigger) batch.push(trigger);
-    const history = batchHistory(this.store, batch);
     let released = 0;
     for (const [index, { event, inbound, facts }] of batch.entries()) {
       if (this.isStopping()) break;
       released += this.store.setListen([inbound.seq], null);
-      await this.deliver(event, inbound, facts, { context: index === 0, batch: history });
+      await this.deliver(event, inbound, facts, { context: index === 0, batch: batch.map((item) => item.inbound) });
     }
     if (released) this.logger.info('event_listen', { scopeRef: opaqueRef(scope), released });
   }
@@ -328,7 +327,7 @@ export class Harness {
 
   // Prepares an accepted line and routes it to the runtime. Runs on the
   // ingress queue.
-  async deliver(event, inbound, { owner, mention, replyTo }, { context = true, batch = null } = {}) {
+  async deliver(event, inbound, { owner, mention, replyTo }, { context = true, batch } = {}) {
     const idleHint = event.chatId && event.replyRoute && this.liveness?.beforeInbound(event, inbound, {
       modelBusy: this.runtime.snapshot().work.turnInProgress,
     });

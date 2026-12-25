@@ -366,16 +366,12 @@ const CONTEXT_MAX = 20;
 const CONTEXT_IDLE_MS = 30 * 60_000;
 const CONTEXT_COLD_MIN = 5;
 const CONTEXT_RETURN_MIN = 2;
-const THREAD_ROOT_THRESHOLD = 5;
 const CONTEXT_CHARS = 200;
 const NOT_SAID = new Set(['reaction', 'recall', 'card_action']);
 
-// One per harness, in delivery order. Held messages never advance the clock.
-// Keep the map ordered by last use so expired scopes can be dropped from the front.
+// How many lines a scope's block shows at least. One per harness, in delivery order.
 export class ContextPadding {
   recent = new Map();
-  // Counts of unseen lines survive compaction. No message content is cached.
-  deferred = new Map();
   previous = null;
 
   reset() {
@@ -384,11 +380,7 @@ export class ContextPadding {
   }
 
   next(scope, reliableCompactionEvents, now = Date.now()) {
-    for (const [key, at] of this.recent) {
-      if (now - at < CONTEXT_IDLE_MS) break;
-      this.recent.delete(key);
-    }
-    const active = this.recent.delete(scope);
+    const active = now - this.recent.get(scope) < CONTEXT_IDLE_MS;
     const continuous = this.previous === scope;
     this.recent.set(scope, now);
     this.previous = scope;
@@ -397,64 +389,33 @@ export class ContextPadding {
   }
 }
 
-// Read through the last input while earlier batch members are still pending.
-// They are inputs in their own right, so leave room for them and filter them
-// out before applying the history limit. Only the first input carries the block.
-export function batchHistory(store, batch) {
-  if (batch.length < 2) return null;
-  const { event, inbound } = batch.at(-1);
-  const spoken = batch.filter(({ event }) => !NOT_SAID.has(event.messageType));
-  const inputs = new Set(spoken.map(({ inbound }) => inbound.seq));
-  inputs.delete(inbound.seq);
-  const limit = CONTEXT_MAX + inputs.size;
-  try {
-    const { rows, total } = store.catchUp({
-      scopeKey: event.scopeKey, chatId: event.chatId, threadId: event.threadId ?? null,
-      inboundSeq: inbound.seq, limit, min: limit,
-    });
-    const history = rows.filter((row) => !inputs.has(row.inboundSeq));
-    return { rows: history, total: Math.max(0, total - inputs.size), spoken: spoken.length > 0 };
-  } catch {
-    return null;
-  }
-}
-
 export function scopeContext(store, event, inboundSeq, options = {}) {
   if (event.chatType !== 'group' || !event.chatId) {
     if (options.padding) options.padding.previous = event.scopeKey;
     return '';
   }
+  const batch = (options.batch ?? [{ seq: inboundSeq, messageType: event.messageType }])
+    .filter((input) => !NOT_SAID.has(input.messageType));
+  if (batch.length === 0) return '';
   // Context only helps: a failure to read it never holds up the line.
   try {
-    return contextBlock(store, event, inboundSeq, options);
+    return contextBlock(store, event, inboundSeq, { ...options, batch });
   } catch {
     return '';
   }
 }
 
 function contextBlock(store, event, inboundSeq, {
-  min, isOwner = () => false, canList = false, config = null, batch = null, padding = null, reliableCompactionEvents = false,
+  isOwner = () => false, canList = false, config = null, batch, padding = null, reliableCompactionEvents = false,
 }) {
-  const { scopeKey, chatId } = event;
   const threadId = event.threadId ?? null;
-  const spoken = batch?.spoken ?? !NOT_SAID.has(event.messageType);
-  const skipped = padding?.deferred.get(scopeKey) ?? 0;
-  const floor = spoken ? min ?? padding?.next(scopeKey, reliableCompactionEvents) ?? CONTEXT_COLD_MIN : 0;
-  // A routed recall/reaction moves the Store cursor without displaying history.
-  // Remember only the count and re-read the actual lines on the next message.
-  const history = batch ?? store.catchUp({
-    scopeKey, chatId, threadId, inboundSeq, limit: spoken ? CONTEXT_MAX : 1, min: skipped && spoken ? CONTEXT_MAX : floor,
+  const { rows, total } = store.catchUp({
+    scopeKey: event.scopeKey, chatId: event.chatId, threadId, inboundSeq, limit: CONTEXT_MAX,
+    batch: batch.map((input) => input.seq),
+    min: padding?.next(event.scopeKey, reliableCompactionEvents) ?? CONTEXT_COLD_MIN,
   });
-  const total = history.total + skipped;
-  if (!spoken) {
-    if (total) padding?.deferred.set(scopeKey, total);
-    return '';
-  }
-  padding?.deferred.delete(scopeKey);
-  const count = Math.min(CONTEXT_MAX, Math.max(floor, total));
-  const rows = count ? history.rows.slice(-count) : [];
   let lines = rows.map((item) => contextLine(store, item, isOwner));
-  if (threadId && rows.length < THREAD_ROOT_THRESHOLD && event.threadRootId) {
+  if (threadId && rows.length < CONTEXT_COLD_MIN && event.threadRootId) {
     const root = store.journalMessage(event.chatId, event.threadRootId);
     if (root) lines = [contextLine(store, root, isOwner), ...lines];
   }
@@ -467,7 +428,7 @@ function contextBlock(store, event, inboundSeq, {
   const header = total > rows.length
     ? `the last ${lines.length} of the ${total} lines in this ${scope} since your last input from it, oldest first`
       + (canList ? `; ${historyTool} reads the earlier ones` : '')
-    : `the last ${lines.length} lines before ${batch ? 'the end of this batch' : 'it'} in this ${scope}, oldest first`;
+    : `the last ${lines.length} lines before ${batch.length > 1 ? 'the end of this batch' : 'it'} in this ${scope}, oldest first`;
   return [`[daemon context ${label}: ${header}]`, ...lines].join('\n');
 }
 

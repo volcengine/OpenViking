@@ -406,24 +406,6 @@ describe('SessionRuntime: turns', () => {
     await env.runtime.stop();
   });
 
-  it('reports idle compaction only while the session is connected', async () => {
-    let resets = 0;
-    const env = newRuntime({ onContextCompacted: () => { resets += 1; } });
-    const started = env.runtime.start();
-    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
-    const opening = await env.script.next('open');
-    env.script.host.contextCompacted();
-    assert.equal(resets, 0);
-    opening.resolve(session('ses-1'));
-    await started;
-    env.script.host.contextCompacted();
-    assert.equal(resets, 1);
-    await env.runtime.stop();
-    env.script.host.contextCompacted();
-    assert.equal(resets, 1);
-    assert.equal(rows(env, 'agent.context_compacted').length, 1);
-  });
-
   it('writes the activity rows of a turn with text, a tool and usage', async () => {
     const env = newRuntime();
     await start(env);
