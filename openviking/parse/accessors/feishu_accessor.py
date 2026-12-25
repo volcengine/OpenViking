@@ -2918,6 +2918,7 @@ class FeishuAccessor(DataAccessor):
                         {
                             "employee_ids": batch,
                             "required_fields": [
+                                "base_info.employee_id",
                                 "base_info.name",
                                 "base_info.enterprise_email",
                                 "base_info.email",

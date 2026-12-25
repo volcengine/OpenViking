@@ -97,6 +97,7 @@ def test_docx_mentions_parse_with_import_identity(monkeypatch, identity):
             option.user_access_token if token else option.tenant_access_token
         ) == f"{identity}-token"
         assert set(request.body["required_fields"]) == {
+            "base_info.employee_id",
             "base_info.name",
             "base_info.enterprise_email",
             "base_info.email",
