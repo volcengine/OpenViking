@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const { versions: dshVersions, managedDshBin } = require('./managed-dsh.cjs');
 const { validateWorkerProfiles } = require('./packages/daemon/src/worker-profiles.mjs');
 const { homeDir } = require('./packages/daemon/src/platform/index.mjs');
+const { agentDshHomeMode } = require('./packages/daemon/src/dsh-config.mjs');
 const path = require('node:path');
 
 const INSTANCE_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -568,7 +569,7 @@ function parseAgent(value, index, ignored) {
   if (dshVersion !== null && !dshVersions.some(row => row.version === dshVersion)) {
     throw new Error(`${label}.dshVersion is not a tested DSH version in this release`);
   }
-  const dshHomeMode = value.dshHomeMode ?? (dshVersion ? 'isolated' : 'shared');
+  const dshHomeMode = agentDshHomeMode(value);
   if (!['isolated', 'shared'].includes(dshHomeMode)) {
     throw new Error(`${label}.dshHomeMode must be isolated or shared`);
   }

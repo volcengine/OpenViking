@@ -36,8 +36,9 @@ import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
 import { ListenFile, parseListenConfig, updateListenFile } from '../../daemon/src/listen-config.mjs';
 import { onboardingApplies, onboardingVariant, writeOnboardingSeed } from '../../daemon/src/onboarding.mjs';
 import {
-  DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
+  DSH_HOME_SHARED, agentDshHomeMode, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
 } from '../../daemon/src/dsh-config.mjs';
+import { dshDefaultModel } from '../../daemon/src/dsh-runtime.mjs';
 import { showScan } from './qr.mjs';
 import { restartCommand, startCommand } from './control.mjs';
 import { removeInstance } from './remove-instance.mjs';
@@ -328,8 +329,8 @@ function initialState({ id, env, homeDir, current, runtimes, kept }) {
     dshModel: null,
     dshHomeRoute: null,
     dshProbedHome: null,
-    dshHomeMode: current?.dshHomeMode ?? DSH_HOME_SHARED,
-    dshSkillRoots: [...(current?.dshSkillRoots ?? defaultDshSkillRoots(current?.dshHomeMode ?? DSH_HOME_SHARED))],
+    dshHomeMode: agentDshHomeMode(current ?? {}),
+    dshSkillRoots: [...(current?.dshSkillRoots ?? defaultDshSkillRoots(agentDshHomeMode(current ?? {})))],
     switches: Object.fromEntries(Object.keys(SWITCH_DEFAULTS).map((key) => [key, current?.[key] ?? SWITCH_DEFAULTS[key]])),
     // The default listen level, listen.json's "*". A new instance's follows
     // its role (newListenLevel); `listenWas` is what an existing one had.
@@ -1837,13 +1838,15 @@ function qualifiedDshModel(route) {
 // choice) survives re-picking the DSH runtime untouched.
 const BARE_DSH_MODELS = Object.freeze(['dsh', 'deepseek-harness']);
 
-function manifestModel(state, current) {
+function manifestModel(state, current, homeDir) {
   const draft = state.dshModel;
   if (draft) return qualifiedDshModel(`${draft.route}/${draft.model}`) ?? state.runtime.model;
   const runtime = state.runtime;
   if (!BARE_DSH_MODELS.includes(runtime.model)) return runtime.model;
   const existing = current?.model;
   if (typeof existing === 'string' && existing.startsWith('dsh:')) return existing;
+  // The daemon starts a bare `dsh` on the default model set in DSH itself.
+  if (dshDefaultModel({ ...state, homeDir })) return runtime.model;
   if (runtime.probedHome && runtime.route) return qualifiedDshModel(runtime.route) ?? runtime.model;
   return runtime.model;
 }
@@ -1868,13 +1871,18 @@ function dshModelHint({ env, state }) {
 // The routes an instance's own DSH home serves, or '' when there are none.
 async function probeInstanceRoutes(ctx, state) {
   if (!ctx.detect.dsh || !state.dataDir) return '';
+  // The probe writes its launch patch under dataDir, which a new instance must
+  // not have before it is saved.
+  const scratch = fs.existsSync(state.dataDir) ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-dsh-probe-'));
   try {
     const probed = await ctx.detect.dsh({
-      env: ctx.probeEnv, dataDir: state.dataDir, dshHomeMode: state.dshHomeMode, homeDir: ctx.homeDir,
+      env: ctx.probeEnv, dataDir: scratch ?? state.dataDir, dshHomeMode: state.dshHomeMode, homeDir: ctx.homeDir,
     });
     return typeof probed?.route === 'string' ? probed.route : '';
   } catch {
     return '';
+  } finally {
+    if (scratch) fs.rmSync(scratch, { recursive: true, force: true });
   }
 }
 
@@ -1893,12 +1901,12 @@ async function refreshDshRoutes({ prompter, env, homeDir, detect, current, runti
   if (at < 0 || !current?.dataDir || typeof detect.dsh !== 'function') return runtimes;
   const model = String(current.model ?? '');
   if (model !== 'dsh' && model !== 'deepseek-harness' && !model.startsWith('dsh:')) return runtimes;
-  if (!fs.existsSync(dshHomePath({ dataDir: current.dataDir, mode: current.dshHomeMode, homeDir }))) return runtimes;
+  if (!fs.existsSync(dshHomePath({ dataDir: current.dataDir, mode: agentDshHomeMode(current), homeDir }))) return runtimes;
   let refreshed;
   try {
     refreshed = await step(prompter,
       t(`读取实例 ${current.id} 自己的 DSH model route`, `Reading the DSH model routes of instance ${current.id}`),
-      () => detect.dsh({ env, dataDir: current.dataDir, dshHomeMode: current.dshHomeMode, homeDir }),
+      () => detect.dsh({ env, dataDir: current.dataDir, dshHomeMode: agentDshHomeMode(current), homeDir }),
       (runtime) => (runtime.route
         ? t(`model route：${runtime.route}`, `model route: ${runtime.route}`)
         : t('实例自己的 DSH 里现在没有能服务 model 的 route', 'the instance’s own DSH serves no model route right now')));
@@ -2248,7 +2256,7 @@ async function setupFlow({
       connectors: state.connectors,
       dataDir: state.dataDir,
       workspace: state.workspace,
-      model: manifestModel(state, current),
+      model: manifestModel(state, current, homeDir),
     };
     // Setup pins the address: new instances take the uppercase default, while
     // an old manifest that omitted it keeps the lowercase address it used.
@@ -2771,8 +2779,8 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
       : `${t('运行时：', 'Runtime: ')}${before.model} → ${after.model}`);
   }
   if (before.dshVersion && !after.dshVersion) changes.push(t(`DSH：托管 ${before.dshVersion} → 本机 dsh`, `DSH: managed ${before.dshVersion} → local dsh`));
-  const beforeDshMode = before.dshHomeMode ?? DSH_HOME_SHARED;
-  const afterDshMode = after.dshHomeMode ?? DSH_HOME_SHARED;
+  const beforeDshMode = agentDshHomeMode(before);
+  const afterDshMode = agentDshHomeMode(after);
   if (beforeDshMode !== afterDshMode) {
     changes.push(`${t('DSH 配置目录：', 'DSH configuration: ')}${beforeDshMode} → ${afterDshMode}`);
   }

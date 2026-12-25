@@ -3,7 +3,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { cognitionHistoryPrefix } from './cognition.mjs';
-import { dshDefaultModel } from './dsh-config.mjs';
+import { dshDefaultModel } from './dsh-runtime.mjs';
 import { createRuntimeFactories } from './runtime-factory.mjs';
 import { metadataTag, receiptIds, withReceiptIds } from './runtime-input.mjs';
 import { docCommentNotice } from './conversation-policy.mjs';
@@ -189,6 +189,13 @@ export class AgentRuntime {
     return source.backend;
   }
 
+  // An instance that never chose a DSH model runs the default set in DSH itself.
+  _ownDshDefault(runtime, selector) {
+    if (runtime !== 'dsh' || this.store.getSetting?.('dsh_model') != null
+      || (resolveRuntimeModelTarget(selector || '').runtime === 'dsh' && selectorNamesModel(selector))) return null;
+    return dshDefaultModel(this.config);
+  }
+
   _authorityChanged(cognition) {
     this.revision += 1;
     try {
@@ -278,7 +285,7 @@ export class AgentRuntime {
       // start then fails loudly instead of running something else.
       allowModelFallback: !explicitConfiguredModel,
       ...(freshCognition ? { initialModel: freshTarget.model } : {}),
-      ...(changedConfiguredModel ? { model: freshTarget.model } : {}),
+      ...(changedConfiguredModel ? { model: freshTarget.model } : this._ownDshDefault(this.runtime, configuredSelector)),
     });
     await this.backend.start();
     commitConfiguredModel();
@@ -866,9 +873,7 @@ export class AgentRuntime {
     }
     const initial = resolveRuntimeModelTarget(this.config.initialModel || '');
     const stored = this.store.getSetting?.(`${definition.id}_model`);
-    // An instance that never chose a DSH model starts on the owner's own default.
-    const own = definition.id === 'dsh' && (requestedModel ?? stored) == null
-      && !(initial.runtime === 'dsh' && selectorNamesModel(this.config.initialModel)) ? dshDefaultModel(this.config) : null;
+    const own = requestedModel === undefined ? this._ownDshDefault(definition.id, this.config.initialModel) : null;
     const model = canonicalRuntimeModel(definition.id, requestedModel ?? stored ?? own?.model
       ?? (initial.runtime === definition.id ? initial.model : definition.defaultModel));
     return this._hardSwitch({ runtime: definition.id, model, canonical: model || definition.canonicalDefault,

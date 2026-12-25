@@ -8,7 +8,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parse } from 'yaml';
 
 export const DSH_HOME_ISOLATED = 'isolated';
 export const DSH_HOME_SHARED = 'shared';
@@ -34,14 +33,11 @@ export function dshAgentsHomePath({ dataDir, mode = DSH_HOME_ISOLATED, homeDir =
   return path.join(dataDir, 'dsh', 'agents');
 }
 
-// The default model set in DSH itself, or null when there is none to read.
-export function dshDefaultModel({ dataDir, dshHomeMode: mode, homeDir = dshHostHome() }) {
-  try {
-    const file = path.join(dshHomePath({ dataDir, mode, homeDir }), 'cordis.patch.yml');
-    const { provider, model, reasoningEffort } = parse(fs.readFileSync(file, 'utf8'), { logLevel: 'silent' })
-      .find(row => row?.id === 'agent-default-model' && !row.disabled).config;
-    return provider && model ? { model: `${provider}/${model}`, effort: reasoningEffort ?? undefined } : null;
-  } catch { return null; }
+// The mode of a manifest agent, raw or validated. One that states none shares
+// `~/.dsh`, unless it pins a managed DSH or lists a root only its own home has.
+export function agentDshHomeMode({ dshHomeMode: mode, dshVersion, dshSkillRoots } = {}) {
+  return mode ?? (dshVersion || (Array.isArray(dshSkillRoots) && dshSkillRoots.some(id => /^data-/.test(id)))
+    ? DSH_HOME_ISOLATED : DSH_HOME_SHARED);
 }
 
 export const DSH_SKILL_ROOTS = Object.freeze([
