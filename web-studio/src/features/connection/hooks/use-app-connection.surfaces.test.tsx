@@ -217,6 +217,23 @@ it('evicts only the rejected saved User key, including the workbench selection, 
   await act(() => api.switchIdentity(spare))
   expect(api.connection.apiKey).toBe(spare.apiKey)
 })
+it('removes a rejected key even when the saved identity has surrounding spaces', async () => {
+  const padded = {
+    ...selected,
+    accountId: ' b ',
+    userId: ' bob ',
+    apiKey: ' old ',
+  }
+  await openProfiles([
+    { ...profile, connection: padded, workbenchIdentity: padded },
+  ])
+  const candidates = () =>
+    savedDataIdentities(api.profiles, api.connection).map((i) => i.apiKey)
+  expect(candidates()).toContain(rejected.apiKey)
+  await switchWith(unauthorized)
+  expect(candidates()).not.toContain(rejected.apiKey)
+  expect(readProfiles().profiles[1]).not.toHaveProperty('workbenchIdentity')
+})
 it('keeps a replacement after a 401 makes two saved profiles identical on reload', async () => {
   seed([
     { id: 'blank', name: 'Blank', connection: { ...selected, apiKey: '' } },

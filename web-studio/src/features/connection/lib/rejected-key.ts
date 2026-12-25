@@ -17,10 +17,11 @@ function withoutRejectedKey(
   const scope = service(rejected)
   function matches(c: SavedDataIdentity, id: WorkbenchIdentity = c) {
     return (
-      id.apiKey === rejected.apiKey &&
-      id.accountId === rejected.accountId &&
-      id.userId === rejected.userId &&
-      service(c) === scope
+      service(c) === scope &&
+      (['apiKey', 'accountId', 'userId'] as const).every(
+        (field) =>
+          typeof id[field] === 'string' && id[field].trim() === rejected[field],
+      )
     )
   }
   const profiles = current.profiles.map((p) => {
