@@ -1570,6 +1570,27 @@ async def test_resource_transfer_moves_or_preserves_its_watch(
 
 
 @pytest.mark.asyncio
+async def test_resource_cp_merge_refreshes_existing_target_directory(
+    request_context, local_fs_service, monkeypatch
+):
+    service, viking_fs = local_fs_service
+    root_ctx = replace(request_context, role=Role.ROOT)
+    source = "viking://resources"
+    target = f"viking://user/{request_context.user.user_id}/resources"
+    for uri in (source, target, f"{source}/nested", f"{target}/nested"):
+        await viking_fs.mkdir(uri, exist_ok=True, ctx=root_ctx)
+    await viking_fs.write_file(f"{source}/shared.md", "shared", ctx=root_ctx)
+    await viking_fs.write_file(f"{target}/private.md", "private", ctx=root_ctx)
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
+
+    result = await service.cp(f"{source}/", f"{target}/", recursive=True, ctx=request_context)
+
+    assert result["semantic_root_uri"] == target
+    enqueue_refresh.assert_awaited_once_with(target, 1, ctx=request_context, force_refresh=True)
+
+
+@pytest.mark.asyncio
 async def test_resource_cp_refresh_failure_does_not_roll_back_copy(
     request_context, local_fs_service, monkeypatch
 ):

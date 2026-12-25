@@ -539,7 +539,13 @@ class _OpsMixin:
         """Copy a file or directory, optionally including semantic state."""
         old_uri = self._normalize_transfer_uri(old_uri)
         new_uri = self._normalize_transfer_uri(new_uri)
-        await self._ensure_copy_source_access(old_uri, recursive=recursive, ctx=ctx)
+        allow_shared_resources_root = self._check_shared_resources_root_copy(old_uri, new_uri, ctx)
+        await self._ensure_copy_source_access(
+            old_uri,
+            recursive=recursive,
+            ctx=ctx,
+            allow_shared_resources_root=allow_shared_resources_root,
+        )
         await self._ensure_destination_access(new_uri, ctx)
         copy_ctx = replace(self._ctx_or_default(ctx), bypass_acl=True)
         await self._ensure_access(new_uri, copy_ctx, action=AclAction.WRITE)
@@ -595,7 +601,12 @@ class _OpsMixin:
                 await self._ensure_descendant_access(old_uri, ctx, action=AclAction.READ)
             with observe_copy_targets() as observed_targets:
                 manifest = await self._prepare_transfer_entries(
-                    old_uri, new_uri, is_dir=is_dir, move=False, ctx=ctx
+                    old_uri,
+                    new_uri,
+                    is_dir=is_dir,
+                    move=False,
+                    ctx=ctx,
+                    allow_shared_resources_root=allow_shared_resources_root,
                 )
             prepared_vectors = None
             if maintain_vectors:
@@ -604,7 +615,11 @@ class _OpsMixin:
                     new_uri,
                     recursive=is_dir,
                     ctx=copy_ctx,
-                    **self._dir_vector_transfer_kwargs(manifest, is_dir),
+                    **self._dir_vector_transfer_kwargs(
+                        manifest,
+                        is_dir,
+                        preserve_merged_summaries=allow_shared_resources_root,
+                    ),
                 )
             files_created = await self._copy_agfs_entry(
                 old_path,
@@ -615,27 +630,15 @@ class _OpsMixin:
                 ctx=copy_ctx,
                 lease_ref=lease,
                 copy_semantic_sidecars=copy_semantic_sidecars,
+                preserve_merged_summaries=allow_shared_resources_root,
                 manifest=manifest,
             )
             vector_result = None
             if prepared_vectors is not None:
-                try:
-                    vector_result = await self._copy_vector_store_uris(
-                        prepared_vectors,
-                        ctx=copy_ctx,
-                    )
-                except Exception:
-                    try:
-                        await self._cleanup_transfer_target(
-                            new_path, is_dir=is_dir, ctx=copy_ctx, lease_ref=lease
-                        )
-                    except Exception as _log_error:
-                        logger.info(
-                            "Failed to clean copy target %s error_type=%s",
-                            safe_uri_for_log(str(new_uri)),
-                            type(_log_error).__name__,
-                        )
-                    raise
+                vector_result = await self._copy_vector_store_uris(
+                    prepared_vectors,
+                    ctx=copy_ctx,
+                )
             result: Dict[str, Any] = {
                 "operation_id": operation_id,
                 "operation": "copy",
@@ -645,6 +648,13 @@ class _OpsMixin:
                 "phase": "completed",
                 "files_created": files_created,
             }
+            if (
+                allow_shared_resources_root
+                and manifest
+                and manifest[0].is_dir
+                and manifest[0].target_exists
+            ):
+                result["_merged_target_uri"] = manifest[0].target_uri.rstrip("/")
             if vector_result is not None:
                 result["vectors"] = {
                     "scanned": vector_result.scanned,
@@ -693,7 +703,10 @@ class _OpsMixin:
 
     @staticmethod
     def _dir_vector_transfer_kwargs(
-        manifest: tuple[_TransferEntry, ...], is_dir: bool
+        manifest: tuple[_TransferEntry, ...],
+        is_dir: bool,
+        *,
+        preserve_merged_summaries: bool = False,
     ) -> Dict[str, Any]:
         if not is_dir:
             return {}
@@ -702,13 +715,21 @@ class _OpsMixin:
             for e in manifest
             if e.is_dir or e.source_path.rsplit("/", 1)[-1] not in ABSTRACT_OVERVIEW_FILENAMES
         ]
-        return {
+        kwargs: Dict[str, Any] = {
             "source_uris": [e.source_uri for e in vector_entries],
             "source_expected_levels": {
                 e.source_uri: {0, 1} if e.is_dir else {2} for e in vector_entries
             },
             "target_exists": manifest[0].target_exists if manifest else True,
         }
+        merged_target_uris = (
+            [e.target_uri.rstrip("/") for e in manifest if e.is_dir and e.target_exists]
+            if preserve_merged_summaries
+            else []
+        )
+        if merged_target_uris:
+            kwargs["preserve_target_summary_uris"] = merged_target_uris
+        return kwargs
 
     async def _prepare_transfer_entries(
         self,
@@ -718,6 +739,7 @@ class _OpsMixin:
         is_dir: bool,
         move: bool,
         ctx: Optional[RequestContext],
+        allow_shared_resources_root: bool = False,
     ) -> tuple[_TransferEntry, ...]:
         """Validate all affected entries under the lease before the first content write."""
         entries: List[_TransferEntry] = []
@@ -749,7 +771,10 @@ class _OpsMixin:
                     acl_uris[AclAction.MANAGE].append(source)
             if not move or source != old_uri:
                 await self._ensure_copy_source_access(
-                    source, recursive=directory, ctx=namespace_ctx
+                    source,
+                    recursive=directory,
+                    ctx=namespace_ctx,
+                    allow_shared_resources_root=allow_shared_resources_root,
                 )
                 if acl_uris:
                     acl_uris[AclAction.READ].append(source)
@@ -789,8 +814,15 @@ class _OpsMixin:
                     name = entry.get("name", "")
                     if not name or name in (".", ".."):
                         continue
+                    child_source = f"{source.rstrip('/')}/{name}"
+                    # Watch control state is shared-root internal state; storage
+                    # metadata must never be copied. Direct copies remain guarded.
+                    if not move and (
+                        is_watch_task_control_uri(child_source) or is_storage_internal_name(name)
+                    ):
+                        continue
                     await visit(
-                        f"{source.rstrip('/')}/{name}",
+                        child_source,
                         f"{target.rstrip('/')}/{name}",
                         bool(entry.get("isDir", False)),
                         is_root=False,
@@ -803,17 +835,38 @@ class _OpsMixin:
                 await self._ensure_access_many(uris, real_ctx, action=action)
         return tuple(entries)
 
+    def _check_shared_resources_root_copy(
+        self,
+        old_uri: str,
+        new_uri: str,
+        ctx: Optional[RequestContext],
+    ) -> bool:
+        """Allow non-ROOT cp of the shared resources root into own user resources."""
+        real_ctx = self._ctx_or_default(ctx)
+        if real_ctx.role == Role.ROOT or uri_parts(old_uri) != ["resources"]:
+            return False
+        if self._safe_uri_parts(new_uri)[:3] == ["user", real_ctx.user.user_id, "resources"]:
+            return True
+        allowed_target = f"viking://user/{real_ctx.user.user_id}/resources/"
+        raise PermissionDeniedError(
+            "Copying the viking://resources/ container root requires target under "
+            f"{allowed_target}",
+            resource=old_uri,
+        )
+
     async def _ensure_copy_source_access(
         self,
         uri: str,
         *,
         recursive: bool,
         ctx: Optional[RequestContext],
+        allow_shared_resources_root: bool = False,
     ) -> None:
         """Require a copy source to stay inside the caller's visible data view."""
         await self._ensure_access(uri, ctx)
         real_ctx = self._ctx_or_default(ctx)
         canonical_uri = uri
+        canonical_parts = uri_parts(canonical_uri)
         if is_watch_task_control_uri(canonical_uri):
             raise PermissionDeniedError(
                 "Copying watch-task control state is not allowed",
@@ -827,7 +880,11 @@ class _OpsMixin:
                 "Copy source may include hidden peer data",
                 resource=canonical_uri,
             )
-        if real_ctx.role != Role.ROOT and is_protected_container_root(uri_parts(canonical_uri)):
+        if (
+            real_ctx.role != Role.ROOT
+            and is_protected_container_root(canonical_parts)
+            and not (allow_shared_resources_root and canonical_parts == ["resources"])
+        ):
             raise PermissionDeniedError(
                 "Copying a namespace container root requires root access",
                 resource=canonical_uri,
@@ -893,6 +950,7 @@ class _OpsMixin:
         ctx: Optional[RequestContext],
         lease_ref: Dict[str, Any],
         copy_semantic_sidecars: bool = True,
+        preserve_merged_summaries: bool = False,
         manifest: tuple[_TransferEntry, ...],
     ) -> int:
         if is_dir:
@@ -904,6 +962,7 @@ class _OpsMixin:
                 ctx=ctx,
                 lease_ref=lease_ref,
                 copy_semantic_sidecars=copy_semantic_sidecars,
+                preserve_merged_summaries=preserve_merged_summaries,
                 manifest=manifest,
             )
 
@@ -928,6 +987,37 @@ class _OpsMixin:
             recursive=is_dir,
             fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
         )
+
+    async def _cleanup_new_transfer_targets(
+        self,
+        *,
+        new_path: str,
+        manifest: tuple[_TransferEntry, ...],
+        ctx: Optional[RequestContext],
+        lease_ref: Dict[str, Any] | None,
+        operation: str,
+    ) -> None:
+        """Remove only entries created by this transfer, preserving existing targets."""
+        existing_dirs = {e.target_path for e in manifest if e.is_dir and e.target_exists}
+        for entry in manifest:
+            if entry.target_exists:
+                continue
+            if (
+                entry.target_path != new_path
+                and self._transfer_parent_path(entry.target_path) not in existing_dirs
+            ):
+                continue
+            try:
+                await self._cleanup_transfer_target(
+                    entry.target_path, is_dir=entry.is_dir, ctx=ctx, lease_ref=lease_ref
+                )
+            except Exception as cleanup_error:
+                logger.info(
+                    "Failed to clean %s target %s error_type=%s",
+                    operation,
+                    safe_uri_for_log(str(entry.target_uri)),
+                    type(cleanup_error).__name__,
+                )
 
     async def mv(
         self,
@@ -1073,27 +1163,13 @@ class _OpsMixin:
                 elif vector_mode != "none":
                     raise ValueError(f"unsupported move vector mode: {vector_mode}")
             except Exception:
-                # A merge may have copied into an existing tree. Delete only the
-                # roots of new subtrees, never a pre-existing destination.
-                existing_dirs = {e.target_path for e in manifest if e.is_dir and e.target_exists}
-                for entry in manifest:
-                    if entry.target_exists:
-                        continue
-                    if (
-                        entry.target_path != new_path
-                        and self._transfer_parent_path(entry.target_path) not in existing_dirs
-                    ):
-                        continue
-                    try:
-                        await self._cleanup_transfer_target(
-                            entry.target_path, is_dir=entry.is_dir, ctx=ctx, lease_ref=lease
-                        )
-                    except Exception as cleanup_error:
-                        logger.info(
-                            "Failed to clean move target %s error_type=%s",
-                            safe_uri_for_log(entry.target_uri),
-                            type(cleanup_error).__name__,
-                        )
+                await self._cleanup_new_transfer_targets(
+                    new_path=new_path,
+                    manifest=manifest,
+                    ctx=ctx,
+                    lease_ref=lease,
+                    operation="move",
+                )
                 raise
 
             # Old mv semantics: source deletion is the last step, with no copy-back on failure.
@@ -1184,6 +1260,7 @@ class _OpsMixin:
         transfer_source_uri: str | None = None,
         transfer_target_uri: str | None = None,
         copy_semantic_sidecars: bool = True,
+        preserve_merged_summaries: bool = False,
         *,
         manifest: tuple[_TransferEntry, ...],
     ) -> int:
@@ -1209,6 +1286,12 @@ class _OpsMixin:
         for entry in manifest:
             name = entry.source_path.rsplit("/", 1)[-1]
             if not entry.is_dir:
+                if (
+                    preserve_merged_summaries
+                    and name in ABSTRACT_OVERVIEW_FILENAMES
+                    and entry.target_exists
+                ):
+                    continue
                 if copy_semantic_sidecars or name not in ABSTRACT_OVERVIEW_FILENAMES:
                     file_jobs.append(entry)
                 continue

@@ -174,6 +174,39 @@ class _DirectoryCopyAGFS(_CopyAGFS):
         }
 
 
+class _SharedRootCopyAGFS(_DirectoryCopyAGFS):
+    """Fake AGFS with shared resources root, own user resources, and internal files."""
+
+    def __init__(self):
+        super().__init__()
+        self.directories = {
+            "/local/acct/resources",
+            "/local/acct/resources/docs",
+            "/local/acct/user",
+            "/local/acct/user/alice",
+            "/local/acct/user/alice/resources",
+        }
+        self.files = {
+            "/local/acct/resources/readme.md": b"shared",
+            "/local/acct/resources/docs/guide.md": b"guide",
+            "/local/acct/resources/.path.ovlock": b"lock",
+            **{
+                f"/local/acct/{uri.removeprefix('viking://')}": b"watch"
+                for uri in WATCH_TASK_CONTROL_URIS
+            },
+        }
+
+
+def _real_viking_fs(agfs: _CopyAGFS, *, backend=None) -> VikingFS:
+    fs = VikingFS(
+        agfs=SimpleNamespace(),
+        vector_store=backend,
+        acl_manager=backend.acl_manager if backend is not None else None,
+    )
+    fs._async_agfs = agfs
+    return fs
+
+
 class _DirectoryMoveRollbackAGFS(_DirectoryCopyAGFS):
     def __init__(self):
         super().__init__()
@@ -272,6 +305,122 @@ async def test_cp_rejects_actor_peer_scope_that_can_include_hidden_peers(monkeyp
             recursive=True,
             ctx=_user_ctx(actor_peer_id="peer-a"),
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", [Role.USER, Role.ADMIN])
+async def test_cp_shared_resources_root_to_own_user_resources(role):
+    agfs = _SharedRootCopyAGFS()
+    fs = _real_viking_fs(agfs)
+    ctx = RequestContext(user=UserIdentifier("acct", "alice"), role=role)
+
+    result = await fs.cp(
+        "viking://resources/",
+        "viking://user/alice/resources/",
+        recursive=True,
+        ctx=ctx,
+    )
+
+    target = "/local/acct/user/alice/resources"
+    assert result["files_created"] == 4
+    assert agfs.files[f"{target}/readme.md"] == b"shared"
+    assert agfs.files[f"{target}/docs/guide.md"] == b"guide"
+    assert f"{target}/.path.ovlock" not in agfs.files
+    for uri in WATCH_TASK_CONTROL_URIS:
+        assert f"{target}/{uri.rsplit('/', 1)[-1]}" not in agfs.files
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "target", ["viking://user/bob/resources/", "viking://user/alice/memories/"]
+)
+async def test_cp_shared_resources_root_rejects_other_targets(target):
+    agfs = _SharedRootCopyAGFS()
+    fs = _real_viking_fs(agfs)
+
+    with pytest.raises(
+        PermissionDeniedError, match="requires target under viking://user/alice/resources/"
+    ):
+        await fs.cp("viking://resources/", target, recursive=True, ctx=_user_ctx())
+
+    assert not any(event[0] == "cp" for event in agfs.events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("grant", [None, "1:user:alice"])
+async def test_cp_shared_resources_root_respects_acl_descendants(grant):
+    agfs = _SharedRootCopyAGFS()
+    agfs.files["/local/acct/resources/secret.md"] = b"secret"
+    backend = _RealAclMemoryTransferBackend(
+        [
+            _record(
+                "secret",
+                "viking://resources/secret.md",
+                acl_mode="restricted",
+                acl_direct_grants=[grant] if grant else [],
+            )
+        ]
+    )
+    fs = _real_viking_fs(agfs, backend=backend)
+    kwargs = {"recursive": True, "ctx": _user_ctx(), "maintain_vectors": False}
+    if grant is None:
+        with pytest.raises(PermissionDeniedError, match="Access denied"):
+            await fs.cp("viking://resources/", "viking://user/alice/resources/", **kwargs)
+        assert not any(event[0] == "cp" for event in agfs.events)
+    else:
+        await fs.cp("viking://resources/", "viking://user/alice/resources/", **kwargs)
+        assert agfs.files["/local/acct/user/alice/resources/secret.md"] == b"secret"
+
+
+@pytest.mark.asyncio
+async def test_cp_shared_resources_root_preserves_existing_target_summary():
+    agfs = _SharedRootCopyAGFS()
+    agfs.files["/local/acct/resources/.abstract.md"] = b"shared"
+    agfs.files["/local/acct/user/alice/resources/.abstract.md"] = b"private"
+    backend = _RealAclMemoryTransferBackend(
+        [
+            _record("s0", "viking://resources", level=0, abstract="shared"),
+            _record("t0", "viking://user/alice/resources", level=0, abstract="private"),
+        ]
+    )
+    fs = _real_viking_fs(agfs, backend=backend)
+
+    await fs.cp(
+        "viking://resources/", "viking://user/alice/resources/", recursive=True, ctx=_user_ctx()
+    )
+
+    assert agfs.files["/local/acct/user/alice/resources/.abstract.md"] == b"private"
+    assert backend.records["t0"]["abstract"] == "private"
+
+
+@pytest.mark.asyncio
+async def test_cp_vector_failure_keeps_merged_target_files():
+    agfs = _SharedRootCopyAGFS()
+    agfs.files["/local/acct/user/alice/resources/private.md"] = b"private"
+    fs = _real_viking_fs(agfs)
+    fs._prepare_vector_store_uris = AsyncMock(return_value=object())
+    fs._copy_vector_store_uris = AsyncMock(side_effect=RuntimeError("vector write failed"))
+
+    with pytest.raises(RuntimeError, match="vector write failed"):
+        await fs.cp(
+            "viking://resources/",
+            "viking://user/alice/resources/",
+            recursive=True,
+            ctx=_user_ctx(),
+        )
+
+    assert agfs.files["/local/acct/user/alice/resources/private.md"] == b"private"
+    assert agfs.files["/local/acct/user/alice/resources/readme.md"] == b"shared"
+    assert not any(event[0] == "rm" for event in agfs.events)
+
+
+@pytest.mark.asyncio
+async def test_mv_shared_resources_root_still_requires_root():
+    agfs = _SharedRootCopyAGFS()
+    fs = _real_viking_fs(agfs)
+    with pytest.raises(PermissionDeniedError, match="namespace root"):
+        await fs.mv("viking://resources/", "viking://user/alice/resources/", ctx=_user_ctx())
+    assert not any(event[0] in {"cp", "rm"} for event in agfs.events)
 
 
 @pytest.mark.asyncio
@@ -524,7 +673,7 @@ async def test_transfer_stops_before_vector_write_when_agfs_copy_fails(
 
 
 @pytest.mark.asyncio
-async def test_cp_removes_target_file_when_vector_copy_fails(monkeypatch):
+async def test_cp_keeps_target_file_when_vector_copy_fails(monkeypatch):
     agfs = _CopyAGFS()
     fs = _viking_fs(monkeypatch, agfs)
     monkeypatch.setattr(
@@ -541,10 +690,10 @@ async def test_cp_removes_target_file_when_vector_copy_fails(monkeypatch):
             ctx=_ctx(),
         )
 
-    assert any(
+    assert not any(
         event[0:3] == ("rm", "/local/acct/resources/target.md", False) for event in agfs.events
     )
-    assert not agfs.target_exists
+    assert agfs.target_exists
 
 
 @pytest.mark.asyncio

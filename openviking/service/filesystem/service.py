@@ -829,6 +829,7 @@ class FSService:
             )
 
         result = dict(transfer_result or {})
+        merged_target_uri = result.pop("_merged_target_uri", None)
         result.setdefault("from", from_uri)
         result.setdefault("to", to_uri)
         result.setdefault("recursive", recursive)
@@ -866,6 +867,27 @@ class FSService:
             return result
 
         refresh_parent_uri = self._semantic_refresh_parent_uri(to_uri, context_type)
+        if (
+            target_indexed
+            and context_type in {"resource", "skill", "memory"}
+            and merged_target_uri == to_uri.rstrip("/")
+        ):
+            result["semantic_root_uri"] = merged_target_uri
+            action, error = await enqueue_directory_refresh(
+                merged_target_uri,
+                1,
+                ctx=ctx,
+                force_refresh=True,
+            )
+            if error:
+                result["semantic_status"] = "failed"
+                result["semantic_error"] = error
+            else:
+                result["semantic_status"] = (
+                    "queued" if action is FreshnessAction.REFRESH_NOW else "skipped"
+                )
+            return result
+
         if not refresh_parent_uri:
             if target_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY:
                 result["semantic_status"] = "skipped"
