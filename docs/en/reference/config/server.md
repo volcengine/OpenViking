@@ -217,6 +217,28 @@ All four blocks validate independently; omitting `query_planner` falls back to `
   </tbody>
 </table>
 
+**Local embeddings for English and multilingual text**
+
+For English or multilingual text, you can run [Qwen3 Embedding](https://ollama.com/library/qwen3-embedding:0.6b) locally with Ollama. OpenViking's built-in `local` provider uses `bge-small-zh-v1.5-f16` (512 dimensions), which targets Chinese text.
+
+Start Ollama on the OpenViking host and run `ollama pull qwen3-embedding:0.6b`. For a new workspace, use the following `embedding` block in `ov.conf`.
+
+```json
+{
+  "embedding": {
+    "dense": {
+      "provider": "ollama",
+      "model": "qwen3-embedding:0.6b",
+      "api_base": "http://localhost:11434/v1",
+      "dimension": 1024,
+      "input": "text"
+    }
+  }
+}
+```
+
+If you change the embedding model in an existing workspace, rebuild the vector index.
+
 **Ordered Credential Failover Example (`credentials`):**
 
 ```json
