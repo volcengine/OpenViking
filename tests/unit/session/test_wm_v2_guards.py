@@ -421,6 +421,21 @@ class TestMergeWmSections:
         assert parsed["## Current State"] == "```inline```"
         assert parsed["## Open Issues"] == "- Real issue"
 
+    def test_unclosed_fence_does_not_swallow_following_sections(self):
+        """An unclosed fence must not duplicate later canonical sections on KEEP."""
+        body = "- Build completed.\n```bash\nmake test"
+        old = _make_wm(current_state="- Initial", open_issues="- Real issue")
+        ops = {s: {"op": "KEEP"} for s in WM_SEVEN_SECTIONS}
+        ops["Current State"] = {"op": "UPDATE", "content": body}
+        merged = wm.merge_wm_sections(old, ops)
+        keep_ops = {s: {"op": "KEEP"} for s in WM_SEVEN_SECTIONS}
+        for _ in range(3):
+            merged = wm.merge_wm_sections(merged, keep_ops)
+            assert merged.count("## Open Issues") == 1
+        parsed = wm.parse_wm_sections(merged)
+        assert parsed["## Current State"] == body
+        assert parsed["## Open Issues"] == "- Real issue"
+
 
 # =======================================================================
 # _wm_recover_ops_from_raw
