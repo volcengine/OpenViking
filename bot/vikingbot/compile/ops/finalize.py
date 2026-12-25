@@ -222,7 +222,7 @@ async def relink_documents(runtime, documents) -> dict[str, str]:
     return overrides
 
 
-async def add_root_index(runtime, documents, overrides: dict[str, str] | None = None):
+async def add_root_index(runtime, documents):
     """Return the documents followed by the root index, written once from every page.
 
     Pages are grouped by directory when the output uses subdirectories, otherwise by their
@@ -230,10 +230,7 @@ async def add_root_index(runtime, documents, overrides: dict[str, str] | None = 
     """
     pages = {}
     for document in documents:
-        if overrides and document.workspace_path in overrides:
-            draft = overrides[document.workspace_path].encode("utf-8")
-        else:
-            draft = await runtime.files.sandbox.read_file_bytes(document.workspace_path)
+        draft = await runtime.files.sandbox.read_file_bytes(document.workspace_path)
         entry = _page_entry(runtime.target, document.path, draft)
         if entry is not None:
             pages[document.path] = entry

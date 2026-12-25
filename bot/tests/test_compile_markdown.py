@@ -1513,19 +1513,20 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
 async def test_custom_paths_relink_and_worker_rollback(pipeline):
     sb = pipeline.files.sandbox
     a_text = (
-        "---\ntype: custom\n---\n\n# A\n\n[B](../d1/d2/b.md) [中](../架构/认证.md) [X](../z.md)\n"
+        "---\ntype: custom\n---\n\n# A\n\n[B](../d1/d2/b.md) [中](../架构/认证.md) [Idx](../index.md) [X](../z.md)\n"
         "`[B](../d1/d2/b.md)`\n\n<!-- CONFLICTS_CONTENT\n"
-        '{"state":"unfixed","match_text":"[B](../d1/d2/b.md) [中](../架构/认证.md) [X](../z.md)"}\n-->\n'
+        '{"state":"unfixed","match_text":"[B](../d1/d2/b.md) [中](../架构/认证.md) [Idx](../index.md) [X](../z.md)"}\n-->\n'
     )
     for rel, text in (("d1/d2/a.md", a_text), ("d1/d2/b.md", "# B\n"), ("架构/认证.md", "# 认证\n")):
         await sb.write_file(f"out-r/{rel}", text)
     docs = [Document(p, f"out-r/{p}") for p in ("d1/d2/a.md", "d1/d2/b.md", "架构/认证.md")]
+    docs = await finalize.add_root_index(pipeline, docs)
     overrides = await finalize.relink_documents(pipeline, docs)
     out = overrides["out-r/d1/d2/a.md"]
-    assert "[B](b.md) [中](../../架构/认证.md) [X](../z.md)" in out and "`[B](../d1/d2/b.md)`" in out
-    assert '"match_text": "[B](b.md) [中](../../架构/认证.md) [X](../z.md)"' in out
+    assert "[B](b.md) [中](../../架构/认证.md) [Idx](../../index.md) [X](../z.md)" in out and "`[B](../d1/d2/b.md)`" in out
+    assert '"match_text": "[B](b.md) [中](../../架构/认证.md) [Idx](../../index.md) [X](../z.md)"' in out
     assert await sb.read_file("out-r/d1/d2/a.md") == a_text
-    assert any("d1/d2/a.md -> ../z.md" in w for w in pipeline.warnings)
+    assert any("d1/d2/a.md -> ../z.md" in w for w in pipeline.warnings) and not any("index.md" in w for w in pipeline.warnings)
     bundle = await finalize.run(pipeline, docs, overrides=overrides)
     assert any(uri.endswith("/d1/d2/a.md") for uri in bundle.created)
     idxs, scores = top_candidates_with_scores([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]], k=2)
