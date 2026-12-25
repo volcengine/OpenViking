@@ -178,23 +178,6 @@ export class SessionLedger {
     if (prompt.context === this.preferenceContext) this.preferenceContext.last = prompt.preferences;
   }
 
-  // A taken steer can still be dropped. Only reuse what the acknowledged
-  // opening prompt and every possible subsequent prefix agree on.
-  priorPreferences(context, preceding) {
-    if (!context) return null;
-    if (!preceding) return context.last;
-    const first = preceding[0]?.preferences;
-    if (!first) return null;
-    const prior = { ...first };
-    for (const { context: generation, preferences } of preceding) {
-      if (generation !== context || !preferences || preferences.revision !== first.revision) return null;
-      if (preferences.owner !== first.owner) prior.owner = null;
-      if (preferences.senderKey !== first.senderKey || preferences.sender !== first.sender
-        || preferences.line !== first.line) prior.senderKey = null;
-    }
-    return prior;
-  }
-
   // ---- prompts ---------------------------------------------------------------
 
   // The next prompt for `items`: the catch-up when it is owed, then the input
@@ -203,10 +186,12 @@ export class SessionLedger {
   // the journal is already in the session: the watermark for a prompt that
   // opens a turn, and what the turn has been given so far for a steer.
   // Throws, taking nothing, when the journal cannot be read.
-  compose(items, afterSeq, { seenSkills = null, preceding } = {}) {
+  compose(items, afterSeq, { seenSkills = null, steer = false } = {}) {
     const seqs = inboundSeqsOf(items);
     const context = this.reliableCompactionEvents && this.sessionId ? this.preferenceContext : null;
-    const previous = this.priorPreferences(context, preceding);
+    // A CLI may enqueue a steer now and consume it after compaction. There
+    // is no way to amend it then, so each steer batch must stand on its own.
+    const previous = steer ? null : context?.last;
     const { text: input, skillKeys, preferences, reports } = composeTurnInput(items, { seen: seenSkills, previous });
     const hasSkills = skillKeys.length > 0;
     let throughSeq = afterSeq;

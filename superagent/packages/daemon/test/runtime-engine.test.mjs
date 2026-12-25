@@ -1509,7 +1509,7 @@ describe('Router preference delivery', () => {
     retry.turn.acknowledged();
     env.runtime.submit([tracked(3)]);
     const pending = await env.script.next('steer');
-    assert.deepEqual(counts(pending.body), [0, 0]);
+    assert.deepEqual(counts(pending.body), [1, 1]);
     retry.turn.ended({ error: new Error('failed') });
     const next = await env.script.next('prompt');
     assert.deepEqual(counts(next.body), [1, 1]);
@@ -1518,7 +1518,7 @@ describe('Router preference delivery', () => {
     env.runtime.submit([tracked(4)]);
     (await env.script.next('steer')).steer.taken();
     next.turn.ended();
-    assert.deepEqual(reports, [[2, true, true], [3, true, true], [4, false, false]]);
+    assert.deepEqual(reports, [[2, true, true], [3, true, true], [4, true, true]]);
   });
 
   it('resends after process restart even on resume, and after a fresh session replaces it', async (t) => {
@@ -1538,7 +1538,7 @@ describe('Router preference delivery', () => {
     }
   });
 
-  it('uses only acknowledged prefixes and recomposes queued items after compaction', async (t) => {
+  it('recomposes queued items after compaction and clears abandoned turns', async (t) => {
     const env = await setup(t);
     const first = await send(env, item(1));
     env.runtime.submit([item(2)]);
@@ -1548,7 +1548,7 @@ describe('Router preference delivery', () => {
     pending.steer.taken();
     env.runtime.submit([item(3)]);
     const steer = await env.script.next('steer');
-    assert.deepEqual(counts(steer.body), [0, 1]);
+    assert.deepEqual(counts(steer.body), [1, 1]);
     steer.steer.dropped(new Error('busy'));
     env.script.host.contextCompacted();
     first.turn.ended();
@@ -1560,6 +1560,22 @@ describe('Router preference delivery', () => {
     await env.runtime.interruptTurn();
     await answer(env.script, 'cancel');
     assert.deepEqual(counts((await send(env, item(5))).body), [1, 1]);
+  });
+
+  it('keeps a steer self-contained if the CLI consumes it only after compaction', async (t) => {
+    const env = await setup(t);
+    const first = await send(env, item(1));
+    first.turn.acknowledged();
+    env.runtime.submit([item(2), item(3)]);
+    const queued = await env.script.next('steer');
+    queued.steer.taken();
+    env.script.host.contextCompacted();
+    // The CLI already owns this exact text. Only reference the same batch.
+    assert.deepEqual(counts(queued.body), [1, 1]);
+    assert.match(queued.body, /same sender as message_id=m2/);
+    assert.doesNotMatch(queued.body, /message_id=m1/);
+    first.turn.ended();
+    assert.deepEqual(counts((await send(env, item(4))).body), [1, 1]);
   });
 
   it('does not rely on or count a steer taken then dropped by the driver', async (t) => {

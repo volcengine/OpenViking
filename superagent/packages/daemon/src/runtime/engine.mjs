@@ -626,8 +626,7 @@ export class SessionRuntime {
     const turn = this.turn;
     const prompts = promptsOf(turn);
     const seenSkills = new Set(prompts.flatMap((prompt) => prompt.skillKeys ?? []));
-    const preceding = turn.acknowledged ? prompts : [];
-    const prompt = this._compose(items, throughSeqOf(prompts), { seenSkills, preceding });
+    const prompt = this._compose(items, throughSeqOf(prompts), { seenSkills, steer: true });
     if (!prompt) return;
     const steer = { prompt, taken: false };
     turn.steers.push(steer);
