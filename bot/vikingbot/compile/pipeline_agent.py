@@ -21,6 +21,7 @@ from vikingbot.compile.page_plan import document_id
 from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
     normalize_conflict_blocks,
+    normalize_okf_markdown,
     validate_resource_markdown,
 )
 from vikingbot.compile.skill_resources import EvidenceReader
@@ -122,7 +123,10 @@ class StoredPageTool(Tool):
                     + ", ".join(unknown)
                     + ". Cite a source by its number from the assignment."
                 )
-        return normalize_conflict_blocks(text)
+        text = normalize_conflict_blocks(text)
+        if self.checks:
+            text = normalize_okf_markdown("page.md", text.encode("utf-8")).decode("utf-8")
+        return text
 
     def _stored_result(self, text):
         """Return result.json as it is stored, with skipped sources named by their URIs."""
