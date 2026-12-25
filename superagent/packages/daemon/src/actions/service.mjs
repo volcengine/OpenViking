@@ -15,7 +15,7 @@ import { OVSessionClient } from '../ov-session-context.mjs';
 import { OVHistoryReader } from './ov-history.mjs';
 import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
-import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
+import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, ownerFollowup, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
 import { TimerSchedule, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
 import {
@@ -1723,7 +1723,7 @@ export class ActionService {
   }
 
   async deliver({
-    caller, connector, action, input, key, summary, scope, fence = null, inboundSeq = null, metadata = {}, final = true,
+    caller, connector, action, input, key, summary, scope, fence = null, inboundSeq = null, metadata = {}, final = true, ownerReview = null,
   }) {
     // Preparing the content may have awaited (a mention lookup), and a newer
     // message or a runtime switch could have landed meanwhile. Re-check right
@@ -1732,6 +1732,7 @@ export class ActionService {
       this.assertAuthority(caller.authority);
       if (fence) {
         if (!this.isTimerReminder(fence)) this.assertFresh(fence, caller);
+        if (ownerReview) this.checkOwnerFollowup(fence, caller, ownerReview);
         this.assertNoBotLoop(fence, action, scope, caller);
       }
     }
@@ -1865,6 +1866,26 @@ export class ActionService {
     }
   }
 
+  // Only private notices about an owner @. The ordinary freshness check
+  // deliberately ignores held lines. Review them here without consuming them.
+  checkOwnerFollowup(fence, caller, { responseTo, reviewed }) {
+    if (fence.chat_type !== 'group' || !this.listen?.ownerFollowupReview(fence.chat_id)) return;
+    const ownerId = this.connectors.owner?.(fence.connector_instance)?.id;
+    if (!ownerId) return;
+    // Attribution and covers already resolved these rows in the same scope.
+    // The earliest eligible @ includes all later follow-ups in the batch.
+    const rows = new Map([fence, responseTo, ...caller.covers].map((row) => [row.seq, row]));
+    for (const row of [...rows.values()].sort((a, b) => a.seq - b.seq)) {
+      const event = { ...normalizeEvent(JSON.parse(row.event_json)), seq: row.seq };
+      const followup = ownerFollowup(this.store, event, ownerId, this.connectors.mentionTarget?.(event));
+      if (!followup?.update) continue;
+      if (reviewed === followup.update) return;
+      throw blocked('owner_followup', 'Nothing sent. Review the owner messages below as context only. '
+        + 'If the owner took over, stay_silent on the original input. Only retry for a different topic or a material new finding, '
+        + 'using the same decision_id and the latest owner_update.', followup.text);
+    }
+  }
+
   async notifyOwner(input, caller) {
     const fence = this.fence(input, caller);
     const { connector, owner } = this.ownerRoute(fence, input.source, caller);
@@ -1881,6 +1902,7 @@ export class ActionService {
         scope: {},
         fence,
         inboundSeq: responseTo.seq,
+        ownerReview: { responseTo, reviewed: input.owner_update },
         metadata: { notify: 'owner', decisionEvent: fence.event_id },
       });
       const warning = this.rememberCard(content, result, { connector, chatId: null, seen: [fence] });
@@ -2982,8 +3004,8 @@ export class ActionService {
     if (all && input.level === 'default') {
       throw blocked('invalid_input', 'level "default" puts one chat back on the default: pass its chat_id');
     }
-    if (['level', 'keywords', 'focus', 'names'].every((key) => input[key] === undefined)) {
-      throw blocked('invalid_input', 'Pass the level, keywords, focus or names to change');
+    if (['level', 'keywords', 'focus', 'names', 'owner_followup_review'].every((key) => input[key] === undefined)) {
+      throw blocked('invalid_input', 'Pass the level, keywords, focus, names or owner_followup_review to change');
     }
     // A group the daemon has a line from, or one list_chats or a history read
     // found: a group just joined has no line yet.
@@ -3000,11 +3022,14 @@ export class ActionService {
       else target[key] = value;
     };
     try {
+      const review = input.owner_followup_review;
+      const change = { on: true, off: false, default: '' }[review];
       updateListenFile(this.listen.path, (value) => {
         if (all) {
           set(value, '*', input.level);
           set(value, 'keywords', input.keywords);
           set(value, 'names', input.names);
+          set(value, 'ownerFollowupReview', change);
           return;
         }
         const chats = value.chats ?? {};
@@ -3013,6 +3038,7 @@ export class ActionService {
         set(entry, 'level', input.level === 'default' ? '' : input.level);
         set(entry, 'keywords', input.keywords);
         set(entry, 'focus', input.focus?.trim());
+        set(entry, 'ownerFollowupReview', change);
         const keys = Object.keys(entry);
         if (keys.length === 0) delete chats[chatId];
         else chats[chatId] = keys.length === 1 && entry.level ? entry.level : entry;
@@ -3021,19 +3047,21 @@ export class ActionService {
     } catch (error) {
       throw blocked('invalid_listen', `Not changed: ${error.message}. ${NO_ACTION}`);
     }
+    const enabled = this.listen.ownerFollowupReview(all ? undefined : chatId);
+    const suffix = input.owner_followup_review === undefined ? '' : ` Owner follow-up review: ${enabled ? 'on' : 'off'}.`;
     const list = (items) => (items.length ? items.join(', ') : 'none');
     if (all) {
       const level = this.listen.defaultLevel();
       const { names, keywords } = this.listen.current().config;
-      return { text: `Groups without their own level now wake you at: ${level}. Names: ${list(names)}. Keywords: ${list(keywords)}.`,
-        data: { chat_id: '*', level, names, keywords } };
+      return { text: `Groups without their own level now wake you at: ${level}. Names: ${list(names)}. Keywords: ${list(keywords)}.${suffix}`,
+        data: { chat_id: '*', level, names, keywords, owner_followup_review: enabled } };
     }
     const own = this.listen.current().config.chats.get(chatId)?.level;
     const level = this.listen.level(chatId);
     const keywords = this.listen.keywords(chatId);
     const focus = this.listen.focus(chatId);
-    return { text: `chat_id=${chatId} now wakes you at: ${level}${own ? '' : ' (the default)'}. Keywords: ${list(keywords)}.${focus ? ` Focus: ${JSON.stringify(focus)}.` : ''}`,
-      data: { chat_id: chatId, level, keywords, focus } };
+    return { text: `chat_id=${chatId} now wakes you at: ${level}${own ? '' : ' (the default)'}. Keywords: ${list(keywords)}.${focus ? ` Focus: ${JSON.stringify(focus)}.` : ''}${suffix}`,
+      data: { chat_id: chatId, level, keywords, focus, owner_followup_review: enabled } };
   }
 
   // Whether the owner sent an event, by the connector's authenticated identity.

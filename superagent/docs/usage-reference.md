@@ -288,6 +288,8 @@ A level decides only whether the model is woken. Whether to answer stays the age
 
 A context-only line is stored and synced to OpenViking like any other and needs no decision. The next time the agent is woken in that chat or thread, the `[daemon context]` block shows the lines since its last input there, the newest 20 and at least 5; when lines were left out, it gives the total and, where the Connector can read history, points to `messages(action="chat")` (`messages(action="thread")` in a thread). Waiting and context-only lines never make a reply stale, and the agent may still reply to one with `reply_message`. A level change applies to lines that arrive after it.
 
+When `ownerFollowupReview` is enabled and a group message @mentions the owner without @mentioning the agent, the agent also sees up to five recent owner messages that followed it in that chat or thread and have not been routed as inputs. They are context only. Before `notify_owner` is queued, the Core checks again. A changed or missing `owner_update` when there are such messages returns them for review without sending. The agent should stay silent for banter and matters the owner has taken over, and notify only for outstanding work or material new information. Normal group replies use the existing freshness rules.
+
 The @ signals need a Connector that reports its bot identity (`self`) or marks addressed lines itself. Without it, an @mention of the agent is not seen and the other signals still apply; the instance is never quietly treated as `all`.
 
 ### `smart` and its judge
@@ -334,16 +336,23 @@ Levels live in `<dataDir>/listen.json`:
 {
   "*": "mention",
   "names": ["小维"],
+  "ownerFollowupReview": false,
   "keywords": ["OpenViking"],
   "chats": {
     "oc_aaa": "all",
-    "oc_bbb": { "level": "all", "keywords": ["发版"] },
+    "oc_bbb": { "level": "all", "keywords": ["发版"], "ownerFollowupReview": true },
     "oc_ccc": { "level": "smart", "focus": "发版进度和阻塞发版的问题" }
   }
 }
 ```
 
 `"*"` is the default level. Keys of `chats` are the Core's chat ids, as in `chat=`: Lark `oc_…`, Slack `C…`, OneBot `group:<number>`, DingTalk `dtc_…`. A chat is a level, or an object with an optional `level` (absent: the default), its own `keywords`, and `focus` (what the `smart` judge should watch for in that chat). `keywords` at the top apply to every group. Unknown and repeated keys are errors. Without the file, or without `"*"`, the default is `all`. An instance whose manifest still has `groupAddressedOnly: true` gets `"*": "mention"` written to `listen.json` when the daemon starts and the file has no `"*"`; to have `all` on such an instance, write `"*": "all"`.
+
+#### Reviewing owner follow-ups
+
+Set `ownerFollowupReview` to `true` or `false` at the top level or in a chat object. A chat inherits the global value unless it has its own. Review is off by default. Omit the global key to keep the existing behavior. When disabled, the agent still wakes for owner mentions. It receives no extra follow-up block, and private notifications skip the extra check. Ordinary group rules and the Role still apply. The daemon reads the setting both when preparing the input and immediately before delivery. A change cannot take back context the model has already seen.
+
+The owner can ask the agent to change this with `listen_set`. Use `owner_followup_review` with `on`, `off` or `default`. Set `chat_id` to the group id or `*` for the global setting. `default` clears the override without changing wake levels or keywords. In the owner's direct chat, `/status` shows the default and group overrides. Older releases reject unknown keys in `listen.json`. Clear these overrides before moving to a version without this setting.
 
 #### Choosing names and keywords
 
